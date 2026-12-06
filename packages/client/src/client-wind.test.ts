@@ -546,11 +546,6 @@ it('loads both seam edges for wrapping grids and keeps regional grids unwrapped'
 
 it('finishes multiple slow chunk waves within the workload deadline', async () => {
   vi.useFakeTimers();
-  vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
-    const controller = new AbortController();
-    setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), ms);
-    return controller.signal;
-  });
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id;
   const fetcher = vi.fn<typeof fetch>((url, init) => {
     if (String(url).endsWith(`/data/${frame}`)) return Promise.resolve(jsonResponse(layoutDescriptor(pinned, JSON.parse(descriptor(frame)))));

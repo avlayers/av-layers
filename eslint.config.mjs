@@ -10,6 +10,11 @@ const COPY_RULES = [
   })),
   ...COPY_NODES.map(node => ({ selector: `${node}=/[a-z], not [a-z]/]`, message: 'No "X, not Y" contrasts in UI text (AGENTS.md, UI text).' }))
 ];
+// Markup strings reach the DOM only through reviewed islands that escape their data (preview islands, windgram renderers).
+const HTML_SINKS = {
+  selector: 'AssignmentExpression > MemberExpression.left:matches([property.name=/^(innerHTML|outerHTML)$/], [property.value=/^(innerHTML|outerHTML)$/]), CallExpression[callee.property.name="insertAdjacentHTML"], JSXAttribute[name.name="dangerouslySetInnerHTML"]',
+  message: 'Only the imperative islands write HTML.'
+};
 
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/dist/**', '**/.wrangler/**', '**/output/**', '**/.cache/**', '**/.tools/**'] },
@@ -49,10 +54,7 @@ export default tseslint.config(
     ignores: ['**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-syntax': ['error',
-        {
-          selector: 'AssignmentExpression > MemberExpression.left:matches([property.name=/^(innerHTML|outerHTML)$/], [property.value=/^(innerHTML|outerHTML)$/]), CallExpression[callee.property.name="insertAdjacentHTML"], JSXAttribute[name.name="dangerouslySetInnerHTML"]',
-          message: 'Only the imperative islands write HTML.'
-        },
+        HTML_SINKS,
         {
           selector: 'JSXAttribute[name.name="style"] Property[key.type="Identifier"], JSXAttribute[name.name="style"] Property > Literal.key[value=/^(?!--)/], JSXAttribute[name.name="style"] > Literal, JSXAttribute[name.name="style"] > JSXExpressionContainer > :not(ObjectExpression, ConditionalExpression), JSXAttribute[name.name="style"] > JSXExpressionContainer > ConditionalExpression > :matches(.consequent, .alternate):not(ObjectExpression, Identifier[name="undefined"]), JSXAttribute[name.name="style"] SpreadElement',
           message: 'JSX style is an object literal of custom properties (--name).'
@@ -73,8 +75,17 @@ export default tseslint.config(
     }
   },
   {
-    files: ['packages/{windgram,client}/src/**/*.ts'],
+    files: ['packages/client/src/**/*.ts'],
     ignores: ['**/*.test.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...COPY_RULES] }
+  },
+  {
+    files: ['packages/windgram/src/**/*.ts'],
+    ignores: ['**/*.test.ts', 'packages/windgram/src/{point-panel-dom,point-windgram,windgram-dom,route-section,fixtures/gallery}.ts'],
+    rules: { 'no-restricted-syntax': ['error', HTML_SINKS, ...COPY_RULES] }
+  },
+  {
+    files: ['packages/windgram/src/{point-panel-dom,point-windgram,windgram-dom,route-section,fixtures/gallery}.ts'],
     rules: { 'no-restricted-syntax': ['error', ...COPY_RULES] }
   },
   {

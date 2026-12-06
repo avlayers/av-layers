@@ -18,10 +18,8 @@ const numberFormats = new Map<number, Intl.NumberFormat>();
 /** A number with thousands separators and exactly `digits` decimals (`10,500`, `2.5`); a value that rounds to zero reads `0`, never `-0`. */
 export function formatNumber(value: number, digits = 0): string {
   let format = numberFormats.get(digits);
-  if (!format) numberFormats.set(digits, format = new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
-  const text = format.format(value);
-  // A negative value that rounds to zero; `signDisplay: 'negative'` would drop the sign but needs 2022-era browsers.
-  return /^-[0.,]*$/.test(text) ? text.slice(1) : text;
+  if (!format) numberFormats.set(digits, format = new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits, signDisplay: 'negative' }));
+  return format.format(value);
 }
 
 export function formatAltitude(meters: number | null, unitSystem: UnitSystem): string {

@@ -199,21 +199,20 @@ export class ApiClient {
     if (signal?.aborted) throw signal.reason;
     const started = this.onMetric ? performance.now() : 0;
     let attempts = 0, outcome: ApiClientMetric['outcome'] = 'failure';
-    const controller = new AbortController();
-    const abort = () => controller.abort(signal?.reason);
-    signal?.addEventListener('abort', abort, { once: true });
-    const timer = setTimeout(() => controller.abort(new ApiError(408, 'deadline-exceeded', 'Request deadline exceeded')), this.requestTimeoutMs);
-    const canceled = new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true }));
+    const deadline = new AbortController();
+    const aborted = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
+    const timer = setTimeout(() => deadline.abort(new ApiError(408, 'deadline-exceeded', 'Request deadline exceeded')), this.requestTimeoutMs);
+    const canceled = new Promise<never>((_, reject) => aborted.addEventListener('abort', () => reject(aborted.reason), { once: true }));
     const load = () => pRetry(async () => {
       attempts++;
       let responseLease: PreparationLease | undefined;
       try {
         if (this.budget && schedulerFetchBudget(this.fetchImpl) !== this.budget) responseLease = reserveJson(this.budget, 'response', MAX_POINT_RESPONSE_BYTES, priority);
-        const response = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { accept }, signal: controller.signal, priority: priority === 'background' ? 'low' : 'high' } as RequestInit);
-        if (!response.ok) throw await readError(response, controller.signal, this.budget, priority);
-        return await read(response, controller.signal);
+        const response = await this.fetchImpl(`${this.baseUrl}${path}`, { method: 'GET', headers: { accept }, signal: aborted, priority: priority === 'background' ? 'low' : 'high' } as RequestInit);
+        if (!response.ok) throw await readError(response, aborted, this.budget, priority);
+        return await read(response, aborted);
       } finally { responseLease?.release(); }
-    }, { retries: 1, minTimeout: this.retryDelayMs, randomize: true, signal: controller.signal,
+    }, { retries: 1, minTimeout: this.retryDelayMs, randomize: true, signal: aborted,
       shouldRetry: ({ error }) => error instanceof TypeError || (error instanceof ApiError && isTransientStatus(error.status)) });
     try {
       const result = await Promise.race([load(), canceled]);
@@ -221,7 +220,6 @@ export class ApiClient {
       return result;
     } finally {
       clearTimeout(timer);
-      signal?.removeEventListener('abort', abort);
       try {
         this.onMetric?.({ route, attempts, elapsedMs: performance.now() - started,
           outcome: signal?.aborted && outcome === 'failure' ? 'aborted' : outcome });
