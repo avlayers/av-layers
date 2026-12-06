@@ -43,7 +43,7 @@ function pixelAt({ lat, lon }: { lat: number; lon: number }, zoom: number) {
 
 function tile(key: string, signal: AbortSignal): Promise<Float32Array | null> {
   const cached = tiles.get(key);
-  if (cached) { tiles.delete(key); tiles.set(key, cached); return cached; }
+  if (cached) { lruSet(tiles, key, cached, MAX_TILES); return cached; }
   const [z, x, y] = key.split('/');
   const url = DEM_TILES[0]!.replace('{z}', z!).replace('{x}', x!).replace('{y}', y!);
   // A shared tile outlives the edit that asked for it, so it is not tied to that edit's signal.

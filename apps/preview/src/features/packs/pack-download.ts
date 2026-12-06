@@ -9,6 +9,7 @@ import { downloadPoints } from './pack-points';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain, packAssetUrls, vectorMaxZoom } from './pack-assets';
 import { ASSET_CACHE, assetKey, buildCache, fromApi, keptUntil, PACK_CHANNEL, PackQuotaError, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
+import { lonNear } from '../map/mercator';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
 const PACK_MODELS = 3;
@@ -137,7 +138,7 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
         // The rectangle between consecutive samples: a leg that passes a block corner reads the block diagonal to both.
         // A leg across 180° goes the short way.
         let last: [number, number] | null = null;
-        const east = ((to.lon - from.lon + 540) % 360) - 180;
+        const east = lonNear(to.lon - from.lon, 0);
         for (let step = 0; step <= steps; step++) {
           const at = cell(from.lat + (to.lat - from.lat) * step / steps, from.lon + east * step / steps);
           if (last && at && Math.abs(at[0] - last[0]) > grid.width / 2) {

@@ -1,4 +1,4 @@
-import { EARTH_RADIUS_M } from './mercator';
+import { EARTH_RADIUS_M, lonNear } from './mercator';
 export const FOCUS_DWELL_MS = 400;
 
 const FULL_HORIZON_ENTER_KM2 = 100_000;
@@ -14,8 +14,7 @@ export type Bounds = [number, number, number, number];
 
 export function cameraBounds(map: MapBoundsPort): Bounds {
   const bounds = map.getBounds(), west = bounds.getWest(), east = bounds.getEast();
-  const lon = (value: number) => ((value + 180) % 360 + 360) % 360 - 180;
-  return [east - west >= 360 ? -180 : lon(west), Math.max(-90, bounds.getSouth()), east - west >= 360 ? 180 : lon(east), Math.min(90, bounds.getNorth())];
+  return [east - west >= 360 ? -180 : lonNear(west, 0), Math.max(-90, bounds.getSouth()), east - west >= 360 ? 180 : lonNear(east, 0), Math.min(90, bounds.getNorth())];
 }
 
 export function windBounds(map: MapBoundsPort, lowMemory: boolean): Bounds {

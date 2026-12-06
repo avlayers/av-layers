@@ -14,7 +14,7 @@ import { decodeRoute, ROUTE_KEY } from '../route/route-model';
 import { constrainedNetwork } from '../../platform/network';
 import './packs.css';
 import { readStored } from '../../platform/storage';
-import { METRES_PER_DEGREE } from '../map/mercator';
+import { lonNear, METRES_PER_DEGREE } from '../map/mercator';
 
 /** The longest side of a pack; past it the frame goes quiet and Download is off. */
 const MAX_SIDE_KM = 250, KM_PER_DEGREE = METRES_PER_DEGREE / 1000;
@@ -27,7 +27,6 @@ const ARMED_MS = 3_000;
 const MARK_ROOM = 44;
 
 const megabytes = (bytes: number): string => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
-const wrap = (lon: number): number => ((lon + 180) % 360 + 360) % 360 - 180;
 
 /** The frame's geographic box, or null when it is wider than a pack may be. */
 function frameBounds(map: maplibregl.Map, frame: HTMLElement): GeographicBounds | null {
@@ -36,7 +35,7 @@ function frameBounds(map: maplibregl.Map, frame: HTMLElement): GeographicBounds 
   const lons = corners.map(corner => corner.lng), lats = corners.map(corner => corner.lat);
   const west = Math.min(...lons), east = Math.max(...lons), south = Math.max(-85, Math.min(...lats)), north = Math.min(85, Math.max(...lats));
   const side = Math.max(north - south, (east - west) * Math.cos((south + north) / 2 * Math.PI / 180)) * KM_PER_DEGREE;
-  return box.width < 1 || !(north > south) || !(side > 0) || side > MAX_SIDE_KM ? null : [wrap(west), south, wrap(east), north];
+  return box.width < 1 || !(north > south) || !(side > 0) || side > MAX_SIDE_KM ? null : [lonNear(west, 0), south, lonNear(east, 0), north];
 }
 
 const outline = (packs: readonly Pack[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: packs.map(({ id, bounds: [west, south, east, north] }) => {
@@ -50,7 +49,7 @@ const shade = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection =
 )) });
 
 const placeName = (bounds: GeographicBounds, launch: PackSessionDeps['launch']): string => {
-  const [west, south, east, north] = bounds, lat = (south + north) / 2, lon = wrap(west + ((east < west ? east + 360 : east) - west) / 2);
+  const [west, south, east, north] = bounds, lat = (south + north) / 2, lon = lonNear(west + ((east < west ? east + 360 : east) - west) / 2, 0);
   const name = launch({ lat, lon }, (north - south) * KM_PER_DEGREE * 500)?.name;
   return name ?? `${Math.abs(lat).toFixed(1)}°${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(1)}°${lon < 0 ? 'W' : 'E'}`;
 };
