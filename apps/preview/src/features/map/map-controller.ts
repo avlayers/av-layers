@@ -79,8 +79,8 @@ export interface MapCamera {
   readonly zoneReady: Promise<void>;
   followsPlace(): boolean;
   sync(): { changed: boolean; center: { lat: number; lng: number } };
-  /** Fits the map to a model's region; with `keepView`, only when the map centre lies outside it. */
-  focusRegion(bounds: readonly [number, number, number, number] | undefined, keepView?: boolean): void;
+  /** Fits the map to a model's region; undefined (Auto, a global model) leaves it. */
+  focusRegion(bounds: readonly [number, number, number, number] | undefined): void;
   scale(units: 'metric' | 'imperial'): { width: number; text: string };
 }
 
@@ -112,10 +112,9 @@ export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions):
       zone = next;
       return { changed, center: { lat: center.lat, lng: center.lng } };
     },
-    focusRegion(bounds, keepView = false) {
-      if (!bounds || bounds[2] - bounds[0] >= 360) return;
-      const { lng, lat } = map.getCenter(), east = bounds[0] <= bounds[2] ? bounds[2] : bounds[2] + 360, lon = lng < bounds[0] ? lng + 360 : lng;
-      if (keepView && lat >= bounds[1] && lat <= bounds[3] && lon >= bounds[0] && lon <= east) return;
+    focusRegion(bounds) {
+      if (!bounds) return;
+      const east = bounds[0] <= bounds[2] ? bounds[2] : bounds[2] + 360;
       map.fitBounds([[bounds[0], bounds[1]], [east, bounds[3]]], { padding: 32, duration: 0 });
     },
     scale(units) {

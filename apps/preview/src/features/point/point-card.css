@@ -137,6 +137,14 @@
     min-height: 20px;
     line-height: 20px;
   }
+  /* A held point waiting for the next model keeps the Windgram's height, its status centred there. */
+  .point-card[data-wait] .point-body { min-height: var(--point-wait); }
+  .point-card[data-wait] .point-body:empty + .point-status:not(:empty) {
+    display: grid;
+    place-items: center;
+    height: var(--point-wait);
+    margin-top: calc(-1 * var(--point-wait));
+  }
   /* The Models view of the point card: one row per model, one column per day shown. */
   .model-compare-body { font-size: 11.5px; color: var(--av-text-muted); }
   .model-compare-table { width: 100%; table-layout: fixed; border-collapse: collapse; color: var(--av-text); }
