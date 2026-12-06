@@ -265,7 +265,7 @@ export function createPreviewApp(options: {
         return site?.name ? { ...site, favorite: startup.preferences.favoriteSites().some(saved => saved.lat === site.lat && saved.lon === site.lon) } : null;
       },
       siteChanged: () => {
-        ops.writeUrl('replace');
+        ops.writeUrl('push');
         const at = live.point?.site(), site = at && catalog?.at(at);
         if (site) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
       },

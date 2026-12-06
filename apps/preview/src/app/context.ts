@@ -47,7 +47,8 @@ export function createPreviewContext(given?: Services) {
   const history = createHistoryController({
     pathname: () => window.location.pathname,
     search: () => window.location.search,
-    push: url => window.history.pushState(null, '', url),
+    // Safari throws after 100 pushes in 30 s; the entry is then replaced.
+    push: url => { try { window.history.pushState(null, '', url); } catch { window.history.replaceState(null, '', url); } },
     replace: url => window.history.replaceState(null, '', url)
   }, offlineFixture);
   const services = given ?? createServices();

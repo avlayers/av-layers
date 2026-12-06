@@ -293,7 +293,8 @@ it('repairs the current URL after an intervening camera write and a drag returne
   const params = new URLSearchParams(test.location.search);
   expect(params.get('t')).toBe(test.frames[0]!.validTime);
   expect(params.get('lat')).toBe('41.0000');
-  expect(test.writes.filter(write => write.mode === 'push')).toHaveLength(1);
+  // The camera move replaced its entry; nothing here was a choice.
+  expect(test.writes.filter(write => write.mode === 'push')).toHaveLength(0);
   expect(test.writes.at(-1)!.mode).toBe('replace');
   stale.resolve({ build: test.build, frame: test.frames[1] });
   test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
@@ -444,6 +445,8 @@ it('opens a searched site once Auto has settled on the new view, links it in the
   mocks.pointOptions!.publish.open({ lat: 42.5001, lon: -98.2502 });
   expect(test.app.store.view.point.value).toMatchObject({ location: 'Test launch', site: { wind: 6, ref: 77, favorite: false } });
   expect(test.location.search).toContain('site=42.50010,-98.25020');
+  // Opening a launch is a history entry, so Back closes it.
+  expect(test.writes.at(-1)).toMatchObject({ mode: 'push' });
   const launch = { name: 'Test launch', lat: 42.5001, lon: -98.2502 };
   expect(test.app.commands.findSites('')).toMatchObject([{ title: 'Recent', hits: [launch] }]);
   test.app.commands.toggleFavoriteSite();
@@ -455,6 +458,7 @@ it('opens a searched site once Auto has settled on the new view, links it in the
   mocks.pointOptions!.publish.close();
   expect(test.app.store.view.point.value.site).toBeNull();
   expect(test.location.search).not.toContain('site=');
+  expect(test.writes.at(-1)).toMatchObject({ mode: 'push' });
 });
 
 it('opens a linked site on the first build, even when the map moved while Auto was resolving', async () => {

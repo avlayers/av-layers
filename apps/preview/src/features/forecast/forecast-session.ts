@@ -40,7 +40,8 @@ interface ForecastSessionOptions {
 }
 
 interface ForecastSession {
-  load(model: ModelId, resolved?: AutoForecastSelection): Promise<void>;
+  /** Loads `model`; `chosen` (the pilot picked it) adds a history entry once its build commits. */
+  load(model: ModelId, resolved?: AutoForecastSelection, chosen?: boolean): Promise<void>;
   loadAuto(): Promise<void>;
   cancelAuto(): void;
   /** Asks the catalog (at most every few minutes) whether the pinned model has a newer cycle; shows a notice when it does. */
@@ -219,7 +220,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     } finally { if (autoAbort === request) { autoAbort = null; writer.forecast({ resolving: false }); } }
   }
 
-  async function load(model: ModelId, resolved?: AutoForecastSelection): Promise<void> {
+  async function load(model: ModelId, resolved?: AutoForecastSelection, chosen = false): Promise<void> {
     if (options.mapFailed() || destroyed) return;
     resumeModel = null;
     if (model === AUTO_MODEL_ID && !resolved) {
@@ -228,6 +229,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         hooks.stopTimer(); disposeExpiry(); clearBuild();
       }
       setPending(null); writer.intent({ model });
+      if (chosen) hooks.onUrl('push');
       await loadAuto(); return;
     }
     if (model !== AUTO_MODEL_ID) autoAbort?.abort();
@@ -245,7 +247,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       hooks.onBuild(resolved.build, resolved.frame.id, true);
       disposeExpiry = hooks.watchExpiry(resolved.build, expire);
       hooks.startTimer();
-      hooks.onUrl('replace');
+      hooks.onUrl(chosen ? 'push' : 'replace');
       return;
     }
     const request = new AbortController(); loadAbort = request;
@@ -265,7 +267,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       disposeExpiry = hooks.watchExpiry(next, expire);
       hooks.startTimer();
       setPending(null);
-      hooks.onUrl('replace');
+      hooks.onUrl(chosen ? 'push' : 'replace');
     } catch (error) {
       if (request.signal.aborted || loadAbort !== request || (error instanceof DOMException && error.name === 'AbortError')) return;
       clearBuild(); hooks.onCleared(error instanceof Error ? error.message : String(error));
