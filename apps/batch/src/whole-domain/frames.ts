@@ -282,7 +282,10 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
 
 const sameInstant = (actual: unknown, expected: string): boolean => typeof actual === 'string' && Date.parse(actual) === Date.parse(expected);
 function indicesOf(mask: { grid: { width: number; height: number }; output: Uint8Array }): Uint32Array {
-  const result: number[] = [];
-  for (let i = 0; i < mask.grid.width * mask.grid.height; i++) if (mask.output[i >> 3]! & (1 << (i & 7))) result.push(i);
-  return Uint32Array.from(result);
+  const cells = mask.grid.width * mask.grid.height, set = (i: number) => mask.output[i >> 3]! & (1 << (i & 7));
+  let count = 0;
+  for (let i = 0; i < cells; i++) if (set(i)) count++;
+  const result = new Uint32Array(count);
+  for (let i = 0, n = 0; i < cells; i++) if (set(i)) result[n++] = i;
+  return result;
 }

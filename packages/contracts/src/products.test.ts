@@ -193,7 +193,9 @@ describe('model configuration', () => {
     { monitoring: { environments: ['preview'], maxCycleAgeHours: 18, minHorizonHours: 48 } },
     { monitoring: { environments: ['production'], maxCycleAgeHours: 0, minHorizonHours: 48 } },
     { monitoring: { environments: ['production'], maxCycleAgeHours: Number.POSITIVE_INFINITY, minHorizonHours: 48 } },
-    { monitoring: { environments: ['production'], maxCycleAgeHours: 18, minHorizonHours: -1 } }
+    { monitoring: { environments: ['production'], maxCycleAgeHours: 18, minHorizonHours: -1 } },
+    { terrainSubdivisonFactor: 4 }, { source: { ...raw.source, typo: 1 } }, { freshness: { ...raw.freshness, maxEarlyHour: 2 } },
+    { forecast: { ...raw.forecast, typo: 1 } }, { coverage: { ...raw.coverage, probes: [['x', 1, 2]] } }
   ])('rejects unsupported or ambiguous configuration %j', invalid => {
     expect(() => defineProduct({ ...raw, ...invalid })).toThrow();
   });

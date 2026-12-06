@@ -160,7 +160,7 @@ it('keeps archive identities, ranges and conditional etags separate and retries 
   expect(get).toHaveBeenCalledTimes(5);
   expect(get).toHaveBeenCalledWith('archive', { range: { offset: 0, length: 3 }, onlyIf: { etagMatches: 'one' } });
   get.mockRejectedValueOnce(new Error('range unavailable'));
-  await expect(source.getBytes(8, 3)).rejects.toThrow('range unavailable');
+  await expect(source.getBytes(8, 3)).rejects.toThrow('Storage read failed');
   expect((await source.getBytes(8, 3)).data.byteLength).toBe(3);
 });
 

@@ -5,7 +5,8 @@
  *
  * Serves the same seeded fixture from both checkouts, requests every route in
  * docs/reference/openapi.json with concrete parameters taken from the fixture build,
- * and compares status, body SHA-256 and the caching headers clients rely on.
+ * and compares status, body SHA-256 and the caching headers clients rely on. A path prefixed `HEAD ` or `304 ` is
+ * sent as HEAD, or with `If-None-Match: *`.
  */
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -13,12 +14,13 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 
-const HEADERS = ['content-type', 'cache-control', 'etag', 'access-control-allow-origin'] as const;
+const HEADERS = ['content-type', 'cache-control', 'etag', 'access-control-allow-origin', 'access-control-expose-headers', 'content-encoding', 'retry-after'] as const;
 
 interface Observation { status: number; sha256: string; headers: Record<string, string | null> }
 
-async function observe(apiUrl: string, path: string): Promise<Observation> {
-  const response = await fetch(`${apiUrl}${path}`);
+async function observe(apiUrl: string, request: string): Promise<Observation> {
+  const [, mode, path] = /^(?:(HEAD|304) )?(.*)$/.exec(request)!;
+  const response = await fetch(`${apiUrl}${path}`, { method: mode === 'HEAD' ? 'HEAD' : 'GET', headers: mode === '304' ? { 'if-none-match': '*' } : {} });
   const body = stable(new Uint8Array(await response.arrayBuffer()), response.headers.get('content-type'), apiUrl);
   return {
     status: response.status,
@@ -45,7 +47,19 @@ async function routePaths(apiUrl: string, model: string): Promise<string[]> {
     `${run}/profile?${point}&frame=${frame}`, `${run}/profile?${point}`,
     `${run}/data/${frame}`,
     '/v1/palettes/lift.json', '/v1/palettes/lift.svg', '/v1/palettes/rain.json', '/v1/palettes/rain.svg',
-    `/v1/models/not-a-model/latest`, `${run}/sample?lat=999&lon=0`, `/v1/models/${model}/runs/nope`
+    `/v1/models/not-a-model/latest`, `${run}/sample?lat=999&lon=0`, `/v1/models/${model}/runs/nope`,
+    `${run}/data-layout`, `${run}/data/${frame}/wind/0`, `${run}/data/${frame}/fine/0`, `${run}/data/${frame}/overview-2/0-3`,
+    `${run}/data/${frame}/lift-2/0`, `${run}/data/${frame}/field-precip-rate/0`, `${run}/data/${frame}/pack?spans=wind:0,overview-2:0-3,overview-2:5-6,field-precip-rate:0`,
+    `${run}/series`, `${run}/series/pack?runs=fine:0:0`, `${run}/route-pack?block=0,0&day=0`, `${run}/route-packs?blocks=0,0&day=0`,
+    // Invalid requests: status, code and detail.
+    `${run}/sample?lat=40`, `${run}/sample?${point}&foo=1`, `${run}/sample?lat=40&lat=41&lon=-100`, `/v1/models/${model}/latest?expand=x`,
+    '/healthz?x=1', `/v1/events/lift-fallback?model=${model}`, '/v1/palettes/nope.json', `${run}/data/${frame}/bogus/0`,
+    `${run}/data/${frame}/pack?spans=x`, `${run}/series/pack?runs=x`, `${run}/route-pack?block=x&day=0`, `${run}/route-packs?blocks=0,0;0,0&day=0`,
+    `/tiles/${model}/${buildId}/nope/${frame}/0/0/0.webp`, `/tiles/${model}/${buildId}/${manifest.layers[0]}/${frame}/0/0/x.webp`,
+    `/tiles/${model}/${buildId}/${manifest.layers[0]}/${frame}/1/5/0.webp`,
+    // HEAD and conditional requests.
+    'HEAD /v1/catalog', `HEAD ${run}`, `304 ${run}`, `304 ${run}/data/${frame}/wind/0`, `304 ${run}/sample?${point}&frame=${frame}`,
+    `304 /tiles/${model}/${buildId}/${manifest.layers[0]}/${frame}/0/0/0.webp`, '304 /v1/palettes/lift.json', '304 /openapi.json'
   ];
   for (const layer of manifest.layers) {
     paths.push(`${run}/layers/${layer}/${frame}/tilejson.json`);
@@ -83,7 +97,12 @@ async function main(): Promise<void> {
     let failures = 0;
     for (const [path, expected] of baseline) {
       const actual = candidate.get(path);
-      const same = actual && JSON.stringify(actual) === JSON.stringify(expected);
+      // TTLs count down between the two runs.
+      const control = actual?.headers['cache-control']?.replace(/(max-age=)(\d+)/g, (match, name: string, value: string) => {
+        const before = /max-age=(\d+)/.exec(expected.headers['cache-control'] ?? '')?.[1];
+        return before !== undefined && Math.abs(Number(before) - Number(value)) <= 5 ? name + before : match;
+      });
+      const same = actual && JSON.stringify({ ...actual, headers: { ...actual.headers, 'cache-control': control ?? null } }) === JSON.stringify(expected);
       if (!same) { failures++; console.log(`DIFF ${path}\n  baseline  ${JSON.stringify(expected)}\n  candidate ${JSON.stringify(actual)}`); }
     }
     const statuses = [...baseline.values()].map(o => o.status).join(',');

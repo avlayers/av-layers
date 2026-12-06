@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 
 const definitionId = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)+-v[1-9][0-9]*$/);
 const parameter = z.string().min(1).max(64);

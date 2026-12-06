@@ -92,3 +92,30 @@ export function wrapGet<F extends Get>(get: { getMockImplementation(): F | undef
 /** Range reads recorded by a fixture's `get` spy. */
 export const rangeCalls = <T extends [string, { range?: unknown }?]>(get: { mock: { calls: T[] } }) =>
   get.mock.calls.filter(([, options]) => options?.range);
+
+interface CachedEntry { bytes: Uint8Array; status: number; headers: Headers; until: number }
+const isInternal = (request: Request) => new URL(request.url).pathname.startsWith('/__av-storage/');
+/**
+ * Cache API fake. As workerd does, an entry expires `s-maxage`, else `max-age`, seconds after its `date` (or the put)
+ * and `no-store` is not kept. Storage-cache entries (`/__av-storage/`) live in `internal`; `matches` and `puts`
+ * count the others.
+ */
+export class MemoryCache {
+  entries = new Map<string, CachedEntry>();
+  internal = new Map<string, CachedEntry>();
+  matches = 0;
+  puts = 0;
+  async match(request: Request): Promise<Response | undefined> {
+    if (!isInternal(request)) this.matches++;
+    const entry = (isInternal(request) ? this.internal : this.entries).get(request.url);
+    return entry && entry.until > Date.now() ? new Response(entry.bytes.slice(), { status: entry.status, headers: entry.headers }) : undefined;
+  }
+  async put(request: Request, response: Response): Promise<void> {
+    if (!isInternal(request)) this.puts++;
+    const control = response.headers.get('cache-control') ?? '', bytes = new Uint8Array(await response.arrayBuffer());
+    if (/no-store/.test(control)) return;
+    const seconds = /s-maxage=(\d+)/.exec(control)?.[1] ?? /max-age=(\d+)/.exec(control)?.[1];
+    const until = seconds === undefined ? Infinity : Date.parse(response.headers.get('date') ?? new Date().toUTCString()) + Number(seconds) * 1000;
+    (isInternal(request) ? this.internal : this.entries).set(request.url, { bytes, status: response.status, headers: new Headers(response.headers), until });
+  }
+}

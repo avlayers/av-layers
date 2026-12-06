@@ -6,6 +6,7 @@ import type { ProductDefinition } from '@av/contracts';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { CYCLE, cleanupTemporaryRoots, fixtureProvider, mask, product, PublicationStore, readManifest, temporaryRoot } from '../parallel-fixtures.js';
 import { buildShard, createBuildPlan, finalizeBuild, verifyBuildReceipts } from './parallel.js';
+import { validateBuild } from './validate.js';
 import * as identity from './identity.js';
 
 // Force multiple serving shards on the small grid to exercise the HEAD limit.
@@ -48,6 +49,19 @@ it('uses persisted upload receipts and hashes when the record is missing', async
   store.objects.set(key, { ...original, bytes, etag: 'tampered' });
   await expect(verifyBuildReceipts(out, manifest, store, undefined, inputs)).rejects.toThrow('Remote object hash mismatch');
   get.mockRestore();
+}, 60_000);
+
+it('HEADs worker objects once on a receipts-only resume', async () => {
+  const { inputs, manifest } = receiptFixture, store = new PublicationStore();
+  store.objects = new Map(inputs.store.objects);
+  const head = vi.spyOn(store, 'head');
+  const objects = await verifyBuildReceipts(inputs.out, manifest, store, undefined, inputs);
+  await validateBuild(inputs.out, manifest, inputs.mask, inputs.product, { store, objects });
+  // Serving shards also take the HEAD that proves their ETag.
+  const serving = new Set(manifest.surfaces.flatMap(surface => surface.samples.shards.map(shard => shard.key)));
+  const heads = new Map<string, number>();
+  for (const [key] of head.mock.calls) heads.set(key, (heads.get(key) ?? 0) + 1);
+  for (const { key } of objects) expect([key, heads.get(key)]).toEqual([key, serving.has(key) ? 2 : 1]);
 }, 60_000);
 
 it('rejects changed serving object identity against a persisted receipt', async () => {

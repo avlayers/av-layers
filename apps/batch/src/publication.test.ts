@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { MAX_PROVENANCE_BYTES, RETENTION_DAYS, createWholeDomainDescriptors, createRecipeIdentity, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { workflowAuthority } from './authority.js';
 import { temporaryRoots, testAuthority } from '../../../tests/batch-fixtures.js';
-import { putImmutable, uploadBounded } from './immutable-upload.js';
+import { writeImmutable, uploadBounded } from './immutable-upload.js';
 import { BUILD_BUDGETS } from './capacity.js';
 import { writeNativeCoverage } from './whole-domain/coverage.js';
 import type { ObjectStorage } from './storage.js';
@@ -148,18 +148,18 @@ describe('immutable publication', () => {
 
   it('pins the fully computed digest as required immutable metadata', async () => {
     const store = new MemoryStore(), bytes = Uint8Array.of(1, 2, 3);
-    await putImmutable(store, 'shard', bytes, 'application/octet-stream', undefined, true);
+    await writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true });
     expect(store.objects.get('shard')?.metadata).toEqual({ sha256: sha256(bytes) });
-    await expect(putImmutable(store, 'shard', bytes, 'application/octet-stream', undefined, true)).resolves.toBeUndefined();
+    await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).resolves.toMatchObject({ bytes: bytes.byteLength });
     store.objects.get('shard')!.bytes[0] ^= 1;
-    await expect(putImmutable(store, 'shard', bytes, 'application/octet-stream', undefined, true)).rejects.toThrow('hash mismatch');
+    await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).rejects.toThrow('hash mismatch');
   });
 
   it.each([undefined, { sha256: 'f'.repeat(64) }])('rejects missing or mismatched required digest metadata', async metadata => {
     const store = new MemoryStore(), bytes = Uint8Array.of(1, 2, 3);
     await store.put('shard', bytes, { ifNoneMatch: '*' }, undefined, undefined, metadata);
-    await expect(putImmutable(store, 'shard', bytes, 'application/octet-stream', undefined, true)).rejects.toThrow('digest metadata mismatch');
-    await expect(putImmutable(store, 'shard', bytes, 'application/octet-stream')).resolves.toBeUndefined();
+    await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream', requireDigestMetadata: true })).rejects.toThrow('digest metadata mismatch');
+    await expect(writeImmutable(store, 'shard', bytes, { contentType: 'application/octet-stream' })).resolves.toMatchObject({ bytes: bytes.byteLength });
   });
 
   it('publishes sparse coverage and sample shards before committing the pointer and verifies them during rollback', async () => {
@@ -191,7 +191,7 @@ describe('immutable publication', () => {
     await store.put('existing', bytes, { ifNoneMatch: '*' });
     const get = store.get.bind(store);
     store.get = async (...args) => { const result = await get(...args); signal.abort(new Error('cancelled proof')); return result; };
-    await expect(putImmutable(store, 'existing', bytes, 'application/octet-stream', signal.signal)).rejects.toThrow('cancelled proof');
+    await expect(writeImmutable(store, 'existing', bytes, { contentType: 'application/octet-stream', signal: signal.signal })).rejects.toThrow('cancelled proof');
     expect(store.gets).toHaveLength(1);
   });
 
@@ -203,10 +203,10 @@ describe('immutable publication', () => {
       controller.abort(new Error('cancelled upload'));
       throw new Error('response lost after upload');
     };
-    await expect(putImmutable(store, 'artifact', bytes, 'application/octet-stream', controller.signal)).rejects.toThrow('cancelled upload');
+    await expect(writeImmutable(store, 'artifact', bytes, { contentType: 'application/octet-stream', signal: controller.signal })).rejects.toThrow('cancelled upload');
     expect(store.gets).toHaveLength(0);
     const writes = vi.fn(put); store.put = writes;
-    await expect(putImmutable(store, 'artifact', bytes, 'application/octet-stream')).resolves.toBeUndefined();
+    await expect(writeImmutable(store, 'artifact', bytes, { contentType: 'application/octet-stream' })).resolves.toMatchObject({ bytes: bytes.byteLength });
     expect(writes).not.toHaveBeenCalled();
     expect(store.gets).toHaveLength(1);
   });

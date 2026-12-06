@@ -33,7 +33,6 @@ permissions:
   contents: read
   actions: read
 env:
-  GH_TOKEN: ${{ github.token }}
   TARGET_ENV: ${{ inputs.environment }}
   MODEL: ${{ inputs.model }}
   CYCLE: ${{ inputs.cycle || '' }}
@@ -158,6 +157,8 @@ jobs:
     timeout-minutes: 180
     environment: ${{ inputs.environment }}
     env:
+      # Resume downloads the source run's artifact and checks current main.
+      GH_TOKEN: ${{ github.token }}
       API_BASE_URL: ${{ vars.API_BASE_URL }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

@@ -77,11 +77,12 @@ source receipt from that run.
 Latest and retained-run freshness describe the rendered map prefix. Catalog,
 latest and retained-run lists use short edge caching within the
 [pointer freshness budget](../../docs/serving-budgets.md); browsers revalidate.
-Build-specific responses cache through their expiry bound. Health and error
-responses use `no-store`.
+Build-specific responses cache through their expiry bound. Discovery responses
+carry an ETag of their body. Health and error responses use `no-store`.
 
 Workers Cache serves successful tile, numeric-data (layout, frame descriptor,
-chunk) and route-pack responses before the Worker executes. Misses validate the retained build and read bounded archive
+chunk, frame pack), series, series pack, route-pack and route-packs responses
+before the Worker executes. Misses validate the retained build and read bounded archive
 ranges. Metadata and point routes keep their request checks.
 
 Version-5 manifests bind each layer to its native or fine surface. The scalar
@@ -92,12 +93,29 @@ Set `AV_REQUEST_METRICS=true` to log requests with route, status, publication
 identity and R2 counters. [Serving budgets](../../docs/serving-budgets.md)
 defines the cache and read limits.
 
+## Errors
+
+Errors are `application/problem+json` with `title` set to a stable code:
+
+- 400 `invalid-parameter` and `invalid-query` name the parameter in `detail`.
+- 429 `rate-limit-exceeded` carries `Retry-After: 10`; `sample-limit` means a
+  smaller selection.
+- 503 `publication-unavailable` (storage), `resource-limit` and
+  `rate-limit-unavailable` carry `Retry-After: 1`. `publication-invalid`,
+  `publication-incomplete` and `coverage-unavailable` describe stored data.
+- 500 `internal-error` is a Worker bug.
+
 ## Source layout
 
-[src/index.ts](src/index.ts) holds the Hono OpenAPI routes and Worker entry
+[src/routes.ts](src/routes.ts) lists the routes and their parameters;
+[src/index.ts](src/index.ts) registers them on Hono and holds the Worker entry
 point; each route's reader is one file beside it in `src/`.
+[src/openapi.ts](src/openapi.ts) builds the OpenAPI document that
+`pnpm docs:generate` writes.
 [resources.ts](src/resources.ts) owns concurrency, memory and cache limits.
-[wrangler.json](wrangler.json) holds bindings and environment settings.
+[wrangler.json](wrangler.json) holds bindings and environment settings. Deploy
+with `--env staging` or `--env production`; the top-level Worker serves local
+development and tests.
 
 See [operations](../../docs/operations.md) and
 [serving budgets](../../docs/serving-budgets.md).

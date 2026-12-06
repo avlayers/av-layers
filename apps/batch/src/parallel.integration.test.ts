@@ -2,12 +2,11 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { LIFT_STEP_RENDER_STYLE, liftRenderStyle, PALETTES, type CoverageMask, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { LIFT_STEP_RENDER_STYLE, liftRenderStyle, PALETTES, type CoverageMask, type ManifestV5, type ProductDefinition, MAX_FORECAST_SHARDS } from '@av/contracts';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { buildForecast } from './build.js';
 import { BUILD_BUDGETS } from './capacity.js';
-import { MAX_FORECAST_SHARDS } from '@av/contracts';
 import { buildShard, createBuildPlan, finalizeBuild, type BuildPlan } from './parallel.js';
 import { assertValidatedBuild, validateBuild } from './validate.js';
 import { localPath } from './local-file.js';
@@ -134,7 +133,7 @@ describe('forecast hour-group builds', () => {
     expect(elapsedMs).toBeLessThanOrEqual(Date.now() - Date.parse(plan.createdAt));
     const phases = manifest.metrics.phasesMs as Record<string, number>;
     expect(phases.validateMs).toBeGreaterThanOrEqual(0);
-    for (const phase of ['acquireMs', 'deriveMs', 'renderMs']) expect(phases[phase]).toBe(workerMetrics.reduce((sum, worker) => sum + worker.phasesMs[phase], 0));
+    for (const phase of ['acquireMs', 'deriveMs', 'renderMs', 'uploadMs']) expect(phases[phase]).toBe(workerMetrics.reduce((sum, worker) => sum + worker.phasesMs[phase], 0));
     expect(phases.packMs).toBeGreaterThanOrEqual(workerMetrics.reduce((sum, worker) => sum + worker.phasesMs.packMs, 0));
   });
 

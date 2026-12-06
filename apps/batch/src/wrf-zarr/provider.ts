@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import type { ArrayMetadata } from 'zarrita';
 import { modelIdSchema, type ModelDefinition } from '@av/contracts';
 import { assertWrfWeatherDefinitions } from '@av/forecast/direct-scalars';
@@ -89,6 +89,10 @@ export function createWrfZarrProvider(model: ModelDefinition, _requirements?: { 
       const metadata = await validateMetadata(run);
       let closed = false, pending: Promise<ModelLevelFrame> | undefined;
       const stats = { sourceBytes: 0, frames: 0 };
+      // Static terrain is one immutable shard per session: decode it once and copy it into each frame.
+      const terrainField = contract.fields.find(field => field.timeSupport === 'static')!;
+      const terrain = { values: new Float32Array(active.length), missing: new Uint8Array(active.length) };
+      stats.sourceBytes += await readField(run, terrainField, [0], active, [terrain], metadata.get(terrainField.name)!, signal);
       const acquire = async (hour: number, target?: NormalizedFrameTarget): Promise<ModelLevelFrame> => {
         signal.throwIfAborted();
         const index = run.receipt.lead_hours.indexOf(hour), levels = run.receipt.exported_levels_k;
@@ -97,6 +101,11 @@ export function createWrfZarrProvider(model: ModelDefinition, _requirements?: { 
         createAuxiliaryTargets(active.length, levels, surfaceIds, levelIds, target);
         const outputs = fields(target), windowIndices = run.windowIndices.get(hour)!;
         for (const field of contract.fields) {
+          if (field === terrainField) {
+            const [target] = outputs[field.target]!;
+            target!.values.set(terrain.values); target!.missing.set(terrain.missing);
+            continue;
+          }
           const indices = field.timeSupport === 'window-mean' || field.timeSupport === 'window-rate' ? windowIndices : [index];
           stats.sourceBytes += await readField(run, field, indices, active, outputs[field.target]!, metadata.get(field.name)!, signal);
         }

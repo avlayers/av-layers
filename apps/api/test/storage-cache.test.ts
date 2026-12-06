@@ -1,24 +1,14 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi, type MockInstance } from 'vitest';
 import { Compression, TileType } from 'pmtiles';
 import { admit, manifest, pointer, pointerCacheState } from '../src/publication';
 import { readTile } from '../src/pmtiles';
 import { matchStorageBytes, storeStorageBytes } from '../src/storage-cache';
 import { inFlightAllocationBytes, reserveAllocation, type WaitContext } from '../src/resources';
-import { narrowBounds, requestMetrics, sha256Hex } from './api-env';
+import { MemoryCache, narrowBounds, requestMetrics, sha256Hex } from './api-env';
 import { NOW, createV5Fixture } from './v5-fixture';
 
-class StorageCache {
-  entries = new Map<string, { bytes: Uint8Array; headers: Headers }>();
-  match = vi.fn(async (request: Request) => {
-    const value = this.entries.get(request.url);
-    return value ? new Response(value.bytes.slice(), { headers: value.headers }) : undefined;
-  });
-  put = vi.fn(async (request: Request, response: Response) => {
-    this.entries.set(request.url, { bytes: new Uint8Array(await response.arrayBuffer()), headers: new Headers(response.headers) });
-  });
-}
-let cache: StorageCache;
-beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); cache = new StorageCache(); vi.stubGlobal('caches', { default: cache }); });
+let cache: MemoryCache, cacheMatch: MockInstance<MemoryCache['match']>, cachePut: MockInstance<MemoryCache['put']>;
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); cache = new MemoryCache(); cacheMatch = vi.spyOn(cache, 'match'); cachePut = vi.spyOn(cache, 'put'); vi.stubGlobal('caches', { default: cache }); });
 afterEach(() => { vi.useRealTimers(); });
 function context(origin = 'https://api.test') {
   const pending: Promise<unknown>[] = [];
@@ -83,7 +73,7 @@ it('rechecks retained membership and deployed product compatibility before using
 it('recovers corrupt or schema-invalid shared bytes from R2 and never caches rejected manifests', async () => {
   const fixture = createV5Fixture(), first = context();
   await load(fixture, first.ctx); await first.settle();
-  const [key, stored] = [...cache.entries][0]; stored.bytes[0] ^= 1;
+  const [key, stored] = [...cache.internal][0]; stored.bytes[0] ^= 1;
   const second = createV5Fixture(), next = context();
   await load(second, next.ctx); await next.settle();
   expect(second.get).toHaveBeenCalledTimes(1);
@@ -92,16 +82,16 @@ it('recovers corrupt or schema-invalid shared bytes from R2 and never caches rej
   const third = createV5Fixture();
   await load(third, next.ctx); await next.settle();
   expect(third.get).toHaveBeenCalledTimes(1);
-  expect(cache.entries.get(key)!.bytes).toEqual(fixture.objects.get(retained(fixture).manifestKey));
-  cache.entries.clear();
+  expect(cache.internal.get(key)!.bytes).toEqual(fixture.objects.get(retained(fixture).manifestKey));
+  cache.internal.clear();
   const invalid = createV5Fixture();
   await expect(load(invalid, next.ctx, narrowBounds(invalid.product))).rejects.toThrow('admitted product');
-  await next.settle(); expect(cache.entries.size).toBe(0);
+  await next.settle(); expect(cache.internal.size).toBe(0);
 });
 
 it('treats cache outages as optional and releases failed cache-write reservations', async () => {
-  cache.match.mockRejectedValue(new Error('cache unavailable'));
-  cache.put.mockRejectedValue(new Error('cache unavailable'));
+  cacheMatch.mockRejectedValue(new Error('cache unavailable'));
+  cachePut.mockRejectedValue(new Error('cache unavailable'));
   const fixture = createV5Fixture(), owner = context();
   await pointer(fixture.bucket, fixture.manifest.model, false, owner.ctx);
   await load(fixture, owner.ctx);
@@ -113,10 +103,10 @@ it('treats cache outages as optional and releases failed cache-write reservation
 it('holds the cache-write permit until settlement and preserves allocations on oversized cache reads', async () => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  cache.put.mockImplementationOnce(async () => { await gate; });
+  cachePut.mockImplementationOnce(async () => { await gate; });
   const owner = context(), bytes = new Uint8Array(1024);
   const put = storeStorageBytes('held', { bytes, until: NOW + 1000 }, owner.ctx);
-  await vi.waitFor(() => expect(cache.put).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(cachePut).toHaveBeenCalledTimes(1));
   expect(inFlightAllocationBytes()).toBe(2048);
   release(); await put; expect(inFlightAllocationBytes()).toBe(0);
   await storeStorageBytes('oversized', { bytes, until: NOW + 1000 }, owner.ctx);
@@ -130,8 +120,8 @@ it('holds the cache-write permit until settlement and preserves allocations on o
 it('honors cancellation and absolute expiry while consuming shared cache bytes', async () => {
   const owner = context(), bytes = Uint8Array.of(1, 2, 3), controller = new AbortController();
   await storeStorageBytes('data', { bytes, until: NOW + 1000 }, owner.ctx);
-  const original = cache.match.getMockImplementation()!;
-  cache.match.mockImplementationOnce(async request => { const response = await original(request); controller.abort(new Error('cancelled')); return response; });
+  const original = MemoryCache.prototype.match.bind(cache);
+  cacheMatch.mockImplementationOnce(async request => { const response = await original(request); controller.abort(new Error('cancelled')); return response; });
   await expect(matchStorageBytes('data', 3, owner.ctx, controller.signal)).rejects.toThrow('cancelled');
   vi.setSystemTime(NOW + 1000);
   expect(await matchStorageBytes('data', 3, owner.ctx, new AbortController().signal)).toBeUndefined();
@@ -141,7 +131,7 @@ it('honors cancellation and absolute expiry while consuming shared cache bytes',
 it('stops a late cache miss at the pointer deadline before reading or caching an unavailable publication', async () => {
   vi.useFakeTimers(); vi.setSystemTime(NOW);
   let release!: () => void;
-  cache.match.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(undefined); }));
+  cacheMatch.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(undefined); }));
   const fixture = createV5Fixture(), owner = context();
   const get = fixture.get.getMockImplementation()!;
   fixture.get.mockResolvedValue(null);
@@ -175,7 +165,7 @@ it('shares PMTiles header/root and leaf ranges across isolates while reading add
   const first = archiveFixture(), owner = context();
   expect(new Uint8Array(await readTile(first.bucket, 'archive', 0, 0, 0, owner.ctx, undefined, first.identity))).toEqual(Uint8Array.of(7, 8, 9));
   await owner.settle(); expect(first.get).toHaveBeenCalledTimes(3);
-  expect(cache.entries.size).toBe(2);
+  expect(cache.internal.size).toBe(2);
   const second = archiveFixture(), next = context();
   expect(new Uint8Array(await readTile(second.bucket, 'archive', 0, 0, 0, next.ctx, undefined, second.identity))).toEqual(Uint8Array.of(7, 8, 9));
   await next.settle(); expect(second.get).toHaveBeenCalledTimes(1);
@@ -203,7 +193,7 @@ it('refreshes shared archive metadata after an ETag mismatch and shares the reco
 it('separates archive identities and recovers corrupt metadata ranges', async () => {
   const first = archiveFixture(), owner = context();
   await readTile(first.bucket, 'archive', 0, 0, 0, owner.ctx, undefined, first.identity); await owner.settle();
-  const header = [...cache.entries.values()].find(value => value.bytes.length === 16384)!;
+  const header = [...cache.internal.values()].find(value => value.bytes.length === 16384)!;
   header.bytes[0] ^= 1;
   const second = archiveFixture();
   await readTile(second.bucket, 'archive', 0, 0, 0, owner.ctx, undefined, second.identity); await owner.settle();
@@ -221,7 +211,7 @@ it('validates coalesced manifest callers independently and publishes bytes once 
   expect(results[2]).toMatchObject({ status: 'fulfilled', value: fixture.manifest });
   await owner.settle();
   expect(fixture.get).toHaveBeenCalledTimes(1);
-  expect(cache.put).toHaveBeenCalledTimes(1);
+  expect(cachePut).toHaveBeenCalledTimes(1);
   const second = createV5Fixture(), visitor = context();
   await load(second, visitor.ctx);
   await visitor.settle(); expect(second.get).not.toHaveBeenCalled();

@@ -1,6 +1,6 @@
 import { isLayerId, type ForecastSurfaceV5, type LayerId, type ManifestV5 } from '@av/contracts';
 import type { ResolvedSparseCoverage } from './coverage';
-import { fail } from './http';
+import { fail } from './problem';
 
 function coordinate(value: string | null | undefined, name: string, min: number, max: number): number {
   if (value === null || value === undefined || value.trim() === '' || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) fail(400, 'invalid-query', `Invalid ${name}`);

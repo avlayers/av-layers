@@ -182,7 +182,7 @@ export function dewPointFromSpecificHumidityC(specificHumidityKgKg: number, pres
     ? dewPointFromMixingRatioC(specificHumidityKgKg / (1 - specificHumidityKgKg), pressureHpa) : NaN;
 }
 
-/** Upward geometric velocity in m/s from pressure velocity omega in Pa/s and optional specific humidity. */
+/** Virtual temperature in K from temperature in K and mixing ratio in kg/kg. */
 export const virtualTemperatureK = (temperatureK: number, mixingRatioKgKg: number): number =>
   temperatureK * (1 + mixingRatioKgKg / WATER_DRY_AIR_MOLAR_MASS_RATIO) / (1 + mixingRatioKgKg);
 
@@ -194,12 +194,15 @@ export function virtualHeatFluxKmPerS(temperatureK: number, mixingRatioKgKg: num
   return (1 + delta * q) * sensibleHeatFluxWm2 / (density * DRY_AIR_CP) + delta * temperatureK * latentHeatFluxWm2 / (density * LATENT_HEAT_VAPORIZATION);
 }
 
+const specificHumidityVirtualTemperatureK = (temperatureK: number, specificHumidityKgKg: number) =>
+  temperatureK * (1 + (1 / WATER_DRY_AIR_MOLAR_MASS_RATIO - 1) * specificHumidityKgKg);
+
+/** Upward geometric velocity in m/s from pressure velocity omega in Pa/s and optional specific humidity. */
 export function geometricWFromOmegaMps(omegaPaS: number, pressureHpa: number, temperatureC: number, specificHumidityKgKg = 0): number {
   const temperatureK = temperatureC + ZERO_CELSIUS_K;
   if (!Number.isFinite(omegaPaS) || !Number.isFinite(pressureHpa) || !Number.isFinite(temperatureK) || pressureHpa <= 0 || temperatureK <= 0
       || !(specificHumidityKgKg >= 0 && specificHumidityKgKg < 1)) return NaN;
-  const virtualTemperatureK = temperatureK * (1 + (1 / WATER_DRY_AIR_MOLAR_MASS_RATIO - 1) * specificHumidityKgKg);
-  return omegaPaS === 0 ? 0 : -omegaPaS * DRY_AIR_GAS_CONSTANT * virtualTemperatureK /
+  return omegaPaS === 0 ? 0 : -omegaPaS * DRY_AIR_GAS_CONSTANT * specificHumidityVirtualTemperatureK(temperatureK, specificHumidityKgKg) /
     (pressureHpa * PASCALS_PER_HECTOPASCAL * GRAVITY_MPS2);
 }
 
@@ -208,9 +211,8 @@ export function omegaFromGeometricWPaS(wMps: number, pressureHpa: number, temper
   const temperatureK = temperatureC + ZERO_CELSIUS_K;
   if (!Number.isFinite(wMps) || !Number.isFinite(pressureHpa) || !Number.isFinite(temperatureK) || pressureHpa <= 0 || temperatureK <= 0
       || !(specificHumidityKgKg >= 0 && specificHumidityKgKg < 1)) return NaN;
-  const virtualTemperatureK = temperatureK * (1 + (1 / WATER_DRY_AIR_MOLAR_MASS_RATIO - 1) * specificHumidityKgKg);
   return wMps === 0 ? 0 : -wMps * pressureHpa * PASCALS_PER_HECTOPASCAL * GRAVITY_MPS2 /
-    (DRY_AIR_GAS_CONSTANT * virtualTemperatureK);
+    (DRY_AIR_GAS_CONSTANT * specificHumidityVirtualTemperatureK(temperatureK, specificHumidityKgKg));
 }
 
 const BULK_RICHARDSON_CRITICAL = 0.25;

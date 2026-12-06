@@ -1,5 +1,9 @@
 name: Set up workspace
 description: Install the package-defined Node and pnpm versions and locked dependencies
+inputs:
+  actionlint:
+    description: Restore the cached actionlint binary (only jobs that lint workflows)
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -8,9 +12,15 @@ runs:
       with:
         node-version-file: package.json
         cache: pnpm
+    # One cache per tool, so a job that installs only pmtiles never saves a cache without actionlint.
     - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
-        path: .tools
+        path: .tools/pmtiles
         key: pmtiles-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/batch/pmtiles.json') }}
+    - if: inputs.actionlint == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: .tools/actionlint
+        key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/actionlint.json') }}
     - run: pnpm install --frozen-lockfile
       shell: bash

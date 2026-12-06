@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
-import { byteRange, parseIdx, type IdxRecord } from '@azohra/meteo.grib';
+import { byteRange, type IdxRecord } from '@azohra/meteo.grib';
 import pRetry from 'p-retry';
 import { retriable } from '../retriable.ts';
 import { IndexedGribError } from './errors.ts';
@@ -17,9 +17,26 @@ class RetryableTransportError extends Error {
 }
 
 export interface IndexResult {
-  records: IdxRecord[];
-  text: string;
+  records: SelectedIdxRecord[];
   asset: SourceAssetReceipt;
+}
+
+/** Parses an .idx in one pass: each record keeps its line and 1-based line number. Every non-blank line must carry `d=<stamp>`. */
+export function parseNoaaIndex(text: string, stamp: string, url: string): SelectedIdxRecord[] {
+  const records: SelectedIdxRecord[] = [];
+  let lines = 0;
+  text.split('\n').forEach((line, i) => {
+    if (!line.trim()) return;
+    lines++;
+    const parts = line.split(':');
+    if (parts[2] !== `d=${stamp}`) throw new IndexedGribError('source-conflict', `NOAA index run mismatch in ${url}`, { line });
+    if (parts.length < 6) return;
+    const offset = Number.parseInt(parts[1]!, 10), previous = records.at(-1);
+    if (previous) previous.record.length = offset - previous.record.offset;
+    records.push({ record: { variable: parts[3]!, level: parts[4]!, forecast: parts[5]!, qualifier: parts.slice(6).join(':'), offset, length: undefined }, line, indexLine: i + 1 });
+  });
+  if (!lines) throw new IndexedGribError('transport', `Empty NOAA index: ${url}`);
+  return records;
 }
 
 export interface IndexedGribTransportStats {
@@ -80,21 +97,10 @@ export class IndexedGribTransport {
   }
 
   private async readIndex(url: string, expectedStamp: string, refresh: boolean): Promise<IndexResult> {
-    const bytes = await this.read(url, null, buffer => {
-      const lines = buffer.toString('utf8').trim().split('\n').filter(Boolean);
-      if (!lines.length) throw new IndexedGribError('transport', `Empty NOAA index: ${url}`);
-      for (const line of lines) {
-        const columns = line.split(':');
-        if (columns[2] !== `d=${expectedStamp}`) {
-          throw new IndexedGribError('source-conflict', `NOAA index run mismatch in ${url}`, { line });
-        }
-      }
-    }, refresh);
-    const text = bytes.bytes.toString('utf8');
-    const records = parseIdx(text);
-    const result = { records, text, asset: bytes.asset };
-    prepareIndex(result);
-    return result;
+    let records: SelectedIdxRecord[] = [];
+    // Parse before the cache write so a mismatched index is never cached.
+    const { asset } = await this.read(url, null, buffer => { records = parseNoaaIndex(buffer.toString('utf8'), expectedStamp, url); }, refresh);
+    return { records, asset };
   }
 
   async field(url: string, record: IdxRecord): Promise<{ bytes: Buffer; asset: SourceAssetReceipt }> {
@@ -235,94 +241,13 @@ export class IndexedGribTransport {
 
 }
 
-export function selectUniqueRecord(
-  records: readonly IdxRecord[],
-  text: string,
-  spec: { key: string; variable: string; level: string; forecast: string },
-): SelectedIdxRecord {
-  const matches = records.filter(
-    record =>
-      record.variable === spec.variable &&
-      record.level === spec.level &&
-      record.forecast === spec.forecast,
-  );
-  if (matches.length === 0) {
-    throw new IndexedGribError('record-missing', `Missing required NOAA record ${spec.key}`, {
-      variable: spec.variable,
-      level: spec.level,
-      forecast: spec.forecast,
-    });
-  }
-  if (matches.length > 1) {
-    throw new IndexedGribError('record-ambiguous', `Ambiguous NOAA record ${spec.key}`, {
-      matches: matches.map(record => ({
-        variable: record.variable,
-        level: record.level,
-        forecast: record.forecast,
-        offset: record.offset,
-        length: record.length,
-      })),
-    });
-  }
-  const record = matches[0]!;
-  if (
-    record.length === undefined ||
-    !Number.isSafeInteger(record.length) ||
-    record.length <= 0 ||
-    !Number.isSafeInteger(record.offset) ||
-    record.offset < 0 ||
-    !Number.isSafeInteger(record.offset + record.length - 1)
-  ) {
-    throw new IndexedGribError('record-missing', `NOAA record has unsupported byte range for ${spec.key}`);
-  }
-  const lines = text.split('\n');
-  const indexLine = lines.findIndex(line => {
-    const parts = line.split(':');
-    return (
-      parts[1] === String(record.offset) &&
-      parts[2]?.startsWith('d=') &&
-      parts[3] === record.variable &&
-      parts[4] === record.level &&
-      parts[5] === record.forecast
-    );
-  });
-  if (indexLine < 0) throw new IndexedGribError('source-conflict', `NOAA idx line not found for ${spec.key}`);
-  return { record, line: lines[indexLine]!, indexLine: indexLine + 1 };
-}
-
-const preparedIndexes = new WeakMap<IndexResult, Map<string, SelectedIdxRecord[]>>();
-const selectionKey = (spec: { variable: string; level: string; forecast: string }) => JSON.stringify([spec.variable, spec.level, spec.forecast]);
-
-function prepareIndex(index: IndexResult): Map<string, SelectedIdxRecord[]> {
-  const prior = preparedIndexes.get(index);
-  if (prior) return prior;
-  const lines = new Map<string, { line: string; indexLine: number }>();
-  index.text.split('\n').forEach((line, i) => {
-    const parts = line.split(':');
-    if (parts[2]?.startsWith('d=')) {
-      const key = JSON.stringify([parts[1], parts[3], parts[4], parts[5]]);
-      if (!lines.has(key)) lines.set(key, { line, indexLine: i + 1 });
-    }
-  });
-  const result = new Map<string, SelectedIdxRecord[]>();
-  for (const record of index.records) {
-    const source = lines.get(JSON.stringify([String(record.offset), record.variable, record.level, record.forecast]));
-    const key = selectionKey(record), candidates = result.get(key) ?? [];
-    candidates.push({ record, ...(source ?? { line: '', indexLine: 0 }) });
-    result.set(key, candidates);
-  }
-  preparedIndexes.set(index, result);
-  return result;
-}
-
 function candidatesFor(index: IndexResult, spec: { key: string; variable: string; level: string; forecast: string }): SelectedIdxRecord[] {
-  const candidates = prepareIndex(index).get(selectionKey(spec));
-  if (!candidates?.length) {
-    selectUniqueRecord(index.records, index.text, spec);
-    throw new IndexedGribError('source-conflict', `NOAA idx line not found for ${spec.key}`);
+  const candidates = index.records.filter(({ record }) => record.variable === spec.variable && record.level === spec.level && record.forecast === spec.forecast);
+  if (!candidates.length) {
+    throw new IndexedGribError('record-missing', `Missing required NOAA record ${spec.key}`, { variable: spec.variable, level: spec.level, forecast: spec.forecast });
   }
   if (candidates.length > 8) throw new IndexedGribError('record-ambiguous', `Too many duplicate indexed GRIB records for ${spec.key}`);
-  for (const { record, indexLine } of candidates) {
+  for (const { record } of candidates) {
     if (
       !Number.isSafeInteger(record.offset) ||
       record.offset < 0 ||
@@ -333,7 +258,6 @@ function candidatesFor(index: IndexResult, spec: { key: string; variable: string
     ) {
       throw new IndexedGribError('record-missing', `NOAA record has unsupported byte range for ${spec.key}`);
     }
-    if (indexLine === 0) throw new IndexedGribError('source-conflict', `NOAA idx line not found for ${spec.key}`);
   }
   return candidates;
 }
@@ -351,7 +275,6 @@ export async function selectIndexedGribRecord(
 ): Promise<{ selected: SelectedIdxRecord; bytes?: { bytes: Buffer; asset: SourceAssetReceipt }; duplicates?: IndexedGribDuplicateVerification }> {
   const matches = candidatesFor(index, spec);
   if (matches.length === 1) return { selected: matches[0]! };
-  if (matches.length > 8) throw new IndexedGribError('record-ambiguous', `Too many duplicate indexed GRIB records for ${spec.key}`);
   const candidates = [...matches].sort((a, b) => a.record.offset - b.record.offset);
   const length = candidates[0]!.record.length!;
   if (

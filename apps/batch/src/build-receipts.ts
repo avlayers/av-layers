@@ -1,14 +1,13 @@
-import z from 'zod';
+import * as z from 'zod';
 import { encodeBoundedJson, getProvenanceReference, mapFrameCount, MAX_MANIFEST_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS,
   parseBoundedJson, parseProvenance, sameJsonValue, sourceIntervalHours, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { runConcurrent } from './concurrent.js';
 import { forecastFrame } from './frame-build.js';
-import { hashRemoteObject, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
-import { readLocalFile } from './local-file.js';
+import { hashRemoteObject, type ObjectReceipt } from './immutable-upload.js';
+import { readLocalFile, localPath, sha256 } from './local-file.js';
 import type { BuildPlan, WholeDomainReceipt } from './parallel.js';
 import { servingSampleShards, type HourSamplePart } from './serving-groups.js';
 import type { ObjectStorage } from './storage.js';
-import { localPath, sha256 } from './local-file.js';
 import type { WholeDomainPrepared } from './whole-domain/prepare.js';
 import { MAX_FORECAST_RECEIPT_ENTRIES, MAX_V5_SHARD_BYTES } from './capacity.js';
 
@@ -30,7 +29,7 @@ export function hourSampleParts(receipts: readonly WholeDomainReceipt[], plan: B
   return parts;
 }
 
-/** Match a sealed publication to its admitted shard receipts before checking remote objects. */
+/** Match a sealed publication to its admitted shard receipts. Serving shards are HEADed here; `validateBuild` HEADs the worker objects. */
 export async function verifyPublicationReceipts(options: {
   root: string; manifest: ManifestV5; store: ObjectStorage; plan: BuildPlan; receipts: readonly WholeDomainReceipt[];
   product: ProductDefinition; whole: WholeDomainPrepared; signal?: AbortSignal;
@@ -111,6 +110,5 @@ export async function verifyPublicationReceipts(options: {
     if (!object) throw new Error('Forecast object receipt set mismatch');
     workerObjects.push(object);
   }
-  await verifyObjectReceipts(store, workerObjects, signal);
   return [...published, ...workerObjects];
 }

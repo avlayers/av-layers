@@ -4,6 +4,7 @@ import { sourceWindowStart } from '../source.js';
 import { recoverTrailingWindow as recoverInterval, type CompactTrailingWindowInput, type CompactTrailingWindowResult } from '@av/forecast/intervals';
 import { parseProduct, type Identification } from '@azohra/meteo.grib';
 import { IndexedGribError } from './errors.ts';
+import { readStatisticalWindow } from '../grib-metadata.ts';
 import type { DecodedFieldReceipt, IndexedGribIntervalReceipt } from './types.ts';
 
 const HOUR_MS = 3_600_000;
@@ -43,7 +44,6 @@ function refuse(message: string, details?: Record<string, unknown>): never {
 export function readIndexedGribStatisticalInterval(section4: Uint8Array, id: Identification): IndexedGribInterval {
   if (id.significanceOfReferenceTime !== 1) refuse('NOAA reference-time meaning refused');
   const product = parseProduct(section4);
-  const view = new DataView(section4.buffer, section4.byteOffset, section4.byteLength);
   if (product.numberOfCoordinateValues !== 0 || product.typeOfSecondFixedSurface !== undefined) {
     refuse('NOAA coordinate/layer metadata refused');
   }
@@ -65,32 +65,16 @@ export function readIndexedGribStatisticalInterval(section4: Uint8Array, id: Ide
   if (product.productDefinitionTemplateNumber !== 8 || section4.length !== 58 || section4[41] !== 1) {
     refuse('NOAA statistical PDT 4.8 layout/ranges refused');
   }
-  const parts = [
-    view.getUint16(34),
-    section4[36]!,
-    section4[37]!,
-    section4[38]!,
-    section4[39]!,
-    section4[40]!,
-  ];
-  const end = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], parts[3], parts[4], parts[5]));
-  if (
-    parts[0] !== end.getUTCFullYear() ||
-    parts[1] !== end.getUTCMonth() + 1 ||
-    parts[2] !== end.getUTCDate() ||
-    parts[3] !== end.getUTCHours() ||
-    parts[4] !== end.getUTCMinutes() ||
-    parts[5] !== end.getUTCSeconds()
-  ) {
-    refuse('NOAA statistical interval date refused');
-  }
+  const window = readStatisticalWindow(section4);
+  if (Number.isNaN(window.endMs)) refuse('NOAA statistical interval date refused');
+  const end = new Date(window.endMs);
   const range: IndexedGribStatRange = {
-    process: section4[46]!,
-    incrementType: section4[47]!,
-    rangeUnit: section4[48]!,
-    rangeLength: view.getUint32(49),
-    incrementUnit: section4[53]!,
-    increment: view.getUint32(54),
+    process: window.process,
+    incrementType: window.incrementType,
+    rangeUnit: window.rangeUnit,
+    rangeLength: window.rangeLength,
+    incrementUnit: window.incrementUnit,
+    increment: window.increment,
   };
   if (
     ![0, 1].includes(range.process) ||
@@ -112,7 +96,7 @@ export function readIndexedGribStatisticalInterval(section4: Uint8Array, id: Ide
     start,
     end: end.toISOString(),
     process: range.process as 0 | 1,
-    missingCount: view.getUint32(42),
+    missingCount: window.missingCount,
     ranges: [range],
   };
 }

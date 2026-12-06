@@ -3,7 +3,7 @@ import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, estimateProfileResponseBytes, layerSurface, MAX_POINT_RESPONSE_BYTES, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { ApiClient, type PinnedBuild } from '@av/client';
 import { fixtureBuild, fixtureManifestV5 } from '../tests/forecast-fixture.js';
-import { apiHasCapability, apiReaderDigest, availableModels, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
+import { apiHealth, availableModels, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -60,9 +60,7 @@ describe('Worker deployment identity smoke check', () => {
 
   it('allows unmarked local development while still requiring healthy responses', () => {
     expect(() => validateHealthContract({ ok: true })).not.toThrow();
-    for (const health of [null, {}, { ok: false }, { ok: 'true' }]) {
-      expect(() => validateHealthContract(health)).toThrow(/ok:true/);
-    }
+    expect(() => validateHealthContract({ ok: false })).toThrow(/ok:true/);
   });
 });
 
@@ -169,10 +167,10 @@ it('bounds the complete publication check even when nested readiness retries kee
 it('rejects oversized declared or streamed probe bodies and cancels the stream', async () => {
   const cancel = vi.fn();
   const declared = new Response(new ReadableStream({ cancel }), { headers: { 'content-length': '17' } });
-  await expect(readResponseBytes(declared, 16)).rejects.toThrow('byte limit');
+  await expect(readResponseBytes(declared, 16)).rejects.toThrow('oversized');
   expect(cancel).toHaveBeenCalledOnce();
   const streamed = new Response(new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(17)); }, cancel }));
-  await expect(readResponseBytes(streamed, 16)).rejects.toThrow('byte limit');
+  await expect(readResponseBytes(streamed, 16)).rejects.toThrow('oversized');
   expect(cancel).toHaveBeenCalledTimes(2);
 });
 
@@ -481,27 +479,25 @@ it('accepts zero and missing weather samples from one pinned build', async () =>
   await expect(probeWeatherScalars(client, { ...build, manifest: broken })).rejects.toThrow('incomplete');
 });
 
-describe('API capability probe', () => {
+describe('API health read', () => {
   const base = new URL('https://api.example/');
-  it('reads /healthz capabilities and treats any failure as absent', async () => {
-    const respond = (body: unknown, status = 200) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
-    const served = respond({ ok: true, capabilities: ['artifact-max-zoom'] });
-    await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: served as unknown as typeof fetch })).resolves.toBe(true);
+  const respond = (body: unknown, status = 200) => vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+  it('parses /healthz loosely and keeps fields it does not know', async () => {
+    const served = respond({ ok: true, capabilities: ['artifact-max-zoom'], readers: { gfs: 'a'.repeat(64) }, extra: 1 });
+    await expect(apiHealth(base, { fetchImpl: served })).resolves.toEqual({ ok: true, capabilities: ['artifact-max-zoom'], readers: { gfs: 'a'.repeat(64) } });
     expect(served).toHaveBeenCalledWith(new URL('https://api.example/healthz'), expect.objectContaining({ cache: 'no-store' }));
-    await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: respond({ ok: true }) as unknown as typeof fetch })).resolves.toBe(false);
-    await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: respond({ ok: true, capabilities: ['x'] }) as unknown as typeof fetch })).resolves.toBe(false);
-    await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: respond({}, 503) as unknown as typeof fetch })).resolves.toBe(false);
-    await expect(apiHasCapability(base, 'artifact-max-zoom', { fetchImpl: vi.fn(async () => { throw new TypeError('offline'); }) as unknown as typeof fetch })).resolves.toBe(false);
   });
-  it('reads a model\'s reader digest from /healthz and treats anything else as absent', async () => {
-    const respond = (body: unknown) => vi.fn(async () => new Response(JSON.stringify(body))) as unknown as typeof fetch;
-    await expect(apiReaderDigest(base, 'gfs', { fetchImpl: respond({ ok: true, readers: { gfs: 'a'.repeat(64) } }) })).resolves.toBe('a'.repeat(64));
-    for (const body of [{ ok: true }, { readers: { icon: 'b' } }, { readers: { gfs: 1 } }, { readers: [] }]) {
-      await expect(apiReaderDigest(base, 'gfs', { fetchImpl: respond(body) })).resolves.toBeUndefined();
+  it('retries an unreadable or malformed /healthz, then names it', async () => {
+    for (const fetchImpl of [respond({}, 503), respond(null), respond({ ok: 'true' }), respond({ ok: true, readers: { gfs: 1 } }),
+      vi.fn(async () => { throw new TypeError('offline'); }) as unknown as typeof fetch]) {
+      await expect(apiHealth(base, { fetchImpl, retries: 1, delayMs: 0 })).rejects.toThrow('/healthz verification failed');
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
     }
+    const flaky = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(Response.json({ ok: true }));
+    await expect(apiHealth(base, { fetchImpl: flaky, retries: 1, delayMs: 0 })).resolves.toEqual({ ok: true });
   });
   it('propagates the caller abort', async () => {
     const controller = new AbortController(); controller.abort(new Error('stop'));
-    await expect(apiHasCapability(base, 'artifact-max-zoom', { signal: controller.signal, fetchImpl: vi.fn(async () => { throw controller.signal.reason; }) as unknown as typeof fetch })).rejects.toThrow('stop');
+    await expect(apiHealth(base, { signal: controller.signal, fetchImpl: vi.fn(async () => { throw controller.signal.reason; }) as unknown as typeof fetch })).rejects.toThrow('stop');
   });
 });

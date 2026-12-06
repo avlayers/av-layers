@@ -1,6 +1,6 @@
-import z from 'zod';
+import * as z from 'zod';
 import { canonicalGridJson, encodeSparseCoverage, gridSchema, MAX_COVERAGE_DESCRIPTOR_BYTES, prepareGridGeometry, sameGrid, SAMPLE_BLOCK_SIZE, sparseCoverageDescriptorSchema, type Grid, type SparseCoverage } from '@av/contracts';
-import { putImmutable } from '../immutable-upload.js';
+import { writeImmutable } from '../immutable-upload.js';
 import { ASSET_MAX_BYTES, encodeJson, parseJson, TERRAIN_BATCH_POINTS, terrainAssetSchema, terrainCatalogSchema, type TerrainAsset, type TerrainCatalog, type TerrainStorage } from './contract.js';
 import { sha256 } from '../local-file.js';
 import { createTerrainReadBudget, createTerrainReader, TERRAIN_READ_LIMITS, type TerrainReadStats } from './reader.js';
@@ -150,14 +150,14 @@ async function reuseSparseTerrain(options: SparseTerrainOptions, target: ReturnT
       for (const [name, bytes] of [['elevationM', heights], ['valid', mask]] as const) {
         const asset = descriptor.files[name][index];
         const rebound = { ...asset, key: `${prefix}/${asset.key.slice(asset.key.lastIndexOf('/') + 1)}` };
-        await putImmutable(options.storage, rebound.key, bytes, 'application/octet-stream', signal);
+        await writeImmutable(options.storage, rebound.key, bytes, { contentType: 'application/octet-stream', signal });
         files[name].push(rebound);
       }
     }
   });
   const rebound = descriptorSchema.parse({ ...descriptor, coverageHash: target.coverageHash, files });
   const bytes = encodeJson(rebound, PREPARED_DESCRIPTOR_MAX_BYTES), key = `${prefix}/manifest.json`;
-  await putImmutable(options.storage, key, bytes, 'application/json', signal);
+  await writeImmutable(options.storage, key, bytes, { contentType: 'application/json', signal });
   signal?.throwIfAborted();
   return sparseTerrainRefSchema.parse({ key, bytes: bytes.length, sha256: sha256(bytes), arrayBytes: ref.arrayBytes });
 }
@@ -374,7 +374,7 @@ async function writePreparedTerrain({ storage, target, source, dataId, heights, 
     for (const [name, bytes, list] of [[`elevation-${i}.f32`, heights.subarray(start * 4, end * 4), files.elevationM], [`valid-${i}.u8`, valid.subarray(start, end), files.valid]] as const) {
       check();
       const asset = { key: `${prefix}/${name}`, bytes: bytes.length, sha256: sha256(bytes) };
-      await putImmutable(storage, asset.key, bytes, 'application/octet-stream', signal);
+      await writeImmutable(storage, asset.key, bytes, { contentType: 'application/octet-stream', signal });
       list.push(asset);
     }
   }
@@ -382,7 +382,7 @@ async function writePreparedTerrain({ storage, target, source, dataId, heights, 
   const bytes = encodeJson(descriptor, PREPARED_DESCRIPTOR_MAX_BYTES);
   const key = `${prefix}/manifest.json`;
   check();
-  await putImmutable(storage, key, bytes, 'application/json', signal);
+  await writeImmutable(storage, key, bytes, { contentType: 'application/json', signal });
   check();
   return sparseTerrainRefSchema.parse({ key, bytes: bytes.length, sha256: sha256(bytes), arrayBytes });
 }

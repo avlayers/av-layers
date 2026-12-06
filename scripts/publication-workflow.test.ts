@@ -8,13 +8,13 @@ import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
 import { localPath } from '../apps/batch/src/local-file.js';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from '../apps/batch/src/source.js';
-const fake = vi.hoisted(() => ({ discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), capability: vi.fn(), reader: vi.fn() }));
+const fake = vi.hoisted(() => ({ discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), health: vi.fn() }));
 vi.mock('./forecast-control.js', async importOriginal => ({
   ...await importOriginal<typeof import('./forecast-control.js')>(),
   downloadForecastControlReceipts: fake.stageControl,
   completeForecastControlShard: async (_store: unknown, _plan: unknown, _shard: unknown, _path: unknown, build: () => Promise<string>) => { await build(); }
 }));
-vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: fake.verifyServing, apiHasCapability: fake.capability, apiReaderDigest: fake.reader }));
+vi.mock('./smoke-api.js', async importOriginal => ({ ...await importOriginal<typeof import('./smoke-api.js')>(), verifyPublishedForecast: fake.verifyServing, apiHealth: fake.health }));
 vi.mock('../apps/batch/src/parallel.js', () => ({ createForecastPlan: fake.plan, readBuildPlan: fake.readPlan, buildForecastShard: fake.shard, finalizeForecastBuild: fake.finalize, verifyBuildReceipts: fake.verifyReceipts }));
 vi.mock('../apps/batch/src/providers.js', async () => {
   const { sourceCycle } = await import('../apps/batch/src/source.js');
@@ -37,12 +37,12 @@ vi.mock('node:fs/promises', () => ({ writeFile: fake.write, mkdir: fake.mkdir, r
 import { resumePublication, assertV5ResumeIdentity, forecastArtifactRevision, downloadForecastArtifact, planForecast, prepareForecastTerrain, runForecastShard, finalizeAndPublish, publicationWorkflow } from './publication-workflow.js';
 import { runOperation } from './operations.js';
 const revision = 'a'.repeat(40);
+const healthy = (gfs?: string) => ({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: gfs ? { gfs } : {} });
 const catalogRef = { key: `terrain/catalogs/${'c'.repeat(64)}.json`, sha256: 'c'.repeat(64), bytes: 100 };
 const F = 'output/failure.json', B = 'output/builds/gfs/build/';
 let manifest: ManifestV5, cached: ManifestV5 | undefined;
 beforeEach(() => {
-  fake.reader.mockReset().mockImplementation(async (_url: URL, model: string) => readerDigest(getProduct(model)!));
-  fake.capability.mockReset().mockImplementation(async (_url: URL, capability: string) => capability === MANIFEST_FORMAT_CAPABILITY);
+  fake.health.mockReset().mockImplementation(async () => healthy(await readerDigest(getProduct('gfs')!)));
   vi.clearAllMocks();
   for (const [key, value] of Object.entries({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: revision, MODEL: 'gfs', API_BASE_URL: 'https://api.example', CYCLE: '', RESUME_RUN_ID: '100', ALLOW_SAME_CYCLE: 'false', TERRAIN_INPUTS: '', TERRAIN_CATALOG_REF: JSON.stringify(catalogRef) })) vi.stubEnv(key, value);
   manifest = structuredClone(cached ??= v5ResumeFixture().manifest);
@@ -68,7 +68,7 @@ beforeEach(() => {
   fake.identity.mockImplementation(async () => ({ recipe: { hash: manifest.recipe.hash } }));
 });
 
-const quiet = (level: 'log' | 'error') => vi.spyOn(console, level).mockImplementation(() => {});
+const quiet = (level: 'log' | 'error' | 'warn') => vi.spyOn(console, level).mockImplementation(() => {});
 const none = (...calls: Mock[]) => { for (const call of calls) expect(call).not.toHaveBeenCalled(); };
 const wrote = (path: string, text: string) => expect(fake.write).toHaveBeenCalledWith(path, expect.stringContaining(text));
 const sigterm = () => { process.emit('SIGTERM'); };
@@ -141,36 +141,28 @@ it('uses all retained cycles after rollback, including expired entries', async (
   none(fake.plan, fake.publish);
 });
 it.each([
-  { wind: 'true', capable: true, expected: { numericWind: true, coarseRaster: true }, probed: true },
-  { wind: 'true', capable: false, expected: { numericWind: true }, probed: true },
-  { wind: 'false', capable: true, expected: {}, probed: false }
-])('plans a coarse raster for numeric builds the API serves ($wind/$capable)', async ({ wind, capable, expected, probed }) => {
+  { wind: 'true', health: { ok: true, capabilities: ['artifact-max-zoom'] }, expected: { numericWind: true, coarseRaster: true }, probed: true },
+  { wind: 'true', health: { ok: true }, expected: { numericWind: true }, probed: true },
+  { wind: 'true', health: new Error('/healthz verification failed: offline'), expected: { numericWind: true }, probed: true },
+  { wind: 'false', health: { ok: true, capabilities: ['artifact-max-zoom'] }, expected: {}, probed: false }
+])('plans a coarse raster for numeric builds the API serves ($wind/$health)', async ({ wind, health, expected, probed }) => {
   vi.stubEnv('AV_NUMERIC_WIND', wind);
-  fake.capability.mockReset().mockResolvedValue(capable);
+  if (health instanceof Error) { quiet('warn'); fake.health.mockReset().mockRejectedValue(health); } else fake.health.mockReset().mockResolvedValue(health);
   await planForecast();
   const options = fake.plan.mock.calls.at(-1)![1];
   expect({ numericWind: options.numericWind, coarseRaster: options.coarseRaster }).toEqual({ numericWind: undefined, coarseRaster: undefined, ...expected });
-  expect(fake.capability).toHaveBeenCalledTimes(probed ? 1 : 0);
-  if (probed) expect(fake.capability).toHaveBeenCalledWith(new URL('https://api.example'), 'artifact-max-zoom', { signal: expect.any(AbortSignal) });
+  expect(fake.health).toHaveBeenCalledTimes(probed ? 1 : 0);
+  if (probed) expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
 });
-it.each([[undefined, 'unreachable or reports no reader for gfs'], ['f'.repeat(64), 'reads gfs builds differently from this publisher']])('refuses to move the pointer while the deployed API would read the build differently (%s)', async (digest, message) => {
-  const validate = () => fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => { await onValidated({ root: 'output', manifest, hash: 'a'.repeat(64) }, 'output/builds/gfs/build/manifest.json'); return 'manifest.json'; });
-  validate(); fake.reader.mockReset().mockResolvedValue(digest);
+it.each([[undefined, 'reports no reader for gfs'], ['f'.repeat(64), 'reads gfs builds differently from this publisher']])('refuses to move the pointer while the deployed API would read the build differently (%s)', async (digest, message) => {
+  validated(manifest); fake.health.mockReset().mockResolvedValue(healthy(digest));
   await expect(finalizeAndPublish()).rejects.toThrow(message);
-  expect(fake.reader).toHaveBeenCalledWith(new URL('https://api.example'), 'gfs', { signal: expect.any(AbortSignal) });
+  expect(fake.health).toHaveBeenCalledOnce();
+  expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
   expect(fake.publish).not.toHaveBeenCalled();
-  validate(); fake.reader.mockResolvedValue(await readerDigest(getProduct('gfs')!));
+  validated(manifest); fake.health.mockResolvedValue(healthy(await readerDigest(getProduct('gfs')!)));
   await finalizeAndPublish();
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.anything());
-});
-it('refuses to publish coarse raster archives to an API that does not serve them', async () => {
-  const coarse = { ...manifest, artifacts: manifest.artifacts.map(artifact => ({ ...artifact, maxZoom: 0 })) };
-  validated(coarse); fake.capability.mockReset().mockResolvedValue(false);
-  await expect(finalizeAndPublish()).rejects.toThrow('does not serve coarse raster archives');
-  expect(fake.publish).not.toHaveBeenCalled();
-  validated(coarse); fake.capability.mockResolvedValue(true);
-  await finalizeAndPublish();
-  expect(fake.publish).toHaveBeenCalledWith({}, 'output', coarse, expect.anything());
 });
 
 it.each(MODEL_IDS)('passes the same global catalog pin for configured %s zones', async model => {
@@ -295,7 +287,7 @@ it.each(MODEL_IDS)('requires a pinned catalog for configured %s dispatched and m
   for (const event of ['repository_dispatch', 'workflow_dispatch']) {
     vi.stubEnv('GITHUB_EVENT_NAME', event);
     vi.stubEnv('TERRAIN_CATALOG_REF', '');
-    await expect(planForecast()).rejects.toThrow('TERRAIN_CATALOG_REF is required');
+    await expect(planForecast()).rejects.toThrow('TERRAIN_CATALOG_REF: missing');
     expect(fake.plan).not.toHaveBeenCalled();
   }
 });
@@ -391,9 +383,8 @@ it('checks the deployed API between the completed build and publication', async 
   await finalizeAndPublish();
   expect(fake.finalize).toHaveBeenCalledWith('output/plan.json', expect.objectContaining({ out: 'output', signal: expect.any(AbortSignal), onValidated: expect.any(Function) }));
   expect(fake.discover).not.toHaveBeenCalled();
-  expect(fake.finalize.mock.invocationCallOrder[0]).toBeLessThan(fake.capability.mock.invocationCallOrder[0]);
-  expect(fake.capability.mock.invocationCallOrder[0]).toBeLessThan(fake.publish.mock.invocationCallOrder[0]);
-  expect(fake.reader.mock.invocationCallOrder[0]).toBeLessThan(fake.publish.mock.invocationCallOrder[0]);
+  expect(fake.finalize.mock.invocationCallOrder[0]).toBeLessThan(fake.health.mock.invocationCallOrder[0]);
+  expect(fake.health.mock.invocationCallOrder[0]).toBeLessThan(fake.publish.mock.invocationCallOrder[0]);
   expect(fake.publish).toHaveBeenCalledWith({}, 'output', manifest, expect.objectContaining({ authority: expect.objectContaining({ group: 'forecast-staging-gfs' }), signal: expect.any(AbortSignal) }));
   expect(fake.cleanup.mock.invocationCallOrder[0]).toBeGreaterThan(fake.publish.mock.invocationCallOrder[0]);
   wrote(`${B}publication.json`, '"validationReused": true');
@@ -424,9 +415,8 @@ it('publishes a frozen build without asking where main is', async () => {
   none(fake.gh);
 });
 it('refuses to move the pointer while the deployed API does not read this manifest format', async () => {
-  fake.capability.mockReset().mockResolvedValue(false);
+  fake.health.mockReset().mockResolvedValue({ ok: true, capabilities: ['artifact-max-zoom'], readers: { gfs: await readerDigest(getProduct('gfs')!) } });
   await expect(finalizeAndPublish()).rejects.toThrow(`does not read ${MANIFEST_FORMAT_CAPABILITY} builds`);
-  expect(fake.capability).toHaveBeenCalledWith(new URL('https://api.example'), MANIFEST_FORMAT_CAPABILITY, { signal: expect.any(AbortSignal) });
   none(fake.publish, fake.pointer, fake.cleanup);
 });
 it.each(['mkdir', 'write'] as const)('preserves the original failure when journal %s fails', async operation => {

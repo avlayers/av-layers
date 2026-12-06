@@ -151,8 +151,10 @@ combined work across all grids selected by a request.
   ranges. The 15 s deadline includes queue time.
 - **Memory & response pools:** 32 MiB shared stream/verification pool (provenance
   reserves from verified object length) and 16 MiB outgoing response pool (4×
-  body size reserved until client and Cache API streams settle). Operations
-  time out after 15 s.
+  body size reserved until client and Cache API streams settle). Live bodies
+  measured 2026-12-06: receipts ≤ ~0.3 MB, run indexes 5–18 KB, packs ≤ 512 KiB;
+  a body at the 4 MiB provenance cap would reserve the whole pool.
+  Operations time out after 15 s.
   Requests exceeding any pool or concurrency limit return uncached HTTP 503.
 
 Per-object byte caps: pointer 128 KiB, manifest 512 KiB, coverage descriptor
@@ -222,6 +224,10 @@ cache; full Worker memory measurements for this configuration remain pending.
 - 16 MiB outgoing response reservations
 - 8 MiB transient parsed metadata and directory structures
 - 22 MiB Worker runtime and stack headroom
+
+The Worker bundle is 467 KB minified (133 KB gzip) and loads in Node with
+5.6 MiB of heap. `pnpm --filter @av/api build` fails above 850,000 B of
+unminified `dist/index.js` (811 KB measured).
 
 ## Runtime and load checks
 

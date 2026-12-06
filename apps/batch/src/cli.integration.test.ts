@@ -1,5 +1,7 @@
 import { beforeEach, expect, it, vi, type Mock } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { BuildOptions } from './build.js';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
@@ -28,8 +30,28 @@ beforeEach(() => {
 const untouched = (...mocks: Mock[]) => { for (const mock of mocks) expect(mock).not.toHaveBeenCalled(); };
 
 it.each(['constructor', 'toString', 'unknown'])('rejects unknown command %s', async command => {
-  await expect(runBatch([command])).rejects.toThrow('Usage:');
+  await expect(runBatch([command])).rejects.toThrow(`Unknown command "${command}"; commands: build, capacity, input-proof, validate`);
   expect(fake.build).not.toHaveBeenCalled();
+});
+
+it.each([['--help'], ['build', '--help'], ['capacity', '-h']])('prints usage for %j', async (...args) => {
+  await runBatch(args);
+  expect(vi.mocked(console.log).mock.lastCall![0]).toContain('  validate --manifest <string> --receipts-only');
+  untouched(fake.build, fake.storage, fake.read);
+});
+
+it.each([
+  [['capacity', '--model', 'nope'], `Unknown model "nope"; models: ${MODEL_IDS.join(', ')}`],
+  [['capacity', '--retention-days', 'x'], '--retention-days must be a positive number'],
+  [['capacity', '--cadence-hours', '0'], '--cadence-hours must be a positive number']
+])('names the bad value in %j', async (args, message) => {
+  await expect(runBatch(args)).rejects.toThrow(message);
+});
+
+it('prints a usage error as one line and exits 2', () => {
+  const result = spawnSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./cli.ts', import.meta.url)), 'capacity', '--model', 'nope'], { encoding: 'utf8' });
+  expect(result.status).toBe(2);
+  expect(result.stderr.trim().split('\n')).toEqual([`Unknown model "nope"; models: ${MODEL_IDS.join(', ')} (--help for usage)`]);
 });
 
 it('passes a pinned global catalog to the build and opens one terrain store', async () => {
@@ -98,7 +120,7 @@ it('rejects malformed catalog metadata before opening storage or starting a buil
 });
 
 it.each(['terrain-catalog-ref', 'terrain-store-dir'])('accepts %s only for the build command', async option => {
-  await expect(runBatch(['capacity', `--${option}`, 'terrain'])).rejects.toThrow(/command-specific options/);
+  await expect(runBatch(['capacity', `--${option}`, 'terrain'])).rejects.toThrow(`capacity does not take --${option}`);
   untouched(fake.read, fake.storage);
 });
 

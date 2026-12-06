@@ -1,5 +1,5 @@
 import { INDEXED_PRODUCT } from '../../../tests/model-fixtures';
-import { bodyOf, encodeJson, r2Object, sha256Hex } from './api-env';
+import { MemoryCache, bodyOf, encodeJson, r2Object, sha256Hex } from './api-env';
 import { realCoverage, realPublication } from './api-real-publication';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as contracts from '@av/contracts';
@@ -54,21 +54,6 @@ function installedSidecar(pub = publication(primary)) {
   const receipt = sidecar(pub);
   bucket.install(pub); bucket.objects.set(receipt.key, receipt.bytes);
   return receipt;
-}
-
-const isInternal = (request: Request) => new URL(request.url).pathname.startsWith('/__av-storage/');
-class MemoryCache {
-  entries = new Map<string, Response>();
-  internal = new Map<string, Response>();
-  matches = 0;
-  async match(request: Request) {
-    if (!isInternal(request)) this.matches++;
-    return (isInternal(request) ? this.internal : this.entries).get(request.url)?.clone();
-  }
-  async put(request: Request, response: Response) {
-    const stored = new Response(await response.arrayBuffer(), { status: response.status, headers: response.headers });
-    (isInternal(request) ? this.internal : this.entries).set(request.url, stored);
-  }
 }
 
 type Range = { offset: number; length: number };
@@ -293,6 +278,14 @@ describe('read-only worker', () => {
     expect((await response.arrayBuffer()).byteLength).toBe(receipt.bytes.byteLength);
   });
 
+  it('answers an oversized provenance sidecar as publication-invalid without Retry-After', async () => {
+    paddedSidecar(publication(primary), () => contracts.MAX_PROVENANCE_BYTES);
+    const response = await call(provenancePath());
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBeNull();
+    expect(await response.json()).toMatchObject({ title: 'publication-invalid', detail: 'Stored object exceeds its byte budget' });
+  });
+
   it('reports the current deployment marker without storage reads or caching, while supporting local runs', async () => {
     const local = await call('/healthz');
     expect(local.status).toBe(200);
@@ -339,7 +332,7 @@ describe('read-only worker', () => {
       expect(paths[path]!.get).toBeDefined();
     }
     expect(sample.parameters.map(p => p.name)).toEqual(expect.arrayContaining(['lat', 'lon', 'frame', 'layers']));
-    expect(sample.responses['200']!.content?.['application/json']!.schema).toHaveProperty('properties.version.enum', [5]);
+    expect(sample.responses['200']!.content?.['application/json']!.schema).toHaveProperty('properties.version.const', 5);
     expect(paths[webp]!.get.responses['200']!.content?.['image/webp']).toBeDefined();
     expect(sample.responses['429']).toBeDefined();
   });
@@ -348,13 +341,13 @@ describe('read-only worker', () => {
     const latest = await (await call('/v1/models/gfs/latest?expand=manifest')).json();
     expect(latest).toMatchObject({ manifest: { source: { provenanceUrl: url, provenanceSha256: receipt.sha256 } } });
     const manifestPath = `/v1/models/gfs/runs/${primary}`;
-    cache.entries.set(`https://api.example${manifestPath}`, new Response(JSON.stringify(pub.manifest), { headers: { etag: `"manifest-${primary}"` } }));
+    await cache.put(new Request(`https://api.example${manifestPath}`), new Response(JSON.stringify(pub.manifest), { headers: { etag: `"manifest-${primary}"` } }));
     const full = await call(manifestPath, { headers: { 'if-none-match': `"manifest-${primary}"` } });
     expect(full.status).toBe(200);
     expect(await full.json()).toMatchObject({ source: { provenanceUrl: url } });
     const samplePath = `/v1/models/gfs/runs/${primary}/sample?lat=80&lon=0&frame=f003&layers=precip-rate`;
     const oldSampleTag = `"sample-${sha256Hex(`https://api.example${samplePath}`)}"`;
-    cache.entries.set(`https://api.example${samplePath}`, new Response(JSON.stringify({ source: pub.manifest.source }), { headers: { etag: oldSampleTag } }));
+    await cache.put(new Request(`https://api.example${samplePath}`), new Response(JSON.stringify({ source: pub.manifest.source }), { headers: { etag: oldSampleTag } }));
     const sample = await call(samplePath, { headers: { 'if-none-match': oldSampleTag } });
     expect(sample.status).toBe(200);
     expect(await sample.json()).toMatchObject({ source: { provenanceUrl: url } });
@@ -877,7 +870,7 @@ describe('read-only worker', () => {
     expect(event(0)).toMatchObject({ event: 'api-request', method: 'GET', route: '/v1/models/:model/latest', model: 'gfs', status: 503,
       problemCode: 'publication-unavailable', r2Reads: 1 });
     expect(log.mock.calls[0]![0]).not.toContain('R2 backend timeout');
-    expect(errorLog).toHaveBeenCalledExactlyOnceWith('Worker request failed', failure);
+    expect(errorLog).toHaveBeenCalledExactlyOnceWith('Storage read failed', failure);
 
     log.mockClear();
     const metered = (method: string) => request(`/v1/models/gfs/runs/${primary}/sample?lat=0&lon=0&layers=precip-rate`, { method }, { AV_REQUEST_METRICS: 'true' });
@@ -913,6 +906,58 @@ describe('read-only worker', () => {
       expect(event).not.toHaveProperty('problemCode');
       expect(errorLog).not.toHaveBeenCalled();
     } finally { release(null); await Promise.all(pending.splice(0)); }
+  });
+});
+
+describe('errors and validators', () => {
+  const latest = '/v1/models/gfs/latest', sample = () => `/v1/models/gfs/runs/${primary}/sample`;
+  it('answers a storage body failure 503 with Retry-After and an unexpected error 500', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failing = new ReadableStream<Uint8Array>({ pull(controller) { controller.error(new TypeError('stream reset')); } });
+    vi.spyOn(bucket, 'get').mockResolvedValueOnce({ size: 10, body: failing } as never);
+    const reset = await call(latest);
+    expect(reset.status).toBe(503);
+    expect(reset.headers.get('retry-after')).toBe('1');
+    expect(reset.headers.get('access-control-expose-headers')).toContain('Retry-After');
+    expect(await reset.json()).toMatchObject({ title: 'publication-unavailable' });
+    vi.spyOn(contracts, 'computeFreshness').mockImplementationOnce(() => { throw new TypeError('bug'); });
+    const bug = await call(latest);
+    expect(bug.status).toBe(500);
+    expect(bug.headers.get('retry-after')).toBeNull();
+    expect(await bug.json()).toMatchObject({ title: 'internal-error' });
+    expect(errorLog).toHaveBeenCalledWith('Worker request failed', expect.any(TypeError));
+  });
+  it('reads through a failing Cache API', async () => {
+    vi.spyOn(cache, 'match').mockRejectedValue(new Error('cache unavailable'));
+    expect((await call(latest)).status).toBe(200);
+    expect((await call(tile(primary, 0))).status).toBe(503);
+  });
+  it('maps a corrupt archive to publication-invalid and a missing one to publication-incomplete', async () => {
+    expect(await (await call(tile(primary, 0))).json()).toMatchObject({ title: 'publication-incomplete' });
+    const { artifacts } = await (await call(`/v1/models/gfs/runs/${primary}`)).json() as { artifacts: { layer: string; frame: string; tilesKey: string }[] };
+    bucket.objects.set(artifacts.find(item => item.layer === 'usable-lift-agl' && item.frame === 'f003')!.tilesKey, new Uint8Array(16_384).fill(7));
+    const corrupt = await call(tile(primary, 0));
+    expect(corrupt.status).toBe(503);
+    expect(await corrupt.json()).toMatchObject({ title: 'publication-invalid' });
+  });
+  it('sends Retry-After on the limiter 429 and names bad parameters', async () => {
+    limiter.limit.mockResolvedValueOnce({ success: false });
+    const limited = await call(`${sample()}?lat=1&lon=1`);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('retry-after')).toBe('10');
+    const detail = async (path: string) => ((await (await call(path)).json()) as { detail: string }).detail;
+    expect(await detail(`${sample()}?lat=1`)).toBe('Invalid parameter: lon');
+    expect(await detail(`${sample()}?lat=1&lat=2&lon=1`)).toBe('Invalid parameter: lat');
+    expect(await detail(`${sample()}?lat=1&lon=1&foo=1`)).toBe('Unknown query parameter: foo');
+    expect(await detail('/openapi.json?x=1')).toBe('Unknown query parameter: x');
+  });
+  it('revalidates discovery and the OpenAPI document with their ETags', async () => {
+    for (const path of ['/v1/catalog', latest, '/openapi.json']) {
+      const first = await call(path), etag = first.headers.get('etag');
+      expect(etag, path).toMatch(/^"[a-f0-9]{64}"$/);
+      expect((await call(path, { headers: { 'if-none-match': etag! } })).status, path).toBe(304);
+    }
+    expect((await call('/openapi.json')).headers.get('cache-control')).toBe('public, max-age=300');
   });
 });
 

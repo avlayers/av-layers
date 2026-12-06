@@ -1,6 +1,19 @@
 import { LRUCache } from 'lru-cache';
-import { DEFAULT_REQUEST_TIMEOUT_MS, MAX_PROVENANCE_BYTES, ResourceLimitError } from '@av/contracts';
+import pMap from 'p-map';
+import { DEFAULT_REQUEST_TIMEOUT_MS, MAX_PROVENANCE_BYTES, ResourceLimitError, sha256Hex } from '@av/contracts';
+import { fail, Problem } from './problem';
 export { parseBoundedJson, ResourceLimitError } from '@av/contracts';
+
+/** R2 or a stored body failed in transit: 503 `publication-unavailable`, which clients retry. */
+export class StorageUnavailableError extends Error {}
+/** A stored object or body larger than its byte budget: the publication is at fault. */
+export class ObjectSizeError extends ResourceLimitError {}
+
+/** `error` unless it is an abort reason, a Problem or a budget error, which pass through: then a `StorageUnavailableError`. */
+export function storageFailure(error: unknown, signal?: AbortSignal): unknown {
+  if ((signal?.aborted && error === signal.reason) || error instanceof ResourceLimitError || error instanceof StorageUnavailableError || error instanceof Problem) return error;
+  return new StorageUnavailableError('Storage read failed', { cause: error });
+}
 
 const wallClock = { now: () => Date.now() };
 
@@ -68,11 +81,11 @@ export function getR2Object(bucket: R2Bucket, key: string, ctx?: WaitContext, op
 export function getR2Object(bucket: R2Bucket, key: string, ctx: WaitContext | undefined, options: R2GetOptions): Promise<R2Object | R2ObjectBody | null>;
 export async function getR2Object(bucket: R2Bucket, key: string, ctx?: WaitContext, options?: R2GetOptions): Promise<R2Object | R2ObjectBody | null> {
   const metrics = ctx?.metrics;
-  if (!metrics) return bucket.get(key, options);
-  const stopWait = startR2Wait(metrics);
-  metrics.r2Reads++;
+  const stopWait = metrics && startR2Wait(metrics);
+  if (metrics) metrics.r2Reads++;
   try { return await bucket.get(key, options); }
-  finally { stopWait(); }
+  catch (error) { throw storageFailure(error); }
+  finally { stopWait?.(); }
 }
 
 export function waitFor<T>(promise: Promise<T>, signal?: AbortSignal, discard?: (value: T) => void): Promise<T> {
@@ -240,11 +253,11 @@ export async function readBoundedStream(stream: ReadableStream<Uint8Array>, limi
       if (++chunks > 65_536) { const error = new ResourceLimitError('Stream fragmentation exceeds budget'); cancel(error); throw error; }
       if (ctx?.metrics) ctx.metrics.r2Bytes += next.value.byteLength;
       if (length + next.value.byteLength > limit) {
-        const error = new ResourceLimitError('Response exceeds byte budget'); cancel(error); throw error;
+        const error = new ObjectSizeError('Response exceeds byte budget'); cancel(error); throw error;
       }
       bytes.set(next.value, length); length += next.value.byteLength;
     }
-    if (options.exactLength && length !== limit) throw new RangeError('Response length differs from object size');
+    if (options.exactLength && length !== limit) throw new StorageUnavailableError('Body ended before the object size');
     return length === limit ? bytes : bytes.slice(0, length);
   } finally { clearTimeout(timer); if (abort) options.signal?.removeEventListener('abort', abort); release(); reader?.releaseLock(); }
 }
@@ -253,12 +266,72 @@ export async function readObjectBytes(object: R2ObjectBody, limit: number, range
   if (signal?.aborted) { void object.body.cancel(signal.reason).catch(() => {}); throw signal.reason; }
   if (!Number.isSafeInteger(limit) || limit < 0 || (!range && (!Number.isSafeInteger(object.size) || object.size < 0 || object.size > limit))) {
     void object.body.cancel().catch(() => {});
-    throw new ResourceLimitError('Object exceeds byte budget');
+    throw new ObjectSizeError('Object exceeds byte budget');
   }
   const metrics = ctx?.metrics;
   const stopWait = metrics && startR2Wait(metrics);
   try { return await readBoundedStream(object.body, range ? limit : object.size, ctx, { signal, reserved, exactLength: !range }); }
+  catch (error) { throw storageFailure(error, signal); }
   finally { stopWait?.(); }
+}
+
+/**
+ * `length` bytes at `offset` of `key`, whose stored size and `customMetadata.sha256` must be `stored`'s: `missing()` when
+ * absent, 503 `publication-invalid` when they differ.
+ */
+export async function readVerifiedRange(bucket: R2Bucket, key: string, stored: { bytes: number; sha256: string }, offset: number, length: number,
+  ctx: WaitContext, signal: AbortSignal, missing: () => never): Promise<Uint8Array> {
+  const object = await getR2Object(bucket, key, ctx, { range: { offset, length } });
+  if (!object || !('body' in object)) return missing();
+  if (object.size !== stored.bytes || object.customMetadata?.sha256 !== stored.sha256 || !object.range
+    || !('offset' in object.range) || object.range.offset !== offset || !('length' in object.range) || object.range.length !== length) {
+    void object.body.cancel().catch(() => {});
+    return fail(503, 'publication-invalid', 'Stored range differs from its publication');
+  }
+  const bytes = await readObjectBytes(object, length, true, ctx, signal);
+  if (bytes.length !== length) throw new StorageUnavailableError('Body ended before the range length');
+  return bytes;
+}
+
+interface VerifiedObjectRead {
+  missing(): never;
+  invalid(): never;
+  /** Bytes already reserved by the caller. */
+  reserved?: boolean;
+  /** Reserve this many times the object's size while it is read and `check`ed. */
+  hold?: number;
+  check?(bytes: Uint8Array): void;
+}
+/** The whole object at `key`, checked against the SHA-256 and size (when given) its parent names. */
+export async function readVerifiedObject(bucket: R2Bucket, key: string, expected: { sha256: string; bytes?: number }, limit: number,
+  ctx: WaitContext | undefined, signal: AbortSignal, read: VerifiedObjectRead): Promise<Uint8Array> {
+  const object = await getR2Object(bucket, key, ctx);
+  if (!object) return read.missing();
+  let release = () => {};
+  if (read.hold) {
+    if (!Number.isSafeInteger(object.size) || object.size < 1 || object.size > limit) {
+      void object.body.cancel().catch(() => {});
+      throw new ObjectSizeError('Object exceeds byte budget');
+    }
+    try { release = reserveAllocation(read.hold * object.size); }
+    catch (error) { void object.body.cancel().catch(() => {}); throw error; }
+  }
+  try {
+    const bytes = await readObjectBytes(object, limit, false, ctx, signal, read.reserved || read.hold !== undefined);
+    if ((expected.bytes !== undefined && bytes.length !== expected.bytes) || await sha256Hex(bytes) !== expected.sha256) return read.invalid();
+    signal.throwIfAborted();
+    read.check?.(bytes);
+    return bytes;
+  } finally { release(); }
+}
+
+/**
+ * `map` over `items`, at most `concurrency` at once, in order. The first failure rejects and aborts the signal the
+ * other mappers read with.
+ */
+export function mapBounded<T, R>(items: readonly T[], concurrency: number, signal: AbortSignal, map: (item: T, signal: AbortSignal, index: number) => Promise<R>): Promise<R[]> {
+  const failed = new AbortController(), reads = AbortSignal.any([signal, failed.signal]);
+  return pMap(items, (item, index) => map(item, reads, index).catch((error: unknown) => { failed.abort(error); throw error; }), { concurrency, signal });
 }
 
 export function estimateJsonBytes(value: unknown): number {

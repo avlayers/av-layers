@@ -3,11 +3,10 @@ import { dirname, join } from 'node:path';
 import { MAX_MANIFEST_BYTES, MAX_PROVENANCE_BYTES } from '@av/contracts';
 import { MAX_V5_SHARD_BYTES } from '../apps/batch/src/capacity.js';
 import { runConcurrent } from '../apps/batch/src/concurrent.js';
-import { putImmutableReceipt } from '../apps/batch/src/immutable-upload.js';
-import { localPath, readLocalFile } from '../apps/batch/src/local-file.js';
+import { writeImmutable } from '../apps/batch/src/immutable-upload.js';
+import { localPath, readLocalFile, sha256 } from '../apps/batch/src/local-file.js';
 import { parseForecastShardReceipt, type BuildPlan } from '../apps/batch/src/parallel.js';
 import type { ObjectStorage } from '../apps/batch/src/storage.js';
-import { sha256 } from '../apps/batch/src/local-file.js';
 
 type ControlPlan = Pick<BuildPlan, 'model' | 'buildId' | 'createdAt' | 'deadlineAt' | 'groups'>;
 
@@ -38,7 +37,7 @@ async function readControlObject(store: ObjectStorage, key: string, maximum: num
 
 export async function uploadForecastControlPlan(store: ObjectStorage, root: string, plan: ControlPlan): Promise<void> {
   const signal = forecastPlanSignal(plan);
-  await putImmutableReceipt(store, `${prefix(plan)}/plan.json`, await readLocalFile(join(root, 'plan.json'), MAX_MANIFEST_BYTES), 'application/json', signal);
+  await writeImmutable(store, `${prefix(plan)}/plan.json`, await readLocalFile(join(root, 'plan.json'), MAX_MANIFEST_BYTES), { contentType: 'application/json', signal, requireDigestMetadata: true });
 }
 
 async function restoreShardPayload(store: ObjectStorage, root: string, plan: BuildPlan, shard: number, bytes: Uint8Array, signal: AbortSignal): Promise<void> {
@@ -84,7 +83,7 @@ export async function completeForecastControlShard(store: ObjectStorage, plan: B
     return;
   }
   const file = await build();
-  await putImmutableReceipt(store, key, await readLocalFile(file, MAX_PROVENANCE_BYTES), 'application/json', signal);
+  await writeImmutable(store, key, await readLocalFile(file, MAX_PROVENANCE_BYTES), { contentType: 'application/json', signal, requireDigestMetadata: true });
 }
 
 export async function downloadForecastControlReceipts(store: ObjectStorage, root: string, plan: ControlPlan, signal: AbortSignal): Promise<void> {

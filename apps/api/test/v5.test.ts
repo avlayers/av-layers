@@ -384,7 +384,7 @@ describe('API v5 corruption and lifecycle', () => {
     });
     const response = await fixture.sample(commonPoint.lat, commonPoint.lon, '&frame=h003&layers=precip-rate');
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ title: 'publication-incomplete' });
+    expect(await response.json()).toMatchObject({ title: 'publication-invalid' });
   });
 
   it('rejects missing and corrupt sparse coverage', async () => {
@@ -409,7 +409,7 @@ describe('API v5 corruption and lifecycle', () => {
     sha.shardSha.set(shardKey(sha), 'f'.repeat(64));
     const shaResponse = await precip(sha);
     expect(shaResponse.status).toBe(503);
-    expect(await shaResponse.json()).toMatchObject({ title: 'publication-incomplete' });
+    expect(await shaResponse.json()).toMatchObject({ title: 'publication-invalid' });
     const range = createV5Fixture();
     wrapGet(range.get, (object, key) => key === shardKey(range) && object?.range
       ? { ...object, range: { offset: object.range.offset + 1, length: object.range.length } } : object);

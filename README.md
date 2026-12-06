@@ -30,9 +30,10 @@ The [terrain example](docs/development.md#terrain-refinement) uses
 
 Complete [setup](docs/development.md#setup) in each new worktree.
 Run `pnpm test` while working. `pnpm test:integration` exercises local workerd,
-PMTiles and the slowest build scenarios; CI runs the two suites as parallel
-jobs. Run `pnpm verify` for lint, types, unused code (`knip`), both suites and
-app builds.
+PMTiles and the slowest build scenarios (`*.integration.test.ts`). Run
+`pnpm verify` for lint, workflow lint (pinned `actionlint`), types, unused code
+(`knip`), both suites and app builds. CI runs verify, integration and the
+browser smokes as parallel jobs.
 
 For a structural change, compare against a checkout of `main`:
 `pnpm api-golden --baseline ../main` checks every API route and

@@ -5,9 +5,10 @@ import { parseArgs } from 'node:util';
 import * as contracts from '@av/contracts';
 import { DEFAULT_MODEL, FORECAST_PARALLELISM, getProduct, MODEL_IDS, PRODUCTS } from '@av/contracts/models';
 import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
-import { CLI_COMMANDS, CLI_OPTIONS } from '../apps/batch/src/commands.js';
+import { cliUsage } from '../apps/batch/src/commands.js';
 import { TERRAIN_COMMANDS } from '../apps/batch/src/terrain/cli.js';
 import { TERRAIN_READ_LIMITS } from '../apps/batch/src/terrain/reader.js';
+import { openApiDocument } from '../apps/api/src/openapi.js';
 import { MAX_RASTER_SHARED_INPUT_BYTES, MAX_RASTER_WORKERS, RASTER_WORKER_NATIVE_RESERVE_MB, RASTER_WORKER_RESERVE_BYTES, RASTER_WORKER_RESOURCE_LIMITS } from '../apps/batch/src/raster-pool.js';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
@@ -19,24 +20,9 @@ function stable(value: unknown): unknown {
   return value && typeof value === 'object' ? Object.fromEntries(entries(value).map(([key, child]) => [key, stable(child)])) : value;
 }
 
-async function openApiDocument(): Promise<{ openapi: string; paths: Record<string, Record<string, unknown>> }> {
-  // Runtime URL import deliberately keeps Worker-only R2 types out of the Node
-  // TypeScript program. This is the actual route, with no storage or network.
-  const { default: worker } = await import(new URL('../apps/api/src/index.ts', import.meta.url).href) as {
-    default: { fetch(request: Request, env: object, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> }
-  };
-  const pending: Promise<unknown>[] = [];
-  const response = await worker.fetch(new Request('https://reference.invalid/openapi.json'), {}, { waitUntil: promise => { pending.push(promise); } });
-  if (!response.ok) throw new Error(`OpenAPI reference route failed: ${response.status}`);
-  const document = await response.json() as { openapi: string; paths: Record<string, Record<string, unknown>> };
-  await Promise.all(pending);
-  if (document.openapi !== '3.1.0' || !document.paths || typeof document.paths !== 'object') throw new Error('Invalid generated OpenAPI document');
-  return document;
-}
-
 /** Generated from the production registry. */
 export async function referenceArtifacts(): Promise<Record<string, string>> {
-  const api = await openApiDocument();
+  const api = stable(openApiDocument()) as ReturnType<typeof openApiDocument>;
   const lines = [
     '# Generated reference', '',
     'Generated from the source files linked below. After editing them, run:', '',
@@ -46,9 +32,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
     'Invoke `pnpm exec node --import tsx apps/batch/src/cli.ts COMMAND` with the options below. See [development](development.md) for local usage and [operations](operations.md) for GitHub workflows.', '',
     'Source: [command definitions](../apps/batch/src/commands.ts), consumed by [CLI](../apps/batch/src/cli.ts).', ''
   ];
-  for (const [command, options] of entries(CLI_COMMANDS)) {
-    lines.push(`- ${code(command)}: ${options.map((option: keyof typeof CLI_OPTIONS) => code(`--${option}${CLI_OPTIONS[option].type === 'string' ? ' <string>' : ''}`)).join(', ')}.`);
-  }
+  for (const [command, options] of cliUsage()) lines.push(`- ${code(command)}: ${options.map(code).join(', ')}.`);
   lines.push('', '## Terrain CLI', '', 'Run `pnpm terrain COMMAND`. `--out` is required. See the [terrain guide](../apps/batch/src/terrain/README.md).', '', 'Source: [terrain commands](../apps/batch/src/terrain/cli.ts).', '');
   for (const [command, options] of Object.entries(TERRAIN_COMMANDS)) lines.push(`- ${code(command)}: ${options.map(option => code(`--${option} <string>`)).join(', ')}.`);
   lines.push('', 'Terrain reader limits ([source](../apps/batch/src/terrain/reader.ts)):', '');
@@ -126,14 +110,15 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
     `- ${code('RASTER_WORKER_NATIVE_RESERVE_MB')}: ${RASTER_WORKER_NATIVE_RESERVE_MB}.`,
     `- ${code('RASTER_WORKER_RESERVE_BYTES')}: ${RASTER_WORKER_RESERVE_BYTES}; memory reserved per worker derived from the V8 heap/stack ceiling plus native allowance.`, '',
     '## API reference', '',
-    'The checked-in [OpenAPI document](reference/openapi.json) is generated from the Worker’s `GET /openapi.json` route and served interactively at `/docs`.', '');
+    'The checked-in [OpenAPI document](reference/openapi.json) is generated from the [route table](../apps/api/src/routes.ts); the Worker serves it at `/openapi.json` and interactively at `/docs`.', '');
   for (const [path, operations] of entries(api.paths)) for (const method of Object.keys(operations).sort()) {
     if (['get', 'head', 'post', 'put', 'patch', 'delete', 'options'].includes(method)) lines.push(`- ${code(`${method.toUpperCase()} ${path}`)}.`);
   }
   const modelOptions = PRODUCTS.map(({ modelId, label, nominalDxMeters, bounds }) => ({ modelId, label, nominalDxMeters, bounds }));
   return {
     'docs/reference.md': `${lines.join('\n')}\n`,
-    'docs/reference/openapi.json': `${JSON.stringify(stable(api), null, 2)}\n`,
+    'docs/reference/openapi.json': `${JSON.stringify(api, null, 2)}\n`,
+    'apps/api/src/openapi-document.json': `${JSON.stringify(api)}\n`,
     'packages/contracts/src/model-options.ts': `// Generated by ${regenerate}.\nexport const DEFAULT_MODEL = ${JSON.stringify(DEFAULT_MODEL)};\nexport const MODEL_OPTIONS = ${JSON.stringify(modelOptions, null, 2)} as const;\n`
   };
 }

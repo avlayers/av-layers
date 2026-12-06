@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import { WIND_CHUNK_LIMIT, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES } from './wind-data.ts';
 
 /**

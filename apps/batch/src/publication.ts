@@ -4,13 +4,12 @@ import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSc
 import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT } from '@av/contracts/wind-data';
 import type { ObjectStorage } from './storage.js';
 import { assertTerrainManifestBinding, assertValidatedBuild, packedGroupLayout, packedGroups, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
-import { localPath, sha256 } from './local-file.js';
+import { localPath, sha256, readLocalFile } from './local-file.js';
 import { BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS } from './capacity.js';
 import { loadCoverage, readSparseCoverage } from './coverage.js';
 import { PREPARED_DESCRIPTOR_MAX_BYTES, PREPARED_TERRAIN_CELL_BYTES, validateSparsePreparedTerrain } from './terrain/sparse.js';
 import { assertAuthority, type PublicationAuthority } from './authority.js';
-import { hashRemoteObject, putImmutable, putImmutableReceipt, uploadBounded, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
-import { readLocalFile } from './local-file.js';
+import { hashRemoteObject, uploadBounded, writeImmutable, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
 import { readLocalProvenance } from './frame-provenance.js';
 import { forecastObjects, provenanceObjects } from './publication-objects.js';
 import { localWindData, parseWindRoot, windFrameObjects } from './wind-data.js';
@@ -135,22 +134,24 @@ export async function publish(store: ObjectStorage, root: string, raw: unknown, 
   await uploadBounded(sized, MAX_UPLOAD_RESERVED_BYTES, async file => {
     check();
     const bytes = await readLocalFile(localPath(root, file.key), MAX_UPLOAD_ARTIFACT_BYTES, file.size);
-    if (sha256(bytes) !== file.sha256) throw new Error(`Local hash mismatch: ${file.key}`);
-    check(); await putImmutable(store, file.key, bytes, file.contentType, options.signal, file.contentType === 'application/octet-stream');
+    check(); await writeImmutable(store, file.key, bytes, { contentType: file.contentType, signal: options.signal, expectedSha256: file.sha256, requireDigestMetadata: file.contentType === 'application/octet-stream' });
   });
-  if (numeric) await uploadBounded(numeric.objects.map(file => ({ ...file, size: file.bytes })), MAX_UPLOAD_RESERVED_BYTES, async file => {
-    check();
-    const bytes = await readLocalFile(localPath(root, file.key), MAX_UPLOAD_ARTIFACT_BYTES, file.size);
-    if (sha256(bytes) !== file.sha256) throw new Error(`Local wind hash mismatch: ${file.key}`);
-    numericReceipts.push(await putImmutableReceipt(store, file.key, bytes, file.contentType, options.signal, file.sha256));
-  }, 1);
+  if (numeric) {
+    const uploaded = new Array<ObjectReceipt>(numeric.objects.length);
+    await uploadBounded(numeric.objects.map((file, index) => ({ ...file, index, size: file.bytes })), MAX_UPLOAD_RESERVED_BYTES, async file => {
+      check();
+      const bytes = await readLocalFile(localPath(root, file.key), MAX_UPLOAD_ARTIFACT_BYTES, file.size);
+      uploaded[file.index] = await writeImmutable(store, file.key, bytes, { contentType: file.contentType, signal: options.signal, expectedSha256: file.sha256, requireDigestMetadata: true });
+    });
+    numericReceipts.push(...uploaded);
+  }
   if (existing?.mapData) await verifyRemoteWind(store, manifest, existing.mapData, options.signal, numericReceipts);
   if (numeric && !existing) await verifyRemoteWind(store, manifest, numeric.reference, options.signal, numericReceipts);
   const provenanceBytes = localProvenance.bytes;
-  check(); await putImmutable(store, provenance.key, provenanceBytes, 'application/json', options.signal);
+  check(); await writeImmutable(store, provenance.key, provenanceBytes, { contentType: 'application/json', signal: options.signal });
   const uploadedProvenance = await store.get(provenance.key, undefined, MAX_PROVENANCE_BYTES, options.signal);
   if (!uploadedProvenance || !Buffer.from(uploadedProvenance.bytes).equals(provenanceBytes)) throw new Error('Provenance readback mismatch');
-  check(); await putImmutable(store, key, content, 'application/json', options.signal);
+  check(); await writeImmutable(store, key, content, { contentType: 'application/json', signal: options.signal });
   const uploadedManifest = await store.get(key, undefined, MAX_MANIFEST_BYTES, options.signal);
   if (!uploadedManifest || !Buffer.from(uploadedManifest.bytes).equals(content)) throw new Error('Manifest readback mismatch');
   if (options.timings) options.timings.r2UploadWallMs = Date.now() - uploadStarted;
@@ -186,10 +187,9 @@ async function publishV5Dependencies(store: ObjectStorage, root: string, manifes
     for (const name of ['sparse', 'tiles'] as const) {
       const file = coverage.descriptor.files[name], key = `${coveragePrefix(surface.coverage.hash)}/${name}.bin`;
       const bytes = await readLocalFile(localPath(root, key), name === 'sparse' ? MAX_SPARSE_COVERAGE_BYTES : MAX_COVERAGE_BITSET_BYTES, file.bytes);
-      if (sha256(bytes) !== file.sha256) throw new Error(`Coverage ${name} hash mismatch`);
-      check(); await putImmutable(store, key, bytes, 'application/octet-stream', signal);
+      check(); await writeImmutable(store, key, bytes, { contentType: 'application/octet-stream', signal, expectedSha256: file.sha256 });
     }
-    check(); await putImmutable(store, surface.coverage.maskKey, coverage.bytes, 'application/json', signal);
+    check(); await writeImmutable(store, surface.coverage.maskKey, coverage.bytes, { contentType: 'application/json', signal });
     if (surface.terrain) {
       const terrain = surface.terrain, { size } = await stat(localPath(root, terrain.key));
       const ref = { key: terrain.key, sha256: terrain.sha256, bytes: size, arrayBytes: coverage.mask.coverage.offsets[coverage.mask.coverage.blockIds.length] * PREPARED_TERRAIN_CELL_BYTES };
@@ -197,8 +197,7 @@ async function publishV5Dependencies(store: ObjectStorage, root: string, manifes
       assertTerrainManifestBinding(manifest, terrain, verified.descriptor, ref.arrayBytes, product);
       for (const asset of [...verified.descriptor.files.elevationM, ...verified.descriptor.files.valid, ref]) {
         const bytes = await readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes);
-        if (sha256(bytes) !== asset.sha256) throw new Error(`Terrain hash mismatch: ${asset.key}`);
-        check(); await putImmutable(store, asset.key, bytes, asset.key === terrain.key ? 'application/json' : 'application/octet-stream', signal);
+        check(); await writeImmutable(store, asset.key, bytes, { contentType: asset.key === terrain.key ? 'application/json' : 'application/octet-stream', signal, expectedSha256: asset.sha256 });
       }
     }
   }

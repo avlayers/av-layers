@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import { validGridCellCount, validLambertProjection, MAX_GRID_DIMENSION } from './geometry.js';
 
 const finite = z.number().finite();

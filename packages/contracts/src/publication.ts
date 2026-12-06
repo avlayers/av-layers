@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import { LAYER_IDS, layerSurface, renderedLayers, type LayerId } from './layers.js';
 import { layerDescriptorSchema, layerIdSchema, paletteSchema, sampleStatusSchema } from './layer-schemas.js';
 import { methodDescriptorSchema, methodIdSchema } from './method-schemas.js';
@@ -118,7 +118,7 @@ const surfaceV5Schema = z.strictObject({
 export type ForecastSurfaceV5 = z.infer<typeof surfaceV5Schema>;
 /** Zoom levels a build with numeric map-data drops from its raster lift fallback; each level dropped removes about three quarters of the tiles. */
 export const RASTER_FALLBACK_ZOOM_DROP = 2;
-/** The `/healthz` capability of an API that bounds raster tiles by artifact `maxZoom`; publishers wait for it before writing coarse builds. */
+/** The `/healthz` capability of an API that bounds raster tiles by artifact `maxZoom`; planners read it to choose a coarse raster, and deploy ships only current main, which serves it. */
 export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
 /**
  * The `/healthz` capability of an API that reads the stored formats this code writes. A forecast publishes when the deployed API
@@ -126,6 +126,12 @@ export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
  * (`manifest-format-2`) when a stored-format change would make an older API misread a build; publication-format.test.ts says when.
  */
 export const MANIFEST_FORMAT_CAPABILITY = 'manifest-format-1';
+/** `/healthz`. Publishers parse it loosely: builds on either side of a deploy read the other revision's API. */
+export const healthSchema = z.object({
+  ok: z.boolean(), deploymentId: z.string().optional(), capabilities: z.array(z.string()).optional(),
+  readers: z.record(z.string(), z.string()).optional()
+});
+export type Health = z.infer<typeof healthSchema>;
 /** The raster zoom a build renders: its full coverage zoom, or a coarse fallback when numeric map-data draws the detail. */
 export function rasterZoomFor(maxZoom: number, numericMapData: boolean): number {
   return numericMapData ? Math.max(0, maxZoom - RASTER_FALLBACK_ZOOM_DROP) : maxZoom;

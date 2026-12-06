@@ -50,7 +50,9 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
     const refinementMethod = terrainColumnMethodForProduct(product);
     // A coarse raster pyramid is only publishable beside the numeric map-data that draws the detail.
     if (!options.mapData && result.artifacts.some(artifact => artifact.maxZoom !== undefined)) throw new Error('Coarse raster tiles require numeric map-data');
-    const surfaces = await Promise.all(result.surfaces.map(async surface => {
+    // In sequence: each compaction admits itself against the same free disk and memory.
+    const surfaces = [];
+    for (const surface of result.surfaces) {
       const surfaceFrames = surface.kind === 'fine' ? mapFrames : result.frames.length;
       const layout = surface.layout, channelCount = surfaceFrames * surface.layers.length;
       const baseSamples = { blockSize: SAMPLE_BLOCK_SIZE, channelOrder: 'frame-then-layer' as const,
@@ -63,7 +65,7 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
             firstBlock: shard.firstBlock, blockCount: shard.blockCount, storedCells: shard.storedCells,
             bytes: shard.bytes, key: shard.key, sha256: shard.sha256 })));
       const samples = { ...baseSamples, format: 'frame-group-block-shards-v1' as const, shards: groups };
-      return { id: surface.kind, kind: surface.kind, grid: surface.grid, gridHash: surface.gridHash,
+      surfaces.push({ id: surface.kind, kind: surface.kind, grid: surface.grid, gridHash: surface.gridHash,
         coverage: { ...surface.coverage }, layers: [...surface.layers], samples,
         ...(surface.profiles ? { profiles: { format: PROFILE_PACK_FORMAT, blockSize: SAMPLE_BLOCK_SIZE,
           levelCount: surface.profiles.levelCount, recordBytes: surface.profiles.recordBytes, coverageHash: surface.coverage.hash,
@@ -71,8 +73,8 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
           groups: options.profileGroups ?? [{ firstFrame: 0, frameCount: result.frames.length, shards: surface.profiles.shards }] } } : {}),
         ...(surface.terrain ? { terrain: { dataId: surface.terrain.dataId, key: surface.terrain.ref.key, sha256: surface.terrain.ref.sha256,
           verticalDatum: surface.terrain.verticalDatum, surface: surface.terrain.surface, gridHash: surface.gridHash,
-          coverageHash: surface.coverage.hash, layoutVersion: 1 as const } } : {}) };
-    }));
+          coverageHash: surface.coverage.hash, layoutVersion: 1 as const } } : {}) });
+    }
     const base = {
       version: 5 as const, descriptors, recipe: options.identity.recipe, model: product.modelId, buildId, cycle: result.cycle, createdAt,
       expiresAt: new Date(started + RETENTION_DAYS * 86400000).toISOString(),

@@ -53,9 +53,7 @@ export async function monitor(baseUrl: string, model = DEFAULT_MODEL, signal?: A
 
 const MODEL_TIMEOUT_MS = 5 * 60_000;
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const baseUrl = process.env.API_BASE_URL;
-  if (!baseUrl) throw new Error('API_BASE_URL is required');
+async function main(baseUrl: string): Promise<void> {
   // `all` checks every model enrolled for TARGET_ENV; a named model is checked even when unenrolled.
   const models = selectWorkflowModels({ selection: process.env.MODEL ?? DEFAULT_MODEL, kind: 'health', environment: monitoringEnvironment() });
   await mkdir('output/health', { recursive: true });
@@ -66,5 +64,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(JSON.stringify(result));
     if (!result.healthy) process.exitCode = 1;
   }
-  process.exit();
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const baseUrl = process.env.API_BASE_URL;
+  if (!baseUrl) { console.error('API_BASE_URL is required'); process.exitCode = 2; }
+  // #232 found a handle that kept the process alive after the last model; none is named yet, so exit once the reports are written.
+  else await main(baseUrl).then(() => process.exit(), error => { console.error(error); process.exit(1); });
 }

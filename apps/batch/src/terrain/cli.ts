@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { getProduct } from '@av/contracts/models';
 import { modelIdSchema, type GeographicBounds } from '@av/contracts';
-import { putImmutable } from '../immutable-upload.js';
+import { writeImmutable } from '../immutable-upload.js';
 import { readLocalFile } from '../local-file.js';
 import { r2Storage } from '../storage.js';
 import { loadWranglerConfig } from '../../../../scripts/operations.js';
@@ -58,7 +58,7 @@ export async function runTerrain(args = process.argv.slice(2)): Promise<void> {
   try {
     if (command === 'inventory') {
       const { inventory, bytes } = await fetchSourceInventory({ signal });
-      await putImmutable(store, `terrain/inventories/${inventory.sha256}.txt`, bytes, 'text/plain', signal);
+      await writeImmutable(store, `terrain/inventories/${inventory.sha256}.txt`, bytes, { contentType: 'text/plain', signal });
       await writeJson(values.out, inventory);
       console.log(JSON.stringify({ source: inventory.source.id, tiles: inventory.tiles.length, inventorySha256: inventory.sha256 }));
       return;
@@ -106,7 +106,7 @@ export async function runTerrain(args = process.argv.slice(2)): Promise<void> {
       const result = { dataId: catalog.dataId, bounds: numbers, windows, metrics: reader.stats() };
       await writeJson(values.out, result);
       console.log(JSON.stringify(result));
-    } finally { await reader.close(); }
+    } finally { reader.close(); }
   } finally { process.off('SIGINT', stop); process.off('SIGTERM', stop); }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

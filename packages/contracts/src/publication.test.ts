@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
-import { encodeBoundedJson, MAX_MANIFEST_BYTES, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_PACK_FORMAT, methodDescriptorSchema, parseBoundedJson, TERRAIN_COLUMN_METHOD } from './index.js';
-import { assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sampleResponseV5Schema, validateArtifactRecordsV5, RASTER_FALLBACK_ZOOM_DROP, rasterZoomFor, layerRasterMaxZoom, type ManifestV5 } from './index.js';
-import { z } from 'zod';
+import { encodeBoundedJson, MAX_MANIFEST_BYTES, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_PACK_FORMAT, methodDescriptorSchema, parseBoundedJson, TERRAIN_COLUMN_METHOD,
+  assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sampleResponseV5Schema, validateArtifactRecordsV5, validateSampleFlags, RASTER_FALLBACK_ZOOM_DROP, rasterZoomFor, layerRasterMaxZoom, type ManifestV5 } from './index.js';
+import * as z from 'zod';
 
 it('requires advertised precipitation support when API and rollback verify a frame receipt', () => {
   const manifest = fixtureManifestV5(), frame = manifest.frames[0]!;
@@ -289,4 +289,26 @@ it('binds native profile groups to the scalar coverage block geometry and codec 
     expect(manifestV5Schema.safeParse(changed).success).toBe(false);
   }
   expect(() => assertProfileLayoutBindingV5(manifest.surfaces[1], binding)).toThrow('identity mismatch');
+});
+
+it('rejects missing, duplicate and noncanonical artifact records', () => {
+  const missing = fixtureManifestV5();
+  missing.artifacts.pop();
+  expect(() => validateArtifactRecordsV5(missing)).toThrow(/artifact count/);
+  const duplicate = fixtureManifestV5();
+  duplicate.artifacts[1] = structuredClone(duplicate.artifacts[0]!);
+  expect(() => validateArtifactRecordsV5(duplicate)).toThrow(/Invalid artifact record/);
+  const wrongPath = fixtureManifestV5();
+  wrongPath.artifacts[0]!.tilesKey = `builds/${wrongPath.model}/other/usable-lift-msl/f003.pmtiles`;
+  expect(() => validateArtifactRecordsV5(wrongPath)).toThrow(/Invalid artifact record/);
+});
+
+it('rejects invalid packed values and layer-incompatible support flags', () => {
+  const flags = Uint8Array.from([0, 0, 0, 0, 4, 0, 0, 0, 0, 16]);
+  expect(() => validateSampleFlags(flags, 10)).not.toThrow();
+  expect(() => validateSampleFlags(flags, 10, 'precip-rate')).toThrow(/precip-rate lift flags/);
+  expect(() => validateSampleFlags(Uint8Array.from([0, 0, 192, 127, 0]), 5)).toThrow(/non-finite sample value/);
+  expect(() => validateSampleFlags(Uint8Array.from([0, 0, 0, 0, 32]), 5)).not.toThrow();
+  expect(() => validateSampleFlags(Uint8Array.from([0, 0, 0, 0, 32]), 5, 'precip-rate')).toThrow(/lift flags/);
+  expect(() => validateSampleFlags(new Uint8Array(5), 10)).toThrow(/length/);
 });

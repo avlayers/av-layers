@@ -35,6 +35,11 @@ Provision the same lock and lifecycle rules for production. Prepare checks the e
 bucket lock through the Cloudflare API before issuing credentials; it never
 changes the rule. Keep the rule enabled throughout each build and its retention.
 
+`pnpm operations --help` lists each workflow operation and the variables it
+reads, owned by [workflow-env.ts](../scripts/workflow-env.ts). An operation
+lists every missing or invalid variable by name, one line each, and exits 2.
+Deploy, maintenance and a resumed forecast also need `GH_TOKEN` for `gh`.
+
 For a new environment, [deploy the API and Pages](#deploy-the-api-and-clients)
 first, then run the Forecast workflow: publication waits for the deployed API's
 reader for the model.
@@ -51,7 +56,8 @@ gh workflow run forecast.yml --ref main -f environment=staging -f model=all
 products). An explicit model ID selects one model.
 [models.json](../packages/contracts/config/models.json) owns forecast
 windows, rendered zoom and parallelism. Tune that entry, then run
-`pnpm docs:generate`, `pnpm verify` and `pnpm capacity --model MODEL`.
+`pnpm docs:generate`, `pnpm verify` and `pnpm capacity --model MODEL`
+(exit 1 over budget, 2 on a bad flag or model; `--help` lists options).
 Production builds have no GitHub cron: GitHub started scheduled runs hours late,
 so [av-clock](https://github.com/avlayers/av-clock) dispatches each model with
 `model` and `cycle` once every object that cycle's build reads is published.
@@ -108,7 +114,8 @@ provenance but before completing its receipt can be rerun too: when the
 reacquired upstream objects match, it adopts the stored provenance, whose only
 difference is the capture time. Changed upstream objects still need a new build.
 A build runs under the revision it started from when main advances. Before the
-pointer moves, publication requires the deployed API's `/healthz` to list
+pointer moves, publication reads the deployed API's `/healthz` (12 attempts, 5 s
+apart) and requires it to list
 `MANIFEST_FORMAT_CAPABILITY` and the build's reader digest (see
 [publication.ts](../packages/contracts/src/publication.ts) and
 [reader-digest.ts](../packages/contracts/src/reader-digest.ts)); otherwise deploy
@@ -334,7 +341,9 @@ cycle age and remaining horizon. Exhausted valid times, expiry, and serving
 failures stay independent of those thresholds. The report records response cache
 state, storage reads, Worker timings, and client JSON duration and retries. In
 Actions, correlate `forecast-stage`,
-`forecast-published`, and `forecast-failure` by model, build, run and attempt.
+`forecast-published`, and `forecast-failure` by model, build, run and attempt. A shard's
+`forecast-stage` line splits its wall time in `phasesMs`: `acquireMs`,
+`deriveMs`, `packMs`, `renderMs` and `uploadMs`.
 
 Use the report and artifacts to choose a recovery action.
 

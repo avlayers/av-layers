@@ -1,5 +1,5 @@
 /** Build-pinned batch samples and nearest-native-cell atmospheric profiles. */
-import z from 'zod';
+import * as z from 'zod';
 import type { SoaringViews } from '@av/soaring';
 import { MAX_PROFILE_LEVELS, MAX_SAMPLE_VALUES } from './format.js';
 import { frameSchema, modelIdSchema, sampleResponseV5Schema } from './publication.js';

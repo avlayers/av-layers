@@ -1,25 +1,26 @@
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { PRODUCTS } from '@av/contracts/models';
+import { environmentSchema, PRODUCTS, type Environment } from '@av/contracts/models';
 
 interface WorkflowModel {
   modelId: string;
   upstream: Readonly<Record<string, unknown>>;
   execution: { parallelism: number };
-  monitoring?: { environments: readonly ('staging' | 'production')[] };
+  monitoring?: { environments: readonly Environment[] };
 }
 
 interface ModelSelection {
   selection?: string;
   products?: readonly WorkflowModel[];
   kind?: 'forecast' | 'health';
-  environment?: 'staging' | 'production';
+  environment?: Environment;
 }
 
-export function monitoringEnvironment(value = process.env.TARGET_ENV): 'staging' | 'production' {
+export function monitoringEnvironment(value = process.env.TARGET_ENV): Environment {
   if (value === undefined || value === '') return 'production';
-  if (value === 'staging' || value === 'production') return value;
-  throw new Error('TARGET_ENV must be staging or production');
+  const parsed = environmentSchema.safeParse(value);
+  if (!parsed.success) throw new Error('TARGET_ENV must be staging or production');
+  return parsed.data;
 }
 
 /** Select forecast jobs or health checks without loading source adapters. */

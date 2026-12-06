@@ -35,12 +35,15 @@ export async function verifyObjectReceipts(store: Pick<ObjectStorage, 'head'>, r
   });
 }
 
-/** Retries prove every byte of an existing object; they never overwrite immutable keys. */
-export async function putImmutable(store: Pick<ObjectStorage, 'get' | 'head' | 'put'>, key: string, bytes: Uint8Array, contentType: string, signal?: AbortSignal, requireDigestMetadata = false): Promise<void> {
-  await writeImmutable(store, key, bytes, contentType, signal, requireDigestMetadata);
-}
-
-async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' | 'put'>, key: string, bytes: Uint8Array, contentType: string, signal: AbortSignal | undefined, requireDigestMetadata: boolean, expectedSha256?: string): Promise<ObjectReceipt> {
+/**
+ * Writes `bytes` once under an immutable key and returns its receipt. `expectedSha256` rejects changed local bytes
+ * before any request. A retry proves every byte of an existing object and never overwrites it;
+ * `requireDigestMetadata` also requires its `sha256` metadata.
+ */
+export async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' | 'put'>, key: string, bytes: Uint8Array, options: {
+  contentType: string; signal?: AbortSignal; expectedSha256?: string; requireDigestMetadata?: boolean;
+}): Promise<ObjectReceipt> {
+  const { contentType, signal, expectedSha256, requireDigestMetadata = false } = options;
   signal?.throwIfAborted();
   const sha = createHash('sha256').update(bytes).digest('hex');
   if (expectedSha256 !== undefined && sha !== expectedSha256) throw new Error(`Local hash mismatch: ${key}`);
@@ -57,9 +60,9 @@ async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' | 'put'>
   const existing = await proveExisting();
   if (existing) return existing;
   signal?.throwIfAborted();
-  try { await store.put(key, bytes, { ifNoneMatch: '*' }, contentType, md5.toString('base64'), { sha256: sha }); }
+  try { await store.put(key, bytes, { ifNoneMatch: '*', signal }, contentType, md5.toString('base64'), { sha256: sha }); }
   catch (error) {
-    // A timeout can follow a successful create. Reconcile before deciding whether to retry.
+    // A timeout or abort can follow a successful create. Reconcile before deciding whether to retry.
     const existing = await proveExisting();
     if (existing) return existing;
     throw error;
@@ -71,10 +74,6 @@ async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' | 'put'>
   const length = Math.min(bytes.byteLength, 32), tail = await store.get(key, { offset: bytes.byteLength - length, length }, length, signal);
   if (!tail || tail.etag !== etag || !Buffer.from(tail.bytes).equals(bytes.subarray(bytes.byteLength - length))) throw new Error(`R2 tail or ETag mismatch: ${key}`);
   return { key, bytes: head.size, sha256: sha, etag: head.etag };
-}
-
-export async function putImmutableReceipt(store: Pick<ObjectStorage, 'get' | 'head' | 'put'>, key: string, bytes: Uint8Array, contentType: string, signal?: AbortSignal, expectedSha256?: string): Promise<ObjectReceipt> {
-  return writeImmutable(store, key, bytes, contentType, signal, true, expectedSha256);
 }
 
 /** Reservations include the file and an SDK/transport copy; stop admission and drain on failure. */

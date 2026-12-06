@@ -1,40 +1,20 @@
-import { DEFAULT_PROBE_TIMEOUT_MS, MAX_PROVENANCE_BYTES, maxProfileFrames, parseFrameProvenance, parseProvenance,
-  renderedFrames, renderedLayers, WEATHER_LAYER_IDS, type LayerId, type ManifestV5 } from '@av/contracts';
+import { DEFAULT_PROBE_TIMEOUT_MS, healthSchema, MAX_PROVENANCE_BYTES, maxProfileFrames, parseFrameProvenance, parseProvenance,
+  renderedFrames, renderedLayers, sameJsonValue, WEATHER_LAYER_IDS, type Health, type LayerId, type ManifestV5 } from '@av/contracts';
 import { WIND_FRAME_LIMIT, parseWindFrame } from '@av/contracts/wind-data';
 import { ApiClient, type ApiClientMetric, type PinnedBuild } from '@av/client/api';
 import { PRODUCTS } from '@av/contracts/models';
 import pRetry from 'p-retry';
+import * as z from 'zod';
+import { readBoundedBody } from '../apps/batch/src/http-body.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
 function invariant(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
-export function validateApiBaseUrl(value: string | undefined): URL {
-  if (!value) throw new Error('API_BASE_URL is required');
-  const url = new URL(value);
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('API_BASE_URL must be a root HTTPS URL without credentials, query or fragment');
-  return url;
-}
-
 /** Shared by the deployment and hourly probes; abort deadlines remain active while reading. */
-export async function readResponseBytes(response: Response, limit = 1024 * 1024): Promise<Uint8Array> {
-  const length = response.headers.get('content-length');
-  if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) {
-    await response.body?.cancel(); throw new Error('Response exceeds byte limit');
-  }
-  if (!response.body) throw new Error('Response body is missing');
-  const reader = response.body.getReader(), bytes = new Uint8Array(limit);
-  let used = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return bytes.subarray(0, used);
-      if (used + value.byteLength > limit) throw new Error('Response exceeds byte limit');
-      bytes.set(value, used); used += value.byteLength;
-    }
-  } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
-}
+export const readResponseBytes = (response: Response, limit = 1024 * 1024): Promise<Uint8Array> =>
+  readBoundedBody(response, limit, reason => new Error(`Response body ${reason}`));
 
 export interface RetryOptions { retries?: number; delayMs?: number; signal?: AbortSignal }
 export async function retryProbe(label: string, check: () => Promise<void>, options: RetryOptions = {}): Promise<void> {
@@ -49,37 +29,26 @@ export async function retryProbe(label: string, check: () => Promise<void>, opti
   }
 }
 
-export function validateHealthContract(health: unknown, expectedDeploymentId?: string): void {
-  invariant(health !== null && typeof health === 'object' && 'ok' in health && health.ok === true, '/healthz did not return ok:true');
+function readHealth(response: Response): Promise<Health> {
+  return readResponseBytes(response, 16 * 1024).then(bytes => healthSchema.parse(JSON.parse(new TextDecoder().decode(bytes))));
+}
+
+export function validateHealthContract(health: Health, expectedDeploymentId?: string): void {
+  invariant(health.ok, '/healthz did not return ok:true');
   if (expectedDeploymentId !== undefined) {
-    invariant(expectedDeploymentId.length > 0 && 'deploymentId' in health && health.deploymentId === expectedDeploymentId, '/healthz did not return the expected Worker deployment marker');
+    invariant(expectedDeploymentId.length > 0 && health.deploymentId === expectedDeploymentId, '/healthz did not return the expected Worker deployment marker');
   }
 }
 
-/** The deployed API's `/healthz` body, or undefined when it cannot be read. */
-async function apiHealth(baseUrl: URL, options: { fetchImpl?: typeof fetch; signal?: AbortSignal }): Promise<Record<string, unknown> | undefined> {
-  try {
+/** The deployed API's `/healthz`, read until it answers or `retries` run out. */
+export async function apiHealth(baseUrl: URL, options: RetryOptions & { fetchImpl?: typeof fetch } = {}): Promise<Health> {
+  let health: Health | undefined;
+  await retryProbe('/healthz', async () => {
     const response = await (options.fetchImpl ?? fetch)(new URL('/healthz', baseUrl), { headers: { accept: 'application/json' }, cache: 'no-store', signal: probeSignal(options.signal) });
-    if (!response.ok) { await response.body?.cancel(); return undefined; }
-    const health: unknown = await response.json();
-    return health && typeof health === 'object' ? health as Record<string, unknown> : undefined;
-  } catch (error) {
-    if (options.signal?.aborted) throw error;
-    return undefined;
-  }
-}
-
-/** True when the API at `baseUrl` advertises `capability` on `/healthz`; any failure reads as false. */
-export async function apiHasCapability(baseUrl: URL, capability: string, options: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}): Promise<boolean> {
-  const capabilities = (await apiHealth(baseUrl, options))?.capabilities;
-  return Array.isArray(capabilities) && capabilities.includes(capability);
-}
-
-/** The deployed API's reader digest for `model` (see `readerDigest`), or undefined when it advertises none. */
-export async function apiReaderDigest(baseUrl: URL, model: string, options: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {}): Promise<string | undefined> {
-  const readers = (await apiHealth(baseUrl, options))?.readers;
-  const digest = readers && typeof readers === 'object' && Object.hasOwn(readers, model) ? (readers as Record<string, unknown>)[model] : undefined;
-  return typeof digest === 'string' ? digest : undefined;
+    if (!response.ok) { await response.body?.cancel(); throw new Error(`status ${response.status}`); }
+    health = await readHealth(response);
+  }, options);
+  return health!;
 }
 
 export interface WorkerReadinessOptions extends RetryOptions {
@@ -94,7 +63,7 @@ export async function verifyWorkerReadiness(options: WorkerReadinessOptions): Pr
       headers: { accept: 'application/json' }, signal: probeSignal(options.signal, options.timeoutMs)
     });
     if (!response.ok) { await response.body?.cancel(); throw new Error(`status ${response.status}`); }
-    validateHealthContract(JSON.parse(new TextDecoder().decode(await readResponseBytes(response, 16 * 1024))), options.expectedDeploymentId);
+    validateHealthContract(await readHealth(response), options.expectedDeploymentId);
   }, options);
 }
 
@@ -164,6 +133,8 @@ export async function probeWeatherScalars(client: ApiClient, build: PinnedBuild,
   }
 }
 
+const retainedRunsSchema = z.object({ retained: z.array(z.object({ buildId: z.string() })) });
+
 const measuredRoutes = ['latest', 'sample', 'samples', 'profile', 'tile', 'provenance'] as const;
 type MeasuredRoute = typeof measuredRoutes[number];
 export interface ProbeReading {
@@ -225,22 +196,22 @@ export async function probeApi(options: {
     if (!response.ok) { await response.body?.cancel(); throw new Error(`${response.status} ${path}`); }
     return { response, bytes: await readResponseBytes(response, limit) };
   };
-  const json = async (path: string, limit?: number) => JSON.parse(new TextDecoder().decode((await get(path, 'application/json', limit)).bytes));
-  const catalog = await json('/v1/catalog') as { models?: Array<{ model?: string; available?: boolean; error?: string }> };
-  invariant(Array.isArray(catalog.models) && catalog.models.some(item => item.model === options.model && item.available === true), `Catalog reports no publication for ${options.model}`);
+  const json = async (path: string, limit?: number): Promise<unknown> => JSON.parse(new TextDecoder().decode((await get(path, 'application/json', limit)).bytes));
   const client = new ApiClient({ baseUrl, fetchImpl, requestTimeoutMs: DEFAULT_PROBE_TIMEOUT_MS, now: options.now, onMetric: options.observeClient });
+  const { models } = await client.catalogResponse({ signal: options.signal });
+  invariant(models.some(item => item.model === options.model && item.available), `Catalog reports no publication for ${options.model}`);
   const build = await client.latest(options.model, { requireLive: options.requireLive ?? true, signal: options.signal });
   const { manifest } = build, frame = manifest.frames[0].id;
   if (options.expectedBuild) {
     invariant(manifest.buildId === options.expectedBuild.buildId, 'Latest API build has not reached the published build');
-    invariant(JSON.stringify(manifest.frames) === JSON.stringify(options.expectedBuild.frames) && JSON.stringify(manifest.layers) === JSON.stringify(options.expectedBuild.layers), 'Published frame or layer listing differs from the API');
+    invariant(sameJsonValue(manifest.frames, options.expectedBuild.frames) && sameJsonValue(manifest.layers, options.expectedBuild.layers), 'Published frame or layer listing differs from the API');
     if ('mapData' in options.expectedBuild) {
       invariant(manifest.mapData?.sha256 === options.expectedBuild.mapData?.sha256 && manifest.mapData?.bytes === options.expectedBuild.mapData?.bytes, 'Published numeric wind reference differs from the API');
     }
   }
   options.observeManifest?.(manifest);
-  const runs = await json(`/v1/models/${options.model}/runs`) as { retained?: Array<{ buildId?: string }> };
-  invariant(Array.isArray(runs.retained) && runs.retained.some(item => item.buildId === manifest.buildId), '/runs omitted the latest build');
+  const runs = retainedRunsSchema.parse(await json(`/v1/models/${options.model}/runs`));
+  invariant(runs.retained.some(item => item.buildId === manifest.buildId), '/runs omitted the latest build');
   await probeSamples(client, build, options.signal);
   await probeWeatherScalars(client, build, options.signal);
   const provenancePath = `/v1/models/${options.model}/runs/${manifest.buildId}/provenance`;

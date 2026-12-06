@@ -1,31 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/index';
 import { reserveAllocation } from '../src/resources';
-import { apiRequest, encodeJson, narrowBounds, waitContext, workerEnv } from './api-env';
+import { MemoryCache, apiRequest, encodeJson, narrowBounds, waitContext, workerEnv } from './api-env';
 import { NOW, createV5Fixture } from './v5-fixture';
 
 type Fixture = ReturnType<typeof createV5Fixture>;
-class EdgeCache {
-  entries = new Map<string, { response: Response; until: number }>();
-  internal = new Map<string, { response: Response; until: number }>();
-  matches = 0;
-  puts = 0;
-  async match(request: Request): Promise<Response | undefined> {
-    const internal = new URL(request.url).pathname.startsWith('/__av-storage/');
-    if (!internal) this.matches++;
-    const entry = (internal ? this.internal : this.entries).get(request.url);
-    return entry && entry.until > Date.now() ? entry.response.clone() : undefined;
-  }
-  async put(request: Request, response: Response): Promise<void> {
-    const internal = new URL(request.url).pathname.startsWith('/__av-storage/');
-    if (!internal) this.puts++;
-    const seconds = Number(/s-maxage=(\d+)/.exec(response.headers.get('cache-control') ?? '')?.[1] ?? 0);
-    const until = internal ? Number(response.headers.get('x-av-until')) : Date.parse(response.headers.get('date')!) + seconds * 1000;
-    (internal ? this.internal : this.entries).set(request.url, { response: new Response(await response.arrayBuffer(), { status: response.status, headers: response.headers }), until });
-  }
-}
-let cache: EdgeCache;
-beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); cache = new EdgeCache(); vi.stubGlobal('caches', { default: cache }); });
+let cache: MemoryCache;
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); cache = new MemoryCache(); vi.stubGlobal('caches', { default: cache }); });
 afterEach(() => { vi.useRealTimers(); });
 
 async function call(fixture: Fixture, path: string, options: { app?: ReturnType<typeof createApp>; cache?: 'off'; method?: string; deploymentId?: string } = {}): Promise<Response> {

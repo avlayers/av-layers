@@ -4,7 +4,7 @@ import { link, mkdtemp, readdir, rm, truncate, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { putImmutable } from '../immutable-upload';
+import { writeImmutable } from '../immutable-upload';
 import { ASSET_MAX_BYTES } from './contract';
 import { localTerrainStorage } from './local-store';
 
@@ -35,11 +35,11 @@ function changedCtime(stats: Stats, ctime: number): Stats {
 it('supports concurrent immutable retries and exact byte ranges without leftover files', async () => {
   const store = localTerrainStorage(directory), key = 'terrain/test.bin', bytes = Buffer.from('native terrain');
   await expect(store.head(key)).resolves.toBeNull();
-  await Promise.all(Array.from({ length: 3 }, () => putImmutable(store, key, bytes, 'application/octet-stream')));
+  await Promise.all(Array.from({ length: 3 }, () => writeImmutable(store, key, bytes, { contentType: 'application/octet-stream' })));
   const etag = `"${createHash('md5').update(bytes).digest('hex')}"`;
   await expect(store.head(key)).resolves.toEqual({ size: bytes.length, etag, computedSha256: createHash('sha256').update(bytes).digest('hex') });
   await expect(store.get(key, { offset: 7, length: 7 }, 7)).resolves.toEqual({ bytes: Buffer.from('terrain'), etag });
-  await expect(putImmutable(store, key, Buffer.from('changed values'), 'application/octet-stream')).rejects.toThrow(/hash mismatch/);
+  await expect(writeImmutable(store, key, Buffer.from('changed values'), { contentType: 'application/octet-stream' })).rejects.toThrow(/hash mismatch/);
   expect(await readdir(join(directory, 'terrain'))).toEqual(['test.bin']);
 });
 
@@ -99,7 +99,7 @@ it('rejects changed existing content after retrying a metadata race', async () =
     if (calls === 1) { ctime = stats.ctimeMs; await writeFile(path, 'modified'); }
     return calls === 2 ? changedCtime(stats, ctime) : stats;
   };
-  await expect(putImmutable(store, key, bytes, 'application/octet-stream')).rejects.toThrow('Immutable object hash mismatch');
+  await expect(writeImmutable(store, key, bytes, { contentType: 'application/octet-stream' })).rejects.toThrow('Immutable object hash mismatch');
   hooks.stat = undefined;
   expect((await store.get(key))?.bytes).toEqual(Buffer.from('modified'));
 });

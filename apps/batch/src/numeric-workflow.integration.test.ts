@@ -127,11 +127,12 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
           expect(peakHeads).toBeGreaterThan(1);
           expect(peakHeads).toBeLessThanOrEqual(16);
           peakHeads = 0;
-          // Without the objects, the local path uploads them again one at a time.
+          // Without the objects, the local path uploads them again in at most four lanes.
           for (const name of [...store.objects.keys()]) if (wind(name)) store.objects.delete(name);
           await publish(store, root, result.manifest, { authority, validated: result, publishNumericWind: true });
-          expect(peak).toBe(1);
-          expect(peakBytes).toBeLessThanOrEqual(maxShard);
+          expect(peak).toBeGreaterThan(1);
+          expect(peak).toBeLessThanOrEqual(4);
+          expect(peakBytes).toBeLessThanOrEqual(4 * maxShard);
           expect(activeBytes).toBe(0);
           // Receipt HEADs before the pointer commit run as one bounded batch.
           expect(peakHeads).toBeGreaterThan(1);

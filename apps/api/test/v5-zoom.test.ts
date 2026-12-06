@@ -51,7 +51,7 @@ describe('retained v5 zoom compatibility', () => {
     storeManifest(fixture);
     const response = await fixture.request(`/tiles/gfs/${fixture.buildId}/precip-rate/h001/0/0/0.webp`);
     expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ title: 'publication-unavailable' });
+    expect(await response.json()).toMatchObject({ title: 'publication-incomplete' });
     expect(fixture.get.mock.calls.some(([key]) => key.endsWith('/precip-rate/h001.pmtiles'))).toBe(true);
   });
 

@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 
 /** Wire snapshots describe their own inputs and parameters. Do not compare a
  * retained build with today's constants or require its old executable kernel.

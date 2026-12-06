@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ByteCache, MaterializedReads, getR2Object, r2WaitDuration, readBoundedStream, readObjectBytes, inFlightAllocationBytes, reserveAllocation, binaryRead,
+import { ByteCache, MaterializedReads, mapBounded, getR2Object, r2WaitDuration, readBoundedStream, readObjectBytes, inFlightAllocationBytes, reserveAllocation, binaryRead,
   MAX_BINARY_READ_CONCURRENCY, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, boundCachedResponse, boundResponse, createBoundedResponse, forkResponseForCache, parseBoundedJson } from '../src/resources';
-import { cached, finish, gzipOnSend, response } from '../src/http';
+import { cached, finish, gzipOnSend, json, response } from '../src/http';
 import { requestMetrics } from './api-env';
 
 describe('serving resource bounds', () => {
@@ -137,7 +137,7 @@ it('reserves only the declared bytes for a whole object', async () => {
 
 it('rejects truncated and oversized whole bodies, and cancels aborted reads', async () => {
   const short = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(Uint8Array.of(1)); controller.close(); } });
-  await expect(readObjectBytes({ size: 2, body: short } as R2ObjectBody, 1024)).rejects.toThrow('length differs');
+  await expect(readObjectBytes({ size: 2, body: short } as R2ObjectBody, 1024)).rejects.toThrow('Body ended before the object size');
   const cancel = vi.fn();
   const overrun = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(Uint8Array.of(1, 2, 3)); }, cancel });
   await expect(readObjectBytes({ size: 2, body: overrun } as R2ObjectBody, 1024)).rejects.toThrow('byte budget');
@@ -184,19 +184,13 @@ it('holds outgoing body permits until consumption or cancellation', async () => 
   await Promise.all(responses.slice(1).map(response => response.body!.cancel()));
 });
 
-it('admits a text response before allocating its encoded UTF-8 body', async () => {
+it('sends JSON as UTF-8 bytes inside the outgoing response pool', async () => {
   const holding = response(new Uint8Array(4 * 1024 * 1024), 'application/octet-stream');
-  const encode = vi.spyOn(TextEncoder.prototype, 'encode');
-  try {
-    expect(() => response('A☃💨', 'text/plain')).toThrow('Outgoing response');
-    expect(encode).not.toHaveBeenCalled();
-  } finally {
-    encode.mockRestore();
-    await holding.body!.cancel();
-  }
-  const admitted = response('A☃💨', 'text/plain');
-  expect(admitted.headers.get('content-length')).toBe('8');
-  expect(await admitted.text()).toBe('A☃💨');
+  try { expect(() => json({ text: 'A☃💨' })).toThrow('Outgoing response'); }
+  finally { await holding.body!.cancel(); }
+  const admitted = json({ text: 'A☃💨' });
+  expect(admitted.headers.get('content-length')).toBe('19');
+  expect(await admitted.json()).toEqual({ text: 'A☃💨' });
 });
 
 it('reserves cache-owned body sizes after Content-Length is stripped and rejects corrupt metadata', async () => {
@@ -407,4 +401,16 @@ it('leaves bodiless and non-200 responses alone', () => {
   for (const res of [new Response(null, { status: 304 }), new Response(null), new Response('x', { status: 404 })]) {
     expect(gzipOnSend(res).headers.has('content-encoding')).toBe(false);
   }
+});
+
+it('stops a bounded map at its first failure and aborts the mappers still running', async () => {
+  const started: number[] = [], aborted: number[] = [];
+  const result = mapBounded([0, 1, 2, 3, 4], 2, new AbortController().signal, (item, signal) => {
+    started.push(item);
+    if (item === 1) return Promise.reject(new Error('read failed'));
+    return new Promise((_, reject) => signal.addEventListener('abort', () => { aborted.push(item); reject(signal.reason); }));
+  });
+  await expect(result).rejects.toThrow('read failed');
+  expect(started).toEqual([0, 1]);
+  expect(aborted).toEqual([0]);
 });

@@ -1,12 +1,11 @@
+// Workflow invariants actionlint cannot see: ordering, locks, credential isolation, the resume path and the env each operation reads.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { validateArtifactRecordsV5, validateSampleFlags } from '@av/contracts';
-import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
+import { DEFAULT_MODEL } from '@av/contracts/models';
+import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
-const manifestFixture = () => fixtureManifestV5();
-const workflowText = (name: string): string => readFileSync(fileURLToPath(new URL(`../.github/workflows/${name}`, import.meta.url)), 'utf8');
 const record = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('expected object');
   return value as Record<string, unknown>;
@@ -15,46 +14,19 @@ const list = (value: unknown): unknown[] => {
   if (!Array.isArray(value)) throw new Error('expected array');
   return value;
 };
-const workflow = (name: string): Record<string, unknown> => record(parseYaml(workflowText(name)));
-describe('project runtime', () => {
-  const project = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-    engines: { node: string };
-  };
+const workflow = (name: string): Record<string, unknown> =>
+  record(parseYaml(readFileSync(fileURLToPath(new URL(`../.github/workflows/${name}`, import.meta.url)), 'utf8')));
+const steps = (job: unknown) => list(record(job).steps).map(record);
 
+describe('project runtime', () => {
   it('executes tests using the project Node runtime with real SQLite support', async () => {
+    const project = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { engines: { node: string } };
     expect(process.versions.node).toBe(project.engines.node);
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(':memory:');
     try { expect(db.prepare('SELECT 1 AS value').get()?.value).toBe(1); }
     finally { db.close(); }
   });
-});
-
-describe('real contract-shaped fixtures', () => {
-  it('rejects missing, duplicate and noncanonical artifact records', () => {
-    const missing = structuredClone(manifestFixture());
-    missing.artifacts.pop();
-    expect(() => validateArtifactRecordsV5(missing)).toThrow(/artifact count/);
-
-    const duplicate = structuredClone(manifestFixture());
-    duplicate.artifacts[1] = structuredClone(duplicate.artifacts[0]!);
-    expect(() => validateArtifactRecordsV5(duplicate)).toThrow(/Invalid artifact record/);
-
-    const wrongPath = structuredClone(manifestFixture());
-    wrongPath.artifacts[0]!.tilesKey = `builds/${wrongPath.model}/other/usable-lift-msl/f003.pmtiles`;
-    expect(() => validateArtifactRecordsV5(wrongPath)).toThrow(/Invalid artifact record/);
-  });
-
-  it('rejects invalid packed values and layer-incompatible support flags', () => {
-    const flags = Uint8Array.from([0, 0, 0, 0, 4, 0, 0, 0, 0, 16]);
-    expect(() => validateSampleFlags(flags, 10)).not.toThrow();
-    expect(() => validateSampleFlags(flags, 10, 'precip-rate')).toThrow(/precip-rate lift flags/);
-    expect(() => validateSampleFlags(Uint8Array.from([0, 0, 192, 127, 0]), 5)).toThrow(/non-finite sample value/);
-    expect(() => validateSampleFlags(Uint8Array.from([0, 0, 0, 0, 32]), 5)).not.toThrow();
-    expect(() => validateSampleFlags(Uint8Array.from([0, 0, 0, 0, 32]), 5, 'precip-rate')).toThrow(/lift flags/);
-    expect(() => validateSampleFlags(new Uint8Array(5), 10)).toThrow(/length/);
-  });
-
 });
 
 describe('declarative workflows', () => {
@@ -75,51 +47,50 @@ describe('declarative workflows', () => {
     expect(record(jobs.publish).needs).toEqual(['inventory', 'sync']);
     expect(record(jobs.publish).if).toBeUndefined();
     for (const name of ['inventory', 'sync', 'publish']) {
-      const job = record(jobs[name]);
-      expect(job['runs-on']).toBe('ubuntu-24.04');
-      for (const step of list(job.steps).map(record)) {
+      for (const step of steps(jobs[name])) {
         if (String(step.uses).startsWith('actions/upload-artifact@')) expect(record(step.with).overwrite).toBe(true);
         if (typeof step.run === 'string') expect(step.run).not.toMatch(/operations forecast|operations deploy|pnpm forecast/);
       }
     }
-    const ci = record(workflow('ci.yml').jobs);
-    const verification = list(record(ci.verify).steps).map(record);
-    expect(verification.some(step => step.run === 'pnpm verify:ci')).toBe(true);
-    expect(list(record(ci.integration).steps).map(record).some(step => step.run === 'pnpm test:integration')).toBe(true);
-    expect(verification.some(step => typeof step.run === 'string' && step.run.includes('--with rasterio==1.4.3 --with numpy==2.2.6'))).toBe(true);
   });
 
-  it('scopes terrain, planning, publication and maintenance credentials to the selected environment', () => {
-    const forecast = workflow('forecast.yml');
-    expect(record(forecast.on).repository_dispatch).toEqual({ types: ['upstream-cycle-ready'] });
-    const dispatch = list(record(record(forecast.jobs).select).steps).map(record).find(step => step.id === 'dispatch');
-    expect(dispatch).toMatchObject({ if: "github.event_name == 'repository_dispatch'", run: 'node --import tsx scripts/forecast-dispatch.ts' });
-    expect(workflow('maintenance.yml')['run-name']).toBe("Maintenance ${{ inputs.environment || 'production' }} ${{ inputs.model }} ${{ inputs.action }}");
-    const forecastJobs = record(workflow('forecast-model.yml').jobs);
+  it('gates deploy on every CI job, smokes included', () => {
+    const deploy = record(workflow('deploy.yml').jobs);
+    expect(record(deploy.verify).uses).toBe('./.github/workflows/ci.yml');
+    expect(record(deploy.deploy).needs).toBe('verify');
+    const ci = record(workflow('ci.yml').jobs);
+    expect(steps(ci.verify).some(step => step.run === 'pnpm verify:ci')).toBe(true);
+    expect(steps(ci.integration).some(step => step.run === 'pnpm test:integration')).toBe(true);
+    const smoke = steps(ci.smoke).map(step => String(step.run));
+    expect(smoke.some(run => run.includes('--with rasterio==1.4.3 --with numpy==2.2.6'))).toBe(true);
+    expect(smoke).toContain('pnpm smoke:packs');
+  });
+
+  it('serializes forecast and maintenance per environment and model', () => {
+    // av-clock's cycle event (docs/extensions.md).
+    expect(record(workflow('forecast.yml').on).repository_dispatch).toEqual({ types: ['upstream-cycle-ready'] });
+    expect(steps(record(workflow('forecast.yml').jobs).select).find(step => step.id === 'dispatch'))
+      .toMatchObject({ if: "github.event_name == 'repository_dispatch'", run: 'node --import tsx scripts/forecast-dispatch.ts' });
+    const caller = record(record(workflow('forecast.yml').jobs).forecast), lock = record(caller.concurrency);
+    expect(workflow('forecast.yml').concurrency).toBeUndefined();
+    expect(workflow('forecast-model.yml').concurrency).toBeUndefined();
+    expect(lock).toEqual({ group: 'forecast-${{ needs.select.outputs.environment }}-${{ matrix.model }}', 'cancel-in-progress': false });
+    expect(workflow('maintenance.yml').concurrency).toEqual({ ...lock, group: "forecast-${{ inputs.environment || 'production' }}-${{ inputs.model }}" });
+    // External cycle events build numeric wind; manual runs choose.
+    expect(record(caller.with)['wind-data']).toBe("${{ github.event_name != 'workflow_dispatch' || inputs['wind-data'] }}");
+    expect(record(workflow('forecast-model.yml').env).AV_NUMERIC_WIND).toBe("${{ inputs['wind-data'] }}");
+  });
+
+  it('scopes publication credentials to the selected environment', () => {
+    const jobs = record(workflow('forecast-model.yml').jobs);
     for (const name of ['prepare', 'build-publish', 'series']) {
-      const job = record(forecastJobs[name]);
+      const job = record(jobs[name]);
       expect(job.environment).toBe('${{ inputs.environment }}');
       expect(record(job.env).R2_SECRET_ACCESS_KEY).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
     }
     const maintenance = record(record(workflow('maintenance.yml').jobs).maintain);
     expect(maintenance.environment).toBe("${{ inputs.environment || 'production' }}");
     expect(record(maintenance.env).R2_SECRET_ACCESS_KEY).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
-    const caller = record(record(workflow('forecast.yml').jobs).forecast), lock = record(caller.concurrency);
-    expect(workflow('forecast.yml').concurrency).toBeUndefined();
-    expect(workflow('forecast-model.yml').concurrency).toBeUndefined();
-    expect(lock.group).toBe('forecast-${{ needs.select.outputs.environment }}-${{ matrix.model }}');
-    expect(workflow('maintenance.yml').concurrency).toEqual({ ...lock, group: "forecast-${{ inputs.environment || 'production' }}-${{ inputs.model }}" });
-    for (const name of ['forecast.yml', 'health.yml', 'maintenance.yml']) {
-      const model = record(record(record(record(workflow(name).on).workflow_dispatch).inputs).model);
-      expect(model).toMatchObject({ type: 'string', required: true });
-      expect(model.default).toBe(name === 'maintenance.yml' ? undefined : 'all');
-    }
-    const windInput = record(record(record(record(forecast.on).workflow_dispatch).inputs)['wind-data']);
-    expect(windInput).toMatchObject({ type: 'boolean', default: true });
-    expect(record(caller.with)['wind-data']).toBe("${{ github.event_name != 'workflow_dispatch' || inputs['wind-data'] }}");
-    const modelWorkflow = workflow('forecast-model.yml');
-    expect(record(record(record(modelWorkflow.on).workflow_call).inputs)['wind-data']).toMatchObject({ type: 'boolean', default: true });
-    expect(record(modelWorkflow.env).AV_NUMERIC_WIND).toBe("${{ inputs['wind-data'] }}");
   });
 
   it('writes the series copy after any publication, resumed ones too, without failing the build', () => {
@@ -127,69 +98,84 @@ describe('declarative workflows', () => {
     expect(series).toMatchObject({ needs: 'build-publish', 'continue-on-error': true, if: "${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-publish.result != 'skipped' }}" });
     // The command refuses a resume id, and the copy follows the pointer whichever run moved it.
     expect(record(series.env).RESUME_RUN_ID).toBe('');
-    expect(list(series.steps).map(record).map(step => step.run).filter(Boolean)).toEqual(['pnpm operations forecast-series']);
   });
 
   it('isolates forecast shards from publication credentials and preserves the resume path', () => {
     const forecast = workflow('forecast-model.yml'), jobs = record(forecast.jobs), shard = record(jobs.shard), publisher = record(jobs['build-publish']);
-    const prepare = record(jobs.prepare), runs = list(prepare.steps).map(record).map(step => step.run);
-    expect(jobs.terrain).toBeUndefined();
+    const prepare = record(jobs.prepare), runs = steps(prepare).map(step => step.run);
     expect(prepare.if).toBe("${{ github.ref == 'refs/heads/main' && !inputs['resume-run-id'] }}");
     // Terrain is prepared in the planning job, before admission.
     expect(runs.indexOf('pnpm operations forecast-terrain')).toBeGreaterThanOrEqual(0);
     expect(runs.indexOf('pnpm operations forecast-terrain')).toBeLessThan(runs.indexOf('pnpm operations forecast-plan'));
-    expect(record(shard.strategy)['max-parallel']).toBe('${{ inputs.parallelism }}');
     expect(record(shard.strategy)['fail-fast']).toBe(false);
     expect(shard.needs).toBe('prepare');
-    expect(shard.environment).toBe('${{ inputs.environment }}');
     expect(shard.permissions).toEqual({ contents: 'read' });
-    const caller = record(record(workflow('forecast.yml').jobs).forecast);
-    expect(caller.concurrency).toEqual({ group: 'forecast-${{ needs.select.outputs.environment }}-${{ matrix.model }}', 'cancel-in-progress': false });
-    expect(record(caller.with).parallelism).toBe('${{ matrix.parallelism }}');
-    for (const env of [record(forecast.env), record(shard.env)]) for (const key of ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY']) expect(env[key]).toBeUndefined();
-    for (const env of [record(forecast.env), record(shard.env)]) for (const key of ['R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY', 'FORECAST_SHARD_CREDENTIAL_KEY']) expect(env[key]).toBeUndefined();
-    const shardBuild = list(shard.steps).map(record).find(step => step.run === 'pnpm operations forecast-shard')!;
     const selected = '${{ secrets.FORECAST_SHARD_CREDENTIAL_KEY }}';
-    expect(record(shardBuild.env)).toEqual({ FORECAST_SHARD_CREDENTIAL_KEY: selected });
-    const prepareStep = list(record(jobs.prepare).steps).map(record).find(step => step.run === 'pnpm operations forecast-plan')!;
-    expect(record(prepareStep.env)).toEqual({ CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', FORECAST_SHARD_CREDENTIAL_KEY: selected });
+    expect(record(steps(shard).find(step => step.run === 'pnpm operations forecast-shard')!.env)).toEqual({ FORECAST_SHARD_CREDENTIAL_KEY: selected });
+    expect(record(steps(prepare).find(step => step.run === 'pnpm operations forecast-plan')!.env)).toEqual({ CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', FORECAST_SHARD_CREDENTIAL_KEY: selected });
+    for (const env of [record(forecast.env), record(shard.env)]) {
+      for (const key of ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY', 'FORECAST_SHARD_CREDENTIAL_KEY']) expect(env[key]).toBeUndefined();
+    }
+    // Only the publisher calls gh (resume download, current-main check).
+    for (const env of [record(forecast.env), record(shard.env), record(prepare.env), record(record(jobs.series).env)]) expect(env.GH_TOKEN).toBeUndefined();
+    expect(record(publisher.env).GH_TOKEN).toBe('${{ github.token }}');
     for (const env of [record(forecast.env), record(shard.env), record(publisher.env), record(prepare.env)]) {
       for (const key of ['CLOUDFLARE_API_TOKEN', 'GH_CREDENTIAL_ISSUER_TOKEN']) expect(env[key]).toBeUndefined();
       expect(Object.keys(env).filter(key => /^FORECAST_.+_SHARD_CREDENTIAL_KEY$/.test(key))).toEqual([]);
     }
-    expect(record(jobs.prepare).outputs).toEqual({ ready: '${{ steps.plan.outputs.ready }}', shards: '${{ steps.plan.outputs.shards }}', artifact: '${{ steps.plan.outputs.artifact }}' });
     expect(record(publisher.env).FORECAST_SHARD_CREDENTIAL_KEY).toBeUndefined();
-    for (const step of list(publisher.steps).map(record)) expect(step.env && record(step.env).FORECAST_SHARD_CREDENTIAL_KEY).toBeFalsy();
+    const published = steps(publisher);
+    for (const step of published) expect(step.env && record(step.env).FORECAST_SHARD_CREDENTIAL_KEY).toBeFalsy();
     expect(publisher.needs).toEqual(['prepare', 'shard']);
     expect(String(publisher.if)).toContain("needs.shard.result == 'success'");
     expect(String(publisher.if)).toContain("inputs['resume-run-id']");
-    expect(record(publisher.env).R2_SECRET_ACCESS_KEY).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
-    const steps = list(publisher.steps).map(record);
-    expect(steps.find(step => step.run === 'pnpm operations forecast')?.if).toBeUndefined();
-    expect(steps.filter(step => String(step.uses).startsWith('actions/download-artifact@') && step.name !== 'Download retained shard payloads').map(step => step.name)).toEqual(['Download build plan']);
-    expect(list(shard.steps).map(record).some(step => step.name === 'Upload completed shard')).toBe(false);
-    const plan = list(record(jobs.prepare).steps).map(record).find(step => String(step.uses).startsWith('actions/upload-artifact@') && step.if === "steps.plan.outputs.ready == 'true'")!;
-    expect(String(record(plan.with).path)).toContain('output/coverage/');
-    expect(String(record(plan.with).path)).toContain('output/shard-credentials.json');
-    expect(String(record(plan.with).path)).toContain('output/terrain/prepared/*/manifest.json');
-    const bundle = steps.find(step => step.name === 'Upload resumable build records')!;
+    expect(published.find(step => step.run === 'pnpm operations forecast')?.if).toBeUndefined();
+    // The publisher reads the plan and the R2 receipts, never shard payload artifacts.
+    expect(published.filter(step => String(step.uses).startsWith('actions/download-artifact@')).map(step => record(step.with).name ?? record(step.with).pattern))
+      .toEqual(['${{ needs.prepare.outputs.artifact }}', '${{ needs.prepare.outputs.artifact }}-payload-*']);
+    const plan = steps(prepare).find(step => String(step.uses).startsWith('actions/upload-artifact@') && step.if === "steps.plan.outputs.ready == 'true'")!;
+    for (const part of ['output/coverage/', 'output/shard-credentials.json', 'output/terrain/prepared/*/manifest.json']) expect(String(record(plan.with).path)).toContain(part);
+    const bundle = published.find(step => step.name === 'Upload resumable build records')!;
     expect(bundle.if).toBe('always()');
     expect(record(bundle.with).name).toBe('forecast-${{ env.MODEL }}-${{ github.run_id }}');
     for (const part of ['output/plan.json', 'output/workflow.json', 'output/shards/*/*.json', 'output/builds/*/*/*.json', 'output/coverage/']) expect(String(record(bundle.with).path)).toContain(part);
-    const full = steps.find(step => String(step.name).startsWith('Upload full build artifacts'))!;
-    expect(full.if).toBe("${{ always() && env.RETAIN_FULL_ARTIFACTS == 'true' }}");
-    for (const step of [...list(shard.steps).map(record), ...steps]) if (String(step.uses).startsWith('actions/upload-artifact@')) expect(String(record(step.with).path)).not.toContain('shard-credentials.json');
-    expect(String(record(full.with).path)).toContain('output/coverage/');
-    expect(String(record(full.with).path)).toContain('output/terrain/');
-    for (const [job, command] of [[record(jobs.prepare), 'forecast-plan'], [shard, 'forecast-shard']] as const) {
-      expect(list(job.steps).map(record).some(step => step.run === `pnpm operations ${command}`)).toBe(true);
+    for (const step of [...steps(shard), ...published]) if (String(step.uses).startsWith('actions/upload-artifact@')) expect(String(record(step.with).path)).not.toContain('shard-credentials.json');
+  });
+
+  // Each `pnpm operations` step's env, with representative inputs substituted, parses with that operation's schema.
+  it.each([
+    { label: 'defaults', environment: 'staging', flag: 'false', resume: '', build: '' },
+    { label: 'set', environment: 'production', flag: 'true', resume: '123', build: '20261030T000000Z-00000000-0000-4000-8000-000000000000' }
+  ])('passes every variable each operation reads ($label inputs)', ({ environment, flag, resume, build }) => {
+    const terrainCatalog = String(record(record(record(workflow('forecast-model.yml').jobs).prepare).env).TERRAIN_CATALOG_REF);
+    const values: Record<string, string> = {
+      '${{ inputs.environment }}': environment, "${{ inputs.environment || 'production' }}": environment, '${{ inputs.model }}': DEFAULT_MODEL,
+      "${{ inputs.cycle || '' }}": '', "${{ inputs['allow-same-cycle'] || false }}": flag, "${{ inputs['resume-run-id'] || '' }}": resume,
+      "${{ inputs['retain-full-artifacts'] || false }}": flag, "${{ inputs['wind-data'] }}": flag,
+      '${{ inputs.action }}': build ? 'rollback' : 'cleanup', "${{ inputs['build-id'] }}": build, '${{ matrix.shard.id }}': '0',
+      '${{ vars.API_BASE_URL }}': 'https://api.example/', '${{ vars.PAGES_PROJECT_NAME }}': 'windy-av-preview',
+      '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}': '0'.repeat(32), '${{ secrets.CLOUDFLARE_API_TOKEN }}': 'token', '${{ secrets.FORECAST_SHARD_CREDENTIAL_KEY }}': 'ab'.repeat(32),
+      '${{ secrets.R2_ACCESS_KEY_ID }}': 'access', '${{ secrets.R2_SECRET_ACCESS_KEY }}': 'secret', [terrainCatalog]: '{}'
+    };
+    const runner = { GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1' };
+    const checked = new Set<string>();
+    for (const name of ['forecast-model.yml', 'maintenance.yml', 'deploy.yml']) {
+      const file = workflow(name);
+      for (const job of Object.values(record(file.jobs)).map(record)) {
+        for (const step of job.steps ? steps(job) : []) {
+          const operation = /^pnpm operations ([\w-]+)$/.exec(String(step.run))?.[1] as Operation | undefined;
+          if (!operation) continue;
+          const env: Record<string, unknown> = { ...record(file.env ?? {}), ...record(job.env ?? {}), ...record(step.env ?? {}) };
+          const read = Object.fromEntries(OPERATION_ENV[operation].filter(key => key in env).map(key => {
+            const value = String(env[key]);
+            if (!(value in values)) throw new Error(`${name} ${operation} ${key}: no representative value for ${value}`);
+            return [key, values[value]];
+          }));
+          expect(() => parseWorkflowEnv(OPERATION_ENV[operation], { ...runner, ...read }), `${name} ${operation}`).not.toThrow();
+          checked.add(operation);
+        }
+      }
     }
+    expect([...checked].sort()).toEqual(Object.keys(OPERATION_ENV).sort());
   });
-
-  it('checks the selected models in one job', () => {
-    const check = record(record(workflow('health.yml').jobs).check);
-    const env = record(list(check.steps).map(record).find(step => step.run === 'pnpm health')!.env);
-    expect([env.MODEL, env.TARGET_ENV]).toEqual(["${{ inputs.model || 'all' }}", "${{ inputs.environment || 'production' }}"]);
-  });
-
 });

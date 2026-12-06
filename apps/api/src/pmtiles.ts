@@ -1,4 +1,5 @@
-import { getR2Object, countCacheHit, MaterializedReads, perBucket, type WaitContext, readBoundedStream, readObjectBytes, ResourceLimitError } from './resources';
+import { getR2Object, countCacheHit, MaterializedReads, perBucket, type WaitContext, readBoundedStream, readObjectBytes, ResourceLimitError, StorageUnavailableError } from './resources';
+import { fail, Problem } from './problem';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { Compression, EtagMismatch, PMTiles, ResolvedValueCache, TileType, type Header, type Entry, type RangeResponse, type Source } from 'pmtiles';
 
@@ -9,7 +10,7 @@ export async function decompress(buffer: ArrayBuffer, compression: Compression):
   if (buffer.byteLength > MAX_ARCHIVE_RANGE_BYTES) throw new ResourceLimitError('Archive range exceeds byte budget');
   if (compression === Compression.None) return buffer;
   if (compression === Compression.Gzip) return (await readBoundedStream(new Response(buffer).body!.pipeThrough(new DecompressionStream('gzip')), MAX_ARCHIVE_RANGE_BYTES)).buffer as ArrayBuffer;
-  throw new Error('Unsupported PMTiles compression');
+  return fail(503, 'publication-invalid', 'Unsupported PMTiles compression');
 }
 
 async function decompressDirectory(buffer: ArrayBuffer, compression: Compression): Promise<ArrayBuffer> {
@@ -22,7 +23,7 @@ async function decompressDirectory(buffer: ArrayBuffer, compression: Compression
     if (!(bytes[i] & 128)) return result;
     multiplier *= 128;
   }
-  throw new Error('Invalid PMTiles directory count');
+  return fail(503, 'publication-invalid', 'Invalid PMTiles directory count');
 }
 export class DirectoryCache extends ResolvedValueCache {
   constructor(private readonly byteBudget = 4 * 1024 * 1024, maxEntries = 256) { super(maxEntries, undefined, decompressDirectory); }
@@ -77,7 +78,7 @@ export class R2Source implements Source {
         return { data: cached.bytes.buffer as ArrayBuffer, etag: cached.etag };
       }
       const object = await getR2Object(this.bucket, this.key, this.ctx, { range: { offset, length }, ...(etag ? { onlyIf: { etagMatches: etag } } : {}) });
-      if (!object) throw new Error('Archive not found');
+      if (!object) fail(503, 'publication-incomplete', 'Archive not found');
       if (!('body' in object)) throw new EtagMismatch();
       const bytes = await readObjectBytes(object, length, true, this.ctx, operationSignal);
       if (sharedKey) {
@@ -94,11 +95,17 @@ export async function readTile(bucket: R2Bucket, key: string, z: number, x: numb
   const reads = perBucket(tileReads, bucket, () => new MaterializedReads(TILE_READ_CONCURRENCY, undefined, TILE_READ_WAITERS));
   return reads.run(`${key}:${identity?.sha256 ?? ''}:${z}:${x}:${y}`, signal => loadTile(bucket, key, z, x, y, ctx, signal, identity), ctx, waiterSignal);
 }
+/** One tile; anything the archive library or a decompression throws is 503 `publication-invalid`. */
 async function loadTile(bucket: R2Bucket, key: string, z: number, x: number, y: number, ctx?: WaitContext, signal?: AbortSignal, identity?: ArchiveIdentity): Promise<ArrayBuffer> {
-  const archive = new PMTiles(new R2Source(bucket, key, ctx, signal, identity), cache, decompress);
-  const header = await archive.getHeader();
-  if (header.tileType !== TileType.Webp || header.tileCompression !== Compression.None || ![Compression.None, Compression.Gzip].includes(header.internalCompression)) throw new Error('Unsupported PMTiles archive');
-  const tile = await archive.getZxy(z, x, y);
-  if (!tile) throw new Error('Expected tile missing');
-  return tile.data;
+  try {
+    const archive = new PMTiles(new R2Source(bucket, key, ctx, signal, identity), cache, decompress);
+    const header = await archive.getHeader();
+    if (header.tileType !== TileType.Webp || header.tileCompression !== Compression.None || ![Compression.None, Compression.Gzip].includes(header.internalCompression)) fail(503, 'publication-invalid', 'Unsupported PMTiles archive');
+    const tile = await archive.getZxy(z, x, y);
+    if (!tile) fail(503, 'publication-invalid', 'Expected tile missing');
+    return tile.data;
+  } catch (error) {
+    if (error instanceof Problem || error instanceof ResourceLimitError || error instanceof StorageUnavailableError || (signal?.aborted && error === signal.reason)) throw error;
+    return fail(503, 'publication-invalid', 'Invalid PMTiles archive');
+  }
 }

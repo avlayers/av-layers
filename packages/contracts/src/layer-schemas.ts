@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import { LAYER_IDS, PALETTE_IDS, PALETTE_INTERPOLATIONS, PUBLIC_SAMPLE_STATUSES } from './layers.js';
 import { methodIdSchema } from './method-schemas.js';
 

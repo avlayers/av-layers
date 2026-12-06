@@ -1,8 +1,9 @@
 import { getProduct } from '@av/contracts/models';
 import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, createWholeDomainDescriptors, type LegacyConvergence, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sameJsonValue, sha256Hex, type LayerId, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
-import { Problem, fail, validateId, ensureLive } from './http';
-import { binaryRead, getR2Object, countCacheHit, ByteCache, MaterializedReads, perBucket, ResourceLimitError, readObjectBytes, parseBoundedJson, estimateJsonBytes, reserveAllocation, waitFor, type WaitContext } from './resources';
+import { validateId, ensureLive } from './http';
+import { Problem, fail } from './problem';
+import { binaryRead, getR2Object, countCacheHit, ByteCache, MaterializedReads, ObjectSizeError, perBucket, readObjectBytes, readVerifiedObject, parseBoundedJson, estimateJsonBytes, reserveAllocation, waitFor, type WaitContext } from './resources';
 
 const POINTER_TTL_MS = 15_000;
 const NEGATIVE_POINTER_TTL_MS = 5_000;
@@ -17,10 +18,13 @@ const manifestReads = new WeakMap<R2Bucket, MaterializedReads<ManifestRead>>();
 const artifactIndexes = new WeakMap<ManifestV5, Map<string, ManifestV5['artifacts'][number]>>();
 const productValidations = new WeakMap<ManifestV5, { product: ProductDefinition; pending: Promise<void> }>();
 
-function isOperationalReadFailure(error: unknown, signal: AbortSignal): boolean {
-  if (signal.aborted) return true;
-  if (!(error instanceof ResourceLimitError)) return false;
-  return !/JSON|Object exceeds byte budget|Response exceeds byte budget/.test(error.message);
+/** Stored metadata bytes parsed as JSON; an oversized object or a JSON budget or syntax error is 503 `publication-invalid`. */
+async function readMetadata(object: R2ObjectBody, limit: number, maxTokens: number | undefined, ctx: WaitContext | undefined, signal: AbortSignal, detail: string): Promise<{ bytes: Uint8Array; value: unknown }> {
+  let bytes: Uint8Array;
+  try { bytes = await readObjectBytes(object, limit, false, ctx, signal); }
+  catch (error) { if (error instanceof ObjectSizeError && !signal.aborted) return fail(503, 'publication-invalid', detail); throw error; }
+  try { return { bytes, value: parseBoundedJson(bytes, maxTokens) }; }
+  catch { return fail(503, 'publication-invalid', detail); }
 }
 
 export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false, ctx?: WaitContext, waiterSignal?: AbortSignal): Promise<ModelPointer> {
@@ -67,14 +71,7 @@ export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false,
       entries.set(model, { problem }, 256, until);
       throw problem;
     }
-    let bytes: Uint8Array, value: unknown;
-    try {
-      bytes = await readObjectBytes(object, MAX_POINTER_BYTES, false, ctx, signal);
-      value = parseBoundedJson(bytes);
-    } catch (error) {
-      if (isOperationalReadFailure(error, signal)) throw error;
-      return fail(503, 'publication-invalid', 'Invalid or oversized model pointer');
-    }
+    const { bytes, value } = await readMetadata(object, MAX_POINTER_BYTES, undefined, ctx, signal, 'Invalid or oversized model pointer');
     const result = storedModelPointerSchema.safeParse(value);
     if (!result.success || result.data.model !== model) fail(503, 'publication-invalid', 'Invalid model pointer');
     const fetchedAt = Date.now(), until = fetchedAt + POINTER_TTL_MS;
@@ -139,14 +136,9 @@ export async function manifest(
       if (!published) {
         const object = await getR2Object(bucket, entry.manifestKey, ctx);
         if (!object) fail(503, 'publication-incomplete', 'Manifest is missing');
-        let value: unknown;
-        try {
-          raw = await readObjectBytes(object, MAX_MANIFEST_BYTES, false, ctx, signal);
-          value = parseBoundedJson(raw, MAX_MANIFEST_JSON_TOKENS);
-        } catch (error) {
-          if (isOperationalReadFailure(error, signal)) throw error;
-          return fail(503, 'publication-invalid', 'Invalid or oversized manifest');
-        }
+        const read = await readMetadata(object, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, ctx, signal, 'Invalid or oversized manifest');
+        raw = read.bytes;
+        const value = read.value;
         const parsed = manifestV5Schema.safeParse(value);
         if (!parsed.success) fail(503, 'publication-invalid', 'Invalid manifest');
         published = parsed.data;
@@ -292,27 +284,14 @@ export async function readProvenanceFrame(bucket: R2Bucket, m: ManifestV5, frame
 }
 
 function readVerifiedProvenance(bucket: R2Bucket, reference: { key: string; sha256: string; bytes?: number }, verify: (value: unknown) => void, ctx: WaitContext, waiterSignal?: AbortSignal): Promise<Uint8Array> {
-  return binaryRead(bucket, `${reference.key}:${reference.sha256}`, async signal => {
-    const object = await getR2Object(bucket, reference.key, ctx);
-    if (!object) fail(503, 'publication-incomplete', 'Provenance is missing');
-    if (signal.aborted) { void object.body?.cancel?.(signal.reason); throw signal.reason; }
-    const limit = reference.bytes ?? object.size;
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PROVENANCE_BYTES) {
-      void object.body?.cancel?.();
-      throw new ResourceLimitError('Provenance exceeds byte budget');
+  return binaryRead(bucket, `${reference.key}:${reference.sha256}`, signal => readVerifiedObject(bucket, reference.key, reference, MAX_PROVENANCE_BYTES, ctx, signal, {
+    missing: () => fail(503, 'publication-incomplete', 'Provenance is missing'),
+    invalid: () => fail(503, 'publication-invalid', 'Provenance hash mismatch'),
+    // The bytes, their string and the parsed object.
+    hold: 3,
+    check: bytes => {
+      try { verify(parseBoundedJson(bytes, MAX_PROVENANCE_JSON_TOKENS)); }
+      catch { fail(503, 'publication-invalid', 'Invalid provenance JSON or identity'); }
     }
-    let release: () => void;
-    try { release = reserveAllocation(3 * limit); }
-    catch (error) { void object.body?.cancel?.(error); throw error; }
-    try {
-      const value = await readObjectBytes(object, limit, false, ctx, signal, true);
-      if (reference.bytes !== undefined && value.byteLength !== reference.bytes) fail(503, 'publication-invalid', 'Provenance length mismatch');
-      const digest = await sha256Hex(value);
-      signal.throwIfAborted();
-      if (digest !== reference.sha256) fail(503, 'publication-invalid', 'Provenance hash mismatch');
-      try { verify(parseBoundedJson(value, MAX_PROVENANCE_JSON_TOKENS)); }
-      catch { return fail(503, 'publication-invalid', 'Invalid provenance JSON or identity'); }
-      return value;
-    } finally { release(); }
-  }, ctx, waiterSignal);
+  }), ctx, waiterSignal);
 }

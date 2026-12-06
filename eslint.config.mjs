@@ -16,14 +16,26 @@ const HTML_SINKS = {
   message: 'Only the imperative islands write HTML.'
 };
 
+// `import * as z` lets the Worker bundle drop zod's locales (docs/decisions/0002-libraries-and-kept-infrastructure.md).
+// ESLint replaces a rule's options per block, so every later `no-restricted-syntax` block over these files repeats it.
+const ZOD_NAMESPACE = {
+  selector: "ImportDeclaration[source.value='zod'] > :matches(ImportDefaultSpecifier, ImportSpecifier[imported.name='z'])",
+  message: "Use import * as z from 'zod'."
+};
+
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/dist/**', '**/.wrangler/**', '**/output/**', '**/.cache/**', '**/.tools/**'] },
   ...tseslint.configs.recommended,
   {
     files: ['**/*.ts', '**/*.tsx'],
     rules: {
-      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }]
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      'no-duplicate-imports': ['error', { allowSeparateTypeImports: true }]
     }
+  },
+  {
+    files: ['packages/**/*.{ts,tsx}', 'apps/api/**/*.ts', 'apps/batch/**/*.ts', 'scripts/**/*.ts'],
+    rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE] }
   },
   {
     // Preact hooks follow React's rules; the plugin's recommended preset adds React Compiler checks that do not apply.
@@ -77,16 +89,16 @@ export default tseslint.config(
   {
     files: ['packages/client/src/**/*.ts'],
     ignores: ['**/*.test.ts'],
-    rules: { 'no-restricted-syntax': ['error', ...COPY_RULES] }
+    rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...COPY_RULES] }
   },
   {
     files: ['packages/windgram/src/**/*.ts'],
     ignores: ['**/*.test.ts', 'packages/windgram/src/{point-panel-dom,point-windgram,windgram-dom,route-section,fixtures/gallery}.ts'],
-    rules: { 'no-restricted-syntax': ['error', HTML_SINKS, ...COPY_RULES] }
+    rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, HTML_SINKS, ...COPY_RULES] }
   },
   {
     files: ['packages/windgram/src/{point-panel-dom,point-windgram,windgram-dom,route-section,fixtures/gallery}.ts'],
-    rules: { 'no-restricted-syntax': ['error', ...COPY_RULES] }
+    rules: { 'no-restricted-syntax': ['error', ZOD_NAMESPACE, ...COPY_RULES] }
   },
   {
     files: ['apps/preview/src/features/{timeline/timeline-view,wind/wind-controls,lift-map/map-reticle,lift-map/map-readout,route/route-editor}.ts'],

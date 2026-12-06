@@ -1,4 +1,4 @@
-import z from 'zod';
+import * as z from 'zod';
 import { MAX_MANIFEST_BYTES } from '@av/contracts';
 import type { ObjectStorage } from './storage.js';
 import type { AuxField, AuxSurfaceId, AuxLevelId, AuxSurface, AuxLevels, NormalizedFrame } from '@av/forecast/inputs';

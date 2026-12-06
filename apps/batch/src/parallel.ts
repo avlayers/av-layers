@@ -1,6 +1,6 @@
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import z from 'zod';
+import * as z from 'zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
 import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
@@ -25,7 +25,7 @@ import { frozenWholeDomain, loadFrozenWholeDomain, prepareWholeDomain, wholeDoma
 import { adoptStoredFrameProvenance, readFrameProvenance } from './frame-provenance.js';
 import { sampleShardKey } from './sample-pack-v5.js';
 import { writeServingGroups } from './serving-groups.js';
-import { putImmutableReceipt, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
+import { uploadBounded, verifyObjectReceipts, writeImmutable, type ObjectReceipt } from './immutable-upload.js';
 import { runConcurrent } from './concurrent.js';
 import { hourSampleParts, verifyPublicationReceipts } from './build-receipts.js';
 import { createWindDataWriter, estimateWindData, localWindData, windFrameObjects } from './wind-data.js';
@@ -76,7 +76,7 @@ interface PlanOptions {
 const nonnegativeNumber = z.number().nonnegative();
 const metricsSchema = z.strictObject({
   frames: z.record(z.string(), z.record(z.string(), z.unknown())),
-  phasesMs: z.strictObject({ acquireMs: nonnegativeNumber, deriveMs: nonnegativeNumber, packMs: nonnegativeNumber, renderMs: nonnegativeNumber }),
+  phasesMs: z.strictObject({ acquireMs: nonnegativeNumber, deriveMs: nonnegativeNumber, packMs: nonnegativeNumber, renderMs: nonnegativeNumber, uploadMs: nonnegativeNumber }),
   renderer: z.record(z.string(), z.unknown()), acquisition: z.record(z.string(), z.unknown()),
   elapsedMs: nonnegativeNumber.max(BUILD_BUDGETS.elapsedMs), peakRssBytes: nonnegativeNumber.max(BUILD_BUDGETS.peakRssBytes)
 });
@@ -257,12 +257,12 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
       for (const key of [`coverage/${coverage.hash}/manifest.json`, `coverage/${coverage.hash}/sparse.bin`, `coverage/${coverage.hash}/tiles.bin`]) {
         if (dependencies.some(item => item.key === key)) continue;
         const bytes = await readLocalFile(localPath(root, key), BUILD_BUDGETS.samplePackBytes);
-        dependencies.push(await putImmutableReceipt(options.store, key, bytes, key.endsWith('.json') ? 'application/json' : 'application/octet-stream', options.signal));
+        dependencies.push(await writeImmutable(options.store, key, bytes, { contentType: key.endsWith('.json') ? 'application/json' : 'application/octet-stream', signal: options.signal, requireDigestMetadata: true }));
       }
     }
     await validateSparsePreparedTerrain(prepared.terrain, async asset => {
       const bytes = await readLocalFile(localPath(root, asset.key), asset.bytes, asset.bytes);
-      dependencies.push(await putImmutableReceipt(options.store!, asset.key, bytes, asset.key.endsWith('.json') ? 'application/json' : 'application/octet-stream', options.signal));
+      dependencies.push(await writeImmutable(options.store!, asset.key, bytes, { contentType: asset.key.endsWith('.json') ? 'application/json' : 'application/octet-stream', signal: options.signal, requireDigestMetadata: true }));
       return bytes;
     }, prepared.plan.fine, prepared.fine.mask.coverage, prepared.fine.bytes, options.signal);
   }
@@ -311,6 +311,29 @@ async function writeReceipt(path: string, receipt: unknown): Promise<string> {
   return path;
 }
 
+interface UploadFile { key: string; sha256: string; size: number; contentType: string }
+
+/**
+ * Uploads in up to four lanes sized from free memory. Each lane borrows one shard-sized reader, `first` included;
+ * larger files read into their own buffer. `uploadBounded` charges every file twice for its SDK copy.
+ * Receipts keep `files` order.
+ */
+async function uploadShardFiles(root: string, store: ObjectStorage, files: readonly UploadFile[], first: ReturnType<typeof createLocalFileReader>, signal?: AbortSignal): Promise<ObjectReceipt[]> {
+  const receipts = new Array<ObjectReceipt>(files.length);
+  if (!files.length) return receipts;
+  const largest = Math.max(...files.map(file => file.size)), available = BUILD_BUDGETS.workingSetBytes - process.memoryUsage().rss;
+  const lanes = [4, 2, 1].find(count => count * MAX_V5_SHARD_BYTES + 2 * largest <= available) ?? 1;
+  const readers = [first, ...Array.from({ length: lanes - 1 }, () => createLocalFileReader(MAX_V5_SHARD_BYTES))];
+  await uploadBounded(files.map((file, index) => ({ ...file, index })), Math.max(2 * largest, available - lanes * MAX_V5_SHARD_BYTES), async file => {
+    const path = localPath(root, file.key);
+    const write = (bytes: Uint8Array) => writeImmutable(store, file.key, bytes, { contentType: file.contentType, signal, expectedSha256: file.sha256, requireDigestMetadata: true });
+    if (file.size > MAX_V5_SHARD_BYTES) { receipts[file.index] = await write(await readLocalFile(path, BUILD_BUDGETS.samplePackBytes, file.size, signal)); return; }
+    const read = readers.pop()!;
+    try { receipts[file.index] = await read(path, file.size, write, signal); } finally { readers.push(read); }
+  }, lanes);
+  return receipts;
+}
+
 /** One job owns one group; completion is recorded only after its pack and archives finish. */
 export async function buildShard(options: ForecastInputs & { plan: BuildPlan; shard: number; out: string; cacheDir?: string; signal?: AbortSignal; store?: ObjectStorage }): Promise<string> {
   options = { ...options, signal: untilDeadline(options.signal, options.plan.deadlineAt) };
@@ -331,7 +354,7 @@ export async function buildShard(options: ForecastInputs & { plan: BuildPlan; sh
       ...(numericWriter ? { onNumericFrame: numericWriter.writeFrame } : {}) });
     const numericResult = numericWriter?.finishShard() ?? { frames: [], objects: [] };
     // Reject an over-budget shard before uploading objects that no receipt would reference.
-    withProcessPeakRss(result.metrics);
+    withProcessPeakRss({ ...result.metrics, phasesMs: { ...result.metrics.phasesMs, uploadMs: 0 } });
     const numericReader = createLocalFileReader(MAX_V5_SHARD_BYTES), validation = { reader: numericReader, signal: options.signal };
     for (const surface of result.surfaces) {
       const coverage = surface.kind === 'native' ? whole.native : whole.fine;
@@ -347,33 +370,21 @@ export async function buildShard(options: ForecastInputs & { plan: BuildPlan; sh
     const store = options.store;
     const provenance = store ? await Promise.all(result.receipts.map(reference => adoptStoredFrameProvenance(root, store, reference, options.signal))) : result.receipts;
     await assertWholeDomainProvenance(root, plan, shard, options.product, provenance);
-    const objects: ObjectReceipt[] = [];
+    const uploadStarted = Date.now();
+    let objects: ObjectReceipt[] = [], numericObjects: Omit<ObjectReceipt, 'etag'>[] = numericResult.objects.map(({ key, bytes, sha256 }) => ({ key, bytes, sha256 }));
     if (store) {
-      const files = [...result.surfaces.flatMap(surface => [...surface.shards!, ...(surface.profiles?.shards ?? [])].map(item => ({ key: item.key, hash: item.sha256, type: 'application/octet-stream' }))),
-        ...result.artifacts.map(item => ({ key: item.tilesKey, hash: item.tilesSha256, type: 'application/vnd.pmtiles' })),
-        ...provenance.map(item => ({ key: item.key, hash: item.sha256, type: 'application/json' }))];
-      for (const file of files) {
-        const upload = async (bytes: Buffer): Promise<void> => {
-          if (sha256(bytes) !== file.hash) throw new Error(`Local hash mismatch: ${file.key}`);
-          objects.push(await putImmutableReceipt(store, file.key, bytes, file.type, options.signal));
-        };
-        if (file.type === 'application/octet-stream') await numericReader(localPath(root, file.key), undefined, upload, options.signal);
-        else await upload(await readLocalFile(localPath(root, file.key), BUILD_BUDGETS.samplePackBytes));
-      }
+      const files: UploadFile[] = [...result.surfaces.flatMap(surface => [...surface.shards!, ...(surface.profiles?.shards ?? [])].map(item => ({ key: item.key, sha256: item.sha256, size: item.bytes, contentType: 'application/octet-stream' }))),
+        ...await Promise.all(result.artifacts.map(async item => ({ key: item.tilesKey, sha256: item.tilesSha256, size: (await stat(localPath(root, item.tilesKey))).size, contentType: 'application/vnd.pmtiles' }))),
+        ...provenance.map(item => ({ key: item.key, sha256: item.sha256, size: item.bytes, contentType: 'application/json' }))];
+      const uploaded = await uploadShardFiles(root, store, [...files, ...numericResult.objects.map(({ key, sha256, bytes, contentType }) => ({ key, sha256, size: bytes, contentType }))], numericReader, options.signal);
+      objects = uploaded.slice(0, files.length); numericObjects = uploaded.slice(files.length);
     }
-    const numericObjects = [];
-    for (const file of numericResult.objects) {
-      if (store) {
-        const bytes = await readLocalFile(localPath(root, file.key), BUILD_BUDGETS.samplePackBytes, file.bytes);
-        if (sha256(bytes) !== file.sha256) throw new Error(`Local wind hash mismatch: ${file.key}`);
-        numericObjects.push(await putImmutableReceipt(store, file.key, bytes, file.contentType, options.signal));
-      } else numericObjects.push({ key: file.key, bytes: file.bytes, sha256: file.sha256 });
-    }
+    const metrics = { ...result.metrics, phasesMs: { ...result.metrics.phasesMs, uploadMs: Date.now() - uploadStarted } };
     const receipt: WholeDomainReceipt = wholeDomainReceiptSchema.parse({ version: 2, planHash: planHash(plan), shard,
       artifacts: result.artifacts, provenance,
       surfaces: result.surfaces.map(surface => ({ id: surface.kind, channelCount: surface.layout.channelCount,
         shards: surface.shards!,
-        ...(surface.profiles ? { profiles: { levelCount: surface.profiles.levelCount, recordBytes: surface.profiles.recordBytes, shards: surface.profiles.shards } } : {}) })), metrics: withProcessPeakRss(result.metrics), ...(objects.length ? { objects } : {}), ...(plan.numericWind ? { numeric: { frames: numericResult.frames, objects: numericObjects } } : {}) });
+        ...(surface.profiles ? { profiles: { levelCount: surface.profiles.levelCount, recordBytes: surface.profiles.recordBytes, shards: surface.profiles.shards } } : {}) })), metrics: withProcessPeakRss(metrics), ...(objects.length ? { objects } : {}), ...(plan.numericWind ? { numeric: { frames: numericResult.frames, objects: numericObjects } } : {}) });
     options.signal?.throwIfAborted();
     return await writeReceipt(localPath(root, `${prefix}/receipt.json`), receipt);
   } catch (error) {
@@ -420,7 +431,7 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
   } else {
     await mkdir(localPath(root, prefix), { recursive: true });
     await writeFile(localPath(root, key), rootBytes);
-    if (store) rootReceipt = await putImmutableReceipt(store, key, rootBytes, 'application/json', signal, reference.sha256);
+    if (store) rootReceipt = await writeImmutable(store, key, rootBytes, { contentType: 'application/json', signal, expectedSha256: reference.sha256, requireDigestMetadata: true });
   }
   if (!store) {
     const manifest = { model: plan.model, buildId: plan.buildId, frames: frames.map(frame => ({ id: frame.id })), mapFrameCount: frames.length,
@@ -489,7 +500,7 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
       layers: [...layers], layout, shards, ...(profiles ? { profiles } : {}), ...(id === 'fine' ? { terrain: { dataId: terrainData.descriptor.dataId, verticalDatum: terrainData.descriptor.source.verticalDatum,
       surface: terrainData.descriptor.source.surface, ref: whole.terrain, layoutVersion: 1 as const } } : {}) });
   }
-  const phasesMs = { acquireMs: 0, deriveMs: 0, packMs: 0, renderMs: 0 };
+  const phasesMs = { acquireMs: 0, deriveMs: 0, packMs: 0, renderMs: 0, uploadMs: 0 };
   for (const receipt of receipts) for (const key of Object.keys(phasesMs) as (keyof typeof phasesMs)[]) phasesMs[key] += receipt.metrics.phasesMs[key];
   const frames = plan.groups.flat().map(hour => forecastFrame(plan.cycle, hour, sourceIntervalHours(options.product, hour)));
   const result: FinishWholeDomainOptions['result'] = { cycle: plan.cycle, frames, artifacts: receipts.flatMap(receipt => receipt.artifacts),

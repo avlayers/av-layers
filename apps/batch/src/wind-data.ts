@@ -394,7 +394,7 @@ function overviewModeChunk(tile: Uint8Array, mode: number): Uint8Array {
   return encodeOverviewMode(u, v, status);
 }
 
-async function encodeOverview(directory: string, id: string, stride: number, x0: number, y0: number, frame: NormalizedFrame,
+async function encodeOverview(reader: (name: string) => Promise<FileHandle>, stride: number, x0: number, y0: number, frame: NormalizedFrame,
   prepared: WholeDomainPrepared, terrain: WindTerrain, lift: GridField, slotFor: (index: number) => number, signal?: AbortSignal): Promise<Uint8Array> {
   const size = WIND_OVERVIEW_TILE_SIZE, bytes = new Uint8Array(size * size * OVERVIEW_SCRATCH_CELL_BYTES), view = new DataView(bytes.buffer);
   const { native, fine } = prepared.plan, grid = windOverviewLayout(native, stride);
@@ -405,12 +405,9 @@ async function encodeOverview(directory: string, id: string, stride: number, x0:
     for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) {
       const tx = x0 * 2 / size + x, ty = y0 * 2 / size + y;
       if (tx >= width || ty >= Math.ceil(previous.height / size)) continue;
-      const tile = ty * width + tx, file = await open(resolve(directory, id, `overview-${stride / 2}.scratch`), 'r');
-      const data = new Uint8Array(OVERVIEW_SCRATCH_TILE_BYTES);
-      try {
-        const result = await file.read(data, 0, data.length, tile * data.length);
-        if (result.bytesRead !== data.length) throw new Error('Wind overview child missing');
-      } finally { await file.close(); }
+      const tile = ty * width + tx, data = new Uint8Array(OVERVIEW_SCRATCH_TILE_BYTES);
+      const result = await (await reader(`overview-${stride / 2}.scratch`)).read(data, 0, data.length, tile * data.length);
+      if (result.bytesRead !== data.length) throw new Error('Wind overview child missing');
       children.set(tile, new DataView(data.buffer));
     }
   }
@@ -524,6 +521,11 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
     const liftSels = new Map(liftOverviewStrides(plan.fine).map(stride => [stride, selectLiftTiles(plan.fine, stride, fineSel)] as const));
     // Read handles for pyramid children, closed when the frame ends.
     const readers = new Map<string, Promise<FileHandle>>();
+    const reader = (name: string): Promise<FileHandle> => {
+      let handle = readers.get(name);
+      if (!handle) { handle = open(resolve(directory, id, name), 'r'); readers.set(name, handle); }
+      return handle;
+    };
     /** Reads a written byte-plane chunk back, interleaved, or null when `sel` does not store `tile`. */
     const readStored = async (kind: string, sel: TileSelection, tile: number, chunkBytes: number, cellBytes: number): Promise<DataView | null> => {
       const slot = slotOf(sel, tile);
@@ -531,10 +533,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
     };
     /** Reads written chunk `slot` of `kind` back, interleaved; a pyramid writes children before parents, so it is on disk. */
     const readChunk = async (kind: string, slot: number, chunkBytes: number, cellBytes: number): Promise<DataView> => {
-      const name = `${kind}-${Math.floor(slot / WIND_INDEX_ENTRIES)}.bin`;
-      let handle = readers.get(name);
-      if (!handle) { handle = open(resolve(directory, id, name), 'r'); readers.set(name, handle); }
-      const data = new Uint8Array(chunkBytes), { bytesRead } = await (await handle).read(data, 0, chunkBytes, slot % WIND_INDEX_ENTRIES * chunkBytes);
+      const data = new Uint8Array(chunkBytes), { bytesRead } = await (await reader(`${kind}-${Math.floor(slot / WIND_INDEX_ENTRIES)}.bin`)).read(data, 0, chunkBytes, slot % WIND_INDEX_ENTRIES * chunkBytes);
       if (bytesRead !== chunkBytes) throw new Error('Pyramid child missing');
       return new DataView(fromBytePlanes(data, cellBytes).buffer);
     };
@@ -548,16 +547,13 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
       try {
         for (let tile = 0; tile < layout.tiles; tile++) {
           signal?.throwIfAborted();
-          await file.writeFile(await encodeOverview(directory, id, stride, (tile % width) * size, Math.floor(tile / width) * size, frame, prepared, terrain, lift.msl, slotFor, signal));
+          await file.writeFile(await encodeOverview(reader, stride, (tile % width) * size, Math.floor(tile / width) * size, frame, prepared, terrain, lift.msl, slotFor, signal));
         }
       } finally { await file.close(); }
     };
     const scratch = new Uint8Array(OVERVIEW_SCRATCH_TILE_BYTES);
     const readOverviewMode = async (stride: number, tiles: number, chunk: number): Promise<Uint8Array> => {
-      const name = `overview-${stride}.scratch`;
-      let handle = readers.get(name);
-      if (!handle) { handle = open(resolve(directory, id, name), 'r'); readers.set(name, handle); }
-      const { bytesRead } = await (await handle).read(scratch, 0, scratch.length, (chunk % tiles) * scratch.length);
+      const { bytesRead } = await (await reader(`overview-${stride}.scratch`)).read(scratch, 0, scratch.length, (chunk % tiles) * scratch.length);
       if (bytesRead !== scratch.length) throw new Error('Wind overview scratch tile missing');
       return overviewModeChunk(scratch, Math.floor(chunk / tiles));
     };
