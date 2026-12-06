@@ -84,7 +84,7 @@ export function computePointRevealTarget(input: PointRevealGeometry): [number, n
     ? cardRect!
     : {
         left: 12,
-        top: 58,
+        top: 74,
         right: Math.min(662, viewport.width - 64),
         bottom: Math.min(viewport.height - 84, 486),
       };

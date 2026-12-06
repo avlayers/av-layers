@@ -112,7 +112,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
   const opacityPct = `${Math.round(props.opacity * 100)}%`;
 
   return (
-    <div class="ribbon-key-body">
+    <div class="ribbon-key-body pop-body">
       <div class="capsule-popover-controls">
         <div class="capsule-popover-row">
           <span class="lift-units">{props.unitLabel}</span>

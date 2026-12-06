@@ -7,7 +7,7 @@ export function ShortcutHelp() {
   return (
     <details id="shortcut-help" class="shortcut-help pop">
       <summary class="shortcut-help-toggle rail-button glass" aria-label="Keyboard shortcuts" aria-keyshortcuts="?" title="Keyboard shortcuts (?)">?</summary>
-      <div class="shortcut-help-body" role="group" aria-label="Keyboard shortcuts" tabIndex={-1}>
+      <div class="shortcut-help-body pop-body" role="group" aria-label="Keyboard shortcuts" tabIndex={-1}>
         <p class="shortcut-help-title">Keyboard shortcuts</p>
         <label class="capsule-opacity-row">
           <input type="checkbox" checked={enabled} onChange={event => { const on = (event.currentTarget as HTMLInputElement).checked; setSingleKeysEnabled(on); setEnabled(on); }} />

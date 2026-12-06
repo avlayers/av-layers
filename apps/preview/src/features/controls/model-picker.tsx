@@ -19,7 +19,7 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
         {chip.km ? <span class="model-res-badge" aria-label={`Approximate resolution ${chip.km}`}>{chip.km}</span> : null}
         <span class="model-caret" aria-hidden="true">▾</span>
       </summary>
-      <div id="models" class="models glass" role="toolbar" aria-label="Forecast model">
+      <div id="models" class="models pop-body" role="toolbar" aria-label="Forecast model">
         {modelChoices(chip, fixture).map(choice => (
           <button
             key={choice.modelId} type="button" class="model-button" value={choice.modelId} data-dismiss

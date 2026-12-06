@@ -1,3 +1,9 @@
 /* <details class="pop"> > summary + body: a popover on the dismiss stack (app/dismiss-stack.ts). Views place the body. */
 .pop > summary { list-style: none; }
 .pop > summary::-webkit-details-marker { display: none; }
+/* A popover's body: one surface, above the chrome that holds it, scrolling inside the room its view leaves it. */
+.pop-body {
+  position: absolute; z-index: var(--av-z-pop); overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--av-border); border-radius: 10px;
+  background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover); color: var(--av-text);
+}

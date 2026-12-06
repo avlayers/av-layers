@@ -52,7 +52,7 @@
   /* Hover / long-press card for a Field */
   .topbar-hover-card {
     position: absolute;
-    z-index: 10;
+    z-index: var(--av-z-pop);
     top: calc(100% + 6px);
     left: 0;
     width: max-content;
@@ -115,13 +115,8 @@
   .more-menu[open] > .row-more { border-color: var(--av-accent); color: var(--av-text-strong); }
   .field-row-card { top: calc(100% + 6px); }
 
-  /* ⋯ drops down under itself; on a phone it opens upward from the row. */
-  .more-pop {
-    position: absolute; z-index: 9; top: calc(100% + 6px); left: 0; width: 264px; padding: 4px 10px;
-    border: 1px solid var(--av-border); border-radius: 12px;
-    background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover);
-    color: var(--av-text);
-  }
+  /* ⋯ drops down from its right edge toward the map; on a phone it opens upward from the row. */
+  .more-pop { top: calc(100% + 6px); right: 0; width: 264px; max-height: calc(100dvh - 70px); padding: 4px 10px; }
   .more-row {
     display: flex; align-items: center; gap: 9px; width: 100%; min-height: 42px; padding: 0;
     border: 0; border-bottom: 1px solid var(--av-border-subtle); background: none;
@@ -148,13 +143,11 @@
   .more-swatch { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--av-border); border-radius: 6px; background: var(--swatch-bg); cursor: pointer; }
   .more-swatch[aria-pressed="true"]:not(:focus-visible) { outline: 2.5px solid var(--av-accent); outline-offset: 1.5px; }
   .more-swatch[aria-pressed="true"]::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid var(--av-halo); border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg); filter: drop-shadow(0 0 1.5px var(--av-scrim)); }
-  /* ⋯ opens toward the map from its right edge, so it never runs off a narrow window. */
-  .more-pop { left: auto; right: 0; }
   @media (max-width: 760px) {
     /* The row sits above the dock; the card, the Windgram and the map's corner controls sit above the row. */
     .app { --row-clearance: calc(var(--dock-clearance, 200px) + 54px); }
     .field-row {
-      position: fixed; z-index: 3;
+      position: fixed; z-index: var(--av-z-chrome);
       left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right));
       bottom: calc(var(--dock-clearance, 200px) + 6px);
       gap: 4px;
@@ -163,9 +156,11 @@
     .field-row .layer-button { flex: 1 1 0; min-width: 0; height: 36px; padding: 0 4px 3px; }
     .field-row .layer-button[data-field="star-rating"] { flex: 0.8 1 0; min-width: 0; }
     .field-row .row-toggle { width: 40px; height: 44px; }
-    .more-pop { top: auto; bottom: calc(100% + 6px); left: auto; right: 0; }
+    /* Upward from the row: never past the top of the screen. */
+    .more-pop { top: auto; bottom: calc(100% + 6px); max-height: calc(100dvh - var(--row-clearance) - 14px); }
     .field-row-card { top: auto; bottom: calc(100% + 6px); }
-    .topbar:has(.more-menu[open]), .topbar:has(.field-row-card) { z-index: 7; }
+    /* On its side the right column runs down past the row: the row stops short of it, as the dock does. */
+    @media (max-height: 560px) and (orientation: landscape) { .field-row { right: var(--rail-inset); } }
   }
   @media (max-width: 400px) {
     .field-row .row-toggle { width: 36px; }

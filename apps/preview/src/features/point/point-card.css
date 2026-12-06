@@ -15,14 +15,17 @@
     pointer-events: none;
   }
   /* Zero-Header-Row Point Windgram Card + Compact Bottom-Right Info Tooltip */
+  /* The wide card's width; toasts move beside it. */
+  .app { --card-width: min(650px, 100% - 76px); }
   .point-card {
-    --av-wg-chart-max-height: min(520px, max(140px, calc(100dvh - 176px)));
+    --av-wg-chart-max-height: min(520px, max(140px, calc(100dvh - 192px)));
     position: absolute;
-    z-index: 6;
-    top: 58px;
+    z-index: var(--av-z-card);
+    /* Its ⓘ and ✕ ride on its top edge, their 44 px targets clear of the top bar's. */
+    top: 74px;
     left: 12px;
-    width: min(650px, calc(100% - 76px));
-    max-height: calc(100dvh - 132px);
+    width: var(--card-width);
+    max-height: calc(100dvh - 148px);
     overflow: visible;
     border-radius: 12px;
     border: 1px solid var(--av-border);
@@ -32,6 +35,8 @@
     color: var(--av-text);
   }
   .point-card:not([hidden]) { display: flex; flex-direction: column; }
+  /* Its open ⓘ shows over toasts. */
+  .point-card:has([open]) { z-index: var(--av-z-open); }
   /* Behind the card the Windgram renders at its final size, unseen, so expanding only reveals it. */
   .point-card[data-collapsed] { visibility: hidden; opacity: 0; pointer-events: none; }
 
@@ -40,7 +45,7 @@
   /* The point card: a fixed height in every state (loading, values, hazard, error). */
   .point-summary {
     position: absolute;
-    z-index: 6;
+    z-index: var(--av-z-card);
     left: 0;
     top: 0;
     width: 350px;
@@ -189,21 +194,12 @@
     opacity: 0.85;
   }
   .point-settings-body {
-    position: absolute;
-    z-index: 8;
     top: calc(100% + 6px);
     right: 0;
     width: min(252px, calc(100vw - 28px));
     max-height: min(320px, 46dvh);
-    overflow: auto;
     padding: 9px 10px;
-    border: 1px solid var(--av-border);
-    border-radius: 9px;
-    background: var(--av-surface-popover);
-    backdrop-filter: blur(10px);
-    box-shadow: var(--av-shadow-card);
     font-size: 11.5px;
-    color: var(--av-text);
   }
   .point-settings-body > details > summary { cursor: pointer; font-weight: 600; }
 
@@ -223,7 +219,8 @@
   @media (max-width: 760px) {
     .point-summary {
       left: max(8px, env(safe-area-inset-left));
-      right: max(8px, env(safe-area-inset-right));
+      /* In from the right edge where its top would reach the right column. */
+      right: max(8px, env(safe-area-inset-right), min((var(--rail-clearance, 0px) + 120px + var(--row-clearance) - 100dvh) * 1000, var(--rail-inset)));
       top: auto;
       bottom: calc(var(--row-clearance) + 4px);
       width: auto;
@@ -232,18 +229,26 @@
       transform: none;
     }
     .point-summary .point-summary-tail { display: none; }
+    /*
+     * The card and its ✕ stay clear of the right column: under it while that leaves 300 px, else beside it at full height.
+     * `--card-beside` is 0 under the column and large beside it.
+     */
     .point-card {
-      --av-wg-chart-max-height: min(390px, max(130px, calc(min(56dvh, 100dvh - 128px) - 38px)));
+      --card-room: calc(100dvh - var(--row-clearance) - var(--rail-clearance, 0px) - 44px);
+      --card-beside: clamp(0px, (300px - var(--card-room)) * 1000, 10000px);
+      --card-height: min(56dvh, 100dvh - var(--row-clearance) - 64px, max(var(--card-room), var(--card-beside)));
+      --av-wg-chart-max-height: min(390px, max(130px, var(--card-height) - 38px));
       top: auto;
       left: max(8px, env(safe-area-inset-left));
-      right: max(8px, env(safe-area-inset-right));
+      right: max(8px, env(safe-area-inset-right), min(var(--card-beside), var(--rail-inset) + 8px));
       bottom: calc(var(--row-clearance) + 4px);
       width: auto;
-      max-height: min(56dvh, calc(100dvh - 128px));
+      max-height: var(--card-height);
     }
-  }
-
-  @media (max-width: 520px) {
+    /* ✕ and ⓘ keep inside the screen's edge. */
+    .point-card-close { right: -4px; }
+    .point-settings.point-info-tip { right: 34px; }
+    /* ⓘ keeps to its glyph, clear of the toasts beside it. */
     .point-info-trigger {
       width: 26px;
       padding: 0;
@@ -257,11 +262,4 @@
   /* The ⓘ would sit on the open point card; it returns when the card closes. */
   .app:has(.point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
   @media (max-width: 760px) { .app:has(.point-summary:not([hidden])) .maplibregl-ctrl-bottom-right { visibility: hidden; } }
-  @media (max-width: 760px) {
-    /* The expanded Windgram stops below the top bar on short phones. */
-    .point-card {
-      --av-wg-chart-max-height: min(390px, max(130px, calc(min(56dvh, 100dvh - var(--row-clearance) - 64px) - 38px)));
-      max-height: min(56dvh, calc(100dvh - var(--row-clearance) - 64px));
-    }
-  }
 }

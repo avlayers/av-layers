@@ -1,8 +1,9 @@
 @layer features {
-  /* The right column: search, locate, peek, wind height, route, `?`. */
+  /* The right column: search, locate, peek, wind height, route, `?`. `--rail-inset` is the room it takes from the right edge. */
+  .app { --rail-inset: calc(max(12px, env(safe-area-inset-right)) + 56px); }
   .right-rail {
     position: absolute;
-    z-index: 3;
+    z-index: var(--av-z-chrome);
     top: 12px;
     right: max(12px, env(safe-area-inset-right));
     width: 48px;
@@ -35,17 +36,18 @@
   .wind-height[data-dimmed] > .wind-chip { color: var(--av-text-muted); }
   .wind-height[open] > .wind-chip { border-color: var(--av-accent); box-shadow: 0 0 0 1px var(--av-accent), var(--av-shadow-card); }
   /* The height slider drops down under the chip, over the map: nothing in the column moves. */
-  .wind-pop { position: absolute; z-index: 9; top: calc(100% + 6px); right: 0; }
-  .right-rail:has(.wind-height[open]) { z-index: 8; }
+  .wind-pop { position: absolute; z-index: var(--av-z-pop); top: calc(100% + 6px); right: 0; }
+  /* Short and on its side, the slider opens beside the chip from its top, so it ends above the screen's foot. */
+  @media (max-height: 560px) and (orientation: landscape) { .wind-pop { top: 0; right: calc(100% + 6px); } }
+  .right-rail:has([open], .site-search-panel) { z-index: var(--av-z-open); }
 
   /* The `?` shortcut list at the foot of the column, opening leftwards. Touch-only screens have no keys. */
   .shortcut-help { position: relative; }
   .shortcut-help-toggle { font-size: var(--av-text-lg); font-weight: var(--av-weight-strong); }
   @media (hover: none) and (pointer: coarse) { .shortcut-help { display: none; } }
   .shortcut-help-body {
-    position: absolute; right: calc(100% + 8px); top: 0; z-index: 9; width: min(300px, calc(100vw - 80px));
-    max-height: min(70vh, 520px); overflow: auto; padding: 10px 12px; border: 1px solid var(--av-border);
-    border-radius: 9px; background: var(--av-surface-popover); box-shadow: var(--av-shadow-card); color: var(--av-text); font-size: 12px;
+    right: calc(100% + 8px); top: 0; width: min(300px, calc(100vw - 80px));
+    max-height: min(520px, calc(100dvh + 22px - var(--rail-clearance, 0px))); padding: 10px 12px; font-size: 12px;
   }
   .shortcut-help-title { margin: 0 0 6px; font-weight: 700; }
   .shortcut-help-body dl { margin: 6px 0 0; display: grid; gap: 3px; }

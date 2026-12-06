@@ -2,7 +2,7 @@
   /* Bottom dock: readout + Key and AGL/MSL, hour rail, day buttons. Height follows content; --dock-clearance publishes it. */
   .map-controls {
     position: absolute;
-    z-index: 2;
+    z-index: var(--av-z-chrome);
     left: max(8px, env(safe-area-inset-left));
     right: max(8px, env(safe-area-inset-right));
     bottom: calc(6px + env(safe-area-inset-bottom));
@@ -134,9 +134,9 @@
   .windgram-bar { grid-area: key; justify-self: end; }
   .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar:not([hidden])) { grid-template-areas: "readout key" "days days"; row-gap: 18px; }
   .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar:not([hidden])) :is(.ct-track, .capsule-legend) { display: none; }
-  /* While the key is open the dock paints over the Windgram card, so the key shows above the dock. */
-  .map-controls:has(> .map-dock > .windgram-bar .av-windgram-key-pop[open]) { z-index: 7; }
-  .windgram-bar .av-windgram-key-pop > .av-windgram-key { right: 0; bottom: calc(100% + 8px); width: min(380px, calc(100vw - 32px)); max-height: min(520px, 60dvh); }
+  /* An open popover in the dock (the Key, the Windgram's key) or the day loupe shows over the point card and toasts. */
+  .map-controls:has([open], .ct-day-loupe:not([hidden])) { z-index: var(--av-z-open); }
+  .windgram-bar .av-windgram-key-pop > .av-windgram-key { right: 0; bottom: calc(100% + 8px); width: min(380px, calc(100vw - 32px)); max-height: min(520px, 60dvh, calc(100dvh - var(--dock-clearance, 0px) - 16px)); }
   .day-views { display: none; z-index: 4; grid-area: days; align-self: start; justify-self: center; gap: 2px; padding: 2px; border: 2px solid var(--av-accent); border-radius: var(--av-radius-pill); background: var(--av-surface); box-shadow: var(--av-shadow-raised); transform: translateY(-76%); }
   .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar[data-day-views]:not([hidden])) > .day-views:not([hidden]) { display: inline-flex; }
   .day-view { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 11px; border: 0; border-radius: var(--av-radius-pill); background: none; color: var(--av-text-muted); font-size: 12px; font-weight: 750; white-space: nowrap; cursor: pointer; }
@@ -153,7 +153,7 @@
   }
 
   @media (max-height: 560px) and (orientation: landscape) {
-    .map-controls { right: calc(max(8px, env(safe-area-inset-right)) + 60px); }
+    .map-controls { right: var(--rail-inset); }
     .capsule-legend:not([hidden]) { justify-self: start; }
     .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar:not([hidden])) { grid-template-areas: "readout ." "key days"; }
     .windgram-bar { justify-self: start; }

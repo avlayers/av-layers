@@ -27,7 +27,7 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
           <span class="point-info-coords">{point.location}</span>
           <span class="point-info-glyph" aria-hidden="true">ⓘ</span>
         </summary>
-        <div class="point-settings-body">
+        <div class="point-settings-body pop-body">
           <p class="point-location">{point.detailLocation ?? point.location}</p>
           <p id="point-wind" class="point-wind" role="status" hidden={!point.wind}>{point.wind}</p>
           {point.site ? (

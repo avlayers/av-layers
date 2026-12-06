@@ -1,17 +1,10 @@
 @layer features {
-  .right-rail:has(.site-search-panel) { z-index: 8; }
   .site-search { position: relative; height: 34px; }
   .site-search-open[aria-expanded="true"] { background: var(--av-surface-hover); }
   .site-search-panel {
-    position: absolute;
     top: 0;
     right: 54px;
     width: min(340px, calc(100vw - 78px));
-    border: 1px solid var(--av-border);
-    border-radius: 10px;
-    background: var(--av-surface-popover);
-    box-shadow: var(--av-shadow-popover);
-    color: var(--av-text);
     overflow: hidden;
   }
   .site-search-panel input {
