@@ -175,8 +175,8 @@ export class SitesChannel implements MapChannel {
     const before = sitesBeforeId(this.map), { marker, text, halo } = colours(this.theme), visibility = this.peeking ? 'none' : 'visible';
     // Before the style has loaded this throws; `style.load` installs then.
     try { this.map.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features }, maxzoom: 12, buffer: 32, attribution: ATTRIBUTION }); } catch { return; }
-    this.map.addImage(WING, wingIcon(marker, halo), { pixelRatio: 8 });
-    this.map.addImage(WING_ON, wingIcon(LAUNCH_INK, LAUNCH_GREEN), { pixelRatio: 8 });
+    this.map.addImage(WING, wingIcon(marker, halo), { pixelRatio: 4 });
+    this.map.addImage(WING_ON, wingIcon(LAUNCH_INK, LAUNCH_GREEN), { pixelRatio: 4 });
     const shown = byFit(1, 1, OFF_OPACITY, 1);
     this.map.addLayer({
       id: DOT, type: 'circle', source: SOURCE, minzoom: SITES_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, layout: { visibility },
@@ -188,17 +188,16 @@ export class SitesChannel implements MapChannel {
         'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0]
       }
     }, before);
-    // A disc under every wing so launches stand out from the terrain: green behind a white wing when on, ringed green when cross, the halo colour otherwise.
+    // On: a green disc behind a white wing. Cross: a green ring around the plain wing.
     this.map.addLayer({
       id: DISC, type: 'circle', source: SOURCE, minzoom: ICON_MIN_ZOOM, layout: { visibility },
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 10.5, 12, 16.5, 15, 23],
-        'circle-color': discColour(halo), 'circle-opacity': byFit(1, 1, OFF_OPACITY, 1),
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 10.5, 13, 15.5],
+        'circle-color': discColour(halo), 'circle-opacity': byFit(1, 1, 0, 0),
         'circle-stroke-color': ringColour(halo), 'circle-stroke-width': byFit(1.5, 2.5, 0, 0), 'circle-stroke-opacity': byFit(1, 1, 0, 0)
       }
     }, before);
-    // Icons keep growing as the map zooms in, where launches are far apart: 18 px at z10, 38 px at z15.
-    const iconSize = ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 1.15, 12, 1.75, 15, 2.4] as ExpressionSpecification;
+    const iconSize = ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 1.15, 13, 1.6] as ExpressionSpecification;
     this.map.addLayer({
       id: ICON, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM,
       layout: { visibility, 'icon-image': WING, 'icon-size': iconSize, 'icon-allow-overlap': true, 'icon-ignore-placement': true },
@@ -213,9 +212,7 @@ export class SitesChannel implements MapChannel {
       id: LABEL, type: 'symbol', source: SOURCE, minzoom: 11, filter: ['has', 'n'],
       layout: {
         visibility, 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 13, 12, 16, 14], 'text-anchor': 'top',
-        // Names sit just below the disc as it grows.
-        'text-offset': ['interpolate', ['linear'], ['zoom'], 11, ['literal', [0, 1.4]], 12, ['literal', [0, 1.55]], 15, ['literal', [0, 1.9]]]
+        'text-size': ['interpolate', ['linear'], ['zoom'], 11, 10, 14, 11], 'text-anchor': 'top', 'text-offset': [0, 1.3]
       },
       paint: { 'text-color': text, 'text-halo-color': halo, 'text-halo-width': 1.5, 'text-opacity': byFit(1, 1, 0.5, 1) }
     }, before);
