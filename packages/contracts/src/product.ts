@@ -12,6 +12,10 @@ const capabilitiesSchema = z.object({
 type ProductCapabilities = z.infer<typeof capabilitiesSchema>;
 export type VerticalCoordinateKind = ProductCapabilities['verticalCoordinate'];
 
+/** A deployment target: its own bucket, Worker and Pages project. */
+export const environmentSchema = z.enum(['staging', 'production']);
+export type Environment = z.infer<typeof environmentSchema>;
+
 export const MAX_MODEL_WORKERS = 3;
 const workerLimit = z.number().int().min(0).max(MAX_MODEL_WORKERS);
 const jobLimit = z.number().int().positive().max(MAX_FORECAST_SHARDS);
@@ -48,7 +52,7 @@ export interface ProductDefinition {
 }
 
 interface ModelMonitoring {
-  readonly environments: readonly ('staging' | 'production')[];
+  readonly environments: readonly Environment[];
   readonly maxCycleAgeHours: number;
   readonly minHorizonHours: number;
 }
@@ -104,10 +108,10 @@ function resolveWindow(raw: unknown): unknown {
 // The shared portion of source JSON. Adapter-specific upstream settings stay in
 // that adapter; adding a model never extends a union of existing config types.
 const identifier = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
-const productConfigSchema = z.object({
+const productConfigSchema = z.strictObject({
   modelId: identifier.refine(id => id !== 'all', 'Model ID is reserved for workflow selection'), id: identifier,
   coverageDir: z.string().regex(/^coverage(?:\/[a-z0-9-]+)*$/),
-  source: z.object({ modelFamily: identifier, configurationId: identifier, domainId: identifier }),
+  source: z.strictObject({ modelFamily: identifier, configurationId: identifier, domainId: identifier }),
   label: z.string().min(1), attribution: z.string().min(1),
   layers: z.array(z.enum(LAYER_IDS)).min(1).max(LAYER_IDS.length).refine(
     layers => new Set(layers).size === layers.length, 'Product requires unique scalar layers'
@@ -119,13 +123,13 @@ const productConfigSchema = z.object({
   execution: modelExecutionSchema.extend({
     zoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM), workers: workerLimit.optional() }).strict(),
   grid: gridSchema.readonly(),
-  forecast: z.object({
+  forecast: z.strictObject({
     hours: z.array(z.number().int().positive()).min(1).max(MAX_SAMPLE_VALUES).refine(
       hours => hours.every((hour, i) => i === 0 || hour > hours[i - 1]),
       'Product requires strictly ascending frame hours'
     ).readonly(),
     intervalHours: z.number().finite().positive(),
-    intervalChange: z.object({ fromHour: z.number().int().positive(), hours: z.number().int().positive() }).strict().optional(),
+    intervalChange: z.strictObject({ fromHour: z.number().int().positive(), hours: z.number().int().positive() }).optional(),
     mapEndHour: z.number().int().positive().optional(),
     cycleHoursUtc: z.array(z.number().int().min(0).max(23)).min(1).refine(hours => new Set(hours).size === hours.length).readonly(),
     statisticsResetHours: z.number().finite().positive().nullable(),
@@ -134,18 +138,22 @@ const productConfigSchema = z.object({
     .refine(forecast => forecast.mapEndHour === undefined || forecast.hours.some(hour => hour <= forecast.mapEndHour!), 'Map window requires a forecast prefix')
     .refine(forecast => !forecast.intervalChange || forecast.intervalChange.hours <= forecast.intervalChange.fromHour, 'Source interval exceeds transition hour'),
   // maxEarlyHours admits producers that publish before their cycle origin, such as a WRF run initialised from an earlier cycle.
-  freshness: z.object({ maxCycleAgeHours: z.number().positive(), minHorizonHours: z.number().nonnegative(), maxEarlyHours: z.number().finite().nonnegative().max(12).optional() }).readonly(),
-  monitoring: z.object({
-    environments: z.array(z.enum(['staging', 'production'])).refine(values => new Set(values).size === values.length, 'Monitoring environments must be unique').readonly(),
+  freshness: z.strictObject({ maxCycleAgeHours: z.number().positive(), minHorizonHours: z.number().nonnegative(), maxEarlyHours: z.number().finite().nonnegative().max(12).optional() }).readonly(),
+  monitoring: z.strictObject({
+    environments: z.array(environmentSchema).refine(values => new Set(values).size === values.length, 'Monitoring environments must be unique').readonly(),
     maxCycleAgeHours: z.number().finite().positive(),
     minHorizonHours: z.number().finite().nonnegative()
-  }).strict().readonly(),
+  }).readonly(),
   terrainSubdivisionFactor: z.number().int().positive().max(64).optional(),
-  coverage: z.object({
+  coverage: z.strictObject({
     id: identifier, description: z.string().min(1),
     west: z.number().min(-180).max(180), south: z.number().min(-90).max(90),
     east: z.number().min(-180).max(180), north: z.number().min(-90).max(90),
-    interpolationHaloCells: z.number().int().nonnegative()
+    interpolationHaloCells: z.number().int().nonnegative(),
+    // Read only by scripts/masks/build_masks.py and build_fine_masks.py.
+    seaBufferMeters: z.number().nonnegative(), excludedA3: z.array(z.string()),
+    excludedContinents: z.array(z.string()).optional(),
+    probes: z.array(z.tuple([z.string(), z.number(), z.number(), z.boolean()]))
   }).refine(coverage => coverage.west < coverage.east && coverage.south < coverage.north, 'Invalid coverage bounds'),
   upstream: z.record(z.string(), z.unknown()).readonly()
 });

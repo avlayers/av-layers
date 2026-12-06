@@ -35,6 +35,10 @@ Provision the same lock and lifecycle rules for production. Prepare checks the e
 bucket lock through the Cloudflare API before issuing credentials; it never
 changes the rule. Keep the rule enabled throughout each build and its retention.
 
+`pnpm operations --help` lists each workflow operation and the variables it
+reads, owned by [workflow-env.ts](../scripts/workflow-env.ts). An operation
+reports every missing or invalid variable at once and exits 2.
+
 For a new environment, [deploy the API and Pages](#deploy-the-api-and-clients)
 first, then run the Forecast workflow: publication waits for the deployed API's
 reader for the model.
@@ -108,7 +112,8 @@ provenance but before completing its receipt can be rerun too: when the
 reacquired upstream objects match, it adopts the stored provenance, whose only
 difference is the capture time. Changed upstream objects still need a new build.
 A build runs under the revision it started from when main advances. Before the
-pointer moves, publication requires the deployed API's `/healthz` to list
+pointer moves, publication reads the deployed API's `/healthz` (retried for a
+minute) and requires it to list
 `MANIFEST_FORMAT_CAPABILITY` and the build's reader digest (see
 [publication.ts](../packages/contracts/src/publication.ts) and
 [reader-digest.ts](../packages/contracts/src/reader-digest.ts)); otherwise deploy

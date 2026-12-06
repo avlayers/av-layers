@@ -1,11 +1,11 @@
-import { getProduct } from '@av/contracts/models';
+import { environmentSchema, getProduct, type Environment } from '@av/contracts/models';
 import { type ModelId } from '@av/contracts';
 
 const issued = Symbol('serialized GitHub workflow');
 export interface PublicationAuthority {
   readonly [issued]: true;
   readonly model: ModelId;
-  readonly environment: 'staging' | 'production';
+  readonly environment: Environment;
   readonly group: string;
   readonly runId: string;
 }
@@ -22,10 +22,11 @@ export function workflowAuthority(env: NodeJS.ProcessEnv = process.env): Publica
   const { repository } = workflowContext(env);
   const model = env.MODEL;
   const publisher = ['forecast', 'maintenance'].some(name => env.GITHUB_WORKFLOW_REF === `${repository}/.github/workflows/${name}.yml@refs/heads/main`);
-  if (!publisher || !/^\d+$/.test(env.GITHUB_RUN_ID ?? '') || !['staging', 'production'].includes(env.TARGET_ENV ?? '') || !model || !getProduct(model)) {
+  const target = environmentSchema.safeParse(env.TARGET_ENV);
+  if (!publisher || !/^\d+$/.test(env.GITHUB_RUN_ID ?? '') || !target.success || !model || !getProduct(model)) {
     throw new Error('Publication mutations require the serialized forecast or maintenance workflow on main');
   }
-  const environment = env.TARGET_ENV as 'staging' | 'production';
+  const environment = target.data;
   return { [issued]: true, model, environment, group: `forecast-${environment}-${model}`, runId: env.GITHUB_RUN_ID! };
 }
 

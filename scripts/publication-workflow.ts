@@ -18,7 +18,8 @@ import { isTransientStorageError, r2Storage, type ObjectStorage } from '../apps/
 import { parseJson, terrainAssetSchema } from '../apps/batch/src/terrain/contract.js';
 import { type ValidatedBuild } from '../apps/batch/src/validate.js';
 import { localPath, sha256 } from '../apps/batch/src/local-file.js';
-import { apiHasCapability, apiReaderDigest, validateApiBaseUrl, verifyPublishedForecast } from './smoke-api.js';
+import { apiHealth, verifyPublishedForecast } from './smoke-api.js';
+import { parseWorkflowEnv } from './workflow-env.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, forecastPlanSignal } from './forecast-control.js';
 import pRetry from 'p-retry';
 
@@ -92,20 +93,18 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       if (options?.deadlineAt && Date.now() >= Date.parse(options.deadlineAt)) throw new Error('Forecast publication deadline exceeded');
       const signal = options?.deadlineAt ? AbortSignal.any([controller.signal, AbortSignal.timeout(Math.max(1, Date.parse(options.deadlineAt) - Date.now()))]) : controller.signal;
       signal.throwIfAborted();
-      const apiUrl = validateApiBaseUrl(process.env.API_BASE_URL);
+      const apiUrl = parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL;
       const budget = checkPerformance(manifest);
       await writeFile(join(dirname(path), 'performance.json'), JSON.stringify(budget, null, 2));
       if (!budget.passed) throw new Error(`Performance budget failed: ${budget.failures.join('; ')}`);
-      if (manifest.artifacts.some(artifact => artifact.maxZoom !== undefined) && !await apiHasCapability(apiUrl, ARTIFACT_MAX_ZOOM_CAPABILITY, { signal })) {
-        throw new Error('The deployed API does not serve coarse raster archives; deploy it, then resume this build');
-      }
       // Main may have moved since this build started; the build publishes when the deployed API reads its format and product.
-      if (!await apiHasCapability(apiUrl, MANIFEST_FORMAT_CAPABILITY, { signal })) {
+      const health = await apiHealth(apiUrl, { signal, retries: 11, delayMs: 5000 });
+      if (!health.capabilities?.includes(MANIFEST_FORMAT_CAPABILITY)) {
         throw new Error(`The deployed API does not read ${MANIFEST_FORMAT_CAPABILITY} builds; deploy it, then resume this build`);
       }
       // The pointer moves before serving is verified, and an API that rejects the descriptors would mark the model unavailable.
-      const reader = await apiReaderDigest(apiUrl, manifest.model, { signal });
-      if (reader === undefined) throw new Error(`The deployed API's /healthz is unreachable or reports no reader for ${manifest.model}; check or deploy it, then resume this build`);
+      const reader = health.readers?.[manifest.model];
+      if (reader === undefined) throw new Error(`The deployed API reports no reader for ${manifest.model}; deploy it, then resume this build`);
       if (reader !== await readerDigest(getProduct(manifest.model)!)) {
         throw new Error(`The deployed API reads ${manifest.model} builds differently from this publisher; deploy it, then resume this build`);
       }
@@ -114,7 +113,7 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       publicationAttempted = true;
       await writeFile(publicationPath, JSON.stringify({ version: 1, status: 'publishing', publication: 'unconfirmed', buildId: manifest.buildId, resumedFromRun, startedAt: new Date(started).toISOString() }, null, 2));
       const timings: { r2UploadWallMs?: number; casCommitWallMs?: number } = {};
-      await publish(storage, root, manifest, { authority, signal, allowSameCycle: process.env.ALLOW_SAME_CYCLE === 'true', validated, ...options, timings });
+      await publish(storage, root, manifest, { authority, signal, allowSameCycle: parseWorkflowEnv(['ALLOW_SAME_CYCLE']).ALLOW_SAME_CYCLE, validated, ...options, timings });
       committed = true;
       await writeFile(publicationPath, JSON.stringify({ version: 1, status: 'committed', publication: 'committed', buildId: manifest.buildId, resumedFromRun, elapsedMs: Date.now() - started, publicationWallMs: Date.now() - started, ...timings, rssBytes: process.memoryUsage().rss, peakRssBytes: process.resourceUsage().maxRSS * 1024, validationReused }, null, 2));
       logForecastEvent(authority, started, { event: 'forecast-published', phase, buildId, publication: 'committed', ...timings });
@@ -232,12 +231,18 @@ export async function prepareForecastTerrain(store?: ObjectStorage): Promise<voi
   }, store);
 }
 
+/** True when the API at `baseUrl` advertises `capability`; an unreadable `/healthz` reads as false. */
+async function apiHasCapability(baseUrl: URL, capability: string, signal: AbortSignal): Promise<boolean> {
+  try { return (await apiHealth(baseUrl, { signal, retries: 0 })).capabilities?.includes(capability) ?? false; }
+  catch (error) { signal.throwIfAborted(); console.warn(String(error)); return false; }
+}
+
 /** Resolve the cycle once before independent workers receive the immutable plan. */
 export async function planForecast(store?: ObjectStorage): Promise<BuildPlan | null> {
   return publicationWorkflow('plan', async ({ root, signal, store, model, identifyBuild }) => {
     const cacheDir = `.cache/${model}`;
     console.error(JSON.stringify({ phase: 'cycle-discovery', model, state: 'started' }));
-    const provider = getForecastProvider(model), request = { cycle: process.env.CYCLE || undefined, cacheDir, signal };
+    const provider = getForecastProvider(model), request = { cycle: parseWorkflowEnv(['CYCLE']).CYCLE, cacheDir, signal };
     const pinned = provider.resolveRun ? await provider.resolveRun({ ...request, store }) : undefined;
     const cycle = pinned?.cycle ?? await provider.resolveCycle(request);
     console.error(JSON.stringify({ phase: 'cycle-discovery', model, state: 'complete', cycle }));
@@ -247,16 +252,16 @@ export async function planForecast(store?: ObjectStorage): Promise<BuildPlan | n
       // Use every retained cycle, just like publish(), including after rollback.
       const latestCycle = Math.max(...pointer.retained.map(item => Date.parse(item.cycle)));
       if (Date.parse(cycle) < latestCycle) throw new Error('Older cycle cannot be published');
-      if (Date.parse(cycle) === latestCycle && process.env.ALLOW_SAME_CYCLE !== 'true') {
+      if (Date.parse(cycle) === latestCycle && !parseWorkflowEnv(['ALLOW_SAME_CYCLE']).ALLOW_SAME_CYCLE) {
         console.log(`Skipped ${model} build: cycle ${cycle} was already published. No new build was produced. Set allow-same-cycle=true to rebuild it.`);
         return null;
       }
     }
     const { createForecastPlan } = await import('../apps/batch/src/parallel.js');
     const wholeDomain = configuredWholeDomain(model, process.env, store);
-    const numericWind = process.env.AV_NUMERIC_WIND === 'true';
+    const numericWind = parseWorkflowEnv(['AV_NUMERIC_WIND']).AV_NUMERIC_WIND;
     // Numeric builds render a coarse raster once the deployed API bounds tiles by artifact maxZoom; otherwise the full pyramid.
-    const coarseRaster = numericWind && await apiHasCapability(validateApiBaseUrl(process.env.API_BASE_URL), ARTIFACT_MAX_ZOOM_CAPABILITY, { signal });
+    const coarseRaster = numericWind && await apiHasCapability(parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL, ARTIFACT_MAX_ZOOM_CAPABILITY, signal);
     const plan = await createForecastPlan(model, { out: root, cycle, signal, store, ...(numericWind ? { numericWind: true } : {}), ...(coarseRaster ? { coarseRaster: true } : {}),
       ...(pinned ? { sourcePin: pinned.sourcePin } : {}), wholeDomain: { ...wholeDomain, cacheOnly: true } });
     identifyBuild(plan.buildId);
@@ -304,7 +309,7 @@ export async function runForecastShard(shard: number, store?: ObjectStorage): Pr
     const shardSetupWallMs = Date.now() - started;
     const build = () => buildForecastShard('output/plan.json', shard, { out: 'output', cacheDir: `.cache/${authority.model}`, signal: controller.signal, store: scopedStore });
     if (scopedStore) await completeForecastControlShard(scopedStore, plan, shard, join('output', 'shards', String(shard), 'receipt.json'), build,
-      forecastPlanSignal(plan, controller.signal), process.env.RETAIN_FULL_ARTIFACTS === 'true' ? 'output' : undefined);
+      forecastPlanSignal(plan, controller.signal), parseWorkflowEnv(['RETAIN_FULL_ARTIFACTS']).RETAIN_FULL_ARTIFACTS ? 'output' : undefined);
     else await build();
     await writeFile(join('output', 'shards', String(shard), 'workflow-metrics.json'), JSON.stringify({ shardSetupWallMs, rssBytes: process.memoryUsage().rss, peakRssBytes: process.resourceUsage().maxRSS * 1024 }));
     logForecastEvent(authority, started, { event: 'forecast-stage', phase: 'shard', buildId, shard, outcome: 'complete', ...await shardMetrics(shard) });
