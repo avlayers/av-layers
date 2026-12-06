@@ -5,7 +5,7 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import { removeStyle, sitesBeforeId } from '../sky/sky-layer-order';
 import { tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { wingIcon } from './site-icon';
-import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
+import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 
 const SOURCE = 'av-sites', DOT = 'av-sites-dot', DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on', LABEL = 'av-sites-label';
 const WING = 'av-site-wing', WING_ON = 'av-site-wing-on';
@@ -175,7 +175,7 @@ export class SitesChannel implements MapChannel {
     // Before the style has loaded this throws; `style.load` installs then.
     try { this.map.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features }, maxzoom: 12, buffer: 32, attribution: ATTRIBUTION }); } catch { return; }
     this.map.addImage(WING, wingIcon(marker, halo), { pixelRatio: 4 });
-    this.map.addImage(WING_ON, wingIcon('#ffffff', LAUNCH_GREEN), { pixelRatio: 4 });
+    this.map.addImage(WING_ON, wingIcon(LAUNCH_INK, LAUNCH_GREEN), { pixelRatio: 4 });
     const shown = byFit(1, 1, OFF_OPACITY, 1);
     this.map.addLayer({
       id: DOT, type: 'circle', source: SOURCE, minzoom: SITES_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, layout: { visibility },

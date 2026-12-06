@@ -6,6 +6,8 @@ export const FIT_PLAIN = 0, FIT_ON = 1, FIT_CROSS = 2, FIT_OFF = 3;
 export type LaunchFit = typeof FIT_PLAIN | typeof FIT_ON | typeof FIT_CROSS | typeof FIT_OFF;
 /** A launch's good sectors and on-wind state, on the map and the point card. */
 export const LAUNCH_GREEN = '#2f9e57';
+/** The wing drawn on `LAUNCH_GREEN`. */
+export const LAUNCH_INK = '#ffffff';
 
 /** Moves whenever the map's launch marks change, so a list showing them can redraw. */
 export const siteMarksVersion = signal(0);

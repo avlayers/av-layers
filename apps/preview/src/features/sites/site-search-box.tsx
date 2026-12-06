@@ -2,7 +2,7 @@ import type { GeoPoint, UnitSystem } from '@av/client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
 import { Glyph } from '../../ui/glyphs';
-import { FIT_CROSS, FIT_ON, LAUNCH_GREEN, siteMarksVersion } from './launch-fit';
+import { FIT_CROSS, FIT_ON, LAUNCH_GREEN, LAUNCH_INK, siteMarksVersion } from './launch-fit';
 import { formatAway, formatPlace, type SearchMarks, type SiteHit, type SiteResultGroup } from './site-search';
 
 interface SiteSearchProps {
@@ -103,10 +103,10 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
               }
             }}
           />
-          <div id="site-search-results" class="site-search-results" role="listbox" aria-label="Launches" style={{ '--swatch-bg': LAUNCH_GREEN, '--swatch-ink': '#ffffff' }}>
+          <div id="site-search-results" class="site-search-results" role="listbox" aria-label="Launches" style={{ '--swatch-bg': LAUNCH_GREEN, '--swatch-ink': LAUNCH_INK }}>
             {groups.map(group => (
               <div key={group.title} role="group" aria-label={group === hourGroup ? `${group.title}, wind ${marks!.hour}` : group.title}>
-                <p class="site-search-title" aria-hidden="true">{group.title}{group === hourGroup ? <span> · wind {marks!.hour}</span> : null}</p>
+                <p class="site-search-title" aria-hidden="true">{group.title}{group === hourGroup ? <span class="site-search-hour"> · wind {marks!.hour}</span> : null}</p>
                 {group.hits.map(hit => {
                   const index = row++, place = hit.name ? formatPlace(hit, units) : 'Open forecast', shown = MARKS[markOf(hit)];
                   return (
