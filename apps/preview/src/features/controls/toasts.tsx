@@ -14,6 +14,7 @@ export function Toasts({ store, commands }: { store: PreviewStore; commands: Pre
           <span class="toast-text">{toast.update ? <>{toast.text} <button type="button" onClick={() => commands.updateRun()}>Update</button></> : toast.text}</span>
         </p>
       ))}
+      {/* The app offer renders itself here, after the first forecast (features/install). */}
       <div id="install-host" />
     </div>
   );

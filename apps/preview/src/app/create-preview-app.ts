@@ -79,8 +79,13 @@ export function createPreviewApp(options: {
   function start(root: HTMLElement): void {
     if (live.map || state.destroyed) return;
     registerWorkerWhenPresented();
-    const installHost = root.querySelector<HTMLElement>('#install-host'), { signal } = ctx.lifecycle;
-    if (import.meta.env.PROD && installHost) void whenPresented(signal).then(async () => { const { startInstallOffer } = await import('../features/install/install-offer'); startInstallOffer(installHost, signal); }).catch(() => {});
+    const installHost = root.querySelector<HTMLElement>('#install-host');
+    if (installHost) {
+      void whenPresented(ctx.lifecycle.signal).then(async () => {
+        const { startInstallOffer } = await import('../features/install/install-offer');
+        startInstallOffer(installHost, ctx.lifecycle.signal);
+      }).catch(() => {});
+    }
     installDerivedViews(ctx, root, ctx.lifecycle.signal);
     const container = root.querySelector<HTMLElement>('#map');
     if (!container) throw new Error('Missing element #map');
@@ -287,6 +292,7 @@ export function createPreviewApp(options: {
       isMapFailed: ctx.mapFailed
     });
 
+    const signal = ctx.lifecycle.signal;
     const popovers = createDismissStack(document, signal);
     publishClearances(root, signal);
     installShortcuts({
