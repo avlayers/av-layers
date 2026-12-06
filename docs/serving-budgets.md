@@ -185,6 +185,14 @@ reduce the cells around a point as `/samples` does and reject packs over
 [`MAX_ROUTE_PACK_BYTES`](../packages/contracts/src/route-pack.ts). Packs are
 immutable per build, so the edge and the browser serve repeats.
 
+`/route-packs` answers several blocks of one day at once, within
+[`ROUTE_PACKS_MAX_BYTES`](../packages/contracts/src/route-pack.ts): two full
+24-frame packs, more of a short day. Each pack is read from and kept in the
+response cache `/route-pack` uses, two built at a time, so a request holds
+no more reads than two `/route-pack` requests and the routes share what
+either built. An offline download waits for one answer where it waited for
+several; the planner itself reads single packs.
+
 Profile responses cap JSON at 1 MiB. The point loader uses `maxProfileFrames`
 to page the selected fields and native levels under the server's response
 estimate, partitions multi-group profile series into canonical pages of one
