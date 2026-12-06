@@ -38,6 +38,8 @@ export interface Pack {
   /** Set once the area's basemap and terrain are stored; cleared when the area changes. Unlike the runs, they do not expire. */
   readonly map?: boolean;
   readonly createdAt: number;
+  /** When a sync last finished: what the pack holds was then the newest the API had for its area. */
+  readonly syncedAt?: number;
   readonly builds: readonly PackBuild[];
 }
 
@@ -82,6 +84,17 @@ export const REVALIDATE_HEADER = 'x-av-revalidate';
 export const MISS_HEADER = 'x-av-miss';
 /** The API's answer to a download, or a failure when the worker answered for it (a browser may not tell the worker a request was `no-store`). */
 export const fromApi = (response: Response): Response => { if (response.headers.has(MISS_HEADER)) throw new TypeError('Failed to fetch'); return response; };
+/**
+ * How old what a pack holds is, as the list says it (`just now`, `12 min ago`, `3 h ago`, `2 d ago`): the time since its last sync finished
+ * or its newest run was stored, whichever is later (a sync that stored a run and then failed leaves the first behind), or since it
+ * was made, for a record older than both. Null when it holds no run.
+ */
+export function packAge(pack: Pick<Pack, 'syncedAt' | 'createdAt' | 'builds'>, now: number): string | null {
+  const held = pack.builds.filter(build => build.held);
+  if (!held.length) return null;
+  const minutes = Math.max(0, now - (Math.max(pack.syncedAt ?? 0, ...held.map(build => build.heldAt ?? 0)) || pack.createdAt)) / 60_000;
+  return minutes < 1 ? 'just now' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
+}
 /**
  * Whether the pack holds everything its area needs and a run to draw. A pack stored before `whole` existed counts by its runs.
  */

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createPacks, followsSaved } from './packs';
-import { openPackStore } from './pack-store';
+import { openPackStore, packAge, type PackBuild } from './pack-store';
 
 afterEach(async () => { await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 
@@ -113,4 +113,17 @@ it('stores nothing while packs are switched off', async () => {
   expect(packs.state.value.packs).toEqual([]);
   expect(worker).not.toHaveBeenCalledWith(true);
   packs.dispose();
+});
+
+it('says how old what a pack holds is, from its last sync or else its newest run', () => {
+  const at = Date.UTC(2026, 11, 6, 12), run = (heldAt: number, held = true): PackBuild => ({ model: 'gfs', buildId: `b${heldAt}`, cycle: '2026-12-06T06:00:00.000Z', throughMs: at, held, heldAt });
+  const ages = [20_000, 60_000, 59 * 60_000 + 59_000, 3_600_000, 47 * 3_600_000, 48 * 3_600_000, 9 * 86_400_000].map(ago => packAge({ createdAt: 0, syncedAt: at - ago, builds: [run(0)] }, at));
+  expect(ages).toEqual(['just now', '1 min ago', '59 min ago', '1 h ago', '47 h ago', '2 d ago', '9 d ago']);
+  // A pack stored before syncs were timed: its newest held run. One that holds no run has no age, and a clock set back reads as now.
+  expect(packAge({ createdAt: 0, builds: [run(at - 7_200_000), run(at - 600_000), run(at - 1_000, false)] }, at)).toBe('10 min ago');
+  // A sync that stored a run and then failed: the run is what it holds, however long ago a sync last finished.
+  expect(packAge({ createdAt: 0, syncedAt: at - 2 * 86_400_000, builds: [run(at - 300_000)] }, at)).toBe('5 min ago');
+  expect(packAge({ createdAt: at - 3 * 86_400_000, builds: [{ ...run(0), heldAt: undefined }] }, at)).toBe('3 d ago');
+  expect(packAge({ createdAt: at, syncedAt: at, builds: [run(at, false)] }, at)).toBeNull();
+  expect(packAge({ createdAt: at, syncedAt: at + 5_000, builds: [run(at)] }, at)).toBe('just now');
 });
