@@ -118,7 +118,8 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
     expect(lineSetData).toHaveBeenCalledTimes(0);
     expect(setPaintProperty.mock.calls.length).toBe(paintCalls);
     expect(setLayoutProperty.mock.calls.length).toBe(layoutCalls);
-    if (typeof OffscreenCanvas === 'function') {
+    {
+      vi.stubGlobal('ImageData', class { readonly data: Uint8ClampedArray; constructor(readonly width: number, readonly height: number) { this.data = new Uint8ClampedArray(width * height * 4); } });
       const clouds = new CloudLayerController(map, true);
       clouds.paint(field, styles, 0.7, true);
       const updateImg = sources.get('av-sky-clouds')?.updateImage, contourSetData = sources.get('av-cloud-contours')?.setData;
@@ -209,12 +210,11 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
       point: { open: false, location: '', busy: false, status: '', wind: '' },
       location: { message: '', detail: '', busy: false },
       notices: {
-        error: '', tileError: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', frameStatus: 'Full detail', skyStatus: {}, overviewReady: 40,
-        overviewTotal: 40, overviewFailed: 0, detailReady: 4, preparationLimited: false, scaleWidth: 64, scaleText: '10 km'
+        error: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', skyStatus: {}, scaleWidth: 64, scaleText: '10 km'
       }
     });
     const noticesBefore = store.view.notices.value;
-    store.writer.notices({ frameStatus: 'Full detail', overviewReady: 40, tileError: '' });
+    store.writer.notices({ scaleText: '10 km', error: '' });
     expect(store.view.notices.value).toBe(noticesBefore);
     const windBefore = store.view.wind.value;
     store.writer.wind({ status: 'ready', displayed: true });

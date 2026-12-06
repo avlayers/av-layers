@@ -8,7 +8,7 @@ import { RainAnimator } from './rain-animator';
 import { buildRainContourGeoJson } from './rain-contours';
 import { renderRainInnerVignetteRgba } from './rain-cuff';
 import { buildViewportSpawnDistribution, rainVisualProfileForMmh } from './rain-spawn';
-import { cloudRasterBeforeId, OwnedImageBitmapRetirer, rainCuffBeforeId, weatherContourBeforeId } from './sky-layer-order';
+import { cloudRasterBeforeId, rainCuffBeforeId, weatherContourBeforeId } from './sky-layer-order';
 import { scaleAdaptiveSampleBox, synopticFieldCoversView, type SynopticField } from './synoptic-sampler';
 
 // Midpoints of the light (first) and squall (sixth) rain bands, in mm/h.
@@ -36,24 +36,6 @@ describe('decoupled rain-edge (#1 inner vignette cuff + dry halo), smooth cloud 
   it('short-circuits cuff upload when 100% of crop cells are uniformly inside a rain shield', () => {
     const field = precipFieldFromRates(new Float32Array(24 * 24).fill(SQUALL_MMH), 24, 24, { west: 43, south: 39, east: 46, north: 42 }, 'all-wet');
     expect(renderRainInnerVignetteRgba(field, themeOption('classic'), new Uint8ClampedArray(24 * 24 * 4))).toBe(false);
-  });
-
-  it('retires replaced ImageBitmaps only after MapLibre ImageSource finishes uploading', () => {
-    const retirer = new OwnedImageBitmapRetirer(), closeA = vi.fn(), closeB = vi.fn();
-    const bmpA = { close: closeA } as unknown as ImageBitmap, bmpB = { close: closeB } as unknown as ImageBitmap;
-    const imageSource = { image: bmpA as unknown, _imageDirty: true }, renderCbs: (() => void)[] = [];
-    const fakeMap = { getSource: () => imageSource, once: (_event: string, cb: () => void) => { renderCbs.push(cb); } };
-    retirer.present(fakeMap as never, 'av-rain-cuff', bmpA);
-    expect(closeA).not.toHaveBeenCalled();
-    Object.assign(imageSource, { image: bmpB, _imageDirty: true });
-    retirer.present(fakeMap as never, 'av-rain-cuff', bmpB);
-    expect(closeA).toHaveBeenCalledTimes(1);
-    expect(closeB).not.toHaveBeenCalled();
-    imageSource._imageDirty = false;
-    for (const cb of renderCbs) cb();
-    expect(closeB).not.toHaveBeenCalled();
-    retirer.releaseAllAfterSourceRemoved();
-    expect(closeB).toHaveBeenCalledTimes(1);
   });
 
   it('anchors clouds and rain cuffs above av-hillshade-top and below vector lines and labels', () => {

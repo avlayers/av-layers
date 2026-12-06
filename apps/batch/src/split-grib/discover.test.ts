@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { admitSplitGribRun, candidateSplitGribCycles, discoverSplitGribRun, splitGribRunSentinelUrls } from './discover.js';
 import { splitGribFieldUrl } from './fields.js';
 import { DEFAULT_PROBE_TIMEOUT_MS } from '@av/contracts';
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); });
 
 async function withProbeTimers<T>(start: () => Promise<T>): Promise<T> {
   vi.useFakeTimers();

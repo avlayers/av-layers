@@ -1,4 +1,5 @@
 import { DEM_MAX_ZOOM, DEM_TILES } from '../map/basemap';
+import { lruSet } from '../../platform/lru';
 
 /** Decoded tiles kept between edits; each is 256 KB. Dropped with `releaseGround`. */
 const MAX_TILES = 16;
@@ -42,7 +43,7 @@ function pixelAt({ lat, lon }: { lat: number; lon: number }, zoom: number) {
 
 function tile(key: string, signal: AbortSignal): Promise<Float32Array | null> {
   const cached = tiles.get(key);
-  if (cached) { tiles.delete(key); tiles.set(key, cached); return cached; }
+  if (cached) { lruSet(tiles, key, cached, MAX_TILES); return cached; }
   const [z, x, y] = key.split('/');
   const url = DEM_TILES[0]!.replace('{z}', z!).replace('{x}', x!).replace('{y}', y!);
   // A shared tile outlives the edit that asked for it, so it is not tied to that edit's signal.
@@ -60,8 +61,7 @@ function tile(key: string, signal: AbortSignal): Promise<Float32Array | null> {
     for (let i = 0; i < heights.length; i++) heights[i] = Math.max(0, rgba[i * 4]! * 256 + rgba[i * 4 + 1]! + rgba[i * 4 + 2]! / 256 - 32768);
     return heights;
   }).catch(() => { tiles.delete(key); return null; });
-  tiles.set(key, load);
-  while (tiles.size > MAX_TILES) tiles.delete(tiles.keys().next().value!);
+  lruSet(tiles, key, load, MAX_TILES);
   if (signal.aborted) return Promise.resolve(null);
   return load;
 }

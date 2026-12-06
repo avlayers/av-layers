@@ -45,7 +45,7 @@ const expectDrained = (fixture: Fixture) => {
 const cell = async (response: Response, layer: string) => (await response.json() as V5Body).frames[0]!.layers[layer]!;
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('API v5 metadata', () => {
   it.each([false, true])('admits reordered descriptor records while retaining array identity, modified=%s', async modified => {

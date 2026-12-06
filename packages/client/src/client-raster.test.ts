@@ -25,7 +25,7 @@ function scheduled(fetchImpl: typeof fetch, budget?: PreparationBudget, schedule
 }
 type Protocol = { load: ReturnType<typeof createRasterTileProtocol>['load']; url(url: string): string };
 const load = (protocol: Protocol, x = 0, controller = new AbortController()) => protocol.load({ url: protocol.url(tile(x)) }, controller);
-afterEach(() => { for (const dispose of disposals.splice(0)) dispose(); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { for (const dispose of disposals.splice(0)) dispose(); vi.useRealTimers(); });
 function heldFetch() {
   const finish: Array<(response: Response) => void> = [];
   const fetchImpl = vi.fn<typeof fetch>((_url, init) => new Promise((resolve, reject) => {

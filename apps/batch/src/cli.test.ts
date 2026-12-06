@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
+import { beforeEach, expect, it, vi, type Mock } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BuildOptions } from './build.js';
@@ -24,7 +24,6 @@ beforeEach(() => {
   fake.read.mockResolvedValue(Buffer.from(JSON.stringify(catalogRef)));
   fake.storage.mockReturnValue({});
 });
-afterEach(() => vi.restoreAllMocks());
 /** Each mock asserted separately, so a failure names the one that ran. */
 const untouched = (...mocks: Mock[]) => { for (const mock of mocks) expect(mock).not.toHaveBeenCalled(); };
 

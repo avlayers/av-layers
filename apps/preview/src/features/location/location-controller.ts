@@ -1,4 +1,5 @@
 import type { Map } from 'maplibre-gl';
+import { lonNear } from '../map/mercator';
 
 /** A fix this young jumps at once on the next tap. */
 const FIX_TTL_MS = 120_000;
@@ -53,7 +54,7 @@ export function createLocationController(options: LocationControllerOptions): Lo
 
   const positionMarker = (): void => {
     if (!marker || !markerAt) return;
-    const projected = map.project(markerAt);
+    const projected = map.project([lonNear(markerAt[0], map.getCenter().lng), markerAt[1]]);
     marker.style.transform = `translate3d(${projected.x}px, ${projected.y}px, 0) translate(-50%, -50%)`;
   };
   const clearMarker = (): void => {

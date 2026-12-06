@@ -13,7 +13,7 @@ vi.mock('@luma.gl/engine', () => {
   };
 });
 
-afterEach(() => { runs.count = 0; vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetModules(); vi.restoreAllMocks(); });
+afterEach(() => { runs.count = 0; vi.useRealTimers(); vi.resetModules(); });
 
 async function renderer(search: string) {
   vi.stubGlobal('navigator', { webdriver: true });

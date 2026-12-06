@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { open, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PMTiles } from 'pmtiles';
 import { expectedTiles, paletteColor, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask, type Grid, type LayerId } from '@av/contracts';
 import { prepareShardedSamplePackLayout, QUAD_OFFSETS, sampleGrid, type GridField } from '@av/forecast';
@@ -16,7 +16,6 @@ import * as rasterPools from './raster-pool.js';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 
 const tempRoot = temporaryRoots();
-afterEach(() => { vi.restoreAllMocks(); });
 
 
 function maskFor(grid: Grid, maxZoom: number): CoverageMask {

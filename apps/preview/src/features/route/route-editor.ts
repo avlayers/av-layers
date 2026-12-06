@@ -6,7 +6,8 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import type { UnitSystem } from '@av/client';
 import { barbGeometry } from '@av/windgram/wind-barb';
 import { windBarbSpeedColor } from '@av/contracts/units';
-import { cumulativeM, distanceText, lonNear, MAX_TURNPOINTS, simplify, unwrapped, type Turnpoint } from './route-model';
+import { lonNear } from '../map/mercator';
+import { cumulativeM, distanceText, MAX_TURNPOINTS, simplify, unwrapped, type Turnpoint } from './route-model';
 
 const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', READING_SOURCE = 'av-route-reading', READING = 'av-route-reading-line', READING_DASH = 'av-route-reading-dash', BARBS = 'av-route-barbs', WIND = 'av-route-wind', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
 const TP = 'av-route-tp', LABEL = 'av-route-tp-label', CURSOR = 'av-route-cursor-dot', CHEVRON = 'av-route-chevron', WIND_ARROW = 'av-route-wind-arrow', START = 'av-route-start', GOAL = 'av-route-goal';
@@ -150,7 +151,7 @@ export class RouteEditor implements MapChannel {
     if (this.selectedIndex === null) return;
     const doc = this.container.ownerDocument, bubble = doc.createElement('div');
     bubble.className = 'route-bubble';
-    bubble.setAttribute('role', 'toolbar');
+    bubble.setAttribute('role', 'group');
     bubble.setAttribute('aria-label', 'Turnpoint');
     bubble.innerHTML = `<button type="button" data-act="forecast" aria-label="Forecast here" title="Forecast here">${glyphHtml('windgram', { width: 18, height: 18 })}</button>`
       + (this.points.length > 2 ? `<button type="button" data-act="delete" aria-label="Delete turnpoint" title="Delete">${glyphHtml('trash', { width: 18, height: 18 })}</button>` : '');

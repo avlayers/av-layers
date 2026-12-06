@@ -1,8 +1,7 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createArchiveContentValidator } from './validate.js';
 import * as codec from './webp.js';
 
-afterEach(() => vi.restoreAllMocks());
 
 it('coalesces pending repeated content and bounds verified digests with LRU eviction', async () => {
   const a = await codec.encodeWebp(new Uint8Array(256 * 256 * 4));

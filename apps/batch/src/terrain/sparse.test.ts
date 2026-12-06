@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalGridJson, encodeSparseCoverage, sparseCoverageFromDense } from '@av/contracts';
 import { sparseTerrainTarget } from '../../../../tests/sources-terrain.js';
 import { dataIdentity } from './contract.js';
@@ -31,7 +31,6 @@ vi.mock('./reader.js', async importOriginal => ({
 }));
 
 beforeEach(() => { vi.clearAllMocks(); hooks.sourceBlocks = undefined; hooks.sampleBatch = undefined; });
-afterEach(() => { vi.restoreAllMocks(); });
 
 // Coverage is a read-only build output, so each grid's target is built once; every fixture gets fresh storage, catalog and descriptor bytes.
 const targets = new Map<string, ReturnType<typeof sparseTerrainTarget>>();

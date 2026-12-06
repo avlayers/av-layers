@@ -97,7 +97,6 @@ interface LocationView {
 
 interface NoticeView {
   readonly error: string;
-  readonly tileError: string;
   readonly horizon: string;
   /** A short note on why a shortcut did nothing; clears itself. */
   readonly hint: string;
@@ -106,14 +105,8 @@ interface NoticeView {
   readonly runAge: string;
   /** Set while the catalog advertises a newer run than the pinned build; offers an update. */
   readonly newRun: string;
-  readonly frameStatus: string;
   /** Sky channels not drawing the selected hour, shown on their layer buttons. */
   readonly skyStatus: SkyStatus;
-  readonly overviewReady: number;
-  readonly overviewTotal: number;
-  readonly overviewFailed: number;
-  readonly detailReady: number;
-  readonly preparationLimited: boolean;
   readonly scaleWidth: number;
   readonly scaleText: string;
 }
@@ -143,14 +136,10 @@ export interface PreviewWriter {
 
 export function preparedAxisReadiness(
   frames: readonly { id: string }[], previews: ReadonlySet<string>, details: ReadonlySet<string>, wind: ReadonlySet<string> | null
-): Pick<NoticeView, 'overviewReady' | 'overviewTotal' | 'detailReady'> {
-  let overviewReady = 0, detailReady = 0;
-  for (const { id } of frames) {
-    const native = details.has(id);
-    if (native) detailReady++;
-    if ((native || previews.has(id)) && (wind === null || wind.has(id))) overviewReady++;
-  }
-  return { overviewReady, overviewTotal: frames.length, detailReady };
+): { overviewReady: number; overviewTotal: number } {
+  let overviewReady = 0;
+  for (const { id } of frames) if ((details.has(id) || previews.has(id)) && (wind === null || wind.has(id))) overviewReady++;
+  return { overviewReady, overviewTotal: frames.length };
 }
 
 export interface PreviewInitialState {

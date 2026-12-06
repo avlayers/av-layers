@@ -5,7 +5,7 @@ import { bodyOf, encodeJson as encode, fetchApi, gate, limiter, narrowBounds, sh
 import { NOW, attachNativeProfiles, createV5Fixture } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); });
 
 type Fixture = ReturnType<typeof createV5Fixture>;
 const retained = ({ buildId, model, cycle, expiresAt }: Fixture['manifest']) => ({ buildId, manifestKey: `builds/${model}/${buildId}/manifest.json`, cycle, expiresAt });

@@ -1,4 +1,4 @@
-// Builders shared by the windgram tests: merged point frames, sounding levels, views, a bound tile callout and fake documents.
+// Builders shared by the windgram tests: merged point frames, sounding levels, views, a bound tile callout and a mounted chart host.
 // Every function returns fresh objects.
 import { vi } from 'vitest';
 import type { PinnedBuild, PointFrame } from '@av/client';
@@ -11,7 +11,6 @@ import type { StitchedWindgramOptions } from '../packages/windgram/src/windgram-
 import type { WindgramOptions } from '../packages/windgram/src/scene-types.ts';
 import { tile2x2Renderer } from '../packages/windgram/src/windgram-callout-tile.ts';
 import type { UnitSystem } from '../packages/windgram/src/windgram-format.ts';
-import { FakeElement } from '../packages/windgram/src/windgram-test-fixture.ts';
 
 type Reading = ReturnType<typeof readWindgram>;
 type Layers = PointFrame['layers'];
@@ -74,50 +73,36 @@ export function stitchedView(site: SiteForecast, over: Partial<StitchedWindgramO
 
 interface PaintOptions { tol?: boolean; unit?: UnitSystem; compactTime?: string }
 
-/** A tile-2x2 callout bound to fake nodes created on first lookup; `el('tile-hazard')` is `[data-tile-hazard]`. */
+/** The real tile-2x2 callout markup, bound for painting; `el('tile-hazard')` is its `[data-tile-hazard]` node. Needs a DOM environment. */
 export function tile() {
-  const nodes = new Map<string, FakeElement>();
-  const node = (selector: string) => nodes.get(selector) ?? nodes.set(selector, new FakeElement('g')).get(selector)!;
-  const bound = tile2x2Renderer.bind({ querySelector: node } as unknown as ParentNode);
-  const el = (name: string) => node(`[data-${name}]`);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.innerHTML = tile2x2Renderer.renderSvg();
+  const bound = tile2x2Renderer.bind(svg);
+  const el = (name: string) => {
+    const node = svg.querySelector(`[data-${name}]`);
+    if (!node) throw new Error(`The tile has no [data-${name}] node`);
+    return node;
+  };
   const paint = (reading: Reading, aglText: string, mslText: string, { tol = false, unit = 'metric', compactTime = '' }: PaintOptions = {}) =>
     bound.paint({ aglText, mslText, useTol: tol, telemetry: { compactTime }, reading, unitSystem: unit });
   const text = (name: string) => el(name).textContent;
   return { el, paint, text, texts: (...names: string[]) => names.map(text), cls: (name: string) => el(name).getAttribute('class') };
 }
 
-/** Fake nodes keyed by `[data-<name>]` selectors. */
-export function dataNodes(...names: string[]) {
-  const map = new Map(names.map(name => [`[data-${name}]`, new FakeElement('g')]));
-  const el = (name: string) => map.get(`[data-${name}]`)!;
-  return { map, el, text: (name: string) => el(name).textContent, attr: (name: string, attribute: string) => el(name).getAttribute(attribute) };
-}
-
-/** A fake document whose elements belong to it, with a `head` and an optional window. */
-export function fakeDocument(view: object = Object.assign(new EventTarget(), { getComputedStyle: () => ({ maxHeight: 'none' }) })) {
-  const head = new FakeElement('head');
-  const owner = {
-    head,
-    getElementById: (id: string) => head.children.find(child => child.id === id) ?? null,
-    createElement: (tag: string) => new FakeElement(tag, owner as unknown as Document),
-    defaultView: view,
+/**
+ * A detached chart host for `mountWindgram`. The DOM is real; only layout is stubbed: the host's bounds and the
+ * SVG's screen transform, both shifted down by `offsetY()` CSS pixels as if the page had scrolled.
+ */
+export function svgHost(view: { width: number; height: number }, offsetY = () => 0) {
+  const host = document.createElement('div');
+  vi.spyOn(host, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, offsetY(), view.width, view.height));
+  vi.spyOn(SVGSVGElement.prototype, 'getScreenCTM').mockImplementation(() => new DOMMatrix([1, 0, 0, 1, 0, offsetY()]));
+  const pointer = (type: string, clientX: number, clientY: number, extra: PointerEventInit = {}) =>
+    host.dispatchEvent(new PointerEvent(type, { pointerType: 'mouse', pointerId: 1, isPrimary: true, clientX, clientY, ...extra }));
+  const node = (name: string) => {
+    const found = host.querySelector(`[data-${name}]`);
+    if (!found) throw new Error(`The chart has no [data-${name}] node`);
+    return found;
   };
-  return owner;
-}
-
-/** A chart host whose SVG answers marker selectors; DOMPoint maps through the CTM's `offsetY`, if any. */
-export function svgHost(view: { width: number; height: number }, markers: Map<string, FakeElement>, offsetY = () => 0) {
-  vi.stubGlobal('DOMPoint', class {
-    constructor(readonly x: number, readonly y: number) {}
-    matrixTransform(inv: { offsetY?: number }) { return new DOMPoint(this.x, this.y - (inv.offsetY ?? 0)); }
-  });
-  const svg = { querySelector: (selector: string) => markers.get(selector) ?? null, getScreenCTM: () => ({ inverse: () => ({ offsetY: offsetY() }) }) };
-  const host = Object.assign(new FakeElement('div'), {
-    ownerDocument: {},
-    querySelector: (selector: string) => (selector === 'svg.windgram' ? svg : null),
-    getBoundingClientRect: () => ({ left: 0, top: offsetY(), right: view.width, bottom: view.height + offsetY() }),
-  });
-  const pointer = (type: string, clientX: number, clientY: number, extra: Record<string, unknown> = {}) =>
-    host.dispatchEvent(Object.assign(new Event(type), { pointerType: 'mouse', pointerId: 1, clientX, clientY, ...extra }));
-  return { host, pointer };
+  return { host, pointer, text: (name: string) => node(name).textContent, attr: (name: string, attribute: string) => node(name).getAttribute(attribute) };
 }

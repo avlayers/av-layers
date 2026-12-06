@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { createPointForecast } from './from-av-profile.ts';
 import { readWindgram } from './windgram-inspector.ts';

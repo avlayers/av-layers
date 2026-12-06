@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { dewpointFromGfsV16RhC, dewpointFromTempAndRhC } from '@av/thermodynamics';
 import { classifyParagliderWind } from '@av/contracts/units';

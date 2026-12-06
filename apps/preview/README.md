@@ -105,6 +105,8 @@ The startup bundle includes MapLibre and triggers Vite’s large-chunk warning.
 The Windgram loads in a separate chunk while the first point card is up.
 [Build checks](vite.config.ts) bound startup and lazy JavaScript and CSS transfer (see
 [preview performance](../../docs/preview-performance.md)) and reject server modules in the browser output.
+The preview targets Safari 17.4, Chrome 116 and Firefox 124 (`AbortSignal.any`), and uses platform features
+up to that line without fallbacks.
 
 Click the map to open a point card beside the point (on a phone, above the
 row): a small ground-wind rose, then wind, lift and climb for the selected hour

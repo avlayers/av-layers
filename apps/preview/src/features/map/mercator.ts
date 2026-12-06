@@ -13,6 +13,25 @@ export function invMercY(my: number): number {
   return Math.atan(Math.sinh(my)) / DEG;
 }
 
+/** MapLibre's Earth radius (`LngLat.distanceTo`), the one radius every distance and scale here uses. */
+export const EARTH_RADIUS_M = 6_371_008.8;
+/** Ground metres per degree of latitude (and of longitude at the equator). */
+export const METRES_PER_DEGREE = EARTH_RADIUS_M * DEG;
+
+/** Great-circle distance in metres. */
+export function distanceM(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+  const dLat = (b.lat - a.lat) * DEG, dLon = (b.lon - a.lon) * DEG;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * DEG) * Math.cos(b.lat * DEG) * Math.sin(dLon / 2) ** 2;
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Ground metres per CSS pixel at `lat` and `zoom` on MapLibre's 512 px world. */
+export const metresPerPixel = (lat: number, zoom: number): number =>
+  2 * Math.PI * EARTH_RADIUS_M * Math.cos(Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * DEG) / (512 * 2 ** zoom);
+
+/** `lon` moved by whole turns to within 180° of `near`: the world copy under the camera, or a short leg across ±180°. `lonNear(lon, 0)` wraps it. */
+export const lonNear = (lon: number, near: number): number => lon - 360 * Math.round((lon - near) / 360);
+
 /** Pixel row of `lat` in a Mercator world `size` pixels square, north at 0. */
 export const worldY = (lat: number, size: number): number => (1 - mercY(lat) / Math.PI) / 2 * size;
 /** Latitude of pixel row `y` in a Mercator world `size` pixels (or tiles) square. */

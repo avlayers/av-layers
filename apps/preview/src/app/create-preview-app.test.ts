@@ -6,6 +6,7 @@ import type { PointSessionOptions } from '../features/point/point-session';
 import type { WindControlsOptions } from '../features/wind/wind-controls';
 import type { OverlayState, RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
+import { overlayStatus } from '../features/controls/notices-model';
 
 const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, liftState: null as ((state: OverlayState) => void) | null }));
 
@@ -153,7 +154,7 @@ function pointSelect(id: string): void {
 }
 
 let started: ReturnType<typeof createPreviewApp> | null = null;
-afterEach(() => { started?.dispose(); started = null; vi.unstubAllGlobals(); });
+afterEach(() => { started?.dispose(); started = null; });
 
 /** Polls every millisecond: the default 50 ms interval dominated this file's run time. */
 const until = (check: () => void) => vi.waitFor(check, { interval: 1 });
@@ -299,7 +300,8 @@ it('repairs the current URL after an intervening camera write and a drag returne
   const params = new URLSearchParams(test.location.search);
   expect(params.get('t')).toBe(test.frames[0]!.validTime);
   expect(params.get('lat')).toBe('41.0000');
-  expect(test.writes.filter(write => write.mode === 'push')).toHaveLength(1);
+  // The camera move replaced its entry; nothing here was a choice.
+  expect(test.writes.filter(write => write.mode === 'push')).toHaveLength(0);
   expect(test.writes.at(-1)!.mode).toBe('replace');
   stale.resolve({ build: test.build, frame: test.frames[1] });
   test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
@@ -450,6 +452,8 @@ it('opens a searched site once Auto has settled on the new view, links it in the
   mocks.pointOptions!.publish.open({ lat: 42.5001, lon: -98.2502 });
   expect(test.app.store.view.point.value).toMatchObject({ location: 'Test launch', site: { wind: 6, ref: 77, favorite: false } });
   expect(test.location.search).toContain('site=42.50010,-98.25020');
+  // Opening a launch is a history entry, so Back closes it.
+  expect(test.writes.at(-1)).toMatchObject({ mode: 'push' });
   const launch = { name: 'Test launch', lat: 42.5001, lon: -98.2502 };
   expect(test.app.commands.findSites('')).toMatchObject([{ title: 'Recent', hits: [launch] }]);
   test.app.commands.toggleFavoriteSite();
@@ -461,6 +465,7 @@ it('opens a searched site once Auto has settled on the new view, links it in the
   mocks.pointOptions!.publish.close();
   expect(test.app.store.view.point.value.site).toBeNull();
   expect(test.location.search).not.toContain('site=');
+  expect(test.writes.at(-1)).toMatchObject({ mode: 'push' });
 });
 
 it('opens a linked site on the first build, even when the map moved while Auto was resolving', async () => {
@@ -518,7 +523,7 @@ it('keeps sky on the hour the raster shows, including a reveal inside select, an
   expect(mocks.windShow).toHaveBeenLastCalledWith({ build: test.build, frame: f1.id });
   expect(mocks.rasterSelect).not.toHaveBeenCalled();
   expect(test.app.store.view.notices.value.error).toBe('');
-  expect(test.app.store.view.notices.value.frameStatus).toBe('Field hidden');
+  expect(overlayStatus(test.app.store.view).frameStatus).toBe('Field hidden');
 
   // Shown again before f1 loads, the Field still draws f0: every layer follows it, then the Field asks for f1.
   for (const show of [() => test.app.commands.toggleWeatherLayer('lift'), () => test.app.commands.selectLayer('lift')]) {

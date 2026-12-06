@@ -2,13 +2,13 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
-import { toastList } from './notices-model';
+import { overlayStatus, toastList } from './notices-model';
 
 /** Every notice as a toast in one stack under the top bar. */
 export function Toasts({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   return (
     <div id="toasts" class="toasts">
-      {toastList(store.view.notices.value, store.view.location.value, fixture !== null).map(toast => (
+      {toastList(store.view.notices.value, overlayStatus(store.view).tileError, store.view.location.value, fixture !== null).map(toast => (
         <p key={toast.id ?? 'fixture'} id={toast.id} class="toast glass" data-tone={toast.tone} role={toast.tone === 'error' ? 'alert' : 'status'} hidden={!toast.text} title={toast.title || undefined}>
           <Glyph id={toast.tone} class="toast-glyph" width={16} height={16} />
           <span class="toast-text">{toast.update ? <>{toast.text} <button type="button" onClick={() => commands.updateRun()}>Update</button></> : toast.text}</span>

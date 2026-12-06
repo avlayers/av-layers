@@ -107,10 +107,9 @@
   /* Narrow phones: smaller readout type so date, time and UTC stay on one line beside Key and AGL/MSL. */
   @media (max-width: 400px) {
     .ct-date { font-size: 12px; }
-    .ct-time { font-size: 17px; }
+    .ct-time { font-size: 17px; column-gap: 4px; }
     .ct-time-utc { font-size: 11px; }
     .ct-readout { column-gap: 6px; }
-    .ct-time { column-gap: 4px; }
   }
   /* Enlarged day preview: shown while a press slides across the days, on screens larger than a phone. */
   .ct-day-loupe {

@@ -10,7 +10,7 @@ import { inFlightAllocationBytes, reserveAllocation } from '../src/resources';
 const now = Date.parse('2026-11-01T00:00:00Z');
 const regular: Grid = gridSchema.parse({ kind: 'regular-latlon', width: 3, height: 3, lon0: -1, lat0: 1, dx: 1, dy: -1, wrapLongitude: false, earthRadiusM: 6371229 });
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now); vi.stubGlobal('caches', { default: { match: async () => undefined, put: async () => undefined } }); });
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); });
 
 function sparseBlobFixture() {
   const gridHash = sha256Hex(canonicalGridJson(regular));

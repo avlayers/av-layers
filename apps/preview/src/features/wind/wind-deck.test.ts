@@ -48,3 +48,11 @@ it('asks again with each field while its lease is still refused', () => {
   expect(relieve).toHaveBeenCalledTimes(2);
   view.destroy(); held.release();
 });
+
+// `ensureAttached` names @deck.gl/maplibre's internal layer-group ids; an upgrade that renames them fails here.
+it('matches the layer-group ids @deck.gl/maplibre creates', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../../../node_modules/@deck.gl/maplibre/dist/layer-utils.js', import.meta.url), 'utf8');
+  expect(source).toContain("'deck-maplibre-layer-group-last'");
+  expect(source).toContain('deck-maplibre-layer-group-before:');
+});

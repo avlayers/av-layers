@@ -2,6 +2,7 @@ import { decodeStarReason, STAR_FLAG_STORM, STAR_FLAG_WET, type ApiClient, type 
 import type { GlyphId } from '../../ui/glyphs';
 import type { NumericReadout } from '../lift-map/lift-map-overlay';
 import { HAZARD_GLYPH } from './point-card';
+import { lruSet } from '../../platform/lru';
 
 const STORMY: ReadonlySet<StarFactor> = new Set(['storm', 'storms', 'storm-nearby', 'showers']);
 
@@ -67,8 +68,7 @@ export class StarHazards {
         const hour = response.points[0]?.sample.frames.find(item => item.id === frame);
         const reason = hour?.layers['star-rating-reason'];
         const decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
-        this.cache.set(key, hazardGlyphs(decoded?.factor ?? null, decoded?.flags ?? 0, hour?.layers['star-rating']?.status === 'hazard'));
-        while (this.cache.size > CACHE_SIZE) this.cache.delete(this.cache.keys().next().value!);
+        lruSet(this.cache, key, hazardGlyphs(decoded?.factor ?? null, decoded?.flags ?? 0, hour?.layers['star-rating']?.status === 'hazard'), CACHE_SIZE);
         if (!this.signal.aborted) this.onChange();
       })
       // A failed ask stays uncached, so the next rest on the cell asks again.

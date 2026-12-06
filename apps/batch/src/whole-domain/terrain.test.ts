@@ -1,7 +1,7 @@
 import { INDEXED_PRODUCT } from '../../../../tests/model-fixtures.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalGridJson, encodeSparseCoverage, planWholeDomainGrid, setBit, sparseCoverageFromDense, type CoverageMask, type ProductDefinition, type RegularLatLonGrid } from '@av/contracts';
 import { describeSparseCoverage } from '../coverage.js';
 import { sha256 } from '../local-file.js';
@@ -26,7 +26,6 @@ vi.mock('../terrain/reader.js', async importOriginal => ({
 }));
 
 beforeEach(() => { vi.clearAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
-afterEach(() => { vi.restoreAllMocks(); });
 
 async function fixture() {
   const out = await tempRoot('whole-domain-terrain');

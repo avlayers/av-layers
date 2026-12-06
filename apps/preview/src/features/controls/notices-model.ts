@@ -1,4 +1,6 @@
+import { formatZoneTime } from '@av/client';
 import type { PreviewStore } from '../../stores/app-store';
+import type { OverlayState } from '../raster/raster-overlay';
 
 type View = PreviewStore['view'];
 
@@ -12,15 +14,46 @@ interface ToastItem {
   readonly update?: true;
 }
 
+interface StatusContext {
+  readonly pendingModel: string | null;
+  readonly resolving: boolean;
+  readonly expired: boolean;
+  readonly timeZone: string;
+  /** The Field is hidden, so it shows no hour. */
+  readonly fieldHidden?: boolean;
+}
+
+/** The timeline status line and tile notice for the raster overlay state. */
+export function overlayNotices(state: OverlayState, ctx: StatusContext): { frameStatus: string; tileError: string } {
+  const { displayed, requested, quality, viewLoading, incomplete, replacementFailed } = state;
+  const { pendingModel } = ctx;
+  if (ctx.fieldHidden) return { frameStatus: ctx.expired ? 'Forecast expired' : pendingModel || ctx.resolving ? 'Loading forecast…' : 'Field hidden', tileError: pendingModel ? `Loading ${pendingModel}…` : '' };
+  const pending = requested && (!displayed || displayed.build !== requested.build || displayed.layer !== requested.layer || displayed.frame !== requested.frame);
+  const displayedTime = displayed?.build.manifest.frames.find(frame => frame.id === displayed.frame)?.validTime;
+  const displayedLabel = displayedTime ? formatZoneTime(Date.parse(displayedTime), ctx.timeZone, 'stamp') : '';
+  const frameStatus = !displayed ? requested ? replacementFailed ? 'Forecast unavailable · No forecast shown' : 'Loading selected time · No forecast shown' : ctx.expired ? 'Forecast expired' : pendingModel || ctx.resolving ? 'Loading forecast…' : 'No forecast shown'
+    : pending ? `Showing ${displayedLabel} · ${replacementFailed ? 'Selected time unavailable' : 'Loading selected time…'}`
+      : quality === 'overview' ? `${displayedLabel} · Overview${replacementFailed ? ' · Detail unavailable' : ' · Loading detail…'}`
+        : viewLoading ? `${displayedLabel} · Loading this view…` : `${displayedLabel} · ${incomplete ? 'Detail incomplete' : 'Full detail'}`;
+  const tileError = replacementFailed ? 'Couldn\'t load this time' : incomplete ? 'Some tiles failed to load' : pendingModel ? `Loading ${pendingModel}…` : '';
+  return { frameStatus, tileError };
+}
+
+/** The overlay's status line and tile notice, derived from the store on each read. */
+export function overlayStatus(view: View): { frameStatus: string; tileError: string } {
+  const { pendingModel, resolving, expired, timeZone } = view.forecast.value;
+  return overlayNotices(view.overlay.value, { pendingModel, resolving, expired, timeZone, fieldHidden: !view.intent.value.liftVisible });
+}
+
 /** The toast stack under the top bar, in order; `offline` adds the synthetic-data notice first. */
-export function toastList(notices: View['notices']['value'], location: View['location']['value'], offline: boolean): readonly ToastItem[] {
+export function toastList(notices: View['notices']['value'], tileError: string, location: View['location']['value'], offline: boolean): readonly ToastItem[] {
   return [
     ...offline ? [{ tone: 'warn', text: 'Synthetic fixture data' } as const] : [],
     { id: 'horizon-notice', tone: 'info', text: notices.horizon },
     { id: 'shortcut-hint', tone: 'info', text: notices.hint },
     { id: 'location-status', tone: location.busy ? 'busy' : 'info', text: location.message, title: location.detail },
     { id: 'new-run', tone: 'info', text: notices.newRun, update: true },
-    { id: 'tile-error', tone: 'error', text: notices.tileError },
+    { id: 'tile-error', tone: 'error', text: tileError },
     { id: 'error', tone: 'error', text: notices.error }
   ];
 }

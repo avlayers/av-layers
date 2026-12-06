@@ -16,7 +16,7 @@ import {
 import { formatSitePlaceTime, timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { createPointForecast } from './from-av-profile.ts';
 import { localDateKey } from './internal-meteo.ts';
-import { adoptPanelStyles } from './panel-dom.ts';
+import './styles/windgram-panel.css';
 import {
   countDaylightDays,
   groupFrames,
@@ -121,7 +121,6 @@ function createPointWindgram(
 ): PointWindgramState {
   const owner = container.ownerDocument;
   const browser = owner.defaultView;
-  adoptPanelStyles(owner);
   const lift = pointLiftExpectation(build);
   const { layers: liftLayers, frames: mapFrames } = lift;
   const manifestFrameById = new Map(build.manifest.frames.map(frame => [frame.id, frame]));

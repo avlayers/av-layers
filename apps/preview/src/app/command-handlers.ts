@@ -10,6 +10,7 @@ import type { PreviewCommands } from './preview-commands';
 import type { Site } from '../features/sites/site-catalog';
 import { zoneClock } from './overlay-status';
 import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
+import { lonNear } from '../features/map/mercator';
 
 /**
  * Opacity slider writes: a drag saves and writes the URL once, on release; a tap or key step at
@@ -40,7 +41,7 @@ export const RECENT_SITES = 8;
 const RECENT_SHOWN = 3, NEARBY_SITES = 5, NEAR_ME_SITES = 8, NEAR_ME_M = 200_000;
 
 /** `-45.03121, 168.66270`: decimal degrees, latitude first, as Google, Apple and OSM maps and most flight apps paste them. */
-export const pointCoordsText = (at: GeoPoint): string => `${at.lat.toFixed(5)}, ${(((at.lon + 540) % 360) - 180).toFixed(5)}`;
+export const pointCoordsText = (at: GeoPoint): string => `${at.lat.toFixed(5)}, ${lonNear(at.lon, 0).toFixed(5)}`;
 
 const sameSpot = (a: GeoPoint, b: GeoPoint) => a.lat === b.lat && a.lon === b.lon;
 /** `list` with `site` first, as stored: name and coordinates. */
@@ -97,7 +98,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region.
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
       // Auto's hold lasts until a build ends it, since a map move restarts its resolve.
-      void ctx.forecastSession.load(model).finally(model === AUTO_MODEL_ID ? undefined : release);
+      void ctx.forecastSession.load(model, undefined, true).finally(model === AUTO_MODEL_ID ? undefined : release);
       if (away) ops.focusRegion(model);
     },
     modelInView: model => ops.inView(model),
