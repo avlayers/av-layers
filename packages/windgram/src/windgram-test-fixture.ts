@@ -1,4 +1,4 @@
-// Shared point fixtures and a minimal fake DOM element for the windgram tests.
+// Shared point fixtures for the windgram tests.
 
 import { type PointFrame } from '@av/client';
 import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse } from '../../../tests/client-point-fixture.ts';
@@ -19,61 +19,4 @@ export function fixture(hours: readonly number[], mapFrameCount = hours.length) 
     return buildWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone, hours: site.hours });
   };
   return { build, sample, profile, forecast, view };
-}
-
-export class FakeElement {
-  children: FakeElement[] = [];
-  parent: FakeElement | null = null;
-  listeners = new Map<string, ((event: Event) => void)[]>();
-  attributes = new Map<string, string>();
-  style: { cssText?: string } = {};
-  textContent = '';
-  innerHTML = '';
-  hidden = false;
-  className = '';
-  id = '';
-  role = '';
-  ariaLabel = '';
-  ariaPressed = '';
-  disabled = false;
-  type = '';
-  value = '';
-  checked = false;
-  tabIndex = -1;
-  clientWidth = 420;
-  constructor(readonly tag: string, readonly ownerDocument?: Document) {}
-  append(...children: FakeElement[]): void {
-    for (const child of children) child.parent = this;
-    this.children.push(...children);
-  }
-  get parentNode(): FakeElement | null { return this.parent; }
-  remove(): void {
-    if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this);
-    this.parent = null;
-  }
-  replaceChildren(...children: FakeElement[]): void {
-    for (const child of this.children) child.parent = null;
-    this.children = [];
-    this.innerHTML = '';
-    this.append(...children);
-  }
-  setAttribute(name: string, value: string): void { this.attributes.set(name, value); }
-  getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
-  removeAttribute(name: string): void { this.attributes.delete(name); }
-  querySelector(): null { return null; }
-  addEventListener(type: string, listener: (event: Event) => void, options?: { signal?: AbortSignal }): void {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
-    options?.signal?.addEventListener('abort', () => this.removeEventListener(type, listener));
-  }
-  removeEventListener(type: string, listener: (event: Event) => void): void {
-    this.listeners.set(type, (this.listeners.get(type) ?? []).filter(item => item !== listener));
-  }
-  dispatchEvent(event: Event): boolean {
-    for (const listener of this.listeners.get(event.type) ?? []) listener(event);
-    return true;
-  }
-}
-
-export function visit(element: FakeElement): FakeElement[] {
-  return [element, ...element.children.flatMap(visit)];
 }

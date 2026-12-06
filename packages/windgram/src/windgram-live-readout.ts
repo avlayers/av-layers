@@ -27,7 +27,7 @@ export function bindAccessibleHost(host: HTMLElement, readout: HTMLElement | nul
 export function createLiveReadout(
   host: HTMLElement,
   readout: HTMLElement | null,
-  ownerDocument: Document | undefined,
+  ownerDocument: Document,
   interactionLabel: string,
   instructions: string,
 ) {
@@ -38,7 +38,7 @@ export function createLiveReadout(
 
   const writeReadout = (text: string, title?: string) => {
     if (text === lastText) return;
-    if (readout && title && ownerDocument && typeof ownerDocument.createTextNode === 'function') {
+    if (readout && title) {
       const strong = ownerDocument.createElement('strong');
       strong.textContent = title;
       readout.replaceChildren(strong, ownerDocument.createTextNode(text.slice(title.length)));

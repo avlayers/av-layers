@@ -1,4 +1,6 @@
+// @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
+import { Window } from 'happy-dom';
 import { disposePointWindgram, renderPointWindgram, type PointCompareView } from './point-windgram.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { resolveStitchedDayWindow } from './point-view-mode.ts';
@@ -6,60 +8,58 @@ import { localDateKey } from './internal-meteo.ts';
 import { renderWindgramKey } from './windgram-key.ts';
 import { analyzeHourCloudLayers } from './windgram-clouds.ts';
 import { hourSampling } from './windgram-sampling.ts';
-import { FakeElement, fixture, point, visit } from './windgram-test-fixture.ts';
-import { add, dayView, fakeDocument, forecastOf, level, merged, set, stitchedView, tile } from '../../../tests/windgram-harness.ts';
+import { fixture, point } from './windgram-test-fixture.ts';
+import { add, dayView, forecastOf, level, merged, set, stitchedView, tile } from '../../../tests/windgram-harness.ts';
 
 
-const keyHost = (el: FakeElement) => (key: string) => el.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key }));
+const keyHost = (el: Element) => (key: string) => el.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
 
 describe('Point windgram panel', () => {
-  it('reuses the mounted day chart across later-day progress pages and updates on resize or mode change', () => {
-    const otherHead = new FakeElement('head');
-    vi.stubGlobal('document', { head: otherHead, createElement: (tag: string) => new FakeElement(tag) });
+  it('reuses the mounted day chart across later-day progress pages and updates on resize or mode change', async () => {
+    // The panel lives in another window's document, so it must reach layout through its own container.
+    const other = new Window();
     let resizeCallback: (() => void) | null = null;
     const disconnected = vi.fn();
     let maxHeight = '50%';
-    const owner = fakeDocument(Object.assign(new EventTarget(), {
-      getComputedStyle: () => ({ maxHeight }),
+    vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight }) as never);
+    Object.assign(other, {
       ResizeObserver: class {
         constructor(callback: () => void) { resizeCallback = callback; }
         observe(): void {}
         disconnect(): void { disconnected(); }
       },
-    }));
+    });
     const { build, sample, profile } = fixture([14, 15, 29, 38, 39]);
     const frames = merged({ sample, profile });
-    const root = owner.createElement('div');
-    const container = root as unknown as HTMLElement;
+    const container = other.document.createElement('div') as unknown as HTMLElement;
     const onFrame = vi.fn();
     const render = (frameId: string, shown: typeof frames, loading = false) =>
       renderPointWindgram(container, { frames: shown }, build, { point, frameId, unitSystem: 'metric', viewMode: '1d', totalFrames: 5, loading, onFrame });
 
     render('f014', frames.slice(0, 2), true);
-    const host = visit(root).find(el => el.className === 'av-windgram-host')!;
-    expect(host.ownerDocument).toBe(owner);
-    expect(owner.head.children).toHaveLength(2);
-    expect(otherHead.children).toHaveLength(0);
+    const host = container.querySelector<HTMLElement>('.av-windgram-host')!;
+    expect(host.ownerDocument).toBe(other.document);
+    // happy-dom has no layout: the host lays out 420 px wide, the width the first render assumed.
+    const width = (px: number) => Object.defineProperty(host, 'clientWidth', { configurable: true, value: px });
+    width(420);
     // An unresolved percentage max-height keeps the chart's natural height.
     expect(Number(/viewBox="0 0 420 (\d+)"/.exec(host.innerHTML)?.[1])).toBeGreaterThan(286);
     maxHeight = '286px';
     resizeCallback!();
     expect(host.innerHTML).toContain('viewBox="0 0 420 286"');
-    const htmlSpy = vi.fn();
-    let currentHtml = host.innerHTML;
-    Object.defineProperty(host, 'innerHTML', { get: () => currentHtml, set: (next: string) => { htmlSpy(); currentHtml = next; } });
+    const htmlSpy = vi.spyOn(host, 'innerHTML', 'set');
 
     // Appending later-day frames keeps Day 1's mounted SVG untouched.
     const update = render('f014', frames);
     expect(htmlSpy).not.toHaveBeenCalled();
 
     // Magnetic TOL mounts with no mode checkbox, a one-line telemetry strip and a chart key popover.
-    expect(visit(root).some(el => el.tag === 'input' && el.type === 'checkbox')).toBe(false);
+    expect(container.querySelector('input[type="checkbox"]')).toBeNull();
     expect(host.getAttribute('aria-label')).toContain('magnetic snap on Top of Lift');
-    const bar = visit(root).find(el => el.className === 'av-windgram-bar')!;
-    expect(bar).toBeDefined();
-    expect(visit(bar).find(el => el.className === 'av-windgram-key-btn')!.ariaLabel).toBe('Windgram key');
-    const keyCard = visit(bar).find(el => el.className === 'av-windgram-key')!;
+    const bar = container.querySelector('.av-windgram-bar')!;
+    expect(bar).not.toBeNull();
+    expect(bar.querySelector('.av-windgram-key-btn')!.ariaLabel).toBe('Windgram key');
+    const keyCard = bar.querySelector('.av-windgram-key')!;
     expect(keyCard.innerHTML).toContain('Strong Thermal');
     expect(keyCard.innerHTML).toContain('Inversion');
 
@@ -67,12 +67,12 @@ describe('Point windgram panel', () => {
     frames[1].layers['usable-lift-msl'] = { ...frames[1].layers['usable-lift-msl']!, value: null, status: 'no-usable-lift' };
     frames[1].layers['usable-lift-agl'] = { ...frames[1].layers['usable-lift-agl']!, value: 0, status: 'no-usable-lift' };
     render('f015', frames);
-    expect(visit(root).find(el => el.className === 'av-windgram-lift-summary')!.hidden).toBe(true);
-    expect(visit(bar).map(el => el.textContent).join(' ')).not.toContain('no usable lift');
+    expect(container.querySelector<HTMLElement>('.av-windgram-lift-summary')!.hidden).toBe(true);
+    expect(bar.textContent).not.toContain('no usable lift');
     update('f014');
 
     // Resizing the host recomputes the chart width.
-    host.clientWidth = 640;
+    width(640);
     resizeCallback!();
     expect(htmlSpy).toHaveBeenCalledOnce();
     expect(host.innerHTML).toContain('viewBox="0 0 640');
@@ -88,6 +88,7 @@ describe('Point windgram panel', () => {
     expect(frameId).toBe('f038');
     disposePointWindgram(container);
     expect(disconnected).toHaveBeenCalledOnce();
+    await other.happyDOM.close();
   });
 
   it('aligns Windgram Key swatches, ranges, scientific wording, and trigger glyph', () => {
@@ -103,27 +104,10 @@ describe('Point windgram panel', () => {
     expect(hybridMetric).not.toMatch(/SCT\/BKN/i);
   });
 
-  it('adopts shared Constructable Stylesheets without DOM <style> nodes when supported, emits zero inline style attributes in keys/barbs, and keeps CSS band colors in sync', async () => {
-    const { adoptDocumentStyleSheet } = await import('./style-registry.ts');
-    const chartCss = (await import('./styles/windgram-chart.css?inline')).default;
-    const panelCss = (await import('./styles/windgram-panel.css?inline')).default;
+  it('emits zero inline style attributes in keys and keeps CSS band colors in sync', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const [chartCss, panelCss] = await Promise.all(['windgram-chart', 'windgram-panel'].map(name => readFile(`${import.meta.dirname}/styles/${name}.css`, 'utf8')));
     const { CLIMB_BANDS } = await import('@av/contracts/units');
-
-    // One CSSStyleSheet is shared across documents in the same realm.
-    let constructed = 0;
-    class MockCSSStyleSheet {
-      text = '';
-      constructor() { constructed++; }
-      replaceSync(css: string) { this.text = css; }
-    }
-    const win = { CSSStyleSheet: MockCSSStyleSheet };
-    const doc = () => ({ defaultView: win, adoptedStyleSheets: [] as MockCSSStyleSheet[], head: new FakeElement('head') });
-    const docA = doc(), docB = doc();
-    for (const target of [docA, docA, docB]) adoptDocumentStyleSheet(target as unknown as Document, 'test-sheet', '.x{color:red}');
-    expect(constructed).toBe(1);
-    expect(docA.adoptedStyleSheets).toHaveLength(1);
-    expect(docB.adoptedStyleSheets[0]).toBe(docA.adoptedStyleSheets[0]);
-    expect(docA.head.children).toHaveLength(0);
 
     // Keys carry no inline style, and the panel CSS has no host #app selector.
     expect(renderWindgramKey('metric', true)).not.toContain('style=');
@@ -148,14 +132,13 @@ describe('Point windgram panel', () => {
     set(frames[4], { 'usable-lift-msl': 1500, 'usable-lift-agl': 0, 'thermal-velocity': 0 });
 
     const stepped: string[] = [];
-    const container = fakeDocument().createElement('div') as unknown as HTMLElement;
+    const container = document.createElement('div');
     const handle = renderPointWindgram(container, { frames }, fix.build, {
       point: armPoint, frameId: 'f018', mapFrameId: 'f018', unitSystem: 'metric', viewMode: '1d', onFrame: id => stepped.push(id),
     });
-    const nodes = visit(container as unknown as FakeElement);
-    const timeLine = nodes.find(el => el.className === 'av-point-time')!;
-    const srReadout = nodes.find(el => el.className === 'windgram-readout')!;
-    const press = keyHost(nodes.find(el => el.className === 'av-windgram-host')!);
+    const timeLine = container.querySelector<HTMLElement>('.av-point-time')!;
+    const srReadout = container.querySelector('.windgram-readout')!;
+    const press = keyHost(container.querySelector('.av-windgram-host')!);
 
     // The clock line shows at night even when the point frame is the map frame; the readout announces 22:00 with CAPE 0.
     expect(timeLine.hidden).toBe(false);
@@ -271,17 +254,15 @@ describe('Point windgram Models view', () => {
     const fix = fixture([14, 16, 18, 20, 38, 40, 42, 44, 62, 64, 66, 68, 86, 88, 90], 15);
     const frames = merged(fix);
     const days = [...new Set(fix.forecast(frames).hours.map(hour => hour.validAt.slice(0, 10)))];
-    const owner = fakeDocument(Object.assign(new EventTarget(), { getComputedStyle: () => ({ maxHeight: '300px' }) }));
-    const root = owner.createElement('div'), onViewModeChange = vi.fn();
-    const render = () => renderPointWindgram(root as unknown as HTMLElement, { frames }, fix.build,
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ maxHeight: '300px' } as CSSStyleDeclaration);
+    const root = document.createElement('div'), onViewModeChange = vi.fn();
+    const render = () => renderPointWindgram(root, { frames }, fix.build,
       { point, frameId: frames[0].id, unitSystem: 'metric', onFrame: vi.fn(), onViewModeChange, compare, viewMode });
     render();
-    const find = (predicate: (el: FakeElement) => boolean) => visit(root).find(predicate)!;
-    const chart = find(el => el.className === 'av-windgram-host');
+    const find = (selector: string) => root.querySelector<HTMLElement>(selector)!;
     return {
-      render, onViewModeChange, days, chart, models: find(el => el.className === 'av-windgram-compare'),
-      button: (view: string) => find(el => el.getAttribute('data-point-view') === view),
-      text: (text: string) => visit(chart.parent!).find(el => el.textContent === text)!,
+      render, onViewModeChange, days, chart: find('.av-windgram-host'), models: find('.av-windgram-compare'),
+      button: (view: string) => find(`[data-point-view="${view}"]`),
     };
   }
   const compareView = (open = false) => {
@@ -297,14 +278,14 @@ describe('Point windgram Models view', () => {
     const compare = compareView(), view = panel(compare, '1d'), win = resolveStitchedDayWindow(view.days, { focusDayKey: view.days[0] });
     expect(view.button('models').hidden).toBe(false);
     expect(view.models.hidden).toBe(true);
-    view.button('models').dispatchEvent(new Event('click'));
+    view.button('models').click();
     // Models reads the 3-day window but keeps 1-Day as the pilot's day view.
     expect(view.onViewModeChange).not.toHaveBeenCalled();
     expect(compare.show).toHaveBeenLastCalledWith(view.models, win.windowDays, 'America/New_York');
     expect([view.chart.hidden, view.models.hidden]).toEqual([true, false]);
     expect(view.button('models').ariaPressed).toBe('true');
     // Models toggles: a second press brings the chart back.
-    view.button('models').dispatchEvent(new Event('click'));
+    view.button('models').click();
     expect(compare.close).toHaveBeenCalledOnce();
     expect([view.chart.hidden, view.models.hidden]).toEqual([false, true]);
     expect(view.button('models').ariaPressed).toBe('false');
@@ -327,8 +308,7 @@ describe('Point windgram Models view', () => {
 
   it('offers day views only on a multi-day run, and keeps Models on a one-day run', async () => {
     const { buildPointPanel } = await import('./point-panel-dom.ts');
-    const owner = { createElement: (tag: string) => new FakeElement(tag, owner as unknown as Document) };
-    const parts = (multiDay: boolean) => buildPointPanel(owner as unknown as Document, owner.createElement('div') as unknown as HTMLElement, 'x', multiDay, true);
+    const parts = (multiDay: boolean) => buildPointPanel(document, document.createElement('div'), 'x', multiDay, true);
     expect([parts(false).bar.getAttribute('data-day-views'), parts(false).compareBtn.hidden]).toEqual([null, false]);
     expect(parts(true).bar.getAttribute('data-day-views')).toBe('');
   });
@@ -336,13 +316,11 @@ describe('Point windgram Models view', () => {
   it('places the bar in the host it is given and takes it back when the panel goes', () => {
     const fix = fixture([14, 16, 18], 3);
     const frames = merged(fix);
-    const owner = fakeDocument(Object.assign(new EventTarget(), { getComputedStyle: () => ({ maxHeight: '300px' }) }));
-    const root = owner.createElement('div'), barHost = owner.createElement('div');
-    renderPointWindgram(root as unknown as HTMLElement, { frames }, fix.build,
-      { point, frameId: frames[0].id, unitSystem: 'metric', onFrame: vi.fn(), barHost: barHost as unknown as HTMLElement });
-    expect(barHost.children.map(el => el.className)).toEqual(['av-windgram-bar']);
-    expect(visit(root).some(el => el.className === 'av-windgram-bar')).toBe(false);
-    disposePointWindgram(root as unknown as HTMLElement);
+    const root = document.createElement('div'), barHost = document.createElement('div');
+    renderPointWindgram(root, { frames }, fix.build, { point, frameId: frames[0].id, unitSystem: 'metric', onFrame: vi.fn(), barHost });
+    expect([...barHost.children].map(el => el.className)).toEqual(['av-windgram-bar']);
+    expect(root.querySelector('.av-windgram-bar')).toBeNull();
+    disposePointWindgram(root);
     expect(barHost.children).toHaveLength(0);
   });
 });

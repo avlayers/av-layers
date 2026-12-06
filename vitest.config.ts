@@ -11,7 +11,6 @@ const integration = [
 
 export default defineConfig({
   test: {
-    css: { include: [/\?inline$/] },
     testTimeout: 30_000,
     // Every test starts from real globals, env and spies.
     unstubGlobals: true,

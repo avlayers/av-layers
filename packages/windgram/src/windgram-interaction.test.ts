@@ -1,9 +1,10 @@
+// @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import { mountWindgram } from './windgram-dom.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { placeWindgramCallout } from './windgram-callout-placement.ts';
-import { FakeElement, fixture, point } from './windgram-test-fixture.ts';
-import { add, dataNodes, dayView, forecastOf, merged, siteTerrain, svgHost } from '../../../tests/windgram-harness.ts';
+import { fixture, point } from './windgram-test-fixture.ts';
+import { add, dayView, forecastOf, merged, siteTerrain, svgHost } from '../../../tests/windgram-harness.ts';
 import { heightToY } from './windgram-vertical.ts';
 
 
@@ -16,10 +17,9 @@ describe('Windgram interaction', () => {
     add(frames[0], { 'cloud-cover-total': 35 });
     const site = forecastOf(fix.build, point, frames, { siteTerrain: siteTerrain(1500) });
     const scene = dayView(site);
-    const n = dataNodes('windgram-cursor', 'cursor-tol-ring', 'cursor-badge', 'cursor-agl', 'cursor-msl', 'tile-climb-val');
-    const { host, pointer } = svgHost(scene, n.map);
+    const { host, pointer, ...n } = svgHost(scene);
     const canSnap: boolean[] = [];
-    const chart = mountWindgram(host as unknown as HTMLElement, {
+    const chart = mountWindgram(host, {
       view: scene, idPrefix: 'magnetic-card', selectedValidAt: scene.hours[0].validAt, onCanSnapToTol: item => canSnap.push(item),
     });
     const expectSnapped = () => {
@@ -57,7 +57,7 @@ describe('Windgram interaction', () => {
     expect(canSnap.at(-1)).toBe(false);
 
     // The bottom line of the chart reads 10 m AGL, where 10 m wind and temperature start.
-    const unpinned = mountWindgram(host as unknown as HTMLElement, {
+    const unpinned = mountWindgram(host, {
       view: scene, idPrefix: 'magnetic-bottom', selectedValidAt: scene.hours[0].validAt,
     });
     pointer('pointermove', x, scene.bottom, { pointerId: 3 });
@@ -72,11 +72,16 @@ describe('Windgram interaction', () => {
     sample.frames[1].layers['usable-lift-msl']!.value = 2200;
     sample.frames[1].layers['usable-lift-agl']!.value = 700;
     const scene = view(sample.frames);
-    const n = dataNodes('windgram-cursor', 'cursor-agl', 'cursor-msl');
-    const { host, pointer } = svgHost(scene, n.map);
-    const chart = mountWindgram(host as unknown as HTMLElement, { view: scene, idPrefix: 'lift-card', selectedValidAt: scene.hours[0].validAt });
+    const { host, pointer, ...n } = svgHost(scene);
+    const chart = mountWindgram(host, { view: scene, idPrefix: 'lift-card', selectedValidAt: scene.hours[0].validAt });
     const at = (type: string) => pointer(type, scene.hours[1].x, heightToY(scene, 2200));
     const visibility = () => n.attr('windgram-cursor', 'visibility');
+
+    // Mounting adds the selected hour's column and its playhead on the time axis.
+    expect(n.attr('selected-hour', 'visibility')).toBe('visible');
+    expect(Number(n.attr('selected-hour', 'width'))).toBeGreaterThan(0);
+    expect(n.attr('selected-head', 'visibility')).toBe('visible');
+    expect(Number(n.attr('selected-head', 'cx'))).toBeCloseTo(scene.hours[0].x, 1);
 
     at('pointermove');
     expect(visibility()).toBe('visible');
@@ -86,11 +91,11 @@ describe('Windgram interaction', () => {
     at('pointerdown');
     at('pointerup');
     expect(visibility()).toBe('visible');
-    host.dispatchEvent(new Event('blur'));
+    host.dispatchEvent(new FocusEvent('blur'));
     expect(visibility()).toBe('hidden');
     at('pointerdown');
     at('pointerup');
-    host.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
+    host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(visibility()).toBe('hidden');
     chart.dispose();
   });
@@ -122,13 +127,9 @@ describe('Windgram interaction', () => {
       frame.layers['usable-lift-agl']!.value = 1900;
       const scene = dayView(forecastOf(fix.build, point, [frame], { siteTerrain: siteTerrain(500) }));
       let offsetY = 0;
-      const n = dataNodes('cursor-agl');
-      const readout = new FakeElement('p');
-      readout.id = 'scroll-readout';
-      const { host, pointer } = svgHost(scene, n.map, () => offsetY);
-      const chart = mountWindgram(host as unknown as HTMLElement, {
-        view: scene, idPrefix: 'ptr-reg', readout: readout as unknown as HTMLElement,
-      });
+      const readout = document.createElement('p');
+      const { host, pointer, ...n } = svgHost(scene, () => offsetY);
+      const chart = mountWindgram(host, { view: scene, idPrefix: 'ptr-reg', readout });
       const x = scene.hours[0].x;
 
       // Move vertically within the same hour from 1,528 m AGL to 982 m AGL.

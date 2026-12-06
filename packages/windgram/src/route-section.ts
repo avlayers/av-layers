@@ -14,9 +14,9 @@ import { WINDGRAM_STABLE_COLOR } from './windgram-stability.ts';
 import { heightToY, yToHeight, type WindgramScale } from './windgram-vertical.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import { barbGeometry } from './wind-barb.ts';
-import { adoptDocumentStyleSheet } from './style-registry.ts';
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
-import windgramChartCss from './styles/windgram-chart.css?inline';
+import './styles/windgram-chart.css';
+import './styles/windgram-callout-tile.css';
 import { createRouteCursor, type RouteCursor } from './route-section-cursor.ts';
 
 /** One forecast column along the route: the route's values at the time a pilot gets there. */
@@ -77,11 +77,9 @@ export interface RouteSectionLayout {
   readonly span: (index: number) => readonly [number, number];
 }
 
-/** Draws the section into `host`, installing the Windgram's chart and tile sheets, and returns its cursor.
+/** Draws the section into `host` and returns its cursor.
  * @public Loaded by `import('@av/windgram/route-section')` in the preview's route profile. */
 export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): RouteCursor {
-  adoptDocumentStyleSheet(host.ownerDocument, 'av-windgram-chart-style', windgramChartCss);
-  adoptDocumentStyleSheet(host.ownerDocument, 'av-windgram-tile-style', tile2x2Renderer.stylesheet);
   const layout = routeSectionLayout(input);
   host.innerHTML = routeSectionSvg(input, layout);
   return createRouteCursor(host.querySelector('svg'), input, layout);

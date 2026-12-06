@@ -4,7 +4,7 @@ import type { UnitSystem } from '@av/client';
 import type { SiteForecast } from '../internal-meteo.ts';
 import { mountWindgram, type WindgramMount } from '../windgram-dom.ts';
 import { buildWindgramView } from '../windgram-view.ts';
-import { adoptPanelStyles, elementFactory } from '../panel-dom.ts';
+import { elementFactory } from '../panel-dom.ts';
 import { formatQuantity } from '../windgram-format.ts';
 import { renderWindgramKey } from '../windgram-key.ts';
 import { SCENARIOS } from './scenarios.ts';
@@ -46,7 +46,6 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
   const win = owner.defaultView!;
   const node = elementFactory(owner);
   const forecasts = SCENARIOS.map(scenario => ({ scenario, forecast: scenarioForecast(scenario) }));
-  adoptPanelStyles(owner);
   const charts: WindgramMount[] = [];
 
   const toolbar = node('form', 'wg-fixtures-bar');

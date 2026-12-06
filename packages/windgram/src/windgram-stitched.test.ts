@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import { fixtureProfileBuild } from '../../../tests/client-point-fixture.ts';
 import { mountWindgram } from './windgram-dom.ts';
@@ -7,8 +8,8 @@ import { readWindgram } from './windgram-inspector.ts';
 import { localDateKey, type SiteForecast } from './internal-meteo.ts';
 import { findBestSoaringDayKey, resolveStitchedDayWindow } from './point-view-mode.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
-import { FakeElement, fixture, point, visit } from './windgram-test-fixture.ts';
-import { add, dateView, dayView, fakeDocument, forecastOf, level, merged, set, siteTerrain, stitchedView, tile } from '../../../tests/windgram-harness.ts';
+import { fixture, point } from './windgram-test-fixture.ts';
+import { add, dateView, dayView, forecastOf, level, merged, set, siteTerrain, stitchedView, tile } from '../../../tests/windgram-harness.ts';
 import { heightToY } from './windgram-vertical.ts';
 
 describe('Stitched windgram', () => {
@@ -51,36 +52,34 @@ describe('Stitched windgram', () => {
     expect(internal.series.find(s => s.key === 'usableLiftTopM')?.path.match(/M/g)).toHaveLength(3);
 
     // 3-Day default, first-day window even with Day 4 selected, a bar of Models and key only, hidden resting cursor, 1d <-> 3d from the host, stable SVG within the window.
-    const owner = fakeDocument(Object.assign(new EventTarget(), { getComputedStyle: () => ({ maxHeight: '300px' }) }));
-    const root = owner.createElement('div');
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ maxHeight: '300px' } as CSSStyleDeclaration);
+    const root = document.createElement('div');
     const onViewModeChange = vi.fn(), onVisibleDaysChange = vi.fn();
     const options = (viewMode?: '1d' | '3d') => ({ point, frameId: frames[12].id, unitSystem: 'metric' as const, onFrame: vi.fn(), onViewModeChange, onVisibleDaysChange, viewMode });
-    const update = renderPointWindgram(root as unknown as HTMLElement, { frames }, build, options());
-    const bar = visit(root).find(el => el.className === 'av-windgram-bar')!;
+    const update = renderPointWindgram(root, { frames }, build, options());
+    const bar = root.querySelector('.av-windgram-bar')!;
     expect(bar.getAttribute('data-day-views')).toBe('');
-    expect(bar.children.map(el => el.className)).toEqual(['wg-chip is-alt', 'wg-models-btn', 'av-windgram-key-pop']);
-    const host = visit(root).find(el => el.className === 'av-windgram-host')!;
+    expect([...bar.children].map(el => el.className)).toEqual(['wg-chip is-alt', 'wg-models-btn', 'av-windgram-key-pop']);
+    const host = root.querySelector('.av-windgram-host')!;
     expect(host.innerHTML).toContain('windgram-stitched');
     expect(onVisibleDaysChange).toHaveBeenLastCalledWith(win3.windowDays);
     expect(host.innerHTML).toContain('data-windgram-cursor="" visibility="hidden"');
 
     // The host picks the day view; 1-Day publishes its one day so the timeline can frame it.
-    renderPointWindgram(root as unknown as HTMLElement, { frames }, build, options('1d'));
+    renderPointWindgram(root, { frames }, build, options('1d'));
     expect(host.innerHTML).not.toContain('windgram-stitched');
     expect(onVisibleDaysChange).toHaveBeenLastCalledWith([localDateKey(frames[12].validTime, 'America/New_York')]);
-    renderPointWindgram(root as unknown as HTMLElement, { frames }, build, options('3d'));
+    renderPointWindgram(root, { frames }, build, options('3d'));
     expect(host.innerHTML).toContain('windgram-stitched');
     expect(onViewModeChange).not.toHaveBeenCalled();
 
     // Back on Day 1, selecting Day 2 inside the same window does not rebuild the SVG.
     update(frames[0].id);
     expect(onVisibleDaysChange).toHaveBeenLastCalledWith(win3.windowDays);
-    const htmlSpy = vi.fn();
-    let currentSvg = host.innerHTML;
-    Object.defineProperty(host, 'innerHTML', { get: () => currentSvg, set: (next: string) => { htmlSpy(); currentSvg = next; } });
+    const htmlSpy = vi.spyOn(host, 'innerHTML', 'set');
     update(frames[5].id);
     expect(htmlSpy).not.toHaveBeenCalled();
-    disposePointWindgram(root as unknown as HTMLElement);
+    disposePointWindgram(root);
     expect(onVisibleDaysChange).toHaveBeenLastCalledWith(null);
   });
 
@@ -128,10 +127,9 @@ describe('Stitched windgram', () => {
     const dstLayers = { ...profile.frames[0].layers, ...sample.frames[0].layers };
     const dstLoaded = new Map(dstFrames.map(df => [df.id, { ...profile.frames[0], ...df, layers: dstLayers }]));
     const nySite = createPointForecast(dstBuild, { lat: 40.7128, lon: -74.006 })(dstFrames, dstLoaded);
-    const srEl = new FakeElement('p');
-    srEl.id = 'dst-sr';
-    const dstChart = mountWindgram(new FakeElement('div') as unknown as HTMLElement, {
-      view: dayView(nySite), idPrefix: 'dst', readout: srEl as unknown as HTMLElement, selectedValidAt: '2026-11-01T06:00:00.000Z',
+    const srEl = document.createElement('p');
+    const dstChart = mountWindgram(document.createElement('div'), {
+      view: dayView(nySite), idPrefix: 'dst', readout: srEl, selectedValidAt: '2026-11-01T06:00:00.000Z',
     });
     expect(srEl.textContent).toContain('01:00 EST (06:00 UTC)');
     dstChart.dispose();
@@ -174,11 +172,11 @@ describe('Stitched windgram', () => {
       f.layers['usable-lift-msl']!.value = 2400;
       f.layers['usable-lift-agl']!.value = 920;
     }
-    const container = fakeDocument().createElement('div') as unknown as HTMLElement;
+    const container = document.createElement('div');
     renderPointWindgram(container, { frames, siteTerrain: siteTerrain(1480) }, fix.build, {
       point: armPoint, frameId: 'f001' /* 05:00 local, pre-sunrise */, unitSystem: 'imperial', viewMode: '1d', onFrame: vi.fn(),
     });
-    const host = visit(container as unknown as FakeElement).find(el => el.className === 'av-windgram-host')!;
+    const host = container.querySelector('.av-windgram-host')!;
     for (const hidden of ['>5a<', '>11p<', 'class="windgram-missing"']) expect(host.innerHTML).not.toContain(hidden);
     expect(host.innerHTML).toContain('data-height-series="modelTerrainM"');
     disposePointWindgram(container);

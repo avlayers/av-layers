@@ -1,11 +1,6 @@
 import { formatPlaceTime, formatPointMapTimes, placeDateKey, pointFrameView, seriesTable, type GeoPoint, type PinnedBuild, type PointSeries, type UnitSystem } from '@av/client';
 import { formatSitePlaceTime, pointOffsetMinutesAt } from '@av/client/timezone';
-import { adoptPanelStyles, elementFactory } from './panel-dom.ts';
-
-function setCssVar(element: HTMLElement, name: string, value: string): void {
-  if (typeof element.style.setProperty === 'function') element.style.setProperty(name, value);
-  else (element.style as unknown as Record<string, string>)[name] = value;
-}
+import { elementFactory } from './panel-dom.ts';
 
 /** Mount one bounded series; frame/unit updates reuse its bars and cached values. */
 export function renderPointSeries(
@@ -13,7 +8,6 @@ export function renderPointSeries(
   options: { point: GeoPoint; frameId: string | null; mapFrameId?: string | null; mapOffsetMinutes?: number; unitSystem: UnitSystem; totalFrames?: number; loading?: boolean; onFrame(id: string): void }
 ): (frameId: string | null, units?: UnitSystem, mapFrameId?: string | null, loading?: boolean, mapOffsetMinutes?: number) => void {
   const owner = container.ownerDocument;
-  adoptPanelStyles(owner);
   const node = elementFactory(owner);
   const previous = container.querySelector<HTMLElement>('.av-point-chart');
   const previousScroll = previous?.scrollLeft ?? 0;
@@ -80,31 +74,31 @@ export function renderPointSeries(
     const hour = node('span', 'av-point-hour', `${firstOfDay && localDate ? `${localDate.slice(5)} ` : ''}${String(localHour).padStart(2, '0')}`);
     button.type = 'button';
     button.value = frame.id;
-    if (gapWidth > 0) setCssVar(button, '--gap-width', `${gapWidth}px`);
+    if (gapWidth > 0) button.style.setProperty('--gap-width', `${gapWidth}px`);
     const view = views[index];
     if (view.terrainM !== null) {
       const floor = node('span', 'av-point-terrain');
-      setCssVar(floor, '--bar-height', `${percent(view.terrainM)}%`);
+      floor.style.setProperty('--bar-height', `${percent(view.terrainM)}%`);
       plot.append(floor);
     }
     if (view.mslM !== null) {
       const lift = node('span', view.terrainM === null ? 'av-point-ceiling-marker' : 'av-point-lift-bar');
       if (view.terrainM === null) {
-        setCssVar(lift, '--bar-bottom', `${percent(view.mslM)}%`);
+        lift.style.setProperty('--bar-bottom', `${percent(view.mslM)}%`);
       } else {
-        setCssVar(lift, '--bar-bottom', `${percent(view.terrainM)}%`);
-        setCssVar(lift, '--bar-height', `${Math.max(0, percent(view.mslM) - percent(view.terrainM))}%`);
+        lift.style.setProperty('--bar-bottom', `${percent(view.terrainM)}%`);
+        lift.style.setProperty('--bar-height', `${Math.max(0, percent(view.mslM) - percent(view.terrainM))}%`);
       }
       plot.append(lift);
     }
     if (view.lclM !== null) {
       const lcl = node('span', 'av-point-lcl');
-      setCssVar(lcl, '--bar-bottom', `${percent(view.lclM)}%`);
+      lcl.style.setProperty('--bar-bottom', `${percent(view.lclM)}%`);
       plot.append(lcl);
     }
     if (view.thermalTopM !== null) {
       const top = node('span', 'av-point-native-top');
-      setCssVar(top, '--bar-bottom', `${percent(view.thermalTopM)}%`);
+      top.style.setProperty('--bar-bottom', `${percent(view.thermalTopM)}%`);
       plot.append(top);
     }
     button.append(plot, hour);
