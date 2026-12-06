@@ -1,5 +1,6 @@
 import { browserTimeZone, type UnitSystem } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
+import type { ModelId } from '@av/contracts/publication';
 import type { PointViewMode } from '@av/windgram';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry';
 import type { Site } from '../features/sites/site-catalog';
@@ -39,7 +40,7 @@ interface Preferences {
   setWind(state: WindControlState, fixedHeight: number): void;
   setFields(fields: StoredFields): void;
   /** Stores the view a URL describes, which a bare open starts on (`stored-view.ts`). */
-  setView(params: URLSearchParams, auto: string | null): void;
+  setView(params: URLSearchParams, auto: ModelId | null): void;
   setRecentSites(sites: readonly Site[]): void;
   setFavoriteSites(sites: readonly Site[]): void;
 }

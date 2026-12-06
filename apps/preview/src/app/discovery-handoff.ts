@@ -5,7 +5,6 @@ import type { Services } from './services';
 /**
  * The first discovery requests, started before the map bundle loads; the forecast session consumes them.
  * `latest` is the build of the model Auto showed at a restored view, fetched beside the catalog.
- * `controller` aborts both: on dispose, or when the first load is for another model.
  */
 export interface DiscoveryHandoff {
   model: ModelId | 'auto';

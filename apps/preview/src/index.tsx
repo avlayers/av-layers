@@ -36,7 +36,8 @@ function showError(error: unknown): void {
 const params = new URLSearchParams(location.search);
 // A route link opens the planner at start: its chunk downloads beside the app's.
 const loadRoutePlanner = () => import('./features/route/route-planner').then(({ createRouteSession }) => ({ createRouteSession }));
-const routePlanner = params.has('route') ? loadRoutePlanner() : null;
+let routePlanner = params.has('route') ? loadRoutePlanner() : null;
+routePlanner?.catch(() => undefined);
 try {
   const services = createServices();
   const model = initialModel(queryModel(params, offlineFixture));
@@ -46,7 +47,8 @@ try {
   const [{ createPreviewApp }, { App }] = await Promise.all([import('./app/create-preview-app'), import('./app')]);
   const app = createPreviewApp({
     services, handoff,
-    routePlanner: () => routePlanner ?? loadRoutePlanner()
+    // The early import serves the first load only, so a failed one retries on the next press.
+    routePlanner: () => { const early = routePlanner; routePlanner = null; return early ?? loadRoutePlanner(); }
   });
   activeApp = app;
   render(<App store={app.store} commands={app.commands} />, root);
