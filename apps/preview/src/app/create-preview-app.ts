@@ -15,6 +15,7 @@ import { SiteCatalog } from '../features/sites/site-catalog';
 import { SitesChannel } from '../features/sites/sites-layer';
 import { createCompactTimeline } from '../features/timeline/timeline-controller';
 import { constrainedNetwork } from '../platform/network';
+import { whenPresented } from '../platform/trace';
 import type { PreviewStore } from '../stores/app-store';
 import { createCommands, RECENT_SITES, withSite } from './command-handlers';
 import { createPreviewContext } from './context';
@@ -78,6 +79,8 @@ export function createPreviewApp(options: {
   function start(root: HTMLElement): void {
     if (live.map || state.destroyed) return;
     registerWorkerWhenPresented();
+    const installHost = root.querySelector<HTMLElement>('#install-host'), { signal } = ctx.lifecycle;
+    if (import.meta.env.PROD && installHost) void whenPresented(signal).then(async () => { const { startInstallOffer } = await import('../features/install/install-offer'); startInstallOffer(installHost, signal); }).catch(() => {});
     installDerivedViews(ctx, root, ctx.lifecycle.signal);
     const container = root.querySelector<HTMLElement>('#map');
     if (!container) throw new Error('Missing element #map');
@@ -284,7 +287,6 @@ export function createPreviewApp(options: {
       isMapFailed: ctx.mapFailed
     });
 
-    const signal = ctx.lifecycle.signal;
     const popovers = createDismissStack(document, signal);
     publishClearances(root, signal);
     installShortcuts({

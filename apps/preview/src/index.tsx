@@ -2,6 +2,7 @@ import { AUTO_MODEL_ID } from '@av/client';
 import { render } from 'preact';
 import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
+import './features/install/capture';
 import { createServices, initialModel, offlineFixture } from './app/services';
 import { queryModel } from './features/navigation/query-model';
 import { bareOpen, readStoredView, safeStorage } from './features/navigation/stored-view';

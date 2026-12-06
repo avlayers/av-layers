@@ -14,6 +14,7 @@ export function Toasts({ store, commands }: { store: PreviewStore; commands: Pre
           <span class="toast-text">{toast.update ? <>{toast.text} <button type="button" onClick={() => commands.updateRun()}>Update</button></> : toast.text}</span>
         </p>
       ))}
+      <div id="install-host" />
     </div>
   );
 }

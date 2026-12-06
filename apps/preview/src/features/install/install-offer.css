@@ -1,0 +1,3 @@
+@layer features {
+  .toast .install-close { display: flex; margin: -4px -6px -4px auto; padding: 6px; background: none; color: inherit; }
+}
