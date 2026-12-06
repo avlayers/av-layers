@@ -21,7 +21,8 @@ export function openApiDocument() {
     404: 'Unknown or not-retained resource',
     409: 'Product unavailable in this retained build',
     429: 'Sample selection or request rate exceeds limits',
-    503: 'Publication, coverage, archive or rate limiter unavailable'
+    500: 'Unexpected server error',
+    503: 'Publication, coverage, archive, rate limiter or serving budget unavailable'
   };
   const operation = (route: Route) => {
     const parameters = [
@@ -33,6 +34,7 @@ export function openApiDocument() {
       ...(parameters.length ? { parameters } : {}),
       responses: {
         [status]: { description, ...(type && schema ? { content: { [type]: { schema: json(schema) } } } : {}) },
+        ...(route.etag ? { 304: { description: 'Not modified' } } : {}),
         ...Object.fromEntries(route.problems.map(code => [code, { description: descriptions[code], content: problemBody }]))
       }
     };

@@ -1,7 +1,8 @@
 import type { Context } from 'hono';
 import fresh from 'fresh';
 import { CoverageError } from './coverage';
-import { countCacheHit, reserveAllocation, boundCachedResponse, createBoundedResponse, forkResponseForCache, transferBodyLease, estimateJsonBytes, ResourceLimitError, waitFor, type WaitContext } from './resources';
+import { sha256Hex } from '@av/contracts';
+import { countCacheHit, reserveAllocation, boundCachedResponse, createBoundedResponse, forkResponseForCache, transferBodyLease, estimateJsonBytes, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
 
 const IMMUTABLE_TTL = 86400;
 
@@ -45,31 +46,21 @@ export function ensureLive(expiresAt: string): void {
 export function query(url: URL, allowed: string[]): void {
   const seen = new Set<string>();
   for (const key of url.searchParams.keys()) {
-    if (!allowed.includes(key) || seen.has(key)) fail(400, 'invalid-query', 'Unknown or duplicate query parameter');
+    if (!allowed.includes(key)) fail(400, 'invalid-query', `Unknown query parameter: ${key}`);
+    if (seen.has(key)) fail(400, 'invalid-query', `Duplicate query parameter: ${key}`);
     seen.add(key);
   }
 }
 
-export function response(body: BodyInit | null, type: string, expiresAt?: string, etag?: string, immutable = true): Response {
+export function response(body: Uint8Array | ArrayBuffer, type: string, expiresAt?: string, etag?: string, immutable = true): Response {
   if (expiresAt) ensureLive(expiresAt);
   const headers = new Headers({
     'content-type': type,
-    'cache-control': cacheControl(expiresAt, undefined, immutable)
+    'cache-control': cacheControl(expiresAt, undefined, immutable),
+    'content-length': String(body.byteLength)
   });
-  let size = body instanceof ArrayBuffer || ArrayBuffer.isView(body) ? body.byteLength : 1024 * 1024;
-  if (typeof body === 'string') {
-    size = 0;
-    for (const character of body) {
-      const codePoint = character.codePointAt(0)!;
-      size += codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
-    }
-  }
   if (etag) headers.set('etag', `"${etag}"`);
-  return createBoundedResponse(size, () => {
-    const payload = typeof body === 'string' ? new TextEncoder().encode(body) : body;
-    if (payload instanceof ArrayBuffer || ArrayBuffer.isView(payload)) headers.set('content-length', String(payload.byteLength));
-    return new Response(payload, { headers });
-  });
+  return createBoundedResponse(body.byteLength, () => new Response(body, { headers }));
 }
 
 /**
@@ -103,10 +94,20 @@ export function canonicalRequest(request: Request, url: URL, params: Record<stri
   return new Request(canonical, { headers: request.headers, signal: request.signal });
 }
 
-export function json(value: unknown, expiresAt?: string, etag?: string): Response {
+const JSON_TYPE = 'application/json; charset=utf-8';
+/** `value` as JSON; the reservation covers the string and its UTF-8 bytes. */
+function encodeJson(value: unknown): Uint8Array {
   const release = reserveAllocation(Math.max(1024, estimateJsonBytes(value) * 2));
-  try { return response(JSON.stringify(value), 'application/json; charset=utf-8', expiresAt, etag); }
+  try { return new TextEncoder().encode(JSON.stringify(value)); }
   finally { release(); }
+}
+export function json(value: unknown, expiresAt?: string, etag?: string): Response {
+  return response(encodeJson(value), JSON_TYPE, expiresAt, etag);
+}
+/** `json` with the SHA-256 of its body as ETag. */
+export async function taggedJson(value: unknown): Promise<Response> {
+  const body = encodeJson(value);
+  return response(body, JSON_TYPE, undefined, await sha256Hex(body));
 }
 
 export function finish(request: Request, res: Response, expiresAt?: string, edgeUntil?: number): Response {
@@ -119,7 +120,7 @@ export function finish(request: Request, res: Response, expiresAt?: string, edge
   if (edgeUntil !== undefined) headers.set('date', new Date().toUTCString());
   headers.set('access-control-allow-origin', '*');
   headers.set('timing-allow-origin', '*');
-  headers.set('access-control-expose-headers', 'ETag, Cache-Control, Cf-Cache-Status, Age, Server-Timing, Content-Encoding, Content-Length, Timing-Allow-Origin, X-Av-R2-Reads, X-Av-R2-Bytes, X-Av-Cache-Hits, X-Av-Coalesced, X-Av-Response-Cache');
+  headers.set('access-control-expose-headers', 'ETag, Cache-Control, Cf-Cache-Status, Age, Date, Retry-After, Server-Timing, Content-Encoding, Content-Length, Timing-Allow-Origin, X-Av-R2-Reads, X-Av-R2-Bytes, X-Av-Cache-Hits, X-Av-Coalesced, X-Av-Response-Cache');
   // RFC 9110 §13.1.2: If-None-Match uses the weak comparison, so `W/"x"` (as an edge that compresses
   // the body sends back) and `*` both revalidate.
   if (res.status === 200 && headers.has('etag') && request.headers.has('if-none-match')
@@ -145,7 +146,8 @@ export async function cached(request: Request, expiresAt: string | undefined, ct
   const cacheUrl = new URL(request.url);
   if (representation) cacheUrl.searchParams.set('__representation', representation);
   const key = new Request(cacheUrl, { method: 'GET' });
-  let hit = cache ? await waitFor(cache.match(key), request.signal, value => { void value?.body?.cancel().catch(() => {}); }) : undefined;
+  // A failed Cache API read is a miss.
+  let hit = cache ? await waitFor(cache.match(key).catch(() => undefined), request.signal, value => { void value?.body?.cancel().catch(() => {}); }) : undefined;
   if (hit && edgeUntil !== undefined && !fresh()) { void hit.body?.cancel().catch(() => {}); hit = undefined; }
   if (ctx.metrics) ctx.metrics.responseCache = hit ? 'hit' : 'miss';
   if (hit) { countCacheHit(ctx); return finish(request, boundCachedResponse(hit), expiresAt, edgeUntil); }
@@ -181,21 +183,37 @@ export function canceledRequest(request: Request, error: unknown): Response | un
   return new Response(null, { status: 499, headers: { 'cache-control': 'no-store' } });
 }
 
+/** Seconds a client waits before retrying: the limiter's 10 s window, or one second for a transient 503. */
+const RETRY_AFTER: Record<string, string> = { 'rate-limit-exceeded': '10', 'resource-limit': '1', 'rate-limit-unavailable': '1', 'publication-unavailable': '1' };
+
+/** `error` as a Problem; a storage failure, budget or coverage error is 503 and anything else 500 `internal-error`. */
+export function asProblem(error: unknown): Problem {
+  if (error instanceof Problem) return error;
+  if (error instanceof StorageUnavailableError) {
+    console.error('Storage read failed', error.cause);
+    return new Problem(503, 'publication-unavailable', 'Publication or archive unavailable');
+  }
+  if (error instanceof CoverageError) return new Problem(503, 'coverage-unavailable', error.message);
+  if (error instanceof ResourceLimitError) return new Problem(503, 'resource-limit', 'Serving resource budget exceeded');
+  console.error('Worker request failed', error);
+  return new Problem(500, 'internal-error', 'Internal server error');
+}
+
+/** The uncached `application/problem+json` response for `problem`; `bounded` false skips the outgoing byte pool. */
+export function problemResponse(problem: Problem, extra: Record<string, string> = {}, bounded = true): Response {
+  const body = new TextEncoder().encode(JSON.stringify({ type: `urn:windy-av:${problem.code}`, title: problem.code, status: problem.status, detail: problem.message }));
+  const headers = new Headers({ 'content-type': 'application/problem+json; charset=utf-8', 'cache-control': 'no-store', 'content-length': String(body.byteLength), ...extra });
+  const retryAfter = RETRY_AFTER[problem.code];
+  if (retryAfter && (problem.status === 429 || problem.status === 503)) headers.set('retry-after', retryAfter);
+  const create = () => new Response(body, { status: problem.status, headers });
+  return bounded ? createBoundedResponse(body.byteLength, create) : create();
+}
+
 export function handleError(error: Error, c: Context): Response {
   const canceled = canceledRequest(c.req.raw, error);
   if (canceled) return canceled;
-  let problem: Problem;
-  if (error instanceof Problem) problem = error;
-  else if (error instanceof CoverageError) problem = new Problem(503, 'coverage-unavailable', error.message);
-  else if (error instanceof ResourceLimitError) problem = new Problem(503, 'resource-limit', 'Serving resource budget exceeded');
-  else {
-    console.error('Worker request failed', error);
-    problem = new Problem(503, 'publication-unavailable', 'Publication or archive unavailable');
-  }
+  const problem = asProblem(error);
   const metrics = (c.executionCtx as WaitContext).metrics;
   if (metrics) metrics.problemCode = problem.code;
-  const result = response(JSON.stringify({ type: `urn:windy-av:${problem.code}`, title: problem.code, status: problem.status, detail: problem.message }), 'application/problem+json; charset=utf-8');
-  const out = new Response(result.body, { status: problem.status, headers: result.headers });
-  transferBodyLease(result.body, out.body);
-  return out;
+  return problemResponse(problem);
 }

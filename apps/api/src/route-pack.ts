@@ -2,7 +2,7 @@ import { STATUS_MASK, STATUS_OUTSIDE, type LayerId, type ManifestV5 } from '@av/
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { encodeRoutePack, joinRoutePacks, routePackBlocks, routePackCells, routePackDataBytes, routePackDays, routePackScale, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES } from '@av/contracts/route-pack';
 import { cached, canonicalRequest, edgeRevalidate, fail, finish, gzipOnSend, response } from './http';
-import type { WaitContext } from './resources';
+import { mapBounded, StorageUnavailableError, type WaitContext } from './resources';
 import { readSampleValues } from './sample';
 
 /**
@@ -83,16 +83,14 @@ export async function serveRoutePacks(request: Request, bucket: R2Bucket, ctx: W
   const wanted = list.map(block => [Number(block![1]), Number(block![2])] as const), layers = ROUTE_LAYERS.filter(layer => m.layers.includes(layer)).length;
   if (new Set(wanted.map(block => block.join())).size !== wanted.length) fail(400, 'invalid-parameter', 'Invalid route packs');
   if (wanted.reduce((sum, block) => { const [columns, rows] = routePackCells(grid, block); return sum + routePackDataBytes(layers, span[1], columns * rows); }, 0) > ROUTE_PACKS_MAX_BYTES) fail(400, 'invalid-parameter', 'Route packs exceed byte budget');
-  const packs: Uint8Array[] = [], single = new URL(url.origin + url.pathname.replace(/s$/, ''));
-  let next = 0;
+  const single = new URL(url.origin + url.pathname.replace(/s$/, ''));
   // Each pack as a plain request for it alone, so a conditional request for the group cannot empty one.
-  await Promise.all(Array.from({ length: Math.min(ROUTE_PACKS_AT_ONCE, wanted.length) }, async () => {
-    while (next < wanted.length) {
-      const index = next++, [bx, by] = wanted[index]!;
-      const alone = canonicalRequest(new Request(single, { signal: request.signal }), single, { block: `${bx},${by}`, day: String(day) });
-      packs[index] = new Uint8Array(await (await cachedRoutePack(request, bucket, ctx, m, grid, bx, by, day, span, alone)).arrayBuffer());
-    }
-  }));
+  const packs = await mapBounded(wanted, ROUTE_PACKS_AT_ONCE, request.signal, async ([bx, by], reads) => {
+    const scoped = new Request(request, { signal: reads }), alone = canonicalRequest(new Request(single, { signal: reads }), single, { block: `${bx},${by}`, day: String(day) });
+    const pack = await cachedRoutePack(scoped, bucket, ctx, m, grid, bx, by, day, span, alone);
+    try { return new Uint8Array(await pack.arrayBuffer()); }
+    catch (error) { throw reads.aborted ? reads.reason : new StorageUnavailableError('Route pack body failed', { cause: error }); }
+  });
   const canonical = wanted.map(block => block.join()).join(';');
   return gzipOnSend(edgeRevalidate(finish(request, response(joinRoutePacks(packs), 'application/octet-stream', m.expiresAt, `route-packs-v1-${m.buildId}-${canonical}-${day}`), m.expiresAt)));
 }

@@ -2,7 +2,7 @@ import { WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BY
 import { sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
 import { ensureLive, fail } from './http';
-import { binaryRead, ByteCache, perBucket, countCacheHit, getR2Object, parseBoundedJson, readObjectBytes, type WaitContext } from './resources';
+import { binaryRead, ByteCache, perBucket, countCacheHit, mapBounded, parseBoundedJson, readVerifiedObject, readVerifiedRange, type WaitContext } from './resources';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
 const HEX = Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0'));
@@ -37,11 +37,10 @@ export async function verified(bucket: R2Bucket, key: string, ref: { bytes: numb
       countCacheHit(ctx);
       return shared.bytes;
     }
-    const object = await getR2Object(bucket, key, ctx);
-    if (!object) return fail(503, 'publication-incomplete', 'Wind data object missing');
-    const bytes = await readObjectBytes(object, limit, false, ctx, ownerSignal);
-    if (bytes.length !== ref.bytes || await sha256Hex(bytes) !== ref.sha256) return fail(503, 'publication-invalid', 'Wind data digest mismatch');
-    ownerSignal.throwIfAborted();
+    const bytes = await readVerifiedObject(bucket, key, ref, limit, ctx, ownerSignal, {
+      missing: () => fail(503, 'publication-incomplete', 'Wind data object missing'),
+      invalid: () => fail(503, 'publication-invalid', 'Wind data digest mismatch')
+    });
     if (remember) cache.set(cacheKey, bytes, bytes.byteLength, until);
     ctx.waitUntil(storeStorageBytes(sharedKey, { bytes, until }, ctx));
     return bytes;
@@ -111,18 +110,8 @@ export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry,
   // An empty entry records a build whose layouts differ.
   if (hit) { countCacheHit(ctx); return hit.length ? hit.slice() : differ(); }
   const frames = renderedFrames(m).map(item => item.id);
-  const texts: string[] = new Array(frames.length);
-  // The first failed read stops the others.
-  const failed = new AbortController(), reads = AbortSignal.any([signal, failed.signal]);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(LAYOUT_READS, frames.length) }, async () => {
-    try {
-      while (next < frames.length) {
-        const i = next++;
-        texts[i] = JSON.stringify(windFrameLayout((await loadFrame(bucket, m, entry, frames[i]!, ctx, reads, false)).descriptor));
-      }
-    } catch (error) { failed.abort(error); throw error; }
-  }));
+  const texts = await mapBounded(frames, LAYOUT_READS, signal, async (frame, reads) =>
+    JSON.stringify(windFrameLayout((await loadFrame(bucket, m, entry, frame, ctx, reads, false)).descriptor)));
   const bytes = texts.every(text => text === texts[0]) ? new TextEncoder().encode(texts[0]) : new Uint8Array(0);
   cache.set(key, bytes, bytes.byteLength + 64, Date.parse(entry.expiresAt));
   return bytes.length ? bytes.slice() : differ();
@@ -147,9 +136,11 @@ export async function windChunk(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
 
 /**
  * Chunk spans of one shard, ascending and apart, read from R2 as one range and joined in order. Only the chunks asked
- * for are verified and returned; the bytes between them are read and dropped.
+ * for are verified and returned; the bytes between them are read and dropped. With `into`, the chunks are written
+ * to `into.body` at `into.at`.
  */
-export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, kind: string, spans: ReadonlyArray<{ start: number; count: number }>, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> & { etag?: string }> {
+export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: string, kind: string, spans: ReadonlyArray<{ start: number; count: number }>, ctx: WaitContext, signal: AbortSignal,
+  into?: { body: Uint8Array; at: number }): Promise<Uint8Array<ArrayBuffer> & { etag?: string }> {
   const { parts, prefix } = await loadFrame(bucket, m, entry, frame, ctx, signal);
   const first = spans[0]!, last = spans.at(-1)!, page = Math.floor(first.start / WIND_INDEX_ENTRIES), shard = parts.get(kind)?.[page];
   const base = page * WIND_INDEX_ENTRIES, from = first.start - base, to = last.start + last.count - base;
@@ -160,14 +151,9 @@ export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
   const wanted = spans.flatMap(span => Array.from({ length: span.count }, (_, k) => span.start - base + k));
   const expected = wanted.map(index => hexSlice(indexes, index * 32, (index + 1) * 32));
   const key = `${prefix}/map-data/${frame}/${kind}-${page}.bin`;
-  const bytes = await binaryRead(bucket, JSON.stringify(['wind-range', key, shard.sha256, shard.bytes, offset, length, wanted, expected]), async ownerSignal => {
-    const object = await getR2Object(bucket, key, ctx, { range: { offset, length } });
-    if (!object || !('body' in object)) return fail(503, 'publication-incomplete', 'Wind shard missing');
-    if (object.size !== shard.bytes || object.customMetadata?.sha256 !== shard.sha256 || !object.range || !('offset' in object.range) || object.range.offset !== offset || !('length' in object.range) || object.range.length !== length) {
-      void object.body.cancel().catch(() => {}); return fail(503, 'publication-invalid', 'Wind shard range mismatch');
-    }
-    const read = await readObjectBytes(object, length, true, ctx, ownerSignal);
-    if (read.length !== length) return fail(503, 'publication-invalid', 'Wind chunk digest mismatch');
+  // The expected digests follow from the shard's index digest.
+  const bytes = await binaryRead(bucket, `wind-range:${key}:${shard.sha256}:${shard.indexSha256}:${offset}:${length}:${wanted.join()}`, async ownerSignal => {
+    const read = await readVerifiedRange(bucket, key, shard, offset, length, ctx, ownerSignal, () => fail(503, 'publication-incomplete', 'Wind shard missing'));
     // One unbroken span is returned as read; spans apart are copied out of what lies between them.
     const whole = wanted.length === to - from, result = whole ? read : new Uint8Array(wanted.length * chunkBytes);
     for (const [k, index] of wanted.entries()) {
@@ -180,5 +166,10 @@ export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
   }, ctx, signal);
   ensureLive(entry.expiresAt);
   signal.throwIfAborted();
+  if (into) {
+    if (into.at + bytes.length > into.body.length) return fail(503, 'publication-invalid', 'Wind pack size mismatch');
+    into.body.set(bytes, into.at);
+    return into.body.subarray(into.at, into.at + bytes.length) as Uint8Array<ArrayBuffer>;
+  }
   return Object.assign(bytes.slice(), spans.length === 1 ? { etag: wanted.length === 1 ? expected[0]! : `${shard.sha256}-${first.start}-${last.start + last.count - 1}` } : {});
 }

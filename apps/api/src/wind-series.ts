@@ -3,7 +3,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES } from '@av/contracts/wind-data';
 import { SERIES_INDEX_LIMIT, seriesPrefix, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
 import { ensureLive, fail, Problem } from './http';
-import { binaryRead, ByteCache, countCacheHit, getR2Object, parseBoundedJson, perBucket, readObjectBytes, type WaitContext } from './resources';
+import { binaryRead, ByteCache, countCacheHit, getR2Object, mapBounded, parseBoundedJson, perBucket, readObjectBytes, readVerifiedRange, type WaitContext } from './resources';
 import { hexSlice, verified } from './wind-data';
 
 type Entry = StoredModelPointer['retained'][number];
@@ -75,35 +75,23 @@ export async function seriesChunks(bucket: R2Bucket, m: ManifestV5, entry: Entry
       if (total > WIND_PACK_MAX_BYTES) return fail(400, 'invalid-parameter', 'Series request exceeds byte budget');
     }
   }
-  const body = new Uint8Array(total), failed = new AbortController(), reads = AbortSignal.any([signal, failed.signal]);
-  let next = 0;
-  // The first failed read stops the others.
-  await Promise.all(Array.from({ length: Math.min(SERIES_READS, pieces.length) }, async () => {
-    try {
-      while (next < pieces.length) {
-        const { layout, window, cellBytes, page, part, from, count, at } = pieces[next++]!, stored = layout.pages[page]!, described = stored.windows[window], ref = described?.parts[part];
-        const prefix = `${root}/${layout.kind}/${window}`;
-        if (!described || !ref) return fail(503, 'publication-invalid', 'Series index lacks a part');
-        const digests = await verified(bucket, `${prefix}/${page}.idx`, { bytes: stored.count * 32, sha256: described.indexSha256 }, WIND_INDEX_ENTRIES * 32, entry.expiresAt, ctx, reads)
-          // The copy went when newer builds published.
-          .catch((error: unknown) => error instanceof Problem && error.code === 'publication-incomplete' ? gone() : Promise.reject(error));
-        const key = `${prefix}/${page}-${part}.bin`, offset = (from - part * layout.slots) * cellBytes, length = count * cellBytes;
-        const expected = Array.from({ length: count }, (_, i) => hexSlice(digests, (from + i) * 32, (from + i + 1) * 32));
-        body.set(await binaryRead(bucket, JSON.stringify(['series-range', key, ref.sha256, described.indexSha256, offset, length]), async ownerSignal => {
-          const object = await getR2Object(bucket, key, ctx, { range: { offset, length } });
-          if (!object || !('body' in object)) return gone();
-          if (object.size !== ref.bytes || object.customMetadata?.sha256 !== ref.sha256 || !object.range || !('offset' in object.range) || object.range.offset !== offset || !('length' in object.range) || object.range.length !== length) {
-            void object.body.cancel().catch(() => {}); return fail(503, 'publication-invalid', 'Series part range mismatch');
-          }
-          const read = await readObjectBytes(object, length, true, ctx, ownerSignal);
-          if (read.length !== length) return fail(503, 'publication-invalid', 'Series chunk digest mismatch');
-          for (let i = 0; i < count; i++) if (await sha256Hex(read.subarray(i * cellBytes, (i + 1) * cellBytes)) !== expected[i]) return fail(503, 'publication-invalid', 'Series chunk digest mismatch');
-          ownerSignal.throwIfAborted();
-          return read;
-        }, ctx, reads), at);
-      }
-    } catch (error) { failed.abort(error); throw error; }
-  }));
+  const body = new Uint8Array(total);
+  await mapBounded(pieces, SERIES_READS, signal, async ({ layout, window, cellBytes, page, part, from, count, at }, reads) => {
+    const stored = layout.pages[page]!, described = stored.windows[window], ref = described?.parts[part];
+    const prefix = `${root}/${layout.kind}/${window}`;
+    if (!described || !ref) return fail(503, 'publication-invalid', 'Series index lacks a part');
+    const digests = await verified(bucket, `${prefix}/${page}.idx`, { bytes: stored.count * 32, sha256: described.indexSha256 }, WIND_INDEX_ENTRIES * 32, entry.expiresAt, ctx, reads)
+      // The copy went when newer builds published.
+      .catch((error: unknown) => error instanceof Problem && error.code === 'publication-incomplete' ? gone() : Promise.reject(error));
+    const key = `${prefix}/${page}-${part}.bin`, offset = (from - part * layout.slots) * cellBytes, length = count * cellBytes;
+    const expected = Array.from({ length: count }, (_, i) => hexSlice(digests, (from + i) * 32, (from + i + 1) * 32));
+    body.set(await binaryRead(bucket, JSON.stringify(['series-range', key, ref.sha256, described.indexSha256, offset, length]), async ownerSignal => {
+      const read = await readVerifiedRange(bucket, key, ref, offset, length, ctx, ownerSignal, gone);
+      for (let i = 0; i < count; i++) if (await sha256Hex(read.subarray(i * cellBytes, (i + 1) * cellBytes)) !== expected[i]) return fail(503, 'publication-invalid', 'Series chunk digest mismatch');
+      ownerSignal.throwIfAborted();
+      return read;
+    }, ctx, reads), at);
+  });
   ensureLive(entry.expiresAt);
   signal.throwIfAborted();
   return body;

@@ -21,12 +21,12 @@ import { serveProfile } from './profile';
 import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
 import { resolveSparseTiles } from './coverage';
-import { type RequestMetrics, boundResponse, r2WaitDuration, ResourceLimitError, waitFor, type WaitContext } from './resources';
+import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './wind-data';
 import { seriesChunks, seriesIndex } from './wind-series';
 import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
-import { Problem, fail, query, response, json, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, validIp, validateId, canceledRequest, handleError } from './http';
+import { Problem, asProblem, fail, query, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
 import { apiDocs } from './api-docs';
 import { ROUTES, type Route } from './routes';
 import openApiDocument from './openapi-document.json';
@@ -63,7 +63,7 @@ async function discovery(c: Context<Env>, build: () => unknown, observed: readon
   const until = deadlines.length ? Math.min(...deadlines) : now;
   const config = await (discoveryConfig ??= sha256Hex(new TextEncoder().encode(JSON.stringify(products))));
   const representation = `discovery-v2:${config}:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${states.map(state => state?.identity ?? 'uncached').join(':')}`;
-  return cached(c.req.raw, expiresAt, c.executionCtx, async () => json(build()), representation, until);
+  return cached(c.req.raw, expiresAt, c.executionCtx, () => taggedJson(build()), representation, until);
 }
 const modelId = (c: Context<Env>): ModelId => {
   const value = requiredParam(c, 'model');
@@ -116,7 +116,8 @@ function get(route: Route, handler: (c: Context<Env>, url: URL) => Promise<Respo
   app.get(route.path, c => {
     const url = new URL(c.req.url);
     const values = Object.fromEntries(Object.entries(c.req.queries()).map(([key, list]) => [key, list.length === 1 ? list[0] : list]));
-    if (!route.query.safeParse(values).success || !route.params.safeParse(c.req.param()).success) fail(400, 'invalid-parameter', 'Invalid request parameters');
+    const issues = [route.query.safeParse(values), route.params.safeParse(c.req.param())].flatMap(result => result.error?.issues ?? []);
+    if (issues.length) fail(400, 'invalid-parameter', `Invalid parameter: ${[...new Set(issues.map(issue => issue.path.join('.')))].join(', ')}`);
     query(url, Object.keys(route.query.shape));
     return handler(c, url);
   });
@@ -224,6 +225,7 @@ get(
     const model = modelId(c);
     const ptr = await pointer(c.env.BUCKET, model, false, c.executionCtx, c.req.raw.signal);
     const retained = ptr.retained.filter(item => Date.parse(item.expiresAt) > Date.now());
+    // Filtered again when built: the cache lookup can cross an expiry.
     return discovery(c, () => ({ model, retained: modelPointerSchema.parse(ptr).retained.filter(item => Date.parse(item.expiresAt) > Date.now()) }), [ptr], retained.map(item => item.expiresAt));
   }
 );
@@ -337,28 +339,20 @@ app.get(ROUTES.dataPack.path, async c => {
     // Sized from the descriptor before any chunk is read.
     const { bytes, chunkBytes } = await windSpanBytes(c.env.BUCKET, m, entry, frame, spans, c.executionCtx, c.req.raw.signal);
     if (bytes > WIND_PACK_MAX_BYTES) fail(400, 'invalid-parameter', 'Wind pack exceeds byte budget');
-    // Neighbouring spans of one shard are one R2 read: a download names a shard's chunks in order.
-    const groups: Array<{ kind: string; spans: Array<{ start: number; count: number }> }> = [];
+    // Neighbouring spans of one shard are one R2 read: a download names a shard's chunks in order. Each group's bytes
+    // go to `at`, where the spans before it end.
+    const groups: Array<{ kind: string; spans: Array<{ start: number; count: number }>; at: number }> = [];
+    let at = 0;
     for (const [i, span] of spans.entries()) {
       const group = groups.at(-1), head = group?.spans[0], tail = group?.spans.at(-1);
       if (group && head && tail && group.kind === span.kind && Math.floor(head.start / WIND_INDEX_ENTRIES) === Math.floor(span.start / WIND_INDEX_ENTRIES)
         && span.start >= tail.start + tail.count && (span.start + span.count - head.start) * chunkBytes[i]! <= PACK_RANGE_BYTES) group.spans.push(span);
-      else groups.push({ kind: span.kind, spans: [span] });
+      else groups.push({ kind: span.kind, spans: [span], at });
+      at += span.count * chunkBytes[i]!;
     }
-    const body = new Uint8Array(bytes), parts: Uint8Array[] = new Array(groups.length), failed = new AbortController(), reads = AbortSignal.any([c.req.raw.signal, failed.signal]);
-    let next = 0;
-    // The first failed read stops the others.
-    await Promise.all(Array.from({ length: Math.min(PACK_READS, groups.length) }, async () => {
-      try {
-        while (next < groups.length) {
-          const index = next++, group = groups[index]!;
-          parts[index] = await windSpans(c.env.BUCKET, m, entry, frame, group.kind, group.spans, c.executionCtx, reads);
-        }
-      } catch (error) { failed.abort(error); throw error; }
-    }));
-    let offset = 0;
-    for (const part of parts) { if (offset + part.byteLength > bytes) fail(503, 'publication-invalid', 'Wind pack size mismatch'); body.set(part, offset); offset += part.byteLength; }
-    if (offset !== bytes) fail(503, 'publication-invalid', 'Wind pack size mismatch');
+    const body = new Uint8Array(bytes);
+    await mapBounded(groups, PACK_READS, c.req.raw.signal, (group, reads) =>
+      windSpans(c.env.BUCKET, m, entry, frame, group.kind, group.spans, c.executionCtx, reads, { body, at: group.at }));
     return response(body, 'application/octet-stream', m.expiresAt, `pack-${frame}-${await sha256Hex(new TextEncoder().encode(named))}`);
   })));
 });
@@ -463,11 +457,12 @@ app.get('/tiles/:model/:buildId/:layer/:frame/:z/:x/:filename', async c => {
   const match = /^([0-9]+)\.webp$/.exec(c.req.param('filename'));
   if (!match) fail(400, 'invalid-tile', 'Invalid tile filename');
   const p = { ...c.req.param(), y: match[1] };
-  if (!ROUTES.tile.params.safeParse(p).success) fail(400, 'invalid-parameter', 'Invalid request parameters');
-  const m = await pinnedManifest(c);
+  // Syntax before manifest admission.
   const layer = layerId(p.layer);
-  const a = artifact(m, layer, p.frame);
+  validateId(p.frame);
   if (![p.z, p.x, p.y].every(v => /^(0|[1-9][0-9]*)$/.test(v))) fail(400, 'invalid-tile', 'Invalid tile coordinates');
+  const m = await pinnedManifest(c);
+  const a = artifact(m, layer, p.frame);
   const z = Number(p.z),
     x = Number(p.x),
     y = Number(p.y);
@@ -482,10 +477,10 @@ app.get('/tiles/:model/:buildId/:layer/:frame/:z/:x/:filename', async c => {
   return edgeRevalidate(finish(c.req.raw, response(data, 'image/webp', m.expiresAt, `${a.tilesSha256}-${z}-${x}-${y}`), m.expiresAt));
 });
 
-let openApi: Uint8Array | undefined;
-app.get(ROUTES.openApi.path, () => {
-  openApi ??= new TextEncoder().encode(JSON.stringify(openApiDocument));
-  return response(openApi, 'application/json; charset=utf-8');
+let openApi: Promise<{ bytes: Uint8Array; etag: string }> | undefined;
+app.get(ROUTES.openApi.path, async () => {
+  const { bytes, etag } = await (openApi ??= (async () => { const bytes = new TextEncoder().encode(JSON.stringify(openApiDocument)); return { bytes, etag: await sha256Hex(bytes) }; })());
+  return response(bytes, 'application/json; charset=utf-8', new Date(Date.now() + 300_000).toISOString(), etag, false);
 });
 app.get(ROUTES.docs.path, apiDocs);
 app.notFound(() => {
@@ -519,12 +514,9 @@ return {
       }
       return result;
     };
-    const reject = (status: number, code: string, detail: string, extra?: Record<string, string>) => {
-      metrics.problemCode = code;
-      return finish(request, new Response(
-        JSON.stringify({ type: `urn:windy-av:${code}`, title: code, status, detail }),
-        { status, headers: { 'content-type': 'application/problem+json', 'cache-control': 'no-store', ...extra } }
-      ));
+    const reject = (problem: Problem, extra?: Record<string, string>) => {
+      metrics.problemCode = problem.code;
+      return finish(request, problemResponse(problem, extra, false));
     };
     if (request.method === 'OPTIONS') {
       return complete(new Response(null, {
@@ -538,15 +530,15 @@ return {
       }));
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
-      return complete(reject(405, 'method-not-allowed', 'Only GET and HEAD are supported', { allow: 'GET, HEAD, OPTIONS' }));
+      return complete(reject(new Problem(405, 'method-not-allowed', 'Only GET and HEAD are supported'), { allow: 'GET, HEAD, OPTIONS' }));
     }
     const url = new URL(request.url);
     if (request.url.length > 16 * 1024 || url.pathname.includes('%')) {
-      return complete(reject(400, 'invalid-parameter', 'Request URL exceeds its budget or uses noncanonical path encoding'));
+      return complete(reject(new Problem(400, 'invalid-parameter', 'Request URL exceeds its budget or uses noncanonical path encoding')));
     }
     if (['/docs', '/openapi.json'].includes(url.pathname) && url.search) {
       metrics.route = url.pathname;
-      return complete(reject(400, 'invalid-query', 'Unknown query parameter'));
+      return complete(reject(new Problem(400, 'invalid-query', `Unknown query parameter: ${[...url.searchParams.keys()].join(', ')}`)));
     }
     const req = request.method === 'HEAD' ? new Request(request, { method: 'GET' }) : request;
     const observed = { waitUntil: (promise: Promise<unknown>) => ctx.waitUntil(promise), metrics, cacheOrigin: url.origin, responseCacheEnabled: env.AV_RESPONSE_CACHE !== 'off' };
@@ -554,12 +546,7 @@ return {
     try { result = boundResponse(finish(request, await app.fetch(req, env, observed as unknown as Parameters<typeof app.fetch>[2]))); }
     catch (error) {
       const canceled = canceledRequest(request, error);
-      if (canceled) result = finish(request, canceled);
-      else if (error instanceof ResourceLimitError) result = reject(503, 'resource-limit', 'Serving resource budget exceeded');
-      else {
-        console.error('Worker response failed', error);
-        result = reject(500, 'internal-error', 'Internal server error');
-      }
+      result = canceled ? finish(request, canceled) : reject(asProblem(error));
     }
     return complete(result);
   }

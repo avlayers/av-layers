@@ -2045,6 +2045,36 @@
         "responses": {
           "200": {
             "description": "Interactive API documentation"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -2099,7 +2129,7 @@
             },
             "description": "Invalid request"
           },
-          "404": {
+          "500": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2107,27 +2137,7 @@
                 }
               }
             },
-            "description": "Unknown or not-retained resource"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Product unavailable in this retained build"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Sample selection or request rate exceeds limits"
+            "description": "Unexpected server error"
           },
           "503": {
             "content": {
@@ -2137,7 +2147,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -2147,6 +2157,39 @@
         "responses": {
           "200": {
             "description": "OpenAPI 3.1 document"
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -2237,6 +2280,9 @@
             },
             "description": "Rendered lossless WebP tile"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -2257,7 +2303,7 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
+          "500": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2265,17 +2311,7 @@
                 }
               }
             },
-            "description": "Product unavailable in this retained build"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Sample selection or request rate exceeds limits"
+            "description": "Unexpected server error"
           },
           "503": {
             "content": {
@@ -2285,7 +2321,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -2520,6 +2556,9 @@
             },
             "description": "Successful response"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -2530,7 +2569,7 @@
             },
             "description": "Invalid request"
           },
-          "404": {
+          "500": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2538,27 +2577,7 @@
                 }
               }
             },
-            "description": "Unknown or not-retained resource"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Product unavailable in this retained build"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Sample selection or request rate exceeds limits"
+            "description": "Unexpected server error"
           },
           "503": {
             "content": {
@@ -2568,7 +2587,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -2636,26 +2655,6 @@
             },
             "description": "Invalid request"
           },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Unknown or not-retained resource"
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Product unavailable in this retained build"
-          },
           "429": {
             "content": {
               "application/problem+json": {
@@ -2666,6 +2665,16 @@
             },
             "description": "Sample selection or request rate exceeds limits"
           },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -2674,7 +2683,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -2827,6 +2836,9 @@
             },
             "description": "Successful response"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -2847,7 +2859,7 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
+          "500": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2855,17 +2867,7 @@
                 }
               }
             },
-            "description": "Product unavailable in this retained build"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Sample selection or request rate exceeds limits"
+            "description": "Unexpected server error"
           },
           "503": {
             "content": {
@@ -2875,7 +2877,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -2950,6 +2952,9 @@
             },
             "description": "Successful response"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -2970,7 +2975,7 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
+          "500": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2978,17 +2983,7 @@
                 }
               }
             },
-            "description": "Product unavailable in this retained build"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Sample selection or request rate exceeds limits"
+            "description": "Unexpected server error"
           },
           "503": {
             "content": {
@@ -2998,7 +2993,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -3038,6 +3033,9 @@
             },
             "description": "Successful response"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -3058,7 +3056,7 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
+          "500": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3066,17 +3064,7 @@
                 }
               }
             },
-            "description": "Product unavailable in this retained build"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Sample selection or request rate exceeds limits"
+            "description": "Unexpected server error"
           },
           "503": {
             "content": {
@@ -3086,7 +3074,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -3126,6 +3114,9 @@
             },
             "description": "Numeric frame layout shared by every frame of the build"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -3166,6 +3157,16 @@
             },
             "description": "Sample selection or request rate exceeds limits"
           },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -3174,7 +3175,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -3224,6 +3225,9 @@
             },
             "description": "Numeric wind frame descriptor"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -3264,6 +3268,16 @@
             },
             "description": "Sample selection or request rate exceeds limits"
           },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -3272,7 +3286,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -3331,6 +3345,9 @@
             },
             "description": "The named chunk spans of one frame (`kind:first-last`, comma separated), verified and joined in order"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -3371,6 +3388,16 @@
             },
             "description": "Sample selection or request rate exceeds limits"
           },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -3379,7 +3406,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -3450,6 +3477,9 @@
             },
             "description": "Verified numeric wind, fine, overview, lift or scalar field chunk (single tile or start-end span)"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -3490,6 +3520,16 @@
             },
             "description": "Sample selection or request rate exceeds limits"
           },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -3498,7 +3538,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -3594,6 +3634,9 @@
             },
             "description": "Successful response"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -3614,7 +3657,7 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
+          "500": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3622,17 +3665,7 @@
                 }
               }
             },
-            "description": "Product unavailable in this retained build"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Sample selection or request rate exceeds limits"
+            "description": "Unexpected server error"
           },
           "503": {
             "content": {
@@ -3642,7 +3675,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -4170,6 +4203,9 @@
             },
             "description": "Successful response"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -4210,6 +4246,16 @@
             },
             "description": "Sample selection or request rate exceeds limits"
           },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -4218,7 +4264,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -4419,6 +4465,9 @@
             },
             "description": "Successful response"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -4439,7 +4488,7 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
+          "500": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4447,17 +4496,7 @@
                 }
               }
             },
-            "description": "Product unavailable in this retained build"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Sample selection or request rate exceeds limits"
+            "description": "Unexpected server error"
           },
           "503": {
             "content": {
@@ -4467,7 +4506,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -4517,11 +4556,15 @@
             "content": {
               "application/octet-stream": {
                 "schema": {
+                  "format": "binary",
                   "type": "string"
                 }
               }
             },
             "description": "Route layers for one 16 × 16 block of route grid cells over one local day of frames; layout in `@av/contracts/route-pack`"
+          },
+          "304": {
+            "description": "Not modified"
           },
           "400": {
             "content": {
@@ -4543,16 +4586,6 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Product unavailable in this retained build"
-          },
           "429": {
             "content": {
               "application/problem+json": {
@@ -4563,6 +4596,16 @@
             },
             "description": "Sample selection or request rate exceeds limits"
           },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -4571,7 +4614,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -4621,11 +4664,15 @@
             "content": {
               "application/octet-stream": {
                 "schema": {
+                  "format": "binary",
                   "type": "string"
                 }
               }
             },
             "description": "The route packs of up to 8 blocks (`x,y;x,y`) for one local day, each as a `u32` little-endian length and its bytes, in the order asked; 512 KiB of values at most; layout in `@av/contracts/route-pack`"
+          },
+          "304": {
+            "description": "Not modified"
           },
           "400": {
             "content": {
@@ -4647,16 +4694,6 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Product unavailable in this retained build"
-          },
           "429": {
             "content": {
               "application/problem+json": {
@@ -4667,6 +4704,16 @@
             },
             "description": "Sample selection or request rate exceeds limits"
           },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -4675,7 +4722,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -5003,6 +5050,9 @@
             },
             "description": "Successful response"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -5023,16 +5073,6 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Product unavailable in this retained build"
-          },
           "429": {
             "content": {
               "application/problem+json": {
@@ -5043,6 +5083,16 @@
             },
             "description": "Sample selection or request rate exceeds limits"
           },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -5051,7 +5101,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -5420,6 +5470,9 @@
             },
             "description": "Successful response"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -5440,16 +5493,6 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Product unavailable in this retained build"
-          },
           "429": {
             "content": {
               "application/problem+json": {
@@ -5460,6 +5503,16 @@
             },
             "description": "Sample selection or request rate exceeds limits"
           },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -5468,7 +5521,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -5528,16 +5581,6 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Product unavailable in this retained build"
-          },
           "429": {
             "content": {
               "application/problem+json": {
@@ -5548,6 +5591,16 @@
             },
             "description": "Sample selection or request rate exceeds limits"
           },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -5556,7 +5609,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -5605,6 +5658,9 @@
             },
             "description": "The named chunk runs (`kind:window:first-last`, comma separated), each chunk as its bytes for every frame of its window in order, verified and joined as asked"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -5625,16 +5681,6 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Product unavailable in this retained build"
-          },
           "429": {
             "content": {
               "application/problem+json": {
@@ -5645,6 +5691,16 @@
             },
             "description": "Sample selection or request rate exceeds limits"
           },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected server error"
+          },
           "503": {
             "content": {
               "application/problem+json": {
@@ -5653,7 +5709,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -5732,6 +5788,9 @@
             },
             "description": "Palette metadata"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -5752,7 +5811,7 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
+          "500": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5760,17 +5819,7 @@
                 }
               }
             },
-            "description": "Product unavailable in this retained build"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Sample selection or request rate exceeds limits"
+            "description": "Unexpected server error"
           },
           "503": {
             "content": {
@@ -5780,7 +5829,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }
@@ -5810,6 +5859,9 @@
             },
             "description": "Palette legend SVG"
           },
+          "304": {
+            "description": "Not modified"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -5830,7 +5882,7 @@
             },
             "description": "Unknown or not-retained resource"
           },
-          "409": {
+          "500": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5838,17 +5890,7 @@
                 }
               }
             },
-            "description": "Product unavailable in this retained build"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Sample selection or request rate exceeds limits"
+            "description": "Unexpected server error"
           },
           "503": {
             "content": {
@@ -5858,7 +5900,7 @@
                 }
               }
             },
-            "description": "Publication, coverage, archive or rate limiter unavailable"
+            "description": "Publication, coverage, archive, rate limiter or serving budget unavailable"
           }
         }
       }

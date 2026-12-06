@@ -1,6 +1,6 @@
 import { MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
 import { SAMPLE_SHARD_TARGET_BYTES, prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/forecast';
-import { getR2Object, countCacheHit, ByteCache, MaterializedReads, perBucket, readObjectBytes, readBoundedStream, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
+import { countCacheHit, ByteCache, MaterializedReads, perBucket, readVerifiedObject, readBoundedStream, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
 
 export class CoverageError extends Error {}
 interface FrameGroupShard {
@@ -91,11 +91,11 @@ async function readVerifiedBlob(bucket: R2Bucket, key: string, digest: string, l
     countCacheHit(ctx);
     return cached;
   }
-  const object = await getR2Object(bucket, key, ctx);
-  if (!object) throw new CoverageError(`${label} missing`);
-  const bytes = await readObjectBytes(object, limit, false, ctx, signal, reserved);
-  if (await sha256Hex(bytes) !== digest) throw new CoverageError(`${label} hash mismatch`);
-  signal.throwIfAborted();
+  const bytes = await readVerifiedObject(bucket, key, { sha256: digest }, limit, ctx, signal, {
+    missing: () => { throw new CoverageError(`${label} missing`); },
+    invalid: () => { throw new CoverageError(`${label} hash mismatch`); },
+    reserved
+  });
   const stored = rememberVerifiedBlob(digest, bytes);
   if (ctx) ctx.waitUntil(stored);
   else await stored;
