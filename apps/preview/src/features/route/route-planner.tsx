@@ -9,7 +9,7 @@ import { PER_FRAME, RouteForecast } from './route-forecast';
 import { RouteWinds } from './route-winds';
 import { apiBaseUrl } from '../../app/services';
 import { groundAlong, releaseGround } from './route-ground';
-import { cumulativeM, decodeRoute, distanceAt, distanceM, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, ROUTE_KEY, unwrapped, type RouteSample, type Turnpoint } from './route-model';
+import { cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, ROUTE_KEY, unwrapped, type RouteSample, type Turnpoint } from './route-model';
 import { hourConditions, hourLegSpeeds, hourSamples, startFrame, startHours } from './route-hours';
 import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, groundNear, legSpeeds, legWinds, verdict as routeVerdict, type Condition } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
@@ -18,6 +18,7 @@ import { loadSection, type RouteProfile } from './route-profile';
 import type { RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
 import './route.css';
 import { readStored, writeStored } from '../../platform/storage';
+import { distanceM } from '../map/mercator';
 
 /** Wind rows: read every 250 m, up to 1 km above the highest lift. */
 const WIND_STEP_M = 250, WIND_ABOVE_M = 1000;

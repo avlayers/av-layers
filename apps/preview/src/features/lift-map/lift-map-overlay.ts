@@ -19,7 +19,7 @@ import { matches, type RasterSelection } from '../raster/raster-slots';
 import { colourMosaic, sampleTexel, type TexelSample } from './lift-colour';
 import { LiftMapLayer, type LiftMapLayerProps } from './lift-map-layer';
 import type { NumericMapKind } from './numeric-kinds';
-import { invMercY, MAX_LAT, mercY } from '../map/mercator';
+import { invMercY, MAX_LAT, mercY, metresPerPixel as groundMetresPerPixel } from '../map/mercator';
 
 /** Mosaics kept for the current build and view: the selected frame and its neighbours. */
 export const LIFT_RETAINED_MOSAICS = 8;
@@ -35,7 +35,6 @@ const WARM_CONCURRENCY = 4;
 const PARKED_VIEWS = 2;
 /** The loaded box extends this share of the view past each edge, then out to the lattice. */
 const VIEW_PAD = 0.2;
-const EARTH_CIRCUMFERENCE_M = 40075016.686;
 
 /** Where the lift map draws: the shared deck overlay in the app, a stub in tests. */
 export interface LiftLayerHost {
@@ -109,7 +108,7 @@ export function liftViewOf(map: Pick<Map, 'getBounds' | 'getZoom' | 'getCenter'>
   const left = snap(west - padLon, width, false);
   const padded = [left, Math.max(-MAX_LAT, snap(south - padLat, height, false)), Math.min(left + 360, snap(east + padLon, width, true)), Math.min(MAX_LAT, snap(north + padLat, height, true))] as const;
   const bounds: GeographicBounds = padded[2] - padded[0] >= 360 ? [-180, padded[1], 180, padded[3]] : [normalize(padded[0]), padded[1], normalize(padded[2]) === -180 ? 180 : normalize(padded[2]), padded[3]];
-  const exact = EARTH_CIRCUMFERENCE_M * Math.cos(Math.max(-MAX_LAT, Math.min(MAX_LAT, centre.lat)) * Math.PI / 180) / (512 * 2 ** zoom);
+  const exact = groundMetresPerPixel(centre.lat, zoom);
   const metresPerPixel = 2 ** (Math.round(Math.log2(exact) * 4) / 4);
   return { bounds, padded, visible: [west, south, east, north], metresPerPixel, key: `${bounds.map(value => value.toFixed(3)).join(',')}@${metresPerPixel.toPrecision(4)}` };
 }

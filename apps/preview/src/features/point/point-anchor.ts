@@ -1,5 +1,6 @@
 import type { GeoPoint } from '@av/client';
 import { isPhoneLayout } from '../../platform/layout';
+import { nearestLon } from '../map/mercator';
 
 /** Width of the desktop card. */
 const CARD_WIDTH = 350;
@@ -11,6 +12,7 @@ const EDGES: Edges = { left: 12, right: 64 };
 
 interface AnchorMap {
   project(lngLat: [number, number]): { x: number; y: number };
+  getCenter(): { lng: number };
   getContainer(): HTMLElement;
 }
 
@@ -48,7 +50,7 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
       return;
     }
     const container = map.getContainer(), width = container.clientWidth, height = container.clientHeight, box = container.getBoundingClientRect();
-    const projected = map.project([point.lon, point.lat]);
+    const projected = map.project([nearestLon(point.lon, map.getCenter().lng), point.lat]);
     const topbar = root.querySelector<HTMLElement>('#topbar'), dock = root.querySelector<HTMLElement>('#map-dock'), rail = root.querySelector<HTMLElement>('#right-rail');
     // The chrome already sits inside the safe area, so its edges bound the card.
     side ??= cardRoom(projected.x, width, {

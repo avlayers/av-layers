@@ -1,4 +1,5 @@
 import type { Map } from 'maplibre-gl';
+import { nearestLon } from '../map/mercator';
 
 const CACHED_POSITION_TTL_MS = 120_000;
 const LOCATE_ATTEMPTS: ReadonlyArray<PositionOptions> = [
@@ -37,7 +38,7 @@ export function createLocationController(options: LocationControllerOptions): Lo
 
   const positionMarker = (): void => {
     if (!marker || !point) return;
-    const projected = map.project(point);
+    const projected = map.project([nearestLon(point[0], map.getCenter().lng), point[1]]);
     marker.style.transform = `translate3d(${projected.x}px, ${projected.y}px, 0) translate(-50%, -50%)`;
   };
   const clearMarker = (): void => {

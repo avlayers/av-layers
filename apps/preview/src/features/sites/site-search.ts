@@ -1,6 +1,7 @@
 import { formatAltitude, type GeoPoint, type UnitSystem } from '@av/client';
 import { compassPoint } from '@av/contracts/units';
 import type { Site } from './site-catalog';
+import { distanceM } from '../map/mercator';
 
 /** A search result: a launch, or a typed coordinate pair (empty name), with its distance and bearing from the point its group measures from. */
 export interface SiteHit extends Site {
@@ -12,7 +13,7 @@ export interface SiteHit extends Site {
 /** A titled run of results in the search box. */
 export interface SiteResultGroup { readonly title: string; readonly hits: readonly SiteHit[] }
 
-const RAD = Math.PI / 180, EARTH_RADIUS_M = 6_371_008.8;
+const RAD = Math.PI / 180;
 /** Rows one search shows; with a town's launches listed too, the name matches take `TOWN_ROWS` of two more. */
 const RESULTS = 8, TOWN_ROWS = 5;
 /** Towns one search lists launches around, how far from a town its launches may be, and the letters of a town's name that bring it up. */
@@ -30,9 +31,8 @@ export function fold(text: string): string {
 /** `site` with its distance and bearing from `near`. */
 export function siteHit(site: Site, near: GeoPoint): SiteHit {
   const lat1 = near.lat * RAD, lat2 = site.lat * RAD, dLon = (site.lon - near.lon) * RAD;
-  const a = Math.sin((lat2 - lat1) / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
   const bearing = Math.atan2(Math.sin(dLon) * Math.cos(lat2), Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon)) / RAD;
-  return { ...site, distanceM: 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a))), bearing: (bearing + 360) % 360 };
+  return { ...site, distanceM: distanceM(near, site), bearing: (bearing + 360) % 360 };
 }
 
 /** "45.81, 6.25" or "45.81 6.25" as a point, or null. */

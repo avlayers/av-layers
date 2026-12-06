@@ -4,6 +4,7 @@ import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { alignedTo, lonWindow, type LonLatWindow } from './lon-window';
 import { MAX_LAT } from '../map/mercator';
+import { lruSet } from '../../platform/lru';
 
 export interface SynopticField {
   readonly id: string;
@@ -363,13 +364,7 @@ export class SynopticSampler {
   }
 
   private storeField(key: string, field: SynopticField): void {
-    if (this.cache.has(key)) {
-      this.cache.delete(key);
-    } else if (this.cache.size >= MAX_FIELD_CACHE) {
-      const oldest = this.cache.keys().next().value;
-      if (oldest !== undefined) this.cache.delete(oldest);
-    }
-    this.cache.set(key, field);
+    lruSet(this.cache, key, field, MAX_FIELD_CACHE);
   }
 
   private async fetchBatch(

@@ -1,7 +1,6 @@
+import { EARTH_RADIUS_M } from './mercator';
 export const FOCUS_DWELL_MS = 400;
 
-/** Mean Earth radius for admission area, independent of model grid constants. */
-const ADMISSION_EARTH_RADIUS_M = 6_371_008.8;
 const FULL_HORIZON_ENTER_KM2 = 100_000;
 const FULL_HORIZON_EXIT_KM2 = 125_000;
 const AREA_EPSILON_KM2 = 0.000001;
@@ -24,7 +23,7 @@ export function windBounds(map: MapBoundsPort, lowMemory: boolean): Bounds {
   if (east - west >= 360 || lowMemory) return [west, south, east, north];
   const lat = Math.min(85, Math.max(-85, (south + north) / 2));
   const height = north - south, width = east >= west ? east - west : east + 360 - west;
-  const meters = Math.PI * 6_371_000 / 180, lonScale = Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  const meters = Math.PI * EARTH_RADIUS_M / 180, lonScale = Math.max(0.2, Math.cos(lat * Math.PI / 180));
   const pad = Math.min(height * meters, width * meters * lonScale) / 2;
   return [Math.max(-180, west - pad / (meters * lonScale)), Math.max(-90, south - pad / meters), Math.min(180, east + pad / (meters * lonScale)), Math.min(90, north + pad / meters)];
 }
@@ -42,7 +41,7 @@ export function boundsAreaKm2(bounds: readonly [number, number, number, number])
   const longitude = east >= west ? east - west : east + 360 - west;
   const top = Math.min(90, north), bottom = Math.max(-90, south);
   if (longitude <= 0 || longitude > 360 || top <= bottom) return null;
-  const radius = ADMISSION_EARTH_RADIUS_M;
+  const radius = EARTH_RADIUS_M;
   const radians = Math.PI / 180;
   const area = radius * radius * longitude * radians * (Math.sin(top * radians) - Math.sin(bottom * radians)) / 1_000_000;
   return Number.isFinite(area) ? area : null;

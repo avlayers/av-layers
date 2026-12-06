@@ -1,7 +1,9 @@
 import type { GeoPoint } from '@av/client';
+import { nearestLon } from '../map/mercator';
 
 interface ProjectableMap {
   project(lngLat: [number, number]): { x: number; y: number };
+  getCenter(): { lng: number };
   getContainer(): Pick<HTMLElement, 'append'>;
 }
 
@@ -31,7 +33,7 @@ export function createPointMarker(map: ProjectableMap, doc: Document = document)
   const sync = (): void => {
     if (disposed || !point) return;
     const dot = ensureElement();
-    const projected = map.project(point);
+    const projected = map.project([nearestLon(point[0], map.getCenter().lng), point[1]]);
     if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y)) return;
     const x = Math.round(projected.x * 10) / 10;
     const y = Math.round(projected.y * 10) / 10;
