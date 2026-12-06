@@ -1,11 +1,10 @@
-import type { Worker } from 'node:worker_threads';
 import { STATUS_OUTSIDE, type SparseCoverage, type WholeDomainGrid } from '@av/contracts';
 import type { GridField } from '@av/forecast';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { PreparedPackedTerrainColumns, TerrainColumnDerivation, TerrainColumnNativeClearance } from '@av/forecast/refinement';
 import { MAX_PACKED_COLUMN_BYTES } from './capacity.js';
 import { MAX_RASTER_WORKERS } from '../raster-pool.js';
-import { startTsWorker } from '../ts-worker.js';
+import { startWorkers } from '../ts-worker.js';
 import { toShared } from '../shared-memory.js';
 
 type Output = { 'usable-lift-msl': GridField; 'usable-lift-agl': GridField };
@@ -45,49 +44,25 @@ export async function createWholeDomainDerivePool(input: DerivePoolInput) {
   for (const field of Object.values(output)) if (!(field.values.buffer instanceof SharedArrayBuffer) || !(field.flags.buffer instanceof SharedArrayBuffer)) throw new RangeError('Derive output must use shared buffers');
   const data = share({ plan: input.plan, coverage: input.coverage, activeIndices: input.activeIndices,
     maxLevels: input.maxLevels, terrain: { elevationM: input.terrain.elevationM, valid: input.terrain.valid }, output });
-  const workers: Worker[] = [];
-  let failed: Error | undefined, closing: Promise<void> | undefined, active = false, nextGeneration = 0, jobId = 0;
+  let active = false, nextGeneration = 0, jobId = 0;
   const pending = new Map<number, { resolve: (value: Omit<TerrainColumnDerivation, 'fields'>) => void; reject: (error: Error) => void }>();
-  const ready = new Map<number, { resolve: () => void; reject: (error: Error) => void }>();
-  const close = () => {
-    if (!closing) {
-      signal?.removeEventListener('abort', abort);
-      closing = Promise.all(workers.map(worker => worker.terminate())).then(() => undefined);
-    }
-    return closing;
-  };
-  const fail = (error: unknown) => {
-    if (failed) return;
-    failed = error instanceof Error ? error : new Error(String(error));
-    void close().then(() => {
-      for (const waiter of ready.values()) waiter.reject(failed!);
-      for (const waiter of pending.values()) waiter.reject(failed!);
-      ready.clear(); pending.clear();
-    });
-  };
-  const abort = () => fail(signal?.reason ?? new Error('Derive pool aborted'));
-  signal?.addEventListener('abort', abort, { once: true });
-  try {
-    await Promise.all(Array.from({ length: count }, (_, index) => new Promise<void>((resolve, reject) => {
-      ready.set(index, { resolve, reject });
-      const worker = startTsWorker(new URL('./derive-worker.ts', import.meta.url), { ...data, index, count, maxBytes: MAX_PACKED_COLUMN_BYTES }, 'Derive', fail, () => Boolean(closing));
-      workers.push(worker);
-      worker.on('message', (message: DeriveWorkerMessage) => {
-        if ('ready' in message) { ready.get(index)?.resolve(); ready.delete(index); return; }
+  // No start timeout: workers prepare their terrain columns before `ready`, bounded by the build signal.
+  const group = await startWorkers<Exclude<DeriveWorkerMessage, { ready: true }>>(new URL('./derive-worker.ts', import.meta.url), count,
+    index => ({ ...data, index, count, maxBytes: MAX_PACKED_COLUMN_BYTES }), {
+      name: 'Derive', signal,
+      onMessage(index, message, fail) {
         if (!active || message.phase !== 'derive' || message.generation !== nextGeneration || message.jobId !== jobId || !pending.has(index)) {
-          fail(new Error('Unexpected derive worker generation or job')); return;
+          void fail(new Error('Unexpected derive worker generation or job')); return;
         }
-        if ('error' in message) { fail(message.error); return; }
+        if ('error' in message) { void fail(message.error); return; }
         pending.get(index)!.resolve(message.result); pending.delete(index);
-      });
-    })));
-    if (failed) throw failed;
-    signal?.throwIfAborted();
-  } catch (error) { await close(); throw error; }
+      },
+      onFail(error) { for (const waiter of pending.values()) waiter.reject(error); pending.clear(); }
+    });
   return {
     async derive(job: DeriveJob): Promise<ReturnType<PreparedPackedTerrainColumns['derive']>> {
+      const failed = group.failure();
       if (failed) throw failed;
-      if (closing) throw new Error('Derive pool closed');
       if (active || job.generation !== nextGeneration) throw new Error('Invalid derive generation');
       const frame = { ...job.frame };
       delete frame.auxSurface; delete frame.auxLevels; frame.receipt = {};
@@ -99,19 +74,19 @@ export async function createWholeDomainDerivePool(input: DerivePoolInput) {
       try {
         for (const field of Object.values(output)) { field.values.fill(NaN); field.flags.fill(STATUS_OUTSIDE); }
         const shared = share({ ...job, frame, phase: 'derive' as const, jobId });
-        if (job.deadlineAt !== undefined) timer = setTimeout(() => fail(new Error('Terrain column deadline exceeded')), Math.max(0, job.deadlineAt - Date.now()));
-        const results = await Promise.all(workers.map((worker, index) => new Promise<Omit<TerrainColumnDerivation, 'fields'>>((resolve, reject) => {
+        if (job.deadlineAt !== undefined) timer = setTimeout(() => void group.fail(new Error('Terrain column deadline exceeded')), Math.max(0, job.deadlineAt - Date.now()));
+        const results = await Promise.all(group.workers.map((worker, index) => new Promise<Omit<TerrainColumnDerivation, 'fields'>>((resolve, reject) => {
           pending.set(index, { resolve, reject });
-          try { worker.postMessage(shared); } catch (error) { fail(error); }
+          try { worker.postMessage(shared); } catch (error) { void group.fail(error); }
         })));
         const metrics = { ...results[0]!.metrics };
         for (const result of results.slice(1)) for (const key of Object.keys(metrics) as (keyof typeof metrics)[]) metrics[key] = (metrics[key] ?? 0) + (result.metrics[key] ?? 0);
         const probes = results.flatMap(result => result.probes);
         nextGeneration++;
         return { fields: { 'usable-lift-msl': { ...output['usable-lift-msl'], coverage: input.coverage }, 'usable-lift-agl': { ...output['usable-lift-agl'], coverage: input.coverage } }, metrics, probes, daylightBufferBytes: results[0]!.daylightBufferBytes };
-      } catch (error) { fail(error); await close(); throw failed ?? error; }
+      } catch (error) { await group.fail(error); throw group.failure() ?? error; }
       finally { if (timer) clearTimeout(timer); active = false; }
     },
-    async close() { if (!failed && (active || ready.size)) fail(new Error('Derive pool closed')); await close(); }
+    close: () => group.fail(new Error('Derive pool closed'))
   };
 }
