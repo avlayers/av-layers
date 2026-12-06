@@ -3,8 +3,11 @@ import { isPhoneLayout } from '../../platform/layout';
 
 /** Width of the desktop card. */
 const CARD_WIDTH = 350;
-/** The gap between the point and the card's tail, the left margin, and the right rail's column. */
-const GAP = 18, EDGE = 12, RIGHT_RESERVE = 64;
+/** The gap between the point and the card's tail. */
+const GAP = 18;
+/** Room the card leaves at each side: the left margin, and the right rail's column (both grow by the safe-area insets). */
+interface Edges { readonly left: number; readonly right: number }
+const EDGES: Edges = { left: 12, right: 64 };
 
 interface AnchorMap {
   project(lngLat: [number, number]): { x: number; y: number };
@@ -14,13 +17,13 @@ interface AnchorMap {
 type CardSide = 'left' | 'right';
 
 /** The side with room for the card at `x`: right first, then left; null when neither has it. */
-export function cardRoom(x: number, width: number): CardSide | null {
-  if (x + GAP + CARD_WIDTH <= width - RIGHT_RESERVE) return 'right';
-  return x - GAP - CARD_WIDTH >= EDGE ? 'left' : null;
+export function cardRoom(x: number, width: number, edges: Edges = EDGES): CardSide | null {
+  if (x + GAP + CARD_WIDTH <= width - edges.right) return 'right';
+  return x - GAP - CARD_WIDTH >= edges.left ? 'left' : null;
 }
 
 /** The rightmost `x` whose card still fits on the right. */
-export const lastRightFit = (width: number): number => width - RIGHT_RESERVE - GAP - CARD_WIDTH;
+export const lastRightFit = (width: number): number => width - EDGES.right - GAP - CARD_WIDTH;
 
 /** Where the card sits beside the point: its box and the tail's height inside it; null while the point is off screen. */
 export function cardPlacement(point: { x: number; y: number }, side: CardSide, view: { width: number; height: number; top: number; bottom: number }, cardHeight: number) {
@@ -44,12 +47,16 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
       node.style.removeProperty('--card-at'); node.removeAttribute('data-side'); node.removeAttribute('data-offscreen');
       return;
     }
-    const container = map.getContainer(), width = container.clientWidth, height = container.clientHeight;
+    const container = map.getContainer(), width = container.clientWidth, height = container.clientHeight, box = container.getBoundingClientRect();
     const projected = map.project([point.lon, point.lat]);
-    side ??= cardRoom(projected.x, width) ?? 'right';
-    const topbar = root.querySelector<HTMLElement>('#topbar'), dock = root.querySelector<HTMLElement>('#map-dock');
-    const top = (topbar ? topbar.getBoundingClientRect().bottom - container.getBoundingClientRect().top : 0) + 8;
-    const bottom = (dock ? dock.getBoundingClientRect().top - container.getBoundingClientRect().top : height) - 8;
+    const topbar = root.querySelector<HTMLElement>('#topbar'), dock = root.querySelector<HTMLElement>('#map-dock'), rail = root.querySelector<HTMLElement>('#right-rail');
+    // The chrome already sits inside the safe area, so its edges bound the card.
+    side ??= cardRoom(projected.x, width, {
+      left: topbar ? topbar.getBoundingClientRect().left - box.left : EDGES.left,
+      right: rail ? box.right - rail.getBoundingClientRect().left + 4 : EDGES.right
+    }) ?? 'right';
+    const top = (topbar ? topbar.getBoundingClientRect().bottom - box.top : 0) + 8;
+    const bottom = (dock ? dock.getBoundingClientRect().top - box.top : height) - 8;
     const place = cardPlacement(projected, side, { width, height, top, bottom }, node.offsetHeight || 106);
     node.dataset.side = side;
     if (!place) { node.dataset.offscreen = ''; return; }

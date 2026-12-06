@@ -23,7 +23,7 @@
     z-index: var(--av-z-card);
     /* Its ⓘ and ✕ ride on its top edge, their 44 px targets clear of the top bar's. */
     top: 74px;
-    left: 12px;
+    left: max(12px, env(safe-area-inset-left));
     width: var(--card-width);
     max-height: calc(100dvh - 148px);
     overflow: visible;

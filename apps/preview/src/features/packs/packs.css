@@ -2,7 +2,7 @@
   /* The area a download takes: fixed on the screen, the map moves under it. */
   .packs-frame {
     position: absolute; z-index: 1; pointer-events: none;
-    top: 76px; left: 16px; right: 76px; bottom: calc(var(--dock-clearance, 160px) + 80px);
+    top: 76px; left: calc(max(12px, env(safe-area-inset-left)) + 4px); right: calc(var(--rail-inset) + 8px); bottom: calc(var(--dock-clearance, 160px) + 80px);
     border: 2px solid var(--av-accent); border-radius: 10px; box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--av-scrim) 55%, transparent);
   }
   .packs-frame[data-off] { border-style: dashed; border-color: var(--av-text-muted); }
