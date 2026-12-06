@@ -74,6 +74,18 @@ describe('SitesChannel', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it('backs every wing with a disc that grows with the icon as the map zooms in', async () => {
+    const { map } = await rested();
+    const paint = map.layers['av-sites-disc']!.paint as Record<string, unknown[]>;
+    const byFit = (match: unknown[]) => ({ on: match[3], cross: match[5], off: match[7], plain: match[8] });
+    expect(byFit(paint['circle-opacity']!)).toEqual({ on: 1, cross: 1, off: 0.4, plain: 1 });
+    expect(byFit(paint['circle-stroke-width']!)).toMatchObject({ cross: 2.5, plain: 0 });
+    const stops = (expression: unknown[]) => expression.slice(3);
+    const size = stops((map.layers['av-sites-icon']!.layout as Record<string, unknown[]>)['icon-size']!), radius = stops(paint['circle-radius']!);
+    expect(radius.filter((_, i) => i % 2 === 0)).toEqual(size.filter((_, i) => i % 2 === 0));
+    expect(size.at(-1)).toBeGreaterThan(2);
+  });
+
   it('draws tiles that arrived before the style once it loads', async () => {
     const map = fakeMap();
     map.styled = false;

@@ -1,7 +1,9 @@
 # Flying sites
 
 Paragliding and hang-gliding launches drawn as map POIs in each theme's
-`siteMarker` colour: dots from z8, wing icons from z10, names from z11. A
+`siteMarker` colour: dots from z8, wing icons on a disc in the map's halo
+colour from z10, names from z11. Icons and names keep growing up to z15 (38 px
+icons), so launches stand out from the terrain when zoomed in. A
 click at z8 and above opens the point at the nearest launch within 24 px
 (36 px on touch screens), at most 2 km away, and the card names it. Alt-click
 keeps the clicked point.
