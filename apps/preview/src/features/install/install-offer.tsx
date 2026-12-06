@@ -51,23 +51,22 @@ export function startInstallOffer(host: HTMLElement, signal: AbortSignal): void 
   };
   const show = () => {
     if (signal.aborted || host.firstChild || document.querySelector('#toasts .toast:not([hidden])')) return;
+    removeEventListener('click', onTap, true);
     writeStored(KEY, `${state.first}:${state.shows + 1}`);
     timer = setTimeout(() => hide(false), SHOW_MS);
     render(
       <p class="toast glass" data-tone="info">
         <Glyph id={event ? 'install' : 'share'} class="toast-glyph" width={16} height={16} />
         <span class="toast-text">{event ? <button type="button" onClick={install}>Install app</button> : 'Add to Home Screen'}</span>
-        <button type="button" class="install-close" aria-label="Close" onClick={() => hide(true)}><Glyph id="close" width={12} height={12} /></button>
+        <button type="button" class="install-close" aria-label="Close install" onClick={() => hide(true)}><Glyph id="close" width={12} height={12} /></button>
       </p>,
       host
     );
   };
-  // After the first tap that follows the forecast (and its click) once there is something to offer: the first look stays clear.
+  // After a tap's click, once the forecast is on screen and there is something to offer: the first look stays clear.
   const onTap = () => {
     event ??= heldInstallEvent();
-    if (!event && !ios) return;
-    removeEventListener('click', onTap, true);
-    setTimeout(show);
+    if (event || ios) setTimeout(show);
   };
   addEventListener('click', onTap, { signal, capture: true });
 }

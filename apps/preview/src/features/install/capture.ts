@@ -1,7 +1,6 @@
 /** Chromium's install event: `prompt()` opens the browser's install dialog once. */
 export interface InstallEvent extends Event {
   prompt(): Promise<unknown>;
-  readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
 let held: InstallEvent | null = null;
