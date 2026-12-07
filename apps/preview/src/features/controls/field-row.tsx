@@ -14,7 +14,7 @@ import type { PreviewStore } from '../../stores/app-store';
 import { compactWindHeight, windStopLabel, type WindHeight, type WindStatus } from '../wind/wind-model';
 import { spectrumGradientCss } from './bottom-dock-model';
 import { fieldNotes, legendModel } from './legend-model';
-import { ALL_MOTION_LAYER, CONVERGENCE_ONLY, NO_ALL_MOTION, NO_LINES, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
+import { ALL_MOTION_LAYER, CONVERGENCE_ONLY, convergenceLayer, NO_ALL_MOTION, NO_LINES, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 
@@ -42,6 +42,8 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   useEffect(() => inspected === null || !picker.current ? undefined : register(picker.current, () => setInspected(null)), [inspected]);
 
   const available = (field: Field) => forecast.layers.some(option => option.id === field);
+  // Convergence draws as the Terrain and wave switch says: its button shows that layer's key and help.
+  const drawsAs = (field: Field): Field => field !== 'lift' && rowField(field) === 'bl-convergence' ? convergenceLayer(intent.terrainWave) : field;
   const card = inspected ? fieldButton(inspected) : null;
   const shownField = rowField(chosen === 'lift' ? null : chosen), convergenceIdle = shownField === 'bl-convergence' ? null : CONVERGENCE_ONLY;
   const linesHere = !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
@@ -80,7 +82,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
       <div id="layer-picker" ref={picker} class="layer-picker glass" role="group" aria-label="Forecast field">
         {ROW_FIELDS.map(field => {
           const has = available(field), selected = field === shownField, away = selected && !has;
-          const legend = has && forecast.build ? legendModel(forecast.build, field === 'lift' ? liftLayerFor(intent.reference) : field, intent.units, intent.theme) : null;
+          const legend = has && forecast.build ? legendModel(forecast.build, field === 'lift' ? liftLayerFor(intent.reference) : drawsAs(field) as LayerId, intent.units, intent.theme) : null;
           const record = fieldButton(field);
           return (
             <button
@@ -177,7 +179,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
             <span class="hover-card-title">{card.title}</span>
             {card.shortcut ? <kbd class="hover-card-kbd">{card.shortcut}</kbd> : null}
           </div>
-          <p class="hover-card-detail">{card.detail(intent.theme)}</p>
+          <p class="hover-card-detail">{fieldButton(drawsAs(inspected)).detail(forecast.build)}</p>
           {inspected === shownField && !available(inspected) && notes.field ? <p class="hover-card-detail hover-card-blocked">{notes.field}</p> : null}
         </div>
       ) : null}

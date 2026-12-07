@@ -1,6 +1,6 @@
 import { activePalettes, formatNumber, type PinnedBuild, type UnitSystem } from '@av/client';
 import { gridSpacingM } from '@av/contracts/geometry';
-import { CONVERGENCE_LINE_MAX_SPACING_M, LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
+import { CONVERGENCE_LINE_MAX_SPACING_M, LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, type LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import { drawable, shortLayerName } from '../forecast/forecast-model';
 import { convergenceLinesTraceable } from '../lift-map/convergence-lines-channel';
@@ -9,7 +9,7 @@ import { fieldName } from '../../layers/channels';
 import type { PreviewIntent } from '../../stores/app-store';
 import { NO_LINES, rowField } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
-import { canHideSink, CLIMB_DRAWN_MPS, layerRecord, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
+import { canHideSink, CLIMB_DRAWN_MPS, layerRecord, scalarHelp, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
 import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 
@@ -34,8 +34,9 @@ const timeNote = (descriptor: { timeSupport: string }): string => descriptor.tim
 /** Legend stops a scalar layer shows across its ramp range. */
 const SCALAR_LEGEND_STOPS = 6;
 
-export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme = DEFAULT_THEME, ascentOnly = false): LegendModel | null {
-  if (scalarLayer(layer)) return scalarLegend(build, layer, units, theme, ascentOnly);
+/** The key for `layer` on `build`; `linesVisible` adds convergence line levels where the layer traces them. */
+export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme = DEFAULT_THEME, ascentOnly = false, linesVisible = false): LegendModel | null {
+  if (scalarLayer(layer)) return scalarLegend(build, layer, units, theme, ascentOnly, linesVisible);
   const palette = activePalettes(build.manifest.descriptors.palettes, layer, build.manifest.descriptors.layers)[0];
   if (!palette) return null;
   const descriptor = build.manifest.descriptors.layers[layer], lift = layerRecord(layer).lift;
@@ -82,10 +83,10 @@ function displayUnit(unit: string, units: UnitSystem): { unit: string; factor: n
 }
 
 /** A layer drawn from its scalar field: the record's ramp at even steps of its range, in display units, and its help text. */
-function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme, ascentOnly: boolean): LegendModel {
+function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme, ascentOnly: boolean, linesVisible: boolean): LegendModel {
   const { range: [low, high], stops, help, bands } = scalarLayer(layer)!, descriptor = build.manifest.descriptors.layers[layer];
   if (bands && scalarLayer(layer)!.bandLabels) return labelledBandLegend(build, layer, theme);
-  if (bands) return bandLegend(build, layer, bands, help, units, theme, ascentOnly);
+  if (bands) return bandLegend(build, layer, bands, units, theme, ascentOnly, linesVisible);
   const values = Array.from({ length: SCALAR_LEGEND_STOPS }, (_, index) => low + (high - low) * index / (SCALAR_LEGEND_STOPS - 1));
   const colors = stopLegendColors(stops[theme], values), shown = displayUnit(descriptor.units, units);
   // Metric keeps one decimal; converted units round to tens.
@@ -144,12 +145,14 @@ function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme)
 export function convergenceLinesNote(build: PinnedBuild, units: UnitSystem): string | null {
   const record = scalarLayer('bl-convergence');
   if (!record?.bands || !build.manifest.descriptors.layers['bl-convergence']) return null;
-  return bandLegend(build, 'bl-convergence', record.bands, record.help, units, DEFAULT_THEME, false).noLift || null;
+  return bandLegend(build, 'bl-convergence', record.bands, units, DEFAULT_THEME, false, true).noLift || null;
 }
 
-const WHOLE_MOTION_CONVERGENCE_HELP = 'Rising and sinking air, upper boundary layer';
-/** A stepped layer: one swatch per band, labelled by its lower edge in the grid's scale, and the scale it was drawn at. Ascent only drops the sink bands. */
-function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarLayerRecord['bands']>, help: string, units: UnitSystem, theme: MapTheme, ascentOnly: boolean): LegendModel {
+/**
+ * A stepped layer: one swatch per band, labelled by its lower edge in the grid's scale, and the scale it was drawn at. Ascent only drops the sink bands;
+ * `linesVisible` adds the traced line levels.
+ */
+function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarLayerRecord['bands']>, units: UnitSystem, theme: MapTheme, ascentOnly: boolean, linesVisible: boolean): LegendModel {
   const record = scalarLayer(layer), veil = record?.veil?.[theme];
   const hidesSink = canHideSink(layer), bands = hidesSink && ascentOnly ? all.filter((_, i) => (all[i + 1]?.from ?? 1) > 0) : all, descriptor = build.manifest.descriptors.layers[layer], shown = displayUnit(descriptor.units, units), name = shortLayerName(layer, descriptor);
   const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid ?? null, scale = scalarScale(layer, grid);
@@ -160,14 +163,13 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     return shown.digits > 0 ? converted.toFixed(2) : String(Math.round(converted / step) * step);
   };
   const spacingM = grid ? gridSpacingM(grid) : null, km = spacingM ? Math.round(spacingM / 100) / 10 : null;
-  const lines = record?.lines && spacingM !== null && spacingM <= CONVERGENCE_LINE_MAX_SPACING_M
+  const lines = linesVisible && record?.lines && spacingM !== null && spacingM <= CONVERGENCE_LINE_MAX_SPACING_M
     ? `Lines ${text(record.lines[0]!)} / bold ${text(record.lines.at(-1)!)} ${shown.unit}` : '';
   return {
     title: `${name} (${shown.unit})`,
     unitLabel: `${name} ${shown.unit}`,
     stops: bands.map((band, i) => ({ color: band.color, label: i === 0 ? `< ${text(bands[1]!.from)}` : i === bands.length - 1 ? `> ${text(band.from)}` : text(band.from) })),
-    // Retained version 1 builds draw the whole motion. Delete with `legacyConvergence: 'v1'`.
-    reference: layer === 'bl-convergence' && isWholeMotionConvergence(descriptor.methodId) ? WHOLE_MOTION_CONVERGENCE_HELP : help,
+    reference: scalarHelp(layer, build),
     noLift: lines,
     cutoff: km ? `${km} km grid` : '',
     ...hidesSink ? { ascentOnly } : {},

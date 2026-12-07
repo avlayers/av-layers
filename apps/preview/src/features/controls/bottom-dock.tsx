@@ -29,6 +29,8 @@ interface DockProps {
   /** Why the pilot's chosen field is not drawn on this build, or empty. */
   readonly fieldNote: string;
   readonly ascentOnly: boolean;
+  /** Convergence lines draw: the Convergence key lists their levels. */
+  readonly linesVisible: boolean;
   readonly units: UnitSystem;
   readonly reference: AltitudeReference;
   /** Why AGL/MSL does not apply to the shown Field; the switch stays in place, dimmed. */
@@ -248,6 +250,7 @@ let legendCache: {
   units: UnitSystem;
   theme: MapTheme;
   ascentOnly: boolean;
+  linesVisible: boolean;
   model: LegendModel | null;
 } | null = null;
 
@@ -256,7 +259,8 @@ function cachedLegendModel(
   layer: LayerId | null,
   units: UnitSystem,
   theme: MapTheme,
-  ascentOnly: boolean
+  ascentOnly: boolean,
+  linesVisible: boolean
 ): LegendModel | null {
   if (!build || !layer) return null;
   if (
@@ -266,11 +270,12 @@ function cachedLegendModel(
     && legendCache.units === units
     && legendCache.theme === theme
     && legendCache.ascentOnly === ascentOnly
+    && legendCache.linesVisible === linesVisible
   ) {
     return legendCache.model;
   }
-  const model = legendModel(build, layer, units, theme, ascentOnly);
-  legendCache = { build, layer, units, theme, ascentOnly, model };
+  const model = legendModel(build, layer, units, theme, ascentOnly, linesVisible);
+  legendCache = { build, layer, units, theme, ascentOnly, linesVisible, model };
   return model;
 }
 
@@ -303,14 +308,14 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
     linesNote: linesNote(intent, notes, displayed),
     // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
     onShowConvergence: notes.linesBlocked && rowField(intent.requestedLayer) !== 'bl-convergence' ? () => commands.selectLayer('bl-convergence') : undefined,
-    fieldNote: notes.field, ascentOnly: intent.ascentOnly, units: intent.units, reference: intent.reference,
+    fieldNote: notes.field, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units, reference: intent.reference,
     referenceOff: intent.customLayer !== null ? REFERENCE_OFF : null,
     onHint: commands.hint, disabled: controlsDisabled(forecast), opacity: intent.opacity,
     scaleWidth: notices.scaleWidth, scaleText: notices.scaleText, frameStatus: overlayStatus(store.view).frameStatus, quality: overlay.quality ?? 'none',
     onReference: commands.selectReference, onPrepareLayer: commands.prepareLayer, onOpacity: commands.setOpacity,
     onOpacityStart: commands.beginOpacityGesture, onOpacityReset: commands.resetOpacityGesture, onAscentOnly: commands.setAscentOnly
   };
-  const model = cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly);
+  const model = cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly, props.linesVisible);
   const altitudeUnit = props.units === 'imperial' ? 'ft' : 'm';
   const unitLabel = model?.unitLabel ?? `Lift ${altitudeUnit}`;
   const resolved: ResolvedDockProps = { ...props, model, unitLabel };
