@@ -725,6 +725,15 @@ it('puts the on-screen hour ahead of the comparison note while it loads', () => 
   timeline.destroy();
 });
 
+it('dims the selected time while the requested hour lies outside the frames', () => {
+  const { root, timeline } = days();
+  timeline.setStale?.(true);
+  expect(root.hasAttribute('data-stale')).toBe(true);
+  timeline.setStale?.(false);
+  expect(root.hasAttribute('data-stale')).toBe(false);
+  timeline.destroy();
+});
+
 /** `days()` with day previews drawn in the state `state(index)` returns. */
 function previews(state: (index: number) => 'ready' | 'pending' | 'unavailable' = () => 'ready') {
   const draw = vi.fn((index: number, _target: unknown, _width: number, _height: number) => state(index)), prefer = vi.fn();

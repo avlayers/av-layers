@@ -26,6 +26,8 @@ export interface CompactTimeline {
   setHighlightedDays?(days: readonly string[] | null): void;
   /** Visible note while the map still shows another hour (see `shownTimeNote`); empty clears it. */
   setShowing?(text: string): void;
+  /** Dims the selected time while the requested hour lies outside the frames shown. */
+  setStale?(stale: boolean): void;
   /** Redraws day previews: call when preview readiness, the layer, the theme or the camera changes. */
   refreshPreviews?(): void;
   destroy(): void;
@@ -409,6 +411,9 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     },
     setShowing(text) {
       if (!destroyed) view.setShowing(text);
+    },
+    setStale(stale) {
+      if (!destroyed) view.root.toggleAttribute('data-stale', stale);
     },
     refreshPreviews() {
       if (!destroyed) previews?.schedule(paintPreviews);

@@ -2,7 +2,49 @@ import { describe, expect, it, vi } from 'vitest';
 import { mapClockTimeZone } from '@av/client/timezone';
 import { createMap, createMapCamera, maplibregl } from './map-controller';
 
-vi.mock('maplibre-gl', () => ({ setWorkerUrl: vi.fn(), AttributionControl: class {}, Map: vi.fn(function () { return { addControl() {} }; }) }));
+vi.mock('maplibre-gl', () => ({
+  setWorkerUrl: vi.fn(),
+  AttributionControl: class { _updateCompactMinimize = vi.fn(); constructor(readonly options: object) {} },
+  Map: vi.fn(function () {
+    const once = new Map<string, Set<() => void>>(), controls: unknown[] = [];
+    return {
+      controls, addControl(control: unknown) { controls.push(control); },
+      once(type: string, listener: () => void) { (once.get(type) ?? once.set(type, new Set()).get(type)!).add(listener); },
+      off(type: string, listener: () => void) { once.get(type)?.delete(listener); },
+      fire(type: string) { const listeners = [...once.get(type) ?? []]; once.delete(type); for (const listener of listeners) listener(); }
+    };
+  })
+}));
+
+describe('map credits', () => {
+  const credits = () => {
+    const map = createMap({ container: {} as HTMLElement, offlineFixture: true, camera: null }) as unknown as { controls: Array<{ options: object; _updateCompactMinimize: ReturnType<typeof vi.fn> }>; fire(type: string): void };
+    return { map, control: map.controls[0]! };
+  };
+  it('opens as the compact control and closes 5 s after the map loads', () => {
+    vi.useFakeTimers();
+    const { map, control } = credits();
+    expect(control.options).toMatchObject({ compact: true });
+    vi.advanceTimersByTime(10_000);
+    expect(control._updateCompactMinimize).not.toHaveBeenCalled();
+    map.fire('load');
+    vi.advanceTimersByTime(4_999);
+    expect(control._updateCompactMinimize).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(control._updateCompactMinimize).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+  it('closes at the first touch of the map, once', () => {
+    vi.useFakeTimers();
+    const { map, control } = credits();
+    map.fire('load');
+    map.fire('touchstart');
+    map.fire('wheel');
+    vi.advanceTimersByTime(10_000);
+    expect(control._updateCompactMinimize).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+});
 
 it('uses the bounded per-source tile cache on every memory class', () => {
   createMap({ container: {} as HTMLElement, offlineFixture: true, camera: null });

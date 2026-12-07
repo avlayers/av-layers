@@ -73,6 +73,24 @@ describe('forecast session', () => {
     expect(test.calls).toContain('url:replace');
   });
 
+  it('keeps a requested hour a model does not reach, so switching back returns to it', async () => {
+    const test = harness(), hour = 3_600_000, cycle = Math.floor(Date.now() / hour) * hour, iso = (ms: number) => new Date(ms).toISOString();
+    const reaching = (hours: number) => fixtureBuild({ cycle: iso(cycle), createdAt: iso(Date.now()), expiresAt: iso(Date.now() + 86_400_000),
+      frames: Array.from({ length: hours / 3 }, (_, index) => { const at = cycle + (index + 1) * 3 * hour; return { id: `f${String((index + 1) * 3).padStart(3, '0')}`, validTime: iso(at), intervalStart: iso(at - 3 * hour), intervalEnd: iso(at) }; }) });
+    const long = reaching(120), short = reaching(48), requested = iso(cycle + 90 * hour);
+    test.latest.mockResolvedValueOnce(long).mockResolvedValueOnce(short).mockResolvedValueOnce(long);
+    await test.session.load('icon-eu'); test.session.commitFrame('f090', requested);
+    await test.session.load('rrfs');
+    expect([test.session.selectedFrame, test.current().requestedTime]).toEqual(['f048', requested]);
+    await test.session.load('icon-eu');
+    expect([test.session.selectedFrame, test.current().requestedTime]).toEqual(['f090', requested]);
+    // A past request gives way to the hour shown.
+    test.latest.mockResolvedValueOnce(long);
+    test.session.commitFrame('f090', iso(cycle - 30 * hour));
+    await test.session.load('gfs');
+    expect(test.current().requestedTime).toBe(long.manifest.frames[0]!.validTime);
+  });
+
   it('ignores a stale completion after a newer load starts', async () => {
     const test = harness();
     let resolveFirst!: (value: unknown) => void;

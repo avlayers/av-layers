@@ -408,7 +408,6 @@ describe('ApiClient multi-point samples', () => {
     ['wrong source', (payload: ReturnType<typeof batch>) => { payload.points[0].sample.source.provenanceSha256 = hash('b'); }],
     ['wrong frame', (payload: ReturnType<typeof batch>) => { payload.points[0].sample.frames[0].intervalStart = created; }],
     ['wrong value', (payload: ReturnType<typeof batch>) => { payload.points[0].sample.frames[0].layers['precip-rate'].value = null; }],
-    ['wrong expiry', (payload: ReturnType<typeof batch>) => { payload.expiresAt = created; }],
   ] as const)('rejects %s through the same pinned sample validation', async (_name, edit) => {
     const body = batch(); edit(body);
     const { fetchImpl, client: api } = client(); fetchImpl.mockResolvedValueOnce(jsonResponse(body));

@@ -18,26 +18,29 @@ interface MapOptions {
   readonly terrainHidden?: boolean;
 }
 
-/**
- * Attribution as the compact ⓘ button at every width, starting collapsed. MapLibre expands a compact control the
- * first time it compacts; this collapses it again so the credits open only on request.
- */
-class CollapsedAttribution extends maplibregl.AttributionControl {
-  constructor() {
-    super({ compact: true, customAttribution: '<a href="https://maplibre.org/" target="_blank">MapLibre</a>' });
-    const update = this._updateCompact;
-    this._updateCompact = () => {
-      const wasCompact = this._container?.classList.contains('maplibregl-compact') ?? false;
-      update();
-      if (!wasCompact && this._container?.classList.contains('maplibregl-compact')) this._updateCompactMinimize();
-    };
-  }
-}
+/** How long the map credits stay open after the map loads, unless the map is touched first. */
+const CREDITS_OPEN_MS = 5_000;
 
-/** Owns the single MapLibre instance for one preview app lifetime. */
+/**
+ * Owns the single MapLibre instance for one preview app lifetime. The credits are MapLibre's compact ⓘ control: open
+ * at first, closed 5 s after the map loads or at the first touch, wheel or click on the map, whichever comes first.
+ */
 export function createMap(options: MapOptions): maplibregl.Map {
   const map = createMapInstance(options);
-  map.addControl(new CollapsedAttribution(), 'bottom-right');
+  const credits = new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://maplibre.org/" target="_blank">MapLibre</a>' });
+  map.addControl(credits, 'bottom-right');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const inputs = ['mousedown', 'touchstart', 'wheel'] as const;
+  const close = () => {
+    clearTimeout(timer);
+    for (const type of inputs) map.off(type, close);
+    map.off('load', start);
+    credits._updateCompactMinimize();
+  };
+  const start = () => { timer = setTimeout(close, CREDITS_OPEN_MS); };
+  for (const type of inputs) map.once(type, close);
+  map.once('load', start);
+  map.once('remove', () => clearTimeout(timer));
   return map;
 }
 

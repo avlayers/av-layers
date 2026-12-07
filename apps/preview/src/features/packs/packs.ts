@@ -107,6 +107,8 @@ export function createPacks(env: Environment): Packs {
   const patch = (next: Partial<PacksState>) => { state.value = { ...state.value, ...next }; };
   let store: Promise<PackStore> | undefined, running: AbortController | null = null, pass: AbortController | null = null, wanted: SavedPlaces | undefined, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
   const open = () => store ??= env.store ? env.store() : openPackStore(() => { store = undefined; });
+  /** Registers or removes the worker; a failure leaves the packs stored and no area checked (pack-panel.tsx). */
+  const worker = (wanted: boolean): Promise<void> => env.worker?.(wanted).catch((error: unknown) => { console.error('Service worker registration failed', error); }) ?? Promise.resolve();
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(PACK_CHANNEL) : null;
 
   async function list(): Promise<void> {
@@ -163,7 +165,7 @@ export function createPacks(env: Environment): Packs {
     if (!(await env.off?.().catch(() => false))) return false;
     await clearPackStore(db);
     await sweepPackStore(db, env.caches, (env.now ?? Date.now)());
-    await env.worker?.(false).catch(() => {});
+    await worker(false);
     await list();
     return true;
   }
@@ -186,8 +188,8 @@ export function createPacks(env: Environment): Packs {
       if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) await tx.store.put(kept);
     }
     await tx.done;
-    if (next.length) { void env.storage?.persist?.().catch(() => false); await env.worker?.(true).catch(() => {}); }
-    else await env.worker?.(false).catch(() => {});
+    if (next.length) { void env.storage?.persist?.().catch(() => false); await worker(true); }
+    else await worker(false);
   }
 
   /** Brings every pack up to date, `first` before the others; with `saved`, first makes the packs follow it. */
@@ -212,7 +214,7 @@ export function createPacks(env: Environment): Packs {
       if (await switchedOff(db)) return;
       const pack = await createPack(db, area, (env.now ?? Date.now)());
       void env.storage?.persist?.().catch(() => false);
-      await env.worker?.(true).catch(() => {});
+      await worker(true);
       await list();
       return serial(async signal => {
         patch({ failed: null, pass: { index: 0, count: 1 } });
@@ -232,7 +234,7 @@ export function createPacks(env: Environment): Packs {
         await deletePack(deps, id, false);
         void env.locks.request(LOCK, () => deletePack(deps)).then(list).catch(() => {});
       }
-      if (!(await db.count('packs'))) await env.worker?.(false).catch(() => {});
+      if (!(await db.count('packs'))) await worker(false);
       await list();
     },
     progress() {

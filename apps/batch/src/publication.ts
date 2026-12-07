@@ -256,6 +256,8 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   if (manifest.buildId !== target || manifest.model !== model || manifest.cycle !== retained.cycle || manifest.expiresAt !== retained.expiresAt) {
     throw new Error('Rollback manifest does not match pointer');
   }
+  // The age and horizon bars of a new publication would refuse nearly every earlier run; the target needs one map hour ahead.
+  if (Math.max(...renderedFrames(manifest).map(frame => Date.parse(frame.validTime))) <= now) throw new Error('Rollback target has no forecast hour left');
   const provenance = getProvenanceReference(manifest);
   const receipt = await store.get(provenance.key, undefined, MAX_PROVENANCE_BYTES, options.signal);
   check();
