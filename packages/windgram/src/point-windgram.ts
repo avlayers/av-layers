@@ -485,9 +485,10 @@ function createPointWindgram(
     if (!scale || !axis) { scrolledChart = ''; return; }
     const width = Math.ceil(view.left * scale), height = Math.floor(view.height * scale);
     const fade = Math.round(Math.max(24, view.hours.length > 1 ? (view.hours[1]!.x - view.hours[0]!.x) / 2 : 0) * scale);
-    svg.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-axis-pin" aria-hidden="true" viewBox="0 0 ${view.left} ${view.height}" preserveAspectRatio="xMinYMin meet" style="width:${width + fade}px;height:${height}px;margin-top:-${height}px;background:linear-gradient(90deg,transparent ${width}px,${axis.firstElementChild?.getAttribute('fill')} ${width}px,transparent)"></svg>`);
+    const fill = axis.firstElementChild?.getAttribute('fill');
+    svg.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-axis-pin" aria-hidden="true" viewBox="0 0 ${view.left} ${view.height}" preserveAspectRatio="xMinYMin meet" style="width:${width + fade}px;height:${height}px;margin-top:-${height}px;background:linear-gradient(90deg,transparent ${width}px,${fill} ${width}px ${width + fade / 2}px,transparent)"></svg>`);
     const pinned = svg.nextElementSibling!.appendChild(axis.cloneNode(true) as Element);
-    pinned.firstElementChild?.setAttribute('width', String(view.left)); // the frame ends at the axis so the fade shows
+    pinned.firstElementChild?.setAttribute('width', String(view.left + 1)); // the frame ends at the axis so the fade shows
     const chart = `${view.hours[0]?.validAt}/${view.hours.length}`;
     if (chart === scrolledChart && selectedValidAt === scrolledFor) return;
     const first = chart !== scrolledChart;
