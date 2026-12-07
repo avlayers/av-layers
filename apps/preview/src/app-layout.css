@@ -41,6 +41,8 @@
       width: var(--toast-width);
       left: max(50%, min(var(--card-right) + 12px + var(--toast-width) / 2, 100% - var(--rail-inset) - var(--toast-width) / 2));
     }
+    /* Over a full-screen Windgram: just above the dock. */
+    .app:has(.point-card[data-wg-fit]:not([hidden])) .toasts { top: auto; bottom: calc(var(--dock-clearance, 0px) + 16px); left: 50%; width: min(420px, calc(100% - 24px)); }
   }
   /* Phone: under the model chip, clear of the right column and of the reticle at the map's centre. */
   @media (max-width: 760px) {

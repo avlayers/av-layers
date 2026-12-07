@@ -1,3 +1,4 @@
+import { effect } from '@preact/signals';
 import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
@@ -300,7 +301,7 @@ export function createPreviewApp(options: {
     publishClearances(root, signal);
     installShortcuts({
       root, signal, store, commands, popovers,
-      point: { isOpen: point.isOpen, back: () => point.back() },
+      point: { isOpen: point.isOpen, back: () => point.back(), isFull: () => view.point.value.full ?? false },
       zoom: { in: () => map.zoomIn(), out: () => map.zoomOut(), owns: target => map.getCanvasContainer().contains(target) },
       stepFrame: step => {
         const current = ctx.build();
@@ -327,6 +328,23 @@ export function createPreviewApp(options: {
       downloading: () => packsOpen.peek()
     });
 
+    // Full screen ends where its button is hidden (point-card.css), such as a window narrowed to phone width.
+    window.addEventListener('resize', () => {
+      if (view.point.value.full && root.querySelector<HTMLElement>('#point-card-full')?.checkVisibility() === false) writer.point({ full: false });
+    }, { signal });
+    // The Windgram refits once the card's new layout is on the page: entering or leaving full screen, or the dock it sits on resizing.
+    const refit = () => requestAnimationFrame(() => point.feature.syncViewMode?.());
+    let wasFull = false;
+    signal.addEventListener('abort', effect(() => {
+      const full = view.point.value.full ?? false;
+      if (full !== wasFull) { wasFull = full; refit(); }
+    }), { once: true });
+    const dock = root.querySelector('#map-controls');
+    if (dock && typeof ResizeObserver === 'function') {
+      const dockWatch = new ResizeObserver(() => { if (view.point.value.full) refit(); });
+      dockWatch.observe(dock);
+      signal.addEventListener('abort', () => dockWatch.disconnect(), { once: true });
+    }
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
     installMapWiring(ctx, ops, map, point, page.showMapFailure, snap, at => reticle?.pick(at) ?? null);
     if (options.routePlanner) {

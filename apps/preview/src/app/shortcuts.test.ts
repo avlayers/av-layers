@@ -17,7 +17,7 @@ it('opens the point forecast at the map center with F or the button, and Escape 
   vi.stubGlobal('Node', Element);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('window', new EventTarget());
-  let open = false;
+  let open = false, full = false;
   const commands = { forecastAtCenter: vi.fn(() => { open = true; doc.activeElement = body; }) } as unknown as PreviewCommands;
   const controller = new AbortController();
   const search = Object.assign(new Element(), { click: vi.fn() });
@@ -26,7 +26,7 @@ it('opens the point forecast at the map center with F or the button, and Escape 
     root: root as unknown as HTMLElement, signal: controller.signal,
     store: { view: { intent: { value: {} }, wind: { value: { supported: false } } } } as unknown as PreviewStore, commands,
     popovers: { closeTop: () => false, pressOutside: () => false },
-    point: { isOpen: () => open, back: () => { open = false; } },
+    point: { isOpen: () => open, back: () => { if (full) full = false; else open = false; }, isFull: () => full },
     stepFrame: () => false,
     route: { escape: () => false, key: event => event.key === 'Delete' }
   });
@@ -47,6 +47,10 @@ it('opens the point forecast at the map center with F or the button, and Escape 
   expect(open).toBe(true);
   key('Escape', control);
   expect(open).toBe(true);
+  // A full-screen Windgram steps back from its own controls too.
+  full = true;
+  key('Escape', control);
+  expect([open, full]).toEqual([true, false]);
   key('Escape', body);
   expect(open).toBe(false);
   expect(opener.focus).toHaveBeenCalledOnce();

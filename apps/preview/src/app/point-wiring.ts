@@ -65,7 +65,7 @@ export interface PointWiring {
   expand(models?: boolean): void;
   /** Back from the Windgram to the card. */
   collapse(): void;
-  /** One level back: the Windgram to the card, the card (or a Windgram opened directly) to closed. */
+  /** One level back: a full-screen Windgram to its card size, the Windgram to the card, the card (or a Windgram opened directly) to closed. */
   back(): void;
   close(): void;
   /** The open point when it is a named flying site, or null. */
@@ -202,7 +202,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units), site: siteView() });
         if (ease) easeAfterLayout(ease);
       },
-      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, status: '', wind: '', site: null, card: null, validMs: null, failed: false, hours: [], elevationM: null }); },
+      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', site: null, card: null, validMs: null, failed: false, hours: [], elevationM: null }); },
       card: ({ values, validMs, failed, hours }) => writer.point({ card: values, validMs, failed, hours }),
       status: text => writer.point({ status: text }),
       busy: busy => {
@@ -246,7 +246,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     // The Windgram's bar and day switch sit in the dock and hide with it.
     const focusFollows = focusIn('#point-card') || focusIn('#windgram-bar') || focusIn('.day-views');
     for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open], #windgram-bar details[open]')) open.open = false;
-    writer.point({ expanded: false });
+    writer.point({ expanded: false, full: false });
     feature.collapse();
     // The card shows once the store renders.
     if (focusFollows) setTimeout(() => root.querySelector<HTMLElement>('#point-summary')?.focus(), 0);
@@ -260,7 +260,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     if (held) wiring.close();
     const was = { direct, expanded: view.point.value.expanded ?? false };
     direct = mode === 'windgram';
-    writer.point({ expanded: mode !== 'card' });
+    writer.point(mode === 'card' ? { expanded: false, full: false } : { expanded: true });
     // An open that bails (no live build, a failed import) leaves the view as it was.
     const restore = () => { if (!feature.current && !feature.pending) { direct = was.direct; writer.point({ expanded: view.point.value.open && was.expanded }); } };
     return feature.open(point).then(restore, error => { restore(); throw error; });
@@ -272,7 +272,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,
     back() {
-      if (view.point.value.expanded && !direct) collapse();
+      if (view.point.value.full) writer.point({ full: false });
+      else if (view.point.value.expanded && !direct) collapse();
       else wiring.close();
     },
     isOpen: () => Boolean(view.point.value.open || feature.current || feature.pending),
