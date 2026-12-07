@@ -151,7 +151,7 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
     retainedGeometry: nativeActive * retainedGeometryFields * CELL_BYTES,
     sourceMapping: nativeActive * sourceMappingBytesPerCell,
     rawCompanions: nativeActive * 6 * 9,
-    // Star-only shards hold the terrain only before acquisition: see terrainPhaseBytes.
+    // Star-only shards hold the terrain only before acquisition (terrainPhaseBytes).
     terrain: mapFrames ? terrainBytes : 0,
     terrainValidation: mapFrames ? Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) : 0,
     terrainReference: stars ? nativeCells * 8 : 0,
@@ -179,10 +179,6 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
     inlinePeakBytes -= workingSet.prefetchFrame;
     workingSet.prefetchFrame = 0;
   }
-  // Star-only shards load the terrain and build the reference before acquiring any frame, so the larger phase sets the peak.
-  const terrainPhaseBytes = stars && !mapFrames ? terrainBytes + Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) + workingSet.terrainReference
-    + workingSet.coverage + workingSet.indices + workingSet.runtimeAndNativeReserve : 0;
-  inlinePeakBytes = Math.max(inlinePeakBytes, terrainPhaseBytes);
   const maximumWorkers = mapFrames ? rasterWorkerCount(undefined, input.product.execution.workers) : 0;
   let rasterWorkers = 0, deriveWorkers = 0, selectedTotal = -1, selectedImbalance = Number.POSITIVE_INFINITY;
   const deriveJobCopyBytes = nativeActive * Uint32Array.BYTES_PER_ELEMENT + nativeCells * (2 * Float32Array.BYTES_PER_ELEMENT + 2 * Uint8Array.BYTES_PER_ELEMENT);
@@ -207,7 +203,10 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
   const violations: string[] = [];
   if (!Number.isSafeInteger(tiles) || tiles > BUILD_BUDGETS.tiles) violations.push('tile budget exceeded');
   if (!Number.isSafeInteger(numericBytes) || numericBytes > BUILD_BUDGETS.numericBytes) violations.push('aggregate scalar and profile bytes exceed the build budget');
-  if (estimatedPeakBytes > BUILD_BUDGETS.workingSetBytes) violations.push(`whole-domain working set exceeds the ${BUILD_BUDGETS.workingSetBytes / 1024 ** 3} GiB process budget`);
+  // Star-only shards load the terrain and build the reference before acquiring any frame: a phase of its own.
+  const terrainPhaseBytes = stars && !mapFrames ? terrainBytes + Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) + workingSet.terrainReference
+    + workingSet.coverage + workingSet.indices + workingSet.runtimeAndNativeReserve : 0;
+  if (Math.max(estimatedPeakBytes, terrainPhaseBytes) > BUILD_BUDGETS.workingSetBytes) violations.push(`whole-domain working set exceeds the ${BUILD_BUDGETS.workingSetBytes / 1024 ** 3} GiB process budget`);
   if (fineFields > 512 * 1024 * 1024) violations.push('live fine packed fields exceed the inline budget');
   const capacity: WholeDomainCapacity = { frames, mapFrames, shardMapFrames: Math.min(mapFrames, input.groupFrames ?? frames), nativeLayers, fineLayers, tiles, rasterMaxZoom, nativeStoredCells: layouts.native?.storedCells ?? 0, fineStoredCells: layouts.fine?.storedCells ?? 0,
     nativeSampleBytes, fineSampleBytes, profileBytes, numericBytes, rasterWorkers, deriveWorkers, prefetchFrameCount,
