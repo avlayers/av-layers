@@ -8,7 +8,7 @@ import type { OverlayState, RasterOverlayOptions } from '../features/raster/rast
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, liftState: null as ((state: OverlayState) => void) | null }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, liftState: null as ((state: OverlayState) => void) | null, worldLoads: 0, windgramRedraws: 0 }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -38,7 +38,8 @@ vi.mock('../features/lazy', () => ({
       updateSelection() {}, followMapFrame(frame: string | null) { session.frameId = frame; },
       formatWindTime(validMs: number) { return new Date(validMs).toISOString(); },
       renderBuildDetails() {},
-      async loadRange() {}, async expand() {}, collapse() {}, suspend() {}, dispose() {}
+      async loadRange() {}, async expand() {}, collapse() {}, suspend() {}, dispose() {},
+      syncViewMode() { mocks.windgramRedraws++; }
     };
     mocks.point = session;
     return session;
@@ -62,8 +63,9 @@ vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   update() {} clear() {} destroy() {} refit() {}
 } }));
 vi.mock('../features/sites/site-catalog', async original => ({ ...await original<object>(), SiteCatalog: class {
-  at(at: { lat: number; lon: number }) { return at.lat === 42.5001 ? { name: 'Test launch', ...at, wind: 6, ref: 77 } : null; }
-  worldLoaded = false; named() { return []; } places() { return []; } loadWorld() { return Promise.resolve(); }
+  // The search index adds the launch's elevation, as the real index does.
+  at(at: { lat: number; lon: number }) { return at.lat === 42.5001 ? { name: 'Test launch', ...at, wind: 6, ref: 77, ...this.worldLoaded ? { altitude: 1950 } : {} } : null; }
+  worldLoaded = false; named() { return []; } places() { return []; } loadWorld() { mocks.worldLoads++; this.worldLoaded = true; return Promise.resolve(); }
 } }));
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh() {}, clear() {}, destroy() {} }), lazyHazardLookup: () => () => null }));
 vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh() {}, hold() {}, destroy() {} }) }));
@@ -437,6 +439,18 @@ it('opens a click near a launch at the launch and names it, and keeps the clicke
   expect(test.app.store.view.point.value.location).toBe('42.500°, -98.250°');
   map.zoom = 7;
   expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 } })).toEqual({ lat: 42.5, lon: -98.25 });
+});
+
+it('loads the search index for a launch opened from the map, and redraws the Windgram with its elevation', async () => {
+  await harness();
+  mocks.worldLoads = 0; mocks.windgramRedraws = 0;
+  map.zoom = 10;
+  map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
+  await until(() => expect(mocks.point?.current).toBeTruthy());
+  expect(mocks.pointOptions!.getLaunchM?.()).toBeUndefined();
+  mocks.pointOptions!.publish.open((mocks.point!.current as { point: { lat: number; lon: number } }).point);
+  await until(() => expect(mocks.pointOptions!.getLaunchM?.()).toBe(1950));
+  expect([mocks.worldLoads, mocks.windgramRedraws]).toEqual([1, 1]);
 });
 
 it('opens a searched site once Auto has settled on the new view, links it in the URL and drops the link when the point closes', async () => {

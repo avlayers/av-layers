@@ -44,16 +44,19 @@ it('labels heights on a regular step instead of each model level', () => {
   expect([...svg.matchAll(/class="wg-temperature[^"]*">([^<]*)</g)].map(match => match[1]).filter(value => value === '10°')).toHaveLength(1);
 });
 
-it('ticks a launch\'s elevation on the height axis, only inside the plot', () => {
+it('ticks a launch\'s elevation on the height axis up to the plot top, on the floor below it', () => {
   const fix = fixture([14, 15, 16]);
   const site = fix.forecast(merged(fix)), plain = dayView(site, { heightRange: 'soaring' });
   const launchM = (plain.floorM + plain.topM) / 2, view = dayView(site, { heightRange: 'soaring', launchM });
   // The wedge's point sits on the axis at the launch's height.
   const tick = /<path class="wg-launch" d="M[^ ]+ [^L]+L[^ ]+ ([^L]+)L/.exec(renderWindgramSvg(view));
   expect(Number(tick?.[1])).toBeCloseTo(heightToY(view, launchM), 1);
-  for (const over of [{}, { launchM: plain.topM + 100 }, { launchM: plain.floorM - 100 }, { launchM: null }]) {
+  for (const over of [{}, { launchM: plain.topM + 100 }, { launchM: null }]) {
     expect(renderWindgramSvg(dayView(site, { heightRange: 'soaring', ...over }))).not.toContain('wg-launch');
   }
+  // A launch below the model ground sits on the chart floor.
+  const low = dayView(site, { heightRange: 'soaring', launchM: plain.floorM - 100 });
+  expect(Number(/<path class="wg-launch" d="M[^ ]+ [^L]+L[^ ]+ ([^L]+)L/.exec(renderWindgramSvg(low))?.[1])).toBeCloseTo(heightToY(low, low.floorM), 1);
 });
 
 it('crops the chart to the soaring band unless asked for the full profile', () => {

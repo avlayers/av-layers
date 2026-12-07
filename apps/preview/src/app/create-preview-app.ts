@@ -276,6 +276,7 @@ export function createPreviewApp(options: {
         const site = catalog?.at(at);
         return site?.name ? { ...site, favorite: startup.preferences.favoriteSites().some(saved => saved.lat === site.lat && saved.lon === site.lon) } : null;
       },
+      loadSites: () => catalog?.loadWorld() ?? Promise.resolve(),
       siteChanged: () => {
         ops.writeUrl('push');
         const at = live.point?.site(), site = at && catalog?.at(at);

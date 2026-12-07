@@ -44,6 +44,8 @@ interface PointWiringOptions {
   readonly selectModel: (model: ModelId) => void;
   /** The named flying site at exactly this point, which then labels the card, with whether the user saved it. */
   readonly siteAt: (point: Coords) => (Site & { readonly favorite: boolean }) | null;
+  /** Loads the search index, which holds launch elevations the map's site tiles leave out. */
+  readonly loadSites?: () => Promise<void>;
   /** The open point became, or stopped being, a named flying site. */
   readonly siteChanged: () => void;
 }
@@ -91,11 +93,23 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   let ease: { point: Coords; settled: boolean } | null = null;
   let coords: Coords | null = null;
   let site: string | null = null, linked: Coords | null = null;
-  let spot: ReturnType<PointWiringOptions['siteAt']> = null;
-  /** Reads the site at the open point and reports a change of the linked site. */
+  let spot: ReturnType<PointWiringOptions['siteAt']> = null, elevationAsked: Coords | null = null;
+  /**
+   * Reads the site at the open point and reports a change of the linked site. A launch opened from a link or the map
+   * has no elevation until the search index loads; the Windgram then redraws with its launch tick.
+   */
   const syncSite = (): void => {
     spot = coords && options.siteAt(coords);
     site = spot?.name ?? null;
+    const at = coords;
+    if (at && spot && spot.altitude === undefined && options.loadSites && elevationAsked !== at) {
+      elevationAsked = at;
+      void options.loadSites().then(() => {
+        if (coords !== at || options.destroyed()) return;
+        syncSite();
+        if (spot?.altitude !== undefined) feature.syncViewMode?.();
+      });
+    }
     const next = site ? coords : null;
     if (next === linked) return;
     linked = next;
