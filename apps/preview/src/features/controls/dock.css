@@ -155,7 +155,7 @@
     .capsule-legend:not([hidden]) { justify-self: start; }
     /* The Windgram covers the dock's top row here: the switch sits on the day row's top edge, over the frame round the shown days. */
     .day-views { grid-area: days; align-self: start; transform: translateY(-76%); }
-    .day-view::before { inset: -16px -1px -4px; }
+    .day-view::before { inset: -6px -1px -14px; }
     .windgram-bar { justify-self: start; }
     .windgram-bar .av-windgram-key-pop > .av-windgram-key { right: auto; left: 0; }
   }

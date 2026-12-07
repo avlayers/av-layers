@@ -1,6 +1,6 @@
 @layer features {
 /*
- * The route strip: above the dock on a desktop, from its left edge to 820 px or the right column, clear of the
+ * The route strip: above the dock on a desktop, from the dock's left edge to 820 px or the right column, clear of the
  * credits' corner; above the Field row on a phone. Nothing under it moves.
  */
 .route-strip {
@@ -105,8 +105,9 @@
   .route-chips > button { height: 36px; }
   /* The hidden dock keeps its last clearance for when it comes back; the strip's menu ignores it. */
   [data-route] .route-strip { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); --dock-clearance: 0px; }
-  /* Full, the sheet still stops under the right column, so the column's foot stays in view. */
-  [data-route] .route-strip[data-sheet="full"] .route-profile { height: min(390px, calc(100dvh - 230px), calc(100dvh - var(--rail-clearance, 0px) - 140px)); }
+  /* The sheet stops under the right column and the credits below it, so both stay in view. */
+  [data-route] .route-profile { height: min(200px, calc(100dvh - var(--rail-clearance, 0px) - 172px)); }
+  [data-route] .route-strip[data-sheet="full"] .route-profile { height: min(390px, calc(100dvh - 230px), calc(100dvh - var(--rail-clearance, 0px) - 172px)); }
 }
 /* A phone on its side: the planner is a panel down the left, the route keeps the rest of the map. */
 @media (max-height: 560px) and (orientation: landscape) {
@@ -114,7 +115,7 @@
     left: calc(env(safe-area-inset-left, 0px) + 8px); top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto;
     right: auto; width: 380px;
   }
-  [data-route] .route-strip[data-sheet="full"] .route-profile { height: 200px; }
+  [data-route] .route-profile, [data-route] .route-strip[data-sheet="full"] .route-profile { height: 200px; }
   /* ⋯ opens beside the panel, over the map, where the screen has height for it. */
   /* The panel's blur makes it the containing block: the menu sits just right of it, from its top. */
   .route-pop { position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px); max-height: calc(100vh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }

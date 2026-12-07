@@ -37,6 +37,7 @@
   .model-emblem-auto { opacity: 0.98; }
   .model-name { white-space: nowrap; }
   .model-copy {
+    flex: 1;
     display: inline-flex;
     flex-direction: column;
     line-height: 1.1;
@@ -153,7 +154,9 @@
   /* Desktop: the model chip keeps one width, so Auto switching models never moves the Field row beside it. */
   @media (min-width: 761px) {
     .model-selected { width: 200px; }
-    .model-copy { flex: 1; min-width: 0; }
+    .model-copy { min-width: 0; }
     .model-name, .model-run { overflow: hidden; text-overflow: ellipsis; }
   }
+  /* Elsewhere it is wide enough for the run line from the start, so its arrival moves nothing. */
+  @media (max-width: 760px) { .model-selected { min-width: 140px; } }
 }
