@@ -222,13 +222,14 @@ export class SitesChannel implements MapChannel {
 
   /**
    * Classifies the launches in view against the map's wind for the hour on screen, writing each change as feature-state.
-   * A new hour keeps the previous marks until its wind gives a verdict; with the wind layer off, while peeking or below
-   * z6, every launch returns to plain.
+   * A new hour replaces every mark at once; a launch without a verdict for it is plain. With the wind layer off, while
+   * peeking or below z6, every launch is plain.
    */
   readonly refit = (): void => {
     const wind = this.windVisible && !this.peeking && this.map.getZoom() >= DOT_MIN_ZOOM ? this.wind() : null;
     const fresh = !wind || wind.key !== this.fitFor?.key || wind.frame !== this.fitFor.frame, fits = fresh ? new Map<number, LaunchFit>() : this.fits;
     const bounds = this.map.getBounds();
+    if (fresh) this.partial.clear();
     let changed = false;
     for (let id = 0; wind && id < this.placed.length; id++) {
       const site = this.placed[id]!;
@@ -241,7 +242,7 @@ export class SitesChannel implements MapChannel {
       if (ground && !aloft) this.partial.add(id); else this.partial.delete(id);
     }
     if (changed) siteMarksVersion.value++;
-    if (!fresh || wind && !fits.size) return;
+    if (!fresh) return;
     for (const [id, fit] of this.fits) if (fit && !fits.has(id)) this.write(id, FIT_PLAIN);
     const marked = this.fitFor || fits.size;
     this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame, validMs: wind.validMs };
