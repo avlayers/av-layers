@@ -16,8 +16,8 @@ export function publishClearances(app: HTMLElement, signal: AbortSignal): void {
   };
   const publish = () => {
     const frame = app.getBoundingClientRect(), box = dock.getBoundingClientRect();
-    // A hidden dock (the route planner's focus on a phone) clears nothing.
-    write('--dock-clearance', box.height ? Math.max(0, Math.ceil(frame.bottom - box.top)) : 0);
+    // A hidden dock (route focus, downloads) keeps its last value, so the Field row returns where it was.
+    if (box.height) write('--dock-clearance', Math.max(0, Math.ceil(frame.bottom - box.top)));
     if (rail) write('--rail-clearance', Math.max(0, Math.ceil(rail.getBoundingClientRect().bottom - frame.top)));
   };
   const observer = new ResizeObserver(publish);

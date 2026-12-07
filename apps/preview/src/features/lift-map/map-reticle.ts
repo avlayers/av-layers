@@ -117,8 +117,8 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
   const onMove = (event?: { originalEvent?: unknown }) => {
     if (!coarse?.matches || !options.enabled() || (!event?.originalEvent && root.hidden)) return;
     if (timer) { clearTimeout(timer); timer = 0; }
-    root.hidden = false;
-    schedule();
+    // Placed before its first paint, so it never flashes at its last spot (or the map's corner).
+    if (root.hidden) { root.hidden = false; if (frame) cancelAnimationFrame(frame); paint(); } else schedule();
   };
   const linger = () => {
     schedule();

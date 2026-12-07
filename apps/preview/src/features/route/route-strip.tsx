@@ -101,16 +101,22 @@ function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): v
 }
 
 /**
- * The planner's sheet: the head (verdict, distance, times, Undo, ⋯, close) pinned at the bottom, and above it
+ * The planner's sheet: the head (distance, times, verdict, Undo, ⋯, close) pinned at the bottom, and above it
  * the profile at the height the pilot picked. Resizing grows the sheet upward, so no head control moves.
  */
 export function RouteStrip(props: StripProps) {
   const { profile, units, actions, sheet } = props;
   const fresh = profile && profile.points === props.points ? profile : null;
-  // The distance follows the line at once; the profile and times wait for the forecast, the last one kept, faded.
+  // The distance follows the line at once; the profile, times and verdict wait for the forecast, the last ones kept,
+  // faded, and the late verdict comes last, so nothing in the head slides.
   const length = props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null;
-  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), cardHour(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone)] : ['', ''];
-  const badge = fresh && props.verdict ? verdictBadge(props.verdict, units) : null;
+  const last = useRef<{ start: string; end: string; badge: ReturnType<typeof verdictBadge> | null }>({ start: '', end: '', badge: null });
+  if (length === null) last.current = { start: '', end: '', badge: null };
+  else if (fresh) last.current = {
+    start: cardHour(fresh.startMs, props.timeZone), end: cardHour(fresh.startMs + flightMs(fresh.cumulative, length, fresh.speedMps, fresh.legSpeedMps), props.timeZone),
+    badge: props.verdict ? verdictBadge(props.verdict, units) : fresh.pending ? last.current.badge : null
+  };
+  const { start, end, badge } = last.current;
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
   // Recent routes are read and named only while ⋯ is open.
@@ -134,9 +140,9 @@ export function RouteStrip(props: StripProps) {
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
           aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${badge ? `${badge.label}, ` : ''}${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${end}` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
-          {badge ? <span class="route-verdict" data-tone={badge.tone} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
-          {start ? <span class="route-times"><span class="route-start">{`${start} → `}</span>{end}</span> : null}
+          {start ? <span class="route-times" data-stale={fresh ? undefined : ''}><span class="route-start">{`${start} → `}</span>{end}</span> : null}
+          {badge ? <span class="route-verdict" data-stale={props.verdict ? undefined : ''} data-tone={badge.tone} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
         </button>
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>

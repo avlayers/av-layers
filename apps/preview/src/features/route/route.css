@@ -1,10 +1,10 @@
 @layer features {
-/* The route strip: above the dock on a desktop, above the Field row on a phone; nothing under it moves. */
+/* The route strip: above the dock on a desktop, clear of the right column and the credits' corner; above the Field row on a phone. */
 .route-strip {
   position: absolute; z-index: var(--av-z-chrome);
   left: 50%; transform: translateX(-50%);
   bottom: calc(var(--dock-clearance, 160px) + 8px);
-  width: min(820px, calc(100% - 16px));
+  width: min(820px, calc(100% - 2 * var(--rail-inset)));
   padding: 0 8px;
   border: 1px solid var(--av-border); border-radius: 13px;
   background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
@@ -25,6 +25,7 @@
 .route-verdict[data-tone="weak"] { color: var(--av-text-warn); }
 .route-verdict[data-tone="muted"] { color: var(--av-text-muted); }
 .route-verdict[data-tone="good"] { background: var(--swatch-bg); color: var(--av-ink); }
+:is(.route-times, .route-verdict)[data-stale] { opacity: 0.55; }
 .route-distance { flex: none; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .route-times { flex: 0 100 auto; min-width: 0; overflow: hidden; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
 .route-tools { display: flex; align-items: center; gap: 2px; flex: none; }
@@ -103,7 +104,8 @@
   .route-chips > button { height: 36px; }
   /* Route focus: the planner takes the screen; the dock, Field row and top bar come back when it closes. */
   .app[data-route] { --row-clearance: env(safe-area-inset-bottom, 0px); }
-  [data-route] .route-strip { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+  /* The hidden dock keeps its last clearance for when it comes back; the strip's menu ignores it. */
+  [data-route] .route-strip { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); --dock-clearance: 0px; }
 }
 /* A phone on its side: the planner is a panel down the left, the route keeps the rest of the map. */
 @media (max-height: 560px) and (orientation: landscape) {
@@ -119,7 +121,7 @@
   .route-times { flex: none; }
 }
 @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
-  [data-route] :is(.map-controls, .field-row, .topbar, .wind-height) { display: none; }
+  [data-route] :is(.map-controls, .field-row, .topbar) { display: none; }
   .route-tool.route-wide { display: none; }
   /* Finger-sized targets beside the rail's own. */
   .route-tool { min-width: 44px; height: 44px; }

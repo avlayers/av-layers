@@ -102,6 +102,9 @@
    * The download view is for downloading only: the frame takes the map, with search and locate to find the area and the
    * pressed download button to leave. The forecast's chrome comes back when it closes.
    */
-  .app[data-packs] { --row-clearance: env(safe-area-inset-bottom, 0px); }
-  [data-packs] :is(.map-controls, .topbar, .peek-button, .wind-height, .route-button, .shortcut-help) { display: none; }
+  /* On a phone the Field row goes with the dock; elsewhere the credits keep the dock's last clearance and hold still. */
+  @media (max-width: 760px) { .app[data-packs] { --row-clearance: env(safe-area-inset-bottom, 0px); } }
+  [data-packs] :is(.map-controls, .topbar) { display: none; }
+  /* The column keeps their room, so its height (and the credits under it) holds still. */
+  [data-packs] :is(.peek-button, .wind-height, .route-button, .shortcut-help) { visibility: hidden; }
 }

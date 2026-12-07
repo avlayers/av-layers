@@ -21,6 +21,8 @@
     column-gap: 8px;
     row-gap: 0;
     min-width: 0;
+    /* As tall as the Key beside it on a phone, so the row keeps its height before the Key arrives. */
+    min-height: 28px;
     color: var(--av-text);
   }
   .ct-date { flex: none; font-size: 13px; font-weight: 650; white-space: nowrap; }
@@ -46,6 +48,9 @@
     /* Horizontal drags pick days; the browser must not pan or scroll under them. */
     touch-action: none;
     position: relative;
+    --ct-thumb: 36px;
+    /* A card's height before the days arrive, so the dock never grows under the Field row. */
+    min-height: calc(var(--ct-thumb) + 24px);
   }
   /* The days the Windgram shows, in one outline; --frame-start, --frame-span and --day-count place it on the 4 px gap grid. */
   .ct-day-frame {
@@ -89,9 +94,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .compact-timeline .ct-day:not(.has-thumb) .ct-day-label { line-height: 44px; }
+  /* A plain date fills the card's full height, so hiding the previews (or showing them) moves nothing. */
+  .compact-timeline .ct-day:not(.has-thumb) .ct-day-label { line-height: calc(var(--ct-thumb) + 24px); }
   /* Preview image above an opaque date footer; the date never sits on forecast pixels. */
-  .ct-day-thumb { display: none; position: relative; height: 36px; margin: 2px 2px 0; overflow: hidden; border-radius: 6px 6px 3px 3px; background: var(--av-surface-hover); }
+  .ct-day-thumb { display: none; position: relative; height: var(--ct-thumb); margin: 2px 2px 0; overflow: hidden; border-radius: 6px 6px 3px 3px; background: var(--av-surface-hover); }
   .ct-day.has-thumb .ct-day-thumb,
   .ct-days.has-thumbs .ct-day-thumb { display: block; }
   .compact-timeline .ct-days.has-thumbs .ct-day:not(.has-thumb) .ct-day-label { line-height: 22px; }
@@ -101,9 +107,9 @@
   /* Opacity only, so the wait pulse stays on the compositor. */
   .ct-day[aria-busy="true"] .ct-day-canvas { animation: ct-thumb-wait 1.2s ease-in-out infinite alternate; }
   @keyframes ct-thumb-wait { from { opacity: 1; } to { opacity: 0.45; } }
-  @media (min-width: 761px) { .ct-day-thumb { height: 40px; } }
+  @media (min-width: 761px) { .ct-days { --ct-thumb: 40px; } }
   /* Short screens keep the day cards to a strip so the map keeps its height. */
-  @media (max-height: 560px) { .ct-day-thumb { height: 22px; } }
+  @media (max-height: 560px) { .ct-days { --ct-thumb: 22px; } }
   /* Narrow phones: smaller readout type so date, time and UTC stay on one line beside Key and AGL/MSL. */
   @media (max-width: 400px) {
     .ct-date { font-size: 12px; }
