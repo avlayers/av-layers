@@ -190,6 +190,8 @@ function createPointWindgram(
   let disposed = false;
 
   snapTolBtn.addEventListener('click', () => mounted?.snapToTol());
+  // The pinned axis fades over the chart only once something has scrolled under it.
+  chartHost.addEventListener('scroll', () => chartHost.toggleAttribute('data-wg-panned', chartHost.scrollLeft > 0), { passive: true });
 
   const publishVisibleDays = (days: readonly string[] | null) => {
     const key = days ? days.join(',') : '';
@@ -207,9 +209,11 @@ function createPointWindgram(
     return Number.isFinite(px) ? Math.floor(px) : undefined;
   };
   const chartHeight = () => pixels(browser?.getComputedStyle(chartHost).maxHeight);
-  /** The width the chart may take: a fitted host's cap, else its own width. */
-  const chartWidth = (fit: boolean) =>
-    (fit ? pixels(browser?.getComputedStyle(chartHost).maxWidth) : undefined) ?? (chartHost.clientWidth > 0 ? chartHost.clientWidth : 420);
+  /** The width the chart may take: a fitted host's cap (none: any, the host scrolls), else its own width. */
+  const chartWidth = (fit: boolean) => {
+    const cap = fit ? browser?.getComputedStyle(chartHost).maxWidth : undefined;
+    return cap === 'none' ? Infinity : pixels(cap) ?? (chartHost.clientWidth > 0 ? chartHost.clientWidth : 420);
+  };
 
   const currentPointValidTime = (): string | null => {
     if (selectedFrameId === null) return null;
@@ -455,6 +459,7 @@ function createPointWindgram(
         },
         onCanSnapToTol: showSnapToTol,
         onSelectHour: validAt => {
+          scrolledFor = validAt; // the hour under a finger stays put
           const id = data.frameIdByValidTime.get(validAt);
           if (id) onFrame(id);
         },
@@ -469,7 +474,40 @@ function createPointWindgram(
     if (svg) {
       svg.style.width = scale ? `${Math.floor(view.width * scale)}px` : '';
       svg.style.height = scale ? `${Math.floor(view.height * scale)}px` : '';
+      pinAxis(svg, view, hostWidth === Infinity ? scale : 0, selectedValidAt);
     }
+  };
+
+  /**
+   * A chart wider than its host pans sideways: a copy of its altitude axis stays pinned at the left edge, fading out over
+   * half an hour or a label's width so a label cut by its edge can't be misread. An hour newly selected off the chart, or
+   * the drawn hour nearest it, scrolls into view.
+   */
+  let scrolledFor: string | null = null;
+  let scrolledChart = '';
+  const pinAxis = (svg: SVGSVGElement, view: WindgramView, scale: number, selectedValidAt: string | null) => {
+    chartHost.querySelector('.wg-axis-pin')?.remove();
+    const axis = svg.querySelector('[data-wg-axis]');
+    if (!scale || !axis) { scrolledChart = ''; return; }
+    const width = Math.ceil(view.left * scale), height = Math.floor(view.height * scale);
+    const fade = Math.round(Math.max(24, view.hours.length > 1 ? (view.hours[1]!.x - view.hours[0]!.x) / 2 : 0) * scale);
+    const fill = axis.firstElementChild?.getAttribute('fill');
+    svg.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-axis-pin" aria-hidden="true" viewBox="0 0 ${view.left} ${view.height}" preserveAspectRatio="xMinYMin meet" style="width:${width + fade}px;height:${height}px;margin-top:-${height}px;--wg-pin-fade:linear-gradient(90deg,transparent ${width}px,${fill} ${width}px ${width + fade / 2}px,transparent)"></svg>`);
+    const pinned = svg.nextElementSibling!.appendChild(axis.cloneNode(true) as Element);
+    // Square, one unit past the axis, so the fade meets it flush; the host's radius rounds the left corners.
+    pinned.firstElementChild?.setAttribute('width', String(view.left + 1));
+    pinned.firstElementChild?.setAttribute('rx', '0');
+    const chart = `${view.hours[0]?.validAt}/${view.hours.length}`;
+    if (chart === scrolledChart && selectedValidAt === scrolledFor) return;
+    const first = chart !== scrolledChart;
+    scrolledChart = chart;
+    scrolledFor = selectedValidAt;
+    const t = selectedValidAt === null ? 0 : Date.parse(selectedValidAt);
+    const hour = view.hours[findVisibleChartHourIndex(view, selectedValidAt)]
+      ?? (t ? view.hours.reduce((a, h) => Math.abs(Date.parse(h.validAt) - t) < Math.abs(Date.parse(a.validAt) - t) ? h : a) : undefined);
+    if (!hour) { if (first) chartHost.scrollLeft = 0; return; }
+    const x = hour.x * scale;
+    if (first || x < chartHost.scrollLeft + width + fade || x > chartHost.scrollLeft + chartHost.clientWidth - fade) chartHost.scrollLeft = x - (width + chartHost.clientWidth) / 2;
   };
 
   const refresh = (nextInput: PointWindgramInput, nextOptions: PointWindgramOptions) => {
