@@ -136,7 +136,7 @@ export function distanceAt(samples: readonly RouteSample[], ms: number): number 
 }
 
 /** What a profile is read for: the route, start time, cruise speed (m/s) and build. */
-export interface RouteRequest {
+interface RouteRequest {
   readonly points: readonly Turnpoint[];
   readonly startMs: number;
   readonly speedMps: number;

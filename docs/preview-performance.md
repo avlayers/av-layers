@@ -59,7 +59,10 @@ to CSS files in the `features` layer: the lazy group fell to 159,637 B (cap 160,
 and the lazy CSS rose to 11,001 B (cap 11,100). Safe-area insets, forced-colors
 outlines and CSS lowered to the browser floor bring the entry CSS to 10,631 B
 (cap 10,700) and the first-forecast CSS to 13,860 B (cap 13,900); the first-forecast
-group is 741,713 B. `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
+group is 741,713 B. The product audit's net climb, offline and route fixes, the shared pilot ceiling, the card's
+star rating and the native-detail hazard rule bring the first-forecast group to 743,727 B (cap 743,800), its CSS
+to 13,908 B (cap 13,950) and the lazy group to 162,217 B (cap 162,300).
+`AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
 one whole run (wire is gzip as the app fetches it; stored is before the
