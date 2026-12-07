@@ -100,11 +100,11 @@ export function createRailStars(options: RailStarsOptions): { refresh(): void; m
     refresh,
     /** The centre is moving: fade as soon as it leaves the shown cell, and drop a request for the old one. */
     moved() {
-      if (!shown || options.pointHours() !== null) return;
+      if (options.pointHours() !== null) return;
       // A read for the place being left is dropped; the next settle asks again.
       request?.abort();
       if (timer !== null) { clearTimeout(timer); timer = null; }
-      if (applied[1] === true) return;
+      if (!shown || applied[1] === true) return;
       const want = target();
       if (want && want.key !== shown.key) show(shown.stars, true);
     },
