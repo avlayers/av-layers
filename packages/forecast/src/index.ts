@@ -7,3 +7,4 @@ export * from './frame.js';
 export { prepareNativeProfiles } from './native-fields.js';
 export { convergenceWorkingBytes } from './convergence.js';
 export { starRatingModel, starRatingWorkingBytes } from './star-rating.js';
+export { terrainReference } from './terrain-reference.js';

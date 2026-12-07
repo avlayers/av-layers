@@ -306,15 +306,23 @@ score $h_s$ (usable lift above model terrain at 1.2 m/s sink, under the cloud
 limit): $q = (2\min(c, h_s) + \max(c, h_s))/3$, so the weaker of the two leads.
 Cumulus adds up to ¼ star once usable height reaches 1,000 m, and a blue
 top takes up to ¼ away. Thermals over 3.6 m/s hold quality down
-(`strong-thermals`).
+(`strong-thermals`); in flat terrain the hold starts at 4.2 m/s.
+
+Relief and the ridge reference come from the fine terrain: the 90th and 10th
+elevation percentiles within max(10 km, ¾ grid spacing) of the cell. Relief is
+their difference; the ridge is the 90th, never below model terrain. Where less
+than a quarter of that disc has terrain, the 3×3 model-terrain range and
+maximum stand in. Relief weighs mountain rules in from 200 to 400 m.
 
 Caps can only lower quality, and the lowest names the reason:
 
-- Wind: the strongest of the boundary-layer mean, the wind at cloud base or
-  thermal top, the strongest within 500 m of the ground, the strongest model
-  level from there up to cloud base or thermal top, and the wind 1,000 m
-  above model terrain, blended in as relief over 3×3 cells rises from 200 to
-  400 m.
+- Wind, in three bands. Low: the strongest within 500 m of the ground. Near
+  the terrain: the strongest from there to 500 m above the ridge, whatever
+  the thermal top, with the wind 1,000 m above model terrain weighed in by
+  relief. Clear: the strongest from there up to the usable top. Each band
+  eases from the launch curve toward a gentler one as $w^*$ rises from 1.5 to
+  3 m/s, fully in flat terrain and not at all near mountain ridges; wind clear
+  of mountain ridges eases halfway.
 - Gusts: the 10 m gust, less the source window's excess on interval-maximum
   sources and less up to 8 km/h of convective gust.
 - Storms: CAPE scaled by cumulus depth; mixed-layer CAPE counts 1.5 times.
@@ -328,8 +336,9 @@ Caps can only lower quality, and the lowest names the reason:
 
 A hazard makes the hour `hazard` with no stars: rain from 1 mm/h,
 storms (deep cumulus, CAPE and rain), showers, gusts from 44 km/h, wind
-within 500 m of the ground from 45 km/h, or wind through the climb from
-45 km/h (36 km/h at full relief). Each storm or showers cell makes every
+within 500 m of the ground from 45 km/h (36 km/h at full relief), wind near
+the terrain from 45 km/h (36 km/h at full relief), or wind clear of the
+terrain up to the thermal or cloud top from 45 km/h (40 km/h at full relief). Each storm or showers cell makes every
 cell within 15 km a `storm-nearby` hazard and caps cells within 30 km and
 the adjacent ones at 1 star.
 

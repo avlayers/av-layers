@@ -67,7 +67,12 @@ export const STAR_RATING_ANCHORS = /* @__PURE__ */ Object.freeze({
   climb: [[0.8, 0], [1.2, 1], [1.6, 2], [2, 3], [2.6, 4], [3.4, 5]],
   height: [[200, 0], [500, 1], [800, 2], [1200, 3], [1700, 4], [2400, 5]],
   strongThermal: [[3.6, 5], [4.2, 4], [5, 3]],
+  /** Strong thermals in flat country, blended in as relief falls. */
+  strongThermalFlat: [[4.2, 5], [5, 4], [6, 3]],
   wind: [[15, 5], [20, 4], [25, 2.5], [30, 1], [36, 0.5]],
+  /** Lenient curves for strong days away from terrain: 0–500 m above ground, and the climb. */
+  lowWindLenient: [[18, 5], [25, 4], [32, 2.5], [38, 1]],
+  climbWindLenient: [[22, 5], [30, 4], [36, 2.5], [42, 1]],
   gust: [[24, 5], [30, 3], [36, 1.5]],
   gustSupport: [[0, 0], [1, 3], [3, 6]],
   stormCape: [[200, 5], [400, 3], [800, 1.5], [1200, 1]],
@@ -90,6 +95,19 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   mountainReliefRampM: 200,
   galeKmh: 45,
   mountainGaleReductionKmh: 9,
+  /** Hazard for wind in the climb more than `ridgeClearanceM` above the terrain reference: 45 flat, 40 at full relief. */
+  clearGaleKmh: 45,
+  mountainClearGaleReductionKmh: 5,
+  ridgeClearanceM: 500,
+  /** Wind leniency grows with w* from none at the start to full over the ramp. */
+  windLeniencyStartMps: 1.5,
+  windLeniencyRampMps: 1.5,
+  /** Terrain reference: elevation percentiles over a disc of at least this radius (or `terrainReferenceSpacings` grid spacings). */
+  terrainReferenceRadiusM: 10000,
+  terrainReferenceSpacings: 0.75,
+  terrainReferenceHighPercentile: 0.9,
+  terrainReferenceLowPercentile: 0.1,
+  terrainReferenceMinimumShare: 0.25,
   lowWindHazardKmh: 45,
   gustHazardKmh: 44,
   convectiveGustKmhPerMps: 4.3,

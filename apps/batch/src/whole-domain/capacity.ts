@@ -137,6 +137,7 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
   const auxiliarySurface = input.auxiliarySurfaceFields ?? 0, auxiliaryLevels = input.auxiliaryLevelFields ?? 0;
   if (![auxiliarySurface, auxiliaryLevels].every(value => Number.isSafeInteger(value) && value >= 0 && value <= 32)) throw new RangeError('Invalid auxiliary field capacity');
   const nativeFrame = normalizedFrameBytes(nativeActive, input.product.capabilities.verticalCoordinate, { maxLevels, auxiliarySurfaceFields: auxiliarySurface, auxiliaryLevelFields: auxiliaryLevels });
+  const stars = input.product.layers.some(isStarRatingLayer);
   const workingSet = {
     nativeFrame,
     prefetchFrame: nativeFrame,
@@ -145,13 +146,15 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
     profiles: profiled ? nativeCells * 4 + profileRecordBytes(maxLevels) : 0,
     // The star rating shares the convergence pass's cached grid neighbourhood.
     convergence: input.product.layers.some(layer => isConvergenceLayer(layer) || isStarRatingLayer(layer)) ? convergenceWorkingBytes(nativeCells, nativeActive) : 0,
-    starRating: input.product.layers.some(isStarRatingLayer) ? starRatingWorkingBytes(nativeActive) : 0,
+    starRating: stars ? starRatingWorkingBytes(nativeActive) : 0,
     diagnostics: mapFrames ? nativeCells * 9 : 0,
     retainedGeometry: nativeActive * retainedGeometryFields * CELL_BYTES,
     sourceMapping: nativeActive * sourceMappingBytesPerCell,
     rawCompanions: nativeActive * 6 * 9,
-    terrain: mapFrames ? terrainBytes : 0,
-    terrainValidation: mapFrames ? Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) : 0,
+    // Map frames keep the terrain; star-only shards hold it while building the star terrain reference.
+    terrain: mapFrames || stars ? terrainBytes : 0,
+    terrainValidation: mapFrames || stars ? Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) : 0,
+    terrainReference: stars ? nativeCells * 8 : 0,
     columns: columns.byteLength + (mapFrames ? columns.workspaceBufferBytes + columns.workspaceObjectBudgetBytes + columns.outputBufferBytes : 0),
     coverage: fineMaskBytes + nativeMaskBytes + input.nativeBlocks.length * 72 + 4 + 2 * Math.ceil(nativeCells / 8),
     indices: nativeActive * 4 + nativeCells * 4,

@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { assertWholeDomainDonorsActive, coverageAtZoom, layerSurface, matchesFrameIntervals, renderedLayers, mapFrameCount, sourceIntervalHours, type ProvenanceFrameReference, type LayerId, type ManifestV5 } from '@av/contracts';
-import { deriveFrame, prepareNativeProfiles, starRatingModel, writeProfileRecord, resolveProductFrameHours, validateNormalizedFrame, type GridField, type PackedGridField, type ShardedSamplePackLayout } from '@av/forecast';
+import { assertWholeDomainDonorsActive, coverageAtZoom, isStarRatingLayer, layerSurface, matchesFrameIntervals, renderedLayers, mapFrameCount, sourceIntervalHours, type ProvenanceFrameReference, type LayerId, type ManifestV5 } from '@av/contracts';
+import { deriveFrame, prepareNativeProfiles, starRatingModel, terrainReference, writeProfileRecord, resolveProductFrameHours, validateNormalizedFrame, type GridField, type PackedGridField, type ShardedSamplePackLayout } from '@av/forecast';
 import { createNormalizedFrameTarget, type ForecastProvider } from '../provider.js';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { BUILD_BUDGETS } from '../capacity.js';
@@ -95,8 +95,12 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const admission = planWholeDomainCapacity(capacityInput);
     if (admission.capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${admission.capacity.violations.join('; ')}`);
     phase = 'load-terrain';
-    const terrainData = capacityInput.mapFrames ? await loadSparsePreparedTerrain({ ref: prepared.terrain, out: root, grid: prepared.plan.fine,
-      coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes, signal }) : undefined;
+    const stars = product.layers.some(isStarRatingLayer);
+    const loadTerrain = () => loadSparsePreparedTerrain({ ref: prepared.terrain, out: root, grid: prepared.plan.fine,
+      coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes, signal });
+    const terrainData = capacityInput.mapFrames ? await loadTerrain() : undefined;
+    // Shards without map frames still rate stars: they load the terrain only for this reference.
+    const reference = stars ? (({ elevationM, valid }) => terrainReference(prepared.plan, prepared.fine.mask.coverage, elevationM, valid, prepared.acquisitionActive))(terrainData ?? await loadTerrain()) : undefined;
     phase = 'open-provider';
     acquisition = await provider.open({ cycle: options.cycle, activeIndices: prepared.acquisitionActive, cacheDir, signal,
       ...(options.sourceStore ? { store: options.sourceStore } : {}), ...(options.sourcePin ? { sourcePin: options.sourcePin } : {}) });
@@ -175,7 +179,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       const inMap = ordinal < mapFrames;
       const frameLayers = inMap ? product.layers : prepared.nativeSurfaceLayers;
       const scalarRejections: Partial<Record<LayerId, number>> = {};
-      const nativeFields = deriveFrame(frame, workingMask, { ...deriveOptions, layers: frameLayers, starModel: starRatingModel(product, hour), diagnostics: inMap ? diagnostics : undefined, nativeCoverage: prepared.native.mask.coverage, scalarRejections });
+      const nativeFields = deriveFrame(frame, workingMask, { ...deriveOptions, layers: frameLayers, starModel: starRatingModel(product, hour), terrainReference: reference, diagnostics: inMap ? diagnostics : undefined, nativeCoverage: prepared.native.mask.coverage, scalarRejections });
       if (inMap && !nativeFields['usable-lift-msl']) throw new Error('Whole-domain terrain derivation requires native MSL flags');
       const deriveNativeWallMs = Date.now() - tDerive, tFine = Date.now();
       const nativeClearance = inMap ? { validTime: descriptor.validTime, grid: mask.grid, diagnostics: diagnostics!, flags: nativeFields['usable-lift-msl']!.flags } : undefined;

@@ -26,30 +26,46 @@ export function starRatingModel(product: Pick<ProductDefinition, 'modelId' | 'gr
 
 const READY = 1;
 /** Bytes `starRatingPass` keeps per acquired cell. */
-export const starRatingWorkingBytes = (active: number): number => active * (4 * 4 + 6);
+export const starRatingWorkingBytes = (active: number): number => active * (5 * 4 + 6);
+
+/**
+ * Per native cell (dense, NaN where unknown): high (`ridgeM`) and low (`floorM`) terrain percentiles over a disc, from
+ * the fine terrain. `terrainReference` builds it; without it the pass falls back to the 3×3 model-terrain range.
+ */
+export interface TerrainReference { readonly ridgeM: Float32Array; readonly floorM: Float32Array }
+/** One cell's terrain for the star rating: the ridge reference (m MSL, never below model terrain) and relief (m). */
+export interface StarTerrain { ridgeM: number; reliefM: number }
 
 /** Collects each rated column, then `finish` writes every cell through `write`. */
-export function starRatingPass(frame: NormalizedFrame, model: StarModel) {
+export function starRatingPass(frame: NormalizedFrame, model: StarModel, reference?: TerrainReference) {
   const { grid, activeIndices } = frame, { width, height, wrapLongitude } = grid, n = activeIndices.length;
   const { ordinal, mx, my } = neighbourhood(grid, activeIndices);
-  const stars = new Float32Array(n), relief = new Float32Array(n), rain = new Float32Array(n).fill(NaN);
+  const stars = new Float32Array(n), relief = new Float32Array(n), ridge = new Float32Array(n), rain = new Float32Array(n).fill(NaN);
   const bits = new Uint8Array(n), factor = new Uint8Array(n), windHazard = new Int8Array(n), state = new Uint8Array(n);
   const at = (x: number, y: number): number => {
     if (wrapLongitude) x = ((x % width) + width) % width;
     return x < 0 || x >= width || y < 0 || y >= height ? -1 : ordinal[y * width + x]!;
   };
-  // Relief: the terrain range over the 3×3 around each cell.
+  // Terrain reference: fine-terrain percentiles where known, else the 3×3 model-terrain range and maximum.
   for (let i = 0; i < n; i++) {
     const index = activeIndices[i]!, x = index % width, y = Math.floor(index / width);
-    let low = Infinity, high = -Infinity;
+    const own = frame.missing.terrain[i] ? NaN : frame.terrainM[i]!;
+    const high = reference?.ridgeM[index], low = reference?.floorM[index];
+    if (high !== undefined && low !== undefined && Number.isFinite(high) && Number.isFinite(low)) {
+      ridge[i] = Number.isFinite(own) ? Math.max(high, own) : high;
+      relief[i] = Math.max(0, high - low);
+      continue;
+    }
+    let lo = Infinity, hi = -Infinity;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const j = at(x + dx, y + dy);
       if (j < 0 || frame.missing.terrain[j]) continue;
       const z = frame.terrainM[j]!;
-      if (z < low) low = z;
-      if (z > high) high = z;
+      if (z < lo) lo = z;
+      if (z > hi) hi = z;
     }
-    relief[i] = high > low ? high - low : 0;
+    relief[i] = hi > lo ? hi - lo : 0;
+    ridge[i] = hi > -Infinity ? hi : own;
   }
   const column: StarColumn = { bits: 0, stars: 0, factor: 0, windHazard: -1 };
   const load = (i: number): StarColumn => {
@@ -111,5 +127,6 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel) {
     }
   }
 
-  return { relief: (i: number): number => relief[i]!, record, finish };
+  const terrain: StarTerrain = { ridgeM: NaN, reliefM: 0 };
+  return { terrain: (i: number): StarTerrain => { terrain.ridgeM = ridge[i]!; terrain.reliefM = relief[i]!; return terrain; }, record, finish };
 }
