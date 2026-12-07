@@ -250,7 +250,8 @@ none, so deploy it first and publish forecasts after. A failed check runs once
 more after 30 s; when it fails again, the job rolls the Worker back to the
 version live before the deploy (`wrangler rollback`) and fails. The first
 deploy of an environment rolls nothing back. In production, a Worker that
-exists must answer its catalog before it is replaced.
+exists must have one version taking all traffic and answer its catalog before
+it is replaced; otherwise the deploy stops before it starts.
 Hourly health checks only models enrolled for that environment, so a
 new model can stay registered before its first publication. Every available
 model is verified through its latest build, retained list, point, provenance and
