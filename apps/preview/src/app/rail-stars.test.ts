@@ -9,7 +9,7 @@ const payload = { frames: [{ id: 'h1', layers: { 'star-rating': { status: 'valid
 
 function setup(start: { build?: PinnedBuild | null; hours?: readonly PointHour[] | null } = {}) {
   const state = { build: start.build === undefined ? build() : start.build, centre: { lat: 46.512, lon: 7.988 } as GeoPoint | null, hours: start.hours ?? null };
-  const fieldSeries = vi.fn(async () => payload), apply = vi.fn<(paint: StarPaint | null) => void>(), controller = new AbortController();
+  const fieldSeries = vi.fn(async (_build: PinnedBuild, _request: object) => payload), apply = vi.fn<(paint: StarPaint | null) => void>(), controller = new AbortController();
   const stars = createRailStars({
     api: { fieldSeries } as never, build: () => state.build, centre: () => state.centre, pointHours: () => state.hours,
     // A new array each call, as bandSwatches makes.
