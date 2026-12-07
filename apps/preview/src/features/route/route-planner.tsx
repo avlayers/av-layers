@@ -203,9 +203,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const p = profile.value, units = unitSystem.value;
     if (!p || p.points !== points.value) { editor.setReading([]); return; }
     const length = p.cumulative.at(-1) ?? 0, ground = clearedGround(p, p.samples.map(sample => sample.atM));
-    // The line in the Windgram's climb colours; no lift a grey dash, a hazard red dashes over the climb.
+    // The line in the Windgram's climb colours; no lift a grey dash, a hazard red dashes over the climb. Climb needs no
+    // ground: a covered stretch keeps its colour where the ground is unknown.
     const met = p.values.map((value, i) => condition(value, ground[i]!));
-    const climb = conditionRuns(p.samples, met.map((kind, i) => kind === 'none' ? 'none' : kind === 'nolift' ? CONDITION_COLOUR.nolift : updraftClimbBand(p.values[i]?.wStarMps ?? null)?.color ?? CLIMB_BANDS[0].color), length);
+    const climb = conditionRuns(p.samples, met.map((kind, i) => kind === 'none' && !p.values[i]?.covered ? 'none' : kind === 'nolift' ? CONDITION_COLOUR.nolift
+      : updraftClimbBand(p.values[i]?.wStarMps ?? null)?.color ?? CLIMB_BANDS[0].color), length);
     const hazard = conditionRuns(p.samples, met.map(kind => kind === 'hazard' ? 'hazard' : 'none'), length);
     const line = (start: number, end: number) => ({ type: 'LineString' as const, coordinates: pathBetween(p.points, p.cumulative, start, end) });
     const features: GeoJSON.Feature[] = [
@@ -294,8 +296,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       const stillValues = await forecast.read(build, still, signal, 'foreground', part);
       const legSpeedMps = legSpeeds(p, still, stillValues, speedMps), stillLegs = legWinds(p, still, stillValues);
       const samples = planSamples(p, { ...plan, legSpeedMps }), values = await forecast.read(build, samples, signal);
-      // A leg with no progress has no reads past its start: its wind is the still-air read's.
-      const legs: LegWind[] = legWinds(p, samples, values).map((leg, i) => legSpeedMps[i] === null ? stillLegs[i]! : leg);
+      // From a leg with no progress on, nothing is read past its start: those legs' winds are the still-air read's.
+      const stall = legSpeedMps.indexOf(null);
+      const legs: LegWind[] = legWinds(p, samples, values).map((leg, i) => stall >= 0 && i >= stall ? stillLegs[i]! : leg);
       return { legSpeedMps, legs, samples, values };
     };
     let ground: Float32Array | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
