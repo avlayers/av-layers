@@ -7,13 +7,15 @@ import type { AltitudeReference } from '../../layers/registry';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
 import { LAUNCH_GREEN, sectorLevel } from '../sites/launch-fit';
+import { formatWind } from '../sites/site-search';
 
 interface PointCardProps {
   readonly open: boolean;
   /** Launch name, or empty for a point that is no launch. */
   readonly place: string;
-  /** The launch's wind sectors (`Site.wind`). */
+  /** The launch's wind sectors (`Site.wind`), and whether they come from terrain (`Site.windEstimated`). */
   readonly sectors?: number;
+  readonly sectorsEstimated?: boolean;
   readonly elevationM: number | null;
   readonly hour: string;
   readonly values: PointCardValues | null;
@@ -68,16 +70,23 @@ function sectorPath(index: number): string {
   return `M${at(from)} A${radius} ${radius} 0 0 1 ${at(to)}`;
 }
 
+/** The rose in words: the ground wind and gust, then the launch's sectors and where they come from. */
+export function roseLabel(values: PointCardValues | null, units: UnitSystem, sectors?: number, sectorsEstimated = false): string {
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
+  const point = from === null ? null : compassPoint(from);
+  const wind = mps === null ? 'Ground wind unavailable'
+    : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${speed(gust, units)}`}`;
+  return sectors ? `${wind}. ${formatWind(sectors, sectorsEstimated)}` : wind;
+}
+
 /**
  * The ground-wind dial: the face takes the wind's barb colour and the ring the gust's, so a gusty hour reads as a
  * hotter ring round a calmer face; the speed, its unit and the gust sit in the middle, the wedge sits on the rim the
  * wind comes from and a tick marks north. The launch's sectors ring the outside.
  */
-function WindRose({ values, units, sectors, hazard }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; hazard: boolean }) {
+function WindRose({ values, units, sectors, sectorsEstimated, hazard }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
-  const point = from === null ? null : compassPoint(from);
-  const label = mps === null ? 'Ground wind unavailable'
-    : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${speed(gust, units)}`}`;
+  const label = roseLabel(values, units, sectors, sectorsEstimated);
   // The ring takes the gust's colour only where the gust stands out from the ground wind.
   const face = windSwatch(mps), ring = gustStandsOut(mps && mps * KNOTS_PER_MPS, gust && gust * KNOTS_PER_MPS) ? windSwatch(gust) : face;
   return (
@@ -93,9 +102,9 @@ function WindRose({ values, units, sectors, hazard }: { values: PointCardValues 
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
       <path class="rose-north" d="M32 8.5v4" stroke-width="1.6" />
       {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 15L28.2 8.8H35.8Z" stroke-width="0.8" />}
-      <text x="32" y={gust === null ? 34 : 31.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
-      {mps === null ? null : <text x="32" y={gust === null ? 42 : 38.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
-      {gust === null ? null : <text x="32" y="47" class="rose-num" font-size="9">G{speed(gust, units)}</text>}
+      <text x="32" y={gust === null ? 34 : 30.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
+      {mps === null ? null : <text x="32" y={gust === null ? 42 : 37.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
+      {gust === null ? null : <text x="32" y="48" class="rose-num" font-size="11">G{speed(gust, units)}</text>}
     </svg>
   );
 }
@@ -134,7 +143,7 @@ function Card(props: PointCardProps) {
         </span>
       </header>
       <div class="point-summary-body">
-        <WindRose values={values} units={units} sectors={props.sectors} hazard={hazard !== null} />
+        <WindRose values={values} units={units} sectors={props.sectors} sectorsEstimated={props.sectorsEstimated} hazard={hazard !== null} />
         {props.failed ? (
           <p class="point-summary-failed" role="status">Forecast unavailable</p>
         ) : (
@@ -172,6 +181,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       open={point.open && !point.expanded}
       place={point.site ? point.location : ''}
       sectors={point.site?.wind}
+      sectorsEstimated={point.site?.windEstimated}
       elevationM={point.elevationM ?? null}
       hour={point.validMs == null ? '' : cardHour(point.validMs, forecast.timeZone)}
       values={point.card ?? null}
