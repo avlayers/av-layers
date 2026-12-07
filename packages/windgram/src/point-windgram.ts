@@ -174,10 +174,10 @@ function createPointWindgram(
   let compare = options.compare;
   // The Models view stands in for the chart over the same days the 3-Day view would show.
   let comparing = compare?.isOpen() ?? false;
-  let chartHeightPx = 0, chartWidthPx = 0;
+  let chartHeightPx = 0;
   let lastPublishedDaysKey = '';
   let keySignature = '';
-  let activeWidth = 0;
+  let activeWidth = 0, activeFit = false;
   let activeHeight: number | undefined;
   let singleDayCache: { key: string; frames: readonly (PointFrame | undefined)[]; daylight: WindgramView; full: () => WindgramView } | null = null;
   let stitchedCache: { key: string; frames: readonly (PointFrame | undefined)[]; view: WindgramView } | null = null;
@@ -360,9 +360,12 @@ function createPointWindgram(
     const showChart = dayHours !== undefined && (data.hasSounding || (!loading && data.hasValues));
     const showCompare = showChart && comparing && compare !== undefined;
     // Keep the chart's height so the card does not jump between views.
-    if (!chartHost.hidden && chartHost.offsetHeight > 0) { chartHeightPx = chartHost.offsetHeight; chartWidthPx = chartHost.offsetWidth; }
+    if (!chartHost.hidden && !activeFit && chartHost.offsetHeight > 0) chartHeightPx = chartHost.offsetHeight;
+    // A fitted chart keeps drawing under the Models view (windgram-panel.css), so its shape still sizes the card.
+    const fit = activeFit = chartHost.closest('[data-wg-fit]') !== null;
     bar.hidden = !showChart;
-    chartHost.hidden = !showChart || showCompare;
+    chartHost.hidden = !showChart || (showCompare && !fit);
+    chartHost.inert = showCompare;
     compareHost.hidden = !showCompare;
     liftSummary.hidden = liftLayers.length === 0 || showChart;
     if (!showChart || targetDayKey === undefined) {
@@ -381,11 +384,7 @@ function createPointWindgram(
     compareBtn.ariaPressed = String(showCompare);
     const showComparison = (days: readonly string[]) => {
       time.hidden = profileStatus.hidden = true;
-      if (compareHost.style) {
-        compareHost.style.minHeight = chartHeightPx > 0 ? `${chartHeightPx}px` : '';
-        // A fitted chart sizes its card, so the table takes the chart's width.
-        compareHost.style.width = chartWidthPx > 0 && chartHost.closest('[data-wg-fit]') ? `${chartWidthPx}px` : '';
-      }
+      if (compareHost.style) compareHost.style.minHeight = chartHeightPx > 0 && !fit ? `${chartHeightPx}px` : '';
       compare!.show(compareHost, days, timeZone);
     };
 
@@ -394,7 +393,7 @@ function createPointWindgram(
     activeWidth = hostWidth;
     activeHeight = heightPx;
     // A host under `[data-wg-fit]` keeps the chart's natural shape: no wider than that shape at its height allows.
-    const widthPx = heightPx !== undefined && chartHost.closest('[data-wg-fit]') ? Math.min(hostWidth, naturalWidthForHeight(heightPx)) : hostWidth;
+    const widthPx = heightPx !== undefined && fit ? Math.min(hostWidth, naturalWidthForHeight(heightPx)) : hostWidth;
 
     let view: WindgramView;
     if (effectiveMode === '3d') {
@@ -407,11 +406,11 @@ function createPointWindgram(
         windowAnchorKey = win.windowDays[0] ?? null;
       }
       publishVisibleDays(win.windowDays);
-      if (showCompare) { showComparison(win.windowDays); return; }
+      if (showCompare) { showComparison(win.windowDays); if (!fit) return; }
       view = stitchedDayViews(win.windowDays, targetDayKey, data.bestDayKey, widthPx, heightPx);
     } else {
       publishVisibleDays([targetDayKey]);
-      if (showCompare) { showComparison([targetDayKey]); return; }
+      if (showCompare) { showComparison([targetDayKey]); if (!fit) return; }
 
       const views = dayViews(targetDayKey, dayHours, widthPx, heightPx);
       const daylightView = views.daylight;
@@ -421,7 +420,7 @@ function createPointWindgram(
     }
 
     const selectedInVisibleChart = findVisibleChartHourIndex(view, selectedValidAt) >= 0;
-    time.hidden = !pointFrame || (pointFrame.id === mapFrameId && selectedInVisibleChart);
+    time.hidden = showCompare || !pointFrame || (pointFrame.id === mapFrameId && selectedInVisibleChart);
 
     let offChartReadout: string | null = null;
     if (!selectedInVisibleChart && selectedValidAt !== null && dayHours) {
@@ -480,12 +479,15 @@ function createPointWindgram(
   update(selectedFrameId, units, mapFrameId, loading);
 
   const resize = () => {
-    if (disposed || container.children[0] !== section || chartHost.hidden || chartHost.clientWidth <= 0) return;
-    if (chartHost.clientWidth !== activeWidth || chartHeight() !== activeHeight) update(selectedFrameId, units, mapFrameId, loading);
+    if (disposed || container.children[0] !== section) return;
+    // Entering or leaving fit swaps how the Models view lays out, even while it hides the chart.
+    const refit = (chartHost.closest('[data-wg-fit]') !== null) !== activeFit;
+    if (refit || (!chartHost.hidden && chartHost.clientWidth > 0 && (chartHost.clientWidth !== activeWidth || chartHeight() !== activeHeight))) update(selectedFrameId, units, mapFrameId, loading);
   };
   browser?.addEventListener('resize', resize);
   const observer = browser?.ResizeObserver ? new browser.ResizeObserver(resize) : null;
   observer?.observe(chartHost);
+  observer?.observe(compareHost);
 
   const state: PointWindgramState = {
     section,
