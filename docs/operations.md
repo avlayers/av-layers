@@ -276,8 +276,9 @@ when cutting over an environment with older builds, then rerun deployment if
 the serving probe stopped it. Existing v5 pins remain readable through expiry.
 
 Clients fetch the selected model's latest manifest from the API on load or model
-switch; reload the page to pick up a newly published build (subject to the API's
-15-second [pointer cache](serving-budgets.md)).
+switch. An open session asks the catalog every 5 minutes and offers a later run
+([forecast-session.ts](../apps/preview/src/features/forecast/forecast-session.ts)),
+subject to the API's 15-second [pointer cache](serving-budgets.md).
 
 ## Roll back or clean up
 
@@ -288,7 +289,8 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   -f action=rollback -f build-id=RETAINED_BUILD_ID
 ```
 
-Pointer rollback leaves retained builds readable by ID.
+The target needs a map hour still ahead. Pointer rollback leaves retained
+builds readable by ID.
 
 Delete unreferenced build prefixes whose newest object is at least two days old:
 
