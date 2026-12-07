@@ -16,8 +16,8 @@ it('says the ground wind and the launch sectors, and when the sectors come from 
 const stars = (over: Partial<PointCardStars>): PointCardStars => ({ status: 'valid', stars: 3.5, factor: 'climb', flags: 0, text: '3.5★ (limited by climb)', ...over });
 const verdict = (over: Partial<PointCardStars>) => renderToString(<Verdict stars={stars(over)} />);
 
-it('shows the rating as the legend writes it, with no words for what limits it', () => {
-  expect(verdict({})).toBe('<span class="point-stars">3½★</span>');
+it('shows the rating as the legend writes it, what limits it only in its title and label', () => {
+  expect(verdict({})).toBe('<span class="point-stars" role="img" aria-label="3.5★ (limited by climb)" title="3.5★ (limited by climb)">3½★</span>');
   expect(verdict({ stars: 0.5, factor: 'height' })).toContain('½★');
   expect(verdict({ stars: 0, factor: 'no-thermals' })).toBe('');
   expect(verdict({ status: 'unavailable', stars: null })).toBe('');

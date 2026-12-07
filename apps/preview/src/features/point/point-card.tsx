@@ -64,7 +64,8 @@ export function Verdict({ stars }: { stars: PointCardStars | null | undefined })
   const hazard = stars.status === 'hazard', items = hazardItems(stars.factor, stars.flags, hazard), words = items.map(item => item.word).join(' · ');
   return (
     <>
-      {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars">{starFigure(stars.stars)}★</span> : null}
+      {/* What limits the stars, in words, only in the title and the label. */}
+      {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null}
       {items.length ? (
         <span class="point-hazard" data-hazard={hazard ? '' : undefined} role="img" aria-label={words} title={words}>
           {items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />)}
