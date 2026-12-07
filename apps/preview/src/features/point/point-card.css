@@ -93,9 +93,9 @@
   .point-head-tools > :first-child::before { left: -7px; }
   .point-head-tools > :last-child::before { right: -7px; }
   .point-card-close, .point-card-full { position: absolute; z-index: 5; top: -10px; right: -10px; box-shadow: var(--av-shadow-raised); }
-  /* Full screen pays off only where the Windgram has room to grow at its own shape: desktop and tablet, not a phone either way up. */
+  /* A short landscape phone has no height to grow the Windgram into at its own shape. */
   .point-card-full { display: none; right: 28px; }
-  @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) {
+  @media not ((max-height: 560px) and (orientation: landscape)) {
     .point-card-full { display: grid; }
     .point-card .point-settings.point-info-tip { right: 66px; }
     /* Full screen: everything above the dock, whose days and key still drive the Windgram. Its ✕ row stays on screen. */
@@ -103,17 +103,21 @@
       --full-top: max(18px, env(safe-area-inset-top));
       --full-height: calc(100dvh - var(--full-top) - var(--dock-clearance, 0px) - 10px);
       --av-wg-chart-max-height: max(140px, var(--full-height) - 54px);
-      --av-wg-chart-max-width: calc(100vw - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)) - 14px);
       top: var(--full-top);
       padding-top: 24px;
-      right: max(12px, env(safe-area-inset-right));
-      /* Centred and as wide as the chart at its own shape. */
-      width: fit-content;
-      margin-inline: auto;
       max-height: var(--full-height);
     }
-    /* The top bar and right column step aside while it fills the screen; M and / still open theirs. */
+    /* The top bar, right column and Field row step aside while it fills the screen; M and / still open theirs. */
     .app:has(.point-card[data-wg-fit]:not([hidden])) :is(.topbar, .right-rail):not(:has([open], .site-search-panel)) { visibility: hidden; }
+  }
+  @media (min-width: 761px) and (not ((max-height: 560px) and (orientation: landscape))) {
+    /* Centred and as wide as the chart at its own shape. */
+    .point-card[data-wg-fit] {
+      --av-wg-chart-max-width: calc(100vw - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)) - 14px);
+      right: max(12px, env(safe-area-inset-right));
+      width: fit-content;
+      margin-inline: auto;
+    }
   }
   .point-close:hover, .point-action:hover { background: var(--av-surface-track); }
   .point-summary-body { display: flex; flex: 1; gap: 10px; align-items: center; min-height: 0; }
@@ -265,6 +269,17 @@
 
   .point-body :focus-visible,
   .point-body:focus-visible { outline-offset: var(--av-focus-inset); }
+  @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
+    .point-card-full { right: 34px; }
+    .point-card .point-settings.point-info-tip { right: 72px; }
+    /* A phone is narrower than the chart's shape at full height: the chart keeps it and pans sideways. */
+    .point-card[data-wg-fit] {
+      --av-wg-chart-max-width: none;
+      --av-wg-touch-action: pan-x;
+      right: max(8px, env(safe-area-inset-right));
+      bottom: auto;
+    }
+  }
   @media (max-width: 760px) {
     .point-summary {
       left: max(8px, env(safe-area-inset-left));

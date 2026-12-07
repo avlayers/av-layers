@@ -23,7 +23,10 @@
   }
 
   /* Fit (`[data-wg-fit]` on an ancestor): point-windgram.ts sizes the chart into the max-width and max-height box at its natural shape. */
-  [data-wg-fit] .av-windgram-host { max-width: var(--av-wg-chart-max-width, none); overflow: hidden; }
+  [data-wg-fit] .av-windgram-host { max-width: var(--av-wg-chart-max-width, none); overflow: auto hidden; }
+  [data-wg-fit] .av-windgram-host > .windgram { touch-action: var(--av-wg-touch-action, none); }
+  .av-windgram-host > .wg-axis-pin { position: sticky; left: 0; display: block; }
+  .av-windgram-host:has(> .wg-axis-pin) .wg-footer { display: none; }
   [data-wg-fit] .av-windgram-compare { position: absolute; inset: 0; z-index: 1; background: var(--av-wg-surface, Canvas); }
 
   .av-windgram-compare {

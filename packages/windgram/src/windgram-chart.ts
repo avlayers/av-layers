@@ -86,8 +86,10 @@ export function renderWindgramSvg(
       `<pattern id="${id}-cloud-sct" width="16" height="8" patternUnits="userSpaceOnUse"><rect x="1" y="1.4" width="6.2" height="2" rx="1" fill="#e2e8f0" fill-opacity=".38"/><rect x="9.2" y="5.1" width="5.4" height="2" rx="1" fill="#e2e8f0" fill-opacity=".32"/></pattern>` +
       `<pattern id="${id}-cloud-bkn" width="14" height="7" patternUnits="userSpaceOnUse"><rect x="0.5" y="0.9" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".50"/><rect x="3.8" y="4.2" width="9.4" height="2.3" rx="1.1" fill="#f1f5f9" fill-opacity=".46"/></pattern>` +
     `</defs>`,
-    `<rect width="${fmt(view.width)}" height="${fmt(view.height)}" rx="6" fill="${WINDGRAM_STABLE_COLOR}"/>`,
-    heightAxisHeader(view.left - 8, system),
+    // The altitude axis in one group, which a panning host pins at its left edge (point-windgram.ts).
+    `<g data-wg-axis=""><rect width="${fmt(view.width)}" height="${fmt(view.height)}" rx="6" fill="${WINDGRAM_STABLE_COLOR}"/>` +
+      heightAxisHeader(view.left - 8, system) + heightAxisLabels(view, system) +
+      text(view.left - 8, view.bottom + 28, `Gnd ${unitLabel('temperature', system)}`, 'text-anchor="end" class="wg-axis-unit"') + '</g>',
     `<g clip-path="url(#${id}-plot)"><rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="${WINDGRAM_HYBRID_SKY_COLOR}"/>`,
   ];
   for (const field of view.fields) {
@@ -221,7 +223,6 @@ export function renderWindgramSvg(
   }
   parts.push('</g>');
   parts.push(`<rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="none" stroke="#eeebff" stroke-width="1"/>`);
-  parts.push(heightAxisLabels(view, system));
   if (stitched) {
     for (const panel of dayPanels!) {
       const pillX = panel.left + 1.5;
@@ -263,14 +264,6 @@ export function renderWindgramSvg(
       ),
     );
   }
-  parts.push(
-    text(
-      view.left - 8,
-      view.bottom + 28,
-      `Gnd ${unitLabel('temperature', system)}`,
-      'text-anchor="end" class="wg-axis-unit"',
-    ),
-  );
   const fineGroundM = view.sourceHours.reduce<number | null>(
     (found, h) => found ?? h.fineTerrainM ?? null,
     null,

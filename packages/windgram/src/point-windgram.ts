@@ -204,9 +204,11 @@ function createPointWindgram(
     return Number.isFinite(px) ? Math.floor(px) : undefined;
   };
   const chartHeight = () => pixels(browser?.getComputedStyle(chartHost).maxHeight);
-  /** The width the chart may take: a fitted host's cap, else its own width. */
-  const chartWidth = (fit: boolean) =>
-    (fit ? pixels(browser?.getComputedStyle(chartHost).maxWidth) : undefined) ?? (chartHost.clientWidth > 0 ? chartHost.clientWidth : 420);
+  /** The width the chart may take: a fitted host's cap (none: any, the host scrolls), else its own width. */
+  const chartWidth = (fit: boolean) => {
+    const cap = fit ? browser?.getComputedStyle(chartHost).maxWidth : undefined;
+    return cap === 'none' ? Infinity : pixels(cap) ?? (chartHost.clientWidth > 0 ? chartHost.clientWidth : 420);
+  };
 
   const currentPointValidTime = (): string | null => {
     if (selectedFrameId === null) return null;
@@ -465,6 +467,36 @@ function createPointWindgram(
     if (svg) {
       svg.style.width = scale ? `${Math.floor(view.width * scale)}px` : '';
       svg.style.height = scale ? `${Math.floor(view.height * scale)}px` : '';
+      pinAxis(svg, view, hostWidth === Infinity ? scale : 0, selectedValidAt);
+    }
+  };
+
+  /**
+   * A chart wider than its host pans sideways: a copy of its altitude axis stays pinned at the left edge, fading out over
+   * half an hour so a label cut by its edge can't be misread. A newly selected hour, or on a new chart the end nearer it,
+   * scrolls into view.
+   */
+  let scrolledFor: string | null = null;
+  let scrolledChart = '';
+  const pinAxis = (svg: SVGSVGElement, view: WindgramView, scale: number, selectedValidAt: string | null) => {
+    chartHost.querySelector('.wg-axis-pin')?.remove();
+    const axis = svg.querySelector('[data-wg-axis]');
+    if (!scale || !axis) { scrolledChart = ''; return; }
+    const width = Math.ceil(view.left * scale), height = Math.floor(view.height * scale);
+    const fade = Math.round((view.hours.length > 1 ? view.hours[1]!.x - view.hours[0]!.x : 0) * scale / 2);
+    svg.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-axis-pin" aria-hidden="true" viewBox="0 0 ${view.left} ${view.height}" preserveAspectRatio="xMinYMin meet" style="width:${width + fade}px;height:${height}px;margin-top:-${height}px;background:linear-gradient(90deg,transparent ${width}px,${axis.firstElementChild?.getAttribute('fill')} ${width}px,transparent)"></svg>`);
+    svg.nextElementSibling!.append(axis.cloneNode(true));
+    const chart = `${view.hours[0]?.validAt}/${view.hours.length}`;
+    if (chart === scrolledChart && selectedValidAt === scrolledFor) return;
+    const first = chart !== scrolledChart;
+    scrolledChart = chart;
+    scrolledFor = selectedValidAt;
+    const index = findVisibleChartHourIndex(view, selectedValidAt);
+    if (index >= 0) {
+      const x = view.hours[index]!.x * scale;
+      if (first || x < chartHost.scrollLeft + width + fade || x > chartHost.scrollLeft + chartHost.clientWidth - fade) chartHost.scrollLeft = x - (width + chartHost.clientWidth) / 2;
+    } else if (first) {
+      chartHost.scrollLeft = selectedValidAt !== null && view.hours.length && selectedValidAt > view.hours.at(-1)!.validAt ? chartHost.scrollWidth : 0;
     }
   };
 
