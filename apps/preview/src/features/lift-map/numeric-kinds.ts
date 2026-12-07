@@ -40,8 +40,8 @@ export function fieldKind(source: FieldMapSource): NumericMapKind {
   return {
     draws: layer => !!scalarLayer(layer), group: layer => layer, source, grid: build => surfaceGrid(build, 'native'),
     picture(box, layer, grid, theme, ascentOnly = false) {
-      const mosaic = box as FieldMosaic, record = scalarLayer(layer)!, [low, high] = record.range, spec = LAYERS[layer];
-      const units = mosaic.scale * scalarScale(layer, grid);
+      const mosaic = box as FieldMosaic, record = scalarLayer(layer)!, field = record.field ?? (value => value), spec = LAYERS[layer];
+      const units = mosaic.scale * scalarScale(layer, grid), low = field(record.range[0]), high = field(record.range[1]);
       return {
         values: mosaic.values, flags: mosaic.flags, width: mosaic.width, height: mosaic.height,
         offset: mosaic.offset, scale: mosaic.scale, rampLow: low * units, rampSpan: (high - low) * units,

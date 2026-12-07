@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import type { FieldMapSource, FieldMosaic, LiftMapSource } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { LAYER_IDS, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
+import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { MAP_THEMES } from '../../themes/registry';
@@ -46,11 +47,14 @@ it('builds a ramp per theme over the record range, clear below usable climb and 
 });
 
 it('colours climb texels at their ramp position, clamping past the range and clearing gaps', () => {
-  const mosaic = climb([2.5, 9, -1, null]), picture = fields.picture(mosaic, 'thermal-velocity', null, 'stone'), ramp = fields.ramp('thermal-velocity', 'stone');
+  // w* stored to 0.01 m/s; this one sits exactly on net 2.5 m/s.
+  const mosaic = climb([thermalVelocityForNetClimb(2.5), 9, -1, null]), picture = fields.picture(mosaic, 'thermal-velocity', null, 'stone'), ramp = fields.ramp('thermal-velocity', 'stone');
   const colour = (x: number) => { const out = new Uint8Array(4); colourTexel(picture, x, 0.5, ramp, out); return [...out]; };
   const entry = (index: number) => [...ramp.subarray(index * 4, index * 4 + 4)];
-  // 2.5 of 0 … 5 m/s sits at ramp position 511.5.
-  expect(colour(0.5)).toEqual(entry(511).map((value, channel) => Math.round(value + (entry(512)[channel]! - value) * 0.5)));
+  // Net 2.5 of 0 … 5 m/s sits at ramp position 511.5, give or take the stored rounding.
+  const position = ((mosaic.values[0]! - mosaic.offset) / mosaic.scale - thermalVelocityForNetClimb(0)) / (thermalVelocityForNetClimb(5) - thermalVelocityForNetClimb(0)) * 1023;
+  const low = Math.floor(position), t = position - low;
+  expect(colour(0.5)).toEqual(entry(low).map((value, channel) => Math.round(value + (entry(low + 1)[channel]! - value) * t)));
   expect(colour(1.5)).toEqual(entry(1023));
   // Sinking air clamps to the clear bottom of the ramp; an unavailable texel draws nothing.
   expect(colour(2.5)).toEqual([0, 0, 0, 0]);

@@ -5,6 +5,7 @@ import { WindCapacityError } from '@av/client/wind';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import type { OverlayState } from '../raster/overlay-state';
 import { prepareGridGeometry } from '@av/contracts/geometry';
+import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { liftRamp } from './lift-colour';
 import { LIFT_RETAINED_MOSAICS, LiftMapOverlay, liftViewOf, mosaicCrop, viewCovers, type LiftLayerHost, type LiftMapOverlayOptions } from './lift-map-overlay';
 import { fieldKind, liftKind } from './numeric-kinds';
@@ -644,8 +645,9 @@ it('draws a scalar field layer from its own mosaics on the native grid, with its
   const climb = field(frames[0]!);
   f.pending[0]!.resolve(climb); await f.settle(); await f.draw();
   const native = build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid;
-  // 0 … 5 m/s at scale 100: the ramp starts at stored 1000 and spans 500.
-  expect(f.last()).toMatchObject({ mosaic: climb, grid: native, picture: { values: climb.values, offset: 1000, rampLow: 0, rampSpan: 500, zeroNoLift: false, hideNonPositive: false } });
+  // Net climb 0 … 5 m/s is w* 0.59 … 3.05 m/s; at scale 100 the ramp starts at stored 1059 and spans 246.
+  const w = thermalVelocityForNetClimb;
+  expect(f.last()).toMatchObject({ mosaic: climb, grid: native, picture: { values: climb.values, offset: 1000, rampLow: w(0) * 100, rampSpan: (w(5) - w(0)) * 100, zeroNoLift: false, hideNonPositive: false } });
   expect(f.last()!.ramp).not.toBe(liftRamp('stone'));
   expect(f.state().displayed?.layer).toBe('thermal-velocity');
   expect(f.overlay.isPrepared(build, 'thermal-velocity', frames[0]!)).toBe(true);

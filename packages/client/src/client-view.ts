@@ -1,5 +1,5 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
-import { KNOTS_PER_MPS, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, windSpeedUnitLabel, type WindSpeedSystem } from '@av/contracts/units';
+import { KNOTS_PER_MPS, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, windSpeedUnitLabel, type WindSpeedSystem } from '@av/contracts/units';
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
@@ -173,6 +173,7 @@ export interface PointCardValues {
   readonly gustMps: number | null;
   readonly liftAglM: number | null;
   readonly liftMslM: number | null;
+  /** Peak net climb (`peakNetClimbMps`); null at or below zero. */
   readonly climbMps: number | null;
   /** The model finds no usable lift here: a forecast, not missing data. */
   readonly noLift: boolean;
@@ -195,7 +196,7 @@ export function pointCardValues(frame: PointFrame): PointCardValues {
   }
   return {
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps: read('wind-gust-10m'),
-    liftAglM: read('usable-lift-agl'), liftMslM: read('usable-lift-msl'), climbMps: read('thermal-velocity'),
+    liftAglM: read('usable-lift-agl'), liftMslM: read('usable-lift-msl'), climbMps: peakNetClimbMps(read('thermal-velocity')),
     noLift: frame.layers['usable-lift-agl']?.status === 'no-usable-lift' || frame.layers['usable-lift-msl']?.status === 'no-usable-lift', stars
   };
 }

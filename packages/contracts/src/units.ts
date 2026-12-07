@@ -86,8 +86,23 @@ export const CLIMB_BANDS = [
   { className: 'wg-climb-booming', minMps: 4.5, maxMps: Infinity, color: '#b91c5c', label: 'Booming' },
 ] as const;
 
-/** The band of the peak net climb the Windgram can draw from a convective velocity w*, or null when that climb is not above zero. */
-export function updraftClimbBand(thermalVelocityMps: number | null): (typeof CLIMB_BANDS)[number] | null {
+/**
+ * Peak net climb from a convective velocity w*, in m/s: the Windgram's peak updraft (w*·`LENSCHOW_F_MAX`) less
+ * `SINK_RATE_MPS`; null when it is not above zero. The point card, compare, route and map Climb all show it.
+ */
+export function peakNetClimbMps(thermalVelocityMps: number | null): number | null {
   const net = thermalVelocityMps === null ? NaN : thermalVelocityMps * LENSCHOW_F_MAX - SINK_RATE_MPS;
-  return net > 0 ? CLIMB_BANDS.find(band => net < band.maxMps) ?? null : null;
+  return net > 0 ? net : null;
 }
+
+/** The w* whose peak net climb is `netMps`: where the map's net-climb ramp sits on the published w* field. */
+export const thermalVelocityForNetClimb = (netMps: number): number => (netMps + SINK_RATE_MPS) / LENSCHOW_F_MAX;
+
+/** The Windgram band of a net climb, or null when it is not above zero. */
+export function climbBandForNet(netMps: number | null): (typeof CLIMB_BANDS)[number] | null {
+  return netMps !== null && netMps > 0 ? CLIMB_BANDS.find(band => netMps < band.maxMps) ?? null : null;
+}
+
+/** The band of the peak net climb the Windgram can draw from a convective velocity w*, or null when that climb is not above zero. */
+export const updraftClimbBand = (thermalVelocityMps: number | null): (typeof CLIMB_BANDS)[number] | null =>
+  climbBandForNet(peakNetClimbMps(thermalVelocityMps));

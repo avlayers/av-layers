@@ -2,6 +2,7 @@ import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geo
 import type { LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
+import { peakNetClimbMps } from '@av/contracts/units';
 import { windFromComponents } from '@av/soaring';
 import type { ApiClient } from './client-api.js';
 import type { GeoPoint, PinnedBuild } from './client-types.js';
@@ -12,13 +13,13 @@ const COMPARE_LAYERS = ['usable-lift-msl', 'thermal-velocity', 'bl-mean-wind-u',
 /** Local hours counted as the flying day: 09:00 through 18:00 at the point. */
 export const COMPARE_DAY_HOURS = { first: 9, last: 18 } as const;
 
-/** One model's best hour of one local day at the point. */
+/** One model's best hour of one local day at the point: the hour of strongest climb and what it holds. */
 export interface ModelDayPeak {
-  /** Strongest climb over the day's flying hours, or null without a valid value. */
+  /** Peak net climb (`peakNetClimbMps`) of the day's strongest flying hour; null without a value or at or below zero. */
   readonly climbMps: number | null;
   /** Valid time of the strongest climb. */
   readonly climbAt: string | null;
-  /** Highest top of usable lift over the day's flying hours. */
+  /** Top of usable lift at the strongest climb's hour. */
   readonly liftTopMslM: number | null;
   /** Every flying hour with a lift value says there is no usable lift. */
   readonly noLift: boolean;
@@ -65,8 +66,8 @@ function localDayHour(iso: string, format: Intl.DateTimeFormat): { day: string; 
 /**
  * Every published model at one point over a few local days: the models whose domain holds the
  * point each load their live build and one sample of `COMPARE_LAYERS` over the days' flying
- * hours, and report each day's strongest climb (with its hour and boundary-layer wind) and highest
- * top of lift. The rest are reported as outside without a request. Rejects only when `signal` aborts.
+ * hours, and report each day's strongest climb with its hour, top of lift and boundary-layer wind.
+ * The rest are reported as outside without a request. Rejects only when `signal` aborts.
  */
 export async function compareModelDays(api: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>, options: CompareDaysOptions): Promise<ModelDaysRow[]> {
   const { point, signal, now = Date.now } = options;
@@ -129,13 +130,12 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
           const read = (layer: LayerId) => layers[layer]?.status === 'valid' ? layers[layer].value : null;
           const rate = read('thermal-velocity'), lift = read('usable-lift-msl');
           if (rate !== null && (climb === null || rate > climb)) {
-            climb = rate; climbAt = frame.validTime;
+            climb = rate; climbAt = frame.validTime; top = lift;
             wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
           }
-          if (lift !== null && (top === null || lift > top)) top = lift;
           if (layers['usable-lift-msl']) { lifts++; if (layers['usable-lift-msl'].status === 'no-usable-lift') noLift++; }
         }
-        days[day] = { climbMps: climb, climbAt, liftTopMslM: top, noLift: lifts > 0 && noLift === lifts, windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg };
+        days[day] = { climbMps: peakNetClimbMps(climb), climbAt, liftTopMslM: top, noLift: lifts > 0 && noLift === lifts, windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg };
       }
     }
     return { ...base, state: 'ready', build, days };

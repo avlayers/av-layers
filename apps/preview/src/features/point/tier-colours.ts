@@ -3,7 +3,7 @@
  * inspection tile: wind by the barb speed tiers, climb by the Windgram's net-climb bands. Each comes with the ink
  * that reads on it.
  */
-import { KNOTS_PER_MPS, updraftClimbBand, windBarbSpeedColor } from '@av/contracts/units';
+import { climbBandForNet, KNOTS_PER_MPS, windBarbSpeedColor } from '@av/contracts/units';
 
 export interface Swatch { readonly bg: string; readonly ink: string }
 
@@ -18,9 +18,9 @@ export const windSwatch = (speedMps: number | null): Swatch | null => {
   return { bg, ink: ink(bg) };
 };
 
-/** The Climb Field's colour: the Windgram's band for the peak net climb it draws from that w*; none when below zero. */
-export const climbSwatch = (thermalVelocityMps: number | null): Swatch | null => {
-  const band = updraftClimbBand(thermalVelocityMps);
+/** A net climb's colour: the Windgram's band for it; none at or below zero. */
+export const climbSwatch = (netClimbMps: number | null): Swatch | null => {
+  const band = climbBandForNet(netClimbMps);
   return band ? { bg: band.color, ink: ink(band.color) } : null;
 };
 

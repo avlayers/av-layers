@@ -11,7 +11,7 @@ it('keys a scalar field layer from its record: ramp steps over the range and its
   const model = legendModel(build, 'thermal-velocity', 'metric', 'slate')!;
   expect(model.title).toBe('Climb (m/s)');
   expect(model.stops.map(stop => stop.label)).toEqual(['0', '1', '2', '3', '4', '5+']);
-  expect(model.reference).toMatch(/updraft/);
+  expect(model.reference).toBe('Peak net climb');
   expect(new Set(model.stops.map(stop => stop.color)).size).toBe(6);
 });
 
