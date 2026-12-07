@@ -51,9 +51,17 @@
     .app:has(.point-card:not([hidden], [data-collapsed])) .toasts { width: calc(100% - 12px - var(--rail-inset) - 80px); }
   }
   /* Above the dock, and on a phone above the Field row. */
-  .map .maplibregl-ctrl-bottom-left, .map .maplibregl-ctrl-bottom-right { bottom: var(--row-clearance, var(--dock-clearance, 0px)); }
-  .map .maplibregl-ctrl-bottom-left { left: env(safe-area-inset-left, 0px); }
-  .map .maplibregl-ctrl-bottom-right { right: env(safe-area-inset-right, 0px); }
+  .map .maplibregl-ctrl-bottom-left { bottom: var(--row-clearance, var(--dock-clearance, 0px)); left: env(safe-area-inset-left, 0px); }
+  /*
+   * The ⓘ centres under the right column, 6px off whatever is below it. Where the centred dock (820px at most)
+   * leaves that column free, it drops to the corner, level with the dock's foot.
+   */
+  .map .maplibregl-ctrl-bottom-right { right: max(12px, env(safe-area-inset-right, 0px)); bottom: max(env(safe-area-inset-bottom, 0px), min(var(--row-clearance, var(--dock-clearance, 0px)), (820px + 2 * var(--rail-inset) - 100vw) * 1000)); }
+  .map .maplibregl-ctrl-attrib.maplibregl-compact { margin: 0 12px 6px 0; }
+  /* On a phone, level with the distance scale: 6px above the Field row. */
+  @media (max-width: 760px) { .map .maplibregl-ctrl-attrib.maplibregl-compact { margin-bottom: 2px; } }
+  /* Opened credits sit over the dock rather than behind it. */
+  .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) { z-index: var(--av-z-open); }
   /* The route planner or the download sheet takes the foot of the screen: the credits move under the right column. */
   :is([data-route], [data-packs]) .maplibregl-ctrl-bottom-right { top: calc(var(--rail-clearance, 0px) + 6px); bottom: auto; }
   /*
@@ -62,9 +70,8 @@
    */
   @media (max-height: 560px) and (orientation: landscape) {
     .map .maplibregl-ctrl-bottom-right { top: auto; bottom: env(safe-area-inset-bottom, 0px); }
+    .map .maplibregl-ctrl-attrib.maplibregl-compact { margin-bottom: 6px; }
     /* The route panel holds the top-left corner; toasts sit beside it. */
     [data-route] .toasts { top: 12px; left: calc(env(safe-area-inset-left, 0px) + 400px); transform: none; align-items: flex-start; width: calc(100% - env(safe-area-inset-left, 0px) - 408px - var(--rail-inset)); }
-    /* Opened credits sit over the dock rather than behind it. */
-    .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) { z-index: var(--av-z-open); }
   }
 }

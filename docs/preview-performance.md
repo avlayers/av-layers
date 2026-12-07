@@ -105,9 +105,9 @@ served until the refresh that follows the download reaches them all. A request f
 with no deadline of the worker's.
 
 A download that the phone's lock or another app cut short goes on when the app
-returns to the front. The pressed Download button shows its percent, the rail
-button a ring that closes over every running download, then a check when every
-area is whole or a retry mark when one stopped short.
+returns to the front. The pressed Download button shows its percent, and so does
+the Offline areas row in ⋯, then a check when every area is whole or a
+retry mark when one stopped short; a stopped download also marks ⋯ itself.
 
 Download speed was bound by the device, not the network: production answered
 223 chunk requests a second at four in parallel and 380 at eight (1,200

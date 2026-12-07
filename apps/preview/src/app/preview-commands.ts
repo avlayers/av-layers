@@ -44,6 +44,8 @@ export interface PreviewCommands {
   setPointHorizon(horizon: PointHorizon): void;
   setPointViewMode?(mode: PointViewMode): void;
   selectFrame(index: number, history: 'none' | 'push' | 'replace'): void;
+  /** Selects the map's frame `id`; a frame off the map's timeline does nothing. */
+  selectFrameId(id: string, history: 'push' | 'replace'): void;
   locate(): void;
   /** Starts loading the world's launches for search; resolves when `findSites` may find more than before, false when they failed to load. */
   prepareSiteSearch(): Promise<boolean>;
