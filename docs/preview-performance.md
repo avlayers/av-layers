@@ -63,7 +63,9 @@ group is 741,713 B. The product audit's net climb, offline and route fixes, the 
 star rating and the native-detail hazard rule bring the first-forecast group to 743,727 B, its CSS to 13,908 B and
 the lazy group to 162,217 B. Download for offline in ⋯ and the point card's verdict line and day strip bring the
 entry CSS to 11,118 B (cap 11,200), the first-forecast group to 745,006 B (cap 745,100), its CSS to 14,369 B
-(cap 14,400), the lazy group to 162,236 B (cap 162,300) and the lazy CSS to 10,995 B (cap 11,050).
+(cap 14,400), the lazy group to 162,236 B (cap 162,300) and the lazy CSS to 10,995 B (cap 11,050). The first review
+round's fixes (credits timing, launch elevation, task-export progress) bring the entry CSS to 11,137 B, the
+first-forecast group to 745,272 B (cap 745,400), its CSS to 14,388 B and the lazy group to 162,561 B (cap 162,650).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
