@@ -1,7 +1,7 @@
-import { solarFluxFactor, sunriseSunsetInRange } from '@av/solar';
-import { DAY_MINUTES, DAY_MS, type NightBounds } from './day-scale';
+import { solarFluxFactor } from '@av/solar';
 
-/** Solar ribbon colours and sunrise/sunset bounds for one local day at the map centre. */
+
+/** Solar ribbon colours for one local day at the map centre. */
 interface RibbonStop { readonly at: number; readonly color: string }
 
 const NIGHT = '#1c3358';
@@ -71,17 +71,4 @@ export function solarRibbonStops(latitude: number, longitude: number, startMs: n
 
 export function ribbonGradient(stops: readonly RibbonStop[]): string {
   return `linear-gradient(90deg, ${stops.map(stop => `${stop.color} ${Math.round(stop.at * 100) / 100}%`).join(', ')})`;
-}
-
-/** Sunrise and sunset as minutes after local midnight. Polar days and nights stay linear. */
-export function solarMinuteBounds(latitude: number, longitude: number, day: string, offsetMinutes: number): NightBounds | null {
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || !day) return null;
-  const start = Date.parse(`${day}T00:00:00Z`) - offsetMinutes * 60_000;
-  const span = sunriseSunsetInRange(latitude, longitude, start, start + DAY_MS);
-  if (!span) return null;
-  const minute = (ms: number) => Math.min(DAY_MINUTES, Math.max(0, (ms - start) / 60_000));
-  const sunrise = minute(span.sunrise);
-  const sunset = minute(span.sunset);
-  if (!(sunset > sunrise + 30) || sunrise < 1 && sunset > DAY_MINUTES - 1) return null;
-  return { sunrise, sunset };
 }

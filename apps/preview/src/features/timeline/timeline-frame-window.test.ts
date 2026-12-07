@@ -4,7 +4,7 @@ import * as solarDay from './solar-day';
 
 const frames = ['2026-03-13T09:00:00Z', '2026-03-13T18:00:00Z', '2026-03-15T09:00:00Z'].map((validTime, index) => ({ id: `f${index}`, validTime }));
 
-it('groups local days with gap days and steps to the next day that has frames', () => {
+it('groups local days with gap days and keeps each frame instant', () => {
   const win = createFrameWindow({});
   win.setFrames(frames);
   expect(win.syncDays()).toBe(true);
@@ -12,8 +12,7 @@ it('groups local days with gap days and steps to the next day that has frames', 
   expect(win.days.map(group => [group.day, group.indices])).toEqual([['2026-03-13', [0, 1]], ['2026-03-14', []], ['2026-03-15', [2]]]);
   win.selectedIndex = 1;
   expect(win.selectedMinute()).toBe(18 * 60);
-  expect(win.adjacentGroup(1)?.day).toBe('2026-03-15');
-  expect(win.adjacentGroup(-1)).toBeUndefined();
+  expect(win.framesMs).toEqual(frames.map(frame => Date.parse(frame.validTime)));
 });
 
 it('matches frames by id and valid time, and bumps the revision on replace', () => {
@@ -37,7 +36,8 @@ it('ignores repeat offsets and centres that round to the same 0.01 degree', () =
   expect(win.setTimeZone('UTC')).toBe(false);
   expect(win.setTimeZone('Etc/GMT-1')).toBe(true);
   expect(createFrameWindow({}).centerKey()).toBe('|');
-  expect(createFrameWindow({}).daySolar('2026-03-13')).toEqual({ stops: null, bounds: null });
+  expect(createFrameWindow({}).daySky('2026-03-13')).toBeNull();
+  expect(createFrameWindow({}).dayLight('2026-03-13')).toBeNull();
 });
 
 it.each([
@@ -48,17 +48,16 @@ it.each([
 ])('runs the %s ribbon from local midnight to local midnight on the DST day %s', (timeZone, day, start, end) => {
   const ribbon = vi.spyOn(solarDay, 'solarRibbonStops');
   const win = createFrameWindow({ latitude: 40, longitude: 0, timeZone });
-  win.daySolar(day);
+  win.daySky(day);
   expect(ribbon).toHaveBeenLastCalledWith(40, 0, Date.parse(start), Date.parse(end));
   ribbon.mockRestore();
 });
 
-it('places ribbon stops at their local clock time on a 25-hour day', () => {
-  const win = createFrameWindow({ latitude: 47.4, longitude: 8.5, timeZone: 'Europe/Zurich' });
-  const stops = win.daySolar('2026-10-25').stops!;
-  const linear = solarDay.solarRibbonStops(47.4, 8.5, Date.parse('2026-10-24T22:00:00Z'), Date.parse('2026-10-25T23:00:00Z'))!;
-  const noon = stops[Math.round(stops.length / 2)]!.at, elapsedNoon = linear[Math.round(linear.length / 2)]!.at;
-  expect(noon).toBeLessThan(elapsedNoon);
-  expect(stops.at(-1)!.at).toBe(100);
-  expect(stops.every((stop, i) => i === 0 || stop.at >= stops[i - 1]!.at)).toBe(true);
+it('gives sunrise and sunset as instants, and none for a polar day', () => {
+  const win = createFrameWindow({ latitude: 0, longitude: 0, timeZone: 'UTC' });
+  const light = win.dayLight('2026-03-20')!;
+  expect(light.sunrise).toBeGreaterThan(Date.parse('2026-03-20T05:30:00Z'));
+  expect(light.sunset).toBeLessThan(Date.parse('2026-03-20T18:30:00Z'));
+  expect(createFrameWindow({ latitude: 78, longitude: 15, timeZone: 'UTC' }).dayLight('2025-12-21')).toBeNull();
+  expect(win.daySky('2026-03-20')).toMatchObject({ startMs: Date.parse('2026-03-20T00:00:00Z'), endMs: Date.parse('2026-03-21T00:00:00Z') });
 });

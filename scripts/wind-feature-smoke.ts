@@ -447,17 +447,10 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       const track = page.locator('.ct-track');
       const selected = await track.getAttribute('aria-valuenow');
       const max = Number(await track.getAttribute('aria-valuemax'));
-      const otherDay = page.locator('.ct-day:not([aria-pressed="true"]):not([disabled])');
-      // Frames either side of local midnight are one to a day: the day changes and the hour index does not.
-      const position = () => `${document.querySelector('.ct-day[aria-pressed="true"]')?.getAttribute('data-day')}/${document.querySelector('.ct-track')?.getAttribute('aria-valuenow')}`;
-      const previous = await page.evaluate(position);
-      if (await otherDay.count()) await otherDay.first().click();
-      else {
-        assert(max > 0, 'Timeline has no other frame to select');
-        await track.focus();
-        await page.keyboard.press(Number(selected) >= max ? 'ArrowLeft' : 'ArrowRight');
-      }
-      await page.waitForFunction(before => `${document.querySelector('.ct-day[aria-pressed="true"]')?.getAttribute('data-day')}/${document.querySelector('.ct-track')?.getAttribute('aria-valuenow')}` !== before, previous, { timeout: timeoutMs });
+      // Step one frame, then check the map redrew.
+      await track.focus();
+      await page.keyboard.press(Number(selected) >= max ? 'ArrowLeft' : 'ArrowRight');
+      await page.waitForFunction(before => document.querySelector('.ct-track')?.getAttribute('aria-valuenow') !== before, selected, { timeout: timeoutMs });
       await page.waitForFunction(() => document.querySelector('.wind-controls')?.getAttribute('data-status') === 'ready', undefined, { timeout: timeoutMs });
       await settleFrames(page);
       const afterPixels = await page.screenshot({ clip });
@@ -495,14 +488,13 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
             // The timeline host is `display: contents`; its hour rail stands in for its box.
             ['timeline', '.ct-track'],
             ['track', '.ct-track'],
-            ['firstDay', '.ct-day'],
             ['key', '#legend'],
             ['keyTrigger', '#legend-key-toggle'],
             ['attribution', '.maplibregl-ctrl-attrib']
           ] as const;
           const boxes = {
             rail: null, trigger: null, dock: null, timeline: null, track: null,
-            firstDay: null, key: null, keyTrigger: null, attribution: null
+            key: null, keyTrigger: null, attribution: null
           } as Record<(typeof targets)[number][0], Rect | null>;
           for (const [name, selector] of targets) {
             const el = document.querySelector(selector);
@@ -513,7 +505,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
             if (r.width <= 0) continue;
             boxes[name] = { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
           }
-          const { rail, trigger, dock, timeline, track, firstDay, key, keyTrigger, attribution } = boxes;
+          const { rail, trigger, dock, timeline, track, key, keyTrigger, attribution } = boxes;
           const unit = document.querySelector('.wind-controls-unit');
           const windBackings: Array<{ width: number; height: number }> = [];
           let mapBacking: { width: number; height: number } | null = null;
@@ -535,7 +527,6 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
             dock,
             timeline,
             track,
-            firstDay,
             key,
             keyTrigger,
             attribution,
@@ -549,11 +540,11 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
         assert(layout.bodyWidth <= layout.innerWidth + 1, `${width}px body has horizontal overflow`);
         assert(layout.appTop === 0, `${width}px app starts at ${layout.appTop}px`);
         assert(layout.rail !== null && layout.trigger !== null, `${width}px wind rail or #toggle-wind is missing`);
-        // The dock holds the readout, the full-width hour rail and (with more than one day) the day buttons.
-        const dockCap = width >= 721 ? 140 : width < 360 ? 210 : 175;
+        // The dock holds the readout and the week rail.
+        const dockCap = width >= 721 ? 100 : 120;
         assert(layout.dock !== null && layout.dock.height <= dockCap, `${width}px capsule dock height is ${layout.dock?.height}, cap ${dockCap}`);
         assert(layout.track !== null && layout.track.top >= layout.dock.top - 0.5 && layout.track.bottom <= layout.dock.bottom + 0.5, `${width}px hour rail is outside the dock`);
-        assert(layout.track.height >= 32, `${width}px hour rail is ${layout.track.height}px tall`);
+        assert(layout.track.height >= 44, `${width}px hour rail is ${layout.track.height}px tall`);
         assert(layout.timeline !== null, `${width}px timeline is missing`);
         const sized = layout.windBackings.filter(backing => backing.width > 100 && backing.height > 100);
         const parked = layout.windBackings.filter(backing => backing.width === 1 && backing.height === 1);

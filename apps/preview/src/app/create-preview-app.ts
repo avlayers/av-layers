@@ -16,6 +16,9 @@ import { SkyComposite } from '../features/sky/sky-composite';
 import { SiteCatalog } from '../features/sites/site-catalog';
 import { SitesChannel } from '../features/sites/sites-layer';
 import { createCompactTimeline } from '../features/timeline/timeline-controller';
+import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
+import { bandSwatches } from '../features/controls/legend-model';
+import { createRailStars } from './rail-stars';
 import { constrainedNetwork } from '../platform/network';
 import { whenPresented } from '../platform/trace';
 import type { PreviewStore } from '../stores/app-store';
@@ -34,7 +37,7 @@ import { createDismissStack } from './dismiss-stack';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
 import { installMapReadout, lazyHazardLookup, type MapReadout } from '../features/lift-map/map-readout';
-import { installMapReticle, type MapReticle } from '../features/lift-map/map-reticle';
+import { installMapReticle, visibleCentre, type MapReticle } from '../features/lift-map/map-reticle';
 import { COARSE_MEDIA, isPhoneLayout } from '../platform/layout';
 import { createPointWiring } from './point-wiring';
 import type { PreviewCommands } from './preview-commands';
@@ -221,7 +224,6 @@ export function createPreviewApp(options: {
         if (ctx.intent().model === AUTO_MODEL_ID) ctx.forecastSession.cancelAuto();
         ops.prepareFrameIndex(index);
       },
-      onPrepare: index => ops.prepareFrameIndex(index),
       // Day previews: the active lift raster's overview of this view, on the pinned build. Hidden lift shows plain dates.
       preview: {
         draw(index, target, width, height) {
@@ -301,31 +303,23 @@ export function createPreviewApp(options: {
     });
 
     const signal = ctx.lifecycle.signal;
+    /** Steps the selection with `pick` (shared with the rail's own keys); false when there is nothing to step. */
+    const stepWith = (pick: typeof stepFrameIndex, step: number) => {
+      const current = ctx.build();
+      if (!current || !ctx.forecastSession.ensureLive()) return false;
+      const frames = renderedFrames(current.manifest), next = pick(frames, frames.findIndex(frame => frame.id === ctx.selectedFrame()), step);
+      if (next < 0) return false;
+      ops.selectIndex(next, 'replace');
+      return true;
+    };
     const popovers = createDismissStack(document, signal);
     publishClearances(root, signal);
     installShortcuts({
       root, signal, store, commands, popovers,
       point: { isOpen: point.isOpen, back: () => point.back(), isFull: () => view.point.value.full ?? false },
       zoom: { in: () => map.zoomIn(), out: () => map.zoomOut(), owns: target => map.getCanvasContainer().contains(target) },
-      stepFrame: step => {
-        const current = ctx.build();
-        if (!current || !ctx.forecastSession.ensureLive()) return false;
-        const frames = renderedFrames(current.manifest), index = frames.findIndex(frame => frame.id === ctx.selectedFrame());
-        ops.selectIndex(Math.max(0, Math.min(frames.length - 1, index + step)), 'replace');
-        return true;
-      },
-      stepDay: step => {
-        const current = ctx.build();
-        if (!current || !ctx.forecastSession.ensureLive()) return false;
-        const frames = renderedFrames(current.manifest), index = frames.findIndex(frame => frame.id === ctx.selectedFrame());
-        if (index < 0) return false;
-        // The frame nearest the same time a day away, within the run.
-        const target = Date.parse(frames[index]!.validTime) + step * 86_400_000;
-        let best = index;
-        frames.forEach((frame, i) => { if (Math.abs(Date.parse(frame.validTime) - target) < Math.abs(Date.parse(frames[best]!.validTime) - target)) best = i; });
-        ops.selectIndex(best, 'replace');
-        return true;
-      },
+      stepFrame: step => stepWith(stepFrameIndex, step),
+      stepDay: step => stepWith(stepDayIndex, step),
       hint: commands.hint,
       singleKeys: singleKeysEnabled,
       route: { escape: () => (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false },
@@ -365,21 +359,39 @@ export function createPreviewApp(options: {
     if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
       launches: () => ({ saved: startup.preferences.favoriteSites(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
     installExclusivePanels(store, point, live.route, live.packs && { close: () => void live.packs?.escape() }, () => ops.writeUrl('replace'), signal);
+    /** The map between the top bar and the dock; on a phone also above the Field row and an open card. */
+    const visibleBounds = () => {
+      const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
+      const top = (edge('#topbar')?.bottom ?? box.top) - box.top + 8;
+      const lows = ['#map-dock', ...(isPhoneLayout() ? ['#field-row', '#point-summary:not([hidden])'] : [])].map(edge).filter(rect => rect && rect.height > 0).map(rect => rect!.top - box.top);
+      return { top, bottom: Math.min(box.height, ...lows) - 8 };
+    };
     reticle = installMapReticle(map, {
       read: readShown, hazards,
       wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,
       height: () => ctx.intent().windHeight,
       units: () => ctx.intent().units,
       enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
-      bounds() {
-        // Between the top bar and the dock; on a phone also above the Field row and an open card.
-        const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
-        const top = (edge('#topbar')?.bottom ?? box.top) - box.top + 8;
-        const lows = ['#map-dock', ...(isPhoneLayout() ? ['#field-row', '#point-summary:not([hidden])'] : [])].map(edge).filter(rect => rect && rect.height > 0).map(rect => rect!.top - box.top);
-        return { top, bottom: Math.min(box.height, ...lows) - 8 };
-      }
+      bounds: visibleBounds
     });
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
+    const railStars = createRailStars({
+      api: offlineFixture ? undefined : services.api, build: ctx.build, signal,
+      centre: () => visibleCentre(map, visibleBounds()),
+      pointHours: () => view.point.value.open ? view.point.value.hours ?? [] : null,
+      palette: () => bandSwatches('star-rating', ctx.intent().theme),
+      apply: paint => live.timeline?.setStars?.(paint)
+    });
+    let starsBuild: unknown = null;
+    signal.addEventListener('abort', effect(() => {
+      const build = ctx.build();
+      void view.point.value; void ctx.intent().theme;
+      railStars.refresh();
+      if (build !== starsBuild) { starsBuild = build; railStars.settled(); }
+    }), { once: true });
+    // MapLibre fires move once per rendered frame.
+    map.on('move', () => railStars.moved());
+    map.on('moveend', () => railStars.settled());
     document.addEventListener('visibilitychange', () => ops.updateFreshness(), { signal });
     window.addEventListener('focus', () => ops.updateFreshness(), { signal });
     window.addEventListener('pagehide', page.pageHide, { signal });

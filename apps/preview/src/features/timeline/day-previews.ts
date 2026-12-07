@@ -21,8 +21,6 @@ interface DayPreviews {
   /** Draws `index` into `canvas`; -1 clears it. */
   paint(canvas: HTMLCanvasElement, index: number): PreviewDraw;
   prefer(indices: readonly number[]): void;
-  /** True once after a paint pass drew into a canvas that had no box yet; the next pass resets it. */
-  drewHidden(): boolean;
   /** Cancels pending work and drops canvas backing stores. */
   destroy(canvases: readonly HTMLCanvasElement[]): void;
 }
@@ -31,7 +29,7 @@ const MAX_DPR = 2;
 const FALLBACK_BOX = { width: 64, height: 36 };
 
 export function createDayPreviews(source: DayPreviewSource, frameClock: Pick<Window, 'requestAnimationFrame' | 'cancelAnimationFrame' | 'devicePixelRatio'> | null): DayPreviews {
-  let request: number | null = null, queued: (() => void) | null = null, hidden = false, retried = false;
+  let request: number | null = null, queued: (() => void) | null = null;
   /** Each canvas's last ready picture: source key and device size. */
   const painted = new WeakMap<HTMLCanvasElement, string>();
   const raf = frameClock && typeof frameClock.requestAnimationFrame === 'function' ? frameClock : null;
@@ -61,7 +59,6 @@ export function createDayPreviews(source: DayPreviewSource, frameClock: Pick<Win
       context.clearRect(0, 0, canvas.width, canvas.height);
       if (index < 0 || width <= 0 || height <= 0) return 'unavailable';
       const state = source.draw(index, context, width, height);
-      if (css === FALLBACK_BOX && state !== 'unavailable') hidden = true;
       // The draw can change what the key names (a basemap outline rebuilt for a new theme), so store the key after it.
       const drawnKey = state === 'ready' ? source.key?.(index) ?? null : null;
       if (drawnKey !== null) painted.set(canvas, `${drawnKey}@${width}x${height}`);
@@ -70,13 +67,6 @@ export function createDayPreviews(source: DayPreviewSource, frameClock: Pick<Win
     // Not de-duplicated here: the same indices can name other frames after a build change, and the source
     // compares the frames it is given.
     prefer(indices) { source.prefer(indices); },
-    drewHidden() {
-      // One extra pass at most, so a canvas that never gets a box cannot keep the loop alive.
-      const again = hidden && !retried;
-      retried = again;
-      hidden = false;
-      return again;
-    },
     destroy(canvases) {
       if (request !== null) raf?.cancelAnimationFrame(request);
       request = null; queued = null;
