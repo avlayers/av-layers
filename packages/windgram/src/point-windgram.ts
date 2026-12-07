@@ -476,8 +476,8 @@ function createPointWindgram(
 
   /**
    * A chart wider than its host pans sideways: a copy of its altitude axis stays pinned at the left edge, fading out over
-   * half an hour or a label's width so a label cut by its edge can't be misread. An hour newly selected off the chart, or on
-   * a new chart the hour nearest it, scrolls into view.
+   * half an hour or a label's width so a label cut by its edge can't be misread. An hour newly selected off the chart, or
+   * the drawn hour nearest it, scrolls into view.
    */
   let scrolledFor: string | null = null;
   let scrolledChart = '';
@@ -500,7 +500,7 @@ function createPointWindgram(
     scrolledFor = selectedValidAt;
     const t = selectedValidAt === null ? 0 : Date.parse(selectedValidAt);
     const hour = view.hours[findVisibleChartHourIndex(view, selectedValidAt)]
-      ?? (first && t ? view.hours.reduce((a, h) => Math.abs(Date.parse(h.validAt) - t) < Math.abs(Date.parse(a.validAt) - t) ? h : a) : undefined);
+      ?? (t ? view.hours.reduce((a, h) => Math.abs(Date.parse(h.validAt) - t) < Math.abs(Date.parse(a.validAt) - t) ? h : a) : undefined);
     if (!hour) { if (first) chartHost.scrollLeft = 0; return; }
     const x = hour.x * scale;
     if (first || x < chartHost.scrollLeft + width + fade || x > chartHost.scrollLeft + chartHost.clientWidth - fade) chartHost.scrollLeft = x - (width + chartHost.clientWidth) / 2;

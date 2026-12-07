@@ -27,6 +27,7 @@
   [data-wg-fit] .av-windgram-host > .windgram { touch-action: var(--av-wg-touch-action, none); }
   .av-windgram-host > .wg-axis-pin { position: sticky; left: 0; display: block; }
   .av-windgram-host:has(> .wg-axis-pin) { border-radius: 6px; }
+  :root:has(.av-windgram-host > .wg-axis-pin) { overscroll-behavior-x: none; } /* a swipe past the start stays out of history */
   .av-windgram-host:not([data-wg-panned]) > .wg-axis-pin { pointer-events: none; }
   .av-windgram-host[data-wg-panned] > .wg-axis-pin { background: var(--wg-pin-fade); }
   .av-windgram-host:has(> .wg-axis-pin) .wg-footer { display: none; }
