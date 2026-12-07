@@ -359,10 +359,10 @@ function createPointWindgram(
     const dayHours = targetDayKey === undefined ? undefined : data.days.get(targetDayKey);
     const showChart = dayHours !== undefined && (data.hasSounding || (!loading && data.hasValues));
     const showCompare = showChart && comparing && compare !== undefined;
-    // Keep the chart's height so the card does not jump between views.
-    if (!chartHost.hidden && !activeFit && chartHost.offsetHeight > 0) chartHeightPx = chartHost.offsetHeight;
-    // A fitted chart keeps drawing under the Models view (windgram-panel.css), so its shape still sizes the card.
-    const fit = activeFit = chartHost.closest('[data-wg-fit]') !== null;
+    // A fitted chart stays under the Models view (windgram-panel.css), so its shape still sizes the card.
+    const wasFit = activeFit, fit = activeFit = chartHost.closest('[data-wg-fit]') !== null;
+    // Keep the card chart's height so the card does not jump between views; a fitted or just-unfitted chart is another size.
+    if (!chartHost.hidden && !fit && !wasFit && chartHost.offsetHeight > 0) chartHeightPx = chartHost.offsetHeight;
     bar.hidden = !showChart;
     chartHost.hidden = !showChart || (showCompare && !fit);
     chartHost.inert = showCompare;
@@ -390,6 +390,8 @@ function createPointWindgram(
 
     const hostWidth = chartHost.clientWidth > 0 ? chartHost.clientWidth : 420;
     const heightPx = chartHeight();
+    // Under the Models view a fitted chart redraws only when its box changes.
+    const keepChart = !fit || (wasFit && mounted !== null && hostWidth === activeWidth && heightPx === activeHeight);
     activeWidth = hostWidth;
     activeHeight = heightPx;
     // A host under `[data-wg-fit]` keeps the chart's natural shape: no wider than that shape at its height allows.
@@ -406,11 +408,11 @@ function createPointWindgram(
         windowAnchorKey = win.windowDays[0] ?? null;
       }
       publishVisibleDays(win.windowDays);
-      if (showCompare) { showComparison(win.windowDays); if (!fit) return; }
+      if (showCompare) { showComparison(win.windowDays); if (keepChart) return; }
       view = stitchedDayViews(win.windowDays, targetDayKey, data.bestDayKey, widthPx, heightPx);
     } else {
       publishVisibleDays([targetDayKey]);
-      if (showCompare) { showComparison([targetDayKey]); if (!fit) return; }
+      if (showCompare) { showComparison([targetDayKey]); if (keepChart) return; }
 
       const views = dayViews(targetDayKey, dayHours, widthPx, heightPx);
       const daylightView = views.daylight;

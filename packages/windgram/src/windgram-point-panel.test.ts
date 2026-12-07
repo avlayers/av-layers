@@ -315,6 +315,22 @@ describe('Point windgram Models view', () => {
     expect(view.onViewModeChange).not.toHaveBeenCalled();
   });
 
+  it('lays Models over a fitted chart and keeps the card chart height across fit', () => {
+    const view = panel(compareView(), '1d'), root = view.chart.closest('.av-point-series')!.parentElement!;
+    const box = (height: number) => Object.defineProperty(view.chart, 'offsetHeight', { configurable: true, value: height });
+    box(300);
+    view.render();
+    // Entering fit: the chart's box grows before the next draw.
+    root.setAttribute('data-wg-fit', '');
+    box(600);
+    view.button('models').click();
+    expect([view.chart.hidden, view.chart.inert, view.models.hidden, view.models.style.minHeight]).toEqual([false, true, false, '']);
+    // Leaving fit with Models open: the card keeps its own chart height, never the fitted one.
+    root.removeAttribute('data-wg-fit');
+    view.render();
+    expect([view.chart.hidden, view.models.style.minHeight]).toEqual([true, '300px']);
+  });
+
   it('reopens on the Models view the comparison says is open', () => {
     const compare = compareView(true), view = panel(compare, '3d');
     expect(compare.show).toHaveBeenCalledOnce();
