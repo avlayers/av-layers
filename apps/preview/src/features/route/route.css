@@ -27,6 +27,8 @@
 .route-verdict[data-tone="good"] { background: var(--swatch-bg); color: var(--av-ink); }
 .route-distance { flex: none; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .route-times { flex: 0 100 auto; min-width: 0; overflow: hidden; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+/* A verdict and times for the start, speed or build before the last change fade, as the hour row does, until the read lands. */
+.route-verdict[data-stale], .route-times[data-stale] { opacity: 0.55; transition: opacity 0.2s 0.15s; }
 .route-tools { display: flex; align-items: center; gap: 2px; flex: none; }
 .route-tool {
   display: grid; place-items: center; min-width: 40px; height: 36px; padding: 0 6px; list-style: none;
@@ -46,8 +48,11 @@
   display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px;
   border: 0; border-radius: 7px; background: transparent; color: inherit; font: 600 13px/1 var(--av-font-sans); text-align: left; text-decoration: none; cursor: pointer;
 }
-.route-pop > .route-send { font-weight: 750; }
+.route-pop > .route-send { position: relative; font-weight: 750; }
 .route-pop > .route-send[aria-expanded="true"] { background: var(--av-surface-subtle); }
+/* A task without its turnpoint heights stays off. */
+.route-pop > button:disabled, .route-row > button:disabled { cursor: default; opacity: 0.6; }
+.route-pop > button[data-tone="warn"], .route-row > button[data-tone="warn"] { color: var(--av-text-warn); }
 @media (hover: hover) { .route-pop > button:hover, .route-pop-action:hover { background: var(--av-surface-hover); } }
 .route-row { display: flex; gap: 2px; }
 .route-row > button {

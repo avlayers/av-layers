@@ -135,9 +135,12 @@ stroke; Ctrl+Z (Cmd+Z) undoes. Points dropped near a launch snap to it. The
 strip shows the distance and arrival times at the chosen speed from the selected
 hour, and a profile along the route: ground, the lift top coloured by net climb,
 dashed cloud base, the leg wind along the course, and a bar marking hazards (red)
-and no data (grey). Each sample is read at its still-air arrival hour. XCTrack
-shows a QR to scan, the app link and a `.xctsk` file; ⋯ also downloads `.cup`,
-`.gpx` and `.kml` and copies a link that carries the route.
+and no data (grey). Each sample is read at its arrival hour at ground speed
+(cruise speed plus the wind along the leg); past a leg with no progress, times
+and forecast stay unknown. XCTrack shows a QR to scan, the app link and a
+`.xctsk` file; ⋯ also downloads `.cup`, `.gpx` and `.kml` and copies a link that
+carries the route. A task (`.xctsk`, its QR, `.cup`) carries every turnpoint's
+ground height or stays off; GPX and KML leave an unknown height out.
 
 Chart times within the map horizon select raster frames. Later point times keep
 the map frame and show both clocks as local time with UTC in parentheses. The

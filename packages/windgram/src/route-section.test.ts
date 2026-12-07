@@ -57,4 +57,13 @@ describe('routeSectionSvg', () => {
   it('labels miles in imperial', () => {
     expect(routeSectionSvg(input([column(0), column(40_000)], { system: 'imperial' }))).toContain('mi of route');
   });
+
+  it('marks the crux at the ground each column must clear', () => {
+    const columns = [column(0), column(10_000), column(20_000, { liftMslM: 1700 }), column(30_000), column(40_000)];
+    const crux = (svg: string) => svg.match(/class="route-section-crux-label">([^<]*)</)?.[1];
+    expect(crux(routeSectionSvg(input(columns, { height: 220 })))).toBe('1,100 m');
+    // A ridge between the columns: the clearance is over it, and a stretch of unknown ground is no crux.
+    expect(crux(routeSectionSvg(input(columns.map(item => item.atM === 20_000 ? { ...item, clearM: 1200 } : item), { height: 220 })))).toBe('500 m');
+    expect(crux(routeSectionSvg(input(columns.map(item => item.atM === 20_000 ? { ...item, clearM: NaN } : item), { height: 220 })))).toBe('1,600 m');
+  });
 });

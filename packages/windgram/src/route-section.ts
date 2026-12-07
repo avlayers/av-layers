@@ -24,6 +24,8 @@ export type RouteSectionColumn = RouteSampleValues & {
   readonly atM: number;
   /** Ground under the column, m MSL; NaN unknown. */
   readonly groundM: number;
+  /** Ground its ceiling must clear over the column's stretch, m MSL (NaN unknown, null none); `groundM` where absent. */
+  readonly clearM?: number | null;
   /** The pilot's arrival here, e.g. "14:10". */
   readonly time?: string;
   /** Still loading: drawn as a shimmer that the column replaces when it lands. */
@@ -288,16 +290,16 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   }
 
   // The crux: where the usable ceiling comes closest to the ground, marked with its clearance.
-  let crux: { column: RouteSectionColumn; gapM: number } | null = null, ceilings = 0;
+  let crux: { column: RouteSectionColumn; groundM: number; gapM: number } | null = null, ceilings = 0;
   // The final glide lands: the goal's column is no crux.
   for (const column of columns.slice(0, -1)) {
-    const ceiling = usableCeilingM(column);
-    if (ceiling === null || column.pending || !Number.isFinite(column.groundM)) continue;
+    const ceiling = usableCeilingM(column), clear = column.clearM === undefined ? column.groundM : column.clearM;
+    if (ceiling === null || column.pending || clear === null || !Number.isFinite(clear)) continue;
     ceilings += 1;
-    if (!crux || ceiling - column.groundM < crux.gapM) crux = { column, gapM: ceiling - column.groundM };
+    if (!crux || ceiling - clear < crux.gapM) crux = { column, groundM: clear, gapM: ceiling - clear };
   }
   if (crux && ceilings > 2 && crux.gapM > 0) {
-    const at = Math.min(right - 4, Math.max(left + 4, x(crux.column.atM))), y0 = y(crux.column.groundM), y1 = y(crux.column.groundM + crux.gapM);
+    const at = Math.min(right - 4, Math.max(left + 4, x(crux.column.atM))), y0 = y(crux.groundM), y1 = y(crux.groundM + crux.gapM);
     if (y0 - y1 >= 12) {
       parts.push(`<g class="route-section-crux"><path d="M${fmt(at)} ${fmt(y0 - 1)}V${fmt(y1 + 1)}M${fmt(at - 3)} ${fmt(y1 + 4)}L${fmt(at)} ${fmt(y1 + 1)}L${fmt(at + 3)} ${fmt(y1 + 4)}M${fmt(at - 3)} ${fmt(y0 - 4)}L${fmt(at)} ${fmt(y0 - 1)}L${fmt(at + 3)} ${fmt(y0 - 4)}"/>`
         + cruxLabel(at > right - 60 ? at - 6 : at + 6, (y0 + y1) / 2, formatQuantity(crux.gapM, 'elevation', undefined, system), at > right - 60) + '</g>');
