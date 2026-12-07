@@ -2,6 +2,7 @@ import { ForecastCapacityError, seamInsertBefore, type MosaicBox, type PinnedBui
 import { WindCapacityError, isTransientNumericError } from '@av/client/wind';
 import { prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_UNAVAILABLE, type LayerId } from '@av/contracts/layers';
+import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { renderedFrames } from '@av/contracts/publication';
 import type { Map } from 'maplibre-gl';
 import type { ChannelView } from '../../channels/channel';
@@ -16,7 +17,7 @@ import { onSettle } from '../map/settle';
 import { sameOverlayState, type OverlayState } from '../raster/overlay-state';
 import type { PreviewDraw } from '../raster/raster-overview';
 import { matches, type RasterSelection } from '../raster/raster-slots';
-import { colourMosaic, sampleTexel, type TexelSample } from './lift-colour';
+import { colourMosaic, pooledPeak, sampleTexel, type TexelSample } from './lift-colour';
 import { LiftMapLayer, type LiftMapLayerProps } from './lift-map-layer';
 import type { NumericMapKind } from './numeric-kinds';
 import { invMercY, MAX_LAT, mercY, metresPerPixel as groundMetresPerPixel } from '../map/mercator';
@@ -65,6 +66,8 @@ export interface NumericReadout {
   readonly status: 'valid' | 'no-lift' | 'unavailable' | 'outside';
   /** Read from a coarser level than the view's full detail. */
   readonly coarse: boolean;
+  /** Read from a max-pooled level: the peak of the block under the point, unblended. */
+  readonly peak?: true;
   /** A coarse star cell holds a hazard among rated cells. */
   readonly hazardNearby?: true;
   /** On a hatched star cell: the native cell under the point, its key and centre, to look its hazards up by. */
@@ -528,7 +531,8 @@ export class LiftMapOverlay implements LiftSurface {
   /**
    * The value the map draws at (`lat`, `lon`), read from the mosaic on screen with no request: the
    * same blend of neighbouring texels as the shader (`sampleTexel`), so the readout matches the
-   * colour under the pointer. Null while nothing is on screen or lift is hidden.
+   * colour under the pointer. On a max-pooled level a valid reading is the peak of the block under
+   * the point (`peak`) instead of the blend. Null while nothing is on screen or lift is hidden.
    */
   readAt(lat: number, lon: number): NumericReadout | null {
     const drawn = this.drawn;
@@ -555,6 +559,9 @@ export class LiftMapOverlay implements LiftSurface {
       const cx = grid.wrapLongitude ? ((Math.round(point.x) % grid.width) + grid.width) % grid.width : clampCell(point.x, grid.width), cy = clampCell(point.y, grid.height), centre = picture.hazardShare ? geometry.gridToGeographic(cx, cy) : null;
       return { ...base, value: null, status: 'no-lift', ...centre ? { hazardCell: { key: `${cx},${cy}`, lat: centre.lat, lon: centre.lon } } : {} };
     }
+    // A max-pooled level holds each block's peak: read the block under the point, unblended, and mark it.
+    const peak = stride > 1 && FIELD_ENCODINGS[layer]?.aggregate === 'max' ? pooledPeak(picture, x, y) : null;
+    if (peak !== null) return { ...base, status: 'valid', value: peak / picture.scale, peak: true };
     return { ...base, status: 'valid', value: sample.value / picture.scale, ...sample.share > 0 || sample.hazardNearby ? { hazardNearby: true as const } : {} };
   }
 

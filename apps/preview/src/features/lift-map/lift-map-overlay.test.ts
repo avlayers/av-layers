@@ -7,6 +7,7 @@ import type { OverlayState } from '../raster/overlay-state';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { liftRamp } from './lift-colour';
+import { formatReadout } from './map-readout';
 import { LIFT_RETAINED_MOSAICS, LiftMapOverlay, liftViewOf, mosaicCrop, viewCovers, type LiftLayerHost, type LiftMapOverlayOptions } from './lift-map-overlay';
 import { fieldKind, liftKind } from './numeric-kinds';
 
@@ -749,4 +750,26 @@ it('reads native convergence beside an unevaluated cell from the nearest cell, v
   expect(beside.value).toBeCloseTo(0.6, 3);
   expect(beside).not.toHaveProperty('hazardNearby');
   expect(beside).not.toHaveProperty('peak');
+});
+
+it('reads a zoomed-out convergence level as the peak of the block under the point', async () => {
+  build = fixtureBuild({ layers: [...build.manifest.layers, 'bl-convergence'] }); build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+  const f = fixture();
+  f.overlay.select(build, 'bl-convergence', frames[0]!);
+  // Stride 2: block 0 peaks at +0.30 (native −0.40 under the point), block 1 at +0.90, block 2 unevaluated.
+  const level = { ...field(frames[0]!), layer: 'bl-convergence', stride: 2, scale: 1000, offset: 32768, values: new Uint16Array(16).fill(33068), flags: new Uint8Array(16) };
+  level.values[1] = 33668; level.values[2] = 32768; level.flags[2] = 1;
+  f.pending[0]!.resolve(level); await f.settle(); await f.draw();
+  const geometry = prepareGridGeometry(build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid);
+  const at = (x: number, y: number) => { const point = geometry.gridToGeographic(x, y)!; return f.overlay.readAt(point.lat, point.lon)!; };
+  // Native cell 1 sits in block 0 a quarter texel from block 1: the blend would read +0.45.
+  expect(at(1, 0)).toMatchObject({ status: 'valid', peak: true });
+  expect(at(1, 0).value).toBeCloseTo(0.3, 3);
+  expect(formatReadout(at(1, 0), 'metric')).toBe('≤+0.30 m/s');
+  // On the block boundary: the block past it.
+  expect(at(1.5, 0).value).toBeCloseTo(0.9, 3);
+  // On the veil edge: the unevaluated block holds half the weight, so the reading stays valid and takes the valid block.
+  expect(at(3.5, 0)).toMatchObject({ status: 'valid', peak: true });
+  expect(at(3.5, 0).value).toBeCloseTo(0.9, 3);
+  expect(at(3.6, 0)).toMatchObject({ status: 'no-lift' });
 });

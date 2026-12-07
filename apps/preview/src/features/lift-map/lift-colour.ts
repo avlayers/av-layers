@@ -138,6 +138,22 @@ export function sampleTexel(picture: NumericPicture, x: number, y: number, out: 
   return true;
 }
 
+/**
+ * On a max-pooled level, the value (stored − offset) of the texel containing (`x`, `y`): the peak of its block. Where that
+ * texel is not valid, the largest valid texel `sampleTexel` gives weight; null when none is.
+ */
+export function pooledPeak(picture: NumericPicture, x: number, y: number): number | null {
+  const { values: raw, flags, width, height } = picture, own = clampIndex(Math.floor(y), height) * width + clampIndex(Math.floor(x), width);
+  if ((flags[own]! & STATUS_MASK) === STATUS_VALID) return raw[own]! - picture.offset;
+  const px = x - 0.5, py = y - 0.5, ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
+  let peak: number | null = null;
+  for (let corner = 0; corner < 4; corner++) {
+    const dx = corner & 1, dy = corner >> 1, i = clampIndex(iy + dy, height) * width + clampIndex(ix + dx, width);
+    if ((dx ? fx : 1 - fx) * (dy ? fy : 1 - fy) > 0 && (flags[i]! & STATUS_MASK) === STATUS_VALID) peak = Math.max(peak ?? -Infinity, raw[i]! - picture.offset);
+  }
+  return peak;
+}
+
 const scratch: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0, hazardNearby: false };
 
 /**
