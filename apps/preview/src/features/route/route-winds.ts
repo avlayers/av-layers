@@ -49,7 +49,8 @@ export class RouteWinds {
       if (await source.load({ build, frame, bounds, signal, overview: true, height: WIND_HEIGHTS[0] }) !== 'ready') return [];
       const reads = list.flatMap(sample => {
         const ground = groundM(sample.atM);
-        return Number.isFinite(ground) ? heightsM.filter(heightM => heightM - ground >= MIN_AGL_M).map(heightM => ({ sample, heightM, ...bracket(heightM - ground) })) : [];
+        if (!Number.isFinite(ground)) return [];
+        return heightsM.flatMap(heightM => { const at = heightM - ground >= MIN_AGL_M ? bracket(heightM - ground) : null; return at ? [{ sample, heightM, ...at }] : []; });
       });
       // One pair of heights at a time, sampled as soon as both are in: a source frees older heights for the newest.
       const pairs = new Map<string, typeof reads>();
@@ -72,11 +73,11 @@ export class RouteWinds {
   }
 }
 
-/** The published heights around `agl` (m) and how far between them it lies. */
-function bracket(agl: number): { low: number; high: number; t: number } {
+/** The published heights around `agl` (m) and how far between them it lies; null above the highest. @internal */
+export function bracket(agl: number): { low: number; high: number; t: number } | null {
   // Reads start `MIN_AGL_M` up, above the lowest published height.
   const above = WIND_HEIGHTS.findIndex(height => height >= agl);
-  if (above < 0) { const top = WIND_HEIGHTS.at(-1)!; return { low: top, high: top, t: 0 }; }
+  if (above < 0) return null;
   const low = WIND_HEIGHTS[above - 1]!, high = WIND_HEIGHTS[above]!;
   return { low, high, t: (agl - low) / (high - low) };
 }
