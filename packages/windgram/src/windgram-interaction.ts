@@ -64,7 +64,7 @@ export function mountWindgramInspector(
   let pinned = false;
   let hovering = false;
   let touchActive = false;
-  let pointerStart: { x: number; y: number; id: number; moved: boolean } | null = null;
+  let pointerStart: { x: number; y: number; id: number; moved: boolean; pans: boolean } | null = null;
   const activeTouches = new Map<number, { x: number; y: number }>();
   let pinchStartSpan: number | null = null;
   const readGeometry = () => readScreenGeometry(host, svg, ownerDocument);
@@ -103,8 +103,8 @@ export function mountWindgramInspector(
       if (matrix) {
         const screen = new DOMPoint(x, view.top).matrixTransform(matrix);
         const rect = host.getBoundingClientRect();
-        const clearance = view.left + 16;
-        if (screen.x < rect.left + clearance) host.scrollLeft -= rect.left + clearance - screen.x;
+        const left = (host.querySelector('.wg-axis-pin')?.getBoundingClientRect().right ?? rect.left + view.left) + 16;
+        if (screen.x < left) host.scrollLeft -= left - screen.x;
         else if (screen.x > rect.right - 32) host.scrollLeft += screen.x - rect.right + 32;
       }
     }
@@ -215,8 +215,13 @@ export function mountWindgramInspector(
     }
 
     const dragging = pointerStart?.id === event.pointerId;
-    if (dragging && Math.hypot(event.clientX - pointerStart!.x, event.clientY - pointerStart!.y) > 6) {
-      pointerStart!.moved = true;
+    if (dragging && !pointerStart!.moved) {
+      const dx = event.clientX - pointerStart!.x, dy = event.clientY - pointerStart!.y;
+      if (Math.hypot(dx, dy) > 6) {
+        // A sideways touch on a chart that pans (touch-action pan-x) scrolls it; only an upright drag inspects.
+        if (pointerStart!.pans && Math.abs(dx) > Math.abs(dy)) { pointerStart = null; return; }
+        pointerStart!.moved = true;
+      }
     }
     if (dragging && pointerStart!.moved) {
       const p = resolvePointer(event);
@@ -260,8 +265,9 @@ export function mountWindgramInspector(
     }
     if (event.isPrimary === false) return;
     if (event.button !== 0) return;
-    if (dayBannerKey(event.target)) return;
-    pointerStart = { x: event.clientX, y: event.clientY, id: event.pointerId, moved: false };
+    if (dayBannerKey(event.target) || (event.target as Element).closest?.('.wg-axis-pin')) return;
+    const pans = event.pointerType === 'touch' && !!svg && !!ownerDocument.defaultView?.getComputedStyle(svg).touchAction.includes('pan-x');
+    pointerStart = { x: event.clientX, y: event.clientY, id: event.pointerId, moved: false, pans };
     try { host.setPointerCapture(event.pointerId); } catch { /* synthetic events may lack active pointerId */ }
   };
 
@@ -353,6 +359,8 @@ export function mountWindgramInspector(
       return;
     }
     if (event.key === 'Escape') {
+      // A cleared pin takes the key; an unpinned Escape reaches the host.
+      if (pinned) event.preventDefault();
       clear();
       return;
     }

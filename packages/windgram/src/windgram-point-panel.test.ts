@@ -15,6 +15,45 @@ import { add, dayView, forecastOf, level, merged, set, stitchedView, tile } from
 const keyHost = (el: Element) => (key: string) => el.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
 
 describe('Point windgram panel', () => {
+  it('keeps the natural shape under [data-wg-fit], narrower than the host when height-bound', () => {
+    const other = new Window();
+    vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px' }) as never);
+    const { build, sample, profile } = fixture([14, 15]);
+    const container = other.document.createElement('div') as unknown as HTMLElement;
+    const render = () => renderPointWindgram(container, { frames: merged({ sample, profile }) }, build, { point, frameId: 'f014', unitSystem: 'metric', viewMode: '1d', totalFrames: 2, onFrame: vi.fn() });
+    render();
+    const host = container.querySelector<HTMLElement>('.av-windgram-host')!;
+    Object.defineProperty(host, 'clientWidth', { configurable: true, value: 900 });
+    render();
+    // Height-bound in an ordinary host: the plot squashes to the 400 px cap.
+    expect(host.innerHTML).toContain('viewBox="0 0 800 400"');
+    disposePointWindgram(container);
+    container.setAttribute('data-wg-fit', '');
+    render();
+    const fitted = container.querySelector<HTMLElement>('.av-windgram-host')!;
+    Object.defineProperty(fitted, 'clientWidth', { configurable: true, value: 900 });
+    render();
+    // Fitted: the widest chart whose natural height is 400 px.
+    expect(fitted.innerHTML).toContain('viewBox="0 0 402 400"');
+    disposePointWindgram(container);
+  });
+
+  it('draws a launch elevation that arrives after the first draw on a full-screen chart', () => {
+    const other = new Window();
+    vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px', maxWidth: '900px' }) as never);
+    const { build, sample, profile } = fixture([14, 15]);
+    const container = other.document.createElement('div') as unknown as HTMLElement;
+    container.setAttribute('data-wg-fit', '');
+    const render = (launchM?: number) => renderPointWindgram(container, { frames: merged({ sample, profile }) }, build, { point, frameId: 'f014', unitSystem: 'metric', viewMode: '1d', totalFrames: 2, launchM, onFrame: vi.fn() });
+    render();
+    const host = container.querySelector<HTMLElement>('.av-windgram-host')!;
+    expect(host.innerHTML).not.toContain('wg-launch');
+    // The search index lands: the session redraws the same host with the launch's elevation.
+    render(1000);
+    expect(host.innerHTML).toContain('wg-launch');
+    disposePointWindgram(container);
+  });
+
   it('reuses the mounted day chart across later-day progress pages and updates on resize or mode change', async () => {
     // The panel lives in another window's document, so it must reach layout through its own container.
     const other = new Window();
@@ -290,6 +329,30 @@ describe('Point windgram Models view', () => {
     expect([view.chart.hidden, view.models.hidden]).toEqual([false, true]);
     expect(view.button('models').ariaPressed).toBe('false');
     expect(view.onViewModeChange).not.toHaveBeenCalled();
+  });
+
+  it('lays Models over a fitted chart and keeps the card chart height across fit', () => {
+    const view = panel(compareView(), '1d'), root = view.chart.closest('.av-point-series')!.parentElement!;
+    const box = (height: number) => Object.defineProperty(view.chart, 'offsetHeight', { configurable: true, value: height });
+    box(300);
+    view.render();
+    // Entering fit: the chart's box grows before the next draw.
+    root.setAttribute('data-wg-fit', '');
+    box(600);
+    view.button('models').click();
+    expect([view.chart.hidden, view.chart.inert, view.models.hidden, view.models.style.minHeight]).toEqual([false, true, false, '']);
+    // Under Models the fitted chart redraws only for a new box.
+    const draws = vi.spyOn(view.chart, 'innerHTML', 'set');
+    view.render();
+    expect(draws).not.toHaveBeenCalled();
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ maxHeight: '320px' } as CSSStyleDeclaration);
+    view.render();
+    expect(draws).toHaveBeenCalledOnce();
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ maxHeight: '300px' } as CSSStyleDeclaration);
+    // Leaving fit with Models open: the card keeps its own chart height, never the fitted one.
+    root.removeAttribute('data-wg-fit');
+    view.render();
+    expect([view.chart.hidden, view.models.style.minHeight]).toEqual([true, '300px']);
   });
 
   it('reopens on the Models view the comparison says is open', () => {

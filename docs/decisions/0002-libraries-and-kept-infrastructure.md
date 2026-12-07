@@ -20,6 +20,7 @@ Adopted:
 | Bounded concurrent maps | `p-map` 7 | `apps/api/src/resources.ts` `mapBounded`: frame and series packs, frame layouts, point ranges, `route-packs`. The first failure aborts the signal the other mappers read with, because p-map's `signal` stops scheduling only |
 | Unused files, exports and dependencies | `knip` | `pnpm knip`, part of `pnpm verify` |
 | Screenshot parity | `pixelmatch`, `pngjs` | `scripts/visual-check.ts` |
+| Filled bands on the windgram's uneven time axis | `d3-contour` | `packages/windgram/src/windgram-isobands.ts` |
 
 Kept, with the gap that blocks the library:
 
@@ -39,7 +40,6 @@ Kept, with the gap that blocks the library:
 | `apps/preview/src/app/dismiss-stack.ts`, one stack for Escape and tap-away over `<details>` popovers | Popover API (`popover`, light dismiss) | Placing a popover beside its button needs CSS anchor positioning, which is newer than the preview's browser floor; `<details>` keeps the popovers in flow |
 | `apps/preview/src/features/packs/pack-pool.ts`, download lanes that widen while throughput rises | `p-limit`, `p-queue` | Both run a fixed concurrency; offline packs need the count to follow the connection and stop on the first failure |
 | `features/sky/contours.ts`, one marching-squares routine for map isobars, cloud and rain edges | `d3-contour` | `d3-contour` emits closed polygons with border artefacts for lines and has no validity mask or centre-based saddle choice |
-| `packages/windgram/src/windgram-isobands.ts`, filled bands on the windgram's uneven time axis | `d3-contour` plus a coordinate transform | No gap for filled bands. Not moved yet: the swap changes the chart's SVG, so it needs its own visual review |
 
 ## Consequences
 

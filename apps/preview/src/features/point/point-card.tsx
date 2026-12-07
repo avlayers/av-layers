@@ -5,20 +5,22 @@ import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
-import { bandSwatches } from '../controls/legend-model';
+import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
 import { hazardItems } from './hazard-items';
 import { dayStrip, STRIP_FIRST_HOUR, STRIP_HOURS } from './day-strip';
 import type { PointHour } from './point-session';
 import { LAUNCH_GREEN, sectorLevel } from '../sites/launch-fit';
+import { formatWind } from '../sites/site-search';
 
 interface PointCardProps {
   readonly open: boolean;
   /** Launch name, or empty for a point that is no launch. */
   readonly place: string;
-  /** The launch's wind sectors (`Site.wind`). */
+  /** The launch's wind sectors (`Site.wind`), and whether they come from terrain (`Site.windEstimated`). */
   readonly sectors?: number;
+  readonly sectorsEstimated?: boolean;
   readonly elevationM: number | null;
   /** The selected hour, null while values load. */
   readonly validMs: number | null;
@@ -49,17 +51,19 @@ export function cardHour(validMs: number, timeZone: string): string {
   return new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).toISOString().slice(11, 16);
 }
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).getUTCDay()]!;
+export const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).getUTCDay()]!;
 
 const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 
+
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
-function Verdict({ stars }: { stars: PointCardStars | null | undefined }) {
+export function Verdict({ stars }: { stars: PointCardStars | null | undefined }) {
   if (!stars || stars.status === 'unavailable') return null;
   const hazard = stars.status === 'hazard', items = hazardItems(stars.factor, stars.flags, hazard), words = items.map(item => item.word).join(' · ');
   return (
     <>
-      {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars">{stars.stars}★</span> : null}
+      {/* What limits the stars, in words, only in the title and the label. */}
+      {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null}
       {items.length ? (
         <span class="point-hazard" data-hazard={hazard ? '' : undefined} role="img" aria-label={words} title={words}>
           {items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />)}
@@ -74,7 +78,7 @@ function Verdict({ stars }: { stars: PointCardStars | null | undefined }) {
  * or more bracketed and the selected hour ringed. Pressing or dragging along it selects the hour under the finger.
  */
 function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly PointHour[]; validMs: number; timeZone: string; theme: MapTheme; onHour: PointCardProps['onHour'] }) {
-  const strip = dayStrip(hours, validMs, timeZone), { colors, hatch } = bandSwatches('star-rating', theme);
+  const strip = dayStrip(hours, validMs, timeZone), swatches = bandSwatches('star-rating', theme), { colors } = swatches;
   const pick = (event: PointerEvent, history: 'push' | 'replace') => {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const id = strip.cells[Math.min(STRIP_HOURS - 1, Math.max(0, Math.floor((event.clientX - box.left) / box.width * STRIP_HOURS)))]?.id;
@@ -89,7 +93,7 @@ function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly
       if (id) { onHour(id, 'replace'); return; }
     }
   };
-  const fill = (stars: PointHour['stars']) => stars === 'hazard' ? hatch ?? undefined : typeof stars === 'number' && stars >= 0.5 ? colors[Math.min(colors.length - 1, Math.floor(stars + 0.5) - 1)] : undefined;
+  const fill = (stars: PointHour['stars']) => starSwatch(stars, swatches);
   const at = (cell: number) => `${cell / STRIP_HOURS * 100}%`;
   return (
     <div class="point-day" role="slider" tabIndex={0} aria-label="Hour" aria-valuemin={STRIP_FIRST_HOUR} aria-valuemax={STRIP_FIRST_HOUR + STRIP_HOURS - 1}
@@ -119,16 +123,23 @@ function sectorPath(index: number): string {
   return `M${at(from)} A${radius} ${radius} 0 0 1 ${at(to)}`;
 }
 
+/** The rose in words: the ground wind and gust, then the launch's sectors and where they come from. */
+export function roseLabel(values: PointCardValues | null, units: UnitSystem, sectors?: number, sectorsEstimated = false): string {
+  const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
+  const point = from === null ? null : compassPoint(from);
+  const wind = mps === null ? 'Ground wind unavailable'
+    : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${speed(gust, units)}`}`;
+  return sectors ? `${wind}. ${formatWind(sectors, sectorsEstimated)}` : wind;
+}
+
 /**
  * The ground-wind dial: the face takes the wind's barb colour and the ring the gust's, so a gusty hour reads as a
  * hotter ring round a calmer face; the speed, its unit and the gust sit in the middle, the wedge sits on the rim the
  * wind comes from and a tick marks north. The launch's sectors ring the outside.
  */
-function WindRose({ values, units, sectors, hazard }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; hazard: boolean }) {
+function WindRose({ values, units, sectors, sectorsEstimated, hazard }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
-  const point = from === null ? null : compassPoint(from);
-  const label = mps === null ? 'Ground wind unavailable'
-    : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${speed(gust, units)}`}`;
+  const label = roseLabel(values, units, sectors, sectorsEstimated);
   // The ring takes the gust's colour only where the gust stands out from the ground wind.
   const face = windSwatch(mps), ring = gustStandsOut(mps && mps * KNOTS_PER_MPS, gust && gust * KNOTS_PER_MPS) ? windSwatch(gust) : face;
   return (
@@ -144,9 +155,9 @@ function WindRose({ values, units, sectors, hazard }: { values: PointCardValues 
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
       <path class="rose-north" d="M32 8.5v4" stroke-width="1.6" />
       {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 15L28.2 8.8H35.8Z" stroke-width="0.8" />}
-      <text x="32" y={gust === null ? 34 : 31.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
-      {mps === null ? null : <text x="32" y={gust === null ? 42 : 38.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
-      {gust === null ? null : <text x="32" y="47" class="rose-num" font-size="9">G{speed(gust, units)}</text>}
+      <text x="32" y={gust === null ? 34 : 30.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
+      {mps === null ? null : <text x="32" y={gust === null ? 42 : 37.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
+      {gust === null ? null : <text x="32" y="48" class="rose-num" font-size="11">G{speed(gust, units)}</text>}
     </svg>
   );
 }
@@ -188,13 +199,15 @@ function Card(props: PointCardProps) {
         </span>
       </header>
       <div class="point-summary-body">
-        <WindRose values={values} units={units} sectors={props.sectors} hazard={ringHazard} />
+        <WindRose values={values} units={units} sectors={props.sectors} sectorsEstimated={props.sectorsEstimated} hazard={ringHazard} />
         {props.failed ? (
           <p class="point-summary-failed" role="status">Forecast unavailable</p>
         ) : (
           <div class="point-summary-lines">
             <div class="point-line">
-              <span class="tol-badge" title="Top of usable lift">▲ TOL</span>
+              {values?.cloudBase
+                ? <span class="point-line-lead" title="Cloud base"><Glyph id="clouds" width={15} height={15} /><span class="sr-only">Cloud base</span></span>
+                : <span class="tol-badge" title="Top of usable lift">▲ TOL</span>}
               {values?.noLift ? <span class="point-muted">No lift</span>
                 : <span>{formatAltitude(lift, units).replace('—', '–')} <span class="point-ref">{props.reference.toUpperCase()}</span></span>}
             </div>
@@ -224,6 +237,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       open={point.open && !point.expanded}
       place={point.site ? point.location : ''}
       sectors={point.site?.wind}
+      sectorsEstimated={point.site?.windEstimated}
       elevationM={point.elevationM ?? null}
       validMs={point.validMs ?? null}
       timeZone={forecast.timeZone}

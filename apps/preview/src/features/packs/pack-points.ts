@@ -23,15 +23,18 @@ export async function downloadPoints(deps: { api: string; store: PackStore; cach
       if (url === latestUrl) return latest.clone();
       // Past the worker, as every download reads (pack-download.ts).
       const response = fromApi(await deps.fetch(input, { ...init, cache: 'no-store' })), route = POINT_URL.exec(url)?.[1] as PointRoute | undefined, data = DATA_URL.exec(url);
-      if (route && response.ok) {
+      if (!response.ok || (!route && !data)) return response;
+      // Read whole before the client sees it: the client aborts the request once it has read its own copy, and that cuts a copy still being read.
+      const bytes = await response.arrayBuffer(), copy = () => new Response(bytes.slice(0), { status: response.status, statusText: response.statusText, headers: response.headers });
+      if (route) {
         const query = new URL(url).searchParams, point = { lat: Number(query.get('lat')), lon: Number(query.get('lon')) };
-        writes.push(response.clone().json().then((body: { frames: Array<{ id: string }> }) => writePoint(deps.store, build.buildId, route, point, body)));
-      } else if (data && response.ok) {
-        const [, frame, kind, tile] = data, copy = response.clone();
-        writes.push(kind === undefined ? cache.put(url, copy)
-          : copy.arrayBuffer().then(bytes => writeTiles(deps.store, build.buildId, decodeURIComponent(frame!), kind, Number(tile), new Uint8Array(bytes), bytes.byteLength)));
+        writes.push(copy().json().then((body: { frames: Array<{ id: string }> }) => writePoint(deps.store, build.buildId, route, point, body)));
+      } else {
+        const [, frame, kind, tile] = data!;
+        writes.push(kind === undefined ? cache.put(url, copy())
+          : writeTiles(deps.store, build.buildId, decodeURIComponent(frame!), kind, Number(tile), new Uint8Array(bytes.slice(0)), bytes.byteLength));
       }
-      return response;
+      return copy();
     }
   });
   const pinned = await api.latest(build.model as ModelId, { signal });

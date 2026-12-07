@@ -5,7 +5,7 @@ import {
 import type { GeographicBounds } from '@av/contracts/geometry';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import type { PreviewIntent, PreviewWriter } from '../../stores/app-store';
-import { committedFrame, LIFT_LAYERS, resumeModelFor } from './forecast-model';
+import { committedFrame, keptRequest, LIFT_LAYERS, resumeModelFor } from './forecast-model';
 import { traceMark } from '../../platform/trace';
 import { modelLabel } from '../controls/topbar-model';
 import type { DiscoveryHandoff } from '../../app/discovery-handoff';
@@ -226,9 +226,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
           if (selectedFrame !== null && selectedFrame !== next.frame.id) hooks.onSameBuild(next.frame.id);
           selectedFrame = next.frame.id;
           writer.forecast({ selectedFrame: next.frame.id });
-          if (intent().requestedTime !== null && next.frame.validTime) {
-            writer.intent({ requestedTime: next.frame.validTime });
-          }
+          const requested = intent().requestedTime;
+          if (requested !== null && next.frame.validTime) writer.intent({ requestedTime: keptRequest(requested, next.frame.validTime, options.now()) });
           hooks.onBuild(next.build, next.frame.id, true);
           hooks.startTimer();
           hooks.onUrl('replace');
@@ -272,9 +271,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       writer.intent({ model });
       setPending(null);
       commitBuild(resolved.build, resolved.frame.id, model === AUTO_MODEL_ID);
-      if (intent().requestedTime !== null && resolved.frame.validTime) {
-        writer.intent({ requestedTime: resolved.frame.validTime });
-      }
+      const requested = intent().requestedTime;
+      if (requested !== null && resolved.frame.validTime) writer.intent({ requestedTime: keptRequest(requested, resolved.frame.validTime, options.now()) });
       hooks.onLoading(model);
       hooks.onBuild(resolved.build, resolved.frame.id, true);
       disposeExpiry = hooks.watchExpiry(resolved.build, expire);
@@ -292,9 +290,9 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       if (handed) request.signal.addEventListener('abort', () => options.handoff?.controller.abort(), { once: true });
       const next = await (handed ? untilAborted(handed, request.signal) : api.latest(model, { signal: request.signal }));
       if (destroyed || request.signal.aborted || loadAbort !== request) return;
-      const committed = committedFrame(next, intent().requestedTime, options.now());
+      const requested = intent().requestedTime, committed = committedFrame(next, requested, options.now());
       commitBuild(next, committed.id, false);
-      if (committed.validTime) writer.intent({ requestedTime: committed.validTime });
+      if (committed.validTime) writer.intent({ requestedTime: keptRequest(requested, committed.validTime, options.now()) });
       hooks.onBuild(next, committed.id, false);
       disposeExpiry = hooks.watchExpiry(next, expire);
       hooks.startTimer();

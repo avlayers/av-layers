@@ -84,7 +84,7 @@ function ScaleStops(props: { model: LegendModel }) {
   return (
     <div class="ribbon-main">
       <p class="ribbon-title">{props.model.title}</p>
-      <div class="ribbon-scale">
+      <div class="ribbon-scale" data-banded={props.model.banded ? '' : undefined}>
         {props.model.stops.map((stop, index) => (
           <div key={index} class="ribbon-stop">
             <span style={{ '--swatch-bg': stop.color }} />

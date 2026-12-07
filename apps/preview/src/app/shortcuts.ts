@@ -15,8 +15,8 @@ interface ShortcutOptions {
   readonly commands: PreviewCommands;
   /** Open popovers; Escape and a press outside close the top one. */
   readonly popovers: Pick<DismissStack, 'closeTop' | 'pressOutside'>;
-  /** `back` goes one level: the Windgram to the card, the card to closed. */
-  readonly point: { isOpen(): boolean; back(): void };
+  /** `back` goes one level: full screen to the Windgram, the Windgram to the card, the card to closed. */
+  readonly point: { isOpen(): boolean; back(): void; isFull?(): boolean };
   /** Steps the selected frame by ±1, or returns false when no live build is shown. */
   readonly stepFrame: (step: -1 | 1) => boolean;
   /** Moves to the same hour a day earlier or later, or returns false when no live build is shown. */
@@ -113,7 +113,8 @@ export function installShortcuts(options: ShortcutOptions): void {
     if (event.key === 'Escape' && !event.defaultPrevented) {
       // Focus inside the closing popover returns to its summary instead of falling to <body>.
       if (options.popovers.closeTop(event.target) || options.route?.escape()) event.preventDefault();
-      else if (point.isOpen() && !insidePointBody(event.target)) {
+      // A full-screen Windgram steps back from inside its chart too.
+      else if (point.isOpen() && (!insidePointBody(event.target) || point.isFull?.())) {
         point.back();
         event.preventDefault();
         if (!point.isOpen()) {

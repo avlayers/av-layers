@@ -2,7 +2,7 @@ import { AUTO_MODEL_ID, samePoint } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { arrivalFrameIndex } from '../features/timeline/arrival-hour';
 import type { ModelId } from '@av/contracts/publication';
-import { committedFrame, restoredCustomLayer, visibleCustomLayer } from '../features/forecast/forecast-model';
+import { committedFrame, keptRequest, restoredCustomLayer, visibleCustomLayer } from '../features/forecast/forecast-model';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import { resolveDisplay } from './startup';
@@ -35,7 +35,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const map = live.map;
       if (!map || !ctx.forecast().mapReady || !ctx.state.urlReady || ctx.forecast().pendingModel) return;
       const center = map.getCenter(), current = ctx.build(), cur = ctx.intent();
-      const validTime = cur.model === AUTO_MODEL_ID ? cur.requestedTime ?? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
+      // The request rather than the frame shown, so a reload or a link returns to an hour this model lacks; Auto with none follows the clock.
+      const validTime = cur.requestedTime ?? (cur.model === AUTO_MODEL_ID ? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime);
       history.write({
         // A link carries the chosen Field, and its opacity only while that Field draws.
         model: cur.model, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
@@ -79,7 +80,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         if (current) {
           const committed = committedFrame(current, urlState.validTime, Date.now());
           if (committed.id !== ctx.selectedFrame()) live.point?.feature.followMapFrame(committed.id);
-          if (committed.id && committed.validTime) ctx.forecastSession.commitFrame(committed.id, committed.validTime);
+          if (committed.id && committed.validTime) ctx.forecastSession.commitFrame(committed.id, keptRequest(urlState.validTime, committed.validTime, Date.now()));
           ops.updateTimeUi(); ops.updateOverlay();
         }
       } finally {

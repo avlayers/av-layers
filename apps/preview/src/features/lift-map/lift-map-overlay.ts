@@ -250,7 +250,7 @@ export class LiftMapOverlay implements LiftSurface {
   private visible = true;
   private ascentOnly = false;
   private readonly geometries = new WeakMap<Grid, GridGeometry>();
-  private readonly sample: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0 };
+  private readonly sample: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0, hazardNearby: false };
   private disposed = false;
   private readonly host: LiftLayerHost;
   private readonly trace = new SelectionTrace();
@@ -555,7 +555,7 @@ export class LiftMapOverlay implements LiftSurface {
       const cx = grid.wrapLongitude ? ((Math.round(point.x) % grid.width) + grid.width) % grid.width : clampCell(point.x, grid.width), cy = clampCell(point.y, grid.height), centre = picture.hazardShare ? geometry.gridToGeographic(cx, cy) : null;
       return { ...base, value: null, status: 'no-lift', ...centre ? { hazardCell: { key: `${cx},${cy}`, lat: centre.lat, lon: centre.lon } } : {} };
     }
-    return { ...base, status: 'valid', value: sample.value / picture.scale, ...sample.share > 0 ? { hazardNearby: true as const } : {} };
+    return { ...base, status: 'valid', value: sample.value / picture.scale, ...sample.share > 0 || sample.hazardNearby ? { hazardNearby: true as const } : {} };
   }
 
   private geometryOf(grid: Grid): GridGeometry {

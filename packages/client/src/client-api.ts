@@ -356,7 +356,7 @@ export class ApiClient {
     assertNotExpired(build.manifest.expiresAt, this.now());
     if (!parsed.success) throw new InvalidApiResponseError('multi-point sample response does not match contract schema');
     const payload = parsed.data;
-    if (payload.model !== build.manifest.model || payload.buildId !== build.manifest.buildId || payload.expiresAt !== build.manifest.expiresAt || payload.points.length !== request.points.length) {
+    if (payload.model !== build.manifest.model || payload.buildId !== build.manifest.buildId || payload.points.length !== request.points.length) {
       throw new InvalidApiResponseError('multi-point sample does not match pinned build or requested points');
     }
     const surfaces = this.sampleSurfaces(build);
@@ -412,8 +412,9 @@ export class ApiClient {
     }
     if (payload.lat !== request.lat || payload.lon !== request.lon) throw new InvalidApiResponseError('sample coordinates do not match requested point');
     const method = build.publication?.method ?? build.manifest.method;
-    if (payload.expiresAt !== build.manifest.expiresAt || payload.method.id !== method.id || payload.method.hash !== method.hash) {
-      throw new InvalidApiResponseError('sample method or expiry does not match pinned build');
+    // The pinned build's expiry is the deadline: a device holding the run moves it to its last stored hour.
+    if (payload.method.id !== method.id || payload.method.hash !== method.hash) {
+      throw new InvalidApiResponseError('sample method does not match pinned build');
     }
     for (const key of ['provider', 'provenanceKey', 'provenanceSha256'] as const) {
       if (payload.source[key] !== build.manifest.source[key]) throw new InvalidApiResponseError('sample source does not match pinned build');
@@ -447,6 +448,5 @@ export class ApiClient {
         }
       }
     }
-    assertNotExpired(payload.expiresAt, this.now());
   }
 }

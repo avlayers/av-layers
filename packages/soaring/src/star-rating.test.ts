@@ -6,7 +6,7 @@ import {
 
 const kmh = (x: number) => x / 3.6;
 const GROUND = 500;
-const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0 };
+const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
 const RESOLVING: StarModel = { ...PARAMETERISED, convectionResolving: true };
 
 /** Winds in km/h: `wair` clear of the terrain where the pilot climbs, `climb` higher up to the thermal top, `near` at ridge level. */
@@ -98,6 +98,11 @@ describe('star rating worked examples', () => {
     const icon = { ...PARAMETERISED, gustWindowH: 1 };
     expect(rate({ w: 3, h: 1500, cuPot: 400, g10: 55 }, 0, icon)).toMatchObject({ status: 'hazard', factor: 'gusts' });
   });
+  it('makes a source gust from 44 km/h a hazard whatever its window', () => {
+    for (const gustWindowH of [0, 1, 3]) {
+      expect(rate({ w: 2.4, h: 1500, cuPot: 400, g10: 45 }, 0, { ...PARAMETERISED, gustWindowH })).toMatchObject({ status: 'hazard', factor: 'gusts' });
+    }
+  });
   it('caps blue but unstable air', () => {
     expect(rate({ w: 2.6, h: 1700, cuPot: -400, cape: 1300 })).toMatchObject({ factor: 'storms', stars: expect.closeTo(3.4, 5) });
   });
@@ -114,6 +119,22 @@ describe('star rating states', () => {
   it('is unavailable without core inputs', () => {
     const column = rateStarColumn({ ...input({ w: 2, h: 1000, cuPot: 0 }), thermalVelocityMps: null }, PARAMETERISED);
     expect(finishStarRating(column, 0, 0)).toMatchObject({ status: 'unavailable', stars: null });
+  });
+  it('keeps known daylight hazards without thermal or wind inputs', () => {
+    const noLift = (c: Case, extra: Partial<StarRatingInput> = {}) =>
+      rateStarColumn({ ...input(c), thermalVelocityMps: null, thermalTopM: null, ...extra }, PARAMETERISED);
+    const day = { w: 2, h: 1000, cuPot: 0 };
+    expect(finishStarRating(noLift(day), 5, 0)).toMatchObject({ status: 'hazard', stars: 0, factor: 'rain' });
+    expect(finishStarRating(noLift({ ...day, cape: 800 }), 0.6, 0)).toMatchObject({ status: 'hazard', factor: 'showers' });
+    expect(finishStarRating(noLift({ ...day, g10: 50 }), 0, 0)).toMatchObject({ status: 'hazard', factor: 'gusts' });
+    expect(finishStarRating(noLift(day, { blMeanWindMps: null, wind10mMps: null, lowWindMps: kmh(50) }), 0, 0))
+      .toMatchObject({ status: 'hazard', factor: 'wind-low' });
+    expect(finishStarRating(noLift(day), 0, 2)).toMatchObject({ status: 'hazard', factor: 'storm-nearby' });
+    expect(finishStarRating(noLift(day), 0.2, 1)).toEqual({ status: 'unavailable', stars: null, factor: null, flags: 0 });
+  });
+  it('evaluates no hazard at night without core inputs', () => {
+    const column = rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, g10: 60, cape: 3000, daylight: false }), thermalVelocityMps: null }, PARAMETERISED);
+    expect([rainHazard(column, 5), finishStarRating(column, 5, 2)]).toEqual([null, { status: 'unavailable', stars: null, factor: null, flags: 0 }]);
   });
   it('caps at 3 stars without rain or CAPE', () => {
     expect([rate({ w: 3.4, h: 2400, cuPot: 400 }, null), rate({ w: 3.4, h: 2400, cuPot: 400, cape: null })])
@@ -156,5 +177,22 @@ describe('star rating monotonicity', () => {
     const climb = [1, 1.5, 2, 2.5, 3, 3.5].map(w => value({ ...base, w, wair: 10, g10: 15 }));
     const height = [300, 800, 1500, 2500].map(h => value({ ...base, h, wair: 10, g10: 15 }));
     expect([climb, height]).toEqual([climb, height].map(values => [...values].sort((a, b) => a - b)));
+  });
+});
+
+describe('low cloud on high terrain (STAR-09)', () => {
+  // A blue, weak-thermal hour under full low cloud: the low-cloud cap leads wherever that cover counts.
+  const column = (pressure: number): StarRatingInput => ({ ...input({ w: 1.2, h: 1500, cuPot: -300, low: 100 }), surfacePressureHpa: pressure });
+  const stars = (pressure: number, model: StarModel) => finishStarRating(rateStarColumn(column(pressure), model), 0, 0);
+  const WRF: StarModel = { ...PARAMETERISED, lowCloudPressureBounded: false };
+
+  it('drops ICON\'s pressure-layer cover above 820 hPa surface pressure and keeps it below', () => {
+    expect(stars(821, PARAMETERISED)).toMatchObject({ factor: 'low-cloud' });
+    expect(stars(819, PARAMETERISED).factor).not.toBe('low-cloud');
+  });
+
+  it('keeps av-wrf\'s terrain-following cover on high ground', () => {
+    expect(stars(819, WRF)).toMatchObject({ factor: 'low-cloud' });
+    expect(stars(819, WRF).stars).toBe(stars(821, PARAMETERISED).stars);
   });
 });

@@ -115,13 +115,14 @@ weighted latent flux), depth is the model PBL height capped at that level
 reaches (`heat-flux-fallback`). Missing surface pressure is filled
 hydrostatically from the first level above `minimumLevelAglM`.
 
-The cloud limit that caps the usable top is the lower of the surface LCL and
-the first level whose dew-point spread over liquid water is within
-`nearSaturationSpreadC` ([native.ts](../packages/soaring/src/native.ts)). It
-stays over liquid water: cloud base forms there even below freezing. The windgram's
-cloud layers read relative humidity over a liquid–ice mix
-([`effectiveCloudHumidityPercent`](../packages/thermodynamics/src/index.ts)), so on
-cold days they can show cloud above the limit the ceiling uses.
+The cloud limit that caps the usable top is the surface LCL
+([native.ts](../packages/soaring/src/native.ts)). A stratus or fog layer below
+it leaves the ceiling alone; the first level whose dew-point spread over liquid
+water is within `nearSaturationSpreadC` (`saturatedLayerM`) feeds only the star
+rating's low-cloud cap. The windgram's cloud layers read relative humidity over
+a liquid–ice mix
+([`effectiveCloudHumidityPercent`](../packages/thermodynamics/src/index.ts)), so
+they draw that stratus, and on cold days cloud above the LCL.
 
 ## Terrain clearance
 
@@ -325,26 +326,31 @@ Caps can only lower quality, and the lowest names the reason:
   eases at least halfway, and fully once the usable top is 2,000 m above the
   ridge.
 - Gusts: the 10 m gust, less the source window's excess on interval-maximum
-  sources and less up to 8 km/h of convective gust.
+  sources (ICON-EU and ICON `VMAX_10M`, the maximum over the interval ending at
+  the valid time) and less up to 8 km/h of convective gust.
 - Storms: CAPE scaled by cumulus depth; mixed-layer CAPE counts 1.5 times.
 - Spreading: cumulus depth with humidity at the thermal top.
 - Low cloud: low-cloud cover and the first near-saturated layer, weighted to
-  blue and weak-thermal hours. Cover counts only where surface pressure is
-  820 hPa or more; the saturated layer always counts.
+  blue and weak-thermal hours. Cover from a layer bounded by pressure (ICON's
+  CLCL, 800 hPa to the surface; GFS and RRFS keep the same gate) counts only
+  where surface pressure is 820 hPa or more; av-wrf's and HRDPS's
+  terrain-following cover and the saturated layer always count
+  ([`starRatingModel`](../packages/forecast/src/star-rating.ts)).
 - Rain: on grids up to 4.5 km apart, the wettest cell within 5 km and the
   adjacent cells, capped harder since rain there sits in cells.
 - Missing CAPE, gust or rain caps at 3 stars.
 
 A hazard makes the hour `hazard` with no stars: rain from 1 mm/h,
-storms (deep cumulus, CAPE and rain), showers, gusts from 44 km/h, wind in the
-low or near bands from 45 km/h (36 km/h at full relief), clear wind up to the
-thermal or cloud top from 45 km/h (40 km/h at full relief), or 38 km/h both
-in the low band and above it. Each
-storm or showers cell makes every
+storms (deep cumulus, CAPE and rain), showers, a source gust from 44 km/h, wind
+in the low or near bands from 45 km/h (36 km/h at full relief), clear wind up
+to the thermal or cloud top from 45 km/h (40 km/h at full relief), or 38 km/h
+both in the low band and above it. Each storm or showers cell makes every
 cell within 15 km a `storm-nearby` hazard and caps cells within 30 km and
 the adjacent ones at 1 star.
 
-Night is 0 stars with factor `night` and no hazards. A daylight hour without
+By day, hazards come from whatever inputs exist, so a daylight hour without
+thermal or wind inputs is still a hazard on known rain, gust or wind and
+otherwise unavailable. Night is 0 stars with factor `night` and no hazards. A daylight hour without
 usable height is 0 stars (`no-thermals` or `cloud-too-low`); any other rated
 hour gets at least ½ star. Stars are stored in 0.05 steps rounded down, and
 shown as the half star at or below.

@@ -70,7 +70,7 @@ it('colours a crop of the mosaic at each pixel centre', () => {
 it('blends stars smoothly over rated cells only, so a hazard never lowers its neighbour', () => {
   const picture = { values: Uint16Array.of(100, 0, 200), flags: Uint8Array.of(STATUS_VALID, STATUS_NO_LIFT, STATUS_VALID), width: 3, height: 1, offset: 0, scale: 20,
     rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: [190, 40, 50, 150] as Rgba };
-  const out = { value: 0, noLiftWeight: 0, status: 0, share: 0 };
+  const out = { value: 0, noLiftWeight: 0, status: 0, share: 0, hazardNearby: false };
   // A plain picture counts the hazard as zero; a star picture leaves it out.
   sampleTexel(picture, 0.9, 0.5, out);
   expect(out.value).toBeLessThan(100);
@@ -87,7 +87,7 @@ it('blends stars smoothly over rated cells only, so a hazard never lowers its ne
 it('ignores a gap the blend gives no weight, so a row of texel centres still blends along the row', () => {
   const picture = { values: Uint16Array.of(100, 300, 0, 0), flags: Uint8Array.of(STATUS_VALID, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_UNAVAILABLE),
     width: 2, height: 2, offset: 0, scale: 20, rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: [190, 40, 50, 150] as Rgba };
-  const out = { value: 0, noLiftWeight: 0, status: 0, share: 0 };
+  const out = { value: 0, noLiftWeight: 0, status: 0, share: 0, hazardNearby: false };
   // On the first row's centres the gaps below have no weight; a little below, they take the nearest texel.
   expect(sampleTexel(picture, 1, 0.5, out)).toBe(true);
   expect(out.value).toBe(200);
@@ -110,4 +110,28 @@ it('hatches hazards: lines over a coarse star cell\'s band, lines over a faint w
   // Hazard cell: the line colour, at full alpha on a line and a fifth of it between.
   expect(at(1.5, 0, 0)).toEqual([...line]);
   expect(at(1.5, 3, 0)).toEqual([122, 31, 43, Math.round(170 * HATCH_WASH)]);
+});
+
+it('takes a native hazard from the nearest cell, as the point API does, and still blends the rating elsewhere', () => {
+  // STAR-01: a wind-aloft hazard among 3.70, 3.15 and 3.90 stars (stored ×20), the hazard bottom left.
+  const picture = { values: Uint16Array.of(74, 63, 0, 78), flags: Uint8Array.of(STATUS_VALID, STATUS_VALID, STATUS_NO_LIFT, STATUS_VALID), width: 2, height: 2, offset: 0, scale: 20,
+    rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: [190, 40, 50, 150] as Rgba, hazardShare: true, nearestHazard: true };
+  const out = { value: 0, noLiftWeight: 0, status: 0, share: 0, hazardNearby: false };
+  // The hazard cell's centre and 1 % of a cell inside its edges: hazard.
+  for (const [x, y] of [[0.5, 1.5], [0.99, 1.5], [0.5, 1.01], [0.99, 1.01]] as const) {
+    sampleTexel(picture, x, y, out);
+    expect(out.noLiftWeight).toBe(1);
+  }
+  // 1 % outside its edges: the neighbour's rating, blended, with the hazard nearby.
+  for (const [x, y] of [[1.01, 1.5], [0.5, 0.99], [1.01, 0.99]] as const) {
+    sampleTexel(picture, x, y, out);
+    expect(out).toMatchObject({ noLiftWeight: 0, hazardNearby: true });
+    expect(out.value / 20).toBeGreaterThan(3);
+  }
+  // A rated cell's centre: its own rating, no hazard nearby.
+  sampleTexel(picture, 1.5, 0.5, out);
+  expect(out).toMatchObject({ value: 63, noLiftWeight: 0, hazardNearby: false });
+  // The weighted blend draws the hazard only past half its weight; the coarse picture keeps that rule.
+  sampleTexel({ ...picture, nearestHazard: false }, 0.99, 1.01, out);
+  expect(out.noLiftWeight).toBeLessThan(0.5);
 });

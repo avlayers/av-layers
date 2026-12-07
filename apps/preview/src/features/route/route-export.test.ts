@@ -3,25 +3,35 @@ import { qrSvg, routeFile, waypoints, xctrackLink, xctrackQrText } from './route
 
 const route = waypoints(
   [{ lat: -44.78412, lon: 168.25301, name: 'Coronet Peak <Launch>' }, { lat: -45.0, lon: 168.6 }, { lat: -44.9, lon: 168.1, name: 'Coronet Peak <Launch>' }],
-  [1180.4, Number.NaN, 640]
+  [1180.4, 230, 640]
 );
+const unknown = waypoints(route, [1180.4, Number.NaN, 640]);
 
 describe('route waypoints', () => {
   it('names turnpoints after launches, uniquely, and rounds their ground', () => {
     expect(route.map(p => p.name)).toEqual(['Coronet Peak', 'TP02', 'TP03']);
-    expect(route.map(p => p.altM)).toEqual([1180, 0, 640]);
+    expect(route.map(p => p.altM)).toEqual([1180, 230, 640]);
+  });
+
+  it('keeps an unknown height unknown, never 0 m', () => {
+    expect(unknown.map(p => p.altM)).toEqual([1180, null, 640]);
+    expect(xctrackQrText(unknown)).toBeNull();
+    expect(JSON.parse(routeFile('xctsk', unknown).text).turnpoints[1].waypoint).toEqual({ name: 'TP02', lat: -45, lon: 168.6 });
+    expect(routeFile('cup', unknown).text.split('\r\n')[2]).toBe('"TP02","TP02",,4500.000S,16836.000E,,1,,,,""');
+    expect(routeFile('gpx', unknown).text).toContain('<wpt lat="-45.000000" lon="168.600000"><name>TP02</name></wpt>');
+    expect(routeFile('kml', unknown).text).toContain('<coordinates>168.253010,-44.784120,1180 168.600000,-45.000000 168.100000,-44.900000,640</coordinates>');
   });
 });
 
 describe('XCTrack', () => {
   it('carries the task in a QR as plain signed integers', () => {
-    const text = xctrackQrText(route);
+    const text = xctrackQrText(route)!;
     expect(text.startsWith('XCTSK:')).toBe(true);
     const task = JSON.parse(text.slice(6));
     expect(task).toMatchObject({ taskType: 'CLASSIC', version: 2 });
     expect(task.t).toHaveLength(3);
     expect(task.t[0].n).toBe('Coronet Peak');
-    expect(qrSvg(xctrackQrText(route))).toMatch(/^<svg/);
+    expect(qrSvg(text)).toMatch(/^<svg/);
   });
 
   it('links to the planner with five decimals', () => {
@@ -34,7 +44,7 @@ describe('XCTrack', () => {
     expect(JSON.parse(file.text)).toEqual({
       taskType: 'CLASSIC', version: 1, turnpoints: [
         { radius: 400, waypoint: { name: 'Coronet Peak', lat: -44.78412, lon: 168.25301, altSmoothed: 1180 } },
-        { radius: 400, waypoint: { name: 'TP02', lat: -45, lon: 168.6, altSmoothed: 0 } },
+        { radius: 400, waypoint: { name: 'TP02', lat: -45, lon: 168.6, altSmoothed: 230 } },
         { radius: 400, waypoint: { name: 'TP03', lat: -44.9, lon: 168.1, altSmoothed: 640 } }
       ]
     });
@@ -61,7 +71,7 @@ describe('route files', () => {
 
   it('writes a KML line and placemarks', () => {
     const text = routeFile('kml', route).text;
-    expect(text).toContain('<coordinates>168.253010,-44.784120,1180 168.600000,-45.000000,0 168.100000,-44.900000,640</coordinates>');
+    expect(text).toContain('<coordinates>168.253010,-44.784120,1180 168.600000,-45.000000,230 168.100000,-44.900000,640</coordinates>');
     expect(text.match(/<Point>/g)).toHaveLength(3);
   });
 });

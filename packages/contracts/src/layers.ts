@@ -83,14 +83,17 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
   `native-${group}${coordinate === 'model-levels' ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION
     : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : group === 'surface' ? 1 : NATIVE_PARCEL_METHOD_VERSION}`;
 /**
- * Versions the soaring, cloud and wind groups, which all read the parcel's top. Version 2 keeps a level within
+ * Versions the soaring, cloud and wind groups, which all read the parcel's top. Version 3 caps the climb at the
+ * surface LCL only; version 2 also capped it at the first near-saturated level. Version 2 keeps a level within
  * Float32 rounding of the parcel as neutral, so lift runs on through it; version 1 stopped there.
  */
-const NATIVE_PARCEL_METHOD_VERSION = 2;
+const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
- * Bump with any change to the star rating's inputs, constants or outputs. Version 2 caps a missing gust
- * at 3 stars and counts the strongest level wind inside the climb; version 1 did neither. Version 4 splits
- * wind by height above a fine-terrain reference and eases it on strong days away from terrain.
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 4 splits wind by height above a
+ * fine-terrain reference and eases it on strong days away from terrain. Version 3 reads daylight hazards before
+ * the thermal inputs, tests the source gust undiscounted, caps the climb at the surface LCL only and drops low-cloud
+ * cover by its layer's pressure top (none for a terrain-following layer). Version 2 caps a missing gust at 3 stars
+ * and counts the strongest level wind inside the climb; version 1 did neither.
  */
 const STAR_RATING_METHOD_VERSION = 4;
 /**

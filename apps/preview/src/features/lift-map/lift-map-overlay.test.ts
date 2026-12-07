@@ -5,6 +5,7 @@ import { WindCapacityError } from '@av/client/wind';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import type { OverlayState } from '../raster/overlay-state';
 import { prepareGridGeometry } from '@av/contracts/geometry';
+import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { liftRamp } from './lift-colour';
 import { LIFT_RETAINED_MOSAICS, LiftMapOverlay, liftViewOf, mosaicCrop, viewCovers, type LiftLayerHost, type LiftMapOverlayOptions } from './lift-map-overlay';
 import { fieldKind, liftKind } from './numeric-kinds';
@@ -644,8 +645,9 @@ it('draws a scalar field layer from its own mosaics on the native grid, with its
   const climb = field(frames[0]!);
   f.pending[0]!.resolve(climb); await f.settle(); await f.draw();
   const native = build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid;
-  // 0 … 5 m/s at scale 100: the ramp starts at stored 1000 and spans 500.
-  expect(f.last()).toMatchObject({ mosaic: climb, grid: native, picture: { values: climb.values, offset: 1000, rampLow: 0, rampSpan: 500, zeroNoLift: false, hideNonPositive: false } });
+  // Net climb 0 … 5 m/s is w* 0.59 … 3.05 m/s; at scale 100 the ramp starts at stored 1059 and spans 246.
+  const w = thermalVelocityForNetClimb;
+  expect(f.last()).toMatchObject({ mosaic: climb, grid: native, picture: { values: climb.values, offset: 1000, rampLow: w(0) * 100, rampSpan: (w(5) - w(0)) * 100, zeroNoLift: false, hideNonPositive: false } });
   expect(f.last()!.ramp).not.toBe(liftRamp('stone'));
   expect(f.state().displayed?.layer).toBe('thermal-velocity');
   expect(f.overlay.isPrepared(build, 'thermal-velocity', frames[0]!)).toBe(true);
@@ -714,4 +716,19 @@ it('reads the value under a point from the mosaic on screen, without loading', a
   expect(f.source.load.mock.calls.length).toBe(loads);
   f.overlay.update({ liftVisible: false, peeking: false, opacity: 1, theme: 'classic' } as never);
   expect(at(0, 0)).toBeNull();
+});
+
+it('reads a native star hazard from the nearest cell and flags a hazard beside a rated one', async () => {
+  build = fixtureBuild({ layers: [...build.manifest.layers, 'star-rating'] }); build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+  const f = fixture();
+  f.overlay.select(build, 'star-rating', frames[0]!);
+  // Stars ×20: 3.70, 3.15 / hazard, 3.90 in the first two rows.
+  const stars = { ...field(frames[0]!), layer: 'star-rating', scale: 20, offset: 0, values: new Uint16Array(16).fill(74), flags: new Uint8Array(16) };
+  stars.values[1] = 63; stars.values[4] = 0; stars.flags[4] = 1; stars.values[5] = 78;
+  f.pending[0]!.resolve(stars); await f.settle(); await f.draw();
+  const geometry = prepareGridGeometry(build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid);
+  const at = (x: number, y: number) => { const point = geometry.gridToGeographic(x, y)!; return f.overlay.readAt(point.lat, point.lon); };
+  expect(at(0.49, 0.51)).toMatchObject({ status: 'no-lift', hazardCell: { key: '0,1' } });
+  expect(at(0.51, 0.49)).toMatchObject({ status: 'valid', hazardNearby: true });
+  expect(at(1, 0)).not.toHaveProperty('hazardNearby');
 });

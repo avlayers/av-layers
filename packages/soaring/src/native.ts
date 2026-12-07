@@ -192,9 +192,9 @@ function cloudDiagnostics(input: NativeDiagnosticInput, levelCount: number, top:
       break;
     }
   }
-  const effectiveCloudLimitM = saturatedLayerM === null ? surfaceLclM : surfaceLclM === null ? saturatedLayerM : Math.min(surfaceLclM, saturatedLayerM);
-  // `saturatedLayerM`: the first near-saturated level, real cloud or fog, where the LCL is only where cloud would form.
-  return { surfaceLclM, mixedLayerLclM: mixedLayerLcl(input, levelCount, top, pressure), effectiveCloudLimitM, saturatedLayerM };
+  // A stratus or fog layer below cloud base never caps the climb: the cloud limit is the surface LCL.
+  // `saturatedLayerM` (the first near-saturated level) feeds only the star rating's low-cloud cap.
+  return { surfaceLclM, mixedLayerLclM: mixedLayerLcl(input, levelCount, top, pressure), effectiveCloudLimitM: surfaceLclM, saturatedLayerM };
 }
 
 export type NativeColumnDiagnostics = ReturnType<typeof deriveNativeColumnDiagnostics>;

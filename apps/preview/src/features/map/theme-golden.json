@@ -130,13 +130,13 @@
         },
         {
           "color": "rgba(15, 23, 42, 0.94)",
-          "label": "8+ mm/h squall"
+          "label": "8+ mm/h"
         }
       ],
       "cloud": [
         {
           "color": "rgba(244, 247, 252, 0.78)",
-          "label": "30% Cu"
+          "label": "30%"
         },
         {
           "color": "rgba(148, 163, 184, 0.48)",
@@ -283,13 +283,13 @@
         },
         {
           "color": "rgba(224, 242, 254, 0.96)",
-          "label": "8+ mm/h squall"
+          "label": "8+ mm/h"
         }
       ],
       "cloud": [
         {
           "color": "rgba(186, 214, 242, 0.30)",
-          "label": "30% Cu"
+          "label": "30%"
         },
         {
           "color": "rgba(210, 228, 246, 0.52)",
@@ -429,13 +429,13 @@
         },
         {
           "color": "rgba(15, 23, 42, 0.95)",
-          "label": "8+ mm/h squall"
+          "label": "8+ mm/h"
         }
       ],
       "cloud": [
         {
           "color": "rgba(244, 247, 252, 0.78)",
-          "label": "30% Cu"
+          "label": "30%"
         },
         {
           "color": "rgba(148, 163, 184, 0.48)",
@@ -582,13 +582,13 @@
         },
         {
           "color": "rgba(15, 23, 42, 0.96)",
-          "label": "8+ mm/h squall"
+          "label": "8+ mm/h"
         }
       ],
       "cloud": [
         {
           "color": "rgba(244, 247, 252, 0.78)",
-          "label": "30% Cu"
+          "label": "30%"
         },
         {
           "color": "rgba(148, 163, 184, 0.48)",

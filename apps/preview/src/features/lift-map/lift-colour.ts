@@ -33,6 +33,11 @@ export interface NumericPicture {
    * over valid texels only, so a hazard never lowers its neighbours' rating.
    */
   readonly hazardShare?: boolean;
+  /**
+   * At native detail a `hazardShare` picture draws a hazard where the nearest texel is one, by the point API's rule (a
+   * texel's own half-open half, lower side on the edge), and blends the rating over the valid texels elsewhere.
+   */
+  readonly nearestHazard?: boolean;
 }
 
 /** A texel's hazard line alpha as a fraction of the hatch's own: none without a share, else at least half, full from half. */
@@ -81,6 +86,8 @@ export interface TexelSample {
   status: number;
   /** Hazard line alpha as a fraction of the hatch's, blended over valid texels, on a `hazardShare` picture; else 0. */
   share: number;
+  /** On a `nearestHazard` picture, a valid nearest texel with a hazard among the blended ones. */
+  hazardNearby: boolean;
 }
 
 /**
@@ -92,13 +99,16 @@ export interface TexelSample {
  */
 export function sampleTexel(picture: NumericPicture, x: number, y: number, out: TexelSample): boolean {
   const { values: raw, flags, width, height, zeroNoLift } = picture;
-  out.share = 0;
+  out.share = 0; out.hazardNearby = false;
   if (!width || !height) { out.status = STATUS_OUTSIDE; return false; }
   const px = x - 0.5, py = y - 0.5, ix = Math.floor(px), iy = Math.floor(py), fx = px - ix, fy = py - iy;
-  let value = 0, noLiftWeight = 0, validWeight = 0, lines = 0, gap = false;
+  // The nearest corner, as the point API picks it: the lower one up to and on the half.
+  const near = (fx > 0.5 ? 1 : 0) | (fy > 0.5 ? 2 : 0);
+  let value = 0, noLiftWeight = 0, validWeight = 0, lines = 0, gap = false, nearStatus = STATUS_VALID;
   for (let corner = 0; corner < 4; corner++) {
     const dx = corner & 1, dy = corner >> 1, i = clampIndex(iy + dy, height) * width + clampIndex(ix + dx, width);
     const status = flags[i]! & STATUS_MASK, weight = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);
+    if (corner === near) nearStatus = status;
     // A corner the blend gives no weight cannot change the value, so its gap does not count.
     if (weight === 0) continue;
     if (status >= STATUS_UNAVAILABLE) { gap = true; continue; }
@@ -108,6 +118,10 @@ export function sampleTexel(picture: NumericPicture, x: number, y: number, out: 
     value += weight * texelValue;
   }
   if (!gap && validWeight > 0) { value /= validWeight; out.share = lines / validWeight; }
+  if (!gap && picture.nearestHazard) {
+    out.hazardNearby = noLiftWeight > 0 && nearStatus === STATUS_VALID;
+    noLiftWeight = nearStatus === STATUS_NO_LIFT ? 1 : 0;
+  }
   if (gap) {
     const i = clampIndex(Math.floor(y), height) * width + clampIndex(Math.floor(x), width), status = flags[i]! & STATUS_MASK;
     out.status = status;
@@ -121,7 +135,7 @@ export function sampleTexel(picture: NumericPicture, x: number, y: number, out: 
   return true;
 }
 
-const scratch: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0 };
+const scratch: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0, hazardNearby: false };
 
 /**
  * Colours one point at texel coordinate (`x`, `y`) into `out` as straight-alpha RGBA (alpha 0 =

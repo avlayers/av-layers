@@ -9,9 +9,9 @@ import { PER_FRAME, RouteForecast } from './route-forecast';
 import { RouteWinds } from './route-winds';
 import { apiBaseUrl } from '../../app/services';
 import { groundAlong, releaseGround } from './route-ground';
-import { cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, ROUTE_KEY, unwrapped, type RouteSample, type Turnpoint } from './route-model';
+import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, ROUTE_KEY, unwrapped, type RouteSample, type Turnpoint } from './route-model';
 import { hourConditions, hourLegSpeeds, hourSamples, startFrame, startHours } from './route-hours';
-import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, groundNear, legSpeeds, legWinds, verdict as routeVerdict, type Condition } from './route-reading';
+import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, groundNear, legSpeeds, legWinds, verdict as routeVerdict, type Condition, type LegWind } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
 import { loadSection, type RouteProfile } from './route-profile';
@@ -44,13 +44,22 @@ const readRecent = (): string[] => {
 const readSheet = (): Sheet => { const value = readStored(SHEET_KEY); return value === 'peek' || value === 'full' ? value : 'half'; };
 /** A leg wind under this shows no arrow. */
 const CALM_MPS = 2;
-/** Export waits this long for ground heights, then sends the route without them. */
-const GROUND_WAIT_MS = 1500;
+/**
+ * Export waits this long from the tap for ground heights: GPX and KML then go without them, while a task (.xctsk,
+ * its QR code, CUP) carries every turnpoint's height or does not go.
+ */
+const GROUND_WAIT_MS = 1500, TASK_GROUND_WAIT_MS = 8000;
 
 /** Opens the planner on `points` (at least two), drawing the route on the map and its strip into `host.root`. */
 function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false): RoutePlanner {
   const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(readSpeed()), selected = signal<number | null>(null);
   const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
+  /** The route whose turnpoint heights a task last waited for in vain: tasks stay off until a profile brings them. */
+  const heightless = signal<readonly Turnpoint[] | null>(null);
+  const taskBlocked = computed(() => {
+    const p = profile.value;
+    return heightless.value === points.value && !(p?.points === points.value && p.turnpointGround.every(Number.isFinite));
+  });
   // A new route opens as the slim bar, leaving the map to the line; the size button brings up the profile.
   const sheet = signal<Sheet>(fresh ? 'peek' : readSheet());
   void loadSection();
@@ -87,7 +96,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const startKey = computed(() => hours.value.hours.map(item => item.frame).join());
   const verdict = computed(() => {
     const p = profile.value;
-    return p && !p.pending ? routeVerdict(p.samples, p.values, p.samples.map(sample => clearedGround(p.groundAt, p.ground, sample.atM)), legWinds(p.points, p.samples, p.values), p.cumulative.at(-1) ?? 0, p.speedMps) : null;
+    return p && !p.pending ? routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps) : null;
+  });
+  // The profile answers the route, start, speed and build on screen; until a new read lands the head fades.
+  const current = computed(() => {
+    const p = profile.value, startAt = runFrames.value.find(item => item.id === start.value)?.validMs, pinned = build.value;
+    return !!p && startAt !== undefined && !!pinned && answers(p, { points: points.value, startMs: startAt, speedMps: speedKmh.value / 3.6, buildId: pinned.manifest.buildId });
   });
   // Send must work on a weak connection: the export code loads with the planner.
   // It loads once the first profile is under way, so it never competes with it.
@@ -163,12 +177,22 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     hint: host.hint,
     // The new start's own frame: the cursor stays off until the pilot scrubs.
     startAt(id: string) { startMs.value = msOf(id); host.selectFrame(id); },
-    async waypoints() {
-      const p = points.value, ready = profile.value?.points === p ? profile.value.turnpointGround : null;
-      // Ground heights already loaded, or what arrives in time; a slow connection sends the route without them.
-      const ground = ready ?? groundAlong(p, AbortSignal.timeout(GROUND_WAIT_MS)).catch(() => p.map(() => NaN));
-      const [heights, module] = await Promise.all([ground, import('./route-export')]);
-      return module.waypoints(p, Array.from(heights));
+    async waypoints(task) {
+      const p = points.value, held = profile.value?.points === p ? profile.value.turnpointGround : null;
+      const module = import('./route-export');
+      let heights: readonly number[] | null = held;
+      // Ground heights already loaded, else (or for a task, any still missing) what a fresh read brings in time.
+      if (!heights || (task && !heights.every(Number.isFinite))) {
+        const waitMs = task ? TASK_GROUND_WAIT_MS : GROUND_WAIT_MS;
+        const read = await Promise.race([
+          groundAlong(p, AbortSignal.timeout(waitMs)).catch(() => null),
+          new Promise<null>(resolve => setTimeout(resolve, waitMs, null))
+        ]);
+        heights = p.map((_, i) => Number.isFinite(held?.[i]) ? held![i]! : read?.[i] ?? NaN);
+      }
+      const out = (await module).waypoints(p, heights);
+      if (task && out.some(point => point.altM === null)) { heightless.value = p; return null; }
+      return out;
     }
   };
 
@@ -178,17 +202,19 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const stopReading = effect(() => {
     const p = profile.value, units = unitSystem.value;
     if (!p || p.points !== points.value) { editor.setReading([]); return; }
-    const length = p.cumulative.at(-1) ?? 0, ground = p.samples.map(sample => clearedGround(p.groundAt, p.ground, sample.atM));
-    // The line in the Windgram's climb colours; no lift a grey dash, a hazard red dashes over the climb.
+    const length = p.cumulative.at(-1) ?? 0, ground = clearedGround(p, p.samples.map(sample => sample.atM));
+    // The line in the Windgram's climb colours; no lift a grey dash, a hazard red dashes over the climb. Climb needs no
+    // ground: a covered stretch keeps its colour where the ground is unknown.
     const met = p.values.map((value, i) => condition(value, ground[i]!));
-    const climb = conditionRuns(p.samples, met.map((kind, i) => kind === 'none' ? 'none' : kind === 'nolift' ? CONDITION_COLOUR.nolift : updraftClimbBand(p.values[i]?.wStarMps ?? null)?.color ?? CLIMB_BANDS[0].color), length);
+    const climb = conditionRuns(p.samples, met.map((kind, i) => kind === 'none' && !p.values[i]?.covered ? 'none' : kind === 'nolift' ? CONDITION_COLOUR.nolift
+      : updraftClimbBand(p.values[i]?.wStarMps ?? null)?.color ?? CLIMB_BANDS[0].color), length);
     const hazard = conditionRuns(p.samples, met.map(kind => kind === 'hazard' ? 'hazard' : 'none'), length);
     const line = (start: number, end: number) => ({ type: 'LineString' as const, coordinates: pathBetween(p.points, p.cumulative, start, end) });
     const features: GeoJSON.Feature[] = [
       ...climb.flatMap(([start, end, colour]) => colour === 'none' ? [] : [{ type: 'Feature' as const, properties: { colour, dash: colour === CONDITION_COLOUR.nolift }, geometry: line(start, end) }]),
       ...hazard.flatMap(([start, end, kind]) => kind === 'none' ? [] : [{ type: 'Feature' as const, properties: { dash: true, over: true }, geometry: line(start, end) }])
     ];
-    legWinds(p.points, p.samples, p.values).forEach((leg, i) => {
+    p.legs.forEach((leg, i) => {
       // Calm legs stay bare; the arrow shows where the wind blows, the figure its speed.
       if (leg.towardDeg === null || leg.speedMps === null || leg.speedMps < CALM_MPS) return;
       const at = pointAlong(p.points, p.cumulative, p.cumulative[i]! + (p.cumulative[i + 1]! - p.cumulative[i]!) / 4);
@@ -243,10 +269,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     if (!run || !p || !pinned) return;
     const controller = hourController = new AbortController(), starts = key.split(','), frames = runFrames.peek();
     const read = (samples: RouteSample[]) => forecast.read(pinned, samples, controller.signal, 'background');
-    const still = hourSamples(p.points, starts, frames, p.speedMps);
+    const still = hourSamples(p.points, starts, frames, p.speedMps), ground = clearedGround(p, still.along);
     read(still.samples).then(async stillValues => {
-      const { samples, byStart } = hourSamples(p.points, starts, frames, p.speedMps, hourLegSpeeds(p.points, still, stillValues, p.speedMps)), values = await read(samples);
-      hourScores.value = { frames: key, run, conditions: hourConditions(byStart, values, atM => clearedGround(p.groundAt, p.ground, atM), samples) };
+      const speeds = hourLegSpeeds(p.points, still, stillValues, p.speedMps);
+      const { samples, byStart } = hourSamples(p.points, starts, frames, p.speedMps, speeds), values = await read(samples);
+      hourScores.value = { frames: key, run, conditions: hourConditions(byStart, values, ground, speeds.map(legs => legs.includes(null))) };
       mark('av:route-hours');
     }).catch(() => { if (hourController === controller) hourRun = ''; /* this run failed: the next one reads again */ });
   });
@@ -260,16 +287,19 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const cumulative = cumulativeM(p), length = cumulative.at(-1) ?? 0;
     const groundAt = Array.from({ length: GROUND_SAMPLES }, (_, i) => length * i / (GROUND_SAMPLES - 1));
     const groundPoints = [...groundAt.map(atM => pointAlong(p, cumulative, atM)), ...p];
-    const base = { points: p, cumulative, startMs: start.validMs, speedMps, groundAt };
+    const base = { points: p, cumulative, startMs: start.validMs, speedMps, buildId: build.manifest.buildId, groundAt };
     // The pilot flies at ground speed: each leg's wind along it from a still-air read gives the leg times, and the
     // columns are read again at those times. Both reads come from route packs, so the second is in memory unless
     // the flight runs into the next day's pack.
     const still = planSamples(p, plan);
     const groundSpeed = async (part: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void) => {
       const stillValues = await forecast.read(build, still, signal, 'foreground', part);
-      const legSpeedMps = legSpeeds(p, still, stillValues, speedMps);
-      const samples = planSamples(p, { ...plan, legSpeedMps });
-      return { legSpeedMps, samples, values: await forecast.read(build, samples, signal) };
+      const legSpeedMps = legSpeeds(p, still, stillValues, speedMps), stillLegs = legWinds(p, still, stillValues);
+      const samples = planSamples(p, { ...plan, legSpeedMps }), values = await forecast.read(build, samples, signal);
+      // From a leg with no progress on, nothing is read past its start: those legs' winds are the still-air read's.
+      const stall = legSpeedMps.indexOf(null);
+      const legs: LegWind[] = legWinds(p, samples, values).map((leg, i) => stall >= 0 && i >= stall ? stillLegs[i]! : leg);
+      return { legSpeedMps, legs, samples, values };
     };
     let ground: Float32Array | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
     // A route with nothing on screen yet shows its ground at once and fills in as each pack lands.
@@ -279,7 +309,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       // The ground alone already draws the chart: every column shimmers until its hour lands.
       const done = part?.done ?? new Set<number>();
       profile.value = {
-        ...base, legSpeedMps: p.slice(1).map(() => speedMps), samples: still, values: part?.values ?? still.map(() => null), ground: ground.subarray(0, GROUND_SAMPLES),
+        ...base, legSpeedMps: p.slice(1).map(() => speedMps), legs: legWinds(p, still, part?.values ?? []), samples: still, values: part?.values ?? still.map(() => null), ground: ground.subarray(0, GROUND_SAMPLES),
         turnpointGround: Array.from(ground.subarray(GROUND_SAMPLES)), pending: new Set(still.map((_, i) => i).filter(i => !done.has(i)))
       };
     };
@@ -316,7 +346,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
 
   const Strip = () => (
     <RouteStrip
-      points={points.value} profile={profile.value} verdict={verdict.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
+      points={points.value} profile={profile.value} verdict={verdict.value} current={current.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
       units={unitSystem.value} timeZone={timeZone.value}
       drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
       hours={hours.value} selectedFrame={start.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}

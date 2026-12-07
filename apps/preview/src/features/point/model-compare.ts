@@ -5,6 +5,7 @@ import {
 import type { ModelId } from '@av/contracts/publication';
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { formatShortDayLabel } from '@av/windgram';
+import { CLIMB_DRAWN_MPS } from '../../layers/registry';
 
 interface ModelComparisonOptions {
   readonly api: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>;
@@ -32,8 +33,6 @@ export interface ModelComparison {
 }
 
 const NO_VALUE = '—';
-/** Below this the map draws no climb, so the table marks no strongest day either. */
-const MARKED_CLIMB_MPS = 0.3;
 const kmText = (metres: number | null) => metres === null ? '' : metres >= 10_000 ? `${Math.round(metres / 1000)} km` : `${(metres / 1000).toFixed(1)} km`;
 const STATE_TEXT = { loading: 'Loading…', unavailable: 'Unavailable' } as const;
 const pad = (hour: number) => String(hour).padStart(2, '0');
@@ -64,11 +63,13 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
   const peakCell = (peak: ModelDayPeak | null | undefined, best: number | null, units: UnitSystem, clock: Intl.DateTimeFormat) => {
     const td = element('td', undefined, 'model-compare-day');
     if (!peak) { td.textContent = NO_VALUE; td.title = 'Not in this run'; return td; }
-    const climb = element('span', formatClimbRate(peak.climbMps, units), 'model-compare-climb');
-    if (peak.climbMps !== null && best !== null && peak.climbMps >= best && best >= MARKED_CLIMB_MPS) td.dataset.best = '';
+    // A day with climb data but none above zero reads `–`, as the card and route do.
+    const climb = element('span', peak.climbMps === null && peak.climbAt ? '–' : formatClimbRate(peak.climbMps, units), 'model-compare-climb');
+    // Below the map's lowest drawn climb the table marks no strongest day either.
+    if (peak.climbMps !== null && best !== null && peak.climbMps >= best && best >= CLIMB_DRAWN_MPS) td.dataset.best = '';
     const at = peak.climbAt ? clock.format(new Date(peak.climbAt)) : null;
     const lines = [
-      peak.noLift ? 'no usable lift' : peak.liftTopMslM === null ? null : `top ${formatAltitude(peak.liftTopMslM, units)}`,
+      peak.noLift ? 'no usable lift' : peak.liftTopMslM === null ? null : `${peak.cloudBase ? 'base' : 'top'} ${formatAltitude(peak.liftTopMslM, units)}`,
       [at, peak.windSpeedMps === null ? null : `${peak.windDirectionDeg === null ? '' : `${compassPoint(peak.windDirectionDeg)} `}${displayedWindSpeed(peak.windSpeedMps, units)}\u00a0${windSpeedUnitLabel(units)}`]
         .filter(Boolean).join(' · ')
     ].filter(Boolean) as string[];
@@ -115,7 +116,12 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       tbody.append(tr);
     }
     const note = element('p', undefined, 'model-compare-note');
-    note.textContent = `Peak climb ${pad(COMPARE_DAY_HOURS.first)}–${pad(COMPARE_DAY_HOURS.last)}h · top MSL`;
+    // The heights' word as the cells write it: top, base, or both.
+    const heights = new Set(rows.flatMap(row => row.state === 'ready' ? days.flatMap(day => {
+      const peak = row.days[day];
+      return peak && !peak.noLift && peak.liftTopMslM !== null ? [peak.cloudBase ? 'base' : 'top'] : [];
+    }) : []));
+    note.textContent = `Peak climb ${pad(COMPARE_DAY_HOURS.first)}–${pad(COMPARE_DAY_HOURS.last)}h · ${heights.size === 1 ? [...heights][0] : 'top/base'} MSL`;
     body.replaceChildren(table, note);
     const loading = rows.filter(row => row.state === 'loading').length, ready = rows.filter(row => row.state === 'ready').length;
     body.setAttribute('aria-busy', String(loading > 0));

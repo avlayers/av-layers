@@ -78,51 +78,63 @@ export function resolveInitialWindowStartKey(
   return dayKeys[0]!;
 }
 
+/** One forecast hour as the best-day pick reads it. */
+export interface SoaringHour {
+  usableLiftTopM: number | null;
+  terrainM: number | null;
+  thermalVelocityMps: number | null;
+  surfaceWindMps?: number | null;
+  /** Shown stars of a rated hour; null for a hazard, an unavailable rating or a build without stars. */
+  stars?: number | null;
+}
+
+const HOUR_MS = 3_600_000;
+/** A gap between a day's frames past this always ends a window. */
+const MAX_GAP_MS = 3 * HOUR_MS;
+
+/** The hour score: (usable depth + 320 × w*) × surface-wind factor; missing terrain or wind never raises it. */
+function hourScore(fh: SoaringHour): number {
+  const agl = fh.usableLiftTopM !== null && fh.terrainM !== null ? Math.max(0, fh.usableLiftTopM - fh.terrainM) : 0;
+  const wStar = fh.thermalVelocityMps !== null ? Math.max(0, fh.thermalVelocityMps) : 0;
+  const sfcWind = fh.surfaceWindMps ?? null;
+  const windFactor = sfcWind === null ? 0.35 : sfcWind <= 5.6 ? 1 : sfcWind <= 8.4 ? 0.8 : 0.35;
+  return (agl + wStar * 320) * windFactor;
+}
+
 /**
- * Identifies the day with the highest peak thermal score among candidate `dayKeys` (only when >= 2 days
- * exist and at least one day has positive usable lift or convective velocity w* >= 0.4 m/s). The score is
- * the best hour's (usable depth + 320 × w*) × surface-wind factor; missing terrain or wind never raises it, and a
- * star-rating hazard hour (storm, showers, rain, gusts, gale) scores nothing.
+ * The day with the longest window of supported hours among `dayKeys` (only when >= 2 days exist), its mean
+ * strength breaking ties; null without a supported hour. With `starsPublished` an hour is supported at 1★ or more,
+ * and strength is its stars; without, at 150 m usable depth (0 where terrain is missing) or w* 0.4 m/s, and
+ * strength is the hour score. A window breaks at an unsupported or missing hour, and at a gap past the
+ * day's smallest frame spacing or 3 h. Duration is first to last plus one spacing, in whole hours.
  */
 export function findBestSoaringDayKey(
   dayKeys: readonly string[],
   hoursByDay: ReadonlyMap<string, readonly { validAt: string }[]>,
-  forecastHourByValidAt: ReadonlyMap<
-    string,
-    {
-      usableLiftTopM: number | null;
-      terrainM: number | null;
-      thermalVelocityMps: number | null;
-      surfaceWindMps?: number | null;
-      hazard?: boolean;
-    }
-  >,
+  forecastHourByValidAt: ReadonlyMap<string, SoaringHour>,
+  starsPublished = false,
 ): string | null {
   if (dayKeys.length < 2) return null;
-  let bestKey: string | null = null;
-  let bestScore = 0;
+  const supported = (fh: SoaringHour | undefined): fh is SoaringHour => !!fh && (starsPublished
+    ? fh.stars != null && fh.stars >= 1
+    : (fh.usableLiftTopM !== null && fh.terrainM !== null && fh.usableLiftTopM - fh.terrainM >= 150) || (fh.thermalVelocityMps ?? 0) >= 0.4);
+  const strength = (fh: SoaringHour) => starsPublished ? fh.stars! : hourScore(fh);
+  let bestKey: string | null = null, best = { hours: 0, mean: -Infinity };
   for (const key of dayKeys) {
-    const hours = hoursByDay.get(key);
-    if (!hours?.length) continue;
-    let bestHourScore = 0;
-    let rawMaxAgl = 0;
-    let rawMaxWStar = 0;
-    for (const h of hours) {
-      const fh = forecastHourByValidAt.get(h.validAt);
-      if (!fh || fh.hazard) continue;
-      // Missing inputs never help a day: unknown terrain adds no depth, unknown wind takes the strong-wind factor.
-      const agl = fh.usableLiftTopM !== null && fh.terrainM !== null ? Math.max(0, fh.usableLiftTopM - fh.terrainM) : 0;
-      const wStar = fh.thermalVelocityMps !== null ? Math.max(0, fh.thermalVelocityMps) : 0;
-      if (agl > rawMaxAgl) rawMaxAgl = agl;
-      if (wStar > rawMaxWStar) rawMaxWStar = wStar;
-      const sfcWind = fh.surfaceWindMps ?? null;
-      const windFactor = sfcWind === null ? 0.35 : sfcWind <= 5.6 ? 1 : sfcWind <= 8.4 ? 0.8 : 0.35;
-      const hourScore = (agl + wStar * 320) * windFactor;
-      if (hourScore > bestHourScore) bestHourScore = hourScore;
-    }
-    if ((rawMaxAgl >= 150 || rawMaxWStar >= 0.4) && bestHourScore > bestScore) {
-      bestScore = bestHourScore;
-      bestKey = key;
+    const hours = hoursByDay.get(key) ?? [], times = hours.map(h => Date.parse(h.validAt));
+    let spacing = times.length > 1 ? MAX_GAP_MS : HOUR_MS;
+    for (let i = 1; i < times.length; i++) spacing = Math.min(spacing, times[i]! - times[i - 1]!);
+    // Each window: its first index, and the sum and count of its strengths; i === hours.length closes the last.
+    let first = -1, sum = 0, count = 0;
+    for (let i = 0; i <= hours.length; i++) {
+      const fh = i < hours.length ? forecastHourByValidAt.get(hours[i]!.validAt) : undefined;
+      const joins = i < hours.length && supported(fh) && (first < 0 || times[i]! - times[i - 1]! <= spacing);
+      if (!joins && first >= 0) {
+        const window = { hours: Math.round((times[i - 1]! - times[first]! + spacing) / HOUR_MS), mean: sum / count };
+        if (window.hours > best.hours || (window.hours === best.hours && window.mean > best.mean)) { bestKey = key; best = window; }
+        first = -1; sum = 0; count = 0;
+      }
+      if (i < hours.length && supported(fh)) { if (first < 0) first = i; sum += strength(fh); count++; }
     }
   }
   return bestKey;

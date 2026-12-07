@@ -11,7 +11,7 @@ it('keys a scalar field layer from its record: ramp steps over the range and its
   const model = legendModel(build, 'thermal-velocity', 'metric', 'slate')!;
   expect(model.title).toBe('Climb (m/s)');
   expect(model.stops.map(stop => stop.label)).toEqual(['0', '1', '2', '3', '4', '5+']);
-  expect(model.reference).toMatch(/updraft/);
+  expect(model.reference).toBe('Peak net climb');
   expect(new Set(model.stops.map(stop => stop.color)).size).toBe(6);
 });
 
@@ -20,7 +20,8 @@ it('keys climb in ft/min for imperial units, as the readout and point card show 
   const model = legendModel(build, 'thermal-velocity', 'imperial', 'slate')!;
   expect(model.title).toBe('Climb (ft/min)');
   expect(model.stops.map(stop => stop.label)).toEqual(['0', '200', '390', '590', '790', '980+']);
-  expect(model.noLift).toBe('Clear: ≤ 0 ft/min');
+  expect(model.noLift).toBe('Clear: < 60 ft/min');
+  expect(legendModel(build, 'thermal-velocity', 'metric', 'slate')!.noLift).toBe('Clear: < 0.3 m/s');
 });
 
 it('keys convergence by the swatch bands in the native grid scale', () => {
@@ -55,11 +56,12 @@ it('keys stars by band, strongest at 5, with the hazard hatch apart from the sca
   const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating'] });
   for (const theme of ['stone', 'slate'] as const) {
     const model = legendModel(build, 'star-rating', 'metric', theme)!;
-    expect(model.title).toBe('Stars');
-    expect(model.stops.map(stop => stop.label)).toEqual(['1★', '2★', '3★', '4★', '5★']);
+    expect(model.title).toBe('Stars (★)');
+    // Each swatch reads its band's lower edge: 3½★ sits in the swatch labelled 3½.
+    expect(model.stops.map(stop => stop.label)).toEqual(['½', '1½', '2½', '3½', '4½']);
     expect(model.stops.every(stop => /^rgb\(\d+ \d+ \d+ \/ 1\.00\)$/.test(stop.color))).toBe(true);
     expect(model.veil).toMatchObject({ color: expect.stringMatching(/^repeating-linear-gradient/), label: 'hazard' });
-    expect(model).toMatchObject({ noLift: '', cutoff: '' });
+    expect(model).toMatchObject({ noLift: '', cutoff: '', banded: true });
   }
 });
 

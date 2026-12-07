@@ -361,17 +361,6 @@ export function windgramSeriesDefinitions(): readonly WindgramSeriesSpec[] {
       return fineM !== null && fineM > floorM + 2 ? fineM : null;
     }],
     ['surfaceLclM', 'LCL', '#f9a8d4', '3 4', (hour: ProfileHour) => (convectiveOnly(hour) ? hour.surfaceLclM : null)],
-    [
-      'effectiveCloudLimitM',
-      'Cloud limit',
-      '#5eead4',
-      '5 2',
-      (hour: ProfileHour) => {
-        if (!convectiveOnly(hour)) return null;
-        const { surfaceLclM: base, effectiveCloudLimitM: limit } = hour;
-        return limit !== null && (base === null || Math.abs(limit - base) >= 1) ? limit : null;
-      },
-    ],
   ];
 }
 
@@ -403,6 +392,7 @@ export function buildWindgramView(profile: SiteForecast, options: WindgramOption
     columnWidth,
     floorM,
     topM,
+    launchM: options.launchM,
     gustLabel: gustNoun(profile.semantics.gust),
     capeLabel: profile.semantics.capeLabel ?? 'CAPE',
     precipitationSemantics: profile.semantics.precipitation,

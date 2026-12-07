@@ -23,3 +23,11 @@ export function frameIndexFor(frames: readonly { validTime: string }[], requeste
   });
   return best;
 }
+
+/** Whether `requested` lies outside what `frames` cover: before the first, or more than one frame step after the last. */
+export function outsideFrames(frames: readonly { validTime: string }[], requested: string | null): boolean {
+  const target = Date.parse(requested ?? ''), first = Date.parse(frames[0]?.validTime ?? ''), last = Date.parse(frames.at(-1)?.validTime ?? '');
+  if (!Number.isFinite(target) || !Number.isFinite(first)) return false;
+  const step = frames.length > 1 ? last - Date.parse(frames.at(-2)!.validTime) : 0;
+  return target < first || target > last + step;
+}

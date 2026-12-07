@@ -18,26 +18,39 @@ interface MapOptions {
   readonly terrainHidden?: boolean;
 }
 
-/**
- * Attribution as the compact ⓘ button at every width, starting collapsed. MapLibre expands a compact control the
- * first time it compacts; this collapses it again so the credits open only on request.
- */
-class CollapsedAttribution extends maplibregl.AttributionControl {
-  constructor() {
-    super({ compact: true, customAttribution: '<a href="https://maplibre.org/" target="_blank">MapLibre</a>' });
-    const update = this._updateCompact;
-    this._updateCompact = () => {
-      const wasCompact = this._container?.classList.contains('maplibregl-compact') ?? false;
-      update();
-      if (!wasCompact && this._container?.classList.contains('maplibregl-compact')) this._updateCompactMinimize();
-    };
-  }
-}
+/** How long the map credits stay open after the map is made, unless the map is touched first. */
+const CREDITS_OPEN_MS = 5_000;
+const closers = new WeakMap<maplibregl.Map, () => void>();
 
-/** Owns the single MapLibre instance for one preview app lifetime. */
+/** Closes `map`'s credits now: a point card or the route planner takes the corner they cover. */
+export const closeCredits = (map: maplibregl.Map): void => closers.get(map)?.();
+
+/**
+ * Owns the single MapLibre instance for one preview app lifetime. The credits are MapLibre's compact ⓘ control: open
+ * at first, closed 5 s after the map is made, at the first touch, wheel or click on the map, or by `closeCredits`,
+ * whichever comes first.
+ */
 export function createMap(options: MapOptions): maplibregl.Map {
   const map = createMapInstance(options);
-  map.addControl(new CollapsedAttribution(), 'bottom-right');
+  const credits = new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://maplibre.org/" target="_blank">MapLibre</a>' });
+  map.addControl(credits, 'bottom-right');
+  const inputs = ['mousedown', 'touchstart', 'wheel'] as const;
+  // The control opens itself once the style brings its first attribution; until then a close waits for that.
+  const settle = () => {
+    credits._updateCompactMinimize();
+    if (credits._container?.classList.contains('maplibregl-compact')) map.off('styledata', settle);
+  };
+  const close = () => {
+    clearTimeout(timer);
+    closers.delete(map);
+    for (const type of inputs) map.off(type, close);
+    map.on('styledata', settle);
+    settle();
+  };
+  const timer = setTimeout(close, CREDITS_OPEN_MS);
+  closers.set(map, close);
+  for (const type of inputs) map.once(type, close);
+  map.once('remove', () => { clearTimeout(timer); map.off('styledata', settle); });
   return map;
 }
 

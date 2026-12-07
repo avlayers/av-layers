@@ -21,7 +21,7 @@ import { serveProfile } from './profile';
 import { readTile } from './pmtiles';
 import { paletteSvg } from './palette-svg';
 import { resolveSparseTiles } from './coverage';
-import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, waitFor, type WaitContext } from './resources';
+import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, StorageUnavailableError, waitFor, type WaitContext } from './resources';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './wind-data';
 import { seriesChunks, seriesIndex } from './wind-series';
@@ -172,7 +172,9 @@ get(
             ageSeconds: freshness.ageSeconds,
             freshness
           } };
-        } catch (error) {
+        } catch (caught) {
+          // One model's storage read failing leaves the others listed; its Problem has no cache state, so the catalog is not cached.
+          const error = caught instanceof StorageUnavailableError ? asProblem(caught) : caught;
           if (error instanceof Problem && ['publication-unavailable', 'publication-invalid', 'publication-incomplete', 'not-retained'].includes(error.code)) {
             if (error.code === 'publication-invalid' || error.code === 'publication-incomplete') console.warn('Catalog publication unavailable', { model, code: error.code });
             return { observed: error, row: unavailableCatalogModel(model, error.code) };

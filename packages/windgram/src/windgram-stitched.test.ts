@@ -69,6 +69,11 @@ describe('Stitched windgram', () => {
     renderPointWindgram(root, { frames }, build, options('1d'));
     expect(host.innerHTML).not.toContain('windgram-stitched');
     expect(onVisibleDaysChange).toHaveBeenLastCalledWith([localDateKey(frames[12].validTime, 'America/New_York')]);
+    // A launch's elevation ticks the height axis; without one there is no tick.
+    renderPointWindgram(root, { frames }, build, { ...options('1d'), launchM: (oneDay.floorM + oneDay.topM) / 2 });
+    expect(host.innerHTML).toContain('class="wg-launch"');
+    renderPointWindgram(root, { frames }, build, options('1d'));
+    expect(host.innerHTML).not.toContain('wg-launch');
     renderPointWindgram(root, { frames }, build, options('3d'));
     expect(host.innerHTML).toContain('windgram-stitched');
     expect(onViewModeChange).not.toHaveBeenCalled();

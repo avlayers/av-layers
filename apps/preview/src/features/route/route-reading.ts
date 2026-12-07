@@ -1,5 +1,5 @@
 import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues } from '@av/client';
-import { CLIMB_BANDS } from '@av/contracts/units';
+import { CLIMB_BANDS, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
 import { alongTrackMps, bearingDeg, groundSpeedMps, type RouteSample, type Turnpoint } from './route-model';
 
@@ -24,13 +24,17 @@ export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, strin
   hazard: 'var(--av-hazard)', nolift: '#8a94a3', low: 'var(--av-warn)', weak: CLIMB_BANDS[0].color, good: CLIMB_BANDS[1].color
 };
 
-/** The condition at one sample over ground `groundM` (m MSL, NaN unknown). */
-export function condition(value: RouteSampleValues | null | undefined, groundM: number): Condition {
+/**
+ * The condition at one sample whose ceiling must clear `groundM` (m MSL): NaN is ground unknown there, which leaves
+ * the clearance unknown; null clears nothing (the goal).
+ */
+export function condition(value: RouteSampleValues | null | undefined, groundM: number | null): Condition {
   if (isHazard(value)) return 'hazard';
   if (!value?.covered) return 'none';
   if (value.noLift) return 'nolift';
+  if (groundM !== null && !Number.isFinite(groundM)) return 'none';
   const ceiling = usableCeilingM(value);
-  if (ceiling !== null && Number.isFinite(groundM) && ceiling - groundM < LOW_CLEARANCE_M) return 'low';
+  if (ceiling !== null && groundM !== null && ceiling - groundM < LOW_CLEARANCE_M) return 'low';
   // A spreading-out sky shades the ground and kills the thermals, as the Windgram's spread-out cloud shows.
   if (value.overdeveloped) return 'weak';
   return value.climbMps === null || value.climbMps < WEAK_CLIMB_MPS ? 'weak' : 'good';
@@ -44,16 +48,46 @@ export function groundNear(groundAt: readonly number[], ground: ArrayLike<number
   return ground[i] ?? NaN;
 }
 
+/** The ground along a route: the evenly spaced line and the turnpoints (m MSL, NaN unknown). */
+export interface GroundLine {
+  readonly groundAt: readonly number[];
+  readonly ground: ArrayLike<number>;
+  readonly cumulative: readonly number[];
+  readonly turnpointGround: readonly number[];
+}
+
+/**
+ * The highest known ground (m MSL) from `startM` to `endM` along the route: the line's points over the span and
+ * either side of it, and any turnpoint in it; NaN when none is known.
+ */
+export function groundOver(line: GroundLine, startM: number, endM: number): number {
+  const { groundAt, ground } = line, last = groundAt.length - 1, step = (groundAt.at(-1) ?? 0) / Math.max(1, last);
+  let high = -Infinity;
+  const take = (m: number | undefined) => { if (m !== undefined && Number.isFinite(m) && m > high) high = m; };
+  if (last >= 0) for (let i = Math.max(0, Math.floor(startM / (step || 1))); i <= Math.min(last, Math.ceil(endM / (step || 1))); i++) take(ground[i]);
+  line.cumulative.forEach((atM, i) => { if (atM >= startM && atM <= endM) take(line.turnpointGround[i]); });
+  return high === -Infinity ? NaN : high;
+}
+
+/** Each sample's span: halfway to its neighbours, the ends running to the route's. */
+function sampleSpans(atM: readonly number[], lengthM: number): [number, number][] {
+  return atM.map((at, i) => [i === 0 ? 0 : (atM[i - 1]! + at) / 2, i === atM.length - 1 ? lengthM : (at + atM[i + 1]!) / 2]);
+}
+
 /** Whether `atM` is the goal of a route `lengthM` long, within a metre of rounding. */
 const atGoal = (atM: number, lengthM: number): boolean => atM >= lengthM - 1;
 
-/** Ground a sample's ceiling must clear: none at the goal, where the final glide lands (the chart's crux skips it too). */
-export function clearedGround(groundAt: readonly number[], ground: ArrayLike<number>, atM: number): number {
-  return atGoal(atM, groundAt.at(-1) ?? 0) ? NaN : groundNear(groundAt, ground, atM);
+/**
+ * Ground each sample's ceiling must clear: the highest ground over its span (NaN unknown); none (null) at the goal,
+ * where the final glide lands (the chart's crux skips it too).
+ */
+export function clearedGround(line: GroundLine, atM: readonly number[]): (number | null)[] {
+  const length = line.cumulative.at(-1) ?? 0;
+  return sampleSpans(atM, length).map(([start, end], i) => atGoal(atM[i]!, length) ? null : groundOver(line, start, end));
 }
 
 /** One leg's boundary-layer wind: the mean along-track part (positive tailwind) and the mean vector, or nulls without data. */
-interface LegWind {
+export interface LegWind {
   readonly along: number | null;
   readonly towardDeg: number | null;
   readonly speedMps: number | null;
@@ -74,54 +108,64 @@ export function legWinds(points: readonly Turnpoint[], samples: readonly RouteSa
   });
 }
 
-/** Each leg's ground speed at airspeed `speedMps` in the samples' wind. */
-export function legSpeeds(points: readonly Turnpoint[], samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], speedMps: number): number[] {
+/** Each leg's ground speed at airspeed `speedMps` in the samples' wind; null where it makes no progress. */
+export function legSpeeds(points: readonly Turnpoint[], samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], speedMps: number): (number | null)[] {
   return legWinds(points, samples, values).map(leg => groundSpeedMps(speedMps, leg.along));
 }
 
 /** The one thing the head says about a route, worst first. */
 export type Verdict =
-  | { readonly kind: 'hazard'; readonly factor: StarFactor }
+  | { readonly kind: 'hazard'; readonly factor: StarFactor | 'unknown' }
   | { readonly kind: 'headwind'; readonly leg: number; readonly mps: number }
   | { readonly kind: 'nolift' | 'weak' | 'none' }
   | { readonly kind: 'low'; readonly clearanceM: number }
-  | { readonly kind: 'ceiling'; readonly m: number };
+  /** The forecast and ground cover only `coveredM` of the route. */
+  | { readonly kind: 'partial'; readonly coveredM: number }
+  /** The lowest ceiling; `cloudBase` when cloud base sets it. */
+  | { readonly kind: 'ceiling'; readonly m: number; readonly cloudBase: boolean };
 
 /** A no-lift stretch shorter than this share of the route (and 2 km) is a valley or a lake, too short to name. */
 const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
 
 /**
- * The route's verdict from its samples (with ground under each, `lengthM` long), leg winds and cruise speed, worst first:
- * a hazard, a long no-lift stretch, a low ceiling anywhere (usually the ridge or pass the route must cross), a headwind,
- * mostly weak lift, else the lowest ceiling.
+ * The route's verdict from its samples (each with the ground its ceiling must clear, as `clearedGround` gives it,
+ * on a route `lengthM` long), leg winds and cruise speed, worst first: a hazard, a long no-lift stretch, a low ceiling
+ * anywhere (usually the ridge or pass the route must cross), a leg with no progress or a strong headwind, a long
+ * stretch without forecast or ground, mostly weak lift, else the lowest ceiling.
  */
-export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly number[], legs: readonly LegWind[], lengthM: number, speedMps: number): Verdict {
+export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly (number | null)[], legs: readonly LegWind[], lengthM: number, speedMps: number): Verdict {
   const hazard = values.find(isHazard)?.hazard;
   if (hazard) return { kind: 'hazard', factor: hazard };
   const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, weak: 0, good: 0, none: 0 };
-  for (const [start, end, kind] of conditionRuns(samples, values.map((value, i) => condition(value, groundM[i] ?? NaN)), lengthM)) span[kind] += end - start;
-  if (span.nolift >= Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM)) return { kind: 'nolift' };
+  for (const [start, end, kind] of conditionRuns(samples, values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!)), lengthM)) span[kind] += end - start;
+  const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM);
+  if (span.nolift >= named) return { kind: 'nolift' };
   if (span.low > 0) {
     let clearance = Infinity;
-    values.forEach((value, i) => { const ceiling = usableCeilingM(value); if (ceiling !== null && Number.isFinite(groundM[i]!)) clearance = Math.min(clearance, ceiling - groundM[i]!); });
+    values.forEach((value, i) => { const ceiling = usableCeilingM(value), ground = groundM[i]; if (ceiling !== null && ground != null && Number.isFinite(ground)) clearance = Math.min(clearance, ceiling - ground); });
     return { kind: 'low', clearanceM: Math.max(0, clearance) };
   }
+  const stalled = legs.findIndex(leg => leg.along !== null && groundSpeedMps(speedMps, leg.along) === null);
+  if (stalled >= 0) return { kind: 'headwind', leg: stalled, mps: legs[stalled]!.along! };
   const worstLeg = legs.reduce((best, leg, i) => leg.along !== null && leg.along < (legs[best]?.along ?? 0) ? i : best, -1);
   const worstAlong = legs[worstLeg]?.along;
   if (worstAlong != null && worstAlong < -Math.max(HEADWIND_MIN_MPS, HEADWIND_SHARE * speedMps)) return { kind: 'headwind', leg: worstLeg, mps: worstAlong };
   const known = lengthM - span.none;
   if (known <= 0) return { kind: 'none' };
+  if (span.none >= named) return { kind: 'partial', coveredM: known };
   if (span.weak * 2 > known) return { kind: 'weak' };
-  let lowest = Infinity;
-  values.forEach((value, i) => { const ceiling = usableCeilingM(value); if (ceiling !== null && !atGoal(samples[i]!.atM, lengthM)) lowest = Math.min(lowest, ceiling); });
-  return Number.isFinite(lowest) ? { kind: 'ceiling', m: lowest } : { kind: 'weak' };
+  let lowest: { m: number; cloudBase: boolean } | null = null;
+  for (const [i, value] of values.entries()) {
+    const ceiling = value ? pilotCeiling(value.liftMslM, value.cloudBaseM) : null;
+    if (ceiling && !atGoal(samples[i]!.atM, lengthM) && (!lowest || ceiling.m < lowest.m)) lowest = ceiling;
+  }
+  return lowest ? { kind: 'ceiling', ...lowest } : { kind: 'weak' };
 }
 
 /** The route split into runs of one condition, as `[startM, endM, condition]`: each sample owns the span halfway to its neighbours. */
 export function conditionRuns<T extends string = Condition>(samples: readonly RouteSample[], conditions: readonly (T | undefined)[], lengthM: number, none = 'none' as T): [number, number, T][] {
   const runs: [number, number, T][] = [];
-  samples.forEach((sample, i) => {
-    const start = i === 0 ? 0 : (samples[i - 1]!.atM + sample.atM) / 2, end = i === samples.length - 1 ? lengthM : (sample.atM + samples[i + 1]!.atM) / 2;
+  sampleSpans(samples.map(sample => sample.atM), lengthM).forEach(([start, end], i) => {
     const last = runs.at(-1), value = conditions[i] ?? none;
     if (last && last[2] === value) last[1] = end; else runs.push([start, end, value]);
   });
