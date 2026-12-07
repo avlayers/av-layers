@@ -117,6 +117,11 @@ export function bandSwatches(layer: LayerId, theme: MapTheme): { colors: string[
   return { colors, hatch: line ? `repeating-linear-gradient(45deg, ${line} 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, ${line} 0 1.5px, transparent 1.5px 4px), ${landCss}` : null };
 }
 
+/** The swatch for an hour's stars: the band colour from ½★, the hazard hatch, or undefined when unrated. */
+export function starSwatch(stars: number | 'hazard' | null, { colors, hatch }: { colors: readonly string[]; hatch: string | null }): string | undefined {
+  return stars === 'hazard' ? hatch ?? undefined : typeof stars === 'number' && stars >= 0.5 ? colors[Math.min(colors.length - 1, Math.floor(stars + 0.5) - 1)] : undefined;
+}
+
 /** A stepped layer with labelled bands (stars): a swatch per visible band in the theme's colour over land, then the hatch and its word. */
 function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme): LegendModel {
   const { bandLabels, veilLabel, help } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
