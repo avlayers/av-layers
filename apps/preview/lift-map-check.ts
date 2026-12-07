@@ -53,6 +53,17 @@ function syntheticStars(): FieldMosaic {
   return { buildId: 'check', frame: 'f', layer: 'star-rating', stride: 1, originX: 40, originY: 20, width: SIZE, height: SIZE, scale, offset, values, flags, bytes: n * 3, release() {} };
 }
 
+/** Convergence from −1 to +1.2 m/s, with no-lift (not evaluated) blocks, scattered no-lift cells, unavailable and outside blocks. */
+function syntheticConvergence(stride: number): FieldMosaic {
+  const n = SIZE * SIZE, { scale, offset } = FIELD_ENCODINGS['bl-convergence']!, values = new Uint16Array(n), flags = new Uint8Array(n);
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const i = y * SIZE + x, block = ((y >> 3) * 8 + (x >> 3)) % 7;
+    flags[i] = block === 2 || (block === 6 && (x * 2 + y) % 5 === 0) ? STATUS_NO_LIFT : block === 4 ? STATUS_UNAVAILABLE : block === 5 ? STATUS_OUTSIDE : STATUS_VALID;
+    values[i] = flags[i] === STATUS_VALID ? Math.round((-1 + x * 0.03 + y * 0.005) * scale) + offset : offset;
+  }
+  return { buildId: 'check', frame: 'f', layer: 'bl-convergence', stride, originX: 40, originY: 20, width: SIZE, height: SIZE, scale, offset, values, flags, bytes: n * 3, release() {} };
+}
+
 export interface LiftMapCheck { layer: string; compared: number; mismatched: number; maxDiff: number; drawn: number; sample?: { expected: number[]; actual: number[]; tex: [number, number] } }
 
 /** A lift layer, with a visible no-lift colour where the layer zeroes no-lift texels. */
@@ -67,9 +78,16 @@ function fieldCheck() {
 }
 
 /** Stars at native detail (hazard from the nearest cell), and with the coarse levels' weighted hazard rule. */
-function starCheck(nearestHazard: boolean) {
+function starCheck(nearestStatus: boolean) {
   const mosaic = syntheticStars(), kind = fieldKind({} as FieldMapSource), picture = kind.picture(mosaic, 'star-rating', null, 'stone');
-  return check(nearestHazard ? mosaic.layer : `${mosaic.layer} weighted`, mosaic, { ...picture, nearestHazard }, kind.ramp('star-rating', 'stone'));
+  return check(nearestStatus ? mosaic.layer : `${mosaic.layer} weighted`, mosaic, { ...picture, nearestStatus }, kind.ramp('star-rating', 'stone'));
+}
+
+/** Convergence at native detail (status and value from the nearest cell where one is not evaluated), and with its coarse rule (no-lift as zero, sink hidden). */
+function convergenceCheck(nearestStatus: boolean) {
+  const mosaic = syntheticConvergence(1), kind = fieldKind({} as FieldMapSource), picture = kind.picture(mosaic, 'bl-convergence', null, 'stone');
+  const coarse = { ...kind.picture(syntheticConvergence(2), 'bl-convergence', null, 'stone'), values: mosaic.values, flags: mosaic.flags };
+  return check(nearestStatus ? mosaic.layer : `${mosaic.layer} coarse`, mosaic, nearestStatus ? picture : coarse, kind.ramp('bl-convergence', 'stone'));
 }
 
 /** Texel offsets around a sample that find an edge within about a pixel. */
@@ -118,4 +136,4 @@ async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: N
   return { layer, compared, mismatched, maxDiff, drawn, sample };
 }
 
-(window as unknown as { liftMapCheck: () => Promise<LiftMapCheck[]> }).liftMapCheck = async () => [await liftCheck('usable-lift-msl'), await liftCheck('usable-lift-agl'), await fieldCheck(), await starCheck(true), await starCheck(false)];
+(window as unknown as { liftMapCheck: () => Promise<LiftMapCheck[]> }).liftMapCheck = async () => [await liftCheck('usable-lift-msl'), await liftCheck('usable-lift-agl'), await fieldCheck(), await starCheck(true), await starCheck(false), await convergenceCheck(true), await convergenceCheck(false)];

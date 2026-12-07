@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import type { LiftMosaic } from '@av/client';
 import { LIFT_COLORS, LIFT_EDGES, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { encodeLift } from '@av/contracts/wind-data';
+import { planSample, sampleCells } from '@av/forecast/sampler';
 import { MAP_THEMES } from '../../themes/registry';
 import { HATCH_WASH, colourMosaic, colourTexel, hatchLine, sampleTexel, liftNoLiftColour, liftPicture, liftRamp, type Rgba } from './lift-colour';
 
@@ -115,7 +116,7 @@ it('hatches hazards: lines over a coarse star cell\'s band, lines over a faint w
 it('takes a native hazard from the nearest cell, as the point API does, and still blends the rating elsewhere', () => {
   // STAR-01: a wind-aloft hazard among 3.70, 3.15 and 3.90 stars (stored ×20), the hazard bottom left.
   const picture = { values: Uint16Array.of(74, 63, 0, 78), flags: Uint8Array.of(STATUS_VALID, STATUS_VALID, STATUS_NO_LIFT, STATUS_VALID), width: 2, height: 2, offset: 0, scale: 20,
-    rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: [190, 40, 50, 150] as Rgba, hazardShare: true, nearestHazard: true };
+    rampLow: 0, rampSpan: 100, zeroNoLift: true, hideNonPositive: false, noLift: [190, 40, 50, 150] as Rgba, hazardShare: true, nearestStatus: true };
   const out = { value: 0, noLiftWeight: 0, status: 0, share: 0, hazardNearby: false };
   // The hazard cell's centre and 1 % of a cell inside its edges: hazard.
   for (const [x, y] of [[0.5, 1.5], [0.99, 1.5], [0.5, 1.01], [0.99, 1.01]] as const) {
@@ -132,6 +133,40 @@ it('takes a native hazard from the nearest cell, as the point API does, and stil
   sampleTexel(picture, 1.5, 0.5, out);
   expect(out).toMatchObject({ value: 63, noLiftWeight: 0, hazardNearby: false });
   // The weighted blend draws the hazard only past half its weight; the coarse picture keeps that rule.
-  sampleTexel({ ...picture, nearestHazard: false }, 0.99, 1.01, out);
+  sampleTexel({ ...picture, nearestStatus: false }, 0.99, 1.01, out);
   expect(out.noLiftWeight).toBeLessThan(0.5);
+});
+
+it('samples a convergence cell next to an unevaluated one as the point API does, value and status', () => {
+  // CONV-03: a 3×2 grid, +0.30 and +0.18 m/s beside one unevaluated cell (stored ×1000 over 32768), on 1° cells.
+  const stored = (mps: number) => Math.round(mps * 1000) + 32768;
+  const mps = [0.3, 0.18, -0.2, 0.45, 0.6, 0.05], unevaluated = 3;
+  const flags = Uint8Array.from(mps, (_, i) => i === unevaluated ? STATUS_NO_LIFT : STATUS_VALID);
+  const picture = { values: Uint16Array.from(mps, (v, i) => i === unevaluated ? 32768 : stored(v)), flags, width: 3, height: 2, offset: 32768, scale: 1000,
+    rampLow: -1000, rampSpan: 2000, zeroNoLift: true, hideNonPositive: false, noLift: [90, 90, 90, 120] as Rgba, nearestStatus: true };
+  const grid = { kind: 'regular-latlon' as const, width: 3, height: 2, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  const cells = [...mps].map((value, i) => ({ value: i === unevaluated ? 0 : value, flags: flags[i]! }));
+  const out = { value: 0, noLiftWeight: 0, status: 0, share: 0, hazardNearby: false };
+  // Interior points, the cell edges between corners (lower side on the edge) and one well inside the valid quad.
+  const points = [[0.2, 0.3], [0.3, 0.8], [0.5, 0.5], [0.5, 0.4], [0.4, 0.5], [0.51, 0.49], [0.9, 0.9], [1.5, 0.5], [1.2, 0.2], [1.7, 0.6], [0.5, 0], [0, 0.5]] as const;
+  for (const [lon, lat] of points) {
+    const plan = planSample(grid, lat, lon)!, api = sampleCells(plan, plan.contributors.map(c => cells[c.index]!), 'bl-convergence');
+    expect(sampleTexel(picture, lon + 0.5, lat + 0.5, out)).toBe(true);
+    if (api.status === STATUS_NO_LIFT) expect(out.noLiftWeight, `${lon},${lat}`).toBe(1);
+    else {
+      expect(out.noLiftWeight, `${lon},${lat}`).toBe(0);
+      expect(out.value / 1000, `${lon},${lat}`).toBeCloseTo(api.value!, 3);
+    }
+  }
+  // Away from the unevaluated cell the values still blend.
+  sampleTexel(picture, 2.2, 1.2, out);
+  expect(out.value / 1000).toBeCloseTo(0.18 * 0.09 - 0.2 * 0.21 + 0.6 * 0.21 + 0.05 * 0.49, 3);
+  // The coarse rule (no `nearestStatus`) still blends the unevaluated cell as zero.
+  // Near the +0.60 cell with the unevaluated one weighted: that cell whole, where the coarse rule (no `nearestStatus`)
+  // blends the unevaluated cell as zero.
+  sampleTexel(picture, 1.2, 1.2, out);
+  expect(out).toMatchObject({ value: 600, noLiftWeight: 0 });
+  sampleTexel({ ...picture, nearestStatus: false }, 1.2, 1.2, out);
+  expect(out.noLiftWeight).toBeCloseTo(0.21, 6);
+  expect(out.value / 1000).toBeCloseTo(0.3 * 0.09 + 0.18 * 0.21 + 0.6 * 0.49, 3);
 });

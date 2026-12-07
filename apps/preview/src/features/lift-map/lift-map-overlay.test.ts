@@ -732,3 +732,21 @@ it('reads a native star hazard from the nearest cell and flags a hazard beside a
   expect(at(0.51, 0.49)).toMatchObject({ status: 'valid', hazardNearby: true });
   expect(at(1, 0)).not.toHaveProperty('hazardNearby');
 });
+
+it('reads native convergence beside an unevaluated cell from the nearest cell, value and status, with no hazard flag', async () => {
+  build = fixtureBuild({ layers: [...build.manifest.layers, 'bl-convergence'] }); build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+  const f = fixture();
+  f.overlay.select(build, 'bl-convergence', frames[0]!);
+  // m/s ×1000 over 32768: +0.30 everywhere, +0.60 at (1, 0), the cell below it unevaluated.
+  const convergence = { ...field(frames[0]!), layer: 'bl-convergence', scale: 1000, offset: 32768, values: new Uint16Array(16).fill(33068), flags: new Uint8Array(16) };
+  convergence.values[1] = 33368; convergence.values[5] = 32768; convergence.flags[5] = 1;
+  f.pending[0]!.resolve(convergence); await f.settle(); await f.draw();
+  const geometry = prepareGridGeometry(build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid);
+  const at = (x: number, y: number) => { const point = geometry.gridToGeographic(x, y)!; return f.overlay.readAt(point.lat, point.lon); };
+  expect(at(1.2, 0.8)).toMatchObject({ status: 'no-lift', value: null });
+  const beside = at(1.2, 0.4)!;
+  expect(beside).toMatchObject({ status: 'valid' });
+  expect(beside.value).toBeCloseTo(0.6, 3);
+  expect(beside).not.toHaveProperty('hazardNearby');
+  expect(beside).not.toHaveProperty('peak');
+});
