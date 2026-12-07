@@ -74,12 +74,13 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** A task carries every turnpoint's height. */
 const TASK_FORMATS: ReadonlySet<RouteFormat> = new Set(['xctsk', 'cup']);
+const NO_HEIGHTS = 'No ground heights';
 
 /** Downloads the route as `format`, loading the export chunk on first use. */
 async function saveAs(format: RouteFormat, actions: RouteActions): Promise<void> {
   const points = actions.waypoints(TASK_FORMATS.has(format)), { download, routeFile } = await import('./route-export');
   const ready = await points;
-  if (ready) download(routeFile(format, ready)); else actions.hint('No ground heights');
+  if (ready) download(routeFile(format, ready)); else actions.hint(NO_HEIGHTS);
 }
 const MPH = 1.609344;
 const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / MPH)} mph` : `${kmh} km/h`;
@@ -101,7 +102,7 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
     case 'low': return { glyph: 'ground', figure: altitude(verdict.clearanceM), tone: 'warn', label: `Ceiling ${altitude(verdict.clearanceM)} above ground` };
     case 'weak': return { glyph: 'climb', figure: null, tone: 'weak', label: 'Weak lift' };
     case 'none': return { glyph: 'info', figure: null, tone: 'muted', label: 'No forecast' };
-    case 'partial': return { glyph: 'busy', figure: distanceText(verdict.coveredM, units), tone: 'muted', label: `Forecast ${distanceText(verdict.coveredM, units)}` };
+    case 'partial': return { glyph: 'info', figure: distanceText(verdict.coveredM, units), tone: 'muted', label: `Covered ${distanceText(verdict.coveredM, units)}` };
     case 'ceiling': return { glyph: verdict.cloudBase ? 'clouds' : 'lift', figure: altitude(verdict.m), tone: 'good', label: `${verdict.cloudBase ? 'Cloud base' : 'Top of lift'} ${altitude(verdict.m)}` };
   }
 }
@@ -223,6 +224,12 @@ const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { h
 /** One download button: each file format, the page link, its QR code to hand the route over at launch, and XCTrack. */
 function Download({ actions, taskBlocked }: { actions: RouteActions; taskBlocked: boolean }) {
   const [qr, setQr] = useState<string | null>(null);
+  // A task waits for the turnpoint heights after the pop closes: the button runs the progress bar meanwhile.
+  const [waiting, setWaiting] = useState(false);
+  const save = (format: RouteFormat) => {
+    if (TASK_FORMATS.has(format)) setWaiting(true);
+    void saveAs(format, actions).finally(() => setWaiting(false));
+  };
   const opened = (event: Event) => {
     if (!(event.currentTarget as HTMLDetailsElement).open) return;
     const link = location.href;
@@ -230,12 +237,14 @@ function Download({ actions, taskBlocked }: { actions: RouteActions; taskBlocked
   };
   return (
     <details class="pop route-menu" onToggle={opened}>
-      <summary class="route-tool" aria-label="Download or share" title="Download"><Glyph id="download" width={18} height={18} /></summary>
+      <summary class="route-tool" aria-label="Download or share" title="Download" aria-busy={waiting}>
+        <Glyph id="download" width={18} height={18} />{waiting ? <span class="route-progress" data-run /> : null}
+      </summary>
       <div class="route-pop pop-body">
         <div class="route-row" role="group" aria-label="Download">
           {(['xctsk', 'cup', 'gpx', 'kml'] as const).map(format => (
-            <button key={format} type="button" title={`Download .${format}`} disabled={taskBlocked && TASK_FORMATS.has(format)} data-tone={taskBlocked && TASK_FORMATS.has(format) ? 'warn' : undefined}
-              data-dismiss onClick={() => void saveAs(format, actions)}>{`.${format}`}</button>
+            <button key={format} type="button" title={taskBlocked && TASK_FORMATS.has(format) ? NO_HEIGHTS : `Download .${format}`} disabled={taskBlocked && TASK_FORMATS.has(format)}
+              data-tone={taskBlocked && TASK_FORMATS.has(format) ? 'warn' : undefined} data-dismiss onClick={() => save(format)}>{`.${format}`}</button>
           ))}
         </div>
         <hr />
@@ -280,16 +289,19 @@ function XcTrack({ actions, blocked }: { actions: RouteActions; blocked: boolean
     setWaiting(true);
     const waypoints = actions.waypoints(true), { qrSvg, xctrackLink, xctrackQrText } = await import('./route-export'), points = await waypoints;
     setWaiting(false);
-    if (!points) { setOpen(false); return; }
+    if (!points) { setOpen(false); actions.hint(NO_HEIGHTS); return; }
     setLink(xctrackLink(points));
     const text = withQr ? xctrackQrText(points) : null;
     if (text !== null) setQr(qrSvg(text) ?? '');
   };
   const share = async () => {
     const [{ routeFile }, points] = await Promise.all([import('./route-export'), actions.waypoints(true)]);
-    if (!points) { setOpen(false); return; }
+    if (!points) { setOpen(false); actions.hint(NO_HEIGHTS); return; }
     const file = routeFile('xctsk', points), shared = new File([file.text], file.name, { type: file.type });
-    if (navigator.canShare?.({ files: [shared] })) await navigator.share({ files: [shared] }).catch(() => undefined);
+    // A wait for the heights can outlast the tap's activation, which share needs: download instead.
+    if (navigator.canShare?.({ files: [shared] })) await navigator.share({ files: [shared] }).catch((error: unknown) => {
+      if ((error as Error | null)?.name === 'NotAllowedError') void saveAs('xctsk', actions);
+    });
     else void saveAs('xctsk', actions);
   };
   return (
@@ -303,7 +315,7 @@ function XcTrack({ actions, blocked }: { actions: RouteActions; blocked: boolean
           {!qrFirst && qr === null ? <button type="button" class="route-pop-action" onClick={() => void prepare(true)}>QR code</button> : null}
         </div>
       ) : null}
-      <button ref={button} type="button" class="route-send" aria-expanded={open} aria-busy={waiting} disabled={blocked} data-tone={blocked ? 'warn' : undefined}
+      <button ref={button} type="button" class="route-send" aria-expanded={open} aria-busy={waiting} disabled={blocked} data-tone={blocked ? 'warn' : undefined} title={blocked ? NO_HEIGHTS : undefined}
         onClick={() => { const next = !open; setOpen(next); setQr(null); if (next) void prepare(qrFirst); }}>
         <Glyph id="qr" width={18} height={18} /> Send to XCTrack
         {waiting ? <span class="route-progress" data-run /> : null}
