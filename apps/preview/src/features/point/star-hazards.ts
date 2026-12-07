@@ -1,21 +1,8 @@
-import { decodeStarReason, STAR_FLAG_STORM, STAR_FLAG_WET, type ApiClient, type PinnedBuild, type StarFactor } from '@av/client';
+import { decodeStarReason, type ApiClient, type PinnedBuild } from '@av/client';
 import type { GlyphId } from '../../ui/glyphs';
+import { hazardGlyphs } from './hazard-items';
 import type { NumericReadout } from '../lift-map/lift-map-overlay';
-import { HAZARD_GLYPH } from './point-card';
 import { lruSet } from '../../platform/lru';
-
-const STORMY: ReadonlySet<StarFactor> = new Set(['storm', 'storms', 'storm-nearby', 'showers']);
-
-/**
- * A cell's hazard glyphs: its hazard on a `hazard` cell, then a storm nearby and rain from the weather flags when the
- * hazard is not already one; the storm's cloud carries its rain. A rated cell under a coarse hatch shows only its flags.
- */
-export function hazardGlyphs(factor: StarFactor | null, flags: number, hazard = true): GlyphId[] {
-  const glyphs: GlyphId[] = hazard ? [(factor && HAZARD_GLYPH[factor]) || 'warn'] : [];
-  if (flags & STAR_FLAG_STORM && !(factor && STORMY.has(factor))) glyphs.push('storm');
-  if (flags & STAR_FLAG_WET && !glyphs.includes('rain') && !glyphs.includes('storm')) glyphs.push('rain');
-  return glyphs;
-}
 
 /** How long the pointer rests on a cell before its hazard is asked for, so a sweep across a storm sends nothing. */
 const DWELL_MS = 120;

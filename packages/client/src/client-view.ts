@@ -180,6 +180,14 @@ export interface PointCardValues {
   readonly stars: PointCardStars | null;
 }
 
+/** An hour's shown stars, `'hazard'`, or null without a rating: the point card's day strip. */
+export type PointHourStars = number | 'hazard' | null;
+
+export function pointHourStars(frame: PointFrame): PointHourStars {
+  const cell = frame.layers['star-rating'];
+  return cell?.status === 'hazard' ? 'hazard' : cell?.status === 'valid' && cell.value !== null ? shownStars(cell.value) : null;
+}
+
 export function pointCardValues(frame: PointFrame): PointCardValues {
   const read = (layer: LayerId) => validValue(frame, layer);
   // The Windgram's surface row prefers the profile's 10 m wind too.

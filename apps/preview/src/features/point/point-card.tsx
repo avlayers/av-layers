@@ -1,11 +1,16 @@
-import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, STAR_WHY, type PointCardStars, type PointCardValues, type StarFactor, type UnitSystem } from '@av/client';
+import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, STAR_WHY, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
 import { compassPoint, displayedWindSpeed, gustStandsOut, KNOTS_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
-import { Glyph, type GlyphId } from '../../ui/glyphs';
+import { Glyph } from '../../ui/glyphs';
 import type { AltitudeReference } from '../../layers/registry';
+import type { MapTheme } from '../../themes/registry';
+import { bandSwatches } from '../controls/legend-model';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
+import { hazardItems } from './hazard-items';
+import { dayStrip, STRIP_FIRST_HOUR, STRIP_HOURS } from './day-strip';
+import type { PointHour } from './point-session';
 import { LAUNCH_GREEN, sectorLevel } from '../sites/launch-fit';
 
 interface PointCardProps {
@@ -15,30 +20,26 @@ interface PointCardProps {
   /** The launch's wind sectors (`Site.wind`). */
   readonly sectors?: number;
   readonly elevationM: number | null;
-  readonly hour: string;
+  /** The selected hour, null while values load. */
+  readonly validMs: number | null;
+  readonly timeZone: string;
   readonly values: PointCardValues | null;
+  readonly hours: readonly PointHour[];
   /** The series failed before any value arrived. */
   readonly failed: boolean;
   readonly units: UnitSystem;
   readonly reference: AltitudeReference;
+  readonly theme: MapTheme;
   /** Why the actions are off, or null when they work. */
   readonly actionsOff: string | null;
   readonly onClose: () => void;
   readonly onAction: (id: PointActionId) => void;
   /** Copies the point's coordinates. */
   readonly onCopy: () => void;
+  /** Selects the hour `id` from the day strip. */
+  readonly onHour: (id: string, history: 'push' | 'replace') => void;
 }
 
-const STORM_NEARBY = 'Storm nearby';
-/** Each hazard's own glyph, so a storm and wind aloft read apart at a glance: the route planner, the readout and the reticle. */
-export const HAZARD_GLYPH: Partial<Record<StarFactor, GlyphId>> = {
-  storm: 'storm', storms: 'storm', 'storm-nearby': 'storm', showers: 'rain', rain: 'rain', gusts: 'gust', 'wind-low': 'wind-low', 'wind-aloft': 'wind-aloft'
-};
-/** Star factors that are a hazard to fly in, as the card's short badge. */
-export const HAZARD_WORD: Partial<Record<StarFactor, string>> = {
-  storm: 'Storm', storms: 'Storm', 'storm-nearby': STORM_NEARBY, showers: 'Showers', rain: 'Rain', gusts: 'Gusts',
-  'wind-low': 'Low-level wind', 'wind-aloft': 'Wind aloft', 'hazard-data-missing': 'No storm data'
-};
 const COMPASS_WORDS: Record<string, string> = {
   N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west'
 };
@@ -47,14 +48,65 @@ const COMPASS_WORDS: Record<string, string> = {
 export function cardHour(validMs: number, timeZone: string): string {
   return new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).toISOString().slice(11, 16);
 }
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).getUTCDay()]!;
 
 const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 
-/** A hazard the stars name: its glyph (as the readout shows it), short word and full reason, or null. */
-function pointHazard(stars: PointCardStars | null | undefined): { glyph: GlyphId; word: string; why: string | null } | null {
-  if (!stars) return null;
-  if (stars.status === 'hazard') return { glyph: (stars.factor && HAZARD_GLYPH[stars.factor]) || 'warn', word: stars.factor ? HAZARD_WORD[stars.factor] ?? 'Hazard' : 'Hazard', why: stars.factor ? STAR_WHY[stars.factor] : null };
-  return stars.flags & STAR_FLAG_STORM ? { glyph: 'storm', word: STORM_NEARBY, why: STAR_WHY['storm-nearby'] } : null;
+/** The hour's verdict line: its hazards, else its stars and what limits them; the weather flags join either. */
+function Verdict({ stars }: { stars: PointCardStars | null | undefined }) {
+  if (!stars || stars.status === 'unavailable') return null;
+  const hazard = stars.status === 'hazard', items = hazardItems(stars.factor, stars.flags, hazard);
+  const why = stars.factor ? STAR_WHY[stars.factor] : null, words = items.map(item => item.word).join(' · ');
+  return (
+    <>
+      {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars">{stars.stars}★</span> : null}
+      {items.length ? (
+        <span class="point-hazard" data-hazard={hazard ? '' : undefined} title={hazard && why ? `${words}: ${why}` : words}>
+          {items.map(item => <Glyph key={item.glyph} id={item.glyph} width={13} height={13} stroke-width="2.2" />)}<span>{words}</span>
+        </span>
+      ) : why ? <span class="point-muted">{why}</span> : null}
+    </>
+  );
+}
+
+/**
+ * The selected hour's local day, 06 to 21: a cell per hour in the map's star colours, hazard hours hatched, runs of 3★
+ * or more bracketed and the selected hour ringed. Pressing or dragging along it selects the hour under the finger.
+ */
+function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly PointHour[]; validMs: number; timeZone: string; theme: MapTheme; onHour: PointCardProps['onHour'] }) {
+  const strip = dayStrip(hours, validMs, timeZone), { colors, hatch } = bandSwatches('star-rating', theme);
+  const pick = (event: PointerEvent, history: 'push' | 'replace') => {
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const id = strip.cells[Math.min(STRIP_HOURS - 1, Math.max(0, Math.floor((event.clientX - box.left) / box.width * STRIP_HOURS)))]?.id;
+    if (id) onHour(id, history);
+  };
+  const step = (event: KeyboardEvent) => {
+    const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!by) return;
+    event.preventDefault(); event.stopPropagation();
+    for (let i = strip.selected + by; i >= 0 && i < STRIP_HOURS; i += by) {
+      const id = strip.cells[i]?.id;
+      if (id) { onHour(id, 'replace'); return; }
+    }
+  };
+  const fill = (stars: PointHour['stars']) => stars === 'hazard' ? hatch ?? undefined : typeof stars === 'number' && stars >= 0.5 ? colors[Math.min(colors.length - 1, Math.floor(stars + 0.5) - 1)] : undefined;
+  const at = (cell: number) => `${cell / STRIP_HOURS * 100}%`;
+  return (
+    <div class="point-day" role="slider" tabIndex={0} aria-label="Hour" aria-valuemin={STRIP_FIRST_HOUR} aria-valuemax={STRIP_FIRST_HOUR + STRIP_HOURS - 1}
+      aria-valuenow={strip.selected < 0 ? undefined : STRIP_FIRST_HOUR + strip.selected} aria-valuetext={cardHour(validMs, timeZone)}
+      onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pick(event, 'push'); }}
+      onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event, 'replace'); }}
+      onKeyDown={step}>
+      {strip.windows.map(([first, last]) => <span key={first} class="point-day-window" style={{ '--at': at(first), '--span': at(last - first + 1), '--swatch-bg': colors[3] }} />)}
+      <span class="point-day-cells">
+        {strip.cells.map((cell, i) => <span key={i} class="point-day-cell" data-selected={i === strip.selected ? '' : undefined} style={{ '--swatch-bg': fill(cell.stars) }} />)}
+      </span>
+      <span class="point-day-hours" aria-hidden="true">
+        {[9, 12, 15, 18].map(hour => <span key={hour} style={{ '--at': at(hour - STRIP_FIRST_HOUR + 0.5) }}>{hour}</span>)}
+      </span>
+    </div>
+  );
 }
 
 /** A value on the Windgram's colour for it. */
@@ -100,41 +152,44 @@ function WindRose({ values, units, sectors, hazard }: { values: PointCardValues 
   );
 }
 
-/** The point card: place, the ground-wind dial, lift and climb in the Windgram's colours, and the Windgram and Models actions. */
+/** The point card: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram and Models actions; the day strip. */
 function Card(props: PointCardProps) {
-  const { values, units } = props;
+  const { values, units, validMs } = props;
   const lift = props.reference === 'msl' ? values?.liftMslM ?? null : values?.liftAglM ?? null;
-  const hazard = pointHazard(values?.stars);
-  const sub = [props.elevationM === null ? '' : formatAltitude(props.elevationM, units), props.hour].filter(Boolean).join(' · ');
+  const stars = values?.stars, ringHazard = stars ? stars.status === 'hazard' || (stars.flags & STAR_FLAG_STORM) !== 0 : false;
+  const actionButton = (action: (typeof POINT_ACTIONS)[number], className: string, label: boolean) => (
+    <button key={action.id} type="button" class={className} data-point-action={action.id} aria-label={label ? undefined : action.hint}
+      aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ?? action.hint} data-dismiss={label ? '' : undefined}
+      onClick={() => { if (!props.actionsOff) props.onAction(action.id); }}>
+      <Glyph id={action.glyph} width={13} height={13} />{label ? action.label : null}
+    </button>
+  );
   return (
     <section id="point-summary" class="point-summary" aria-label={`Point forecast${props.place ? `, ${props.place}` : ''}`} hidden={!props.open} tabIndex={-1}
       onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !props.actionsOff) { event.preventDefault(); props.onAction('windgram'); } }}>
       <span class="point-summary-tail" aria-hidden="true" />
       <header class="point-summary-head">
-        {props.place ? (
-          <Glyph id="launch" class="point-launch" width={16} height={16} />
-        ) : null}
+        {props.place ? <Glyph id="launch" class="point-launch" width={16} height={16} /> : null}
         {props.place ? <span class="point-summary-place" title={props.place}>{props.place}</span> : null}
-        <span class="point-summary-sub" data-lead={props.place ? undefined : ''}>{sub}</span>
-        {hazard ? <span class="point-hazard" role="img" aria-label={hazard.word} title={hazard.why ? `${hazard.word}: ${hazard.why}` : hazard.word}><Glyph id={hazard.glyph} width={14} height={14} stroke-width="2.2" /></span> : null}
+        {props.elevationM === null ? null : (
+          <span class="point-summary-elev" data-lead={props.place ? undefined : ''}>{formatAltitude(props.elevationM, units)} <span class="point-ref">MSL</span></span>
+        )}
+        <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, props.timeZone)}</span> {cardHour(validMs, props.timeZone)}</>}</span>
         <span class="point-head-tools">
-          {POINT_ACTIONS.filter(action => action.inHead).map(action => (
-            <button key={action.id} type="button" class="point-close" data-point-action={action.id} aria-label={action.hint}
-              aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ?? action.hint}
-              onClick={() => { if (!props.actionsOff) props.onAction(action.id); }}>
-              <Glyph id={action.glyph} width={14} height={14} />
-            </button>
-          ))}
-          <button type="button" id="point-copy" class="point-close" aria-label="Copy coordinates" title="Copy coordinates" onClick={props.onCopy}>
-            <Glyph id="copy" width={14} height={14} />
-          </button>
+          <details class="pop point-more">
+            <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>
+            <div class="point-more-body pop-body">
+              {POINT_ACTIONS.filter(action => action.inHead).map(action => actionButton(action, 'point-action', true))}
+              <button type="button" id="point-copy" class="point-action" data-dismiss onClick={props.onCopy}><Glyph id="copy" width={13} height={13} />Copy</button>
+            </div>
+          </details>
           <button type="button" id="point-close" class="point-close" aria-label="Close point forecast" onClick={props.onClose}>
             <Glyph id="close" width={12} height={12} />
           </button>
         </span>
       </header>
       <div class="point-summary-body">
-        <WindRose values={values} units={units} sectors={props.sectors} hazard={hazard !== null} />
+        <WindRose values={values} units={units} sectors={props.sectors} hazard={ringHazard} />
         {props.failed ? (
           <p class="point-summary-failed" role="status">Forecast unavailable</p>
         ) : (
@@ -148,18 +203,16 @@ function Card(props: PointCardProps) {
               <span class="point-line-lead" title="Climb"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Climb</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
             </div>
+            <div class="point-line point-verdict"><Verdict stars={stars} /></div>
           </div>
         )}
         <div class="point-actions">
-          {POINT_ACTIONS.filter(action => !action.inHead).map(action => (
-            <button key={action.id} type="button" class="point-action" data-point-action={action.id}
-              aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ?? action.hint}
-              onClick={() => { if (!props.actionsOff) props.onAction(action.id); }}>
-              <Glyph id={action.glyph} width={13} height={13} />{action.label}
-            </button>
-          ))}
+          {POINT_ACTIONS.filter(action => !action.inHead).map(action => actionButton(action, 'point-action', true))}
         </div>
       </div>
+      {validMs === null || props.failed ? <span class="point-day" aria-hidden="true" /> : (
+        <DayStrip hours={props.hours} validMs={validMs} timeZone={props.timeZone} theme={props.theme} onHour={props.onHour} />
+      )}
     </section>
   );
 }
@@ -173,15 +226,19 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       place={point.site ? point.location : ''}
       sectors={point.site?.wind}
       elevationM={point.elevationM ?? null}
-      hour={point.validMs == null ? '' : cardHour(point.validMs, forecast.timeZone)}
+      validMs={point.validMs ?? null}
+      timeZone={forecast.timeZone}
       values={point.card ?? null}
+      hours={point.hours ?? []}
       failed={point.failed ?? false}
       units={intent.units}
       reference={intent.reference}
+      theme={intent.theme}
       actionsOff={forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null}
       onClose={commands.closePoint}
       onAction={commands.pointAction}
       onCopy={commands.copyPointCoords}
+      onHour={commands.selectFrameId}
     />
   );
 }

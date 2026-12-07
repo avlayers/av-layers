@@ -64,7 +64,7 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
     side ??= cardRoom(projected.x, width, cardEdges(root, box)) ?? 'right';
     const top = (topbar ? topbar.getBoundingClientRect().bottom - box.top : 0) + 8;
     const bottom = (dock ? dock.getBoundingClientRect().top - box.top : height) - 8;
-    const place = cardPlacement(projected, side, { width, height, top, bottom }, node.offsetHeight || 106);
+    const place = cardPlacement(projected, side, { width, height, top, bottom }, node.offsetHeight || 150);
     node.dataset.side = side;
     if (!place) { node.dataset.offscreen = ''; return; }
     node.removeAttribute('data-offscreen');
