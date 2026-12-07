@@ -120,7 +120,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
                     >
                       <span class="site-result-name">
                         {hit.name ? <span class="site-result-mark" data-mark={shown?.name} title={shown && `${shown.words} · ${marks!.hour}`} aria-hidden="true"><Glyph id="launch" width={12} height={12} /></span> : null}
-                        {hit.name || coords(hit)}{shown ? <span class="sr-only">, {shown.words},</span> : null}{place ? <small>{place}</small> : null}
+                        {hit.name || coords(hit)}{shown ? <span class="sr-only">, {shown.words},</span> : null}<small>{place || '\u00a0'}</small>
                       </span>
                       <span class="site-result-away">{formatAway(hit, units)}</span>
                     </button>

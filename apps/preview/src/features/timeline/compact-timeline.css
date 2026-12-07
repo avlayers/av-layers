@@ -20,6 +20,8 @@
     column-gap: 8px;
     row-gap: 0;
     min-width: 0;
+    /* As tall as the Key beside it on a phone, so the row keeps its height before the Key arrives. */
+    min-height: 28px;
     color: var(--av-text);
   }
   .ct-date { flex: none; font-size: 13px; font-weight: 650; white-space: nowrap; }
