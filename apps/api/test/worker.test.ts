@@ -237,7 +237,12 @@ describe('read-only worker', () => {
     const both = earlier(earlier(current, star, 'native-star-rating-v1'), convergence, 'native-convergence-v3');
     const later = earlier(current, star, 'native-star-rating-v9'), renamed = earlier(current, star, 'other-star-rating-v1');
     const drift = { ...both, methods: { ...both.methods, 'native-star-rating-v1': { ...both.methods['native-star-rating-v1']!, caveats: ['changed'] } } };
-    const cases = [[both, 200], [later, 503], [renamed, 503], [drift, 503]] as const;
+    // What production published before the parcel and star bumps: every v2 method with today's content, and the star
+    // rating's low-cloud gate as `lowCloudMinimumSurfacePressureHpa: 820`.
+    const v2 = ['soaring', 'cloud', 'wind', 'star-rating'].reduce((descriptors, group) => earlier(descriptors, `native-${group}-v3`, `native-${group}-v2`), current);
+    expect(v2.methods['native-star-rating-v2']!.parameters).toMatchObject({ lowCloudMinimumSurfacePressureHpa: 820 });
+    expect(Object.keys(v2.methods)).toEqual(expect.arrayContaining(['native-soaring-v2', 'native-cloud-v2', 'native-wind-v2']));
+    const cases = [[both, 200], [v2, 200], [later, 503], [renamed, 503], [drift, 503]] as const;
     for (const [i, [descriptors, status]] of cases.entries()) {
       const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000001${i}`, now);
       const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;

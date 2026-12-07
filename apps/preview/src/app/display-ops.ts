@@ -2,6 +2,7 @@ import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapF
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { drawable, layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { localMinuteOfDay } from '../features/timeline/arrival-hour';
+import { outsideFrames } from '../features/timeline/timeline-model';
 import { modelInView, regionBounds } from '../features/controls/topbar-model';
 import { DEFAULT_OVERLAYS, overlayIntent, type RowField } from '../features/controls/field-overlays';
 import { preparedAxisReadiness } from '../stores/app-store';
@@ -151,6 +152,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     updateTimeUi() {
       const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [];
       live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed);
+      live.timeline?.setStale?.(outsideFrames(frames, ctx.intent().requestedTime));
     },
 
     updateWind() { live.wind?.session.update(); live.point?.feature.syncWind(); },

@@ -3,7 +3,7 @@ import { localTimeFromMs } from './day-scale';
 import { monotonicStops, ribbonGradient } from './solar-day';
 import type { FrameWindow } from './timeline-frame-window';
 import { localMs, msToX, segmentAtMs, type WeekScale, type WeekSegment } from './week-scale';
-import { starSwatch } from '../controls/legend-model';
+import { starFigure, starSwatch } from '../controls/legend-model';
 import { glyphHtml } from '../../ui/glyphs';
 import './compact-timeline.css';
 
@@ -67,16 +67,22 @@ const shortDay = (day: string) => `${weekday(day)} ${Number(day.slice(8))}`;
 const readoutDate = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', LONG_DAY).replace(',', '');
 const clockLabel = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 const percent = (value: number) => `${Math.round(value * 10000) / 100}%`;
-const starsText = (stars: PointHourStars | undefined) => typeof stars === 'number' ? `${stars}★` : '';
+/** An hour's stars as the card and the legend write them (`3½★`), `hazard`, or empty below ½★ or unrated. */
+const starsText = (stars: PointHourStars | undefined) => stars === 'hazard' ? 'hazard' : typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '';
 
-/** The highest rating a day holds for two neighbouring frames (one frame on a day that has only one). */
+/**
+ * The highest rating a day holds across two neighbouring frames, or its one frame on a day that has only one. A hazard,
+ * an unrated hour or a gap over 3 h between neighbours breaks the hold, so a lone hour among hazards never labels the day;
+ * below ½★ labels nothing, as on the card.
+ */
 function bestStars(values: readonly { ms: number; stars: PointHourStars }[]): number | null {
-  const rated = values.filter((value): value is { ms: number; stars: number } => typeof value.stars === 'number');
-  if (rated.length === 1) return rated[0]!.stars;
+  const rated = (stars: PointHourStars | undefined): stars is number => typeof stars === 'number' && stars >= 0.5;
+  if (values.length === 1) return rated(values[0]!.stars) ? values[0]!.stars : null;
   let best: number | null = null;
-  for (let i = 1; i < rated.length; i++) {
-    if (rated[i]!.ms - rated[i - 1]!.ms > HELD_MS) continue;
-    const held = Math.min(rated[i]!.stars, rated[i - 1]!.stars);
+  for (let i = 1; i < values.length; i++) {
+    const a = values[i - 1]!, b = values[i]!;
+    if (!rated(a.stars) || !rated(b.stars) || b.ms - a.ms > HELD_MS) continue;
+    const held = Math.min(a.stars, b.stars);
     if (best === null || held > best) best = held;
   }
   return best;
@@ -244,7 +250,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
         const px = segment.x1 - segment.x0;
         node.append(el('span', 'ct-seg-day', px >= LABEL_WEEKDAY_PX ? weekday(group.day) : String(Number(group.day.slice(8)))));
         const best = px >= LABEL_STARS_PX ? bestStars(dayStarValues(segment.day, scale)) : null;
-        if (best !== null) node.append(el('span', 'ct-seg-stars', `${best}★`));
+        if (best !== null) node.append(el('span', 'ct-seg-stars', `${starFigure(best)}★`));
       }
       return node;
     }));

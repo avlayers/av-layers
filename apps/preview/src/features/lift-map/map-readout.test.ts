@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { PinnedBuild } from '@av/client';
+import { CLIMB_BANDS, thermalVelocityForNetClimb } from '@av/contracts/units';
 import type { NumericReadout } from './lift-map-overlay';
 import { formatReadout, readoutHtml } from './map-readout';
 
@@ -9,9 +10,13 @@ const read = (layer: NumericReadout['layer'], value: number | null, status: Nume
 it('gives only the value in display units', () => {
   expect(formatReadout(read('usable-lift-msl', 2100), 'metric')).toBe('2,100 m');
   expect(formatReadout(read('usable-lift-agl', 3200), 'imperial')).toBe('10,499 ft');
-  expect(formatReadout(read('thermal-velocity', 1.84), 'metric')).toBe('1.8 m/s');
-  expect(formatReadout(read('thermal-velocity', 1.84), 'imperial')).toBe('362 ft/min');
-  expect(formatReadout(read('thermal-velocity', -0.04), 'metric')).toBe('0.0 m/s');
+  // Climb reads the peak net climb of the w* field, a dash at or below zero.
+  const net = (mps: number) => thermalVelocityForNetClimb(mps);
+  expect(formatReadout(read('thermal-velocity', net(1.84)), 'metric')).toBe('1.8 m/s');
+  expect(formatReadout(read('thermal-velocity', net(1.84)), 'imperial')).toBe('362 ft/min');
+  expect(formatReadout(read('thermal-velocity', net(1.84), 'valid', true), 'metric')).toBe('≈1.8 m/s');
+  expect([formatReadout(read('thermal-velocity', 0.5), 'metric'), formatReadout(read('thermal-velocity', -0.04), 'metric')]).toEqual(['–', '–']);
+  expect(readoutHtml(read('thermal-velocity', net(1.84)), 'metric')).toContain(CLIMB_BANDS[2].color);
   expect(formatReadout(read('usable-lift-msl', 2100, 'valid', true), 'metric')).toBe('≈2,100 m');
   // Convergence on a coarse grid sits well under 0.1 m/s.
   expect(formatReadout(read('bl-convergence', 0.034), 'metric')).toBe('+0.03 m/s');

@@ -38,6 +38,22 @@ describe('Point windgram panel', () => {
     disposePointWindgram(container);
   });
 
+  it('draws a launch elevation that arrives after the first draw on a full-screen chart', () => {
+    const other = new Window();
+    vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px', maxWidth: '900px' }) as never);
+    const { build, sample, profile } = fixture([14, 15]);
+    const container = other.document.createElement('div') as unknown as HTMLElement;
+    container.setAttribute('data-wg-fit', '');
+    const render = (launchM?: number) => renderPointWindgram(container, { frames: merged({ sample, profile }) }, build, { point, frameId: 'f014', unitSystem: 'metric', viewMode: '1d', totalFrames: 2, launchM, onFrame: vi.fn() });
+    render();
+    const host = container.querySelector<HTMLElement>('.av-windgram-host')!;
+    expect(host.innerHTML).not.toContain('wg-launch');
+    // The search index lands: the session redraws the same host with the launch's elevation.
+    render(1000);
+    expect(host.innerHTML).toContain('wg-launch');
+    disposePointWindgram(container);
+  });
+
   it('reuses the mounted day chart across later-day progress pages and updates on resize or mode change', async () => {
     // The panel lives in another window's document, so it must reach layout through its own container.
     const other = new Window();

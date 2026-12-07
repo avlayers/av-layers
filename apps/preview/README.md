@@ -91,9 +91,11 @@ touch on another day for 450 ms shows that day's preview frame above the rail,
 the active lift layer's overview for the current view; lifting selects it,
 sliding scrubs, sliding up cancels. Each daylight hour is coloured by its XC star
 rating at the open point card, or at the map centre when no card is open, with
-hazards hatched; each day is labelled with its best stars. Arrow keys step frames,
+hazards hatched; each day is labelled with the best stars two neighbouring hours
+hold (`3½★`, as the key writes it; a hazard breaks the hold). Arrow keys step frames,
 PageUp/PageDown step a day and Home/End jump to the ends of the day. One history entry is made per gesture. While the selected hour
-loads the readout notes the hour still on screen. Map credits sit behind the ⓘ
+loads the readout notes the hour still on screen. When the requested hour lies outside the
+run, the readout and playhead dim on the nearest hour it has. Map credits sit behind the ⓘ
 button. Previews need the lift layer to be visible. There is no playback.
 After the camera rests, every map frame of the active layer and the wind field
 stay decoded for that view. A short pan and a time change reuse them. Fine tiles
@@ -109,9 +111,9 @@ up to that line without fallbacks.
 Click the map to open a point card beside the point (on a phone, above the
 row): a small ground-wind rose, then wind, lift and climb for the selected hour
 as the Windgram's hover tile shows them (wind and gust on their barb-speed
-colours, lift behind `▲ TOL`, w* on the colour of the peak net climb the
-Windgram can draw from it), the hour's stars or its hazard glyphs, and Windgram and
-Models. The head holds the height (MSL) and the day and hour; `⋯` holds Route and
+colours, the ceiling behind `▲ TOL`, or behind the cloud where cloud base sets it, the peak net climb on its
+Windgram band, as the route, Models and the Climb Field show it), the hour's stars or its hazard glyphs, and
+Windgram and Models. The head holds the height (MSL) and the day and hour; `⋯` holds Route and
 Copy (`lat, lon`). Under it a strip lays out the hour's local day, 06 to 21, in
 the map's star colours, hazard hours hatched and runs of 3★ or more bracketed;
 pressing or dragging along it picks the hour. A phone screen under 560 px tall
@@ -138,9 +140,12 @@ stroke; Ctrl+Z (Cmd+Z) undoes. Points dropped near a launch snap to it. The
 strip shows the distance and arrival times at the chosen speed from the selected
 hour, and a profile along the route: ground, the lift top coloured by net climb,
 dashed cloud base, the leg wind along the course, and a bar marking hazards (red)
-and no data (grey). Each sample is read at its still-air arrival hour. XCTrack
-shows a QR to scan, the app link and a `.xctsk` file; ⋯ also downloads `.cup`,
-`.gpx` and `.kml` and copies a link that carries the route.
+and no data (grey). Each sample is read at its arrival hour at ground speed
+(cruise speed plus the wind along the leg); past a leg with no progress, times
+and forecast stay unknown. XCTrack shows a QR to scan, the app link and a
+`.xctsk` file; ⋯ also downloads `.cup`, `.gpx` and `.kml` and copies a link that
+carries the route. A task (`.xctsk`, its QR, `.cup`) carries every turnpoint's
+ground height or stays off; GPX and KML leave an unknown height out.
 
 Chart times within the map horizon select raster frames. Later point times keep
 the map frame and show both clocks as local time with UTC in parentheses. The

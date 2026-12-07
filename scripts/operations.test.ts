@@ -14,7 +14,7 @@ import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
-import { forecastPlanReport, deploymentMarker, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
 vi.mock('node:fs/promises', async importOriginal => {
@@ -334,4 +334,69 @@ it('lists exact model-specific hour batches and UTC times, including gaps and om
   expect(report.summary).toContain('2026-11-03T16:00:00.000Z');
   expect(report.summary).not.toContain('f001');
   expect(forecastPlanReport(null, DEFAULT_MODEL)).toEqual({ shards: [], summary: expect.stringContaining('already published') });
+});
+
+describe('API deployment', () => {
+  const live = 'aaaaaaaa-0000-4000-8000-000000000000';
+  it('reads the version taking all traffic from wrangler deployments status', () => {
+    const status = (versions: unknown) => `pnpm banner\n${JSON.stringify({ id: 'd', source: 'wrangler', versions }, null, 2)}`;
+    expect(liveWorker(status([{ version_id: live, percentage: 100 }]))).toEqual({ version: live });
+    expect(liveWorker(status([{ version_id: live, percentage: 60 }, { version_id: 'b', percentage: 40 }]))).toBe('unknown');
+    expect(liveWorker('✘ [ERROR] The Worker windy-av-api-staging has no deployments.')).toBe('first-deploy');
+    // A Worker not created yet fails earlier, in Cloudflare's deployments lookup.
+    expect(liveWorker('✘ [ERROR] A request to the Cloudflare API (/accounts/a/workers/scripts/windy-av-api/deployments) failed.\n\n  This Worker does not exist on your account. [code: 10007]')).toBe('first-deploy');
+    expect(liveWorker('not json')).toBe('unknown');
+    // pnpm prints its engine warning on standard output, braces and all, ahead of the JSON.
+    const warned = ` WARN  Unsupported engine: wanted: {"node":"22.23.4"} (current: {"node":"v22.19.0","pnpm":"10.34.9"})\n${status([{ version_id: live, percentage: 100 }]).split('\n').slice(1).join('\n')}`;
+    expect(liveWorker(warned)).toEqual({ version: live });
+  });
+
+  function steps(verify: Array<'pass' | 'fail'>, previous: LiveWorker = { version: live }, rollbackFails = false) {
+    const calls: string[] = [];
+    return { calls, steps: {
+      live: async () => previous,
+      available: async (required: boolean) => { calls.push(`available:${required}`); return new Map<string, string | undefined>(); },
+      deploy: async () => { calls.push('deploy'); },
+      verify: async () => { const outcome = verify.shift() ?? 'pass'; calls.push(`verify:${outcome}`); if (outcome === 'fail') throw new Error('lost gfs'); },
+      rollback: async (version: string) => { calls.push(`rollback:${version}`); if (rollbackFails) throw new Error('healthz not ready'); },
+      againAfterMs: 0
+    } };
+  }
+
+  it('checks a failure again before judging, and rolls back to the recorded version when it holds', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.spyOn(console, 'error').mockImplementation(() => {});
+    const once = steps(['fail', 'pass']);
+    await deployApi('staging', once.steps);
+    expect(once.calls).toEqual(['available:false', 'deploy', 'verify:fail', 'verify:pass']);
+    const twice = steps(['fail', 'fail']);
+    await expect(deployApi('production', twice.steps)).rejects.toThrow('lost gfs');
+    expect(twice.calls).toEqual(['available:true', 'deploy', 'verify:fail', 'verify:fail', `rollback:${live}`]);
+    // A first deploy has nothing to roll back to, and production may deploy without a catalog.
+    const first = steps(['fail', 'fail'], 'first-deploy');
+    await expect(deployApi('production', first.steps)).rejects.toThrow('lost gfs');
+    expect(first.calls).toEqual(['available:false', 'deploy', 'verify:fail', 'verify:fail']);
+    vi.restoreAllMocks();
+  });
+
+  it('refuses a production deploy whose live version cannot be read; staging goes on without one', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const production = steps([], 'unknown');
+    await expect(deployApi('production', production.steps)).rejects.toThrow('no single live Worker version');
+    expect(production.calls).toEqual([]);
+    const staging = steps([], 'unknown');
+    await deployApi('staging', staging.steps);
+    expect(staging.calls).toEqual(['available:false', 'deploy', 'verify:pass']);
+    vi.restoreAllMocks();
+  });
+
+  it('logs why the check failed and reports both errors when the rollback fails too', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failing = steps(['fail', 'fail'], { version: live }, true);
+    const thrown = await deployApi('production', failing.steps).catch((caught: unknown) => caught);
+    expect(thrown).toBeInstanceOf(AggregateError);
+    expect((thrown as AggregateError).errors.map(item => (item as Error).message)).toEqual(['lost gfs', 'healthz not ready']);
+    expect(error.mock.calls.flat().join('\n')).toMatch(/failed twice: lost gfs[\s\S]*rolling the Worker back[\s\S]*rollback failed: healthz not ready/);
+    vi.restoreAllMocks();
+  });
 });

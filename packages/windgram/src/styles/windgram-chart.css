@@ -25,6 +25,8 @@
   }
 
   .windgram .wg-axis-feet { font-size: 12px; font-weight: 650; }
+  /* The launch elevation, in the launch green of the map wing and the card rose. */
+  .windgram .wg-launch { fill: #2f9e57; stroke: #ffffff; stroke-width: 1; stroke-linejoin: round; }
   .windgram .wg-axis-unit { fill: #eceaff; font-size: 11px; letter-spacing: 0.04em; }
   .windgram .wg-grid { stroke: #f7f1ff; stroke-width: 0.6; opacity: 0.34; }
   .windgram .wg-hourline { stroke: #ffffff; stroke-width: 0.6; opacity: 0.15; }

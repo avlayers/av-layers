@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { createRouteCursor } from './route-section-cursor.ts';
-import { routeSectionLayout, type RouteSectionColumn, type RouteSectionInput } from './route-section.ts';
+import { mountRouteSection, routeSectionLayout, type RouteSectionColumn, type RouteSectionInput, type RouteSectionWind } from './route-section.ts';
 
 const column = (atM: number, over: Partial<RouteSectionColumn> = {}): RouteSectionColumn => ({
   atM, groundM: 600, covered: true, liftMslM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false,
@@ -44,6 +45,30 @@ describe('route section cursor', () => {
     const text = cursor.describe(cursor.near({ atM: 0, heightM: 1100, snap: null })!);
     expect(text).toContain('13:00');
     expect(text).toContain('Climb');
+  });
+
+  it('reads no made-up temperature, dew point or cloud cover, and no wind above what was read', () => {
+    const columns = [column(0), column(20_000, { cloudBaseM: 1900, thermalTopM: 2600 }), column(40_000, { groundM: 900 })];
+    const host = document.createElement('div'), cursor = mountRouteSection(host, input(columns));
+    const tile = (selector: string) => host.querySelector(selector)?.textContent ?? '';
+    const show = (atM: number, heightM: number) => cursor.paint(cursor.near({ atM, heightM, snap: null })!, false);
+    // Inside the cumulus, with no cloud cover read: no temperature, no dew point, no 40 % default cover.
+    show(20_000, 2200);
+    expect(tile('[data-tile-temp]')).toBe('');
+    expect(tile('[data-tile-dewpoint]')).toBe('');
+    expect(tile('[data-tile-sky-code]')).toBe('');
+    // The boundary-layer wind reads up to the top of lift, and not above it.
+    show(0, 1500);
+    expect(tile('[data-tile-wind-speed]')).not.toBe('—');
+    show(0, 2900);
+    expect(tile('[data-tile-wind-speed]')).toBe('—');
+    // Winds by height read up to one step above the highest, and not beyond.
+    const winds: RouteSectionWind[] = [0, 20_000, 40_000].flatMap(atM => [1000, 1500].map(heightM => ({ atM, heightM, fromDeg: 270, mps: 8 })));
+    const aloft = mountRouteSection(host, { ...input(columns), winds });
+    aloft.paint(aloft.near({ atM: 0, heightM: 1700, snap: null })!, false);
+    expect(tile('[data-tile-wind-speed]')).not.toBe('—');
+    aloft.paint(aloft.near({ atM: 0, heightM: 2000, snap: null })!, false);
+    expect(tile('[data-tile-wind-speed]')).toBe('—');
   });
 
   it('keeps the scale near the lift when a cloud towers far above its base', () => {

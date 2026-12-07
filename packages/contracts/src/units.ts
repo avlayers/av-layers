@@ -1,4 +1,5 @@
 import { KNOTS_PER_MPS, LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring/velocity';
+import { CLOUD_SUPPORT_MASK } from './layers.js';
 
 export { KNOTS_PER_MPS };
 export const METRES_PER_FOOT = 0.3048;
@@ -86,8 +87,35 @@ export const CLIMB_BANDS = [
   { className: 'wg-climb-booming', minMps: 4.5, maxMps: Infinity, color: '#b91c5c', label: 'Booming' },
 ] as const;
 
-/** The band of the peak net climb the Windgram can draw from a convective velocity w*, or null when that climb is not above zero. */
-export function updraftClimbBand(thermalVelocityMps: number | null): (typeof CLIMB_BANDS)[number] | null {
+/**
+ * Peak net climb from a convective velocity w*, in m/s: the Windgram's peak updraft (w*·`LENSCHOW_F_MAX`) less
+ * `SINK_RATE_MPS`; null when it is not above zero. The point card, compare, route and map Climb all show it.
+ */
+export function peakNetClimbMps(thermalVelocityMps: number | null): number | null {
   const net = thermalVelocityMps === null ? NaN : thermalVelocityMps * LENSCHOW_F_MAX - SINK_RATE_MPS;
-  return net > 0 ? CLIMB_BANDS.find(band => net < band.maxMps) ?? null : null;
+  return net > 0 ? net : null;
+}
+
+/** The w* whose peak net climb is `netMps`: where the map's net-climb ramp sits on the published w* field. */
+export const thermalVelocityForNetClimb = (netMps: number): number => (netMps + SINK_RATE_MPS) / LENSCHOW_F_MAX;
+
+/** The Windgram band of a net climb, or null when it is not above zero. */
+export function climbBandForNet(netMps: number | null): (typeof CLIMB_BANDS)[number] | null {
+  return netMps !== null && netMps > 0 ? CLIMB_BANDS.find(band => netMps < band.maxMps) ?? null : null;
+}
+
+/** The band of the peak net climb the Windgram can draw from a convective velocity w*, or null when that climb is not above zero. */
+export const updraftClimbBand = (thermalVelocityMps: number | null): (typeof CLIMB_BANDS)[number] | null =>
+  climbBandForNet(peakNetClimbMps(thermalVelocityMps));
+
+/** Cloud base, m MSL: the surface LCL where the column's support bits say it makes cumulus, spreads out or is cloud-capped; else null. */
+export const cloudBaseM = (lclMslM: number | null, support: number): number | null => support & CLOUD_SUPPORT_MASK ? lclMslM : null;
+
+/**
+ * The pilot ceiling, m MSL: the top of usable lift held under cloud base, and whether cloud base sets it; null
+ * without lift. The point card, compare and route all show it.
+ */
+export function pilotCeiling(liftMslM: number | null, baseM: number | null): { readonly m: number; readonly cloudBase: boolean } | null {
+  if (liftMslM === null) return null;
+  return baseM !== null && baseM < liftMslM ? { m: baseM, cloudBase: true } : { m: liftMslM, cloudBase: false };
 }

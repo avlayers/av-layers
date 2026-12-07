@@ -1,5 +1,6 @@
 import { gridSpacingM, type Grid } from '@av/contracts/geometry';
 import { CONVERGENCE_SWATCH_TOP, convergenceTopMps, LAYER_IDS, type LayerId } from '@av/contracts/layers';
+import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { themeOption, type MapTheme } from '../themes/registry';
 import type { RgbaStop } from '../themes/theme';
@@ -22,10 +23,12 @@ interface LiftLayerRecord {
 
 /** A layer drawn on the GPU from its published scalar field (`FIELD_ENCODINGS`). */
 export interface ScalarLayerRecord {
-  /** Descriptor-unit values at the two ends of the colour ramp; values outside clamp to the ends. */
+  /** Ramp-unit values at the two ends of the colour ramp; values outside clamp to the ends. */
   readonly range: readonly [number, number];
-  /** Ramp stops per theme, `at` in descriptor units. */
+  /** Ramp stops per theme, `at` in ramp units. */
   readonly stops: Readonly<Record<MapTheme, readonly RgbaStop[]>>;
+  /** Descriptor value of a ramp value, when the ramp reads a linear function of the field (Climb: net climb of w*); the same value when absent. */
+  readonly field?: (rampValue: number) => number;
   /** Legend sentence on what the value means. */
   readonly help: string;
   /** Stepped bands the legend lists: lower edge in ramp units (the first is open below) and colour. */
@@ -68,7 +71,7 @@ const FULL_SKY: SkyOverField = { cloud: 1, rainFill: 1 };
 const IR_CLOUD = 0.8;
 
 /**
- * Climb strength over 0 … 5 m/s: clear below 0.3 m/s (no usable climb), then green through
+ * Peak net climb (`peakNetClimbMps`) over 0 … 5 m/s: clear below 0.3 m/s (no usable climb), then green through
  * yellow and orange to red and magenta, opaque enough to read over terrain, sea and cloud and
  * distinct from lift's earth tones and rain's blues.
  */
@@ -109,7 +112,7 @@ const convergenceScale = (spacingM: number) => convergenceTopMps(spacingM) / CON
 
 /**
  * Stars in green, stronger with the rating: faint at ½–1★, most vivid and opaque at 5★; clear below ½ star (night, no
- * thermals). Light themes deepen to forest green, slate brightens to mint. Each band is the rounded star count.
+ * thermals). Light themes deepen to forest green, slate brightens to mint. Each band is labelled by its lower edge.
  */
 const STAR_EDGES = [0.5, 1.5, 2.5, 3.5, 4.5] as const;
 const starBands = (colors: readonly (readonly [string, number])[]): Band[] =>
@@ -131,8 +134,8 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   }, sky: LIGHT_SKY },
   'precip-rate': { hidden: true },
   'thermal-velocity': { shortName: 'Climb', scalar: {
-    range: [0, 5], stops: { stone: CLIMB, chart: CLIMB, classic: CLIMB, slate: CLIMB },
-    help: 'Thermal updraft, before glider sink'
+    range: [0, 5], stops: { stone: CLIMB, chart: CLIMB, classic: CLIMB, slate: CLIMB }, field: thermalVelocityForNetClimb,
+    help: 'Peak net climb'
   }, sky: LIGHT_SKY },
   'thermal-top-msl': {},
   'pbl-height-agl': {},
@@ -166,10 +169,13 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   }, sky: { cloud: 0.5, rainFill: 0 } },
   'star-rating': { shortName: 'Stars', scalar: {
     range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS_DARK }, bands: STAR_BANDS,
-    bandLabels: ['1★', '2★', '3★', '4★', '5★'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', hazardShare: true, help: 'Thermal rating, ½–5★'
+    bandLabels: ['½', '1½', '2½', '3½', '4½'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', hazardShare: true, help: 'Thermal rating, ½–5★'
   } },
   'star-rating-reason': { hidden: true }
 };
+
+/** The lowest net climb the Climb Field draws: its ramp's last clear stop. */
+export const CLIMB_DRAWN_MPS = CLIMB.findLast(stop => stop.a === 0)!.at;
 
 const LIFT_BY_REFERENCE = new Map<AltitudeReference, LayerId>(
   LAYER_IDS.flatMap(id => { const lift = LAYER_RECORDS[id].lift; return lift ? [[lift.reference, id] as const] : []; })

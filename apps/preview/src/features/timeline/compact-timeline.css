@@ -33,6 +33,8 @@
   /* The note shortens before the selected time does. */
   .ct-readout:has(.ct-note:not([hidden])) .ct-time { flex: none; }
   .ct-note[hidden] { display: none; }
+  /* The hour asked for lies outside this run: the time shown is only the nearest it has. */
+  .compact-timeline[data-stale] :is(.ct-date, .ct-time, .ct-playhead) { opacity: 0.55; }
 
   /* Narrow phones: smaller readout type so date, time and UTC stay on one line beside Key and AGL/MSL. */
   @media (max-width: 400px) {

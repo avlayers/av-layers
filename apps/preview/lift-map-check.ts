@@ -66,9 +66,10 @@ function fieldCheck() {
   return check(mosaic.layer, mosaic, kind.picture(mosaic, 'thermal-velocity', null, 'slate'), kind.ramp('thermal-velocity', 'slate'));
 }
 
-function starCheck() {
-  const mosaic = syntheticStars(), kind = fieldKind({} as FieldMapSource);
-  return check(mosaic.layer, mosaic, kind.picture(mosaic, 'star-rating', null, 'stone'), kind.ramp('star-rating', 'stone'));
+/** Stars at native detail (hazard from the nearest cell), and with the coarse levels' weighted hazard rule. */
+function starCheck(nearestHazard: boolean) {
+  const mosaic = syntheticStars(), kind = fieldKind({} as FieldMapSource), picture = kind.picture(mosaic, 'star-rating', null, 'stone');
+  return check(nearestHazard ? mosaic.layer : `${mosaic.layer} weighted`, mosaic, { ...picture, nearestHazard }, kind.ramp('star-rating', 'stone'));
 }
 
 /** Texel offsets around a sample that find an edge within about a pixel. */
@@ -117,4 +118,4 @@ async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: N
   return { layer, compared, mismatched, maxDiff, drawn, sample };
 }
 
-(window as unknown as { liftMapCheck: () => Promise<LiftMapCheck[]> }).liftMapCheck = async () => [await liftCheck('usable-lift-msl'), await liftCheck('usable-lift-agl'), await fieldCheck(), await starCheck()];
+(window as unknown as { liftMapCheck: () => Promise<LiftMapCheck[]> }).liftMapCheck = async () => [await liftCheck('usable-lift-msl'), await liftCheck('usable-lift-agl'), await fieldCheck(), await starCheck(true), await starCheck(false)];

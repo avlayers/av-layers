@@ -81,7 +81,7 @@ export function liftGeometry(mosaic: MosaicPlacement, grid: Grid): LiftGeometry 
 const geometryKey = (mosaic: MosaicPlacement): string => `${mosaic.stride}:${mosaic.originX}:${mosaic.originY}:${mosaic.width}:${mosaic.height}`;
 
 type LumaModule = NonNullable<ModelProps['modules']>[number];
-type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number; hazardShare: number; pixelRatio: number };
+type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number; hazardShare: number; nearestHazard: number; pixelRatio: number };
 
 /** `NumericPicture` as uniforms. */
 const liftMapModule: LumaModule = {
@@ -96,10 +96,11 @@ layout(std140) uniform liftMapUniforms {
   float rampSpan;
   float opacity;
   float hazardShare;
+  float nearestHazard;
   float pixelRatio;
 } liftMap;
 `,
-  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32', hazardShare: 'f32', pixelRatio: 'f32' },
+  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32', hazardShare: 'f32', nearestHazard: 'f32', pixelRatio: 'f32' },
   getUniforms: (props?: Partial<LiftUniforms>) => props ?? {}
 };
 
@@ -154,11 +155,14 @@ void main(void) {
   vec2 f = fract(p);
   float value = 0.0, noLiftWeight = 0.0, validWeight = 0.0, lines = 0.0, share = 0.0;
   bool gap = false, hazard = liftMap.hazardShare > 0.5;
+  int nearest = (f.x > 0.5 ? 1 : 0) | (f.y > 0.5 ? 2 : 0);
+  uint nearStatus = 0u;
   for (int corner = 0; corner < 4; corner++) {
     ivec2 d = ivec2(corner & 1, corner >> 1);
     ivec2 at = clamp(i0 + d, ivec2(0), size - 1);
     uint flag = texelFetch(u_flags, at, 0).r, status = flag & 3u;
     float w = (d.x == 1 ? f.x : 1.0 - f.x) * (d.y == 1 ? f.y : 1.0 - f.y);
+    if (corner == nearest) nearStatus = status;
     if (w == 0.0) continue;
     if (status >= 2u) { gap = true; continue; }
     float texel = float(texelFetch(u_values, at, 0).r) - liftMap.valueOffset;
@@ -170,6 +174,7 @@ void main(void) {
     value += w * texel;
   }
   if (!gap && validWeight > 0.0) { value /= validWeight; share = lines / validWeight; }
+  if (!gap && liftMap.nearestHazard > 0.5) noLiftWeight = nearStatus == 1u ? 1.0 : 0.0;
   if (gap) {
     ivec2 n = clamp(ivec2(floor(v_tex)), ivec2(0), size - 1);
     uint flag = texelFetch(u_flags, n, 0).r, status = flag & 3u;
@@ -246,7 +251,7 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
   }
 
   override initializeState(): void {
-    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1, hazardShare: 0, pixelRatio: 1 } };
+    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1, hazardShare: 0, nearestHazard: 0, pixelRatio: 1 } };
   }
 
   override updateState(params: UpdateParameters<Layer<LiftMapLayerProps>>): void {
@@ -272,7 +277,7 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
     uniforms.noLift[0] = r / 255; uniforms.noLift[1] = g / 255; uniforms.noLift[2] = b / 255; uniforms.noLift[3] = a / 255;
     uniforms.zeroNoLift = picture.zeroNoLift ? 1 : 0; uniforms.hideNonPositive = picture.hideNonPositive ? 1 : 0;
     uniforms.valueOffset = picture.offset; uniforms.rampLow = picture.rampLow; uniforms.rampSpan = picture.rampSpan; uniforms.opacity = this.props.opacity;
-    uniforms.hazardShare = picture.hazardShare ? 1 : 0;
+    uniforms.hazardShare = picture.hazardShare ? 1 : 0; uniforms.nearestHazard = picture.nearestHazard ? 1 : 0;
     const canvas = this.context.device.getDefaultCanvasContext();
     uniforms.pixelRatio = Math.max(1, canvas.getDrawingBufferSize()[0] / Math.max(1, canvas.getCSSSize()[0]));
     model.setBindings(this.state.bindings ??= { u_values: values, u_flags: flags, u_ramp: ramp });

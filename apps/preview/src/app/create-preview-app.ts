@@ -4,7 +4,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
-import { createMap, createMapCamera } from '../features/map/map-controller';
+import { closeCredits, createMap, createMapCamera } from '../features/map/map-controller';
 import { installNorthCompass } from '../features/map/north-compass';
 import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
@@ -49,7 +49,7 @@ import type { DiscoveryHandoff } from './discovery-handoff';
 import { createUrlWiring } from './url-wiring';
 import { createWindWiring } from './wind-wiring';
 import { packsSupported } from '../features/packs/pack-flag';
-import { createRouteWiring } from './route-wiring';
+import { createRouteWiring, routeOpen } from './route-wiring';
 import type { RoutePlannerModule } from '../features/route/route-types';
 
 /** Longest wait for the first forecast picture before DEM terrain loads anyway. */
@@ -283,6 +283,7 @@ export function createPreviewApp(options: {
         const site = catalog?.at(at);
         return site?.name ? { ...site, favorite: startup.preferences.favoriteSites().some(saved => saved.lat === site.lat && saved.lon === site.lon) } : null;
       },
+      loadSites: () => catalog?.loadWorld() ?? Promise.resolve(),
       siteChanged: () => {
         ops.writeUrl('push');
         const at = live.point?.site(), site = at && catalog?.at(at);
@@ -359,6 +360,9 @@ export function createPreviewApp(options: {
     if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
       launches: () => ({ saved: startup.preferences.favoriteSites(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
     installExclusivePanels(store, point, live.route, live.packs && { close: () => void live.packs?.escape() }, () => ops.writeUrl('replace'), signal);
+    // A point card or the route takes the corner the credits cover.
+    const stopCredits = effect(() => { if (store.view.point.value.open || routeOpen.value) closeCredits(map); });
+    signal.addEventListener('abort', stopCredits, { once: true });
     /** The map between the top bar and the dock; on a phone also above the Field row and an open card. */
     const visibleBounds = () => {
       const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();

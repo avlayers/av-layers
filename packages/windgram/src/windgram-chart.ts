@@ -49,7 +49,17 @@ function elevationTicks(view: WindgramView, system: UnitSystem): { y: number; la
 function heightAxisLabels(view: WindgramView, system: UnitSystem) {
   return elevationTicks(view, system).map(tick =>
     `<path d="M${view.left - 5} ${fmt(tick.y)}h5" stroke="#fff" stroke-width="1"/>` +
-    text(view.left - 9, tick.y + 4, tick.label, 'text-anchor="end" class="wg-axis-feet"')).join('');
+    text(view.left - 9, tick.y + 4, tick.label, 'text-anchor="end" class="wg-axis-feet"')).join('') + launchTick(view);
+}
+
+/**
+ * A launch's elevation as a wedge pointing into the plot from the height axis, up to the plot's top. A launch below the
+ * model ground sits on the chart floor.
+ */
+function launchTick(view: WindgramView): string {
+  if (view.launchM == null || view.launchM > view.topM) return '';
+  const y = heightToY(view, Math.max(view.floorM, view.launchM));
+  return `<path class="wg-launch" d="M${fmt(view.left - 7)} ${fmt(y - 4.5)}L${fmt(view.left + 1)} ${fmt(y)}L${fmt(view.left - 7)} ${fmt(y + 4.5)}Z"/>`;
 }
 
 export function renderWindgramSvg(

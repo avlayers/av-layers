@@ -9,7 +9,7 @@ import { fieldName } from '../../layers/channels';
 import type { PreviewIntent } from '../../stores/app-store';
 import { NO_LINES, rowField } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
-import { canHideSink, layerRecord, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
+import { canHideSink, CLIMB_DRAWN_MPS, layerRecord, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
 import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 
@@ -25,6 +25,8 @@ export interface LegendModel {
   readonly ascentOnly?: boolean;
   /** CSS background and word for cells the layer did not evaluate or hatched as a hazard, when it has them. */
   readonly veil?: { readonly color: string; readonly label: string };
+  /** Each label names its swatch's band (stars), so the last one sits at its band's start, not the scale's end. */
+  readonly banded?: boolean;
 }
 
 const timeNote = (descriptor: { timeSupport: string }): string => descriptor.timeSupport.startsWith('interval') ? 'Mean to this time' : '';
@@ -96,7 +98,8 @@ function scalarLegend(build: PinnedBuild, layer: LayerId, units: UnitSystem, the
     unitLabel: `${shortLayerName(layer, descriptor)} ${shown.unit}`,
     stops: values.map((value, index) => ({ color: colors[index]!, label: index === values.length - 1 ? `${text(value)}+` : text(value) })),
     reference: help,
-    noLift: descriptor.hideNonPositiveValues ? 'Clear: zero' : `Clear: ≤ ${text(low)} ${shown.unit}`,
+    // Climb stays clear up to the net climb its ramp first draws.
+    noLift: descriptor.hideNonPositiveValues ? 'Clear: zero' : layer === 'thermal-velocity' ? `Clear: < ${text(CLIMB_DRAWN_MPS)} ${shown.unit}` : `Clear: ≤ ${text(low)} ${shown.unit}`,
     cutoff: timeNote(descriptor)
   };
 }
@@ -117,6 +120,9 @@ export function bandSwatches(layer: LayerId, theme: MapTheme): { colors: string[
   return { colors, hatch: line ? `repeating-linear-gradient(45deg, ${line} 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, ${line} 0 1.5px, transparent 1.5px 4px), ${landCss}` : null };
 }
 
+/** Shown stars as the legend writes them: `3½`, `½`, `5`. */
+export const starFigure = (stars: number): string => String(stars).replace(/^0(?=\.)/, '').replace('.5', '½');
+
 /** The swatch for an hour's stars: the band colour from ½★, the hazard hatch, or undefined when unrated. */
 export function starSwatch(stars: number | 'hazard' | null, { colors, hatch }: { colors: readonly string[]; hatch: string | null }): string | undefined {
   return stars === 'hazard' ? hatch ?? undefined : typeof stars === 'number' && stars >= 0.5 ? colors[Math.min(colors.length - 1, Math.floor(stars + 0.5) - 1)] : undefined;
@@ -127,7 +133,7 @@ function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme)
   const { bandLabels, veilLabel, help } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
   const { colors, hatch } = bandSwatches(layer, theme);
   return {
-    title: name, unitLabel: name, reference: help, noLift: '', cutoff: '', stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
+    title: `${name} (★)`, unitLabel: name, reference: help, noLift: '', cutoff: '', banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
     ...hatch ? { veil: { color: hatch, label: veilLabel ?? 'not evaluated' } } : {}
   };
 }

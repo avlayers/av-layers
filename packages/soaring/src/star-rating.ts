@@ -29,6 +29,11 @@ export interface StarModel {
   readonly capeFactor: number;
   /** Hours the source gust maximum spans; 0 for an instantaneous gust. */
   readonly gustWindowH: number;
+  /**
+   * Whether the low-cloud layer is bounded by pressure, so its cover counts only where surface pressure is at least
+   * `lowCloudMinimumSurfacePressureHpa`. False for a terrain-following layer, whose cover always counts.
+   */
+  readonly lowCloudPressureBounded: boolean;
 }
 
 /** One column at one time. Heights m MSL, speeds m/s; null where the source lacks the value. */
@@ -60,11 +65,11 @@ export interface StarRatingInput {
 }
 
 const KIND_UNAVAILABLE = 0, KIND_NIGHT = 1, KIND_NONE = 2, KIND_RATED = 3;
-const STORM_READY = 4, SHOWERS_READY = 8, MOIST_TOP = 16, UNSTABLE = 32, RESOLVING = 64;
+const STORM_READY = 4, SHOWERS_READY = 8, MOIST_TOP = 16, UNSTABLE = 32, RESOLVING = 64, DAY = 128;
 
 /** A column's rain-independent result; `finishStarRating` completes it. */
 export interface StarColumn {
-  /** Kind (low 2 bits) and storm/showers readiness, moist top, unstable and resolving bits. */
+  /** Kind (low 2 bits) and storm/showers readiness, moist top, unstable, resolving and daylight bits. */
   bits: number;
   /** Rating before the rain and storm-ring caps and the ½ star floor. */
   stars: number;
@@ -108,31 +113,35 @@ export const shownStars = (stored: number): number => Math.floor(stored * 2 + 1e
 const rainCap = (rainMmPerHour: number, resolving: boolean): number =>
   lerpAnchors(rainMmPerHour, resolving ? A.rainResolving : A.rainParameterised);
 
-/** Everything but rain and nearby storms, from one column. */
+/**
+ * Everything but rain and nearby storms, from one column. By day, wind and storm hazards are read from whatever
+ * inputs exist before the thermal inputs gate the quality, so a known hazard survives a missing w*.
+ */
 export function rateStarColumn(input: StarRatingInput, model: StarModel): StarColumn {
   const out: StarColumn = { bits: KIND_UNAVAILABLE | (model.convectionResolving ? RESOLVING : 0), stars: 0, factor: factorIndex('no-thermals'), windHazard: -1 };
   const { terrainM: zM, thermalTopM: zT, thermalVelocityMps: w, wind10mMps, blMeanWindMps } = input;
-  if (!finite(zM) || !finite(zT) || !finite(w) || !finite(wind10mMps) || !finite(blMeanWindMps)) return out;
-  if (!input.daylight) { out.bits |= KIND_NIGHT; out.factor = factorIndex('night'); return out; }
+  const rated = finite(zM) && finite(zT) && finite(w) && finite(wind10mMps) && finite(blMeanWindMps);
+  if (!input.daylight) {
+    if (rated) { out.bits |= KIND_NIGHT; out.factor = factorIndex('night'); }
+    return out;
+  }
+  out.bits |= DAY;
 
-  const cuPot = finite(input.surfaceLclM) ? zT - input.surfaceLclM : null;
-  const odPot = finite(input.mixedLayerLclM) ? zT - input.mixedLayerLclM : null;
+  const cuPot = finite(zT) && finite(input.surfaceLclM) ? zT - input.surfaceLclM : null;
+  const odPot = finite(zT) && finite(input.mixedLayerLclM) ? zT - input.mixedLayerLclM : null;
   const rhTop = input.thermalTopRhPercent;
 
   // Wind through the climb, blending in crest wind with relief.
   const m = clamp01((input.reliefM - P.mountainReliefStartM) / P.mountainReliefRampM);
-  const wbl = blMeanWindMps * KMH, wlow = finite(input.lowWindMps) ? input.lowWindMps * KMH : 0;
+  const wbl = finite(blMeanWindMps) ? blMeanWindMps * KMH : 0, wlow = finite(input.lowWindMps) ? input.lowWindMps * KMH : 0;
   const crest = finite(input.crestWindMps) ? m * input.crestWindMps * KMH + (1 - m) * wbl : 0;
   const climb = finite(input.climbWindMps) ? input.climbWindMps * KMH : 0;
   const wair = Math.max(wbl, finite(input.cloudBaseWindMps) ? input.cloudBaseWindMps * KMH : 0, wlow, crest, climb);
-  const capA = lerpAnchors(wair, A.wind), windFactor = wlow >= wair ? 'wind-low' : 'wind-aloft';
 
-  // Launch gust, less the source window's excess and part of the convective gust.
-  const gs = finite(input.gust10mMps) ? input.gust10mMps * KMH - lerpAnchors(model.gustWindowH, A.gustSupport) : null;
-  const capB = gs === null ? 5 : lerpAnchors(Math.max(wind10mMps * KMH, gs - Math.min(P.convectiveGustKmhPerMps * Math.max(0, w), P.maximumConvectiveGustKmh)), A.gust);
-
+  // The hazard reads the source gust as published; the cap allows for an interval maximum's excess.
+  const gust = finite(input.gust10mMps) ? input.gust10mMps * KMH : null;
   if (wlow >= P.lowWindHazardKmh) out.windHazard = factorIndex('wind-low');
-  else if (gs !== null && gs >= P.gustHazardKmh) out.windHazard = factorIndex('gusts');
+  else if (gust !== null && gust >= P.gustHazardKmh) out.windHazard = factorIndex('gusts');
   else if (wair >= P.galeKmh - P.mountainGaleReductionKmh * m) out.windHazard = factorIndex('wind-aloft');
 
   // Storms, continuous in cumulus depth and CAPE.
@@ -147,6 +156,12 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
     if (capC <= P.unstableStars) out.bits |= UNSTABLE;
   }
   if (odPot !== null && odPot >= 0 && finite(rhTop) && rhTop >= P.stormTopHumidityPercent) out.bits |= MOIST_TOP;
+  if (!rated) return out;
+
+  const capA = lerpAnchors(wair, A.wind), windFactor = wlow >= wair ? 'wind-low' : 'wind-aloft';
+  // Launch gust, less the source window's excess and part of the convective gust.
+  const gs = gust === null ? null : gust - lerpAnchors(model.gustWindowH, A.gustSupport);
+  const capB = gs === null ? 5 : lerpAnchors(Math.max(wind10mMps * KMH, gs - Math.min(P.convectiveGustKmhPerMps * Math.max(0, w), P.maximumConvectiveGustKmh)), A.gust);
 
   // Cumulus spreading into broken or overcast cloud.
   const d = odPot === null ? 0 : clamp01((odPot + P.spreadingOffsetM) / P.spreadingRampM);
@@ -154,7 +169,8 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
 
   // Stratiform low cloud, weighted to blue and weak-thermal hours.
   const f = Math.max(clamp01(-(cuPot ?? 0) / P.blueCuRampM), clamp01((P.weakThermalMps - w) / P.weakThermalRampMps));
-  const lowUsable = finite(input.lowCloudPercent) && !(finite(input.surfacePressureHpa) && input.surfacePressureHpa < P.lowCloudMinimumSurfacePressureHpa);
+  const lowUsable = finite(input.lowCloudPercent)
+    && !(model.lowCloudPressureBounded && finite(input.surfacePressureHpa) && input.surfacePressureHpa < P.lowCloudMinimumSurfacePressureHpa);
   const f1 = lowUsable ? lerpAnchors(input.lowCloudPercent!, A.lowCloud) : 5;
   const f2 = finite(input.saturatedLayerM) ? lerpAnchors(input.saturatedLayerM - zM, A.saturatedLayer) : 5;
   const capF = 5 - f * (5 - Math.min(f1, f2));
@@ -192,8 +208,7 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
 
 /** Storm, showers or rain hazard from the rain at the cell, or null. */
 export function rainHazard(column: StarColumn, rainMmPerHour: number | null): StarFactor | null {
-  const kind = column.bits & 3;
-  if (rainMmPerHour === null || kind === KIND_UNAVAILABLE || kind === KIND_NIGHT) return null;
+  if (rainMmPerHour === null || !(column.bits & DAY)) return null;
   if ((column.bits & STORM_READY) && (rainMmPerHour >= P.stormRainMmPerHour || ((column.bits & MOIST_TOP) && rainMmPerHour >= P.stormMoistRainMmPerHour))) return 'storm';
   if ((column.bits & SHOWERS_READY) && rainMmPerHour >= P.showersRainMmPerHour) return 'showers';
   return rainMmPerHour >= P.rainHazardMmPerHour ? 'rain' : null;
@@ -205,8 +220,8 @@ export function rainHazard(column: StarColumn, rainMmPerHour: number | null): St
  */
 export function finishStarRating(column: StarColumn, rainMmPerHour: number | null, near: 0 | 1 | 2): StarRating {
   const kind = column.bits & 3;
-  if (kind === KIND_UNAVAILABLE) return { status: 'unavailable', stars: null, factor: null, flags: 0 };
   if (kind === KIND_NIGHT) return { status: 'valid', stars: 0, factor: 'night', flags: 0 };
+  if (!(column.bits & DAY)) return { status: 'unavailable', stars: null, factor: null, flags: 0 };
   const capE = rainMmPerHour === null ? 5 : rainCap(rainMmPerHour, (column.bits & RESOLVING) !== 0);
   const hazard = rainHazard(column, rainMmPerHour);
   const flags = (hazard === 'storm' || hazard === 'showers' || near > 0 ? STAR_FLAG_STORM : 0)
@@ -214,6 +229,7 @@ export function finishStarRating(column: StarColumn, rainMmPerHour: number | nul
   const windHazard = column.windHazard >= 0 ? STAR_FACTORS[column.windHazard]! : null;
   const hazardFactor = hazard ?? (near === 2 ? 'storm-nearby' : windHazard);
   if (hazardFactor) return { status: 'hazard', stars: 0, factor: hazardFactor, flags };
+  if (kind === KIND_UNAVAILABLE) return { status: 'unavailable', stars: null, factor: null, flags: 0 };
   if (kind === KIND_NONE) return { status: 'valid', stars: 0, factor: STAR_FACTORS[column.factor]!, flags };
   const caps: [number, StarFactor][] = [[capE, 'rain'], [near === 1 ? P.stormRingStars : 5, 'storm-nearby'],
     [rainMmPerHour === null ? P.missingHazardDataStars : 5, 'hazard-data-missing']];

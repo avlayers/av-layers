@@ -596,6 +596,13 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
   expect(await store.get(`builds/gfs/${stale}/_control/plan.json`)).toBeNull();
     expect(await store.get(MANIFEST)).not.toBeNull();
   });
+  it('refuses a rollback target whose last map hour has passed, however old its cycle', async () => {
+    const { manifest, store } = await published();
+    const last = Math.max(...manifest.frames.slice(0, manifest.mapFrameCount ?? manifest.frames.length).map(frame => Date.parse(frame.validTime)));
+    expect(last).toBeLessThan(Date.parse(manifest.expiresAt));
+    await expect(rollback(store, 'gfs', id, authority, last)).rejects.toThrow('no forecast hour left');
+    await expect(rollback(store, 'gfs', id, authority, last - 1)).resolves.toBeUndefined();
+  });
   it('rolls back a complete build with mandatory external provenance', async () => {
     const { store } = await published();
     const pointerObject = store.objects.get(POINTER)!;

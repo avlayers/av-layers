@@ -4,6 +4,7 @@ import type { PinnedBuild, PointFrame, PointSeries, PointTerrain, pointLiftExpec
 import type { createPointForecast } from './from-av-profile.ts';
 import type { SiteForecast } from './internal-meteo.ts';
 import { groupFrames, type Calendar } from './point-calendar.ts';
+import { shownStars } from '@av/soaring';
 import { findBestSoaringDayKey } from './point-view-mode.ts';
 
 export type PointWindgramInput = Pick<PointSeries, 'frames' | 'siteTerrain'>;
@@ -27,6 +28,7 @@ export function createPointDataSource(
   countDaylightDays: (cal: Calendar) => number,
 ) {
   const { layers: liftLayers, frames: mapFrames } = lift;
+  const starsPublished = build.manifest.layers.includes('star-rating');
   let grouped: Calendar | undefined;
   let derivedMemo: {
     frames: readonly PointFrame[];
@@ -56,7 +58,10 @@ export function createPointDataSource(
     }) ? previous : groupFrames(frames, forecast.site.timeZone);
     grouped = calendar;
 
-    const hazards = new Set(frames.filter(({ id }) => loaded.get(id)?.layers['star-rating']?.status === 'hazard').map(({ validTime }) => validTime));
+    const stars = new Map(frames.map(({ id, validTime }) => {
+      const cell = loaded.get(id)?.layers['star-rating'];
+      return [validTime, cell?.status === 'valid' && cell.value !== null ? shownStars(cell.value) : null];
+    }));
     const forecastMap = new Map(
       forecast.hours.map(h => [
         h.validAt,
@@ -65,12 +70,12 @@ export function createPointDataSource(
           terrainM: h.fineTerrainM ?? h.modelTerrainM,
           thermalVelocityMps: h.thermalVelocityMps,
           surfaceWindMps: h.surface.windSpeedMps,
-          hazard: hazards.has(h.validAt),
+          stars: stars.get(h.validAt) ?? null,
         },
       ]),
     );
     // While frames are still loading the ranking is provisional, so no day is starred yet.
-    const bestDayKey = frames.every(({ id }) => loaded.has(id)) ? findBestSoaringDayKey(calendar.dayKeys, calendar.days, forecastMap) : null;
+    const bestDayKey = frames.every(({ id }) => loaded.has(id)) ? findBestSoaringDayKey(calendar.dayKeys, calendar.days, forecastMap, starsPublished) : null;
     const siteTerrainKey = nextInput.siteTerrain
       ? `${nextInput.siteTerrain.status}:${nextInput.siteTerrain.elevationM ?? 'null'}`
       : '';

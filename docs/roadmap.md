@@ -8,7 +8,7 @@ those guides and the code they link, not here.
 ## Deferred from the 25 Nov 2026 foundation review
 
 The first three change published formats that nothing reads yet; the science
-case set is a project of its own; numeric rain waits for value tiles.
+case set is a project of its own.
 
 - **Coherent Windgram climb column:** publish fine-column depth and thermal
   velocity beside fine lift so the climb dome and the map ceiling share one
@@ -21,23 +21,16 @@ case set is a project of its own; numeric rain waits for value tiles.
 - **Independent science case set:** a small archived replay set (dry
   convection, inversion, cloud-limited, wind, ridge and valley) with a
   repeatable before/after report.
-- **Numeric rain transport:** carry precipitation values separately from
-  palette colours before rain feeds any quantitative readout.
 
 ## Publication tiers
 
-New physics outputs map to three storage tiers within
-[`format.ts`](../packages/contracts/src/format.ts) and [serving budgets](serving-budgets.md):
+New physics outputs map to two storage tiers within
+[`format.ts`](../packages/contracts/src/format.ts) and [serving budgets](serving-budgets.md).
+Every flag bit of the 5-byte sample record is assigned in
+[`layers.ts`](../packages/contracts/src/layers.ts), so a new regime flag needs
+one of these tiers.
 
-1. **Tier 1 — Spare support bits in `samples.bin` (0 extra bytes):** each 5-byte
-   sample record (`Float32` value + 1-byte `flags` in
-   [`layers.ts`](../packages/contracts/src/layers.ts)) uses bits `0..4`
-   (`STATUS_MASK = 3`, `SUPPORT_MASK = 28`), leaving bits `5..7` (`32, 64, 128`)
-   free for regime flags such as `SUPPORT_CUMULUS` ($z_{\text{LCL}} < z_i$) and
-   `SUPPORT_OVERDEVELOPED` (high top-of-lift relative humidity and deep cloud
-   depth), exposed automatically in `/sample` and
-   [`formatSupportFlags`](../packages/client/src/client-view.ts).
-2. **Tier 2 — 2D scalar channels (`samples.bin` + optional `.pmtiles`):**
+1. **2D scalar channels (`samples.bin` + optional `.pmtiles`):**
    `MAX_SAMPLE_VALUES = 256` supports up to 10 scalar layers across 24 frames
    (`240 <= 256` channels; ~`2.1 KiB` per layer per 18-cell block read, well
    within `MAX_SAMPLE_RANGE_BYTES = 256 KiB`). Primary map layers
@@ -45,7 +38,7 @@ New physics outputs map to three storage tiers within
    archives; secondary point-series layers (`lcl-msl`, `bl-wind-speed`,
    `bs-ratio`) can be packed into `samples.bin` without generating `.pmtiles`
    raster archives.
-3. **Tier 3 — 3D upper-air profiles (batch-time consumption + native
+2. **3D upper-air profiles (batch-time consumption + native
    `profiles.bin`):** 3D upper-air humidity (`SPFH` / `QV`) and wind (`U` / `V`)
    are consumed during batch derivation to compute $\theta_v(z)$ crossings,
    `SUPPORT_OVERDEVELOPED`, and `bs-ratio` at zero storage cost, and optionally
@@ -121,10 +114,10 @@ New physics outputs map to three storage tiers within
 - **Upper-air humidity (`SPFH` / `QV`) and overdevelopment:** include profile
   humidity in [`NormalizedFrame`](../packages/forecast/src/inputs.ts) for
   virtual potential temperature $\theta_v(z)$ crossings and top-of-lift relative
-  humidity to set Tier 1 `SUPPORT_OVERDEVELOPED` and cloud depth.
+  humidity for `SUPPORT_OVERDEVELOPED` and cloud depth.
 - **Boundary-layer wind and buoyancy-to-shear (`B/S`):** ingest model-level `U`
   and `V` winds into [`NormalizedFrame`](../packages/forecast/src/inputs.ts) to
-  publish Tier 2 boundary-layer wind, vertical wind shear, and `bs-ratio`
+  publish boundary-layer wind, vertical wind shear, and `bs-ratio`
   thermal climbability.
 
 ## 5. Soaring map presentation (Thermal MSL / AGL presentation & point UX)

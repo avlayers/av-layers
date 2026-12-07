@@ -37,6 +37,16 @@ it('keeps a pack for each saved launch and the route, and drops them when they a
   packs.dispose();
 });
 
+it('keeps the packs and reports the failure when the worker cannot register', async () => {
+  const { packs, worker } = device(), logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  worker.mockRejectedValue(new DOMException('denied', 'SecurityError'));
+  await packs.sync({ launches: [launch], recent: [], route: null });
+  expect(packs.state.value.packs.map(pack => pack.name)).toEqual(['Verbier']);
+  expect(logged).toHaveBeenCalledWith('Service worker registration failed', expect.any(DOMException));
+  logged.mockRestore();
+  packs.dispose();
+});
+
 it('leaves a pack the pilot framed alone, and gives it the launches inside it', async () => {
   const { packs } = device();
   await packs.add({ name: 'Valais', bounds: [6.8, 45.8, 7.6, 46.5] });

@@ -23,6 +23,7 @@ interface PointFeatureOptions {
   readonly getExpanded?: () => boolean;
   readonly getMapOffset: () => number;
   readonly getDisplayedFrame: () => string | null;
+  readonly getLaunchM?: () => number | undefined;
   readonly getWind: () => PointWind | null;
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
@@ -86,6 +87,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         getExpanded: options.getExpanded,
         getMapOffset: options.getMapOffset,
         getDisplayedFrame: options.getDisplayedFrame,
+        getLaunchM: options.getLaunchM,
         ensureLive: options.ensureLive,
         selectFrameById: options.selectFrameById,
         onViewModeChange: options.onViewModeChange,

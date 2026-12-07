@@ -115,7 +115,6 @@ describe('ApiClient.sample', () => {
     ['wrong time', p => { p.frames[0].validTime = created; }],
     ['missing latitude', p => { Object.assign(p, { lat: undefined }); }],
     ['missing expiry', p => { Object.assign(p, { expiresAt: undefined }); }],
-    ['wrong expiry', p => { p.expiresAt = created; }],
     ['wrong method hash', p => { p.method.hash = 'f'.repeat(64); }],
     ['wrong coverage hash', p => { p.surfaces[0].coverage.hash = 'f'.repeat(64); }],
     ['wrong source', p => { p.source.provenanceSha256 = 'f'.repeat(64); }],

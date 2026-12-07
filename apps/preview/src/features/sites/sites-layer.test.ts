@@ -174,11 +174,11 @@ describe('SitesChannel', () => {
     aloft = true; channel.refit();
     expect(siteMarksVersion.value).toBeGreaterThan(version);
     expect(channel.marksFor().mark(first)).toBe(FIT_ON);
-    // A new hour without verdicts yet keeps the previous hour's marks and hour, as the map does.
+    // A new hour without verdicts clears the marks to plain, on the map and in search, under the new hour.
     wind = { key, frame: 'f2', validMs: 2_000, sample: () => null };
     channel.refit();
     marks = channel.marksFor();
-    expect([marks.validMs, marks.mark(first)]).toEqual([1_000, FIT_ON]);
+    expect([marks.validMs, marks.mark(first), map.states[0]]).toEqual([2_000, FIT_PLAIN, FIT_PLAIN]);
     // Once it has verdicts, the new hour replaces them and tells an open list.
     const before = siteMarksVersion.value;
     wind = { key, frame: 'f3', validMs: 3_000, sample: () => ({ mps: 4, fromDeg: 0 }) };
@@ -193,6 +193,23 @@ describe('SitesChannel', () => {
     const quiet = siteMarksVersion.value;
     channel.refit();
     expect(siteMarksVersion.value).toBe(quiet);
+  });
+
+  it('moves marks between loaded hours without a plain step', async () => {
+    const map = fakeMap(), key = {};
+    const hour = (frame: string, fromDeg: number): LaunchWind => ({ key, frame, validMs: 0, sample: () => ({ mps: 4, fromDeg }) });
+    let wind = hour('f1', 180);
+    const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(url => Promise.resolve(bodies[Number(/(\d+)\.json$/.exec(url)![1])] ?? {})), 24, () => {}, () => wind);
+    await settle();
+    expect(map.states[0]).toBe(FIT_ON);
+    for (const [frame, fromDeg] of [['f2', 190], ['f3', 0], ['f4', 180]] as const) {
+      map.setFeatureState.mockClear();
+      wind = hour(frame, fromDeg);
+      channel.refit();
+      const written = map.setFeatureState.mock.calls.filter(([{ id }]) => id === 0).map(([, state]) => state.fit);
+      expect(written).not.toContain(FIT_PLAIN);
+    }
+    expect(map.states).toEqual({ 0: FIT_ON, 1: FIT_OFF });
   });
 
   it('stays through clear and leaves the map on destroy', async () => {

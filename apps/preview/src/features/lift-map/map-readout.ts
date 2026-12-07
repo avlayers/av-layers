@@ -1,5 +1,6 @@
 import { formatAltitude, formatClimbRate, type ApiClient, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
+import { peakNetClimbMps } from '@av/contracts/units';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { fieldButton } from '../../layers/channels';
@@ -13,12 +14,19 @@ import type { StarHazards } from '../point/star-hazards';
 const STATUS_TEXT = { 'no-lift': 'no usable lift', unavailable: 'unavailable', outside: 'outside coverage' } as const;
 const OFFSET_PX = 14;
 
-/** One reading as its value in display units, or why there is none; a coarse value reads `≈` and an up/down field signs its rising values. */
+/**
+ * One reading as its value in display units, or why there is none; a coarse value reads `≈`, an up/down field signs
+ * its rising values and Climb reads the peak net climb (`–` at or below zero).
+ */
 export function formatReadout(readout: NumericReadout, units: UnitSystem): string {
   if (readout.status !== 'valid' || readout.value === null) {
     const status = readout.status === 'valid' ? 'unavailable' : readout.status;
     const scalar = layerRecord(readout.layer).scalar;
     return (status === 'no-lift' && scalar?.veil ? scalar.veilLabel ?? 'not evaluated' : STATUS_TEXT[status]);
+  }
+  if (readout.layer === 'thermal-velocity') {
+    const net = peakNetClimbMps(readout.value);
+    return net === null ? '–' : `${readout.coarse ? '≈' : ''}${formatClimbRate(net, units)}`;
   }
   // A layer scaled to its grid (convergence) can sit well under 0.1 m/s on coarse grids.
   const digits = layerRecord(readout.layer).scalar?.scale ? 2 : 1, sign = canHideSink(readout.layer) && readout.value > 0 ? '+' : '';
@@ -61,7 +69,7 @@ export function readoutHtml(readout: NumericReadout, units: UnitSystem, hazards?
   const glyph = fieldButton(readout.layer).glyph;
   const lead = glyph ? glyphHtml(glyph, READOUT_GLYPH) : '';
   const text = formatReadout(readout, units);
-  return lead + (readout.layer === 'thermal-velocity' && readout.status === 'valid' ? swatchHtml(text, climbSwatch(readout.value)) : `<span>${text}</span>`);
+  return lead + (readout.layer === 'thermal-velocity' && readout.status === 'valid' ? swatchHtml(text, climbSwatch(peakNetClimbMps(readout.value))) : `<span>${text}</span>`);
 }
 
 /** A lift height (descriptor unit `m …`), star rating (to the half star below) or climb rate (`m/s`), converted for imperial display. */

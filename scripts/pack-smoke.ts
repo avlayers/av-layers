@@ -1,12 +1,15 @@
 // Service worker smoke check against a production build of the preview on the synthetic fixture.
 // Usage: node --import tsx scripts/pack-smoke.ts [--chrome /path/to/chrome]
-// Checks: the route planner opens; a visit without packs runs no worker; a framed area downloads, basemap included, and draws with the network cut; and
+// Checks: the route planner opens; a visit without packs runs no worker; a framed area downloads, basemap included, and draws with the network cut;
+// offline, a saved launch inside it opens its point card and Windgram, and a route inside it downloads as .xctsk with the held ground heights; and
 // `/sw-off.json` deletes what is stored and stops a saved launch from downloading. The basemap, font and terrain hosts are
-// answered here, so a run asks nothing of them. Warm reload times with and without a pack are printed, not judged.
-import { writeFile } from 'node:fs/promises';
+// answered here, so a run asks nothing of them; terrain reads `GROUND_M` everywhere. Warm reload times with and without a pack are printed, not judged.
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type BrowserContext, type Page } from 'playwright';
+import { PNG } from 'pngjs';
+import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 
 const { values } = parseArgs({ options: { chrome: { type: 'string' } } });
@@ -16,14 +19,22 @@ const check = (name: string, ok: boolean, detail?: string) => { checks.push({ na
 const presented = (page: Page) => page.waitForFunction(() => performance.getEntriesByName('av:presented').length > 0, undefined, { timeout: 60_000 });
 const controlled = (page: Page) => page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 30_000 });
 
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+/** Ground height of every terrain tile served here, m. */
+const GROUND_M = 1500;
+/** A Terrarium tile at `GROUND_M` everywhere. */
+const TERRAIN = (() => {
+  const tile = new PNG({ width: 256, height: 256 }), encoded = GROUND_M + 32768;
+  for (let i = 0; i < tile.data.length; i += 4) tile.data.set([encoded >> 8, encoded & 255, 0, 255], i);
+  return PNG.sync.write(tile);
+})();
 /** Stands in for the basemap, font and terrain hosts. */
 async function stubHosts(context: BrowserContext, own: readonly string[]): Promise<void> {
   await context.route(url => !own.some(origin => url.href.startsWith(origin)), route => {
     const url = new URL(route.request().url()), headers = { 'access-control-allow-origin': '*' };
     if (url.pathname === '/planet') return route.fulfill({ headers, json: { tilejson: '3.0.0', tiles: [`${url.origin}/planet/20260101_000000_pt/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14, vector_layers: [] } });
     if (url.pathname.endsWith('.json')) return route.fulfill({ headers, json: {} });
-    if (url.pathname.endsWith('.png')) return route.fulfill({ headers, contentType: 'image/png', body: PNG });
+    if (url.pathname.endsWith('.png')) return route.fulfill({ headers, contentType: 'image/png', body: url.pathname.includes('/terrarium/') ? TERRAIN : DOT });
     return route.fulfill({ headers, contentType: 'application/x-protobuf', body: Buffer.alloc(0) });
   });
 }
@@ -34,6 +45,21 @@ const args = process.platform === 'linux' ? ['--no-sandbox'] : undefined;
 // Playwright's Chromium, else installed Chrome, as `smoke:wind` does.
 const browser = values.chrome ? await chromium.launch({ executablePath: values.chrome, args })
   : await chromium.launch({ args }).catch(() => chromium.launch({ channel: 'chrome', args }));
+/** A launch inside the framed area, and a route beside it. */
+const LAUNCH = { name: 'Launch', lat: 40, lon: -100 }, ROUTE = encodeRoute([{ lat: 40, lon: -100 }, { lat: 40.03, lon: -99.97 }]);
+const VIEW = 'lat=40&lon=-100&z=9.5';
+
+/** The turnpoint heights of the route's .xctsk download, opened at `url`. */
+async function xctskHeights(page: Page, url: string): Promise<number[]> {
+  await page.goto(url);
+  await presented(page);
+  await page.locator('[data-route]').waitFor({ timeout: 15_000 });
+  await page.locator('summary[aria-label="Download or share"]').click();
+  const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), page.locator('button[title="Download .xctsk"]').click()]);
+  const task = JSON.parse(await readFile(await file.path(), 'utf8')) as { turnpoints: Array<{ waypoint: { altSmoothed: number } }> };
+  return task.turnpoints.map(point => point.waypoint.altSmoothed);
+}
+
 /** Median `av:presented` time of three warm reloads, in ms from navigation start. */
 async function warmPresented(page: Page): Promise<number> {
   const times: number[] = [];
@@ -112,12 +138,41 @@ try {
   const withWorker = await warmPresented(page);
   console.log(`warm reload to first forecast: ${withWorker} ms with a held pack, ${withoutWorker} ms without a worker`);
 
+  // A launch saved inside the area: the next sync, which opening the app starts, stores its point forecast.
+  await page.evaluate(launch => localStorage.setItem('preview-favorite-sites', JSON.stringify([launch])), LAUNCH);
+  await page.reload();
+  await presented(page);
+  const launchStored = () => page.evaluate<boolean>(`(async () => {
+    const open = indexedDB.open('av-packs');
+    const db = await new Promise((resolve, reject) => { open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error); });
+    const keys = await new Promise(resolve => { const request = db.transaction('points').objectStore('points').getAllKeys(); request.onsuccess = () => resolve(request.result); });
+    db.close();
+    return keys.some(key => key[1] === 'done' && key[2] === '${LAUNCH.lat},${LAUNCH.lon}');
+  })()`);
+  let launchHeld = false;
+  for (const deadline = Date.now() + 120_000; !launchHeld && Date.now() < deadline; await page.waitForTimeout(500)) launchHeld = await launchStored();
+  check('a saved launch\'s forecast downloads', launchHeld);
+  const online = await xctskHeights(page, `${stack.baseUrl}/?${VIEW}&route=${ROUTE}`);
+  check('a route downloads with its ground heights', online.length === 2 && online.every(height => height === GROUND_M), JSON.stringify(online));
+
   await context.setOffline(true);
   const worker = context.serviceWorkers()[0];
   check('the worker is offline too', !!worker && await worker.evaluate(() => fetch('/sw-off.json', { cache: 'no-store' }).then(() => false, () => true)));
   await page.reload();
   check('shell loads offline', await page.locator('#app canvas').first().waitFor({ timeout: 30_000 }).then(() => true, () => false));
   check('the held forecast draws offline', stored && await presented(page).then(() => true, () => false));
+  // The saved launch's point card and Windgram, from the device.
+  await page.goto(`${stack.baseUrl}/?${VIEW}&site=${LAUNCH.lat.toFixed(5)},${LAUNCH.lon.toFixed(5)}`);
+  await presented(page);
+  const card = await page.locator('#point-summary .point-line').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+  check('a saved launch\'s point card opens offline', launchHeld && card && await page.locator('.point-summary-failed').count() === 0);
+  await page.locator('#point-summary [data-point-action="windgram"]').first().click().catch(() => {});
+  const windgram = await page.locator('#point-body .av-point-series').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+  check('its Windgram draws offline', launchHeld && windgram && await page.locator('#point-card .point-status').isHidden(), await page.locator('#point-card .point-status').textContent() ?? '');
+  if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-offline-windgram.png') });
+  // The route's .xctsk offline: the ground under it comes from the terrain the area holds.
+  const offline = await xctskHeights(page, `${stack.baseUrl}/?${VIEW}&route=${ROUTE}`).catch((error: unknown) => [String(error)]);
+  check('a route inside the area downloads offline with its ground heights', offline.length === 2 && offline.every(height => height === GROUND_M), JSON.stringify(offline));
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-offline.png') });
   // A download that stopped half way: the run is not whole and lacks its last hour, and what is stored of it still draws.
   // A string: the bundler's helpers do not exist in the page.

@@ -167,6 +167,24 @@ it.each(['publication-invalid', 'publication-incomplete', 'not-retained'] as con
   expect(await recovered.json()).toMatchObject({ models: [{ model: 'gfs', available: true }, { model: 'rrfs', available: true }] });
 });
 
+it('lists a model whose storage read failed as unavailable, uncached, beside the others', async () => {
+  const fixture = createV5Fixture(), other = createV5Fixture({ product: { ...fixture.product, modelId: 'rrfs' } });
+  for (const [key, value] of other.objects) fixture.objects.set(key, value);
+  const app = createApp({ products: { gfs: fixture.product, rrfs: other.product } }), read = fixture.get.getMockImplementation()!;
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  fixture.get.mockImplementation(async (key, options) => { if (key === 'catalog/rrfs/latest.json') throw new Error('R2 internal error'); return read(key, options); });
+  const failed = await call(fixture, '/v1/catalog', { app });
+  expect(failed.status).toBe(200);
+  expect(failed.headers.get('x-av-response-cache')).toBe('bypass');
+  expect(await failed.json()).toMatchObject({ models: [{ model: 'gfs', available: true }, { model: 'rrfs', available: false, error: 'publication-unavailable' }] });
+  expect(cache.puts).toBe(0);
+  fixture.get.mockImplementation(read);
+  const recovered = await call(fixture, '/v1/catalog', { app });
+  expect(await recovered.json()).toMatchObject({ models: [{ model: 'gfs', available: true }, { model: 'rrfs', available: true }] });
+  expect(logged).toHaveBeenCalledWith('Storage read failed', expect.any(Error));
+  logged.mockRestore();
+});
+
 it('marks only the catalog build expiring during edge lookup unavailable', async () => {
   const fixture = createV5Fixture(), other = createV5Fixture({ product: { ...fixture.product, modelId: 'rrfs' } });
   const expiry = new Date(NOW + 2000).toISOString();

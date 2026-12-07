@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
+import { LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
 import { fixtureBuild, fixtureManifestV5, legacyRainTileDescriptors } from '../../../tests/forecast-fixture';
-import { activePalettes, buildDiagnosticRows, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, layerRasterMaxZoom, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, viewportTiles } from './client-view';
+import { activePalettes, buildDiagnosticRows, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, layerRasterMaxZoom, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, viewportTiles } from './client-view';
 
 
 it('formats independent physical support and cloud regime flags', () => {
@@ -188,6 +189,20 @@ it('formats point altitude, wind vectors and regime without inventing missing te
   expect(view.summary).not.toContain('Blue');
   expect(formatAltitude(1000, 'imperial')).toBe('3,281 ft');
   expect(formatAltitude(null, 'metric')).toBe('—');
+});
+
+it('gives the point card the peak net climb its swatch shows, none at or below zero', () => {
+  const build = fixtureBuild(), climb = (value: number) => pointCardValues({ ...build.manifest.frames[0]!, layers: {
+    'thermal-velocity': { value, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' }
+  } }).climbMps;
+  expect(climb(2)).toBeCloseTo(2 * LENSCHOW_F_MAX - SINK_RATE_MPS, 9);
+  expect([climb(0.5), climb(0)]).toEqual([null, null]);
+  // No usable lift shows no climb, as the route does, whatever w* says.
+  const noLift = pointCardValues({ ...build.manifest.frames[0]!, layers: {
+    'thermal-velocity': { value: 3, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' },
+    'usable-lift-agl': { value: null, status: 'no-usable-lift' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' }
+  } });
+  expect(noLift).toMatchObject({ noLift: true, climbMps: null });
 });
 
 it('words the whole BL motion at the native grid\'s scale, with the part terrain flow leaves unexplained', () => {

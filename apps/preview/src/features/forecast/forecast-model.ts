@@ -72,6 +72,13 @@ export function activeLayer(build: PinnedBuild | null, reference: AltitudeRefere
   return build.templates[preferred] ? preferred : liftLayers(build)[0] ?? nonLiftLayers(build)[0] ?? null;
 }
 
+/**
+ * The requested instant to keep once the frame at `shown` commits: a later instant the build has no frame at
+ * survives, so a model switch and back returns to it; a past one gives way to the frame shown.
+ */
+export const keptRequest = (requested: string | null, shown: string, now: number): string =>
+  requested !== null && Date.parse(requested) > now ? requested : shown;
+
 export function committedFrame(build: PinnedBuild, requestedTime: string | null, now: number): { id: string | null; validTime: string | null } {
   const frames = renderedFrames(build.manifest), frame = frames[frameIndexFor(frames, requestedTime, now)];
   return { id: frame?.id ?? null, validTime: frame?.validTime ?? null };

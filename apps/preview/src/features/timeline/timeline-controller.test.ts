@@ -389,14 +389,16 @@ it('steps keys across days like the app shortcuts, and Home and End within the d
 
 it('paints star colours per frame, hatches hazards, labels a held best rating and fades a stale place', () => {
   const { root, timeline } = weekRail();
-  const stars = new Map<string, number | 'hazard' | null>([['14-9', 2], ['14-12', 4], ['14-15', 5], ['13-12', 'hazard']]);
+  // Day 15 holds 4½★ only either side of a hazard, which breaks the hold.
+  const stars = new Map<string, number | 'hazard' | null>([['14-9', 2], ['14-12', 3.5], ['14-15', 5], ['13-12', 'hazard'], ['15-9', 4.5], ['15-12', 'hazard'], ['15-15', 4.5]]);
   timeline.setStars?.({ stars, palette: { colors: ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'], hatch: 'var(--hatch)' }, stale: false });
   const fills = named(root, 'ct-seg-fill');
   expect(fills[1]!.style.background).toContain('var(--s4)');
   expect(fills[1]!.style.background).toContain('var(--s5)');
-  expect(named(root, 'ct-hazard')).toHaveLength(1);
-  // 5★ holds for one frame only; 4★ holds across 12:00 and 15:00.
-  expect(labels(root, 'ct-seg-stars')).toEqual(['4★']);
+  expect(named(root, 'ct-hazard')).toHaveLength(2);
+  // 5★ holds for one frame only; 3½★ holds across 12:00 and 15:00 and reads as the legend and card write it.
+  expect(labels(root, 'ct-seg-stars')).toEqual(['3½★']);
+  expect(byClass(root, 'ct-track').getAttribute('aria-valuetext')).toMatch(/, hazard$/);
   expect(byClass(root, 'ct-segs').hasAttribute('data-stale')).toBe(false);
   timeline.setStars?.({ stars, palette: { colors: ['a'], hatch: null }, stale: true });
   expect(byClass(root, 'ct-segs').hasAttribute('data-stale')).toBe(true);
@@ -429,6 +431,19 @@ it('marks a day without frames and sends a tap there to the nearest day on that 
   // Now Sun is wide and Sat sits at 110–220 px: its left half looks back.
   play(t, 'down 130; up 130');
   expect(id(t)).toBe('f');
+  t.timeline.destroy();
+});
+
+it('dims the selected time while the requested hour lies outside the frames, across redraws', () => {
+  const t = weekRail();
+  t.timeline.setStale?.(true);
+  expect(hasClass(t.root, 'compact-timeline') && t.root.hasAttribute('data-stale')).toBe(true);
+  // The dimmed readout and playhead sit inside the stale root.
+  for (const name of ['ct-date', 'ct-time', 'ct-playhead']) expect(named(t.root, name)).toHaveLength(1);
+  t.timeline.update(week, '14-12');
+  expect(t.root.hasAttribute('data-stale')).toBe(true);
+  t.timeline.setStale?.(false);
+  expect(t.root.hasAttribute('data-stale')).toBe(false);
   t.timeline.destroy();
 });
 

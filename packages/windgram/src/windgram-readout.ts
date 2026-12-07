@@ -163,7 +163,6 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
     `${view.capeLabel} ${reading.capeJkg === null ? 'unavailable' : `${formatNumber(reading.capeJkg)} J/kg`}`,
     fineTerrainDetail,
     ...([['Model ground', reading.modelTerrainM], ['LCL', reading.cloudBaseM],
-      ['Cloud limit', reading.effectiveCloudLimitM],
       ['Parcel top', reading.nativeThermalTopM],
       ['Model boundary-layer top', reading.modelPblTopM]] as const)
       .map(([label, height]) => height === null ? null : `${label} ${formatQuantity(height, 'elevation', undefined, system)} MSL`),

@@ -26,6 +26,8 @@ export interface CompactTimeline {
   setHighlightedDays?(days: readonly string[] | null): void;
   /** Visible note while the map still shows another hour (see `shownTimeNote`); empty clears it. */
   setShowing?(text: string): void;
+  /** Dims the selected time while the requested hour lies outside the frames shown. */
+  setStale?(stale: boolean): void;
   /** Each frame's stars by frame id, painted along the rail; null paints the sky instead. */
   setStars?(stars: StarPaint | null): void;
   /** Re-ranks the frames to warm and redraws an open preview: call when the layer, the theme or the camera changes. */
@@ -325,6 +327,9 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     },
     setShowing(text) {
       if (!destroyed) view.setShowing(text);
+    },
+    setStale(stale) {
+      if (!destroyed) view.root.toggleAttribute('data-stale', stale);
     },
     setStars(stars) {
       if (!destroyed) { view.setStars(stars); render(); }

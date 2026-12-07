@@ -12,15 +12,26 @@ import type { NormalizedFrame } from './inputs.js';
 /** Grids at or under this row spacing resolve convection, so their rain sits in cells. */
 const CONVECTION_RESOLVING_SPACING_M = 4500;
 
-/** A product's star model at forecast `hour`: rain class from its spacing, CAPE parcel and gust window from its sources. */
+/**
+ * Low-cloud source parameters bounded by pressure: ICON's CLCL runs from 800 hPa to the surface; NCEP's LCDC low layer
+ * keeps that gate until its top is checked against NCEP. av-wrf's layer (sigma >= 0.8) and HRDPS follow the terrain.
+ */
+const PRESSURE_BOUNDED_LOW_CLOUD: ReadonlySet<string> = new Set(['CLCL', 'LCDC']);
+
+/**
+ * A product's star model at forecast `hour`: rain class from its spacing, CAPE parcel, gust window and low-cloud layer
+ * from its sources.
+ */
 export function starRatingModel(product: Pick<ProductDefinition, 'modelId' | 'grid' | 'intervalHours' | 'intervalChange'> & { readonly upstream?: unknown }, hour: number): StarModel {
   const cape = weatherFieldDefinition(product.modelId, 'cape-jkg');
+  const low = weatherFieldDefinition(product.modelId, 'cloud-cover-low');
   const gust = (product.upstream as { auxSurface?: { gust10mMps?: { statistic?: number } } } | undefined)?.auxSurface?.gust10mMps;
   return {
     convectionResolving: gridSpacingM(product.grid) <= CONVECTION_RESOLVING_SPACING_M,
     climbScale: 1,
     capeFactor: cape?.kind === 'cape' && cape.parcel === 'mixed-layer' ? P.mixedLayerCapeFactor : 1,
-    gustWindowH: gust?.statistic === 2 ? sourceIntervalHours(product, hour) : 0
+    gustWindowH: gust?.statistic === 2 ? sourceIntervalHours(product, hour) : 0,
+    lowCloudPressureBounded: low !== undefined && PRESSURE_BOUNDED_LOW_CLOUD.has(low.sourceParameter)
   };
 }
 

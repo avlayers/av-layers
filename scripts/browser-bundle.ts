@@ -25,6 +25,8 @@ interface BundleLimits {
   auxiliaryEntries?: RegExp;
   /** CSS gzip budgets for the stylesheets the same chunk groups import. */
   css?: { entry: number; firstForecast: number; lazy: number };
+  /** gzip budget for a worker script the bundle emits as an asset, which no chunk counts; the build must emit it. */
+  worker?: { file: RegExp; limit: number };
 }
 
 /** gzip budgets for the preview bundle's JS and CSS; the entry may not reach MapLibre GL. @public (Vite config) */
@@ -77,6 +79,12 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
       if (limits.firstForecastModules && first.size === entry.size) this.error('No first-forecast chunk matched; the entry must load the app dynamically');
       if (entryBytes > limits.entry || firstBytes > limits.firstForecast || lazyBytes > limits.lazy || (limits.lazy > 0 && lazyBytes === 0)) {
         this.error(`Browser JS budget exceeded or lazy chunk missing: entry ${entryBytes}/${limits.entry}, first-forecast ${firstBytes}/${limits.firstForecast}, lazy ${lazyBytes}/${limits.lazy} B gzip`);
+      }
+      if (limits.worker) {
+        const { file, limit } = limits.worker, asset = Object.values(bundle).find(output => output.type === 'asset' && file.test(`/${output.fileName}`));
+        const workerBytes = asset?.type === 'asset' ? gzipSync(asset.source).byteLength : 0;
+        if (process.env.AV_BUNDLE_REPORT) console.log('BUNDLE worker', workerBytes);
+        if (!workerBytes || workerBytes > limit) this.error(`Browser worker budget exceeded or worker missing: ${workerBytes}/${limit} B gzip`);
       }
       if (limits.css) {
         const cssBytes = (files: Set<string>) => [...files].reduce((sum, file) => {

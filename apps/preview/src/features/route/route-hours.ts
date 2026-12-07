@@ -37,11 +37,12 @@ export function startHours(frames: readonly Frame[], selected: string, timeZone:
 }
 
 /**
- * A few points along the route at their ETA from each start (each at its own leg ground speeds, else `speedMps`),
- * sharing samples across starts; -1 marks a point past the run.
+ * A few points along the route (`along`, m) at their ETA from each start (each at its own leg ground speeds, else
+ * `speedMps`), sharing samples across starts: `byStart` holds each start's sample per point, -1 where the pilot is
+ * past the run or never gets there.
  */
-export function hourSamples(points: readonly Turnpoint[], starts: readonly string[], frames: readonly Frame[], speedMps: number, legSpeedMps?: readonly (readonly number[])[]): {
-  samples: RouteSample[]; byStart: number[][];
+export function hourSamples(points: readonly Turnpoint[], starts: readonly string[], frames: readonly Frame[], speedMps: number, legSpeedMps?: readonly (readonly (number | null)[])[]): {
+  samples: RouteSample[]; byStart: number[][]; along: number[];
 } {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
   const along = [...cumulative, ...cumulative.slice(1).map((m, i) => (m + cumulative[i]!) / 2)].sort((a, b) => a - b);
@@ -59,11 +60,11 @@ export function hourSamples(points: readonly Turnpoint[], starts: readonly strin
       return [index];
     });
   });
-  return { samples, byStart };
+  return { samples, byStart, along: kept };
 }
 
-/** Each start's leg ground speeds, from the winds of its still-air `hourSamples` read. */
-export function hourLegSpeeds(points: readonly Turnpoint[], still: { samples: readonly RouteSample[]; byStart: readonly number[][] }, values: readonly (RouteSampleValues | null)[], speedMps: number): number[][] {
+/** Each start's leg ground speeds (null where it makes no progress), from the winds of its still-air `hourSamples` read. */
+export function hourLegSpeeds(points: readonly Turnpoint[], still: { samples: readonly RouteSample[]; byStart: readonly number[][] }, values: readonly (RouteSampleValues | null)[], speedMps: number): (number | null)[][] {
   return still.byStart.map(indices => {
     const kept = indices.filter(i => i >= 0);
     return legSpeeds(points, kept.map(i => still.samples[i]!), kept.map(i => values[i] ?? null), speedMps);
@@ -71,14 +72,19 @@ export function hourLegSpeeds(points: readonly Turnpoint[], still: { samples: re
 }
 
 /**
- * Each start's condition: the worst one over at least a quarter of its points with data (a point past the run has
- * none); and whether any point meets a hazard.
+ * Each start's condition: the worst one over at least a quarter of its points with data, none while fewer than half
+ * its points have data (a point past the run has none); at least a low ceiling's warning for a start that `stalled`
+ * on a leg; and whether any point meets a hazard. `ground` is what each point's ceiling must clear (`clearedGround`).
  */
-export function hourConditions(byStart: readonly number[][], values: readonly (RouteSampleValues | null)[], groundAt: (atM: number) => number, samples: readonly RouteSample[]): { condition: Condition; hazard: boolean }[] {
-  return byStart.map(indices => {
-    const met = indices.map(i => i < 0 ? 'none' : condition(values[i], groundAt(samples[i]!.atM)));
+export function hourConditions(byStart: readonly number[][], values: readonly (RouteSampleValues | null)[], ground: readonly (number | null)[], stalled: readonly boolean[] = []): { condition: Condition; hazard: boolean }[] {
+  return byStart.map((indices, s) => {
+    const met = indices.map((i, k) => i < 0 ? 'none' : condition(values[i], ground[k] === undefined ? NaN : ground[k]!));
     const known = met.filter(item => item !== 'none');
     const share = (kind: Condition) => known.filter(item => item === kind).length / (known.length || 1);
-    return { condition: known.length ? CONDITIONS.find(kind => share(kind) >= HOUR_SHARE) ?? 'good' : 'none', hazard: met.includes('hazard') };
+    const found = known.length && known.length * 2 >= met.length ? CONDITIONS.find(kind => share(kind) >= HOUR_SHARE) ?? 'good' : 'none';
+    return { condition: stalled[s] ? worse(found, 'low') : found, hazard: met.includes('hazard') };
   });
 }
+
+/** The worse of two conditions, in `CONDITIONS` order. */
+const worse = (a: Condition, b: Condition): Condition => CONDITIONS.indexOf(a) <= CONDITIONS.indexOf(b) ? a : b;

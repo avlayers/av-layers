@@ -1,8 +1,73 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mapClockTimeZone } from '@av/client/timezone';
-import { createMap, createMapCamera, maplibregl } from './map-controller';
+import { closeCredits, createMap, createMapCamera, maplibregl } from './map-controller';
 
-vi.mock('maplibre-gl', () => ({ setWorkerUrl: vi.fn(), AttributionControl: class {}, Map: vi.fn(function () { return { addControl() {} }; }) }));
+vi.mock('maplibre-gl', () => ({
+  setWorkerUrl: vi.fn(),
+  AttributionControl: class {
+    // Compact once the style has brought an attribution.
+    _container = { classList: Object.assign(new Set<string>(), { contains(this: Set<string>, name: string) { return this.has(name); } }) };
+    _updateCompactMinimize = vi.fn();
+    constructor(readonly options: object) {}
+  },
+  Map: vi.fn(function () {
+    const once = new Map<string, Set<() => void>>(), on = new Map<string, Set<() => void>>(), controls: unknown[] = [];
+    return {
+      controls, addControl(control: unknown) { controls.push(control); },
+      once(type: string, listener: () => void) { (once.get(type) ?? once.set(type, new Set()).get(type)!).add(listener); },
+      on(type: string, listener: () => void) { (on.get(type) ?? on.set(type, new Set()).get(type)!).add(listener); },
+      off(type: string, listener: () => void) { once.get(type)?.delete(listener); on.get(type)?.delete(listener); },
+      fire(type: string) { const listeners = [...once.get(type) ?? [], ...on.get(type) ?? []]; once.delete(type); for (const listener of listeners) listener(); }
+    };
+  })
+}));
+
+describe('map credits', () => {
+  type Control = { options: object; _container: { classList: Set<string> }; _updateCompactMinimize: ReturnType<typeof vi.fn> };
+  const credits = (compact = true) => {
+    const map = createMap({ container: {} as HTMLElement, offlineFixture: true, camera: null }) as unknown as { controls: Control[]; fire(type: string): void };
+    const control = map.controls[0]!;
+    if (compact) control._container.classList.add('maplibregl-compact');
+    return { map, control };
+  };
+  it('opens as the compact control and closes 5 s after the map is made, without waiting for its tiles', () => {
+    vi.useFakeTimers();
+    const { control } = credits();
+    expect(control.options).toMatchObject({ compact: true });
+    vi.advanceTimersByTime(4_999);
+    expect(control._updateCompactMinimize).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(control._updateCompactMinimize).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+  it('closes at the first touch of the map, once', () => {
+    vi.useFakeTimers();
+    const { map, control } = credits();
+    map.fire('touchstart');
+    map.fire('wheel');
+    map.fire('styledata');
+    vi.advanceTimersByTime(10_000);
+    expect(control._updateCompactMinimize).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+  it('closes when a point card or the route opens', () => {
+    vi.useFakeTimers();
+    const { map, control } = credits();
+    closeCredits(map as never);
+    closeCredits(map as never);
+    vi.advanceTimersByTime(10_000);
+    expect(control._updateCompactMinimize).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+  it('closes them once the style brings the attribution, when asked before', () => {
+    const { map, control } = credits(false);
+    closeCredits(map as never);
+    control._container.classList.add('maplibregl-compact');
+    map.fire('styledata');
+    map.fire('styledata');
+    expect(control._updateCompactMinimize).toHaveBeenCalledTimes(2);
+  });
+});
 
 it('uses the bounded per-source tile cache on every memory class', () => {
   createMap({ container: {} as HTMLElement, offlineFixture: true, camera: null });

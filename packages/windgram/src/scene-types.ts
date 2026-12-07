@@ -22,6 +22,8 @@ export interface WindgramLayout {
   readonly columnWidth: number;
   readonly floorM: number;
   readonly topM: number;
+  /** The launch's catalog elevation, m MSL, ticked on the height axis. */
+  readonly launchM?: number | null;
   /** Selected hour from which keyboard inspection begins. */
   selectedHourIndex: number;
 }
@@ -36,6 +38,8 @@ export interface WindgramOptions extends WindgramHourFilterOptions {
   heightPx?: number;
   /** Vertical extent; single-day charts retain sunrise through sunset. */
   heightRange?: 'soaring' | 'full';
+  /** The launch's catalog elevation, m MSL, when the point is a launch. */
+  launchM?: number | null;
 }
 export type SkyCoverageCode = 'CLR' | 'FEW' | 'SCT' | 'BKN' | 'OVC';
 
@@ -105,7 +109,6 @@ export interface WindgramReading {
   /** True when sky cover >= 50% comes solely from high cirrus above the soaring chart domain. */
   highCloudOnly?: boolean;
   cloudBaseM: number | null;
-  effectiveCloudLimitM: number | null;
   overdeveloped?: boolean | null;
   cloudCapped?: boolean | null;
   modelTerrainM: number | null;

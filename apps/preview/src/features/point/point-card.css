@@ -133,11 +133,13 @@
   .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; height: 20px; overflow: hidden; color: var(--av-text-soft); font-size: 13px; white-space: nowrap; }
   .point-ref, .point-muted { color: var(--av-text-muted); font-size: 11.5px; font-weight: 650; }
   .point-ref { font-size: 10.5px; }
-  .point-line-lead { flex: none; display: grid; place-items: center; width: 30px; color: var(--av-text-muted); }
+  .point-line-lead { flex: none; display: grid; place-items: center; width: 36px; color: var(--av-text-muted); }
   /* A value on the Windgram's colour for it; white and yellow tiers keep an edge on a light card. */
   .tier-pill { display: inline-block; padding: 1px 7px; border-radius: var(--av-radius-pill); background: var(--swatch-bg, var(--av-surface-hover)); color: var(--swatch-ink, var(--av-text)); box-shadow: inset 0 0 0 1px var(--av-swatch-edge); font-weight: 750; line-height: 17px; }
   /* The Windgram inspection tile's lift badge. */
   .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 8.5px; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
+  /* Same width as the lead glyph, so the ceiling value stays put when cloud base takes the lead. */
+  .point-line > .tol-badge { box-sizing: border-box; width: 36px; }
   .point-stars { flex: none; font-weight: 800; }
   /* The hour's weather flags: tinted on a rated hour, solid on a hazard hour, as the dial's ring. */
   .point-hazard {
