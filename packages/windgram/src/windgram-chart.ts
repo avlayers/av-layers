@@ -54,9 +54,9 @@ function heightAxisLabels(view: WindgramView, system: UnitSystem) {
 
 /** A launch's elevation as a wedge pointing into the plot from the height axis, when it falls inside the plot. */
 function launchTick(view: WindgramView): string {
-  if (view.launchM === undefined || view.launchM < view.floorM || view.launchM > view.topM) return '';
+  if (view.launchM == null || view.launchM < view.floorM || view.launchM > view.topM) return '';
   const y = heightToY(view, view.launchM);
-  return `<path class="wg-launch" data-launch-m="${Math.round(view.launchM)}" d="M${fmt(view.left - 7)} ${fmt(y - 4.5)}L${fmt(view.left + 1)} ${fmt(y)}L${fmt(view.left - 7)} ${fmt(y + 4.5)}Z"/>`;
+  return `<path class="wg-launch" d="M${fmt(view.left - 7)} ${fmt(y - 4.5)}L${fmt(view.left + 1)} ${fmt(y)}L${fmt(view.left - 7)} ${fmt(y + 4.5)}Z"/>`;
 }
 
 export function renderWindgramSvg(

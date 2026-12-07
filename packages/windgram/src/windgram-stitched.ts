@@ -230,7 +230,7 @@ export function buildStitchedWindgramView(
     columnWidth: avgColumnWidth,
     floorM,
     topM,
-    ...(options.launchM != null ? { launchM: options.launchM } : {}),
+    launchM: options.launchM,
     gustLabel: gustNoun(profile.semantics.gust),
     capeLabel: profile.semantics.capeLabel ?? 'CAPE',
     precipitationSemantics: profile.semantics.precipitation,

@@ -48,9 +48,9 @@ it('ticks a launch\'s elevation on the height axis, only inside the plot', () =>
   const fix = fixture([14, 15, 16]);
   const site = fix.forecast(merged(fix)), plain = dayView(site, { heightRange: 'soaring' });
   const launchM = (plain.floorM + plain.topM) / 2, view = dayView(site, { heightRange: 'soaring', launchM });
-  const tick = /<path class="wg-launch" data-launch-m="(\d+)" d="M[^ ]+ ([^L]+)L[^ ]+ ([^L]+)L/.exec(renderWindgramSvg(view));
-  expect(tick && Number(tick[1])).toBe(Math.round(launchM));
-  expect(Number(tick![3])).toBeCloseTo(heightToY(view, launchM), 1);
+  // The wedge's point sits on the axis at the launch's height.
+  const tick = /<path class="wg-launch" d="M[^ ]+ [^L]+L[^ ]+ ([^L]+)L/.exec(renderWindgramSvg(view));
+  expect(Number(tick?.[1])).toBeCloseTo(heightToY(view, launchM), 1);
   for (const over of [{}, { launchM: plain.topM + 100 }, { launchM: plain.floorM - 100 }, { launchM: null }]) {
     expect(renderWindgramSvg(dayView(site, { heightRange: 'soaring', ...over }))).not.toContain('wg-launch');
   }

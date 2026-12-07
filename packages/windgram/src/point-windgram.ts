@@ -173,7 +173,7 @@ function createPointWindgram(
   let onRequestFullHorizon = options.onRequestFullHorizon;
   let onVisibleDaysChange = options.onVisibleDaysChange;
   let compare = options.compare;
-  let launchM = options.launchM ?? null;
+  let launchM = options.launchM;
   // The Models view stands in for the chart over the same days the 3-Day view would show.
   let comparing = compare?.isOpen() ?? false;
   let chartHeightPx = 0;
@@ -460,7 +460,7 @@ function createPointWindgram(
     onRequestFullHorizon = nextOptions.onRequestFullHorizon;
     onVisibleDaysChange = nextOptions.onVisibleDaysChange;
     compare = nextOptions.compare;
-    launchM = nextOptions.launchM ?? null;
+    launchM = nextOptions.launchM;
     // The host closed the view, for example for a day view picked elsewhere.
     if (!compare?.isOpen()) comparing = false;
     if (nextOptions.viewMode !== undefined && supportsMultiDay) {

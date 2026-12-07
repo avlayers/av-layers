@@ -23,7 +23,7 @@ interface PointFeatureOptions {
   readonly getExpanded?: () => boolean;
   readonly getMapOffset: () => number;
   readonly getDisplayedFrame: () => string | null;
-  readonly getLaunchM?: () => number | null;
+  readonly getLaunchM?: () => number | undefined;
   readonly getWind: () => PointWind | null;
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;

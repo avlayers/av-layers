@@ -23,7 +23,7 @@ export interface WindgramLayout {
   readonly floorM: number;
   readonly topM: number;
   /** The launch's catalog elevation, m MSL, ticked on the height axis. */
-  readonly launchM?: number;
+  readonly launchM?: number | null;
   /** Selected hour from which keyboard inspection begins. */
   selectedHourIndex: number;
 }
