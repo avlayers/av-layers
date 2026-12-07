@@ -353,6 +353,8 @@ export function mountWindgramInspector(
       return;
     }
     if (event.key === 'Escape') {
+      // A cleared pin takes the key; an unpinned Escape reaches the host.
+      if (pinned) event.preventDefault();
       clear();
       return;
     }

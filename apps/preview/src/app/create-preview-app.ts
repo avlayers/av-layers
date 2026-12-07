@@ -327,6 +327,10 @@ export function createPreviewApp(options: {
       downloading: () => packsOpen.peek()
     });
 
+    // Full screen ends where its button is hidden (point-card.css), such as a window narrowed to phone width.
+    window.addEventListener('resize', () => {
+      if (view.point.value.full && root.querySelector<HTMLElement>('#point-card-full')?.checkVisibility() === false) writer.point({ full: false });
+    }, { signal });
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
     installMapWiring(ctx, ops, map, point, page.showMapFailure, snap);
     if (options.routePlanner) {

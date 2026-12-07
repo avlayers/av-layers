@@ -174,7 +174,7 @@ function createPointWindgram(
   let compare = options.compare;
   // The Models view stands in for the chart over the same days the 3-Day view would show.
   let comparing = compare?.isOpen() ?? false;
-  let chartHeightPx = 0;
+  let chartHeightPx = 0, chartWidthPx = 0;
   let lastPublishedDaysKey = '';
   let keySignature = '';
   let activeWidth = 0;
@@ -360,7 +360,7 @@ function createPointWindgram(
     const showChart = dayHours !== undefined && (data.hasSounding || (!loading && data.hasValues));
     const showCompare = showChart && comparing && compare !== undefined;
     // Keep the chart's height so the card does not jump between views.
-    if (!chartHost.hidden && chartHost.offsetHeight > 0) chartHeightPx = chartHost.offsetHeight;
+    if (!chartHost.hidden && chartHost.offsetHeight > 0) { chartHeightPx = chartHost.offsetHeight; chartWidthPx = chartHost.offsetWidth; }
     bar.hidden = !showChart;
     chartHost.hidden = !showChart || showCompare;
     compareHost.hidden = !showCompare;
@@ -381,7 +381,11 @@ function createPointWindgram(
     compareBtn.ariaPressed = String(showCompare);
     const showComparison = (days: readonly string[]) => {
       time.hidden = profileStatus.hidden = true;
-      if (compareHost.style) compareHost.style.minHeight = chartHeightPx > 0 ? `${chartHeightPx}px` : '';
+      if (compareHost.style) {
+        compareHost.style.minHeight = chartHeightPx > 0 ? `${chartHeightPx}px` : '';
+        // A fitted chart sizes its card, so the table takes the chart's width.
+        compareHost.style.width = chartWidthPx > 0 && chartHost.closest('[data-wg-fit]') ? `${chartWidthPx}px` : '';
+      }
       compare!.show(compareHost, days, timeZone);
     };
 

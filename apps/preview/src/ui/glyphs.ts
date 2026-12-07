@@ -59,7 +59,6 @@ const GLYPHS = {
   copy: glyph('0 0 24 24', stroke('2.2'), { tag: 'rect', attrs: { x: '8.5', y: '8.5', width: '12', height: '12', rx: '2.5' } }, path('M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5')),
   windgram: glyph('0 0 24 24', stroke('2.2', false), path('M4 20V4M4 20h16M8 16l3-5 3 3 5-8')),
   models: glyph('0 0 24 24', stroke('2.2', false), path('M5 6h14M5 12h10M5 18h6')),
-  // The Windgram filling the screen: corners out to enter, corners in to leave.
   'full-screen': glyph('0 0 24 24', stroke('2.2'), path('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')),
   'full-screen-exit': glyph('0 0 24 24', stroke('2.2'), path('M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5')),
   // The Windgram's day views: one day column, three day columns.

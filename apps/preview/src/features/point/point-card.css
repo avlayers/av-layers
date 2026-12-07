@@ -101,7 +101,6 @@
       --full-height: calc(100dvh - var(--full-top) - var(--dock-clearance, 0px) - 10px);
       --av-wg-chart-max-height: max(140px, var(--full-height) - 54px);
       top: var(--full-top);
-      /* Its ⓘ and ✕ ride above the chart's hour row. */
       padding-top: 24px;
       right: max(12px, env(safe-area-inset-right));
       /* Centred and as wide as the chart at its own shape. */
