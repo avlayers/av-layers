@@ -199,6 +199,11 @@ describe('DWD ICON-EU native adapter', () => {
   it('reads half-level w for convergence and requires it', () => {
     const icon = getProduct('icon-eu')!, configured = splitSource(icon);
     expect(configured.upstream.auxLevels!.omegaPaS).toMatchObject({ field: 'W', kind: 'half-level', conversion: 'geometric-w-to-omega' });
+    // Object receipts carry each conversion, with or without a unit.
+    expect(configured.specs.W!.normalization).toEqual({ units: 'Pa/s', scale: 1, conversion: 'geometric-w-to-omega' });
+    expect(splitSource(getProduct('icon')!).specs.TD_2M!.normalization).toEqual({ conversion: 'dewpoint-to-specific-humidity' });
+    expect(configured.specs.U!.normalization).toEqual({ units: 'm/s', scale: 1 });
+    expect(configured.specs.T_2M!.normalization).toBeUndefined();
     expect(splitGribFieldUrl(configured, 'W', CYCLE, { hour: 6, level: 75 }))
       .toBe('https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/W/lvt1/150/lv1/75/r/2026-10-08T00%3A00/s/PT006H00M.grib2');
     const { omegaPaS: _, ...withoutW } = configured.upstream.auxLevels!;
