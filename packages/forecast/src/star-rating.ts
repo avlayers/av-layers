@@ -7,6 +7,7 @@
 import { gridSpacingM, sourceIntervalHours, weatherFieldDefinition, type ProductDefinition } from '@av/contracts';
 import { finishStarRating, rainHazard, STAR_RATING_PARAMETERS as P, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
 import { neighbourhood } from './convergence.js';
+import type { TerrainReference } from './terrain-reference.js';
 import type { NormalizedFrame } from './inputs.js';
 
 /** Grids at or under this row spacing resolve convection, so their rain sits in cells. */
@@ -28,15 +29,11 @@ const READY = 1;
 /** Bytes `starRatingPass` keeps per acquired cell. */
 export const starRatingWorkingBytes = (active: number): number => active * (5 * 4 + 6);
 
-/**
- * Per native cell (dense, NaN where unknown): high (`ridgeM`) and low (`floorM`) terrain percentiles over a disc, from
- * the fine terrain. `terrainReference` builds it; without it the pass falls back to the 3×3 model-terrain range.
- */
-export interface TerrainReference { readonly ridgeM: Float32Array; readonly floorM: Float32Array }
 /** One cell's terrain for the star rating: the ridge reference (m MSL, never below model terrain) and relief (m). */
 export interface StarTerrain { ridgeM: number; reliefM: number }
 
 /** Collects each rated column, then `finish` writes every cell through `write`. */
+/** Without `reference` the pass takes relief and ridge from the 3×3 model terrain. */
 export function starRatingPass(frame: NormalizedFrame, model: StarModel, reference?: TerrainReference) {
   const { grid, activeIndices } = frame, { width, height, wrapLongitude } = grid, n = activeIndices.length;
   const { ordinal, mx, my } = neighbourhood(grid, activeIndices);

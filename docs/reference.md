@@ -913,7 +913,7 @@ Parameters:
 - `lowWindHazardKmh`: `45`.
 - `lowWindLenient0Score`: `5`.
 - `lowWindLenient0X`: `18`.
-- `lowWindLenient1Score`: `4`.
+- `lowWindLenient1Score`: `3.5`.
 - `lowWindLenient1X`: `25`.
 - `lowWindLenient2Score`: `2.5`.
 - `lowWindLenient2X`: `32`.
@@ -950,6 +950,7 @@ Parameters:
 - `rainResolving1X`: `0.3`.
 - `rainResolving2Score`: `1`.
 - `rainResolving2X`: `0.6`.
+- `ridgeClearFullM`: `1500`.
 - `ridgeClearanceM`: `500`.
 - `saturatedLayer0Score`: `1`.
 - `saturatedLayer0X`: `300`.
@@ -1114,7 +1115,7 @@ Parameters:
 - `lowWindHazardKmh`: `45`.
 - `lowWindLenient0Score`: `5`.
 - `lowWindLenient0X`: `18`.
-- `lowWindLenient1Score`: `4`.
+- `lowWindLenient1Score`: `3.5`.
 - `lowWindLenient1X`: `25`.
 - `lowWindLenient2Score`: `2.5`.
 - `lowWindLenient2X`: `32`.
@@ -1151,6 +1152,7 @@ Parameters:
 - `rainResolving1X`: `0.3`.
 - `rainResolving2Score`: `1`.
 - `rainResolving2X`: `0.6`.
+- `ridgeClearFullM`: `1500`.
 - `ridgeClearanceM`: `500`.
 - `saturatedLayer0Score`: `1`.
 - `saturatedLayer0X`: `300`.

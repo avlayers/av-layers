@@ -15,7 +15,8 @@ import type { GridField } from './sampler.js';
 import { profileRecordBytes, writeProfileRecord, type ProfileLevelInput } from './profile-pack.js';
 import { readSurfaceSpecificHumidityKgKg } from './column-input.js';
 import { convergencePass } from './convergence.js';
-import { starRatingPass, type StarTerrain, type TerrainReference } from './star-rating.js';
+import { starRatingPass, type StarTerrain } from './star-rating.js';
+import type { TerrainReference } from './terrain-reference.js';
 
 const { kelvinOffset: K, pascalsPerHectopascal: PA } = THERMODYNAMIC_CONSTANTS;
 const number = (n: number): number | null => Number.isFinite(n) ? n : null;
@@ -84,7 +85,8 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
   if (lowTop !== null && (low === null || lowTop > low)) low = lowTop;
   // Above 500 m: wind near the terrain up to the ridge clearance, whatever the climb top (it drives rotor), and wind
   // clear of the terrain up to where the pilot climbs (usable top) for the cap, or the thermal or cloud top for the hazard.
-  const clearance = Math.max(ground + LOW_WIND_DEPTH_M, (Number.isFinite(terrain.ridgeM) ? terrain.ridgeM : ground) + STAR.ridgeClearanceM);
+  const ridgeM = Number.isFinite(terrain.ridgeM) ? terrain.ridgeM : ground;
+  const clearance = Math.max(ground + LOW_WIND_DEPTH_M, ridgeM + STAR.ridgeClearanceM);
   const hazardTop = top === null ? null : limit === null ? top : Math.min(top, limit);
   const view = { terrainM: ground, thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit };
   const usable = diagnostic.thermalVelocityMps !== null && diagnostic.thermalVelocityMps > 0 ? usableLiftTopM(view, STAR.sinkRateMps, true) : null;
@@ -101,7 +103,7 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     return best;
   };
   return {
-    daylight, terrainM: number(ground), reliefM: terrain.reliefM,
+    daylight, terrainM: number(ground), reliefM: terrain.reliefM, ridgeM,
     thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit,
     surfaceLclM: diagnostic.surfaceLclM, mixedLayerLclM: diagnostic.mixedLayerLclM, saturatedLayerM: diagnostic.saturatedLayerM,
     thermalTopRhPercent: diagnostic.thermalTopRhPercent, surfacePressureHpa: input.surfacePressureHpa ?? null,

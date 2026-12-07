@@ -151,9 +151,9 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
     retainedGeometry: nativeActive * retainedGeometryFields * CELL_BYTES,
     sourceMapping: nativeActive * sourceMappingBytesPerCell,
     rawCompanions: nativeActive * 6 * 9,
-    // Map frames keep the terrain; star-only shards hold it while building the star terrain reference.
-    terrain: mapFrames || stars ? terrainBytes : 0,
-    terrainValidation: mapFrames || stars ? Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) : 0,
+    // Star-only shards hold the terrain only before acquisition, below the frame working set.
+    terrain: mapFrames ? terrainBytes : 0,
+    terrainValidation: mapFrames ? Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) : 0,
     terrainReference: stars ? nativeCells * 8 : 0,
     columns: columns.byteLength + (mapFrames ? columns.workspaceBufferBytes + columns.workspaceObjectBudgetBytes + columns.outputBufferBytes : 0),
     coverage: fineMaskBytes + nativeMaskBytes + input.nativeBlocks.length * 72 + 4 + 2 * Math.ceil(nativeCells / 8),

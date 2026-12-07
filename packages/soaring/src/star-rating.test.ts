@@ -11,12 +11,12 @@ const RESOLVING: StarModel = { ...PARAMETERISED, convectionResolving: true };
 
 /** Winds in km/h: `wair` clear of the terrain where the pilot climbs, `climb` higher up to the thermal top, `near` at ridge level. */
 interface Case { w: number; h: number; cuPot: number; odPot?: number; rhTop?: number; wair?: number; w10?: number; g10?: number | null;
-  wlow?: number; climb?: number; near?: number; crest?: number; relief?: number; cape?: number | null; low?: number; daylight?: boolean }
+  wlow?: number; climb?: number; near?: number; crest?: number; relief?: number; ridge?: number; cape?: number | null; low?: number; daylight?: boolean }
 /** A column whose usable height is `h` above model ground: the cloud limit sits there under a deep dry top. */
 function input(c: Case): StarRatingInput {
   const top = GROUND + 3000;
   return {
-    daylight: c.daylight ?? true, terrainM: GROUND, reliefM: c.relief ?? 0,
+    daylight: c.daylight ?? true, terrainM: GROUND, reliefM: c.relief ?? 0, ridgeM: GROUND + (c.ridge ?? 0),
     thermalTopM: top, thermalVelocityMps: c.w, effectiveCloudLimitM: GROUND + c.h,
     surfaceLclM: top - c.cuPot, mixedLayerLclM: top - (c.odPot ?? -300), saturatedLayerM: null,
     thermalTopRhPercent: c.rhTop ?? 60, surfacePressureHpa: 950,
@@ -38,10 +38,13 @@ describe('star rating worked examples', () => {
     const day = { h: 1900, cuPot: -200, wair: 27, w10: 15, g10: 30 };
     expect([rate({ ...day, w: 2.8 }), rate({ ...day, w: 1.5 })]).toMatchObject([{ stars: 4, factor: 'wind-aloft' }, { stars: 1.9, factor: 'wind-aloft' }]);
   });
-  it('keeps ridge-level wind on the launch curve and eases wind well above the ridges halfway', () => {
+  it('keeps ridge-level wind on the launch curve and eases wind clear of mountain ridges with the top above them', () => {
     const day = { w: 3, h: 2200, cuPot: 300, relief: 400 };
-    expect([rate({ ...day, near: 28 }), rate({ ...day, wair: 28 }), rate({ w: 3, h: 2200, cuPot: 300, wair: 28 })])
-      .toMatchObject([{ stars: 1.6, factor: 'wind-aloft' }, { stars: 2.9, factor: 'wind-aloft' }, { stars: 4.25, factor: 'wind-aloft' }]);
+    expect([rate({ ...day, near: 28 }), rate({ ...day, wair: 28, ridge: 1700 }), rate({ ...day, wair: 28, ridge: 950 }), rate({ ...day, wair: 28 }), rate({ w: 3, h: 2200, cuPot: 300, wair: 28 })])
+      .toMatchObject([{ stars: 1.6, factor: 'wind-aloft' }, { stars: 2.9, factor: 'wind-aloft' }, { stars: 3.55, factor: 'wind-aloft' }, { stars: 4.25 }, { stars: 4.25 }]);
+  });
+  it('eases wind in proportion to thermal strength', () => {
+    expect([1.5, 2.25, 3].map(w => rate({ w, h: 2400, cuPot: 300, wair: 28 }).stars)).toEqual([1.6, 2.9, 4.25]);
   });
   it('lets storms cap a good day and flags unstable air', () => {
     const r = rate({ w: 2.6, h: 1400, cuPot: 300, odPot: 100, rhTop: 88, cape: 900 });
@@ -63,7 +66,7 @@ describe('star rating worked examples', () => {
   });
   it('lowers the gale hazards with relief', () => {
     expect([0, 500, 300].map(relief => rate({ w: 2.2, h: 1300, cuPot: -400, wair: 40, relief })))
-      .toMatchObject([{ status: 'valid', stars: 0.95, factor: 'wind-aloft' }, { status: 'hazard', factor: 'wind-aloft' }, { status: 'valid', stars: 0.85 }]);
+      .toMatchObject([{ status: 'valid', stars: 0.95, factor: 'wind-aloft' }, { status: 'hazard', factor: 'wind-aloft' }, { status: 'valid', stars: 0.9 }]);
     const day = { w: 3, h: 2200, cuPot: 300 };
     expect([rate({ ...day, wair: 44 }), rate({ ...day, wair: 46 }), rate({ ...day, near: 37, relief: 400 }), rate({ ...day, wlow: 37, relief: 400 })])
       .toMatchObject([{ status: 'valid', stars: 1 }, { status: 'hazard', factor: 'wind-aloft' }, { status: 'hazard', factor: 'wind-aloft' }, { status: 'hazard', factor: 'wind-low' }]);

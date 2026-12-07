@@ -15,7 +15,7 @@ import { deriveColumn, precipitationRateStatus } from './science.js';
 import type { GridField } from './sampler.js';
 import type { NormalizedFrame } from './inputs.js';
 import type { DepthBranch, StarModel } from '@av/soaring';
-import type { TerrainReference } from './star-rating.js';
+import type { TerrainReference } from './terrain-reference.js';
 import { createNativeColumnScratch, readNativeColumn } from './column-input.js';
 import { prepareNativeFields } from './native-fields.js';
 

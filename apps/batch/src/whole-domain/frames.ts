@@ -99,8 +99,12 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const loadTerrain = () => loadSparsePreparedTerrain({ ref: prepared.terrain, out: root, grid: prepared.plan.fine,
       coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes, signal });
     const terrainData = capacityInput.mapFrames ? await loadTerrain() : undefined;
-    // Shards without map frames still rate stars: they load the terrain only for this reference.
-    const reference = stars ? (({ elevationM, valid }) => terrainReference(prepared.plan, prepared.fine.mask.coverage, elevationM, valid, prepared.acquisitionActive))(terrainData ?? await loadTerrain()) : undefined;
+    // Shards without map frames load the terrain only for the star reference and drop it before acquiring frames.
+    let reference: ReturnType<typeof terrainReference> | undefined;
+    if (stars) {
+      const { elevationM, valid } = terrainData ?? await loadTerrain();
+      reference = terrainReference(prepared.plan, prepared.fine.mask.coverage, elevationM, valid, prepared.acquisitionActive, signal);
+    }
     phase = 'open-provider';
     acquisition = await provider.open({ cycle: options.cycle, activeIndices: prepared.acquisitionActive, cacheDir, signal,
       ...(options.sourceStore ? { store: options.sourceStore } : {}), ...(options.sourcePin ? { sourcePin: options.sourcePin } : {}) });

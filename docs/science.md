@@ -321,8 +321,9 @@ Caps can only lower quality, and the lowest names the reason:
   the thermal top, with the wind 1,000 m above model terrain weighed in by
   relief. Clear: the strongest from there up to the usable top. Each band
   eases from the launch curve toward a gentler one as $w^*$ rises from 1.5 to
-  3 m/s, fully in flat terrain and not at all near mountain ridges; wind clear
-  of mountain ridges eases halfway.
+  3 m/s, fully in flat terrain and not at all near mountain ridges. Clear wind
+  eases at least halfway, and fully once the usable top is 2,000 m above the
+  ridge.
 - Gusts: the 10 m gust, less the source window's excess on interval-maximum
   sources and less up to 8 km/h of convective gust.
 - Storms: CAPE scaled by cumulus depth; mixed-layer CAPE counts 1.5 times.
@@ -336,9 +337,9 @@ Caps can only lower quality, and the lowest names the reason:
 
 A hazard makes the hour `hazard` with no stars: rain from 1 mm/h,
 storms (deep cumulus, CAPE and rain), showers, gusts from 44 km/h, wind
-within 500 m of the ground from 45 km/h (36 km/h at full relief), wind near
-the terrain from 45 km/h (36 km/h at full relief), or wind clear of the
-terrain up to the thermal or cloud top from 45 km/h (40 km/h at full relief). Each storm or showers cell makes every
+in the low or near bands from 45 km/h (36 km/h at full relief), or clear wind
+up to the thermal or cloud top from 45 km/h (40 km/h at full relief). Each
+storm or showers cell makes every
 cell within 15 km a `storm-nearby` hazard and caps cells within 30 km and
 the adjacent ones at 1 star.
 

@@ -4,7 +4,8 @@ import { cellMask, latlon } from '../../../tests/science-fixtures.js';
 import { decodeStarReason, STAR_FLAG_STORM, type StarModel } from '@av/soaring';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame } from './frame.js';
-import { starRatingModel, type TerrainReference } from './star-rating.js';
+import { starRatingModel } from './star-rating.js';
+import type { TerrainReference } from './terrain-reference.js';
 import type { AuxField } from './inputs.js';
 
 const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0 };
@@ -57,7 +58,7 @@ describe('star rating pass', () => {
 
   it('rates the same wind harder under a high ridge reference than over flat terrain', () => {
     const { frame, derive } = row();
-    for (const level of frame.auxLevels!.uWindMps!) level.values.fill(8);
+    for (const level of frame.auxLevels!.uWindMps!) level!.values.fill(8);
     const ridge = (high: number, low: number): TerrainReference => ({ ridgeM: new Float32Array(6).fill(high), floorM: new Float32Array(6).fill(low) });
     const [flat, mountain] = [derive(PARAMETERISED, ridge(0, 0))[0]!, derive(PARAMETERISED, ridge(6000, 0))[0]!];
     expect(mountain.stars).toBeLessThan(flat.stars);

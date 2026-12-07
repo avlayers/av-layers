@@ -34,4 +34,13 @@ describe('terrain reference', () => {
     expect(cells[2]).toEqual({ ridge: 300, floor: 300 });
     expect([cells[5]!.ridge, cells[8]!.floor]).toEqual([NaN, NaN]);
   });
+  it('reaches across the antimeridian on wrapped grids', () => {
+    const plan = planWholeDomainGrid(latlon({ width: 3600, height: 3, lon0: -180, lat0: 0.1, dx: 0.1, dy: -0.1, wrapLongitude: true }), 2);
+    const { fine } = plan, mask = cellMask(fine);
+    const coverage = sparseCoverageFromDense({ ...fine, gridHash: 'a'.repeat(64), output: mask.output, halo: mask.halo });
+    const cells = coverage.offsets[coverage.offsets.length - 1]!, elevation = new Float32Array(cells).fill(100), valid = new Uint8Array(cells).fill(1);
+    for (let y = 0; y < fine.height; y++) elevation[sparseCoverageLookup(coverage, fine.width - 1, y)!.offset] = 2000;
+    const { ridgeM } = terrainReference(plan, coverage, elevation, valid, [3600 + 0, 3600 + 1800]);
+    expect([ridgeM[3600], ridgeM[3600 + 1800]]).toEqual([2000, 100]);
+  });
 });

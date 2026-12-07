@@ -46,7 +46,10 @@ export interface StarRatingInput {
   readonly surfacePressureHpa: number | null;
   readonly wind10mMps: number | null;
   readonly gust10mMps: number | null;
+  /** Validity gate only: a column without a boundary-layer wind is unavailable. */
   readonly blMeanWindMps: number | null;
+  /** Terrain reference: high terrain around the cell, m MSL (`terrainReference`). */
+  readonly ridgeM: number;
   /** At model terrain + 1000 m. */
   readonly crestWindMps: number | null;
   /** Strongest from the ground to 500 m above it. */
@@ -121,9 +124,14 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   const odPot = finite(input.mixedLayerLclM) ? zT - input.mixedLayerLclM : null;
   const rhTop = input.thermalTopRhPercent;
 
+  const view = { terrainM: zM, thermalTopM: zT, thermalVelocityMps: w, effectiveCloudLimitM: input.effectiveCloudLimitM };
+  const top = w > 0 ? usableLiftTopM(view, P.sinkRateMps, true) : null;
+
   // Wind in three bands: near the ground, near the terrain (with crest wind as relief rises) and clear above it.
-  // Away from terrain and on strong days the curves ease; well clear of the ridges they ease halfway even at full relief.
+  // On strong days the curves ease away from terrain; wind clear of mountain ridges eases halfway, fully once
+  // the usable top is `ridgeClearFullM` above the ridge clearance.
   const m = clamp01((input.reliefM - P.mountainReliefStartM) / P.mountainReliefRampM);
+  const k = top === null ? 1 : clamp01(1 - (top - input.ridgeM - P.ridgeClearanceM) / P.ridgeClearFullM);
   const kmh = (x: number | null) => finite(x) ? x * KMH : 0;
   const wlow = kmh(input.lowWindMps), wnear = Math.max(kmh(input.nearWindMps), m * kmh(input.crestWindMps));
   const wclear = kmh(input.clearWindMps), wclearHazard = Math.max(wclear, kmh(input.clearHazardWindMps));
@@ -131,7 +139,7 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   const windCap = (x: number, lenient: readonly (readonly [number, number])[], weight: number) =>
     weight * lerpAnchors(x, lenient) + (1 - weight) * lerpAnchors(x, A.wind);
   const capLow = windCap(wlow, A.lowWindLenient, s * (1 - m));
-  const capAloft = Math.min(windCap(wnear, A.climbWindLenient, s * (1 - m)), windCap(wclear, A.climbWindLenient, s * (1 - m / 2)));
+  const capAloft = Math.min(windCap(wnear, A.climbWindLenient, s * (1 - m)), windCap(wclear, A.climbWindLenient, s * (1 - m * k / 2)));
 
   // Launch gust, less the source window's excess and part of the convective gust.
   const gs = finite(input.gust10mMps) ? input.gust10mMps * KMH - lerpAnchors(model.gustWindowH, A.gustSupport) : null;
@@ -170,8 +178,6 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   const capG = capeEff === null || gs === null ? P.missingHazardDataStars : 5;
 
   // Quality: climb and usable height above model ground.
-  const view = { terrainM: zM, thermalTopM: zT, thermalVelocityMps: w, effectiveCloudLimitM: input.effectiveCloudLimitM };
-  const top = w > 0 ? usableLiftTopM(view, P.sinkRateMps, true) : null;
   const h = top === null ? 0 : Math.max(0, top - zM);
   if (h === 0) {
     out.bits |= KIND_NONE;

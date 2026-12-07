@@ -71,7 +71,7 @@ export const STAR_RATING_ANCHORS = /* @__PURE__ */ Object.freeze({
   strongThermalFlat: [[4.2, 5], [5, 4], [6, 3]],
   wind: [[15, 5], [20, 4], [25, 2.5], [30, 1], [36, 0.5]],
   /** Lenient curves for strong days away from terrain: 0–500 m above ground, and the climb. */
-  lowWindLenient: [[18, 5], [25, 4], [32, 2.5], [38, 1]],
+  lowWindLenient: [[18, 5], [25, 3.5], [32, 2.5], [38, 1]],
   climbWindLenient: [[22, 5], [30, 4], [36, 2.5], [42, 1]],
   gust: [[24, 5], [30, 3], [36, 1.5]],
   gustSupport: [[0, 0], [1, 3], [3, 6]],
@@ -99,6 +99,8 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   clearGaleKmh: 45,
   mountainClearGaleReductionKmh: 5,
   ridgeClearanceM: 500,
+  /** Usable top this far above the ridge clearance eases wind clear of mountain ridges fully. */
+  ridgeClearFullM: 1500,
   /** Wind leniency grows with w* from none at the start to full over the ramp. */
   windLeniencyStartMps: 1.5,
   windLeniencyRampMps: 1.5,
