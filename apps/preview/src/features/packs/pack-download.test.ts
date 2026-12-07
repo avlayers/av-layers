@@ -11,7 +11,7 @@ import { createHeldResponder } from '../../sw/held';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from './pack-assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
-import { ASSET_CACHE, buildCache, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, readTiles, type PackStore } from './pack-store';
+import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, readTiles, type PackStore } from './pack-store';
 
 const API = 'https://api.test', BOUNDS: GeographicBounds = [6, 45, 7, 46];
 const A = '20261030T000000Z-00000000-0000-4000-8000-000000000000', B = '20261030T060000Z-11111111-1111-4111-8111-111111111111';
@@ -405,6 +405,21 @@ it('stores the forecast of a launch inside the pack, and the worker answers any 
   const again = network({ buildId: A });
   await syncPack({ ...env, fetch: again.fetchImpl }, pack.id, live);
   expect(again.seen.filter(item => item.includes('/sample?'))).toEqual([]);
+});
+
+it('stores a launch forecast whose request the client ends once it has read its copy', async () => {
+  // As a browser does: a copy of a body still being read when the request's signal aborts fails with it.
+  const net = network({ buildId: A }), cut: typeof fetch = async (input, init) => {
+    const response = await net.fetchImpl(input, init), signal = init?.signal;
+    if (!/\/(sample|profile)\?/.test(String(input))) return response;
+    return Object.assign(response, { clone: () => {
+      const copy = Response.prototype.clone.call(response), read = (body: () => Promise<unknown>) => async () => { await new Promise(resolve => setTimeout(resolve, 0)); signal?.throwIfAborted(); return body(); };
+      return Object.assign(copy, { json: read(() => copy.text().then(JSON.parse)), arrayBuffer: read(() => Response.prototype.arrayBuffer.call(copy)) });
+    } });
+  };
+  const pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS, points: [{ lat: 45.5, lon: 6.5 }] }, NOW);
+  expect((await syncPack(deps(cut), pack.id, live)).whole).toBe(true);
+  expect(await hasPoint(db, A, { lat: 45.5, lon: 6.5 })).toBe(true);
 });
 
 it('leaves a pack whose launch forecast failed short of whole, and fetches only that forecast next', async () => {
