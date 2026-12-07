@@ -206,7 +206,11 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
 export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const { map } = deps, host = deps.root.querySelector<HTMLElement>('#packs-host')!;
   // Resolves once a worker is active for this scope: at once on a device that has one, after the install on a first download.
-  if ('serviceWorker' in navigator) void navigator.serviceWorker.ready.then(() => { shell.value = true; });
+  // A worker already controlling the page is active, so the first progress report does not flash a warning.
+  if ('serviceWorker' in navigator) {
+    if (navigator.serviceWorker.controller) shell.value = true;
+    void navigator.serviceWorker.ready.then(() => { shell.value = true; });
+  }
   const packs = createPacks({
     api: apiBaseUrl.replace(/\/+$/, ''), origin: window.location.origin, fetch: (input, init) => fetch(input, { priority: 'low', ...init } as RequestInit), caches, locks: navigator.locks, storage: navigator.storage,
     worker: wanted => wanted ? ensureWorker() : removeWorker(), off: switchedOff,
