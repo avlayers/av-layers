@@ -113,16 +113,13 @@
   /* The Windgram inspection tile's lift badge. */
   .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 8.5px; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
   .point-stars { flex: none; font-weight: 800; }
-  .point-verdict > .point-muted { overflow: hidden; text-overflow: ellipsis; }
   /* The hour's weather flags: tinted on a rated hour, solid on a hazard hour, as the dial's ring. */
   .point-hazard {
-    display: inline-flex; flex: 0 1 auto; align-items: center; gap: 3px; min-width: 0; padding: 0 7px 0 5px; border-radius: var(--av-radius-pill);
+    display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 0 7px; border-radius: var(--av-radius-pill);
     background: color-mix(in srgb, var(--av-hazard) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-hazard) 45%, transparent);
-    color: var(--av-hazard); font-size: 11.5px; font-weight: 750; line-height: 20px;
+    color: var(--av-hazard); line-height: 20px;
   }
   .point-hazard[data-hazard] { background: var(--av-hazard); box-shadow: none; color: var(--av-text-inverse); }
-  .point-hazard > svg { flex: none; }
-  .point-hazard > span { overflow: hidden; text-overflow: ellipsis; }
   /* The day strip: 16 hour cells under a bracket per window, hour labels below; drags select the hour. */
   .point-day { position: relative; flex: none; height: 32px; margin-top: 4px; touch-action: none; cursor: pointer; }
   .point-day-cells { position: absolute; inset: 5px 0 auto; display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; height: 14px; }

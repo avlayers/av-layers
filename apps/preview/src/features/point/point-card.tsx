@@ -1,4 +1,4 @@
-import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, STAR_WHY, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
+import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
 import { compassPoint, displayedWindSpeed, gustStandsOut, KNOTS_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
@@ -53,19 +53,18 @@ const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new 
 
 const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 
-/** The hour's verdict line: its hazards, else its stars and what limits them; the weather flags join either. */
+/** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
 function Verdict({ stars }: { stars: PointCardStars | null | undefined }) {
   if (!stars || stars.status === 'unavailable') return null;
-  const hazard = stars.status === 'hazard', items = hazardItems(stars.factor, stars.flags, hazard);
-  const why = stars.factor ? STAR_WHY[stars.factor] : null, words = items.map(item => item.word).join(' · ');
+  const hazard = stars.status === 'hazard', items = hazardItems(stars.factor, stars.flags, hazard), words = items.map(item => item.word).join(' · ');
   return (
     <>
       {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars">{stars.stars}★</span> : null}
       {items.length ? (
-        <span class="point-hazard" data-hazard={hazard ? '' : undefined} title={hazard && why ? `${words}: ${why}` : words}>
-          {items.map(item => <Glyph key={item.glyph} id={item.glyph} width={13} height={13} stroke-width="2.2" />)}<span>{words}</span>
+        <span class="point-hazard" data-hazard={hazard ? '' : undefined} role="img" aria-label={words} title={words}>
+          {items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />)}
         </span>
-      ) : why ? <span class="point-muted">{why}</span> : null}
+      ) : null}
     </>
   );
 }
