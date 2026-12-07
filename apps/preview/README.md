@@ -82,22 +82,21 @@ links fall back to the nearest kept theme.
 The offline fixture keeps the neutral background.
 
 The timeline shows the selected time, displayed time and image quality separately.
-Day buttons pick the day and keep the hour you were comparing (the nearest frame
-when that day lacks it, noted as "Nearest to HH:MM"). The hour rail beneath the
-readout scrubs within the selected day; arrow keys step its frames. On touch it
-moves once the finger slides or lifts, so a press aimed at a day leaves the hour
-alone. Pressing a day and sliding sideways shows the day under the finger at the
-comparison hour and makes one history entry on release; sliding back to the
-starting day restores the starting frame.
-While the selected hour loads the readout notes the hour still on screen.
-Each day button shows a small preview of its target frame: the active lift
-layer's overview for the current view, with coastlines and borders from the
-basemap once the map settles. Sliding across the days shows the preview under
-the pointer enlarged above the timeline on screens larger than a phone (over
-760px wide and 560px tall). A day without a frame near the compared
-hour labels its card with the hour it shows. Moving to another day takes an
-open Windgram back to its card. Map credits sit behind the ⓘ button. Previews need the lift layer to be visible
-and show plain dates otherwise. There is no playback.
+The week rail beneath the readout spans the whole forecast. Nights fold to a moon,
+the selected day opens widest and the others shrink to equal slots. A press goes
+straight to the time under it and a drag scrubs across days, with the time in a
+bubble over the finger; the layout stays put until release. A tap on a moon or an
+empty part of a day goes to the nearest daylight frame on that side. Holding a
+touch on another day for 450 ms shows that day's preview frame above the rail,
+the active lift layer's overview for the current view; lifting selects it,
+sliding scrubs, sliding up cancels. Each daylight hour is coloured by its XC star
+rating at the open point card, or at the map centre when no card is open, with
+hazards hatched; each day is labelled with the best stars two neighbouring hours
+hold (`3½★`, as the key writes it; a hazard breaks the hold). Arrow keys step frames,
+PageUp/PageDown step a day and Home/End jump to the ends of the day. One history entry is made per gesture. While the selected hour
+loads the readout notes the hour still on screen. When the requested hour lies outside the
+run, the readout and playhead dim on the nearest hour it has. Map credits sit behind the ⓘ
+button. Previews need the lift layer to be visible. There is no playback.
 After the camera rests, every map frame of the active layer and the wind field
 stay decoded for that view. A short pan and a time change reuse them. Fine tiles
 replace a complete overview.

@@ -1,6 +1,8 @@
-import { timeZoneOffsetMinutesAt, zoneDateKey } from '@av/client';
-import { buildDayScale, DAY_MS, localDayGroups, localTimeFromMs, type DayGroup, type DayScale, type NightBounds } from './day-scale';
-import { solarMinuteBounds, solarRibbonStops } from './solar-day';
+import { sunriseSunsetInRange } from '@av/solar';
+import { zoneDateKey } from '@av/client';
+import { localDayGroups, localTimeFromMs, type DayGroup } from './day-scale';
+import { solarRibbonStops } from './solar-day';
+import { buildWeekScale, localMs, nextDay, type DayLight, type WeekScale } from './week-scale';
 import type { TimelineFrame } from './timeline-model';
 import { lruSet } from '../../platform/lru';
 
@@ -10,6 +12,8 @@ import { lruSet } from '../../platform/lru';
  */
 export interface FrameWindow {
   readonly frames: readonly TimelineFrame[];
+  /** Each frame's valid time in ms, ascending with `frames`. */
+  readonly framesMs: readonly number[];
   readonly days: readonly DayGroup[];
   /** Bumped whenever `frames` is replaced. */
   readonly revision: number;
@@ -24,7 +28,6 @@ export interface FrameWindow {
   off(): boolean;
   selectedDay(): string;
   selectedGroup(): DayGroup | undefined;
-  adjacentGroup(direction: -1 | 1): DayGroup | undefined;
   selectedMinute(): number | null;
   /** True when `next` has the same ids and valid times as `frames`. */
   sameFrames(next: readonly TimelineFrame[]): boolean;
@@ -35,27 +38,31 @@ export interface FrameWindow {
   setCenter(latitude: number, longitude: number): boolean;
   /** Rounded centre used in paint cache keys. */
   centerKey(): string;
-  daySolar(day: string): DaySolar;
-  liveScale(width: number): DayScale;
+  /** The sky ribbon at the centre on `day`; null without a centre. */
+  daySky(day: string): DaySky | null;
+  /** Sunrise and sunset at the centre on `day`; null when the whole day is open (polar, or no centre). */
+  dayLight(day: string): DayLight | null;
+  weekScale(width: number): WeekScale;
   clearSolar(): void;
 }
 
-interface DaySolar { stops: ReturnType<typeof solarRibbonStops>; bounds: NightBounds | null }
 
 interface FrameWindowOptions { timeZone?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }
 
 const SOLAR_CACHE_DAYS = 24;
 
 export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
-  let frames: readonly TimelineFrame[] = [], days: DayGroup[] = [], daySignature = '', revision = 0;
+  let frames: readonly TimelineFrame[] = [], framesMs: number[] = [], days: DayGroup[] = [], daySignature = '', revision = 0;
   let timeZone = options.timeZone || 'UTC';
   let latitude = Number.isFinite(options.latitude) ? options.latitude! : Number.NaN;
   let longitude = Number.isFinite(options.longitude) ? options.longitude! : Number.NaN;
   let hasCenter = Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90;
-  const solarCache = new Map<string, DaySolar>();
+  const solarCache = new Map<string, DaySky | null>();
+  const lightCache = new Map<string, DayLight | null>();
 
   const win: FrameWindow = {
     get frames() { return frames; },
+    get framesMs() { return framesMs; },
     get days() { return days; },
     get revision() { return revision; },
     get timeZone() { return timeZone; },
@@ -68,17 +75,6 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       const day = win.selectedDay();
       return days.find(group => group.day === day && group.indices.length) ?? days.find(group => group.indices.length);
     },
-    adjacentGroup(direction) {
-      const current = win.selectedGroup();
-      if (!current) return undefined;
-      const start = days.indexOf(current);
-      if (start < 0) return undefined;
-      for (let idx = start + direction; idx >= 0 && idx < days.length; idx += direction) {
-        const candidate = days[idx];
-        if (candidate?.indices.length) return candidate;
-      }
-      return undefined;
-    },
     selectedMinute() {
       const frame = win.selectedIndex >= 0 ? frames[win.selectedIndex] : undefined;
       const local = frame ? localTimeFromMs(Date.parse(frame.validTime), timeZone) : null;
@@ -87,6 +83,7 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
     sameFrames: next => next.length === frames.length && next.every((frame, index) => frame.id === frames[index]?.id && frame.validTime === frames[index]?.validTime),
     setFrames(next) {
       frames = next.slice();
+      framesMs = frames.map(frame => Date.parse(frame.validTime));
       revision++;
     },
     syncDays() {
@@ -101,6 +98,7 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       if (!next || next === timeZone) return false;
       timeZone = next;
       solarCache.clear();
+      lightCache.clear();
       return true;
     },
     setCenter(nextLatitude, nextLongitude) {
@@ -112,47 +110,38 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       return true;
     },
     centerKey: () => hasCenter ? `${latitude.toFixed(2)}|${longitude.toFixed(2)}` : '|',
-    daySolar(day) {
-      if (!hasCenter || !day) return { stops: null, bounds: null };
+    daySky(day) {
+      if (!hasCenter || !day) return null;
       const key = `${latitude.toFixed(2)},${longitude.toFixed(2)},${day},${timeZone}`;
       const cached = solarCache.get(key);
-      if (cached) return cached;
+      if (cached !== undefined) return cached;
       // The ribbon runs from this local midnight to the next, so 23 h and 25 h days keep both ends.
-      const start = localMidnight(day, timeZone), end = localMidnight(nextDay(day), timeZone);
-      const offset = timeZoneOffsetMinutesAt(start + DAY_MS / 2, timeZone);
-      const solar = { stops: onLocalClock(solarRibbonStops(latitude, longitude, start, end), start, end, timeZone), bounds: solarMinuteBounds(latitude, longitude, day, offset) };
-      lruSet(solarCache, key, solar, SOLAR_CACHE_DAYS);
-      return solar;
+      const startMs = localMs(day, 0, timeZone), endMs = localMs(nextDay(day), 0, timeZone);
+      const stops = solarRibbonStops(latitude, longitude, startMs, endMs), sky = stops ? { stops, startMs, endMs } : null;
+      lruSet(solarCache, key, sky, SOLAR_CACHE_DAYS);
+      return sky;
     },
-    liveScale(width) {
-      const group = win.selectedGroup();
-      const bounds = group ? win.daySolar(group.day).bounds : null;
-      return buildDayScale(width, bounds, win.selectedMinute());
+    dayLight(day) {
+      if (!hasCenter || !day) return null;
+      const key = `${latitude.toFixed(2)},${longitude.toFixed(2)},${day},${timeZone}`;
+      const cached = lightCache.get(key);
+      if (cached !== undefined) return cached;
+      const start = localMs(day, 0, timeZone), end = localMs(nextDay(day), 0, timeZone);
+      const span = sunriseSunsetInRange(latitude, longitude, start, end);
+      // A day that is light (or dark) from midnight to midnight has no night to fold.
+      const light = span && span.sunset > span.sunrise + 30 * 60_000 && (span.sunrise > start + 60_000 || span.sunset < end - 60_000)
+        ? { sunrise: Math.max(start, span.sunrise), sunset: Math.min(end, span.sunset) } : null;
+      lruSet(lightCache, key, light, SOLAR_CACHE_DAYS);
+      return light;
     },
-    clearSolar: () => solarCache.clear()
+    weekScale(width) {
+      const selected = win.selectedIndex >= 0 ? framesMs[win.selectedIndex] ?? null : null;
+      return buildWeekScale(width, days, timeZone, win.dayLight, framesMs, selected);
+    },
+    clearSolar: () => { solarCache.clear(); lightCache.clear(); }
   };
   return win;
 }
 
-type RibbonStops = ReturnType<typeof solarRibbonStops>;
-
-/** Moves ribbon stops from elapsed time to local clock position, where the view and frame markers place them. */
-function onLocalClock(stops: RibbonStops, start: number, end: number, timeZone: string): RibbonStops {
-  if (!stops || end - start === DAY_MS) return stops;
-  const startOffset = timeZoneOffsetMinutesAt(start, timeZone);
-  let floor = 0;
-  return stops.map(stop => {
-    const ms = start + stop.at / 100 * (end - start);
-    const clock = (ms - start + (timeZoneOffsetMinutesAt(ms, timeZone) - startOffset) * 60_000) / DAY_MS * 100;
-    floor = Math.min(100, Math.max(floor, clock));
-    return { ...stop, at: floor };
-  });
-}
-
-/** UTC instant of 00:00 on `day` in `timeZone`, using the offset in force at that midnight. */
-function localMidnight(day: string, timeZone: string): number {
-  const utc = Date.parse(`${day}T00:00:00Z`);
-  return utc - timeZoneOffsetMinutesAt(utc - timeZoneOffsetMinutesAt(utc, timeZone) * 60_000, timeZone) * 60_000;
-}
-
-const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
+/** Sky ribbon stops over elapsed time from `startMs` (local midnight) to `endMs` (the next). */
+interface DaySky { readonly stops: NonNullable<ReturnType<typeof solarRibbonStops>>; readonly startMs: number; readonly endMs: number }

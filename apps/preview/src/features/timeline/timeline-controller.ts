@@ -1,20 +1,20 @@
-import { DAY_MINUTES, nearestFrameIndexForDay, scaleAtWidth, xToMinute, type DayGroup, type DayScale } from './day-scale';
+import { nearestFrameIndexForDay } from './day-scale';
 import { createDayPreviews, type DayPreviewSource } from './day-previews';
+import { stepDayIndex, stepFrameIndex } from './steps';
 import { createFrameWindow } from './timeline-frame-window';
-import { clearGesture, createGesture, dayAtX, pointerTravelled, releaseSeeks } from './timeline-gesture';
+import { clearGesture, createGesture, pointerTravelled } from './timeline-gesture';
 import type { TimelineFrame } from './timeline-model';
-import { createTimelineView } from './timeline-view';
+import { createTimelineView, type StarPaint } from './timeline-view';
+import { nearestFrame, segmentAtX, tapFrame, weekAtWidth, xToMs, type WeekScale } from './week-scale';
 import { LOUPE_HIDDEN_MEDIA } from '../../platform/layout';
-
 
 export interface CompactTimelineOptions {
   onSelect(index: number, history: 'push' | 'replace' | 'none'): void;
   onIntent?(index: number): void;
-  onPrepare?(index: number): void;
   timeZone?: string;
   latitude?: number;
   longitude?: number;
-  /** Draws day preview images; without it the days are plain date buttons. */
+  /** Draws the held-press preview; without it a held press is a plain tap. */
   preview?: DayPreviewSource;
 }
 export interface CompactTimeline {
@@ -28,169 +28,100 @@ export interface CompactTimeline {
   setShowing?(text: string): void;
   /** Dims the selected time while the requested hour lies outside the frames shown. */
   setStale?(stale: boolean): void;
-  /** Redraws day previews: call when preview readiness, the layer, the theme or the camera changes. */
+  /** Each frame's stars by frame id, painted along the rail; null paints the sky instead. */
+  setStars?(stars: StarPaint | null): void;
+  /** Re-ranks the frames to warm and redraws an open preview: call when the layer, the theme or the camera changes. */
   refreshPreviews?(): void;
   destroy(): void;
 }
+export type { StarPaint };
 
-const DAY_KEYS = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
-const RAIL_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
-
-/**
- * Compose the timeline: the frame window holds frames and selection, the gesture holds pointer state, and
- * the view paints. This module routes input between them.
- *
- * Day picks (tap, drag, keys) keep a comparison clock time, so moving through a sparse day that only has
- * 15:00 returns to 14:00 on the next day that has it. Rail input, a zone change and an outside selection
- * reset it to the selected frame's own clock.
- */
-const RAIL_TOUCH_PX = 4;
+const PEEK_HOLD_MS = 450;
+/** Upward travel that abandons a touch press. */
+const CANCEL_UP_PX = 24;
 const PREFER_REST_MS = 150;
 
+/**
+ * Compose the rail: the frame window holds frames and selection, the gesture holds pointer state, and the view paints.
+ * A press maps straight to a time over the whole forecast and a drag runs across days, with the week layout frozen
+ * until release. A touch held on another day previews it; lifting selects it, sliding scrubs, sliding up cancels.
+ */
 export function createCompactTimeline(host: HTMLElement, options: CompactTimelineOptions): CompactTimeline {
-  const doc = host.ownerDocument;
-  let destroyed = false, sceneRequest: number | null = null, suppressClickUntil = 0, lastPointerEvent: Event | null = null;
-  /** Local minute of day that day picks aim for; null follows the selected frame. */
-  let comparisonMinute: number | null = null;
+  const doc = host.ownerDocument, frameClock = doc.defaultView;
+  let destroyed = false, sceneRequest: number | null = null, ghostRequest: number | null = null, lastPointerEvent: Event | null = null;
+  let pendingCenter: [number, number] | null = null, preferTimer: ReturnType<typeof setTimeout> | null = null, preferKey = '';
   const win = createFrameWindow(options);
   const gesture = createGesture();
-  const previews = options.preview ? createDayPreviews(options.preview, doc.defaultView) : null;
-  const loupeHidden = previews ? doc.defaultView?.matchMedia?.(LOUPE_HIDDEN_MEDIA) : undefined;
-  /** Day the enlarged preview shows (pressed, dragged, hovered or focused); null when closed. */
-  let loupeDay: string | null = null, preferTimer: ReturnType<typeof setTimeout> | null = null;
-  /** A touch on the rail seeks only once it travels or lifts as a tap, so a finger reaching for a day doesn't move the hour. */
-  let railTouch = false;
-  /** Local day of the last selection the app committed (from here or outside), for telling when a pick changes day. */
-  /** Escape shut the enlarged preview during this drag; it stays shut until release. */
-  let loupeDismissed = false;
-  let preferKey = '';
-  const view = createTimelineView(host, win, {
-    prepareDay(group) {
-      if (!options.onPrepare) return;
-      const idx = targetForDay(group);
-      if (idx >= 0) options.onPrepare(idx);
-    },
-    pickDay(group) {
-      // Only the click that trails a day drag is dropped; a later keyboard or assistive click still picks.
-      if (Date.now() < suppressClickUntil) { suppressClickUntil = 0; return; }
-      suppressClickUntil = 0;
-      pickDay(group, false);
-    },
-    dayKey(event, group) {
-      if (event.key !== 'Escape') { dayKey(event, group); return; }
-      // Escape closes an open preview and nothing else, so the point card stays.
-      if (loupeDay !== null) { event.preventDefault(); loupeDismissed = gesture.pointer !== null; setLoupe(null); }
-    },
-    resized: () => render()
-  });
-  const { track, daysRow } = view;
+  const previews = options.preview ? createDayPreviews(options.preview, frameClock) : null;
+  const loupeHidden = previews ? frameClock?.matchMedia?.(LOUPE_HIDDEN_MEDIA) : undefined;
+  const view = createTimelineView(host, win, () => render());
+  const { track } = view;
 
-  function targetMinute(): number | null {
-    return comparisonMinute ?? win.selectedMinute();
-  }
-
-  function targetForDay(group: DayGroup): number {
-    // The selected day keeps its exact frame, including the second of two repeated DST hours.
-    if (group.indices.includes(win.selectedIndex)) return win.selectedIndex;
-    const minute = targetMinute();
-    return nearestFrameIndexForDay(win.frames, group.indices, win.timeZone, minute === null ? 12 : Math.floor(minute / 60), minute === null ? 0 : minute % 60);
-  }
-
-  /** Selects `group` at the comparison time, remembering that time first. */
-  function pickDay(group: DayGroup, moveFocus: boolean): void {
-    if (win.off() || !group.indices.length) return;
-    comparisonMinute = targetMinute();
-    const index = targetForDay(group);
-    if (gesture.pointer === null && index === win.selectedIndex && index === win.sceneIndex) { if (moveFocus) view.focusDay(group.day); render(); return; }
-    select(index, 'push', false);
-    if (moveFocus && !destroyed) view.focusDay(group.day);
-  }
-
-  /** Day keys move between available days at the comparison time. */
-  function dayKey(event: KeyboardEvent, focused: DayGroup): void {
-    if (!DAY_KEYS.includes(event.key)) return;
-    event.preventDefault();
-    const available = win.days.filter(group => group.indices.length);
-    const at = Math.max(0, available.findIndex(group => group.day === focused.day));
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? available.length - 1
-      : Math.min(available.length - 1, Math.max(0, at + (event.key === 'ArrowRight' ? 1 : -1)));
-    const group = available[next];
-    if (group) pickDay(group, true);
-  }
-
-  function setLoupe(day: string | null): void {
-    if (day !== null && loupeHidden?.matches) day = null;
-    if (!previews || day === loupeDay) return;
-    loupeDay = day;
-    if (day === null) { view.setDayLoupe(null); view.loupeCanvas.width = 0; view.loupeCanvas.height = 0; }
-    previews.schedule(paintPreviews);
-  }
-
-  /** Paints every day card at its target frame and the loupe, and asks the source to prepare those frames. */
-  function paintPreviews(): void {
-    if (!previews || destroyed) return;
-    const targets: number[] = [];
-    let loupeIndex = -1, anyThumb = false;
-    const aim = targetMinute();
-    for (const { group, canvas } of view.cards()) {
-      // Each day's card follows the compared hour (or the selected one while the rail scrubs) to that day's nearest frame.
-      const index = win.off() || !group.indices.length ? -1 : targetForDay(group);
-      if (index >= 0) targets.push(index);
-      if (group.day === loupeDay) loupeIndex = index;
-      const state = previews.paint(canvas, index);
-      if (state !== 'unavailable') anyThumb = true;
-      view.setThumb(group.day, state, index, aim);
-    }
-    view.setRowThumbs(anyThumb);
-    // A rail scrub changes the targets every frame: they are asked for once the finger rests, so cards fill in
-    // mid-scrub without re-sorting the overview queue on every frame.
-    const key = targets.join(',');
-    if (gesture.pointer === null || gesture.kind !== 'rail') {
-      if (preferTimer !== null) clearTimeout(preferTimer);
-      preferTimer = null; preferKey = '';
-      previews.prefer(targets);
-    } else if (key !== preferKey) {
-      // Only a changed target set restarts the rest timer; repaints from loading frames don't hold it off.
-      if (preferTimer !== null) clearTimeout(preferTimer);
-      preferKey = key;
-      preferTimer = setTimeout(() => { preferTimer = null; preferKey = ''; if (!destroyed) previews?.prefer(targets); }, PREFER_REST_MS);
-    }
-    if (loupeDay !== null) {
-      // Shown before it is painted, so the canvas is sized to its real box.
-      view.setDayLoupe(loupeIndex);
-      const state = previews.paint(view.loupeCanvas, loupeIndex);
-      if (state === 'unavailable') view.setDayLoupe(null);
-    }
-    // A card that just switched from a plain date to an image was sized while hidden: paint once more at its box.
-    if (previews.drewHidden()) previews.schedule(paintPreviews);
-  }
-
-  function currentScale(width: number): DayScale {
-    if (!gesture.scale) return win.liveScale(width);
-    gesture.scale = scaleAtWidth(gesture.scale, width);
+  function currentScale(width: number): WeekScale {
+    if (!gesture.scale) return win.weekScale(width);
+    gesture.scale = weekAtWidth(gesture.scale, width);
     return gesture.scale;
   }
 
   function render(width = view.trackWidth()): void {
-    const scale = currentScale(width);
-    view.render({ scale, width, scrubMinute: gesture.pointer !== null && gesture.kind === 'rail' ? gesture.scrubMinute : null, comparisonMinute });
+    view.render({ scale: currentScale(width), width, scrubMs: gesture.pointer !== null && gesture.moved ? gesture.scrubMs : null });
     previews?.schedule(paintPreviews);
   }
 
-  function syncDays(): void {
-    if (win.syncDays()) view.rebuildDays();
+  /** Each day's frame nearest the selected clock time: warmed so jumping to another day is quick. */
+  function dayTargets(): number[] {
+    const minute = win.selectedMinute();
+    return win.days.flatMap(group => {
+      if (!group.indices.length) return [];
+      if (group.indices.includes(win.selectedIndex)) return [win.selectedIndex];
+      const index = nearestFrameIndexForDay(win.frames, group.indices, win.timeZone, minute === null ? 12 : Math.floor(minute / 60), minute === null ? 0 : minute % 60);
+      return index >= 0 ? [index] : [];
+    });
   }
 
-  function cancelSceneRequest(): void {
-    if (sceneRequest !== null) doc.defaultView?.cancelAnimationFrame(sceneRequest);
-    sceneRequest = null;
+  /** Warms the day targets (once a scrub rests) and paints the peek preview. */
+  function paintPreviews(): void {
+    if (!previews || destroyed) return;
+    const targets = win.off() ? [] : [...gesture.peek >= 0 ? [gesture.peek] : [], ...dayTargets()];
+    const key = targets.join(',');
+    if (gesture.pointer === null || !gesture.moved) {
+      if (preferTimer !== null) clearTimeout(preferTimer);
+      preferTimer = null; preferKey = '';
+      previews.prefer(targets);
+    } else if (key !== preferKey) {
+      // A scrub changes the targets every frame: they are asked for once the finger rests.
+      if (preferTimer !== null) clearTimeout(preferTimer);
+      preferKey = key;
+      preferTimer = setTimeout(() => { preferTimer = null; preferKey = ''; if (!destroyed) previews?.prefer(targets); }, PREFER_REST_MS);
+    }
+    if (gesture.peek < 0) return;
+    // Shown before it is painted, so the canvas is sized to its real box.
+    view.setDayLoupe(gesture.peek, gesture.originX);
+    const state = previews.paint(view.loupeCanvas, gesture.peek);
+    if (state === 'unavailable') view.setDayLoupe(null);
+    else view.loupeCanvas.toggleAttribute('aria-busy', state === 'pending');
   }
 
+  function closePeek(): void {
+    if (gesture.peekTimer !== null) clearTimeout(gesture.peekTimer);
+    gesture.peekTimer = null;
+    if (gesture.peek < 0) return;
+    gesture.peek = -1;
+    view.setDayLoupe(null);
+    view.loupeCanvas.width = 0; view.loupeCanvas.height = 0;
+  }
+
+  function cancelFrame(id: number | null): null {
+    if (id !== null) frameClock?.cancelAnimationFrame?.(id);
+    return null;
+  }
+
+  /** Ends the gesture; a centre that arrived during it applies now. */
   function invalidateGesture(): void {
-    if (gesture.pointer !== null && gesture.kind === 'days') setLoupe(null);
-    loupeDismissed = false;
+    closePeek();
     clearGesture(gesture);
-    cancelSceneRequest();
+    sceneRequest = cancelFrame(sceneRequest);
+    if (pendingCenter) { win.setCenter(...pendingCenter); pendingCenter = null; }
   }
 
   function deliverScene(index: number, history: 'push' | 'replace' | 'none'): void {
@@ -198,12 +129,9 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     options.onSelect(index, history);
   }
 
-
-
   function queueScene(): void {
     if (sceneRequest !== null) return;
-    const frameClock = doc.defaultView;
-    if (!frameClock || typeof frameClock.requestAnimationFrame !== 'function' || typeof frameClock.cancelAnimationFrame !== 'function') {
+    if (typeof frameClock?.requestAnimationFrame !== 'function') {
       if (win.selectedIndex !== win.sceneIndex) deliverScene(win.selectedIndex, 'none');
       return;
     }
@@ -223,8 +151,8 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     if (moveFocus && !destroyed) track.focus({ preventScroll: true });
   }
 
-  /** Show a gesture-selected index; queue its scene unless the gesture ended meanwhile. */
-  function scrubTo(index: number, width: number | undefined, queue: boolean): void {
+  /** Shows a gesture-selected index; queues its scene unless the gesture ended meanwhile. */
+  function scrubTo(index: number, width: number, queue: boolean): void {
     const version = gesture.version;
     win.selectedIndex = index;
     gesture.changed = true;
@@ -234,132 +162,125 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     if (queue) queueScene();
   }
 
-  /** Rail scrub: the nearest frame to the pointer inside the selected day. */
-  function seek(clientX: number, queue = true): void {
-    const group = win.selectedGroup();
-    if (!group || win.off()) return;
+  /** The frame under `clientX`: a tap snaps off moons and empty days to daylight, a drag takes the nearest frame. */
+  function seek(clientX: number, queue: boolean, tap: boolean): void {
+    if (win.off()) return;
     const rect = track.getBoundingClientRect();
     if (rect.width <= 0) return;
-    const rawMinute = Math.min(DAY_MINUTES, Math.max(0, xToMinute(currentScale(rect.width), Math.min(rect.width, Math.max(0, clientX - rect.left)))));
-    const rounded = Math.min(DAY_MINUTES, Math.max(0, Math.round(rawMinute)));
-    const index = nearestFrameIndexForDay(win.frames, group.indices, win.timeZone, Math.floor(rounded / 60), rounded % 60);
-    const scrubMoved = gesture.scrubMinute === null || Math.abs(rawMinute - gesture.scrubMinute) >= 0.05;
-    gesture.scrubMinute = rawMinute;
-    comparisonMinute = null;
+    const scale = currentScale(rect.width), x = Math.min(rect.width, Math.max(0, clientX - rect.left));
+    const ms = xToMs(scale, x), index = tap ? tapFrame(scale, win.days, win.framesMs, x) : nearestFrame(win.framesMs, ms);
+    gesture.scrubMs = tap && index >= 0 ? win.framesMs[index]! : ms;
     if (index >= 0 && index !== win.selectedIndex) scrubTo(index, rect.width, queue);
-    else if (scrubMoved) render(rect.width);
+    else if (gesture.moved) render(rect.width);
   }
 
-  /** Day drag: the day under the pointer's x, at the comparison time. */
-  function seekDay(clientX: number, queue = true): void {
-    const group = gesture.days ? dayAtX(gesture.days, clientX) : undefined;
-    if (!group || win.off()) return;
-    const index = group.indices.includes(gesture.startIndex) ? gesture.startIndex : targetForDay(group);
-    if (index < 0) return;
-    if (!loupeDismissed) setLoupe(group.day);
-    if (index === win.selectedIndex) return;
-    doc.defaultView?.navigator?.vibrate?.(8);
-    scrubTo(index, undefined, queue);
+  /** Frame and segment under `clientX` on the frozen scale. */
+  function under(clientX: number): { index: number; day: number; folded: boolean } | null {
+    const rect = track.getBoundingClientRect(), scale = gesture.scale;
+    if (!scale || rect.width <= 0) return null;
+    const x = Math.min(rect.width, Math.max(0, clientX - rect.left)), segment = segmentAtX(scale, x);
+    return segment ? { index: tapFrame(scale, win.days, win.framesMs, x), day: segment.day, folded: segment.folded } : null;
   }
 
-  function beginGesture(pointer: PointerEvent, kind: 'rail' | 'days', target: HTMLElement): number | null {
-    if (destroyed || gesture.pointer !== null || (pointer.button !== undefined && pointer.button !== 0) || win.off()) return null;
-    gesture.kind = kind;
-    gesture.scale = null;
-    gesture.days = null;
-    gesture.moved = false;
-    gesture.originX = pointer.clientX;
-    gesture.originY = pointer.clientY ?? 0;
-    gesture.lastX = pointer.clientX;
-    gesture.startIndex = win.selectedIndex;
-    gesture.pointer = pointer.pointerId ?? 1;
-    if (kind === 'rail' && typeof target.setPointerCapture === 'function' && pointer.pointerId !== undefined) target.setPointerCapture(pointer.pointerId);
-    return ++gesture.version;
+  /** Abandons a press: nothing it previewed is kept. */
+  function abandon(): void {
+    const changed = gesture.changed, start = gesture.startIndex >= 0 ? gesture.startIndex : win.sceneIndex;
+    invalidateGesture();
+    win.selectedIndex = start;
+    if (changed || win.sceneIndex !== start) deliverScene(start, 'replace');
+    render();
   }
 
+  track.addEventListener('contextmenu', event => event.preventDefault());
   track.addEventListener('pointerdown', event => {
     const pointer = event as PointerEvent;
-    const version = beginGesture(pointer, 'rail', track);
-    if (version === null) return;
-    railTouch = pointer.pointerType === 'touch';
-    if (!railTouch) seek(pointer.clientX);
-    if (destroyed || win.off() || gesture.pointer === null || version !== gesture.version) return;
+    if (destroyed || gesture.pointer !== null || (pointer.button !== undefined && pointer.button !== 0) || win.off()) return;
+    view.setGhost(null);
     const width = track.getBoundingClientRect().width;
-    if (width > 0) gesture.scale = win.liveScale(width);
-    if (!destroyed) render(width > 0 ? width : undefined);
+    // Frozen before the first seek, so a press on another day doesn't re-lay the rail under the pointer.
+    gesture.scale = width > 0 ? win.weekScale(width) : null;
+    gesture.touch = pointer.pointerType === 'touch';
+    gesture.originX = gesture.lastX = pointer.clientX;
+    gesture.originY = pointer.clientY ?? 0;
+    gesture.startIndex = win.selectedIndex;
+    gesture.pointer = pointer.pointerId ?? 1;
+    const version = ++gesture.version;
+    if (typeof track.setPointerCapture === 'function' && pointer.pointerId !== undefined) track.setPointerCapture(pointer.pointerId);
+    if (!gesture.touch) seek(pointer.clientX, true, true);
+    if (destroyed || gesture.version !== version) return;
+    render(width > 0 ? width : undefined);
+    if (!gesture.touch) return;
+    const at = under(pointer.clientX);
+    if (!previews || loupeHidden?.matches || !at || at.folded || at.day === gesture.scale?.selected || at.index < 0) return;
+    gesture.peekTimer = setTimeout(() => {
+      if (destroyed || gesture.version !== version || gesture.moved) return;
+      gesture.peekTimer = null;
+      gesture.peek = at.index;
+      previews.schedule(paintPreviews);
+    }, PEEK_HOLD_MS);
   });
 
-  daysRow.addEventListener('pointerdown', event => {
-    const pointer = event as PointerEvent;
-    suppressClickUntil = 0;
-    if (beginGesture(pointer, 'days', daysRow) === null) return;
-    comparisonMinute = targetMinute();
-    gesture.days = view.dayTargets();
-    // The enlarged preview appears only once the press becomes a drag (`seekDay`), so a tap or click never flashes it.
-  });
-
-  // Pointer events are heard on the rail and day row and again on the document, so a press released
-  // off the timeline (a day press slid up onto the loupe or map before it is captured) still ends.
+  // Heard on the rail and again on the document, so a press released off the rail still ends.
   const once = (event: Event) => { if (event === lastPointerEvent) return false; lastPointerEvent = event; return true; };
   const movePointer = (event: Event) => {
     const pointer = event as PointerEvent;
     if (!once(event)) return;
     if (gesture.pointer === null || (pointer.pointerId ?? 1) !== gesture.pointer) return;
-    if (!pointerTravelled(gesture, pointer.clientX, pointer.clientY)) return;
-    if (gesture.kind === 'rail' && railTouch && !gesture.moved && Math.abs(pointer.clientX - gesture.originX) < RAIL_TOUCH_PX) return;
-    if (gesture.kind === 'days') {
-      if (!gesture.days) return;
-      if (!gesture.moved && typeof daysRow.setPointerCapture === 'function' && pointer.pointerId !== undefined) daysRow.setPointerCapture(pointer.pointerId);
-    }
-    gesture.moved = true;
+    if (gesture.touch && !gesture.moved && gesture.originY - (pointer.clientY ?? gesture.originY) >= CANCEL_UP_PX) { abandon(); return; }
+    if (!pointerTravelled(gesture, pointer.clientX)) return;
+    if (!gesture.moved) { gesture.moved = true; closePeek(); }
     gesture.lastX = pointer.clientX;
-    if (gesture.kind === 'rail') seek(pointer.clientX);
-    else seekDay(pointer.clientX);
+    seek(pointer.clientX, true, false);
   };
   const releasePointer = (event: Event) => {
     const pointer = event as PointerEvent;
     if (!once(event)) return;
     if (gesture.pointer === null || (pointer.pointerId ?? 1) !== gesture.pointer) return;
-    const version = gesture.version, kind = gesture.kind, dragged = gesture.moved;
-    if (kind === 'rail' && railTouch && !dragged && event.type === 'pointerup') seek(pointer.clientX, false);
-    else if (releaseSeeks(gesture, event.type, pointer.clientX)) {
-      if (kind === 'rail') seek(pointer.clientX, false);
-      else if (dragged) seekDay(pointer.clientX, false);
+    const version = gesture.version;
+    if (event.type === 'pointerup') {
+      if (gesture.touch && !gesture.moved) seek(pointer.clientX, false, true);
+      else if (pointer.clientX !== gesture.lastX && pointerTravelled(gesture, pointer.clientX)) seek(pointer.clientX, false, false);
     }
-    if (destroyed || win.off() || gesture.pointer === null || version !== gesture.version) return;
-    const start = gesture.startIndex;
-    const changed = gesture.changed;
+    if (destroyed || gesture.pointer === null || version !== gesture.version) return;
+    const start = gesture.startIndex, changed = gesture.changed;
     invalidateGesture();
-    // A drag across days ends with no click; a plain tap falls through to the button's click.
-    if (kind === 'days' && dragged && event.type === 'pointerup') suppressClickUntil = Date.now() + 400;
-    if (kind === 'days') setLoupe(null);
-    const completedVersion = gesture.version;
-    const history = event.type === 'pointercancel' ? 'replace' : win.selectedIndex !== start ? 'push' : 'replace';
-    if (changed && win.selectedIndex >= 0) deliverScene(win.selectedIndex, history);
-    if (destroyed || win.off() || completedVersion !== gesture.version) return;
-    render();
+    const history = event.type === 'pointercancel' || win.selectedIndex === start ? 'replace' : 'push';
+    if (changed && win.selectedIndex >= 0 && !win.off()) deliverScene(win.selectedIndex, history);
+    if (!destroyed) render();
   };
-  for (const target of [track, daysRow]) {
-    target.addEventListener('pointermove', movePointer);
-    target.addEventListener('pointerup', releasePointer);
-    target.addEventListener('pointercancel', releasePointer);
+  for (const [type, listener] of [['pointermove', movePointer], ['pointerup', releasePointer], ['pointercancel', releasePointer]] as const) {
+    track.addEventListener(type, listener);
+    doc.addEventListener(type, listener);
   }
-  for (const [type, listener] of [['pointermove', movePointer], ['pointerup', releasePointer], ['pointercancel', releasePointer]] as const) doc.addEventListener(type, listener);
 
-  /** Rail keys step through the selected day's frames. */
+  // A mouse hovering the rail sees the time under it, as on Windy; nothing is selected.
+  track.addEventListener('pointermove', event => {
+    const pointer = event as PointerEvent;
+    if (pointer.pointerType !== 'mouse' || gesture.pointer !== null || win.off() || ghostRequest !== null) return;
+    const x = pointer.clientX;
+    ghostRequest = frameClock?.requestAnimationFrame?.(() => {
+      ghostRequest = null;
+      const rect = track.getBoundingClientRect();
+      if (destroyed || gesture.pointer !== null || rect.width <= 0) return;
+      const index = tapFrame(currentScale(rect.width), win.days, win.framesMs, Math.min(rect.width, Math.max(0, x - rect.left)));
+      view.setGhost(index >= 0 ? x - rect.left : null, index >= 0 ? view.frameLabel(index) : '');
+    }) ?? null;
+  });
+  track.addEventListener('pointerleave', () => { ghostRequest = cancelFrame(ghostRequest); view.setGhost(null); });
+
+  /** Keys: ←/→ and PageUp/PageDown match the app's shortcuts; ↑/↓ step a frame and Home/End jump within the day. */
   track.addEventListener('keydown', event => {
-    const key = (event as KeyboardEvent).key;
-    if (!RAIL_KEYS.includes(key)) return;
+    const { key, altKey, ctrlKey, metaKey } = event as KeyboardEvent;
+    if (altKey || ctrlKey || metaKey) return;
+    if (key === 'Escape' && gesture.pointer !== null) { event.preventDefault(); abandon(); return; }
+    const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[key];
+    const day = win.selectedGroup()?.indices ?? [];
+    const next = step !== undefined ? stepFrameIndex(win.frames, win.selectedIndex, step)
+      : key === 'PageUp' || key === 'PageDown' ? stepDayIndex(win.frames, win.selectedIndex, key === 'PageDown' ? 1 : -1)
+        : key === 'Home' ? day[0] ?? -1 : key === 'End' ? day.at(-1) ?? -1 : null;
+    if (next === null) return;
     event.preventDefault();
-    const group = win.selectedGroup();
-    if (win.off() || !group) return;
-    const at = Math.max(0, group.indices.indexOf(win.selectedIndex));
-    const next = key === 'Home' ? 0
-      : key === 'End' ? group.indices.length - 1
-        : key === 'ArrowLeft' || key === 'ArrowDown' ? Math.max(0, at - 1)
-          : Math.min(group.indices.length - 1, win.selectedIndex < 0 ? 0 : at + 1);
-    comparisonMinute = null;
-    select(group.indices[next]!, 'replace', true);
+    if (!win.off() && next >= 0) select(next, 'replace', true);
   });
 
   return {
@@ -378,29 +299,24 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
       const active = gesture.pointer !== null;
       if (view.painted() && sameFrames && nextDisabled === win.disabled && nextIndex === win.sceneIndex && (active || nextIndex === win.selectedIndex)) return;
       const echo = active && sameFrames && nextDisabled === win.disabled && nextIndex === win.sceneIndex;
-      if (!echo && (active || !sameFrames || nextDisabled !== win.disabled || nextIndex !== win.sceneIndex)) invalidateGesture();
-      // A selection from outside (a point time, the URL, a new run) sets its own clock time.
-      if (!echo && nextIndex !== win.sceneIndex) comparisonMinute = null;
+      if (!echo) invalidateGesture();
       if (!sameFrames) win.setFrames(nextFrames);
       if (!echo) win.selectedIndex = nextIndex;
       win.sceneIndex = nextIndex;
       win.disabled = nextDisabled;
-      if (!sameFrames) syncDays();
+      if (!sameFrames) win.syncDays();
       render();
     },
     setTimeZone(next: string) {
       if (destroyed || !win.setTimeZone(next)) return;
-      // Days regroup under the pointer: drop the gesture, keep the delivered frame, restart the clock target.
+      // Days regroup under the pointer: drop the gesture and keep (and commit) the frame it already put on screen.
       if (gesture.pointer !== null) {
         const changed = gesture.changed;
         invalidateGesture();
         win.selectedIndex = win.sceneIndex;
-        // A frame the drag already put on screen is kept and committed, so the URL matches the map.
         if (changed && win.sceneIndex >= 0) deliverScene(win.sceneIndex, 'replace');
       }
-      comparisonMinute = null;
-      gesture.scale = null;
-      syncDays();
+      win.syncDays();
       render();
     },
     setReadiness(ready: number, total: number, loading = false) {
@@ -415,21 +331,26 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     setStale(stale) {
       if (!destroyed) view.root.toggleAttribute('data-stale', stale);
     },
+    setStars(stars) {
+      if (!destroyed) { view.setStars(stars); render(); }
+    },
     refreshPreviews() {
       if (!destroyed) previews?.schedule(paintPreviews);
     },
-    setMapCenter(nextLatitude: number, nextLongitude: number) {
-      if (destroyed || !win.setCenter(nextLatitude, nextLongitude)) return;
-      gesture.scale = null;
-      render();
+    setMapCenter(latitude: number, longitude: number) {
+      if (destroyed) return;
+      // Held during a press: the frozen rail keeps its days until release.
+      if (gesture.pointer !== null) { pendingCenter = [latitude, longitude]; return; }
+      if (win.setCenter(latitude, longitude)) render();
     },
     destroy() {
       if (destroyed) return;
-      destroyed = true;
       invalidateGesture();
+      destroyed = true;
+      ghostRequest = cancelFrame(ghostRequest);
       if (preferTimer !== null) clearTimeout(preferTimer);
       for (const [type, listener] of [['pointermove', movePointer], ['pointerup', releasePointer], ['pointercancel', releasePointer]] as const) doc.removeEventListener(type, listener);
-      previews?.destroy([view.loupeCanvas, ...view.cards().map(card => card.canvas)]);
+      previews?.destroy([view.loupeCanvas]);
       win.clearSolar();
       view.destroy();
     }
