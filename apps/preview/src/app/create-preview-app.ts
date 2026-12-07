@@ -332,12 +332,19 @@ export function createPreviewApp(options: {
     window.addEventListener('resize', () => {
       if (view.point.value.full && root.querySelector<HTMLElement>('#point-card-full')?.checkVisibility() === false) writer.point({ full: false });
     }, { signal });
-    // The Windgram refits to the full-screen card, or back, once the card's new layout is on the page.
+    // The Windgram refits once the card's new layout is on the page: entering or leaving full screen, or the dock it sits on resizing.
+    const refit = () => requestAnimationFrame(() => point.feature.syncViewMode?.());
     let wasFull = false;
     signal.addEventListener('abort', effect(() => {
       const full = view.point.value.full ?? false;
-      if (full !== wasFull) { wasFull = full; requestAnimationFrame(() => point.feature.syncViewMode?.()); }
+      if (full !== wasFull) { wasFull = full; refit(); }
     }), { once: true });
+    const dock = root.querySelector('#map-controls');
+    if (dock && typeof ResizeObserver === 'function') {
+      const dockWatch = new ResizeObserver(() => { if (view.point.value.full) refit(); });
+      dockWatch.observe(dock);
+      signal.addEventListener('abort', () => dockWatch.disconnect(), { once: true });
+    }
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
     installMapWiring(ctx, ops, map, point, page.showMapFailure, snap);
     if (options.routePlanner) {
