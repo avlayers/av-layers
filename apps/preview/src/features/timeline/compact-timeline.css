@@ -128,11 +128,6 @@
     font-variant-numeric: tabular-nums;
     text-shadow: 0 0 2px var(--halo), 0 0 2px var(--halo), 1px 0 0 var(--halo), -1px 0 0 var(--halo), 0 1px 0 var(--halo), 0 -1px 0 var(--halo);
   }
-  @media (forced-colors: active) {
-    .ct-sel, .ct-day-frame { border-color: Highlight; }
-    .ct-hazard { border: 1px solid currentcolor; }
-    .ct-playhead, .ct-snap-ghost { background: Highlight; forced-color-adjust: none; }
-  }
 
   /* Target frame magnetic anchor shown during continuous arbitrary scrubbing over sparse intervals */
   .ct-snap-ghost {
@@ -249,5 +244,11 @@
   }
 
 
+  /* After the base rules, so forced colours win the cascade. */
+  @media (forced-colors: active) {
+    .ct-sel, .ct-day-frame { border-color: Highlight; }
+    .ct-hazard { border: 1px solid currentcolor; }
+    .ct-playhead, .ct-snap-ghost { background: Highlight; forced-color-adjust: none; }
+  }
   .ct-track:focus-visible { outline-offset: var(--av-focus-inset); }
 }

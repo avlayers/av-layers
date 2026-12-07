@@ -73,3 +73,20 @@ it('clears the colours for a build without star ratings', async () => {
   t.stars.refresh();
   expect(last(t.apply)).toBeNull();
 });
+
+it('asks for nothing more during a long pan, and once when it settles', async () => {
+  const t = setup();
+  t.stars.settled();
+  await vi.advanceTimersByTimeAsync(600);
+  t.stars.settled();
+  for (let step = 0; step < 50; step++) {
+    t.state.centre = { lat: 47 + step * 0.1, lon: 8 };
+    t.stars.moved();
+    t.stars.refresh();
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  expect(t.fieldSeries).toHaveBeenCalledTimes(1);
+  t.stars.settled();
+  await vi.advanceTimersByTimeAsync(600);
+  expect(t.fieldSeries).toHaveBeenCalledTimes(2);
+});

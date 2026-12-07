@@ -57,7 +57,7 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
 
   function currentScale(width: number): WeekScale {
     if (!gesture.scale) return win.weekScale(width);
-    gesture.scale = weekAtWidth(gesture.scale, width, win.days.length);
+    gesture.scale = weekAtWidth(gesture.scale, width);
     return gesture.scale;
   }
 

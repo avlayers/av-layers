@@ -58,7 +58,8 @@ export function buildWeekScale(width: number, days: readonly DayGroup[], timeZon
     const sun = light(group.day);
     if (!sun || !(sun.sunrise >= start && sun.sunset <= end && sun.sunset > sun.sunrise)) { parts.push({ kind: 'day', day: i, startMs: start, endMs: end, folded: false }); return; }
     if (sun.sunrise > start && (i > 0 || hasFrame(start, sun.sunrise))) parts.push({ kind: 'night', day: i, startMs: start, endMs: sun.sunrise, folded: true });
-    parts.push({ kind: 'day', day: i, startMs: sun.sunrise, endMs: sun.sunset, folded: false });
+    // A first or last day whose frames are all at night keeps them in its moon alone.
+    if ((i > 0 && i < days.length - 1) || hasFrame(sun.sunrise, sun.sunset)) parts.push({ kind: 'day', day: i, startMs: sun.sunrise, endMs: sun.sunset, folded: false });
     if (end > sun.sunset && (i < days.length - 1 || hasFrame(sun.sunset, end))) parts.push({ kind: 'night', day: i, startMs: sun.sunset, endMs: end, folded: true });
   });
   if (selected < 0) selected = Math.max(0, days.findIndex(group => group.indices.length));
@@ -70,14 +71,16 @@ export function buildWeekScale(width: number, days: readonly DayGroup[], timeZon
     if (last && last.folded && part.folded && last.endMs === part.startMs) last.endMs = part.endMs;
     else merged.push({ ...part });
   }
-  return layout(merged, width, days.length, selected);
+  return layout(merged, width, selected);
 }
 
-function layout(parts: readonly Part[], width: number, dayCount: number, selected: number): WeekScale {
+function layout(parts: readonly Part[], width: number, selected: number): WeekScale {
   const moons = parts.filter(part => part.folded).length * MOON_PX;
   const open = Math.max(0, width - moons);
-  const others = Math.max(0, dayCount - 1);
-  const selectedPx = others ? Math.max(open / dayCount, Math.min(Math.max(SELECTED_MIN_PX, SELECTED_SHARE * width), open - others * OTHER_MIN_PX)) : open;
+  // Days with an open span share the width; a day folded whole is only its moon.
+  const openDays = new Set(parts.filter(part => !part.folded).map(part => part.day)), wide = openDays.has(selected);
+  const dayCount = openDays.size, others = dayCount - (wide ? 1 : 0);
+  const selectedPx = !wide ? 0 : others ? Math.max(open / dayCount, Math.min(Math.max(SELECTED_MIN_PX, SELECTED_SHARE * width), open - others * OTHER_MIN_PX)) : open;
   const otherPx = others ? (open - selectedPx) / others : 0;
   const selectedSpanMs = parts.filter(part => !part.folded && part.day === selected).reduce((sum, part) => sum + part.endMs - part.startMs, 0);
   let x = 0;
@@ -92,9 +95,9 @@ function layout(parts: readonly Part[], width: number, dayCount: number, selecte
 }
 
 /** Re-lays a frozen scale at a new width, keeping its folds and selected day. */
-export function weekAtWidth(scale: WeekScale, width: number, dayCount: number): WeekScale {
+export function weekAtWidth(scale: WeekScale, width: number): WeekScale {
   if (!(width > 0) || Math.abs(scale.width - width) < 0.5) return scale;
-  return layout(scale.segments, width, dayCount, scale.selected);
+  return layout(scale.segments, width, scale.selected);
 }
 
 export function segmentAtX(scale: WeekScale, x: number): WeekSegment | undefined {

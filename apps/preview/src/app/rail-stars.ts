@@ -48,16 +48,18 @@ export function createRailStars(options: RailStarsOptions): { refresh(): void; m
     options.apply(stars ? { stars, palette, stale } : null);
   }
 
+  let lastHours: readonly PointHour[] | null = null;
   function refresh(): void {
     if (options.signal.aborted) return;
-    const hours = options.pointHours();
+    const hours = options.pointHours(), closed = lastHours !== null && hours === null;
+    lastHours = hours;
     if (hours?.length) { show(pointStars(hours), false); return; }
     const want = target(), cached = want ? cache.get(want.key) : undefined;
     // No star layer in this build: nothing to fade.
     if (!want && hours === null) { shown = null; show(null, false); return; }
     if (want && cached) shown = { key: want.key, stars: cached };
     // A point card that closed over a new place: fetch it now rather than at the next pan.
-    else if (want && hours === null && timer === null && request === null) schedule();
+    else if (want && closed) schedule();
     // A point still loading, or a new centre, keeps the last colours faded.
     show(shown?.stars ?? null, !cached || hours !== null);
   }
@@ -98,12 +100,13 @@ export function createRailStars(options: RailStarsOptions): { refresh(): void; m
     refresh,
     /** The centre is moving: fade as soon as it leaves the shown cell, and drop a request for the old one. */
     moved() {
-      if (!shown || applied[1] === true || options.pointHours() !== null) return;
-      const want = target();
-      if (!want || want.key === shown.key) return;
+      if (!shown || options.pointHours() !== null) return;
+      // A read for the place being left is dropped; the next settle asks again.
       request?.abort();
       if (timer !== null) { clearTimeout(timer); timer = null; }
-      show(shown.stars, true);
+      if (applied[1] === true) return;
+      const want = target();
+      if (want && want.key !== shown.key) show(shown.stars, true);
     },
     settled: schedule
   };

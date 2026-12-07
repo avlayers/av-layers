@@ -57,11 +57,11 @@ it('opens a polar day whole and keeps a frozen scale at a new width', () => {
   const ms = hourly(['2026-06-01', '2026-06-02']), groups = groupsOf(ms);
   const scale = buildWeekScale(400, groups, 'UTC', day => day === '2026-06-01' ? null : light()(day), ms, ms[12]!);
   expect(scale.segments[0]).toMatchObject({ kind: 'day', day: 0, startMs: ms[0] });
-  const wider = weekAtWidth(scale, 800, 2);
+  const wider = weekAtWidth(scale, 800);
   expect(wider.segments.map(segment => segment.folded)).toEqual(scale.segments.map(segment => segment.folded));
   expect(wider.selected).toBe(scale.selected);
   expect(wider.segments.at(-1)!.x1).toBe(800);
-  expect(weekAtWidth(scale, 400.2, 2)).toBe(scale);
+  expect(weekAtWidth(scale, 400.2)).toBe(scale);
 });
 
 it('sends a tap on a moon or an empty day to daylight on that side', () => {
@@ -88,4 +88,11 @@ it('keeps a tap in daylight on a daylight frame when the nearest frame is after 
   const scale = buildWeekScale(400, groups, 'UTC', lit, ms, ms[4]!);
   const index = tapFrame(scale, groups, ms, msToX(scale, localMs('2026-06-01', 1020, 'UTC')));
   expect(new Date(ms[index]!).toISOString()).toBe('2026-06-01T15:00:00.000Z');
+});
+
+it('keeps a last day holding only night frames in its moon', () => {
+  const ms = [...hourly(['2026-06-01']), localMs('2026-06-02', 0, 'UTC'), localMs('2026-06-02', 60, 'UTC')], groups = groupsOf(ms);
+  const scale = buildWeekScale(400, groups, 'UTC', light(), ms, ms[12]!);
+  expect(scale.segments.filter(segment => segment.day === 1 && !segment.folded)).toEqual([]);
+  expect(scale.segments.filter(segment => !segment.folded).reduce((sum, segment) => sum + segment.x1 - segment.x0, 0)).toBeCloseTo(400 - MOON_PX * scale.segments.filter(segment => segment.folded).length, 6);
 });
