@@ -1,5 +1,5 @@
 import { effect } from '@preact/signals';
-import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, normalizePoint, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
+import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
 import { createLocationController } from '../features/location/location-controller';
