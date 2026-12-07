@@ -106,8 +106,8 @@
   /* The hidden dock keeps its last clearance for when it comes back; the strip's menu ignores it. */
   [data-route] .route-strip { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); --dock-clearance: 0px; }
   /* The sheet stops under the right column and the credits below it, so both stay in view; 100 px is the least chart drawn. */
-  [data-route] .route-profile { height: clamp(100px, calc(100dvh - var(--rail-clearance, 0px) - 232px), 200px); }
-  [data-route] .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, calc(100dvh - 230px), calc(100dvh - var(--rail-clearance, 0px) - 172px))); }
+  [data-route] .route-profile { height: clamp(100px, 100dvh - var(--rail-clearance, 0px) - 232px, 200px); }
+  [data-route] .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - 230px, 100dvh - var(--rail-clearance, 0px) - 172px)); }
 }
 /* A phone on its side: the planner is a panel down the left, the route keeps the rest of the map. */
 @media (max-height: 560px) and (orientation: landscape) {
