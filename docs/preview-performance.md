@@ -68,7 +68,10 @@ round's fixes (credits timing, launch elevation, task-export progress) bring the
 first-forecast group to 745,272 B (cap 745,400), its CSS to 14,388 B and the lazy group to 162,561 B (cap 162,650).
 Merged with main's full-screen Windgram, layout-shift fixes and north compass, the entry is 83,317 B, the entry CSS
 11,420 B (cap 11,500), the first-forecast group 745,938 B (cap 746,050), its CSS 14,693 B (cap 14,800), the lazy
-group 162,820 B (cap 162,950) and the lazy CSS 11,097 B (cap 11,200).
+group 162,820 B (cap 162,950) and the lazy CSS 11,097 B (cap 11,200). Merged with main's one-rail week slider and its
+XC stars, the entry is 83,321 B, the entry CSS 11,399 B, the first-forecast group 746,267 B (cap 746,400), its CSS
+14,098 B (cap 14,200: the day cards' styles left with them), the lazy group 162,805 B and the lazy CSS 11,097 B; the
+MapLibre worker stays 146,670 B (cap 147,000).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
