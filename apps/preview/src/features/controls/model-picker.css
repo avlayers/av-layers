@@ -1,9 +1,11 @@
 @layer features {
   /* The model chip, coloured by model family (`data-model`, Auto first), and its list of models. */
   .model-picker { position: relative; z-index: 7; }
+  /* One width, so neither its loading name and run line nor Auto switching models moves anything. */
   .model-selected {
     position: relative;
     display: inline-flex;
+    width: 200px;
     align-items: center;
     gap: 4px;
     min-height: 34px;
@@ -35,8 +37,11 @@
     opacity: 0.92;
   }
   .model-emblem-auto { opacity: 0.98; }
+  .model-name, .model-run { overflow: hidden; text-overflow: ellipsis; }
   .model-name { white-space: nowrap; }
   .model-copy {
+    flex: 1;
+    min-width: 0;
     display: inline-flex;
     flex-direction: column;
     line-height: 1.1;
@@ -149,11 +154,4 @@
   .model-button[aria-pressed="true"] .model-emblem { opacity: 1; }
   .model-button[aria-pressed="true"] .model-choice-sub { color: color-mix(in srgb, var(--av-accent-on) 80%, var(--av-accent)); }
   .model-button[aria-pressed="true"] .model-choice-km { background: color-mix(in srgb, var(--av-accent-on) 14%, transparent); color: var(--av-accent-on); }
-
-  /* Desktop: the model chip keeps one width, so Auto switching models never moves the Field row beside it. */
-  @media (min-width: 761px) {
-    .model-selected { width: 200px; }
-    .model-copy { flex: 1; min-width: 0; }
-    .model-name, .model-run { overflow: hidden; text-overflow: ellipsis; }
-  }
 }

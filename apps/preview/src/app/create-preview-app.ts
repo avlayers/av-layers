@@ -5,6 +5,7 @@ import { publishClearances } from '../features/controls/clearances';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
 import { closeCredits, createMap, createMapCamera } from '../features/map/map-controller';
+import { installNorthCompass } from '../features/map/north-compass';
 import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
@@ -91,6 +92,9 @@ export function createPreviewApp(options: {
     if (!container) throw new Error('Missing element #map');
     for (const id of ['#wind-controls', '#compact-timeline']) if (!root.querySelector(id)) throw new Error(`Missing element ${id}`);
     const map = live.map = createMap({ container, offlineFixture, camera: startup.camera, theme: ctx.intent().theme, terrainHidden: true });
+    // Absent from the app's test doubles, which stub only the hosts above.
+    const compass = root.querySelector<HTMLElement>('#north-compass');
+    if (compass) installNorthCompass(map, compass, ctx.lifecycle.signal);
     // Terrain waits for the first forecast picture (the Field's or wind's), or TERRAIN_WAIT_MS if none comes, so its tiles do not compete with the forecast's.
     let terrainTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => revealTerrain(), TERRAIN_WAIT_MS);
     const revealTerrain = () => {
@@ -302,7 +306,7 @@ export function createPreviewApp(options: {
     publishClearances(root, signal);
     installShortcuts({
       root, signal, store, commands, popovers,
-      point: { isOpen: point.isOpen, back: () => point.back() },
+      point: { isOpen: point.isOpen, back: () => point.back(), isFull: () => view.point.value.full ?? false },
       zoom: { in: () => map.zoomIn(), out: () => map.zoomOut(), owns: target => map.getCanvasContainer().contains(target) },
       stepFrame: step => {
         const current = ctx.build();
@@ -329,8 +333,25 @@ export function createPreviewApp(options: {
       downloading: () => packsOpen.peek()
     });
 
+    // Full screen ends where its button is hidden (point-card.css), such as a window narrowed to phone width.
+    window.addEventListener('resize', () => {
+      if (view.point.value.full && root.querySelector<HTMLElement>('#point-card-full')?.checkVisibility() === false) writer.point({ full: false });
+    }, { signal });
+    // The Windgram refits once the card's new layout is on the page: entering or leaving full screen, or the dock it sits on resizing.
+    const refit = () => requestAnimationFrame(() => point.feature.syncViewMode?.());
+    let wasFull = false;
+    signal.addEventListener('abort', effect(() => {
+      const full = view.point.value.full ?? false;
+      if (full !== wasFull) { wasFull = full; refit(); }
+    }), { once: true });
+    const dock = root.querySelector('#map-controls');
+    if (dock && typeof ResizeObserver === 'function') {
+      const dockWatch = new ResizeObserver(() => { if (view.point.value.full) refit(); });
+      dockWatch.observe(dock);
+      signal.addEventListener('abort', () => dockWatch.disconnect(), { once: true });
+    }
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
-    installMapWiring(ctx, ops, map, point, page.showMapFailure, snap);
+    installMapWiring(ctx, ops, map, point, page.showMapFailure, snap, at => reticle?.pick(at) ?? null);
     if (options.routePlanner) {
       const route = live.route = createRouteWiring(ctx, ops, {
         root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
@@ -354,11 +375,6 @@ export function createPreviewApp(options: {
       height: () => ctx.intent().windHeight,
       units: () => ctx.intent().units,
       enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
-      open(lat, lon) {
-        state.pendingSite = null; state.arriving = false;
-        const at = normalizePoint(lat, lon);
-        void point.open(snap(at, map.getZoom()) ?? at);
-      },
       bounds() {
         // Between the top bar and the dock; on a phone also above the Field row and an open card.
         const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();

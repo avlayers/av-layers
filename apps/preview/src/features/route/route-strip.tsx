@@ -114,13 +114,14 @@ function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): v
 }
 
 /**
- * The planner's sheet: the head (verdict, distance, times, Undo, ⋯, close) pinned at the bottom, and above it
+ * The planner's sheet: the head (distance, times, verdict, Undo, ⋯, close) pinned at the bottom, and above it
  * the profile at the height the pilot picked. Resizing grows the sheet upward, so no head control moves.
  */
 export function RouteStrip(props: StripProps) {
   const { profile, units, actions, sheet } = props;
   const fresh = profile && profile.points === props.points ? profile : null;
   // The distance follows the line at once; the profile and times wait for the forecast, the last one kept, faded.
+  // The distance leads and the verdict, which lands last, ends the line, so nothing in the head slides as they arrive.
   const length = props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null;
   const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone, fresh.startMs)] : ['', ''];
   const stale = props.current ? undefined : '';
@@ -146,11 +147,11 @@ export function RouteStrip(props: StripProps) {
       </div>
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
-          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${badge ? `${badge.label}, ` : ''}${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${end}` : ''}`}
+          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${end}` : ''}${badge ? `, ${badge.label}` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
-          {badge ? <span class="route-verdict" data-tone={badge.tone} data-stale={stale} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
           {start ? <span class="route-times" data-stale={stale}><span class="route-start">{`${start} → `}</span>{end}</span> : null}
+          {badge ? <span class="route-verdict" data-tone={badge.tone} data-stale={stale} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
         </button>
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>

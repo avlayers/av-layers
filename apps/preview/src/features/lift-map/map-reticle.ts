@@ -22,8 +22,6 @@ interface ReticleOptions {
   hazards?: HazardLookup;
   /** False while peeking, a model is pending or the run has expired. */
   enabled(): boolean;
-  /** The chip was tapped: opens the point card at the reticle. */
-  open(lat: number, lon: number): void;
   /** The visible map between the chrome, in map-container pixels. */
   bounds(): { top: number; bottom: number };
 }
@@ -33,6 +31,8 @@ export interface MapReticle {
   refresh(): void;
   /** The pilot changed the hour: shows the reticle as a pan does, so its arrow follows the scrub. */
   hold(): void;
+  /** A map tap at `point` (map-container pixels) that lands on the chip: hides the reticle and gives the point it reads, else null. */
+  pick(point: { x: number; y: number }): { lat: number; lon: number } | null;
   destroy(): void;
 }
 
@@ -63,7 +63,7 @@ export function nearestTurn(previous: number | null, bearing: number): number {
  * On touch, a reticle at the centre of the visible map while it pans, zooms or scrubs the hour, and for
  * two seconds after: the Field's value there and the wind at the rail height, read from what the map already
  * draws, so it costs no request. North is always up; the arrow flies with the wind, like the trails.
- * Tapping its chip opens the point card there.
+ * Neither ring nor chip takes input, so a finger pans straight through; a map tap on the chip reads the reticle's point.
  */
 export function installMapReticle(map: Map, options: ReticleOptions): MapReticle {
   const container = map.getContainer(), doc = container.ownerDocument;
@@ -72,10 +72,8 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
   root.setAttribute('aria-hidden', 'true');
   root.hidden = true;
   root.innerHTML = glyphHtml('reticle', { class: 'reticle-ring', width: 44, height: 44 });
-  const chip = doc.createElement('button');
-  chip.type = 'button';
+  const chip = doc.createElement('div');
   chip.className = 'reticle-chip';
-  chip.tabIndex = -1;
   const field = doc.createElement('span'), wind = doc.createElement('span'), tag = doc.createElement('span');
   field.className = 'reticle-field'; wind.className = 'reticle-wind'; tag.className = 'reticle-tag';
   chip.append(field, wind, tag);
@@ -115,12 +113,18 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     } else arrow.style.display = 'none';
   };
   const schedule = () => { frame ||= requestAnimationFrame(paint); };
+  // Placed before its first paint, so it never flashes at its last spot (or the map's corner).
+  const show = () => {
+    if (!root.hidden) { schedule(); return; }
+    root.hidden = false;
+    if (frame) cancelAnimationFrame(frame);
+    paint();
+  };
   // Only the pilot's own pans and zooms: the card's ease, a site jump or a history restore move no finger.
   const onMove = (event?: { originalEvent?: unknown }) => {
     if (!coarse?.matches || !options.enabled() || (!event?.originalEvent && root.hidden)) return;
     if (timer) { clearTimeout(timer); timer = 0; }
-    root.hidden = false;
-    schedule();
+    show();
   };
   const linger = () => {
     schedule();
@@ -128,27 +132,27 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     timer = setTimeout(hide, LINGER_MS);
   };
   const onMoveEnd = () => { if (!root.hidden) linger(); };
-  // A button, not a map tap: it works while the map still moves.
-  const onChip = (event: Event) => {
-    event.stopPropagation();
-    const point = at;
-    hide();
-    if (point) options.open(point.lat, point.lon);
-  };
-  chip.addEventListener('click', onChip);
   map.on('move', onMove);
   map.on('moveend', onMoveEnd);
   return {
     refresh: () => { if (!root.hidden) schedule(); },
     hold() {
       if (!coarse?.matches || !options.enabled()) return;
-      root.hidden = false;
+      show();
       linger();
+    },
+    pick({ x, y }) {
+      if (root.hidden || !at || !chip.dataset.parts) return null;
+      const box = container.getBoundingClientRect(), rect = chip.getBoundingClientRect();
+      const left = rect.left - box.left, top = rect.top - box.top;
+      if (x < left || x > left + rect.width || y < top || y > top + rect.height) return null;
+      const point = at;
+      hide();
+      return point;
     },
     destroy() {
       hide();
       if (frame) cancelAnimationFrame(frame);
-      chip.removeEventListener('click', onChip);
       map.off('move', onMove); map.off('moveend', onMoveEnd);
       root.remove();
     }

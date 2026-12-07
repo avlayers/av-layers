@@ -46,6 +46,13 @@ function altitudeLabelWidth(label: string): number {
   ), 0) * WINDGRAM_PRESENTATION.fonts.primary;
 }
 
+/** The widest chart whose natural shape fits `heightPx`: the inverse of the natural height below, at the default margins. */
+export function naturalWidthForHeight(heightPx: number): number {
+  const style = WINDGRAM_PRESENTATION;
+  const plotHeight = Math.max(style.minimumPlotHeight, heightPx - style.top - style.bottomMargin);
+  return Math.floor(plotHeight / style.plotAspectRatio) + style.margins.left + style.margins.right;
+}
+
 /** Fit the natural chart aspect to the space the host assigns. */
 export function resolveWindgramPresentation(options: WindgramPresentationOptions): WindgramPresentation {
   const style = WINDGRAM_PRESENTATION;

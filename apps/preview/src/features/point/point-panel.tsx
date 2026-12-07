@@ -13,10 +13,15 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       aria-label="Point forecast"
       hidden={!point.open}
       data-collapsed={point.expanded ? undefined : ''}
+      data-wg-fit={point.full ? '' : undefined}
       aria-hidden={point.expanded ? undefined : 'true'}
       inert={!point.expanded}
       aria-busy={point.busy}
     >
+      <button type="button" id="point-card-full" class="point-card-full point-close" aria-pressed={point.full ? 'true' : 'false'}
+        aria-label="Full screen" title="Full screen" onClick={commands.togglePointFull}>
+        <Glyph id={point.full ? 'full-screen-exit' : 'full-screen'} width={14} height={14} />
+      </button>
       <button type="button" id="point-card-close" class="point-card-close point-close" aria-label="Close point forecast" onClick={commands.closePoint}>
         <Glyph id="close" width={12} height={12} />
       </button>

@@ -59,6 +59,8 @@ const GLYPHS = {
   copy: glyph('0 0 24 24', stroke('2.2'), { tag: 'rect', attrs: { x: '8.5', y: '8.5', width: '12', height: '12', rx: '2.5' } }, path('M15.5 8.5V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5')),
   windgram: glyph('0 0 24 24', stroke('2.2', false), path('M4 20V4M4 20h16M8 16l3-5 3 3 5-8')),
   models: glyph('0 0 24 24', stroke('2.2', false), path('M5 6h14M5 12h10M5 18h6')),
+  'full-screen': glyph('0 0 24 24', stroke('2.2'), path('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')),
+  'full-screen-exit': glyph('0 0 24 24', stroke('2.2'), path('M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5')),
   // The Windgram's day views: one day column, three day columns.
   day: glyph('0 0 12 14', { fill: 'currentColor' }, { tag: 'rect', attrs: { x: '3.5', y: '1', width: '5', height: '12', rx: '1.4' } }),
   days: glyph('0 0 18 14', { fill: 'currentColor' }, ...['0.5', '6.5', '12.5'].map(x => ({ tag: 'rect', attrs: { x, y: '1', width: '5', height: '12', rx: '1.2' } }) as const)),
@@ -83,6 +85,8 @@ const GLYPHS = {
   qr: glyph('0 0 24 24', stroke('2'), path('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2')),
   close: glyph('0 0 12 12', { stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }, path('M2 2l8 8M10 2l-8 8')),
   // Right rail and row.
+  // The map compass's needle: the north half takes the hazard red from `.compass-north`.
+  compass: glyph('0 0 24 24', { fill: 'currentColor' }, path('M12 2.5 16 12H8z', { class: 'compass-north' }), path('M8 12h8l-4 9.5z')),
   locate: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7' }, circle('12', '12', '6.8'), circle('12', '12', '2.2'), path('M12 2v3.5m0 13V22M2 12h3.5m13 0H22')),
   search: glyph('0 0 24 24', stroke('1.9', false), circle('11', '11', '6.5'), path('m20 20-4.2-4.2')),
   peek: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8' }, path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')),

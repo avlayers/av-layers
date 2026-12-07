@@ -66,6 +66,9 @@ entry CSS to 11,118 B (cap 11,200), the first-forecast group to 745,006 B (cap 7
 (cap 14,400), the lazy group to 162,236 B (cap 162,300) and the lazy CSS to 10,995 B (cap 11,050). The first review
 round's fixes (credits timing, launch elevation, task-export progress) bring the entry CSS to 11,137 B, the
 first-forecast group to 745,272 B (cap 745,400), its CSS to 14,388 B and the lazy group to 162,561 B (cap 162,650).
+Merged with main's full-screen Windgram, layout-shift fixes and north compass, the entry is 83,317 B, the entry CSS
+11,420 B (cap 11,500), the first-forecast group 745,938 B (cap 746,050), its CSS 14,693 B (cap 14,800), the lazy
+group 162,820 B (cap 162,950) and the lazy CSS 11,097 B (cap 11,200).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for

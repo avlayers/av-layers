@@ -114,7 +114,7 @@ with `:has([open])`. Chrome keeps clear of the right column with
 - DOM side effects of a choice (closing its popover) belong to the dismiss
   stack.
 - Imperative islands (`timeline-view.ts`, `wind-controls.ts`,
-  `map-reticle.ts`, `map-readout.ts`, `route-editor.ts`) stay imperative where
+  `map-reticle.ts`, `map-readout.ts`, `route-editor.ts`, `north-compass.ts`) stay imperative where
   per-frame cost matters. Only they set `innerHTML`.
 
 ## Do and don't

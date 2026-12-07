@@ -1,10 +1,12 @@
 @layer features {
-/* The route strip: above the dock on a desktop, above the Field row on a phone; nothing under it moves. */
+/*
+ * The route strip: above the dock on a desktop, from the dock's left edge to 820 px or the right column, clear of the
+ * credits' corner; above the Field row on a phone. Nothing under it moves.
+ */
 .route-strip {
   position: absolute; z-index: var(--av-z-chrome);
-  left: 50%; transform: translateX(-50%);
+  left: max(8px, env(safe-area-inset-left), 50% - 410px); right: max(var(--rail-inset), 50% - 410px);
   bottom: calc(var(--dock-clearance, 160px) + 8px);
-  width: min(820px, calc(100% - 16px));
   padding: 0 8px;
   border: 1px solid var(--av-border); border-radius: 13px;
   background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
@@ -12,7 +14,7 @@
 }
 .route-strip:has([open]) { z-index: var(--av-z-open); }
 @media (max-width: 760px) {
-  .route-strip { bottom: calc(var(--row-clearance, 254px) + 6px); width: calc(100% - 16px); border-radius: 11px; }
+  .route-strip { bottom: calc(var(--row-clearance, 254px) + 6px); right: 8px; border-radius: 11px; }
 }
 .route-head { display: flex; align-items: center; gap: 4px; height: 44px; }
 .route-summary {
@@ -26,7 +28,7 @@
 .route-verdict[data-tone="muted"] { color: var(--av-text-muted); }
 .route-verdict[data-tone="good"] { background: var(--swatch-bg); color: var(--av-ink); }
 .route-distance { flex: none; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
-.route-times { flex: 0 100 auto; min-width: 0; overflow: hidden; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+.route-times { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
 /* A verdict and times for the start, speed or build before the last change fade, as the hour row does, until the read lands. */
 .route-verdict[data-stale], .route-times[data-stale] { opacity: 0.55; transition: opacity 0.2s 0.15s; }
 .route-tools { display: flex; align-items: center; gap: 2px; flex: none; }
@@ -106,32 +108,35 @@
 @media (max-width: 760px) {
   .route-speed-head > button { width: 44px; height: 40px; }
   .route-chips > button { height: 36px; }
-  /* Route focus: the planner takes the screen; the dock, Field row and top bar come back when it closes. */
-  .app[data-route] { --row-clearance: env(safe-area-inset-bottom, 0px); }
-  [data-route] .route-strip { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+  /* The hidden dock keeps its last clearance for when it comes back; the strip's menu ignores it. */
+  [data-route] .route-strip { bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); --dock-clearance: 0px; }
+  /* The sheet stops under the right column and the credits below it, so both stay in view; 100 px is the least chart drawn. */
+  [data-route] .route-profile { height: clamp(100px, 100dvh - var(--rail-clearance, 0px) - 232px, 200px); }
+  [data-route] .route-strip[data-sheet="full"] .route-profile { height: max(100px, min(390px, 100dvh - 230px, 100dvh - var(--rail-clearance, 0px) - 172px)); }
 }
 /* A phone on its side: the planner is a panel down the left, the route keeps the rest of the map. */
 @media (max-height: 560px) and (orientation: landscape) {
   [data-route] .route-strip {
     left: calc(env(safe-area-inset-left, 0px) + 8px); top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto;
-    width: 380px; transform: none;
+    right: auto; width: 380px;
   }
-  .route-strip[data-sheet="full"] .route-profile { height: 200px; }
+  [data-route] .route-profile, [data-route] .route-strip[data-sheet="full"] .route-profile { height: 200px; }
   /* ⋯ opens beside the panel, over the map, where the screen has height for it. */
   /* The panel's blur makes it the containing block: the menu sits just right of it, from its top. */
   .route-pop { position: fixed; top: 0; right: auto; bottom: auto; left: calc(100% + 8px); max-height: calc(100vh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
   .route-start { display: none; }
-  .route-times { flex: none; }
 }
 @media (max-width: 760px), (max-height: 560px) and (orientation: landscape) {
-  [data-route] :is(.map-controls, .field-row, .topbar, .wind-height) { display: none; }
+  /* Route focus: the planner takes the screen; the dock, Field row and top bar come back when it closes. */
+  .app[data-route] { --row-clearance: env(safe-area-inset-bottom, 0px); }
+  [data-route] :is(.map-controls, .field-row, .topbar) { display: none; }
   .route-tool.route-wide { display: none; }
   /* Finger-sized targets beside the rail's own. */
   .route-tool { min-width: 44px; height: 44px; }
   .route-grid > .route-narrow { display: grid; }
 }
 /* A phone keeps the verdict and distance whole; the hour row and the profile carry the times. */
-@media (max-width: 520px) { .route-start { display: none; } .route-times { flex: none; } .route-tools { gap: 0; } .route-tool { min-width: 40px; } }
+@media (max-width: 520px) { .route-start { display: none; } .route-tools { gap: 0; } .route-tool { min-width: 40px; } }
 @media (max-width: 400px) {
   .route-distance { font-size: 14px; }
   .route-summary { gap: 6px; }

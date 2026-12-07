@@ -80,6 +80,8 @@ interface PointView {
   readonly site?: { readonly wind?: number; readonly windEstimated?: true; readonly ref?: number; readonly favorite: boolean } | null;
   /** The Windgram is shown instead of the card. */
   readonly expanded?: boolean;
+  /** The expanded Windgram fills the screen above the dock. */
+  readonly full?: boolean;
   /** The selected hour's values on the card; null while they load. */
   readonly card?: PointCardValues | null;
   /** The card's hour, which shows on the map's clock like the dock's. */
