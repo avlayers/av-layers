@@ -46,7 +46,8 @@ export function fieldKind(source: FieldMapSource): NumericMapKind {
         values: mosaic.values, flags: mosaic.flags, width: mosaic.width, height: mosaic.height,
         offset: mosaic.offset, scale: mosaic.scale, rampLow: low * units, rampSpan: (high - low) * units,
         zeroNoLift: spec.zeroOnNoLiftInterpolation || !!record.veil,
-        hideNonPositive: spec.hideNonPositiveValues || (canHideSink(layer) && (ascentOnly || mosaic.stride > 1)), noLift: record.veil?.[theme] ?? CLEAR, hazardShare: !!record.hazardShare
+        hideNonPositive: spec.hideNonPositiveValues || (canHideSink(layer) && (ascentOnly || mosaic.stride > 1)), noLift: record.veil?.[theme] ?? CLEAR, hazardShare: !!record.hazardShare,
+        nearestHazard: !!record.hazardShare && mosaic.stride === 1
       };
     },
     ramp(layer, theme) {

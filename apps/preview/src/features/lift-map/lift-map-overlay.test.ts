@@ -717,3 +717,18 @@ it('reads the value under a point from the mosaic on screen, without loading', a
   f.overlay.update({ liftVisible: false, peeking: false, opacity: 1, theme: 'classic' } as never);
   expect(at(0, 0)).toBeNull();
 });
+
+it('reads a native star hazard from the nearest cell and flags a hazard beside a rated one', async () => {
+  build = fixtureBuild({ layers: [...build.manifest.layers, 'star-rating'] }); build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+  const f = fixture();
+  f.overlay.select(build, 'star-rating', frames[0]!);
+  // Stars ×20: 3.70, 3.15 / hazard, 3.90 in the first two rows.
+  const stars = { ...field(frames[0]!), layer: 'star-rating', scale: 20, offset: 0, values: new Uint16Array(16).fill(74), flags: new Uint8Array(16) };
+  stars.values[1] = 63; stars.values[4] = 0; stars.flags[4] = 1; stars.values[5] = 78;
+  f.pending[0]!.resolve(stars); await f.settle(); await f.draw();
+  const geometry = prepareGridGeometry(build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid);
+  const at = (x: number, y: number) => { const point = geometry.gridToGeographic(x, y)!; return f.overlay.readAt(point.lat, point.lon); };
+  expect(at(0.49, 0.51)).toMatchObject({ status: 'no-lift', hazardCell: { key: '0,1' } });
+  expect(at(0.51, 0.49)).toMatchObject({ status: 'valid', hazardNearby: true });
+  expect(at(1, 0)).not.toHaveProperty('hazardNearby');
+});
