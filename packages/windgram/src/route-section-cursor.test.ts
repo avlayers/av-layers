@@ -56,7 +56,7 @@ describe('route section cursor', () => {
     show(20_000, 2200);
     expect(tile('[data-tile-temp]')).toBe('');
     expect(tile('[data-tile-dewpoint]')).toBe('');
-    expect(tile('[data-tile-sky-code]')).toBe('—');
+    expect(tile('[data-tile-sky-code]')).toBe('');
     // The boundary-layer wind reads up to the top of lift, and not above it.
     show(0, 1500);
     expect(tile('[data-tile-wind-speed]')).not.toBe('—');

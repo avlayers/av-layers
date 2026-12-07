@@ -293,19 +293,24 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   }
 
   // The crux: where the usable ceiling comes closest to the ground, marked with its clearance.
-  let crux: { column: RouteSectionColumn; groundM: number; gapM: number } | null = null, ceilings = 0;
+  let crux: { i: number; groundM: number; gapM: number } | null = null, ceilings = 0;
   // The final glide lands: the goal's column is no crux.
-  for (const column of columns.slice(0, -1)) {
-    const ceiling = usableCeilingM(column), clear = column.clearM === undefined ? column.groundM : column.clearM;
+  for (let i = 0; i < columns.length - 1; i++) {
+    const column = columns[i]!, ceiling = usableCeilingM(column), clear = column.clearM === undefined ? column.groundM : column.clearM;
     if (ceiling === null || column.pending || clear === null || !Number.isFinite(clear)) continue;
     ceilings += 1;
-    if (!crux || ceiling - clear < crux.gapM) crux = { column, groundM: clear, gapM: ceiling - clear };
+    if (!crux || ceiling - clear < crux.gapM) crux = { i, groundM: clear, gapM: ceiling - clear };
   }
   if (crux && ceilings > 2 && crux.gapM > 0) {
-    const at = Math.min(right - 4, Math.max(left + 4, x(crux.column.atM))), y0 = y(crux.groundM), y1 = y(crux.groundM + crux.gapM);
+    const { i, groundM, gapM } = crux;
+    // The arrow stands on the high ground it clears: the highest drawn ground over the column's stretch.
+    const startM = i === 0 ? 0 : (columns[i - 1]!.atM + columns[i]!.atM) / 2, endM = (columns[i]!.atM + columns[i + 1]!.atM) / 2;
+    let peak = columns[i]!.atM, high = -Infinity;
+    for (const point of ground) if (point.atM >= startM && point.atM <= endM && point.m > high) { high = point.m; peak = point.atM; }
+    const at = Math.min(right - 4, Math.max(left + 4, x(peak))), y0 = y(groundM), y1 = y(groundM + gapM);
     if (y0 - y1 >= 12) {
       parts.push(`<g class="route-section-crux"><path d="M${fmt(at)} ${fmt(y0 - 1)}V${fmt(y1 + 1)}M${fmt(at - 3)} ${fmt(y1 + 4)}L${fmt(at)} ${fmt(y1 + 1)}L${fmt(at + 3)} ${fmt(y1 + 4)}M${fmt(at - 3)} ${fmt(y0 - 4)}L${fmt(at)} ${fmt(y0 - 1)}L${fmt(at + 3)} ${fmt(y0 - 4)}"/>`
-        + cruxLabel(at > right - 60 ? at - 6 : at + 6, (y0 + y1) / 2, formatQuantity(crux.gapM, 'elevation', undefined, system), at > right - 60) + '</g>');
+        + cruxLabel(at > right - 60 ? at - 6 : at + 6, (y0 + y1) / 2, formatQuantity(gapM, 'elevation', undefined, system), at > right - 60) + '</g>');
     }
   }
   parts.push('</g>');

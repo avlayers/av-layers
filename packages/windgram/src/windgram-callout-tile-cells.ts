@@ -330,7 +330,8 @@ export function paintSkyCell(
     setAttr(oktas[i], 'class', oktaCls);
   }
 
-  let skyCode = '—';
+  // Unknown cover leaves the cell empty, as the temperature cell does.
+  let skyCode = '';
   let skyCodeClass = 'wg-tile-sky-code';
   if (suppliedDisagreesWithLayer) {
     skyCode = `SKY ${cloudPct}%`;

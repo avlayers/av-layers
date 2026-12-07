@@ -66,4 +66,15 @@ describe('routeSectionSvg', () => {
     expect(crux(routeSectionSvg(input(columns.map(item => item.atM === 20_000 ? { ...item, clearM: 1200 } : item), { height: 220 })))).toBe('500 m');
     expect(crux(routeSectionSvg(input(columns.map(item => item.atM === 20_000 ? { ...item, clearM: NaN } : item), { height: 220 })))).toBe('1,600 m');
   });
+
+  it('stands the crux arrow on the ridge it clears, not in the air over the sample', () => {
+    const columns = [column(0), column(10_000), column(20_000, { liftMslM: 1700, clearM: 1200 }), column(30_000), column(40_000)];
+    const ground = [...columns.map(item => ({ atM: item.atM, m: item.groundM })), { atM: 23_000, m: 1200 }].sort((a, b) => a.atM - b.atM);
+    const svg = routeSectionSvg(input(columns, { height: 220, ground }));
+    const vertices = [...svg.match(/d="([^"]*)" class="route-section-ground"/)![1]!.matchAll(/L([\d.]+) ([\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])] as const);
+    const ridge = vertices.reduce((a, b) => b[1] < a[1] ? b : a);
+    const arrow = svg.match(/class="route-section-crux"><path d="M([\d.]+) ([\d.]+)V/)!;
+    expect(Number(arrow[1])).toBeCloseTo(ridge[0], 1);
+    expect(Number(arrow[2])).toBeCloseTo(ridge[1] - 1, 1);
+  });
 });
