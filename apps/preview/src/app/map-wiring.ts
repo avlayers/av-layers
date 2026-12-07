@@ -16,7 +16,8 @@ const SETTLE_MS = 150;
  * handler: it opens the point at `snap`'s launch, moves an open card there, or takes the Windgram back to the card.
  */
 export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: maplibregl.Map, point: PointWiring,
-  showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null): void {
+  showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null,
+  reticlePick: (point: { x: number; y: number }) => GeoPoint | null): void {
   const { writer } = ctx.store, { live, state, history } = ctx;
 
   function syncMapClock(settled: boolean): void {
@@ -46,7 +47,8 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS || routeOpen.peek() || packsOpen.peek()) return;
     state.pendingSite = null; state.arriving = false;
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
-    const clicked = normalizePoint(event.lngLat.lat, event.lngLat.lng);
+    // A tap on the touch reticle's chip opens the point the chip reads, not the spot under the finger.
+    const aimed = reticlePick(event.point), clicked = aimed ? normalizePoint(aimed.lat, aimed.lon) : normalizePoint(event.lngLat.lat, event.lngLat.lng);
     // Shift-click belongs to box zoom, so Alt keeps the clicked point.
     void point.open((event.originalEvent?.altKey ? null : snap(clicked, map.getZoom())) ?? clicked);
   });

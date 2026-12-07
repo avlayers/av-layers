@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, normalizePoint, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
+import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
 import { createLocationController } from '../features/location/location-controller';
@@ -328,7 +328,7 @@ export function createPreviewApp(options: {
     });
 
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
-    installMapWiring(ctx, ops, map, point, page.showMapFailure, snap);
+    installMapWiring(ctx, ops, map, point, page.showMapFailure, snap, at => reticle?.pick(at) ?? null);
     if (options.routePlanner) {
       const route = live.route = createRouteWiring(ctx, ops, {
         root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
@@ -349,11 +349,6 @@ export function createPreviewApp(options: {
       height: () => ctx.intent().windHeight,
       units: () => ctx.intent().units,
       enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking && ctx.forecast().pendingModel === null && !ctx.forecast().expired && ctx.build() !== null,
-      open(lat, lon) {
-        state.pendingSite = null; state.arriving = false;
-        const at = normalizePoint(lat, lon);
-        void point.open(snap(at, map.getZoom()) ?? at);
-      },
       bounds() {
         // Between the top bar and the dock; on a phone also above the Field row and an open card.
         const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
