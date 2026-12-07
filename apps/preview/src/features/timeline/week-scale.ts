@@ -26,8 +26,14 @@ const OTHER_MIN_PX = 28;
 
 /** UTC instant of local clock `minute` on `day` in `timeZone`. */
 export function localMs(day: string, minute: number, timeZone: string): number {
-  const utc = Date.parse(`${day}T00:00:00Z`) + minute * 60_000;
-  return utc - timeZoneOffsetMinutesAt(utc - timeZoneOffsetMinutesAt(utc, timeZone) * 60_000, timeZone) * 60_000;
+  const wall = Date.parse(`${day}T00:00:00Z`) + minute * 60_000;
+  const shift = (ms: number) => timeZoneOffsetMinutesAt(ms, timeZone) * 60_000;
+  const first = wall - shift(wall), second = wall - shift(first);
+  const candidates = [Math.min(first, second), Math.max(first, second)];
+  // An exact wall-clock match, else (a skipped hour, e.g. a DST change at midnight) the first instant still on `day`.
+  return candidates.find(ms => ms + shift(ms) === wall)
+    ?? candidates.find(ms => new Date(ms + shift(ms)).toISOString().slice(0, 10) === day)
+    ?? first;
 }
 
 export const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
@@ -73,10 +79,10 @@ function layout(parts: readonly Part[], width: number, dayCount: number, selecte
   const others = Math.max(0, dayCount - 1);
   const selectedPx = others ? Math.max(open / dayCount, Math.min(Math.max(SELECTED_MIN_PX, SELECTED_SHARE * width), open - others * OTHER_MIN_PX)) : open;
   const otherPx = others ? (open - selectedPx) / others : 0;
-  const selectedMinutes = parts.filter(part => !part.folded && part.day === selected).reduce((sum, part) => sum + part.endMs - part.startMs, 0);
+  const selectedSpanMs = parts.filter(part => !part.folded && part.day === selected).reduce((sum, part) => sum + part.endMs - part.startMs, 0);
   let x = 0;
   const segments = parts.map(part => {
-    const span = part.folded ? MOON_PX : part.day === selected ? selectedPx * (part.endMs - part.startMs) / (selectedMinutes || 1) : otherPx;
+    const span = part.folded ? MOON_PX : part.day === selected ? selectedPx * (part.endMs - part.startMs) / (selectedSpanMs || 1) : otherPx;
     const segment: WeekSegment = { ...part, x0: x, x1: x + span };
     x += span;
     return segment;
@@ -121,15 +127,25 @@ export function nearestFrame(framesMs: readonly number[], ms: number): number {
   return low > 0 && ms - framesMs[low - 1]! < framesMs[low]! - ms ? low - 1 : low;
 }
 
+function firstAtOrAfter(framesMs: readonly number[], ms: number): number {
+  let low = 0, high = framesMs.length;
+  while (low < high) { const mid = (low + high) >> 1; if (framesMs[mid]! < ms) low = mid + 1; else high = mid; }
+  return low;
+}
+
 /**
- * The frame a tap at `x` picks: inside daylight, the nearest frame; on a moon or a day without frames, the nearest
+ * The frame a tap at `x` picks: in an open span, its nearest frame; on a moon or a span without frames, the nearest
  * daylight frame on that side (left half looks back, right half forward), else the nearest frame at all.
  */
 export function tapFrame(scale: WeekScale, days: readonly DayGroup[], framesMs: readonly number[], x: number): number {
   const segment = segmentAtX(scale, x);
   if (!segment) return -1;
   const empty = segment.kind === 'day' && !days[segment.day]?.indices.length;
-  if (!segment.folded && !empty) return nearestFrame(framesMs, xToMs(scale, x));
+  if (!segment.folded && !empty) {
+    // The nearest frame inside this open span, so a tap in daylight never lands in a folded night.
+    const lo = firstAtOrAfter(framesMs, segment.startMs), hi = firstAtOrAfter(framesMs, segment.endMs) - 1;
+    if (lo <= hi) return Math.min(hi, Math.max(lo, nearestFrame(framesMs, xToMs(scale, x))));
+  }
   const back = x < (segment.x0 + segment.x1) / 2;
   const daylight = (ms: number) => segmentAtMs(scale, ms)?.kind === 'day';
   if (back) { for (let i = framesMs.length - 1; i >= 0; i--) if (framesMs[i]! < segment.startMs && daylight(framesMs[i]!)) return i; }

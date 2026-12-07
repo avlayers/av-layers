@@ -224,7 +224,6 @@ export function createPreviewApp(options: {
         if (ctx.intent().model === AUTO_MODEL_ID) ctx.forecastSession.cancelAuto();
         ops.prepareFrameIndex(index);
       },
-      onPrepare: index => ops.prepareFrameIndex(index),
       // Day previews: the active lift raster's overview of this view, on the pinned build. Hidden lift shows plain dates.
       preview: {
         draw(index, target, width, height) {

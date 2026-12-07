@@ -11,7 +11,6 @@ import { LOUPE_HIDDEN_MEDIA } from '../../platform/layout';
 export interface CompactTimelineOptions {
   onSelect(index: number, history: 'push' | 'replace' | 'none'): void;
   onIntent?(index: number): void;
-  onPrepare?(index: number): void;
   timeZone?: string;
   latitude?: number;
   longitude?: number;
@@ -96,7 +95,9 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     if (gesture.peek < 0) return;
     // Shown before it is painted, so the canvas is sized to its real box.
     view.setDayLoupe(gesture.peek, gesture.originX);
-    if (previews.paint(view.loupeCanvas, gesture.peek) === 'unavailable') view.setDayLoupe(null);
+    const state = previews.paint(view.loupeCanvas, gesture.peek);
+    if (state === 'unavailable') view.setDayLoupe(null);
+    else view.loupeCanvas.toggleAttribute('aria-busy', state === 'pending');
   }
 
   function closePeek(): void {
@@ -181,10 +182,10 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
 
   /** Abandons a press: nothing it previewed is kept. */
   function abandon(): void {
-    const changed = gesture.changed;
+    const changed = gesture.changed, start = gesture.startIndex >= 0 ? gesture.startIndex : win.sceneIndex;
     invalidateGesture();
-    win.selectedIndex = win.sceneIndex;
-    if (changed) deliverScene(win.sceneIndex, 'replace');
+    win.selectedIndex = start;
+    if (changed || win.sceneIndex !== start) deliverScene(start, 'replace');
     render();
   }
 
@@ -259,7 +260,7 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
       ghostRequest = null;
       const rect = track.getBoundingClientRect();
       if (destroyed || gesture.pointer !== null || rect.width <= 0) return;
-      const index = nearestFrame(win.framesMs, xToMs(currentScale(rect.width), x - rect.left));
+      const index = tapFrame(currentScale(rect.width), win.days, win.framesMs, Math.min(rect.width, Math.max(0, x - rect.left)));
       view.setGhost(index >= 0 ? x - rect.left : null, index >= 0 ? view.frameLabel(index) : '');
     }) ?? null;
   });
@@ -267,7 +268,8 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
 
   /** Keys: ←/→ and PageUp/PageDown match the app's shortcuts; ↑/↓ step a frame and Home/End jump within the day. */
   track.addEventListener('keydown', event => {
-    const key = (event as KeyboardEvent).key;
+    const { key, altKey, ctrlKey, metaKey } = event as KeyboardEvent;
+    if (altKey || ctrlKey || metaKey) return;
     if (key === 'Escape' && gesture.pointer !== null) { event.preventDefault(); abandon(); return; }
     const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[key];
     const day = win.selectedGroup()?.indices ?? [];

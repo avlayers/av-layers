@@ -73,3 +73,19 @@ it('sends a tap on a moon or an empty day to daylight on that side', () => {
   const moon = scale.segments.find(segment => segment.folded && segment.day === 0 && segment.startMs > ms[0]!)!;
   expect(new Date(ms[tapFrame(scale, groups, ms, moon.x0 + 1)]!).toISOString()).toBe('2026-06-01T17:00:00.000Z');
 });
+
+it('starts a day whose midnight is skipped by DST at its first instant', () => {
+  // Santiago skips 00:00-01:00 on 2026-09-06: the day starts at 01:00 -03, not at 23:00 the evening before.
+  expect(new Date(localMs('2026-09-06', 0, 'America/Santiago')).toISOString()).toBe('2026-09-06T04:00:00.000Z');
+  expect(new Date(localMs('2026-09-06', 60, 'America/Santiago')).toISOString()).toBe('2026-09-06T04:00:00.000Z');
+  expect(new Date(localMs('2026-09-06', 720, 'America/Santiago')).toISOString()).toBe('2026-09-06T15:00:00.000Z');
+});
+
+it('keeps a tap in daylight on a daylight frame when the nearest frame is after sunset', () => {
+  // 3-hourly frames; daylight 06:00-17:30: a tap at 17:00 must not take the 18:00 frame in the folded night.
+  const days = ['2026-06-01', '2026-06-02'], ms = days.flatMap(day => [0, 3, 6, 9, 12, 15, 18, 21].map(hour => localMs(day, hour * 60, 'UTC')));
+  const groups = groupsOf(ms), lit = (day: string): DayLight => ({ sunrise: localMs(day, 360, 'UTC'), sunset: localMs(day, 1050, 'UTC') });
+  const scale = buildWeekScale(400, groups, 'UTC', lit, ms, ms[4]!);
+  const index = tapFrame(scale, groups, ms, msToX(scale, localMs('2026-06-01', 1020, 'UTC')));
+  expect(new Date(ms[index]!).toISOString()).toBe('2026-06-01T15:00:00.000Z');
+});

@@ -153,6 +153,7 @@ const dragRows: { name: string; steps: Step[]; timers?: boolean; intent?: boolea
     name: `invalidates pending drag and release after external ${change} change`, steps: ['down 0; move 180', step, { queued: 0 }, 'up 120; flush', { calls: [] }] })),
   { name: 'does not select for an unchanged click or invalidated external update', steps: ['down 0; up 0; down 0; move 60; select h12; up 60; flush', { calls: [] }] },
   { name: 'lets an immediate keyboard selection supersede a queued drag', steps: ['down 0; move 180; key End', { calls: [[3, 'replace']], queued: 0 }, 'up 60; flush', { calls: [[3, 'replace']] }] },
+  { name: 'returns to the starting frame on Escape, even after a press delivered its frame', steps: ['down 120; flush; key Escape', { calls: [[2, 'none'], [0, 'replace']] }, 'up 120; flush', { calls: [[2, 'none'], [0, 'replace']] }] },
   { name: 'cancels queued drag work on destruction', steps: ['down 0; move 180; destroy', { queued: 0 }, 'flush', { calls: [] }] },
   { name: 'ignores a second pointer and commits the first pointer position', steps: ['down 0; move 60; down 180 2; move 180 2; up 180 2', { now: '1' }, 'up 60', { calls: [[1, 'push']] }, 'flush'] },
   { name: 'lets a key supersede pending drag work', steps: ['down 0; move 60; key Home', { calls: [[0, 'replace']] }, 'up 60; flush', { calls: [[0, 'replace']] }] },

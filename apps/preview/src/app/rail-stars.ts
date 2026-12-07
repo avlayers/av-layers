@@ -41,7 +41,8 @@ export function createRailStars(options: RailStarsOptions): { refresh(): void; m
   }
 
   function show(stars: ReadonlyMap<string, PointHourStars> | null, stale: boolean): void {
-    const palette = options.palette(), next = [stars, stale, palette.colors, palette.hatch];
+    // The palette is rebuilt on each call: compare its colours, not the array.
+    const palette = options.palette(), next = [stars, stale, palette.colors.join(), palette.hatch];
     if (next.every((value, i) => value === applied[i])) return;
     applied = next;
     options.apply(stars ? { stars, palette, stale } : null);
@@ -52,7 +53,11 @@ export function createRailStars(options: RailStarsOptions): { refresh(): void; m
     const hours = options.pointHours();
     if (hours?.length) { show(pointStars(hours), false); return; }
     const want = target(), cached = want ? cache.get(want.key) : undefined;
+    // No star layer in this build: nothing to fade.
+    if (!want && hours === null) { shown = null; show(null, false); return; }
     if (want && cached) shown = { key: want.key, stars: cached };
+    // A point card that closed over a new place: fetch it now rather than at the next pan.
+    else if (want && hours === null && timer === null && request === null) schedule();
     // A point still loading, or a new centre, keeps the last colours faded.
     show(shown?.stars ?? null, !cached || hours !== null);
   }
@@ -82,20 +87,24 @@ export function createRailStars(options: RailStarsOptions): { refresh(): void; m
     refresh();
   }
 
+  function schedule(): void {
+    if (options.signal.aborted) return;
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => void load(), SETTLE_MS);
+  }
+
   options.signal.addEventListener('abort', () => { request?.abort(); if (timer !== null) clearTimeout(timer); }, { once: true });
   return {
     refresh,
     /** The centre is moving: fade as soon as it leaves the shown cell, and drop a request for the old one. */
     moved() {
+      if (!shown || applied[1] === true || options.pointHours() !== null) return;
       const want = target();
-      if (!shown || !want || want.key === shown.key || options.pointHours() !== null) return;
+      if (!want || want.key === shown.key) return;
       request?.abort();
       if (timer !== null) { clearTimeout(timer); timer = null; }
       show(shown.stars, true);
     },
-    settled() {
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => void load(), SETTLE_MS);
-    }
+    settled: schedule
   };
 }
