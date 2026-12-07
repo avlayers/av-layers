@@ -6,7 +6,7 @@ import type { PackPanelModule, PackSessionDeps } from '../../app/pack-wiring';
 import { apiBaseUrl } from '../../app/services';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
-import { packAge, packMap, packWhole, type Pack } from './pack-store';
+import { packAge, packMap, packWhole, servedBuilds, type Pack } from './pack-store';
 import { coverage, covers } from './pack-cover';
 import { ensureWorker, removeWorker, switchedOff } from './worker-control';
 import { createPacks, followsSaved, type Packs, type SavedPlaces } from './packs';
@@ -43,7 +43,7 @@ const outline = (packs: readonly Pack[]): GeoJSON.FeatureCollection => ({ type: 
   return { type: 'Feature', properties: { id }, geometry: { type: 'LineString', coordinates: [[west, south], [right, south], [right, north], [west, north], [west, south]] } };
 }) });
 
-/** What the whole packs cover, as boxes that do not overlap: areas downloaded over each other shade once. */
+/** What the whole packs cover, as boxes that do not overlap: areas downloaded over each other shade once. A refresh leaves the shade: it holds a stored run throughout. */
 const shade = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: coverage(packs.filter(pack => packWhole(pack, now)).map(pack => pack.bounds)).map(([west, south, east, north]) => (
   { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]] } }
 )) });
@@ -68,8 +68,15 @@ const facts = ({ bounds: [west, south, east, north] }: Pack): string => {
 
 /** Where a pack stands: downloading, waiting its turn, whole, or stopped short of whole with nothing running. */
 type PackStatus = 'active' | 'waiting' | 'whole' | 'stopped';
+/** Whether `pack` is whole in the run the device serves. */
+const ready = (pack: Pack, packs: readonly Pack[], now = Date.now()): boolean => packWhole(pack, now, servedBuilds(packs, now));
+/**
+ * Whether a worker is active for this scope, which serves what is stored on the next load. Without one (a registration that
+ * failed, or one still installing) nothing draws offline, so no area shows its check.
+ */
+const shell = signal(false);
 const statusOf = (pack: Pack, state: Packs['state']['value']): PackStatus =>
-  state.active?.id === pack.id ? 'active' : packWhole(pack, Date.now()) ? 'whole' : state.busy ? 'waiting' : 'stopped';
+  state.active?.id === pack.id ? 'active' : shell.value && ready(pack, state.packs) ? 'whole' : state.busy ? 'waiting' : 'stopped';
 /** The list's order: what is downloading, what waits, what stopped, then the newest area first. */
 const ORDER: readonly PackStatus[] = ['active', 'waiting', 'stopped', 'whole'];
 const listed = (packs: readonly Pack[], state: Packs['state']['value']): Pack[] =>
@@ -136,12 +143,12 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
   // The pack this frame was downloaded as: the button shows its state in place of its label.
   // Or an area that covers it and is downloading, or stopped before it held a run: a second press, after a reload too, makes no second area.
   const mine = (kept.value && bounds.value && kept.value.frame === bounds.value.join() ? held.find(pack => pack.id === kept.value!.id) : undefined)
-    ?? (bounds.value ? held.find(pack => !packWhole(pack, Date.now()) && (busy || !pack.builds.some(build => build.held)) && covers([pack.bounds], bounds.value!)) : undefined);
+    ?? (bounds.value ? held.find(pack => !ready(pack, held) && (busy || !pack.builds.some(build => build.held)) && covers([pack.bounds], bounds.value!)) : undefined);
   // Between the press and the pack's first listing the button already waits, so a second press cannot make a second pack.
   // A frame the held areas already cover has nothing to download.
   const status = mine ? statusOf(mine, state) : kept.value && bounds.value && kept.value.frame === bounds.value.join() ? 'waiting'
-    : bounds.value && covers(held.filter(pack => packWhole(pack, Date.now())).map(pack => pack.bounds), bounds.value) ? 'whole' : null, overall = packs.progress();
-  const stopped = !busy && (failed !== null || held.some(pack => !packWhole(pack, Date.now())));
+    : shell.value && bounds.value && covers(held.filter(pack => ready(pack, held)).map(pack => pack.bounds), bounds.value) ? 'whole' : null, overall = packs.progress();
+  const stopped = !busy && (failed !== null || (held.length > 0 && !shell.value) || held.some(pack => !ready(pack, held)));
   // Ordered when the list opens or an area comes or goes: a row never moves under the finger as its download ends.
   const ids = held.map(pack => pack.id).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- re-ordered only on open or a change of areas, never on progress
@@ -198,6 +205,8 @@ function Panel({ packs, bounds, bytes, stale, kept, listOpen, picked, onDownload
 
 export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const { map } = deps, host = deps.root.querySelector<HTMLElement>('#packs-host')!;
+  // Resolves once a worker is active for this scope: at once on a device that has one, after the install on a first download.
+  if ('serviceWorker' in navigator) void navigator.serviceWorker.ready.then(() => { shell.value = true; });
   const packs = createPacks({
     api: apiBaseUrl.replace(/\/+$/, ''), origin: window.location.origin, fetch: (input, init) => fetch(input, { priority: 'low', ...init } as RequestInit), caches, locks: navigator.locks, storage: navigator.storage,
     worker: wanted => wanted ? ensureWorker() : removeWorker(), off: switchedOff,
@@ -207,10 +216,10 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const deleted = new Set<string>(), pending = signal<Pack | null>(null);
   let open = false, asked = false, estimating: AbortController | null = null, timer: ReturnType<typeof setTimeout> | undefined;
   const stopProgress = effect(() => {
-    const { packs: held, busy, failed } = packs.state.value, fraction = packs.progress();
+    const { packs: held, busy, failed } = packs.state.value, fraction = packs.progress(), served = shell.value;
     // Whole percents: the rail redraws a hundred times a download.
     const now = Date.now();
-    deps.progress(fraction === null ? (busy ? 0 : null) : Math.floor(fraction * 100) / 100, !busy && (failed !== null || held.some(pack => !packWhole(pack, now))), held.length > 0 && held.every(pack => packWhole(pack, now)));
+    deps.progress(fraction === null ? (busy ? 0 : null) : Math.floor(fraction * 100) / 100, !busy && (failed !== null || (held.length > 0 && !served) || held.some(pack => !ready(pack, held, now))), served && held.length > 0 && held.every(pack => ready(pack, held, now)));
   });
   // A pilot who pressed Download and filled the device is told once; the storage line shows it after.
   let full = false;
@@ -223,7 +232,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   /** Picks up a download that stopped short: the connection came back, or the app did. A full device waits for the pilot. */
   const resume = () => {
     const { packs: held, busy, failed } = packs.state.value;
-    if (!busy && failed !== 'full' && !constrainedNetwork() && (failed !== null || held.some(pack => !packWhole(pack, Date.now())))) void packs.sync(saved());
+    if (!busy && failed !== 'full' && !constrainedNetwork() && (failed !== null || held.some(pack => !ready(pack, held)))) void packs.sync(saved());
   };
   window.addEventListener('online', resume);
 

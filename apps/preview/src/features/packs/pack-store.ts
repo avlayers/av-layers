@@ -15,6 +15,7 @@ export interface PackBuild {
 
 /** The device keeps and draws a run through the hour after its last stored one, past the API's expiry. */
 export const keptUntil = (build: Pick<PackBuild, 'throughMs'>): number => build.throughMs + 3_600_000;
+const live = (build: PackBuild, now: number): boolean => build.held && keptUntil(build) > now;
 
 /**
  * A downloaded area. `builds` holds a model's held runs in the order they arrived, plus the run a refresh is
@@ -97,9 +98,12 @@ export function packAge(pack: Pick<Pack, 'syncedAt' | 'createdAt' | 'builds'>, n
 }
 /**
  * Whether the pack holds everything its area needs and a run to draw. A pack stored before `whole` existed counts by its runs.
+ * With `served` (`servedBuilds`), the run it draws must also be the one the device serves of each of its models: an area
+ * framed while the others hold an older run waits until they catch up.
  */
-export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number): boolean =>
-  (pack.whole ?? !pack.moved) && pack.builds.some(build => build.held && keptUntil(build) > now);
+export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number, served?: ReadonlyMap<string, string>): boolean =>
+  (pack.whole ?? !pack.moved) && pack.builds.some(build => live(build, now))
+  && (!served || pack.builds.every(build => !live(build, now) || pack.builds.some(other => other.buildId === served.get(build.model) && live(other, now))));
 /** Empties every store: what the kill switch does, in the app and in the worker. */
 export const clearPackStore = (db: PackStore): Promise<unknown> => Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);
 /** Whether the pack holds its map. A pack from before `map` was recorded holds it where it counts as whole. */
@@ -191,14 +195,12 @@ export async function readPoint(db: PackStore, buildId: string, route: PointRout
   return JSON.stringify({ ...JSON.parse(rest) as object, frames: picked });
 }
 
-const live = (build: PackBuild, now: number): boolean => build.held && keptUntil(build) > now;
-
 /**
  * The run of each model the device serves, by build id: the newest one every pack of the model holds, so a refresh
  * that stopped half way leaves the packs it did not reach drawing. Packs with no run in common (one framed since
  * the others last refreshed) get the run most of them hold until the next refresh evens them out.
  */
-function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number): Map<string, string> {
+export function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number): Map<string, string> {
   /** Per model and build: its cycle, the packs that hold it, and when it was first held. */
   const models = new Map<string, { packs: number; builds: Map<string, { cycle: string; packs: number; arrival: number }> }>();
   for (const pack of packs) {

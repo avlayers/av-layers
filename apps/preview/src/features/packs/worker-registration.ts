@@ -10,6 +10,7 @@ const PRESENTED_WAIT_MS = 15_000;
  */
 export function registerWorkerWhenPresented(): void {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator) || !hasPacks()) return;
-  // Private windows and blocked storage reject registration; the app runs without the worker.
-  void whenPresented(undefined, PRESENTED_WAIT_MS).then(() => import('./worker-control')).then(({ ensureWorker }) => ensureWorker()).catch(() => {});
+  // Private windows and blocked storage reject registration; the app runs without the worker, and no area shows its check.
+  void whenPresented(undefined, PRESENTED_WAIT_MS).then(() => import('./worker-control')).then(({ ensureWorker }) => ensureWorker())
+    .catch((error: unknown) => { console.error('Service worker registration failed', error); });
 }
