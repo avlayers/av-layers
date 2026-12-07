@@ -103,8 +103,8 @@ export function mountWindgramInspector(
       if (matrix) {
         const screen = new DOMPoint(x, view.top).matrixTransform(matrix);
         const rect = host.getBoundingClientRect();
-        const clearance = view.left + 16;
-        if (screen.x < rect.left + clearance) host.scrollLeft -= rect.left + clearance - screen.x;
+        const left = (host.querySelector('.wg-axis-pin')?.getBoundingClientRect().right ?? rect.left + view.left) + 16;
+        if (screen.x < left) host.scrollLeft -= left - screen.x;
         else if (screen.x > rect.right - 32) host.scrollLeft += screen.x - rect.right + 32;
       }
     }
