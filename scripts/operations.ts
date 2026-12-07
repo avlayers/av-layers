@@ -2,6 +2,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Environment } from '@av/contracts/models';
 import * as z from 'zod';
 import { readBuildPlan, type BuildPlan } from '../apps/batch/src/parallel.js';
@@ -10,7 +11,7 @@ import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { assertCurrentMain, downloadForecastArtifact, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { availableModels, readResponseBytes, retryProbe, verifyApiDeployment, type RetryOptions } from './smoke-api.js';
+import { availableModels, readResponseBytes, retryProbe, verifyApiDeployment, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
 
 export type WranglerConfig = Record<Environment, { name: string; bucket: string }>;
@@ -25,6 +26,7 @@ export interface PublicationEnvironment {
 
 const wranglerSchema = z.object({ env: z.record(z.string(), z.object({
   name: z.string().optional(), r2_buckets: z.array(z.object({ binding: z.string(), bucket_name: z.string() })).optional() })).optional() });
+const workerDeploymentSchema = z.object({ versions: z.array(z.object({ version_id: z.string().min(1), percentage: z.number() })) });
 const pagesProjectSchema = z.object({ success: z.literal(true), result: z.object({ name: z.string(), production_branch: z.string(), subdomain: z.string() }) });
 
 /** Deployment and publication use the same checked-in destination definitions as Wrangler. */
@@ -97,6 +99,53 @@ export async function verifyPagesRevision(options: RetryOptions & {
   }, options);
 }
 
+/** The Worker version taking all traffic, from `wrangler deployments status --json`; null when its output names none or splits traffic. */
+export function liveWorkerVersion(output: string): string | null {
+  const start = output.indexOf('{');
+  try {
+    const { versions } = workerDeploymentSchema.parse(JSON.parse(output.slice(start < 0 ? output.length : start)));
+    return versions.length === 1 && versions[0]!.percentage === 100 ? versions[0]!.version_id : null;
+  } catch { return null; }
+}
+
+interface ApiDeploySteps {
+  /** The Worker version live before the deploy; null when none is recorded. */
+  live(): Promise<string | null>;
+  /** Each available model's build expiry before the deploy; `required` fails the deploy when the catalog cannot be read. */
+  available(required: boolean): Promise<ReadonlyMap<string, string | undefined>>;
+  deploy(): Promise<void>;
+  verify(availableBefore: ReadonlyMap<string, string | undefined>): Promise<void>;
+  rollback(version: string): Promise<void>;
+  /** Wait before the second verification. */
+  againAfterMs?: number;
+}
+
+/**
+ * Deploys the API Worker and verifies it; a failure is checked once more before it counts. A Worker that fails both
+ * goes back to the version live before the deploy, and the deploy fails. With no version recorded (the first deploy,
+ * or traffic split between versions) nothing is rolled back. In production a Worker that exists must answer its
+ * catalog before the deploy, so the check holds every published model to its earlier availability.
+ */
+export async function deployApi(environment: Environment, steps: ApiDeploySteps): Promise<void> {
+  const previous = await steps.live();
+  if (previous === null) console.warn('Deployment: no single live Worker version recorded; a failed check cannot roll back');
+  const availableBefore = await steps.available(environment === 'production' && previous !== null);
+  await steps.deploy();
+  try { await steps.verify(availableBefore); }
+  catch (first) {
+    console.warn(`Deployment: ${(first as Error).message}; checking again`);
+    await delay(steps.againAfterMs ?? 30_000);
+    try { await steps.verify(availableBefore); }
+    catch (error) {
+      if (previous !== null) {
+        console.error(`Deployment: the check failed twice; rolling the Worker back to version ${previous}`);
+        await steps.rollback(previous);
+      }
+      throw error;
+    }
+  }
+}
+
 export function forecastPlanReport(plan: Pick<BuildPlan, 'model' | 'cycle' | 'groups'> | null, model: string) {
   if (!plan) return { shards: [], summary: `## ${model}\n\nThe selected cycle is already published; no batches needed.\n` };
   const shards = plan.groups.map((hours, id) => ({ id, hours: hours.map(hour => `f${String(hour).padStart(3, '0')}`).join(', ') }));
@@ -116,9 +165,11 @@ export function validateOperationInputs(command: string, env: NodeJS.ProcessEnv 
   if (parsed.ACTION === 'cleanup' && parsed.BUILD_ID) throw new Error('Only rollback accepts a build ID');
 }
 
-/** Each child is a normal package command; cancellation stops its complete process group. */
-async function pnpm(args: string[], env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  const child = spawn('pnpm', args, { stdio: 'inherit', env, detached: true });
+/** Each child is a normal package command; cancellation stops its complete process group. With `capture`, resolves to its standard output. */
+async function pnpm(args: string[], env: NodeJS.ProcessEnv = process.env, capture = false): Promise<string> {
+  const child = spawn('pnpm', args, { stdio: capture ? ['inherit', 'pipe', 'inherit'] : 'inherit', env, detached: true });
+  const output: Buffer[] = [];
+  child.stdout?.on('data', (chunk: Buffer) => output.push(chunk));
   let cancelled = false, killTimer: ReturnType<typeof setTimeout> | undefined;
   const stop = (signal: NodeJS.Signals): void => {
     if (!child.pid) return;
@@ -129,6 +180,7 @@ async function pnpm(args: string[], env: NodeJS.ProcessEnv = process.env): Promi
   try {
     const code = await new Promise<number | null>((accept, reject) => { child.once('error', reject); child.once('close', accept); });
     if (cancelled || code !== 0) throw new Error(cancelled ? 'Operation interrupted' : `pnpm ${args.join(' ')} exited ${code}`);
+    return Buffer.concat(output).toString('utf8');
   } finally {
     if (killTimer) clearTimeout(killTimer);
     if (cancelled) stop('SIGKILL');
@@ -206,9 +258,21 @@ export async function runOperation(command: string): Promise<void> {
   const pages = await verifyPagesProduction(cloud);
   await pnpm(['--filter', '@av/preview', 'build'], { ...process.env, AV_API_BASE: cloud.apiBaseUrl, VITE_BUILD_REVISION: deploymentId });
   await assertCurrentMain();
-  const availableBefore = await availableModels({ baseUrl: cloud.apiBaseUrl });
-  await pnpm(['--filter', '@av/api', 'exec', 'wrangler', 'deploy', '--env', cloud.targetEnv, '--var', `AV_DEPLOYMENT_ID:${deploymentId}`]);
-  await verifyApiDeployment({ baseUrl: cloud.apiBaseUrl, expectedDeploymentId: deploymentId, availableBefore });
+  // Every wrangler call names the Worker by the same package, working directory and environment as the deploy.
+  const wrangler = (args: string[], capture = false) => pnpm(['--filter', '@av/api', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
+  await deployApi(cloud.targetEnv, {
+    live: () => wrangler(['deployments', 'status', '--json'], true).then(liveWorkerVersion, (error: unknown) => {
+      console.warn(`Deployment: no live Worker version read (${String(error)})`);
+      return null;
+    }),
+    available: required => availableModels({ baseUrl: cloud.apiBaseUrl, required }),
+    deploy: () => wrangler(['deploy', '--var', `AV_DEPLOYMENT_ID:${deploymentId}`]).then(() => {}),
+    verify: availableBefore => verifyApiDeployment({ baseUrl: cloud.apiBaseUrl, expectedDeploymentId: deploymentId, availableBefore }),
+    rollback: async version => {
+      await wrangler(['rollback', version, '-m', `${deploymentId} failed its deploy check`, '-y']);
+      await verifyWorkerReadiness({ url: `${cloud.apiBaseUrl}/healthz` });
+    }
+  });
   await pnpm(['exec', 'wrangler', 'pages', 'deploy', 'apps/preview/dist', '--project-name', cloud.pagesProjectName, '--branch', 'main']);
   await verifyPagesRevision({ url: pages.url, expectedDeploymentId: deploymentId });
   console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl} and ${pages.url}`);

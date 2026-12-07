@@ -325,7 +325,13 @@ describe('deployment publication readiness', () => {
     const expiresAt = '2026-12-04T00:00:00Z';
     const { options } = fixture(catalog().map(entry => entry.model === eventModel ? { ...entry, available: false, error: 'not-retained' } : { ...entry, expiresAt }));
     await expect(availableModels(options)).resolves.toEqual(new Map(catalog().map(entry => entry.model).filter(model => model !== eventModel).map(model => [model, expiresAt])));
-    await expect(availableModels({ ...options, fetchImpl: vi.fn(async () => { throw new TypeError('offline'); }) as unknown as typeof fetch })).resolves.toEqual(new Map());
+    const down = vi.fn(async () => new Response('busy', { status: 503 })) as unknown as typeof fetch;
+    await expect(availableModels({ ...options, fetchImpl: down, retries: 2, delayMs: 0 })).resolves.toEqual(new Map());
+    expect(vi.mocked(down).mock.calls.length).toBeGreaterThanOrEqual(3);
+    // Where the catalog must answer, a read that keeps failing stops the deploy; one that recovers is used.
+    await expect(availableModels({ ...options, fetchImpl: down, retries: 1, delayMs: 0, required: true })).rejects.toThrow('the catalog before the deploy did not answer');
+    const recovering = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => recovering.mock.calls.length <= 2 ? new Response('busy', { status: 503 }) : options.fetchImpl!(input, init));
+    await expect(availableModels({ ...options, fetchImpl: recovering as unknown as typeof fetch, retries: 1, delayMs: 0, required: true })).resolves.toHaveProperty('size', catalog().length - 1);
   });
 
   it.each([

@@ -312,14 +312,18 @@ export async function verifyApiDeployment(options: {
   }
 }
 
-/** Each available model's build expiry, from the catalog before a deploy; none when it cannot answer. */
-export async function availableModels(options: { baseUrl: string; signal?: AbortSignal; fetchImpl?: typeof fetch }): Promise<Map<string, string | undefined>> {
+/**
+ * Each available model's build expiry, from the catalog before a deploy, read up to `retries` more times. When it cannot
+ * answer, `required` fails; otherwise no model is held to its earlier availability.
+ */
+export async function availableModels(options: { baseUrl: string; signal?: AbortSignal; fetchImpl?: typeof fetch; required?: boolean; retries?: number; delayMs?: number }): Promise<Map<string, string | undefined>> {
+  const client = new ApiClient({ baseUrl: options.baseUrl.replace(/\/+$/, ''), fetchImpl: options.fetchImpl, requestTimeoutMs: DEFAULT_PROBE_TIMEOUT_MS });
   try {
-    const client = new ApiClient({ baseUrl: options.baseUrl.replace(/\/+$/, ''), fetchImpl: options.fetchImpl, requestTimeoutMs: DEFAULT_PROBE_TIMEOUT_MS });
-    const { models } = await client.catalogResponse({ signal: options.signal });
+    const { models } = await pRetry(() => client.catalogResponse({ signal: options.signal }), { retries: options.retries ?? 3, minTimeout: options.delayMs ?? 5000, factor: 1, signal: options.signal });
     return new Map(models.filter(entry => entry.available).map(entry => [entry.model, entry.expiresAt]));
   } catch (error) {
     if (options.signal?.aborted) throw error;
+    if (options.required) throw new Error(`Deployment: the catalog before the deploy did not answer (${String(error)})`, { cause: error });
     console.warn(`Deployment: no catalog before the deploy (${String(error)}); no model is held to its earlier availability`);
     return new Map();
   }

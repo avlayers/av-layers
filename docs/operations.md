@@ -246,7 +246,11 @@ isolate that still answers after `/healthz` reports the new deployment is
 retried for about two minutes. Deployment fails if the new deployment never
 answers, if its catalog omits a registered model, or if a model the catalog
 served before the deploy has no publication after it. A new environment has
-none, so deploy it first and publish forecasts after.
+none, so deploy it first and publish forecasts after. A failed check runs once
+more after 30 s; when it fails again, the job rolls the Worker back to the
+version live before the deploy (`wrangler rollback`) and fails. The first
+deploy of an environment rolls nothing back. In production, a Worker that
+exists must answer its catalog before it is replaced.
 Hourly health checks only models enrolled for that environment, so a
 new model can stay registered before its first publication. Every available
 model is verified through its latest build, retained list, point, provenance and
