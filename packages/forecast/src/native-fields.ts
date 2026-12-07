@@ -5,7 +5,7 @@ import {
   type CoverageMask, type LayerId, type SparseCoverage
 } from '@av/contracts';
 import {
-  deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, rateStarColumn, starReasonCode,
+  deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, rateStarColumn, starLiftTopM, starReasonCode, STAR_RATING_PARAMETERS as STAR,
   type NativeColumnDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel, type StarModel, type StarRatingInput
 } from '@av/soaring';
 import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
@@ -15,7 +15,8 @@ import type { GridField } from './sampler.js';
 import { profileRecordBytes, writeProfileRecord, type ProfileLevelInput } from './profile-pack.js';
 import { readSurfaceSpecificHumidityKgKg } from './column-input.js';
 import { convergencePass } from './convergence.js';
-import { starRatingPass } from './star-rating.js';
+import { starRatingPass, type StarTerrain } from './star-rating.js';
+import type { TerrainReference } from './terrain-reference.js';
 
 const { kelvinOffset: K, pascalsPerHectopascal: PA } = THERMODYNAMIC_CONSTANTS;
 const number = (n: number): number | null => Number.isFinite(n) ? n : null;
@@ -67,8 +68,8 @@ const speed = (u: number | null | undefined, v: number | null | undefined): numb
   u === null || u === undefined || v === null || v === undefined || !Number.isFinite(u) || !Number.isFinite(v) ? null : Math.hypot(u, v);
 const LOW_WIND_DEPTH_M = 500, CREST_HEIGHT_M = 1000;
 
-/** The star rating's inputs from one read column and its diagnostics. */
-function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInput, count: number, diagnostic: NativeColumnDiagnostics, reliefM: number, daylight: boolean): StarRatingInput {
+/** The star rating's inputs from one read column, its diagnostics and the cell's terrain reference. */
+function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInput, count: number, diagnostic: NativeColumnDiagnostics, terrain: StarTerrain, daylight: boolean): StarRatingInput {
   const aux = (layer: LayerId, id: AuxSurfaceId) => acceptDirectScalar(layer, at(frame.auxSurface?.[id], i)).value;
   const top = diagnostic.thermalTopM, limit = diagnostic.effectiveCloudLimitM;
   const windAt = (height: number | null) => { const w = nativeColumnWindAtHeight(input, height, count); return speed(w.blTopWindU, w.blTopWindV); };
@@ -82,30 +83,40 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
   }
   const lowTop = windAt(ground + LOW_WIND_DEPTH_M);
   if (lowTop !== null && (low === null || lowTop > low)) low = lowTop;
-  // A jet between the summaries above still blows through the climb; above its top it does not.
-  const climbTop = top === null ? null : limit === null ? top : Math.min(top, limit);
-  let climb: number | null = null;
-  for (let j = 0; climbTop !== null && j < count; j++) {
-    const level = input.levels[j]!;
-    if (level.heightM <= ground + LOW_WIND_DEPTH_M) continue;
-    if (level.heightM >= climbTop) break;
-    const s = speed(level.uMps, level.vMps);
-    if (s !== null && (climb === null || s > climb)) climb = s;
-  }
+  // Above 500 m: wind near the terrain up to the ridge clearance, whatever the climb top (it drives rotor), and wind
+  // clear of the terrain up to where the pilot climbs (usable top) for the cap, or the thermal or cloud top for the hazard.
+  const ridgeM = Number.isFinite(terrain.ridgeM) ? terrain.ridgeM : ground;
+  const clearance = Math.max(ground + LOW_WIND_DEPTH_M, ridgeM + STAR.ridgeClearanceM);
+  const hazardTop = top === null ? null : limit === null ? top : Math.min(top, limit);
+  const view = { terrainM: ground, thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit };
+  const usable = starLiftTopM(view);
+  const strongest = (from: number, to: number | null): number | null => {
+    if (to === null || !(to > from)) return null;
+    let best = windAt(to);
+    for (let j = 0; j < count; j++) {
+      const level = input.levels[j]!;
+      if (level.heightM <= from) continue;
+      if (level.heightM >= to) break;
+      const s = speed(level.uMps, level.vMps);
+      if (s !== null && (best === null || s > best)) best = s;
+    }
+    return best;
+  };
   return {
-    daylight, terrainM: number(ground), reliefM,
+    daylight, terrainM: number(ground), reliefM: terrain.reliefM, ridgeM,
     thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit,
     surfaceLclM: diagnostic.surfaceLclM, mixedLayerLclM: diagnostic.mixedLayerLclM, saturatedLayerM: diagnostic.saturatedLayerM,
     thermalTopRhPercent: diagnostic.thermalTopRhPercent, surfacePressureHpa: input.surfacePressureHpa ?? null,
     wind10mMps: speed(input.wind10mU, input.wind10mV), gust10mMps: aux('wind-gust-10m', 'gust10mMps'),
     blMeanWindMps: speed(diagnostic.blMeanWindU, diagnostic.blMeanWindV),
-    cloudBaseWindMps: top === null ? null : windAt(limit === null ? top : Math.min(top, limit)),
-    crestWindMps: windAt(ground + CREST_HEIGHT_M), lowWindMps: low, climbWindMps: climb,
+    crestWindMps: windAt(ground + CREST_HEIGHT_M), lowWindMps: low,
+    nearWindMps: strongest(ground + LOW_WIND_DEPTH_M, clearance),
+    clearWindMps: strongest(clearance, usable), clearHazardWindMps: strongest(clearance, hazardTop),
     capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct')
   };
 }
 
-export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage, starModel?: StarModel) {
+export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage, starModel?: StarModel, terrainReference?: TerrainReference) {
   const size = coverage ? coverage.offsets[coverage.offsets.length - 1]! : mask.grid.width * mask.grid.height;
   const fields: Partial<Record<LayerId, GridField>> = {};
   const rejections: Partial<Record<LayerId, number>> = {};
@@ -116,7 +127,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
   }).filter(channel => !isConvergenceLayer(channel.layer) && !isStarRatingLayer(channel.layer));
   const convergence = layers.some(isConvergenceLayer) ? convergencePass(frame, layers) : undefined;
   if (layers.some(isStarRatingLayer) && !starModel) throw new Error('Star rating layers need the product star model');
-  const stars = starModel && layers.some(isStarRatingLayer) ? { pass: starRatingPass(frame, starModel), model: starModel } : undefined;
+  const stars = starModel && layers.some(isStarRatingLayer) ? { pass: starRatingPass(frame, starModel, terrainReference), model: starModel } : undefined;
   // Each column's output slot, kept for the neighbourhood layers written after every column is read.
   const slots = convergence || stars ? new Int32Array(frame.activeIndices.length).fill(-1) : undefined;
   const wantsColumn = !!stars || layers.some(layer => ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'].includes(layer));
@@ -134,7 +145,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     input.daylight = daylight;
     const diagnostic = wantsColumn ? deriveNativeColumnDiagnostics(input, count) : undefined;
     convergence?.column(i, input, count);
-    if (stars && diagnostic) stars.pass.record(i, rateStarColumn(starInput(frame, i, input, count, diagnostic, stars.pass.relief(i), daylight), stars.model));
+    if (stars && diagnostic) stars.pass.record(i, rateStarColumn(starInput(frame, i, input, count, diagnostic, stars.pass.terrain(i), daylight), stars.model));
     const support = diagnostic ? (diagnostic.cumulus ? SUPPORT_CUMULUS : 0) | (diagnostic.overdeveloped ? SUPPORT_OVERDEVELOPED : 0) | (diagnostic.cloudCapped ? SUPPORT_CLOUD_CAPPED : 0) : 0;
     values['sfc-temp-c'] = number(input.surfaceTemperatureC); values['sfc-dewpoint-c'] = input.surfaceDewPointC ?? null;
     values['sensible-heat-flux'] = input.sensibleHeatFluxWm2 ?? null; values['latent-heat-flux'] = input.latentHeatFluxWm2 ?? null;

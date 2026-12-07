@@ -89,12 +89,13 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
  */
 const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
- * Bump with any change to the star rating's inputs, constants or outputs. Version 3 reads daylight hazards before
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 4 splits wind by height above a
+ * fine-terrain reference and eases it on strong days away from terrain. Version 3 reads daylight hazards before
  * the thermal inputs, tests the source gust undiscounted, caps the climb at the surface LCL only and drops low-cloud
  * cover by its layer's pressure top (none for a terrain-following layer). Version 2 caps a missing gust at 3 stars
  * and counts the strongest level wind inside the climb; version 1 did neither.
  */
-const STAR_RATING_METHOD_VERSION = 3;
+const STAR_RATING_METHOD_VERSION = 4;
 /**
  * Version 4 leaves a cell unknown where rain or heat flux in a convective 3×3 is unknown, filters across rows
  * without a column, and takes the exact mass-weighted layer mean. Version 3 removes terrain-forced motion and wave

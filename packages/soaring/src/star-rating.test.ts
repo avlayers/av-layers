@@ -9,18 +9,20 @@ const GROUND = 500;
 const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
 const RESOLVING: StarModel = { ...PARAMETERISED, convectionResolving: true };
 
+/** Winds in km/h: `wair` clear of the terrain where the pilot climbs, `climb` higher up to the thermal top, `near` at ridge level. */
 interface Case { w: number; h: number; cuPot: number; odPot?: number; rhTop?: number; wair?: number; w10?: number; g10?: number | null;
-  wlow?: number; climb?: number; crest?: number; relief?: number; cape?: number | null; low?: number; daylight?: boolean }
+  wlow?: number; climb?: number; near?: number; crest?: number; relief?: number; ridge?: number; cape?: number | null; low?: number; daylight?: boolean }
 /** A column whose usable height is `h` above model ground: the cloud limit sits there under a deep dry top. */
 function input(c: Case): StarRatingInput {
   const top = GROUND + 3000;
   return {
-    daylight: c.daylight ?? true, terrainM: GROUND, reliefM: c.relief ?? 0,
+    daylight: c.daylight ?? true, terrainM: GROUND, reliefM: c.relief ?? 0, ridgeM: GROUND + (c.ridge ?? 0),
     thermalTopM: top, thermalVelocityMps: c.w, effectiveCloudLimitM: GROUND + c.h,
     surfaceLclM: top - c.cuPot, mixedLayerLclM: top - (c.odPot ?? -300), saturatedLayerM: null,
     thermalTopRhPercent: c.rhTop ?? 60, surfacePressureHpa: 950,
-    wind10mMps: kmh(c.w10 ?? 10), gust10mMps: c.g10 === null ? null : kmh(c.g10 ?? 18), blMeanWindMps: kmh(c.wair ?? 12), cloudBaseWindMps: kmh(c.wair ?? 12),
-    crestWindMps: kmh(c.crest ?? 0), lowWindMps: kmh(c.wlow ?? 0), climbWindMps: c.climb === undefined ? null : kmh(c.climb), capeJkg: c.cape === undefined ? 150 : c.cape, lowCloudPercent: c.low ?? 10
+    wind10mMps: kmh(c.w10 ?? 10), gust10mMps: c.g10 === null ? null : kmh(c.g10 ?? 18), blMeanWindMps: kmh(c.wair ?? 12),
+    crestWindMps: kmh(c.crest ?? 0), lowWindMps: kmh(c.wlow ?? 0), nearWindMps: c.near === undefined ? null : kmh(c.near),
+    clearWindMps: kmh(c.wair ?? 12), clearHazardWindMps: kmh(Math.max(c.wair ?? 12, c.climb ?? 0)), capeJkg: c.cape === undefined ? 150 : c.cape, lowCloudPercent: c.low ?? 10
   };
 }
 const rate = (c: Case, rain: number | null = 0, model = PARAMETERISED, near: 0 | 1 | 2 = 0) =>
@@ -32,8 +34,17 @@ describe('star rating worked examples', () => {
     expect(r).toMatchObject({ status: 'valid', stars: 3.85, factor: 'height' });
     expect(shownStars(r.stars!)).toBe(3.5);
   });
-  it('caps strong wind through the climb and removes convective gust', () => {
-    expect(rate({ w: 2.8, h: 1900, cuPot: -200, wair: 27, w10: 15, g10: 30 })).toMatchObject({ stars: 1.9, factor: 'wind-aloft' });
+  it('caps wind in the climb, easing it on strong days, and removes convective gust', () => {
+    const day = { h: 1900, cuPot: -200, wair: 27, w10: 15, g10: 30 };
+    expect([rate({ ...day, w: 2.8 }), rate({ ...day, w: 1.5 })]).toMatchObject([{ stars: 4, factor: 'wind-aloft' }, { stars: 1.9, factor: 'wind-aloft' }]);
+  });
+  it('keeps ridge-level wind on the launch curve and eases wind clear of mountain ridges with the top above them', () => {
+    const day = { w: 3, h: 2200, cuPot: 300, relief: 400 };
+    expect([rate({ ...day, near: 28 }), rate({ ...day, wair: 28, ridge: 1700 }), rate({ ...day, wair: 28, ridge: 950 }), rate({ ...day, wair: 28 }), rate({ w: 3, h: 2200, cuPot: 300, wair: 28 })])
+      .toMatchObject([{ stars: 1.6, factor: 'wind-aloft' }, { stars: 2.9, factor: 'wind-aloft' }, { stars: 3.55, factor: 'wind-aloft' }, { stars: 4.25 }, { stars: 4.25 }]);
+  });
+  it('eases wind in proportion to thermal strength', () => {
+    expect([1.5, 2.25, 3].map(w => rate({ w, h: 2400, cuPot: 300, wair: 28 }).stars)).toEqual([1.6, 2.9, 4.25]);
   });
   it('lets storms cap a good day and flags unstable air', () => {
     const r = rate({ w: 2.6, h: 1400, cuPot: 300, odPot: 100, rhTop: 88, cape: 900 });
@@ -53,16 +64,25 @@ describe('star rating worked examples', () => {
     expect(storm.flags & STAR_FLAG_STORM).toBe(STAR_FLAG_STORM);
     expect(rate({ w: 2.4, h: 1500, cuPot: -400, cape: 500 }, 0.6)).toMatchObject({ status: 'hazard', factor: 'showers' });
   });
-  it('lowers the gale hazard with relief', () => {
+  it('lowers the gale hazards with relief', () => {
     expect([0, 500, 300].map(relief => rate({ w: 2.2, h: 1300, cuPot: -400, wair: 40, relief })))
-      .toMatchObject([{ status: 'valid', stars: 0.5, factor: 'wind-aloft' }, { status: 'hazard', factor: 'wind-aloft' }, { status: 'valid', stars: 0.5 }]);
+      .toMatchObject([{ status: 'valid', stars: 0.95, factor: 'wind-aloft' }, { status: 'hazard', factor: 'wind-aloft' }, { status: 'valid', stars: 0.9 }]);
+    const day = { w: 3, h: 2200, cuPot: 300 };
+    expect([rate({ ...day, wair: 44 }), rate({ ...day, wair: 46 }), rate({ ...day, near: 37, relief: 400 }), rate({ ...day, wlow: 37, relief: 400 })])
+      .toMatchObject([{ status: 'valid', stars: 1 }, { status: 'hazard', factor: 'wind-aloft' }, { status: 'hazard', factor: 'wind-aloft' }, { status: 'hazard', factor: 'wind-low' }]);
+  });
+  it('makes wind through the whole column a hazard', () => {
+    const day = { w: 3, h: 2200, cuPot: 300 };
+    expect([rate({ ...day, wlow: 39, wair: 39 }), rate({ ...day, wlow: 39, wair: 30 }), rate({ ...day, wlow: 30, wair: 39 }), rate({ ...day, wlow: 39, near: 39, wair: 20 })]
+      .map(r => r.status)).toEqual(['hazard', 'valid', 'valid', 'hazard']);
   });
   it('rates strong wind near the ground', () => {
     expect([rate({ w: 2.4, h: 1500, cuPot: 400, wair: 22, wlow: 40 }), rate({ w: 0, h: 0, cuPot: -400, wlow: 50 })])
-      .toMatchObject([{ stars: 0.5, factor: 'wind-low' }, { status: 'hazard', factor: 'wind-low' }]);
+      .toMatchObject([{ stars: 0.8, factor: 'wind-low' }, { status: 'hazard', factor: 'wind-low' }]);
   });
-  it('holds back very strong thermals', () => {
-    expect(rate({ w: 4.6, h: 3000, cuPot: -400, wair: 15 })).toMatchObject({ stars: 3.5, factor: 'strong-thermals' });
+  it('holds back very strong thermals, less in flat country', () => {
+    expect([400, 0].map(relief => rate({ w: 4.6, h: 3000, cuPot: -400, wair: 15, relief })))
+      .toMatchObject([{ stars: 3.5, factor: 'strong-thermals' }, { stars: 4.5, factor: 'strong-thermals' }]);
   });
   it('never rates a column higher for a missing gust', () => {
     const day = { w: 3, h: 2200, cuPot: 300 };
@@ -70,10 +90,9 @@ describe('star rating worked examples', () => {
       .toMatchObject([{ status: 'hazard', factor: 'gusts' }, { status: 'valid', stars: 3, factor: 'hazard-data-missing' }]);
     expect(rate(day).stars).toBeGreaterThan(3);
   });
-  it('counts a jet inside the climb as wind through it', () => {
+  it('caps wind where the pilot climbs and keeps the hazard up to the thermal top', () => {
     const day = { w: 3, h: 2200, cuPot: 300 };
-    expect([rate({ ...day, climb: 30 }), rate({ ...day, climb: 72 })]).toMatchObject([{ factor: 'wind-aloft' }, { status: 'hazard', factor: 'wind-aloft' }]);
-    expect(rate({ ...day, climb: 30 }).stars).toBeLessThan(rate(day).stars!);
+    expect([rate({ ...day, climb: 30 }), rate({ ...day, climb: 50 })]).toMatchObject([{ stars: rate(day).stars }, { status: 'hazard', factor: 'wind-aloft' }]);
   });
   it('makes interval-maximum gusts a hazard after the window support', () => {
     const icon = { ...PARAMETERISED, gustWindowH: 1 };
@@ -145,7 +164,7 @@ describe('star rating monotonicity', () => {
   const base: Case = { w: 2.4, h: 1500, cuPot: 200, odPot: -100, rhTop: 82, wair: 18, g10: 26, cape: 500, low: 50 };
   const value = (c: Case, rain = 0.15) => { const r = rate(c, rain); return r.status === 'hazard' ? 0 : r.stars!; };
   const worse: [keyof Case, number[]][] = [['wair', [10, 20, 30, 40, 50]], ['g10', [20, 30, 40, 50]], ['cape', [0, 400, 800, 1600, 3000]],
-    ['rhTop', [60, 85, 95]], ['odPot', [-400, -100, 100, 400]], ['wlow', [0, 20, 35, 50]], ['relief', [0, 250, 500]], ['low', [0, 70, 100]]];
+    ['rhTop', [60, 85, 95]], ['odPot', [-400, -100, 100, 400]], ['wlow', [0, 20, 35, 50]], ['near', [0, 20, 30, 40]], ['relief', [0, 250, 500]], ['low', [0, 70, 100]]];
   for (const [key, steps] of worse) it(`never rises with ${key}`, () => {
     const values = steps.map(x => value({ ...base, [key]: x }));
     expect(values).toEqual([...values].sort((a, b) => b - a));

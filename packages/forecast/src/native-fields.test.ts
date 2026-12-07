@@ -9,6 +9,7 @@ import { validateNormalizedFrame } from './inputs.js';
 import { prepareNativeProfiles } from './native-fields.js';
 import { readProfileRecord } from './profile-pack.js';
 import type { AuxField } from './inputs.js';
+import type { TerrainReference } from './terrain-reference.js';
 
 const STAR_MODEL = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true } as const;
 
@@ -87,7 +88,7 @@ it('asks the source for everything the star rating reads, and requires rain for 
 
 it('rates the strongest level wind inside the climb, not only the summaries around it', () => {
   const heights = [200, 600, 900, 1200, 1600, 2000, 2600, 3200];
-  const rate = (jetMps: number) => {
+  const rate = (jetMps: number, terrainReference?: TerrainReference) => {
     const { frame, mask, coverage } = fixture(), n = frame.activeIndices.length;
     const values = (value: number) => new Float32Array(n).fill(value), aux = (value: number): AuxField => ({ values: values(value), missing: new Uint8Array(n) });
     // Dry-adiabatic 1 K cooler than the parcel to 2 km, isothermal above: a deep climb with one thin jet inside it.
@@ -97,15 +98,19 @@ it('rates the strongest level wind inside the climb, not only the summaries arou
     frame.pressureLevelsHpa = heights.map(h => 1000 * Math.exp(-h / 8400));
     frame.missing.hgt = heights.map(() => new Uint8Array(n)); frame.missing.temp = heights.map(() => new Uint8Array(n));
     frame.auxLevels = { rhPercent: heights.map(() => aux(50)), uWindMps: heights.map(h => aux(h === 1600 ? jetMps : 4)), vWindMps: heights.map(() => aux(0)) };
-    const fields = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL });
+    const fields = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL, terrainReference });
     const slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
-    return { stars: fields['star-rating']!.values[slot]!, top: fields['thermal-top-msl']!.values[slot]! };
+    return { stars: fields['star-rating']!.values[slot]!, top: fields['thermal-top-msl']!.values[slot]!, status: fields['star-rating']!.flags[slot]! };
   };
   // 12 m/s at one level moves the boundary-layer mean too little to cost a star on its own.
   const calm = rate(4), jet = rate(12);
   expect(calm.top).toBeGreaterThan(2000);
   expect(jet.top).toBe(calm.top);
   expect(jet.stars).toBeLessThan(calm.stars - 2);
+  // 11 m/s at 1,600 m: a near-terrain gale under a 1,200 m ridge (clearance 1,700 m), clear wind under the 40 km/h
+  // mountain hazard over a 1,000 m ridge (clearance 1,500 m).
+  const ridge = (ridgeM: number): TerrainReference => ({ ridgeM: new Float32Array(64).fill(ridgeM), floorM: new Float32Array(64) });
+  expect([rate(11), rate(11, ridge(1200)), rate(11, ridge(1000))].map(cell => cell.status)).toEqual([STATUS_VALID, STATUS_NO_LIFT, STATUS_VALID]);
 });
 
 it('keeps positive thermal velocity below the map sink threshold', () => {

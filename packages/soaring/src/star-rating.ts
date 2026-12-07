@@ -8,7 +8,7 @@
  * The method is documented in docs/science.md "Star rating".
  */
 import { STAR_RATING_ANCHORS as A, STAR_RATING_PARAMETERS as P } from './parameters.js';
-import { usableLiftTopM } from './views.js';
+import { usableLiftTopM, type SoaringViewInput } from './views.js';
 
 /** Reason codes in publication order; append only. */
 const STAR_FACTORS = [
@@ -51,15 +51,20 @@ export interface StarRatingInput {
   readonly surfacePressureHpa: number | null;
   readonly wind10mMps: number | null;
   readonly gust10mMps: number | null;
+  /** Validity gate only: a column without a boundary-layer wind is unavailable. */
   readonly blMeanWindMps: number | null;
-  /** At min(thermal top, cloud limit). */
-  readonly cloudBaseWindMps: number | null;
+  /** Terrain reference: high terrain around the cell, m MSL (`terrainReference`). */
+  readonly ridgeM: number;
   /** At model terrain + 1000 m. */
   readonly crestWindMps: number | null;
   /** Strongest from the ground to 500 m above it. */
   readonly lowWindMps: number | null;
-  /** Strongest resolved level from 500 m above the ground to min(thermal top, cloud limit). */
-  readonly climbWindMps: number | null;
+  /** Strongest from 500 m above the ground to `ridgeClearanceM` above the terrain reference: ridge-level wind, whatever the climb top. */
+  readonly nearWindMps: number | null;
+  /** Strongest from max(500 m above the ground, `ridgeClearanceM` above the terrain reference) to the usable top, with the wind there. */
+  readonly clearWindMps: number | null;
+  /** The same band up to min(thermal top, cloud limit), for the hazard. */
+  readonly clearHazardWindMps: number | null;
   readonly capeJkg: number | null;
   readonly lowCloudPercent: number | null;
 }
@@ -131,18 +136,22 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   const odPot = finite(zT) && finite(input.mixedLayerLclM) ? zT - input.mixedLayerLclM : null;
   const rhTop = input.thermalTopRhPercent;
 
-  // Wind through the climb, blending in crest wind with relief.
+  // Wind in three bands: near the ground, near the terrain (with crest wind as relief rises) and clear above it.
+  // On strong days the curves ease away from terrain; wind clear of mountain ridges eases halfway, fully once
+  // the usable top is `ridgeClearFullM` above the ridge clearance.
   const m = clamp01((input.reliefM - P.mountainReliefStartM) / P.mountainReliefRampM);
-  const wbl = finite(blMeanWindMps) ? blMeanWindMps * KMH : 0, wlow = finite(input.lowWindMps) ? input.lowWindMps * KMH : 0;
-  const crest = finite(input.crestWindMps) ? m * input.crestWindMps * KMH + (1 - m) * wbl : 0;
-  const climb = finite(input.climbWindMps) ? input.climbWindMps * KMH : 0;
-  const wair = Math.max(wbl, finite(input.cloudBaseWindMps) ? input.cloudBaseWindMps * KMH : 0, wlow, crest, climb);
+  const kmh = (x: number | null) => finite(x) ? x * KMH : 0;
+  const wlow = kmh(input.lowWindMps), wnear = kmh(input.nearWindMps), wridge = Math.max(wnear, m * kmh(input.crestWindMps) + (1 - m) * wnear);
+  const wclear = kmh(input.clearWindMps), wclearHazard = Math.max(wclear, kmh(input.clearHazardWindMps));
 
   // The hazard reads the source gust as published; the cap allows for an interval maximum's excess.
   const gust = finite(input.gust10mMps) ? input.gust10mMps * KMH : null;
+  const gale = P.galeKmh - P.mountainGaleReductionKmh * m;
   if (wlow >= P.lowWindHazardKmh) out.windHazard = factorIndex('wind-low');
   else if (gust !== null && gust >= P.gustHazardKmh) out.windHazard = factorIndex('gusts');
-  else if (wair >= P.galeKmh - P.mountainGaleReductionKmh * m) out.windHazard = factorIndex('wind-aloft');
+  else if (wlow >= gale) out.windHazard = factorIndex('wind-low');
+  else if (wridge >= gale || wclearHazard >= P.clearGaleKmh - P.mountainClearGaleReductionKmh * m
+    || (wlow >= P.columnGaleKmh && Math.max(wridge, wclearHazard) >= P.columnGaleKmh)) out.windHazard = factorIndex('wind-aloft');
 
   // Storms, continuous in cumulus depth and CAPE.
   const capeEff = finite(input.capeJkg) ? Math.max(0, input.capeJkg) * model.capeFactor : null;
@@ -158,7 +167,14 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   if (odPot !== null && odPot >= 0 && finite(rhTop) && rhTop >= P.stormTopHumidityPercent) out.bits |= MOIST_TOP;
   if (!rated) return out;
 
-  const capA = lerpAnchors(wair, A.wind), windFactor = wlow >= wair ? 'wind-low' : 'wind-aloft';
+  const view = { terrainM: zM, thermalTopM: zT, thermalVelocityMps: w, effectiveCloudLimitM: input.effectiveCloudLimitM };
+  const top = starLiftTopM(view);
+  const k = top === null ? 1 : clamp01(1 - (top - input.ridgeM - P.ridgeClearanceM) / P.ridgeClearFullM);
+  const s = clamp01((w - P.windLeniencyStartMps) / P.windLeniencyRampMps);
+  const windCap = (x: number, lenient: readonly (readonly [number, number])[], weight: number) =>
+    weight * lerpAnchors(x, lenient) + (1 - weight) * lerpAnchors(x, A.wind);
+  const capLow = windCap(wlow, A.lowWindLenient, s * (1 - m));
+  const capAloft = Math.min(windCap(wridge, A.climbWindLenient, s * (1 - m)), windCap(wclear, A.climbWindLenient, s * (1 - m * k / 2)));
   // Launch gust, less the source window's excess and part of the convective gust.
   const gs = gust === null ? null : gust - lerpAnchors(model.gustWindowH, A.gustSupport);
   const capB = gs === null ? 5 : lerpAnchors(Math.max(wind10mMps * KMH, gs - Math.min(P.convectiveGustKmhPerMps * Math.max(0, w), P.maximumConvectiveGustKmh)), A.gust);
@@ -178,8 +194,6 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   const capG = capeEff === null || gs === null ? P.missingHazardDataStars : 5;
 
   // Quality: climb and usable height above model ground.
-  const view = { terrainM: zM, thermalTopM: zT, thermalVelocityMps: w, effectiveCloudLimitM: input.effectiveCloudLimitM };
-  const top = w > 0 ? usableLiftTopM(view, P.sinkRateMps, true) : null;
   const h = top === null ? 0 : Math.max(0, top - zM);
   if (h === 0) {
     out.bits |= KIND_NONE;
@@ -190,12 +204,12 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   const q = (2 * Math.min(c, hs) + Math.max(c, hs)) / 3;
   let cloud = cuPot === null ? 0 : P.cloudBonusStars * Math.max(-1, Math.min(1, cuPot / P.cloudScaleM));
   if (cloud > 0) cloud *= clamp01((h - (P.cloudBonusFullHeightM - P.cloudBonusRampM)) / P.cloudBonusRampM);
-  const strong = lerpAnchors(w, A.strongThermal);
+  const strong = m * lerpAnchors(w, A.strongThermal) + (1 - m) * lerpAnchors(w, A.strongThermalFlat);
   const quality = Math.min(5, Math.max(0, Math.min(q + cloud, strong)));
   const qualityFactor = strong < Math.min(5, q + cloud) ? 'strong-thermals' : c <= hs ? 'climb' : 'height';
 
   // Minimum in tie order: hazard-like caps, then wind, then quality.
-  const caps: [number, StarFactor][] = [[capC, 'storms'], [capA, windFactor], [capB, 'gusts'], [capD, 'spreading-out'],
+  const caps: [number, StarFactor][] = [[capC, 'storms'], [capLow, 'wind-low'], [capAloft, 'wind-aloft'], [capB, 'gusts'], [capD, 'spreading-out'],
     [capF, 'low-cloud'], [capG, 'hazard-data-missing']];
   // A cap names the reason only when it is below quality.
   let best: [number, StarFactor] = [quality, qualityFactor];
@@ -204,6 +218,11 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   out.stars = best[0];
   out.factor = factorIndex(best[1]);
   return out;
+}
+
+/** Top of usable lift for stars (sink-rate climb, cloud-capped), or null without thermals; also ends the clear wind band. */
+export function starLiftTopM(view: SoaringViewInput): number | null {
+  return (view.thermalVelocityMps ?? 0) > 0 ? usableLiftTopM(view, P.sinkRateMps, true) : null;
 }
 
 /** Storm, showers or rain hazard from the rain at the cell, or null. */
