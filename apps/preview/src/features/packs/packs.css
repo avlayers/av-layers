@@ -99,12 +99,10 @@
   .packs-mark[data-status="stopped"] { padding: 0; box-shadow: 0 0 0 1px currentColor; color: var(--av-text-warn); pointer-events: auto; cursor: pointer; }
   .packs-mark[data-status="stopped"]::before { content: ""; position: absolute; inset: -12px; }
   /*
-   * The download view is for downloading only: the frame takes the map, with search and locate to find the area and the
-   * pressed download button to leave. The forecast's chrome comes back when it closes.
+   * The download view is for downloading only: the frame takes the map, with search and locate to find the area. The
+   * forecast's chrome comes back when it closes; the right column keeps its room, so it and the credits under it hold still.
    */
-  /* On a phone the Field row goes with the dock; elsewhere the credits keep the dock's last clearance and hold still. */
-  @media (max-width: 760px) { .app[data-packs] { --row-clearance: env(safe-area-inset-bottom, 0px); } }
+  .app[data-packs] { --row-clearance: env(safe-area-inset-bottom, 0px); }
   [data-packs] :is(.map-controls, .topbar) { display: none; }
-  /* The column keeps their room, so its height (and the credits under it) holds still. */
   [data-packs] :is(.peek-button, .wind-height, .route-button, .shortcut-help) { visibility: hidden; }
 }

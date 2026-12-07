@@ -127,9 +127,8 @@
   @media (max-width: 400px) { .capsule-ref-option { min-width: 32px; padding: 0 6px; } }
 
   /*
-   * While the Windgram shows, its chart is the hour control: the hour rail gives way but keeps its room, the Windgram's
-   * bar (Models, back to Top of Lift, key) takes the map key's place, and the 1 day | 3 days switch sits on the day
-   * row's top edge, over the frame round the shown days. The dock keeps its shape.
+   * While the Windgram shows, its chart is the hour control: the Windgram's bar (Models, back to Top of Lift, key) takes
+   * the map key's place and the 1 day | 3 days switch the hour rail's, so the dock keeps its shape.
    */
   .windgram-bar { grid-area: key; justify-self: end; }
   .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar:not([hidden])) .capsule-legend { display: none; }
@@ -137,11 +136,11 @@
   /* An open popover in the dock (the Key, the Windgram's key) or the day loupe shows over the point card and toasts. */
   .map-controls:has([open], .ct-day-loupe:not([hidden])) { z-index: var(--av-z-open); }
   .windgram-bar .av-windgram-key-pop > .av-windgram-key { right: 0; bottom: calc(100% + 8px); width: min(380px, calc(100vw - 32px)); max-height: min(520px, 60dvh, calc(100dvh - var(--dock-clearance, 0px) - 16px)); }
-  .day-views { display: none; z-index: 4; grid-area: days; align-self: start; justify-self: center; gap: 2px; padding: 2px; border: 2px solid var(--av-accent); border-radius: var(--av-radius-pill); background: var(--av-surface); box-shadow: var(--av-shadow-raised); transform: translateY(-76%); }
+  .day-views { display: none; z-index: 4; grid-area: rail; justify-self: center; gap: 2px; padding: 2px; border: 2px solid var(--av-accent); border-radius: var(--av-radius-pill); background: var(--av-surface); box-shadow: var(--av-shadow-raised); }
   .map-dock:has(> .windgram-bar:not([hidden]) > .av-windgram-bar[data-day-views]:not([hidden])) > .day-views:not([hidden]) { display: inline-flex; }
   .day-view { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 11px; border: 0; border-radius: var(--av-radius-pill); background: none; color: var(--av-text-muted); font-size: 12px; font-weight: 750; white-space: nowrap; cursor: pointer; }
-  /* 44 px tall targets, reaching up into the row gap; the two halves split the gap between them. */
-  .day-view::before { inset: -16px -1px -4px; }
+  /* 44 px tall targets, reaching into the row gaps; the two halves split the gap between them. */
+  .day-view::before { inset: -10px -1px; }
   .day-view[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); cursor: default; }
   /* Under Models either half returns to the days. */
   .map-dock:has(.wg-models-btn[aria-pressed="true"]) .day-view[aria-pressed="true"] { background: none; color: var(--av-accent); cursor: pointer; }
@@ -154,6 +153,9 @@
   @media (max-height: 560px) and (orientation: landscape) {
     .map-controls { right: var(--rail-inset); }
     .capsule-legend:not([hidden]) { justify-self: start; }
+    /* The Windgram covers the dock's top row here: the switch sits on the day row's top edge, over the frame round the shown days. */
+    .day-views { grid-area: days; align-self: start; transform: translateY(-76%); }
+    .day-view::before { inset: -16px -1px -4px; }
     .windgram-bar { justify-self: start; }
     .windgram-bar .av-windgram-key-pop > .av-windgram-key { right: auto; left: 0; }
   }

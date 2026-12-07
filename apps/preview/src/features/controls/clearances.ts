@@ -1,6 +1,6 @@
 /**
- * Publishes `--dock-clearance` on `app`, the pixels from the dock's top edge to the bottom of the app (safe area
- * included), and `--rail-clearance`, the pixels from the top of the app to the right column's bottom edge. The
+ * Publishes `--dock-clearance` on `app`, the pixels from the last shown dock's top edge to the bottom of the app (safe
+ * area included), and `--rail-clearance`, the pixels from the top of the app to the right column's bottom edge. The
  * point card, Field row, map attribution and shortcut list keep clear of them in CSS; `point-camera.ts` measures the dock
  * itself. Stops when `signal` aborts.
  */

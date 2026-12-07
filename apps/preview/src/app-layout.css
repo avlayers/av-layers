@@ -27,14 +27,14 @@
   .topbar > * { pointer-events: auto; }
   .topbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .timebar, .compact-timeline-host { display: contents; }
-  /* Toasts (ui/toast.css): under the top bar, above the point card (`--av-z-*` in tokens.css). */
+  /* Toasts (ui/toast.css): top centre under the top bar, above the point card (`--av-z-*` in tokens.css). */
   .toasts {
     position: absolute; z-index: var(--av-z-toast); top: 64px; left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px));
     display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
   }
-  /* Where the Windgram leaves room right of it, else over it, clear of its ✕; there whether or not it is open, so a toast never jumps. */
+  /* Beside an open Windgram where the map leaves room right of it, else over it; clear of its ✕ either way. */
   @media (min-width: 761px) {
-    .toasts {
+    .app:has(.point-card:not([hidden], [data-collapsed])) .toasts {
       --card-right: calc(max(12px, env(safe-area-inset-left)) + var(--card-width));
       --toast-width: clamp(240px, 100% - var(--card-right) - var(--rail-inset) - 24px, 420px);
       top: 104px;
