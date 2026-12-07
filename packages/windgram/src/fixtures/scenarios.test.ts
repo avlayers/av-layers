@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildWindgramVerticalScale } from '../windgram-scale.ts';
 import { buildWindgramView } from '../windgram-view.ts';
 import { SCENARIOS } from './scenarios.ts';
 import { FIXTURE_SITE, scenarioForecast } from './sounding.ts';
@@ -43,5 +44,14 @@ describe('windgram fixture scenarios', () => {
     const seaBreeze = forecasts.get('sea-breeze')!.hours;
     expect(seaBreeze[11]!.surface.windDirectionDeg).toBeGreaterThan(270);
     expect(seaBreeze[16]!.surface.windDirectionDeg).toBeLessThan(180);
+  });
+
+  it('keeps the soaring band to reachable lift and wave, never the whole profile', () => {
+    const wave = forecasts.get('mountain-wave')!.hours; // ascent 1.5-7 km over 600 m ground
+    expect(buildWindgramVerticalScale(wave, 'full').topM).toBeGreaterThan(8000);
+    expect(buildWindgramVerticalScale(wave, 'soaring').topM).toBeLessThanOrEqual(3500);
+    const unknown = forecasts.get('ridge-wind')!.hours.map(h => ({ ...h, mapLift: { ...h.mapLift, mslM: null }, nativeUsableLiftTopM: null, thermalVelocityMps: null }));
+    const band = buildWindgramVerticalScale(unknown, 'soaring');
+    expect(band.topM - band.floorM).toBeLessThanOrEqual(1500);
   });
 });

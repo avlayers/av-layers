@@ -134,7 +134,7 @@ describe('Windgram physics', () => {
 
     // Pure winter wave 1-day view on Day 3 scales to encompass wave lift at 3000 m and renders cyan wave contours without false thermal climb
     const day3Scene = dateView(site, allDays[2]!);
-    expect(day3Scene.topM).toBeGreaterThanOrEqual(3000);
+    expect(day3Scene.topM).toBeGreaterThan(3000);
     const day3Svg = renderWindgramSvg(day3Scene);
     expect(day3Svg).toContain('class="wg-wave-lift"');
     expect(day3Svg).toContain('class="wg-wave-strong"');
