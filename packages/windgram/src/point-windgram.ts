@@ -384,13 +384,15 @@ function createPointWindgram(
     compareBtn.ariaPressed = String(showCompare);
     const showComparison = (days: readonly string[]) => {
       time.hidden = profileStatus.hidden = true;
-      if (compareHost.style) compareHost.style.minHeight = chartHeightPx > 0 && !fit ? `${chartHeightPx}px` : '';
+      // A panel that opened on Models has no drawn height yet: the cap stands in.
+      const keptPx = fit ? 0 : chartHeightPx || chartHeight() || 0;
+      if (compareHost.style) compareHost.style.minHeight = keptPx > 0 ? `${keptPx}px` : '';
       compare!.show(compareHost, days, timeZone);
     };
 
     const hostWidth = chartHost.clientWidth > 0 ? chartHost.clientWidth : 420;
     const heightPx = chartHeight();
-    // Under the Models view a fitted chart redraws only when its box changes.
+    // Under the Models view a fitted chart only has to keep sizing the card.
     const keepChart = !fit || (wasFit && mounted !== null && hostWidth === activeWidth && heightPx === activeHeight);
     activeWidth = hostWidth;
     activeHeight = heightPx;

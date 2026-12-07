@@ -325,6 +325,14 @@ describe('Point windgram Models view', () => {
     box(600);
     view.button('models').click();
     expect([view.chart.hidden, view.chart.inert, view.models.hidden, view.models.style.minHeight]).toEqual([false, true, false, '']);
+    // Under Models the fitted chart redraws only for a new box.
+    const draws = vi.spyOn(view.chart, 'innerHTML', 'set');
+    view.render();
+    expect(draws).not.toHaveBeenCalled();
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ maxHeight: '320px' } as CSSStyleDeclaration);
+    view.render();
+    expect(draws).toHaveBeenCalledOnce();
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ maxHeight: '300px' } as CSSStyleDeclaration);
     // Leaving fit with Models open: the card keeps its own chart height, never the fitted one.
     root.removeAttribute('data-wg-fit');
     view.render();
