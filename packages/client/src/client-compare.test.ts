@@ -63,7 +63,7 @@ describe('compareModelDays', () => {
     // Climb is the peak net climb of the strongest w* hour.
     expect(icon.days['2026-12-01']).toEqual({ climbMps: peakNetClimbMps(3), climbAt: '2026-12-01T13:00:00.000Z', liftTopMslM: 2400, cloudBase: false, noLift: false, windSpeedMps: 5, windDirectionDeg: 90 });
     expect(icon.days['2026-12-02']).toMatchObject({ climbMps: peakNetClimbMps(1), liftTopMslM: 1800 });
-    expect(gfs.days['2026-12-01']).toMatchObject({ climbMps: peakNetClimbMps(3), liftTopMslM: null, noLift: true });
+    expect(gfs.days['2026-12-01']).toMatchObject({ climbMps: null, liftTopMslM: null, noLift: true });
     expect(strongestClimb(rows, '2026-12-01')).toBe(peakNetClimbMps(3));
   });
 

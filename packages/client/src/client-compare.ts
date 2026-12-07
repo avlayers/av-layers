@@ -138,7 +138,8 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
           }
           if (layers['usable-lift-msl']) { lifts++; if (layers['usable-lift-msl'].status === 'no-usable-lift') noLift++; }
         }
-        days[day] = { climbMps: peakNetClimbMps(climb), climbAt, liftTopMslM: top?.m ?? null, cloudBase: top?.cloudBase ?? false, noLift: lifts > 0 && noLift === lifts, windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg };
+        const dayNoLift = lifts > 0 && noLift === lifts;
+        days[day] = { climbMps: dayNoLift ? null : peakNetClimbMps(climb), climbAt, liftTopMslM: top?.m ?? null, cloudBase: top?.cloudBase ?? false, noLift: dayNoLift, windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg };
       }
     }
     return { ...base, state: 'ready', build, days };

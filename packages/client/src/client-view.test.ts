@@ -197,6 +197,12 @@ it('gives the point card the peak net climb its swatch shows, none at or below z
   } }).climbMps;
   expect(climb(2)).toBeCloseTo(2 * LENSCHOW_F_MAX - SINK_RATE_MPS, 9);
   expect([climb(0.5), climb(0)]).toEqual([null, null]);
+  // No usable lift shows no climb, as the route does, whatever w* says.
+  const noLift = pointCardValues({ ...build.manifest.frames[0]!, layers: {
+    'thermal-velocity': { value: 3, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' },
+    'usable-lift-agl': { value: null, status: 'no-usable-lift' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' }
+  } });
+  expect(noLift).toMatchObject({ noLift: true, climbMps: null });
 });
 
 it('words the whole BL motion at the native grid\'s scale, with the part terrain flow leaves unexplained', () => {

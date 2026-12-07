@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS } from '@av/contracts/layers';
-import { deriveLift, deriveNativeColumnDiagnostics, SINK_RATE_MPS, usableLiftTopM } from '@av/soaring';
+import { deriveLift, deriveNativeColumnDiagnostics, finishStarRating, rateStarColumn, SINK_RATE_MPS, usableLiftTopM, windFromComponents, type StarRatingInput } from '@av/soaring';
 import { fixtureBuild } from '../../../tests/forecast-fixture';
 import { routeSampleValues, usableCeilingM } from './client-route';
 import { pointCardValues } from './client-view';
@@ -26,6 +26,25 @@ describe('one ceiling on stars, route, card and compare', () => {
   it('keeps the stratus layer out of the cloud limit', () => {
     expect([native.saturatedLayerM, native.effectiveCloudLimitM, fineTopM]).toEqual([1400, expect.closeTo(2492.7, 1), expect.closeTo(3101.4, 1)]);
     expect(native.cloudCapped).toBe(true);
+  });
+
+  // The star rating's inputs as `starInput` builds them from these diagnostics: calm, dry and stable.
+  const starColumn = (limitM: number | null): StarRatingInput => {
+    const wind = windFromComponents(native.blMeanWindU, native.blMeanWindV).speedMps;
+    return { daylight: true, terrainM: column.terrainM, reliefM: 0, thermalTopM: native.thermalTopM, thermalVelocityMps: native.thermalVelocityMps,
+      effectiveCloudLimitM: limitM, surfaceLclM: native.surfaceLclM, mixedLayerLclM: native.mixedLayerLclM, saturatedLayerM: native.saturatedLayerM,
+      thermalTopRhPercent: native.thermalTopRhPercent, surfacePressureHpa: column.surfacePressureHpa, wind10mMps: 3, gust10mMps: 5,
+      blMeanWindMps: wind, cloudBaseWindMps: 4, crestWindMps: 4, lowWindMps: 4, climbWindMps: 4, capeJkg: 0, lowCloudPercent: 0 };
+  };
+  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
+  const rate = (limitM: number | null) => finishStarRating(rateStarColumn(starColumn(limitM), model), 0, 0);
+
+  it('rates the stars on the LCL ceiling: the stratus layer leaves their height alone', () => {
+    const stars = rate(native.effectiveCloudLimitM);
+    expect(stars).toMatchObject({ status: 'valid', factor: 'climb' });
+    // The same column with the height factor taken at the 1,400 m stratus layer (v2's limit) rates lower.
+    expect(stars.stars!).toBeGreaterThan(rate(native.saturatedLayerM).stars!);
+    expect(stars).toEqual(rate(native.surfaceLclM));
   });
 
   it('gives the same 2,493 m ceiling everywhere', () => {
