@@ -488,7 +488,9 @@ function createPointWindgram(
     const fill = axis.firstElementChild?.getAttribute('fill');
     svg.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-axis-pin" aria-hidden="true" viewBox="0 0 ${view.left} ${view.height}" preserveAspectRatio="xMinYMin meet" style="width:${width + fade}px;height:${height}px;margin-top:-${height}px;background:linear-gradient(90deg,transparent ${width}px,${fill} ${width}px ${width + fade / 2}px,transparent)"></svg>`);
     const pinned = svg.nextElementSibling!.appendChild(axis.cloneNode(true) as Element);
-    pinned.firstElementChild?.setAttribute('width', String(view.left + 1)); // the frame ends at the axis so the fade shows
+    // Square, one unit past the axis, so the fade meets it flush; the host's radius rounds the left corners.
+    pinned.firstElementChild?.setAttribute('width', String(view.left + 1));
+    pinned.firstElementChild?.setAttribute('rx', '0');
     const chart = `${view.hours[0]?.validAt}/${view.hours.length}`;
     if (chart === scrolledChart && selectedValidAt === scrolledFor) return;
     const first = chart !== scrolledChart;
