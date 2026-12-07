@@ -2,6 +2,7 @@ import { packsOpen } from './pack-wiring';
 import { convergenceLayer, overlaysOf, rowField, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
+import { renderedFrames } from '@av/contracts/publication';
 import { drawable, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { opacityKey } from '../stores/layer-opacity';
 import type { PreviewContext } from './context';
@@ -214,6 +215,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (live.point?.isOpen() && !ctx.store.view.point.value.expanded && !ctx.forecast().expired && ctx.forecast().pendingModel === null) live.point.expand();
     },
     selectFrame(index, mode) { ops.selectIndex(index, mode); },
+    selectFrameId(id, mode) {
+      const build = ctx.build(), index = build ? renderedFrames(build.manifest).findIndex(frame => frame.id === id) : -1;
+      if (index >= 0 && id !== ctx.selectedFrame()) ops.selectIndex(index, mode);
+    },
     updateRun() {
       // Loading a run closes the point card; reopen it at the same place so the windgram stays in view,
       // and give focus a visible home because the notice holding the Update button hides.

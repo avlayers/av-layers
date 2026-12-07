@@ -112,8 +112,12 @@ Click the map to open a point card beside the point (on a phone, above the
 row): a small ground-wind rose, then wind, lift and climb for the selected hour
 as the Windgram's hover tile shows them (wind and gust on their barb-speed
 colours, lift behind `▲ TOL`, w* on the colour of the peak net climb the
-Windgram can draw from it), a hazard the star rating names, a button that copies
-the coordinates as `lat, lon`, and Windgram and Models. The rose's wedge sits
+Windgram can draw from it), the hour's stars or its hazard glyphs, and Windgram and
+Models. The head holds the height (MSL) and the day and hour; `⋯` holds Route and
+Copy (`lat, lon`). Under it a strip lays out the hour's local day, 06 to 21, in
+the map's star colours, hazard hours hatched and runs of 3★ or more bracketed;
+pressing or dragging along it picks the hour. A phone screen under 560 px tall
+drops the strip. The rose's wedge sits
 on the rim the wind comes from; the reticle's arrow and the trails fly with it.
 Around a launch, solid green arcs are good wind sectors and hatched ones
 possible. The Windgram renders at idle behind the card, so it opens at once. A

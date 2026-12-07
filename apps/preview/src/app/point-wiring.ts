@@ -202,8 +202,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units), site: siteView() });
         if (ease) easeAfterLayout(ease);
       },
-      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, status: '', wind: '', site: null, card: null, validMs: null, failed: false, elevationM: null }); },
-      card: ({ values, validMs, failed }) => writer.point({ card: values, validMs, failed }),
+      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, status: '', wind: '', site: null, card: null, validMs: null, failed: false, hours: [], elevationM: null }); },
+      card: ({ values, validMs, failed, hours }) => writer.point({ card: values, validMs, failed, hours }),
       status: text => writer.point({ status: text }),
       busy: busy => {
         writer.point({ busy });
@@ -305,7 +305,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       const refocus = focusIn('#point-body');
       stopComparing(); feature.suspend();
       if (refocus) pointBody()?.focus();
-      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false });
+      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false, hours: [] });
     },
     buildChanged(build) {
       const at = held;
