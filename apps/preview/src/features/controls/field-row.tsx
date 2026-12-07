@@ -7,6 +7,8 @@ import { THEME_OPTIONS } from '../../themes/registry';
 import { controlsDisabled } from '../forecast/forecast-model';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { register } from '../../app/dismiss-stack';
+import { packsFailed, packsHeld, packsOpen, packsProgress } from '../../app/pack-wiring';
+import { packsSupported } from '../packs/pack-flag';
 import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { compactWindHeight, windStopLabel, type WindHeight, type WindStatus } from '../wind/wind-model';
@@ -70,6 +72,9 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
     </button>
   );
 
+  // Downloads: running shows its percent, stopped short a retry mark (also on ⋯), held whole a tick.
+  const progress = packsProgress.value, failed = packsFailed.value, held = packsHeld.value && progress === null;
+
   return (
     <div id="field-row" class="field-row" role="group" aria-label="Forecast field and overlays">
       <div id="layer-picker" ref={picker} class="layer-picker glass" role="group" aria-label="Forecast field">
@@ -116,6 +121,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
       <details id="more-menu" class="more-menu pop">
         <summary class="row-toggle glass row-more" aria-label="More overlays and settings" title="More">
           <Glyph id="more" width={18} height={4} />
+          {failed && progress === null ? <span class="packs-badge" /> : null}
         </summary>
         <div class="more-pop pop-body" role="group" aria-label="More overlays and settings">
           {switchRow('toggle-isobars', WEATHER_CHANNELS.isobars.shortLabel, WEATHER_CHANNELS.isobars.glyph, intent.isobarsVisible, null, () => commands.toggleWeatherLayer('isobars'))}
@@ -152,6 +158,17 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
               <button id="units-imperial" type="button" aria-pressed={intent.units === 'imperial'} onClick={() => commands.setUnits('imperial')}>mi</button>
             </span>
           </div>
+          {packsSupported() ? (
+            <button id="packs-button" type="button" class="more-row packs-row" aria-pressed={packsOpen.value}
+              data-tone={failed ? 'warn' : undefined} data-held={held ? '' : undefined}
+              aria-description={progress !== null ? undefined : failed ? 'A download stopped short' : held ? 'Saved areas are whole' : undefined}
+              onClick={event => { (event.currentTarget.closest('details') as HTMLDetailsElement).open = false; commands.togglePacks(); }}>
+              <Glyph id="offline" width={18} height={18} /><span class="more-row-label">Offline areas</span>
+              {progress !== null ? <span class="packs-row-state">{Math.floor(progress * 100)}%</span>
+                : failed ? <span class="packs-row-state"><Glyph id="retry" width={16} height={16} /></span>
+                : held ? <span class="packs-row-state"><Glyph id="check" width={16} height={16} /></span> : null}
+            </button>
+          ) : null}
         </div>
       </details>
       {card && inspected ? (

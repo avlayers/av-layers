@@ -9,6 +9,9 @@ import { clamp, finiteScalar } from './windgram-format.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT, crossingHeight, sampleHeight } from './windgram-sampling.ts';
 import { hourX } from './windgram-time-axis.ts';
 
+/** A cumulus top raises a chart's top at most this far above its base: a towering top shows as overdevelopment, not as chart height. */
+export const CU_TOP_REACH_M = 1000;
+
 export const CLOUD_SCT_RH_PERCENT = 83;
 export const CLOUD_BKN_RH_PERCENT = 89;
 
