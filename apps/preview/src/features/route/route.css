@@ -5,7 +5,7 @@
  */
 .route-strip {
   position: absolute; z-index: var(--av-z-chrome);
-  left: max(max(8px, env(safe-area-inset-left)), 50% - 410px); right: max(var(--rail-inset), 50% - 410px);
+  left: max(8px, env(safe-area-inset-left), 50% - 410px); right: max(var(--rail-inset), 50% - 410px);
   bottom: calc(var(--dock-clearance, 160px) + 8px);
   padding: 0 8px;
   border: 1px solid var(--av-border); border-radius: 13px;
