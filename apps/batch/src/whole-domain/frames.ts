@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { assertWholeDomainDonorsActive, coverageAtZoom, isStarRatingLayer, layerSurface, matchesFrameIntervals, renderedLayers, mapFrameCount, sourceIntervalHours, type ProvenanceFrameReference, type LayerId, type ManifestV5 } from '@av/contracts';
-import { deriveFrame, prepareNativeProfiles, starRatingModel, terrainReference, writeProfileRecord, resolveProductFrameHours, validateNormalizedFrame, type GridField, type PackedGridField, type ShardedSamplePackLayout } from '@av/forecast';
+import { deriveFrame, prepareNativeProfiles, starRatingModel, terrainReference, writeProfileRecord, resolveProductFrameHours, validateNormalizedFrame, type GridField, type TerrainReference, type PackedGridField, type ShardedSamplePackLayout } from '@av/forecast';
 import { createNormalizedFrameTarget, type ForecastProvider } from '../provider.js';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { BUILD_BUDGETS } from '../capacity.js';
@@ -100,7 +100,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       coverage: prepared.fine.mask.coverage, coverageDescriptor: prepared.fine.bytes, signal });
     const terrainData = capacityInput.mapFrames ? await loadTerrain() : undefined;
     // Shards without map frames load the terrain only for the star reference and drop it before acquiring frames.
-    let reference: ReturnType<typeof terrainReference> | undefined;
+    let reference: TerrainReference | undefined;
     if (stars) {
       const { elevationM, valid } = terrainData ?? await loadTerrain();
       reference = terrainReference(prepared.plan, prepared.fine.mask.coverage, elevationM, valid, prepared.acquisitionActive, signal);

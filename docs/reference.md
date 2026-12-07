@@ -867,6 +867,7 @@ Parameters:
 - `cloudBonusStars`: `0.25`.
 - `cloudCapSinkRateMps`: `1`.
 - `cloudScaleM`: `300`.
+- `columnGaleKmh`: `38`.
 - `convectiveGustKmhPerMps`: `4.3`.
 - `dryAirGasConstantJkgK`: `287.05`.
 - `dryAirHeatCapacityJkgK`: `1004`.
@@ -1031,7 +1032,8 @@ Caveats:
 
 - All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.
 - Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
-- Paraglider thermal stars from w* (climb) and usable height above model terrain, then the minimum of continuous caps for wind through the climb, launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.
+- Paraglider thermal stars from w* (climb) and usable height above model terrain, then the minimum of continuous caps for wind in three bands (low, near the terrain, clear of it to the usable top), launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.
+- Ridge and relief are the terrainReferenceHighPercentile and terrainReferenceLowPercentile of prepared terrain within max(terrainReferenceRadiusM, terrainReferenceSpacings grid spacings); under terrainReferenceMinimumShare of that disc with terrain, the 3x3 model terrain stands in.
 - Rain on convection-resolving grids (spacing up to 4.5 km) is the maximum within rainRadiusM. A storm or showers hazard makes cells within stormDilationRadiusM a hazard and caps cells within stormRingRadiusM, and its adjacent cells, at stormRingStars.
 
 ### native-star-rating-v4
@@ -1069,6 +1071,7 @@ Parameters:
 - `cloudBonusStars`: `0.25`.
 - `cloudCapSinkRateMps`: `1`.
 - `cloudScaleM`: `300`.
+- `columnGaleKmh`: `38`.
 - `convectiveGustKmhPerMps`: `4.3`.
 - `dryAirGasConstantJkgK`: `287.05`.
 - `dryAirHeatCapacityJkgK`: `1004`.
@@ -1233,7 +1236,8 @@ Caveats:
 
 - All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.
 - Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.
-- Paraglider thermal stars from w* (climb) and usable height above model terrain, then the minimum of continuous caps for wind through the climb, launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.
+- Paraglider thermal stars from w* (climb) and usable height above model terrain, then the minimum of continuous caps for wind in three bands (low, near the terrain, clear of it to the usable top), launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.
+- Ridge and relief are the terrainReferenceHighPercentile and terrainReferenceLowPercentile of prepared terrain within max(terrainReferenceRadiusM, terrainReferenceSpacings grid spacings); under terrainReferenceMinimumShare of that disc with terrain, the 3x3 model terrain stands in.
 - Rain on convection-resolving grids (spacing up to 4.5 km) is the maximum within rainRadiusM. A storm or showers hazard makes cells within stormDilationRadiusM a hazard and caps cells within stormRingRadiusM, and its adjacent cells, at stormRingStars.
 
 ### native-surface-model-levels-v1

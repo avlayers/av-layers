@@ -112,6 +112,7 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   terrainReferenceMinimumShare: 0.25,
   lowWindHazardKmh: 45,
   gustHazardKmh: 44,
+  columnGaleKmh: 38,
   convectiveGustKmhPerMps: 4.3,
   maximumConvectiveGustKmh: 8,
   stormCuOffsetM: 500,

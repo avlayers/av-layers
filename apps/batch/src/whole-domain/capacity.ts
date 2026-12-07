@@ -151,7 +151,7 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
     retainedGeometry: nativeActive * retainedGeometryFields * CELL_BYTES,
     sourceMapping: nativeActive * sourceMappingBytesPerCell,
     rawCompanions: nativeActive * 6 * 9,
-    // Star-only shards hold the terrain only before acquisition, below the frame working set.
+    // Star-only shards hold the terrain only before acquisition: see terrainPhaseBytes.
     terrain: mapFrames ? terrainBytes : 0,
     terrainValidation: mapFrames ? Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) : 0,
     terrainReference: stars ? nativeCells * 8 : 0,
@@ -179,6 +179,10 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
     inlinePeakBytes -= workingSet.prefetchFrame;
     workingSet.prefetchFrame = 0;
   }
+  // Star-only shards load the terrain and build the reference before acquiring any frame, so the larger phase sets the peak.
+  const terrainPhaseBytes = stars && !mapFrames ? terrainBytes + Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) + workingSet.terrainReference
+    + workingSet.coverage + workingSet.indices + workingSet.runtimeAndNativeReserve : 0;
+  inlinePeakBytes = Math.max(inlinePeakBytes, terrainPhaseBytes);
   const maximumWorkers = mapFrames ? rasterWorkerCount(undefined, input.product.execution.workers) : 0;
   let rasterWorkers = 0, deriveWorkers = 0, selectedTotal = -1, selectedImbalance = Number.POSITIVE_INFINITY;
   const deriveJobCopyBytes = nativeActive * Uint32Array.BYTES_PER_ELEMENT + nativeCells * (2 * Float32Array.BYTES_PER_ELEMENT + 2 * Uint8Array.BYTES_PER_ELEMENT);

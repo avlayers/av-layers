@@ -5,7 +5,7 @@ import {
   type CoverageMask, type LayerId, type SparseCoverage
 } from '@av/contracts';
 import {
-  deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, rateStarColumn, starReasonCode, usableLiftTopM, STAR_RATING_PARAMETERS as STAR,
+  deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, rateStarColumn, starLiftTopM, starReasonCode, STAR_RATING_PARAMETERS as STAR,
   type NativeColumnDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel, type StarModel, type StarRatingInput
 } from '@av/soaring';
 import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
@@ -89,7 +89,7 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
   const clearance = Math.max(ground + LOW_WIND_DEPTH_M, ridgeM + STAR.ridgeClearanceM);
   const hazardTop = top === null ? null : limit === null ? top : Math.min(top, limit);
   const view = { terrainM: ground, thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit };
-  const usable = diagnostic.thermalVelocityMps !== null && diagnostic.thermalVelocityMps > 0 ? usableLiftTopM(view, STAR.sinkRateMps, true) : null;
+  const usable = starLiftTopM(view);
   const strongest = (from: number, to: number | null): number | null => {
     if (to === null || !(to > from)) return null;
     let best = windAt(to);

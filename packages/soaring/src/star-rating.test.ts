@@ -71,6 +71,11 @@ describe('star rating worked examples', () => {
     expect([rate({ ...day, wair: 44 }), rate({ ...day, wair: 46 }), rate({ ...day, near: 37, relief: 400 }), rate({ ...day, wlow: 37, relief: 400 })])
       .toMatchObject([{ status: 'valid', stars: 1 }, { status: 'hazard', factor: 'wind-aloft' }, { status: 'hazard', factor: 'wind-aloft' }, { status: 'hazard', factor: 'wind-low' }]);
   });
+  it('makes wind through the whole column a hazard', () => {
+    const day = { w: 3, h: 2200, cuPot: 300 };
+    expect([rate({ ...day, wlow: 39, wair: 39 }), rate({ ...day, wlow: 39, wair: 30 }), rate({ ...day, wlow: 30, wair: 39 })].map(r => r.status))
+      .toEqual(['hazard', 'valid', 'valid']);
+  });
   it('rates strong wind near the ground', () => {
     expect([rate({ w: 2.4, h: 1500, cuPot: 400, wair: 22, wlow: 40 }), rate({ w: 0, h: 0, cuPot: -400, wlow: 50 })])
       .toMatchObject([{ stars: 0.8, factor: 'wind-low' }, { status: 'hazard', factor: 'wind-low' }]);

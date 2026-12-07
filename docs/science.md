@@ -336,9 +336,10 @@ Caps can only lower quality, and the lowest names the reason:
 - Missing CAPE, gust or rain caps at 3 stars.
 
 A hazard makes the hour `hazard` with no stars: rain from 1 mm/h,
-storms (deep cumulus, CAPE and rain), showers, gusts from 44 km/h, wind
-in the low or near bands from 45 km/h (36 km/h at full relief), or clear wind
-up to the thermal or cloud top from 45 km/h (40 km/h at full relief). Each
+storms (deep cumulus, CAPE and rain), showers, gusts from 44 km/h, wind in the
+low or near bands from 45 km/h (36 km/h at full relief), clear wind up to the
+thermal or cloud top from 45 km/h (40 km/h at full relief), or 38 km/h both
+in the low band and above it. Each
 storm or showers cell makes every
 cell within 15 km a `storm-nearby` hazard and caps cells within 30 km and
 the adjacent ones at 1 star.
