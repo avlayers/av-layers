@@ -8,7 +8,7 @@
   .map-readout[hidden] { display: none; }
   /* The open card already reads the point; the hover value would only peek out from under it. */
   .app:has(.point-summary:not([hidden])) .map-readout { display: none; }
-  /* The touch reticle: a ring at the centre of the visible map and its chip below; only the chip takes taps. */
+  /* The touch reticle: a ring at the centre of the visible map and its chip below; neither takes input, so a pan goes straight through. */
   .map-reticle { position: absolute; z-index: 2; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
   .map-reticle[hidden] { display: none; }
   .reticle-ring { position: absolute; left: -22px; top: -22px; overflow: visible; fill: none; stroke: var(--av-halo); stroke-width: 2; filter: drop-shadow(0 1px 2px var(--av-scrim)); }
@@ -22,9 +22,9 @@
   /* The chip reads like the Windgram's inspection tile: dark glass, values on their Windgram colours, sized to its text. */
   .reticle-chip {
     position: absolute; left: 0; top: 28px; transform: translateX(-50%); max-width: calc(100vw - 24px); height: 28px; padding: 0 8px;
-    display: flex; align-items: center; gap: 7px; pointer-events: auto;
-    border: 0; border-radius: 9px; background: var(--av-surface-inverse); color: var(--av-text-inverse); box-shadow: var(--av-shadow-card);
-    font: 650 12.5px/1 var(--av-font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
+    display: flex; align-items: center; gap: 7px;
+    border-radius: 9px; background: var(--av-surface-inverse); color: var(--av-text-inverse); box-shadow: var(--av-shadow-card);
+    font: 650 12.5px/1 var(--av-font-sans); font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .reticle-chip[data-parts=""] { visibility: hidden; }
   .reticle-field, .reticle-wind { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
