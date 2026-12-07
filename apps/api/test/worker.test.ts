@@ -10,6 +10,7 @@ import { planSample, planShardedPackedSample, prepareShardedSamplePackLayout } f
 import worker, { createApp } from '../src/index';
 import { createV5Fixture } from './v5-fixture';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
+import starV3Fixture from '../../../packages/contracts/src/fixtures/star-v3-descriptors.json' with { type: 'json' };
 import { inFlightAllocationBytes, ResourceLimitError } from '../src/resources';
 
 const now = Date.parse('2026-10-30T00:00:00Z');
@@ -240,7 +241,12 @@ describe('read-only worker', () => {
     // The parcel methods as production published them before the parcel bump: v2 with today's content.
     const v2 = ['soaring', 'cloud', 'wind'].reduce((descriptors, group) => earlier(descriptors, `native-${group}-v3`, `native-${group}-v2`), current);
     expect(Object.keys(v2.methods)).toEqual(expect.arrayContaining(['native-soaring-v2', 'native-cloud-v2', 'native-wind-v2']));
-    const cases = [[both, 200], [v2, 200], [later, 503], [renamed, 503], [drift, 503]] as const;
+    // The star rating as version 3 builds published it, before the wind bands, and as version 2 with the same content.
+    const v3Star = starV3Fixture.gfs as unknown as { layers: typeof current.layers; method: (typeof current.methods)[string] };
+    const starV3 = { ...current, layers: { ...current.layers, ...v3Star.layers },
+      methods: { ...Object.fromEntries(Object.entries(current.methods).filter(([id]) => id !== star)), [v3Star.method.id]: v3Star.method } };
+    const starV2 = earlier(starV3, v3Star.method.id, 'native-star-rating-v2');
+    const cases = [[both, 200], [v2, 200], [starV3, 200], [starV2, 200], [later, 503], [renamed, 503], [drift, 503]] as const;
     for (const [i, [descriptors, status]] of cases.entries()) {
       const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000001${i}`, now);
       const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;

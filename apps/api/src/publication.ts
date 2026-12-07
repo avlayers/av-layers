@@ -223,9 +223,11 @@ async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<
     fail(503, 'publication-invalid', 'Publication does not match admitted product');
   }
   const admitted = { ...product, layers: m.layers };
-  const matches = (legacyRainTiles: boolean, legacyConvergence?: LegacyConvergence) => sameJsonValue(m.descriptors, withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyRainTiles, legacyConvergence }), m));
-  // Legacy rain tiles and convergence: delete each legacy branch once builds published before that change have expired.
-  if (product.terrainSubdivisionFactor === undefined || ![false, true].some(rain => ([undefined, 'v2', 'v1', 'pre-upfit'] as const).some(convergence => matches(rain, convergence)))) fail(503, 'publication-invalid', 'Publication does not match admitted product');
+  const matches = (legacyRainTiles: boolean, legacyConvergence: LegacyConvergence | undefined, legacyStar: boolean) =>
+    sameJsonValue(m.descriptors, withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyRainTiles, legacyConvergence, legacyStar }), m));
+  // Legacy rain tiles, convergence and stars: delete each legacy branch once builds published before that change have expired.
+  if (product.terrainSubdivisionFactor === undefined || ![false, true].some(rain => ([undefined, 'v2', 'v1', 'pre-upfit'] as const).some(convergence =>
+    [false, true].some(star => matches(rain, convergence, star))))) fail(503, 'publication-invalid', 'Publication does not match admitted product');
   let plan: ReturnType<typeof planWholeDomainGrid>;
   try { plan = planWholeDomainGrid(product.grid, product.terrainSubdivisionFactor); }
   catch { return fail(503, 'publication-invalid', 'Invalid product grid'); }

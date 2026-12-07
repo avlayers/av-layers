@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import { LIFT_METHOD, LIFT_METHODS_BY_VERTICAL_COORDINATE, METHODS, terrainColumnMethodForProduct, nativeMethodForLayer } from './methods.js';
 import { weatherFieldDefinition } from './field-definitions.js';
-import { isConvergenceLayer, LAYERS, PALETTES, type LayerId, type LayerSpec } from './layers.js';
+import { isConvergenceLayer, isStarRatingLayer, LAYERS, PALETTES, type LayerId, type LayerSpec } from './layers.js';
 import type { ProductDefinition } from './product.js';
 import { descriptorSchema, recipeIdentitySchema } from './publication.js';
 import { methodDescriptorSchema } from './method-schemas.js';
@@ -43,6 +43,11 @@ interface DescriptorOptions {
    * Delete each with the API's legacy acceptance once those builds have expired.
    */
   readonly legacyConvergence?: LegacyConvergence;
+  /**
+   * The star rating as version 3 (and, with the same content, version 2) builds describe it: wind through the climb,
+   * before the wind bands and terrain reference. Delete with the API's legacy acceptance once those builds have expired.
+   */
+  readonly legacyStar?: boolean;
 }
 const V1_CONVERGENCE_QUANTITIES: Partial<Record<LayerId, string>> = { 'bl-convergence': 'boundary-layer-mean-upward-air-velocity', 'bl-terrain-w': 'terrain-forced-upward-air-velocity' };
 const V2_CONVERGENCE_INPUTS = ['uWindMps', 'vWindMps'], V2_CONVERGENCE_PARAMETERS = ['terrainDecayCells', 'minimumTerrainDecayM', 'aloftBaseAboveLayerM', 'aloftDepthM', 'minimumAloftSpanM', 'aloftCalmWindMps', 'aloftWaveWindMps', 'aloftReliefBlockM', 'aloftFlatReliefM', 'aloftWaveReliefM', 'maximumAloftRemovalSpacingM'];
@@ -73,6 +78,16 @@ function legacyConvergenceMethod(raw: unknown, generation: LegacyConvergence): u
     // Version 2's last caveat describes its removal; the one before it is version 1's method text.
     caveats: [...method.caveats.slice(0, preUpfit ? -2 : -1), ...(preUpfit ? [LEGACY_CONVERGENCE_CAVEAT] : [])] };
 }
+// Version 4's added star parameters and its replaced and added caveats, absent from version 3's descriptor.
+const V4_STAR_PARAMETERS = /^(clearGaleKmh|mountainClearGaleReductionKmh|ridgeClearanceM|ridgeClearFullM|windLeniency(Start|Ramp)Mps|terrainReference\w+|columnGaleKmh|(strongThermalFlat|lowWindLenient|climbWindLenient)\d+(X|Score))$/;
+const V3_STAR_CAVEAT = 'Paraglider thermal stars from w* (climb) and usable height above model terrain, then the minimum of continuous caps for wind through the climb, launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.';
+/** Today's star rating method descriptor rewritten as version 3 published it. */
+function v3StarMethod(raw: unknown): z.infer<typeof methodDescriptorSchema> {
+  const method = methodDescriptorSchema.parse(raw);
+  return { ...method, id: method.id.replace(/-v\d+$/, '-v3'),
+    parameters: Object.fromEntries(Object.entries(method.parameters).filter(([key]) => !V4_STAR_PARAMETERS.test(key))),
+    caveats: [...method.caveats.slice(0, 2), V3_STAR_CAVEAT, ...method.caveats.slice(-1)] };
+}
 function layerSpec(id: LayerId, options: DescriptorOptions): LayerSpec {
   const quantity = options.legacyConvergence && options.legacyConvergence !== 'v2' && V1_CONVERGENCE_QUANTITIES[id];
   if (quantity) return { ...LAYERS[id], quantity };
@@ -86,6 +101,14 @@ export function createProductDescriptors(product: ProductDefinition, options: De
     return { ...layerSpec(id, options), methodId: methodForLayer(product, id).id, ...(definition ? { definition } : {}) };
   });
   const methods: Record<string, unknown> = Object.fromEntries(layers.map(layer => [layer.methodId, METHODS[layer.methodId as keyof typeof METHODS]]));
+  if (options.legacyStar) {
+    for (const layer of layers) {
+      if (!isStarRatingLayer(layer.id)) continue;
+      const current = layer.methodId, method = methods[current];
+      layer.methodId = current.replace(/-v\d+$/, '-v3');
+      if (method) { delete methods[current]; methods[layer.methodId] = v3StarMethod(method); }
+    }
+  }
   // A build from before `bl-w` describes the convergence method without that output.
   if (!product.layers.includes('bl-w')) {
     for (const [id, value] of Object.entries(methods)) {
