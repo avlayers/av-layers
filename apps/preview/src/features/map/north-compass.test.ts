@@ -1,15 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { installNorthCompass, northState } from './north-compass';
+import { installNorthCompass } from './north-compass';
 
 afterEach(() => { vi.unstubAllGlobals(); });
-
-it('shows while rotated or tilted, pointing the needle at north', () => {
-  expect(northState(0, 0).shown).toBe(false);
-  expect(northState(0.01, 0.01).shown).toBe(false);
-  expect(northState(-30, 0)).toEqual({ shown: true, turn: 30 });
-  expect(northState(170, 0).turn).toBe(-170);
-  expect(northState(0, 40).shown).toBe(true);
-});
 
 function setup({ bearing = 0, pitch = 0, keyboard = true, search = null as { disabled: boolean; focus: () => void } | null } = {}) {
   const handlers = new Map<string, () => void>(), camera = { bearing, pitch };
@@ -39,11 +31,14 @@ function setup({ bearing = 0, pitch = 0, keyboard = true, search = null as { dis
 it('appears on a rotation and a press eases to north up and flat, where it hides', () => {
   const c = setup();
   expect(c.attrs.has('data-shown')).toBe(false);
-  c.camera.bearing = 45; c.fire('rotate');
+  c.camera.bearing = 0.01; c.camera.pitch = 0.01; c.fire('rotate');
+  expect(c.attrs.has('data-shown')).toBe(false);
+  c.camera.pitch = 0; c.camera.bearing = 45; c.fire('rotate');
   expect(c.attrs.has('data-shown')).toBe(true);
   expect(c.style.get('transform')).toBe('rotate(-45deg)');
   c.click();
   expect(c.map.easeTo).toHaveBeenCalledWith({ bearing: 0, pitch: 0 });
+  expect(c.style.get('transform')).toBe('rotate(0deg)');
   expect(c.attrs.has('data-shown')).toBe(false);
   expect(c.canvas.focus).toHaveBeenCalledOnce();
 });

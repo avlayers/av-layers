@@ -1,5 +1,5 @@
 @layer features {
-  /* The right column: search, locate, peek, route, `?`, wind height. `--rail-inset` is the room it takes from the right edge. */
+  /* The right column: the north compass beside its top, search, locate, peek, route, `?`, wind height. `--rail-inset` is the room it takes from the right edge. */
   .app { --rail-inset: calc(max(12px, env(safe-area-inset-right)) + 56px); }
   .right-rail {
     position: absolute;
@@ -26,12 +26,12 @@
   .rail-button::-webkit-details-marker { display: none; }
   @media (hover: hover) { :is(.rail-button, .north-compass):hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
   .rail-button[aria-pressed="true"], [open] > .rail-button:not(.wind-chip) { background: var(--av-accent); border-color: var(--av-accent-border); color: var(--av-accent-on); }
-  /* Beside the column's top while the map is turned or tilted (north-compass.ts), out of flow so nothing moves; hidden once faded, so untappable and untabbable. */
+  /* Beside the column's top while the map is turned or tilted (north-compass.ts), out of flow so nothing moves; hidden once faded, so untappable and untabbable. Shown, it still hides with the column. */
   .north-compass {
     position: absolute; top: 0; right: calc(100% + 6px); width: 34px; border-radius: 50%; color: var(--av-text-muted);
     opacity: 0; visibility: hidden; transition: opacity 250ms 300ms, visibility 0s 550ms;
   }
-  .north-compass[data-shown] { opacity: 1; visibility: visible; transition: opacity 150ms; }
+  .north-compass[data-shown] { opacity: 1; visibility: inherit; transition: opacity 150ms; }
   /* A gloved fingertip's 44 px. */
   .north-compass::before { content: ""; position: absolute; inset: -5px; }
   .compass-north { fill: var(--av-hazard); }
