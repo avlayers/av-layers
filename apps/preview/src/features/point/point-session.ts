@@ -32,6 +32,8 @@ export interface PointSessionOptions {
   readonly idle?: (task: () => void) => () => void;
   readonly getMapOffset: () => number;
   readonly getDisplayedFrame: () => string | null;
+  /** The open launch's catalog elevation (m MSL), or null for a point that is no launch or a launch without one. */
+  readonly getLaunchM?: () => number | null;
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
@@ -147,6 +149,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       mapOffsetMinutes: options.getMapOffset(),
       unitSystem: options.getUnits(),
       timeZone: activeTimeZone,
+      launchM: options.getLaunchM?.() ?? null,
       totalFrames,
       loading,
       viewMode: options.getViewMode?.(),

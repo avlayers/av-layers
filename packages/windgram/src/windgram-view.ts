@@ -403,6 +403,7 @@ export function buildWindgramView(profile: SiteForecast, options: WindgramOption
     columnWidth,
     floorM,
     topM,
+    ...(options.launchM != null ? { launchM: options.launchM } : {}),
     gustLabel: gustNoun(profile.semantics.gust),
     capeLabel: profile.semantics.capeLabel ?? 'CAPE',
     precipitationSemantics: profile.semantics.precipitation,

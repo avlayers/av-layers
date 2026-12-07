@@ -181,6 +181,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     getExpanded: () => view.point.value.expanded ?? false,
     getMapOffset: options.mapOffsetMinutes,
     getDisplayedFrame: options.displayedFrame,
+    getLaunchM: () => spot?.altitude ?? null,
     getWind: options.wind,
     ensureLive: options.ensureLive,
     selectFrameById: options.selectFrameById,

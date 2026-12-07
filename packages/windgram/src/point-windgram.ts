@@ -85,6 +85,8 @@ interface PointWindgramOptions {
   readonly mapFrameId?: string | null;
   readonly unitSystem: UnitSystem;
   readonly timeZone?: string;
+  /** The launch's catalog elevation, m MSL, when the point is a launch. */
+  readonly launchM?: number | null;
   readonly totalFrames?: number;
   readonly loading?: boolean;
   readonly mapOffsetMinutes?: number;
@@ -171,6 +173,7 @@ function createPointWindgram(
   let onRequestFullHorizon = options.onRequestFullHorizon;
   let onVisibleDaysChange = options.onVisibleDaysChange;
   let compare = options.compare;
+  let launchM = options.launchM ?? null;
   // The Models view stands in for the chart over the same days the 3-Day view would show.
   let comparing = compare?.isOpen() ?? false;
   let chartHeightPx = 0;
@@ -258,10 +261,10 @@ function createPointWindgram(
 
   const dayViews = (dayKey: string, hours: readonly DayHour[], widthPx: number, heightPx: number | undefined) => {
     const frames = hours.map(hour => data.loaded.get(hour.id));
-    const key = `${dayKey}|${units}|${widthPx}|${heightPx}|${hours.length}|${data.siteTerrainKey}`;
+    const key = `${dayKey}|${units}|${widthPx}|${heightPx}|${hours.length}|${data.siteTerrainKey}|${launchM}`;
     if (singleDayCache?.key !== key || singleDayCache.frames.some((frame, i) => frame !== frames[i])) {
       const timeZone = data.forecast.site.timeZone;
-      const options = { unitSystem: units, timeZone, widthPx, heightPx, heightRange: 'soaring' } as const;
+      const options = { unitSystem: units, timeZone, widthPx, heightPx, heightRange: 'soaring', launchM } as const;
       const daylight = buildWindgramView(data.forecast, { ...options, hours: { timeZone, dateKey: dayKey } });
       let full: WindgramView | undefined;
       singleDayCache = { key, frames, daylight, full: () => full ??= buildWindgramView(data.forecast, { ...options, hours }) };
@@ -277,7 +280,7 @@ function createPointWindgram(
     heightPx: number | undefined,
   ): WindgramView => {
     const frames = windowDays.flatMap(d => (data.days.get(d) ?? []).map(h => data.loaded.get(h.id)));
-    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${units}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}`;
+    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${units}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}|${launchM}`;
     if (stitchedCache?.key !== key || stitchedCache.frames.some((frame, i) => frame !== frames[i])) {
       const view = buildStitchedWindgramView(data.forecast, {
         unitSystem: units,
@@ -285,6 +288,7 @@ function createPointWindgram(
         widthPx,
         heightPx,
         heightRange: 'soaring',
+        launchM,
         dateKeys: windowDays,
         selectedDateKey: selectedDayKey ?? null,
         bestDateKey: bestDayKey,
@@ -456,6 +460,7 @@ function createPointWindgram(
     onRequestFullHorizon = nextOptions.onRequestFullHorizon;
     onVisibleDaysChange = nextOptions.onVisibleDaysChange;
     compare = nextOptions.compare;
+    launchM = nextOptions.launchM ?? null;
     // The host closed the view, for example for a day view picked elsewhere.
     if (!compare?.isOpen()) comparing = false;
     if (nextOptions.viewMode !== undefined && supportsMultiDay) {

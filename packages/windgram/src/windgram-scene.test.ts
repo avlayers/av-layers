@@ -9,6 +9,7 @@ import { renderWindgramSvg } from './windgram-chart.ts';
 import { formatWindgramReading } from './windgram-readout.ts';
 import { elevationTickMeters, roundedElevationLabel } from './windgram-format.ts';
 import { hourSampling, sampleHeight } from './windgram-sampling.ts';
+import { heightToY } from './windgram-vertical.ts';
 import { fixture, point } from './windgram-test-fixture.ts';
 import { dayView, merged } from '../../../tests/windgram-harness.ts';
 
@@ -41,6 +42,18 @@ it('labels heights on a regular step instead of each model level', () => {
   expect(gaps.length).toBeGreaterThan(3);
   expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(0.5);
   expect([...svg.matchAll(/class="wg-temperature[^"]*">([^<]*)</g)].map(match => match[1]).filter(value => value === '10°')).toHaveLength(1);
+});
+
+it('ticks a launch\'s elevation on the height axis, only inside the plot', () => {
+  const fix = fixture([14, 15, 16]);
+  const site = fix.forecast(merged(fix)), plain = dayView(site, { heightRange: 'soaring' });
+  const launchM = (plain.floorM + plain.topM) / 2, view = dayView(site, { heightRange: 'soaring', launchM });
+  const tick = /<path class="wg-launch" data-launch-m="(\d+)" d="M[^ ]+ ([^L]+)L[^ ]+ ([^L]+)L/.exec(renderWindgramSvg(view));
+  expect(tick && Number(tick[1])).toBe(Math.round(launchM));
+  expect(Number(tick![3])).toBeCloseTo(heightToY(view, launchM), 1);
+  for (const over of [{}, { launchM: plain.topM + 100 }, { launchM: plain.floorM - 100 }, { launchM: null }]) {
+    expect(renderWindgramSvg(dayView(site, { heightRange: 'soaring', ...over }))).not.toContain('wg-launch');
+  }
 });
 
 it('crops the chart to the soaring band unless asked for the full profile', () => {
