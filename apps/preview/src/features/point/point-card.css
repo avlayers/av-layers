@@ -100,14 +100,14 @@
       --full-top: max(18px, env(safe-area-inset-top));
       --full-height: calc(100dvh - var(--full-top) - var(--dock-clearance, 0px) - 10px);
       --av-wg-chart-max-height: max(140px, var(--full-height) - 54px);
+      --av-wg-chart-max-width: calc(100vw - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)) - 14px);
       top: var(--full-top);
       padding-top: 24px;
       right: max(12px, env(safe-area-inset-right));
       /* Centred and as wide as the chart at its own shape. */
       width: fit-content;
       margin-inline: auto;
-      height: var(--full-height);
-      max-height: none;
+      max-height: var(--full-height);
     }
     /* The top bar and right column step aside while it fills the screen; M and / still open theirs. */
     .app:has(.point-card[data-full]:not([hidden])) :is(.topbar, .right-rail):not(:has([open], .site-search-panel)) { visibility: hidden; }

@@ -22,10 +22,9 @@
     overflow: auto;
   }
 
-  /* Fit (`[data-wg-fit]` on an ancestor): the chart fills the host's height at its natural shape, scaled up past its widest layout. */
-  [data-wg-fit] .av-windgram-host { height: var(--av-wg-chart-max-height, 58vh); overflow: hidden; }
-  [data-wg-fit] .av-windgram-host > .windgram { width: auto; height: 100%; max-width: 100%; margin-inline: auto; }
-  [data-wg-fit] .av-windgram-compare { position: absolute; inset: 0 0 auto; z-index: 1; height: var(--av-wg-chart-max-height, 58vh); background: var(--av-wg-surface, Canvas); }
+  /* Fit (`[data-wg-fit]` on an ancestor): point-windgram.ts sizes the chart into the max-width and max-height box at its natural shape. */
+  [data-wg-fit] .av-windgram-host { max-width: var(--av-wg-chart-max-width, none); overflow: hidden; }
+  [data-wg-fit] .av-windgram-compare { position: absolute; inset: 0; z-index: 1; background: var(--av-wg-surface, Canvas); }
 
   .av-windgram-compare {
     min-width: 0;

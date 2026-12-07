@@ -199,11 +199,14 @@ function createPointWindgram(
     if (!disposed) snapTolBtn.hidden = !canSnap;
   };
 
-  const chartHeight = () => {
-    const cap = browser?.getComputedStyle(chartHost).maxHeight;
-    const pixels = cap?.endsWith('px') ? Number(cap.slice(0, -2)) : NaN;
-    return Number.isFinite(pixels) ? Math.floor(pixels) : undefined;
+  const pixels = (cap: string | undefined) => {
+    const px = cap?.endsWith('px') ? Number(cap.slice(0, -2)) : NaN;
+    return Number.isFinite(px) ? Math.floor(px) : undefined;
   };
+  const chartHeight = () => pixels(browser?.getComputedStyle(chartHost).maxHeight);
+  /** The width the chart may take: a fitted host's cap, else its own width. */
+  const chartWidth = (fit: boolean) =>
+    (fit ? pixels(browser?.getComputedStyle(chartHost).maxWidth) : undefined) ?? (chartHost.clientWidth > 0 ? chartHost.clientWidth : 420);
 
   const currentPointValidTime = (): string | null => {
     if (selectedFrameId === null) return null;
@@ -390,7 +393,7 @@ function createPointWindgram(
       compare!.show(compareHost, days, timeZone);
     };
 
-    const hostWidth = chartHost.clientWidth > 0 ? chartHost.clientWidth : 420;
+    const hostWidth = chartWidth(fit);
     const heightPx = chartHeight();
     // Under the Models view a fitted chart only has to keep sizing the card.
     const keepChart = !fit || (wasFit && mounted !== null && hostWidth === activeWidth && heightPx === activeHeight);
@@ -457,6 +460,12 @@ function createPointWindgram(
       mounted.select(selectedValidAt, offChartReadout);
     }
     mountedView = view;
+    // Fitted: as large as the host's box allows at the chart's shape, past its widest layout too.
+    const svg = chartHost.querySelector<SVGSVGElement>('svg.windgram'), scale = fit && heightPx ? Math.min(hostWidth / view.width, heightPx / view.height) : 0;
+    if (svg) {
+      svg.style.width = scale ? `${Math.floor(view.width * scale)}px` : '';
+      svg.style.height = scale ? `${Math.floor(view.height * scale)}px` : '';
+    }
   };
 
   const refresh = (nextInput: PointWindgramInput, nextOptions: PointWindgramOptions) => {
@@ -484,14 +493,12 @@ function createPointWindgram(
 
   const resize = () => {
     if (disposed || container.children[0] !== section) return;
-    // Entering or leaving fit swaps how the Models view lays out, even while it hides the chart.
-    const refit = (chartHost.closest('[data-wg-fit]') !== null) !== activeFit;
-    if (refit || (!chartHost.hidden && chartHost.clientWidth > 0 && (chartHost.clientWidth !== activeWidth || chartHeight() !== activeHeight))) update(selectedFrameId, units, mapFrameId, loading);
+    const fit = chartHost.closest('[data-wg-fit]') !== null;
+    if (fit !== activeFit || (!chartHost.hidden && chartHost.clientWidth > 0 && (chartWidth(fit) !== activeWidth || chartHeight() !== activeHeight))) update(selectedFrameId, units, mapFrameId, loading);
   };
   browser?.addEventListener('resize', resize);
   const observer = browser?.ResizeObserver ? new browser.ResizeObserver(resize) : null;
   observer?.observe(chartHost);
-  observer?.observe(compareHost);
 
   const state: PointWindgramState = {
     section,

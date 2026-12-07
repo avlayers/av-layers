@@ -1,3 +1,4 @@
+import { effect } from '@preact/signals';
 import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, normalizePoint, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
@@ -331,6 +332,12 @@ export function createPreviewApp(options: {
     window.addEventListener('resize', () => {
       if (view.point.value.full && root.querySelector<HTMLElement>('#point-card-full')?.checkVisibility() === false) writer.point({ full: false });
     }, { signal });
+    // The Windgram refits to the full-screen card, or back, once the card's new layout is on the page.
+    let wasFull = false;
+    signal.addEventListener('abort', effect(() => {
+      const full = view.point.value.full ?? false;
+      if (full !== wasFull) { wasFull = full; requestAnimationFrame(() => point.feature.syncViewMode?.()); }
+    }), { once: true });
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
     installMapWiring(ctx, ops, map, point, page.showMapFailure, snap);
     if (options.routePlanner) {
