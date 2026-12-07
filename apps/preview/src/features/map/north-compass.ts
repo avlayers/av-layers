@@ -21,8 +21,8 @@ export function installNorthCompass(map: Map, button: HTMLElement, signal: Abort
     needle.style.transform = `rotate(${turn}deg)`;
     if (shown === button.hasAttribute('data-shown')) return;
     button.toggleAttribute('data-shown', shown);
-    // Hiding takes it out of the tab order: a keyboard's focus goes to its neighbour, not to the page. A press by pointer leaves focus alone.
-    if (!shown && document.activeElement === button && button.matches(':focus-visible')) {
+    // Hiding takes it out of the tab order, so keyboard focus moves to the search button (the map without one). A pointer press leaves focus alone.
+    if (!shown && button.matches(':focus-visible')) {
       const search = document.querySelector<HTMLButtonElement>('#site-search-open');
       (search && !search.disabled ? search : map.getCanvas()).focus({ preventScroll: true });
     }

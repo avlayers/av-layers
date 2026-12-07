@@ -92,6 +92,7 @@ export function createPreviewApp(options: {
     if (!container) throw new Error('Missing element #map');
     for (const id of ['#wind-controls', '#compact-timeline']) if (!root.querySelector(id)) throw new Error(`Missing element ${id}`);
     const map = live.map = createMap({ container, offlineFixture, camera: startup.camera, theme: ctx.intent().theme, terrainHidden: true });
+    // Absent from the app's test doubles, which stub only the hosts above.
     const compass = root.querySelector<HTMLElement>('#north-compass');
     if (compass) installNorthCompass(map, compass, ctx.lifecycle.signal);
     // Terrain waits for the first forecast picture (the Field's or wind's), or TERRAIN_WAIT_MS if none comes, so its tiles do not compete with the forecast's.
