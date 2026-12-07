@@ -13,7 +13,6 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       aria-label="Point forecast"
       hidden={!point.open}
       data-collapsed={point.expanded ? undefined : ''}
-      data-full={point.full ? '' : undefined}
       data-wg-fit={point.full ? '' : undefined}
       aria-hidden={point.expanded ? undefined : 'true'}
       inert={!point.expanded}

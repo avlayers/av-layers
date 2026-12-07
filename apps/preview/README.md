@@ -33,7 +33,8 @@ the run covers them
 
 Keyboard: **F** (or the first Tab stop, *Forecast at map centre*) opens the
 Windgram at the map center. Escape closes the top popover, then goes back one
-level (Windgram to card, card to closed) and returns focus. The arrow keys step
+level (full screen to Windgram, Windgram to card, card to closed) and returns focus.
+On a desktop or tablet the Windgram's corner button fills the screen above the dock at the chart's own shape. The arrow keys step
 hours, **L**, **T**, **C** and **K** pick the Field and **V** the previous one,
 **W**, **O**, **R** and **I** toggle wind, clouds, rain and isobars, **+** and
 **−** zoom, **P** or held Space peeks at the terrain, **Enter**, **1** or **3**
