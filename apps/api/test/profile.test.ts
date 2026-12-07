@@ -391,7 +391,7 @@ describe('native profile API', () => {
     expect(duplicate.status).toBe(400); await duplicate.body?.cancel(); expect(f.get).not.toHaveBeenCalled();
   });
 
-  it('keeps public blWindShearMps and buoyancyShearRatio endpoint-defined across cold and warm profile-v4 cache reads', async () => {
+  it('keeps public blWindShearMps and buoyancyShearRatio endpoint-defined across cold and warm profile-v5 cache reads', async () => {
     const scalars: Partial<Record<LayerId, number>> = { 'wind-10m-u': 2, 'wind-10m-v': 0, 'thermal-top-msl': 1100, 'thermal-velocity': 2.4 };
     const f = attachNativeProfiles(createV5Fixture({ nativeLayers: layers, nativeValue: (layer, frame, x) => scalars[layer] ?? nativeValue(layer, frame, x) }), {
       levels: 3,
@@ -417,7 +417,7 @@ describe('native profile API', () => {
     assertReleased(f);
   });
 
-  it('returns derived usableLiftTopV2M and overdeveloped for liquid-vapor-pressure GFS columns and bypasses profile-v3 cache', async () => {
+  it('returns derived usableLiftTopV2M and overdeveloped for liquid-vapor-pressure GFS columns and bypasses profile-v4 cache', async () => {
     const scalars: Partial<Record<LayerId, number>> = {
       'sfc-temp-c': -2, 'sfc-dewpoint-c': -16, 'surface-lcl-msl': 1950, 'thermal-top-msl': 2000, 'thermal-velocity': 2.6 };
     const level = (pressureHpa: number, heightM: number, temperatureC: number, uWindMps: number) =>
@@ -426,9 +426,9 @@ describe('native profile API', () => {
     const normalized = attachNativeProfiles(createV5Fixture({ nativeLayers: layers, nativeValue: columnValue }), {
       levels: 2, profile: () => ({ modelTerrainM: 200, surfacePressureHpa: 990, status: 'valid', levels: [level(880, 1000, -18, 6), level(790, 2000, -19, 8)] })
     });
-    // Seed a stale profile-v3 cache entry to verify cache representation bump to profile-v4
+    // Seed a stale profile-v4 entry (v2 cloud limit) to verify the bump to profile-v5
     const staleKey = new URL(`https://api.test${path(normalized, 'lat=8.8&lon=-115.3125&frame=h001')}`);
-    staleKey.searchParams.set('__representation', 'profile-v3');
+    staleKey.searchParams.set('__representation', 'profile-v4');
     vi.stubGlobal('caches', { default: {
       match: vi.fn(async (req: Request) => req.url === staleKey.href
         ? new Response(JSON.stringify({ frames: [{ id: 'h001', derived: { usableLiftTopV2M: 1000, overdeveloped: true } }] })) : undefined),
