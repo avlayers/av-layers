@@ -1,6 +1,9 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { buildCache, heldBuilds, openPackStore, readTiles, storedTiles, sweepPackStore, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
+import { ApiClient } from '@av/client/api';
+import { fixturePointSample } from '../../../../tests/client-point-fixture';
+import { fixtureBuild, fixtureLatest } from '../../../../tests/forecast-fixture';
+import { buildCache, heldBuilds, openPackStore, readTiles, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
 import { createHeldResponder } from './held';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
@@ -263,4 +266,20 @@ it('serves the stored part of a run still downloading to a model with no whole r
   expect(((await (await given).json()) as { models: Array<{ latestBuildId: string }> }).models[0]!.latestBuildId).toBe('build-a');
   // The long wait is paid once: the next request is answered from the device at once.
   expect(((await (await get(far, `${API}/v1/catalog`)).json()) as { models: Array<{ latestBuildId: string }> }).models[0]!.latestBuildId).toBe('build-a');
+});
+
+it('answers a stored launch forecast through the app client offline, under the run expiry the device moved', async () => {
+  const published = fixtureBuild({}, API), { manifest } = published, now = Date.parse(manifest.expiresAt) + 3_600_000;
+  // The device keeps the run to its last stored hour, which is never the API's expiry and may outlast it.
+  const kept = build({ buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(manifest.expiresAt) + 86_400_000 });
+  await db.put('packs', pack([kept]));
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, launch = { lat: 45.5, lon: 6.5 };
+  const frames = manifest.frames.slice(0, 2).map(frame => frame.id), layers = ['usable-lift-agl', 'precip-rate'] as const;
+  const sampleUrl = `${API}/v1/models/gfs/runs/${manifest.buildId}/sample?lat=${launch.lat}&lon=${launch.lon}&frame=${frames.join(',')}&layers=${layers.join(',')}`;
+  await writePoint(db, manifest.buildId, 'sample', launch, fixturePointSample(published, sampleUrl));
+  const held = responder(offline, cacheStorage({ [buildCache(manifest.buildId)]: { [latestUrl]: JSON.stringify(fixtureLatest(manifest, API)) } }), () => now);
+  const client = new ApiClient({ baseUrl: API, now: () => now, fetchImpl: async (input, init) => { const request = new Request(input, init); return held.respond(request, new URL(request.url)); } });
+  const pinned = await client.latest('gfs');
+  expect(pinned.manifest.expiresAt).not.toBe(manifest.expiresAt);
+  expect((await client.sample(pinned, { ...launch, frames, layers })).frames.map(frame => frame.id)).toEqual(frames);
 });
