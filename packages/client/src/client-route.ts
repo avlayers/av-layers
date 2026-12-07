@@ -1,5 +1,6 @@
-import { sampleStatusName, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
-import { decodeStarReason, LENSCHOW_F_MAX, SINK_RATE_MPS, windFromComponents, type StarFactor } from '@av/soaring';
+import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
+import { cloudBaseM, peakNetClimbMps, pilotCeiling } from '@av/contracts/units';
+import { decodeStarReason, windFromComponents, type StarFactor } from '@av/soaring';
 import { prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
 import { publishedReduction, sampleCells, type Cell } from '@av/forecast/sampler';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
@@ -28,8 +29,8 @@ export interface RouteSampleValues {
   /** Boundary-layer mean wind. */
   readonly windFromDeg: number | null;
   readonly windMps: number | null;
-  /** The star rating's hazard at this hour, or null. */
-  readonly hazard: StarFactor | null;
+  /** The star rating's hazard at this hour (`unknown` when its reason is unreadable), or null. */
+  readonly hazard: StarFactor | 'unknown' | null;
   /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
   readonly surfaceTempC: number | null;
   readonly dewPointC: number | null;
@@ -43,16 +44,15 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>): RouteSamp
   const msl = frame.layers['usable-lift-msl'], wStar = read('thermal-velocity'), thermal = frame.layers['thermal-velocity'];
   const support = thermal?.status === 'valid' || thermal?.status === 'no-usable-lift' ? thermal.support : 0;
   const noLift = msl?.status === 'no-usable-lift' || frame.layers['usable-lift-agl']?.status === 'no-usable-lift';
-  const peak = wStar === null ? null : wStar * LENSCHOW_F_MAX - SINK_RATE_MPS;
   const wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
   const star = frame.layers['star-rating'], reason = frame.layers['star-rating-reason'];
-  const hazard = star?.status === 'hazard' ? (reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value).factor : null) ?? 'storm' : null;
+  const hazard = star?.status === 'hazard' ? (reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value).factor : null) ?? 'unknown' : null;
   return {
     covered: msl?.status === 'valid' || noLift, noLift,
     liftMslM: noLift ? null : read('usable-lift-msl'), liftAglM: noLift ? null : read('usable-lift-agl'),
     wStarMps: noLift ? null : wStar,
-    climbMps: peak !== null && peak > 0 && !noLift ? peak : null,
-    cloudBaseM: support & (SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED | SUPPORT_CLOUD_CAPPED) ? read('surface-lcl-msl') : null,
+    climbMps: noLift ? null : peakNetClimbMps(wStar),
+    cloudBaseM: cloudBaseM(read('surface-lcl-msl'), support),
     overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0,
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard,
@@ -64,11 +64,9 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>): RouteSamp
 /** Missing storm data is no data, not a hazard. */
 export const isHazard = (value: RouteSampleValues | null | undefined): boolean => !!value?.hazard && value.hazard !== 'hazard-data-missing';
 
-/** The usable ceiling in m MSL: the top of lift, held under cloud base. */
-export function usableCeilingM(value: Pick<RouteSampleValues, 'liftMslM' | 'cloudBaseM'> | null | undefined): number | null {
-  if (value?.liftMslM == null) return null;
-  return value.cloudBaseM !== null ? Math.min(value.liftMslM, value.cloudBaseM) : value.liftMslM;
-}
+/** The usable ceiling in m MSL (`pilotCeiling`): the top of lift, held under cloud base. */
+export const usableCeilingM = (value: Pick<RouteSampleValues, 'liftMslM' | 'cloudBaseM'> | null | undefined): number | null =>
+  value ? pilotCeiling(value.liftMslM, value.cloudBaseM)?.m ?? null : null;
 
 /** A pack a route needs: block `block` of the build's route grid over `routePackDays`' day `day`. */
 export interface RoutePackKey { readonly block: readonly [number, number]; readonly day: number; readonly key: string }

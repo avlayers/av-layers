@@ -248,7 +248,6 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
     nearestCloudTopBelowM,
     highCloudOnly,
     cloudBaseM: source?.surfaceLclM ?? null,
-    effectiveCloudLimitM: source?.effectiveCloudLimitM ?? null,
     overdeveloped: source?.overdeveloped ?? null,
     cloudCapped: source?.cloudCapped ?? null,
     modelTerrainM,

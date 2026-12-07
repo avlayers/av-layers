@@ -69,7 +69,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     if (peak.climbMps !== null && best !== null && peak.climbMps >= best && best >= CLIMB_DRAWN_MPS) td.dataset.best = '';
     const at = peak.climbAt ? clock.format(new Date(peak.climbAt)) : null;
     const lines = [
-      peak.noLift ? 'no usable lift' : peak.liftTopMslM === null ? null : `top ${formatAltitude(peak.liftTopMslM, units)}`,
+      peak.noLift ? 'no usable lift' : peak.liftTopMslM === null ? null : `${peak.cloudBase ? 'base' : 'top'} ${formatAltitude(peak.liftTopMslM, units)}`,
       [at, peak.windSpeedMps === null ? null : `${peak.windDirectionDeg === null ? '' : `${compassPoint(peak.windDirectionDeg)} `}${displayedWindSpeed(peak.windSpeedMps, units)}\u00a0${windSpeedUnitLabel(units)}`]
         .filter(Boolean).join(' · ')
     ].filter(Boolean) as string[];

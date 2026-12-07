@@ -101,7 +101,7 @@ function routeReading(column: RouteSectionColumn, heightM: number, winds: readon
     cloudLayers: cu ? [cu] : [], activeCloudLayer: inCloud ? cu : null,
     nearestCloudBaseAboveM: column.cloudBaseM !== null && heightM < column.cloudBaseM ? column.cloudBaseM : null,
     nearestCloudTopBelowM: cuTopM !== null && heightM > cuTopM ? cuTopM : null,
-    cloudBaseM: column.cloudBaseM, effectiveCloudLimitM: column.cloudBaseM, overdeveloped: column.overdeveloped,
+    cloudBaseM: column.cloudBaseM, overdeveloped: column.overdeveloped,
     cloudCapped: column.cloudBaseM !== null && column.liftMslM !== null && column.liftMslM >= column.cloudBaseM - 2,
     modelTerrainM: ground, nativeThermalTopM: column.thermalTopM, modelPblTopM: null, publishedLayerWind: null
   };

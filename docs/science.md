@@ -115,13 +115,14 @@ weighted latent flux), depth is the model PBL height capped at that level
 reaches (`heat-flux-fallback`). Missing surface pressure is filled
 hydrostatically from the first level above `minimumLevelAglM`.
 
-The cloud limit that caps the usable top is the lower of the surface LCL and
-the first level whose dew-point spread over liquid water is within
-`nearSaturationSpreadC` ([native.ts](../packages/soaring/src/native.ts)). It
-stays over liquid water: cloud base forms there even below freezing. The windgram's
-cloud layers read relative humidity over a liquid–ice mix
-([`effectiveCloudHumidityPercent`](../packages/thermodynamics/src/index.ts)), so on
-cold days they can show cloud above the limit the ceiling uses.
+The cloud limit that caps the usable top is the surface LCL
+([native.ts](../packages/soaring/src/native.ts)). A stratus or fog layer below
+it leaves the ceiling alone; the first level whose dew-point spread over liquid
+water is within `nearSaturationSpreadC` (`saturatedLayerM`) feeds only the star
+rating's low-cloud cap. The windgram's cloud layers read relative humidity over
+a liquid–ice mix
+([`effectiveCloudHumidityPercent`](../packages/thermodynamics/src/index.ts)), so
+they draw that stratus, and on cold days cloud above the LCL.
 
 ## Terrain clearance
 
@@ -321,8 +322,11 @@ Caps can only lower quality, and the lowest names the reason:
 - Storms: CAPE scaled by cumulus depth; mixed-layer CAPE counts 1.5 times.
 - Spreading: cumulus depth with humidity at the thermal top.
 - Low cloud: low-cloud cover and the first near-saturated layer, weighted to
-  blue and weak-thermal hours. Cover counts only where surface pressure is
-  820 hPa or more; the saturated layer always counts.
+  blue and weak-thermal hours. Cover from a layer bounded by pressure (ICON's
+  CLCL, 800 hPa to the surface; GFS and RRFS keep the same gate) counts only
+  where surface pressure is `lowCloudSurfaceMarginHpa` above its top; av-wrf's
+  terrain-following cover and the saturated layer always count
+  ([`starRatingModel`](../packages/forecast/src/star-rating.ts)).
 - Rain: on grids up to 4.5 km apart, the wettest cell within 5 km and the
   adjacent cells, capped harder since rain there sits in cells.
 - Missing CAPE, gust or rain caps at 3 stars.

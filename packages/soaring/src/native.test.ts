@@ -74,9 +74,12 @@ describe('native diagnostics', () => {
     expect(() => deriveNativeColumnDiagnostics(input, 4)).toThrow(RangeError);
   });
 
-  it('caps the cloud limit at a near-saturated ambient level', () => {
+  it('caps the climb at the surface LCL and keeps a stratus layer below it as its own output', () => {
     const input = column(); input.levels[0] = { ...input.levels[0], dewPointC: 22.8 };
-    expect(deriveNativeColumnDiagnostics(input).effectiveCloudLimitM).toBe(200);
+    const out = deriveNativeColumnDiagnostics(input);
+    expect(out.saturatedLayerM).toBe(200);
+    expect(out.effectiveCloudLimitM).toBe(out.surfaceLclM);
+    expect(out.effectiveCloudLimitM).toBeGreaterThan(1000);
   });
 
   it('skips night convection while retaining surface LCL and model-PBL winds', () => {

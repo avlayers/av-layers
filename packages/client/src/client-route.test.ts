@@ -14,9 +14,9 @@ it('reads a route sample: lift, net climb, cloud base only under cumulus, BL win
   expect(lift).toMatchObject({ covered: true, noLift: false, liftMslM: 2100, liftAglM: 900, cloudBaseM: 2300, windFromDeg: 0, windMps: 5, hazard: null });
   expect(lift.climbMps).toBeCloseTo(2 * LENSCHOW_F_MAX - SINK_RATE_MPS);
   const blue = sample({ 'usable-lift-msl': cell(1500), 'thermal-velocity': cell(0.5), 'surface-lcl-msl': cell(2300), 'star-rating': cell(0, 0, 'hazard') });
-  expect(blue).toMatchObject({ cloudBaseM: null, climbMps: null, hazard: 'storm' });
+  expect(blue).toMatchObject({ cloudBaseM: null, climbMps: null, hazard: 'unknown' });
   expect(sample({ 'usable-lift-msl': cell(null, 0, 'no-usable-lift') })).toMatchObject({ covered: true, noLift: true, liftMslM: null });
   expect(sample({}).covered).toBe(false);
   // A hazard holds where the lift top is missing: the profile shows it red, not as no data.
-  expect(sample({ 'star-rating': cell(0, 0, 'hazard') })).toMatchObject({ covered: false, hazard: 'storm' });
+  expect(sample({ 'star-rating': cell(0, 0, 'hazard') })).toMatchObject({ covered: false, hazard: 'unknown' });
 });

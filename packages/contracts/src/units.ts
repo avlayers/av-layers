@@ -1,4 +1,5 @@
 import { KNOTS_PER_MPS, LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring/velocity';
+import { CLOUD_SUPPORT_MASK } from './layers.js';
 
 export { KNOTS_PER_MPS };
 export const METRES_PER_FOOT = 0.3048;
@@ -106,3 +107,15 @@ export function climbBandForNet(netMps: number | null): (typeof CLIMB_BANDS)[num
 /** The band of the peak net climb the Windgram can draw from a convective velocity w*, or null when that climb is not above zero. */
 export const updraftClimbBand = (thermalVelocityMps: number | null): (typeof CLIMB_BANDS)[number] | null =>
   climbBandForNet(peakNetClimbMps(thermalVelocityMps));
+
+/** Cloud base, m MSL: the surface LCL where the column's support bits say it makes cumulus, spreads out or is cloud-capped; else null. */
+export const cloudBaseM = (lclMslM: number | null, support: number): number | null => support & CLOUD_SUPPORT_MASK ? lclMslM : null;
+
+/**
+ * The pilot ceiling, m MSL: the top of usable lift held under cloud base, and whether cloud base sets it; null
+ * without lift. The point card, compare and route all show it.
+ */
+export function pilotCeiling(liftMslM: number | null, baseM: number | null): { readonly m: number; readonly cloudBase: boolean } | null {
+  if (liftMslM === null) return null;
+  return baseM !== null && baseM < liftMslM ? { m: baseM, cloudBase: true } : { m: liftMslM, cloudBase: false };
+}

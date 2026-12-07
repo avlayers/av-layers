@@ -1,5 +1,5 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
-import { KNOTS_PER_MPS, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, windSpeedUnitLabel, type WindSpeedSystem } from '@av/contracts/units';
+import { cloudBaseM, KNOTS_PER_MPS, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, pilotCeiling, windSpeedUnitLabel, type WindSpeedSystem } from '@av/contracts/units';
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
@@ -171,8 +171,11 @@ export interface PointCardValues {
   readonly windFromDeg: number | null;
   readonly windMps: number | null;
   readonly gustMps: number | null;
+  /** The ceiling (`pilotCeiling`, as the route reads it) above the card's ground, at least 0, and above sea level. */
   readonly liftAglM: number | null;
   readonly liftMslM: number | null;
+  /** Cloud base sets the ceiling. */
+  readonly cloudBase: boolean;
   /** Peak net climb (`peakNetClimbMps`); null at or below zero. */
   readonly climbMps: number | null;
   /** The model finds no usable lift here: a forecast, not missing data. */
@@ -194,9 +197,12 @@ export function pointCardValues(frame: PointFrame): PointCardValues {
     const shown = status === 'valid' ? shownStars(cell.value!) : null;
     stars = { status, stars: shown, factor: shown === 5 ? null : decoded?.factor ?? null, flags: decoded?.flags ?? 0, text };
   }
+  const liftMslM = read('usable-lift-msl'), liftAglM = read('usable-lift-agl');
+  const ceiling = pilotCeiling(liftMslM, cloudBaseM(read('surface-lcl-msl'), liftSupport(frame.layers['thermal-velocity'])));
   return {
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps: read('wind-gust-10m'),
-    liftAglM: read('usable-lift-agl'), liftMslM: read('usable-lift-msl'), climbMps: peakNetClimbMps(read('thermal-velocity')),
+    liftAglM: ceiling && liftAglM !== null ? Math.max(0, liftAglM - (liftMslM! - ceiling.m)) : liftAglM,
+    liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false, climbMps: peakNetClimbMps(read('thermal-velocity')),
     noLift: frame.layers['usable-lift-agl']?.status === 'no-usable-lift' || frame.layers['usable-lift-msl']?.status === 'no-usable-lift', stars
   };
 }

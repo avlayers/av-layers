@@ -109,7 +109,6 @@ export interface WindgramReading {
   /** True when sky cover >= 50% comes solely from high cirrus above the soaring chart domain. */
   highCloudOnly?: boolean;
   cloudBaseM: number | null;
-  effectiveCloudLimitM: number | null;
   overdeveloped?: boolean | null;
   cloudCapped?: boolean | null;
   modelTerrainM: number | null;

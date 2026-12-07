@@ -34,8 +34,11 @@ describe('route reading', () => {
     const calm = [{ along: 0, towardDeg: 0, speedMps: 0 }];
     const two = [sample(0), sample(10_000)], three = [sample(0), sample(5000), sample(10_000)];
     expect(verdict(two, [value(), value({ hazard: 'gusts' })], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'hazard', factor: 'gusts' });
+    // A hazard whose reason is unreadable is still a hazard, of unknown cause.
+    expect(verdict(two, [value(), value({ hazard: 'unknown' })], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'hazard', factor: 'unknown' });
+    expect(verdict(two, [value(), value()], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'ceiling', m: 2000, cloudBase: false });
     expect(verdict(two, [value(), value()], [500, 500], [calm[0]!, { along: -6, towardDeg: 270, speedMps: 6 }], 10_000, 20 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -6 });
-    expect(verdict(two, [value({ cloudBaseM: 1600 }), value()], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'ceiling', m: 1600 });
+    expect(verdict(two, [value({ cloudBaseM: 1600 }), value()], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'ceiling', m: 1600, cloudBase: true });
     // The final glide lands: the goal's ceiling limits nothing.
     expect(verdict(two, [value(), value({ cloudBaseM: 1600 })], [500, 500], calm, 10_000, 20 / 3.6)).toEqual(verdict(two, [value(), value()], [500, 500], calm, 10_000, 20 / 3.6));
     expect(verdict(three, [value({ climbMps: 0.4 }), value({ climbMps: 0.4 }), value()], [0, 0, 0], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'weak' });

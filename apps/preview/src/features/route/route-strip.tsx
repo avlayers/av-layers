@@ -88,7 +88,10 @@ type GlyphId = Parameters<typeof Glyph>[0]['id'];
 function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; figure: string | null; tone: string; label: string } {
   const altitude = (m: number) => formatAltitude(roundShown(m, units), units);
   switch (verdict.kind) {
-    case 'hazard': return { glyph: HAZARD_GLYPH[verdict.factor] ?? 'warn', figure: null, tone: 'hazard', label: HAZARD_WORD[verdict.factor] ?? 'Hazard' };
+    case 'hazard': {
+      const factor = verdict.factor === 'unknown' ? null : verdict.factor;
+      return { glyph: (factor && HAZARD_GLYPH[factor]) ?? 'warn', figure: null, tone: 'hazard', label: (factor && HAZARD_WORD[factor]) ?? 'Hazard' };
+    }
     case 'headwind': {
       const speed = `${displayedWindSpeed(-verdict.mps, units) ?? 0}`;
       return { glyph: 'wind-mini', figure: `−${speed}`, tone: 'warn', label: `Headwind ${speed} ${windSpeedUnitLabel(units)} on leg ${verdict.leg + 1}` };
@@ -98,7 +101,7 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
     case 'weak': return { glyph: 'climb', figure: null, tone: 'weak', label: 'Weak lift' };
     case 'none': return { glyph: 'info', figure: null, tone: 'muted', label: 'No forecast' };
     case 'partial': return { glyph: 'busy', figure: distanceText(verdict.coveredM, units), tone: 'muted', label: `Forecast ${distanceText(verdict.coveredM, units)}` };
-    case 'ceiling': return { glyph: 'lift', figure: altitude(verdict.m), tone: 'good', label: `Top of lift ${altitude(verdict.m)}` };
+    case 'ceiling': return { glyph: verdict.cloudBase ? 'clouds' : 'lift', figure: altitude(verdict.m), tone: 'good', label: `${verdict.cloudBase ? 'Cloud base' : 'Top of lift'} ${altitude(verdict.m)}` };
   }
 }
 

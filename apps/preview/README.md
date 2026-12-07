@@ -111,8 +111,9 @@ up to that line without fallbacks.
 Click the map to open a point card beside the point (on a phone, above the
 row): a small ground-wind rose, then wind, lift and climb for the selected hour
 as the Windgram's hover tile shows them (wind and gust on their barb-speed
-colours, lift behind `▲ TOL`, the peak net climb on its Windgram band, as the
-route, Models and the Climb Field show it), a hazard the star rating names, a button that copies
+colours, the ceiling behind `▲ TOL`, or behind the cloud where cloud base sets it, the peak net climb on its
+Windgram band, as the route, Models and the Climb Field show it), the hazard and storm or rain flags the star
+rating names, with Stars drawn the hour's rating and the glyph of what limits it, a button that copies
 the coordinates as `lat, lon`, and Windgram and Models. The rose's wedge sits
 on the rim the wind comes from; the reticle's arrow and the trails fly with it.
 Around a launch, solid green arcs are good wind sectors and hatched ones

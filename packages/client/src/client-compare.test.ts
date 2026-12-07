@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CatalogModelEntry } from '@av/contracts/publication';
+import { SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { peakNetClimbMps } from '@av/contracts/units';
 import { compareModelDays, strongestClimb, type ModelDaysRow } from './client-compare.ts';
 import type { PinnedBuild } from './client-types.ts';
@@ -60,7 +61,7 @@ describe('compareModelDays', () => {
     const icon = rows.find(row => row.model === 'icon-eu')!, gfs = rows.find(row => row.model === 'gfs')!;
     if (icon.state !== 'ready' || gfs.state !== 'ready') throw new Error('not ready');
     // Climb is the peak net climb of the strongest w* hour.
-    expect(icon.days['2026-12-01']).toEqual({ climbMps: peakNetClimbMps(3), climbAt: '2026-12-01T13:00:00.000Z', liftTopMslM: 2400, noLift: false, windSpeedMps: 5, windDirectionDeg: 90 });
+    expect(icon.days['2026-12-01']).toEqual({ climbMps: peakNetClimbMps(3), climbAt: '2026-12-01T13:00:00.000Z', liftTopMslM: 2400, cloudBase: false, noLift: false, windSpeedMps: 5, windDirectionDeg: 90 });
     expect(icon.days['2026-12-02']).toMatchObject({ climbMps: peakNetClimbMps(1), liftTopMslM: 1800 });
     expect(gfs.days['2026-12-01']).toMatchObject({ climbMps: peakNetClimbMps(3), liftTopMslM: null, noLift: true });
     expect(strongestClimb(rows, '2026-12-01')).toBe(peakNetClimbMps(3));
@@ -81,6 +82,24 @@ describe('compareModelDays', () => {
     if (icon.state !== 'ready') throw new Error('not ready');
     expect(icon.days['2026-12-01']).toMatchObject({ climbAt: '2026-12-01T11:00:00.000Z', liftTopMslM: 2100, windSpeedMps: 4 });
     expect(icon.days['2026-12-02']).toMatchObject({ climbMps: null, climbAt: expect.any(String) });
+  });
+
+  it('holds the top under cloud base where the column makes cumulus, as the card and route do', async () => {
+    const client = api({ builds: { gfs: new Error('404'), 'icon-eu': build('icon-eu', [...all, 'surface-lcl-msl']) } });
+    client.sample.mockImplementation(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
+      frames: (request.frames as string[]).map(id => {
+        const first = pinned.manifest.frames.find(item => item.id === id)!.validTime < '2026-12-02', cu = first ? SUPPORT_CUMULUS : 0;
+        const read: Record<string, ReturnType<typeof value>> = { 'thermal-velocity': { ...value(2), support: cu }, 'usable-lift-msl': value(3100), 'surface-lcl-msl': value(2500), 'bl-mean-wind-u': value(0), 'bl-mean-wind-v': value(0) };
+        return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]])) };
+      })
+    }));
+    const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal });
+    const icon = rows.find(row => row.model === 'icon-eu')!;
+    if (icon.state !== 'ready') throw new Error('not ready');
+    expect(client.sample.mock.calls[0]![1].layers).toContain('surface-lcl-msl');
+    expect(icon.days['2026-12-01']).toMatchObject({ liftTopMslM: 2500, cloudBase: true });
+    // A blue day keeps the top of lift.
+    expect(icon.days['2026-12-02']).toMatchObject({ liftTopMslM: 3100, cloudBase: false });
   });
 
   it('gives null for a day the run does not reach and splits long spans to the value limit', async () => {

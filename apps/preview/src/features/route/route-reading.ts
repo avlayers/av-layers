@@ -1,5 +1,5 @@
 import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues } from '@av/client';
-import { CLIMB_BANDS } from '@av/contracts/units';
+import { CLIMB_BANDS, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
 import { alongTrackMps, bearingDeg, groundSpeedMps, type RouteSample, type Turnpoint } from './route-model';
 
@@ -70,7 +70,7 @@ export function groundOver(line: GroundLine, startM: number, endM: number): numb
 }
 
 /** Each sample's span: halfway to its neighbours, the ends running to the route's. */
-export function sampleSpans(atM: readonly number[], lengthM: number): [number, number][] {
+function sampleSpans(atM: readonly number[], lengthM: number): [number, number][] {
   return atM.map((at, i) => [i === 0 ? 0 : (atM[i - 1]! + at) / 2, i === atM.length - 1 ? lengthM : (at + atM[i + 1]!) / 2]);
 }
 
@@ -115,13 +115,14 @@ export function legSpeeds(points: readonly Turnpoint[], samples: readonly RouteS
 
 /** The one thing the head says about a route, worst first. */
 export type Verdict =
-  | { readonly kind: 'hazard'; readonly factor: StarFactor }
+  | { readonly kind: 'hazard'; readonly factor: StarFactor | 'unknown' }
   | { readonly kind: 'headwind'; readonly leg: number; readonly mps: number }
   | { readonly kind: 'nolift' | 'weak' | 'none' }
   | { readonly kind: 'low'; readonly clearanceM: number }
   /** The forecast and ground cover only `coveredM` of the route. */
   | { readonly kind: 'partial'; readonly coveredM: number }
-  | { readonly kind: 'ceiling'; readonly m: number };
+  /** The lowest ceiling; `cloudBase` when cloud base sets it. */
+  | { readonly kind: 'ceiling'; readonly m: number; readonly cloudBase: boolean };
 
 /** A no-lift stretch shorter than this share of the route (and 2 km) is a valley or a lake, too short to name. */
 const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
@@ -153,9 +154,12 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   if (known <= 0) return { kind: 'none' };
   if (span.none >= named) return { kind: 'partial', coveredM: known };
   if (span.weak * 2 > known) return { kind: 'weak' };
-  let lowest = Infinity;
-  values.forEach((value, i) => { const ceiling = usableCeilingM(value); if (ceiling !== null && !atGoal(samples[i]!.atM, lengthM)) lowest = Math.min(lowest, ceiling); });
-  return Number.isFinite(lowest) ? { kind: 'ceiling', m: lowest } : { kind: 'weak' };
+  let lowest: { m: number; cloudBase: boolean } | null = null;
+  for (const [i, value] of values.entries()) {
+    const ceiling = value ? pilotCeiling(value.liftMslM, value.cloudBaseM) : null;
+    if (ceiling && !atGoal(samples[i]!.atM, lengthM) && (!lowest || ceiling.m < lowest.m)) lowest = ceiling;
+  }
+  return lowest ? { kind: 'ceiling', ...lowest } : { kind: 'weak' };
 }
 
 /** The route split into runs of one condition, as `[startM, endM, condition]`: each sample owns the span halfway to its neighbours. */
