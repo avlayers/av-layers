@@ -113,7 +113,8 @@ export function installShortcuts(options: ShortcutOptions): void {
     if (event.key === 'Escape' && !event.defaultPrevented) {
       // Focus inside the closing popover returns to its summary instead of falling to <body>.
       if (options.popovers.closeTop(event.target) || options.route?.escape()) event.preventDefault();
-      else if (point.isOpen() && !insidePointBody(event.target)) {
+      // A full-screen Windgram steps back from inside its chart too.
+      else if (point.isOpen() && (!insidePointBody(event.target) || options.store.view.point.value.full)) {
         point.back();
         event.preventDefault();
         if (!point.isOpen()) {

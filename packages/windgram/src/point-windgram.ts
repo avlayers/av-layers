@@ -39,6 +39,7 @@ import { findVisibleChartHourIndex, mountWindgram, type WindgramMount } from './
 import { renderWindgramKey } from './windgram-key.ts';
 import { formatHourReadout } from './windgram-readout.ts';
 import { buildStitchedWindgramView } from './windgram-stitched.ts';
+import { naturalWidthForHeight } from './windgram-presentation.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
 
 /** Point and map valid-time label shown when the chart hour differs from the map hour. */
@@ -384,10 +385,12 @@ function createPointWindgram(
       compare!.show(compareHost, days, timeZone);
     };
 
-    const widthPx = chartHost.clientWidth > 0 ? chartHost.clientWidth : 420;
+    const hostWidth = chartHost.clientWidth > 0 ? chartHost.clientWidth : 420;
     const heightPx = chartHeight();
-    activeWidth = widthPx;
+    activeWidth = hostWidth;
     activeHeight = heightPx;
+    // A host under `[data-wg-fit]` keeps the chart's natural shape: no wider than that shape at its height allows.
+    const widthPx = heightPx !== undefined && chartHost.closest('[data-wg-fit]') ? Math.min(hostWidth, naturalWidthForHeight(heightPx)) : hostWidth;
 
     let view: WindgramView;
     if (effectiveMode === '3d') {

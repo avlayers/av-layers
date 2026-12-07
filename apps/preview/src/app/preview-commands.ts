@@ -63,5 +63,7 @@ export interface PreviewCommands {
   toggleRoute(): void;
   togglePacks(): void;
   closePoint(): void;
+  /** Fills the screen with the open Windgram, or returns it to its card. */
+  togglePointFull(): void;
   refreshPointDiagnostics(): void;
 }
