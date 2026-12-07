@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { STAR_FLAG_STORM, STAR_FLAG_WET, type PinnedBuild } from '@av/client';
-import { hazardGlyphs, StarHazards } from './star-hazards';
+import { hazardGlyphs } from './point-card';
+import { StarHazards } from './star-hazards';
 
 afterEach(() => { vi.useRealTimers(); });
 

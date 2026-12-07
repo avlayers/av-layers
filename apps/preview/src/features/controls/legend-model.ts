@@ -116,7 +116,7 @@ function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme)
   });
   const line = veil && rgba(veil[theme]);
   return {
-    title: name, unitLabel: name, reference: help, noLift: '', cutoff: '', stops: swatches,
+    title: `${name} (★)`, unitLabel: name, reference: help, noLift: '', cutoff: '', stops: swatches,
     ...line ? { veil: { color: `repeating-linear-gradient(45deg, ${line} 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, ${line} 0 1.5px, transparent 1.5px 4px), ${landCss}`, label: veilLabel ?? 'not evaluated' } } : {}
   };
 }

@@ -80,6 +80,8 @@
   .point-summary-sub { flex: none; color: var(--av-text-muted); font-size: 12px; white-space: nowrap; }
   .point-summary-sub[data-lead] { color: inherit; font-size: 13px; font-weight: 700; }
   .point-hazard { display: inline-flex; flex: none; align-items: center; margin-left: 2px; padding: 2px 6px; border-radius: var(--av-radius-pill); background: var(--av-hazard); color: var(--av-text-inverse); }
+  .point-stars { display: inline-flex; align-items: center; font-size: 12px; }
+  .point-stars [data-warn] { color: var(--av-text-warn); }
   .point-head-tools { display: flex; gap: 4px; margin-left: auto; }
   .point-close {
     position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px;

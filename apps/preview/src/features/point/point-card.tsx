@@ -1,4 +1,4 @@
-import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, STAR_WHY, type PointCardStars, type PointCardValues, type StarFactor, type UnitSystem } from '@av/client';
+import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, STAR_FLAG_WET, STAR_WHY, type PointCardStars, type PointCardValues, type StarFactor, type UnitSystem } from '@av/client';
 import { compassPoint, displayedWindSpeed, gustStandsOut, KNOTS_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
@@ -29,13 +29,27 @@ interface PointCardProps {
   readonly onAction: (id: PointActionId) => void;
   /** Copies the point's coordinates. */
   readonly onCopy: () => void;
+  /** The map draws Stars: the header shows the hour's rating and what limits it. */
+  readonly starsShown?: boolean;
 }
 
 const STORM_NEARBY = 'Storm nearby';
-/** Each hazard's own glyph, so a storm and wind aloft read apart at a glance: the route planner, the readout and the reticle. */
+/** Each hazard's own glyph, so a storm and wind aloft read apart at a glance: the card, the route planner, the readout and the reticle. */
 export const HAZARD_GLYPH: Partial<Record<StarFactor, GlyphId>> = {
   storm: 'storm', storms: 'storm', 'storm-nearby': 'storm', showers: 'rain', rain: 'rain', gusts: 'gust', 'wind-low': 'wind-low', 'wind-aloft': 'wind-aloft'
 };
+const STORMY: ReadonlySet<StarFactor> = new Set(['storm', 'storms', 'storm-nearby', 'showers']);
+
+/**
+ * A cell's hazard glyphs: its hazard on a `hazard` cell, then a storm nearby and rain from the weather flags when the
+ * hazard is not already one; the storm's cloud carries its rain. A rated cell under a coarse hatch shows only its flags.
+ */
+export function hazardGlyphs(factor: StarFactor | null, flags: number, hazard = true): GlyphId[] {
+  const glyphs: GlyphId[] = hazard ? [(factor && HAZARD_GLYPH[factor]) || 'warn'] : [];
+  if (flags & STAR_FLAG_STORM && !(factor && STORMY.has(factor))) glyphs.push('storm');
+  if (flags & STAR_FLAG_WET && !glyphs.includes('rain') && !glyphs.includes('storm')) glyphs.push('rain');
+  return glyphs;
+}
 /** Star factors that are a hazard to fly in, as the card's short badge. */
 export const HAZARD_WORD: Partial<Record<StarFactor, string>> = {
   storm: 'Storm', storms: 'Storm', 'storm-nearby': STORM_NEARBY, showers: 'Showers', rain: 'Rain', gusts: 'Gusts',
@@ -52,11 +66,38 @@ export function cardHour(validMs: number, timeZone: string): string {
 
 const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 
-/** A hazard the stars name: its glyph (as the readout shows it), short word and full reason, or null. */
-function pointHazard(stars: PointCardStars | null | undefined): { glyph: GlyphId; word: string; why: string | null } | null {
+/**
+ * The hour's hazard glyphs (`hazardGlyphs`: the hazard, then a storm nearby and rain from the flags) and their words,
+ * or null; `ring` reddens the rose for a hazard or a storm nearby.
+ */
+export function pointHazard(stars: PointCardStars | null | undefined): { glyphs: GlyphId[]; label: string; ring: boolean } | null {
   if (!stars) return null;
-  if (stars.status === 'hazard') return { glyph: (stars.factor && HAZARD_GLYPH[stars.factor]) || 'warn', word: stars.factor ? HAZARD_WORD[stars.factor] ?? 'Hazard' : 'Hazard', why: stars.factor ? STAR_WHY[stars.factor] : null };
-  return stars.flags & STAR_FLAG_STORM ? { glyph: 'storm', word: STORM_NEARBY, why: STAR_WHY['storm-nearby'] } : null;
+  const hazard = stars.status === 'hazard', glyphs = hazardGlyphs(stars.factor, stars.flags, hazard);
+  if (!glyphs.length) return null;
+  const words = glyphs.map((glyph, i) => i === 0 && hazard
+    ? `${(stars.factor && HAZARD_WORD[stars.factor]) || 'Hazard'}${stars.factor ? `: ${STAR_WHY[stars.factor]}` : ''}`
+    : glyph === 'storm' ? STORM_NEARBY : 'Rain');
+  return { glyphs, label: words.join(' · '), ring: hazard || (stars.flags & STAR_FLAG_STORM) !== 0 };
+}
+
+/** The glyph for what limits a rated hour; a hour without thermals shows none. */
+const FACTOR_GLYPH: Partial<Record<StarFactor, GlyphId>> = {
+  ...HAZARD_GLYPH, climb: 'climb', 'strong-thermals': 'climb', height: 'lift', night: 'moon',
+  'spreading-out': 'clouds', 'low-cloud': 'clouds', 'cloud-too-low': 'clouds'
+};
+/** Shown stars as the legend writes them: `3½`, `½`, `5`. */
+const starFigure = (stars: number): string => String(stars).replace(/^0(?=\.)/, '').replace('.5', '½');
+
+/** The rated hour's `★3½` and the glyph of what limits it, with the reason in its title; null on a hazard or without a rating. */
+export function StarBadge({ stars }: { stars: PointCardStars | null | undefined }) {
+  if (stars?.status !== 'valid' || stars.stars === null) return null;
+  const glyph = stars.factor && FACTOR_GLYPH[stars.factor];
+  return (
+    <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>
+      ★{starFigure(stars.stars)}
+      {glyph ? <Glyph id={glyph} width={13} height={13} data-warn={stars.factor === 'strong-thermals' ? '' : undefined} /> : null}
+    </span>
+  );
 }
 
 /** A value on the Windgram's colour for it. */
@@ -125,7 +166,8 @@ function Card(props: PointCardProps) {
         ) : null}
         {props.place ? <span class="point-summary-place" title={props.place}>{props.place}</span> : null}
         <span class="point-summary-sub" data-lead={props.place ? undefined : ''}>{sub}</span>
-        {hazard ? <span class="point-hazard" role="img" aria-label={hazard.word} title={hazard.why ? `${hazard.word}: ${hazard.why}` : hazard.word}><Glyph id={hazard.glyph} width={14} height={14} stroke-width="2.2" /></span> : null}
+        {props.starsShown ? <StarBadge stars={values?.stars} /> : null}
+        {hazard ? <span class="point-hazard" role="img" aria-label={hazard.label} title={hazard.label}>{hazard.glyphs.map(glyph => <Glyph key={glyph} id={glyph} width={14} height={14} stroke-width="2.2" />)}</span> : null}
         <span class="point-head-tools">
           {POINT_ACTIONS.filter(action => action.inHead).map(action => (
             <button key={action.id} type="button" class="point-close" data-point-action={action.id} aria-label={action.hint}
@@ -143,13 +185,15 @@ function Card(props: PointCardProps) {
         </span>
       </header>
       <div class="point-summary-body">
-        <WindRose values={values} units={units} sectors={props.sectors} sectorsEstimated={props.sectorsEstimated} hazard={hazard !== null} />
+        <WindRose values={values} units={units} sectors={props.sectors} sectorsEstimated={props.sectorsEstimated} hazard={hazard?.ring ?? false} />
         {props.failed ? (
           <p class="point-summary-failed" role="status">Forecast unavailable</p>
         ) : (
           <div class="point-summary-lines">
             <div class="point-line">
-              <span class="tol-badge" title="Top of usable lift">▲ TOL</span>
+              {values?.cloudBase
+                ? <span class="point-line-lead" title="Cloud base"><Glyph id="clouds" width={15} height={15} /><span class="sr-only">Cloud base</span></span>
+                : <span class="tol-badge" title="Top of usable lift">▲ TOL</span>}
               {values?.noLift ? <span class="point-muted">No lift</span>
                 : <span>{formatAltitude(lift, units).replace('—', '–')} <span class="point-ref">{props.reference.toUpperCase()}</span></span>}
             </div>
@@ -192,6 +236,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       onClose={commands.closePoint}
       onAction={commands.pointAction}
       onCopy={commands.copyPointCoords}
+      starsShown={intent.customLayer === 'star-rating'}
     />
   );
 }

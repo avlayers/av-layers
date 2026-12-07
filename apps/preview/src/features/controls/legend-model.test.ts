@@ -55,8 +55,9 @@ it('keys stars by band, strongest at 5, with the hazard hatch apart from the sca
   const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating'] });
   for (const theme of ['stone', 'slate'] as const) {
     const model = legendModel(build, 'star-rating', 'metric', theme)!;
-    expect(model.title).toBe('Stars');
-    expect(model.stops.map(stop => stop.label)).toEqual(['1★', '2★', '3★', '4★', '5★']);
+    expect(model.title).toBe('Stars (★)');
+    // Each swatch reads its band's lower edge: 3½★ sits in the swatch labelled 3½.
+    expect(model.stops.map(stop => stop.label)).toEqual(['½', '1½', '2½', '3½', '4½']);
     expect(model.stops.every(stop => /^rgb\(\d+ \d+ \d+ \/ 1\.00\)$/.test(stop.color))).toBe(true);
     expect(model.veil).toMatchObject({ color: expect.stringMatching(/^repeating-linear-gradient/), label: 'hazard' });
     expect(model).toMatchObject({ noLift: '', cutoff: '' });

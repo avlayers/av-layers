@@ -112,7 +112,7 @@ const convergenceScale = (spacingM: number) => convergenceTopMps(spacingM) / CON
 
 /**
  * Stars in green, stronger with the rating: faint at ½–1★, most vivid and opaque at 5★; clear below ½ star (night, no
- * thermals). Light themes deepen to forest green, slate brightens to mint. Each band is the rounded star count.
+ * thermals). Light themes deepen to forest green, slate brightens to mint. Each band is labelled by its lower edge.
  */
 const STAR_EDGES = [0.5, 1.5, 2.5, 3.5, 4.5] as const;
 const starBands = (colors: readonly (readonly [string, number])[]): Band[] =>
@@ -169,7 +169,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   }, sky: { cloud: 0.5, rainFill: 0 } },
   'star-rating': { shortName: 'Stars', scalar: {
     range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS_DARK }, bands: STAR_BANDS,
-    bandLabels: ['1★', '2★', '3★', '4★', '5★'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', hazardShare: true, help: 'Thermal rating, ½–5★'
+    bandLabels: ['½', '1½', '2½', '3½', '4½'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', hazardShare: true, help: 'Thermal rating, ½–5★'
   } },
   'star-rating-reason': { hidden: true }
 };
