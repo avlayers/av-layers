@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { reticleParts } from './map-reticle';
+import { nearestTurn, reticleParts } from './map-reticle';
 import type { NumericReadout } from './lift-map-overlay';
 
 const reading = (layer: NumericReadout['layer'], value: number | null, status: NumericReadout['status'] = 'valid'): NumericReadout =>
@@ -12,7 +12,7 @@ it('reads Lift behind the Windgram\'s TOL badge and the wind on its barb colour,
   expect(parts.field).toBe('<span class="tol-badge">▲ TOL</span>2,150 m');
   // 19 km/h is 10 kt: the green barb tier.
   expect(parts.wind).toBe('<span class="tier-pill" style="--swatch-bg:#78ff78;--swatch-ink:#0f172a">19 km/h</span><span>SW</span>');
-  expect(parts).toMatchObject({ tag: '', fromDeg: 225, arrow: '#78ff78' });
+  expect(parts).toMatchObject({ tag: '', fromDeg: 225, arrow: '#78ff78', calm: false });
 });
 
 it('colours a stronger wind by its tier, tags a wind above the ground, and drops the wind and its tag when wind is hidden', () => {
@@ -30,5 +30,12 @@ it('says no lift plainly, gives stars as a star and number, puts climb on its co
   // w* 1.5 m/s peaks near 1.9 m/s net climb in the Windgram, its Moderate band; w* 0.5 m/s never beats glider sink.
   expect(reticleParts(reading('thermal-velocity', 1.5), null, 'surface', 'metric').field).toContain('<span class="tier-pill" style="--swatch-bg:#f2c12e;--swatch-ink:#0f172a">1.5 m/s</span>');
   expect(reticleParts(reading('thermal-velocity', 0.5), null, 'surface', 'metric').field).toContain('<span class="tier-pill">0.5 m/s</span>');
-  expect(reticleParts(null, { u: 0.5, v: 0.5 }, 'surface', 'metric')).toMatchObject({ field: '', fromDeg: null });
+  expect(reticleParts(null, { u: 0.5, v: 0.5 }, 'surface', 'metric')).toMatchObject({ field: '', fromDeg: 225, calm: true });
+});
+
+it('swings the arrow the short way round from its last turn', () => {
+  expect(nearestTurn(null, 225)).toBe(225);
+  expect(nearestTurn(350, 10)).toBe(370);
+  expect(nearestTurn(370, 340)).toBe(340);
+  expect(nearestTurn(-20, 180)).toBe(-180);
 });
