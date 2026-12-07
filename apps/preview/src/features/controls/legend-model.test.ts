@@ -20,7 +20,8 @@ it('keys climb in ft/min for imperial units, as the readout and point card show 
   const model = legendModel(build, 'thermal-velocity', 'imperial', 'slate')!;
   expect(model.title).toBe('Climb (ft/min)');
   expect(model.stops.map(stop => stop.label)).toEqual(['0', '200', '390', '590', '790', '980+']);
-  expect(model.noLift).toBe('Clear: ≤ 0 ft/min');
+  expect(model.noLift).toBe('Clear: < 60 ft/min');
+  expect(legendModel(build, 'thermal-velocity', 'metric', 'slate')!.noLift).toBe('Clear: < 0.3 m/s');
 });
 
 it('keys convergence by the swatch bands in the native grid scale', () => {
@@ -60,7 +61,7 @@ it('keys stars by band, strongest at 5, with the hazard hatch apart from the sca
     expect(model.stops.map(stop => stop.label)).toEqual(['½', '1½', '2½', '3½', '4½']);
     expect(model.stops.every(stop => /^rgb\(\d+ \d+ \d+ \/ 1\.00\)$/.test(stop.color))).toBe(true);
     expect(model.veil).toMatchObject({ color: expect.stringMatching(/^repeating-linear-gradient/), label: 'hazard' });
-    expect(model).toMatchObject({ noLift: '', cutoff: '' });
+    expect(model).toMatchObject({ noLift: '', cutoff: '', banded: true });
   }
 });
 

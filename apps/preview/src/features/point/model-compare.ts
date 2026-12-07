@@ -116,7 +116,12 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       tbody.append(tr);
     }
     const note = element('p', undefined, 'model-compare-note');
-    note.textContent = `Peak climb ${pad(COMPARE_DAY_HOURS.first)}–${pad(COMPARE_DAY_HOURS.last)}h · top MSL`;
+    // The heights' word as the cells write it: top, base, or both.
+    const heights = new Set(rows.flatMap(row => row.state === 'ready' ? days.flatMap(day => {
+      const peak = row.days[day];
+      return peak && !peak.noLift && peak.liftTopMslM !== null ? [peak.cloudBase ? 'base' : 'top'] : [];
+    }) : []));
+    note.textContent = `Peak climb ${pad(COMPARE_DAY_HOURS.first)}–${pad(COMPARE_DAY_HOURS.last)}h · ${heights.size === 1 ? [...heights][0] : 'top/base'} MSL`;
     body.replaceChildren(table, note);
     const loading = rows.filter(row => row.state === 'loading').length, ready = rows.filter(row => row.state === 'ready').length;
     body.setAttribute('aria-busy', String(loading > 0));
