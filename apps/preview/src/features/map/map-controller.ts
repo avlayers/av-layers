@@ -18,29 +18,39 @@ interface MapOptions {
   readonly terrainHidden?: boolean;
 }
 
-/** How long the map credits stay open after the map loads, unless the map is touched first. */
+/** How long the map credits stay open after the map is made, unless the map is touched first. */
 const CREDITS_OPEN_MS = 5_000;
+const closers = new WeakMap<maplibregl.Map, () => void>();
+
+/** Closes `map`'s credits now: a point card or the route planner takes the corner they cover. */
+export const closeCredits = (map: maplibregl.Map): void => closers.get(map)?.();
 
 /**
  * Owns the single MapLibre instance for one preview app lifetime. The credits are MapLibre's compact ⓘ control: open
- * at first, closed 5 s after the map loads or at the first touch, wheel or click on the map, whichever comes first.
+ * at first, closed 5 s after the map is made, at the first touch, wheel or click on the map, or by `closeCredits`,
+ * whichever comes first.
  */
 export function createMap(options: MapOptions): maplibregl.Map {
   const map = createMapInstance(options);
   const credits = new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://maplibre.org/" target="_blank">MapLibre</a>' });
   map.addControl(credits, 'bottom-right');
-  let timer: ReturnType<typeof setTimeout> | undefined;
   const inputs = ['mousedown', 'touchstart', 'wheel'] as const;
+  // The control opens itself once the style brings its first attribution; until then a close waits for that.
+  const settle = () => {
+    credits._updateCompactMinimize();
+    if (credits._container?.classList.contains('maplibregl-compact')) map.off('styledata', settle);
+  };
   const close = () => {
     clearTimeout(timer);
+    closers.delete(map);
     for (const type of inputs) map.off(type, close);
-    map.off('load', start);
-    credits._updateCompactMinimize();
+    map.on('styledata', settle);
+    settle();
   };
-  const start = () => { timer = setTimeout(close, CREDITS_OPEN_MS); };
+  const timer = setTimeout(close, CREDITS_OPEN_MS);
+  closers.set(map, close);
   for (const type of inputs) map.once(type, close);
-  map.once('load', start);
-  map.once('remove', () => clearTimeout(timer));
+  map.once('remove', () => { clearTimeout(timer); map.off('styledata', settle); });
   return map;
 }
 

@@ -1,9 +1,10 @@
+import { effect } from '@preact/signals';
 import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, normalizePoint, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
-import { createMap, createMapCamera } from '../features/map/map-controller';
+import { closeCredits, createMap, createMapCamera } from '../features/map/map-controller';
 import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
@@ -44,7 +45,7 @@ import type { DiscoveryHandoff } from './discovery-handoff';
 import { createUrlWiring } from './url-wiring';
 import { createWindWiring } from './wind-wiring';
 import { packsSupported } from '../features/packs/pack-flag';
-import { createRouteWiring } from './route-wiring';
+import { createRouteWiring, routeOpen } from './route-wiring';
 import type { RoutePlannerModule } from '../features/route/route-types';
 
 /** Longest wait for the first forecast picture before DEM terrain loads anyway. */
@@ -344,6 +345,9 @@ export function createPreviewApp(options: {
     if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
       launches: () => ({ saved: startup.preferences.favoriteSites(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
     installExclusivePanels(store, point, live.route, live.packs && { close: () => void live.packs?.escape() }, () => ops.writeUrl('replace'), signal);
+    // A point card or the route takes the corner the credits cover.
+    const stopCredits = effect(() => { if (store.view.point.value.open || routeOpen.value) closeCredits(map); });
+    signal.addEventListener('abort', stopCredits, { once: true });
     reticle = installMapReticle(map, {
       read: readShown, hazards,
       wind: (lat, lon) => ctx.intent().windVisible ? wind.pointWind()?.sample(lat, lon) ?? null : null,
