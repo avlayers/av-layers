@@ -99,12 +99,15 @@ export async function verifyPagesRevision(options: RetryOptions & {
   }, options);
 }
 
+/** Wrangler's text for a Worker with no deployment yet, or one not created yet (Cloudflare error 10007). */
+const FIRST_DEPLOY = /has no deployments|\[code: 10007\]|does not exist on your account/;
+
 /**
  * The live Worker from `wrangler deployments status --json`: the version taking all traffic, a first deploy when the
- * Worker has none, else unknown (split traffic or unreadable output).
+ * Worker has none or does not exist yet, else unknown (split traffic or unreadable output).
  */
 export function liveWorker(output: string): LiveWorker {
-  if (/has no deployments/.test(output)) return 'first-deploy';
+  if (FIRST_DEPLOY.test(output)) return 'first-deploy';
   // The JSON starts a line; a pnpm warning before it can carry braces mid-line.
   const start = output.search(/^\{/m);
   try {
@@ -280,7 +283,7 @@ export async function runOperation(command: string): Promise<void> {
   const wrangler = (args: string[], capture = false) => pnpm(['--filter', '@av/api', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
   await deployApi(cloud.targetEnv, {
     live: () => wrangler(['deployments', 'status', '--json'], true).then(liveWorker, (error: unknown) => {
-      if (/has no deployments/.test(String(error))) return 'first-deploy' as const;
+      if (FIRST_DEPLOY.test(String(error))) return 'first-deploy' as const;
       console.warn(`Deployment: no live Worker version read (${String(error)})`);
       return 'unknown' as const;
     }),

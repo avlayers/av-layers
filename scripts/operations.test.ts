@@ -343,6 +343,8 @@ describe('API deployment', () => {
     expect(liveWorker(status([{ version_id: live, percentage: 100 }]))).toEqual({ version: live });
     expect(liveWorker(status([{ version_id: live, percentage: 60 }, { version_id: 'b', percentage: 40 }]))).toBe('unknown');
     expect(liveWorker('✘ [ERROR] The Worker windy-av-api-staging has no deployments.')).toBe('first-deploy');
+    // A Worker not created yet fails earlier, in Cloudflare's deployments lookup.
+    expect(liveWorker('✘ [ERROR] A request to the Cloudflare API (/accounts/a/workers/scripts/windy-av-api/deployments) failed.\n\n  This Worker does not exist on your account. [code: 10007]')).toBe('first-deploy');
     expect(liveWorker('not json')).toBe('unknown');
     // pnpm prints its engine warning on standard output, braces and all, ahead of the JSON.
     const warned = ` WARN  Unsupported engine: wanted: {"node":"22.23.4"} (current: {"node":"v22.19.0","pnpm":"10.34.9"})\n${status([{ version_id: live, percentage: 100 }]).split('\n').slice(1).join('\n')}`;
