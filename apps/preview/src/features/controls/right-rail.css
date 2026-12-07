@@ -1,5 +1,5 @@
 @layer features {
-  /* The right column: search, locate, peek, route, `?`, wind height. `--rail-inset` is the room it takes from the right edge. */
+  /* The right column: the north compass beside its top, search, locate, peek, route, `?`, wind height. `--rail-inset` is the room it takes from the right edge. */
   .app { --rail-inset: calc(max(12px, env(safe-area-inset-right)) + 56px); }
   .right-rail {
     position: absolute;
@@ -17,15 +17,24 @@
   .wind-controls-host[hidden] { display: none; }
 
   /* The column's buttons share one size; the wind chip is a little taller for its height label. */
-  .rail-button {
+  .rail-button, .north-compass {
     position: relative; display: grid; place-items: center; width: 48px; height: 34px; padding: 0; list-style: none;
     border: 1px solid var(--av-border); border-radius: 8px;
     background: var(--av-surface-glass); box-shadow: var(--av-shadow-card);
     color: var(--av-text); cursor: pointer;
   }
   .rail-button::-webkit-details-marker { display: none; }
-  @media (hover: hover) { .rail-button:hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
+  @media (hover: hover) { :is(.rail-button, .north-compass):hover:not(:disabled, [aria-pressed="true"]) { background: var(--av-surface-hover); } }
   .rail-button[aria-pressed="true"], [open] > .rail-button:not(.wind-chip) { background: var(--av-accent); border-color: var(--av-accent-border); color: var(--av-accent-on); }
+  /* Beside the column's top while the map is turned or tilted (north-compass.ts), out of flow so nothing moves; hidden once faded, so untappable and untabbable. Shown, it still hides with the column. */
+  .north-compass {
+    position: absolute; top: 0; right: calc(100% + 6px); width: 34px; border-radius: 50%; color: var(--av-text-muted);
+    opacity: 0; visibility: hidden; transition: opacity 250ms 300ms, visibility 0s 550ms;
+  }
+  .north-compass[data-shown] { opacity: 1; visibility: inherit; transition: opacity 150ms; }
+  /* A gloved fingertip's 44 px. */
+  .north-compass::before { content: ""; position: absolute; inset: -5px; }
+  .compass-north { fill: var(--av-hazard); }
   .locate[aria-busy="true"] svg { animation: location-search 1.2s linear infinite; }
   @keyframes location-search { to { transform: rotate(360deg); } }
 

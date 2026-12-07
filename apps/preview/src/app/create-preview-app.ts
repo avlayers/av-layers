@@ -5,6 +5,7 @@ import { publishClearances } from '../features/controls/clearances';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
 import { createMap, createMapCamera } from '../features/map/map-controller';
+import { installNorthCompass } from '../features/map/north-compass';
 import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
@@ -91,6 +92,9 @@ export function createPreviewApp(options: {
     if (!container) throw new Error('Missing element #map');
     for (const id of ['#wind-controls', '#compact-timeline']) if (!root.querySelector(id)) throw new Error(`Missing element ${id}`);
     const map = live.map = createMap({ container, offlineFixture, camera: startup.camera, theme: ctx.intent().theme, terrainHidden: true });
+    // Absent from the app's test doubles, which stub only the hosts above.
+    const compass = root.querySelector<HTMLElement>('#north-compass');
+    if (compass) installNorthCompass(map, compass, ctx.lifecycle.signal);
     // Terrain waits for the first forecast picture (the Field's or wind's), or TERRAIN_WAIT_MS if none comes, so its tiles do not compete with the forecast's.
     let terrainTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => revealTerrain(), TERRAIN_WAIT_MS);
     const revealTerrain = () => {

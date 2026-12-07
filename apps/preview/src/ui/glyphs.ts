@@ -85,6 +85,8 @@ const GLYPHS = {
   qr: glyph('0 0 24 24', stroke('2'), path('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2')),
   close: glyph('0 0 12 12', { stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' }, path('M2 2l8 8M10 2l-8 8')),
   // Right rail and row.
+  // The map compass's needle: the north half takes the hazard red from `.compass-north`.
+  compass: glyph('0 0 24 24', { fill: 'currentColor' }, path('M12 2.5 16 12H8z', { class: 'compass-north' }), path('M8 12h8l-4 9.5z')),
   locate: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7' }, circle('12', '12', '6.8'), circle('12', '12', '2.2'), path('M12 2v3.5m0 13V22M2 12h3.5m13 0H22')),
   search: glyph('0 0 24 24', stroke('1.9', false), circle('11', '11', '6.5'), path('m20 20-4.2-4.2')),
   peek: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8' }, path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')),
