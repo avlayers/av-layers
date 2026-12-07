@@ -54,3 +54,21 @@ it('rejects CSS over its gzip budget', async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+it('rejects a worker asset over its gzip budget, or none emitted', async () => {
+  const entry = 'worker-entry', resolved = '\0' + entry;
+  const bundle = (limit: number, emit = true) => build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [browserBundleBudget({ entry: 100_000, firstForecast: 100_000, lazy: 0, worker: { file: /\/map-worker-\w+\.js$/, limit } }), {
+      name: entry,
+      resolveId(id) { if (id === entry) return resolved; },
+      load(id) { if (id === resolved) return 'export const ready = true;'; },
+      buildStart() { if (emit) this.emitFile({ type: 'asset', fileName: 'assets/map-worker-abc.js', source: 'self.onmessage = () => {};'.repeat(20) }); }
+    }],
+    build: { write: false, rollupOptions: { input: entry, preserveEntrySignatures: 'strict', output: { format: 'es' } } }
+  });
+  await expect(bundle(10)).rejects.toThrow(/Browser worker budget exceeded or worker missing: \d+\/10/);
+  await expect(bundle(10_000, false)).rejects.toThrow('0/10000');
+  await expect(bundle(10_000)).resolves.toBeDefined();
+});
