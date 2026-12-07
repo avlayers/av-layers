@@ -1,5 +1,5 @@
 import {
-  pointCardValues, type GeoPoint, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
+  pointCardValues, pointHourStars, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import type { PointCompareView, PointViewMode } from '@av/windgram';
@@ -13,8 +13,11 @@ export interface PointCardState {
   readonly validMs: number | null;
   /** The series failed before any value arrived. */
   readonly failed: boolean;
+  /** Every loaded hour's stars, for the card's day strip. */
+  readonly hours: readonly PointHour[];
 }
-const NO_CARD: PointCardState = { values: null, validMs: null, failed: false };
+export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars }
+const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, hours: [] };
 
 export interface PointSessionOptions {
   readonly series: PointSeriesController;
@@ -119,13 +122,17 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     options.publish.elevation(null, null);
   }
 
+  /** The hours of the last payload read, kept while selection changes leave it the same. */
+  let hours: { payload: PointSeries; list: readonly PointHour[] } | null = null;
   function publishCard(): void {
     if (!options.publish.card) return;
     const frame = progress?.payload.frames.find(candidate => candidate.id === series.frameId);
     const validMs = frame ? Date.parse(frame.validTime) : NaN;
     // Before any value arrives the card keeps what the series said: loading, or failed.
     if (!progress) return;
-    options.publish.card({ values: frame ? pointCardValues(frame) : null, validMs: Number.isFinite(validMs) ? validMs : null, failed: false });
+    const { payload } = progress;
+    if (hours?.payload !== payload) hours = { payload, list: payload.frames.map(item => ({ id: item.id, validMs: Date.parse(item.validTime), stars: pointHourStars(item) })) };
+    options.publish.card({ values: frame ? pointCardValues(frame) : null, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, hours: hours.list });
   }
 
   /** Loads the Windgram chunk once; a failed import lets a later call retry. */
@@ -233,7 +240,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
         updatePointSeries?.(series.frameId, options.getUnits(), options.getDisplayedFrame(), false);
         options.publish.busy(false);
         setStatus(progress ? detail : `Forecast unavailable. ${detail}`);
-        if (!progress) options.publish.card?.({ values: null, validMs: null, failed: true });
+        if (!progress) options.publish.card?.({ ...NO_CARD, failed: true });
       }
     });
   }

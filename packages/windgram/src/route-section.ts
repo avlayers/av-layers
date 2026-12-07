@@ -4,7 +4,7 @@
 import { isHazard, usableCeilingM, type RouteSampleValues } from '@av/client';
 import { climbDomePaths, resolveConvectiveEnvelope } from './windgram-climb.ts';
 import { cloudGlyph, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
-import { appendSkyCoverSpan, HIGH_ONLY_LOW_CLOUD_PERCENT, skyCoverTier, type SkyCoverSpan } from './windgram-clouds.ts';
+import { appendSkyCoverSpan, CU_TOP_REACH_M, HIGH_ONLY_LOW_CLOUD_PERCENT, skyCoverTier, type SkyCoverSpan } from './windgram-clouds.ts';
 import { WINDGRAM_HYBRID_SKY_COLOR } from './windgram-atmosphere.ts';
 import { compactLift, convertQuantity, elevationTickMeters, formatQuantity, mpsToKnots, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { barbShapeMarkup } from './windgram-glyphs.ts';
@@ -87,11 +87,14 @@ export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): 
   return createRouteCursor(host.querySelector('svg'), input, layout);
 }
 
-/** The section's vertical scale: just under the lowest ground to a little above the highest lift or cloud, on round heights. */
+/** The section's vertical scale: just under the lowest ground to a little above the highest lift or cloud base (cumulus tops count at most `CU_TOP_REACH_M` above it), on round heights. */
 function routeSectionScale(input: Pick<RouteSectionInput, 'height' | 'columns' | 'ground'>): WindgramScale {
   let low = Infinity, high = -Infinity;
   for (const { m } of input.ground) if (Number.isFinite(m)) { low = Math.min(low, m); high = Math.max(high, m); }
-  for (const column of input.columns) for (const m of [column.liftMslM, column.cloudBaseM, column.cloudBaseM === null ? null : column.thermalTopM]) if (m !== null) high = Math.max(high, m);
+  for (const { liftMslM, cloudBaseM, thermalTopM } of input.columns) {
+    const cuTopM = cloudBaseM === null || thermalTopM === null ? null : Math.min(thermalTopM, cloudBaseM + CU_TOP_REACH_M);
+    for (const m of [liftMslM, cloudBaseM, cuTopM]) if (m !== null) high = Math.max(high, m);
+  }
   if (!Number.isFinite(low)) { low = 0; high = Math.max(high, 1000); }
   const floorM = Math.max(0, Math.floor((low - 50) / FLOOR_STEP_M) * FLOOR_STEP_M);
   const topM = Math.ceil(Math.max(high + ROOM_ABOVE_M, floorM + 1000) / TOP_STEP_M) * TOP_STEP_M;

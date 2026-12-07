@@ -1,11 +1,14 @@
-// The chart's vertical extent: ground to above the day's lift, cloud and ascent.
+// The chart's vertical extent: ground to above the day's lift, cloud and reachable wave.
 
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { WAVE_ASCENT_MIN_MPS, waveVelocityMps } from './windgram-atmosphere.ts';
 import { effectiveHourGroundM, effectiveHourUsableLiftTopM } from './windgram-climb.ts';
-import { classifyConvectiveCloudRegime } from './windgram-clouds.ts';
+import { classifyConvectiveCloudRegime, CU_TOP_REACH_M } from './windgram-clouds.ts';
 import { finiteScalar } from './windgram-format.ts';
 import { hourSampling } from './windgram-sampling.ts';
+
+/** Wave ascent raises the soaring band only up to this height above the floor: higher wave is out of a pilot's reach and is clipped. */
+const WAVE_REACH_M = 2000;
 
 /** Floor and top of a full profile or, unless `heightRange` is `'full'`, of the soaring band. */
 export function buildWindgramVerticalScale(
@@ -31,12 +34,12 @@ export function buildWindgramVerticalScale(
   const highest = Math.max(floorM + 800, ...referenceHeights);
   const fullTopM = highest + (highest - floorM) * 0.04;
 
-  // Ascent the chart draws as wave lift (same gate as the drawn field), below 7.5 km.
+  // Reachable ascent the chart draws as wave lift (same gate as the drawn field).
   const waveTops = hours.flatMap(hour => {
     const precip = finiteScalar(hour.surface.precipitationMmHr);
     if (precip !== null && precip >= 0.08) return [];
     const levels = hour.levels.filter((l): l is typeof l & { heightM: number } =>
-      l.omegaPaS !== null && Number.isFinite(l.omegaPaS) && l.heightM !== null && Number.isFinite(l.heightM) && l.heightM <= 7500);
+      l.omegaPaS !== null && Number.isFinite(l.omegaPaS) && l.heightM !== null && Number.isFinite(l.heightM) && l.heightM <= floorM + WAVE_REACH_M);
     if (!levels.length) return [];
     const lapseNodes = hourSampling(hour).lapseCPer1000Ft;
     const thermalCeilingM = effectiveHourUsableLiftTopM(hour) ?? effectiveHourGroundM(hour) ?? floorM;
@@ -51,13 +54,12 @@ export function buildWindgramVerticalScale(
       const baseM = Math.min(...limits);
       const liftTop = hour.mapLift.mslM ?? hour.nativeUsableLiftTopM ?? null;
       const top = Math.max(hour.thermalTopM ?? -Infinity, liftTop ?? -Infinity);
-      return Number.isFinite(top) ? Math.min(Math.max(baseM + 200, top), baseM + 1000, floorM + 4500) : null;
+      return Number.isFinite(top) ? Math.min(Math.max(baseM + 200, top), baseM + CU_TOP_REACH_M, floorM + 4500) : null;
     }),
   );
   const peakM = Math.max(floorM, ...grounds, ...fineTerrain, ...soaringTops, ...activeCuTops, ...waveTops);
   const focusedTopM = Math.ceil(Math.max(floorM + 1000, peakM + Math.max(500, (peakM - floorM) * 0.25)) / 250) * 250;
-  const calmDay = hours.length > 0 && hours.every(hour => hour.thermalVelocityMps === 0);
-  const topM = heightRange !== 'full' && (soaringTops.length || waveTops.length || calmDay) ? Math.min(fullTopM, focusedTopM) : fullTopM;
+  const topM = heightRange === 'full' ? fullTopM : Math.min(fullTopM, focusedTopM);
 
   return { floorM, topM };
 }

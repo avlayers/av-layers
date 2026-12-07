@@ -1,8 +1,8 @@
 import { decodeStarReason, type ApiClient, type PinnedBuild } from '@av/client';
 import type { GlyphId } from '../../ui/glyphs';
+import { hazardGlyphs } from './hazard-items';
 import type { NumericReadout } from '../lift-map/lift-map-overlay';
 import { lruSet } from '../../platform/lru';
-import { hazardGlyphs } from './point-card';
 
 /** How long the pointer rests on a cell before its hazard is asked for, so a sweep across a storm sends nothing. */
 const DWELL_MS = 120;

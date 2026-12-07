@@ -323,7 +323,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
       map.off('moveend', measure);
       listOpen.value = false; picked.value = null; draw();
       render(null, host);
-      deps.root.querySelector<HTMLElement>('#packs-button')?.focus();
+      deps.root.querySelector<HTMLElement>('#more-menu > summary')?.focus();
     }
   }
   map.on('style.load', draw);

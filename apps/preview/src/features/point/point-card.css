@@ -49,7 +49,7 @@
     left: 0;
     top: 0;
     width: 350px;
-    height: 106px;
+    height: 150px;
     box-sizing: border-box;
     /* Beside the point: point-anchor.ts writes the offset. */
     transform: var(--card-at, none);
@@ -77,12 +77,13 @@
   .point-summary-head { position: relative; display: flex; align-items: center; gap: 6px; height: 26px; min-width: 0; }
   .point-launch { flex: none; }
   .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 14px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
-  .point-summary-sub { flex: none; color: var(--av-text-muted); font-size: 12px; white-space: nowrap; }
-  .point-summary-sub[data-lead] { color: inherit; font-size: 13px; font-weight: 700; }
-  .point-hazard { display: inline-flex; flex: none; align-items: center; margin-left: 2px; padding: 2px 6px; border-radius: var(--av-radius-pill); background: var(--av-hazard); color: var(--av-text-inverse); }
-  .point-stars { display: inline-flex; align-items: center; font-size: 12px; }
-  .point-stars [data-warn] { color: var(--av-text-warn); }
-  .point-head-tools { display: flex; gap: 4px; margin-left: auto; }
+  .point-summary-elev { flex: none; color: var(--av-text-muted); font-size: 12px; white-space: nowrap; }
+  .point-summary-elev[data-lead] { color: inherit; font-size: 13px; font-weight: 700; }
+  .point-summary-time { flex: none; margin-left: auto; font-size: 13px; font-weight: 750; white-space: nowrap; }
+  .point-head-tools { display: flex; gap: 4px; }
+  .point-more { position: relative; }
+  /* Beside ⋯, over the hour, so it opens inside the card wherever the card sits. */
+  .point-more-body { top: -5px; right: calc(100% + 4px); display: flex; gap: 4px; padding: 4px; }
   .point-close {
     position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px;
     border: 0; border-radius: 50%; background: var(--av-surface-hover); color: var(--av-text); cursor: pointer;
@@ -103,7 +104,7 @@
   .rose-wedge { stroke: var(--av-surface); }
   .rose-num { font-weight: 800; text-anchor: middle; }
   .point-summary-lines { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
-  .point-line { display: flex; align-items: center; gap: 5px; height: 20px; overflow: hidden; color: var(--av-text-soft); font-size: 13px; white-space: nowrap; }
+  .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; height: 20px; overflow: hidden; color: var(--av-text-soft); font-size: 13px; white-space: nowrap; }
   .point-ref, .point-muted { color: var(--av-text-muted); font-size: 11.5px; font-weight: 650; }
   .point-ref { font-size: 10.5px; }
   .point-line-lead { flex: none; display: grid; place-items: center; width: 30px; color: var(--av-text-muted); }
@@ -111,6 +112,22 @@
   .tier-pill { display: inline-block; padding: 1px 7px; border-radius: var(--av-radius-pill); background: var(--swatch-bg, var(--av-surface-hover)); color: var(--swatch-ink, var(--av-text)); box-shadow: inset 0 0 0 1px var(--av-swatch-edge); font-weight: 750; line-height: 17px; }
   /* The Windgram inspection tile's lift badge. */
   .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 8.5px; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
+  .point-stars { flex: none; font-weight: 800; }
+  /* The hour's weather flags: tinted on a rated hour, solid on a hazard hour, as the dial's ring. */
+  .point-hazard {
+    display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 0 7px; border-radius: var(--av-radius-pill);
+    background: color-mix(in srgb, var(--av-hazard) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-hazard) 45%, transparent);
+    color: var(--av-hazard); line-height: 20px;
+  }
+  .point-hazard[data-hazard] { background: var(--av-hazard); box-shadow: none; color: var(--av-text-inverse); }
+  /* The day strip: 16 hour cells under a bracket per window, hour labels below; drags select the hour. */
+  .point-day { position: relative; flex: none; height: 32px; margin-top: 4px; touch-action: none; cursor: pointer; }
+  .point-day-cells { position: absolute; inset: 5px 0 auto; display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; height: 14px; }
+  .point-day-cell { border-radius: 3px; background: var(--swatch-bg, var(--av-surface-hover)); }
+  .point-day-cell[data-selected] { box-shadow: 0 0 0 2px var(--av-playhead); }
+  .point-day-window { position: absolute; top: 0; left: var(--at); width: var(--span); height: 4px; border-color: var(--swatch-bg); box-sizing: border-box; border-width: 2px 2px 0; border-style: solid; border-radius: 3px 3px 0 0; }
+  .point-day-hours { position: absolute; inset: 21px 0 auto; height: 11px; color: var(--av-text-muted); font-size: 9px; font-weight: 600; line-height: 11px; }
+  .point-day-hours > span { position: absolute; left: var(--at); transform: translateX(-50%); }
   .point-summary-failed { margin: 0; color: var(--av-text-muted); font-size: 13px; }
   .point-actions { display: flex; flex: none; flex-direction: column; gap: 6px; }
   .point-action {
@@ -230,11 +247,12 @@
     .point-summary {
       left: max(8px, env(safe-area-inset-left));
       /* In from the right edge where its top would reach the right column. */
-      right: max(8px, env(safe-area-inset-right), min((var(--rail-clearance, 0px) + 120px + var(--row-clearance) - 100dvh) * 1000, var(--rail-inset)));
+      right: max(8px, env(safe-area-inset-right), min((var(--rail-clearance, 0px) + var(--summary-height) + 12px + var(--row-clearance) - 100dvh) * 1000, var(--rail-inset)));
       top: auto;
       bottom: calc(var(--row-clearance) + 4px);
+      --summary-height: 152px;
       width: auto;
-      height: 108px;
+      height: var(--summary-height);
       padding-top: 6px;
       transform: none;
     }
@@ -268,6 +286,12 @@
     .point-info-trigger .point-info-coords {
       display: none;
     }
+  }
+  /* A short phone screen keeps the card at its old height, under the right column: the day strip gives way. */
+  @media (max-width: 760px) and (max-height: 560px) {
+    .point-summary { --summary-height: 108px; }
+    .point-summary .point-day { display: none; }
+    .point-summary .point-summary-lines { gap: 2px; }
   }
   /* The ⓘ would sit on the open point card; it returns when the card closes. */
   .app:has(.point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }

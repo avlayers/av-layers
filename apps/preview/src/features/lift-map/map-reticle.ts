@@ -31,30 +31,37 @@ interface ReticleOptions {
 export interface MapReticle {
   /** Repaints with the picture under the reticle, which may have changed. */
   refresh(): void;
+  /** The pilot changed the hour: shows the reticle as a pan does, so its arrow follows the scrub. */
+  hold(): void;
   destroy(): void;
 }
 
 /**
  * What the chip says, as the Windgram's inspection tile says it: the Field (`▲ TOL 2,150 m`, climb on its colour,
  * a star count), the wind (`19 km/h` on its barb colour, `SW`), its height tag, and the wind's from-direction and
- * barb colour for the arrow.
+ * barb colour for the arrow, which calm air hides.
  */
 export function reticleParts(readout: NumericReadout | null, sample: { u: number | null; v: number | null } | null, height: WindHeight, units: UnitSystem, hazards?: HazardLookup) {
   const flow = sample ? windFromComponents(sample.u, sample.v) : null;
   const speed = flow?.speedMps == null ? null : displayedWindSpeed(flow.speedMps, units);
   const swatch = speed === null ? null : windSwatch(flow!.speedMps);
   const wind = speed === null ? '' : swatchHtml(`${speed} ${windSpeedUnitLabel(units)}`, swatch) + (flow!.directionDeg === null ? '' : `<span>${compassPoint(flow!.directionDeg)}</span>`);
-  // Calm reads as no arrow, as on the Windgram's tile.
-  const calm = flow?.speedMps == null || classifyParagliderWind(flow.speedMps) === 'calm';
   return {
     field: readout ? readoutHtml(readout, units, hazards) : '', wind, tag: wind && height !== 'surface' ? compactWindHeight(height, units) : '',
-    fromDeg: wind && !calm ? flow!.directionDeg : null, arrow: swatch?.bg ?? null
+    fromDeg: wind ? flow!.directionDeg : null, arrow: swatch?.bg ?? null,
+    // Calm reads as no arrow, as on the Windgram's tile.
+    calm: speed === null || classifyParagliderWind(flow!.speedMps!) === 'calm'
   };
 }
 
+/** The turn, in degrees, nearest `previous` that points the same way as `bearing`: the arrow swings the short way round. */
+export function nearestTurn(previous: number | null, bearing: number): number {
+  return previous === null ? bearing : previous + ((bearing - previous) % 360 + 540) % 360 - 180;
+}
+
 /**
- * On touch, a reticle at the centre of the visible map while it pans or zooms, and for two seconds
- * after: the Field's value there and the wind at the rail height, read from what the map already
+ * On touch, a reticle at the centre of the visible map while it pans, zooms or scrubs the hour, and for
+ * two seconds after: the Field's value there and the wind at the rail height, read from what the map already
  * draws, so it costs no request. North is always up; the arrow flies with the wind, like the trails.
  * Tapping its chip opens the point card there.
  */
@@ -77,7 +84,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
   const arrow = root.querySelector<SVGGElement>('.reticle-arrow')!, arrowFill = root.querySelector<SVGPathElement>('.reticle-arrow-fill')!;
 
   const coarse = container.ownerDocument.defaultView?.matchMedia?.(COARSE_MEDIA);
-  let frame = 0, timer: ReturnType<typeof setTimeout> | 0 = 0, at: { lat: number; lon: number } | null = null;
+  let frame = 0, timer: ReturnType<typeof setTimeout> | 0 = 0, at: { lat: number; lon: number } | null = null, turn: number | null = null;
   const hide = () => {
     root.hidden = true; at = null;
     if (timer) clearTimeout(timer);
@@ -99,8 +106,11 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     tag.textContent = parts.tag;
     chip.dataset.parts = [parts.field ? 'field' : '', parts.wind ? 'wind' : ''].filter(Boolean).join(' ');
     // Downwind: the arrow points where the wind goes, 180° from where it comes, in the wind's barb colour.
+    // Calm fades it but keeps it turning, so it comes back already pointing the right way.
     if (parts.fromDeg !== null) {
-      arrow.style.display = ''; arrow.setAttribute('transform', `rotate(${(parts.fromDeg + 180) % 360} 22 22)`);
+      turn = nearestTurn(turn, parts.fromDeg + 180);
+      arrow.style.display = ''; arrow.style.transform = `rotate(${turn.toFixed(1)}deg)`;
+      arrow.style.opacity = parts.calm ? '0' : '';
       arrowFill.style.setProperty('--swatch-bg', parts.arrow ?? '');
     } else arrow.style.display = 'none';
   };
@@ -112,12 +122,12 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     root.hidden = false;
     schedule();
   };
-  const onMoveEnd = () => {
-    if (root.hidden) return;
+  const linger = () => {
     schedule();
     if (timer) clearTimeout(timer);
     timer = setTimeout(hide, LINGER_MS);
   };
+  const onMoveEnd = () => { if (!root.hidden) linger(); };
   // A button, not a map tap: it works while the map still moves.
   const onChip = (event: Event) => {
     event.stopPropagation();
@@ -130,6 +140,11 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
   map.on('moveend', onMoveEnd);
   return {
     refresh: () => { if (!root.hidden) schedule(); },
+    hold() {
+      if (!coarse?.matches || !options.enabled()) return;
+      root.hidden = false;
+      linger();
+    },
     destroy() {
       hide();
       if (frame) cancelAnimationFrame(frame);

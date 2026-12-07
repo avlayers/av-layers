@@ -1,5 +1,5 @@
 @layer features {
-  /* The right column: search, locate, peek, wind height, route, `?`. `--rail-inset` is the room it takes from the right edge. */
+  /* The right column: search, locate, peek, route, `?`, wind height. `--rail-inset` is the room it takes from the right edge. */
   .app { --rail-inset: calc(max(12px, env(safe-area-inset-right)) + 56px); }
   .right-rail {
     position: absolute;
@@ -37,8 +37,8 @@
   .wind-height[open] > .wind-chip { border-color: var(--av-accent); box-shadow: 0 0 0 1px var(--av-accent), var(--av-shadow-card); }
   /* The height slider drops down under the chip, over the map: nothing in the column moves. */
   .wind-pop { position: absolute; z-index: var(--av-z-pop); top: calc(100% + 6px); right: 0; }
-  /* Short and on its side, the slider opens beside the chip from its top, so it ends above the screen's foot. */
-  @media (max-height: 560px) and (orientation: landscape) { .wind-pop { top: 0; right: calc(100% + 6px); } }
+  /* Short and on its side, the slider opens beside the column from its top, so it ends above the screen's foot. */
+  @media (max-height: 560px) and (orientation: landscape) { .wind-height { position: static; } .wind-pop { top: 0; right: calc(100% + 6px); } }
   .right-rail:has([open], .site-search-panel) { z-index: var(--av-z-open); }
 
   /* The `?` shortcut list at the foot of the column, opening leftwards. Touch-only screens have no keys. */

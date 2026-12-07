@@ -109,20 +109,20 @@ export function createPreviewApp(options: {
 
     const { forecastScheduler, preparationBudget } = services;
     let sites: SitesChannel | null = null;
+    let readout: MapReadout | null = null, reticle: MapReticle | null = null;
     const wind = live.wind = createWindWiring({
       root, map, store, preferences: startup.preferences, apiBaseUrl, scheduler: forecastScheduler, cache: services.windCache, budget: preparationBudget,
       lowMemory: preparationBudget.limit <= 128 * 1024 * 1024,
       raster: () => live.overlay,
       shownHour: (): ShownHour | null => clock.displayed,
       selectedPending: pending => { state.windPending = pending; ops.syncSelectedAdmission(); },
-      syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); sites?.refit(); },
+      syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); sites?.refit(); reticle?.refresh(); },
       writeUrl: () => ops.writeUrl('replace'), destroyed: () => state.destroyed, aborted: ctx.aborted
     });
     // Day previews repaint as each overview frame lands, not only when the overlay's own state changes.
     const onPreviewsChanged = () => live.timeline?.refreshPreviews?.();
     // Lift and scalar-field layers draw from numeric map-data on the GPU; other layers and builds without readable map-data use the palette raster.
     const numericSource = { baseUrl: apiBaseUrl, cache: services.mapCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true };
-    let readout: MapReadout | null = null, reticle: MapReticle | null = null;
     // Builds from before scalar fields: once a field source finds none, stop offering field layers there.
     // After the load that found it settles; a field layer on screen falls back to lift.
     const dropFields = (buildId: string | null) => queueMicrotask(() => {
@@ -207,7 +207,11 @@ export function createPreviewApp(options: {
     live.timeline = createCompactTimeline(root.querySelector<HTMLElement>('#compact-timeline')!, {
       timeZone: ctx.forecast().timeZone,
       ...(camera.followsPlace() && Number.isFinite(camera.home.lat) && Number.isFinite(camera.home.lng) ? { latitude: camera.home.lat, longitude: camera.home.lng } : {}),
-      onSelect: (index, mode = 'push') => ops.selectIndex(index, mode, true),
+      onSelect: (index, mode = 'push') => {
+        ops.selectIndex(index, mode, true);
+        // An open card already reads its point's wind.
+        if (!store.view.point.value.open) reticle?.hold();
+      },
       onIntent: index => {
         if (ctx.intent().model === AUTO_MODEL_ID) ctx.forecastSession.cancelAuto();
         ops.prepareFrameIndex(index);

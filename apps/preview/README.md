@@ -112,9 +112,12 @@ Click the map to open a point card beside the point (on a phone, above the
 row): a small ground-wind rose, then wind, lift and climb for the selected hour
 as the Windgram's hover tile shows them (wind and gust on their barb-speed
 colours, the ceiling behind `▲ TOL`, or behind the cloud where cloud base sets it, the peak net climb on its
-Windgram band, as the route, Models and the Climb Field show it), the hazard and storm or rain flags the star
-rating names, with Stars drawn the hour's rating and the glyph of what limits it, a button that copies
-the coordinates as `lat, lon`, and Windgram and Models. The rose's wedge sits
+Windgram band, as the route, Models and the Climb Field show it), the hour's stars or its hazard glyphs, and
+Windgram and Models. The head holds the height (MSL) and the day and hour; `⋯` holds Route and
+Copy (`lat, lon`). Under it a strip lays out the hour's local day, 06 to 21, in
+the map's star colours, hazard hours hatched and runs of 3★ or more bracketed;
+pressing or dragging along it picks the hour. A phone screen under 560 px tall
+drops the strip. The rose's wedge sits
 on the rim the wind comes from; the reticle's arrow and the trails fly with it.
 Around a launch, solid green arcs are good wind sectors and hatched ones
 possible. The Windgram renders at idle behind the card, so it opens at once. A
@@ -122,8 +125,9 @@ click near a flying-site launch opens it there, and the search button or `/`
 finds a launch by name, town, region or country ([sites](src/features/sites/README.md));
 a site opens at 13:00 local unless you chose an hour. A mouse hover shows the
 value under the pointer in the same style. On touch, a reticle at the centre of
-the map shows the Field and the wind at the chosen height while the map moves,
-its arrow in the wind's barb-speed colour; its chip opens the card there. Every
+the map shows the Field and the wind at the chosen height while the map moves
+or the hour scrubs, its arrow in the wind's barb-speed colour, swinging with each
+hour; its chip opens the card there. Every
 notice is a toast in one stack under the top bar. The km / mi switch sets units.
 Forecast settings change the horizon. Chart details hold height inspection and the legend.
 A failed profile page leaves available lift visible.

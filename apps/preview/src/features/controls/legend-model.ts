@@ -105,19 +105,25 @@ const rgba = ([r, g, b, a]: readonly number[]) => `rgb(${r} ${g} ${b} / ${(a! / 
 /** Land each star swatch is blended over, so a faint band looks as it does on the map. */
 const swatchLand = (theme: MapTheme): readonly [number, number, number] => themeOption(theme).darkChrome ? [44, 50, 58] : [224, 226, 222];
 
-/** A stepped layer with labelled bands (stars): a swatch per visible band in the theme's colour over land, then the hatch and its word. */
-function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme): LegendModel {
-  const { stops, bandLabels, veil, veilLabel, help } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
-  const land = swatchLand(theme), landCss = rgba([...land, 255]);
+/** A labelled band layer's swatches (stars) in `theme`, each blended over land as on the map, and its hatch over land. */
+export function bandSwatches(layer: LayerId, theme: MapTheme): { colors: string[]; hatch: string | null } {
+  const { stops, bandLabels, veil } = scalarLayer(layer)!, land = swatchLand(theme), landCss = rgba([...land, 255]);
   // `bandStops` writes two stops per band; the first band is clear.
-  const swatches = bandLabels!.map((label, i) => {
+  const colors = bandLabels!.map((_, i) => {
     const { r, g, b, a } = stops[theme][2 * (i + 1)]!, mix = (c: number, k: number) => Math.round((c * a + land[k]! * (255 - a)) / 255);
-    return { color: rgba([mix(r, 0), mix(g, 1), mix(b, 2), 255]), label };
+    return rgba([mix(r, 0), mix(g, 1), mix(b, 2), 255]);
   });
   const line = veil && rgba(veil[theme]);
+  return { colors, hatch: line ? `repeating-linear-gradient(45deg, ${line} 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, ${line} 0 1.5px, transparent 1.5px 4px), ${landCss}` : null };
+}
+
+/** A stepped layer with labelled bands (stars): a swatch per visible band in the theme's colour over land, then the hatch and its word. */
+function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme): LegendModel {
+  const { bandLabels, veilLabel, help } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
+  const { colors, hatch } = bandSwatches(layer, theme);
   return {
-    title: `${name} (★)`, unitLabel: name, reference: help, noLift: '', cutoff: '', stops: swatches,
-    ...line ? { veil: { color: `repeating-linear-gradient(45deg, ${line} 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(-45deg, ${line} 0 1.5px, transparent 1.5px 4px), ${landCss}`, label: veilLabel ?? 'not evaluated' } } : {}
+    title: `${name} (★)`, unitLabel: name, reference: help, noLift: '', cutoff: '', stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
+    ...hatch ? { veil: { color: hatch, label: veilLabel ?? 'not evaluated' } } : {}
   };
 }
 

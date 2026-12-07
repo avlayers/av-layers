@@ -70,4 +70,9 @@ describe('route section cursor', () => {
     aloft.paint(aloft.near({ atM: 0, heightM: 2000, snap: null })!, false);
     expect(tile('[data-tile-wind-speed]')).toBe('—');
   });
+
+  it('keeps the scale near the lift when a cloud towers far above its base', () => {
+    const tower = setup([column(0), column(20_000, { cloudBaseM: 1900, thermalTopM: 9000, overdeveloped: true }), column(40_000)]);
+    expect(tower.layout.scale.topM).toBe(4000);
+  });
 });

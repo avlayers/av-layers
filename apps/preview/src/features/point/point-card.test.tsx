@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
 import { STAR_FLAG_STORM, STAR_FLAG_WET, type PointCardStars, type PointCardValues } from '@av/client';
-import { pointHazard, roseLabel, StarBadge } from './point-card';
+import { roseLabel, Verdict } from './point-card';
 
 const values = { windFromDeg: 270, windMps: 5, gustMps: 9 } as PointCardValues;
 
@@ -14,22 +14,25 @@ it('says the ground wind and the launch sectors, and when the sectors come from 
 });
 
 const stars = (over: Partial<PointCardStars>): PointCardStars => ({ status: 'valid', stars: 3.5, factor: 'climb', flags: 0, text: '3.5★ (limited by climb)', ...over });
+const verdict = (over: Partial<PointCardStars>) => renderToString(<Verdict stars={stars(over)} />);
 
-it('shows the rating and the glyph of what limits it, none on a hazard', () => {
-  const html = renderToString(<StarBadge stars={stars({})} />);
-  expect(html).toContain('★3½');
-  expect(html).toContain('title="3.5★ (limited by climb)"');
-  expect(renderToString(<StarBadge stars={stars({ stars: 0.5, factor: 'height' })} />)).toContain('★½');
-  expect(renderToString(<StarBadge stars={stars({ stars: 0, factor: 'no-thermals' })} />)).not.toContain('<svg');
-  expect(renderToString(<StarBadge stars={stars({ stars: 2, factor: 'strong-thermals' })} />)).toContain('data-warn');
-  expect(renderToString(<StarBadge stars={stars({ status: 'hazard', stars: null, factor: 'wind-aloft' })} />)).toBe('');
+it('shows the rating as the legend writes it, with no words for what limits it', () => {
+  expect(verdict({})).toBe('<span class="point-stars">3½★</span>');
+  expect(verdict({ stars: 0.5, factor: 'height' })).toContain('½★');
+  expect(verdict({ stars: 0, factor: 'no-thermals' })).toBe('');
+  expect(verdict({ status: 'unavailable', stars: null })).toBe('');
 });
 
-it('flags a wet rated hour and keeps a hazard\'s own glyph', () => {
-  // The audit's wet 3½★ hour: the rain flag now shows on the card.
-  expect(pointHazard(stars({ flags: STAR_FLAG_WET }))).toEqual({ glyphs: ['rain'], label: 'Rain', ring: false });
-  expect(pointHazard(stars({ flags: STAR_FLAG_STORM }))).toEqual({ glyphs: ['storm'], label: 'Storm nearby', ring: true });
-  expect(pointHazard(stars({ status: 'hazard', stars: null, factor: 'wind-aloft', flags: STAR_FLAG_WET }))).toEqual({ glyphs: ['wind-aloft', 'rain'], label: 'Wind aloft: strong wind aloft · Rain', ring: true });
-  expect(pointHazard(stars({ status: 'hazard', stars: null, factor: null }))).toMatchObject({ glyphs: ['warn'], label: 'Hazard' });
-  expect(pointHazard(stars({}))).toBeNull();
+it('flags a wet rated hour and keeps a hazard\'s own glyph, its words only in the label', () => {
+  // The audit's wet 3½★ hour: the rain flag shows beside the stars.
+  const wet = verdict({ flags: STAR_FLAG_WET });
+  expect(wet).toContain('3½★');
+  expect(wet).toContain('aria-label="Rain"');
+  expect(wet).not.toContain('data-hazard');
+  expect(verdict({ flags: STAR_FLAG_STORM })).toContain('aria-label="Storm nearby"');
+  const hazard = verdict({ status: 'hazard', stars: null, factor: 'wind-aloft', flags: STAR_FLAG_WET });
+  expect(hazard).not.toContain('★');
+  expect(hazard).toContain('data-hazard');
+  expect(hazard).toContain('aria-label="Wind aloft · Rain"');
+  expect(verdict({ status: 'hazard', stars: null, factor: null })).toContain('aria-label="Hazard"');
 });

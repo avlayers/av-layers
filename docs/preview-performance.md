@@ -60,8 +60,10 @@ and the lazy CSS rose to 11,001 B (cap 11,100). Safe-area insets, forced-colors
 outlines and CSS lowered to the browser floor bring the entry CSS to 10,631 B
 (cap 10,700) and the first-forecast CSS to 13,860 B (cap 13,900); the first-forecast
 group is 741,713 B. The product audit's net climb, offline and route fixes, the shared pilot ceiling, the card's
-star rating and the native-detail hazard rule bring the first-forecast group to 743,727 B (cap 743,800), its CSS
-to 13,908 B (cap 13,950) and the lazy group to 162,217 B (cap 162,300).
+star rating and the native-detail hazard rule bring the first-forecast group to 743,727 B, its CSS to 13,908 B and
+the lazy group to 162,217 B. Download for offline in ⋯ and the point card's verdict line and day strip bring the
+entry CSS to 11,118 B (cap 11,200), the first-forecast group to 745,006 B (cap 745,100), its CSS to 14,369 B
+(cap 14,400), the lazy group to 162,236 B (cap 162,300) and the lazy CSS to 10,995 B (cap 11,050).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
@@ -108,9 +110,9 @@ served until the refresh that follows the download reaches them all. A request f
 with no deadline of the worker's.
 
 A download that the phone's lock or another app cut short goes on when the app
-returns to the front. The pressed Download button shows its percent, the rail
-button a ring that closes over every running download, then a check when every
-area is whole or a retry mark when one stopped short.
+returns to the front. The pressed Download button shows its percent, and so does
+the Offline areas row in ⋯, then a check when every area is whole or a
+retry mark when one stopped short; a stopped download also marks ⋯ itself.
 
 Download speed was bound by the device, not the network: production answered
 223 chunk requests a second at four in parallel and 380 at eight (1,200

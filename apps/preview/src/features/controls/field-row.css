@@ -114,6 +114,10 @@
   .more-menu { position: relative; }
   .more-menu[open] > .row-more { border-color: var(--av-accent); color: var(--av-text-strong); }
   .field-row-card { top: calc(100% + 6px); }
+  /* A download that stopped short marks ⋯ until it is retried. */
+  .packs-badge { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border: 2px solid var(--av-surface-popover); border-radius: 50%; background: var(--av-text-warn); }
+  .packs-row-state { color: var(--av-accent); font-size: 12px; font-variant-numeric: tabular-nums; }
+  [data-tone] > .packs-row-state { color: var(--av-text-warn); }
 
   /* ⋯ drops down from its right edge toward the map; on a phone it opens upward from the row. */
   .more-pop { top: calc(100% + 6px); right: 0; width: 264px; max-height: calc(100dvh - 70px); padding: 4px 10px; }

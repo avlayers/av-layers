@@ -8,6 +8,7 @@ import { DEFAULT_THEME, type MapTheme } from '../themes/registry';
 import type { OverlayState } from '../features/raster/raster-overlay';
 import type { WindHeight, WindStatus, WindStyle } from '../features/wind/wind-model';
 import type { SkyStatus } from '../features/sky/sky-composite';
+import type { PointHour } from '../features/point/point-session';
 import type { LayerOption } from '../features/forecast/forecast-model';
 import { layerOpacity, type OpacityChoices } from './layer-opacity';
 
@@ -85,6 +86,8 @@ interface PointView {
   readonly validMs?: number | null;
   /** The series failed before any value arrived. */
   readonly failed?: boolean;
+  /** Every loaded hour's stars, for the card's day strip. */
+  readonly hours?: readonly PointHour[];
   /** Ground elevation at the point, metres. */
   readonly elevationM?: number | null;
 }
