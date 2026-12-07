@@ -163,7 +163,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
               data-tone={failed ? 'warn' : undefined} data-held={held ? '' : undefined}
               aria-description={progress !== null ? undefined : failed ? 'A download stopped short' : held ? 'Saved areas are whole' : undefined}
               onClick={event => { (event.currentTarget.closest('details') as HTMLDetailsElement).open = false; commands.togglePacks(); }}>
-              <Glyph id="offline" width={18} height={18} /><span class="more-row-label">Download for offline</span>
+              <Glyph id="offline" width={18} height={18} /><span class="more-row-label">Offline areas</span>
               {progress !== null ? <span class="packs-row-state">{Math.floor(progress * 100)}%</span>
                 : failed ? <span class="packs-row-state"><Glyph id="retry" width={16} height={16} /></span>
                 : held ? <span class="packs-row-state"><Glyph id="check" width={16} height={16} /></span> : null}

@@ -106,7 +106,7 @@ with no deadline of the worker's.
 
 A download that the phone's lock or another app cut short goes on when the app
 returns to the front. The pressed Download button shows its percent, and so does
-the Download for offline row in ⋯, then a check when every area is whole or a
+the Offline areas row in ⋯, then a check when every area is whole or a
 retry mark when one stopped short; a stopped download also marks ⋯ itself.
 
 Download speed was bound by the device, not the network: production answered
