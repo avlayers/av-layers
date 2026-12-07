@@ -301,7 +301,7 @@ export function createPreviewApp(options: {
     publishClearances(root, signal);
     installShortcuts({
       root, signal, store, commands, popovers,
-      point: { isOpen: point.isOpen, back: () => point.back() },
+      point: { isOpen: point.isOpen, back: () => point.back(), isFull: () => view.point.value.full ?? false },
       zoom: { in: () => map.zoomIn(), out: () => map.zoomOut(), owns: target => map.getCanvasContainer().contains(target) },
       stepFrame: step => {
         const current = ctx.build();
