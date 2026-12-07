@@ -6,7 +6,7 @@ import {
 
 const kmh = (x: number) => x / 3.6;
 const GROUND = 500;
-const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0 };
+const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureTopHpa: 800 };
 const RESOLVING: StarModel = { ...PARAMETERISED, convectionResolving: true };
 
 interface Case { w: number; h: number; cuPot: number; odPot?: number; rhTop?: number; wair?: number; w10?: number; g10?: number | null;
@@ -158,5 +158,22 @@ describe('star rating monotonicity', () => {
     const climb = [1, 1.5, 2, 2.5, 3, 3.5].map(w => value({ ...base, w, wair: 10, g10: 15 }));
     const height = [300, 800, 1500, 2500].map(h => value({ ...base, h, wair: 10, g10: 15 }));
     expect([climb, height]).toEqual([climb, height].map(values => [...values].sort((a, b) => a - b)));
+  });
+});
+
+describe('low cloud on high terrain (STAR-09)', () => {
+  // A blue, weak-thermal hour under full low cloud: the low-cloud cap leads wherever that cover counts.
+  const column = (pressure: number): StarRatingInput => ({ ...input({ w: 1.2, h: 1500, cuPot: -300, low: 100 }), surfacePressureHpa: pressure });
+  const stars = (pressure: number, model: StarModel) => finishStarRating(rateStarColumn(column(pressure), model), 0, 0);
+  const WRF: StarModel = { ...PARAMETERISED, lowCloudPressureTopHpa: null };
+
+  it('drops ICON\'s pressure-layer cover above 820 hPa surface pressure and keeps it below', () => {
+    expect(stars(821, PARAMETERISED)).toMatchObject({ factor: 'low-cloud' });
+    expect(stars(819, PARAMETERISED).factor).not.toBe('low-cloud');
+  });
+
+  it('keeps av-wrf\'s terrain-following cover on high ground', () => {
+    expect(stars(819, WRF)).toMatchObject({ factor: 'low-cloud' });
+    expect(stars(819, WRF).stars).toBe(stars(821, PARAMETERISED).stars);
   });
 });
