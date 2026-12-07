@@ -51,7 +51,7 @@ export function cardHour(validMs: number, timeZone: string): string {
   return new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).toISOString().slice(11, 16);
 }
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).getUTCDay()]!;
+export const cardWeekday = (validMs: number, timeZone: string): string => WEEKDAYS[new Date(validMs + timeZoneOffsetMinutesAt(validMs, timeZone) * 60_000).getUTCDay()]!;
 
 const speed = (mps: number | null, units: UnitSystem): string => mps === null ? '–' : String(displayedWindSpeed(mps, units) ?? '–');
 

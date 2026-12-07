@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { clockText } from './route-profile';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
   pathBetween, planSamples, pointAlong, simplify, withRecent, distanceText, nearestFrame,
@@ -172,4 +173,11 @@ describe('answers', () => {
     expect(answers(read, { ...read, speedMps: 25 / 3.6 })).toBe(false);
     expect(answers(read, { ...read, buildId: 'b2' })).toBe(false);
   });
+});
+
+it('leads an arrival on a later local day with its weekday', () => {
+  // 1 Jan 1970 was a Thursday; Auckland is 12 h ahead of UTC then.
+  const start = 3 * 3_600_000, next = start + 22 * 3_600_000;
+  expect([clockText(start + 3_600_000, 'UTC', start), clockText(next, 'UTC', start), clockText(next, 'Pacific/Auckland', start), clockText(Infinity, 'UTC', start)])
+    .toEqual(['04:00', 'Fri 01:00', 'Fri 13:00', '—']);
 });

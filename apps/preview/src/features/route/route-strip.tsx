@@ -122,7 +122,7 @@ export function RouteStrip(props: StripProps) {
   const fresh = profile && profile.points === props.points ? profile : null;
   // The distance follows the line at once; the profile and times wait for the forecast, the last one kept, faded.
   const length = props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null;
-  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone)] : ['', ''];
+  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone, fresh.startMs)] : ['', ''];
   const stale = props.current ? undefined : '';
   const badge = fresh && props.verdict ? verdictBadge(props.verdict, units) : null;
   // The last open height, so the head's tap brings back what the pilot chose.

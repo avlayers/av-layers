@@ -1,6 +1,6 @@
 import { routeSampleValues, type RouteSampleValues, type UnitSystem } from '@av/client';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { cardHour } from '../point/point-card';
+import { cardHour, cardWeekday } from '../point/point-card';
 import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from './route-model';
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
@@ -34,8 +34,12 @@ export interface RouteProfile {
 type Section = typeof import('@av/windgram/route-section');
 type Mounted = ReturnType<Section['mountRouteSection']>;
 type RoutePick = NonNullable<ReturnType<Mounted['pick']>>;
-/** A time as the strip shows it; `—` where the pilot never gets there. */
-export const clockText = (ms: number, timeZone: string): string => Number.isFinite(ms) ? cardHour(ms, timeZone) : '—';
+/** A route time, `—` when never reached; one on a later local day than `fromMs` leads with its weekday: `Wed 07:14`. */
+export function clockText(ms: number, timeZone: string, fromMs?: number): string {
+  if (!Number.isFinite(ms)) return '—';
+  const time = cardHour(ms, timeZone), day = cardWeekday(ms, timeZone);
+  return fromMs !== undefined && day !== cardWeekday(fromMs, timeZone) ? `${day} ${time}` : time;
+}
 
 /** A column whose hour has no values: no data. */
 const NO_VALUES = routeSampleValues({ layers: {} });
@@ -88,7 +92,7 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
       ...(profile.winds ? { winds: profile.winds } : {}),
       sunsetAtM: sunsetAlong(profile),
       ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
-      turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone) }))
+      turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone, profile.startMs) }))
     });
     // The cursor stays where it was as the chart redraws: same distance, same level.
     const held = cursor.current, again = held ? made.near(held.pick) : null;
