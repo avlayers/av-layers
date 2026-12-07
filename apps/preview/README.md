@@ -121,8 +121,9 @@ click near a flying-site launch opens it there, and the search button or `/`
 finds a launch by name, town, region or country ([sites](src/features/sites/README.md));
 a site opens at 13:00 local unless you chose an hour. A mouse hover shows the
 value under the pointer in the same style. On touch, a reticle at the centre of
-the map shows the Field and the wind at the chosen height while the map moves,
-its arrow in the wind's barb-speed colour; its chip opens the card there. Every
+the map shows the Field and the wind at the chosen height while the map moves
+or the hour scrubs, its arrow in the wind's barb-speed colour, swinging with each
+hour; its chip opens the card there. Every
 notice is a toast in one stack under the top bar. The km / mi switch sets units.
 Forecast settings change the horizon. Chart details hold height inspection and the legend.
 A failed profile page leaves available lift visible.
