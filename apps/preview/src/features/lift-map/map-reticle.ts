@@ -59,6 +59,17 @@ export function nearestTurn(previous: number | null, bearing: number): number {
   return previous === null ? bearing : previous + ((bearing - previous) % 360 + 540) % 360 - 180;
 }
 
+/** Where the ring sits: the middle of the visible map, raised by half the chip below it. */
+function ringAt(container: HTMLElement, { top, bottom }: { top: number; bottom: number }): { x: number; y: number } {
+  return { x: container.clientWidth / 2, y: Math.round((top + bottom - CHIP_GAP_PX) / 2) };
+}
+
+/** The point at the centre of the visible map (between `bounds`), where the touch reticle reads. */
+export function visibleCentre(map: Map, bounds: { top: number; bottom: number }): { lat: number; lon: number } {
+  const { x, y } = ringAt(map.getContainer(), bounds), lngLat = map.unproject([x, y]);
+  return { lat: lngLat.lat, lon: lngLat.lng };
+}
+
 /**
  * On touch, a reticle at the centre of the visible map while it pans, zooms or scrubs the hour, and for
  * two seconds after: the Field's value there and the wind at the rail height, read from what the map already
@@ -92,9 +103,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     frame = 0;
     if (root.hidden) return;
     if (!options.enabled()) { hide(); return; }
-    const { top, bottom } = options.bounds();
-    const x = container.clientWidth / 2, y = Math.round((top + bottom - CHIP_GAP_PX) / 2);
-    const lngLat = map.unproject([x, y]);
+    const { x, y } = ringAt(container, options.bounds()), lngLat = map.unproject([x, y]);
     at = { lat: lngLat.lat, lon: lngLat.lng };
     root.style.transform = `translate(${Math.round(x)}px, ${y}px)`;
     const units = options.units(), readout = options.read(at.lat, at.lon);
@@ -113,12 +122,18 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     } else arrow.style.display = 'none';
   };
   const schedule = () => { frame ||= requestAnimationFrame(paint); };
+  // Placed before its first paint, so it never flashes at its last spot (or the map's corner).
+  const show = () => {
+    if (!root.hidden) { schedule(); return; }
+    root.hidden = false;
+    if (frame) cancelAnimationFrame(frame);
+    paint();
+  };
   // Only the pilot's own pans and zooms: the card's ease, a site jump or a history restore move no finger.
   const onMove = (event?: { originalEvent?: unknown }) => {
     if (!coarse?.matches || !options.enabled() || (!event?.originalEvent && root.hidden)) return;
     if (timer) { clearTimeout(timer); timer = 0; }
-    root.hidden = false;
-    schedule();
+    show();
   };
   const linger = () => {
     schedule();
@@ -132,7 +147,7 @@ export function installMapReticle(map: Map, options: ReticleOptions): MapReticle
     refresh: () => { if (!root.hidden) schedule(); },
     hold() {
       if (!coarse?.matches || !options.enabled()) return;
-      root.hidden = false;
+      show();
       linger();
     },
     pick({ x, y }) {

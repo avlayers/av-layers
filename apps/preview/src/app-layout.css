@@ -62,8 +62,9 @@
   @media (max-width: 760px) { .map .maplibregl-ctrl-attrib.maplibregl-compact { margin-bottom: 2px; } }
   /* Opened credits sit over the dock rather than behind it. */
   .maplibregl-ctrl-bottom-right:has(.maplibregl-compact-show) { z-index: var(--av-z-open); }
-  /* The route planner or the download sheet takes the foot of the screen: the credits move under the right column. */
-  :is([data-route], [data-packs]) .maplibregl-ctrl-bottom-right { top: calc(var(--rail-clearance, 0px) + 6px); bottom: auto; }
+  /* Where the route strip or the download sheet reaches the corner (a phone), the credits move under the right column. */
+  @media (max-width: 760px) { [data-route] .maplibregl-ctrl-bottom-right { top: calc(var(--rail-clearance, 0px) + 6px); bottom: auto; } }
+  @media (max-width: 520px) { [data-packs] .maplibregl-ctrl-bottom-right { top: calc(var(--rail-clearance, 0px) + 6px); bottom: auto; } }
   /*
    * Short, wide screens (a phone in landscape): the wind rail on the right runs down to the dock, so the dock
    * stops short of it and the attribution button drops to the free corner under the rail.

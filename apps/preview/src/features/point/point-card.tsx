@@ -5,7 +5,7 @@ import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import type { AltitudeReference } from '../../layers/registry';
 import type { MapTheme } from '../../themes/registry';
-import { bandSwatches } from '../controls/legend-model';
+import { bandSwatches, starSwatch } from '../controls/legend-model';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
 import { hazardItems } from './hazard-items';
@@ -74,7 +74,7 @@ function Verdict({ stars }: { stars: PointCardStars | null | undefined }) {
  * or more bracketed and the selected hour ringed. Pressing or dragging along it selects the hour under the finger.
  */
 function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly PointHour[]; validMs: number; timeZone: string; theme: MapTheme; onHour: PointCardProps['onHour'] }) {
-  const strip = dayStrip(hours, validMs, timeZone), { colors, hatch } = bandSwatches('star-rating', theme);
+  const strip = dayStrip(hours, validMs, timeZone), swatches = bandSwatches('star-rating', theme), { colors } = swatches;
   const pick = (event: PointerEvent, history: 'push' | 'replace') => {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const id = strip.cells[Math.min(STRIP_HOURS - 1, Math.max(0, Math.floor((event.clientX - box.left) / box.width * STRIP_HOURS)))]?.id;
@@ -89,7 +89,7 @@ function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly
       if (id) { onHour(id, 'replace'); return; }
     }
   };
-  const fill = (stars: PointHour['stars']) => stars === 'hazard' ? hatch ?? undefined : typeof stars === 'number' && stars >= 0.5 ? colors[Math.min(colors.length - 1, Math.floor(stars + 0.5) - 1)] : undefined;
+  const fill = (stars: PointHour['stars']) => starSwatch(stars, swatches);
   const at = (cell: number) => `${cell / STRIP_HOURS * 100}%`;
   return (
     <div class="point-day" role="slider" tabIndex={0} aria-label="Hour" aria-valuemin={STRIP_FIRST_HOUR} aria-valuemax={STRIP_FIRST_HOUR + STRIP_HOURS - 1}

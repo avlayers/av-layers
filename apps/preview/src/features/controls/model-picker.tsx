@@ -21,7 +21,8 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
         {chip.auto ? <Glyph id="model-auto" class="model-emblem model-emblem-auto" /> : null}
         <span class="model-copy">
           <span class="model-name">{chip.name}</span>
-          {runAge ? <span class="model-run">{runAge}</span> : null}
+          {/* Its line is kept before the run arrives, so the chip never grows. */}
+          <span class="model-run">{runAge || '\u00a0'}</span>
         </span>
         {chip.km ? <span class="model-res-badge" aria-label={`Approximate resolution ${chip.km}`}>{chip.km}</span> : null}
         <span class="model-caret" aria-hidden="true">▾</span>
