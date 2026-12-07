@@ -8,7 +8,7 @@ import { SiteSearch } from '../sites/site-search-box';
 import { PeekButton, WindChip } from './field-row';
 import { ShortcutHelp } from './shortcut-help';
 
-/** The right column: launch search, locate, peek, wind height, route and the `?` list. */
+/** The right column: launch search, locate, peek, route, the `?` list, and wind height last, so its slider drops over the open map. */
 export function RightRail({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, wind = store.view.wind.value, location = store.view.location.value;
   return (
@@ -20,7 +20,6 @@ export function RightRail({ store, commands }: { store: PreviewStore; commands: 
         <Glyph id="locate" width={19} height={19} />
       </button>
       <PeekButton peeking={intent.peeking} disabled={controlsDisabled(forecast)} onPeek={commands.setPeeking} />
-      <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} onHint={commands.hint} />
       <button
         id="route-button" type="button" class="rail-button route-button glass" aria-pressed={routeOpen.value}
         aria-label="Route planner" title="Plan a route (X)" aria-keyshortcuts="X" disabled={forecast.mapFailed} onClick={commands.toggleRoute}
@@ -28,6 +27,7 @@ export function RightRail({ store, commands }: { store: PreviewStore; commands: 
         <Glyph id="route-planner" width={20} height={20} />
       </button>
       <ShortcutHelp />
+      <WindChip height={intent.windHeight} units={intent.units} active={intent.windVisible && !intent.peeking} supported={wind.supported} onHint={commands.hint} />
     </aside>
   );
 }
