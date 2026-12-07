@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
   pathBetween, planSamples, pointAlong, simplify, withRecent, distanceText, nearestFrame,
-  distanceAt, etaAt, flightMs, groundSpeedMps
+  answers, distanceAt, etaAt, flightMs, groundSpeedMps
 } from './route-model';
 import { distanceM } from '../map/mercator';
 
@@ -121,13 +121,27 @@ describe('distanceText and nearestFrame', () => {
 });
 
 describe('ground speed and ETAs', () => {
-  it('flies each leg at its ground speed, never below the floor', () => {
+  it('flies each leg at airspeed plus the wind along it, and makes no progress at 1 m/s or under', () => {
     expect(groundSpeedMps(10, 3)).toBe(13);
-    expect(groundSpeedMps(10, -20)).toBe(3.5);
     expect(groundSpeedMps(10, null)).toBe(10);
+    expect(groundSpeedMps(10, -8.5)).toBe(1.5);
+    expect(groundSpeedMps(10, -9)).toBeNull();
+    expect(groundSpeedMps(10, -20)).toBeNull();
     // 1 km at 10 m/s then 1 km at 5 m/s.
     expect(flightMs([0, 1000, 2000], 1500, 10, [10, 5])).toBe(200_000);
     expect(flightMs([0, 1000, 2000], 1500, 10)).toBe(150_000);
+  });
+
+  it('never reaches past the start of a leg with no progress, nor falls back to still air there', () => {
+    expect(flightMs([0, 1000, 2000], 1000, 10, [10, null])).toBe(100_000);
+    expect(flightMs([0, 1000, 2000], 1500, 10, [10, null])).toBe(Infinity);
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }, { lat: 0, lon: 0.2 }];
+    const frames = Array.from({ length: 6 }, (_, h) => ({ id: `f${h}`, validMs: h * 3_600_000 }));
+    const samples = planSamples(points, { startMs: 0, speedMps: 10, minSpacingM: 1000, perFrame: 32, frames, legSpeedMps: [10, null] });
+    const stalled = samples.filter(sample => sample.atM > 11_200);
+    expect(stalled.length).toBeGreaterThan(0);
+    expect(stalled.every(sample => sample.frame === null && sample.etaMs === Infinity)).toBe(true);
+    expect(samples.filter(sample => sample.atM < 11_100).every(sample => sample.frame !== null && Number.isFinite(sample.etaMs))).toBe(true);
   });
 
   it('maps distance to time and back between samples', () => {
@@ -135,5 +149,27 @@ describe('ground speed and ETAs', () => {
     expect(etaAt(samples, 1500)).toBe(150_000);
     expect(distanceAt(samples, 50_000)).toBe(500);
     expect(distanceAt(samples, 300_000)).toBeNull();
+  });
+
+  it('gives no time or place past where the pilot stops progressing', () => {
+    const samples = [0, 1000, 2000, 3000].map((atM, i) => ({ atM, lat: 0, lon: 0, leg: 0, etaMs: i < 2 ? i * 100_000 : Infinity, frame: i < 2 ? 'f0' : null }));
+    expect(etaAt(samples, 500)).toBe(50_000);
+    expect(etaAt(samples, 1000)).toBe(100_000);
+    expect(etaAt(samples, 1500)).toBeNull();
+    expect(etaAt(samples, 2500)).toBeNull();
+    expect(distanceAt(samples, 50_000)).toBe(500);
+    expect(distanceAt(samples, 150_000)).toBeNull();
+    expect(distanceAt(samples, 1e15)).toBeNull();
+  });
+});
+
+describe('answers', () => {
+  it('holds a read current only for the route, start, speed and build on screen', () => {
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }], read = { points, startMs: 0, speedMps: 5, buildId: 'b1' };
+    expect(answers(read, { ...read })).toBe(true);
+    expect(answers(read, { ...read, points: [...points] })).toBe(false);
+    expect(answers(read, { ...read, startMs: 3_600_000 })).toBe(false);
+    expect(answers(read, { ...read, speedMps: 25 / 3.6 })).toBe(false);
+    expect(answers(read, { ...read, buildId: 'b2' })).toBe(false);
   });
 });

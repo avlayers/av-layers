@@ -4,7 +4,7 @@ import { cardHour } from '../point/point-card';
 import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from './route-model';
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
-import { groundNear } from './route-reading';
+import { clearedGround, groundNear, type LegWind } from './route-reading';
 
 /** The forecast and ground along one route, as the strip draws them. */
 export interface RouteProfile {
@@ -12,8 +12,12 @@ export interface RouteProfile {
   readonly cumulative: readonly number[];
   readonly startMs: number;
   readonly speedMps: number;
-  /** Each leg's ground speed (m/s): the ETAs fly at these. */
-  readonly legSpeedMps: readonly number[];
+  /** The build read. */
+  readonly buildId: string;
+  /** Each leg's ground speed (m/s), null where the pilot makes no progress: the ETAs fly at these. */
+  readonly legSpeedMps: readonly (number | null)[];
+  /** Each leg's wind: from the read at the ETAs, or from the still-air read on a leg with no progress. */
+  readonly legs: readonly LegWind[];
   readonly samples: readonly RouteSample[];
   readonly values: readonly (RouteSampleValues | null)[];
   /** Ground (m MSL, NaN unknown) at `groundAt` metres along the route. */
@@ -30,6 +34,9 @@ export interface RouteProfile {
 type Section = typeof import('@av/windgram/route-section');
 type Mounted = ReturnType<Section['mountRouteSection']>;
 type RoutePick = NonNullable<ReturnType<Mounted['pick']>>;
+/** A time as the strip shows it; `—` where the pilot never gets there. */
+export const clockText = (ms: number, timeZone: string): string => Number.isFinite(ms) ? cardHour(ms, timeZone) : '—';
+
 /** A column whose hour has no values: no data. */
 const NO_VALUES = routeSampleValues({ layers: {} });
 // The section draws with the Windgram's chart pieces; the planner starts loading them as it opens, beside the first read.
@@ -65,6 +72,7 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
   useEffect(() => {
     if (!chart.current || !section) return;
     const { samples, values, cumulative } = profile, length = cumulative.at(-1) ?? 0, onScrub = scrub.current;
+    const cleared = clearedGround(profile, samples.map(sample => sample.atM));
     if (width < 120 || height < 100) {
       // Folded away: the chart and its cursor go, and the map's mark with them.
       chart.current.replaceChildren(); mounted.current = null;
@@ -74,13 +82,13 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
     const made = mounted.current = section.mountRouteSection(chart.current, {
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
       columns: samples.map((sample, i) => ({
-        ...values[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM),
-        time: cardHour(sample.etaMs, timeZone), pending: !!profile.pending?.has(i)
+        ...values[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM), clearM: cleared[i] ?? null,
+        ...Number.isFinite(sample.etaMs) ? { time: cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
       })),
       ...(profile.winds ? { winds: profile.winds } : {}),
       sunsetAtM: sunsetAlong(profile),
       ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
-      turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: cardHour(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone) }))
+      turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone) }))
     });
     // The cursor stays where it was as the chart redraws: same distance, same level.
     const held = cursor.current, again = held ? made.near(held.pick) : null;
@@ -156,13 +164,16 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
   );
 }
 
-/** Where along the route the pilot meets sunset, or null when the whole flight is in daylight (or none of it). */
+/**
+ * Where along the route the pilot meets sunset, or null when the whole flight is in daylight (or none of it); a
+ * flight that stops progressing is searched up to its last known time.
+ */
 function sunsetAlong({ samples, points, cumulative }: RouteProfile): number | null {
   const lit = (atM: number) => {
     const ms = etaAt(samples, atM), at = pointAlong(points, cumulative, atM);
     return ms !== null && solarPosition(at.lat, at.lon, ms).isDaylight;
   };
-  const length = cumulative.at(-1) ?? 0;
+  const length = samples.findLast(sample => Number.isFinite(sample.etaMs))?.atM ?? 0;
   if (!samples.length || !lit(0) || lit(length)) return null;
   let lo = 0, hi = length;
   while (hi - lo > length / 200) { const mid = (lo + hi) / 2; if (lit(mid)) lo = mid; else hi = mid; }

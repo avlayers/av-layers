@@ -7,7 +7,7 @@ import { cursorParts, paintCursor, type CalloutHorizontalSide } from './windgram
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import { estimateThermalClimbAtHeight } from './windgram-climb.ts';
 import { skyCoverageCode } from './windgram-clouds.ts';
-import { celsiusToFahrenheit, formatQuantity, mpsToKnots } from './windgram-format.ts';
+import { formatQuantity, mpsToKnots } from './windgram-format.ts';
 import { TOL_SNAP_PX } from './windgram-hit-test.ts';
 import type { RouteSectionColumn, RouteSectionInput, RouteSectionLayout, RouteSectionWind } from './route-section.ts';
 
@@ -37,9 +37,9 @@ export interface RouteCursor {
 
 /** Labels for the snapped levels, in the tile's header. */
 const SNAP_LABEL: Record<Exclude<RouteSnap, 'tol'>, string> = { ground: 'Ground', base: 'Cu base', lcl: 'Cond. level', top: 'Cloud top' };
-/** Dry and cloud (saturated) lapse rates, and the mixed layer's dew-point fall with height, °C per m. */
-const DRY_LAPSE = 0.0098, MOIST_LAPSE = 0.006, DEW_LAPSE = 0.0018;
 const ROUND_M = 2;
+/** A wind profile reads this far (m) above its highest sampled height, one read step; higher has no wind. */
+const WIND_ABOVE_TOP_M = 250;
 
 /** The levels of one column, lowest first, inside the chart and at or above its ground. */
 function levels(column: RouteSectionColumn, layout: RouteSectionLayout): { snap: RouteSnap; m: number }[] {
@@ -55,11 +55,15 @@ function levels(column: RouteSectionColumn, layout: RouteSectionLayout): { snap:
   return out.sort((a, b) => a.m - b.m);
 }
 
-/** Wind at `heightM` over `atM`: the nearest wind profile, interpolated by height; the boundary-layer wind before it arrives. */
+/**
+ * Wind at `heightM` over `atM`: the nearest wind profile, interpolated by height (the lowest height's below it);
+ * the boundary-layer wind up to the top of lift before it arrives; none above either.
+ */
 function windAt(winds: readonly RouteSectionWind[] | undefined, column: RouteSectionColumn, heightM: number): { speedKt: number | null; directionDeg: number | null } {
   if (winds?.length) {
     const atM = winds.reduce((best, wind) => Math.abs(wind.atM - column.atM) < Math.abs(best - column.atM) ? wind.atM : best, winds[0]!.atM);
     const profile = winds.filter(wind => wind.atM === atM).sort((a, b) => a.heightM - b.heightM);
+    if (heightM > profile.at(-1)!.heightM + WIND_ABOVE_TOP_M) return { speedKt: null, directionDeg: null };
     const upper = profile.findIndex(wind => wind.heightM >= heightM);
     const a = profile[Math.max(0, upper < 0 ? profile.length - 1 : upper - 1)]!, b = profile[upper < 0 ? profile.length - 1 : upper]!;
     const t = b.heightM === a.heightM ? 0 : Math.min(1, Math.max(0, (heightM - a.heightM) / (b.heightM - a.heightM)));
@@ -68,6 +72,7 @@ function windAt(winds: readonly RouteSectionWind[] | undefined, column: RouteSec
     const [ua, va] = vector(a), [ub, vb] = vector(b), wind = windFromComponents(ua + (ub - ua) * t, va + (vb - va) * t);
     return { speedKt: mpsToKnots(wind.speedMps!), directionDeg: wind.directionDeg };
   }
+  if (column.liftMslM === null || heightM > column.liftMslM) return { speedKt: null, directionDeg: null };
   return { speedKt: column.windMps === null ? null : mpsToKnots(column.windMps), directionDeg: column.windFromDeg };
 }
 
@@ -77,38 +82,25 @@ function routeReading(column: RouteSectionColumn, heightM: number, winds: readon
   // On the ground there is no climb to read; the climb cell then shows the column's peak.
   const climb = agl !== null && agl < 1 ? { estimatedClimbMps: null, peakClimbMps: estimateThermalClimbAtHeight(heightM, ground, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps).peakClimbMps }
     : estimateThermalClimbAtHeight(heightM, ground, column.liftMslM, column.thermalTopM, column.lclM, column.wStarMps);
-  // In the mixed layer the air follows the dry adiabat and keeps its moisture; in the cumulus above its base it is
-  // saturated and cools more slowly; above the thermal top the route reads nothing.
-  const mixedTop = column.thermalTopM ?? column.liftMslM;
-  const mixed = agl !== null && (agl < 1 || (mixedTop !== null && heightM <= mixedTop));
-  const base = column.cloudBaseM !== null && ground !== null && column.cloudBaseM > ground ? column.cloudBaseM : null;
-  let tempC: number | null = null, dewC: number | null = null;
-  if (mixed && column.surfaceTempC != null) {
-    if (base !== null && heightM > base) {
-      tempC = column.surfaceTempC - DRY_LAPSE * (base - ground!) - MOIST_LAPSE * (heightM - base);
-      dewC = tempC;
-    } else {
-      tempC = column.surfaceTempC - DRY_LAPSE * agl!;
-      dewC = column.dewPointC == null ? null : Math.min(tempC, column.dewPointC - DEW_LAPSE * agl!);
-    }
-  }
   const wind = windAt(winds, column, heightM);
   const cover = column.cloudCoverPercent;
-  const cu: WindgramCloudLayerSummary | null = column.cloudBaseM === null ? null : {
+  const cuTopM = column.cloudBaseM === null ? null : Math.max(column.cloudBaseM, column.thermalTopM ?? column.cloudBaseM);
+  const cu: WindgramCloudLayerSummary | null = column.cloudBaseM === null || cuTopM === null || cover === null ? null : {
     kind: column.overdeveloped ? 'overdeveloped' : 'cumulus', altitudeBand: 'low', baseM: column.cloudBaseM,
-    topM: Math.max(column.cloudBaseM, column.thermalTopM ?? column.cloudBaseM), depthM: Math.max(0, (column.thermalTopM ?? column.cloudBaseM) - column.cloudBaseM),
-    coverageCode: skyCoverageCode(cover ?? 40), coverPercent: cover ?? 40, maxRhPercent: null, saturated: true
+    topM: cuTopM, depthM: cuTopM - column.cloudBaseM,
+    coverageCode: skyCoverageCode(cover), coverPercent: cover, maxRhPercent: null, saturated: true
   };
-  const inCloud = cu !== null && heightM >= cu.baseM && heightM <= cu.topM;
+  const inCloud = column.cloudBaseM !== null && cuTopM !== null && heightM >= column.cloudBaseM && heightM <= cuTopM;
   return {
     hourIndex: index, validAt: '', heightM, heightAglM: agl, heightAglReference: ground === null ? null : 'terrain',
-    temperatureF: tempC === null ? null : celsiusToFahrenheit(tempC), speedKt: wind.speedKt, directionDeg: wind.directionDeg, gustKt: null,
-    cloud: inCloud ? 'potential' : null, dewPointC: dewC, relativeHumidityPercent: null, verticalVelocityPaS: null, windSource: null, windShear: null,
+    temperatureF: null, speedKt: wind.speedKt, directionDeg: wind.directionDeg, gustKt: null,
+    cloud: inCloud ? 'potential' : null, dewPointC: null, relativeHumidityPercent: null, verticalVelocityPaS: null, windSource: null, windShear: null,
     verticalVelocitySource: null, verticalVelocityUnavailableReason: null, surfaceWindSpeedMps: null, surfaceWindDirectionDeg: null,
     precipitationMmHr: column.precipMmHr, capeJkg: null, cloudCoverTotalPercent: cover, cloudCoverLowPercent: column.lowCloudPercent,
     estimatedClimbMps: climb.estimatedClimbMps, peakClimbMps: climb.peakClimbMps,
     cloudLayers: cu ? [cu] : [], activeCloudLayer: inCloud ? cu : null,
-    nearestCloudBaseAboveM: cu && heightM < cu.baseM ? cu.baseM : null, nearestCloudTopBelowM: cu && heightM > cu.topM ? cu.topM : null,
+    nearestCloudBaseAboveM: column.cloudBaseM !== null && heightM < column.cloudBaseM ? column.cloudBaseM : null,
+    nearestCloudTopBelowM: cuTopM !== null && heightM > cuTopM ? cuTopM : null,
     cloudBaseM: column.cloudBaseM, effectiveCloudLimitM: column.cloudBaseM, overdeveloped: column.overdeveloped,
     cloudCapped: column.cloudBaseM !== null && column.liftMslM !== null && column.liftMslM >= column.cloudBaseM - 2,
     modelTerrainM: ground, nativeThermalTopM: column.thermalTopM, modelPblTopM: null, publishedLayerWind: null
@@ -117,7 +109,7 @@ function routeReading(column: RouteSectionColumn, heightM: number, winds: readon
 
 export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSectionInput, layout: RouteSectionLayout): RouteCursor {
   const { columns, system } = input, { x, y, scale } = layout;
-  const parts = cursorParts(svg), tile = tile2x2Renderer.bind(svg);
+  const parts = cursorParts(svg), tile = tile2x2Renderer.bind(svg), temp = svg?.querySelector('[data-tile-temp]') ?? null;
   const ceilingSamples = columns.map(column => ({ x: x(column.atM), ceilingY: column.liftMslM === null ? null : y(column.liftMslM) }));
   let side: CalloutHorizontalSide = 'right';
 
@@ -173,11 +165,16 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     side = paintCursor(parts, {
       x: x(column.atM), y: y(p.heightM), top: scale.top, bottom: scale.bottom, left: layout.left, right: layout.right,
       tolY: p.snap !== 'tol' && column.liftMslM !== null && !column.pending ? y(column.liftMslM) : null,
-      paintCallout: () => tile.paint({
-        aglText: header(p), mslText: `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`, useTol: p.snap === 'tol',
-        telemetry: { compactTime: column.time ?? '' },
-        reading: routeReading(column, p.heightM, input.winds, p.index), unitSystem: system
-      }),
+      paintCallout: () => {
+        const size = tile.paint({
+          aglText: header(p), mslText: `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`, useTol: p.snap === 'tol',
+          telemetry: { compactTime: column.time ?? '' },
+          reading: routeReading(column, p.heightM, input.winds, p.index), unitSystem: system
+        });
+        // The route reads no air temperature aloft: its cell stays empty, where the Windgram writes a dash.
+        if (temp) temp.textContent = '';
+        return size;
+      },
       bounds: { left: 0, top: 0, right: input.width, bottom: input.height }, ceilingSamples, preferredSide: side, touchMode: touch
     });
   };

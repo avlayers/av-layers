@@ -71,8 +71,8 @@ export interface RouteSample {
 export function planSamples(points: readonly Turnpoint[], options: {
   readonly startMs: number; readonly speedMps: number; readonly minSpacingM: number; readonly perFrame: number;
   readonly frames: readonly { readonly id: string; readonly validMs: number }[];
-  /** Each leg's ground speed (m/s); still air at `speedMps` where absent. The sample spacing stays the still-air one. */
-  readonly legSpeedMps?: readonly number[];
+  /** Each leg's ground speed (m/s), null where the pilot makes no progress; still air at `speedMps` where absent. The sample spacing stays the still-air one. */
+  readonly legSpeedMps?: readonly (number | null)[];
 }): RouteSample[] {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
   if (points.length < 2 || length <= 0 || !options.frames.length) return [];
@@ -90,33 +90,43 @@ export function sampleAt(points: readonly Turnpoint[], cumulative: readonly numb
   return { atM, lat: Math.round(at.lat * 1e4) / 1e4, lon: Math.round(at.lon * 1e4) / 1e4, leg: at.leg, etaMs, frame };
 }
 
-/** Time (ms) to fly `atM` along a route with legs ending at `cumulative`, each at its `legSpeedMps` or `speedMps`. */
-export function flightMs(cumulative: readonly number[], atM: number, speedMps: number, legSpeedMps?: readonly number[]): number {
+/**
+ * Time (ms) to fly `atM` along a route with legs ending at `cumulative`, each at its `legSpeedMps` or `speedMps`;
+ * Infinity once `atM` lies past the start of a leg with no progress (a null speed).
+ */
+export function flightMs(cumulative: readonly number[], atM: number, speedMps: number, legSpeedMps?: readonly (number | null)[]): number {
   if (!legSpeedMps) return atM / speedMps * 1000;
   let ms = 0;
   for (let leg = 0; leg + 1 < cumulative.length && cumulative[leg]! < atM; leg++) {
-    ms += (Math.min(atM, cumulative[leg + 1]!) - cumulative[leg]!) / (legSpeedMps[leg] ?? speedMps) * 1000;
+    const speed = legSpeedMps[leg] === undefined ? speedMps : legSpeedMps[leg];
+    if (speed === null) return Infinity;
+    ms += (Math.min(atM, cumulative[leg + 1]!) - cumulative[leg]!) / speed * 1000;
   }
   return ms;
 }
 
-/** A leg's ground speed: airspeed plus the wind along it, never below `GROUND_SPEED_FLOOR` of the airspeed. */
-const GROUND_SPEED_FLOOR = 0.35;
-export const groundSpeedMps = (speedMps: number, alongMps: number | null): number => Math.max(speedMps * GROUND_SPEED_FLOOR, speedMps + (alongMps ?? 0));
+/** Ground speed at or under this (m/s) is no progress. */
+const NO_PROGRESS_MPS = 1;
+/** A leg's ground speed: airspeed plus the wind along it; null when that makes no progress. */
+export function groundSpeedMps(speedMps: number, alongMps: number | null): number | null {
+  const speed = speedMps + (alongMps ?? 0);
+  return speed > NO_PROGRESS_MPS ? speed : null;
+}
 
-/** The time (ms) a pilot reaches `atM` along the route, between the samples' ETAs. */
+/** The time (ms) a pilot reaches `atM` along the route, between the samples' ETAs; null past a leg with no progress. */
 export function etaAt(samples: readonly RouteSample[], atM: number): number | null {
   if (!samples.length) return null;
   let i = 0;
   while (i < samples.length - 1 && samples[i + 1]!.atM < atM) i++;
   const a = samples[i]!, b = samples[Math.min(i + 1, samples.length - 1)]!;
   const t = b.atM > a.atM ? Math.max(0, Math.min(1, (atM - a.atM) / (b.atM - a.atM))) : 0;
-  return a.etaMs + (b.etaMs - a.etaMs) * t;
+  const ms = t === 0 ? a.etaMs : a.etaMs + (b.etaMs - a.etaMs) * t;
+  return Number.isFinite(ms) ? ms : null;
 }
 
-/** Where along the route (m) the pilot is at `ms`, or null outside the flight. */
+/** Where along the route (m) the pilot is at `ms`, or null outside the flight (or past where it stops progressing). */
 export function distanceAt(samples: readonly RouteSample[], ms: number): number | null {
-  const first = samples[0], last = samples.at(-1);
+  const first = samples[0], last = samples.findLast(sample => Number.isFinite(sample.etaMs));
   if (!first || !last || ms < first.etaMs || ms > last.etaMs) return null;
   let i = 0;
   while (i < samples.length - 1 && samples[i + 1]!.etaMs < ms) i++;
@@ -124,6 +134,18 @@ export function distanceAt(samples: readonly RouteSample[], ms: number): number 
   const t = b.etaMs > a.etaMs ? (ms - a.etaMs) / (b.etaMs - a.etaMs) : 0;
   return a.atM + (b.atM - a.atM) * t;
 }
+
+/** What a profile is read for: the route, start time, cruise speed (m/s) and build. */
+export interface RouteRequest {
+  readonly points: readonly Turnpoint[];
+  readonly startMs: number;
+  readonly speedMps: number;
+  readonly buildId: string;
+}
+
+/** Whether a read for `read` answers `shown`: until it does, the planner's head fades. */
+export const answers = (read: RouteRequest, shown: RouteRequest): boolean =>
+  read.points === shown.points && read.startMs === shown.startMs && read.speedMps === shown.speedMps && read.buildId === shown.buildId;
 
 /** The frame nearest `ms`, or null past half an hour after the run's last frame. */
 export function nearestFrame(frames: readonly { readonly id: string; readonly validMs: number }[], ms: number): string | null {
