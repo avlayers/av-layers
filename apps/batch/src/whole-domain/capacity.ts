@@ -137,6 +137,7 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
   const auxiliarySurface = input.auxiliarySurfaceFields ?? 0, auxiliaryLevels = input.auxiliaryLevelFields ?? 0;
   if (![auxiliarySurface, auxiliaryLevels].every(value => Number.isSafeInteger(value) && value >= 0 && value <= 32)) throw new RangeError('Invalid auxiliary field capacity');
   const nativeFrame = normalizedFrameBytes(nativeActive, input.product.capabilities.verticalCoordinate, { maxLevels, auxiliarySurfaceFields: auxiliarySurface, auxiliaryLevelFields: auxiliaryLevels });
+  const stars = input.product.layers.some(isStarRatingLayer);
   const workingSet = {
     nativeFrame,
     prefetchFrame: nativeFrame,
@@ -145,13 +146,15 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
     profiles: profiled ? nativeCells * 4 + profileRecordBytes(maxLevels) : 0,
     // The star rating shares the convergence pass's cached grid neighbourhood.
     convergence: input.product.layers.some(layer => isConvergenceLayer(layer) || isStarRatingLayer(layer)) ? convergenceWorkingBytes(nativeCells, nativeActive) : 0,
-    starRating: input.product.layers.some(isStarRatingLayer) ? starRatingWorkingBytes(nativeActive) : 0,
+    starRating: stars ? starRatingWorkingBytes(nativeActive) : 0,
     diagnostics: mapFrames ? nativeCells * 9 : 0,
     retainedGeometry: nativeActive * retainedGeometryFields * CELL_BYTES,
     sourceMapping: nativeActive * sourceMappingBytesPerCell,
     rawCompanions: nativeActive * 6 * 9,
+    // Star-only shards hold the terrain only before acquisition (terrainPhaseBytes).
     terrain: mapFrames ? terrainBytes : 0,
     terrainValidation: mapFrames ? Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) : 0,
+    terrainReference: stars ? nativeCells * 8 : 0,
     columns: columns.byteLength + (mapFrames ? columns.workspaceBufferBytes + columns.workspaceObjectBudgetBytes + columns.outputBufferBytes : 0),
     coverage: fineMaskBytes + nativeMaskBytes + input.nativeBlocks.length * 72 + 4 + 2 * Math.ceil(nativeCells / 8),
     indices: nativeActive * 4 + nativeCells * 4,
@@ -200,7 +203,10 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
   const violations: string[] = [];
   if (!Number.isSafeInteger(tiles) || tiles > BUILD_BUDGETS.tiles) violations.push('tile budget exceeded');
   if (!Number.isSafeInteger(numericBytes) || numericBytes > BUILD_BUDGETS.numericBytes) violations.push('aggregate scalar and profile bytes exceed the build budget');
-  if (estimatedPeakBytes > BUILD_BUDGETS.workingSetBytes) violations.push(`whole-domain working set exceeds the ${BUILD_BUDGETS.workingSetBytes / 1024 ** 3} GiB process budget`);
+  // Star-only shards load the terrain and build the reference before acquiring any frame: a phase of its own.
+  const terrainPhaseBytes = stars && !mapFrames ? terrainBytes + Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) + workingSet.terrainReference
+    + workingSet.coverage + workingSet.indices + workingSet.runtimeAndNativeReserve : 0;
+  if (Math.max(estimatedPeakBytes, terrainPhaseBytes) > BUILD_BUDGETS.workingSetBytes) violations.push(`whole-domain working set exceeds the ${BUILD_BUDGETS.workingSetBytes / 1024 ** 3} GiB process budget`);
   if (fineFields > 512 * 1024 * 1024) violations.push('live fine packed fields exceed the inline budget');
   const capacity: WholeDomainCapacity = { frames, mapFrames, shardMapFrames: Math.min(mapFrames, input.groupFrames ?? frames), nativeLayers, fineLayers, tiles, rasterMaxZoom, nativeStoredCells: layouts.native?.storedCells ?? 0, fineStoredCells: layouts.fine?.storedCells ?? 0,
     nativeSampleBytes, fineSampleBytes, profileBytes, numericBytes, rasterWorkers, deriveWorkers, prefetchFrameCount,

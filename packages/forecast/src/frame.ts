@@ -15,6 +15,7 @@ import { deriveColumn, precipitationRateStatus } from './science.js';
 import type { GridField } from './sampler.js';
 import type { NormalizedFrame } from './inputs.js';
 import type { DepthBranch, StarModel } from '@av/soaring';
+import type { TerrainReference } from './terrain-reference.js';
 import { createNativeColumnScratch, readNativeColumn } from './column-input.js';
 import { prepareNativeFields } from './native-fields.js';
 
@@ -59,6 +60,8 @@ export interface DeriveFrameOptions {
   readonly nativeCoverage?: SparseCoverage;
   /** The product's star model at this frame (`starRatingModel`); the star rating layers need it. */
   readonly starModel?: StarModel;
+  /** Fine-terrain reference for the star rating; without it stars use the 3×3 model terrain. */
+  readonly terrainReference?: TerrainReference;
   /** Finite output cells rejected by a physical bound, keyed by layer. */
   readonly scalarRejections?: Partial<Record<LayerId, number>>;
 }
@@ -161,7 +164,7 @@ export function deriveFrame(
   if (liftAgl) result['usable-lift-agl'] = liftAgl;
   if (precipitation) result['precip-rate'] = precipitation;
   const nativeLayers = activeLayers.filter(layer => !DENSE_FRAME_LAYERS.includes(layer));
-  const native = nativeLayers.length ? prepareNativeFields(frame, mask, nativeLayers, options?.nativeCoverage, options?.starModel) : undefined;
+  const native = nativeLayers.length ? prepareNativeFields(frame, mask, nativeLayers, options?.nativeCoverage, options?.starModel, options?.terrainReference) : undefined;
   if (native) Object.assign(result, native.fields);
 
   const read = (values: Float32Array, missing: Uint8Array, i: number): number =>

@@ -5,6 +5,7 @@ import { decodeStarReason, STAR_FLAG_STORM, type StarModel } from '@av/soaring';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame } from './frame.js';
 import { starRatingModel } from './star-rating.js';
+import type { TerrainReference } from './terrain-reference.js';
 import type { AuxField } from './inputs.js';
 
 const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
@@ -19,8 +20,8 @@ function row(hour = 12) {
   frame.precipitationMmPerHour!.fill(0);
   frame.auxSurface = { u10mMps: aux(2), v10mMps: aux(0), gust10mMps: aux(4), pblHeightM: aux(800), capeJkg: aux(600), cloudLowPct: aux(0) };
   frame.auxLevels = { rhPercent: [50, 50, 50].map(aux), uWindMps: [3, 3, 3].map(aux), vWindMps: [0, 0, 0].map(aux) };
-  const derive = (model: StarModel = PARAMETERISED) => {
-    const fields = deriveFrame(frame, mask, { layers: ['star-rating', 'star-rating-reason'], nativeCoverage: coverage, starModel: model });
+  const derive = (model: StarModel = PARAMETERISED, terrainReference?: TerrainReference) => {
+    const fields = deriveFrame(frame, mask, { layers: ['star-rating', 'star-rating-reason'], nativeCoverage: coverage, starModel: model, terrainReference });
     return active.map(index => sparseCoverageLookup(coverage, index, 0)!.offset).reduce<{ status: number; stars: number; reason: ReturnType<typeof decodeStarReason> }[]>((cells, slot) => [...cells, {
       status: fields['star-rating']!.flags[slot]!, stars: fields['star-rating']!.values[slot]!, reason: decodeStarReason(fields['star-rating-reason']!.values[slot]!)
     }], []);
@@ -53,6 +54,14 @@ describe('star rating pass', () => {
     frame.auxSurface!.capeJkg!.values.fill(0);
     expect(derive()[0]!.reason.factor).not.toBe('rain');
     expect(derive({ ...PARAMETERISED, convectionResolving: true })[0]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'rain' } });
+  });
+
+  it('rates the same wind harder under a high ridge reference than over flat terrain', () => {
+    const { frame, derive } = row();
+    for (const level of frame.auxLevels!.uWindMps!) level!.values.fill(8);
+    const ridge = (high: number, low: number): TerrainReference => ({ ridgeM: new Float32Array(6).fill(high), floorM: new Float32Array(6).fill(low) });
+    const [flat, mountain] = [derive(PARAMETERISED, ridge(0, 0))[0]!, derive(PARAMETERISED, ridge(6000, 0))[0]!];
+    expect(mountain.stars).toBeLessThan(flat.stars);
   });
 
   it('derives the model from grid spacing, CAPE parcel and gust statistic', () => {

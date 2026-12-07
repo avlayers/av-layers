@@ -124,6 +124,16 @@ describe('bounded per-frame raster workers', () => {
     } finally { await archive.close(); }
   }, 20_000);
 
+  it('rejects a star-only shard whose terrain phase exceeds the working set', async () => {
+    const { plan, fine } = await sharedFineCoverage(INDEXED_PRODUCT);
+    const product = { ...INDEXED_PRODUCT, layers: ['star-rating', 'star-rating-reason'] as LayerId[] };
+    const admit = (terrainBytes: number) => admitWholeDomain({ product, plan, nativeBlocks: Uint32Array.of(0), nativeActive: 1, fine,
+      nativeMaskBytes: 2 * Math.ceil(plan.native.width * plan.native.height / 8), frames: 1, mapFrames: 0, maxLevels: 1, retainedGeometryFields: 1,
+      nativeLayers: 2, fineLayers: 0, terrainBytes, columns: { byteLength: 0, workspaceBufferBytes: 0, workspaceObjectBudgetBytes: 0, outputBufferBytes: 0 } });
+    expect(admit(1024).violations).toEqual([]);
+    expect(admit(BUILD_BUDGETS.workingSetBytes).violations).toEqual([expect.stringContaining('working set exceeds')]);
+  });
+
   it.skipIf(rasterWorkerCount() === 0)('keeps a fitting derive-only pair at the worker budget boundary', async () => {
     const product = { ...INDEXED_PRODUCT, execution: { ...INDEXED_PRODUCT.execution, workers: 3 } };
     const { plan, fine } = await sharedFineCoverage(INDEXED_PRODUCT);
