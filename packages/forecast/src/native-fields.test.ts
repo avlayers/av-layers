@@ -10,7 +10,7 @@ import { prepareNativeProfiles } from './native-fields.js';
 import { readProfileRecord } from './profile-pack.js';
 import type { AuxField } from './inputs.js';
 
-const STAR_MODEL = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureTopHpa: 800 } as const;
+const STAR_MODEL = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true } as const;
 
 function fixture(hour = 12) {
   const grid = latlon({ width: 32, height: 2, lat0: 1, dx: 0.1, dy: -0.1 });

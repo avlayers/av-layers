@@ -7,7 +7,7 @@ import { deriveFrame } from './frame.js';
 import { starRatingModel } from './star-rating.js';
 import type { AuxField } from './inputs.js';
 
-const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureTopHpa: 800 };
+const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
 
 /** One row of six cells 0.1° (about 11 km) apart near the equator, at noon or night. */
 function row(hour = 12) {
@@ -58,10 +58,10 @@ describe('star rating pass', () => {
   it('derives the model from grid spacing, CAPE parcel and gust statistic', () => {
     const product = { modelId: 'icon', grid: latlon({ width: 10, height: 10, dx: 0.125, dy: -0.125 }),
       intervalHours: 1, intervalChange: { fromHour: 78, hours: 3 }, upstream: { auxSurface: { gust10mMps: { statistic: 2 } } } };
-    expect(starRatingModel(product, 12)).toEqual({ convectionResolving: false, climbScale: 1, capeFactor: 1.5, gustWindowH: 1, lowCloudPressureTopHpa: 800 });
+    expect(starRatingModel(product, 12)).toEqual({ convectionResolving: false, climbScale: 1, capeFactor: 1.5, gustWindowH: 1, lowCloudPressureBounded: true });
     expect(starRatingModel(product, 90).gustWindowH).toBe(3);
-    expect(starRatingModel({ ...product, modelId: 'gfs', upstream: {} }, 12)).toMatchObject({ capeFactor: 1, gustWindowH: 0, lowCloudPressureTopHpa: 800 });
+    expect(starRatingModel({ ...product, modelId: 'gfs', upstream: {} }, 12)).toMatchObject({ capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true });
     // av-wrf's low cloud follows the terrain; HRDPS publishes none.
-    for (const modelId of ['av-wrf', 'wrf-nz-alps-1p5km', 'hrdps']) expect(starRatingModel({ ...product, modelId }, 12).lowCloudPressureTopHpa).toBeNull();
+    for (const modelId of ['av-wrf', 'wrf-nz-alps-1p5km', 'hrdps']) expect(starRatingModel({ ...product, modelId }, 12).lowCloudPressureBounded).toBe(false);
   });
 });

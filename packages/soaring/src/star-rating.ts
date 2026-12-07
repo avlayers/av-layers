@@ -30,10 +30,10 @@ export interface StarModel {
   /** Hours the source gust maximum spans; 0 for an instantaneous gust. */
   readonly gustWindowH: number;
   /**
-   * Top of a pressure-bounded low-cloud layer, hPa: its cover counts only where surface pressure is at least
-   * `lowCloudSurfaceMarginHpa` above it. Null for a terrain-following layer, whose cover always counts.
+   * Whether the low-cloud layer is bounded by pressure, so its cover counts only where surface pressure is at least
+   * `lowCloudMinimumSurfacePressureHpa`. False for a terrain-following layer, whose cover always counts.
    */
-  readonly lowCloudPressureTopHpa: number | null;
+  readonly lowCloudPressureBounded: boolean;
 }
 
 /** One column at one time. Heights m MSL, speeds m/s; null where the source lacks the value. */
@@ -169,8 +169,8 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
 
   // Stratiform low cloud, weighted to blue and weak-thermal hours.
   const f = Math.max(clamp01(-(cuPot ?? 0) / P.blueCuRampM), clamp01((P.weakThermalMps - w) / P.weakThermalRampMps));
-  const lowTop = model.lowCloudPressureTopHpa;
-  const lowUsable = finite(input.lowCloudPercent) && !(lowTop !== null && finite(input.surfacePressureHpa) && input.surfacePressureHpa < lowTop + P.lowCloudSurfaceMarginHpa);
+  const lowUsable = finite(input.lowCloudPercent)
+    && !(model.lowCloudPressureBounded && finite(input.surfacePressureHpa) && input.surfacePressureHpa < P.lowCloudMinimumSurfacePressureHpa);
   const f1 = lowUsable ? lerpAnchors(input.lowCloudPercent!, A.lowCloud) : 5;
   const f2 = finite(input.saturatedLayerM) ? lerpAnchors(input.saturatedLayerM - zM, A.saturatedLayer) : 5;
   const capF = 5 - f * (5 - Math.min(f1, f2));

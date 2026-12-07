@@ -900,7 +900,7 @@ Parameters:
 - `lowCloud1X`: `80`.
 - `lowCloud2Score`: `1`.
 - `lowCloud2X`: `95`.
-- `lowCloudSurfaceMarginHpa`: `20`.
+- `lowCloudMinimumSurfacePressureHpa`: `820`.
 - `lowWindHazardKmh`: `45`.
 - `maximumConvectiveGustKmh`: `8`.
 - `maximumShallowTemperatureC`: `1.5`.
@@ -1069,7 +1069,7 @@ Parameters:
 - `lowCloud1X`: `80`.
 - `lowCloud2Score`: `1`.
 - `lowCloud2X`: `95`.
-- `lowCloudSurfaceMarginHpa`: `20`.
+- `lowCloudMinimumSurfacePressureHpa`: `820`.
 - `lowWindHazardKmh`: `45`.
 - `maximumConvectiveGustKmh`: `8`.
 - `maximumShallowTemperatureC`: `1.5`.

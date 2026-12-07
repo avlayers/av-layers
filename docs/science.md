@@ -324,7 +324,7 @@ Caps can only lower quality, and the lowest names the reason:
 - Low cloud: low-cloud cover and the first near-saturated layer, weighted to
   blue and weak-thermal hours. Cover from a layer bounded by pressure (ICON's
   CLCL, 800 hPa to the surface; GFS and RRFS keep the same gate) counts only
-  where surface pressure is `lowCloudSurfaceMarginHpa` above its top; av-wrf's
+  where surface pressure is 820 hPa or more; av-wrf's and HRDPS's
   terrain-following cover and the saturated layer always count
   ([`starRatingModel`](../packages/forecast/src/star-rating.ts)).
 - Rain: on grids up to 4.5 km apart, the wettest cell within 5 km and the

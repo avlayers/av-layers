@@ -6,7 +6,7 @@ import {
 
 const kmh = (x: number) => x / 3.6;
 const GROUND = 500;
-const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureTopHpa: 800 };
+const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
 const RESOLVING: StarModel = { ...PARAMETERISED, convectionResolving: true };
 
 interface Case { w: number; h: number; cuPot: number; odPot?: number; rhTop?: number; wair?: number; w10?: number; g10?: number | null;
@@ -165,7 +165,7 @@ describe('low cloud on high terrain (STAR-09)', () => {
   // A blue, weak-thermal hour under full low cloud: the low-cloud cap leads wherever that cover counts.
   const column = (pressure: number): StarRatingInput => ({ ...input({ w: 1.2, h: 1500, cuPot: -300, low: 100 }), surfacePressureHpa: pressure });
   const stars = (pressure: number, model: StarModel) => finishStarRating(rateStarColumn(column(pressure), model), 0, 0);
-  const WRF: StarModel = { ...PARAMETERISED, lowCloudPressureTopHpa: null };
+  const WRF: StarModel = { ...PARAMETERISED, lowCloudPressureBounded: false };
 
   it('drops ICON\'s pressure-layer cover above 820 hPa surface pressure and keeps it below', () => {
     expect(stars(821, PARAMETERISED)).toMatchObject({ factor: 'low-cloud' });
