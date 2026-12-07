@@ -79,6 +79,11 @@ describe('star rating worked examples', () => {
     const icon = { ...PARAMETERISED, gustWindowH: 1 };
     expect(rate({ w: 3, h: 1500, cuPot: 400, g10: 55 }, 0, icon)).toMatchObject({ status: 'hazard', factor: 'gusts' });
   });
+  it('makes a source gust from 44 km/h a hazard whatever its window', () => {
+    for (const gustWindowH of [0, 1, 3]) {
+      expect(rate({ w: 2.4, h: 1500, cuPot: 400, g10: 45 }, 0, { ...PARAMETERISED, gustWindowH })).toMatchObject({ status: 'hazard', factor: 'gusts' });
+    }
+  });
   it('caps blue but unstable air', () => {
     expect(rate({ w: 2.6, h: 1700, cuPot: -400, cape: 1300 })).toMatchObject({ factor: 'storms', stars: expect.closeTo(3.4, 5) });
   });
@@ -95,6 +100,22 @@ describe('star rating states', () => {
   it('is unavailable without core inputs', () => {
     const column = rateStarColumn({ ...input({ w: 2, h: 1000, cuPot: 0 }), thermalVelocityMps: null }, PARAMETERISED);
     expect(finishStarRating(column, 0, 0)).toMatchObject({ status: 'unavailable', stars: null });
+  });
+  it('keeps known daylight hazards without thermal or wind inputs', () => {
+    const noLift = (c: Case, extra: Partial<StarRatingInput> = {}) =>
+      rateStarColumn({ ...input(c), thermalVelocityMps: null, thermalTopM: null, ...extra }, PARAMETERISED);
+    const day = { w: 2, h: 1000, cuPot: 0 };
+    expect(finishStarRating(noLift(day), 5, 0)).toMatchObject({ status: 'hazard', stars: 0, factor: 'rain' });
+    expect(finishStarRating(noLift({ ...day, cape: 800 }), 0.6, 0)).toMatchObject({ status: 'hazard', factor: 'showers' });
+    expect(finishStarRating(noLift({ ...day, g10: 50 }), 0, 0)).toMatchObject({ status: 'hazard', factor: 'gusts' });
+    expect(finishStarRating(noLift(day, { blMeanWindMps: null, wind10mMps: null, lowWindMps: kmh(50) }), 0, 0))
+      .toMatchObject({ status: 'hazard', factor: 'wind-low' });
+    expect(finishStarRating(noLift(day), 0, 2)).toMatchObject({ status: 'hazard', factor: 'storm-nearby' });
+    expect(finishStarRating(noLift(day), 0.2, 1)).toEqual({ status: 'unavailable', stars: null, factor: null, flags: 0 });
+  });
+  it('evaluates no hazard at night without core inputs', () => {
+    const column = rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, g10: 60, cape: 3000, daylight: false }), thermalVelocityMps: null }, PARAMETERISED);
+    expect([rainHazard(column, 5), finishStarRating(column, 5, 2)]).toEqual([null, { status: 'unavailable', stars: null, factor: null, flags: 0 }]);
   });
   it('caps at 3 stars without rain or CAPE', () => {
     expect([rate({ w: 3.4, h: 2400, cuPot: 400 }, null), rate({ w: 3.4, h: 2400, cuPot: 400, cape: null })])

@@ -316,7 +316,8 @@ Caps can only lower quality, and the lowest names the reason:
   above model terrain, blended in as relief over 3×3 cells rises from 200 to
   400 m.
 - Gusts: the 10 m gust, less the source window's excess on interval-maximum
-  sources and less up to 8 km/h of convective gust.
+  sources (ICON-EU and ICON `VMAX_10M`, the maximum over the interval ending at
+  the valid time) and less up to 8 km/h of convective gust.
 - Storms: CAPE scaled by cumulus depth; mixed-layer CAPE counts 1.5 times.
 - Spreading: cumulus depth with humidity at the thermal top.
 - Low cloud: low-cloud cover and the first near-saturated layer, weighted to
@@ -327,13 +328,15 @@ Caps can only lower quality, and the lowest names the reason:
 - Missing CAPE, gust or rain caps at 3 stars.
 
 A hazard makes the hour `hazard` with no stars: rain from 1 mm/h,
-storms (deep cumulus, CAPE and rain), showers, gusts from 44 km/h, wind
+storms (deep cumulus, CAPE and rain), showers, a source gust from 44 km/h, wind
 within 500 m of the ground from 45 km/h, or wind through the climb from
 45 km/h (36 km/h at full relief). Each storm or showers cell makes every
 cell within 15 km a `storm-nearby` hazard and caps cells within 30 km and
 the adjacent ones at 1 star.
 
-Night is 0 stars with factor `night` and no hazards. A daylight hour without
+By day, hazards come from whatever inputs exist, so a daylight hour without
+thermal or wind inputs is still a hazard on known rain, gust or wind and
+otherwise unavailable. Night is 0 stars with factor `night` and no hazards. A daylight hour without
 usable height is 0 stars (`no-thermals` or `cloud-too-low`); any other rated
 hour gets at least ½ star. Stars are stored in 0.05 steps rounded down, and
 shown as the half star at or below.
