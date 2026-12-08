@@ -24,18 +24,12 @@ import {
 import { heightToY, yToHeight, type WindgramScale } from './windgram-vertical.ts';
 import { hourX } from './windgram-time-axis.ts';
 
-/** Calm desaturated slate-blue backdrop for non-convective air. */
-export const WINDGRAM_HYBRID_SKY_COLOR = '#4f5c87';
-
 /** Minimum resolved statically stable upward vertical velocity (m/s, ~120 / ~295 ft/min) contoured as model ascent aloft. */
 export const WAVE_ASCENT_MIN_MPS = 0.6;
 const WAVE_ASCENT_STRONG_MPS = 1.5;
 /** Filter near-adiabatic convective chimneys (<= -2.45 °C/1kft) and light-wind (<12 kt) plumes on background ascent contours. */
 const WAVE_MIN_LAPSE_C_PER_1000FT = -2.45;
 const WAVE_MIN_WIND_KT = 12;
-
-/** `.wg-inversion-strong` fill, for the key's icon. */
-export const WINDGRAM_STRONG_INVERSION_COLOR = '#171c36';
 
 /**
  * Hydrostatic conversion from pressure vertical velocity ω (Pa/s, negative = ascent)

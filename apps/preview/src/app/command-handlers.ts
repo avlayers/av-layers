@@ -148,6 +148,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       ops.syncChannels();
       ops.writeUrl('replace');
     },
+    setWindgramTheme(theme) {
+      if (ctx.intent().windgramTheme === theme) return;
+      writer.intent({ windgramTheme: theme });
+      preferences.setWindgramTheme(theme);
+      live.point?.feature.syncSelection();
+    },
     toggleWeatherLayer(channel) {
       const cur = ctx.intent();
       if (channel === 'wind') {

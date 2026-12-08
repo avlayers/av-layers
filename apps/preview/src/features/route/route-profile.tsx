@@ -1,4 +1,5 @@
 import { routeSampleValues, type RouteSampleValues, type UnitSystem } from '@av/client';
+import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { cardHour, cardWeekday } from '../point/point-card';
 import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from './route-model';
@@ -53,8 +54,8 @@ const KEYS: Record<string, 'left' | 'right' | 'up' | 'down'> = { ArrowLeft: 'lef
  * The Windgram's cursor steps column to column and snaps to the ground, top of lift and cloud base; a drag on touch
  * or a click leaves it pinned. The scrubbed point shows on the map.
  */
-export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }: {
-  profile: RouteProfile; units: UnitSystem; timeZone: string; loading: boolean; onScrub(atM: number | null): void;
+export function RouteProfileChart({ profile, units, timeZone, theme, loading, onScrub }: {
+  profile: RouteProfile; units: UnitSystem; timeZone: string; theme: WindgramTheme; loading: boolean; onScrub(atM: number | null): void;
 }) {
   const host = useRef<HTMLDivElement>(null), chart = useRef<HTMLDivElement>(null), said = useRef<HTMLSpanElement>(null);
   const mounted = useRef<Mounted | null>(null), cursor = useRef<{ pick: RoutePick; pinned: boolean; touch: boolean } | null>(null);
@@ -91,6 +92,7 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
       })),
       ...(profile.winds ? { winds: profile.winds } : {}),
       sunsetAtM: sunsetAlong(profile),
+      theme,
       ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
       turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone, profile.startMs) }))
     });
@@ -98,7 +100,7 @@ export function RouteProfileChart({ profile, units, timeZone, loading, onScrub }
     const held = cursor.current, again = held ? made.near(held.pick) : null;
     if (held && again) { cursor.current = { ...held, pick: again }; made.paint(again, held.touch); onScrub(again.atM); }
     else if (held) { cursor.current = null; onScrub(null); }
-  }, [section, profile, width, height, units, timeZone]);
+  }, [section, profile, width, height, units, timeZone, theme]);
   useEffect(() => () => { if (cursor.current) scrub.current(null); }, []);
 
   const show = (pick: RoutePick | null, touch: boolean, pinned: boolean, announce = false) => {

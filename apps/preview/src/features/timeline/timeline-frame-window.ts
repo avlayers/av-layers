@@ -1,14 +1,13 @@
 import { sunriseSunsetInRange } from '@av/solar';
 import { zoneDateKey } from '@av/client';
 import { localDayGroups, localTimeFromMs, type DayGroup } from './day-scale';
-import { solarRibbonStops } from './solar-day';
-import { buildWeekScale, localMs, nextDay, type DayLight, type WeekScale } from './week-scale';
+import { buildHourScale, localMs, nextDay, type DayLight, type HourScale } from './hour-scale';
 import type { TimelineFrame } from './timeline-model';
 import { lruSet } from '../../platform/lru';
 
 /**
  * The frames the timeline offers, grouped into local days, with the selected frame, the frame last
- * delivered to the scene, and the map centre that colours each day.
+ * delivered to the scene, and the map centre that places each day's night caps.
  */
 export interface FrameWindow {
   readonly frames: readonly TimelineFrame[];
@@ -38,11 +37,9 @@ export interface FrameWindow {
   setCenter(latitude: number, longitude: number): boolean;
   /** Rounded centre used in paint cache keys. */
   centerKey(): string;
-  /** The sky ribbon at the centre on `day`; null without a centre. */
-  daySky(day: string): DaySky | null;
   /** Sunrise and sunset at the centre on `day`; null when the whole day is open (polar, or no centre). */
   dayLight(day: string): DayLight | null;
-  weekScale(width: number): WeekScale;
+  hourScale(width: number): HourScale;
   clearSolar(): void;
 }
 
@@ -57,7 +54,6 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
   let latitude = Number.isFinite(options.latitude) ? options.latitude! : Number.NaN;
   let longitude = Number.isFinite(options.longitude) ? options.longitude! : Number.NaN;
   let hasCenter = Number.isFinite(latitude) && Number.isFinite(longitude) && Math.abs(latitude) <= 90;
-  const solarCache = new Map<string, DaySky | null>();
   const lightCache = new Map<string, DayLight | null>();
 
   const win: FrameWindow = {
@@ -97,7 +93,6 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
     setTimeZone(next) {
       if (!next || next === timeZone) return false;
       timeZone = next;
-      solarCache.clear();
       lightCache.clear();
       return true;
     },
@@ -110,17 +105,6 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       return true;
     },
     centerKey: () => hasCenter ? `${latitude.toFixed(2)}|${longitude.toFixed(2)}` : '|',
-    daySky(day) {
-      if (!hasCenter || !day) return null;
-      const key = `${latitude.toFixed(2)},${longitude.toFixed(2)},${day},${timeZone}`;
-      const cached = solarCache.get(key);
-      if (cached !== undefined) return cached;
-      // The ribbon runs from this local midnight to the next, so 23 h and 25 h days keep both ends.
-      const startMs = localMs(day, 0, timeZone), endMs = localMs(nextDay(day), 0, timeZone);
-      const stops = solarRibbonStops(latitude, longitude, startMs, endMs), sky = stops ? { stops, startMs, endMs } : null;
-      lruSet(solarCache, key, sky, SOLAR_CACHE_DAYS);
-      return sky;
-    },
     dayLight(day) {
       if (!hasCenter || !day) return null;
       const key = `${latitude.toFixed(2)},${longitude.toFixed(2)},${day},${timeZone}`;
@@ -134,14 +118,11 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       lruSet(lightCache, key, light, SOLAR_CACHE_DAYS);
       return light;
     },
-    weekScale(width) {
+    hourScale(width) {
       const selected = win.selectedIndex >= 0 ? framesMs[win.selectedIndex] ?? null : null;
-      return buildWeekScale(width, days, timeZone, win.dayLight, framesMs, selected);
+      return buildHourScale(width, days, timeZone, win.dayLight, framesMs, selected);
     },
-    clearSolar: () => { solarCache.clear(); lightCache.clear(); }
+    clearSolar: () => { lightCache.clear(); }
   };
   return win;
 }
-
-/** Sky ribbon stops over elapsed time from `startMs` (local midnight) to `endMs` (the next). */
-interface DaySky { readonly stops: NonNullable<ReturnType<typeof solarRibbonStops>>; readonly startMs: number; readonly endMs: number }

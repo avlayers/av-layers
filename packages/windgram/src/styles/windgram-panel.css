@@ -305,8 +305,8 @@
     box-shadow: inset 0 0 0 1px var(--av-wg-key-edge);
   }
 
-  .wg-key-chip i.wg-key-sky-swatch { background: #4f5c87; }
-  .wg-key-chip i.wg-key-inv-swatch { background: #171c36; }
+  .wg-key-chip i.wg-key-sky-swatch { background: var(--wg-plot, #eef3f8); }
+  .wg-key-chip i.wg-key-inv-swatch { background: var(--wg-inversion, #b3baea); }
 
   .wg-key-wind-box {
     display: flex;

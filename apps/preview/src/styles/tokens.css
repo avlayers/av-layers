@@ -80,8 +80,8 @@
   --av-z-pop: 9;
 
   /* @av/windgram chrome, mapped onto the tokens above. */
-  /* The Windgram's frame (its stable-air colour): the route profile's placeholder before the ground lands. */
-  --av-wg-frame: #7777dd;
+  /* Chart frame: the route profile's placeholder before the ground lands. Navy and Window override it. */
+  --av-wg-frame: #eef3f8;
   --av-wg-surface: var(--av-surface);
   --av-wg-seg-hover-bg: var(--av-surface-hover);
   --av-wg-seg-hover-fg: var(--av-text-strong);
@@ -109,6 +109,9 @@
   --av-wg-key-shadow: var(--av-shadow-popover);
   --av-wg-key-edge: color-mix(in srgb, var(--av-halo) 20%, transparent);
 }
+
+#app[data-wg-theme="navy"] { --av-wg-frame: #16324f; }
+#app[data-wg-theme="window"] { --av-wg-frame: var(--av-surface-subtle); }
 
 #app[data-chrome="dark"] {
   --av-surface: #111b27;

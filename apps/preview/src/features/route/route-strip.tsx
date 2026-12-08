@@ -1,5 +1,6 @@
 import { formatAltitude, type UnitSystem } from '@av/client';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { PackState } from '../../app/pack-wiring';
 import { cardHour } from '../point/point-card';
@@ -55,6 +56,7 @@ interface StripProps {
   readonly loading: boolean;
   readonly speedKmh: number;
   readonly units: UnitSystem;
+  readonly theme: WindgramTheme;
   readonly timeZone: string;
   readonly drawing: boolean;
   /** Add mode: the aim is over the map. */
@@ -150,7 +152,7 @@ export function RouteStrip(props: StripProps) {
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
       </div>
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
-        {profile ? <RouteProfileChart profile={profile} units={units} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} onScrub={actions.scrub} />
+        {profile ? <RouteProfileChart profile={profile} units={units} theme={props.theme} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} onScrub={actions.scrub} />
           : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>}
         {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
         <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} stale={props.hoursStale} onStart={actions.startAt} />

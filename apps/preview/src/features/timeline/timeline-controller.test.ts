@@ -60,8 +60,7 @@ function byClass(root: Element, name: string): Element {
 }
 const named = (root: Element, name: string) => all(root).filter(element => hasClass(element, name));
 const text = (root: Element, name: string) => byClass(root, name).textContent;
-const labels = (root: Element, name = 'ct-tick') => named(root, name).map(element => element.textContent);
-const moons = (root: Element) => all(root).filter(element => element.classList.contains('ct-moon')).length;
+const labels = (root: Element, name: string) => named(root, name).map(element => element.textContent);
 const hidden = (element: Element) => element.getAttribute('hidden');
 function key(element: Element, value: string): Event {
   const event = new Event('keydown', { cancelable: true });
@@ -75,8 +74,6 @@ function pointer(element: Element, type: string, clientX: number, pointerId = 1,
   element.dispatchEvent(event);
 }
 const touch = (element: Element, type: string, clientX: number, clientY = 0) => pointer(element, type, clientX, 7, 'touch', clientY);
-// 00 and 24 would sit on the outline's edges.
-const ALL_TICKS = ['03', '06', '09', '12', '15', '18', '21'];
 const hourFrames = (hours: number[], day = '2026-11-14') => hours.map(hour => ({ id: `h${hour}`, validTime: `${day}T${String(hour).padStart(2, '0')}:00:00Z` }));
 
 type Mounted = ReturnType<typeof mount>;
@@ -202,10 +199,10 @@ it.each(dragRows.map(row => [row.name, row] as const))('%s', (_name, { steps, ti
 it('reuses timeline decorations and labels throughout a drag', () => {
   const t = animated(), { root, onSelect, callbacks } = t;
   play(t, 'down 0');
-  const ticks = [...byClass(root, 'ct-ticks').children], label = byClass(root, 'ct-time-local'), created = doc.elements.length;
+  const hours = [...byClass(root, 'ct-cells').children], label = byClass(root, 'ct-time-local'), created = doc.elements.length;
   for (let index = 0; index < 100; index++) play(t, `move ${index % 2 ? 180 : 60}`);
   expect(doc.elements.length).toBe(created);
-  expect(byClass(root, 'ct-ticks').children).toEqual(ticks);
+  expect(byClass(root, 'ct-cells').children).toEqual(hours);
   expect(byClass(root, 'ct-time-local')).toBe(label);
   expect(text(root, 'ct-time')).toBe(T18);
   expect(callbacks.size).toBe(1);
@@ -274,28 +271,27 @@ it('cancels an obsolete Auto-like result before the next drag scene is delivered
   play(t, 'up 180; destroy');
 });
 
-it('tracks pointer arbitrarily across sparse 3-hour intervals while dragging and snaps playhead to selected hour on release', () => {
+it('selects the nearest hour while dragging and parks the dot on that hour', () => {
   const t = mount(), { root, onSelect, timeline, track } = t;
-  const [playhead, ghost, loupe] = ['ct-playhead', 'ct-snap-ghost', 'ct-loupe'].map(name => byClass(root, name)) as [Element, Element, Element];
+  const [playhead, loupe] = ['ct-playhead', 'ct-loupe'].map(name => byClass(root, name)) as [Element, Element];
   track.offsetWidth = 240; // 10 px per hour on the linear 24 h scale
   timeline.update(hourFrames([9, 12, 15, 18]), 'h12');
-  expect([playhead.style.left, hidden(ghost), hidden(loupe)]).toEqual(['50%', '', '']);
-  // Press at 12:00 and drag into the 3-hour gap at 13:12.
+  expect([playhead.style.left, hidden(loupe)]).toEqual(['50%', '']);
+  // Press at 12:00 and drag to 13:12, still nearer 12:00 than 15:00.
   play(t, 'down 120; move 132');
   expect(root.hasAttribute('data-scrubbing')).toBe(true);
-  expect([playhead.style.left, hidden(ghost), ghost.style.left, hidden(loupe), loupe.textContent, loupe.style.left]).toEqual(['55%', null, '50%', null, 'Sat 14 · 12:00', '132px']);
+  expect([playhead.style.left, hidden(loupe), loupe.textContent, loupe.style.left]).toEqual(['50%', null, 'Sat 14 · 12:00', '132px']);
   expect(onSelect).not.toHaveBeenCalled();
-  // Past the midpoint (14:00) the nearest frame flips to h15 while the playhead stays under the finger.
+  // 14:00 is nearer 15:00. The dot moves onto that hour.
   play(t, 'move 140');
-  expect([playhead.style.left, ghost.style.left, loupe.textContent]).toEqual(['58.33%', '62.5%', 'Sat 14 · 15:00']);
+  expect([playhead.style.left, loupe.textContent]).toEqual(['62.5%', 'Sat 14 · 15:00']);
   expect(onSelect).toHaveBeenLastCalledWith(2, 'none');
-  // Into the hatched tail at 22:00.
+  // 22:00 is nearer 18:00.
   play(t, 'move 220');
-  expect([playhead.style.left, ghost.style.left, loupe.textContent]).toEqual(['91.67%', '75%', 'Sat 14 · 18:00']);
-  // Release: the playhead jumps to the selected 18:00 frame and the loupe and ghost hide.
+  expect([playhead.style.left, loupe.textContent]).toEqual(['75%', 'Sat 14 · 18:00']);
   play(t, 'up 220');
   expect(root.hasAttribute('data-scrubbing')).toBe(false);
-  expect([playhead.style.left, hidden(ghost), hidden(loupe)]).toEqual(['75%', '', '']);
+  expect([playhead.style.left, hidden(loupe)]).toEqual(['75%', '']);
   expect(onSelect).toHaveBeenLastCalledWith(3, 'push');
   timeline.destroy();
 });
@@ -314,48 +310,46 @@ it('shows overview readiness on the track', () => {
 const week = (['2026-11-13', '2026-11-14', '2026-11-15'] as const).flatMap(day => [0, 3, 6, 9, 12, 15, 18, 21].map(hour => ({ id: `${day.slice(8)}-${hour}`, validTime: `${day}T${String(hour).padStart(2, '0')}:00:00Z` })));
 function weekRail(selected = '13-12', options: Partial<CompactTimelineOptions> = {}, view?: object) {
   const t = mount(options, view);
+  const days = byClass(t.root, 'ct-days');
+  days.offsetWidth = 400;
   t.track.offsetWidth = 400;
   t.frames = week;
   t.timeline.update(week, selected);
-  return t;
+  return { ...t, days };
 }
-const sel = (root: Element) => { const box = byClass(root, 'ct-sel'); return [hidden(box), box.style.left, box.style.width]; };
-const segments = (root: Element) => named(root, 'ct-seg');
+const chips = (root: Element) => named(root, 'ct-chip');
 const id = (t: Mounted, call = t.onSelect.mock.calls.at(-1)) => call ? t.frames[call[0]]!.id : null;
 
-it('lays every day on one rail: the selected day wide with ticks, the others narrow and labelled', () => {
+it('lays one chip per day and the hours of the selected day', () => {
   const { root, timeline, track } = weekRail();
-  // 45 % of 400 px for the selected day, the rest shared.
-  expect(segments(root).map(segment => [segment.style.left, segment.style.width])).toEqual([['0%', '45%'], ['45%', '27.5%'], ['72.5%', '27.5%']]);
-  expect(sel(root)).toEqual([null, '0%', '45%']);
-  expect(labels(root)).toEqual(ALL_TICKS);
-  expect(labels(root, 'ct-seg-day')).toEqual(['Sat', 'Sun']);
+  expect(labels(root, 'ct-chip')).toEqual(['Fri 13', 'Sat 14', 'Sun 15']);
+  expect(chips(root).map(chip => chip.dataset.selected)).toEqual(['', undefined, undefined]);
+  expect(chips(root).every(chip => chip.style.width === undefined)).toBe(true);
+  expect(labels(root, 'ct-cell')).toEqual(['00', '03', '06', '09', '12', '15', '18', '21']);
   expect(text(root, 'ct-time')).toBe('12:00 (12:00 UTC)');
   expect([track.getAttribute('aria-valuemin'), track.getAttribute('aria-valuemax'), track.getAttribute('aria-valuenow')]).toEqual(['0', '23', '4']);
   timeline.destroy();
 });
 
-it('drags straight across days with the layout frozen, and widens the new day on release', () => {
-  const t = weekRail(), { root, timeline } = t;
-  // 12:00 on Fri sits at 90 px; 200 px is 4.4 h into Sat (180 + 110 px per day).
-  play(t, 'down 90; move 200');
-  expect(id(t)).toBe('14-3');
-  expect(sel(t.root)).toEqual([null, '0%', '45%']);
-  expect(text(root, 'ct-loupe-text')).toBe('Sat 14 · 03:00');
-  play(t, 'move 380; up 380');
-  expect(t.onSelect.mock.calls.at(-1)).toEqual([week.findIndex(frame => frame.id === '15-21'), 'push']);
-  expect(sel(root)).toEqual([null, '55%', '45%']);
-  expect(labels(root, 'ct-seg-day')).toEqual(['Fri', 'Sat']);
+it('scrubs days from the chips at the clock minute where the press began, and keeps the hour row on its day', () => {
+  const t = weekRail(), { timeline } = t;
+  play(t, 'down 20; move 200', t.days);
+  expect(id(t)).toBe('14-12');
+  play(t, 'move 380; up 380', t.days);
+  expect(t.onSelect.mock.calls.at(-1)).toEqual([week.findIndex(frame => frame.id === '15-12'), 'push']);
+  expect(chips(t.root).map(chip => chip.dataset.selected)).toEqual([undefined, undefined, '']);
+  // An hour drag on Sunday stays on Sunday.
+  play(t, 'down 200; move 20; up 20');
+  expect(id(t)).toBe('15-0');
   timeline.destroy();
 });
 
-it('freezes the layout before a press seeks, so a press on another day does not move under the pointer', () => {
+it('keeps every day chip the same width when another day is pressed', () => {
   const t = weekRail();
-  play(t, 'down 345');
+  const before = chips(t.root).map(chip => chip.style.width);
+  play(t, 'down 345; up 345', t.days);
   expect(id(t)).toBe('15-12');
-  expect(sel(t.root)).toEqual([null, '0%', '45%']);
-  play(t, 'up 345');
-  expect(sel(t.root)).toEqual([null, '55%', '45%']);
+  expect(chips(t.root).map(chip => chip.style.width)).toEqual(before);
   t.timeline.destroy();
 });
 
@@ -364,7 +358,7 @@ it('moves the hour on a touch only once it slides 4 px or lifts as a tap, and ab
   touch(track, 'pointerdown', 345); touch(track, 'pointermove', 347);
   expect(onSelect).not.toHaveBeenCalled();
   touch(track, 'pointerup', 347);
-  expect(id(t)).toBe('15-12');
+  expect(id(t)).toBe('13-21');
   onSelect.mockClear();
   touch(track, 'pointerdown', 345, 100); touch(track, 'pointermove', 346, 70); touch(track, 'pointerup', 346, 70);
   expect(onSelect).not.toHaveBeenCalled();
@@ -387,50 +381,50 @@ it('steps keys across days like the app shortcuts, and Home and End within the d
   t.timeline.destroy();
 });
 
-it('paints star colours per frame, hatches hazards, labels a held best rating and fades a stale place', () => {
+it('paints star colours per hour, hatches hazards on the chips and fades a stale place', () => {
   const { root, timeline } = weekRail();
-  // Day 15 holds 4½★ only either side of a hazard, which breaks the hold.
   const stars = new Map<string, number | 'hazard' | null>([['14-9', 2], ['14-12', 3.5], ['14-15', 5], ['13-12', 'hazard'], ['15-9', 4.5], ['15-12', 'hazard'], ['15-15', 4.5]]);
   timeline.setStars?.({ stars, palette: { colors: ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'], hatch: 'var(--hatch)' }, stale: false });
-  const fills = named(root, 'ct-seg-fill');
-  expect(fills[1]!.style.background).toContain('var(--s4)');
-  expect(fills[1]!.style.background).toContain('var(--s5)');
+  const lane = byClass(chips(root)[1]!, 'ct-lane');
+  expect(lane.style.background).toContain('var(--s4)');
+  expect(lane.style.background).toContain('var(--s5)');
   expect(named(root, 'ct-hazard')).toHaveLength(2);
-  // 5★ holds for one frame only; 3½★ holds across 12:00 and 15:00 and reads as the legend and card write it.
-  expect(labels(root, 'ct-seg-stars')).toEqual(['3½★']);
+  const noon = named(root, 'ct-cell').find(cell => cell.dataset.index === '4')!;
+  expect([noon.dataset.hazard, noon.style['--swatch-bg']]).toEqual(['', 'var(--hatch)']);
   expect(byClass(root, 'ct-track').getAttribute('aria-valuetext')).toMatch(/, hazard$/);
-  expect(byClass(root, 'ct-segs').hasAttribute('data-stale')).toBe(false);
+  expect(byClass(root, 'ct-cells').hasAttribute('data-stale')).toBe(false);
   timeline.setStars?.({ stars, palette: { colors: ['a'], hatch: null }, stale: true });
-  expect(byClass(root, 'ct-segs').hasAttribute('data-stale')).toBe(true);
+  expect(byClass(root, 'ct-cells').hasAttribute('data-stale')).toBe(true);
+  expect(byClass(root, 'ct-days').hasAttribute('data-stale')).toBe(true);
   timeline.setStars?.(null);
-  expect(labels(root, 'ct-seg-stars')).toEqual([]);
+  expect(named(root, 'ct-lane')).toEqual([]);
   timeline.destroy();
 });
 
-it('outlines the Windgram days in place of the selected day', () => {
+it('marks the days the Windgram shows', () => {
   const { root, timeline } = weekRail();
-  const frame = byClass(root, 'ct-day-frame');
   timeline.setHighlightedDays?.(['2026-11-13', '2026-11-14']);
-  expect([hidden(frame), frame.style.left, frame.style.width, sel(root)[0]]).toEqual([null, '0%', '72.5%', '']);
+  expect(chips(root).map(chip => chip.dataset.highlight)).toEqual(['', '', undefined]);
+  expect(chips(root)[0]!.dataset.selected).toBe('');
   timeline.setHighlightedDays?.(null);
-  expect([hidden(frame), sel(root)[0]]).toEqual(['', null]);
+  expect(chips(root).every(chip => chip.dataset.highlight === undefined)).toBe(true);
   timeline.destroy();
 });
 
-it('marks a day without frames and sends a tap there to the nearest day on that side', () => {
+it('marks a day without frames and leaves a press there unselected', () => {
   const gap = [{ id: 'f', validTime: '2026-11-13T12:00:00Z' }, { id: 's', validTime: '2026-11-15T12:00:00Z' }];
   const t = mount();
+  const days = byClass(t.root, 'ct-days');
+  days.offsetWidth = 400;
   t.track.offsetWidth = 400;
   t.frames = gap;
   t.timeline.update(gap, 'f');
-  const empty = segments(t.root).filter(segment => segment.dataset.empty !== undefined);
-  expect(empty).toHaveLength(1);
-  // Fri is wide (0–180 px), the empty Sat 180–290 px: its right half looks forward.
-  play(t, 'down 280; up 280');
+  expect(chips(t.root).filter(chip => chip.dataset.empty !== undefined)).toHaveLength(1);
+  // Sat, the middle chip, has no hours.
+  play(t, 'down 200; up 200', days);
+  expect(t.onSelect).not.toHaveBeenCalled();
+  play(t, 'down 300; up 300', days);
   expect(id(t)).toBe('s');
-  // Now Sun is wide and Sat sits at 110–220 px: its left half looks back.
-  play(t, 'down 130; up 130');
-  expect(id(t)).toBe('f');
   t.timeline.destroy();
 });
 
@@ -438,7 +432,7 @@ it('dims the selected time while the requested hour lies outside the frames, acr
   const t = weekRail();
   t.timeline.setStale?.(true);
   expect(hasClass(t.root, 'compact-timeline') && t.root.hasAttribute('data-stale')).toBe(true);
-  // The dimmed readout and playhead sit inside the stale root.
+  // The dimmed readout and hour dot sit inside the stale root.
   for (const name of ['ct-date', 'ct-time', 'ct-playhead']) expect(named(t.root, name)).toHaveLength(1);
   t.timeline.update(week, '14-12');
   expect(t.root.hasAttribute('data-stale')).toBe(true);
@@ -447,40 +441,45 @@ it('dims the selected time while the requested hour lies outside the frames, acr
   t.timeline.destroy();
 });
 
-/** Hourly UTC frames over two days at the equator, so nights (about 18:00 to 06:00) fold to moons. */
+/** Hourly UTC frames over two days at the equator, so the selected day's nights fold to caps. */
 function nights() {
   const hourly = ['2026-03-20', '2026-03-21'].flatMap(day => Array.from({ length: 24 }, (_, hour) => ({ id: `${day.slice(8)}-${hour}`, validTime: `${day}T${String(hour).padStart(2, '0')}:00:00Z` })));
   const t = mount({ timeZone: 'UTC', latitude: 0, longitude: 0 });
   t.track.offsetWidth = 400;
   t.frames = hourly;
   t.timeline.update(hourly, '20-12');
-  const moon = segments(t.root).find(segment => segment.classList.contains('ct-moon') && Number.parseFloat(segment.style.left) > 10)!;
-  const left = Number.parseFloat(moon.style.left) * 4, width = Number.parseFloat(moon.style.width) * 4;
-  return { ...t, hourly, left, width };
+  const caps = named(t.root, 'ct-cap');
+  const box = (cap: Element) => ({ left: Number.parseFloat(cap.style.left) / 100 * 400, width: Number.parseFloat(cap.style.width) / 100 * 400 });
+  return { ...t, hourly, caps, morning: box(caps[0]!), evening: box(caps.at(-1)!) };
 }
 const hourOf = (t: Mounted) => Number(id(t)!.split('-')[1]);
+const capCount = (root: Element) => named(root, 'ct-cap').length;
 
-it('snaps a tap on a moon to daylight on that side, while a drag can pass into the night', () => {
+it('opens a moon cap onto the night hour nearest daylight, while a drag can pass further into the night', () => {
   const t = nights();
-  expect(moons(t.root)).toBe(3);
-  play(t, `down ${t.left + t.width * 0.25}; up ${t.left + t.width * 0.25}`);
-  expect([id(t)!.slice(0, 2), hourOf(t) >= 17 && hourOf(t) <= 18]).toEqual(['20', true]);
-  play(t, `down ${t.left + t.width * 0.75}; up ${t.left + t.width * 0.75}`);
-  expect([id(t)!.slice(0, 2), hourOf(t) >= 6 && hourOf(t) <= 7]).toEqual(['21', true]);
+  expect(t.caps).toHaveLength(2);
+  play(t, `down ${t.evening.left + t.evening.width / 2}; up ${t.evening.left + t.evening.width / 2}`);
+  expect([id(t)!.slice(0, 2), hourOf(t) >= 17 && hourOf(t) <= 19]).toEqual(['20', true]);
+  // The selected night hour unfolds that cap.
+  expect(capCount(t.root)).toBe(1);
   play(t, 'select 20-12');
-  play(t, `down 90; move ${t.left + t.width / 2}`);
-  expect(hourOf(t) >= 22 || hourOf(t) <= 2).toBe(true);
-  play(t, `up ${t.left + t.width / 2}`);
+  expect(capCount(t.root)).toBe(2);
+  play(t, `down ${t.morning.left + 1}; up ${t.morning.left + 1}`);
+  expect([id(t)!.slice(0, 2), hourOf(t) >= 5 && hourOf(t) <= 7]).toEqual(['20', true]);
+  play(t, 'select 20-12');
+  play(t, `down 200; move ${t.evening.left + t.evening.width - 1}`);
+  expect(hourOf(t) >= 22).toBe(true);
+  play(t, `up ${t.evening.left + t.evening.width - 1}`);
   t.timeline.destroy();
 });
 
 it('holds a map centre that arrives mid-press until release', () => {
-  const t = nights(), before = moons(t.root);
-  play(t, 'down 90');
+  const t = nights(), before = capCount(t.root);
+  play(t, 'down 200');
   t.timeline.setMapCenter(89.9, 0);
-  expect(moons(t.root)).toBe(before);
-  play(t, 'up 90');
-  expect(moons(t.root)).not.toBe(before);
+  expect(capCount(t.root)).toBe(before);
+  play(t, 'up 200');
+  expect(capCount(t.root)).not.toBe(before);
   t.timeline.destroy();
 });
 
@@ -494,20 +493,20 @@ function peeking() {
 }
 
 it('previews another day while a touch is held, selects it on lift, and scrubs once it slides', () => {
-  const t = peeking(), { track, loupe, prefer, onSelect } = t;
-  touch(track, 'pointerdown', 345);
+  const t = peeking(), { loupe, prefer, onSelect } = t;
+  touch(t.days, 'pointerdown', 345);
   vi.advanceTimersByTime(449);
   expect(hidden(loupe)).toBe('');
   vi.advanceTimersByTime(1);
   expect(hidden(loupe)).toBeNull();
   expect(prefer.mock.calls.at(-1)![0][0]).toBe(week.findIndex(frame => frame.id === '15-12'));
   expect(onSelect).not.toHaveBeenCalled();
-  touch(track, 'pointerup', 345);
+  touch(t.days, 'pointerup', 345);
   expect([hidden(loupe), id(t)]).toEqual(['', '15-12']);
   t.timeline.destroy();
 
   const s = peeking();
-  touch(s.track, 'pointerdown', 345);
+  touch(s.days, 'pointerdown', 345);
   vi.advanceTimersByTime(450);
   touch(s.track, 'pointermove', 340);
   expect(hidden(s.loupe)).toBe('');
@@ -519,7 +518,7 @@ it('previews another day while a touch is held, selects it on lift, and scrubs o
 it('abandons a held preview on Escape, an upward slide, a cancelled gesture or teardown', () => {
   for (const end of ['escape', 'up', 'cancel', 'zone', 'destroy'] as const) {
     const t = peeking(), { track, loupe, onSelect, timeline } = t;
-    touch(track, 'pointerdown', 345, 100);
+    touch(t.days, 'pointerdown', 345, 100);
     vi.advanceTimersByTime(450);
     expect(hidden(loupe)).toBeNull();
     if (end === 'escape') key(track, 'Escape');
@@ -528,7 +527,7 @@ it('abandons a held preview on Escape, an upward slide, a cancelled gesture or t
     else if (end === 'zone') timeline.setTimeZone('Etc/GMT+5');
     else timeline.destroy();
     expect(hidden(loupe)).toBe('');
-    touch(track, 'pointerup', 345, 60);
+    touch(t.days, 'pointerup', 345, 60);
     expect(onSelect).not.toHaveBeenCalled();
     timeline.destroy();
     vi.useRealTimers();
@@ -537,7 +536,7 @@ it('abandons a held preview on Escape, an upward slide, a cancelled gesture or t
 
 it('never peeks at the selected day', () => {
   const t = peeking();
-  touch(t.track, 'pointerdown', 90);
+  touch(t.days, 'pointerdown', 90);
   vi.advanceTimersByTime(600);
   expect(hidden(t.loupe)).toBe('');
   t.timeline.destroy();
