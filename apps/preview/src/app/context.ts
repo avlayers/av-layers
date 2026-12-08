@@ -74,6 +74,8 @@ export function createPreviewContext(given?: Services) {
     arriving: false,
     /** An explicit linked or selected instant survives opening another launch. */
     hourSet: startup.query.validTime !== null,
+    /** The run pin came from a shared route link, so closing the route returns to the live run. */
+    routeRun: Boolean(startup.query.route && startup.query.run),
     /** The Field shown before this one, for V. */
     previousField: null as RowField | null,
     /** Sign of the last selection step on the frame axis; orders `frameIntent`. */

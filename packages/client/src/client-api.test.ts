@@ -411,13 +411,13 @@ describe('request priority', () => {
   });
 });
 
-it.each([429, 503])('honors Retry-After on %s while retaining caller cancellation', async status => {
+it.each([429, 503])('honors Retry-After on %s including delays past requestTimeoutMs while retaining caller cancellation', async status => {
   vi.useFakeTimers();
   try {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('busy', { status, headers: { 'retry-after': '2' } })).mockResolvedValueOnce(jsonResponse(latestPayload()));
-    const client = apiWith(fetchImpl, { retryDelayMs: 0 });
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('busy', { status, headers: { 'retry-after': '20' } })).mockResolvedValueOnce(jsonResponse(latestPayload()));
+    const client = apiWith(fetchImpl, { retryDelayMs: 0, requestTimeoutMs: 5_000 });
     const result = client.latest('gfs');
-    await vi.advanceTimersByTimeAsync(1999);
+    await vi.advanceTimersByTimeAsync(19_999);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     await expect(result).resolves.toHaveProperty('manifest.buildId', FIXTURE_BUILD_ID);

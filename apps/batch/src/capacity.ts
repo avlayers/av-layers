@@ -21,12 +21,16 @@ export function isForecastPlanDeadline(createdAt: string, deadline: number): boo
   return deadline - Date.parse(createdAt) === BUILD_BUDGETS.elapsedMs;
 }
 export const MAX_V5_SHARD_BYTES = 64 * 1024 * 1024;
-/** Reserve reader buffers within free RSS; uploads charge two copies per file. */
-export function shardUploadCapacity(available: number, largest: number): { lanes: number; bytes: number } {
-  if (!Number.isSafeInteger(available) || !Number.isSafeInteger(largest) || largest <= 0) throw new RangeError('Invalid shard upload budget');
+/**
+ * Reserve reader buffers within `available` working-set bytes, falling back to one lane reusing an
+ * existing reader when `peakAvailable` RSS headroom still covers `2 * largest` for the SDK upload copy.
+ */
+export function shardUploadCapacity(available: number, largest: number, peakAvailable = available): { lanes: number; bytes: number } {
+  if (!Number.isSafeInteger(available) || !Number.isSafeInteger(peakAvailable) || !Number.isSafeInteger(largest) || largest <= 0) throw new RangeError('Invalid shard upload budget');
   const lanes = [4, 2, 1].find(count => count * MAX_V5_SHARD_BYTES + 2 * largest <= available);
-  if (!lanes) throw new RangeError('Shard upload exceeds free working-set budget');
-  return { lanes, bytes: available - lanes * MAX_V5_SHARD_BYTES };
+  if (lanes) return { lanes, bytes: available - lanes * MAX_V5_SHARD_BYTES };
+  if (MAX_V5_SHARD_BYTES + 2 * largest <= peakAvailable) return { lanes: 1, bytes: 2 * largest };
+  throw new RangeError('Shard upload exceeds free working-set budget');
 }
 
 // Worst-case 40-frame GFS group receipt fits within 8,192 object entries (<= 127 numeric objects/frame dense, ~35/frame sparse).

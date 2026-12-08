@@ -383,6 +383,7 @@ export class RasterOverlay implements LiftSurface {
     if (this.expiryTimer !== null) { clearTimeout(this.expiryTimer); this.expiryTimer = null; }
     this.paint.pendingPaint = this.paint.pendingOverview = this.paint.coarse = this.paint.revealed = null;
     this.requested = this.preferred = null; this.warmFailed = []; this.direction = undefined; this.pool.clearLimits();
+    this.trace.clear();
     if (dispose) { this.overview = null; this.protocol = null; }
     this.incomplete = this.replacementFailed = this.retryEmpty = this.limited = false;
     releaseAll([

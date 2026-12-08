@@ -58,3 +58,13 @@ it('keeps a delayed paint tied to its requested generation across a repeated fra
   expect(paint.detail.generation).not.toBe(requested[2]!.detail.generation);
   expect(paint.detail.view).toBe('box');
 });
+
+it('drops an unpresented upload when cleared before idle', async () => {
+  const { marks } = await marker('?benchObserver=control');
+  const { SelectionTrace } = await import('./trace');
+  const trace = new SelectionTrace(), a = { build: { manifest: { buildId: 'b' } }, layer: 'l', frame: 'a' };
+  trace.mark('av:uploaded', a);
+  trace.clear();
+  trace.idle();
+  expect(marks.filter(name => name === 'av:presented')).toHaveLength(0);
+});

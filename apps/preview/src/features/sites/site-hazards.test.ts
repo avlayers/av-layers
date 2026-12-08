@@ -56,3 +56,36 @@ it('rejects late old-build results and cancels requests on disposal', async () =
   hazards.cancel(); await vi.advanceTimersByTimeAsync(600);
   expect(samples).toHaveBeenCalledTimes(1);
 });
+
+it('accumulates evaluated launches across pans and retries transient failures after cooldown', async () => {
+  vi.useFakeTimers();
+  let now = 1_000;
+  const second = { lat: 46.2, lon: 7.2 };
+  const samples = vi.fn()
+    .mockRejectedValueOnce(new Error('budget busy'))
+    .mockResolvedValueOnce(result(frame('f1', { 'wind-gust-10m': { status: 'valid', value: 13 } })))
+    .mockResolvedValueOnce(result(frame('f1')));
+  const hazards = new SiteHazards({ samples } as never, vi.fn(), () => now);
+  hazards.update(build, 'f1', [site]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.mark(site)).toBe('unknown');
+  // Suppressed inside the 5 s cooldown, then retried once cooldown passes.
+  now += 2_000;
+  hazards.update(build, 'f1', [site]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(1);
+  now += 3_500;
+  hazards.update(build, 'f1', [site]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(2);
+  expect(hazards.mark(site)).toBe('hazard');
+
+  // Panning to `[site, second]` queries only `second` and preserves `site`.
+  hazards.update(build, 'f1', [site, second]);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(samples).toHaveBeenCalledTimes(3);
+  expect((samples.mock.calls[2] as unknown as [unknown, { points: unknown[] }])[1].points).toEqual([second]);
+  expect(hazards.mark(site)).toBe('hazard');
+  expect(hazards.mark(second)).toBe('clear');
+  hazards.cancel();
+});

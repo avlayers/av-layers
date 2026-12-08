@@ -119,11 +119,13 @@ describe('build capacity admission and performance budgets', () => {
   });
 });
 
-it('admits shard uploads within observed free memory, including extra readers', () => {
+it('admits shard uploads within observed free memory, including extra readers and peak-RSS single-lane fallback', () => {
   const shard = MAX_V5_SHARD_BYTES;
   expect(() => shardUploadCapacity(2 * shard - 1, shard / 2)).toThrow('free working-set');
   expect(shardUploadCapacity(2 * shard, shard / 2)).toEqual({ lanes: 1, bytes: shard });
   expect(shardUploadCapacity(3 * shard, shard / 2)).toEqual({ lanes: 2, bytes: shard });
   expect(shardUploadCapacity(5 * shard, shard / 2)).toEqual({ lanes: 4, bytes: shard });
+  expect(shardUploadCapacity(-shard, shard, 3 * shard)).toEqual({ lanes: 1, bytes: 2 * shard });
+  expect(() => shardUploadCapacity(-shard, shard, 3 * shard - 1)).toThrow('free working-set');
   expect(() => shardUploadCapacity(-1, shard)).toThrow('free working-set');
 });

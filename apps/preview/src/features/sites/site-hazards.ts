@@ -5,7 +5,7 @@ import { spotKey } from './saved-places';
 
 export type LaunchHazard = 'clear' | 'hazard' | 'unknown';
 const LAYERS = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'] as const;
-const SETTLE_MS = 600;
+const SETTLE_MS = 600, RETRY_COOLDOWN_MS = 5_000, MAX_CACHED_SITES = 512;
 
 function hazard(frame: FrameSample | undefined): LaunchHazard {
   const stars = frame?.layers['star-rating'], reason = frame?.layers['star-rating-reason'];
@@ -21,7 +21,7 @@ function hazard(frame: FrameSample | undefined): LaunchHazard {
   return 'clear';
 }
 
-/** One bounded batch for visible launches at the displayed build/hour; unqueried launches stay unevaluated. */
+/** Bounded per-view batches for visible launches at the displayed build/hour; unqueried launches stay unevaluated. */
 export class SiteHazards {
   private key = '';
   private values = new Map<string, LaunchHazard>();
@@ -29,19 +29,21 @@ export class SiteHazards {
   private request: AbortController | null = null;
   private pending = '';
   private failed = '';
+  private failedUntil = 0;
 
-  constructor(private readonly api: Pick<ApiClient, 'samples'>, private readonly changed: () => void) {}
+  constructor(private readonly api: Pick<ApiClient, 'samples'>, private readonly changed: () => void, private readonly now: () => number = Date.now) {}
 
   mark(site: GeoPoint): LaunchHazard { return this.values.get(spotKey(site)) ?? 'unknown'; }
 
   update(build: PinnedBuild | null, frame: string | null, sites: readonly GeoPoint[]): void {
     const key = build && frame ? `${build.manifest.buildId}|${frame}` : '';
-    if (key !== this.key) { this.cancel(); this.key = key; this.values.clear(); this.failed = ''; }
+    if (key !== this.key) { this.cancel(); this.key = key; this.values.clear(); this.failed = ''; this.failedUntil = 0; }
     if (!build || !frame || !LAYERS.every(layer => build.manifest.layers.includes(layer))) return;
     const limit = Math.min(MAX_SAMPLE_POINTS, Math.floor(build.manifest.descriptors.maxSampleValues / LAYERS.length));
-    const points = sites.slice(0, limit);
+    const target = sites.slice(0, limit);
+    const points = target.filter(point => !this.values.has(spotKey(point)));
     const wanted = points.map(spotKey).join('|');
-    if (!points.length || points.every(point => this.values.has(spotKey(point))) || wanted === this.pending || wanted === this.failed) return;
+    if (!points.length || wanted === this.pending || (wanted === this.failed && this.now() < this.failedUntil)) return;
     this.cancel();
     this.pending = wanted;
     this.timer = setTimeout(() => {
@@ -49,9 +51,23 @@ export class SiteHazards {
       const request = this.request = new AbortController();
       void this.api.samples(build, { points, frames: [frame], layers: LAYERS, priority: 'background', signal: request.signal }).then(response => {
         if (request.signal.aborted || this.key !== key) return;
-        this.values = new Map(points.map((point, index) => [spotKey(point), hazard(response.points.find(item => item.index === index)?.sample.frames.find(item => item.id === frame))]));
+        for (const point of target) {
+          const id = spotKey(point), existing = this.values.get(id);
+          if (existing !== undefined) { this.values.delete(id); this.values.set(id, existing); }
+        }
+        points.forEach((point, index) => {
+          const id = spotKey(point);
+          this.values.delete(id);
+          this.values.set(id, hazard(response.points.find(item => item.index === index)?.sample.frames.find(item => item.id === frame)));
+        });
+        while (this.values.size > MAX_CACHED_SITES) {
+          const oldest = this.values.keys().next().value;
+          if (oldest === undefined) break;
+          this.values.delete(oldest);
+        }
+        if (this.failed === wanted) { this.failed = ''; this.failedUntil = 0; }
         this.changed();
-      }, () => { if (!request.signal.aborted) this.failed = wanted; }).finally(() => {
+      }, () => { if (!request.signal.aborted && this.key === key) { this.failed = wanted; this.failedUntil = this.now() + RETRY_COOLDOWN_MS; } }).finally(() => {
         if (this.request === request) { this.request = null; this.pending = ''; }
       });
     }, SETTLE_MS);

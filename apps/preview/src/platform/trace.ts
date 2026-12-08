@@ -67,4 +67,8 @@ export class SelectionTrace {
     if (!this.uploaded) return;
     traceMark('av:presented', this.uploaded); this.uploaded = null;
   }
+
+  clear(): void {
+    this.key = ''; this.done.clear(); this.uploaded = null;
+  }
 }

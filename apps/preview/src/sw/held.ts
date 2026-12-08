@@ -2,13 +2,13 @@ import { ASSET_CACHE, assetKey, buildCache, heldBuilds, keptUntil, MISS_HEADER, 
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
-  | { readonly type: 'tiles'; readonly buildId: string; readonly frame: string; readonly kind: string; readonly first: number; readonly last: number }
-  | { readonly type: 'point'; readonly buildId: string; readonly route: PointRoute; readonly lat: number; readonly lon: number; readonly frames: readonly string[]; readonly layers: readonly string[] }
-  | { readonly type: 'build'; readonly buildId: string }
+  | { readonly type: 'tiles'; readonly model: string; readonly buildId: string; readonly frame: string; readonly kind: string; readonly first: number; readonly last: number }
+  | { readonly type: 'point'; readonly model: string; readonly buildId: string; readonly route: PointRoute; readonly lat: number; readonly lon: number; readonly frames: readonly string[]; readonly layers: readonly string[] }
+  | { readonly type: 'build'; readonly model: string; readonly buildId: string }
   | { readonly type: 'latest'; readonly model: string }
   | { readonly type: 'catalog' };
 
-const RUN = /^\/v1\/models\/[^/]+\/runs\/([^/]+)(?:\/(.+))?$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, LATEST = /^\/v1\/models\/([^/]+)\/latest$/;
+const RUN = /^\/v1\/models\/([^/]+)\/runs\/([^/]+)(?:\/(.+))?$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, LATEST = /^\/v1\/models\/([^/]+)\/latest$/;
 
 function target(url: URL): Target | null {
   if (url.pathname === '/v1/catalog') return { type: 'catalog' };
@@ -16,15 +16,16 @@ function target(url: URL): Target | null {
   if (latest) return { type: 'latest', model: decodeURIComponent(latest[1]!) };
   const run = RUN.exec(url.pathname);
   if (!run) return null;
-  const buildId = decodeURIComponent(run[1]!), tiles = TILES.exec(run[2]!);
-  if (run[2] === 'sample' || run[2] === 'profile') {
+  const model = decodeURIComponent(run[1]!), buildId = decodeURIComponent(run[2]!), rest = run[3];
+  if (rest === 'sample' || rest === 'profile') {
     const lat = Number(url.searchParams.get('lat')), lon = Number(url.searchParams.get('lon')), frames = url.searchParams.get('frame'), layers = url.searchParams.get('layers');
     // `frame=all` and a request without its point are not stored that way: the cache or the network answers.
-    if (frames && frames !== 'all' && layers && Number.isFinite(lat) && Number.isFinite(lon)) return { type: 'point', buildId, route: run[2], lat, lon, frames: frames.split(','), layers: layers.split(',') };
+    if (frames && frames !== 'all' && layers && Number.isFinite(lat) && Number.isFinite(lon)) return { type: 'point', model, buildId, route: rest, lat, lon, frames: frames.split(','), layers: layers.split(',') };
   }
-  if (!tiles) return { type: 'build', buildId };
+  const tiles = rest ? TILES.exec(rest) : null;
+  if (!tiles) return { type: 'build', model, buildId };
   const first = Number(tiles[3]), last = tiles[4] === undefined ? first : Number(tiles[4]);
-  return last < first ? null : { type: 'tiles', buildId, frame: decodeURIComponent(tiles[1]!), kind: tiles[2]!, first, last };
+  return last < first ? null : { type: 'tiles', model, buildId, frame: decodeURIComponent(tiles[1]!), kind: tiles[2]!, first, last };
 }
 
 /** The API's answer for a resource it does not have; the app's loaders already handle it. */
@@ -70,11 +71,17 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   };
   let loading: Promise<unknown> = load().catch(() => { held = { builds: new Map(), latest: new Map() }; assets = new Map(); });
 
+  const isLive = (build: PackBuild | undefined, at = now()): build is PackBuild => Boolean(build && (build.held ? keptUntil(build) : build.throughMs) > at);
+  const activeBuild = (state: Awaited<ReturnType<typeof heldBuilds>>, item: Extract<Target, { buildId: string }>, at = now()): PackBuild | undefined => {
+    const build = state.builds.get(item.buildId);
+    return build?.model === item.model && isLive(build, at) ? build : undefined;
+  };
+
   /**
-   * `request` from the network within `wait`; `stored` when it fails, takes longer, answers 5xx,
-   * or its host failed within the last `NETWORK_DOWN_MS`. A slow answer is no failure: the next request tries again.
+   * `request` from the network within `wait`; `stored` when it fails, takes longer, answers 5xx
+   * (or any non-2xx when `okOnly`), or its host failed within the last `NETWORK_DOWN_MS`.
    */
-  async function network(request: Request, stored: () => Promise<Response>, wait = DISCOVERY_WAIT_MS): Promise<Response> {
+  async function network(request: Request, stored: () => Promise<Response>, wait = DISCOVERY_WAIT_MS, okOnly = false): Promise<Response> {
     const host = new URL(request.url).origin;
     if (now() < (down.get(host) ?? 0)) return stored();
     const controller = new AbortController();
@@ -84,7 +91,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     try {
       const response = await deps.fetch(request, { signal: controller.signal });
       down.delete(host);
-      if (response.status < 500) return response;
+      if (okOnly ? response.ok : response.status < 500) return response;
     } catch (error) {
       if (request.signal.aborted) throw error;
       // The long wait is paid once: after it the stored copies answer first for a while, as after a failure.
@@ -96,12 +103,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   const cached = async (build: PackBuild, url: URL): Promise<Response | undefined> => {
     const cache = await deps.caches.open(buildCache(build.buildId)), hit = await cache.match(url.href, { ignoreVary: true });
     if (hit) return hit;
-    if (url.pathname.endsWith('/route-pack') && url.searchParams.get('version') === '2') {
-      const legacy = new URL(url); legacy.searchParams.delete('version');
-      return cache.match(legacy.href, { ignoreVary: true });
-    }
     const run = RUN.exec(url.pathname);
-    if (run && !run[2] && keptUntil(build) > now()) {
+    if (run && !run[3] && decodeURIComponent(run[1]!) === build.model && keptUntil(build) > now()) {
       const latest = new URL(url); latest.pathname = `/v1/models/${encodeURIComponent(build.model)}/latest`; latest.search = '?expand=manifest';
       const stored = await cache.match(latest.href, { ignoreVary: true });
       if (stored?.ok) {
@@ -110,6 +113,12 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       }
     }
     return undefined;
+  };
+
+  const legacyRoutePack = async (build: PackBuild, url: URL): Promise<Response | undefined> => {
+    if (!url.pathname.endsWith('/route-pack') || url.searchParams.get('version') !== '2') return undefined;
+    const legacy = new URL(url); legacy.searchParams.delete('version');
+    return (await deps.caches.open(buildCache(build.buildId))).match(legacy.href, { ignoreVary: true });
   };
 
   /** The stored `latest` with the run's expiry moved to its last stored hour, which the app checks before drawing. */
@@ -137,19 +146,23 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   return {
     handles(url) {
       if (!held) return target(url) !== null;
-      const item = target(url);
+      const item = target(url), at = now();
       if (!item) return false;
-      return item.type === 'catalog' ? held.latest.size > 0 : item.type === 'latest' ? held.latest.has(item.model) : held.builds.has(item.buildId);
+      if (item.type === 'catalog') return [...held.latest.values()].some(build => isLive(build, at));
+      if (item.type === 'latest') return isLive(held.latest.get(item.model), at);
+      return activeBuild(held, item, at) !== undefined;
     },
     async respond(request, url) {
       await loading;
-      const item = target(url), state = held!;
-      if (item?.type === 'catalog' && state.latest.size) return network(request, catalog, [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS);
+      const item = target(url), state = held!, at = now();
+      if (item?.type === 'catalog' && [...state.latest.values()].some(build => isLive(build, at))) {
+        return network(request, catalog, [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS);
+      }
       if (item?.type === 'latest') {
         const build = state.latest.get(item.model);
-        if (build && keptUntil(build) > now()) return network(request, async () => heldLatest(await cached(build, url), build), build.held ? undefined : BEGUN_WAIT_MS);
+        if (isLive(build, at)) return network(request, async () => heldLatest(await cached(build, url), build), build.held ? undefined : BEGUN_WAIT_MS);
       }
-      const build = item && 'buildId' in item ? state.builds.get(item.buildId) : undefined;
+      const build = item && 'buildId' in item ? activeBuild(state, item, at) : undefined;
       if (!build || !item) return deps.fetch(request);
       // A stored copy that cannot be read is a miss: the network answers.
       try {
@@ -162,6 +175,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
         } else {
           const hit = await cached(build, url);
           if (hit) return hit;
+          const legacy = await legacyRoutePack(build, url);
+          if (legacy) return network(request, async () => legacy, DISCOVERY_WAIT_MS, true);
         }
       } catch { /* fall through */ }
       // What the device lacks is the network's to answer, however slowly; its failure reads as the API's 404, which the loaders draw as no data.

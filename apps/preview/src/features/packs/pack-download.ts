@@ -294,18 +294,22 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   // The planner's data: small stored objects, so it downloads beside the forecast hours, not ahead of them. A request
   // waits on its storage reads however many packs it names, so the packs of a day go as many together as the API takes.
   const beside: typeof work = [];
-  const routeRequest = async (url: string, lane: AbortSignal) => {
+  let legacyPacks = false;
+  const hasPack = async (url: string) => Boolean(await cache.match(url) || await cache.match(url.replace('&version=2', '')));
+  const routeRequest = async (url: string, lane: AbortSignal): Promise<{ response: Response; legacy: boolean }> => {
+    if (legacyPacks) return { response: await ask(deps, url.replace('&version=2', ''), lane), legacy: true };
     const response = await ask(deps, url, lane);
-    if (response.status !== 400) return response;
+    if (response.status !== 400) return { response, legacy: false };
     const problem = await response.clone().json().catch(() => null) as { title?: string; detail?: string } | null;
-    if (problem?.title !== 'invalid-query' || !problem.detail?.includes('version')) return response;
+    if (problem?.title !== 'invalid-query' || !problem.detail?.includes('version')) return { response, legacy: false };
     void response.body?.cancel().catch(() => {});
-    return ask(deps, url.replace('&version=2', ''), lane);
+    legacyPacks = true;
+    return { response: await ask(deps, url.replace('&version=2', ''), lane), legacy: true };
   };
   const alone = async (url: string, lane: AbortSignal) => {
-    if (await cache.match(url)) return;
-    const response = await routeRequest(url, lane);
-    if (response.ok) await cache.put(url, response).catch(quota);
+    if (await hasPack(url)) return;
+    const { response, legacy } = await routeRequest(url, lane);
+    if (response.ok) await cache.put(legacy ? url.replace('&version=2', '') : url, response).catch(quota);
     else if (response.status >= 500 || response.status === 429) throw new Error(`${response.status} ${url}`);
   };
   let together = true;
@@ -316,16 +320,16 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
     from = to;
     beside.push({ steps: group.length, run: async lane => {
       const missing: RoutePackRead[] = [];
-      for (const pack of group) if (!await cache.match(pack.url)) missing.push(pack);
+      for (const pack of group) if (!await hasPack(pack.url)) missing.push(pack);
       if (missing.length > 1 && together) {
-        const response = await routeRequest(`${plan.root}/route-packs?blocks=${missing.map(pack => pack.block).join(';')}&day=${missing[0]!.day}&version=2`, lane);
+        const { response, legacy } = await routeRequest(`${plan.root}/route-packs?blocks=${missing.map(pack => pack.block).join(';')}&day=${missing[0]!.day}&version=2`, lane);
         if (response.ok) {
           const packs = splitRoutePacks(new Uint8Array(await response.arrayBuffer()), missing.length);
           // Each pack is stored under the URL the planner asks for it by: it must be that block's, of this run.
           for (const [index, pack] of missing.entries()) {
             const { buildId: of, block } = decodeRoutePack(packs[index]!);
             if (of !== buildId || block.join() !== pack.block) throw new Error(`Wrong route pack ${response.url}`);
-            await cache.put(pack.url, new Response(packs[index] as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } })).catch(quota);
+            await cache.put(legacy ? pack.url.replace('&version=2', '') : pack.url, new Response(packs[index] as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } })).catch(quota);
           }
           return;
         }

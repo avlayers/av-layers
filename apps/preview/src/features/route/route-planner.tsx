@@ -494,7 +494,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
         setRouteOffline(on); deps.routeOffline?.(on);
       },
       retryOffline: () => deps.retryPacks?.(),
-      closed: () => { close(); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); }
+      closed: () => { close(true); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); }
     }, points, !given, briefing);
     remember(points);
     ctx.live.channels.push(planner);
@@ -526,7 +526,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     if (encodedNow !== prev) scheduleRouteSync();
   }
 
-  function close(): void {
+  function close(unpin = false): void {
     settling();
     if (!planner) return;
     // The route closing joins the recent ones in ⋯.
@@ -534,12 +534,16 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     ctx.live.channels.splice(ctx.live.channels.indexOf(planner), 1);
     planner.destroy();
     planner = null; encodedNow = null;
+    if (unpin && ctx.state.routeRun) {
+      ctx.state.routeRun = false;
+      if (ctx.intent().requestedRun !== null) ctx.store.writer.intent({ requestedRun: null });
+    }
     deps.opened(false);
   }
 
   return {
     toggle() {
-      if (planner) { close(); ops.writeUrl('push'); return; }
+      if (planner) { close(true); ops.writeUrl('push'); return; }
       // The last route comes back only where the map already shows it: the button never moves the map.
       const map = ctx.live.map, kept = readStored(SAVED_KEY), last = kept ? decodeRoute(kept) : null;
       open(map && last && inView(map, last) ? last : null, false, true);

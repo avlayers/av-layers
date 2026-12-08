@@ -314,24 +314,35 @@ it('answers a stored launch forecast through the app client offline, under the r
   expect((await client.sample(pinned, { ...launch, frames, layers })).frames.map(frame => frame.id)).toEqual(frames);
 });
 
-it('opens a legacy held route pack when a new client requests native-category version 2', async () => {
-  const url = `${RUN}/route-pack?bbox=0%2C0%2C1%2C1`, network = vi.fn(offline);
+it('upgrades a legacy held route pack to live version 2 online and falls back to legacy offline or after server eviction', async () => {
+  const url = `${RUN}/route-pack?bbox=0%2C0%2C1%2C1`;
   const caches = cacheStorage({ [buildCache('build-a')]: { [url]: 'legacy' } });
-  expect(await (await get(responder(network, caches), `${url}&version=2`)).text()).toBe('legacy');
-  expect(network).not.toHaveBeenCalled();
+  const live = vi.fn<typeof fetch>(async () => new Response('live-v2'));
+  expect(await (await get(responder(live, caches), `${url}&version=2`)).text()).toBe('live-v2');
+  expect(live).toHaveBeenCalledOnce();
+  for (const fallback of [offline, (async () => new Response('gone', { status: 404 })) as typeof fetch, (async () => new Response('down', { status: 503 })) as typeof fetch]) {
+    expect(await (await get(responder(fallback, caches), `${url}&version=2`)).text()).toBe('legacy');
+  }
+  const exact = vi.fn(offline);
   const both = cacheStorage({ [buildCache('build-a')]: { [url]: 'legacy', [`${url}&version=2`]: 'native' } });
-  expect(await (await get(responder(network, both), `${url}&version=2`)).text()).toBe('native');
+  expect(await (await get(responder(exact, both), `${url}&version=2`)).text()).toBe('native');
+  expect(exact).not.toHaveBeenCalled();
 });
 
-it('opens the exact retained run from an older held latest response', async () => {
+it('opens the exact retained run from an older held latest response and verifies model and expiry', async () => {
   const cached = fixtureLatest(fixtureBuild().manifest), id = cached.manifest!.buildId;
   await db.put('packs', pack([build({ buildId: id })]));
-  const url = `${API}/v1/models/gfs/runs/${id}`;
+  const url = `${API}/v1/models/gfs/runs/${id}`, wrongModel = `${API}/v1/models/icon-eu/runs/${id}`;
   const stores = cacheStorage({ [buildCache(id)]: { [`${API}/v1/models/gfs/latest?expand=manifest`]: JSON.stringify(cached) } });
   const held = responder(offline, stores);
   expect(held.handles(new URL(url))).toBe(true);
   const manifest = await (await get(held, url)).json() as { buildId: string; expiresAt: string };
   expect(manifest.buildId).toBe(id);
   expect(Date.parse(manifest.expiresAt)).toBe(EXPIRES + 3_600_000);
+  expect(held.handles(new URL(wrongModel))).toBe(false);
+  await expect(get(held, wrongModel)).rejects.toThrow('Failed to fetch');
+  const expired = responder(offline, stores, () => EXPIRES + 3_600_001);
+  await expect(get(expired, url)).rejects.toThrow('Failed to fetch');
+  expect(expired.handles(new URL(url))).toBe(false);
   await expect(get(held, `${API}/v1/models/gfs/runs/missing`)).rejects.toThrow('Failed to fetch');
 });

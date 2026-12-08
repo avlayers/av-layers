@@ -29,38 +29,50 @@ async function routePack(request: Request, bucket: R2Bucket, ctx: WaitContext, m
     const point = geometry.gridToGeographic(bx * ROUTE_PACK_SIDE + column, by * ROUTE_PACK_SIDE + row);
     if (point) { at.push(row * columns + column); points.push(point); }
   }
+  const cells = nativeSurface && nativeLayers.length ? routePackNativeCells(grid, nativeSurface.grid, [bx, by]) : [];
+  const nativeGeometry = nativeSurface && cells.length ? prepareGridGeometry(nativeSurface.grid) : null;
+  const nativePoints: { lat: number; lon: number }[] = [], nativeAt: number[] = [];
+  cells.forEach((cell, index) => {
+    const point = nativeGeometry?.gridToGeographic(cell % nativeSurface!.grid.width, Math.floor(cell / nativeSurface!.grid.width));
+    if (point) { nativeAt.push(index); nativePoints.push(point); }
+  });
   const count = columns * rows, frameAt = new Map(frames.map((frame, f) => [frame.id, f])), layerAt = new Map<LayerId, number>(layers.map((layer, l) => [layer, l]));
-  const entry = (l: number, f: number, cell: number) => (l * frames.length + f) * count + cell;
-  // Cells the grid cannot place read as outside; every other entry must arrive.
+  const nativeLayerAt = new Map<LayerId, number>(nativeLayers.map((layer, l) => [layer, l]));
+  const entry = (l: number, f: number, cell: number, stride = count) => (l * frames.length + f) * stride + cell;
+  // Cells the grid cannot place read as outside; every other entry must arrive in one shared shard-range pass.
   const raw = new Float32Array(layers.length * frames.length * count).fill(NaN), flags = new Uint8Array(raw.length).fill(STATUS_OUTSIDE), filled = new Uint8Array(raw.length).fill(1);
   for (const cell of at) for (let l = 0; l < layers.length; l++) for (let f = 0; f < frames.length; f++) filled[entry(l, f, cell)] = 0;
-  if (points.length) await readSampleValues(request, bucket, ctx, m, points, frames, [...layers], {
-    maxBytes: nativeLayers.length ? MAX_ROUTE_PACK_READ_BYTES - (1 << 20) : MAX_ROUTE_PACK_READ_BYTES, gapBytes: ROUTE_PACK_GAP_BYTES, retainNoLiftValue: true,
+  const nativeCount = cells.length, nativeRaw = new Float32Array(nativeLayers.length * frames.length * nativeCount).fill(NaN);
+  const nativeFlags = new Uint8Array(nativeRaw.length).fill(STATUS_OUTSIDE), nativeFilled = new Uint8Array(nativeRaw.length).fill(1);
+  for (const cell of nativeAt) for (let l = 0; l < nativeLayers.length; l++) for (let f = 0; f < frames.length; f++) nativeFilled[entry(l, f, cell, nativeCount)] = 0;
+  if (points.length || nativePoints.length) await readSampleValues(request, bucket, ctx, m, points, frames, layers, {
+    maxBytes: MAX_ROUTE_PACK_READ_BYTES, gapBytes: ROUTE_PACK_GAP_BYTES, retainNoLiftValue: true,
+    ...(nativePoints.length ? { extra: { points: nativePoints, layers: nativeLayers } } : {}),
     sink: (point, frameId, layer, sample) => {
-      const index = entry(layerAt.get(layer)!, frameAt.get(frameId)!, at[point]!);
-      raw[index] = sample.value ?? NaN; flags[index] = (sample.status & STATUS_MASK) | (sample.support & ~STATUS_MASK); filled[index] = 1;
+      const flag = (sample.status & STATUS_MASK) | (sample.support & ~STATUS_MASK), f = frameAt.get(frameId)!;
+      if (point < points.length) {
+        const index = entry(layerAt.get(layer)!, f, at[point]!);
+        raw[index] = sample.value ?? NaN; flags[index] = flag; filled[index] = 1;
+      } else {
+        const index = entry(nativeLayerAt.get(layer)!, f, nativeAt[point - points.length]!, nativeCount);
+        nativeRaw[index] = sample.value ?? NaN; nativeFlags[index] = flag; nativeFilled[index] = 1;
+      }
     }
   });
-  if (filled.includes(0)) fail(503, 'publication-invalid', 'Sample surface lacks selected frame or layer');
-  const values = new Int16Array(raw.length).fill(ROUTE_PACK_NULL), scales = layers.map((_, l) => routePackScale(raw.subarray(entry(l, 0, 0), entry(l + 1, 0, 0))));
-  raw.forEach((value, index) => {
-    if (Number.isFinite(value)) values[index] = Math.max(-32767, Math.min(32767, Math.round(value * scales[Math.floor(index / (frames.length * count))]!)));
-  });
+  if (filled.includes(0) || nativeFilled.includes(0)) fail(503, 'publication-invalid', 'Sample surface lacks selected frame or layer');
+  const quantize = (source: Float32Array, layerCount: number, stride: number) => {
+    const out = new Int16Array(source.length).fill(ROUTE_PACK_NULL);
+    const scales = Array.from({ length: layerCount }, (_, l) => stride ? routePackScale(source.subarray(entry(l, 0, 0, stride), entry(l + 1, 0, 0, stride))) : 100);
+    if (stride) source.forEach((value, index) => {
+      if (Number.isFinite(value)) out[index] = Math.max(-32767, Math.min(32767, Math.round(value * scales[Math.floor(index / (frames.length * stride))]!)));
+    });
+    return { values: out, scales };
+  };
+  const { values, scales } = quantize(raw, layers.length, count);
   let native;
   if (nativeSurface && nativeLayers.length) {
-    const cells = routePackNativeCells(grid, nativeSurface.grid, [bx, by]), geometry = prepareGridGeometry(nativeSurface.grid);
-    const points = cells.map(cell => geometry.gridToGeographic(cell % nativeSurface.grid.width, Math.floor(cell / nativeSurface.grid.width))!);
-    const count = cells.length, values = new Int16Array(nativeLayers.length * frames.length * count).fill(ROUTE_PACK_NULL), flags = new Uint8Array(values.length).fill(STATUS_OUTSIDE);
-    const scales = nativeLayers.map(() => 100);
-    if (points.length) await readSampleValues(request, bucket, ctx, m, points, frames, [...nativeLayers], {
-      maxBytes: 1 << 20, gapBytes: ROUTE_PACK_GAP_BYTES, retainNoLiftValue: true,
-      sink: (point, frameId, layer, sample) => {
-        const l = nativeLayers.indexOf(layer as typeof nativeLayers[number]), i = (l * frames.length + frameAt.get(frameId)!) * count + point;
-        values[i] = sample.value === null ? ROUTE_PACK_NULL : Math.round(sample.value * scales[l]!);
-        flags[i] = (sample.status & STATUS_MASK) | (sample.support & ~STATUS_MASK);
-      }
-    });
-    native = { cells, layers: nativeLayers, scales, values, flags };
+    const encoded = quantize(nativeRaw, nativeLayers.length, nativeCount);
+    native = { cells, layers: nativeLayers, scales: encoded.scales, values: encoded.values, flags: nativeFlags };
   }
   return encodeRoutePack({ version, native, buildId: m.buildId, block: [bx, by], columns, rows, frames: frames.map(frame => frame.id), layers, scales, values, flags }) as Uint8Array<ArrayBuffer>;
 }

@@ -130,25 +130,37 @@ type SampleSink = (point: number, frameId: string, layer: LayerId, sample: Sampl
  * the maps, and the caller checks that every one arrived.
  * A layer several surfaces publish takes the sample of the last one in the manifest that has the frame.
  */
-export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, points: readonly Point[], frames: ManifestV5['frames'], layers: LayerId[], read: { readonly maxBytes: number; readonly gapBytes: number; readonly retainNoLiftValue: boolean; readonly sink?: SampleSink } = { maxBytes: MAX_SAMPLE_RANGE_BYTES, gapBytes: 0, retainNoLiftValue: false }): Promise<Map<string, Sample & { surfaceId: string }>[]> {
+export async function readSampleValues(
+  request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, points: readonly Point[], frames: ManifestV5['frames'], layers: readonly LayerId[],
+  read: {
+    readonly maxBytes: number; readonly gapBytes: number; readonly retainNoLiftValue: boolean; readonly sink?: SampleSink;
+    /** Additional points and layers planned into the same shard range pass (`point` offset by `points.length` in `sink`). */
+    readonly extra?: { readonly points: readonly Point[]; readonly layers: readonly LayerId[] };
+  } = { maxBytes: MAX_SAMPLE_RANGE_BYTES, gapBytes: 0, retainNoLiftValue: false }
+): Promise<Map<string, Sample & { surfaceId: string }>[]> {
   const releases: (() => void)[] = [];
   try {
     const plans: PointPlan[] = [];
+    const batches = [
+      { points, layers, offset: 0 },
+      ...(read.extra?.points.length && read.extra.layers.length ? [{ points: read.extra.points, layers: read.extra.layers, offset: points.length }] : [])
+    ];
     const values = read.sink ? [] : points.map(() => new Map<string, Sample & { surfaceId: string }>());
     const put = read.sink ?? ((point: number, frameId: string, layer: LayerId, sample: Sample, surfaceId: string) => values[point]!.set(`${frameId}/${layer}`, { ...sample, surfaceId }));
     const pending = [];
     for (const surface of m.surfaces) {
-      const selected = layers.filter(layer => surface.layers.includes(layer));
-      if (!selected.length) continue;
+      const surfaceBatches = batches.map(batch => ({ ...batch, selected: batch.layers.filter(layer => surface.layers.includes(layer)) })).filter(batch => batch.points.length > 0 && batch.selected.length > 0);
+      if (!surfaceBatches.length) continue;
       const count = surfaceFrameCount(m, surface), available = frames.filter(frame => m.frames.indexOf(frame) < count);
-      for (const frame of frames) if (m.frames.indexOf(frame) >= count) for (const point of points.keys()) for (const layer of selected) {
-        put(point, frame.id, layer, { value: null, status: STATUS_UNAVAILABLE, support: 0, interpolated: false }, surface.id);
+      for (const frame of frames) if (m.frames.indexOf(frame) >= count) for (const batch of surfaceBatches) for (const point of batch.points.keys()) for (const layer of batch.selected) {
+        put(batch.offset + point, frame.id, layer, { value: null, status: STATUS_UNAVAILABLE, support: 0, interpolated: false }, surface.id);
       }
       if (!available.length) continue;
+      const surfacePoints = surfaceBatches.length === 1 ? surfaceBatches[0]!.points : surfaceBatches.flatMap(batch => batch.points);
       pending.push((async () => {
-        const lease = await openPointCoverage(bucket, surface, points, ctx, m.descriptors.bounds, request.signal, 'sample', m.tool.pagedCoverage?.[surface.coverage.hash]);
+        const lease = await openPointCoverage(bucket, surface, surfacePoints, ctx, m.descriptors.bounds, request.signal, 'sample', m.tool.pagedCoverage?.[surface.coverage.hash]);
         releases.push(lease.release);
-        return { surface, selected, available, coverage: lease.coverage };
+        return { surface, surfaceBatches, available, coverage: lease.coverage };
       })());
     }
     const loaded = [];
@@ -157,9 +169,9 @@ export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: 
       loaded.push(result.value);
     }
     request.signal.throwIfAborted();
-    for (const { surface, selected, available, coverage } of loaded) {
-      const groups = sampleChannelGroups(m, surface, coverage, available, selected);
-      for (const [point, { lat, lon }] of points.entries()) {
+    for (const { surface, surfaceBatches, available, coverage } of loaded) for (const batch of surfaceBatches) {
+      const groups = sampleChannelGroups(m, surface, coverage, available, batch.selected);
+      for (const [point, { lat, lon }] of batch.points.entries()) {
         const covered = samplingCovered(coverage.mask, lat, lon), plan = covered ? planSample(surface.grid, lat, lon) : null;
         if (covered && !plan) fail(503, 'publication-invalid', 'Surface coverage lacks sample support');
         for (const { jobs, layout, channels, shards } of groups) {
@@ -168,7 +180,7 @@ export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: 
           catch { fail(503, 'publication-invalid', 'Invalid sample layout'); }
           const shard = packed ? shards[packed.shard] : undefined;
           if (packed && !shard) fail(503, 'publication-invalid', 'Invalid sample range');
-          plans.push({ point, surface, jobs, plan, packed, shard, cells: new Map() });
+          plans.push({ point: batch.offset + point, surface, jobs, plan, packed, shard, cells: new Map() });
         }
       }
     }

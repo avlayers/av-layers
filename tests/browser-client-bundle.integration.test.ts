@@ -14,7 +14,7 @@ it('bundles the validated ApiClient without forecast or server modules', async (
       name: entry,
       resolveId(id) { if (id === entry) return resolved; },
       load(id) {
-        if (id === resolved) return "export { ApiClient } from '@av/client';";
+        if (id === resolved) return "export { ApiClient, routePackReads, routePackValues, routeSampleValues } from '@av/client';";
       }
     }],
     build: {
@@ -28,7 +28,7 @@ it('bundles the validated ApiClient without forecast or server modules', async (
   const chunks = built.output.filter(output => output.type === 'chunk');
   expect(chunks).toHaveLength(1);
   const chunk = chunks[0];
-  expect(chunk.exports).toEqual(['ApiClient']);
+  expect(chunk.exports).toEqual(['ApiClient', 'routePackReads', 'routePackValues', 'routeSampleValues']);
   const emitted = Object.entries(chunk.modules).filter(([, module]) => module.renderedLength > 0).map(([id]) => id);
   expect(emitted.some(id => id.includes('/node_modules/zod/'))).toBe(true);
   expect(emitted.some(id => id.endsWith('/contracts/src/publication.ts'))).toBe(true);

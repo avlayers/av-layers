@@ -1,8 +1,8 @@
 import { sampleStatusName, STAR_RATING_LAYER_IDS, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { cloudBaseM, peakNetClimbMps, pilotCeiling } from '@av/contracts/units';
 import { decodeStarReason, windFromComponents, type StarFactor } from '@av/soaring';
-import { prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
-import { nearerContributor, planSample, publishedReduction, sampleCells, type Cell } from '@av/forecast/sampler';
+import { nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
+import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
 

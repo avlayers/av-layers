@@ -739,3 +739,17 @@ it('keeps a pack retry behind Retry-After and cancels its wait', async () => {
     expect(tries).toBe(1);
   } finally { vi.useRealTimers(); }
 });
+
+it('falls back to legacy route-pack URLs when an older API rejects version=2 and stores them under legacy keys', async () => {
+  const net = network({ buildId: A, routePacks: true });
+  const legacyApi: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes('version=2')) return Response.json({ title: 'invalid-query', detail: 'Unknown query parameter: version' }, { status: 400 });
+    return net.fetchImpl(input, init);
+  };
+  const env = deps(legacyApi), pack = await createPack(db, { id: 'legacy', name: 'Legacy', bounds: BOUNDS }, NOW);
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+  const keys = [...(env.caches.stores.get(buildCache(A))?.keys() ?? [])].filter(key => key.includes('/route-pack'));
+  expect(keys.length).toBeGreaterThan(0);
+  expect(keys.every(key => !key.includes('version=2'))).toBe(true);
+});

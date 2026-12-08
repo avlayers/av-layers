@@ -70,13 +70,17 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       live.timeline?.cancelGesture();
       const urlState = history.read(window.location.search), change = history.beginRestore();
       try {
-        const display = resolveDisplay(urlState, ctx.startup.preferences), cur = ctx.intent();
+        const display = resolveDisplay(urlState, ctx.startup.preferences), cur = ctx.intent(), current = ctx.build();
+        // Route entries carry the build shown so Copy link shares an exact briefing; moving between them keeps Auto and live-run mode.
+        const sameLiveRoute = Boolean(urlState.route && urlState.run && !cur.requestedRun && current?.manifest.model === urlState.model && current.manifest.buildId === urlState.run);
+        const changedRun = !sameLiveRoute && urlState.run !== (cur.requestedRun ?? null);
+        const changingBuild = !sameLiveRoute && Boolean(urlState.model && (urlState.model !== cur.model || changedRun));
         // The ⋯ settings (switches, wind style, theme, units) hold for the session; an entry brings back its Field, drawn as they say.
         const linked = visibleCustomLayer(urlState.layer);
         const requestedLayer = rowField(linked) === 'bl-convergence' ? convergenceLayer(cur.terrainWave) : linked;
         writer.intent({
           reference: urlState.reference, requestedLayer,
-          customLayer: restoredCustomLayer(ctx.build(), requestedLayer, Boolean(urlState.model && urlState.model !== cur.model)),
+          customLayer: restoredCustomLayer(current, requestedLayer, !sameLiveRoute && Boolean(urlState.model && urlState.model !== cur.model)),
           // The entry's opacity is keyed to its theme and Field, so it applies only while that theme shows.
           opacityChoices: display.theme === cur.theme ? { ...cur.opacityChoices, ...display.opacityChoices } : cur.opacityChoices,
           liftVisible: display.liftVisible, cloudsVisible: display.cloudsVisible, rainVisible: display.rainVisible, peeking: false
@@ -84,18 +88,17 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         ops.syncChannels();
         live.wind?.restore({ visible: display.windVisible, style: cur.windStyle, height: display.windHeight });
         // The entry's flying site replaces the one shown; a point that is no site stays.
-        const changedRun = urlState.run !== (ctx.intent().requestedRun ?? null);
-        const changingBuild = Boolean(urlState.model && (urlState.model !== ctx.intent().model || changedRun));
         const shown = live.point?.site() ?? null;
         if (shown && !samePoint(shown, urlState.site)) live.point?.close();
         state.pendingSite = !changingBuild && samePoint(shown, urlState.site) ? null : urlState.site; state.arriving = false;
         if (urlState.camera) live.map?.jumpTo(urlState.camera, { previewHistory: true });
         live.route?.restore(urlState.route, !urlState.camera, urlState);
         state.hourSet = urlState.validTime !== null;
-        writer.intent({ requestedTime: urlState.validTime, requestedRun: urlState.run });
+        if (!urlState.run || !urlState.route || sameLiveRoute) state.routeRun = false;
+        else if (changedRun) state.routeRun = true;
+        writer.intent({ requestedTime: urlState.validTime, requestedRun: sameLiveRoute ? null : urlState.run });
         if (changingBuild) { await ctx.forecastSession.load(urlState.model as ModelId); return; }
-        if (ctx.intent().model === AUTO_MODEL_ID) { await ctx.forecastSession.loadAuto(); return; }
-        const current = ctx.build();
+        if (!sameLiveRoute && ctx.intent().model === AUTO_MODEL_ID) { await ctx.forecastSession.loadAuto(); return; }
         if (current) {
           const committed = committedFrame(current, urlState.validTime, Date.now());
           if (committed.id !== ctx.selectedFrame()) live.point?.feature.followMapFrame(committed.id);

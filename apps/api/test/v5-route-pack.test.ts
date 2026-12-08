@@ -151,4 +151,21 @@ describe('route packs', () => {
     expect(splitRoutePacks(new Uint8Array(await (await day('0,0;1,0')).arrayBuffer()), 2).map(part => decodeRoutePack(part).frames.length)).toEqual([24, 24]);
     await expect(day('0,0;1,0;2,0')).rejects.toMatchObject({ status: 400 });
   });
+
+  it('coalesces fine and native shard reads in one pass and scales wide star-reason codes safely', async () => {
+    const f = createV5Fixture({ nativeLayers: native,
+      nativeValue: (layer, frame, x, y) => layer === 'star-rating-reason' ? 512 + ((x + y) % 7) : nativeValue(layer, frame, x, y)
+    });
+    const spy = vi.spyOn(f.bucket, 'get');
+    const response = await pack(f, '0,1', 0, 2);
+    expect(response.status).toBe(200);
+    const decoded = decodeRoutePack(new Uint8Array(await response.arrayBuffer()));
+    expect(decoded.version).toBe(2);
+    const reasonIdx = decoded.native!.layers.indexOf('star-rating-reason');
+    expect(reasonIdx).toBeGreaterThanOrEqual(0);
+    expect(decoded.native!.scales[reasonIdx]).toBe(10);
+    // Each shard key should be read at most once across fine + native layers in a single-block day.
+    const shardGets = spy.mock.calls.map(([key]) => String(key)).filter(key => key.includes('/samples/'));
+    expect(new Set(shardGets).size).toBe(shardGets.length);
+  });
 });

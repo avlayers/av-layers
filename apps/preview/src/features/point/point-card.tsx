@@ -252,6 +252,8 @@ function Card(props: PointCardProps) {
   const clearance = props.launchM !== undefined && values?.liftMslM != null ? values.liftMslM - props.launchM : null;
   const lift = props.reference === 'msl' ? values?.liftMslM ?? null : props.launchM !== undefined ? clearance : values?.liftAglM ?? null;
   const dryTop = props.reference === 'msl' ? values?.dryTopMslM : props.launchM !== undefined && values?.dryTopMslM !== undefined ? values.dryTopMslM - props.launchM : values?.dryTopAglM;
+  const dryRef = props.reference === 'msl' ? 'MSL' : props.launchM !== undefined && values?.dryTopMslM !== undefined ? '↑ Launch' : 'AGL';
+  const dryBelowLaunch = props.launchM !== undefined && values?.dryTopMslM !== undefined && values.dryTopMslM < props.launchM;
   const elevation = props.launchM ?? props.elevationM;
   const stars = values?.stars, ringHazard = stars ? stars.status === 'hazard' || (stars.flags & STAR_FLAG_STORM) !== 0 : false;
   const actionButton = (action: (typeof POINT_ACTIONS)[number], className: string, label: boolean) => (
@@ -306,7 +308,7 @@ function Card(props: PointCardProps) {
                 : <span data-below-launch={clearance !== null && clearance < 0 ? '' : undefined}>{formatAltitude(lift, units).replace('—', '–')} <span class="point-ref">{props.reference === 'agl' && props.launchM !== undefined ? '↑ Launch' : props.reference.toUpperCase()}</span></span>}
             </div>
             {props.reference === 'msl' && clearance !== null && !values?.noLift ? <div class="point-line point-clearance" data-below-launch={clearance < 0 ? '' : undefined}><span aria-label="Launch clearance">{clearance < 0 ? '↓' : '↑'} {formatAltitude(Math.abs(clearance), units)}</span><span class="point-ref">Launch</span></div> : null}
-            {dryTop === undefined || values?.noLift ? null : <div class="point-line point-dry-top"><span class="point-ref">▲ Dry top</span><span>{formatAltitude(dryTop, units)}</span></div>}
+            {dryTop === undefined || values?.noLift ? null : <div class="point-line point-dry-top"><span class="point-ref">▲ Dry top</span><span data-below-launch={dryBelowLaunch ? '' : undefined}>{formatAltitude(dryTop, units).replace('—', '–')} <span class="point-ref">{dryRef}</span></span></div>}
             <div class="point-line">
               <span class="point-line-lead" title="Climb"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Climb</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />

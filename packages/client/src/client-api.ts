@@ -196,17 +196,23 @@ export class ApiClient {
     }, priority);
   }
 
-  /** GET `path` within one deadline, retrying network, rate-limit and gateway failures once. */
+  /** GET `path` within a per-attempt deadline, retrying network, rate-limit and gateway failures once across `Retry-After`. */
   private async get<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, accept: string, read: (response: Response, signal: AbortSignal) => Promise<T>, priority: RequestPriority): Promise<T> {
     if (signal?.aborted) throw signal.reason;
     const started = this.onMetric ? performance.now() : 0;
     let attempts = 0, outcome: ApiClientMetric['outcome'] = 'failure';
     const deadline = new AbortController();
     const aborted = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
-    const timer = setTimeout(() => deadline.abort(new ApiError(408, 'deadline-exceeded', 'Request deadline exceeded')), this.requestTimeoutMs);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const armDeadline = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => deadline.abort(new ApiError(408, 'deadline-exceeded', 'Request deadline exceeded')), this.requestTimeoutMs);
+    };
+    const retryable = (error: unknown) => error instanceof TypeError || (error instanceof ApiError && (error.status === 429 || isTransientStatus(error.status)));
     const canceled = new Promise<never>((_, reject) => aborted.addEventListener('abort', () => reject(aborted.reason), { once: true }));
     const load = () => pRetry(async () => {
       attempts++;
+      armDeadline();
       let responseLease: PreparationLease | undefined;
       try {
         if (this.budget && schedulerFetchBudget(this.fetchImpl) !== this.budget) responseLease = reserveJson(this.budget, 'response', MAX_POINT_RESPONSE_BYTES, priority);
@@ -215,9 +221,12 @@ export class ApiClient {
         return await read(response, aborted);
       } finally { responseLease?.release(); }
     }, { retries: 1, minTimeout: this.retryDelayMs, randomize: true, signal: aborted,
-      onFailedAttempt: ({ error, retriesLeft }) => retriesLeft > 0 && error instanceof ApiError && (error.status === 429 || isTransientStatus(error.status))
-        ? waitForRetry(Math.max(0, error.retryAfterMs - this.retryDelayMs), aborted) : undefined,
-      shouldRetry: ({ error }) => error instanceof TypeError || (error instanceof ApiError && (error.status === 429 || isTransientStatus(error.status))) });
+      onFailedAttempt: ({ error, retriesLeft }) => {
+        if (retriesLeft <= 0 || !retryable(error)) return;
+        clearTimeout(timer);
+        if (error instanceof ApiError) return waitForRetry(Math.max(0, error.retryAfterMs - this.retryDelayMs), aborted);
+      },
+      shouldRetry: ({ error }) => retryable(error) });
     try {
       const result = await Promise.race([load(), canceled]);
       outcome = 'success';

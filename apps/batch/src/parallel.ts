@@ -331,8 +331,9 @@ interface UploadFile { key: string; sha256: string; size: number; contentType: s
 async function uploadShardFiles(root: string, store: ObjectStorage, files: readonly UploadFile[], first: ReturnType<typeof createLocalFileReader>, signal?: AbortSignal): Promise<ObjectReceipt[]> {
   const receipts = new Array<ObjectReceipt>(files.length);
   if (!files.length) return receipts;
-  const largest = Math.max(...files.map(file => file.size)), available = BUILD_BUDGETS.workingSetBytes - process.memoryUsage().rss;
-  const { lanes, bytes } = shardUploadCapacity(available, largest);
+  const largest = Math.max(...files.map(file => file.size)), rss = process.memoryUsage().rss;
+  // `first` is already resident in `rss`; only extra lanes allocate new shard readers, and one lane can run within the peak RSS ceiling.
+  const { lanes, bytes } = shardUploadCapacity(BUILD_BUDGETS.workingSetBytes - rss + MAX_V5_SHARD_BYTES, largest, BUILD_BUDGETS.peakRssBytes - rss + MAX_V5_SHARD_BYTES);
   const readers = [first, ...Array.from({ length: lanes - 1 }, () => createLocalFileReader(MAX_V5_SHARD_BYTES))];
   await uploadBounded(files.map((file, index) => ({ ...file, index })), bytes, async file => {
     const path = localPath(root, file.key);

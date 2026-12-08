@@ -97,6 +97,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (ctx.mapFailed()) return;
       live.timeline?.cancelGesture();
       history.cancelRestore();
+      state.routeRun = false;
       // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region.
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
       if (away) { state.pendingSite = null; state.arriving = false; }
@@ -229,6 +230,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     updateRun() {
       history.cancelRestore();
+      state.routeRun = false;
       // Loading a run closes the point card; reopen it at the same place so the windgram stays in view,
       // and give focus a visible home because the notice holding the Update button hides.
       const point = live.point?.feature.current?.point, before = ctx.build(), shown = live.point?.shownAs() ?? 'card';

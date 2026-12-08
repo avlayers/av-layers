@@ -126,3 +126,43 @@ it('drops a restored launch when a model choice moves to another region', async 
   expect(test.point.site()).toBeNull();
   expect(new URLSearchParams(test.location.search).has('site')).toBe(false);
 });
+
+it('preserves Auto and unpinned live runs across route history entries without reloading the build on screen', async () => {
+  const test = setup();
+  test.zone.resolve();
+  const buildId = test.build.manifest.buildId, t0 = test.build.manifest.frames[0]!.validTime, t1 = test.build.manifest.frames[1]!.validTime;
+  let encoded: string | null = '_p~iF~ps|U_ulLnnqC';
+  const loadAuto = vi.fn(async () => true);
+  (test.store.writer as { intent: typeof test.store.writer.intent }).intent({ model: 'auto', requestedRun: null, requestedTime: t1 });
+  const route = { encoded: () => encoded, briefing: () => ({}), restore: vi.fn((next: string | null) => { encoded = next; }) };
+  // Attach route and loadAuto to the test's wired context via history navigation.
+  test.location.search = `?model=gfs&run=${buildId}&t=${t0}&route=${encodeURIComponent(encoded)}`;
+  // Re-wire with route and loadAuto on the same store/history.
+  const ctx = {
+    store: test.store, startup: createStartup('', null, false), history: test.history,
+    live: { route, point: test.point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
+    state: { pendingSite: null, arriving: false, hourSet: false, routeRun: false, urlReady: true },
+    aborted: () => false, mapFailed: () => false,
+    build: () => test.store.view.forecast.value.build, forecast: () => test.store.view.forecast.value,
+    intent: () => test.store.view.intent.value, selectedFrame: () => test.store.view.forecast.value.selectedFrame,
+    forecastSession: { load: test.load, loadAuto, commitFrame: (selectedFrame: string, requestedTime: string) => { test.store.writer.forecast({ selectedFrame }); test.store.writer.intent({ requestedTime }); } }
+  } as unknown as PreviewContext;
+  const ops = Object.assign({ syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true } as unknown as PreviewOps);
+  Object.assign(ops, createUrlWiring(ctx, ops));
+
+  await ops.applyHistory();
+  expect(test.load).not.toHaveBeenCalled();
+  expect(loadAuto).not.toHaveBeenCalled();
+  expect(test.store.view.intent.value.model).toBe('auto');
+  expect(test.store.view.intent.value.requestedRun).toBeNull();
+  expect(ctx.state.routeRun).toBe(false);
+  expect(test.store.view.forecast.value.selectedFrame).toBe(test.build.manifest.frames[0]!.id);
+  expect(new URLSearchParams(test.location.search).get('run')).toBe(buildId);
+
+  // Navigating into a route entry for a different build pins that run as route-owned and loads it.
+  test.location.search = `?model=gfs&run=older-build&t=${t0}&route=_p~iF~ps|U_ulLnnqC`;
+  await ops.applyHistory();
+  expect(test.load).toHaveBeenCalledWith('gfs');
+  expect(test.store.view.intent.value.requestedRun).toBe('older-build');
+  expect(ctx.state.routeRun).toBe(true);
+});

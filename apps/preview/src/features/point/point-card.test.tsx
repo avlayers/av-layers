@@ -101,15 +101,20 @@ it('edits a saved place name in place: Enter and blur commit, Escape cancels', a
 it('heads a named launch with catalogue MSL and shows signed ceiling clearance above it', () => {
   const store = createPreviewStore(createStartup('', null).initial);
   store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { lat: 45.85, lon: 6.22, altitude: 960 },
-    card: { ...values, liftMslM: 983, liftAglM: 116, cloudBase: false, noLift: false, stars: null, climbMps: 1 } });
+    card: { ...values, liftMslM: 983, liftAglM: 116, dryTopMslM: 1210, dryTopAglM: 343, cloudBase: false, noLift: false, stars: null, climbMps: 1 } });
   const card = () => renderToString(<PointCard store={store} commands={{} as never} />);
   expect(card()).toContain('960 m');
   expect(card()).toContain('23 m');
-  expect(card()).toContain('↑ Launch');
+  expect(card()).toContain('250 m <span class="point-ref">↑ Launch</span>');
   expect(card()).not.toContain('116 m');
-  store.writer.point({ card: { ...store.view.point.value.card!, liftMslM: 940 } });
+  store.writer.point({ card: { ...store.view.point.value.card!, liftMslM: 940, dryTopMslM: 930 } });
   expect(card()).toContain('data-below-launch');
   expect(card()).toContain('-20 m');
+  expect(card()).toContain('<span data-below-launch>-30 m <span class="point-ref">↑ Launch</span></span>');
   store.writer.intent({ reference: 'msl' });
   expect(card()).toContain('↓ 20 m');
+  expect(card()).toContain('930 m <span class="point-ref">MSL</span>');
+  store.writer.intent({ reference: 'agl' });
+  store.writer.point({ site: undefined, card: { ...store.view.point.value.card!, dryTopMslM: undefined, dryTopAglM: 343 } });
+  expect(card()).toContain('343 m <span class="point-ref">AGL</span>');
 });

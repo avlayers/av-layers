@@ -447,6 +447,7 @@ export class LiftMapOverlay implements LiftSurface {
     this.requested = this.displayed = this.shown = this.drawn = null;
     this.build = null; this.family = null; this.view = null; this.intent = [];
     this.replacementFailed = this.selectedLimited = this.horizonLimited = this.held = false;
+    this.trace.clear();
     this.render();
     for (const mosaic of mosaics) mosaic.release();
     this.emit();
