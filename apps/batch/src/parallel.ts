@@ -28,8 +28,8 @@ import { writeServingGroups } from './serving-groups.js';
 import { uploadBounded, verifyObjectReceipts, writeImmutable, type ObjectReceipt } from './immutable-upload.js';
 import { runConcurrent } from './concurrent.js';
 import { hourSampleParts, verifyPublicationReceipts } from './build-receipts.js';
-import { createWindDataWriter, estimateWindData, localWindData, windFrameObjects } from './wind-data.js';
-import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT, windDataSchema } from '@av/contracts/wind-data';
+import { createWindDataWriter, estimateWindData, localWindData, sharedWindLayoutBytes, windFrameObjects } from './wind-data.js';
+import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT, parseWindFrame, windDataSchema } from '@av/contracts/wind-data';
 
 // Frame descriptors are small JSON reads; validateBuild owns the receipt HEADs.
 const WIND_DESCRIPTOR_READS = 8;
@@ -396,7 +396,6 @@ export async function buildShard(options: ForecastInputs & { plan: BuildPlan; sh
 async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomainPrepared, receipts: WholeDomainReceipt[], store?: ObjectStorage, signal?: AbortSignal, checkOnly = false) {
   if (!plan.numericWind) return;
   const prefix = `builds/${plan.model}/${plan.buildId}`, frames = receipts.flatMap(receipt => receipt.numeric?.frames ?? []);
-  const rootBytes = encodeBoundedJson(windDataSchema.parse({ version: 1, model: plan.model, buildId: plan.buildId, frames }), WIND_ROOT_LIMIT);
   const descriptors = new Map<string, Uint8Array>();
   const reads = receipts.flatMap(receipt => (receipt.numeric?.frames ?? []).map(frame => {
     const key = `${prefix}/map-data/${frame.id}.json`, recorded = receipt.numeric!.objects.find(object => object.key === key);
@@ -414,8 +413,13 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
     const expected = new Map(numeric.frames.flatMap(frame => windFrameObjects(prefix, frame, descriptors.get(`${prefix}/map-data/${frame.id}.json`)!, whole.plan)).map(object => [object.key, object]));
     if (objects.size !== expected.size || [...expected].some(([key, value]) => { const object = objects.get(key); return !object || object.bytes !== value.bytes || object.sha256 !== value.sha256 || (store && !object.etag); })) throw new Error('Numeric wind object receipt set mismatch');
   }
-  const key = `${prefix}/map-data.json`, reference = { bytes: rootBytes.length, sha256: sha256(rootBytes) };
-  let rootReceipt: ObjectReceipt | undefined;
+  const layoutBytes = sharedWindLayoutBytes(frames.map(frame => parseWindFrame(descriptors.get(`${prefix}/map-data/${frame.id}.json`)!)));
+  const layoutRef = layoutBytes ? { bytes: layoutBytes.length, sha256: sha256(layoutBytes) } : undefined;
+  const rootBytes = encodeBoundedJson(windDataSchema.parse({
+    version: 1, model: plan.model, buildId: plan.buildId, frames, layout: layoutRef ?? 'heterogeneous'
+  }), WIND_ROOT_LIMIT);
+  const key = `${prefix}/map-data.json`, layoutKey = `${prefix}/map-data/layout.json`, reference = { bytes: rootBytes.length, sha256: sha256(rootBytes) };
+  let rootReceipt: ObjectReceipt | undefined, layoutReceipt: ObjectReceipt | undefined;
   if (checkOnly) {
     const localBytes = await readLocalFile(localPath(root, key), WIND_ROOT_LIMIT, reference.bytes).catch((error: NodeJS.ErrnoException) => {
       if (error?.code === 'ENOENT' && store) return null;
@@ -423,22 +427,41 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
     });
     const bytes = localBytes ?? (await store!.get(key, undefined, reference.bytes, signal))?.bytes;
     if (!bytes || !Buffer.from(bytes).equals(rootBytes)) throw new Error('Numeric wind root differs from shard receipts');
+    if (layoutRef && layoutBytes) {
+      const localLayout = await readLocalFile(localPath(root, layoutKey), WIND_FRAME_LIMIT, layoutRef.bytes).catch((error: NodeJS.ErrnoException) => {
+        if (error?.code === 'ENOENT' && store) return null;
+        throw error;
+      });
+      const remoteLayout = localLayout ?? (await store!.get(layoutKey, undefined, layoutRef.bytes, signal))?.bytes;
+      if (!remoteLayout || !Buffer.from(remoteLayout).equals(layoutBytes)) throw new Error('Numeric wind layout differs from shard receipts');
+    }
     if (store) {
       const head = await store.head(key, signal);
       if (!head || head.size !== reference.bytes || !head.etag) throw new Error('Numeric wind root receipt missing in remote store');
       rootReceipt = { key, bytes: reference.bytes, sha256: reference.sha256, etag: head.etag };
+      if (layoutRef) {
+        const layoutHead = await store.head(layoutKey, signal);
+        if (!layoutHead || layoutHead.size !== layoutRef.bytes || !layoutHead.etag) throw new Error('Numeric wind layout receipt missing in remote store');
+        layoutReceipt = { key: layoutKey, bytes: layoutRef.bytes, sha256: layoutRef.sha256, etag: layoutHead.etag };
+      }
     }
   } else {
-    await mkdir(localPath(root, prefix), { recursive: true });
+    await mkdir(localPath(root, `${prefix}/map-data`), { recursive: true });
+    if (layoutBytes && layoutRef) await writeFile(localPath(root, layoutKey), layoutBytes);
     await writeFile(localPath(root, key), rootBytes);
-    if (store) rootReceipt = await writeImmutable(store, key, rootBytes, { contentType: 'application/json', signal, expectedSha256: reference.sha256, requireDigestMetadata: true });
+    if (store) {
+      if (layoutBytes && layoutRef) layoutReceipt = await writeImmutable(store, layoutKey, layoutBytes, { contentType: 'application/json', signal, expectedSha256: layoutRef.sha256, requireDigestMetadata: true });
+      rootReceipt = await writeImmutable(store, key, rootBytes, { contentType: 'application/json', signal, expectedSha256: reference.sha256, requireDigestMetadata: true });
+    }
   }
   if (!store) {
     const manifest = { model: plan.model, buildId: plan.buildId, frames: frames.map(frame => ({ id: frame.id })), mapFrameCount: frames.length,
       surfaces: [{ kind: 'native', grid: whole.plan.native }, { kind: 'fine', grid: whole.plan.fine }] } as ManifestV5;
     await localWindData(root, manifest, signal);
   }
-  const windReceipts: ObjectReceipt[] = store ? [...receipts.flatMap(receipt => (receipt.numeric?.objects ?? []).map(object => ({ ...object, etag: object.etag! }))), rootReceipt!] : [];
+  const windReceipts: ObjectReceipt[] = store
+    ? [...receipts.flatMap(receipt => (receipt.numeric?.objects ?? []).map(object => ({ ...object, etag: object.etag! }))), ...(layoutReceipt ? [layoutReceipt] : []), rootReceipt!]
+    : [];
   return { reference, objects: windReceipts };
 }
 

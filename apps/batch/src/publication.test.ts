@@ -367,8 +367,8 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     const expectedFiles = forecastObjects(manifest).length + manifest.frames.length;
     await publish(store, root, manifest, at);
     expect((await readPointer(store)).latestBuildId).toBe(id);
-    expect(store.objects.size).toBe(expectedFiles + 6);
-    expect(store.checksums).toHaveLength(expectedFiles + 5);
+    expect(store.objects.size).toBe(expectedFiles + 8);
+    expect(store.checksums).toHaveLength(expectedFiles + 7);
     const artifactGets = store.gets.filter(call => call.key.startsWith(`builds/gfs/${id}/`) && !call.key.endsWith('/manifest.json') && !call.key.endsWith('/provenance.json'));
     expect(artifactGets).toHaveLength(expectedFiles);
     expect(artifactGets.every(call => call.range?.length === 32)).toBe(true);
@@ -406,7 +406,7 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     release();
     await result;
     expect(maximum).toBe(4);
-    expect(store.checksums).toHaveLength(forecastObjects(manifest).length + manifest.frames.length + 5);
+    expect(store.checksums).toHaveLength(forecastObjects(manifest).length + manifest.frames.length + 7);
   });
   it('drains active uploads after failure without admitting more files or committing', async () => {
     const { root, manifest } = await fixture(), store = new MemoryStore();

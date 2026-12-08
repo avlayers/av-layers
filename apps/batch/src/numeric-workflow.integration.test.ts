@@ -71,7 +71,7 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
         await publish(store, root, result.manifest, { authority, validated: result, receiptsOnly: true, publishNumericWind: true });
         expect(get.mock.calls.filter(([name, range]) => name.includes('/map-data/') && name.endsWith('.bin') && range)).toHaveLength(0);
         // The sealed receipts replace a second verifyBuildReceipts pass: each frame descriptor is read once, by verifyRemoteWind.
-        const descriptorReads = get.mock.calls.filter(([name]) => /\/map-data\/[^/]+\.json$/.test(name)).map(([name]) => name);
+        const descriptorReads = get.mock.calls.filter(([name]) => /\/map-data\/[^/]+\.json$/.test(name) && !name.endsWith('/layout.json')).map(([name]) => name);
         expect(descriptorReads).toHaveLength(result.manifest.frames.length);
         expect(new Set(descriptorReads).size).toBe(descriptorReads.length);
         expect(get.mock.calls.some(([name]) => name.includes('/terrain/'))).toBe(false);

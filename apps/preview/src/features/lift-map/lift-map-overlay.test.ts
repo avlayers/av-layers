@@ -38,7 +38,7 @@ function field(frame: string, width = 4): FieldMosaic & { released: number } {
 }
 
 /** `holdCoarse` keeps coarse-first loads pending in `coarse`; otherwise they resolve unavailable. */
-function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false) {
+function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false, series = false) {
   const handlers = new globalThis.Map<string, Set<() => void>>();
   let bounds = { west: -118, east: -117, south: 32, north: 33 }, zoom = 8, moving = false;
   const map = {
@@ -60,7 +60,8 @@ function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false) {
     load,
     warm: vi.fn(async (request: LiftViewRequest) => { warms.push(request); }),
     unsupported: vi.fn(() => false),
-    dispose: vi.fn()
+    dispose: vi.fn(),
+    ...(series ? { seriesTasks: vi.fn(async () => []) } : {})
   };
   const shown: Parameters<LiftLayerHost['show']>[0][] = [];
   let hosted = true;
@@ -227,6 +228,26 @@ it('frees a parked view before the current view\'s mosaics under memory pressure
   f.of(frames[1])!.resolve(current); await f.settle();
   expect(f.overlay.relievePressure(1)).toBe(true);
   expect([parked.released, current.released]).toEqual([1, 0]);
+});
+
+it('loads the selected hour before the series warmer and holds later hours until it finishes', async () => {
+  let release!: (tasks: never[]) => void;
+  const gate = new Promise<never[]>(resolve => { release = resolve; });
+  const f = fixture({}, false, true);
+  const tasks = f.source.seriesTasks as ReturnType<typeof vi.fn>;
+  tasks.mockImplementation(() => gate);
+  f.overlay.preferPreviewFrames([frames[1]!, frames[2]!]);
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  expect(f.pending).toHaveLength(1);
+  expect(tasks).not.toHaveBeenCalled();
+  f.pending[0]!.resolve(mosaic(frames[0]!));
+  await f.settle(); await f.draw();
+  await vi.waitFor(() => expect(tasks).toHaveBeenCalled());
+  expect(f.pending).toHaveLength(1);
+  expect(tasks.mock.calls.map(call => call[0] as { frame: string; coarsen?: number }).some(call => call.coarsen === 1 && call.frame === frames[1])).toBe(true);
+  release([]);
+  await f.settle();
+  expect(f.pending.length).toBeGreaterThan(1);
 });
 
 it('loads the horizon in intent order, warms the rest and fills the coarse level beside them', async () => {

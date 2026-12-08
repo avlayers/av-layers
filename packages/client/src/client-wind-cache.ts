@@ -188,6 +188,25 @@ export class WindDataCache {
     return false;
   }
 
+  /**
+   * Stores `bytes` at `url` when nothing else holds that slot. A full cache or an in-flight read leaves the
+   * slot alone. The entry stays after the call, with no owner.
+   */
+  seedReady(url: string, bytes: Uint8Array, expiresAt: number): boolean {
+    if (!bytes.length || this.hasReady(url, bytes.length)) return false;
+    let entry: CachedBytes;
+    try { entry = this.take(url, bytes.length, expiresAt, false, true); }
+    catch { return false; }
+    try {
+      if (entry.references !== 1 || entry.used !== null || entry.pending) return false;
+      if (entry.bytes.length !== bytes.length) this.allocate(entry, false);
+      entry.bytes.set(bytes);
+      entry.used = bytes.length;
+      return true;
+    } catch { return false; }
+    finally { this.release(entry); }
+  }
+
   take(url: string, limit: number, expiresAt: number, foreground = true, lazy = false): CachedBytes {
     for (const e of this.entries) {
       if (e.url !== url || e.expiresAt <= Date.now() || e.capacity !== limit) continue;

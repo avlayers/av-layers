@@ -29,6 +29,10 @@ on:
       terrain-catalog-ref:
         type: string
         default: ''
+    outputs:
+      build-id:
+        description: Build this run committed
+        value: ${{ jobs.build-publish.outputs.build-id }}
 permissions:
   contents: read
   actions: read
@@ -153,6 +157,8 @@ jobs:
     name: Publish ${{ inputs.model }}
     needs: [prepare, shard]
     if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && (inputs['resume-run-id'] || (needs.prepare.outputs.ready == 'true' && needs.shard.result == 'success')) }}
+    outputs:
+      build-id: ${{ steps.published.outputs.build-id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     environment: ${{ inputs.environment }}
@@ -182,6 +188,19 @@ jobs:
         env:
           FORECAST_ARTIFACT_DOWNLOAD_STARTED_AT: ${{ steps.downloads.outputs.started }}
         run: pnpm operations forecast
+      - name: Record published build
+        id: published
+        if: always()
+        run: node --import tsx scripts/published-build.ts
+      - name: Upload published build
+        if: ${{ always() && steps.published.outputs.build-id != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: forecast-published-${{ env.MODEL }}
+          path: output/published.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
       - name: Download retained shard payloads
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: ${{ always() && !inputs['resume-run-id'] && inputs['retain-full-artifacts'] && needs.shard.result == 'success' }}
@@ -219,30 +238,3 @@ jobs:
             output/shards/
           if-no-files-found: warn
           retention-days: 7
-  # The copy downloads read (docs/operations.md, "Series copy"). It changes nothing published, so its failure leaves the
-  # build as it is: downloads then read the published map data frame by frame.
-  series:
-    name: Series copy ${{ inputs.model }}
-    needs: build-publish
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-publish.result != 'skipped' }}
-    continue-on-error: true
-    runs-on: ubuntu-24.04
-    # A run that times out leaves what it wrote, and the next carries on from it.
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    environment: ${{ inputs.environment }}
-    env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      # The copy follows the pointer, whichever run published it.
-      RESUME_RUN_ID: ''
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - name: Write series copy
-        run: pnpm operations forecast-series

@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Environment } from '@av/contracts/models';
 import * as z from 'zod';
 import { readBuildPlan, type BuildPlan } from '../apps/batch/src/parallel.js';
-import { workflowAuthority } from '../apps/batch/src/authority.js';
+import { seriesWorkflowAuthority, workflowAuthority } from '../apps/batch/src/authority.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { assertCurrentMain, downloadForecastArtifact, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
@@ -213,8 +213,9 @@ export async function runOperation(command: string): Promise<void> {
   validateOperationInputs(command);
   const run = () => parseWorkflowEnv(['GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT']);
   // A new build runs on the revision it started from; publication checks that the deployed API reads it. Resume, deploy and
-  // maintenance need current main. The series copy changes nothing published, so it follows whichever build it comes after.
-  if (['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast-series'].includes(command) || command === 'forecast' && !process.env.RESUME_RUN_ID) workflowAuthority();
+  // maintenance need current main. The series copy changes nothing published: it writes the named build, or the pointer's latest.
+  if (command === 'forecast-series') seriesWorkflowAuthority();
+  else if (['forecast-terrain', 'forecast-plan', 'forecast-shard'].includes(command) || command === 'forecast' && !process.env.RESUME_RUN_ID) workflowAuthority();
   else await assertCurrentMain();
   if (command === 'forecast-shard') {
     const config = validateShardEnvironment(process.env);
@@ -262,7 +263,8 @@ export async function runOperation(command: string): Promise<void> {
       else await finalizeAndPublish(store);
     } else if (command === 'forecast-series') {
       const { writeWindSeries } = await import('../apps/batch/src/wind-series.js');
-      const outcome = await writeWindSeries(store, model);
+      const { SERIES_BUILD_ID: buildId } = parseWorkflowEnv(['SERIES_BUILD_ID']);
+      const outcome = await writeWindSeries(store, model, buildId ? { buildId } : {});
       console.log(JSON.stringify(outcome));
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Series copy ${outcome.status}${outcome.reason ? ` (${outcome.reason})` : ''}: ${outcome.objects} objects, ${(outcome.bytes / 2 ** 30).toFixed(2)} GiB written, ${outcome.deleted} old objects removed\n`);
     } else {

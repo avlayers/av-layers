@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { storedModelPointerSchema, type ManifestV5, type StoredModelPointer, type ProductDefinition } from '@av/contracts';
+import { encodePagedSparseCoverage, storedModelPointerSchema, type ManifestV5, type StoredModelPointer, type ProductDefinition } from '@av/contracts';
 import { readSparseCoverage } from '../apps/batch/src/coverage.js';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { readLocalProvenance } from '../apps/batch/src/frame-provenance.js';
@@ -72,10 +72,14 @@ async function previewDependencies(outputRoot: string, manifest: ManifestV5): Pr
   for (const surface of manifest.surfaces) {
     if (!coverages.has(surface.coverage.hash)) {
       coverages.add(surface.coverage.hash);
-      const { descriptor } = await readSparseCoverage(outputRoot, surface.coverage.hash), prefix = `coverage/${surface.coverage.hash}`;
+      const { descriptor, mask } = await readSparseCoverage(outputRoot, surface.coverage.hash), prefix = `coverage/${surface.coverage.hash}`;
       invariant(surface.coverage.maskKey === `${prefix}/manifest.json`, `Surface coverage path differs: ${surface.coverage.maskKey}`);
       dependencies.push({ key: surface.coverage.maskKey, sha256: surface.coverage.hash, contentType: 'application/json' });
       for (const name of ['sparse', 'tiles'] as const) dependencies.push({ key: `${prefix}/${name}.bin`, sha256: descriptor.files[name].sha256, contentType: 'application/octet-stream' });
+      const paged = await encodePagedSparseCoverage(mask.coverage, descriptor.grid, surface.coverage.hash, descriptor.files.sparse.sha256);
+      const pagedPrefix = `${prefix}/paged-v1`;
+      dependencies.push({ key: `${pagedPrefix}/root.json`, sha256: sha256(paged.rootBytes), contentType: 'application/json' });
+      for (const [index, page] of paged.pages.entries()) dependencies.push({ key: `${pagedPrefix}/p${index}.bin`, sha256: sha256(page), contentType: 'application/octet-stream' });
     }
     dependencies.push(...await terrainDependencies(outputRoot, surface));
   }

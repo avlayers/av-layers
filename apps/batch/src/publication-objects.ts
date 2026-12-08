@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { type ManifestV5, type parseProvenance } from '@av/contracts';
 import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT } from '@av/contracts/wind-data';
-import { parseWindRoot, windFrameObjects } from './wind-data.js';
+import { parseWindRoot, windFrameObjects, windLayoutObjects } from './wind-data.js';
 import { readLocalFile, sha256 } from './local-file.js';
 import type { ObjectStorage } from './storage.js';
 
@@ -40,7 +40,12 @@ async function windObjects(root: string, manifest: ManifestV5, remote?: { store:
   const prefix = `builds/${manifest.model}/${manifest.buildId}`, rootKey = `${prefix}/map-data.json`;
   const rootBytes = await readDescriptorBytes(root, rootKey, WIND_ROOT_LIMIT, manifest.mapData.bytes, remote);
   if (rootBytes.byteLength !== manifest.mapData.bytes || sha256(rootBytes) !== manifest.mapData.sha256) throw new Error('Wind root digest mismatch');
-  const { frames, grids } = parseWindRoot(rootBytes, manifest), objects: ForecastObject[] = [];
+  const { frames, layout, grids } = parseWindRoot(rootBytes, manifest), objects: ForecastObject[] = [];
+  if (layout && layout !== 'heterogeneous') {
+    objects.push(...windLayoutObjects(prefix, layout, await readDescriptorBytes(root, `${prefix}/map-data/layout.json`, WIND_FRAME_LIMIT, layout.bytes, remote)));
+  } else if (layout === 'heterogeneous') {
+    objects.push(...windLayoutObjects(prefix, layout));
+  }
   for (const frame of frames) {
     remote?.signal?.throwIfAborted();
     objects.push(...windFrameObjects(prefix, frame, await readDescriptorBytes(root, `${prefix}/map-data/${frame.id}.json`, WIND_FRAME_LIMIT, frame.bytes, remote), grids));

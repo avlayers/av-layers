@@ -43,7 +43,8 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly,
         windVisible: cur.windVisible,
-        windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units, site: live.point?.site() ?? state.pendingSite,
+        // A search pick stays off this entry until the card opens, so Back closes the launch.
+        windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units, site: live.point?.site() ?? (state.arriving ? null : state.pendingSite),
         route: live.route?.encoded() ?? null
       }, mode, true);
       ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);

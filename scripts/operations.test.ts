@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MODEL, MODEL_IDS } from '@av/contracts/models';
-import { workflowAuthority } from '../apps/batch/src/authority.js';
+import { seriesWorkflowAuthority, workflowAuthority } from '../apps/batch/src/authority.js';
 import { MAX_FORECAST_SHARDS } from '@av/contracts';
 import { readBuildPlan } from '../apps/batch/src/parallel.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
@@ -94,6 +94,9 @@ it('treats an empty input as absent and admits only true or false for flags', ()
   for (const value of ['', undefined, 'true', 'false']) expect(() => validateOperationInputs('forecast-plan', { ...inputs, CYCLE: '', ALLOW_SAME_CYCLE: value, AV_NUMERIC_WIND: value })).not.toThrow();
   for (const value of ['1', 'TRUE', 'yes']) expect(() => validateOperationInputs('forecast-plan', { ...inputs, AV_NUMERIC_WIND: value })).toThrow('AV_NUMERIC_WIND');
   expect(() => validateOperationInputs('maintenance', { ...inputs, BUILD_ID: '' })).not.toThrow();
+  expect(() => validateOperationInputs('forecast-series', { ...inputs, SERIES_BUILD_ID: '' })).not.toThrow();
+  expect(() => validateOperationInputs('forecast-series', { ...inputs, SERIES_BUILD_ID: '20261030T000000Z-00000000-0000-4000-8000-000000000000' })).not.toThrow();
+  expect(() => validateOperationInputs('forecast-series', { ...inputs, SERIES_BUILD_ID: '../other' })).toThrow('SERIES_BUILD_ID');
 });
 
 it('reports every invalid variable at once, one line each', () => {
@@ -113,6 +116,13 @@ it.each(['forecast', 'deploy', 'maintenance'])(
     } finally { vi.unstubAllEnvs(); vi.mocked(assertCurrentMain).mockReset(); }
   }
 );
+
+it('admits the series workflow and keeps the forecast publisher gate on forecast and maintenance', () => {
+  const series = { ...workflow, MODEL: 'gfs', TARGET_ENV: 'staging', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast-series.yml@refs/heads/main' };
+  expect(() => seriesWorkflowAuthority(series)).not.toThrow();
+  expect(() => workflowAuthority(series)).toThrow('serialized');
+  expect(() => seriesWorkflowAuthority(workflow)).toThrow('forecast-series');
+});
 
 it.each(['forecast-terrain', 'forecast-plan', 'forecast-shard', 'forecast', 'forecast-series'])('requires workflow authority, not current main, before new %s work', async command => {
   stubEnv({ ...inputs, ...workflow, RESUME_RUN_ID: undefined, GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/deploy.yml@refs/heads/main' });

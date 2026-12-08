@@ -5614,6 +5614,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "enum": [
+                "frame",
+                "plane"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5626,7 +5638,7 @@
                 }
               }
             },
-            "description": "The named chunk runs (`kind:window:first-last`, comma separated), each chunk as its bytes for every frame of its window in order, verified and joined as asked"
+            "description": "The named chunk runs (`kind:window:first-last`, comma separated), each chunk as its bytes for every frame of its window, verified and joined as asked. `order=plane` returns each planar chunk with one plane across the window"
           },
           "304": {
             "description": "Not modified"

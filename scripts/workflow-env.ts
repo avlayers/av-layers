@@ -5,6 +5,7 @@ import { MAX_FORECAST_SHARDS } from '@av/contracts/format';
 import { environmentSchema, getProduct } from '@av/contracts/models';
 
 const absent = (value: unknown) => value === '' ? undefined : value;
+export const BUILD_ID_PATTERN = /^\d{8}T\d{6}Z-[a-f0-9-]{36}$/;
 const required = z.preprocess(absent, z.string());
 const optional = (schema: z.ZodString) => z.preprocess(absent, schema.optional());
 const flag = z.preprocess(absent, z.enum(['true', 'false']).optional()).transform(value => value === 'true');
@@ -29,7 +30,8 @@ const fields = {
   AV_NUMERIC_WIND: flag,
   TERRAIN_CATALOG_REF: required,
   ACTION: z.enum(['rollback', 'cleanup']),
-  BUILD_ID: optional(z.string().regex(/^\d{8}T\d{6}Z-[a-f0-9-]{36}$/, 'Invalid rollback build ID')),
+  BUILD_ID: optional(z.string().regex(BUILD_ID_PATTERN, 'Invalid rollback build ID')),
+  SERIES_BUILD_ID: optional(z.string().regex(BUILD_ID_PATTERN, 'Invalid series build ID')),
   GITHUB_SHA: z.string().regex(/^[a-f0-9]{40}$/, 'Must be a commit SHA'),
   GITHUB_RUN_ID: runNumber,
   GITHUB_RUN_ATTEMPT: runNumber
@@ -46,7 +48,7 @@ export const OPERATION_ENV = {
   'forecast-plan': [...publisher, 'TERRAIN_CATALOG_REF', 'CLOUDFLARE_API_TOKEN', 'API_BASE_URL', 'FORECAST_SHARD_CREDENTIAL_KEY', 'CYCLE', 'ALLOW_SAME_CYCLE', 'AV_NUMERIC_WIND'],
   'forecast-shard': ['TARGET_ENV', 'MODEL', 'CLOUDFLARE_ACCOUNT_ID', 'FORECAST_SHARD_CREDENTIAL_KEY', 'SHARD_ID', 'RETAIN_FULL_ARTIFACTS'],
   forecast: [...publisher, 'API_BASE_URL', 'RESUME_RUN_ID', 'ALLOW_SAME_CYCLE', ...run],
-  'forecast-series': [...publisher],
+  'forecast-series': [...publisher, 'SERIES_BUILD_ID'],
   maintenance: [...publisher, 'ACTION', 'BUILD_ID']
 } as const satisfies Record<string, readonly WorkflowVariable[]>;
 export type Operation = keyof typeof OPERATION_ENV;

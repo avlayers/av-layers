@@ -54,8 +54,10 @@ describe('offline fixture and local seeding', () => {
     const { manifest, native, fine, root } = local;
     const index = parseProvenance(JSON.parse(await readFile(join(root, manifest.source.provenanceKey), 'utf8')), manifest);
     if (index.version !== 2) throw new Error('Fixture did not write indexed provenance');
+    const paged = await Promise.all([native, fine].map(async surface => (await readdir(join(root, 'coverage', surface.coverage.hash, 'paged-v1'))).map(name => `coverage/${surface.coverage.hash}/paged-v1/${name}`)));
     const dependencies = [
       ...[native, fine].flatMap(surface => ['manifest.json', 'sparse.bin', 'tiles.bin'].map(name => `coverage/${surface.coverage.hash}/${name}`)),
+      ...paged.flat(),
       ...['manifest.json', 'elevation-0.f32', 'valid-0.u8'].map(name => `${dirname(fine.terrain!.key)}/${name}`),
       manifest.source.provenanceKey, ...index.frames.map(frame => frame.key),
       ...manifest.artifacts.map(artifact => artifact.tilesKey),

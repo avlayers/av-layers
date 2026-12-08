@@ -1,6 +1,6 @@
 import { MAX_SAMPLE_RANGE_BYTES, MAX_SAMPLE_POINTS, sampleStatusName, sha256Hex, STATUS_OUTSIDE, STATUS_UNAVAILABLE, surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ManifestV5 } from '@av/contracts';
 import { packedChannelCellsFromRange, planShardedPackedSample, planSample, publishedReduction, sampleCells, samplingCovered, type Cell, type PackedSamplePlan, type Sample } from '@av/forecast';
-import { resolveSparseCoverage } from './coverage';
+import { openPointCoverage } from './coverage';
 import { MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, waitFor, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
 import { servedSource } from './publication';
 import { cached, canonicalRequest, json, response } from './http';
@@ -146,7 +146,7 @@ export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: 
       }
       if (!available.length) continue;
       pending.push((async () => {
-        const lease = await resolveSparseCoverage(bucket, surface, ctx, m.descriptors.bounds, request.signal);
+        const lease = await openPointCoverage(bucket, surface, points, ctx, m.descriptors.bounds, request.signal);
         releases.push(lease.release);
         return { surface, selected, available, coverage: lease.coverage };
       })());

@@ -120,9 +120,9 @@ function swBudget(limit: number): Plugin {
 export default defineConfig(({ mode }) => ({
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // First-forecast budget includes MapLibre GL plus the pinned @deck.gl/* and @luma.gl/* wind renderer. The MapLibre
-  // worker, prefetched beside it, measured 146,670 B gzip (6.16.0); the first forecast 747,531 B, CSS 14,349 B; the lazy
-  // chunks 166,190 B, CSS 12,724 B. Entry is 83,323 B, CSS 11,586 B.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 83_450, firstForecast: 747_700, lazy: 166_350, worker: { file: MAPLIBRE_WORKER, limit: 147_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 12_500, firstForecast: 15_300, lazy: 13_600 } }), {
+  // worker, prefetched beside it, measured 146,670 B gzip (6.16.0). Series warming is its own lazy chunk: entry
+  // 83,452 B, CSS 11,586 B, first forecast 748,220 B, CSS 14,349 B, lazy chunks 168,354 B, CSS 12,724 B.
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 83_540, firstForecast: 748_400, lazy: 168_500, worker: { file: MAPLIBRE_WORKER, limit: 147_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 12_500, firstForecast: 15_300, lazy: 13_600 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

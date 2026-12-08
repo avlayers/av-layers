@@ -1,7 +1,7 @@
 import { sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES } from '@av/contracts/wind-data';
-import { SERIES_INDEX_LIMIT, seriesPrefix, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
+import { SERIES_INDEX_LIMIT, seriesPlaneBytes, seriesPrefix, transposeSeriesWindow, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
 import { ensureLive } from './http';
 import { fail, Problem } from './problem';
 import { binaryRead, ByteCache, countCacheHit, getR2Object, mapBounded, parseBoundedJson, perBucket, readObjectBytes, readVerifiedRange, type WaitContext } from './resources';
@@ -54,10 +54,10 @@ export async function seriesIndex(bucket: R2Bucket, m: ManifestV5, entry: Entry,
 /**
  * Runs of chunks, each of a kind and one of its windows, each chunk as its bytes for every frame of that window, joined
  * in the order asked. A run inside one part object is one R2 range read. Every chunk is checked against the copy's
- * digest of it. 404 when the build has no copy, the copy lacks a chunk, or the copy has been removed: the caller reads
- * frame by frame.
+ * digest of it. `order` `plane` then lays each planar chunk as `[plane][frame][cells]`; `frame` is the stored order.
+ * 404 when the build has no copy, the copy lacks a chunk, or the copy has been removed: the caller reads frame by frame.
  */
-export async function seriesChunks(bucket: R2Bucket, m: ManifestV5, entry: Entry, runs: ReadonlyArray<{ kind: string; window: number; start: number; count: number }>, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+export async function seriesChunks(bucket: R2Bucket, m: ManifestV5, entry: Entry, runs: ReadonlyArray<{ kind: string; window: number; start: number; count: number }>, ctx: WaitContext, signal: AbortSignal, order: 'frame' | 'plane' = 'frame'): Promise<Uint8Array<ArrayBuffer>> {
   const { index, kinds } = await seriesIndex(bucket, m, entry, ctx, signal), root = seriesPrefix(m.model, m.buildId);
   // Each run in pieces that lie inside one part object, with where its bytes go.
   const pieces: Array<{ layout: WindSeries['kinds'][number]; window: number; cellBytes: number; page: number; part: number; from: number; count: number; at: number }> = [];
@@ -93,6 +93,17 @@ export async function seriesChunks(bucket: R2Bucket, m: ManifestV5, entry: Entry
       return read;
     }, ctx, reads), at);
   });
+  if (order === 'plane') for (const piece of pieces) {
+    const planes = seriesPlaneBytes(piece.layout.kind), frames = piece.cellBytes / piece.layout.chunkBytes;
+    if (planes <= 0 || frames < 2) continue;
+    for (let i = 0; i < piece.count; i++) {
+      const start = piece.at + i * piece.cellBytes;
+      let transposed: Uint8Array;
+      try { transposed = transposeSeriesWindow(body.subarray(start, start + piece.cellBytes), frames, planes); }
+      catch { return fail(503, 'publication-invalid', 'Series chunk is not planar'); }
+      body.set(transposed, start);
+    }
+  }
   ensureLive(entry.expiresAt);
   signal.throwIfAborted();
   return body;

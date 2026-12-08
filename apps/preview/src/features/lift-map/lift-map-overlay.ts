@@ -1,4 +1,4 @@
-import { ForecastCapacityError, seamInsertBefore, type MosaicBox, type PinnedBuild, type PreparationBudget } from '@av/client';
+import { ForecastCapacityError, seamInsertBefore, type MosaicBox, type PinnedBuild, type PreparationBudget, type SeriesWarmTarget } from '@av/client';
 import { WindCapacityError, isTransientNumericError } from '@av/client/wind';
 import { prepareGridGeometry, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_UNAVAILABLE, type LayerId } from '@av/contracts/layers';
@@ -233,6 +233,9 @@ export class LiftMapOverlay implements LiftSurface {
   private prepareLoad: AbortController | null = null;
   /** Coarse loads in flight, by frame. */
   private readonly previewLoads = new globalThis.Map<string, AbortController>();
+  /** The coarse series fill for the current view, shared by every preview batch. */
+  private previewSeries: Promise<void> | null = null;
+  private previewSeriesAbort: AbortController | null = null;
   private readonly offSettle: () => void;
   private replacementFailed = false;
   /** The selected load, or the horizon walk, ran out of preparation memory. */
@@ -792,21 +795,66 @@ export class LiftMapOverlay implements LiftSurface {
         } finally { running--; }
       }
     };
+    const launch = () => {
+      if (this.horizonLoad !== controller) return;
+      void Promise.allSettled(Array.from({ length: WARM_CONCURRENCY }, walk)).then(() => {
+        if (this.horizonLoad === controller) this.horizonLoad = null;
+        // A near frame that failed at full detail still gets its coarse picture.
+        if (live() && this.chaining) this.loadPreviews();
+      });
+    };
     // Every other frame gets the coarse level beside the walk, so each hour has a picture early; not on a constrained network.
     if (this.intent.length && !constrainedNetwork()) { this.chaining = true; this.loadPreviews(); }
-    void Promise.allSettled(Array.from({ length: WARM_CONCURRENCY }, walk)).then(() => {
-      if (this.horizonLoad === controller) this.horizonLoad = null;
-      // A near frame that failed at full detail still gets its coarse picture.
-      if (live() && this.chaining) this.loadPreviews();
-    });
+    if (!this.seriesSource()) { launch(); return; }
+    void this.fillSeries(frames, 1, signal).then(launch);
+  }
+
+  /** The mosaic source when it can take a series fill. The selected hour never calls this. */
+  private seriesSource(): SeriesWarmTarget | null {
+    const source = this.family?.kind.source;
+    // The kind type names load and warm. The series methods are on the same mosaic object.
+    return source && 'seriesTasks' in source ? source as unknown as SeriesWarmTarget : null;
+  }
+
+  /** Loads the series warmer on its own and fills chunk cache for `frames`. Failures leave the frame path. */
+  private fillSeries(frames: readonly string[], coarsen: number, signal: AbortSignal): Promise<void> {
+    const build = this.build, view = this.view, source = this.seriesSource();
+    if (!build || !view || !source || frames.length === 0 || constrainedNetwork()) return Promise.resolve();
+    return import('@av/client/series').then(({ warmSeriesWindow }) => warmSeriesWindow({
+      source, build, frames, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen, signal, layer: this.family?.layer
+    })).catch(() => undefined);
   }
 
   /** Loads coarse mosaics of the current view, first in intent order, up to `WARM_CONCURRENCY` at a time. */
   private loadPreviews(): void {
     const build = this.build, view = this.view, family = this.family;
     if (this.disposed || this.held || !this.visible || !build || !view || !family) return;
-    // Near frames load at full detail (`warmHorizon`), so the fill starts past them.
-    const frames = [...this.intent.slice(this.near), ...this.intent.slice(0, this.near), ...mapFrames(build)].filter((frame, index, all) => all.indexOf(frame) === index && !this.mosaicFor(frame) && !this.previews.has(frame) && !this.failed.has(frame) && !this.previewLoads.has(frame));
+    if (this.seriesSource()) {
+      if (!this.previewSeries) {
+        const abort = this.previewSeriesAbort = new AbortController();
+        const pending = this.previewSeries = this.fillSeries(this.previewFrames(), PREVIEW_COARSENING, abort.signal).then(() => {
+          if (!abort.signal.aborted && this.previewSeries === pending) this.enqueuePreviews();
+        });
+        return;
+      }
+      const pending = this.previewSeries;
+      void pending.then(() => { if (this.previewSeries === pending && !this.previewSeriesAbort?.signal.aborted) this.enqueuePreviews(); });
+      return;
+    }
+    this.enqueuePreviews();
+  }
+
+  /** Frames the coarse fill still has to draw, in intent order and then the rest of the build. */
+  private previewFrames(): string[] {
+    const build = this.build;
+    if (!build) return [];
+    return [...this.intent.slice(this.near), ...this.intent.slice(0, this.near), ...mapFrames(build)].filter((frame, index, all) => all.indexOf(frame) === index && !this.mosaicFor(frame) && !this.previews.has(frame) && !this.failed.has(frame) && !this.previewLoads.has(frame));
+  }
+
+  private enqueuePreviews(): void {
+    const build = this.build, view = this.view, family = this.family;
+    if (this.disposed || this.held || !this.visible || !build || !view || !family) return;
+    const frames = this.previewFrames();
     // A loaded preview of this view is the best size estimate; else a preview level holds about a sixteenth of the detail cells.
     const sample = this.previews.values().next().value ?? (this.drawn?.coarse ? this.drawn.mosaic : undefined);
     const estimate = Math.max(1, Math.ceil(sample ? sample.bytes : (this.drawn?.mosaic.bytes ?? 0) / PREVIEW_COARSENING ** 2));
@@ -846,6 +894,9 @@ export class LiftMapOverlay implements LiftSurface {
     if (kind === 'preview') {
       const loads = [...this.previewLoads.values()];
       this.previewLoads.clear();
+      this.previewSeriesAbort?.abort();
+      this.previewSeriesAbort = null;
+      this.previewSeries = null;
       for (const load of loads) load.abort();
       return;
     }

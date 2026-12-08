@@ -12,7 +12,7 @@ import {
   deriveSoaringViews, nativeColumnCloudDiagnostics,
   nativeColumnHumidityAtHeight, nativeColumnWindAtHeight
 } from '@av/soaring';
-import { resolveSparseCoverage } from './coverage';
+import { openPointCoverage } from './coverage';
 import { reserveAllocation, waitFor, type WaitContext } from './resources';
 import { cached, canonicalRequest, response } from './http';
 import { fail } from './problem';
@@ -37,7 +37,7 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
   return cached(canonicalRequest(request, url, { lat: String(lat), lon: String(lon), frame: frames.map(frame => frame.id).join(','), layers: layers.join(',') }), m.expiresAt, ctx, async () => {
     const releases: (() => void)[] = [reserveAllocation(estimated)];
     try {
-      const lease = await resolveSparseCoverage(bucket, surface, ctx, m.descriptors.bounds, request.signal, 'profile');
+      const lease = await openPointCoverage(bucket, surface, [{ lat, lon }], ctx, m.descriptors.bounds, request.signal, 'profile');
       releases.push(lease.release);
       const { coverage } = lease;
       const geometry = prepareGridGeometry(surface.grid);

@@ -191,7 +191,9 @@ const tileMaskString = z.string().min(4).max(8192);
 const reference = z.strictObject({ sha256: digest, bytes: z.number().int().positive().max(WIND_FRAME_LIMIT) });
 const shard = z.strictObject({ sha256: digest, bytes: z.number().int().positive().max(256 * 1024 * 1024), indexSha256: digest, count: z.number().int().positive().max(WIND_INDEX_ENTRIES) });
 export const windDataSchema = z.strictObject({ version: z.literal(1), model: z.string(), buildId: z.string(),
-  frames: z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), ...reference.shape })).min(1).max(256)
+  frames: z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), ...reference.shape })).min(1).max(256),
+  /** Shared frame layout object, or `heterogeneous` when frames differ. Absent on builds written before layout objects. */
+  layout: z.union([reference, z.literal('heterogeneous')]).optional()
 });
 /** Descriptor fields shared by every frame of a build, with shards described by `shardSchema`. */
 const frameShape = <S extends z.ZodType>(shardSchema: S) => ({ version: z.union(WIND_FRAME_VERSIONS.map(version => z.literal(version))), levels: z.number().int().min(1).max(256),

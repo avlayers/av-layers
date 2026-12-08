@@ -317,6 +317,23 @@ it('caps staging at four lanes when a group has more source shards', async () =>
   for (const part of input.parts) for (const shard of part.shards) expect(input.store.gets.filter(key => key === shard.key)).toHaveLength(1);
   for (const shard of result.shards) expect(stored(input, shard.key)).toBe(expected(shard));
 });
+it('merges the next group while the previous group is still uploading', async () => {
+  const input = await fixture(), put = input.store.put.bind(input.store);
+  let release!: () => void, uploading = 0;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.spyOn(input.store, 'put').mockImplementation(async (...args: Parameters<typeof put>) => {
+    uploading++;
+    try { await held; return await put(...args); } finally { uploading--; }
+  });
+  const work = writeServingGroups(input);
+  const next = join(input.root, sampleShardKey('gfs', 'build', 'fine', 0, 1));
+  await vi.waitFor(async () => { expect(uploading).toBeGreaterThan(0); await readFile(next); });
+  release();
+  const result = await work;
+  expect(result.shards.map(shard => [shard.firstFrame, shard.frameCount])).toEqual([[0, 24], [24, 16]]);
+  for (const shard of result.shards) expect(stored(input, shard.key)).toBe(expected(shard));
+});
+
 it('reserves no download lane when every input is local', async () => {
   const input = await fixture(), keys = await localInputs(input), resources = servingGroupResources(input, keys);
   expect([resources.stageLanes, resources.uploadLanes]).toEqual([1, 1]);

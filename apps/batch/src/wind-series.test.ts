@@ -128,3 +128,20 @@ it('writes no copy of a build without map data or whose frames differ in layout'
   expect([...none.objects.keys(), ...differing.objects.keys()].some(key => key.startsWith('series/'))).toBe(false);
   expect(await writeWindSeries(new Store(), 'gfs')).toMatchObject({ status: 'unavailable', reason: 'no published build' });
 });
+
+it('copies a named retained build, keeps the latest other retained id, and deletes nothing for an unknown id', async () => {
+  const store = new Store();
+  publish(store, A);
+  publish(store, C, [B, A]);
+  const root = store.objects.get(`builds/gfs/${A}/map-data.json`)!;
+  const pointer = JSON.parse(new TextDecoder().decode(store.objects.get('catalog/gfs/latest.json')!)) as { retained: { buildId: string; mapData?: { sha256: string; bytes: number } }[] };
+  pointer.retained.find(item => item.buildId === A)!.mapData = { sha256: sha(root), bytes: root.length };
+  store.objects.set('catalog/gfs/latest.json', json(pointer));
+  store.objects.set(`${seriesPrefix('gfs', B)}/index.json`, Uint8Array.of(1));
+  const held = (id: string) => [...store.objects.keys()].filter(key => key.startsWith(`${seriesPrefix('gfs', id)}/`)).length;
+  expect(await writeWindSeries(store, 'gfs', { buildId: A })).toMatchObject({ status: 'written', buildId: A, deleted: 1 });
+  expect([held(A), held(B), held(C)]).toEqual([17, 0, 0]);
+  const keys = [...store.objects.keys()];
+  await expect(writeWindSeries(store, 'gfs', { buildId: '20261201T180000Z-d' })).rejects.toThrow('Series build is not retained');
+  expect([...store.objects.keys()]).toEqual(keys);
+});

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { encodeJson, r2Object, requestMetrics, sha256Hex } from './api-env';
 import * as contracts from '@av/contracts';
 import { canonicalGridJson, gridSchema, sparseCoverageFromDense, type ForecastSurfaceV5, type Grid } from '@av/contracts';
-import { resolveSparseCoverage } from '../src/coverage';
+import { openPointCoverage, resolveSparseCoverage } from '../src/coverage';
 import { describeSparseCoverage } from '../../batch/src/coverage';
 import { inFlightAllocationBytes, reserveAllocation } from '../src/resources';
 
@@ -25,6 +25,21 @@ function sparseBlobFixture() {
   const get = vi.fn(async (key: string) => r2Object(objects.get(key)));
   return { coverage, mask, description, prefix, objects, surface, get, bucket: { get } as unknown as R2Bucket };
 }
+
+it('cancels an unread paged root when the descriptor read fails', async () => {
+  const { prefix, surface, objects } = sparseBlobFixture();
+  const root = new TextEncoder().encode('{"version":1}');
+  let cancelled = false;
+  const bucket = {
+    get: async (key: string) => {
+      if (key === `${prefix}/paged-v1/root.json`) return { size: root.length, body: { cancel: async () => { cancelled = true; } } };
+      if (key.endsWith('/manifest.json')) throw new Error('descriptor down');
+      return r2Object(objects.get(key));
+    }
+  };
+  await expect(openPointCoverage(bucket as unknown as R2Bucket, surface, [{ lat: 0, lon: 0 }], undefined, undefined, undefined)).rejects.toThrow('Storage read failed');
+  expect(cancelled).toBe(true);
+});
 
 it('lazily verifies sparse coverage and binds its canonical sample layout', async () => {
   const { coverage, mask, description, prefix, objects, surface, get, bucket } = sparseBlobFixture();

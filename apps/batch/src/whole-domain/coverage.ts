@@ -8,7 +8,7 @@ import {
   sameGrid, sparseCoverageDescriptorSchema, sparseCoverageFromDense, wholeDomainDonorSupport, type CoverageMask,
   type ProductDefinition, type SparseCoverage, type SparseCoverageDescriptor, type SparseCoverageMask, type WholeDomainGrid
 } from '@av/contracts';
-import { describeSparseCoverage, writeSparseCoverage } from '../coverage.js';
+import { describeSparseCoverage, writePagedSparseCoverage, writeSparseCoverage } from '../coverage.js';
 import { readLocalFile, sha256 } from '../local-file.js';
 
 const packageRoot = fileURLToPath(new URL('../../../../packages/contracts/', import.meta.url));
@@ -23,11 +23,13 @@ export function wholeDomainPlan(product: ProductDefinition): WholeDomainGrid | u
 export async function stageFineCoverage(root: string, fine: { hash: string; bytes: Uint8Array; mask: SparseCoverageMask }): Promise<void> {
   const directory = join(root, 'coverage', fine.hash);
   await mkdir(directory, { recursive: true });
-  for (const [name, bytes] of [['manifest.json', fine.bytes], ['sparse.bin', encodeSparseCoverage(fine.mask.coverage)], ['tiles.bin', fine.mask.tiles]] as const) {
+  const sparse = encodeSparseCoverage(fine.mask.coverage);
+  for (const [name, bytes] of [['manifest.json', fine.bytes], ['sparse.bin', sparse], ['tiles.bin', fine.mask.tiles]] as const) {
     const path = join(directory, name);
     try { await writeFile(path, bytes, { flag: 'wx' }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !(await readLocalFile(path, bytes.byteLength + 1, bytes.byteLength)).equals(Buffer.from(bytes))) throw error; }
   }
+  await writePagedSparseCoverage(directory, fine.mask.coverage, fine.hash, sha256(sparse));
 }
 
 function sparseCoverageFromMask(mask: CoverageMask): SparseCoverage {
