@@ -78,6 +78,11 @@ it('steps convergence through the swatch, scaled to the grid, with a veil and as
   const picture = fields.picture(climb([0.3], 'bl-convergence'), 'bl-convergence', lcc(3000), 'stone');
   expect(picture.zeroNoLift).toBe(true);
   expect(picture.noLift[3]).toBeGreaterThan(0);
+  // Native detail takes an unevaluated cell's status from the nearest cell, as the point API does; coarse levels blend.
+  expect(picture.nearestStatus).toBe(true);
+  expect(fields.picture(climb([0.3], 'bl-convergence', 2), 'bl-convergence', lcc(3000), 'stone').nearestStatus).toBe(false);
+  expect(fields.picture({ ...climb([0.3], 'bl-convergence'), layer: 'bl-w' } as FieldMosaic, 'bl-w', lcc(3000), 'stone').nearestStatus).toBe(true);
+  expect(fields.picture(climb([0.3]), 'thermal-velocity', lcc(3000), 'stone').nearestStatus).toBe(false);
 });
 
 it('draws stars stronger with each star in every theme, and the hazard veil hatched', () => {
@@ -102,8 +107,8 @@ it('draws stars stronger with each star in every theme, and the hazard veil hatc
       expect(Math.hypot(...bands[i]!.lab.map((v, k) => v - bands[i - 1]!.lab[k]!))).toBeGreaterThanOrEqual(15);
     }
     const picture = fields.picture(climb([3], 'star-rating'), 'star-rating', null, theme);
-    expect(picture).toMatchObject({ zeroNoLift: true, hazardShare: true, nearestHazard: true });
+    expect(picture).toMatchObject({ zeroNoLift: true, hazardShare: true, nearestStatus: true });
     // Coarse levels keep the weighted hazard rule.
-    expect(fields.picture(climb([3], 'star-rating', 2), 'star-rating', null, theme).nearestHazard).toBe(false);
+    expect(fields.picture(climb([3], 'star-rating', 2), 'star-rating', null, theme).nearestStatus).toBe(false);
   }
 });
