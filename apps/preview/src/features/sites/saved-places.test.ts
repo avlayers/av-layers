@@ -108,6 +108,14 @@ describe('saved-places', () => {
     expect(shown.at({ lat: 45, lon: 6 })?.wind).toBe(42);
   });
 
+  it('names a rounded point from the coordinates it stores', () => {
+    const saved = createSavedPlaces(memoryStorage());
+    const raw = { lat: 45.812495, lon: 6.25123 };
+    saved.toggle({ name: defaultName(raw), ...raw, own: true });
+    const place = saved.at(raw);
+    expect(place).toMatchObject({ lat: 45.8125, lon: 6.25123, name: defaultName({ lat: 45.8125, lon: 6.25123 }) });
+  });
+
   it('replaces an own placeholder with the catalog launch', () => {
     const saved = createSavedPlaces(memoryStorage());
     saved.toggle({ name: defaultName({ lat: 45, lon: 6 }), lat: 45, lon: 6, own: true, wind: 9 });

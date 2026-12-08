@@ -57,12 +57,16 @@ export function defaultName(point: GeoPoint): string {
 function normalizePlace(raw: unknown): SavedPlace | null {
   if (!raw || typeof raw !== 'object') return null;
   const item = raw as Record<string, unknown>;
-  const name = typeof item.name === 'string' ? item.name.trim().slice(0, MAX_NAME) : '';
   const lat = item.lat, lon = item.lon;
-  if (!name || typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85) return null;
+  if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85) return null;
+  const rounded = { lat: round5(lat), lon: round5(lonNear(lon, 0)) };
+  const given = typeof item.name === 'string' ? item.name.trim().slice(0, MAX_NAME) : '';
+  if (!given) return null;
+  // A coordinate title follows the rounded point, so a click on a rounding boundary does not keep the unrounded thousandth.
+  const name = given === defaultName({ lat, lon }) ? defaultName(rounded) : given;
   const wind = typeof item.wind === 'number' && Number.isInteger(item.wind) && item.wind >= 0 && item.wind <= 0xffff ? item.wind : undefined;
   return {
-    name, lat: round5(lat), lon: round5(lonNear(lon, 0)),
+    name, lat: rounded.lat, lon: rounded.lon,
     ...(item.own === true ? { own: true as const } : {}),
     ...(wind !== undefined ? { wind } : {})
   };

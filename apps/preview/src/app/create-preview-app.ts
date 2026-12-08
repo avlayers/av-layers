@@ -276,23 +276,31 @@ export function createPreviewApp(options: {
       if (cancelled?.changed) ops.writeUrl(cancelled.delivered ? 'push' : 'replace');
       if (cancelled?.changed && ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
     };
-    const triedFacing = new Set<string>();
+    const triedFacing = new Set<string>(), facingAgain = new Set<string>();
     const ensureFacing = (place: SavedPlace, session: number): void => {
       if (offlineFixture || !place.own || place.wind !== undefined) return;
       const attempt = `${session}:${spotKey(place)}`;
-      if (triedFacing.has(attempt)) return;
+      // A label while the tiles are in flight asks for one more try if that try comes back empty.
+      if (triedFacing.has(attempt)) { facingAgain.add(attempt); return; }
       triedFacing.add(attempt);
       void import('../features/sites/site-facing')
         .then(({ estimateFacing }) => estimateFacing(place, ctx.lifecycle.signal))
         .then(wind => {
           if (ctx.aborted()) return;
-          // A missing sample is a tile that was not there. The next label tries again.
-          if (wind === null) { triedFacing.delete(attempt); return; }
+          if (wind === null) {
+            triedFacing.delete(attempt);
+            if (facingAgain.delete(attempt)) ensureFacing(place, session);
+            return;
+          }
+          facingAgain.delete(attempt);
           // Unstarred while the tiles were loading: the next save of this spot takes the sectors.
           if (ctx.savedPlaces.at(place)) ctx.savedPlaces.setWind(place, wind);
           else ctx.savedPlaces.holdWind(place, wind);
         })
-        .catch(() => { triedFacing.delete(attempt); });
+        .catch(() => {
+          triedFacing.delete(attempt);
+          if (!ctx.aborted() && facingAgain.delete(attempt)) ensureFacing(place, session);
+        });
     };
     const point = live.point = createPointWiring({
       root, map, store, series: services.pointSeries, build: ctx.build, selectedFrame: ctx.selectedFrame,
@@ -317,7 +325,8 @@ export function createPreviewApp(options: {
         if (launch?.name) return { site: launch, saved: saved !== null };
         if (saved) {
           ensureFacing(saved, session);
-          const site: Site = catalog?.at(at) ?? {
+          // A catalog row with an empty name must not replace the saved title.
+          const site: Site = {
             name: saved.name, lat: saved.lat, lon: saved.lon,
             ...(saved.wind ? { wind: saved.wind, windEstimated: true as const } : {}),
             ...(saved.own ? { own: true as const } : {})

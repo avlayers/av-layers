@@ -8,7 +8,7 @@ import type { OverlayState, RasterOverlayOptions } from '../features/raster/rast
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, worldLoads: 0, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, worldLoads: 0, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -67,7 +67,11 @@ vi.mock('../features/sites/site-catalog', async original => ({ ...await original
   private saved: Array<{ name: string; lat: number; lon: number; own?: true; wind?: number }> = [];
   setSaved(places: Array<{ name: string; lat: number; lon: number; own?: true; wind?: number }>) { this.saved = places; }
   // The search index adds the launch's elevation, as the real index does.
-  launchAt(at: { lat: number; lon: number }) { return !mocks.launchHidden && Math.abs(at.lat - 42.5001) < 1e-5 ? { name: 'Test launch', lat: 42.5001, lon: -98.2502, wind: 6, ref: 77, ...this.worldLoaded ? { altitude: 1950 } : {} } : null; }
+  launchAt(at: { lat: number; lon: number }) {
+    if (Math.abs(at.lat - 42.5001) >= 1e-5) return null;
+    if (mocks.unnamedLaunch) return { name: '', lat: 42.5001, lon: -98.2502, wind: 6 };
+    return mocks.launchHidden ? null : { name: 'Test launch', lat: 42.5001, lon: -98.2502, wind: 6, ref: 77, ...this.worldLoaded ? { altitude: 1950 } : {} };
+  }
   at(at: { lat: number; lon: number }) {
     const launch = this.launchAt(at);
     if (launch) return launch;
@@ -148,6 +152,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
   mocks.estimateFacing = () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10);
   mocks.launchHidden = false;
+  mocks.unnamedLaunch = false;
   const app = createPreviewApp();
   started = app;
   app.start(root);
@@ -549,6 +554,32 @@ it('replaces a starred placeholder with the launch once the catalog knows it', a
   mocks.launchHidden = false;
   await until(() => expect(test.app.store.view.point.value).toMatchObject({ location: 'Test launch', saved: true, site: { wind: 6, ref: 77 } }));
   expect(test.app.store.view.point.value.site).not.toHaveProperty('own');
+});
+
+it('keeps a coordinate title when the catalog launch has no name', async () => {
+  const test = await harness();
+  mocks.unnamedLaunch = true;
+  mocks.estimateFacing = () => new Promise(() => {});
+  mocks.pointOptions!.publish.open({ lat: 42.5001, lon: -98.2502 });
+  test.app.commands.toggleSaved();
+  expect(test.app.store.view.point.value).toMatchObject({ location: '42.500°, -98.250°', saved: true, site: { own: true } });
+});
+
+it('retries terrain facing when a label arrives while the empty sample is in flight', async () => {
+  let calls = 0;
+  let finish: (wind: number | null) => void = () => {};
+  const test = await harness();
+  mocks.estimateFacing = () => {
+    calls += 1;
+    return calls === 1 ? new Promise(resolve => { finish = resolve; }) : Promise.resolve(42);
+  };
+  mocks.pointOptions!.publish.open({ lat: 45.81234, lon: 6.25123 });
+  test.app.commands.toggleSaved();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  test.app.commands.renameSaved('Ridge');
+  finish(null);
+  await until(() => expect(test.app.store.view.point.value.site).toMatchObject({ wind: 42, windEstimated: true, own: true }));
+  expect(calls).toBe(2);
 });
 
 it('applies facing sectors that finish while the point is unstarred', async () => {

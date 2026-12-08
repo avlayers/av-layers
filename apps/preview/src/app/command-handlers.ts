@@ -298,10 +298,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         return;
       }
       const launch = live.sites?.launchAt(at);
-      const restored = !launch && unstashed?.session === session && sameSavedSpot(unstashed.place, at) ? unstashed.place : null;
+      // A catalog row with no name is a point the pilot can name. An empty string would blank the card.
+      const named = launch?.name ? launch : null;
+      const restored = !named && unstashed?.session === session && sameSavedSpot(unstashed.place, at) ? unstashed.place : null;
       unstashed = null;
-      ctx.savedPlaces.toggle(launch
-        ? { name: launch.name, lat: launch.lat, lon: launch.lon }
+      ctx.savedPlaces.toggle(named
+        ? { name: named.name, lat: named.lat, lon: named.lon }
         : restored ?? { name: defaultName(at), lat: at.lat, lon: at.lon, own: true });
     },
     renameSaved(name) {
