@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { beforeEach, expect, it, vi, type Mock } from 'vitest';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
-import { canonicalGridJson, createSparseCoverage, readerDigest, encodeSparseCoverage, MANIFEST_FORMAT_CAPABILITY, expectedTiles, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
+import { canonicalGridJson, createSparseCoverage, decodeSparseCoverage, encodePagedSparseCoverage, readerDigest, encodeSparseCoverage, MANIFEST_FORMAT_CAPABILITY, expectedTiles, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
 import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
 import { localPath } from '../apps/batch/src/local-file.js';
+import { verifyObjectReceipts } from '../apps/batch/src/immutable-upload.js';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from '../apps/batch/src/source.js';
 const fake = vi.hoisted(() => ({ discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), health: vi.fn() }));
 vi.mock('./forecast-control.js', async importOriginal => ({
@@ -605,6 +606,44 @@ it('rejects a stale artifact from a previous run attempt', async () => {
 });
 
 const shardStorage = () => ({ get: vi.fn(), head: vi.fn(), put: vi.fn(), list: vi.fn(), delete: vi.fn() });
+it('verifies HRDPS paged coverage receipts through shard storage and rejects unplanned reads', async () => {
+  const { plan, files, manifest: fixture } = v5ResumeFixture();
+  plan.model = 'hrdps';
+  plan.createdAt = new Date().toISOString();
+  plan.deadlineAt = new Date(Date.now() + BUILD_BUDGETS.elapsedMs).toISOString();
+  const prefix = `coverage/${plan.coverageHash}`;
+  const sparse = files.get(localPath('output', `${prefix}/sparse.bin`))!;
+  const paged = await encodePagedSparseCoverage(decodeSparseCoverage(sparse), fixture.surfaces[0]!.grid, plan.coverageHash, digest(sparse));
+  const objects = new Map([
+    ...['manifest.json', 'sparse.bin', 'tiles.bin'].map(name => [`${prefix}/${name}`, files.get(localPath('output', `${prefix}/${name}`))!] as const),
+    [`${prefix}/paged-v1/root.json`, Buffer.from(paged.rootBytes)],
+    ...paged.pages.map((bytes, index) => [`${prefix}/paged-v1/p${index}.bin`, Buffer.from(bytes)] as const),
+    [plan.wholeDomain.terrain.key, files.get(localPath('output', plan.wholeDomain.terrain.key))!]
+  ]);
+  plan.dependencies = [...objects].map(([key, bytes]) => ({ key, bytes: bytes.length, sha256: digest(bytes), etag: `etag-${key}` }));
+  const receipts = [...plan.dependencies];
+  const forbidden = ['catalog/hrdps/latest.json', `${prefix}/../manifest.json`, `${prefix}/paged-v1/../root.json`];
+  plan.dependencies.push(...forbidden.map(key => ({ ...receipts[0]!, key })));
+  vi.stubEnv('MODEL', plan.model);
+  fake.readLocal.mockResolvedValue(Buffer.from(JSON.stringify(plan)));
+  fake.readPlan.mockResolvedValue(plan);
+  const storage = shardStorage();
+  storage.head.mockImplementation(async (key: string) => {
+    const receipt = receipts.find(item => item.key === key)!;
+    return { size: receipt.bytes, etag: receipt.etag, metadata: { sha256: receipt.sha256 } };
+  });
+  fake.shard.mockImplementationOnce(async (_plan, _shard, { store, signal }) => {
+    await verifyObjectReceipts(store, receipts, signal);
+    for (const { key } of receipts) await store.get(key);
+    for (const key of [...forbidden, `${prefix}/paged-v1/p999.bin`, `coverage/${'a'.repeat(64)}/manifest.json`, `terrain/prepared/${'a'.repeat(64)}/manifest.json`]) {
+      expect(() => store.get(key)).toThrow('cannot read');
+      expect(() => store.head(key)).toThrow('cannot read');
+    }
+  });
+  await runForecastShard(0, storage);
+  expect(storage.head.mock.calls.map(([key]) => key)).toEqual(receipts.map(item => item.key));
+  expect(storage.get.mock.calls.map(([key]) => key)).toEqual(receipts.map(item => item.key));
+});
 it('restricts shard writes to conditional immutable build objects', async () => {
   const storage = shardStorage();
   fake.shard.mockImplementationOnce(async (_plan, _shard, { store }) => {

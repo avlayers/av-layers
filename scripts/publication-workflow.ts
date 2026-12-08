@@ -292,9 +292,11 @@ export async function runForecastShard(shard: number, store?: ObjectStorage): Pr
     const product = getProduct(authority.model);
     if (!product) throw new Error('Forecast shard requires a configured model');
     const sourcePrefix = plan.sourcePin ? pinnedSourcePrefix(product, plan.cycle, plan.sourcePin.key) : undefined;
+    const dependencyKeys = new Set(plan.dependencies?.filter(({ key }) =>
+      /^coverage\/[a-f0-9]{64}\/(manifest\.json|sparse\.bin|tiles\.bin|paged-v1\/(root\.json|p\d+\.bin))$/.test(key)
+      || /^terrain\/prepared\/[a-f0-9]{64}\/[a-z0-9.-]+$/.test(key)).map(({ key }) => key));
     const assertReadable = (key: string): void => {
-      if (!key.startsWith(prefix) && !/^coverage\/[a-f0-9]{64}\/(manifest\.json|sparse\.bin|tiles\.bin)$/.test(key)
-          && !/^terrain\/prepared\/[a-f0-9]{64}\/[a-z0-9.-]+$/.test(key)
+      if (!key.startsWith(prefix) && !dependencyKeys.has(key)
           && !(sourcePrefix && isPrivateUpstreamKey(key, sourcePrefix))) throw new Error('Shard storage cannot read this key');
     };
     const scopedStore: ObjectStorage | undefined = store && {
