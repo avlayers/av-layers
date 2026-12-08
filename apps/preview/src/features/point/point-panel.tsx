@@ -1,7 +1,9 @@
+import { launchPack, packStates } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { formatWind } from '../sites/site-search';
+import { SaveStar } from './point-card';
 
 /** The open point's Windgram host (`#point-body`), its status and its details popover. */
 export function PointPanel({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
@@ -18,6 +20,9 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       inert={!point.expanded}
       aria-busy={point.busy}
     >
+      <SaveStar id="point-card-save" className="point-card-save" saved={point.saved ?? false}
+        pack={point.saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null}
+        onToggle={commands.toggleSaved} onRetry={commands.retryPacks} />
       <button type="button" id="point-card-full" class="point-card-full point-close" aria-pressed={point.full ? 'true' : 'false'}
         aria-label="Full screen" title="Full screen" onClick={commands.togglePointFull}>
         <Glyph id={point.full ? 'full-screen-exit' : 'full-screen'} width={14} height={14} />

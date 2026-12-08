@@ -59,8 +59,10 @@ export interface PreviewCommands {
   locateForSearch(): Promise<GeoPoint | null>;
   /** Moves the map to `site` and opens its forecast. */
   openSite(site: Site): void;
-  /** Saves the open launch as a favourite, or drops it. */
-  toggleFavoriteSite(): void;
+  /** Saves the open point, or drops it from saved places. */
+  toggleSaved(): void;
+  /** Renames the open saved point; empty restores its coordinate name. */
+  renameSaved(name: string): void;
   /** Runs a point card action: the Windgram, or its Models view. */
   pointAction(id: PointActionId): void;
   /** Opens or closes the route planner (X). */

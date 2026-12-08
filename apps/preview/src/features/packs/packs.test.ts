@@ -37,6 +37,16 @@ it('keeps a pack for each saved launch and the route, and drops them when they a
   packs.dispose();
 });
 
+it('renames a saved launch pack without starting another download', async () => {
+  const { packs } = device();
+  await packs.sync({ launches: [launch], recent: [], route: null });
+  const before = packs.state.value.packs[0];
+  await packs.retitle({ launches: [{ ...launch, name: 'Col' }], recent: [], route: null });
+  expect(packs.state.value.packs).toMatchObject([{ id: before?.id, name: 'Col', bounds: before?.bounds }]);
+  expect(packs.state.value.active).toBeNull();
+  packs.dispose();
+});
+
 it('keeps the packs and reports the failure when the worker cannot register', async () => {
   const { packs, worker } = device(), logged = vi.spyOn(console, 'error').mockImplementation(() => {});
   worker.mockRejectedValue(new DOMException('denied', 'SecurityError'));

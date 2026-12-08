@@ -1,0 +1,183 @@
+import type { GeoPoint } from '@av/client';
+import { signal, type ReadonlySignal } from '@preact/signals';
+import { lonNear } from '../map/mercator';
+import type { StorageLike } from '../navigation/stored-view';
+
+export const SAVED_PLACES_KEY = 'av.places.v1';
+const LEGACY_KEY = 'preview-favorite-sites';
+/** Half a 5-decimal grid step plus float slack: matches a raw click against its rounded saved coordinates. */
+const SPOT_EPS = 5.5e-6;
+const MAX_NAME = 60;
+
+export interface SavedPlace {
+  readonly name: string;
+  /** 5 decimals, the precision `site=` carries. */
+  readonly lat: number;
+  readonly lon: number;
+  /** True for a pilot-saved point that is not a catalog launch. */
+  readonly own?: true;
+  /** Terrain-estimated sectors (`Site.wind`) of a point with no launch; 0 for flat ground, absent until estimated. */
+  readonly wind?: number;
+}
+
+interface SavedPlaces {
+  /** Saved places, latest first. */
+  readonly list: ReadonlySignal<readonly SavedPlace[]>;
+  /** Saved place at `point` (within 5e-6 degrees), or null. */
+  at(point: GeoPoint): SavedPlace | null;
+  /** Saves `place` when this tab shows it unsaved, or drops it when this tab shows it saved. Returns whether it is saved afterwards. */
+  toggle(place: SavedPlace): boolean;
+  /** Renames the saved place at `point`; an empty name returns it to its default coordinate name. */
+  rename(point: GeoPoint, name: string): void;
+  /** Stores terrain-estimated wind sectors for the saved place at `point`. */
+  setWind(point: GeoPoint, wind: number): void;
+  /** Remembers sectors that arrived after the place was unstarred, applied by the next `toggle` that saves it. */
+  holdWind(point: GeoPoint, wind: number): void;
+  /** Replaces an own placeholder with the catalog launch at the same spot. The launch's name replaces a coordinate name. */
+  adoptLaunch(point: GeoPoint, name: string): void;
+  /** Replaces the list with what storage holds now. Another tab's write arrives as a `storage` event. */
+  reload(): void;
+}
+
+const round5 = (value: number): number => Math.round(value * 1e5) / 1e5;
+
+/** Stable 5-decimal key for a point, longitude wrapped to [-180, 180]. */
+export const spotKey = (point: GeoPoint): string => `${round5(point.lat).toFixed(5)},${round5(lonNear(point.lon, 0)).toFixed(5)}`;
+
+/** Whether two coordinates refer to the same saved place (within 5e-6°). */
+export function sameSavedSpot(a: GeoPoint, b: GeoPoint): boolean {
+  return Math.abs(a.lat - b.lat) <= SPOT_EPS && Math.abs(lonNear(a.lon - b.lon, 0)) <= SPOT_EPS;
+}
+
+/** Default name for a newly starred point without a launch; single place to swap in nearest-town naming later. */
+export function defaultName(point: GeoPoint): string {
+  return `${point.lat.toFixed(3)}°, ${lonNear(point.lon, 0).toFixed(3)}°`;
+}
+
+function normalizePlace(raw: unknown): SavedPlace | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Record<string, unknown>;
+  const lat = item.lat, lon = item.lon;
+  if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85) return null;
+  const rounded = { lat: round5(lat), lon: round5(lonNear(lon, 0)) };
+  const given = typeof item.name === 'string' ? item.name.trim().slice(0, MAX_NAME) : '';
+  if (!given) return null;
+  // A coordinate title follows the rounded point, so a click on a rounding boundary does not keep the unrounded thousandth.
+  const name = given === defaultName({ lat, lon }) ? defaultName(rounded) : given;
+  const wind = typeof item.wind === 'number' && Number.isInteger(item.wind) && item.wind >= 0 && item.wind <= 0xffff ? item.wind : undefined;
+  return {
+    name, lat: rounded.lat, lon: rounded.lon,
+    ...(item.own === true ? { own: true as const } : {}),
+    ...(wind !== undefined ? { wind } : {})
+  };
+}
+
+function parseList(raw: string | null): SavedPlace[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: SavedPlace[] = [];
+    for (const entry of parsed) {
+      const place = normalizePlace(entry);
+      if (place && !out.some(other => sameSavedSpot(other, place))) out.push(place);
+    }
+    return out;
+  } catch { return []; }
+}
+
+function safeGet(storage: StorageLike | null, key: string): string | null {
+  try { return storage?.getItem(key) ?? null; } catch { return null; }
+}
+
+function safeSet(storage: StorageLike | null, key: string, value: string): boolean {
+  try { storage?.setItem(key, value); return true; } catch { return false; }
+}
+
+/** Reads `av.places.v1`, migrating `preview-favorite-sites` once if present. */
+export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
+  const initial = (() => {
+    const current = safeGet(storage, SAVED_PLACES_KEY);
+    if (current !== null) return parseList(current);
+    const legacy = safeGet(storage, LEGACY_KEY);
+    if (legacy === null) return [];
+    const migrated = parseList(legacy);
+    // A failed write keeps the old key: it is the only copy once this page is gone.
+    if (safeSet(storage, SAVED_PLACES_KEY, JSON.stringify(migrated))) {
+      try { storage?.removeItem?.(LEGACY_KEY); } catch { /* ignore */ }
+    }
+    return migrated;
+  })();
+
+  const list = signal<readonly SavedPlace[]>(initial);
+  /** Sectors estimated after an unstar, keyed by spot, until the next save of that spot. */
+  const heldWind = new Map<string, number>();
+
+  /** Re-reads storage before mutating so saves from another tab survive; falls back to in-memory state if storage is blocked. */
+  const mutate = (change: (current: SavedPlace[]) => SavedPlace[]): void => {
+    const raw = safeGet(storage, SAVED_PLACES_KEY);
+    const base = raw !== null ? parseList(raw) : [...list.peek()];
+    const next = change(base);
+    safeSet(storage, SAVED_PLACES_KEY, JSON.stringify(next));
+    list.value = next;
+  };
+
+  return {
+    list,
+    at: point => list.peek().find(place => sameSavedSpot(place, point)) ?? null,
+    toggle(place) {
+      const normalized = normalizePlace({ ...place, name: place.name.trim() || defaultName(place) });
+      if (!normalized) return false;
+      // The star shows this tab's list. Storage is re-read so another tab's other places stay, and a click does not
+      // remove a place that tab saved while this star still showed unsaved.
+      const wantSaved = !list.peek().some(other => sameSavedSpot(other, normalized));
+      const key = spotKey(normalized);
+      const remembered = heldWind.get(key);
+      const withWind = normalized.wind !== undefined || remembered === undefined ? normalized : { ...normalized, wind: remembered };
+      let saved = false;
+      mutate(current => {
+        const has = current.find(other => sameSavedSpot(other, normalized));
+        saved = wantSaved;
+        if (!wantSaved) return has ? current.filter(other => !sameSavedSpot(other, normalized)) : current;
+        if (!has) return [withWind, ...current];
+        // This tab held sectors while another tab saved the spot without them.
+        if (withWind.wind === undefined || has.wind !== undefined) return current;
+        return current.map(place => sameSavedSpot(place, normalized) ? { ...place, wind: withWind.wind } : place);
+      });
+      if (saved) heldWind.delete(key);
+      return saved;
+    },
+    rename(point, name) {
+      const clean = name.trim().slice(0, MAX_NAME);
+      mutate(current => current.map(place => sameSavedSpot(place, point) ? { ...place, name: clean || defaultName(place) } : place));
+    },
+    setWind(point, wind) {
+      if (!Number.isInteger(wind) || wind < 0 || wind > 0xffff) return;
+      const raw = safeGet(storage, SAVED_PLACES_KEY);
+      const stored = raw !== null ? parseList(raw) : null;
+      // Storage no longer has the place: another tab unstarred it, or the save could not be written. Remember the
+      // sectors and keep the place this tab still shows. The storage event adopts the other tab's list.
+      if (stored && !stored.some(place => sameSavedSpot(place, point))) {
+        heldWind.set(spotKey(point), wind);
+        if (list.peek().some(place => sameSavedSpot(place, point))) {
+          list.value = list.peek().map(place => sameSavedSpot(place, point) ? { ...place, wind } : place);
+        }
+        return;
+      }
+      mutate(current => current.map(place => sameSavedSpot(place, point) ? { ...place, wind } : place));
+    },
+    adoptLaunch(point, name) {
+      const clean = name.trim().slice(0, MAX_NAME);
+      if (!clean) return;
+      mutate(current => current.map(place => sameSavedSpot(place, point) && place.own ? { name: clean, lat: place.lat, lon: place.lon } : place));
+    },
+    holdWind(point, wind) {
+      if (!Number.isInteger(wind) || wind < 0 || wind > 0xffff) return;
+      heldWind.set(spotKey(point), wind);
+    },
+    reload() {
+      const raw = safeGet(storage, SAVED_PLACES_KEY);
+      if (raw !== null) list.value = parseList(raw);
+    }
+  };
+}

@@ -1,6 +1,7 @@
 import type { GeoPoint } from '@av/client';
 import { SITE_TILES } from './site-tiles';
-import { EARTH_RADIUS_M, lonNear, worldY } from '../map/mercator';
+import { distanceM, EARTH_RADIUS_M, lonNear, worldY } from '../map/mercator';
+import { sameSavedSpot, spotKey, type SavedPlace } from './saved-places';
 
 /** One source's launches in a file written by `pnpm sites:build` (see README); the optional columns are absent where no row has a value. */
 interface SiteSection {
@@ -56,6 +57,8 @@ export interface Site extends GeoPoint {
   readonly altitude?: number;
   /** From the search index: the English name where it differs. */
   readonly english?: string;
+  /** True for a pilot-saved point that is not in the launch catalog. */
+  readonly own?: true;
 }
 
 /** Tiles are z6 Web Mercator tiles; `pnpm sites:build` writes one file per non-empty tile. */
@@ -147,8 +150,18 @@ export class SiteCatalog {
   private readonly tiles = new Map<number, SiteTile | 'loading' | number>();
   private world: { readonly sites: readonly Site[]; readonly places: readonly Site[] } | null = null;
   private worldLoad: Promise<void> | null = null;
+  private saved: readonly Site[] = [];
 
   constructor(private readonly fetcher: (url: string) => Promise<unknown>, private readonly now: () => number = Date.now) {}
+
+  /** Updates the pilot's saved places; lookups fall back to them when no catalog launch exists at that spot. */
+  setSaved(places: readonly SavedPlace[]): void {
+    this.saved = places.map(place => ({
+      name: place.name, lat: place.lat, lon: place.lon,
+      ...(place.wind ? { wind: place.wind, windEstimated: true as const } : {}),
+      ...(place.own ? { own: true as const } : {})
+    }));
+  }
 
   /** Loads the tiles in `keys` not yet requested, passing each one's launches to `onTile` as it arrives; a failed tile waits a minute before a retry. */
   want(keys: readonly number[], onTile: (sites: Site[]) => void): void {
@@ -172,7 +185,7 @@ export class SiteCatalog {
 
   /** The named launches to search: the world's once loaded (the same array each call), until then the loaded tiles'. */
   named(): readonly Site[] {
-    return this.world?.sites ?? [...this.sites()].filter(site => site.name);
+    return this.world?.sites ?? [...this.tileSites()].filter(site => site.name);
   }
 
   /** Whether the search index has arrived. */
@@ -183,13 +196,25 @@ export class SiteCatalog {
     return this.world?.places ?? [];
   }
 
-  /** Every launch of the loaded tiles. */
-  *sites(): Generator<Site> {
+  private *tileSites(): Generator<Site> {
     for (const tile of this.tiles.values()) if (typeof tile === 'object') yield* sitesIn(tile);
   }
 
-  /** The loaded launch nearest `point` within `radiusM` metres (equirectangular, longitude wrapped), or null. */
-  nearest(point: GeoPoint, radiusM: number): Site | null {
+  /** Every launch of the loaded tiles, plus saved places not already in a loaded tile. */
+  *sites(): Generator<Site> {
+    const seen = new Set<string>();
+    for (const site of this.tileSites()) {
+      seen.add(spotKey(site));
+      yield site;
+    }
+    for (const site of this.saved) {
+      const key = spotKey(site);
+      if (!seen.has(key)) { seen.add(key); yield site; }
+    }
+  }
+
+  /** The loaded tile launch nearest `point` within `radiusM` metres, or null. */
+  private nearestLaunch(point: GeoPoint, radiusM: number): Site | null {
     const latSpan = radiusM / EARTH_RADIUS_M / RAD, cosLat = Math.cos(point.lat * RAD);
     const lonSpan = latSpan / Math.max(cosLat, 0.01);
     let best: Site | null = null, bestD2 = (radiusM / EARTH_RADIUS_M) ** 2;
@@ -208,13 +233,40 @@ export class SiteCatalog {
     return best;
   }
 
+  /** The saved place nearest `point` within `radiusM` metres, upgraded with catalog launch data if known, or null. */
+  nearestSaved(point: GeoPoint, radiusM: number): Site | null {
+    let best: Site | null = null, bestD = radiusM;
+    for (const site of this.saved) {
+      const d = distanceM(point, site);
+      if (d <= bestD) { bestD = d; best = site; }
+    }
+    return best ? this.launchAt(best) ?? best : null;
+  }
+
+  /** The loaded launch or saved place nearest `point` within `radiusM` metres, or null. */
+  nearest(point: GeoPoint, radiusM: number): Site | null {
+    const launch = this.nearestLaunch(point, radiusM);
+    const saved = this.nearestSaved(point, radiusM);
+    // A catalog row with no name does not take the click from a saved place, or open a blank title.
+    if (!launch?.name) return saved;
+    if (!saved) return launch;
+    return distanceM(point, saved) < distanceM(point, launch) ? saved : launch;
+  }
+
   /**
-   * The launch whose coordinates are `point`'s, with what its tile and the search index each know of it, or null.
+   * The catalog launch whose coordinates are `point`'s, with what its tile and the search index each know of it, or null.
    * Snapped and searched points carry the catalog's own values.
    */
-  at(point: GeoPoint): Site | null {
+  launchAt(point: GeoPoint): Site | null {
     const same = (site: Site) => Math.abs(site.lat - point.lat) < 1e-7 && Math.abs(site.lon - point.lon) < 1e-7;
-    const near = this.nearest(point, 0.05), tiled = near && same(near) ? near : null, indexed = this.world?.sites.find(same);
-    return tiled || indexed ? { ...indexed, ...tiled } as Site : null;
+    const near = this.nearestLaunch(point, 0.05), tiled = near && same(near) ? near : null, indexed = this.world?.sites.find(same);
+    const name = tiled?.name || indexed?.name;
+    // A row with no name is not a launch: a starred point there keeps the name the pilot gave it.
+    return name ? { ...indexed, ...tiled, name } as Site : null;
+  }
+
+  /** The catalog launch or saved place at `point`, or null. */
+  at(point: GeoPoint): Site | null {
+    return this.launchAt(point) ?? this.saved.find(site => sameSavedSpot(site, point)) ?? null;
   }
 }

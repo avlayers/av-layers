@@ -15,3 +15,26 @@ export function wingIcon(ink: string, halo: string, doc: Document = document): I
   }
   return g.getImageData(0, 0, 64, 64);
 }
+
+/** The saved-place icon: a five-point star in `ink` over a `halo` outline, 64 px square. */
+export function starIcon(ink: string, halo: string, doc: Document = document): ImageData {
+  const canvas = doc.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const g = canvas.getContext('2d')!;
+  g.lineCap = g.lineJoin = 'round';
+  const trace = () => {
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 23 : 10.5, a = -Math.PI / 2 + i * Math.PI / 5;
+      const x = 32 + r * Math.cos(a), y = 32 + r * Math.sin(a);
+      if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.closePath();
+  };
+  for (const [colour, width] of [[halo, 10], [ink, 2]] as const) {
+    g.strokeStyle = g.fillStyle = colour;
+    g.lineWidth = width;
+    trace(); g.stroke(); g.fill();
+  }
+  return g.getImageData(0, 0, 64, 64);
+}

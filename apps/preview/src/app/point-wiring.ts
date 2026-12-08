@@ -42,11 +42,11 @@ interface PointWiringOptions {
   /** Reads other models for the Models view; without it the point card has no Models view. */
   readonly api?: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>;
   readonly selectModel: (model: ModelId) => void;
-  /** The named flying site at exactly this point, which then labels the card, with whether the user saved it. */
-  readonly siteAt: (point: Coords) => (Site & { readonly favorite: boolean }) | null;
+  /** The launch or saved place at this point, with whether it is saved. */
+  readonly siteAt: (point: Coords, session: number) => { readonly site: Site | null; readonly saved: boolean };
   /** Loads the search index, which holds launch elevations the map's site tiles leave out. */
   readonly loadSites?: () => Promise<void>;
-  /** The open point became, or stopped being, a named flying site. */
+  /** The open point became, or stopped being, a linked launch or saved place. */
   readonly siteChanged: () => void;
 }
 
@@ -70,10 +70,12 @@ export interface PointWiring {
   /** One level back: a full-screen Windgram to its card size, the Windgram to the card, the card (or a Windgram opened directly) to closed. */
   back(): void;
   close(): void;
-  /** The open point when it is a named flying site, or null. */
+  /** The open point when it is a launch or saved place, or null. */
   site(): Coords | null;
-  /** The open point and its launch name, or null. */
+  /** The open point and its name, or null. */
   at(): (Coords & { readonly name?: string }) | null;
+  /** Monotonic id for the currently open point; increments on close or opening another point. */
+  openSession(): number;
   /** Re-renders the location labels in `units`, naming a site whose tile has arrived since the point opened. */
   relabel(units: UnitSystem): void;
   /** Stops a pending ease when the user moves the map. */
@@ -92,17 +94,19 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const { root, map, store: { writer, view } } = options;
   let ease: { point: Coords; settled: boolean } | null = null;
   let coords: Coords | null = null;
-  let site: string | null = null, linked: Coords | null = null;
-  let spot: ReturnType<PointWiringOptions['siteAt']> = null, elevationAsked: Coords | null = null;
+  let site: string | null = null, linked: Coords | null = null, saved = false;
+  let spot: Site | null = null, elevationAsked: Coords | null = null, session = 0;
   /**
    * Reads the site at the open point and reports a change of the linked site. A launch opened from a link or the map
    * has no elevation until the search index loads; the Windgram then redraws with its launch tick.
    */
   const syncSite = (): void => {
-    spot = coords && options.siteAt(coords);
+    const resolved = coords ? options.siteAt(coords, session) : { site: null, saved: false };
+    spot = resolved.site;
+    saved = resolved.saved;
     site = spot?.name ?? null;
     const at = coords;
-    if (at && spot && spot.altitude === undefined && options.loadSites && elevationAsked !== at) {
+    if (at && spot && !spot.own && spot.altitude === undefined && options.loadSites && elevationAsked !== at) {
       elevationAsked = at;
       void options.loadSites().then(() => {
         if (coords !== at || options.destroyed()) return;
@@ -110,12 +114,12 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (spot?.altitude !== undefined) feature.syncViewMode?.();
       });
     }
-    const next = site ? coords : null;
-    if (next === linked) return;
+    const next = spot ? { lat: spot.lat, lon: spot.lon } : null;
+    if (next === linked || samePoint(next, linked)) return;
     linked = next;
     options.siteChanged();
   };
-  const siteView = () => spot && { lat: spot.lat, lon: spot.lon, wind: spot.wind, windEstimated: spot.windEstimated, ref: spot.ref, favorite: spot.favorite };
+  const siteView = () => spot && { lat: spot.lat, lon: spot.lon, wind: spot.wind, windEstimated: spot.windEstimated, ref: spot.ref, ...(spot.own ? { own: true as const } : {}) };
   let elevation: Elevation = { metres: null, reference: null };
   /** The Windgram was opened without a card under it, so going back closes the point. */
   let direct = false;
@@ -123,7 +127,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const relabel = (units: UnitSystem): void => {
     comparison?.refresh();
     syncSite();
-    if (coords && view.point.value.open) writer.point({ location: site ?? coordsLabel(coords), detailLocation: detailLabel(coords, site, elevation, units), site: siteView() });
+    if (coords && view.point.value.open) writer.point({ location: site ?? coordsLabel(coords), detailLocation: detailLabel(coords, site, elevation, units), saved, site: siteView() });
   };
   const easeAfterLayout = (token: { point: Coords; settled: boolean }): void => {
     const schedule = root.ownerDocument?.defaultView?.requestAnimationFrame ?? ((cb: FrameRequestCallback) => { cb(0); return 0; });
@@ -176,7 +180,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   };
   const forget = (): void => {
     stopComparing(); held = null; keepHeight(null);
-    ease = null; coords = null; elevation = { metres: null, reference: null };
+    ease = null; coords = null; elevation = { metres: null, reference: null }; session++;
     syncSite();
     options.timeline()?.setHighlightedDays?.(null);
     marker.clear(); anchor.clear();
@@ -208,6 +212,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       open: point => {
         const again = reopen && samePoint(reopen.point, point) ? reopen : null;
         reopen = null;
+        if (!again && !samePoint(coords, point)) session++;
         ease = again ? null : { point, settled: false };
         coords = point;
         syncSite();
@@ -215,10 +220,10 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         marker.show(point); anchor.show(point);
         if (again?.comparing) comparing = true; else stopComparing();
         held = null;
-        writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units), site: siteView() });
+        writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units), saved, site: siteView() });
         if (ease) easeAfterLayout(ease);
       },
-      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', site: null, card: null, validMs: null, failed: false, hours: [], elevationM: null }); },
+      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], elevationM: null }); },
       card: ({ values, validMs, failed, hours }) => writer.point({ card: values, validMs, failed, hours }),
       status: text => writer.point({ status: text }),
       busy: busy => {
@@ -283,7 +288,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   }
 
   const wiring: PointWiring = {
-    feature, marker, relabel, site: () => linked, expand, collapse,
+    feature, marker, relabel, site: () => linked, openSession: () => session, expand, collapse,
     at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,

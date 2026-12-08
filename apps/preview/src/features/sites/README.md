@@ -27,14 +27,21 @@ When nothing matches, names one letter off a typed word of six letters or
 more are offered as similar. A coordinate pair such as `45.81, 6.25` opens
 that point. Each row shows the launch's region, country and altitude, and
 starts with its wing: a green disc or ring where the map marks the launch for
-the hour on screen, and that hour beside the first group holding one. Before
-typing, the box lists the saved launches, the named launches last opened and
-those nearest the map centre, and a last row lists those nearest the user.
-Choosing a launch moves the map to it, zooming in until names show, and opens
-its forecast. The details of the Windgram card of a named launch show the
-wind directions it takes, a link to its ParaglidingEarth page and a button
-that saves it. While the open point is a named launch the URL carries
-`site=<lat>,<lon>`, and a link with it opens that launch's forecast.
+the hour on screen, and that hour beside the first group holding one. Before typing, the box lists the saved places (launches and starred points), the
+named launches last opened and those nearest the map centre, and a last row
+lists those nearest the user. A typed query also matches saved points by name;
+saved point rows show a star where launches show a wing. Choosing a site moves
+the map to it, zooming in until names show, and opens its forecast. The star
+button on the point card and Windgram saves any launch or map point on the
+device under `av.places.v1` ([saved-places.ts](saved-places.ts), migrating
+`preview-favorite-sites`). Saved places draw as stars at every zoom (a saved
+launch keeps its wing with a corner star badge from z10) and snap clicks at any
+zoom. Starred points without a launch default to their coordinates, rename in
+place on the card, and estimate facing wind sectors from the basemap's DEM tiles
+([site-facing.ts](site-facing.ts)). The details of the Windgram card of a named
+launch show the wind directions it takes and a link to its ParaglidingEarth
+page. While the open point is a named launch or saved place the URL carries
+`site=<lat>,<lon>`, and a link with it opens that point's forecast.
 
 ```sh
 # flying-site-collection (schema 2), Natural Earth 1:10m admin-1 and populated places

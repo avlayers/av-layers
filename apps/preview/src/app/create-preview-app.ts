@@ -1,4 +1,4 @@
-import { effect } from '@preact/signals';
+import { effect, untracked } from '@preact/signals';
 import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
@@ -13,7 +13,8 @@ import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
 import { registerWorkerWhenPresented } from '../features/packs/worker-registration';
 import { RasterOverlay } from '../features/raster/raster-overlay';
 import { SkyComposite } from '../features/sky/sky-composite';
-import { SiteCatalog } from '../features/sites/site-catalog';
+import { SiteCatalog, type Site } from '../features/sites/site-catalog';
+import { SAVED_PLACES_KEY, spotKey, type SavedPlace } from '../features/sites/saved-places';
 import { SitesChannel } from '../features/sites/sites-layer';
 import { createCompactTimeline } from '../features/timeline/timeline-controller';
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
@@ -200,8 +201,21 @@ export function createPreviewApp(options: {
       if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`${response.status}`);
       return response.json();
     }));
+    /** A saved own point the catalog now knows as a launch becomes that launch: its name, its wing, no terrain sectors. */
+    const promoteSavedLaunches = (): boolean => {
+      if (!catalog) return false;
+      let promoted = false;
+      for (const place of ctx.savedPlaces.list.peek()) {
+        if (!place.own) continue;
+        const launch = catalog.launchAt(place);
+        if (!launch?.name) continue;
+        ctx.savedPlaces.adoptLaunch(place, launch.name);
+        promoted = true;
+      }
+      return promoted;
+    };
     // A point opened before its site's tile arrived takes the site's name once it does.
-    sites = live.sitesLayer = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => live.point?.relabel(ctx.intent().units), () => wind.launchWind());
+    sites = live.sitesLayer = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => { promoteSavedLaunches(); live.point?.relabel(ctx.intent().units); }, () => wind.launchWind());
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : [])];
     ops.syncChannels();
 
@@ -262,6 +276,32 @@ export function createPreviewApp(options: {
       if (cancelled?.changed) ops.writeUrl(cancelled.delivered ? 'push' : 'replace');
       if (cancelled?.changed && ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
     };
+    const triedFacing = new Set<string>(), facingAgain = new Set<string>();
+    const ensureFacing = (place: SavedPlace, session: number): void => {
+      if (offlineFixture || !place.own || place.wind !== undefined) return;
+      const attempt = `${session}:${spotKey(place)}`;
+      // A label while the tiles are in flight asks for one more try if that try comes back empty.
+      if (triedFacing.has(attempt)) { facingAgain.add(attempt); return; }
+      triedFacing.add(attempt);
+      void import('../features/sites/site-facing')
+        .then(({ estimateFacing }) => estimateFacing(place, ctx.lifecycle.signal))
+        .then(wind => {
+          if (ctx.aborted()) return;
+          if (wind === null) {
+            triedFacing.delete(attempt);
+            if (facingAgain.delete(attempt)) ensureFacing(place, session);
+            return;
+          }
+          facingAgain.delete(attempt);
+          // Unstarred while the tiles were loading: the next save of this spot takes the sectors.
+          if (ctx.savedPlaces.at(place)) ctx.savedPlaces.setWind(place, wind);
+          else ctx.savedPlaces.holdWind(place, wind);
+        })
+        .catch(() => {
+          triedFacing.delete(attempt);
+          if (!ctx.aborted() && facingAgain.delete(attempt)) ensureFacing(place, session);
+        });
+    };
     const point = live.point = createPointWiring({
       root, map, store, series: services.pointSeries, build: ctx.build, selectedFrame: ctx.selectedFrame,
       mapOffsetMinutes: () => {
@@ -279,15 +319,27 @@ export function createPreviewApp(options: {
       setViewMode: mode => commands.setPointViewMode?.(mode),
       setHorizon: horizon => commands.setPointHorizon(horizon),
       api: offlineFixture ? undefined : services.api, selectModel: model => commands.selectModel(model),
-      siteAt: at => {
-        const site = catalog?.at(at);
-        return site?.name ? { ...site, favorite: startup.preferences.favoriteSites().some(saved => saved.lat === site.lat && saved.lon === site.lon) } : null;
+      siteAt: (at, session) => {
+        const launch = catalog?.launchAt(at) ?? null;
+        const saved = ctx.savedPlaces.at(at);
+        if (launch?.name) return { site: launch, saved: saved !== null };
+        if (saved) {
+          ensureFacing(saved, session);
+          // A catalog row with an empty name must not replace the saved title.
+          const site: Site = {
+            name: saved.name, lat: saved.lat, lon: saved.lon,
+            ...(saved.wind ? { wind: saved.wind, windEstimated: true as const } : {}),
+            ...(saved.own ? { own: true as const } : {})
+          };
+          return { site, saved: true };
+        }
+        return { site: null, saved: false };
       },
       loadSites: () => catalog?.loadWorld() ?? Promise.resolve(),
       siteChanged: () => {
         ops.writeUrl('push');
-        const at = live.point?.site(), site = at && catalog?.at(at);
-        if (site) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
+        const at = live.point?.site(), site = at && catalog?.launchAt(at);
+        if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
       },
       destroyed: () => state.destroyed
     });
@@ -360,7 +412,37 @@ export function createPreviewApp(options: {
     }
     // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
     if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
-      launches: () => ({ saved: startup.preferences.favoriteSites(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
+      launches: () => ({ saved: ctx.savedPlaces.list.peek(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
+    let savedReady = false, packKey = '', packNames = '';
+    window.addEventListener('storage', event => { if (event.key === SAVED_PLACES_KEY) ctx.savedPlaces.reload(); }, { signal });
+    signal.addEventListener('abort', effect(() => {
+      const places = ctx.savedPlaces.list.value;
+      untracked(() => {
+        // Adopting a launch writes the list again, and this effect runs with that list.
+        if (promoteSavedLaunches()) return;
+        // An own point may be a launch whose tile has not arrived. The tile and the search index both name it.
+        if (catalog && places.some(place => place.own && !catalog.launchAt(place))) {
+          for (const place of places) if (place.own && !catalog.launchAt(place)) sites?.want(place);
+          void catalog.loadWorld().then(() => { if (!ctx.aborted()) promoteSavedLaunches(); });
+        }
+        catalog?.setSaved(places);
+        sites?.setSaved(places);
+        if (savedReady) {
+          live.point?.relabel(view.intent.peek().units);
+          // Which spots are saved restarts the download. A new name only retitles the pack.
+          const nextKey = places.map(place => `${place.lat},${place.lon}`).join('|');
+          const nextNames = places.map(place => place.name).join('|');
+          if (nextKey !== packKey) live.packs?.saved();
+          else if (nextNames !== packNames) live.packs?.retitle();
+          packKey = nextKey;
+          packNames = nextNames;
+        } else {
+          savedReady = true;
+          packKey = places.map(place => `${place.lat},${place.lon}`).join('|');
+          packNames = places.map(place => place.name).join('|');
+        }
+      });
+    }), { once: true });
     installExclusivePanels(store, point, live.route, live.packs && { close: () => void live.packs?.escape() }, () => ops.writeUrl('replace'), signal);
     // A point card or the route takes the corner the credits cover.
     const stopCredits = effect(() => { if (store.view.point.value.open || routeOpen.value) closeCredits(map); });

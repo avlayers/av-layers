@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import { createSavedPlaces, defaultName, sameSavedSpot, SAVED_PLACES_KEY } from './saved-places';
+
+function memoryStorage(entries: Record<string, string> = {}) {
+  const map = new Map(Object.entries(entries));
+  return {
+    map,
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => { map.set(key, value); },
+    removeItem: (key: string) => { map.delete(key); }
+  };
+}
+
+describe('saved-places', () => {
+  it('migrates preview-favorite-sites once into av.places.v1 and removes the old key', () => {
+    const storage = memoryStorage({
+      'preview-favorite-sites': JSON.stringify([
+        { name: 'Coronet Peak', lat: -44.92678, lon: 168.73612 },
+        { name: '', lat: 45, lon: 6 },
+        { name: 'Out of bounds', lat: 95, lon: 6 }
+      ])
+    });
+    const saved = createSavedPlaces(storage);
+    expect(saved.list.value).toEqual([{ name: 'Coronet Peak', lat: -44.92678, lon: 168.73612 }]);
+    expect(storage.map.has('preview-favorite-sites')).toBe(false);
+    expect(JSON.parse(storage.map.get(SAVED_PLACES_KEY)!)).toEqual([{ name: 'Coronet Peak', lat: -44.92678, lon: 168.73612 }]);
+  });
+
+  it('keeps av.places.v1 when both keys exist and tolerates unreadable JSON', () => {
+    const both = memoryStorage({
+      [SAVED_PLACES_KEY]: JSON.stringify([{ name: 'New', lat: 46, lon: 7, own: true, wind: 6 }]),
+      'preview-favorite-sites': JSON.stringify([{ name: 'Old', lat: 45, lon: 6 }])
+    });
+    expect(createSavedPlaces(both).list.value).toEqual([{ name: 'New', lat: 46, lon: 7, own: true, wind: 6 }]);
+    expect(createSavedPlaces(memoryStorage({ [SAVED_PLACES_KEY]: '{bad' })).list.value).toEqual([]);
+    expect(createSavedPlaces(memoryStorage({ [SAVED_PLACES_KEY]: '{}' })).list.value).toEqual([]);
+  });
+
+  it('toggles saved places latest-first, rounds to 5 decimals and matches within 5e-6 degrees', () => {
+    const storage = memoryStorage();
+    const saved = createSavedPlaces(storage);
+    expect(saved.toggle({ name: 'First', lat: 45.812344, lon: 6.251234, own: true })).toBe(true);
+    expect(saved.toggle({ name: 'Second', lat: -16.0, lon: 180.00001 })).toBe(true);
+    expect(saved.list.value).toEqual([
+      { name: 'Second', lat: -16, lon: -179.99999 },
+      { name: 'First', lat: 45.81234, lon: 6.25123, own: true }
+    ]);
+    // Raw unrounded click matches rounded stored coordinates, and wraps across ±180°.
+    expect(saved.at({ lat: 45.812344, lon: 6.251234 })?.name).toBe('First');
+    expect(saved.at({ lat: -16, lon: 180.00001 })?.name).toBe('Second');
+    expect(saved.at({ lat: 45.81236, lon: 6.25123 })).toBeNull();
+    expect(sameSavedSpot({ lat: 0, lon: 179.999998 }, { lat: 0, lon: -179.999999 })).toBe(true);
+    expect(saved.toggle({ name: 'First', lat: 45.812344, lon: 6.251234 })).toBe(false);
+    expect(saved.list.value).toHaveLength(1);
+  });
+
+  it('renames a saved place, restores coordinates on empty, and stores terrain wind including 0', () => {
+    const storage = memoryStorage();
+    const saved = createSavedPlaces(storage);
+    saved.toggle({ name: defaultName({ lat: 45.81234, lon: 6.25123 }), lat: 45.81234, lon: 6.25123, own: true });
+    saved.rename({ lat: 45.81234, lon: 6.25123 }, '  North Ridge  ');
+    expect(saved.at({ lat: 45.81234, lon: 6.25123 })?.name).toBe('North Ridge');
+    saved.rename({ lat: 45.81234, lon: 6.25123 }, '   ');
+    expect(saved.at({ lat: 45.81234, lon: 6.25123 })?.name).toBe('45.812°, 6.251°');
+    saved.setWind({ lat: 45.81234, lon: 6.25123 }, 0);
+    expect(saved.at({ lat: 45.81234, lon: 6.25123 })?.wind).toBe(0);
+    saved.setWind({ lat: 45.81234, lon: 6.25123 }, 1 << 6 | 2 << 8 | 1 << 10);
+    expect(saved.at({ lat: 45.81234, lon: 6.25123 })?.wind).toBe(1 << 6 | 2 << 8 | 1 << 10);
+    saved.setWind({ lat: 45.81234, lon: 6.25123 }, -1);
+    expect(saved.at({ lat: 45.81234, lon: 6.25123 })?.wind).toBe(1 << 6 | 2 << 8 | 1 << 10);
+  });
+
+  it('keeps the old key when the new one cannot be stored', () => {
+    const storage = memoryStorage({ 'preview-favorite-sites': JSON.stringify([{ name: 'Keep', lat: 45, lon: 6 }]) });
+    storage.setItem = () => { throw new Error('quota'); };
+    const saved = createSavedPlaces(storage);
+    expect(saved.list.value).toEqual([{ name: 'Keep', lat: 45, lon: 6 }]);
+    expect(storage.map.get('preview-favorite-sites')).toContain('Keep');
+    expect(storage.map.has(SAVED_PLACES_KEY)).toBe(false);
+  });
+
+  it('does not remove a place another tab saved while this star still showed unsaved', () => {
+    const storage = memoryStorage();
+    const shown = createSavedPlaces(storage), other = createSavedPlaces(storage);
+    other.toggle({ name: 'Theirs', lat: 46, lon: 7, own: true });
+    expect(shown.list.value).toEqual([]);
+    expect(shown.toggle({ name: 'Theirs', lat: 46, lon: 7, own: true })).toBe(true);
+    expect(shown.list.value.map(place => place.name)).toEqual(['Theirs']);
+  });
+
+  it('keeps sectors for a place this tab still shows when storage no longer has it', () => {
+    const storage = memoryStorage();
+    const shown = createSavedPlaces(storage);
+    shown.toggle({ name: 'Ridge', lat: 45, lon: 6, own: true });
+    const other = createSavedPlaces(storage);
+    other.toggle({ name: 'Ridge', lat: 45, lon: 6, own: true });
+    shown.setWind({ lat: 45, lon: 6 }, 42);
+    expect(shown.at({ lat: 45, lon: 6 })?.wind).toBe(42);
+    expect(JSON.parse(storage.map.get(SAVED_PLACES_KEY)!)).toEqual([]);
+  });
+
+  it('fills sectors another tab left off the place', () => {
+    const storage = memoryStorage();
+    const shown = createSavedPlaces(storage), other = createSavedPlaces(storage);
+    shown.holdWind({ lat: 45, lon: 6 }, 42);
+    other.toggle({ name: 'Ridge', lat: 45, lon: 6, own: true });
+    expect(shown.toggle({ name: 'Ridge', lat: 45, lon: 6, own: true })).toBe(true);
+    expect(shown.at({ lat: 45, lon: 6 })?.wind).toBe(42);
+  });
+
+  it('names a rounded point from the coordinates it stores', () => {
+    const saved = createSavedPlaces(memoryStorage());
+    const raw = { lat: 45.812495, lon: 6.25123 };
+    saved.toggle({ name: defaultName(raw), ...raw, own: true });
+    const place = saved.at(raw);
+    expect(place).toMatchObject({ lat: 45.8125, lon: 6.25123, name: defaultName({ lat: 45.8125, lon: 6.25123 }) });
+  });
+
+  it('replaces an own placeholder with the catalog launch', () => {
+    const saved = createSavedPlaces(memoryStorage());
+    saved.toggle({ name: defaultName({ lat: 45, lon: 6 }), lat: 45, lon: 6, own: true, wind: 9 });
+    saved.adoptLaunch({ lat: 45, lon: 6 }, 'Col de la Forclaz');
+    expect(saved.at({ lat: 45, lon: 6 })).toEqual({ name: 'Col de la Forclaz', lat: 45, lon: 6 });
+  });
+
+  it('applies sectors that arrived while the place was unsaved', () => {
+    const saved = createSavedPlaces(memoryStorage());
+    saved.holdWind({ lat: 45.81234, lon: 6.25123 }, 42);
+    saved.toggle({ name: 'Ridge', lat: 45.81234, lon: 6.25123, own: true });
+    expect(saved.at({ lat: 45.81234, lon: 6.25123 })?.wind).toBe(42);
+  });
+
+  it('re-reads storage before writing so another tab\'s saves survive, and keeps working when storage throws', () => {
+    const storage = memoryStorage();
+    const tabA = createSavedPlaces(storage), tabB = createSavedPlaces(storage);
+    tabA.toggle({ name: 'From A', lat: 46, lon: 7, own: true });
+    tabB.toggle({ name: 'From B', lat: 47, lon: 8, own: true });
+    expect(tabB.list.value.map(place => place.name)).toEqual(['From B', 'From A']);
+
+    const blocked = {
+      getItem: () => { throw new Error('blocked'); },
+      setItem: () => { throw new Error('blocked'); }
+    };
+    const mem = createSavedPlaces(blocked);
+    expect(mem.toggle({ name: 'Memory only', lat: 45, lon: 6, own: true })).toBe(true);
+    expect(mem.list.value).toHaveLength(1);
+    mem.rename({ lat: 45, lon: 6 }, 'Still works');
+    expect(mem.at({ lat: 45, lon: 6 })?.name).toBe('Still works');
+  });
+});
