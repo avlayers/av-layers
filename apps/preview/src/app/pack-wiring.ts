@@ -1,11 +1,38 @@
 import { signal } from '@preact/signals';
 import type { maplibregl } from '../features/map/map-controller';
 import { hasPacks } from '../features/packs/pack-flag';
-import { constrainedNetwork } from '../platform/network';
+import { launchPack, ROUTE_PACK, routePackBounds } from '../features/packs/pack-ids';
+import { constrainedNetwork, online } from '../platform/network';
+import { readStored, writeStored } from '../platform/storage';
 import { whenPresented } from '../platform/trace';
 
-/** For the rail button: whether the download panel is open, how far the running downloads are (0–1), whether one stopped short, and whether every area on the device is whole. */
+export { launchPack, ROUTE_PACK, routePackBounds };
+
+/** Where a pack stands: downloading, waiting its turn, whole, or stopped short of whole with nothing running. */
+export type PackStatus = 'active' | 'waiting' | 'whole' | 'stopped';
+export interface PackState { readonly status: PackStatus; readonly percent?: number }
+
+/** For the rail button and per-pack controls: open state, running progress (0–1), failure, whole flag, and per-pack states. */
 export const packsOpen = signal(false), packsProgress = signal<number | null>(null), packsFailed = signal(false), packsHeld = signal(false);
+export const packStates = signal<ReadonlyMap<string, PackState>>(new Map());
+
+/** Stored flag for keeping the saved route offline. */
+const ROUTE_OFFLINE_KEY = 'av.route.offline';
+export const routeOfflineEnabled = (): boolean => readStored(ROUTE_OFFLINE_KEY) === '1';
+export const routeOffline = signal(routeOfflineEnabled());
+export function setRouteOffline(on: boolean): void {
+  writeStored(ROUTE_OFFLINE_KEY, on ? '1' : null);
+  routeOffline.value = on;
+}
+
+function sameStates(a: ReadonlyMap<string, PackState>, b: ReadonlyMap<string, PackState>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, entry] of b) {
+    const prev = a.get(id);
+    if (!prev || prev.status !== entry.status || prev.percent !== entry.percent) return false;
+  }
+  return true;
+}
 
 /** How long after the first forecast is on screen a device with packs waits before it checks them for new runs. */
 const SYNC_DELAY_MS = 4_000;
@@ -17,7 +44,9 @@ interface PackSession {
   /** Escape: closes the open panel; false when it was closed. */
   escape(): boolean;
   /** Brings the device's packs up to date, the packs of saved launches and the route among them. */
-  sync(): void;
+  sync(awake?: boolean): void;
+  /** Retries downloads that stopped short. */
+  retry(): void;
   /** Picks up a download that stopped short. */
   resume(): void;
 }
@@ -30,7 +59,7 @@ export interface PackSessionDeps {
   /** The launches the pilot saved and the ones opened lately. */
   readonly launches: () => { readonly saved: ReadonlyArray<{ lat: number; lon: number; name: string }>; readonly recent: ReadonlyArray<{ lat: number; lon: number }> };
   readonly opened: (open: boolean) => void;
-  readonly progress: (fraction: number | null, stopped: boolean, held: boolean) => void;
+  readonly progress: (fraction: number | null, stopped: boolean, held: boolean, states: ReadonlyMap<string, PackState>) => void;
   readonly hint: (text: string) => void;
 }
 
@@ -40,33 +69,51 @@ export interface PackPanelModule { createPackSession(deps: PackSessionDeps): Pac
 export interface PackWiring extends Pick<PackSession, 'toggle' | 'escape'> {
   /** A launch was saved or unsaved: its pack follows. */
   saved(): void;
+  /** The route's offline switch or saved route changed: its pack follows. */
+  route(awake?: boolean): void;
+  /** Retries downloads that stopped short. */
+  retry(): void;
 }
 
 /**
  * The download panel's handle in the startup bundle. Its chunk loads when the rail button is first
- * pressed, or on a device that holds packs or has a saved launch: shortly after start, and when the
- * app comes back to the front `REFRESH_MS` after the last check, to fetch new runs.
+ * pressed, or on a device that holds packs, has a saved launch or keeps the route offline: shortly
+ * after start, and when the app comes back to the front `REFRESH_MS` after the last check, to fetch new runs.
  */
 export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progress'> & { readonly load: () => Promise<PackPanelModule>; readonly signal: AbortSignal }): PackWiring {
   let session: PackSession | null = null, loading: Promise<PackSession> | null = null, checked = Date.now();
   const ready = (): Promise<PackSession> => loading ??= deps.load().then(module => session = module.createPackSession({
-    ...deps, opened: open => { packsOpen.value = open; deps.root.toggleAttribute('data-packs', open); }, progress: (fraction, stopped, held) => { packsProgress.value = fraction; packsFailed.value = stopped; packsHeld.value = held; }
+    ...deps,
+    opened: open => { packsOpen.value = open; deps.root.toggleAttribute('data-packs', open); },
+    progress: (fraction, stopped, held, states) => {
+      packsProgress.value = fraction; packsFailed.value = stopped; packsHeld.value = held;
+      if (!sameStates(packStates.peek(), states)) packStates.value = states;
+    }
   }), (error: unknown) => { loading = null; throw error; });
-  // New runs download on their own, except where the browser asks for less data; the panel's retry still works there.
-  const follows = () => (hasPacks() || deps.launches().saved.length > 0) && !constrainedNetwork();
-  const sync = () => { if (!follows()) return; checked = Date.now(); void ready().then(packs => packs.sync(), () => {}); };
+  // New runs download on their own, except where the browser asks for less data; explicit actions still run there.
+  const tracked = () => hasPacks() || deps.launches().saved.length > 0 || routeOfflineEnabled();
+  const follows = () => tracked() && !constrainedNetwork();
+  const runSync = (awake = false) => { checked = Date.now(); void ready().then(packs => packs.sync(awake), () => {}); };
+  const autoSync = () => { if (follows() && online.peek()) runSync(); };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  if (follows()) void whenPresented(deps.signal).then(() => { if (!deps.signal.aborted) timer = setTimeout(sync, SYNC_DELAY_MS); });
+  if (tracked()) void whenPresented(deps.signal).then(() => {
+    if (deps.signal.aborted) return;
+    // A device that holds packs draws its outlines, scrim and per-pack states right after first paint, including offline.
+    if (hasPacks()) void ready().catch(() => {});
+    if (follows() && online.peek()) timer = setTimeout(autoSync, SYNC_DELAY_MS);
+  });
   // Back at the front: a download the phone's lock or another app cut short goes on at once; new runs are checked for after `REFRESH_MS`.
   const resumed = () => {
     if (document.visibilityState !== 'visible') return;
-    if (Date.now() - checked > REFRESH_MS) sync(); else session?.resume();
+    if (Date.now() - checked > REFRESH_MS) autoSync(); else session?.resume();
   };
   document.addEventListener('visibilitychange', resumed, { signal: deps.signal });
-  deps.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); }, { once: true });
   return {
     toggle: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
     escape: () => session?.escape() ?? false,
-    saved: () => { if (session || follows()) sync(); }
+    saved: () => { if (session || hasPacks() || deps.launches().saved.length > 0) runSync(deps.launches().saved.length > 0); },
+    route: (awake = false) => { if (session || hasPacks() || routeOfflineEnabled()) runSync(awake); },
+    retry: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.retry(); }, () => {}); }
   };
 }

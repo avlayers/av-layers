@@ -295,6 +295,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     toggleRoute() { live.route?.toggle(); },
     togglePacks() { live.packs?.toggle(); },
+    retryPacks() { live.packs?.retry(); },
     closePoint() { live.point?.close(); },
     togglePointFull() { writer.point({ full: !ctx.store.view.point.value.full }); },
     refreshPointDiagnostics() { live.point?.feature.refreshDiagnostics(); }

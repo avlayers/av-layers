@@ -350,7 +350,9 @@ export function createPreviewApp(options: {
       const route = live.route = createRouteWiring(ctx, ops, {
         root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
         selectFrame: selectFrameById, openPoint: at => { point.open(at).catch(() => undefined); },
-        closePoint: () => { if (store.view.point.value.open) point.close(); }
+        closePoint: () => { if (store.view.point.value.open) point.close(); },
+        routeOffline: awake => live.packs?.route(awake),
+        retryPacks: () => live.packs?.retry()
       });
       signal.addEventListener('abort', () => route.restore(null, false), { once: true });
       // A shared route opens with the sender's view, or fits the map when the link has none.

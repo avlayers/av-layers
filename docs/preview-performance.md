@@ -20,7 +20,7 @@ p95 frame time on the page, for a real device.
 A pack is a box the pilot frames in the download panel
 ([packs.ts](../apps/preview/src/features/packs/packs.ts)). The eight
 launches saved last get one of their own (0.5° of latitude a side), and so does the
-route the planner last held, on a device that holds another pack. A pack
+route when Offline is switched on in the planner's Download menu. A pack
 holds, for the three finest models that reach the box and the finest global
 one, every remaining hour of the current run: fine cells, every lift and
 scalar-field level, the wind overview levels a view of the box loads at every
@@ -31,9 +31,9 @@ terrain of saved and lately opened launches inside it, and the route planner's
 packs: the grid blocks along the route, or every block of the box, for the
 days not yet over, 240 a run at most.
 
-A visit without a pack or a saved launch runs no service worker, downloads no
-precache, has no request intercepted, and does not preload the panel's chunk
-(10.6 KB gzip). The button and its wiring added 128 B gzip to the entry group
+A visit without a pack, a saved launch or the route Offline flag runs no service
+worker, downloads no precache, has no request intercepted, and does not preload
+the panel's chunk (10.6 KB gzip). The button and its wiring added 128 B gzip to the entry group
 (82,517 B) and 1,317 B to the first-forecast group (741,725 B); the lazy
 group grew by 10,793 B and lazy CSS by 1,370 B. The worker is 8.5 KB gzip and
 precaches 44 files, 1.09 MB gzip, on the first download.
@@ -72,6 +72,9 @@ group 162,820 B (cap 162,950) and the lazy CSS 11,097 B (cap 11,200). Merged wit
 XC stars and the phone full-screen Windgram, the entry is 83,321 B, the entry CSS 11,450 B, the first-forecast group
 746,264 B (cap 746,400), its CSS 14,149 B (cap 14,250: the day cards' styles left with them), the lazy group 163,510 B
 (cap 163,650) and the lazy CSS 11,233 B (cap 11,300); the MapLibre worker stays 146,670 B (cap 147,000).
+The launch star, route Offline switch and offline cue bring the entry to 83,319 B, the entry CSS to 11,537 B
+(cap 11,650), the first-forecast group to 747,478 B (cap 747,650), its CSS to 14,236 B (cap 14,350), the lazy
+group to 164,568 B (cap 164,700) and the lazy CSS to 11,394 B (cap 11,500).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for

@@ -7,6 +7,8 @@ import type { Map } from 'maplibre-gl';
 import { barbImage, RouteEditor, windMarkPlacement } from './route-editor';
 import { PER_FRAME, RouteForecast } from './route-forecast';
 import { RouteWinds } from './route-winds';
+import { packStates, ROUTE_PACK, routeOffline, routeOfflineEnabled, routePackBounds, setRouteOffline } from '../../app/pack-wiring';
+import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl } from '../../app/services';
 import { groundAlong, releaseGround } from './route-ground';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, ROUTE_KEY, unwrapped, type RouteSample, type Turnpoint } from './route-model';
@@ -175,6 +177,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     },
     close() { host.closed(); },
     hint: host.hint,
+    setOffline(on: boolean) { host.setOffline?.(on); },
+    retryOffline() { host.retryOffline?.(); },
     // The new start's own frame: the cursor stays off until the pilot scrubs.
     startAt(id: string) { startMs.value = msOf(id); host.selectFrame(id); },
     async waypoints(task) {
@@ -344,15 +348,21 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     } catch { /* the chart keeps its boundary-layer barbs */ }
   }
 
-  const Strip = () => (
-    <RouteStrip
-      points={points.value} profile={profile.value} verdict={verdict.value} current={current.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
-      units={unitSystem.value} timeZone={timeZone.value}
-      drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
-      hours={hours.value} selectedFrame={start.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
-      hoursStale={!!hourScores.value && hourScores.value.run !== hourWanted.value}
-    />
-  );
+  const offlineSupported = packsSupported();
+  const Strip = () => {
+    const offline = routeOffline.value;
+    return (
+      <RouteStrip
+        points={points.value} profile={profile.value} verdict={verdict.value} current={current.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
+        units={unitSystem.value} timeZone={timeZone.value}
+        drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
+        hours={hours.value} selectedFrame={start.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
+        hoursStale={!!hourScores.value && hourScores.value.run !== hourWanted.value}
+        offline={offline} offlineSupported={offlineSupported} packable={routePackBounds(points.value) !== null}
+        offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null}
+      />
+    );
+  };
   render(<Strip />, host.root);
 
   return {
@@ -433,9 +443,17 @@ function shortened(from: Turnpoint, to: Turnpoint): Turnpoint {
  * and the saved route in step, and removes its layers, caches and strip when it closes.
  */
 export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx, ops, deps) => {
-  let planner: RoutePlanner | null = null, encodedNow: string | null = null;
+  let planner: RoutePlanner | null = null, encodedNow: string | null = null, syncQueued = false;
   // Stops refitting a route opened from a link: an edit, another route or closing ends it.
   let settling = () => {};
+  const scheduleRouteSync = () => {
+    if (syncQueued) return;
+    syncQueued = true;
+    queueMicrotask(() => {
+      syncQueued = false;
+      if (!ctx.aborted() && routeOfflineEnabled()) deps.routeOffline?.(false);
+    });
+  };
 
   /**
    * Opens on `given`, or on the default line when it is null and `orDefault`; otherwise stays closed.
@@ -444,6 +462,7 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   function open(given: readonly Turnpoint[] | null, fit: boolean, orDefault = false): void {
     const map = ctx.live.map, host = deps.root.querySelector<HTMLElement>('#route-host');
     if (!map || !host || planner || ctx.aborted() || (!given && !orDefault)) return;
+    routeOffline.value = routeOfflineEnabled();
     const points = given ?? defaultLine(map);
     planner = createRoutePlanner({
       map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, hint: deps.hint,
@@ -457,6 +476,8 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
         const savedMs = Number(ms);
         return [{ points: route, name: deps.launch(route[0]!, RECENT_NAME_M)?.name ?? null, savedMs: Number.isFinite(savedMs) && ms ? savedMs : null }];
       }),
+      setOffline: on => { setRouteOffline(on); deps.routeOffline?.(on); },
+      retryOffline: () => deps.retryPacks?.(),
       closed: () => { close(); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); }
     }, points, !given);
     remember(points);
@@ -480,8 +501,10 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
 
   /** The route on screen is the one the URL carries and the Route button reopens. */
   function remember(points: readonly Turnpoint[]): void {
+    const prev = readStored(SAVED_KEY);
     encodedNow = encodeRoute(points);
     writeStored(SAVED_KEY, encodedNow);
+    if (encodedNow !== prev && routeOfflineEnabled()) scheduleRouteSync();
   }
 
   function close(): void {

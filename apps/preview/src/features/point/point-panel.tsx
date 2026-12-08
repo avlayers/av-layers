@@ -35,11 +35,10 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
         <div class="point-settings-body pop-body">
           <p class="point-location">{point.detailLocation ?? point.location}</p>
           <p id="point-wind" class="point-wind" role="status" hidden={!point.wind}>{point.wind}</p>
-          {point.site ? (
+          {point.site && (point.site.wind || point.site.ref) ? (
             <p class="point-site">
               {point.site.wind ? <span>{formatWind(point.site.wind, point.site.windEstimated)}</span> : null}
               {point.site.ref ? <a href={`https://www.paraglidingearth.com/?site=${point.site.ref}`} target="_blank" rel="noopener noreferrer">ParaglidingEarth</a> : null}
-              <button class="point-favorite" type="button" onClick={commands.toggleFavoriteSite}>{point.site.favorite ? '★ Saved' : '☆ Save launch'}</button>
             </p>
           ) : null}
           <details id="point-build-details" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open) commands.refreshPointDiagnostics(); }}>
