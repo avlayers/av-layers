@@ -131,6 +131,11 @@ it('checks an area only once it holds the run the device serves, and shades it t
   const short = { ...pack([build()], 'short'), whole: false as const };
   expect(packCoverage(short, servedBuilds([short], now), now)).toEqual(short.bounds);
   expect(packCoverage({ ...moved, covered: undefined }, servedBuilds([moved], now), now)).toBeNull();
+  // The new runs are stored, and another pack still holds the older one: the dim stays on the box that older run fills.
+  const caughtUp = { ...pack([build(), newer], 'route'), bounds: [2, 2, 3, 3] as Pack['bounds'], covered: [0, 0, 1, 1] as Pack['bounds'], moved: false, whole: false };
+  const lagging = pack([build()], 'site');
+  expect(packCoverage(caughtUp, servedBuilds([caughtUp, lagging], now), now)).toEqual([0, 0, 1, 1]);
+  expect(packCoverage(caughtUp, servedBuilds([caughtUp], now), now)).toEqual(caughtUp.bounds);
   // A refresh that reached one area first leaves it checked: it keeps the served run beside the new one.
   const refreshed = pack([build(), newer], 'one');
   expect(packWhole(refreshed, now, servedBuilds([refreshed, older[1]!, framed], now))).toBe(true);

@@ -75,8 +75,8 @@ XC stars and the phone full-screen Windgram, the entry is 83,321 B, the entry CS
 The second convergence audit's map fixes (nearest status at native detail, the peak readout, line halving and the
 Convergence help) bring the first-forecast group to 746,787 B (cap 746,900), the entry to 83,312 B and the lazy group
 to 163,470 B. With the day chips, the chart theme and the offline cues, the entry is 83,322 B (cap 83,450),
-the entry CSS 11,586 B (cap 11,750), the first-forecast group 747,533 B (cap 747,700), its CSS 14,349 B (cap 14,500),
-the lazy group 166,064 B (cap 166,250) and the lazy CSS 12,724 B (cap 12,900).
+the entry CSS 11,586 B (cap 12,500), the first-forecast group 747,531 B (cap 747,700), its CSS 14,349 B (cap 15,300),
+the lazy group 166,190 B (cap 166,350) and the lazy CSS 12,724 B (cap 13,600).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for

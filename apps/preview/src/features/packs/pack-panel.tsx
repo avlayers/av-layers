@@ -256,13 +256,17 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     const kept = routeOfflineEnabled() ? readStored(ROUTE_KEY) : null;
     return { launches, recent, route: kept ? decodeRoute(kept) : null };
   };
-  /** Picks up a download that stopped short: the connection came back, or the app did. A full device waits for the pilot. */
+  /** Picks up a download that stopped short. A full device waits for the pilot. Coming back to the app uses this; it leaves whole packs. */
   const resume = () => {
     const { packs: held, busy, failed } = packs.state.value;
-    // Whole packs included: a start while offline skipped the check for new runs, and coming online is when it runs.
+    if (!busy && failed !== 'full' && !constrainedNetwork() && (failed !== null || held.some(pack => !ready(pack, held)))) void packs.sync(saved());
+  };
+  // A start while offline skipped the check for new runs. The network returning is when it runs, including when every pack is whole.
+  const catchUp = () => {
+    const { packs: held, busy, failed } = packs.state.value;
     if (!busy && failed !== 'full' && !constrainedNetwork() && (failed !== null || held.length > 0)) void packs.sync(saved());
   };
-  window.addEventListener('online', resume);
+  window.addEventListener('online', catchUp);
 
   const retry = (): Promise<void> => { asked = true; return packs.sync(saved(), true); };
   // Each area's state sits at its corner on the map.
@@ -371,7 +375,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     }
   }
   map.on('style.load', draw);
-  map.once('remove', () => { stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); window.removeEventListener('online', resume); packs.dispose(); });
+  map.once('remove', () => { stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); window.removeEventListener('online', catchUp); packs.dispose(); });
   return {
     toggle: () => show(!open),
     // The open list is a popover: the dismiss stack closes it first.

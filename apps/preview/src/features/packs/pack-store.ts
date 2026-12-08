@@ -107,16 +107,31 @@ export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: n
   (pack.whole ?? !pack.moved) && pack.builds.some(build => live(build, now))
   && (!served || pack.builds.every(build => !live(build, now) || pack.builds.some(other => other.buildId === served.get(build.model) && live(other, now))));
 
+/** Whether `pack` holds a later run than the one `served` names: the map is still drawing the earlier run, which fills `covered`. */
+const aheadOfServed = (pack: Pick<Pack, 'builds'>, served: ReadonlyMap<string, string>, now: number): boolean => pack.builds.some(build => {
+  if (!live(build, now)) return false;
+  const current = pack.builds.find(other => other.buildId === served.get(build.model) && live(other, now));
+  if (!current || current.buildId === build.buildId) return false;
+  return build.cycle > current.cycle || (build.cycle === current.cycle && (build.heldAt ?? 0) > (current.heldAt ?? 0));
+});
+
 /**
- * The box whose stored run the device draws. While a pack is `moved` that box is `covered` (the previous area).
- * Once the move's runs are held, the current box draws even when basemap or points left the pack short of whole.
- * An area that holds a newer run than the one served covers nothing: the map asks for the served run.
+ * The box whose stored run the device draws. While a pack is `moved`, or it already holds a later run than the one
+ * served, that box is `covered`. Once the served run is the newest it holds, the current box draws.
+ * An area that does not hold the served run covers nothing.
  */
 export function packCoverage(pack: Pick<Pack, 'covered' | 'bounds' | 'moved' | 'builds'>, served: ReadonlyMap<string, string>, now: number): GeographicBounds | null {
   const holds = pack.builds.some(build => live(build, now) && served.get(build.model) === build.buildId);
   if (!holds) return null;
-  if (pack.moved) return pack.covered ?? null;
+  if (pack.moved || (pack.covered && aheadOfServed(pack, served, now))) return pack.covered ?? null;
   return pack.bounds;
+}
+
+/** Drops `covered` once the served run is the newest this pack holds, so a later refresh does not keep the pre-move box. */
+export function releaseCovered<T extends Pack>(pack: T, served: ReadonlyMap<string, string>, now: number): T {
+  if (!pack.covered || pack.moved || aheadOfServed(pack, served, now)) return pack;
+  const { covered: _covered, ...kept } = pack;
+  return kept as T;
 }
 /** Empties every store: what the kill switch does, in the app and in the worker. */
 export const clearPackStore = (db: PackStore): Promise<unknown> => Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);

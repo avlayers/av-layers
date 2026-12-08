@@ -8,7 +8,7 @@ import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain, packAssetUrls, vectorMaxZoom } from './pack-assets';
-import { ASSET_CACHE, assetKey, buildCache, fromApi, keptUntil, PACK_CHANNEL, PackQuotaError, REVALIDATE_HEADER, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, buildCache, fromApi, keptUntil, PACK_CHANNEL, PackQuotaError, releaseCovered, REVALIDATE_HEADER, servedBuilds, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
 import { lonNear } from '../map/mercator';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
@@ -540,9 +540,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'syncedAt'> = {}) => {
     const tx = deps.store.transaction('packs', 'readwrite'), current = await tx.store.get(id);
     if (!current || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)) { tx.abort(); await tx.done.catch(() => {}); throw new PackChangedError(`Pack ${id} changed`); }
-    const next = { ...current, builds: builds(current.builds), ...patch };
-    // The new area is filled: the box the move kept serving goes with `moved`.
-    if (patch.moved === false) { const { covered: _covered, ...kept } = next; pack = kept; } else pack = next;
+    pack = { ...current, builds: builds(current.builds), ...patch };
     await Promise.all([tx.store.put(pack), tx.done]).catch(quota);
   };
   const { text, models } = await catalogOf(deps, signal);
@@ -603,7 +601,11 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     // A launch forecast that failed leaves the pack short of whole: the next sync fetches it.
     await save(current => current, { whole: !pointsMissed, map: true, syncedAt: now() });
     await sweepPackStore(deps.store, deps.caches, now());
-    return pack;
+    // `covered` stays while the device still serves the pre-move run. It goes once this pack's newest run is that run.
+    const all = await deps.store.getAll('packs'), served = servedBuilds(all, now()), current = all.find(item => item.id === id) ?? pack;
+    const released = releaseCovered(current, served, now());
+    if (released !== current) await deps.store.put('packs', released).catch(quota);
+    return released;
   } finally { announce(); }
 }
 

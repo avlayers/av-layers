@@ -103,7 +103,9 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     void ready().then(packs => (deps.signal.aborted ? undefined : start(packs))).catch(() => {}).finally(() => { passes--; });
   };
   const runSync = (awake = false) => { begin(packs => packs.sync(awake)); };
-  const autoSync = () => { if (passes === 0 && follows() && online.peek()) runSync(); };
+  // A download the panel started does not raise `passes`. Its progress does, and either one means a new check would abort it.
+  const quiet = () => passes === 0 && packsProgress.peek() === null;
+  const autoSync = () => { if (quiet() && follows() && online.peek()) runSync(); };
   let timer: ReturnType<typeof setTimeout> | undefined;
   if (tracked()) void whenPresented(deps.signal).then(() => {
     if (deps.signal.aborted) return;
@@ -119,7 +121,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   document.addEventListener('visibilitychange', resumed, { signal: deps.signal });
   // A start while offline never armed the delayed check, and the session that would resume it was never loaded.
   // Once that session exists it resumes on `online` itself, including a check for new runs.
-  window.addEventListener('online', () => { if (passes === 0 && !session && follows()) runSync(); }, { signal: deps.signal });
+  window.addEventListener('online', () => { if (quiet() && !session && follows()) runSync(); }, { signal: deps.signal });
   deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); }, { once: true });
   return {
     toggle: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
