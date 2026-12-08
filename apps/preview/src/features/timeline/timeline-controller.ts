@@ -1,11 +1,11 @@
 import { nearestFrameIndexForDay } from './day-scale';
 import { createDayPreviews, type DayPreviewSource } from './day-previews';
+import { hourAtWidth, hourFrame, type HourScale } from './hour-scale';
 import { stepDayIndex, stepFrameIndex } from './steps';
 import { createFrameWindow } from './timeline-frame-window';
 import { clearGesture, createGesture, pointerTravelled } from './timeline-gesture';
 import type { TimelineFrame } from './timeline-model';
 import { createTimelineView, type StarPaint } from './timeline-view';
-import { nearestFrame, segmentAtX, tapFrame, weekAtWidth, xToMs, type WeekScale } from './week-scale';
 import { LOUPE_HIDDEN_MEDIA } from '../../platform/layout';
 
 export interface CompactTimelineOptions {
@@ -28,7 +28,7 @@ export interface CompactTimeline {
   setShowing?(text: string): void;
   /** Dims the selected time while the requested hour lies outside the frames shown. */
   setStale?(stale: boolean): void;
-  /** Each frame's stars by frame id, painted along the rail; null paints the sky instead. */
+  /** Each frame's stars by frame id, painted on the hours and the day chips; null leaves them plain. */
   setStars?(stars: StarPaint | null): void;
   /** Re-ranks the frames to warm and redraws an open preview: call when the layer, the theme or the camera changes. */
   refreshPreviews?(): void;
@@ -43,8 +43,9 @@ const PREFER_REST_MS = 150;
 
 /**
  * Compose the rail: the frame window holds frames and selection, the gesture holds pointer state, and the view paints.
- * A press maps straight to a time over the whole forecast and a drag runs across days, with the week layout frozen
- * until release. A touch held on another day previews it; lifting selects it, sliding scrubs, sliding up cancels.
+ * A press on the hour row maps to that day's time and a drag stays on the day, with night caps frozen until release.
+ * A press on a day chip jumps to that day at the clock minute where the press began. A touch held on another day
+ * previews it; lifting selects it, sliding scrubs, sliding up cancels.
  */
 export function createCompactTimeline(host: HTMLElement, options: CompactTimelineOptions): CompactTimeline {
   const doc = host.ownerDocument, frameClock = doc.defaultView;
@@ -55,16 +56,21 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
   const previews = options.preview ? createDayPreviews(options.preview, frameClock) : null;
   const loupeHidden = previews ? frameClock?.matchMedia?.(LOUPE_HIDDEN_MEDIA) : undefined;
   const view = createTimelineView(host, win, () => render());
-  const { track } = view;
+  const { track, days } = view;
 
-  function currentScale(width: number): WeekScale {
-    if (!gesture.scale) return win.weekScale(width);
-    gesture.scale = weekAtWidth(gesture.scale, width);
-    return gesture.scale;
+  function currentScale(width: number): HourScale {
+    if (gesture.row === 'hours' && gesture.scale) {
+      gesture.scale = hourAtWidth(gesture.scale, width);
+      return gesture.scale;
+    }
+    return win.hourScale(width);
   }
 
   function render(width = view.trackWidth()): void {
-    view.render({ scale: currentScale(width), width, scrubMs: gesture.pointer !== null && gesture.moved ? gesture.scrubMs : null });
+    const rect = track.getBoundingClientRect();
+    const loupeX = gesture.pointer !== null && gesture.moved && gesture.row === 'hours' && rect.width > 0
+      ? Math.min(rect.width, Math.max(0, gesture.lastX - rect.left)) : null;
+    view.render({ scale: currentScale(width), width, loupeX });
     previews?.schedule(paintPreviews);
   }
 
@@ -162,24 +168,41 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     if (queue) queueScene();
   }
 
-  /** The frame under `clientX`: a tap snaps off moons and empty days to daylight, a drag takes the nearest frame. */
-  function seek(clientX: number, queue: boolean, tap: boolean): void {
-    if (win.off()) return;
+  function dayIndexAt(clientX: number): number {
+    const rect = days.getBoundingClientRect();
+    if (rect.width <= 0 || !win.days.length) return -1;
+    const x = Math.min(rect.width, Math.max(0, clientX - rect.left));
+    return Math.min(win.days.length - 1, Math.floor(x / rect.width * win.days.length));
+  }
+
+  /** The frame on `day` nearest the minute frozen when the press began. */
+  function frameForDay(day: number): number {
+    const group = win.days[day];
+    if (!group?.indices.length) return -1;
+    const minute = gesture.minute ?? win.selectedMinute() ?? 12 * 60;
+    return nearestFrameIndexForDay(win.frames, group.indices, win.timeZone, Math.floor(minute / 60), minute % 60);
+  }
+
+  function seekDay(clientX: number, queue: boolean): void {
+    const day = dayIndexAt(clientX), index = day < 0 ? -1 : frameForDay(day);
+    if (index >= 0 && index !== win.selectedIndex) scrubTo(index, track.getBoundingClientRect().width, queue);
+    else if (gesture.moved) render();
+  }
+
+  /** A tap stays in its span (a moon cap opens the night hour nearest daylight); a drag follows the pointer into the night. */
+  function seekHour(clientX: number, queue: boolean, tap: boolean): void {
     const rect = track.getBoundingClientRect();
     if (rect.width <= 0) return;
     const scale = currentScale(rect.width), x = Math.min(rect.width, Math.max(0, clientX - rect.left));
-    const ms = xToMs(scale, x), index = tap ? tapFrame(scale, win.days, win.framesMs, x) : nearestFrame(win.framesMs, ms);
-    gesture.scrubMs = tap && index >= 0 ? win.framesMs[index]! : ms;
+    const index = hourFrame(scale, win.framesMs, win.days[scale.day]?.indices ?? [], x, tap);
     if (index >= 0 && index !== win.selectedIndex) scrubTo(index, rect.width, queue);
     else if (gesture.moved) render(rect.width);
   }
 
-  /** Frame and segment under `clientX` on the frozen scale. */
-  function under(clientX: number): { index: number; day: number; folded: boolean } | null {
-    const rect = track.getBoundingClientRect(), scale = gesture.scale;
-    if (!scale || rect.width <= 0) return null;
-    const x = Math.min(rect.width, Math.max(0, clientX - rect.left)), segment = segmentAtX(scale, x);
-    return segment ? { index: tapFrame(scale, win.days, win.framesMs, x), day: segment.day, folded: segment.folded } : null;
+  function seek(clientX: number, queue: boolean, tap: boolean): void {
+    if (win.off()) return;
+    if (gesture.row === 'days') seekDay(clientX, queue);
+    else seekHour(clientX, queue, tap);
   }
 
   /** Abandons a press: nothing it previewed is kept. */
@@ -191,36 +214,44 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     render();
   }
 
-  track.addEventListener('contextmenu', event => event.preventDefault());
-  track.addEventListener('pointerdown', event => {
+  const onDown = (row: 'days' | 'hours') => (event: Event) => {
     const pointer = event as PointerEvent;
     if (destroyed || gesture.pointer !== null || (pointer.button !== undefined && pointer.button !== 0) || win.off()) return;
     view.setGhost(null);
     const width = track.getBoundingClientRect().width;
-    // Frozen before the first seek, so a press on another day doesn't re-lay the rail under the pointer.
-    gesture.scale = width > 0 ? win.weekScale(width) : null;
+    // Frozen before the first seek, so a press that opens a night doesn't move the caps under the pointer.
+    gesture.row = row;
+    gesture.scale = row === 'hours' && width > 0 ? win.hourScale(width) : null;
+    gesture.minute = win.selectedMinute();
     gesture.touch = pointer.pointerType === 'touch';
     gesture.originX = gesture.lastX = pointer.clientX;
     gesture.originY = pointer.clientY ?? 0;
     gesture.startIndex = win.selectedIndex;
     gesture.pointer = pointer.pointerId ?? 1;
     const version = ++gesture.version;
-    if (typeof track.setPointerCapture === 'function' && pointer.pointerId !== undefined) track.setPointerCapture(pointer.pointerId);
+    const target = row === 'days' ? days : track;
+    if (typeof target.setPointerCapture === 'function' && pointer.pointerId !== undefined) target.setPointerCapture(pointer.pointerId);
     if (!gesture.touch) seek(pointer.clientX, true, true);
     if (destroyed || gesture.version !== version) return;
     render(width > 0 ? width : undefined);
-    if (!gesture.touch) return;
-    const at = under(pointer.clientX);
-    if (!previews || loupeHidden?.matches || !at || at.folded || at.day === gesture.scale?.selected || at.index < 0) return;
+    if (row !== 'days' || !gesture.touch || !previews || loupeHidden?.matches) return;
+    const day = dayIndexAt(pointer.clientX);
+    const selected = win.days.findIndex(group => group.indices.length > 0 && group.day === win.selectedDay());
+    const index = day >= 0 && day !== selected ? frameForDay(day) : -1;
+    if (index < 0) return;
     gesture.peekTimer = setTimeout(() => {
       if (destroyed || gesture.version !== version || gesture.moved) return;
       gesture.peekTimer = null;
-      gesture.peek = at.index;
+      gesture.peek = index;
       previews.schedule(paintPreviews);
     }, PEEK_HOLD_MS);
-  });
+  };
+  days.addEventListener('pointerdown', onDown('days'));
+  track.addEventListener('pointerdown', onDown('hours'));
+  days.addEventListener('contextmenu', event => event.preventDefault());
+  track.addEventListener('contextmenu', event => event.preventDefault());
 
-  // Heard on the rail and again on the document, so a press released off the rail still ends.
+  // Heard on the row and again on the document, so a press released off the row still ends.
   const once = (event: Event) => { if (event === lastPointerEvent) return false; lastPointerEvent = event; return true; };
   const movePointer = (event: Event) => {
     const pointer = event as PointerEvent;
@@ -249,11 +280,12 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     if (!destroyed) render();
   };
   for (const [type, listener] of [['pointermove', movePointer], ['pointerup', releasePointer], ['pointercancel', releasePointer]] as const) {
+    days.addEventListener(type, listener);
     track.addEventListener(type, listener);
     doc.addEventListener(type, listener);
   }
 
-  // A mouse hovering the rail sees the time under it, as on Windy; nothing is selected.
+  // A mouse hovering the hours sees the time under it, as on Windy; nothing is selected.
   track.addEventListener('pointermove', event => {
     const pointer = event as PointerEvent;
     if (pointer.pointerType !== 'mouse' || gesture.pointer !== null || win.off() || ghostRequest !== null) return;
@@ -262,8 +294,9 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
       ghostRequest = null;
       const rect = track.getBoundingClientRect();
       if (destroyed || gesture.pointer !== null || rect.width <= 0) return;
-      const index = tapFrame(currentScale(rect.width), win.days, win.framesMs, Math.min(rect.width, Math.max(0, x - rect.left)));
-      view.setGhost(index >= 0 ? x - rect.left : null, index >= 0 ? view.frameLabel(index) : '');
+      const scale = currentScale(rect.width), localX = Math.min(rect.width, Math.max(0, x - rect.left));
+      const index = hourFrame(scale, win.framesMs, win.days[scale.day]?.indices ?? [], localX, true);
+      view.setGhost(index >= 0 ? localX : null, index >= 0 ? view.frameLabel(index) : '');
     }) ?? null;
   });
   track.addEventListener('pointerleave', () => { ghostRequest = cancelFrame(ghostRequest); view.setGhost(null); });
@@ -339,7 +372,7 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     },
     setMapCenter(latitude: number, longitude: number) {
       if (destroyed) return;
-      // Held during a press: the frozen rail keeps its days until release.
+      // Held during a press: the frozen caps keep their day until release.
       if (gesture.pointer !== null) { pendingCenter = [latitude, longitude]; return; }
       if (win.setCenter(latitude, longitude)) render();
     },

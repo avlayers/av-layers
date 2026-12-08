@@ -1,6 +1,6 @@
-import type { WeekScale } from './week-scale';
+import type { HourScale } from './hour-scale';
 
-/** Pointer state for one press on the rail: a scrub, a tap, or a touch held to peek at another day. */
+/** Pointer state for one press: a scrub along the hours or the day chips, a tap, or a touch held to peek at another day. */
 interface Gesture {
   /** Captured pointer id; null between gestures. */
   pointer: number | null;
@@ -8,8 +8,12 @@ interface Gesture {
   touch: boolean;
   /** Selected index when the pointer went down. */
   startIndex: number;
-  /** Week scale frozen at pointer-down so nothing moves under the finger. */
-  scale: WeekScale | null;
+  /** Hour scale frozen at pointer-down on the hour row, so a night cap stays put until release. */
+  scale: HourScale | null;
+  /** Row that received the press. */
+  row: 'days' | 'hours' | null;
+  /** Local minute frozen for a day-row scrub. */
+  minute: number | null;
   originX: number;
   originY: number;
   lastX: number;
@@ -17,8 +21,6 @@ interface Gesture {
   moved: boolean;
   /** True once the gesture changed the selected index. */
   changed: boolean;
-  /** Unsnapped playhead instant while scrubbing. */
-  scrubMs: number | null;
   /** Frame the held touch previews; -1 when not peeking. */
   peek: number;
   peekTimer: ReturnType<typeof setTimeout> | null;
@@ -31,8 +33,8 @@ const TOUCH_SLOP_PX = 4;
 
 export function createGesture(): Gesture {
   return {
-    pointer: null, touch: false, startIndex: -1, scale: null, originX: Number.NaN, originY: Number.NaN, lastX: Number.NaN,
-    moved: false, changed: false, scrubMs: null, peek: -1, peekTimer: null, version: 0
+    pointer: null, touch: false, startIndex: -1, scale: null, row: null, minute: null, originX: Number.NaN, originY: Number.NaN, lastX: Number.NaN,
+    moved: false, changed: false, peek: -1, peekTimer: null, version: 0
   };
 }
 

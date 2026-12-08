@@ -1,6 +1,5 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { createFrameWindow } from './timeline-frame-window';
-import * as solarDay from './solar-day';
 
 const frames = ['2026-03-13T09:00:00Z', '2026-03-13T18:00:00Z', '2026-03-15T09:00:00Z'].map((validTime, index) => ({ id: `f${index}`, validTime }));
 
@@ -36,21 +35,7 @@ it('ignores repeat offsets and centres that round to the same 0.01 degree', () =
   expect(win.setTimeZone('UTC')).toBe(false);
   expect(win.setTimeZone('Etc/GMT-1')).toBe(true);
   expect(createFrameWindow({}).centerKey()).toBe('|');
-  expect(createFrameWindow({}).daySky('2026-03-13')).toBeNull();
   expect(createFrameWindow({}).dayLight('2026-03-13')).toBeNull();
-});
-
-it.each([
-  ['America/Los_Angeles', '2026-03-08', '2026-03-08T08:00:00Z', '2026-03-09T07:00:00Z'],
-  ['America/Los_Angeles', '2026-11-01', '2026-11-01T07:00:00Z', '2026-11-02T08:00:00Z'],
-  ['Europe/Berlin', '2026-03-29', '2026-03-28T23:00:00Z', '2026-03-29T22:00:00Z'],
-  ['Pacific/Auckland', '2026-09-27', '2026-09-26T12:00:00Z', '2026-09-27T11:00:00Z']
-])('runs the %s ribbon from local midnight to local midnight on the DST day %s', (timeZone, day, start, end) => {
-  const ribbon = vi.spyOn(solarDay, 'solarRibbonStops');
-  const win = createFrameWindow({ latitude: 40, longitude: 0, timeZone });
-  win.daySky(day);
-  expect(ribbon).toHaveBeenLastCalledWith(40, 0, Date.parse(start), Date.parse(end));
-  ribbon.mockRestore();
 });
 
 it('gives sunrise and sunset as instants, and none for a polar day', () => {
@@ -59,5 +44,4 @@ it('gives sunrise and sunset as instants, and none for a polar day', () => {
   expect(light.sunrise).toBeGreaterThan(Date.parse('2026-03-20T05:30:00Z'));
   expect(light.sunset).toBeLessThan(Date.parse('2026-03-20T18:30:00Z'));
   expect(createFrameWindow({ latitude: 78, longitude: 15, timeZone: 'UTC' }).dayLight('2025-12-21')).toBeNull();
-  expect(win.daySky('2026-03-20')).toMatchObject({ startMs: Date.parse('2026-03-20T00:00:00Z'), endMs: Date.parse('2026-03-21T00:00:00Z') });
 });
