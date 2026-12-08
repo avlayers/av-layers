@@ -12,6 +12,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import { TILE_ZOOM, tileKey } from '../apps/preview/src/features/sites/site-catalog';
+import { widenSectors } from '../apps/preview/src/features/sites/site-facing';
 import { launchTerrain, type LaunchTerrain } from './site-terrain';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -178,10 +179,7 @@ export function launchWind(site: Pick<SourceSite, 'wind' | 'tags'>, terrain: Lau
   const table = COMPASS.map((_, i) => level(i));
   let levels: number[] = table.some(Boolean) ? table : COMPASS.map((_, i) => written >> i & 1 ? 2 : 0), estimated = false;
   if (!levels.some(Boolean) && terrain?.wind) { levels = COMPASS.map((_, i) => terrain.wind >> (2 * i) & 3); estimated = true; }
-  const code = levels.reduce<number>((code, value, i) => {
-    const widened = value || (levels[(i + 7) % 8] === 2 || levels[(i + 1) % 8] === 2 ? 1 : 0);
-    return code | widened << (2 * i);
-  }, 0);
+  const code = widenSectors(levels.reduce<number>((raw, value, i) => raw | value << (2 * i), 0));
   return { code, estimated: estimated && code !== 0 };
 }
 

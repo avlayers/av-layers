@@ -1,5 +1,6 @@
 import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
 import { compassPoint, displayedWindSpeed, gustStandsOut, KNOTS_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
@@ -16,8 +17,12 @@ import { formatWind } from '../sites/site-search';
 
 interface PointCardProps {
   readonly open: boolean;
-  /** Launch name, or empty for a point that is no launch. */
+  /** Launch or saved place name, or empty for an unsaved point that is no launch. */
   readonly place: string;
+  /** Whether the open point is saved. */
+  readonly saved: boolean;
+  /** Whether the pilot can rename this saved point in place. */
+  readonly canRename: boolean;
   /** The launch's wind sectors (`Site.wind`), and whether they come from terrain (`Site.windEstimated`). */
   readonly sectors?: number;
   readonly sectorsEstimated?: boolean;
@@ -35,6 +40,8 @@ interface PointCardProps {
   /** Why the actions are off, or null when they work. */
   readonly actionsOff: string | null;
   readonly onClose: () => void;
+  readonly onToggleSaved: () => void;
+  readonly onRename: (name: string) => void;
   readonly onAction: (id: PointActionId) => void;
   /** Copies the point's coordinates. */
   readonly onCopy: () => void;
@@ -162,6 +169,73 @@ function WindRose({ values, units, sectors, sectorsEstimated, hazard }: { values
   );
 }
 
+/** Shared star toggle for the point card and Windgram heads. */
+export function SaveStar({ saved, className = '', id, onToggle }: { readonly saved: boolean; readonly className?: string; readonly id?: string; readonly onToggle: () => void }) {
+  const label = saved ? 'Remove saved place' : 'Save place';
+  return (
+    <button type="button" id={id} class={`point-close point-save${className ? ` ${className}` : ''}`}
+      aria-pressed={saved ? 'true' : 'false'} aria-label={label} title={label} onClick={onToggle}>
+      <Glyph id={saved ? 'star' : 'star-outline'} width={15} height={15} />
+    </button>
+  );
+}
+
+/** Editable place name for a pilot-saved point; tapping switches to an inline input. */
+export function PlaceName({ name, open, onRename }: { readonly name: string; readonly open: boolean; readonly onRename: (name: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const input = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+
+  const prev = useRef({ name, open });
+
+  useEffect(() => {
+    if (prev.current.name !== name || prev.current.open !== open) {
+      prev.current = { name, open };
+      setEditing(false);
+    }
+  }, [name, open]);
+
+  useLayoutEffect(() => {
+    if (!editing) return;
+    input.current?.focus();
+    input.current?.select();
+  }, [editing]);
+
+  const commit = () => {
+    if (done.current) return;
+    done.current = true;
+    setEditing(false);
+    onRename(draft);
+  };
+
+  if (editing) {
+    return (
+      <input
+        ref={input}
+        type="text"
+        class="point-place-input"
+        aria-label="Place name"
+        maxLength={60}
+        value={draft}
+        onInput={event => setDraft((event.currentTarget as HTMLInputElement).value)}
+        onBlur={commit}
+        onKeyDown={event => {
+          if (event.isComposing) return;
+          if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); commit(); }
+          else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); done.current = true; setEditing(false); }
+        }}
+      />
+    );
+  }
+
+  return (
+    <button type="button" class="point-place-edit" title={name} aria-label={`Rename ${name}`} onClick={() => { done.current = false; setDraft(name); setEditing(true); }}>
+      <span class="point-summary-place">{name}</span>
+    </button>
+  );
+}
+
 /** The point card: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram and Models actions; the day strip. */
 function Card(props: PointCardProps) {
   const { values, units, validMs } = props;
@@ -179,13 +253,17 @@ function Card(props: PointCardProps) {
       onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !props.actionsOff) { event.preventDefault(); props.onAction('windgram'); } }}>
       <span class="point-summary-tail" aria-hidden="true" />
       <header class="point-summary-head">
-        {props.place ? <Glyph id="launch" class="point-launch" width={16} height={16} /> : null}
-        {props.place ? <span class="point-summary-place" title={props.place}>{props.place}</span> : null}
+        {props.place && !props.canRename ? <Glyph id="launch" class="point-launch" width={16} height={16} /> : null}
+        {props.place ? (
+          props.canRename ? <PlaceName name={props.place} open={props.open} onRename={props.onRename} />
+            : <span class="point-summary-place" title={props.place}>{props.place}</span>
+        ) : null}
         {props.elevationM === null ? null : (
           <span class="point-summary-elev" data-lead={props.place ? undefined : ''}>{formatAltitude(props.elevationM, units)} <span class="point-ref">MSL</span></span>
         )}
         <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, props.timeZone)}</span> {cardHour(validMs, props.timeZone)}</>}</span>
         <span class="point-head-tools">
+          <SaveStar id="point-save" saved={props.saved} onToggle={props.onToggleSaved} />
           <details class="pop point-more">
             <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>
             <div class="point-more-body pop-body">
@@ -236,6 +314,8 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
     <Card
       open={point.open && !point.expanded}
       place={point.site ? point.location : ''}
+      saved={point.saved ?? false}
+      canRename={Boolean(point.site?.own)}
       sectors={point.site?.wind}
       sectorsEstimated={point.site?.windEstimated}
       elevationM={point.elevationM ?? null}
@@ -249,6 +329,8 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       theme={intent.theme}
       actionsOff={forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null}
       onClose={commands.closePoint}
+      onToggleSaved={commands.toggleSaved}
+      onRename={commands.renameSaved}
       onAction={commands.pointAction}
       onCopy={commands.copyPointCoords}
       onHour={commands.selectFrameId}

@@ -5,6 +5,7 @@ import { queryCamera, queryModel } from './query-model';
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 /** The view the pilot last looked at, as the URL wrote it, and the model Auto had on screen there. */

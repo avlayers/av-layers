@@ -2,6 +2,7 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { formatWind } from '../sites/site-search';
+import { SaveStar } from './point-card';
 
 /** The open point's Windgram host (`#point-body`), its status and its details popover. */
 export function PointPanel({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
@@ -18,6 +19,7 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
       inert={!point.expanded}
       aria-busy={point.busy}
     >
+      <SaveStar id="point-card-save" className="point-card-save" saved={point.saved ?? false} onToggle={commands.toggleSaved} />
       <button type="button" id="point-card-full" class="point-card-full point-close" aria-pressed={point.full ? 'true' : 'false'}
         aria-label="Full screen" title="Full screen" onClick={commands.togglePointFull}>
         <Glyph id={point.full ? 'full-screen-exit' : 'full-screen'} width={14} height={14} />
@@ -35,11 +37,10 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
         <div class="point-settings-body pop-body">
           <p class="point-location">{point.detailLocation ?? point.location}</p>
           <p id="point-wind" class="point-wind" role="status" hidden={!point.wind}>{point.wind}</p>
-          {point.site ? (
+          {point.site && (point.site.wind || point.site.ref) ? (
             <p class="point-site">
               {point.site.wind ? <span>{formatWind(point.site.wind, point.site.windEstimated)}</span> : null}
               {point.site.ref ? <a href={`https://www.paraglidingearth.com/?site=${point.site.ref}`} target="_blank" rel="noopener noreferrer">ParaglidingEarth</a> : null}
-              <button class="point-favorite" type="button" onClick={commands.toggleFavoriteSite}>{point.site.favorite ? '★ Saved' : '☆ Save launch'}</button>
             </p>
           ) : null}
           <details id="point-build-details" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open) commands.refreshPointDiagnostics(); }}>

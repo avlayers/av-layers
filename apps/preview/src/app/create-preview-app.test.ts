@@ -60,13 +60,23 @@ vi.mock('../features/sites/sites-layer', () => ({ SitesChannel: class {
   // A launch at 42.5001, -98.2502 that snaps clicks within 0.01° at z8 and above.
   snap(at: { lat: number; lon: number }, zoom: number) { return zoom >= 8 && Math.abs(at.lat - 42.5) < 0.01 ? { lat: 42.5001, lon: -98.2502 } : null; }
   want(at: unknown) { mocks.siteWanted = at; }
+  setSaved() {}
   update() {} clear() {} destroy() {} refit() {}
 } }));
 vi.mock('../features/sites/site-catalog', async original => ({ ...await original<object>(), SiteCatalog: class {
+  private saved: Array<{ name: string; lat: number; lon: number; own?: true; wind?: number }> = [];
+  setSaved(places: Array<{ name: string; lat: number; lon: number; own?: true; wind?: number }>) { this.saved = places; }
   // The search index adds the launch's elevation, as the real index does.
-  at(at: { lat: number; lon: number }) { return at.lat === 42.5001 ? { name: 'Test launch', ...at, wind: 6, ref: 77, ...this.worldLoaded ? { altitude: 1950 } : {} } : null; }
+  launchAt(at: { lat: number; lon: number }) { return Math.abs(at.lat - 42.5001) < 1e-5 ? { name: 'Test launch', lat: 42.5001, lon: -98.2502, wind: 6, ref: 77, ...this.worldLoaded ? { altitude: 1950 } : {} } : null; }
+  at(at: { lat: number; lon: number }) {
+    const launch = this.launchAt(at);
+    if (launch) return launch;
+    const hit = this.saved.find(p => Math.abs(p.lat - at.lat) <= 5.5e-6 && Math.abs(p.lon - at.lon) <= 5.5e-6);
+    return hit ? { ...hit, ...(hit.wind ? { windEstimated: true as const } : {}) } : null;
+  }
   worldLoaded = false; named() { return []; } places() { return []; } loadWorld() { mocks.worldLoads++; this.worldLoaded = true; return Promise.resolve(); }
 } }));
+vi.mock('../features/sites/site-facing', () => ({ estimateFacing: () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10) }));
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh() {}, clear() {}, destroy() {} }), lazyHazardLookup: () => () => null }));
 vi.mock('../features/lift-map/map-reticle', () => ({ installMapReticle: () => ({ refresh() {}, hold() {}, destroy() {}, pick: () => mocks.reticleAim }), visibleCentre: () => null }));
 vi.mock('../features/wind/wind-overlay', () => ({ WindOverlay: class { displayMemory = { canvasBytes: 0, glBytes: 0, limited: false }; update() {} setOptions() {} clear() {} destroy() { mocks.overlayDestroy(); } } }));
@@ -471,22 +481,47 @@ it('opens a searched site once Auto has settled on the new view, links it in the
   test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
   await until(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
   mocks.pointOptions!.publish.open({ lat: 42.5001, lon: -98.2502 });
-  expect(test.app.store.view.point.value).toMatchObject({ location: 'Test launch', site: { wind: 6, ref: 77, favorite: false } });
+  expect(test.app.store.view.point.value).toMatchObject({ location: 'Test launch', saved: false, site: { wind: 6, ref: 77 } });
   expect(test.location.search).toContain('site=42.50010,-98.25020');
   // Opening a launch is a history entry, so Back closes it.
   expect(test.writes.at(-1)).toMatchObject({ mode: 'push' });
   const launch = { name: 'Test launch', lat: 42.5001, lon: -98.2502 };
   expect(test.app.commands.findSites('')).toMatchObject([{ title: 'Recent', hits: [launch] }]);
-  test.app.commands.toggleFavoriteSite();
-  expect(test.app.store.view.point.value.site?.favorite).toBe(true);
+  test.app.commands.toggleSaved();
+  expect(test.app.store.view.point.value.saved).toBe(true);
   expect(test.app.commands.findSites('').map(group => group.title)).toEqual(['Favourites']);
-  test.app.commands.toggleFavoriteSite();
-  expect(test.app.store.view.point.value.site?.favorite).toBe(false);
+  test.app.commands.toggleSaved();
+  expect(test.app.store.view.point.value.saved).toBe(false);
   expect(test.app.commands.findSites('', { lat: 0, lon: 0 })).toEqual([]);
   mocks.pointOptions!.publish.close();
   expect(test.app.store.view.point.value.site).toBeNull();
   expect(test.location.search).not.toContain('site=');
   expect(test.writes.at(-1)).toMatchObject({ mode: 'push' });
+});
+
+it('stars any map point, estimates its facing sectors, renames it, searches it, and restores its name on re-star before close', async () => {
+  const test = await harness();
+  mocks.pointOptions!.publish.open({ lat: 45.81234, lon: 6.25123 });
+  expect(test.app.store.view.point.value).toMatchObject({ saved: false, site: null });
+  expect(test.location.search).not.toContain('site=');
+
+  test.app.commands.toggleSaved();
+  expect(test.app.store.view.point.value).toMatchObject({ location: '45.812°, 6.251°', saved: true, site: { own: true } });
+  expect(test.location.search).toContain('site=45.81234,6.25123');
+  // Terrain facing resolves asynchronously and updates the open point's sectors.
+  await until(() => expect(test.app.store.view.point.value.site).toMatchObject({ wind: 1 << 6 | 2 << 8 | 1 << 10, windEstimated: true, own: true }));
+
+  test.app.commands.renameSaved('My Secret Ridge');
+  expect(test.app.store.view.point.value.location).toBe('My Secret Ridge');
+  expect(test.app.commands.findSites('')).toMatchObject([{ title: 'Favourites', hits: [{ name: 'My Secret Ridge', own: true }] }]);
+  expect(test.app.commands.findSites('secret')).toMatchObject([{ hits: [{ name: 'My Secret Ridge', own: true }] }]);
+
+  // Unstarring keeps the card open; starring again before close restores the custom name.
+  test.app.commands.toggleSaved();
+  expect(test.app.store.view.point.value).toMatchObject({ open: true, saved: false, site: null });
+  expect(test.location.search).not.toContain('site=');
+  test.app.commands.toggleSaved();
+  expect(test.app.store.view.point.value).toMatchObject({ location: 'My Secret Ridge', saved: true, site: { own: true } });
 });
 
 it('opens a linked site on the first build, even when the map moved while Auto was resolving', async () => {

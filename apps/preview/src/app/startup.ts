@@ -31,8 +31,6 @@ interface Preferences {
   fields(): StoredFields;
   /** Named launches opened, latest first; each a name and coordinates. */
   recentSites(): Site[];
-  /** Launches the user saved, latest first. */
-  favoriteSites(): Site[];
   setUnits(units: UnitSystem): void;
   setOpacityChoices(choices: OpacityChoices): void;
   setTheme(theme: MapTheme): void;
@@ -42,7 +40,6 @@ interface Preferences {
   /** Stores the view a URL describes, which a bare open starts on (`stored-view.ts`). */
   setView(params: URLSearchParams, auto: ModelId | null): void;
   setRecentSites(sites: readonly Site[]): void;
-  setFavoriteSites(sites: readonly Site[]): void;
 }
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
@@ -128,13 +125,11 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     wind() { return parseWindPreferences(read(WIND_STORAGE_KEY)); },
     fields() { return parseStoredFields(read(FIELDS_STORAGE_KEY)); },
     recentSites: () => storedSites('preview-recent-sites'),
-    favoriteSites: () => storedSites('preview-favorite-sites'),
     setUnits(units) { write('preview-units', units); },
     setOpacityChoices(choices) { write('preview-layer-opacity', JSON.stringify(choices)); },
     setTheme(theme) { write('preview-theme', theme); },
     setPointViewMode(mode) { write('preview-point-view', mode); },
     setRecentSites(sites) { write('preview-recent-sites', JSON.stringify(sites)); },
-    setFavoriteSites(sites) { write('preview-favorite-sites', JSON.stringify(sites)); },
     setWind(state, fixedHeight) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight)); },
     setFields(fields) { write(FIELDS_STORAGE_KEY, JSON.stringify(fields)); },
     setView(params, auto) { storeView(storage, params, auto); }

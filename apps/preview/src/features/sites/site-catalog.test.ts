@@ -144,4 +144,21 @@ describe('SiteCatalog', () => {
     await odd.loadWorld();
     expect(odd.named()).toEqual([{ name: 'Kept', lat: 46, lon: 7 }]);
   });
+
+  it('answers at, nearest, nearestSaved and sites for saved places while keeping named() stable', () => {
+    const namedBefore = catalog.named();
+    catalog.setSaved([
+      { name: 'My ridge', lat: 46.5, lon: 7.5, own: true, wind: 1 << 6 | 2 << 8 | 1 << 10 },
+      { name: 'Near', lat: 46.0, lon: 7.0 }
+    ]);
+    expect(catalog.named()).toBe(namedBefore);
+    expect(catalog.at({ lat: 46.5, lon: 7.5 })).toEqual({ name: 'My ridge', lat: 46.5, lon: 7.5, own: true, wind: 1 << 6 | 2 << 8 | 1 << 10, windEstimated: true });
+    expect(catalog.launchAt({ lat: 46.5, lon: 7.5 })).toBeNull();
+    // Saved known launch keeps full catalog data (tile wind + index region/altitude) and is not duplicated in sites().
+    expect(catalog.nearestSaved({ lat: 46.001, lon: 7.0 }, 500)).toMatchObject({ name: 'Near', wind: 6, region: 'Wallis', altitude: 1230 });
+    expect(catalog.nearest({ lat: 46.501, lon: 7.5 }, 500)?.name).toBe('My ridge');
+    expect([...catalog.sites()].filter(site => site.name === 'Near')).toHaveLength(1);
+    expect([...catalog.sites()].some(site => site.name === 'My ridge')).toBe(true);
+    catalog.setSaved([]);
+  });
 });

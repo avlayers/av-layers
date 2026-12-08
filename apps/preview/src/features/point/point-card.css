@@ -77,6 +77,9 @@
   .point-summary-head { position: relative; display: flex; align-items: center; gap: 6px; height: 26px; min-width: 0; }
   .point-launch { flex: none; }
   .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 14px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+  .point-place-edit { display: inline-flex; flex: 0 1 auto; align-items: center; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: text; }
+  .point-place-edit:hover .point-summary-place { text-decoration: underline; text-underline-offset: 2px; }
+  .point-place-input { flex: 1 1 80px; min-width: 60px; height: 24px; padding: 0 6px; border: 1px solid var(--av-focus); border-radius: 6px; background: var(--av-surface-subtle); color: inherit; font: inherit; font-size: 14px; font-weight: 700; }
   .point-summary-elev { flex: none; color: var(--av-text-muted); font-size: 12px; white-space: nowrap; }
   .point-summary-elev[data-lead] { color: inherit; font-size: 13px; font-weight: 700; }
   .point-summary-time { flex: none; margin-left: auto; font-size: 13px; font-weight: 750; white-space: nowrap; }
@@ -89,15 +92,17 @@
     border: 0; border-radius: 50%; background: var(--av-surface-hover); color: var(--av-text); cursor: pointer;
   }
   /* Neighbours 4 px apart split the gap; the row's ends pad outward. */
-  .point-head-tools > .point-close::before { left: -2px; right: -2px; }
+  .point-head-tools .point-close::before { left: -2px; right: -2px; }
   .point-head-tools > :first-child::before { left: -7px; }
   .point-head-tools > :last-child::before { right: -7px; }
-  .point-card-close, .point-card-full { position: absolute; z-index: 5; top: -10px; right: -10px; box-shadow: var(--av-shadow-raised); }
+  .point-card-close, .point-card-full, .point-card-save { position: absolute; z-index: 5; top: -10px; right: -10px; box-shadow: var(--av-shadow-raised); }
   /* A short landscape phone has no height to grow the Windgram into at its own shape. */
   .point-card-full { display: none; right: 28px; }
+  .point-card-save { right: 28px; }
   @media not ((max-height: 560px) and (orientation: landscape)) {
     .point-card-full { display: grid; }
-    .point-card .point-settings.point-info-tip { right: 66px; }
+    .point-card-save { right: 66px; }
+    .point-card .point-settings.point-info-tip { right: 104px; }
     /* Full screen: everything above the dock, whose days and key still drive the Windgram. Its ✕ row stays on screen. */
     .point-card[data-wg-fit] {
       --full-top: max(18px, env(safe-area-inset-top));
@@ -213,12 +218,12 @@
   .model-compare-day[data-best] .model-compare-climb::after { content: " ★"; color: var(--av-text-warn); }
   .model-compare-status { color: var(--av-text-muted); }
   .model-compare-body .model-compare-note { margin: 4px 5px 2px; font-size: 10.5px; line-height: 1.35; }
-  /* Point details: on the card's top edge beside ✕, so the Windgram keeps every row. */
+  /* Point details: on the card's top edge beside the action buttons, so the Windgram keeps every row. */
   .point-settings.point-info-tip {
     position: absolute;
     z-index: 5;
     top: -10px;
-    right: 28px;
+    right: 66px;
   }
   .point-info-trigger {
     display: inline-flex;
@@ -263,7 +268,6 @@
   .point-wind[hidden], .point-wind:empty { display: none; }
   .point-site { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: var(--av-text-muted); font-size: 11px; line-height: 1.35; }
   .point-site a { color: inherit; }
-  .point-favorite { margin-left: auto; padding: 2px 8px; border: 1px solid currentColor; border-radius: var(--av-radius-pill); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 
   .meta { display: grid; grid-template-columns: 88px 1fr; gap: 3px 8px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--av-border-subtle); font-size: 10.5px; }
   .meta dt { color: var(--av-text-muted); }
@@ -273,7 +277,8 @@
   .point-body:focus-visible { outline-offset: var(--av-focus-inset); }
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
     .point-card-full { right: 34px; }
-    .point-card .point-settings.point-info-tip { right: 72px; }
+    .point-card .point-card-save { right: 72px; }
+    .point-card .point-settings.point-info-tip { right: 110px; }
     /* A phone is narrower than the chart's shape at full height: the chart keeps it and pans sideways. */
     .point-card[data-wg-fit] {
       --av-wg-chart-max-width: none;
@@ -312,9 +317,10 @@
       width: auto;
       max-height: var(--card-height);
     }
-    /* ✕ and ⓘ keep inside the screen's edge. */
+    /* ✕, ★ and ⓘ keep inside the screen's edge. */
     .point-card-close { right: -4px; }
-    .point-settings.point-info-tip { right: 34px; }
+    .point-card-save { right: 34px; }
+    .point-settings.point-info-tip { right: 72px; }
     /* ⓘ keeps to its glyph, clear of the toasts beside it. */
     .point-info-trigger {
       width: 26px;

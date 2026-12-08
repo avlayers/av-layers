@@ -1,7 +1,9 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { render } from 'preact';
 import { renderToString } from 'preact-render-to-string';
+import { Window } from 'happy-dom';
 import { STAR_FLAG_STORM, STAR_FLAG_WET, type PointCardStars, type PointCardValues } from '@av/client';
-import { roseLabel, Verdict } from './point-card';
+import { PlaceName, roseLabel, SaveStar, Verdict } from './point-card';
 
 const values = { windFromDeg: 270, windMps: 5, gustMps: 9 } as PointCardValues;
 
@@ -35,4 +37,60 @@ it('flags a wet rated hour and keeps a hazard\'s own glyph, its words only in th
   expect(hazard).toContain('data-hazard');
   expect(hazard).toContain('aria-label="Wind aloft · Rain"');
   expect(verdict({ status: 'hazard', stars: null, factor: null })).toContain('aria-label="Hazard"');
+});
+
+it('renders SaveStar with pressed state and clear labels', () => {
+  const unsaved = renderToString(<SaveStar saved={false} onToggle={() => {}} />);
+  expect(unsaved).toContain('aria-pressed="false"');
+  expect(unsaved).toContain('aria-label="Save place"');
+  const saved = renderToString(<SaveStar saved={true} onToggle={() => {}} />);
+  expect(saved).toContain('aria-pressed="true"');
+  expect(saved).toContain('aria-label="Remove saved place"');
+  expect(saved).toContain('#ffc83d');
+});
+
+it('edits a saved place name in place: Enter and blur commit, Escape cancels', async () => {
+  const win = new Window();
+  const doc = win.document as unknown as Document;
+  const DomEvent = win.Event as unknown as typeof Event;
+  const DomKeyEvent = win.KeyboardEvent as unknown as typeof KeyboardEvent;
+  const prevDoc = globalThis.document;
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+  globalThis.document = doc;
+  const host = doc.createElement('div');
+  doc.body.appendChild(host);
+  const onRename = vi.fn();
+  try {
+    render(<PlaceName name="45.812°, 6.251°" open={true} onRename={onRename} />, host);
+    const button = host.querySelector<HTMLButtonElement>('button.point-place-edit')!;
+    expect(button.textContent).toBe('45.812°, 6.251°');
+    button.click();
+    await flush();
+    let input = host.querySelector<HTMLInputElement>('input.point-place-input')!;
+    expect(input.value).toBe('45.812°, 6.251°');
+    input.value = 'North Ridge';
+    input.dispatchEvent(new DomEvent('input', { bubbles: true }));
+    await flush();
+    input.dispatchEvent(new DomKeyEvent('keydown', { key: 'Enter', bubbles: true }));
+    await flush();
+    expect(onRename).toHaveBeenCalledTimes(1);
+    expect(onRename).toHaveBeenCalledWith('North Ridge');
+
+    // Escape cancels without calling onRename.
+    onRename.mockClear();
+    host.querySelector<HTMLButtonElement>('button.point-place-edit')!.click();
+    await flush();
+    input = host.querySelector<HTMLInputElement>('input.point-place-input')!;
+    input.value = 'Ignored';
+    input.dispatchEvent(new DomEvent('input', { bubbles: true }));
+    await flush();
+    input.dispatchEvent(new DomKeyEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(onRename).not.toHaveBeenCalled();
+    expect(host.querySelector('input.point-place-input')).toBeNull();
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
 });

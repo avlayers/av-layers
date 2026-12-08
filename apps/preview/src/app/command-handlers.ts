@@ -11,6 +11,7 @@ import type { PreviewCommands } from './preview-commands';
 import type { Site } from '../features/sites/site-catalog';
 import { zoneClock } from './overlay-status';
 import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
+import { defaultName, sameSavedSpot, type SavedPlace } from '../features/sites/saved-places';
 import { lonNear } from '../features/map/mercator';
 
 /**
@@ -44,11 +45,8 @@ const RECENT_SHOWN = 3, NEARBY_SITES = 5, NEAR_ME_SITES = 8, NEAR_ME_M = 200_000
 /** `-45.03121, 168.66270`: decimal degrees, latitude first, as Google, Apple and OSM maps and most flight apps paste them. */
 export const pointCoordsText = (at: GeoPoint): string => `${at.lat.toFixed(5)}, ${lonNear(at.lon, 0).toFixed(5)}`;
 
-const sameSpot = (a: GeoPoint, b: GeoPoint) => a.lat === b.lat && a.lon === b.lon;
 /** `list` with `site` first, as stored: name and coordinates. */
-export const withSite = (list: readonly Site[], site: Site): Site[] => [{ name: site.name, lat: site.lat, lon: site.lon }, ...list.filter(other => !sameSpot(other, site))];
-/** `list` without the launch at `site`. */
-const withoutSite = (list: readonly Site[], site: GeoPoint): Site[] => list.filter(other => !sameSpot(other, site));
+export const withSite = (list: readonly Site[], site: Site): Site[] => [{ name: site.name, lat: site.lat, lon: site.lon }, ...list.filter(other => !sameSavedSpot(other, site))];
 
 /** Focuses the open point: the Windgram when expanded, else the card. */
 function focusPointOr(fallback?: HTMLElement): void {
@@ -61,6 +59,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   const { writer } = ctx.store, { live, history, state } = ctx, preferences = ctx.startup.preferences;
   const opacity = createOpacityGesture();
   let hintTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Last custom point unstarred while still open, so re-starring before close restores its name and terrain sectors. */
+  let unstashed: { place: SavedPlace; session: number } | null = null;
 
   /** Stores the shown view's opacity beside earlier stored choices; a linked opacity for another view stays unsaved. */
   const saveOpacity = (): void => {
@@ -248,14 +248,27 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const center = map.getCenter(), near = { lat: center.lat, lon: center.lng }, named = catalog.named();
       const bounds = map.getBounds(), west = bounds.getWest(), span = bounds.getEast() - west;
       const inView = (site: GeoPoint) => site.lat >= bounds.getSouth() && site.lat <= bounds.getNorth() && (((site.lon - west) % 360) + 360) % 360 <= span;
-      if (query.trim()) return searchSites(named, catalog.places(), query, near, inView);
-      if (from) return [{ title: 'Near me', hits: nearestSites(named, from, NEAR_ME_SITES, NEAR_ME_M) }].filter(group => group.hits.length);
+      const savedSites: Site[] = ctx.savedPlaces.list.peek().map(place => catalog.launchAt(place) ?? {
+        name: place.name, lat: place.lat, lon: place.lon,
+        ...(place.wind ? { wind: place.wind, windEstimated: true as const } : {}),
+        ...(place.own ? { own: true as const } : {})
+      });
+      const extraSaved = savedSites.filter(site => site.own || !catalog.launchAt(site));
+      if (query.trim()) return searchSites(named, catalog.places(), query, near, inView, extraSaved);
+      if (from) {
+        const hits = [...nearestSites(named, from, NEAR_ME_SITES, NEAR_ME_M), ...nearestSites(extraSaved, from, NEAR_ME_SITES, NEAR_ME_M)]
+          .sort((a, b) => a.distanceM - b.distanceM).slice(0, NEAR_ME_SITES);
+        return [{ title: 'Near me', hits }].filter(group => group.hits.length);
+      }
+      const saved = savedSites.map(site => siteHit(site, near));
       // Once the index has loaded, a stored launch shows its region and altitude, and one the data no longer has is left out.
-      const stored = (list: readonly Site[]) => list.flatMap(site => { const known = catalog.at(site) ?? (catalog.worldLoaded ? null : site); return known ? [siteHit(known, near)] : []; });
-      const saved = stored(preferences.favoriteSites()), recent = stored(preferences.recentSites().filter(site => !saved.some(other => sameSpot(other, site)))).slice(0, RECENT_SHOWN);
+      const recent = preferences.recentSites()
+        .filter(site => !saved.some(other => sameSavedSpot(other, site)))
+        .flatMap(site => { const known = catalog.launchAt(site) ?? (catalog.worldLoaded ? null : site); return known ? [siteHit(known, near)] : []; })
+        .slice(0, RECENT_SHOWN);
       // Near this view leaves out launches listed above, so its slots show new ones.
       const listed = [...saved, ...recent];
-      const nearby = nearestSites(named, near, NEARBY_SITES, undefined, site => !listed.some(other => sameSpot(other, site)));
+      const nearby = nearestSites(named, near, NEARBY_SITES, undefined, site => !listed.some(other => sameSavedSpot(other, site)));
       return [{ title: 'Favourites', hits: saved }, { title: 'Recent', hits: recent }, { title: 'Near this view', hits: nearby }].filter(group => group.hits.length);
     },
     searchMarks() {
@@ -269,13 +282,27 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         { maximumAge: 600_000, timeout: 10_000 }
       );
     }),
-    toggleFavoriteSite() {
-      const at = live.point?.site(), site = at && live.sites?.at(at);
-      if (!site) return;
-      const saved = preferences.favoriteSites();
-      preferences.setFavoriteSites(saved.some(other => sameSpot(other, site)) ? withoutSite(saved, site) : withSite(saved, site));
-      live.point?.relabel(ctx.intent().units);
-      live.packs?.saved();
+    toggleSaved() {
+      const point = live.point, at = point?.at();
+      if (!point || !at) return;
+      const existing = ctx.savedPlaces.at(at), session = point.openSession();
+      if (existing) {
+        unstashed = existing.own ? { place: existing, session } : null;
+        ctx.savedPlaces.toggle(existing);
+        return;
+      }
+      const launch = live.sites?.launchAt(at);
+      const restored = !launch && unstashed?.session === session && sameSavedSpot(unstashed.place, at) ? unstashed.place : null;
+      unstashed = null;
+      ctx.savedPlaces.toggle(launch
+        ? { name: launch.name, lat: launch.lat, lon: launch.lon }
+        : restored ?? { name: defaultName(at), lat: at.lat, lon: at.lon, own: true });
+    },
+    renameSaved(name) {
+      const at = live.point?.at();
+      if (!at) return;
+      const existing = ctx.savedPlaces.at(at);
+      if (existing?.own) ctx.savedPlaces.rename(existing, name);
     },
     openSite(site) {
       const map = live.map;

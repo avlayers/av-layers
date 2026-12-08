@@ -76,8 +76,10 @@ interface PointView {
   readonly busy: boolean;
   readonly status: string;
   readonly wind: string;
-  /** The open point as a named launch: its wind directions (see `Site.wind`), ParaglidingEarth site number and whether the user saved it. */
-  readonly site?: { readonly wind?: number; readonly windEstimated?: true; readonly ref?: number; readonly favorite: boolean } | null;
+  /** Whether the open point is saved. */
+  readonly saved?: boolean;
+  /** The open point as a launch or saved place: its wind directions (see `Site.wind`), ParaglidingEarth site number and whether the pilot can rename it. */
+  readonly site?: { readonly wind?: number; readonly windEstimated?: true; readonly ref?: number; readonly own?: true } | null;
   /** The Windgram is shown instead of the card. */
   readonly expanded?: boolean;
   /** The expanded Windgram fills the screen above the dock. */
