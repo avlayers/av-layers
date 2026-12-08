@@ -5,12 +5,11 @@ import { isHazard, usableCeilingM, type RouteSampleValues } from '@av/client';
 import { climbDomePaths, resolveConvectiveEnvelope } from './windgram-climb.ts';
 import { cloudGlyph, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 import { appendSkyCoverSpan, CU_TOP_REACH_M, HIGH_ONLY_LOW_CLOUD_PERCENT, skyCoverTier, type SkyCoverSpan } from './windgram-clouds.ts';
-import { WINDGRAM_HYBRID_SKY_COLOR } from './windgram-atmosphere.ts';
 import { compactLift, convertQuantity, elevationTickMeters, formatQuantity, mpsToKnots, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { barbShapeMarkup } from './windgram-glyphs.ts';
-import { escapeMarkup as escape, heightAxisHeader, missingDataPattern, svgText as text, tolPathMarkup } from './windgram-markup.ts';
+import { escapeMarkup as escape, heightAxisHeader, liftChipMarkup, missingDataPattern, svgText as text, tolPathMarkup } from './windgram-markup.ts';
 import { WINDGRAM_PRESENTATION } from './windgram-presentation.ts';
-import { WINDGRAM_STABLE_COLOR } from './windgram-stability.ts';
+import type { WindgramTheme } from './windgram-theme.ts';
 import { heightToY, yToHeight, type WindgramScale } from './windgram-vertical.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import { barbGeometry } from './wind-barb.ts';
@@ -50,6 +49,7 @@ export interface RouteSectionInput {
   readonly winds?: readonly RouteSectionWind[];
   /** Where along the route the sun sets, if it sets during the flight. */
   readonly sunsetAtM?: number | null;
+  readonly theme?: WindgramTheme;
 }
 
 /** Plot margins, as the Windgram lays them out: heights and the row names left, times and Lift w* above, distance and ground temperature below. */
@@ -192,18 +192,19 @@ function cruxLabel(x: number, y: number, label: string, before: boolean): string
 /** The section as an SVG document in the Windgram's classes and colours. */
 export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionLayout(input)): string {
   const { width, height, lengthM, columns, system } = input, { scale, left, right, x, y } = layout;
+  const theme = input.theme ?? 'paper', chips = theme !== 'navy';
   const unitM = system === 'imperial' ? 1609.344 : 1000, unit = system === 'imperial' ? 'mi' : 'km';
   const plotW = right - left, plotH = scale.bottom - scale.top;
   const parts: string[] = [
-    `<svg class="windgram windgram-hybrid windgram-compact route-section" width="${fmt(width)}" height="${fmt(height)}" viewBox="0 0 ${fmt(width)} ${fmt(height)}" role="img" aria-label="Climb, top of lift, cloud and wind along ${fmt(lengthM / unitM)} ${unit} of route">`,
+    `<svg class="windgram windgram-hybrid windgram-compact route-section" data-wg-theme="${theme}" width="${fmt(width)}" height="${fmt(height)}" viewBox="0 0 ${fmt(width)} ${fmt(height)}" role="img" aria-label="Climb, top of lift, cloud and wind along ${fmt(lengthM / unitM)} ${unit} of route">`,
     '<defs>',
     `<clipPath id="route-section-plot"><rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}"/></clipPath>`,
     missingDataPattern('route-section-missing'),
     '<pattern id="route-section-hazard" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ef4444"/><rect width="2.4" height="6" fill="#7f1d1d"/></pattern>',
     '<pattern id="route-section-rain" width="5" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(12)"><path d="M2.5 0v3.6" stroke="#7dd3fc" stroke-width="1.1" stroke-linecap="round"/></pattern>',
     '</defs>',
-    `<rect width="${fmt(width)}" height="${fmt(height)}" rx="6" fill="${WINDGRAM_STABLE_COLOR}"/>`,
-    `<g clip-path="url(#route-section-plot)"><rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}" fill="${WINDGRAM_HYBRID_SKY_COLOR}"/>`
+    `<rect class="wg-frame" width="${fmt(width)}" height="${fmt(height)}" rx="6" fill="var(--wg-frame)"/>`,
+    `<g clip-path="url(#route-section-plot)"><rect class="wg-plot" x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}" fill="var(--wg-plot)"/>`
   ];
   const box = (i: number, top = scale.top, bottom = scale.bottom) => {
     const [a, b] = layout.span(i);
@@ -211,7 +212,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   };
 
   // No lift: the Windgram's stable colour, as its columns without a dome read.
-  columns.forEach((column, i) => { if (column.covered && column.liftMslM === null && !column.pending) parts.push(`<rect ${box(i)} fill="${WINDGRAM_STABLE_COLOR}"/>`); });
+  columns.forEach((column, i) => { if (column.covered && column.liftMslM === null && !column.pending) parts.push(`<rect ${box(i)} class="wg-stable" fill="var(--wg-stable)"/>`); });
   // Still loading: a shimmer each column replaces as its hour lands. No data: the Windgram's hatching.
   columns.forEach((column, i) => {
     if (column.pending) parts.push(`<rect ${box(i)} class="route-section-pending" style="animation-delay:${fmt((i % 12) * -0.09)}s"/>`);
@@ -319,7 +320,8 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   for (const heightM of ticks) {
     const at = y(heightM);
     if (at < scale.top + 12 || at > scale.bottom - 4) continue;
-    parts.push(`<path d="M${left - 5} ${fmt(at)}h5" stroke="#fff" stroke-width="1"/>`, text(left - 8, at + 4, roundedElevationLabel(heightM, system), 'text-anchor="end" class="wg-axis-feet"'));
+    const label = roundedElevationLabel(heightM, system);
+    parts.push(`<path d="M${left - 5} ${fmt(at)}h5" class="wg-tick" stroke="#fff" stroke-width="1"/>`, text(left - 8, at + 4, label, `text-anchor="end" class="wg-axis-feet"${Number(label.replace(/[^\d.-]/g, '')) % 1000 === 0 ? ' data-major=""' : ''}`));
   }
   // The Windgram's header and footer rows: time and Lift w* above, distance and ground temperature below.
   const headerX = left - 8;
@@ -328,7 +330,8 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   for (const slot of labelSlots(input, layout)) {
     const column = slot.column, lift = column?.pending ? '…' : column?.wStarMps == null ? '—' : compactLift(convertQuantity(column.wStarMps, 'lift', system)!, system);
     const temp = column?.pending ? '…' : column?.surfaceTempC == null ? '—' : `${Math.round(convertQuantity(column.surfaceTempC, 'temperature', system)!)}°`;
-    parts.push(text(slot.x, 15, slot.time, 'text-anchor="middle" class="wg-hour wg-hour-top"'), text(slot.x, 31, lift, 'text-anchor="middle" class="wg-lift"'),
+    const chip = chips ? liftChipMarkup(slot.x, 31, column?.wStarMps ?? null, lift) : null;
+    parts.push(text(slot.x, 15, slot.time, 'text-anchor="middle" class="wg-hour wg-hour-top"'), chip?.markup ?? '', text(slot.x, 31, lift, `text-anchor="middle" class="wg-lift"${chip ? ` data-ink="${chip.ink}"` : ''}`),
       text(slot.x, scale.bottom + 28, temp, 'text-anchor="middle" class="wg-surface-temp"'));
   }
   const total = lengthM / unitM;
@@ -344,7 +347,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
         : `<circle r="6.5" class="route-section-tp"/>${text(0, 3.2, String(i), 'text-anchor="middle" class="route-section-tp-label"')}`;
     parts.push(`<g transform="translate(${fmt(Math.min(right - 7, Math.max(left + 7, at)))} ${scale.top})">${mark}</g>`);
   });
-  parts.push(`<rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}" fill="none" stroke="#eeebff" stroke-width="1"/>`);
+  parts.push(`<rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}" fill="none" stroke="var(--wg-edge)" stroke-width="1"/>`);
   // The Windgram's cursor: crosshair, top-of-lift ring, point and its tile.
   parts.push('<g class="wg-inspector" data-windgram-cursor="" visibility="hidden" aria-hidden="true">'
     + '<line data-cursor-vertical-halo=""/><line data-cursor-horizontal-halo=""/><line data-cursor-vertical=""/><line data-cursor-horizontal=""/>'

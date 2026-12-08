@@ -234,7 +234,10 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
 export function installDerivedViews(ctx: PreviewContext, root: HTMLElement, signal: AbortSignal): void {
   const { writer, view } = ctx.store;
   const disposers = [
-    effect(() => { root.dataset.chrome = themeOption(view.intent.value.theme).darkChrome ? 'dark' : 'light'; }),
+    effect(() => {
+      root.dataset.chrome = themeOption(view.intent.value.theme).darkChrome ? 'dark' : 'light';
+      root.dataset.wgTheme = view.intent.value.windgramTheme;
+    }),
     effect(() => { if (!view.forecast.value.build) untracked(() => writer.notices({ runAge: '', newRun: '', newRunState: 'offered' })); }),
     effect(() => {
       const note = shownTimeNote(view.overlay.value, view.forecast.value.timeZone);

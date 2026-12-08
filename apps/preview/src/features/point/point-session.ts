@@ -2,7 +2,7 @@ import {
   pointCardValues, pointHourStars, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
-import type { PointCompareView, PointViewMode } from '@av/windgram';
+import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import { renderBuildDetails } from './build-details';
 
 type PointWindgram = typeof import('@av/windgram');
@@ -27,6 +27,7 @@ export interface PointSessionOptions {
   readonly getBuild: () => PinnedBuild | null;
   readonly getSelectedFrame: () => string | null;
   readonly getUnits: () => UnitSystem;
+  readonly getTheme?: () => WindgramTheme;
   readonly getHorizon: () => PointHorizon;
   readonly getViewMode?: () => PointViewMode;
   /** Whether the Windgram is shown; when not, it renders at idle so expanding only reveals it. */
@@ -90,7 +91,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   let windgram: PointWindgram | null = null;
   let updatePointSeries: ReturnType<PointWindgram['renderPointWindgram']> | null = null;
   let lastRendered: { context: PointSeriesContext; payload: PointSeries; totalFrames: number; loading: boolean } | null = null;
-  let selection: { update: ReturnType<PointWindgram['renderPointWindgram']>; frame: string | null; units: UnitSystem; mapFrame: string | null; mapOffset: number } | null = null;
+  let selection: { update: ReturnType<PointWindgram['renderPointWindgram']>; frame: string | null; units: UnitSystem; mapFrame: string | null; mapOffset: number; theme: WindgramTheme } | null = null;
   let activeTimeZone: string | undefined;
   /** The latest series progress, kept whether or not the Windgram has drawn it. */
   let progress: { context: PointSeriesContext; payload: PointSeries; totalFrames: number; loading: boolean } | null = null;
@@ -155,6 +156,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       mapFrameId: options.getDisplayedFrame(),
       mapOffsetMinutes: options.getMapOffset(),
       unitSystem: options.getUnits(),
+      theme: options.getTheme?.(),
       timeZone: activeTimeZone,
       launchM: options.getLaunchM?.(),
       totalFrames,
@@ -269,9 +271,10 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     publishCard();
     if (!updatePointSeries) return;
     const frame = series.frameId, mapFrame = options.getDisplayedFrame();
-    if (selection?.update === updatePointSeries && selection.frame === frame && selection.units === options.getUnits() && selection.mapFrame === mapFrame && selection.mapOffset === options.getMapOffset()) return;
-    selection = { update: updatePointSeries, frame, units: options.getUnits(), mapFrame, mapOffset: options.getMapOffset() };
-    updatePointSeries(frame, options.getUnits(), mapFrame, undefined, options.getMapOffset());
+    const theme = options.getTheme?.() ?? 'paper';
+    if (selection?.update === updatePointSeries && selection.frame === frame && selection.units === options.getUnits() && selection.mapFrame === mapFrame && selection.mapOffset === options.getMapOffset() && selection.theme === theme) return;
+    selection = { update: updatePointSeries, frame, units: options.getUnits(), mapFrame, mapOffset: options.getMapOffset(), theme };
+    updatePointSeries(frame, options.getUnits(), mapFrame, undefined, options.getMapOffset(), theme);
   }
 
   return {
