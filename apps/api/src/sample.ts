@@ -146,7 +146,7 @@ export async function readSampleValues(request: Request, bucket: R2Bucket, ctx: 
       }
       if (!available.length) continue;
       pending.push((async () => {
-        const lease = await openPointCoverage(bucket, surface, points, ctx, m.descriptors.bounds, request.signal);
+        const lease = await openPointCoverage(bucket, surface, points, ctx, m.descriptors.bounds, request.signal, 'sample', m.tool.pagedCoverage?.[surface.coverage.hash]);
         releases.push(lease.release);
         return { surface, selected, available, coverage: lease.coverage };
       })());

@@ -145,6 +145,28 @@ it('returns 404 for heterogeneous layouts and falls back when layout is absent',
     await frameLayout(store.bucket, local.manifest, entry(), ctx, signal)))));
 });
 
+it('binds shared layouts to the manifest and rechecks expiry after reading', async () => {
+  const store = bucket(), retained = entry();
+  const mismatched = { ...local.manifest, mapData: { ...numeric.reference, sha256: '0'.repeat(64) } };
+  await expect(frameLayout(store.bucket, mismatched, retained, ctx, signal)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
+  expect(store.reads).toHaveLength(0);
+  const now = Date.now(), clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  retained.expiresAt = new Date(now + 1000).toISOString();
+  const shared = through(store, (object, key) => {
+    if (key.endsWith('/layout.json')) clock.mockReturnValue(now + 1001);
+    return object;
+  });
+  try {
+    await expect(frameLayout(shared, local.manifest, retained, ctx, signal)).rejects.toMatchObject({ status: 404 });
+    clock.mockReturnValue(now);
+    await frameLayout(store.bucket, local.manifest, retained, ctx, signal);
+    const aborted = AbortSignal.abort();
+    await expect(frameLayout(store.bucket, local.manifest, retained, ctx, aborted)).rejects.toMatchObject({ name: 'AbortError' });
+    clock.mockReturnValue(now + 1001);
+    await expect(frameLayout(store.bucket, local.manifest, retained, ctx, signal)).rejects.toMatchObject({ status: 404 });
+  } finally { clock.mockRestore(); }
+});
+
 it('serves verified overview ranges and rejects unknown levels without reading payloads', async () => {
   const store = bucket();
   const result = await frameOf(store.bucket);

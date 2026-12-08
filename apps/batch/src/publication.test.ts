@@ -178,6 +178,19 @@ describe('immutable publication', () => {
     expect(store.objects.get(POINTER)!.bytes).toEqual(pointer);
   });
 
+  it('binds the paged root to its manifest and rejects a different pin before commit', async () => {
+    const { root, manifest } = await fixture(), store = new MemoryStore();
+    const hash = manifest.surfaces[0]!.coverage.hash, key = `coverage/${hash}/paged-v1/root.json`;
+    const bytes = await readFile(localPath(root, key));
+    manifest.tool.pagedCoverage = { [hash]: { bytes: bytes.length, sha256: 'f'.repeat(64) } };
+    await expect(publish(store, root, manifest, at)).rejects.toThrow('Paged coverage root differs');
+    expect(store.objects.has(POINTER)).toBe(false);
+    manifest.tool.pagedCoverage[hash]!.sha256 = sha256(bytes);
+    await publish(store, root, manifest, at);
+    expect(store.objects.get(key)!.bytes).toEqual(new Uint8Array(bytes));
+    expect(JSON.parse(Buffer.from(store.objects.get(MANIFEST)!.bytes).toString()).tool.pagedCoverage).toEqual(manifest.tool.pagedCoverage);
+  });
+
   it.each(['samples', 'coverage'] as const)('keeps the pointer uncommitted after a surface %s upload failure', async kind => {
     const { root, manifest } = await fixture(), surface = manifest.surfaces[0], store = new MemoryStore();
     store.failKey = kind === 'samples' ? surface.samples.shards[0]!.key : surface.coverage.maskKey;

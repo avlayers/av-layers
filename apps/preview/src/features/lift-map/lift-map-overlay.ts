@@ -236,6 +236,8 @@ export class LiftMapOverlay implements LiftSurface {
   /** The coarse series fill for the current view, shared by every preview batch. */
   private previewSeries: Promise<void> | null = null;
   private previewSeriesAbort: AbortController | null = null;
+  /** Completed frames while the series fill is pending; null after it settles. */
+  private previewSeriesReady: Set<string> | null = null;
   private readonly offSettle: () => void;
   private replacementFailed = false;
   /** The selected load, or the horizon walk, ran out of preparation memory. */
@@ -817,11 +819,11 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   /** Loads the series warmer on its own and fills chunk cache for `frames`. Failures leave the frame path. */
-  private fillSeries(frames: readonly string[], coarsen: number, signal: AbortSignal): Promise<void> {
+  private fillSeries(frames: readonly string[], coarsen: number, signal: AbortSignal, onProgress?: (frames: readonly string[]) => void): Promise<void> {
     const build = this.build, view = this.view, source = this.seriesSource();
     if (!build || !view || !source || frames.length === 0 || constrainedNetwork()) return Promise.resolve();
     return import('@av/client/series').then(({ warmSeriesWindow }) => warmSeriesWindow({
-      source, build, frames, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen, signal, layer: this.family?.layer
+      source, build, frames, bounds: view.bounds, metresPerPixel: view.metresPerPixel, coarsen, signal, onProgress, layer: this.family?.layer
     })).catch(() => undefined);
   }
 
@@ -832,14 +834,20 @@ export class LiftMapOverlay implements LiftSurface {
     if (this.seriesSource()) {
       if (!this.previewSeries) {
         const abort = this.previewSeriesAbort = new AbortController();
-        const pending = this.previewSeries = this.fillSeries(this.previewFrames(), PREVIEW_COARSENING, abort.signal).then(() => {
-          if (!abort.signal.aborted && this.previewSeries === pending) this.enqueuePreviews();
+        const ready = this.previewSeriesReady = new Set<string>();
+        const pending = this.previewSeries = this.fillSeries(this.previewFrames(), PREVIEW_COARSENING, abort.signal, frames => {
+          if (!abort.signal.aborted && this.previewSeries === pending) {
+            for (const frame of frames) ready.add(frame);
+            this.enqueuePreviews();
+          }
+        }).then(() => {
+          if (!abort.signal.aborted && this.previewSeries === pending) {
+            this.previewSeriesReady = null;
+            this.enqueuePreviews();
+          }
         });
         return;
       }
-      const pending = this.previewSeries;
-      void pending.then(() => { if (this.previewSeries === pending && !this.previewSeriesAbort?.signal.aborted) this.enqueuePreviews(); });
-      return;
     }
     this.enqueuePreviews();
   }
@@ -854,7 +862,7 @@ export class LiftMapOverlay implements LiftSurface {
   private enqueuePreviews(): void {
     const build = this.build, view = this.view, family = this.family;
     if (this.disposed || this.held || !this.visible || !build || !view || !family) return;
-    const frames = this.previewFrames();
+    const frames = this.previewFrames().filter(frame => !this.previewSeriesReady || this.previewSeriesReady.has(frame));
     // A loaded preview of this view is the best size estimate; else a preview level holds about a sixteenth of the detail cells.
     const sample = this.previews.values().next().value ?? (this.drawn?.coarse ? this.drawn.mosaic : undefined);
     const estimate = Math.max(1, Math.ceil(sample ? sample.bytes : (this.drawn?.mosaic.bytes ?? 0) / PREVIEW_COARSENING ** 2));
@@ -883,7 +891,7 @@ export class LiftMapOverlay implements LiftSurface {
         this.failed.add(frame); this.options.onPreviewsChanged?.(); this.continueChain();
       });
     }
-    if (!this.previewLoads.size) this.chaining = false;
+    if (!this.previewLoads.size && !this.previewSeriesReady) this.chaining = false;
   }
 
   private continueChain(): void {
@@ -897,6 +905,7 @@ export class LiftMapOverlay implements LiftSurface {
       this.previewSeriesAbort?.abort();
       this.previewSeriesAbort = null;
       this.previewSeries = null;
+      this.previewSeriesReady = null;
       for (const load of loads) load.abort();
       return;
     }

@@ -26,19 +26,56 @@ function sparseBlobFixture() {
   return { coverage, mask, description, prefix, objects, surface, get, bucket: { get } as unknown as R2Bucket };
 }
 
-it('cancels an unread paged root when the descriptor read fails', async () => {
-  const { prefix, surface, objects } = sparseBlobFixture();
-  const root = new TextEncoder().encode('{"version":1}');
-  let cancelled = false;
-  const bucket = {
-    get: async (key: string) => {
-      if (key === `${prefix}/paged-v1/root.json`) return { size: root.length, body: { cancel: async () => { cancelled = true; } } };
-      if (key.endsWith('/manifest.json')) throw new Error('descriptor down');
-      return r2Object(objects.get(key));
-    }
-  };
-  await expect(openPointCoverage(bucket as unknown as R2Bucket, surface, [{ lat: 0, lon: 0 }], undefined, undefined, undefined)).rejects.toThrow('Storage read failed');
-  expect(cancelled).toBe(true);
+it('does not open a paged root when its descriptor is unavailable', async () => {
+  const { surface } = sparseBlobFixture();
+  const get = vi.fn(async (_key: string) => { throw new Error('descriptor down'); });
+  const reference = { sha256: 'a'.repeat(64), bytes: 10 };
+  await expect(openPointCoverage({ get } as unknown as R2Bucket, surface, [{ lat: 0, lon: 0 }], undefined, undefined, undefined, 'sample', reference)).rejects.toThrow('Storage read failed');
+  expect(get.mock.calls.every(call => String(call[0]).endsWith('/manifest.json'))).toBe(true);
+  expect(inFlightAllocationBytes()).toBe(0);
+});
+
+it('coalesces paged reads, releases caller leases, and preserves reads after one caller aborts', async () => {
+  const { coverage, description, prefix, objects, surface, bucket, get } = sparseBlobFixture();
+  const paged = await contracts.encodePagedSparseCoverage(coverage, coverage, description.hash, description.descriptor.files.sparse.sha256);
+  const reference = { sha256: await contracts.sha256Hex(paged.rootBytes), bytes: paged.rootBytes.length };
+  objects.set(`${prefix}/paged-v1/root.json`, paged.rootBytes);
+  paged.pages.forEach((page, i) => objects.set(`${prefix}/paged-v1/p${i}.bin`, page));
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  const original = get.getMockImplementation()!;
+  get.mockImplementation(async key => { if (key.endsWith('/root.json')) await gate; return original(key); });
+  const controller = new AbortController();
+  const first = openPointCoverage(bucket, surface, [{ lat: 0, lon: 0 }], undefined, undefined, controller.signal, 'sample', reference);
+  const abandoned = expect(first).rejects.toThrow('caller left');
+  const second = openPointCoverage(bucket, surface, [{ lat: 0, lon: 0 }], undefined, undefined, undefined, 'sample', reference);
+  controller.abort(new Error('caller left'));
+  await abandoned;
+  finish();
+  const result = await second;
+  expect(get.mock.calls.filter(([key]) => key.endsWith('/root.json'))).toHaveLength(1);
+  expect(result.coverage.mask.coverage).toEqual(coverage);
+  expect(inFlightAllocationBytes()).toBeGreaterThan(0);
+  result.release(); result.release();
+  expect(inFlightAllocationBytes()).toBe(0);
+});
+
+it('bounds a stalled paged read and cancels its late body', async () => {
+  vi.useFakeTimers();
+  const { surface } = sparseBlobFixture(), owners: Promise<unknown>[] = [];
+  let finish!: (value: R2ObjectBody) => void;
+  const get = vi.fn(() => new Promise<R2ObjectBody>(resolve => { finish = resolve; }));
+  const context = { waitUntil(promise: Promise<unknown>) { owners.push(promise); } };
+  const pending = openPointCoverage({ get } as unknown as R2Bucket, surface, [{ lat: 0, lon: 0 }], context, undefined, undefined, 'sample', { sha256: 'a'.repeat(64), bytes: 10 });
+  const failed = expect(pending).rejects.toThrow('deadline');
+  await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
+  await vi.advanceTimersByTimeAsync(15_000);
+  await failed;
+  const cancel = vi.fn();
+  finish({ size: 1, body: new ReadableStream({ cancel }) } as unknown as R2ObjectBody);
+  await Promise.allSettled(owners);
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(inFlightAllocationBytes()).toBe(0);
 });
 
 it('lazily verifies sparse coverage and binds its canonical sample layout', async () => {

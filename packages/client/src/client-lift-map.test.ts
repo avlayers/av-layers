@@ -378,6 +378,7 @@ it('draws the chunks it has when some are missing, and fails when all are', asyn
 it('keeps the foreground hour on single-frame reads and serves a warmed hour from the series window', async () => {
   resetSeriesWarmCache();
   const fixture = mapData(regional, { version: 5 }), frame = fixture.frame, frame2 = fixture.pinned.manifest.frames[1]!.id;
+  fixture.pinned.manifest.mapFrameCount = 2;
   const bounds = [20, 5, 30, 10] as const, metresPerPixel = 20_000, stored = new Map<string, Uint8Array>(), requests: string[] = [];
   const painted = encodeLift(4000);
   const retint = (bytes: Uint8Array, kind: string) => {

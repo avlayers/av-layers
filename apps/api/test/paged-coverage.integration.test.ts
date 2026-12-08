@@ -11,9 +11,11 @@ async function withPages(fixture: ReturnType<typeof createV5Fixture>) {
     const sparse = fixture.objects.get(`coverage/${hash}/sparse.bin`);
     if (!sparse) continue;
     const encoded = await encodePagedSparseCoverage(part.mask.coverage, part.surface.grid, hash, await sha256Hex(sparse));
+    (fixture.manifest.tool.pagedCoverage ??= {})[hash] = { sha256: await sha256Hex(encoded.rootBytes), bytes: encoded.rootBytes.length };
     fixture.objects.set(`coverage/${hash}/paged-v1/root.json`, encoded.rootBytes);
     for (const [index, page] of encoded.pages.entries()) fixture.objects.set(`coverage/${hash}/paged-v1/p${index}.bin`, page);
   }
+  fixture.objects.set(`builds/${fixture.manifest.model}/${fixture.buildId}/manifest.json`, new TextEncoder().encode(JSON.stringify(fixture.manifest)));
   return fixture;
 }
 
@@ -47,4 +49,31 @@ it('falls back to sparse.bin when the paged sidecar is absent', async () => {
   const response = await fixture.sample(commonPoint.lat, commonPoint.lon, '&layers=usable-lift-msl');
   expect(response.status).toBe(200);
   expect(fixture.get.mock.calls.some(([key]) => String(key).endsWith('/sparse.bin'))).toBe(true);
+});
+
+it('keeps published sample values when a replaced paged root points at different cells', async () => {
+  const fixture = await withPages(createV5Fixture({ nativeLayers: ['precip-rate'], nativeValue: (_layer, _frame, x) => x }));
+  const plain = createV5Fixture({ nativeLayers: ['precip-rate'], nativeValue: (_layer, _frame, x) => x });
+  const hash = fixture.native.surface.coverage.hash, rootKey = `coverage/${hash}/paged-v1/root.json`, pageKey = `coverage/${hash}/paged-v1/p0.bin`;
+  const root = JSON.parse(new TextDecoder().decode(fixture.objects.get(rootKey)!));
+  const page = fixture.objects.get(pageKey)!.slice();
+  new DataView(page.buffer).setUint32(4, 1, true);
+  root.pages[0].sha256 = await sha256Hex(page);
+  fixture.objects.set(pageKey, page);
+  fixture.objects.set(rootKey, new TextEncoder().encode(JSON.stringify(root)));
+  const query = '&layers=precip-rate';
+  const response = await fixture.sample(commonPoint.lat, commonPoint.lon, query);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(await (await plain.sample(commonPoint.lat, commonPoint.lon, query)).json());
+  expect(fixture.get.mock.calls.some(([key]) => key === `coverage/${hash}/sparse.bin`)).toBe(true);
+});
+
+it('uses verified sparse coverage for retained manifests without a paged root pin', async () => {
+  const fixture = await withPages(createV5Fixture());
+  delete fixture.manifest.tool.pagedCoverage;
+  fixture.objects.set(`builds/${fixture.manifest.model}/${fixture.buildId}/manifest.json`, new TextEncoder().encode(JSON.stringify(fixture.manifest)));
+  const response = await fixture.sample(commonPoint.lat, commonPoint.lon, '&layers=usable-lift-msl');
+  expect(response.status).toBe(200);
+  expect(fixture.get.mock.calls.some(([key]) => key.includes('/paged-v1/'))).toBe(false);
+  expect(fixture.get.mock.calls.some(([key]) => key.endsWith('/sparse.bin'))).toBe(true);
 });

@@ -250,6 +250,30 @@ it('loads the selected hour before the series warmer and holds later hours until
   expect(f.pending.length).toBeGreaterThan(1);
 });
 
+it('drains completed series previews while later windows are pending', async () => {
+  const series = await import('@av/client/series');
+  let progress: ((frames: readonly string[]) => void) | undefined, finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  const warmer = vi.spyOn(series, 'warmSeriesWindow').mockImplementation(async request => {
+    progress = request.onProgress;
+    await gate;
+  });
+  const f = fixture({}, false, true);
+  try {
+    f.overlay.preferPreviewFrames(frames.slice(1), 0);
+    await f.start();
+    await vi.waitFor(() => expect(progress).toBeDefined());
+    expect(f.pending).toHaveLength(1);
+    progress!(frames.slice(1, 6));
+    await f.settle();
+    expect(f.pending.slice(1).map(item => item.request.frame)).toEqual(frames.slice(1, 5));
+    expect(f.pending[1]!.request.coarsen).toBeGreaterThan(1);
+    f.pending[1]!.resolve(mosaic(frames[1]!, 4));
+    await f.settle();
+    expect(f.pending.slice(1).map(item => item.request.frame)).toEqual(frames.slice(1, 6));
+  } finally { f.overlay.destroy(); finish(); warmer.mockRestore(); }
+});
+
 it('loads the horizon in intent order, warms the rest and fills the coarse level beside them', async () => {
   const f = fixture();
   f.overlay.preferPreviewFrames([frames[3]!, frames[1]!, frames[4]!, frames[2]!, frames[5]!]);

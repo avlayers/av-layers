@@ -37,7 +37,7 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
   return cached(canonicalRequest(request, url, { lat: String(lat), lon: String(lon), frame: frames.map(frame => frame.id).join(','), layers: layers.join(',') }), m.expiresAt, ctx, async () => {
     const releases: (() => void)[] = [reserveAllocation(estimated)];
     try {
-      const lease = await openPointCoverage(bucket, surface, [{ lat, lon }], ctx, m.descriptors.bounds, request.signal, 'profile');
+      const lease = await openPointCoverage(bucket, surface, [{ lat, lon }], ctx, m.descriptors.bounds, request.signal, 'profile', m.tool.pagedCoverage?.[surface.coverage.hash]);
       releases.push(lease.release);
       const { coverage } = lease;
       const geometry = prepareGridGeometry(surface.grid);

@@ -1,6 +1,6 @@
-import { CELL_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
+import { CELL_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_PAGE_BLOCKS, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
 import { SAMPLE_SHARD_TARGET_BYTES, planSample, prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/forecast';
-import { countCacheHit, ByteCache, MaterializedReads, ObjectSizeError, ResourceLimitError, getR2Object, perBucket, readObjectBytes, readVerifiedObject, readBoundedStream, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
+import { countCacheHit, ByteCache, MaterializedReads, ObjectSizeError, ResourceLimitError, perBucket, readVerifiedObject, readBoundedStream, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
 
 export class CoverageError extends Error {}
 interface FrameGroupShard {
@@ -31,6 +31,8 @@ const MAX_API_SPARSE_BYTES = MAX_SPARSE_COVERAGE_BYTES;
 interface SparseLease { refs: number; loading: boolean; bytes: number; release?: () => void; value?: ResolvedSparseCoverage }
 const sparseLeases = new WeakMap<R2Bucket, Map<string, SparseLease>>();
 const PAGED_POINT_PAGES = 4;
+const pagedFlights = new WeakMap<R2Bucket, MaterializedReads<ResolvedSparseCoverage | null>>();
+interface PagedReference { sha256: string; bytes: number }
 
 /** True when this isolate already holds the full sparse directory for `hash`. */
 function sparseCoverageResident(bucket: R2Bucket, hash: string): boolean {
@@ -322,12 +324,18 @@ function assertPagedBinding(root: PagedSparseRoot, surface: ForecastSurfaceV5, d
   }
 }
 
-/** Full sparse directory when it is already warm, the paged sidecar is absent, or the query spans more than four pages. */
-export async function openPointCoverage(bucket: R2Bucket, surface: ForecastSurfaceV5, points: readonly { lat: number; lon: number }[], ctx: WaitContext | undefined, bounds: readonly number[] | undefined, waiterSignal: AbortSignal | undefined, kind: 'sample' | 'profile' = 'sample'): Promise<{ coverage: ResolvedSparseCoverage; release: () => void }> {
-  if (!sparseCoverageResident(bucket, surface.coverage.hash)) {
+/** Full sparse directory when it is already warm, the paged sidecar is unpinned or absent, or the query spans more than four pages. */
+export async function openPointCoverage(bucket: R2Bucket, surface: ForecastSurfaceV5, points: readonly { lat: number; lon: number }[], ctx: WaitContext | undefined, bounds: readonly number[] | undefined, waiterSignal: AbortSignal | undefined, kind: 'sample' | 'profile' = 'sample', pagedReference?: PagedReference): Promise<{ coverage: ResolvedSparseCoverage; release: () => void }> {
+  waiterSignal?.throwIfAborted();
+  if (pagedReference && !sparseCoverageResident(bucket, surface.coverage.hash)) {
     try {
-      const paged = await loadPagedPointCoverage(bucket, surface, points, ctx, bounds, waiterSignal, kind);
-      if (paged) return { coverage: paged, release() {} };
+      const reads = perBucket(pagedFlights, bucket, () => new MaterializedReads<ResolvedSparseCoverage | null>(2));
+      const key = `${pagedReference.sha256}:${surface.samples.shards[0]!.key}:${kind}:${points.map(point => `${point.lat},${point.lon}`).join(';')}`;
+      const paged = await reads.run(key, signal => loadPagedPointCoverage(bucket, surface, points, ctx, bounds, signal, kind, pagedReference), ctx, waiterSignal);
+      if (paged) {
+        assertSurfaceCoverage(paged.descriptor, surface, bounds);
+        return { coverage: paged, release: reserveAllocation(sparseRetainedBytes(paged)) };
+      }
     } catch (error) {
       if (waiterSignal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
       if (error instanceof ResourceLimitError && !(error instanceof ObjectSizeError)) throw error;
@@ -336,14 +344,14 @@ export async function openPointCoverage(bucket: R2Bucket, surface: ForecastSurfa
   return resolveSparseCoverage(bucket, surface, ctx, bounds, waiterSignal, kind);
 }
 
-async function loadPagedPointCoverage(bucket: R2Bucket, surface: ForecastSurfaceV5, points: readonly { lat: number; lon: number }[], ctx: WaitContext | undefined, bounds: readonly number[] | undefined, waiterSignal: AbortSignal | undefined, kind: 'sample' | 'profile'): Promise<ResolvedSparseCoverage | null> {
-  const signal = waiterSignal ?? new AbortController().signal;
+async function loadPagedPointCoverage(bucket: R2Bucket, surface: ForecastSurfaceV5, points: readonly { lat: number; lon: number }[], ctx: WaitContext | undefined, bounds: readonly number[] | undefined, signal: AbortSignal, kind: 'sample' | 'profile', reference: PagedReference): Promise<ResolvedSparseCoverage | null> {
   const rootKey = `${coveragePrefix(surface.coverage.hash)}/paged-v1/root.json`;
-  const object = await getR2Object(bucket, rootKey, ctx);
-  if (!object) return null;
+  const release = reserveAllocation(reference.bytes * 6 + PAGED_POINT_PAGES * PAGED_SPARSE_PAGE_BLOCKS * 256);
   try {
     const descriptor = await loadSparseDescriptor(bucket, surface, bounds, ctx, signal);
-    const root = parsePagedSparseRoot(await readObjectBytes(object, PAGED_SPARSE_ROOT_LIMIT, false, ctx, signal));
+    const rootBytes = await readVerifiedBlob(bucket, rootKey, reference.sha256, reference.bytes, ctx, signal, 'Paged sparse root');
+    if (rootBytes.length !== reference.bytes || rootBytes.length > PAGED_SPARSE_ROOT_LIMIT) throw new CoverageError('Paged sparse root size mismatch');
+    const root = parsePagedSparseRoot(rootBytes);
     assertPagedBinding(root, surface, descriptor);
     const columns = Math.ceil(descriptor.grid.width / SAMPLE_BLOCK_SIZE);
     const pages = new Set<number>();
@@ -388,12 +396,13 @@ async function loadPagedPointCoverage(bucket: R2Bucket, surface: ForecastSurface
       gridHash: descriptor.gridHash, blockIds, offsets, output, halo
     });
     const bySlot = new Map(records.map(record => [record.id, record.prefix]));
+    const { blockCount, totalStoredCells } = root;
     const strideOf = (channelCount: number, recordBytes: number) => {
-      const stride = channelCount * recordBytes, byteLength = root.totalStoredCells * stride;
+      const stride = channelCount * recordBytes, byteLength = totalStoredCells * stride;
       if (!Number.isSafeInteger(byteLength)) throw new CoverageError('Paged sparse layout exceeds byte budget');
       const layout: ShardedSamplePackLayout = {
-        grid: descriptor.grid, channelCount, recordBytes, blockCount: root.blockCount, storedCells: root.totalStoredCells, byteLength, indexBytes: 0,
-        shards: [{ firstBlock: 0, blockCount: root.blockCount, byteLength }],
+        grid: descriptor.grid, channelCount, recordBytes, blockCount, storedCells: totalStoredCells, byteLength, indexBytes: bySlot.size * 64,
+        shards: [{ firstBlock: 0, blockCount, byteLength }],
         block() { throw new RangeError('Paged coverage has no full block index'); },
         blockFor(index) {
           const slot = Math.floor(Math.floor(index / descriptor.grid.width) / SAMPLE_BLOCK_SIZE) * columns + Math.floor((index % descriptor.grid.width) / SAMPLE_BLOCK_SIZE);
@@ -418,9 +427,5 @@ async function loadPagedPointCoverage(bucket: R2Bucket, surface: ForecastSurface
       descriptor, groups, layouts, profileLayouts,
       mask: { grid: descriptor.grid, bounds: descriptor.bounds, maxZoom: descriptor.maxZoom, coverage, tiles: new Uint8Array(0) }
     };
-  } catch (error) {
-    // The descriptor read can fail before the root body is consumed.
-    if ('body' in object && object.body) void object.body.cancel().catch(() => {});
-    throw error;
-  }
+  } finally { release(); }
 }

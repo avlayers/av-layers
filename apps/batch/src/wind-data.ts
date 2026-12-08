@@ -3,8 +3,8 @@ import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, windDataSchema, windLayout, type FieldEncoding, type WindFrame } from '@av/contracts/wind-data';
-import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, renderedFrames, sameGrid, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
+import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, renderedFrames, sameGrid, sameJsonValue, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import type { GridField } from '@av/forecast/sampler';
@@ -702,11 +702,12 @@ export function windLayoutObjects(prefix: string, layout: ReturnType<typeof pars
 }
 
 /** Checks one frame descriptor and lists its objects: the descriptor, then each page's index and data. */
-export function windFrameObjects(prefix: string, frame: { id: string; bytes: number; sha256: string }, bytes: Uint8Array, grids: WindGrids): WindObject[] {
+export function windFrameObjects(prefix: string, frame: { id: string; bytes: number; sha256: string }, bytes: Uint8Array, grids: WindGrids, shared?: FrameLayout): WindObject[] {
   if (bytes.length !== frame.bytes || sha256(bytes) !== frame.sha256) throw new Error('Wind frame digest mismatch');
   const descriptor = parseWindFrame(bytes);
   if (descriptor.frame !== frame.id) throw new Error('Wind frame identity mismatch');
   assertWindFrameLayout(descriptor, grids);
+  if (shared && !sameJsonValue(windFrameLayout(descriptor), shared)) throw new Error('Wind frame layout mismatch');
   return [{ key: `${prefix}/map-data/${frame.id}.json`, sha256: frame.sha256, bytes: frame.bytes, contentType: 'application/json' },
     ...windFrameParts(descriptor).flatMap(({ kind, shards }) => shards.flatMap((shard, page) => {
       const base = `${prefix}/map-data/${frame.id}/${kind}-${page}`;
@@ -726,12 +727,11 @@ export async function localWindData(root: string, manifest: ManifestV5, signal?:
     ? await readLocalFile(resolve(root, layoutKey), WIND_FRAME_LIMIT, layout.bytes)
     : undefined;
   objects.push(...windLayoutObjects(prefix, layout, layoutBytes));
-  const shared = layoutBytes ? new TextDecoder().decode(layoutBytes) : undefined;
+  const shared = layoutBytes ? parseFrameLayout(layoutBytes) : undefined;
   for (const frame of frames) {
     signal?.throwIfAborted();
     const frameBytes = await readLocalFile(resolve(root, `${prefix}/map-data/${frame.id}.json`), WIND_FRAME_LIMIT, frame.bytes);
-    const [descriptor, ...parts] = windFrameObjects(prefix, frame, frameBytes, grids);
-    if (shared !== undefined && JSON.stringify(windFrameLayout(parseWindFrame(frameBytes))) !== shared) throw new Error('Wind frame layout mismatch');
+    const [descriptor, ...parts] = windFrameObjects(prefix, frame, frameBytes, grids, shared);
     objects.push(descriptor!);
     for (let part = 0; part < parts.length; part += 2) {
       signal?.throwIfAborted();

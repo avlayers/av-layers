@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import * as z from 'zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
-import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
+import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
 import { assertForecastInputs, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
 import { createBuildStamp, type BuildOptions } from './build.js';
 import { loadCoverage } from './coverage.js';
@@ -194,6 +194,17 @@ async function assertWholeDomainProvenance(root: string, plan: BuildPlan, shard:
 
 const terrainStaging = new Map<string, Promise<void>>();
 
+async function coverageDependencies(coverage: WholeDomainPrepared['native']): Promise<Array<Pick<ObjectReceipt, 'key' | 'bytes' | 'sha256'>>> {
+  const prefix = `coverage/${coverage.hash}`;
+  const paged = await encodePagedSparseCoverage(coverage.mask.coverage, coverage.mask.grid, coverage.hash, coverage.descriptor.files.sparse.sha256);
+  return [
+    { key: `${prefix}/manifest.json`, bytes: coverage.bytes.length, sha256: coverage.hash },
+    ...(['sparse', 'tiles'] as const).map(name => ({ key: `${prefix}/${name}.bin`, ...coverage.descriptor.files[name] })),
+    { key: `${prefix}/paged-v1/root.json`, bytes: paged.rootBytes.length, sha256: sha256(paged.rootBytes) },
+    ...paged.root.pages.map((page, index) => ({ key: `${prefix}/paged-v1/p${index}.bin`, bytes: page.bytes, sha256: page.sha256 }))
+  ];
+}
+
 async function stagePlanTerrain(root: string, plan: BuildPlan, whole: WholeDomainPrepared, store: ObjectStorage, signal?: AbortSignal): Promise<void> {
   const key = `${root}\0${plan.buildId}`;
   const current = terrainStaging.get(key);
@@ -212,8 +223,7 @@ async function stagePlanTerrainOnce(root: string, plan: BuildPlan, whole: WholeD
     coverage: whole.fine.mask.coverage, coverageDescriptor: whole.fine.bytes, signal });
   const expected = new Map<string, { bytes: number; sha256: string }>();
   for (const coverage of [whole.native, whole.fine]) {
-    expected.set(`coverage/${coverage.hash}/manifest.json`, { bytes: coverage.bytes.length, sha256: coverage.hash });
-    for (const name of ['sparse', 'tiles'] as const) expected.set(`coverage/${coverage.hash}/${name}.bin`, coverage.descriptor.files[name]);
+    for (const reference of await coverageDependencies(coverage)) expected.set(reference.key, reference);
   }
   await validateSparsePreparedTerrain(whole.terrain, async asset => {
     expected.set(asset.key, asset);
@@ -254,10 +264,10 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   const dependencies: ObjectReceipt[] = [];
   if (options.store) {
     for (const coverage of [prepared.native, prepared.fine]) {
-      for (const key of [`coverage/${coverage.hash}/manifest.json`, `coverage/${coverage.hash}/sparse.bin`, `coverage/${coverage.hash}/tiles.bin`]) {
+      for (const { key, bytes: size, sha256: expectedSha256 } of await coverageDependencies(coverage)) {
         if (dependencies.some(item => item.key === key)) continue;
-        const bytes = await readLocalFile(localPath(root, key), BUILD_BUDGETS.samplePackBytes);
-        dependencies.push(await writeImmutable(options.store, key, bytes, { contentType: key.endsWith('.json') ? 'application/json' : 'application/octet-stream', signal: options.signal, requireDigestMetadata: true }));
+        const bytes = await readLocalFile(localPath(root, key), size, size);
+        dependencies.push(await writeImmutable(options.store, key, bytes, { contentType: key.endsWith('.json') ? 'application/json' : 'application/octet-stream', signal: options.signal, expectedSha256, requireDigestMetadata: true }));
       }
     }
     await validateSparsePreparedTerrain(prepared.terrain, async asset => {
@@ -571,6 +581,10 @@ export async function verifyBuildReceipts(root: string, manifest: ManifestV5, st
       || manifest.createdAt !== plan.createdAt || !sameJsonValue(manifest.recipe, plan.recipe)) throw new Error('Manifest forecast plan identity mismatch');
   const whole = admitted.prepared;
   await stagePlanTerrain(root, plan, whole, store, signal);
+  for (const [hash, reference] of Object.entries(manifest.tool.pagedCoverage ?? {})) {
+    const dependency = plan.dependencies!.find(item => item.key === `coverage/${hash}/paged-v1/root.json`);
+    if (!dependency || dependency.bytes !== reference.bytes || dependency.sha256 !== reference.sha256) throw new Error('Manifest paged coverage identity mismatch');
+  }
   const receipts = await readShardReceipts(root, plan, admitted.product, whole, inputs.provider.maxLevels);
   if (receipts.some(receipt => !receipt.objects)) throw new Error('Forecast shard lacks remote object receipts');
   const assembledWind = await assembleWindData(root, plan, whole, receipts, store, signal, true);

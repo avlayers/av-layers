@@ -116,13 +116,17 @@ export async function windFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
 
 /** The build's frame layout. Prefers `map-data/layout.json` when the root names it; otherwise reads every map frame. */
 export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
-  const cache = perBucket(layouts, bucket, () => new ByteCache(32, 512 * 1024));
-  const key = `${entry.mapData?.sha256}:${entry.mapData?.bytes}`, hit = cache.get(key), differ = () => fail(404, 'unknown-resource', 'Frame layouts differ in this build');
-  // An empty entry records a build whose layouts differ.
-  if (hit) { countCacheHit(ctx); return hit.length ? hit.slice() : differ(); }
+  signal.throwIfAborted();
+  ensureLive(entry.expiresAt);
   const mapData = entry.mapData;
   if (!mapData) return fail(409, 'product-unavailable', 'Numeric wind is unavailable for this build');
-  ensureLive(entry.expiresAt);
+  if (m.mapData && (m.mapData.sha256 !== mapData.sha256 || m.mapData.bytes !== mapData.bytes)) {
+    return fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
+  }
+  const cache = perBucket(layouts, bucket, () => new ByteCache(32, 512 * 1024));
+  const key = `${mapData.sha256}:${mapData.bytes}`, hit = cache.get(key), differ = () => fail(404, 'unknown-resource', 'Frame layouts differ in this build');
+  // An empty entry records a build whose layouts differ.
+  if (hit) { countCacheHit(ctx); return hit.length ? hit.slice() : differ(); }
   const prefix = `builds/${m.model}/${m.buildId}`, until = Date.parse(entry.expiresAt);
   const rootBytes = await verified(bucket, `${prefix}/map-data.json`, mapData, WIND_ROOT_LIMIT, entry.expiresAt, ctx, signal);
   let parsed: WindRoot;
@@ -147,6 +151,8 @@ export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry,
       JSON.stringify(windFrameLayout((await loadFrame(bucket, m, entry, frame, ctx, reads, false)).descriptor)));
     bytes = texts.every(text => text === texts[0]) ? new TextEncoder().encode(texts[0]) : new Uint8Array(0);
   }
+  ensureLive(entry.expiresAt);
+  signal.throwIfAborted();
   cache.set(key, bytes, bytes.byteLength + 64, until);
   return bytes.length ? bytes.slice() : differ();
 }

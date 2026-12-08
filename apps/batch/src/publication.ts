@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { getProduct } from '@av/contracts/models';
 import { assertSparseCoverageHalo, canonicalGridJson, sparseCoverageDescriptorSchema, decodeSparseCoverage, encodePagedSparseCoverage, sameGrid, coveragePrefix, encodeBoundedJson, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_POINTER_BYTES, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, parseBoundedJson, renderedFrames, getProvenanceReference, manifestV5Schema, MAX_RETAINED_BUILDS, RETENTION_DAYS, modelIdSchema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, assertSampleLayoutBindingV5, assertProfileLayoutBindingV5, type ManifestV5, type ModelId, type StoredModelPointer } from '@av/contracts';
-import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT } from '@av/contracts/wind-data';
+import { WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, parseFrameLayout, type FrameLayout } from '@av/contracts/wind-data';
 import type { ObjectStorage } from './storage.js';
 import { assertTerrainManifestBinding, assertValidatedBuild, packedGroupLayout, packedGroups, validateBuild, validatedRemoteObjects, type ValidatedBuild } from './validate.js';
 import { localPath, sha256, readLocalFile } from './local-file.js';
@@ -191,6 +191,8 @@ async function publishV5Dependencies(store: ObjectStorage, root: string, manifes
     }
     check(); await writeImmutable(store, surface.coverage.maskKey, coverage.bytes, { contentType: 'application/json', signal });
     const paged = await encodePagedSparseCoverage(coverage.mask.coverage, coverage.descriptor.grid, surface.coverage.hash, coverage.descriptor.files.sparse.sha256);
+    const pagedReference = manifest.tool.pagedCoverage?.[surface.coverage.hash];
+    if (pagedReference && (pagedReference.bytes !== paged.rootBytes.length || pagedReference.sha256 !== sha256(paged.rootBytes))) throw new Error('Paged coverage root differs from publication');
     const pagedPrefix = `${coveragePrefix(surface.coverage.hash)}/paged-v1`;
     check(); await writeImmutable(store, `${pagedPrefix}/root.json`, paged.rootBytes, { contentType: 'application/json', signal, expectedSha256: sha256(paged.rootBytes) });
     for (const [index, page] of paged.pages.entries()) {
@@ -300,20 +302,21 @@ async function verifyRemoteWind(store: ObjectStorage, manifest: ManifestV5, refe
   const prefix = `builds/${manifest.model}/${manifest.buildId}`, root = await store.get(`${prefix}/map-data.json`, undefined, WIND_ROOT_LIMIT, signal);
   if (!root || root.bytes.length !== reference.bytes || sha256(root.bytes) !== reference.sha256) throw new Error('Remote wind root missing or corrupt');
   const { frames, layout, grids } = parseWindRoot(root.bytes, manifest), parts = new Array<ReturnType<typeof windFrameObjects>>(frames.length);
-  let layoutObjects: ReturnType<typeof windLayoutObjects> = [];
+  let shared: FrameLayout | undefined;
   if (layout && layout !== 'heterogeneous') {
     const object = await store.get(`${prefix}/map-data/layout.json`, undefined, layout.bytes, signal);
     if (!object) throw new Error('Remote wind layout missing');
-    layoutObjects = windLayoutObjects(prefix, layout, object.bytes);
+    windLayoutObjects(prefix, layout, object.bytes);
+    shared = parseFrameLayout(object.bytes);
   }
   await runConcurrent(frames.map((frame, index) => ({ frame, index })), REMOTE_WIND_CONCURRENCY, async ({ frame, index }) => {
     const object = await store.get(`${prefix}/map-data/${frame.id}.json`, undefined, frame.bytes, signal);
     if (!object) throw new Error('Remote wind frame missing');
-    parts[index] = windFrameObjects(prefix, frame, object.bytes, grids).slice(1);
+    parts[index] = windFrameObjects(prefix, frame, object.bytes, grids, shared).slice(1);
   });
   const matchedReceipts: ObjectReceipt[] = [];
   const unreceipted: Array<{ key: string; expectedHash: string; limit: number; bytes: number; metadata: boolean }> = [];
-  for (const { key, sha256: expectedHash, bytes } of [...layoutObjects, ...parts.flat()]) {
+  for (const { key, sha256: expectedHash, bytes } of parts.flat()) {
     const receipt = byKey.get(key), metadata = key.endsWith('.bin');
     if (receipt) {
       if (receipt.bytes !== bytes || receipt.sha256 !== expectedHash) throw new Error(`Remote wind receipt mismatch: ${key}`);

@@ -119,18 +119,21 @@ combined work across all grids selected by a request.
   Batch admission counts the lift pyramid in the 32 KiB frame descriptor: the
   admission reserves 17,140 B for the configured GFS coverage (the written
   descriptor is about 14 KB); a dense GFS frame would need about 36 KiB.
-  The build layout reads every map frame descriptor once per isolate, 8 at a
-  time, and keeps the result (or that frames differ) in a 32-entry, 512 KiB cache.
+  The build layout reads the shared layout pinned by the map-data root. Older
+  roots read every map frame descriptor, 8 at a time. A 32-entry, 512 KiB cache
+  holds the result or records that frames differ.
 - **Manifest cache:** 64 entries, 8 MiB max, bounded by `expiresAt`; 4
   concurrent cold loads. Validated manifest bytes also use the Cache API through
   build expiry. Shared storage entries are scoped to the API origin; each read
   verifies its body digest and each manifest rechecks retained/product binding.
   Successful static product validation follows manifest
   and product identity; retained-entry binding and expiry run on every request.
-- **Coverage cache:** 16 entries, 24 MiB max; 2 concurrent cold loads. Verifies
+- **Coverage cache:** 32 entries, 24 MiB max; 2 concurrent cold loads. Verifies
   descriptor and mask SHA-256 digests. Sparse entries include decoded block masks
   and compact sample layouts. Tile requests load only descriptors and tile masks.
   Each caller joining a cold load occupies a `MaterializedReads` waiter slot.
+  Point reads use up to four pages when the manifest pins a paged coverage root;
+  retained builds and wider queries use the full sparse directory.
   Verified descriptor, sparse and tile mask bytes also stay in the Cache
   API under their SHA-256. A new isolate reads those blobs before R2. The
   in-memory cache remains the hot path. Blob reads and background writes use the
