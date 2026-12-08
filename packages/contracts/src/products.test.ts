@@ -93,13 +93,13 @@ describe('model configuration', () => {
     expect([product.id, product.forecast.cycleHoursUtc, product.frameHours, product.execution.shards, product.expectedRunsPerDay])
       .toEqual(['wrf-va-1km-soaring', [12], Array.from({ length: 24 }, (_, hour) => hour + 1), 12, 1]);
     expect(product.freshness).toEqual({ maxCycleAgeHours: 6, minHorizonHours: 18, maxEarlyHours: 3 });
-    expect(product.monitoring).toEqual({ environments: [], maxCycleAgeHours: 30, minHorizonHours: 0 });
+    expect(product.monitoring).toEqual({ environments: ['staging', 'production'], maxCycleAgeHours: 30, minHorizonHours: 0 });
     for (const [modelId, monitoring] of [
       ['gfs', { environments: ['staging', 'production'], maxCycleAgeHours: 18, minHorizonHours: 48 }],
       ['icon-eu', { environments: ['staging', 'production'], maxCycleAgeHours: 18, minHorizonHours: 48 }],
       ['rrfs', { environments: ['staging', 'production'], maxCycleAgeHours: 12, minHorizonHours: 48 }],
       ['av-wrf', { environments: ['staging', 'production'], maxCycleAgeHours: 36, minHorizonHours: 36 }],
-      ['hrdps', { environments: [], maxCycleAgeHours: 12, minHorizonHours: 36 }]
+      ['hrdps', { environments: ['staging', 'production'], maxCycleAgeHours: 12, minHorizonHours: 36 }]
     ] as const) {
       const existing = getProduct(modelId)!;
       expect(existing.monitoring).toEqual(monitoring);
@@ -178,7 +178,7 @@ describe('model configuration', () => {
   it('requires an explicit monitoring enrollment', () => {
     const { monitoring: _monitoring, ...without } = raw;
     expect(() => defineProduct(without)).toThrow();
-    expect(defineProduct({ ...raw, monitoring: { environments: [], maxCycleAgeHours: 30, minHorizonHours: 0 } }).monitoring).toEqual({ environments: [], maxCycleAgeHours: 30, minHorizonHours: 0 });
+    expect(defineProduct({ ...raw, monitoring: { environments: ['staging', 'production'], maxCycleAgeHours: 30, minHorizonHours: 0 } }).monitoring).toEqual({ environments: ['staging', 'production'], maxCycleAgeHours: 30, minHorizonHours: 0 });
   });
 
   it.each([

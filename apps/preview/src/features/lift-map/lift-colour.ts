@@ -3,7 +3,7 @@ import { LAYERS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE
 import { LIFT_VALUE_OFFSET, STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
 import { layerRecord } from '../../layers/registry';
 import { MAX_LIFT_VAL, STOP_RAMP_SIZE, compiledPalette, rampLutFor } from '../raster/tile-remap-core';
-import type { MapTheme } from '../../themes/registry';
+import { themeOption, type MapTheme } from '../../themes/registry';
 
 export type Rgba = readonly [number, number, number, number];
 
@@ -26,6 +26,8 @@ export interface NumericPicture {
   readonly zeroNoLift: boolean;
   /** Values at or below zero draw nothing (`hideNonPositiveValues`). */
   readonly hideNonPositive: boolean;
+  /** Clear no-lift cells while retaining their stored height in interpolation. */
+  readonly clearNoLift?: boolean;
   readonly noLift: Rgba;
   /**
    * No-lift texels draw `noLift` as a cross-hatch (`hatchLine`) over a faint wash of it, and valid texels carry a
@@ -63,12 +65,12 @@ export function liftNoLiftColour(layer: LiftLayer): Rgba {
 }
 
 /** A lift layer's plane of a lift mosaic, in metres over 0 … `MAX_LIFT_VAL`. */
-export function liftPicture(mosaic: LiftMosaic, layer: LiftLayer): NumericPicture {
+export function liftPicture(mosaic: LiftMosaic, layer: LiftLayer, theme: MapTheme): NumericPicture {
   const agl = layerRecord(layer).lift?.reference === 'agl', spec = LAYERS[layer];
   return {
     values: agl ? mosaic.agl : mosaic.msl, flags: agl ? mosaic.aglFlags : mosaic.mslFlags, width: mosaic.width, height: mosaic.height,
     offset: LIFT_VALUE_OFFSET, scale: 1, rampLow: 0, rampSpan: MAX_LIFT_VAL,
-    zeroNoLift: spec.zeroOnNoLiftInterpolation, hideNonPositive: spec.hideNonPositiveValues, noLift: liftNoLiftColour(layer)
+    zeroNoLift: spec.zeroOnNoLiftInterpolation, hideNonPositive: spec.hideNonPositiveValues, noLift: liftNoLiftColour(layer), clearNoLift: themeOption(theme).remap
   };
 }
 
@@ -166,7 +168,7 @@ export function colourTexel(picture: NumericPicture, x: number, y: number, ramp:
   const { zeroNoLift, noLift } = picture;
   if (!sampleTexel(picture, x, y, scratch)) { out.fill(0, offset, offset + 4); return; }
   const { value, noLiftWeight, share } = scratch;
-  if (zeroNoLift && noLiftWeight > 0.5) {
+  if ((zeroNoLift || picture.clearNoLift) && noLiftWeight > 0.5) {
     const alpha = picture.hazardShare && !hatchLine(px, py) ? Math.round(noLift[3] * HATCH_WASH) : noLift[3];
     if (alpha > 0) { out[offset] = noLift[0]; out[offset + 1] = noLift[1]; out[offset + 2] = noLift[2]; out[offset + 3] = alpha; }
     else out.fill(0, offset, offset + 4);

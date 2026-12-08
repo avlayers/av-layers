@@ -1,8 +1,8 @@
-import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
+import { sampleStatusName, STAR_RATING_LAYER_IDS, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { cloudBaseM, peakNetClimbMps, pilotCeiling } from '@av/contracts/units';
 import { decodeStarReason, windFromComponents, type StarFactor } from '@av/soaring';
 import { prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
-import { publishedReduction, sampleCells, type Cell } from '@av/forecast/sampler';
+import { nearerContributor, planSample, publishedReduction, sampleCells, type Cell } from '@av/forecast/sampler';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
 
@@ -46,7 +46,9 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>): RouteSamp
   const noLift = msl?.status === 'no-usable-lift' || frame.layers['usable-lift-agl']?.status === 'no-usable-lift';
   const wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
   const star = frame.layers['star-rating'], reason = frame.layers['star-rating-reason'];
-  const hazard = star?.status === 'hazard' ? (reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value).factor : null) ?? 'unknown' : null;
+  const factor = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value).factor : null;
+  const hazard = factor === 'hazard-data-missing' ? factor : star?.status === 'hazard' ? factor ?? 'unknown'
+    : star?.status === 'valid' && factor !== null ? null : 'hazard-data-missing';
   return {
     covered: msl?.status === 'valid' || noLift, noLift,
     liftMslM: noLift ? null : read('usable-lift-msl'), liftAglM: noLift ? null : read('usable-lift-agl'),
@@ -61,7 +63,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>): RouteSamp
   };
 }
 
-/** Missing storm data is no data, not a hazard. */
+/** Evaluated hazards take precedence over incomplete weather. */
 export const isHazard = (value: RouteSampleValues | null | undefined): boolean => !!value?.hazard && value.hazard !== 'hazard-data-missing';
 
 /** The usable ceiling in m MSL (`pilotCeiling`): the top of lift, held under cloud base. */
@@ -73,7 +75,7 @@ export interface RoutePackKey { readonly block: readonly [number, number]; reado
 
 interface Neighbour { readonly pack: string; readonly index: number; readonly row: number; readonly column: number; readonly weight: number }
 /** Where one point reads: the grid cells around it in the packs of its hour, or null off the grid. */
-type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string } | null;
+type RoutePackRead = { readonly neighbours: readonly Neighbour[]; readonly frame: number; readonly frameId: string; readonly nativeCell: number | null } | null;
 
 const geometries = new WeakMap<object, GridGeometry | null>();
 const dayPlans = new WeakMap<object, ReturnType<typeof routePackDays>>();
@@ -102,7 +104,10 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
       const columns = Math.min(ROUTE_PACK_SIDE, width - block[0] * ROUTE_PACK_SIDE);
       neighbours.push({ pack: key, index: (row % ROUTE_PACK_SIDE) * columns + (column % ROUTE_PACK_SIDE), row, column, weight: (di ? fx : 1 - fx) * (dj ? fy : 1 - fy) });
     }
-    return { neighbours, frame: frameIndex - days[day]![0], frameId: point.frame! };
+    const native = build.manifest.surfaces.find(surface => surface.kind === 'native');
+    const contributors = native ? planSample(native.grid, point.lat, point.lon)?.contributors : undefined;
+    const donor = contributors?.reduce((best, cell) => nearerContributor(cell.weight, cell.row, cell.column, best.weight, best.row, best.column) ? cell : best);
+    return { neighbours, frame: frameIndex - days[day]![0], frameId: point.frame!, nativeCell: donor?.index ?? null };
   });
   return { reads, packs: [...packs.values()] };
 }
@@ -115,6 +120,19 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
   if (!read || read.neighbours.some(n => !packs.has(n.pack))) return null;
   const layers: Record<string, FrameSampleLayer> = {};
   for (const layer of ROUTE_LAYERS) {
+    const categorical = (STAR_RATING_LAYER_IDS as readonly string[]).includes(layer), fine = routePackSurface(build.manifest.surfaces)?.kind === 'fine';
+    if (categorical && fine && read.neighbours.some(n => packs.get(n.pack)?.version === 2)) {
+      for (const neighbour of read.neighbours) {
+        const pack = packs.get(neighbour.pack)!, native = pack.native, cell = read.nativeCell === null ? -1 : native?.cells.indexOf(read.nativeCell) ?? -1;
+        const l = native?.layers.indexOf(layer) ?? -1;
+        if (!native || cell < 0 || l < 0 || pack.frames[read.frame] !== read.frameId) continue;
+        const i = (l * pack.frames.length + read.frame) * native.cells.length + cell, raw = native.values[i]!;
+        const sample = sampleCells({ contributors: [{ index: cell, row: 0, column: 0, weight: 1 }] }, [{ value: raw === ROUTE_PACK_NULL ? NaN : raw / native.scales[l]!, flags: native.flags[i]! }], publishedReduction(layer, build.manifest.descriptors.layers[layer]));
+        layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
+        break;
+      }
+      continue;
+    }
     const cells = read.neighbours.map(n => {
       const pack = packs.get(n.pack)!, l = pack.layers.indexOf(layer);
       if (l < 0 || pack.frames[read.frame] !== read.frameId) return null;
@@ -127,5 +145,8 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
     catch { continue; }
     layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
   }
-  return routeSampleValues({ layers });
+  const value = routeSampleValues({ layers });
+  // Version 1 fine packs resampled categorical donors. Preserve a warning; completeness requires native data.
+  if (routePackSurface(build.manifest.surfaces)?.kind === 'fine' && read.neighbours.some(n => packs.get(n.pack)?.version === 1)) return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing' };
+  return value;
 }

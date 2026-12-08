@@ -2,10 +2,11 @@ import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geo
 import type { LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
-import { cloudBaseM, peakNetClimbMps, pilotCeiling } from '@av/contracts/units';
+import { pilotCeiling } from '@av/contracts/units';
 import { windFromComponents } from '@av/soaring';
 import type { ApiClient } from './client-api.js';
-import type { GeoPoint, PinnedBuild } from './client-types.js';
+import { pointCardValues } from './client-view.ts';
+import type { FrameSample, GeoPoint, PinnedBuild } from './client-types.js';
 
 /** Layers one comparison reads, when the model publishes them. */
 const COMPARE_LAYERS = ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const satisfies readonly LayerId[];
@@ -116,30 +117,31 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
     if (hours.length) {
       // Usually one request per model; longer spans split to stay within the API's per-request value limit.
       const limit = Math.max(1, Math.floor(build.manifest.descriptors.maxSampleValues / layers.length));
-      const frames = new Map<string, Record<string, { value: number | null; status: string; support?: number }>>();
+      const frames = new Map<string, FrameSample>();
       for (let start = 0; start < hours.length; start += limit) {
         const sample = await api.sample(build, { lat: point.lat, lon: point.lon, frames: hours.slice(start, start + limit).map(hour => hour.frame.id), layers, signal });
-        for (const frame of sample.frames) frames.set(frame.id, frame.layers);
+        for (const frame of sample.frames) frames.set(frame.id, frame);
       }
-      const values = [...frames.values()].flatMap(layers => Object.values(layers));
+      const values = [...frames.values()].flatMap(frame => Object.values(frame.layers));
       if (values.length && values.every(value => value.status === 'outside-domain')) return { ...base, state: 'outside' };
       for (const day of options.days) {
         const dayHours = hours.filter(hour => hour.day === day);
         if (!dayHours.length) continue;
         let climb: number | null = null, climbAt: string | null = null, top: ReturnType<typeof pilotCeiling> = null, lifts = 0, noLift = 0, wind = windFromComponents(null, null);
         for (const { frame } of dayHours) {
-          const layers = frames.get(frame.id) ?? {};
+          const hour = frames.get(frame.id), layers = hour?.layers ?? {};
+          const card = hour && pointCardValues(hour);
           const read = (layer: LayerId) => layers[layer]?.status === 'valid' ? layers[layer].value : null;
-          const rate = read('thermal-velocity'), thermal = layers['thermal-velocity'];
+          const rate = card?.climbMps ?? null;
           if (rate !== null && (climb === null || rate > climb)) {
             climb = rate; climbAt = frame.validTime;
-            top = pilotCeiling(read('usable-lift-msl'), cloudBaseM(read('surface-lcl-msl'), thermal?.support ?? 0));
+            top = card?.liftMslM == null ? null : { m: card.liftMslM, cloudBase: card.cloudBase };
             wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
           }
           if (layers['usable-lift-msl']) { lifts++; if (layers['usable-lift-msl'].status === 'no-usable-lift') noLift++; }
         }
         const dayNoLift = lifts > 0 && noLift === lifts;
-        days[day] = { climbMps: dayNoLift ? null : peakNetClimbMps(climb), climbAt, liftTopMslM: top?.m ?? null, cloudBase: top?.cloudBase ?? false, noLift: dayNoLift, windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg };
+        days[day] = { climbMps: climb, climbAt, liftTopMslM: top?.m ?? null, cloudBase: top?.cloudBase ?? false, noLift: dayNoLift, windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg };
       }
     }
     return { ...base, state: 'ready', build, days };

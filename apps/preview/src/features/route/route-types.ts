@@ -39,7 +39,16 @@ export interface RouteHost {
   retryOffline?(): void;
 }
 
+export interface RouteBriefing {
+  /** Map time from a restored link; it may be an arrival along the route. */
+  readonly validTime?: string | null;
+  readonly routeAt?: string | null;
+  readonly routeSpeed?: number | null;
+}
+
 export interface RoutePlanner extends MapChannel {
+  briefing(): RouteBriefing;
+  restoreBriefing(briefing: RouteBriefing): void;
   readonly points: () => readonly Turnpoint[];
   /** Appends a turnpoint (the point card's Route). */
   add(point: Turnpoint): void;
@@ -67,8 +76,9 @@ export interface RouteWiring {
   key(event: KeyboardEvent): boolean;
   /** The open route's `route=` value, or null. */
   encoded(): string | null;
+  briefing(): RouteBriefing;
   /** Follows a link or Back: opens `encoded` (fitting the map to it when `fit`), or closes the planner on null. */
-  restore(encoded: string | null, fit: boolean): void;
+  restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing): void;
 }
 
 /** What the route session needs beyond the app context. */

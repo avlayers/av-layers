@@ -313,3 +313,25 @@ it('answers a stored launch forecast through the app client offline, under the r
   expect(pinned.manifest.expiresAt).not.toBe(manifest.expiresAt);
   expect((await client.sample(pinned, { ...launch, frames, layers })).frames.map(frame => frame.id)).toEqual(frames);
 });
+
+it('opens a legacy held route pack when a new client requests native-category version 2', async () => {
+  const url = `${RUN}/route-pack?bbox=0%2C0%2C1%2C1`, network = vi.fn(offline);
+  const caches = cacheStorage({ [buildCache('build-a')]: { [url]: 'legacy' } });
+  expect(await (await get(responder(network, caches), `${url}&version=2`)).text()).toBe('legacy');
+  expect(network).not.toHaveBeenCalled();
+  const both = cacheStorage({ [buildCache('build-a')]: { [url]: 'legacy', [`${url}&version=2`]: 'native' } });
+  expect(await (await get(responder(network, both), `${url}&version=2`)).text()).toBe('native');
+});
+
+it('opens the exact retained run from an older held latest response', async () => {
+  const cached = fixtureLatest(fixtureBuild().manifest), id = cached.manifest!.buildId;
+  await db.put('packs', pack([build({ buildId: id })]));
+  const url = `${API}/v1/models/gfs/runs/${id}`;
+  const stores = cacheStorage({ [buildCache(id)]: { [`${API}/v1/models/gfs/latest?expand=manifest`]: JSON.stringify(cached) } });
+  const held = responder(offline, stores);
+  expect(held.handles(new URL(url))).toBe(true);
+  const manifest = await (await get(held, url)).json() as { buildId: string; expiresAt: string };
+  expect(manifest.buildId).toBe(id);
+  expect(Date.parse(manifest.expiresAt)).toBe(EXPIRES + 3_600_000);
+  await expect(get(held, `${API}/v1/models/gfs/runs/missing`)).rejects.toThrow('Failed to fetch');
+});

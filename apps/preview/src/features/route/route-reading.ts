@@ -30,7 +30,7 @@ export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, strin
  */
 export function condition(value: RouteSampleValues | null | undefined, groundM: number | null): Condition {
   if (isHazard(value)) return 'hazard';
-  if (!value?.covered) return 'none';
+  if (!value?.covered || value.hazard === 'hazard-data-missing') return 'none';
   if (value.noLift) return 'nolift';
   if (groundM !== null && !Number.isFinite(groundM)) return 'none';
   const ceiling = usableCeilingM(value);
@@ -57,16 +57,19 @@ export interface GroundLine {
 }
 
 /**
- * The highest known ground (m MSL) from `startM` to `endM` along the route: the line's points over the span and
- * either side of it, and any turnpoint in it; NaN when none is known.
+ * Highest ground (m MSL) over the span and its bounding samples; NaN when any required height is missing.
+ * `landingM` exempts only the landing point.
  */
-export function groundOver(line: GroundLine, startM: number, endM: number): number {
+export function groundOver(line: GroundLine, startM: number, endM: number, landingM?: number): number {
   const { groundAt, ground } = line, last = groundAt.length - 1, step = (groundAt.at(-1) ?? 0) / Math.max(1, last);
-  let high = -Infinity;
-  const take = (m: number | undefined) => { if (m !== undefined && Number.isFinite(m) && m > high) high = m; };
-  if (last >= 0) for (let i = Math.max(0, Math.floor(startM / (step || 1))); i <= Math.min(last, Math.ceil(endM / (step || 1))); i++) take(ground[i]);
-  line.cumulative.forEach((atM, i) => { if (atM >= startM && atM <= endM) take(line.turnpointGround[i]); });
-  return high === -Infinity ? NaN : high;
+  let high = -Infinity, complete = last >= 0;
+  const take = (m: number | undefined, atM: number) => {
+    if (landingM !== undefined && atM >= landingM) return;
+    if (m === undefined || !Number.isFinite(m)) complete = false; else high = Math.max(high, m);
+  };
+  if (last >= 0) for (let i = Math.max(0, Math.floor(startM / (step || 1))); i <= Math.min(last, Math.ceil(endM / (step || 1))); i++) take(ground[i], groundAt[i]!);
+  line.cumulative.forEach((atM, i) => { if (atM >= startM && atM <= endM) take(line.turnpointGround[i], atM); });
+  return !complete || high === -Infinity ? NaN : high;
 }
 
 /** Each sample's span: halfway to its neighbours, the ends running to the route's. */
@@ -74,16 +77,12 @@ function sampleSpans(atM: readonly number[], lengthM: number): [number, number][
   return atM.map((at, i) => [i === 0 ? 0 : (atM[i - 1]! + at) / 2, i === atM.length - 1 ? lengthM : (at + atM[i + 1]!) / 2]);
 }
 
-/** Whether `atM` is the goal of a route `lengthM` long, within a metre of rounding. */
-const atGoal = (atM: number, lengthM: number): boolean => atM >= lengthM - 1;
-
 /**
- * Ground each sample's ceiling must clear: the highest ground over its span (NaN unknown); none (null) at the goal,
- * where the final glide lands (the chart's crux skips it too).
+ * Ground each sample's ceiling must clear over its full span, with only the landing point exempt.
  */
 export function clearedGround(line: GroundLine, atM: readonly number[]): (number | null)[] {
   const length = line.cumulative.at(-1) ?? 0;
-  return sampleSpans(atM, length).map(([start, end], i) => atGoal(atM[i]!, length) ? null : groundOver(line, start, end));
+  return sampleSpans(atM, length).map(([start, end]) => start === end && end === length ? null : groundOver(line, start, end, length));
 }
 
 /** One leg's boundary-layer wind: the mean along-track part (positive tailwind) and the mean vector, or nulls without data. */
@@ -152,12 +151,12 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   if (worstAlong != null && worstAlong < -Math.max(HEADWIND_MIN_MPS, HEADWIND_SHARE * speedMps)) return { kind: 'headwind', leg: worstLeg, mps: worstAlong };
   const known = lengthM - span.none;
   if (known <= 0) return { kind: 'none' };
-  if (span.none >= named) return { kind: 'partial', coveredM: known };
+  if (span.none > 0) return { kind: 'partial', coveredM: known };
   if (span.weak * 2 > known) return { kind: 'weak' };
   let lowest: { m: number; cloudBase: boolean } | null = null;
   for (const [i, value] of values.entries()) {
     const ceiling = value ? pilotCeiling(value.liftMslM, value.cloudBaseM) : null;
-    if (ceiling && !atGoal(samples[i]!.atM, lengthM) && (!lowest || ceiling.m < lowest.m)) lowest = ceiling;
+    if (ceiling && groundM[i] !== null && (!lowest || ceiling.m < lowest.m)) lowest = ceiling;
   }
   return lowest ? { kind: 'ceiling', ...lowest } : { kind: 'weak' };
 }

@@ -410,3 +410,61 @@ describe('request priority', () => {
     expect(pulled).toBeLessThanOrEqual(1);
   });
 });
+
+it.each([429, 503])('honors Retry-After on %s while retaining caller cancellation', async status => {
+  vi.useFakeTimers();
+  try {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('busy', { status, headers: { 'retry-after': '2' } })).mockResolvedValueOnce(jsonResponse(latestPayload()));
+    const client = apiWith(fetchImpl, { retryDelayMs: 0 });
+    const result = client.latest('gfs');
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toHaveProperty('manifest.buildId', FIXTURE_BUILD_ID);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    fetchImpl.mockReset().mockResolvedValue(new Response('busy', { status, headers: { 'retry-after': '3600' } }));
+    const controller = new AbortController();
+    const canceled = expect(client.latest('gfs', { signal: controller.signal })).rejects.toThrow('new hour');
+    await vi.advanceTimersByTimeAsync(100);
+    controller.abort(new Error('new hour'));
+    await canceled;
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
+describe('ApiClient.run', () => {
+  it('pins the requested retained manifest with immutable tile paths', async () => {
+    const m = manifest(), fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(m)), api = apiWith(fetchImpl);
+    const build = await api.run('gfs', m.buildId);
+    expect(build.manifest.buildId).toBe(m.buildId);
+    expect(build.templates['usable-lift-msl']).toBe(`https://api.test/tiles/gfs/${m.buildId}/usable-lift-msl/{frame}/{z}/{x}/{y}.webp`);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0]![0]).toBe(`https://api.test/v1/models/gfs/runs/${m.buildId}`);
+    await expect(apiWith(async () => jsonResponse({ ...m, method: null })).run('gfs', m.buildId)).rejects.toBeInstanceOf(InvalidApiResponseError);
+    await expect(api.run('icon-eu', m.buildId)).rejects.toBeInstanceOf(InvalidApiResponseError);
+    await expect(api.run('gfs', `${m.buildId}-other`)).rejects.toBeInstanceOf(InvalidApiResponseError);
+  });
+
+  it('keeps expired and unavailable linked runs unavailable', async () => {
+    const m = manifest();
+    await expect(apiWith(async () => jsonResponse(m), { now: () => Date.parse(m.expiresAt) }).run('gfs', m.buildId)).rejects.toBeInstanceOf(ExpiredBuildError);
+    const fetchImpl = vi.fn<typeof fetch>(async () => Response.json({ title: 'not-found', detail: 'Run unavailable' }, { status: 404 }));
+    await expect(apiWith(fetchImpl).run('gfs', m.buildId)).rejects.toThrow('Run unavailable');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
+it.each([0.1, 0.9])('keeps jitter above the server recovery minimum (%s)', async random => {
+  vi.useFakeTimers();
+  vi.spyOn(Math, 'random').mockReturnValue(random);
+  try {
+    const fetched: number[] = [], fetchImpl = vi.fn<typeof fetch>(async () => {
+      fetched.push(Date.now());
+      return fetched.length === 1 ? new Response(null, { status: 429, headers: { 'retry-after': '10' } }) : jsonResponse(latestPayload());
+    });
+    const result = apiWith(fetchImpl, { retryDelayMs: 1000 }).latest('gfs');
+    await vi.advanceTimersByTimeAsync(11_000);
+    await result;
+    expect(fetched[1]! - fetched[0]!).toBe(10_000 + 1000 * random);
+  } finally { vi.useRealTimers(); }
+});

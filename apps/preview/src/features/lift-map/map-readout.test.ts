@@ -49,3 +49,8 @@ it('shows a hatched star cell as its hazards\' glyphs, hatched until they are kn
   // A coarse cell with hazards among its stars keeps its stars and adds the hatch.
   expect(readoutHtml({ ...read('star-rating', 4, 'valid', true), hazardNearby: true }, 'metric')).toMatch(/≈4<\/span><span class="readout-hazard" data-hatch=""><\/span>$/);
 });
+
+
+it('labels the map height as dry top', () => {
+  expect(readoutHtml(read('usable-lift-msl', 3101), 'metric')).toBe('<span class="tol-badge">▲ Dry top</span>3,101 m');
+});

@@ -261,8 +261,8 @@ version live before the deploy (`wrangler rollback`) and fails. The first
 deploy of an environment rolls nothing back. In production, a Worker that
 exists must have one version taking all traffic and answer its catalog before
 it is replaced; otherwise the deploy stops before it starts.
-Hourly health checks only models enrolled for that environment, so a
-new model can stay registered before its first publication. Every available
+Hourly health checks the models enrolled for that environment, two at a time
+with a five-minute deadline each. Enrollment lives in `models.json`. Every available
 model is verified through its latest build, retained list, point, provenance and
 tile routes, and any serving failure there fails deployment.
 After Cloudflare Pages deploys, the job checks the revision marker and that a
@@ -308,6 +308,10 @@ Delete unreferenced build prefixes whose newest object is at least two days old:
 gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   -f action=cleanup
 ```
+
+Cleanup first removes historical pointer rows whose manifests are absent.
+A storage error preserves the pointer; a missing latest manifest requires
+publication or verified rollback before cleanup.
 
 ## Terrain data
 

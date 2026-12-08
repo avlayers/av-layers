@@ -22,8 +22,8 @@ export function registerRasterProtocol(protocol: () => RasterTileSourceProtocol 
     let maskData: ArrayBuffer | null = null;
     if (layer && mask) {
       const maskUrl = rawUrl.replace(`/${layer}/`, `/${mask}/`);
-      const maskRes = await protocol()!.requestTile(maskUrl, { priority: 'foreground', signal: controller.signal }).response.catch(() => null);
-      if (maskRes) { maskData = maskRes.data; maskRes.release(); }
+      const maskRes = await protocol()!.requestTile(maskUrl, { priority: 'foreground', signal: controller.signal }).response;
+      maskData = maskRes.data; maskRes.release();
     }
     const bitmap = await remapTileToBitmap(
       response.data,

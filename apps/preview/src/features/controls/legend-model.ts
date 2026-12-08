@@ -58,7 +58,7 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
     const publishedGround = !opt.remap && lift.publishedGroundColors && (renderStyle === LIFT_STEP_RENDER_STYLE || renderStyle === LIFT_RENDER_STYLE);
     return {
       title,
-      unitLabel: `Lift ${altitudeUnit}`,
+      unitLabel: `Dry top ${altitudeUnit}`,
       stops,
       reference: '',
       noLift: publishedGround ? 'No lift: ground colours' : 'No lift: clear',

@@ -24,7 +24,8 @@ it.each(['gfs', 'icon', 'hrdps'])('regenerates the %s star descriptors that vers
   const methodId = descriptors.layers['star-rating']!.methodId;
   expect({ layers: { 'star-rating': descriptors.layers['star-rating'], 'star-rating-reason': descriptors.layers['star-rating-reason'] }, method: descriptors.methods[methodId] })
     .toEqual(publishedStar[modelId]);
-  expect(createWholeDomainDescriptors(PRODUCTS.find(item => item.modelId === modelId)!).layers['star-rating']!.methodId).not.toBe(methodId);
+  expect(createWholeDomainDescriptors(PRODUCTS.find(item => item.modelId === modelId)!).layers['star-rating']!.methodId)
+    .toBe(`native-star-rating${modelId === 'icon' ? '-model-levels' : ''}-v5`);
 });
 
 it('describes today\'s method apart from every earlier generation', () => {

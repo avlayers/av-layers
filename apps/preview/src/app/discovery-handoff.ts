@@ -9,17 +9,18 @@ import type { Services } from './services';
 export interface DiscoveryHandoff {
   model: ModelId | 'auto';
   result: Promise<PinnedBuild | CatalogModelEntry[]>;
+  run?: string;
   latest?: { model: ModelId; result: Promise<PinnedBuild> };
   controller: AbortController;
 }
 
-/** Explicit models fetch their latest build; Auto fetches the catalog, and `autoHint`'s build beside it. A failure stays a rejection for the consumer. */
-export function startDiscovery(services: Services, model: ModelId | 'auto', autoHint: ModelId | null = null): DiscoveryHandoff {
+/** Explicit models fetch their linked run or latest build; Auto fetches the catalog and `autoHint`'s build beside it. */
+export function startDiscovery(services: Services, model: ModelId | 'auto', autoHint: ModelId | null = null, run: string | null = null): DiscoveryHandoff {
   const controller = new AbortController(), signal = controller.signal;
   const auto = model === AUTO_MODEL_ID;
-  const result: Promise<PinnedBuild | CatalogModelEntry[]> = auto ? services.api.catalog({ signal }) : services.api.latest(model, { signal });
+  const result: Promise<PinnedBuild | CatalogModelEntry[]> = auto ? services.api.catalog({ signal }) : run ? services.api.run(model, run, { signal }) : services.api.latest(model, { signal });
   const latest = auto && autoHint ? { model: autoHint, result: services.api.latest(autoHint, { signal }) } : undefined;
   // Unconsumed handoffs are aborted; the rejection must not surface as unhandled.
   result.catch(() => undefined); latest?.result.catch(() => undefined);
-  return { model, result, ...(latest ? { latest } : {}), controller };
+  return { model, result, ...(!auto && run ? { run } : {}), ...(latest ? { latest } : {}), controller };
 }

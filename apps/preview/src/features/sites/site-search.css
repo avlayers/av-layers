@@ -53,3 +53,8 @@
   .site-search-panel :focus-visible { outline-offset: var(--av-focus-inset); }
   .site-search-retry { margin-left: 8px; padding: 2px 10px; border: 0; border-radius: var(--av-radius-pill); background: var(--av-accent); color: var(--av-accent-on); font: inherit; font-weight: 700; cursor: pointer; }
 }
+
+@layer features {
+  .site-result-hazard { display: inline-block; margin-right: 4px; color: var(--av-text-muted); }
+  .site-result-hazard[data-hazard="hazard"] { color: var(--av-error); }
+}

@@ -21,6 +21,14 @@ export function isForecastPlanDeadline(createdAt: string, deadline: number): boo
   return deadline - Date.parse(createdAt) === BUILD_BUDGETS.elapsedMs;
 }
 export const MAX_V5_SHARD_BYTES = 64 * 1024 * 1024;
+/** Reserve reader buffers within free RSS; uploads charge two copies per file. */
+export function shardUploadCapacity(available: number, largest: number): { lanes: number; bytes: number } {
+  if (!Number.isSafeInteger(available) || !Number.isSafeInteger(largest) || largest <= 0) throw new RangeError('Invalid shard upload budget');
+  const lanes = [4, 2, 1].find(count => count * MAX_V5_SHARD_BYTES + 2 * largest <= available);
+  if (!lanes) throw new RangeError('Shard upload exceeds free working-set budget');
+  return { lanes, bytes: available - lanes * MAX_V5_SHARD_BYTES };
+}
+
 // Worst-case 40-frame GFS group receipt fits within 8,192 object entries (<= 127 numeric objects/frame dense, ~35/frame sparse).
 export const MAX_FORECAST_RECEIPT_ENTRIES = 8192;
 

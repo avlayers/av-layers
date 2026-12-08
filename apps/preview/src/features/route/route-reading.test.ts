@@ -17,7 +17,7 @@ describe('route reading', () => {
 
   it('classifies a sample, worst first', () => {
     expect(condition(value({ hazard: 'storm' }), 500)).toBe('hazard');
-    expect(condition(value({ hazard: 'hazard-data-missing' }), 500)).toBe('good');
+    expect(condition(value({ hazard: 'hazard-data-missing' }), 500)).toBe('none');
     expect(condition(value({ covered: false }), 500)).toBe('none');
     expect(condition(value({ noLift: true, liftMslM: null }), 500)).toBe('nolift');
     expect(condition(value(), 1700)).toBe('low');
@@ -39,8 +39,8 @@ describe('route reading', () => {
     expect(verdict(two, [value(), value()], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'ceiling', m: 2000, cloudBase: false });
     expect(verdict(two, [value(), value()], [500, 500], [calm[0]!, { along: -6, towardDeg: 270, speedMps: 6 }], 10_000, 20 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -6 });
     expect(verdict(two, [value({ cloudBaseM: 1600 }), value()], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'ceiling', m: 1600, cloudBase: true });
-    // The final glide lands: the goal's ceiling limits nothing.
-    expect(verdict(two, [value(), value({ cloudBaseM: 1600 })], [500, 500], calm, 10_000, 20 / 3.6)).toEqual(verdict(two, [value(), value()], [500, 500], calm, 10_000, 20 / 3.6));
+    // The goal sample also owns the approach span.
+    expect(verdict(two, [value(), value({ cloudBaseM: 1600 })], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'ceiling', m: 1600, cloudBase: true });
     expect(verdict(three, [value({ climbMps: 0.4 }), value({ climbMps: 0.4 }), value()], [0, 0, 0], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'weak' });
     expect(verdict(two, [null, null], [0, 0], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'none' });
     expect(verdict(two, [value({ noLift: true, liftMslM: null }), value()], [0, 0], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'nolift' });
@@ -75,11 +75,11 @@ describe('route reading', () => {
     expect(conditionRuns([sample(0), sample(1000), sample(2000)], ['good', 'good', 'hazard'], 2000)).toEqual([[0, 1500, 'good'], [1500, 2000, 'hazard']]);
   });
 
-  it('clears no ground at the goal, whatever the rounding of its distance', () => {
+  it('clears the final approach while exempting the landing point', () => {
     for (let lengthM = 1000.3; lengthM < 200_000; lengthM *= 1.37) {
       const groundAt = Array.from({ length: 200 }, (_, i) => lengthM * i / 199);
-      const line: GroundLine = { groundAt, ground: groundAt.map(() => 500), cumulative: [0, lengthM], turnpointGround: [500, 500] };
-      expect(clearedGround(line, [0, lengthM / 2, lengthM * 9 / 9, lengthM])).toEqual([500, 500, null, null]);
+      const line: GroundLine = { groundAt, ground: groundAt.map((_, i) => i === 199 ? 4000 : 500), cumulative: [0, lengthM], turnpointGround: [500, 4000] };
+      expect(clearedGround(line, [0, lengthM / 2, lengthM])).toEqual([500, 500, 500]);
     }
   });
 
@@ -88,14 +88,23 @@ describe('route reading', () => {
     const groundAt = Array.from({ length: 21 }, (_, i) => i * 2000), ground = groundAt.map(atM => atM === 12_000 || atM === 14_000 ? 1200 : 500);
     const line: GroundLine = { groundAt, ground, cumulative: [0, 30_000, 40_000], turnpointGround: [500, 1600, 500] };
     expect(groundOver(line, 12_500, 13_500)).toBe(1200);
-    expect(clearedGround(line, [0, 10_000, 20_000, 30_000, 40_000])).toEqual([500, 1200, 1200, 1600, null]);
-    // One missing pixel is no unknown; a stretch with no ground at all is.
-    expect(groundOver({ ...line, ground: ground.map((m, i) => i === 5 ? NaN : m) }, 8500, 9500)).toBe(500);
+    expect(clearedGround(line, [0, 10_000, 20_000, 30_000, 40_000])).toEqual([500, 1200, 1200, 1600, 500]);
+    // Every required pixel must be known.
+    expect(groundOver({ ...line, ground: ground.map((m, i) => i === 5 ? NaN : m) }, 8500, 9500)).toBeNaN();
     expect(groundOver({ ...line, ground: ground.map(() => NaN), turnpointGround: [NaN, NaN, NaN] }, 8500, 9500)).toBeNaN();
     // A ridge between samples makes the route low where the sample's own ground would not.
     const samples = [0, 10_000, 20_000, 30_000, 40_000].map(atM => sample(atM));
     const values = samples.map(() => value({ liftMslM: 1600 }));
     expect(verdict(samples, values, clearedGround(line, samples.map(item => item.atM)), [{ along: 0, towardDeg: 0, speedMps: 0 }], 40_000, 20 / 3.6)).toEqual({ kind: 'low', clearanceM: 0 });
+  });
+
+  it('keeps the ridge immediately before the goal and missing hazard inputs', () => {
+    const groundAt = [0, 2000, 4000, 6000, 8000, 10000];
+    const line = { groundAt, ground: [500, 500, 500, 500, 1900, 0], cumulative: [0, 10000], turnpointGround: [500, 0] };
+    const samples = [0, 5000, 10000].map(at => sample(at));
+    const calm = [{ along: 0, towardDeg: 0, speedMps: 0 }];
+    expect(verdict(samples, samples.map(() => value()), clearedGround(line, [0, 5000, 10000]), calm, 10000, 10)).toEqual({ kind: 'low', clearanceM: 100 });
+    expect(verdict(samples, [value(), value({ hazard: 'hazard-data-missing' }), value()], [500, 500, 500], calm, 10000, 10)).toEqual({ kind: 'partial', coveredM: 5000 });
   });
 
   it('names a route mostly without forecast or ground as partial, with the distance covered', () => {
@@ -107,8 +116,8 @@ describe('route reading', () => {
     // Forecast everywhere but ground unknown on half the route.
     const half = many.map((_, i) => i < 20 ? 0 : NaN);
     expect(verdict(many, many.map(() => value()), half, calm, 40_000, 20 / 3.6)).toEqual({ kind: 'partial', coveredM: 19_500 });
-    // A gap under the named share is no gap; the goal's skipped ground counts as known.
-    expect(verdict(many, many.map((_, i) => i === 20 ? null : value()), [...many.slice(1).map(() => 0), null], calm, 40_000, 20 / 3.6).kind).toBe('ceiling');
+    // A short unknown span still leaves the route incomplete.
+    expect(verdict(many, many.map((_, i) => i === 20 ? null : value()), [...many.slice(1).map(() => 0), null], calm, 40_000, 20 / 3.6).kind).toBe('partial');
     // A known hazard, a low ceiling and a headwind outrank it.
     expect(verdict(many, one.map((item, i) => i === 3 ? value({ hazard: 'rain' }) : item), many.map(() => 0), calm, 40_000, 20 / 3.6).kind).toBe('hazard');
     expect(verdict(many, one, many.map(() => 1800), calm, 40_000, 20 / 3.6).kind).toBe('low');

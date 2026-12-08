@@ -68,7 +68,7 @@ export interface LiftMapCheck { layer: string; compared: number; mismatched: num
 
 /** A lift layer, with a visible no-lift colour where the layer zeroes no-lift texels. */
 function liftCheck(layer: LiftLayer) {
-  const mosaic = syntheticMosaic(), picture = liftPicture(mosaic, layer), noLift: Rgba = picture.zeroNoLift ? [10, 200, 30, 180] : [0, 0, 0, 0];
+  const mosaic = syntheticMosaic(), picture = liftPicture(mosaic, layer, 'stone'), noLift: Rgba = picture.zeroNoLift ? [10, 200, 30, 180] : [0, 0, 0, 0];
   return check(layer, mosaic, { ...picture, noLift }, liftRamp('stone'));
 }
 

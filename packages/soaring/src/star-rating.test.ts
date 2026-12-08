@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeStarReason, finishStarRating, rainHazard, rateStarColumn, shownStars, starReasonCode, storedStars,
+  decodeStarReason, finishStarRating, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars,
   STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type StarModel, type StarRatingInput
 } from './star-rating.js';
 
@@ -194,5 +194,31 @@ describe('low cloud on high terrain (STAR-09)', () => {
   it('keeps av-wrf\'s terrain-following cover on high ground', () => {
     expect(stars(819, WRF)).toMatchObject({ factor: 'low-cloud' });
     expect(stars(819, WRF).stars).toBe(stars(821, PARAMETERISED).stars);
+  });
+});
+
+
+describe('strong thermals beneath a low deck', () => {
+  const clear = input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 });
+  const deck = { ...clear, lowCloudPercent: 100, saturatedLayerM: GROUND + 75 };
+  const stars = (column: StarRatingInput, model = PARAMETERISED) => finishStarRating(rateStarColumn(column, model), 0, 0);
+
+  it('caps corroborated low cloud without lowering the LCL-only ceiling', () => {
+    expect(stars(clear)).toMatchObject({ stars: 5 });
+    expect(stars(deck)).toMatchObject({ status: 'valid', stars: 1, factor: 'low-cloud' });
+    expect(starLiftTopM(deck)).toBe(starLiftTopM(clear));
+  });
+
+  it('keeps a single moist level or cloud amount from establishing a deck on a strong day', () => {
+    for (const column of [{ ...deck, saturatedLayerM: null }, { ...deck, lowCloudPercent: null },
+      { ...deck, lowCloudPercent: 10 }, { ...deck, saturatedLayerM: GROUND + 1200 }]) expect(stars(column).stars).toBe(5);
+  });
+
+  it('uses the weaker evidence continuously and retains source low-cloud support', () => {
+    expect(stars({ ...deck, lowCloudPercent: 80 })).toMatchObject({ stars: 2, factor: 'low-cloud' });
+    expect(stars({ ...deck, saturatedLayerM: GROUND + 650 })).toMatchObject({ stars: 3, factor: 'low-cloud' });
+    expect(stars({ ...deck, surfacePressureHpa: 819 }).stars).toBe(5);
+    expect(stars({ ...deck, surfacePressureHpa: 819 }, { ...PARAMETERISED, lowCloudPressureBounded: false }))
+      .toMatchObject({ stars: 1, factor: 'low-cloud' });
   });
 });

@@ -174,6 +174,9 @@ export interface PointCardValues {
   /** The ceiling (`pilotCeiling`, as the route reads it) above the card's ground, at least 0, and above sea level. */
   readonly liftAglM: number | null;
   readonly liftMslM: number | null;
+  /** Dry top retained when cloud base lowers the pilot ceiling. */
+  readonly dryTopMslM?: number;
+  readonly dryTopAglM?: number;
   /** Cloud base sets the ceiling. */
   readonly cloudBase: boolean;
   /** Peak net climb (`peakNetClimbMps`); null at or below zero. */
@@ -208,10 +211,12 @@ export function pointCardValues(frame: PointFrame): PointCardValues {
   const liftMslM = read('usable-lift-msl'), liftAglM = read('usable-lift-agl');
   const ceiling = pilotCeiling(liftMslM, cloudBaseM(read('surface-lcl-msl'), liftSupport(frame.layers['thermal-velocity'])));
   const noLift = frame.layers['usable-lift-agl']?.status === 'no-usable-lift' || frame.layers['usable-lift-msl']?.status === 'no-usable-lift';
+  const usable = !noLift && (liftMslM !== null || liftAglM !== null);
   return {
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps: read('wind-gust-10m'),
     liftAglM: ceiling && liftAglM !== null ? Math.max(0, liftAglM - (liftMslM! - ceiling.m)) : liftAglM,
-    liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false, climbMps: noLift ? null : peakNetClimbMps(read('thermal-velocity')),
+    liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false, climbMps: usable ? peakNetClimbMps(read('thermal-velocity')) : null,
+    ...(ceiling && liftMslM !== null && Math.round(liftMslM) !== Math.round(ceiling.m) ? { dryTopMslM: liftMslM, ...(liftAglM !== null ? { dryTopAglM: liftAglM } : {}) } : {}),
     noLift, stars
   };
 }

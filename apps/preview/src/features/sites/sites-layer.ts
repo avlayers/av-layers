@@ -1,4 +1,4 @@
-import type { GeoPoint } from '@av/client';
+import type { ApiClient, GeoPoint, PinnedBuild } from '@av/client';
 import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
@@ -8,8 +8,10 @@ import { starIcon, wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 import { metresPerPixel } from '../map/mercator';
 import { spotKey, type SavedPlace } from './saved-places';
+import { SiteHazards, type LaunchHazard } from './site-hazards';
 
 const SOURCE = 'av-sites', DOT = 'av-sites-dot', DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on';
+const HAZARD = 'av-sites-hazard';
 const STAR = 'av-sites-star', STAR_ON = 'av-sites-star-on', BADGE = 'av-sites-badge', LABEL = 'av-sites-label';
 const WING = 'av-site-wing', WING_ON = 'av-site-wing-on', STAR_IMG = 'av-site-star', STAR_IMG_ON = 'av-site-star-on';
 /** Opacity of a launch the wind does not suit. */
@@ -20,7 +22,7 @@ const byFit = (on: unknown, cross: unknown, off: unknown, plain: unknown) => ['m
 const DOT_MIN_ZOOM = 6, SITES_MIN_ZOOM = 8, ICON_MIN_ZOOM = 10, LOAD_MIN_ZOOM = 5;
 /** Dots and low-zoom saved launch stars fade out over this much zoom past z10, covering the icons' fade-in. */
 const DOT_FADE = 0.3;
-const LAYERS = [DOT, DISC, ICON, ICON_ON, STAR, STAR_ON, BADGE, LABEL];
+const LAYERS = [DOT, DISC, ICON, ICON_ON, STAR, STAR_ON, BADGE, HAZARD, LABEL];
 const POINTER_LAYERS = [DOT, ICON, STAR];
 const SNAP_MAX_M = 2_000, LABEL_CHARS = 28;
 const ATTRIBUTION = 'Sites: <a href="https://www.paragliding.earth/" target="_blank">ParaglidingEarth</a> (CC BY-SA 3.0), '
@@ -51,6 +53,9 @@ export class SitesChannel implements MapChannel {
   private peeking: boolean;
   private destroyed = false;
   private windVisible: boolean;
+  private readonly hazards: SiteHazards | null;
+  private readonly hazardStates = new Map<number, LaunchHazard>();
+  private hazardFrame: { build: PinnedBuild; frame: string } | null = null;
   /** Feature id per site, by 5-decimal coordinates, so ids and fits survive a style reload. */
   private readonly ids = new Map<string, number>();
   private readonly placed: (Site | null)[] = [];
@@ -68,7 +73,9 @@ export class SitesChannel implements MapChannel {
    * the map's wind for the hour on screen, or null; launches show how they suit it while the wind layer is on.
    */
   constructor(private readonly map: MapLibreMap, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24, private readonly onSites: () => void = () => {},
-    private readonly wind: () => LaunchWind | null = () => null) {
+    private readonly wind: () => LaunchWind | null = () => null,
+    private readonly weather?: { api: Pick<ApiClient, 'samples'>; current(): { build: PinnedBuild; frame: string } | null }) {
+    this.hazards = weather ? new SiteHazards(weather.api, () => this.refit()) : null;
     this.theme = view.theme;
     this.peeking = view.peeking;
     this.windVisible = view.windVisible;
@@ -117,7 +124,7 @@ export class SitesChannel implements MapChannel {
         this.ids.delete(key);
         this.placed[id] = null;
         this.fits.delete(id);
-        this.partial.delete(id);
+        this.partial.delete(id); this.hazardStates.delete(id);
         remove.push(id);
       }
     }
@@ -172,10 +179,11 @@ export class SitesChannel implements MapChannel {
   }
 
   /** Sites are static: they stay on the map through suspension. */
-  clear(): void {}
+  clear(): void { this.refit(); }
 
   destroy(): void {
     this.destroyed = true;
+    this.hazards?.cancel();
     this.map.off('moveend', this.load); this.map.off('moveend', this.refit);
     this.map.off('style.load', this.install);
     this.map.off('mouseenter', POINTER_LAYERS, this.pointer); this.map.off('mouseleave', POINTER_LAYERS, this.plain);
@@ -351,6 +359,15 @@ export class SitesChannel implements MapChannel {
       paint: { 'icon-opacity': byFit(1, 1, OFF_OPACITY, 1) }
     }, before);
     this.map.addLayer({
+      id: HAZARD, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, layout: { visibility },
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], DOT_MIN_ZOOM, 4, ICON_MIN_ZOOM, 12, 13, 17],
+        'circle-opacity': 0, 'circle-stroke-width': 2,
+        'circle-stroke-color': ['case', ['==', ['feature-state', 'hazard'], 'hazard'], '#d34f45', '#89929c'],
+        'circle-stroke-opacity': ['match', ['coalesce', ['feature-state', 'hazard'], 'clear'], 'hazard', 1, 'unknown', 0.65, 0]
+      }
+    }, before);
+    this.map.addLayer({
       id: LABEL, type: 'symbol', source: SOURCE, minzoom: 11, filter: ['has', 'n'],
       layout: {
         visibility, 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'],
@@ -360,6 +377,7 @@ export class SitesChannel implements MapChannel {
     }, before);
     this.map.on('mouseenter', POINTER_LAYERS, this.pointer); this.map.on('mouseleave', POINTER_LAYERS, this.plain);
     for (const [id, fit] of this.fits) this.map.setFeatureState({ source: SOURCE, id }, { fit });
+    for (const [id, hazard] of this.hazardStates) this.map.setFeatureState({ source: SOURCE, id }, { hazard });
   };
 
   /**
@@ -368,9 +386,11 @@ export class SitesChannel implements MapChannel {
    * peeking or below z6, every site is plain.
    */
   readonly refit = (): void => {
-    const wind = this.windVisible && !this.peeking && this.map.getZoom() >= DOT_MIN_ZOOM ? this.wind() : null;
+    const shown = this.weather?.current(), available = this.windVisible && !this.peeking && this.map.getZoom() >= DOT_MIN_ZOOM ? this.wind() : null;
+    const wind = !this.weather || shown && available?.frame === shown.frame && available.buildId === shown.build.manifest.buildId ? available : null;
     const fresh = !wind || wind.key !== this.fitFor?.key || wind.frame !== this.fitFor.frame, fits = fresh ? new Map<number, LaunchFit>() : this.fits;
     const bounds = this.map.getBounds();
+    this.refitHazards();
     if (fresh) this.partial.clear();
     let changed = false;
     for (let id = 0; wind && id < this.placed.length; id++) {
@@ -396,15 +416,34 @@ export class SitesChannel implements MapChannel {
    * The marks the map shows: when their hour is valid (NaN without marks) and, per site, its green mark
    * (`FIT_ON`, `FIT_CROSS`) or plain. Launch search shows the same, so the list never disagrees with the map.
    */
-  marksFor(): { readonly validMs: number; mark(site: GeoPoint): LaunchFit } {
+  marksFor(): { readonly validMs: number; mark(site: GeoPoint): LaunchFit; hazard(site: GeoPoint): LaunchHazard | null } {
     const { fits, ids } = this;
     return {
-      validMs: this.fitFor?.validMs ?? NaN,
+      validMs: this.hazardFrame ? Date.parse(this.hazardFrame.build.manifest.frames.find(frame => frame.id === this.hazardFrame?.frame)?.validTime ?? '') : this.fitFor?.validMs ?? NaN,
+      hazard: site => this.hazardFrame ? this.hazards?.mark(site) ?? 'unknown' : null,
       mark(site) {
         const fit = fits.get(ids.get(spotKey(site)) ?? -1);
         return fit === FIT_ON || fit === FIT_CROSS ? fit : FIT_PLAIN;
       }
     };
+  }
+
+  private refitHazards(): void {
+    if (!this.hazards) return;
+    const current = !this.peeking && this.map.getZoom() >= DOT_MIN_ZOOM ? this.weather?.current() ?? null : null;
+    const bounds = this.map.getBounds(), center = this.map.getCenter();
+    const visible = this.placed.filter((site): site is Site => !!site && bounds.contains([site.lon, site.lat]));
+    visible.sort((a, b) => (a.lat - center.lat) ** 2 + (a.lon - center.lng) ** 2 - (b.lat - center.lat) ** 2 - (b.lon - center.lng) ** 2);
+    this.hazards.update(current?.build ?? null, current?.frame ?? null, visible);
+    let changed = current?.build !== this.hazardFrame?.build || current?.frame !== this.hazardFrame?.frame;
+    this.hazardFrame = current;
+    for (let id = 0; id < this.placed.length; id++) {
+      const site = this.placed[id], hazard = current && site ? this.hazards.mark(site) : 'clear';
+      if (this.hazardStates.get(id) === hazard) continue;
+      this.hazardStates.set(id, hazard); changed = true;
+      if (this.map.getSource(SOURCE)) this.map.setFeatureState({ source: SOURCE, id }, { hazard });
+    }
+    if (changed) siteMarksVersion.value++;
   }
 
   private write(id: number, fit: LaunchFit): void {

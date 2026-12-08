@@ -16,6 +16,7 @@ export const siteMarksVersion = signal(0);
 export interface LaunchWind {
   /** Same `key`, same hour and build: fits stay valid. */
   readonly key: object;
+  readonly buildId?: string;
   readonly frame: string;
   /** When `frame` is valid, ms since the epoch. */
   readonly validMs: number;

@@ -348,3 +348,8 @@
   .app:has(.point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
   @media (max-width: 760px) { .app:has(.point-summary:not([hidden])) .maplibregl-ctrl-bottom-right { visibility: hidden; } }
 }
+
+@layer features {
+  .point-summary [data-below-launch] { color: var(--av-error); }
+  .point-clearance, .point-dry-top { font-size: 11px; }
+}

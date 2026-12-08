@@ -92,7 +92,7 @@ export interface MapCamera {
   /** Settles once the zone lookup has loaded (or failed); `sync` then resolves place zones. */
   readonly zoneReady: Promise<void>;
   followsPlace(): boolean;
-  sync(): { changed: boolean; center: { lat: number; lng: number } };
+  sync(settled?: boolean, point?: { lat: number; lon: number }): { changed: boolean; center: { lat: number; lng: number } };
   /** Fits the map to a model's region; undefined (Auto, a global model) leaves it. */
   focusRegion(bounds: readonly [number, number, number, number] | undefined): void;
   scale(units: 'metric' | 'imperial'): { width: number; text: string };
@@ -110,17 +110,21 @@ export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions):
     zoneReady,
     timeZone: () => zone,
     followsPlace: () => follows,
-    sync() {
-      const center = map.getCenter();
+    sync(settled = false, point) {
+      const center = map.getCenter(), at = point ? { lat: point.lat, lng: point.lon } : center;
+      if (point) follows = true;
       if (!follows) {
         const moved = Math.abs(center.lat - options.home.lat) > 1e-4 || Math.abs(lonNear(center.lng - options.home.lng, 0)) > 1e-4;
         if (moved) follows = true;
       }
       let next = zone;
       if (!follows) next = options.browserTimeZone;
-      else if (lookup && Number.isFinite(center.lat) && Number.isFinite(center.lng)) {
-        const stale = !lookedUp || Math.abs(center.lat - lookedUp.lat) >= ZONE_LOOKUP_STEP_DEG || Math.abs(center.lng - lookedUp.lng) >= ZONE_LOOKUP_STEP_DEG;
-        if (stale) { next = lookup(center.lat, center.lng); lookedUp = { lat: center.lat, lng: center.lng }; }
+      else if (Number.isFinite(at.lat) && Number.isFinite(at.lng)) {
+        const stale = settled || !lookedUp || Math.abs(at.lat - lookedUp.lat) >= ZONE_LOOKUP_STEP_DEG || Math.abs(at.lng - lookedUp.lng) >= ZONE_LOOKUP_STEP_DEG;
+        if (stale) {
+          try { next = lookup?.(at.lat, at.lng) || 'UTC'; } catch { next = 'UTC'; }
+          lookedUp = { lat: at.lat, lng: at.lng };
+        }
       }
       const changed = next !== zone;
       zone = next;

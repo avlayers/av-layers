@@ -36,7 +36,8 @@ it('gives Lift and every field layer a Field button glyph and hover copy', () =>
   for (const field of ['lift' as const, ...LAYER_IDS.filter(id => scalarLayer(id) && !layerRecord(id).hidden)]) {
     const record = fieldButton(field);
     expect(record?.glyph, field).toBeDefined();
-    expect(record?.detail(null).length, field).toBeGreaterThan(10);
+    if (field === 'lift') { expect(record.title).toBe('Dry top'); expect(record.detail(null)).toBe(''); }
+    else expect(record.detail(null).length, field).toBeGreaterThan(10);
   }
 });
 

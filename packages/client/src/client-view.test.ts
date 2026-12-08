@@ -193,6 +193,7 @@ it('formats point altitude, wind vectors and regime without inventing missing te
 
 it('gives the point card the peak net climb its swatch shows, none at or below zero', () => {
   const build = fixtureBuild(), climb = (value: number) => pointCardValues({ ...build.manifest.frames[0]!, layers: {
+    'usable-lift-msl': { value: 1500, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' },
     'thermal-velocity': { value, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' }
   } }).climbMps;
   expect(climb(2)).toBeCloseTo(2 * LENSCHOW_F_MAX - SINK_RATE_MPS, 9);
@@ -355,3 +356,12 @@ it('leads the point summary with the hour\'s stars and their reason, or the haza
   expect(summary({})).not.toContain('★');
 });
 
+
+it('keeps point dry top and paired no-lift status separate from the pilot ceiling', () => {
+  const build = fixtureBuild(), cell = (value: number | null, status: 'valid' | 'no-usable-lift' | 'unavailable' = 'valid') => ({ value, status, support: SUPPORT_CUMULUS, interpolated: false, surfaceId: 'fine' });
+  const layers = { 'usable-lift-msl': cell(2000), 'usable-lift-agl': cell(1000), 'thermal-velocity': cell(3), 'surface-lcl-msl': cell(1800) };
+  expect(pointCardValues({ ...build.manifest.frames[0]!, layers })).toMatchObject({ liftMslM: 1800, liftAglM: 800, dryTopMslM: 2000, dryTopAglM: 1000, cloudBase: true });
+  expect(pointCardValues({ ...build.manifest.frames[0]!, layers: { ...layers, 'usable-lift-msl': cell(null, 'no-usable-lift'), 'usable-lift-agl': cell(null, 'no-usable-lift') } }))
+    .toMatchObject({ noLift: true, liftMslM: null, liftAglM: null, climbMps: null });
+  expect(pointCardValues({ ...build.manifest.frames[0]!, layers: { 'thermal-velocity': cell(3) } }).climbMps).toBeNull();
+});

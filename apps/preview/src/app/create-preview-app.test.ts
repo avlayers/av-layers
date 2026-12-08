@@ -763,3 +763,22 @@ it('falls back to the raster within one selection when the build has no readable
   expect(mocks.rasterSelect).toHaveBeenCalledWith(test.build, layer, frame);
   expect(test.app.store.view.overlay.value.replacementFailed).toBe(false);
 });
+
+it.each(['linked hour', 'day selection', 'selected-hour badge'])('keeps a %s when a launch opens', async source => {
+  const at = new Date(Date.now() + 86_400_000); at.setUTCHours(20, 0, 0, 0);
+  const requested = at.toISOString(), sameHourEarlier = new Date(at.getTime() - 86_400_000).toISOString(), arrival = new Date(at.getTime() - 3_600_000).toISOString();
+  const test = await harness(false, `?model=auto&wind=0&lat=40&lon=-100&z=6${source === 'linked hour' ? `&t=${requested}` : ''}`, false);
+  const frames = [sameHourEarlier, arrival, requested].map((validTime, index) => ({ id: `f${index}`, validTime, intervalStart: validTime, intervalEnd: validTime }));
+  test.build.manifest.frames = frames;
+  test.build.manifest.mapFrameCount = frames.length;
+  const initial = source === 'day selection' ? frames[0]! : frames[2]!;
+  test.requests[0]!.resolve({ build: test.build, frame: initial });
+  await until(() => expect(test.app.store.view.forecast.value.selectedFrame).toBe(initial.id));
+  if (source === 'day selection') test.app.commands.selectFrame(2, 'push');
+  if (source === 'selected-hour badge') test.app.commands.selectFrameId(frames[2]!.id, 'push');
+  test.app.commands.openSite({ name: 'Test launch', lat: 42.5001, lon: -98.2502, distanceM: 0, bearing: 0 } as never);
+  test.requests.at(-1)!.resolve({ build: test.build, frame: frames[2] });
+  await until(() => expect(mocks.point?.current).toBeTruthy());
+  expect(test.app.store.view.forecast.value.selectedFrame).toBe(frames[2]!.id);
+  expect(test.app.store.view.intent.value.requestedTime).toBe(requested);
+});

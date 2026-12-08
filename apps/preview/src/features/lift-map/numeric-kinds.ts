@@ -29,7 +29,7 @@ const CLEAR = [0, 0, 0, 0] as const;
 export function liftKind(source: LiftMapSource): NumericMapKind {
   return {
     draws: isLiftLayer, group: () => 'lift', source, grid: build => surfaceGrid(build, 'fine'),
-    picture: (mosaic, layer) => liftPicture(mosaic as LiftMosaic, layer as LiftLayer),
+    picture: (mosaic, layer, _grid, theme) => liftPicture(mosaic as LiftMosaic, layer as LiftLayer, theme),
     ramp: (_layer, theme) => liftRamp(theme)
   };
 }

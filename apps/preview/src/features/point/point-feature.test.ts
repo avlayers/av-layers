@@ -82,10 +82,26 @@ describe('point map wind readout', () => {
   });
 
   it('allows only the newest click waiting on the lazy session to open', async () => {
-    const test = await harness(), next = { lat: 41, lon: -99 };
-    const first = test.feature.open(point), second = test.feature.open(next);
+    const test = await harness(), next = { lat: 41, lon: -99 }, firstOpened = vi.fn(), secondOpened = vi.fn();
+    const first = test.feature.open(point, firstOpened), second = test.feature.open(next, secondOpened);
     await Promise.all([first, second]);
     expect(test.session.open).toHaveBeenCalledExactlyOnceWith(next);
+    expect(firstOpened).not.toHaveBeenCalled();
+    expect(secondOpened).toHaveBeenCalledOnce();
+    test.feature.dispose();
+  });
+
+  it('reports the open point before its forecast finishes loading', async () => {
+    const test = await harness(), opened = vi.fn();
+    let finish!: () => void;
+    test.session.open.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    let loaded = false;
+    const pending = test.feature.open(point, opened).then(() => { loaded = true; });
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce());
+    expect(loaded).toBe(false);
+    finish();
+    await pending;
+    expect(loaded).toBe(true);
     test.feature.dispose();
   });
 

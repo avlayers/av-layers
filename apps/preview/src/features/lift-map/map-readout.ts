@@ -57,11 +57,11 @@ export function lazyHazardLookup(api: Pick<ApiClient, 'samples'>, repaint: () =>
 const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
 
 /**
- * A reading as the Windgram's inspection tile shows it: lift behind its `▲ TOL` badge, climb on the Windgram's
+ * A map reading: dry top behind its `▲` badge, climb on the Windgram's
  * climb colour, and each other Field behind its row glyph instead of its name. Markup for the reticle and the readout.
  */
 export function readoutHtml(readout: NumericReadout, units: UnitSystem, hazards?: HazardLookup): string {
-  if (isLiftLayer(readout.layer)) return `<span class="tol-badge">▲ TOL</span>${readout.status === 'no-lift' ? 'No lift' : formatReadout(readout, units)}`;
+  if (isLiftLayer(readout.layer)) return `<span class="tol-badge">▲ Dry top</span>${readout.status === 'no-lift' ? 'No lift' : formatReadout(readout, units)}`;
   if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) {
     return `${STAR}<span>${(readout.coarse ? '≈' : '') + halfStars(readout.value)}</span>${readout.hazardNearby ? hazardBadge(null) : ''}`;
   }

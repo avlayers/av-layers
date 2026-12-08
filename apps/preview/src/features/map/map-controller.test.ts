@@ -121,3 +121,33 @@ describe('map camera', () => {
     expect(test.camera.scale('imperial').text).toMatch(/mi$/);
   });
 });
+
+it('resolves a settled move across a nearby timezone border and a selected launch exactly', async () => {
+  let center = { lat: 46, lng: 7 };
+  const lookup = vi.fn((_lat: number, lon: number) => lon < 7.01 ? 'Europe/Zurich' : 'Europe/Athens');
+  const clock = createMapCamera({ getCenter: () => center } as never, { home: center, followsPlace: true, browserTimeZone: 'UTC', loadZoneLookup: async () => lookup });
+  await clock.zoneReady;
+  clock.sync(true);
+  center = { lat: 46, lng: 7.02 };
+  clock.sync(false);
+  expect(clock.timeZone()).toBe('Europe/Zurich');
+  clock.sync(true);
+  expect(clock.timeZone()).toBe('Europe/Athens');
+  clock.sync(true, { lat: 46, lon: 7.005 });
+  expect(clock.timeZone()).toBe('Europe/Zurich');
+  expect(lookup).toHaveBeenLastCalledWith(46, 7.005);
+});
+
+it('resets the clock to UTC when timezone loading or a place lookup fails', async () => {
+  const map = { getCenter: () => ({ lat: 40, lng: 44.5 }) };
+  for (const loadZoneLookup of [async () => { throw new Error('offline'); }, async () => () => { throw new Error('zone'); }]) {
+    const clock = createMapCamera(map as never, { home: { lat: 40, lng: 0 }, followsPlace: true, browserTimeZone: 'America/Denver', loadZoneLookup });
+    await clock.zoneReady;
+    expect(() => clock.sync(true)).not.toThrow();
+    expect(clock.timeZone()).toBe('UTC');
+  }
+});
+
+it('uses UTC for an invalid timezone lookup coordinate', () => {
+  expect(mapClockTimeZone(91, 45)).toBe('UTC');
+});

@@ -11,7 +11,7 @@ While the wind layer is on, launches with known wind directions read the
 ground wind of the hour on screen ([launch-fit.ts](launch-fit.ts) holds the
 rules): a green disc for a good direction, a green ring for a possible or
 terrain-estimated one, faded for a tailwind, strong wind, rough air aloft or
-lee 750 m up. Calm wind, all-round launches and unknown directions stay plain.
+lee 750 m up. Calm wind, all-round launches and unknown directions stay plain. Red rings mark same-hour gust, rain and storm hazards; grey rings mark unevaluated hazards. [site-hazards.ts](site-hazards.ts) reads one bounded batch of visible launches nearest the map centre after it settles. Search rows carry the same hazard glyph or unevaluated ring.
 
 The search button on the right rail (or `/`) finds launches, ignoring case
 and accents. Every typed word must be in the launch's name, its English

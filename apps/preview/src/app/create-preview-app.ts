@@ -150,6 +150,7 @@ export function createPreviewApp(options: {
     }, [
       { ready: hour => wind.session.canShow(hour), show: hour => wind.session.showHour(hour) },
       { ready: () => true, show: () => ops.syncSky() },
+      { ready: () => true, show: () => sites?.refit() },
       // Over a shown Field, lines follow its committed picture (`onState`); over a hidden one, the hour.
       { ready: () => true, show: hour => { if (!ctx.intent().liftVisible) convergence.follow(hour); } }
     ]);
@@ -215,7 +216,10 @@ export function createPreviewApp(options: {
       return promoted;
     };
     // A point opened before its site's tile arrived takes the site's name once it does.
-    sites = live.sitesLayer = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => { promoteSavedLaunches(); live.point?.relabel(ctx.intent().units); }, () => wind.launchWind());
+    sites = live.sitesLayer = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => { promoteSavedLaunches(); live.point?.relabel(ctx.intent().units); }, () => wind.launchWind(), offlineFixture ? undefined : { api: services.api, current: () => {
+      const displayed = live.clock?.displayed;
+      return !ctx.forecast().pendingModel && !ctx.forecast().expired && displayed?.build === ctx.build() ? displayed : null;
+    } });
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : [])];
     ops.syncChannels();
 
@@ -337,6 +341,7 @@ export function createPreviewApp(options: {
       },
       loadSites: () => catalog?.loadWorld() ?? Promise.resolve(),
       siteChanged: () => {
+        ops.syncTimeZone(live.point?.site() ?? undefined);
         ops.writeUrl('push');
         const at = live.point?.site(), site = at && catalog?.launchAt(at);
         if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
@@ -408,7 +413,7 @@ export function createPreviewApp(options: {
       });
       signal.addEventListener('abort', () => route.restore(null, false), { once: true });
       // A shared route opens with the sender's view, or fits the map when the link has none.
-      if (startup.query.route) route.restore(startup.query.route, !startup.query.camera);
+      if (startup.query.route) route.restore(startup.query.route, !startup.query.camera, startup.query);
     }
     // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
     if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
@@ -466,7 +471,8 @@ export function createPreviewApp(options: {
     const railStars = createRailStars({
       api: offlineFixture ? undefined : services.api, build: ctx.build, signal,
       centre: () => visibleCentre(map, visibleBounds()),
-      pointHours: () => view.point.value.open ? view.point.value.hours ?? [] : null,
+      pointHours: () => view.point.value.open ? (live.point?.feature.current?.build.manifest.buildId === ctx.build()?.manifest.buildId ? view.point.value.hours ?? [] : []) : null,
+      pointFailed: () => Boolean(view.point.value.failed),
       palette: () => bandSwatches('star-rating', ctx.intent().theme),
       apply: paint => live.timeline?.setStars?.(paint)
     });

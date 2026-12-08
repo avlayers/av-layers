@@ -22,22 +22,22 @@ const last = (apply: ReturnType<typeof setup>['apply']) => apply.mock.calls.at(-
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
-it('reads the settled centre once per 0.05° cell, in the background, and colours from it', async () => {
+it('reads the exact settled centre in the background and reuses only that point', async () => {
   const t = setup();
   t.stars.settled(); t.stars.settled();
   await vi.advanceTimersByTimeAsync(600);
   expect(t.fieldSeries).toHaveBeenCalledTimes(1);
-  expect(t.fieldSeries.mock.calls[0]![1]).toMatchObject({ lat: 46.5, lon: 8, layers: ['star-rating'], frames: ['h1', 'h2'], priority: 'background' });
-  expect(last(t.apply)).toMatchObject({ stale: false });
+  expect(t.fieldSeries.mock.calls[0]![1]).toMatchObject({ lat: 46.512, lon: 7.988, layers: ['star-rating'], frames: ['h1', 'h2'], priority: 'background' });
+  expect(last(t.apply)).toMatchObject({ state: 'ready' });
   expect([...last(t.apply)!.stars]).toEqual([['h1', 3], ['h2', 'hazard']]);
-  // Same cell: served from the cache.
-  t.state.centre = { lat: 46.49, lon: 8.01 };
+  // Exact point: served from the cache.
+  t.state.centre = { lat: 46.512, lon: 7.988 };
   t.stars.settled();
   await vi.advanceTimersByTimeAsync(600);
   expect(t.fieldSeries).toHaveBeenCalledTimes(1);
 });
 
-it('fades once when the centre leaves the cell and does not repaint for a rebuilt palette', async () => {
+it('clears old ratings as soon as the centre moves and keeps equal palettes stable', async () => {
   const t = setup();
   t.stars.settled();
   await vi.advanceTimersByTimeAsync(600);
@@ -47,7 +47,8 @@ it('fades once when the centre leaves the cell and does not repaint for a rebuil
   t.state.centre = { lat: 47.2, lon: 8 };
   t.stars.moved(); t.stars.moved(); t.stars.moved();
   expect(t.apply).toHaveBeenCalledTimes(calls + 1);
-  expect(last(t.apply)).toMatchObject({ stale: true });
+  expect(last(t.apply)).toMatchObject({ state: 'loading' });
+  expect(last(t.apply)!.stars.size).toBe(0);
 });
 
 it('uses the open point instead of the centre, and reads the centre when the point closes', async () => {
@@ -62,7 +63,7 @@ it('uses the open point instead of the centre, and reads the centre when the poi
   t.stars.refresh();
   await vi.advanceTimersByTimeAsync(600);
   expect(t.fieldSeries).toHaveBeenCalledTimes(1);
-  expect(last(t.apply)).toMatchObject({ stale: false });
+  expect(last(t.apply)).toMatchObject({ state: 'ready' });
 });
 
 it('clears the colours for a build without star ratings', async () => {
@@ -89,4 +90,34 @@ it('asks for nothing more during a long pan, and once when it settles', async ()
   t.stars.settled();
   await vi.advanceTimersByTimeAsync(600);
   expect(t.fieldSeries).toHaveBeenCalledTimes(2);
+});
+
+
+it('samples adjacent points inside the former rounded cell independently', async () => {
+  const t = setup();
+  t.stars.settled(); await vi.advanceTimersByTimeAsync(600);
+  t.state.centre = { lat: 46.513, lon: 7.988 };
+  t.stars.moved(); t.stars.settled();
+  await vi.advanceTimersByTimeAsync(600);
+  expect(t.fieldSeries).toHaveBeenCalledTimes(2);
+  expect(t.fieldSeries.mock.lastCall![1]).toMatchObject(t.state.centre);
+});
+
+it('drops a delayed old-build response and clears the rail while a point loads or a request fails', async () => {
+  const t = setup();
+  let finish!: (value: typeof payload) => void;
+  t.fieldSeries.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  t.stars.settled(); await vi.advanceTimersByTimeAsync(600);
+  t.state.build = { ...build(), manifest: { ...build().manifest, buildId: 'b2' } };
+  t.stars.refresh();
+  finish(payload); await vi.advanceTimersByTimeAsync(0);
+  expect(last(t.apply)!.stars.size).toBe(0);
+  t.state.hours = [];
+  t.stars.refresh();
+  expect(last(t.apply)).toMatchObject({ state: 'loading' });
+  t.state.hours = null;
+  t.fieldSeries.mockRejectedValueOnce(new Error('offline'));
+  t.stars.refresh(); await vi.advanceTimersByTimeAsync(600);
+  expect(last(t.apply)).toMatchObject({ state: 'unavailable' });
+  expect(last(t.apply)!.stars.size).toBe(0);
 });

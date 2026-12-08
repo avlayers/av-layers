@@ -4,7 +4,7 @@ import * as z from 'zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
 import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
-import { assertForecastInputs, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
+import { assertForecastInputs, shardUploadCapacity, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
 import { createBuildStamp, type BuildOptions } from './build.js';
 import { loadCoverage } from './coverage.js';
 import { forecastFrame, type ForecastInputs } from './frame-build.js';
@@ -332,9 +332,9 @@ async function uploadShardFiles(root: string, store: ObjectStorage, files: reado
   const receipts = new Array<ObjectReceipt>(files.length);
   if (!files.length) return receipts;
   const largest = Math.max(...files.map(file => file.size)), available = BUILD_BUDGETS.workingSetBytes - process.memoryUsage().rss;
-  const lanes = [4, 2, 1].find(count => count * MAX_V5_SHARD_BYTES + 2 * largest <= available) ?? 1;
+  const { lanes, bytes } = shardUploadCapacity(available, largest);
   const readers = [first, ...Array.from({ length: lanes - 1 }, () => createLocalFileReader(MAX_V5_SHARD_BYTES))];
-  await uploadBounded(files.map((file, index) => ({ ...file, index })), Math.max(2 * largest, available - lanes * MAX_V5_SHARD_BYTES), async file => {
+  await uploadBounded(files.map((file, index) => ({ ...file, index })), bytes, async file => {
     const path = localPath(root, file.key);
     const write = (bytes: Uint8Array) => writeImmutable(store, file.key, bytes, { contentType: file.contentType, signal, expectedSha256: file.sha256, requireDigestMetadata: true });
     if (file.size > MAX_V5_SHARD_BYTES) { receipts[file.index] = await write(await readLocalFile(path, BUILD_BUDGETS.samplePackBytes, file.size, signal)); return; }

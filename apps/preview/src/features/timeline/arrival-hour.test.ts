@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { arrivalFrameIndex, localMinuteOfDay } from './arrival-hour';
+import { arrivalFrameIndex } from './arrival-hour';
 
 /** Hourly frames from `start` (UTC) for `hours`. */
 const hourly = (start: string, hours: number) => Array.from({ length: hours }, (_, i) => ({ id: `f${i}`, validTime: new Date(Date.parse(start) + i * 3_600_000).toISOString() }));
@@ -26,5 +26,4 @@ it('lands on the nearest frame at the end of the horizon and on a DST day', () =
   // 29 Mar 2026 in Europe/Berlin changes to UTC+2 at 01:00 UTC; 13:00 local is 11:00 UTC.
   const dst = hourly('2026-03-29T00:00:00Z', 20);
   expect(dst[arrivalFrameIndex(dst, 2, 'Europe/Berlin', 0)]!.validTime).toBe('2026-03-29T11:00:00.000Z');
-  expect(localMinuteOfDay('2026-03-29T11:00:00Z', 'Europe/Berlin')).toBe(13 * 60);
 });

@@ -189,7 +189,8 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
     && !(model.lowCloudPressureBounded && finite(input.surfacePressureHpa) && input.surfacePressureHpa < P.lowCloudMinimumSurfacePressureHpa);
   const f1 = lowUsable ? lerpAnchors(input.lowCloudPercent!, A.lowCloud) : 5;
   const f2 = finite(input.saturatedLayerM) ? lerpAnchors(input.saturatedLayerM - zM, A.saturatedLayer) : 5;
-  const capF = 5 - f * (5 - Math.min(f1, f2));
+  // Cover and a low saturated layer corroborate a deck even under strong thermals.
+  const capF = Math.min(5 - f * (5 - Math.min(f1, f2)), Math.max(f1, f2));
   // Missing CAPE or gust never reads as calm, stable air.
   const capG = capeEff === null || gs === null ? P.missingHazardDataStars : 5;
 

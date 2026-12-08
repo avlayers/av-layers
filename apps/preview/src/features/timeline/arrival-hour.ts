@@ -19,9 +19,3 @@ export function arrivalFrameIndex(frames: readonly TimelineFrame[], selected: nu
   }
   return nearestFrameIndexForDay(frames, indices, timeZone, ARRIVAL_HOUR, 0);
 }
-
-/** Minute of the local day, or null for an unreadable time. */
-export function localMinuteOfDay(validTime: string, timeZone: string): number | null {
-  const local = localTimeFromMs(Date.parse(validTime), timeZone);
-  return local ? local.hour * 60 + local.minute : null;
-}

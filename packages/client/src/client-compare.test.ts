@@ -81,7 +81,7 @@ describe('compareModelDays', () => {
     const icon = rows.find(row => row.model === 'icon-eu')!;
     if (icon.state !== 'ready') throw new Error('not ready');
     expect(icon.days['2026-12-01']).toMatchObject({ climbAt: '2026-12-01T11:00:00.000Z', liftTopMslM: 2100, windSpeedMps: 4 });
-    expect(icon.days['2026-12-02']).toMatchObject({ climbMps: null, climbAt: expect.any(String) });
+    expect(icon.days['2026-12-02']).toMatchObject({ climbMps: null, climbAt: null });
   });
 
   it('holds the top under cloud base where the column makes cumulus, as the card and route do', async () => {
@@ -145,4 +145,17 @@ describe('compareModelDays', () => {
     await expect(compareModelDays(client as never, { point, days, timeZone, signal: controller.signal, onRows })).rejects.toThrow();
     expect(onRows).toHaveBeenCalledTimes(1);
   });
+});
+
+it('chooses a supported lift hour over stronger no-lift or missing-lift hours', async () => {
+  const frames = hourly('2026-12-01T10:00:00Z', 3);
+  const client = api({ builds: { 'icon-eu': build('icon-eu', all, frames) } });
+  client.sample.mockImplementation(async () => ({ frames: frames.map((frame, i) => ({ ...frame, layers: {
+    'thermal-velocity': value([3, 2, 4][i]!),
+    'usable-lift-msl': i === 1 ? value(1800) : value(null, i === 0 ? 'no-usable-lift' : 'unavailable'),
+    'bl-mean-wind-u': value(i), 'bl-mean-wind-v': value(0)
+  } })) }));
+  const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal });
+  const row = rows.find(row => row.model === 'icon-eu')!;
+  expect(row.state === 'ready' && row.days[days[0]!]).toMatchObject({ climbMps: peakNetClimbMps(2), climbAt: frames[1]!.validTime, liftTopMslM: 1800, windSpeedMps: 1 });
 });

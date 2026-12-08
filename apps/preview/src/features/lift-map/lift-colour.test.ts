@@ -15,7 +15,7 @@ function mosaic(rows: Array<Array<[number, number, number, number]>>): LiftMosai
 }
 const hex = (colour: string) => [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
 const colour = (m: LiftMosaic, layer: 'usable-lift-msl' | 'usable-lift-agl', x: number, y: number, ramp: Uint8Array, noLift: Rgba = [0, 0, 0, 0]) => {
-  const out = new Uint8Array(4); colourTexel({ ...liftPicture(m, layer), noLift }, x, y, ramp, out); return [...out];
+  const out = new Uint8Array(4); colourTexel({ ...liftPicture(m, layer, 'classic'), noLift }, x, y, ramp, out); return [...out];
 };
 const at = (ramp: Uint8Array, value: number) => { const i = Math.round(value / 6700 * 1023) * 4; return [...ramp.subarray(i, i + 4)]; };
 
@@ -62,7 +62,7 @@ it('colours every status branch like the lift map shader', () => {
 it('colours a crop of the mosaic at each pixel centre', () => {
   const ramp = liftRamp('classic'), grid = mosaic([[[1000, STATUS_VALID, 0, STATUS_VALID], [4000, STATUS_VALID, 0, STATUS_VALID]]]);
   const target = { width: 2, height: 1, data: new Uint8ClampedArray(8) } as unknown as ImageData;
-  colourMosaic(liftPicture(grid, 'usable-lift-msl'), ramp, target, { x: 0, y: 0, width: 2, height: 1 });
+  colourMosaic(liftPicture(grid, 'usable-lift-msl', 'classic'), ramp, target, { x: 0, y: 0, width: 2, height: 1 });
   expect([...target.data.subarray(0, 4)]).toEqual(colour(grid, 'usable-lift-msl', 0.5, 0.5, ramp));
   expect([...target.data.subarray(4, 8)]).toEqual(colour(grid, 'usable-lift-msl', 1.5, 0.5, ramp));
   expect(target.data[3]).toBe(255);
@@ -169,4 +169,27 @@ it('samples a convergence cell next to an unevaluated one as the point API does,
   sampleTexel({ ...picture, nearestStatus: false }, 1.2, 1.2, out);
   expect(out.noLiftWeight).toBeCloseTo(0.21, 6);
   expect(out.value / 1000).toBeCloseTo(0.3 * 0.09 + 0.18 * 0.21 + 0.6 * 0.49, 3);
+});
+
+
+it('clears Stone no-lift at high terrain on the GPU picture and fallback mask', async () => {
+  const { remapRgbaInPlace } = await import('../raster/tile-remap-core');
+  const grid = mosaic([[[2038, STATUS_NO_LIFT, 0, STATUS_NO_LIFT], [3101, STATUS_VALID, 1071, STATUS_VALID]]]);
+  for (const stride of [1, 8]) {
+    for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
+      const picture = liftPicture({ ...grid, stride }, layer, 'stone'), out = new Uint8Array(4);
+      colourTexel(picture, 0.5, 0.5, liftRamp('stone'), out);
+      expect([...out]).toEqual([0, 0, 0, 0]);
+      colourTexel(picture, 1.5, 0.5, liftRamp('stone'), out);
+      expect(out[3]).toBeGreaterThan(0);
+    }
+  }
+  const pixels = Uint8ClampedArray.from([...hex(LIFT_COLORS[6]!), 255, ...hex(LIFT_COLORS[10]!), 255]);
+  const mask = Uint8ClampedArray.from([0, 0, 0, 0, ...hex(LIFT_COLORS[3]!), 255]);
+  remapRgbaInPlace(pixels, 2, 1, 'stone', mask);
+  expect([...pixels.subarray(0, 4)]).toEqual([0, 0, 0, 0]);
+  expect(pixels[7]).toBeGreaterThan(0);
+  const classic = new Uint8Array(4);
+  colourTexel(liftPicture(grid, 'usable-lift-msl', 'classic'), 0.5, 0.5, liftRamp('classic'), classic);
+  expect(classic[3]).toBe(255);
 });

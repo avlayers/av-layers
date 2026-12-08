@@ -3,6 +3,7 @@ import { compassPoint } from '@av/contracts/units';
 import type { Site } from './site-catalog';
 import { distanceM } from '../map/mercator';
 import type { LaunchFit } from './launch-fit';
+import type { LaunchHazard } from './site-hazards';
 
 /** A search result: a launch, or a typed coordinate pair (empty name), with its distance and bearing from the point its group measures from. */
 export interface SiteHit extends Site {
@@ -12,7 +13,7 @@ export interface SiteHit extends Site {
 }
 
 /** The map's launch marks for the search box: the hour they are for ("Sun 14:00") and each launch's green mark or plain. */
-export interface SearchMarks { readonly hour: string; mark(site: GeoPoint): LaunchFit }
+export interface SearchMarks { readonly hour: string; mark(site: GeoPoint): LaunchFit; hazard?(site: GeoPoint): LaunchHazard | null }
 
 /** A titled run of results in the search box. */
 export interface SiteResultGroup { readonly title: string; readonly hits: readonly SiteHit[] }

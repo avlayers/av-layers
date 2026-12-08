@@ -4549,6 +4549,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1",
+                "2"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4655,6 +4667,18 @@
             "name": "day",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1",
+                "2"
+              ],
               "type": "string"
             }
           }

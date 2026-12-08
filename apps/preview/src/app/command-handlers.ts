@@ -84,6 +84,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
 
   /** A ⋯ switch that redraws the Field replaces the history entry; a Field or reference pick pushes one. */
   const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible'>>, mode: 'push' | 'replace' = 'push'): void => {
+    history.cancelRestore();
     live.timeline?.cancelGesture();
     writer.intent({ ...patch, liftVisible: true, peeking: false });
     // Select first, so a Field shown again loads the new layer, not the one it hid with.
@@ -95,7 +96,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     selectModel(model) {
       if (ctx.mapFailed()) return;
       live.timeline?.cancelGesture();
-      if (ctx.intent().model === AUTO_MODEL_ID) history.cancelRestore();
+      history.cancelRestore();
       // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region.
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
       // Auto's hold lasts until a build ends it, since a map move restarts its resolve.
@@ -223,9 +224,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     selectFrame(index, mode) { ops.selectIndex(index, mode); },
     selectFrameId(id, mode) {
       const build = ctx.build(), index = build ? renderedFrames(build.manifest).findIndex(frame => frame.id === id) : -1;
-      if (index >= 0 && id !== ctx.selectedFrame()) ops.selectIndex(index, mode);
+      if (index >= 0) ops.selectIndex(index, mode);
     },
     updateRun() {
+      history.cancelRestore();
       // Loading a run closes the point card; reopen it at the same place so the windgram stays in view,
       // and give focus a visible home because the notice holding the Update button hides.
       const point = live.point?.feature.current?.point, before = ctx.build(), shown = live.point?.shownAs() ?? 'card';
@@ -279,7 +281,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     searchMarks() {
       const marks = live.sitesLayer?.marksFor();
-      return marks && Number.isFinite(marks.validMs) ? { hour: zoneClock(marks.validMs, ctx.forecast().timeZone, true), mark: marks.mark } : null;
+      return marks && Number.isFinite(marks.validMs) ? { hour: zoneClock(marks.validMs, ctx.forecast().timeZone, true), mark: marks.mark, hazard: marks.hazard } : null;
     },
     locateForSearch: () => new Promise(resolve => {
       if (!navigator.geolocation) { resolve(null); return; }
@@ -315,6 +317,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     openSite(site) {
       const map = live.map;
       if (!map || ctx.mapFailed() || !live.point) return;
+      history.cancelRestore();
       const at = { lat: site.lat, lon: site.lon };
       // The download view only frames the site: no forecast opens over it.
       const downloading = packsOpen.peek();

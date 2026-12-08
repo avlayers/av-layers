@@ -31,7 +31,7 @@ interface ForecastSessionOptions {
   /** The first discovery requests, already in flight; consumed once when the model matches. */
   readonly handoff?: DiscoveryHandoff | null;
   readonly writer: Pick<PreviewWriter, 'forecast' | 'intent' | 'notices'>;
-  readonly intent: () => Pick<PreviewIntent, 'model' | 'reference' | 'customLayer' | 'requestedLayer' | 'requestedTime'>;
+  readonly intent: () => Pick<PreviewIntent, 'model' | 'reference' | 'customLayer' | 'requestedLayer' | 'requestedTime' | 'requestedRun'>;
   readonly center: () => GeoPoint;
   readonly bounds?: () => GeographicBounds | null;
   readonly globe?: () => boolean;
@@ -97,10 +97,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   const cachedBuilds = new Map<string, { build: PinnedBuild; cacheExpiresAtMs: number }>();
   let handoff = options.handoff ?? null;
   /** The handed-off request for `model`, once; a different first request aborts it. */
-  function takeHandoff(model: ModelId): Promise<PinnedBuild | CatalogModelEntry[]> | null {
+  function takeHandoff(model: ModelId, run?: string): Promise<PinnedBuild | CatalogModelEntry[]> | null {
     const taken = handoff; handoff = null;
     if (!taken) return null;
-    if (taken.model === model) return taken.result;
+    if (taken.model === model && taken.run === run) return taken.result;
     taken.controller.abort(); return null;
   }
   /** The handed catalog while in flight: shared by every Auto attempt, cached whoever is waiting. */
@@ -193,7 +193,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     writer.forecast({ expired: true });
     hooks.stopTimer(); loadAbort?.abort(); disposeExpiry();
     hooks.onExpired();
-    if (intent().model === AUTO_MODEL_ID) void loadAuto();
+    if (intent().model === AUTO_MODEL_ID && !intent().requestedRun) void loadAuto();
   }
 
   /** `fresh` resolves without the pinned build, for an explicit update to a later run; resolves true once settled, false when cancelled. */
@@ -227,7 +227,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
           selectedFrame = next.frame.id;
           writer.forecast({ selectedFrame: next.frame.id });
           const requested = intent().requestedTime;
-          if (requested !== null && next.frame.validTime) writer.intent({ requestedTime: keptRequest(requested, next.frame.validTime, options.now()) });
+          if (requested !== null && next.frame.validTime) writer.intent({ requestedTime: keptRequest(requested, next.frame.validTime) });
           hooks.onBuild(next.build, next.frame.id, true);
           hooks.startTimer();
           hooks.onUrl('replace');
@@ -254,6 +254,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   async function load(model: ModelId, resolved?: AutoForecastSelection, chosen = false): Promise<void> {
     if (options.mapFailed() || destroyed) return;
     resumeModel = null;
+    if (chosen) writer.intent({ requestedRun: null });
+    if (model === AUTO_MODEL_ID && intent().requestedRun) {
+      loadAbort?.abort(); autoAbort?.abort(); clearBuild(); setPending(null); hooks.onCleared('Run unavailable'); return;
+    }
     if (model === AUTO_MODEL_ID && !resolved) {
       loadAbort?.abort(); loadAbort = null;
       if (!buildFromAuto && build !== null) {
@@ -272,7 +276,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       setPending(null);
       commitBuild(resolved.build, resolved.frame.id, model === AUTO_MODEL_ID);
       const requested = intent().requestedTime;
-      if (requested !== null && resolved.frame.validTime) writer.intent({ requestedTime: keptRequest(requested, resolved.frame.validTime, options.now()) });
+      if (requested !== null && resolved.frame.validTime) writer.intent({ requestedTime: keptRequest(requested, resolved.frame.validTime) });
       hooks.onLoading(model);
       hooks.onBuild(resolved.build, resolved.frame.id, true);
       disposeExpiry = hooks.watchExpiry(resolved.build, expire);
@@ -285,14 +289,15 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     setPending(model); clearBuild(); writer.forecast({ expired: false });
     hooks.onLoading(model);
     try {
-      const handed = takeHandoff(model) as Promise<PinnedBuild> | null;
+      const run = intent().requestedRun;
+      const handed = takeHandoff(model, run ?? undefined) as Promise<PinnedBuild> | null;
       // The handed request belongs to this load alone; cancelling the load cancels it.
       if (handed) request.signal.addEventListener('abort', () => options.handoff?.controller.abort(), { once: true });
-      const next = await (handed ? untilAborted(handed, request.signal) : api.latest(model, { signal: request.signal }));
+      const next = await (handed ? untilAborted(handed, request.signal) : run ? api.run(model, run, { signal: request.signal }) : api.latest(model, { signal: request.signal }));
       if (destroyed || request.signal.aborted || loadAbort !== request) return;
       const requested = intent().requestedTime, committed = committedFrame(next, requested, options.now());
       commitBuild(next, committed.id, false);
-      if (committed.validTime) writer.intent({ requestedTime: keptRequest(requested, committed.validTime, options.now()) });
+      if (committed.validTime) writer.intent({ requestedTime: keptRequest(requested, committed.validTime) });
       hooks.onBuild(next, committed.id, false);
       disposeExpiry = hooks.watchExpiry(next, expire);
       hooks.startTimer();
@@ -344,6 +349,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const shown = build, label = offered;
     if (destroyed || options.mapFailed() || !shown || updating) return;
     updating = true;
+    writer.intent({ requestedRun: null });
     writer.notices({ newRunState: 'loading' });
     cachedCatalog = null; handedLatest = null; cachedBuilds.clear();
     const model = intent().model;

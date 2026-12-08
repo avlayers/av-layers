@@ -22,3 +22,9 @@ export function queryCamera(params: URLSearchParams): { center: [number, number]
   const lat = finiteParam(params.get('lat')), lon = finiteParam(params.get('lon')), zoom = finiteParam(params.get('z'));
   return lat !== null && Math.abs(lat) <= 90 && lon !== null && zoom !== null ? { center: [lon, lat], zoom } : null;
 }
+
+/** The immutable run named by a briefing link. */
+export function queryRun(params: URLSearchParams): string | null {
+  const run = params.get('run');
+  return run && /^[a-zA-Z0-9_-]{1,128}$/.test(run) ? run : null;
+}

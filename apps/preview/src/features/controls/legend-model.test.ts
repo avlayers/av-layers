@@ -79,8 +79,8 @@ it('keys stars by band, strongest at 5, with the hazard hatch apart from the sca
 
 it('notes a chosen Field the build lacks and convergence lines too coarse to trace', () => {
   const lift = fixtureBuild(), intent = { ...createPreviewStore(createStartup('', null, false).initial).view.intent.value };
-  expect(fieldNotes({ ...intent, requestedLayer: 'bl-convergence' }, lift, null)).toMatchObject({ convergence: false, field: 'Not in GFS; showing Lift' });
-  expect(fieldNotes({ ...intent, requestedLayer: 'bl-convergence' }, lift, 'gfs').field).toBe('Not in This fixture; showing Lift');
+  expect(fieldNotes({ ...intent, requestedLayer: 'bl-convergence' }, lift, null)).toMatchObject({ convergence: false, field: 'Not in GFS; showing Dry top' });
+  expect(fieldNotes({ ...intent, requestedLayer: 'bl-convergence' }, lift, 'gfs').field).toBe('Not in This fixture; showing Dry top');
   const convergence = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
   convergence.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const coarse = fieldNotes(intent, convergence, null), lines = { ...intent, convergenceLinesVisible: true };
@@ -95,4 +95,13 @@ it('notes a chosen Field the build lacks and convergence lines too coarse to tra
   const fine = fieldNotes(intent, convergence, null);
   expect(fine.linesBlocked).toBeUndefined();
   expect(linesNote(lines, fine, displayed('usable-lift-agl'))).toBe(convergenceLinesNote(convergence, 'metric'));
+});
+
+
+it('labels both dry-top references and keeps the no-lift key aligned with each theme', () => {
+  const build = fixtureBuild();
+  for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
+    expect(legendModel(build, layer, 'metric', 'stone')).toMatchObject({ title: `Dry top (m ${layer.endsWith('msl') ? 'MSL' : 'AGL'})`, noLift: 'No lift: clear' });
+  }
+
 });

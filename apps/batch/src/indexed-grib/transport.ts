@@ -31,7 +31,8 @@ export function parseNoaaIndex(text: string, stamp: string, url: string): Select
     const parts = line.split(':');
     if (parts[2] !== `d=${stamp}`) throw new IndexedGribError('source-conflict', `NOAA index run mismatch in ${url}`, { line });
     if (parts.length < 6) return;
-    const offset = Number.parseInt(parts[1]!, 10), previous = records.at(-1);
+    const offset = Number(parts[1]), previous = records.at(-1);
+    if (!/^\d+$/.test(parts[1]!) || !Number.isSafeInteger(offset)) throw new IndexedGribError('source-conflict', `Invalid NOAA index offset in ${url}`, { line });
     if (previous) previous.record.length = offset - previous.record.offset;
     records.push({ record: { variable: parts[3]!, level: parts[4]!, forecast: parts[5]!, qualifier: parts.slice(6).join(':'), offset, length: undefined }, line, indexLine: i + 1 });
   });

@@ -127,11 +127,11 @@ const CONVERGENCE_VEIL = [120, 130, 145, 30] as const;
 
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'usable-lift-msl': { lift: {
-    reference: 'msl', legendTitle: unit => `Top of usable lift (${unit} MSL)`, publishedGroundColors: true,
+    reference: 'msl', legendTitle: unit => `Dry top (${unit} MSL)`, publishedGroundColors: true,
     remapMask: 'usable-lift-agl'
   }, sky: LIGHT_SKY },
   'usable-lift-agl': { lift: {
-    reference: 'agl', legendTitle: unit => `Lift above ground (${unit} AGL)`, publishedGroundColors: false
+    reference: 'agl', legendTitle: unit => `Dry top (${unit} AGL)`, publishedGroundColors: false
   }, sky: LIGHT_SKY },
   'precip-rate': { hidden: true },
   'thermal-velocity': { shortName: 'Climb', scalar: {

@@ -45,7 +45,8 @@ interface PointFeatureOptions {
 }
 
 export interface PointFeature {
-  open(point: GeoPoint): Promise<void>;
+  /** `opened` runs once the point identity is set, before its forecast finishes loading. */
+  open(point: GeoPoint, opened?: () => void): Promise<void>;
   close(): void;
   syncSelection(): void;
   syncViewMode?(): void;
@@ -128,13 +129,15 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
   }
 
   return {
-    async open(point) {
+    async open(point, opened) {
       if (disposed) return;
       const intent = {}; openIntent = intent;
       try {
         await ensure();
         if (disposed || openIntent !== intent) return;
-        await session?.open(point);
+        const loading = session?.open(point);
+        opened?.();
+        await loading;
       } finally { if (openIntent === intent) openIntent = null; }
     },
     close() {

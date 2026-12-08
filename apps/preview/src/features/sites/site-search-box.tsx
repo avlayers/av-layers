@@ -68,7 +68,8 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `marksVersion` re-reads marks that `onMarks` holds outside React
   const marks = useMemo(() => open ? onMarks() : null, [open, marksVersion, onMarks]);
   const markOf = (hit: SiteHit) => hit.name && marks ? marks.mark(hit) : 0;
-  const hourGroup = marks ? groups.find(group => group.hits.some(markOf)) : undefined;
+  const hazardOf = (hit: SiteHit) => hit.name ? marks?.hazard?.(hit) ?? null : null;
+  const hourGroup = marks ? groups.find(group => group.hits.some(hit => markOf(hit) || hazardOf(hit))) : undefined;
   const nearMe = !typed && !from, rows = hits.length + (nearMe ? 1 : 0), chosen = Math.min(active, rows - 1);
   const pick = (index: number) => {
     const hit = hits[index];
@@ -110,10 +111,10 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
           />
           <div id="site-search-results" class="site-search-results" role="listbox" aria-label="Launches" style={{ '--swatch-bg': LAUNCH_GREEN, '--swatch-ink': LAUNCH_INK }}>
             {groups.map(group => (
-              <div key={group.title} role="group" aria-label={group === hourGroup ? `${group.title}, wind ${marks!.hour}` : group.title}>
-                <p class="site-search-title" aria-hidden="true">{group.title}{group === hourGroup ? <span class="site-search-hour"> · wind {marks!.hour}</span> : null}</p>
+              <div key={group.title} role="group" aria-label={group === hourGroup ? `${group.title}, ${marks!.hour}` : group.title}>
+                <p class="site-search-title" aria-hidden="true">{group.title}{group === hourGroup ? <span class="site-search-hour"> · {marks!.hour}</span> : null}</p>
                 {group.hits.map(hit => {
-                  const index = row++, place = hit.name ? (hit.own && hit.name !== defaultName(hit) ? defaultName(hit) : formatPlace(hit, units)) : 'Open forecast', shown = MARKS[markOf(hit)];
+                  const index = row++, place = hit.name ? (hit.own && hit.name !== defaultName(hit) ? defaultName(hit) : formatPlace(hit, units)) : 'Open forecast', shown = MARKS[markOf(hit)], hazard = hazardOf(hit), warning = hazard === 'hazard' ? 'Hazard' : hazard === 'unknown' ? 'Unevaluated' : null;
                   return (
                     <button
                       key={index} id={`site-result-${index}`} type="button" role="option" tabIndex={-1} aria-selected={index === chosen}
@@ -121,6 +122,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
                     >
                       <span class="site-result-name">
                         {hit.name ? <span class="site-result-mark" data-mark={shown?.name} title={shown && `${shown.words} · ${marks!.hour}`} aria-hidden="true"><Glyph id={hit.own ? 'star' : 'launch'} width={12} height={12} /></span> : null}
+                        {warning ? <span class="site-result-hazard" data-hazard={hazard} role="img" aria-label={warning} title={warning}>{hazard === 'hazard' ? <Glyph id="warn" width={12} height={12} /> : '◌'}</span> : null}
                         {hit.name || coords(hit)}{shown ? <span class="sr-only">, {shown.words},</span> : null}<small>{place || '\u00a0'}</small>
                       </span>
                       <span class="site-result-away">{formatAway(hit, units)}</span>

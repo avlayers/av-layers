@@ -8,7 +8,7 @@ type Target =
   | { readonly type: 'latest'; readonly model: string }
   | { readonly type: 'catalog' };
 
-const RUN = /^\/v1\/models\/[^/]+\/runs\/([^/]+)\/(.+)$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, LATEST = /^\/v1\/models\/([^/]+)\/latest$/;
+const RUN = /^\/v1\/models\/[^/]+\/runs\/([^/]+)(?:\/(.+))?$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, LATEST = /^\/v1\/models\/([^/]+)\/latest$/;
 
 function target(url: URL): Target | null {
   if (url.pathname === '/v1/catalog') return { type: 'catalog' };
@@ -93,7 +93,24 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     return stored();
   }
 
-  const cached = async (build: PackBuild, url: URL): Promise<Response | undefined> => (await deps.caches.open(buildCache(build.buildId))).match(url.href, { ignoreVary: true });
+  const cached = async (build: PackBuild, url: URL): Promise<Response | undefined> => {
+    const cache = await deps.caches.open(buildCache(build.buildId)), hit = await cache.match(url.href, { ignoreVary: true });
+    if (hit) return hit;
+    if (url.pathname.endsWith('/route-pack') && url.searchParams.get('version') === '2') {
+      const legacy = new URL(url); legacy.searchParams.delete('version');
+      return cache.match(legacy.href, { ignoreVary: true });
+    }
+    const run = RUN.exec(url.pathname);
+    if (run && !run[2] && keptUntil(build) > now()) {
+      const latest = new URL(url); latest.pathname = `/v1/models/${encodeURIComponent(build.model)}/latest`; latest.search = '?expand=manifest';
+      const stored = await cache.match(latest.href, { ignoreVary: true });
+      if (stored?.ok) {
+        const body = await (await heldLatest(stored, build)).json() as { manifest: { buildId: string } };
+        if (body.manifest.buildId === build.buildId) return Response.json(body.manifest);
+      }
+    }
+    return undefined;
+  };
 
   /** The stored `latest` with the run's expiry moved to its last stored hour, which the app checks before drawing. */
   async function heldLatest(response: Response | undefined, build: PackBuild): Promise<Response> {

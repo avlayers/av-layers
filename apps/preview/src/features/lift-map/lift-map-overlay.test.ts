@@ -6,6 +6,7 @@ import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import type { OverlayState } from '../raster/overlay-state';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
+import { encodeLift } from '@av/contracts/wind-data';
 import { liftRamp } from './lift-colour';
 import { formatReadout } from './map-readout';
 import { LIFT_RETAINED_MOSAICS, LiftMapOverlay, liftViewOf, mosaicCrop, viewCovers, type LiftLayerHost, type LiftMapOverlayOptions } from './lift-map-overlay';
@@ -817,4 +818,46 @@ it('reads a zoomed-out convergence level as the peak of the block under the poin
   expect(at(3.5, 0)).toMatchObject({ status: 'valid', peak: true });
   expect(at(3.5, 0).value).toBeCloseTo(0.9, 3);
   expect(at(3.6, 0)).toMatchObject({ status: 'no-lift' });
+});
+
+
+it.each([false, true])('suppresses point ceilings on settled and temporary lift overviews (temporary %s)', async temporary => {
+  const f = fixture({}, temporary), frame = frames[0]!;
+  f.overlay.select(build, 'usable-lift-msl', frame);
+  const overview = mosaic(frame, 8);
+  overview.msl.fill(encodeLift(1201)); overview.agl.fill(encodeLift(140));
+  (temporary ? f.coarse[0]! : f.pending[0]!).resolve(overview);
+  await f.settle(); await f.draw();
+  const geometry = prepareGridGeometry(build.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid);
+  const point = geometry.gridToGeographic(1, 1)!;
+  expect(f.last()!.mosaic).toBe(overview);
+  expect(f.overlay.readAt(point.lat, point.lon)).toBeNull();
+  f.overlay.select(build, 'usable-lift-agl', frame); await f.draw();
+  expect(f.overlay.readAt(point.lat, point.lon)).toBeNull();
+  if (temporary) {
+    const native = mosaic(frame);
+    native.msl.fill(encodeLift(1877)); native.agl.fill(encodeLift(0)); native.mslFlags.fill(1); native.aglFlags.fill(1);
+    f.pending[0]!.resolve(native); await f.settle(); await f.draw();
+    expect(f.overlay.readAt(point.lat, point.lon)).toMatchObject({ status: 'no-lift', value: null });
+    f.overlay.select(build, 'usable-lift-msl', frame); await f.draw();
+    expect(f.overlay.readAt(point.lat, point.lon)).toMatchObject({ status: 'no-lift', value: null });
+  }
+});
+
+
+it('resolves a native 1071 m lift depth after a no-lift overview', async () => {
+  const f = fixture({}, true), frame = frames[0]!;
+  f.overlay.select(build, 'usable-lift-agl', frame);
+  const overview = mosaic(frame, 8);
+  overview.msl.fill(encodeLift(1877)); overview.agl.fill(encodeLift(0)); overview.mslFlags.fill(1); overview.aglFlags.fill(1);
+  f.coarse[0]!.resolve(overview); await f.settle(); await f.draw();
+  const geometry = prepareGridGeometry(build.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid);
+  const point = geometry.gridToGeographic(1, 1)!;
+  expect(f.overlay.readAt(point.lat, point.lon)).toBeNull();
+  const native = mosaic(frame);
+  native.msl.fill(encodeLift(3101)); native.agl.fill(encodeLift(1071));
+  f.pending[0]!.resolve(native); await f.settle(); await f.draw();
+  expect(f.overlay.readAt(point.lat, point.lon)).toMatchObject({ status: 'valid', value: 1071 });
+  f.overlay.select(build, 'usable-lift-msl', frame); await f.draw();
+  expect(f.overlay.readAt(point.lat, point.lon)).toMatchObject({ status: 'valid', value: 3101 });
 });

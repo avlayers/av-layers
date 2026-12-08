@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, samePoint } from '@av/client';
+import { AUTO_MODEL_ID, samePoint, type GeoPoint } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { arrivalFrameIndex } from '../features/timeline/arrival-hour';
 import type { ModelId } from '@av/contracts/publication';
@@ -13,11 +13,12 @@ import { packsOpen } from './pack-wiring';
 /** Writes the view into the URL and restores it on back/forward, with the same precedence as startup for all but the ⋯ settings. */
 export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
   const { writer } = ctx.store, { live, history, state } = ctx;
-  return {
-    openPendingSite() {
-      const site = state.pendingSite;
-      if (!site || !live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired || ctx.aborted()) return;
+  let opening: { site: GeoPoint; promise: Promise<void> } | null = null;
+  async function openSite(site: GeoPoint): Promise<void> {
+      await live.camera?.zoneReady;
+      if (ctx.aborted() || state.pendingSite !== site || !live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired) return;
       state.pendingSite = null;
+      ops.syncTimeZone(site);
       // A site that lands while downloading is dropped: the download view opens no forecast over itself.
       if (packsOpen.peek()) { state.arriving = false; return; }
       if (state.arriving) {
@@ -28,7 +29,19 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         // No Auto reload here: the build on screen has the frame, and a reload would close the card this opens.
         if (index >= 0 && frames[index]!.id !== ctx.selectedFrame()) { ops.selectIndex(index, 'none'); ops.writeUrl('replace'); state.hourSet = false; }
       }
-      void live.point.open(site).catch(() => {});
+      await new Promise<void>(resolve => { void live.point!.open(site, 'card', resolve).then(resolve, resolve); });
+  }
+  return {
+    openPendingSite() {
+      const site = state.pendingSite;
+      if (!site) return opening?.promise ?? Promise.resolve();
+      if (!live.point || !ctx.build() || ctx.forecast().pendingModel || ctx.forecast().expired || ctx.aborted()) return Promise.resolve();
+      if (opening?.site === site) return opening.promise;
+      const promise = openSite(site);
+      opening = { site, promise };
+      const settled = () => { if (opening?.promise === promise) opening = null; };
+      void promise.then(settled, settled);
+      return promise;
     },
 
     writeUrl(mode) {
@@ -37,16 +50,17 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       const center = map.getCenter(), current = ctx.build(), cur = ctx.intent();
       // The request rather than the frame shown, so a reload or a link returns to an hour this model lacks; Auto with none follows the clock.
       const validTime = cur.requestedTime ?? (cur.model === AUTO_MODEL_ID ? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime);
+      const run = live.route?.encoded() ? current?.manifest.buildId ?? cur.requestedRun : cur.requestedRun;
       history.write({
         // A link carries the chosen Field, and its opacity only while that Field draws.
-        model: cur.model, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
+        model: run ? current?.manifest.model ?? cur.model : cur.model, run, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly,
         windVisible: cur.windVisible,
         // A search pick sets arriving: the camera replace leaves site= out so siteChanged can push it and Back closes it.
         // A shared link's pendingSite (arriving false) stays in every replace until the point opens.
         windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units, site: live.point?.site() ?? (state.arriving ? null : state.pendingSite),
-        route: live.route?.encoded() ?? null
+        route: live.route?.encoded() ?? null, ...live.route?.briefing()
       }, mode, true);
       ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);
     },
@@ -70,25 +84,29 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         ops.syncChannels();
         live.wind?.restore({ visible: display.windVisible, style: cur.windStyle, height: display.windHeight });
         // The entry's flying site replaces the one shown; a point that is no site stays.
+        const changedRun = urlState.run !== (ctx.intent().requestedRun ?? null);
+        const changingBuild = Boolean(urlState.model && (urlState.model !== ctx.intent().model || changedRun));
         const shown = live.point?.site() ?? null;
         if (shown && !samePoint(shown, urlState.site)) live.point?.close();
-        state.pendingSite = samePoint(shown, urlState.site) ? null : urlState.site; state.arriving = false;
+        state.pendingSite = !changingBuild && samePoint(shown, urlState.site) ? null : urlState.site; state.arriving = false;
         if (urlState.camera) live.map?.jumpTo(urlState.camera, { previewHistory: true });
-        live.route?.restore(urlState.route, !urlState.camera);
-        writer.intent({ requestedTime: urlState.validTime });
-        if (urlState.model && urlState.model !== ctx.intent().model) { await ctx.forecastSession.load(urlState.model as ModelId); return; }
+        live.route?.restore(urlState.route, !urlState.camera, urlState);
+        state.hourSet = urlState.validTime !== null;
+        writer.intent({ requestedTime: urlState.validTime, requestedRun: urlState.run });
+        if (changingBuild) { await ctx.forecastSession.load(urlState.model as ModelId); return; }
         if (ctx.intent().model === AUTO_MODEL_ID) { await ctx.forecastSession.loadAuto(); return; }
         const current = ctx.build();
         if (current) {
           const committed = committedFrame(current, urlState.validTime, Date.now());
           if (committed.id !== ctx.selectedFrame()) live.point?.feature.followMapFrame(committed.id);
-          if (committed.id && committed.validTime) ctx.forecastSession.commitFrame(committed.id, keptRequest(urlState.validTime, committed.validTime, Date.now()));
+          if (committed.id && committed.validTime) ctx.forecastSession.commitFrame(committed.id, keptRequest(urlState.validTime, committed.validTime));
           ops.updateTimeUi(); ops.updateOverlay();
         }
       } finally {
         // Only a restore still in charge, with a build shown, rewrites its entry; a drag or a newer entry took over otherwise.
+        await ops.openPendingSite();
         const own = history.restoring() && history.revision() === change && ctx.build() !== null;
-        ops.openPendingSite(); history.endRestore(change);
+        history.endRestore(change);
         // The entry then carries the ⋯ settings the view kept, so a reload or a shared link shows what is on screen.
         if (own) ops.writeUrl('replace');
       }

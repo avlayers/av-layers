@@ -5,6 +5,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { scrubPaints, type ScrubMark as Mark } from './preview-scrub-marks.js';
 
 const args = process.argv.slice(2);
 const option = (name: string, fallback: string) => { const index = args.indexOf(name); return index < 0 ? fallback : args[index + 1]!; };
@@ -15,7 +16,6 @@ const gestures = args.includes('--gestures');
 if (!Number.isInteger(steps) || !Number.isInteger(fast) || steps < 0 || fast < 0 || steps + fast + Number(gestures) < 1) throw new Error('Invalid scrub options');
 url.searchParams.set('benchObserver', '1');
 
-type Mark = { name: string; at: number; layer: string | null; frame: string | null };
 const proxy = process.env.HTTPS_PROXY ?? process.env.https_proxy;
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], ...(proxy ? { proxy: { server: proxy, bypass: 'localhost,127.0.0.1' } } : {}) });
 try {
@@ -68,8 +68,8 @@ try {
   const { marks, requests, long, frames } = await page.evaluate(() => ({
     ...(window as unknown as { __scrub: { long: number[][]; frames: number[][] } }).__scrub,
     marks: performance.getEntriesByType('mark').filter(mark => mark.name.startsWith('av:')).map(mark => {
-      const detail = (mark as PerformanceMark).detail as { layer?: string | null; frame?: string | null } | null;
-      return { name: mark.name, at: mark.startTime, layer: detail?.layer ?? null, frame: detail?.frame ?? null };
+      const detail = (mark as PerformanceMark).detail as { layer?: string | null; frame?: string | null; buildId?: string | null; view?: string; generation?: number } | null;
+      return { name: mark.name, at: mark.startTime, layer: detail?.layer ?? null, frame: detail?.frame ?? null, buildId: detail?.buildId ?? null, view: detail?.view, generation: detail?.generation };
     }),
     requests: (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).map(entry => ({ at: entry.startTime, end: entry.responseEnd, url: entry.name, bytes: entry.transferSize }))
   })) as { marks: Mark[]; requests: { at: number; end: number; url: string; bytes: number }[]; long: number[][]; frames: number[][] };
@@ -95,12 +95,7 @@ try {
   });
   const report = presses.map((at, index) => {
     const until = presses[index + 1] ?? phases[0]?.from ?? Infinity;
-    const frame = marks.find(mark => mark.name === 'av:requested' && mark.at >= at && mark.at < until)?.frame ?? null;
-    const painted: Record<string, number> = {};
-    for (const mark of marks) {
-      if (mark.name !== 'av:painted' || mark.frame !== frame || mark.at < at || mark.layer === null || mark.layer in painted) continue;
-      painted[mark.layer] = Math.round(mark.at - at);
-    }
+    const { frame, painted } = scrubPaints(marks, at, until);
     const started = api.filter(request => request.at >= at && request.at < until);
     // `start-end path?query`, in ms after the press, for finding what a late layer waited on.
     const urls = started.map(request => { const { pathname, search } = new URL(request.url); return `${Math.round(request.at - at)}-${Math.round(request.end - at)} ${pathname}${search}`; });

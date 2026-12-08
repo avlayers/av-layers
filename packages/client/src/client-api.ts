@@ -1,4 +1,5 @@
 import pRetry from 'p-retry';
+import { retryDelayMs, waitForRetry } from './client-retry.ts';
 import { DEFAULT_REQUEST_TIMEOUT_MS, isTransientStatus } from '@av/contracts/format';
 import { gridToGeographic } from '@av/contracts/geometry';
 import { isConvergenceLayer, renderedLayers, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
@@ -43,7 +44,8 @@ class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
-    detail: string
+    detail: string,
+    readonly retryAfterMs = 0
   ) {
     super(detail);
     this.name = 'ApiError';
@@ -71,7 +73,7 @@ interface ApiClientOptions {
 }
 
 export interface ApiClientMetric {
-  route: 'catalog' | 'latest' | 'sample' | 'samples' | 'profile' | 'route-pack';
+  route: 'catalog' | 'latest' | 'run' | 'sample' | 'samples' | 'profile' | 'route-pack';
   elapsedMs: number;
   attempts: number;
   outcome: 'success' | 'failure' | 'aborted';
@@ -102,7 +104,7 @@ async function readError(response: Response, signal?: AbortSignal, budget?: Prep
   } catch (error) {
     if (error instanceof ForecastCapacityError) throw error;
   }
-  return new ApiError(response.status, code, detail);
+  return new ApiError(response.status, code, detail, retryDelayMs(response.headers.get('retry-after'), 0));
 }
 
 function requireString(value: unknown, name: string): string {
@@ -194,7 +196,7 @@ export class ApiClient {
     }, priority);
   }
 
-  /** GET `path` with the client's deadline, one retry on network and 502–504 failures, and a metric. */
+  /** GET `path` within one deadline, retrying network, rate-limit and gateway failures once. */
   private async get<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, accept: string, read: (response: Response, signal: AbortSignal) => Promise<T>, priority: RequestPriority): Promise<T> {
     if (signal?.aborted) throw signal.reason;
     const started = this.onMetric ? performance.now() : 0;
@@ -213,7 +215,9 @@ export class ApiClient {
         return await read(response, aborted);
       } finally { responseLease?.release(); }
     }, { retries: 1, minTimeout: this.retryDelayMs, randomize: true, signal: aborted,
-      shouldRetry: ({ error }) => error instanceof TypeError || (error instanceof ApiError && isTransientStatus(error.status)) });
+      onFailedAttempt: ({ error, retriesLeft }) => retriesLeft > 0 && error instanceof ApiError && (error.status === 429 || isTransientStatus(error.status))
+        ? waitForRetry(Math.max(0, error.retryAfterMs - this.retryDelayMs), aborted) : undefined,
+      shouldRetry: ({ error }) => error instanceof TypeError || (error instanceof ApiError && (error.status === 429 || isTransientStatus(error.status))) });
     try {
       const result = await Promise.race([load(), canceled]);
       outcome = 'success';
@@ -265,6 +269,20 @@ export class ApiClient {
       ...(projected.extraScalars.length ? { extraScalars: projected.extraScalars } : {}),
       publication: projected.publication
     };
+  }
+
+  /** Loads the exact retained run in a shared briefing; unavailable and expired runs stay unavailable. */
+  async run(model: ModelId, buildId: string, options: RequestOptions = {}): Promise<PinnedBuild> {
+    const projected = await this.getJson('run', `/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(requireString(buildId, 'buildId'))}`, options.signal,
+      value => admit(() => projectClientManifest(value), 'run manifest does not match contract schema'), options.priority);
+    const manifest = projected.manifest;
+    if (manifest.model !== model || manifest.buildId !== buildId) throw new InvalidApiResponseError('run manifest does not match requested model and build');
+    try { getProvenanceReference(manifest); } catch { throw new InvalidApiResponseError('manifest provenance is inconsistent'); }
+    assertNotExpired(manifest.expiresAt, this.now());
+    const templates: PinnedBuild['templates'] = {};
+    for (const layer of renderedLayers(manifest.layers, manifest.descriptors.layers)) templates[layer] = `${this.baseUrl}/tiles/${model}/${buildId}/${layer}/{frame}/{z}/{x}/{y}.webp`;
+    return { manifest, templates, expiresAtMs: expiryTime(manifest.expiresAt), publication: projected.publication,
+      ...(projected.extraScalars.length ? { extraScalars: projected.extraScalars } : {}) };
   }
 
   /** Terrain for an open point; always foreground, and shared loads are deduplicated across callers. */
@@ -338,10 +356,17 @@ export class ApiClient {
   /** Route pack for block `block` of `build`'s route grid over `routePackDays`' day `day`. */
   async routePack(build: PinnedBuild, block: readonly [number, number], day: number, signal?: AbortSignal, priority: RequestPriority = 'foreground'): Promise<RoutePack> {
     assertNotExpired(build.manifest.expiresAt, this.now());
-    const pack = await this.get('route-pack', `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`, signal, 'application/octet-stream', async (response, aborted) => {
+    const url = `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`;
+    const read = (url: string) => this.get('route-pack', url, signal, 'application/octet-stream', async (response, aborted) => {
       const { bytes } = await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted);
       return admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
     }, priority);
+    let pack;
+    try { pack = await read(`${url}&version=2`); }
+    catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 400 || error.code !== 'invalid-query' || !error.message.includes('version')) throw error;
+      pack = await read(url);
+    }
     if (pack.buildId !== build.manifest.buildId || pack.block[0] !== block[0] || pack.block[1] !== block[1]) throw new InvalidApiResponseError('route pack does not match pinned build or block');
     return pack;
   }

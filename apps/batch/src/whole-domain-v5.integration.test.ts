@@ -1,3 +1,4 @@
+import { getProduct } from '@av/contracts/models';
 import { FIELD_ENCODINGS } from '@av/contracts/wind-data';
 import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
 import { NORTHERN_LAMBERT } from '../../../tests/lambert-fixtures.js';
@@ -536,6 +537,7 @@ describe('whole-domain v5 production', () => {
     const orphan = 'builds/gfs/20200102T000000Z-12345678-1234-4234-8234-123456789abc/orphan.bin';
     for (const key of [inProgress, retained, orphan]) await partial.put(key, Uint8Array.of(1), { ifNoneMatch: '*' });
     const shared = [...partial.objects.keys()].filter(key => key.startsWith('coverage/') || key.startsWith('terrain/'));
+    await partial.put(`builds/gfs/${oldId}/manifest.json`, Uint8Array.of(1), { ifNoneMatch: '*' });
     await cleanup(partial, 'gfs', authority);
     expect(partial.objects.has(inProgress)).toBe(true);
     expect(partial.objects.has(retained)).toBe(true);
@@ -774,8 +776,8 @@ describe('whole-domain v5 production', () => {
     const manifestKey = `builds/gfs/${manifest.buildId}/manifest.json`, manifestObject = store.objects.get(manifestKey)!;
     const deletes = vi.spyOn(store, 'delete'), maintenanceReads = vi.spyOn(store, 'get');
     store.objects.delete(manifestKey);
-    expect(await cleanup(store, 'gfs', authority, Date.now(), report => { maintenance = report; })).toBe(0);
-    expect(maintenance?.status).toBe('complete');
+    await expect(cleanup(store, 'gfs', authority, Date.now(), report => { maintenance = report; })).rejects.toThrow('Latest manifest missing');
+    expect(maintenance?.status).toBe('failed');
     expect(deletes).not.toHaveBeenCalled();
     expect(maintenanceReads.mock.calls.every(([key]) => key === 'catalog/gfs/latest.json')).toBe(true);
     expect([...hourKeys].every(key => store.objects.has(key))).toBe(true);
@@ -796,6 +798,7 @@ describe('whole-domain v5 production', () => {
     const newerId = new Date(cleanupAt).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z') + '-12345678-1234-4234-8234-123456789abc';
     const latest = { buildId: newerId, manifestKey: `builds/gfs/${newerId}/manifest.json`, cycle: new Date(cleanupAt).toISOString(), expiresAt: new Date(cleanupAt + 86400000).toISOString() };
     store.objects.set('catalog/gfs/latest.json', { bytes: Buffer.from(JSON.stringify({ version: 1, model: 'gfs', latestBuildId: newerId, retained: [latest] })), etag: 'new-pointer' });
+    store.objects.set(latest.manifestKey, { bytes: Buffer.from(JSON.stringify({ ...manifest, buildId: newerId, cycle: latest.cycle, expiresAt: latest.expiresAt })), etag: 'new-manifest' });
     expect(await cleanup(store, 'gfs', authority, cleanupAt, report => { maintenance = report; })).toBe(0);
     expect(store.objects.has(savedInput)).toBe(true);
     expect(manifest.surfaces.every(surface => surface.samples.shards.every(shard => store.objects.has(shard.key)))).toBe(true);
@@ -1424,3 +1427,14 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
   const invalid = structuredClone(parallel); invalid.mapFrameCount = 2;
   await expect(validateBuild(parallelRoot, invalid, nativeMask, configured)).rejects.toThrow();
 }, 60_000);
+
+it.each(['gfs', 'hrdps'])('publishes %s flux timing consistently in the manifest and provenance summary', async model => {
+  const configured = { ...product, upstream: getProduct(model)!.upstream };
+  const setup = await fixture(configured), out = await root(`flux-timing-${model}`);
+  const path = await buildForecast({ out, cycle: CYCLE, product: configured, mask: nativeMask, provider: fixtureProvider().provider, wholeDomain: setup });
+  const manifest = await readV5(path);
+  const provenance = JSON.parse(await readFile(join(out, String(manifest.source.provenanceKey)), 'utf8')) as { temporalApproximation: string };
+  const expected = `${model === 'hrdps' ? 'instantaneous' : 'interval'} flux with endpoint profile`;
+  expect(manifest.source.temporalApproximation).toBe(expected);
+  expect(provenance.temporalApproximation).toBe(expected);
+});

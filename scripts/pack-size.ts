@@ -11,7 +11,11 @@ import { parseFrameLayout } from '@av/contracts/wind-data';
 import { packSpans, packTiles } from '../packages/client/src/client-pack-plan.ts';
 
 const run = promisify(execFile);
-const { values: args } = parseArgs({ strict: true, options: { bbox: { type: 'string' }, models: { type: 'string' }, detail: { type: 'string' }, frames: { type: 'string', default: '5' }, api: { type: 'string' } } });
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length - 1; i++) {
+  if ((argv[i] === '--bbox' || argv[i] === '--detail') && /^-(?:\d|\.)/.test(argv[i + 1]!)) argv.splice(i, 2, `${argv[i]}=${argv[i + 1]}`);
+}
+const { values: args } = parseArgs({ args: argv, strict: true, options: { bbox: { type: 'string' }, models: { type: 'string' }, detail: { type: 'string' }, frames: { type: 'string', default: '5' }, api: { type: 'string' } } });
 const box = (value: string | undefined): GeographicBounds | undefined => {
   if (value === undefined) return undefined;
   const parts = value.split(',').map(Number);

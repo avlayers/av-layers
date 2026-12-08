@@ -23,7 +23,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   function syncMapClock(settled: boolean): void {
     const camera = live.camera;
     if (!live.map || !camera) return;
-    const next = camera.sync();
+    const next = camera.sync(settled, live.point?.site() ?? undefined);
     if (!Number.isFinite(next.center.lat) || !Number.isFinite(next.center.lng)) return;
     // Avoid re-rendering <App /> or rebuilding the timeline's solar DOM at 60 fps mid-pan.
     if (settled || next.changed || ctx.forecast().mapCenter === null) writer.forecast({ mapCenter: next.center });

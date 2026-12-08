@@ -336,3 +336,6 @@ selection with [`traceMark`](../apps/preview/src/platform/trace.ts)
 (`av:requested`, `av:metadata-ready`, `av:bytes-ready`, `av:prepared`,
 `av:uploaded`, `av:painted`, `av:presented`, `av:settled` when the camera stops,
 `av:cleared` when a layer loses its picture).
+
+The scrub benchmark pairs each layer’s paints by build, frame and requested
+generation within each input interval. Marks also record the loaded view. A superseded hour has no paint time.

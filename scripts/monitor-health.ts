@@ -57,13 +57,13 @@ async function main(baseUrl: string): Promise<void> {
   // `all` checks every model enrolled for TARGET_ENV; a named model is checked even when unenrolled.
   const models = selectWorkflowModels({ selection: process.env.MODEL ?? DEFAULT_MODEL, kind: 'health', environment: monitoringEnvironment() });
   await mkdir('output/health', { recursive: true });
-  for (const { model } of models) {
-    // One slow model must not starve the rest of the job's 30 minutes.
+  for (let index = 0; index < models.length; index += 2) await Promise.all(models.slice(index, index + 2).map(async ({ model }) => {
+    // Two probes keep eight five-minute deadlines inside the job's 30-minute budget.
     const result = await monitor(baseUrl.replace(/\/+$/, ''), model, AbortSignal.timeout(MODEL_TIMEOUT_MS));
     await writeFile(`output/health/${model}.json`, JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result));
     if (!result.healthy) process.exitCode = 1;
-  }
+  }));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -21,6 +21,7 @@ export interface CompactTimeline {
   update(frames: readonly TimelineFrame[], selectedFrame: string | null, disabled?: boolean): void;
   cancelGesture(): { changed: boolean; delivered: boolean } | null;
   setTimeZone(timeZone: string): void;
+  setRequestedTime?(validTime: string | null): void;
   setMapCenter(latitude: number, longitude: number): void;
   setReadiness?(ready: number, total: number, loading?: boolean): void;
   setHighlightedDays?(days: readonly string[] | null): void;
@@ -360,6 +361,9 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     },
     setShowing(text) {
       if (!destroyed) view.setShowing(text);
+    },
+    setRequestedTime(validTime) {
+      if (!destroyed) { view.setRequestedTime(validTime); render(); }
     },
     setStale(stale) {
       if (!destroyed) view.root.toggleAttribute('data-stale', stale);
