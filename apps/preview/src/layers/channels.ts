@@ -1,6 +1,6 @@
 import { LAYERS, type LayerId } from '@av/contracts/layers';
-import { layerRecord, scalarLayer } from './registry';
-import type { MapTheme } from '../themes/registry';
+import type { PinnedBuild } from '@av/client';
+import { layerRecord, scalarHelp, scalarLayer } from './registry';
 import type { GlyphId } from '../ui/glyphs';
 import type { WindStyle } from '../features/wind/wind-model';
 
@@ -32,7 +32,8 @@ export const WEATHER_CHANNELS: Readonly<Record<Exclude<WeatherChannelKey, 'lift'
 interface FieldButtonRecord {
   readonly title: string;
   readonly shortcut?: string;
-  readonly detail: (theme: MapTheme) => string;
+  /** What the layer draws on `build`. */
+  readonly detail: (build: PinnedBuild | null) => string;
   readonly glyph?: GlyphId;
 }
 
@@ -56,5 +57,5 @@ export const fieldName = (field: 'lift' | LayerId): string => field === 'lift' ?
 export function fieldButton(field: 'lift' | LayerId): FieldButtonRecord {
   const shortcut = FIELD_KEYS.find(item => item.field === field)?.key;
   if (field === 'lift') return { title: 'Lift', shortcut, detail: () => 'Top of usable lift', glyph: 'lift' };
-  return { title: fieldName(field), shortcut, detail: () => scalarLayer(field)?.help ?? LAYERS[field].label, glyph: FIELD_GLYPHS[field] };
+  return { title: fieldName(field), shortcut, detail: build => scalarLayer(field) ? scalarHelp(field, build) : LAYERS[field].label, glyph: FIELD_GLYPHS[field] };
 }

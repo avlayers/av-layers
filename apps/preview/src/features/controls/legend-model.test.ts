@@ -52,6 +52,18 @@ it('labels every convergence band apart in ft/min on a coarse grid, and keys its
   expect(model.veil).toMatchObject({ color: expect.stringMatching(/^rgb\(/), label: 'not evaluated' });
 });
 
+it('keys convergence line levels only while lines draw, and says what each grid removes', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence', 'bl-w'] });
+  // GFS (0.25°) is too coarse for the wave step: terrain flow only.
+  expect(legendModel(build, 'bl-convergence', 'metric', 'stone')!.reference).toBe('Rising and sinking air, terrain flow removed');
+  expect(legendModel(build, 'bl-w', 'metric', 'stone')!.reference).toBe('All rising and sinking air, terrain flow and wave included');
+  Object.assign(build.manifest.surfaces.find(surface => surface.kind === 'native')!, { grid: { ...NORTHERN_LAMBERT, dxM: 3000, dyM: 3000 } });
+  expect(legendModel(build, 'bl-convergence', 'metric', 'stone')!.reference).toBe('Rising and sinking air, terrain flow and wave removed');
+  expect(legendModel(build, 'bl-convergence', 'metric', 'stone', false, true)!.noLift).toMatch(/^Lines 0\.\d+ \/ bold 0\.\d+ m\/s$/);
+  expect(legendModel(build, 'bl-convergence', 'metric', 'stone')!.noLift).toBe('');
+  expect(legendModel(build, 'bl-w', 'metric', 'stone', false, true)!.noLift).toBe('');
+});
+
 it('keys stars by band, strongest at 5, with the hazard hatch apart from the scale', () => {
   const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating'] });
   for (const theme of ['stone', 'slate'] as const) {

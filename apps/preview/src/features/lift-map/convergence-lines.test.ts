@@ -108,11 +108,53 @@ it('traces a large mosaic at half resolution in the same place', () => {
   for (const line of strong) for (const [lon] of line.geometry.coordinates) expect(Math.min(Math.abs(lon - 13 + offset), Math.abs(lon - 13 - offset))).toBeLessThan(0.012);
 });
 
-it('traces a large mosaic from the mean of each 2×2 block', () => {
-  // One texel in four at 1.5 m/s inside a band: the block mean, 0.375 m/s, is under the first level.
-  const wideSize = 600, wide: Grid = { ...grid, width: wideSize, height: wideSize };
-  const field: FieldMosaic = { ...mosaic(() => 0), width: wideSize, height: wideSize,
-    values: Uint16Array.from({ length: wideSize * wideSize }, (_, i) => { const x = i % wideSize, y = Math.floor(i / wideSize); return (y > 100 && y < 500 && x % 2 === 0 && y % 2 === 0 ? 1500 : 0) + 32768; }),
-    flags: new Uint8Array(wideSize * wideSize) };
-  expect(convergenceLines(field, 'bl-convergence', wide).features).toHaveLength(0);
+/** A `side` × `side` mosaic of `value(x, y)` m/s on the fixture's 0.01° cells: 300 traces at full resolution (phone), 600 at half (desktop). */
+function sized(side: number, value: (x: number, y: number) => number): { field: FieldMosaic; grid: Grid } {
+  return { grid: { ...grid, width: side, height: side }, field: { ...mosaic(() => 0), width: side, height: side,
+    values: Uint16Array.from({ length: side * side }, (_, i) => Math.round(value(i % side, Math.floor(i / side)) * 1000 + 32768)), flags: new Uint8Array(side * side) } };
+}
+/** The thin lines traced on `value`, as texel coordinates. */
+const thinAt = (side: number, value: (x: number, y: number) => number): [number, number][][] => {
+  const { field, grid: sizedGrid } = sized(side, value);
+  return convergenceLines(field, 'bl-convergence', sizedGrid).features.filter(line => !line.properties.strong)
+    .map(line => line.geometry.coordinates.map(([lon, lat]) => [(lon - 10) / 0.01, (45.14 - lat) / 0.01] as [number, number]));
+};
+
+it('traces a one-texel line at the thin level on phone and desktop mosaics, straight or diagonal, at either alignment', () => {
+  for (const side of [300, 600]) {
+    // 0.55 m/s down one column, just over the 0.49 thin level.
+    for (const column of [150, 151]) {
+      const lines = thinAt(side, x => x === column ? 0.55 : 0);
+      expect(lines.length, `${side} column ${column}`).toBeGreaterThan(0);
+      for (const line of lines) for (const [x] of line) expect(Math.abs(x - column), `${side} column ${column}`).toBeLessThan(1.5);
+    }
+    // 1.0 m/s on a diagonal: its saddles hold the line together at the 0.49 level, at native and halved detail alike.
+    for (const shift of [0, 1]) {
+      const lines = thinAt(side, (x, y) => x === y + shift ? 1 : 0);
+      expect(lines.length, `${side} diagonal ${shift}`).toBeGreaterThan(0);
+      expect(Math.max(...lines.map(line => Math.hypot(line.at(-1)![0] - line[0]![0], line.at(-1)![1] - line[0]![1]))), `${side} diagonal ${shift}`).toBeGreaterThan(100);
+      for (const line of lines) for (const [x, y] of line) expect(Math.abs(x - y - shift), `${side} diagonal ${shift}`).toBeLessThan(2.5);
+    }
+  }
+});
+
+it('drops a lone spike on phone and desktop mosaics', () => {
+  for (const side of [300, 600]) for (const at of [150, 151]) {
+    const { field, grid: sizedGrid } = sized(side, (x, y) => x === at && y === at ? 1.5 : 0);
+    expect(convergenceLines(field, 'bl-convergence', sizedGrid).features, `${side} at ${at}`).toHaveLength(0);
+  }
+  // One texel in four at 1.5 m/s inside a band: each is a spike among zeros, so no block reaches the first level.
+  const { field, grid: sizedGrid } = sized(600, (x, y) => y > 100 && y < 500 && x % 2 === 0 && y % 2 === 0 ? 1.5 : 0);
+  expect(convergenceLines(field, 'bl-convergence', sizedGrid).features).toHaveLength(0);
+});
+
+it('leaves a halved block with one evaluated texel out of the trace', () => {
+  // A two-texel 0.55 m/s band on columns 151 and 152 of the desktop mosaic. The blocks over columns 150–151 keep one evaluated
+  // texel each, on the band: invalid, so only the band's east edge traces, near column 152.7.
+  const { field, grid: sizedGrid } = sized(600, x => x === 151 || x === 152 ? 0.55 : 0);
+  for (let y = 0; y < 600; y++) for (const x of [150, 151]) if (x === 150 || y % 2 === 1) field.flags[y * 600 + x] = STATUS_NO_LIFT;
+  const xs = convergenceLines(field, 'bl-convergence', sizedGrid).features.filter(line => !line.properties.strong)
+    .flatMap(line => line.geometry.coordinates.map(([lon]) => (lon - 10) / 0.01));
+  expect(xs.length).toBeGreaterThan(0);
+  expect(Math.min(...xs)).toBeGreaterThan(152);
 });

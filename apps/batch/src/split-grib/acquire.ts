@@ -1,4 +1,4 @@
-import { MAX_SPLIT_OBJECT_BYTES, type SplitSource } from './source.js';
+import { MAX_SPLIT_OBJECT_BYTES, type SplitGribNormalization, type SplitSource } from './source.js';
 import { copySourceIndices, sourceWindowStart } from '../source.js';
 import { recoverTrailingWindow } from '@av/forecast/intervals';
 import { createHash } from 'node:crypto';
@@ -55,7 +55,7 @@ interface SplitGribObjectReceipt {
   readonly expandedBytes: number;
   readonly sha256: string;
   readonly cacheHit: boolean;
-  readonly normalization?: { units: string; scale: number };
+  readonly normalization?: SplitGribNormalization;
 }
 
 interface SplitGribTransportStats {
