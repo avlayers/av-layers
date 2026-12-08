@@ -108,14 +108,15 @@ export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: n
   && (!served || pack.builds.every(build => !live(build, now) || pack.builds.some(other => other.buildId === served.get(build.model) && live(other, now))));
 
 /**
- * The box whose stored run the device draws. A pack that moved still covers `covered` until the new area is filled.
+ * The box whose stored run the device draws. While a pack is `moved` that box is `covered` (the previous area).
+ * Once the move's runs are held, the current box draws even when basemap or points left the pack short of whole.
  * An area that holds a newer run than the one served covers nothing: the map asks for the served run.
  */
-export function packCoverage(pack: Pick<Pack, 'covered' | 'bounds' | 'whole' | 'moved' | 'builds'>, served: ReadonlyMap<string, string>, now: number): GeographicBounds | null {
+export function packCoverage(pack: Pick<Pack, 'covered' | 'bounds' | 'moved' | 'builds'>, served: ReadonlyMap<string, string>, now: number): GeographicBounds | null {
   const holds = pack.builds.some(build => live(build, now) && served.get(build.model) === build.buildId);
   if (!holds) return null;
-  if (pack.covered && !packWhole(pack, now, served)) return pack.covered;
-  return packWhole(pack, now, served) ? pack.bounds : null;
+  if (pack.moved) return pack.covered ?? null;
+  return pack.bounds;
 }
 /** Empties every store: what the kill switch does, in the app and in the worker. */
 export const clearPackStore = (db: PackStore): Promise<unknown> => Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);

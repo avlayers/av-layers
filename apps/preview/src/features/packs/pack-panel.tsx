@@ -259,11 +259,12 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   /** Picks up a download that stopped short: the connection came back, or the app did. A full device waits for the pilot. */
   const resume = () => {
     const { packs: held, busy, failed } = packs.state.value;
-    if (!busy && failed !== 'full' && !constrainedNetwork() && (failed !== null || held.some(pack => !ready(pack, held)))) void packs.sync(saved());
+    // Whole packs included: a start while offline skipped the check for new runs, and coming online is when it runs.
+    if (!busy && failed !== 'full' && !constrainedNetwork() && (failed !== null || held.length > 0)) void packs.sync(saved());
   };
   window.addEventListener('online', resume);
 
-  const retry = () => { asked = true; void packs.sync(saved(), true); };
+  const retry = (): Promise<void> => { asked = true; return packs.sync(saved(), true); };
   // Each area's state sits at its corner on the map.
   const marks = Object.assign(document.createElement('div'), { className: 'packs-marks' });
   map.getContainer().append(marks);
@@ -375,7 +376,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     toggle: () => show(!open),
     // The open list is a popover: the dismiss stack closes it first.
     escape: () => { if (!open) return false; show(false); return true; },
-    sync: (awake = false) => { void packs.sync(saved(), awake); },
+    sync: (awake = false) => packs.sync(saved(), awake),
     retry,
     resume
   };

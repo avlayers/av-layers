@@ -44,9 +44,9 @@ interface PackSession {
   /** Escape: closes the open panel; false when it was closed. */
   escape(): boolean;
   /** Brings the device's packs up to date, the packs of saved launches and the route among them. */
-  sync(awake?: boolean): void;
+  sync(awake?: boolean): Promise<void>;
   /** Retries downloads that stopped short. */
-  retry(): void;
+  retry(): Promise<void>;
   /** Picks up a download that stopped short. */
   resume(): void;
 }
@@ -93,8 +93,17 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   // New runs download on their own, except where the browser asks for less data; explicit actions still run there.
   const tracked = () => hasPacks() || deps.launches().saved.length > 0 || routeOfflineEnabled();
   const follows = () => tracked() && !constrainedNetwork();
-  const runSync = (awake = false) => { checked = Date.now(); void ready().then(packs => packs.sync(awake), () => {}); };
-  const autoSync = () => { if (follows() && online.peek()) runSync(); };
+  // How many syncs this wiring started and has not finished. A check from the timer or the network leaves a running one alone:
+  // calling sync again would abort it, and the replacement would not keep the screen lock the first one took.
+  let passes = 0;
+  const begin = (start: (packs: PackSession) => Promise<void> | void) => {
+    if (deps.signal.aborted) return;
+    checked = Date.now(); passes++;
+    // `start` returns the download's promise, so this stays raised until that pass finishes.
+    void ready().then(packs => (deps.signal.aborted ? undefined : start(packs))).catch(() => {}).finally(() => { passes--; });
+  };
+  const runSync = (awake = false) => { begin(packs => packs.sync(awake)); };
+  const autoSync = () => { if (passes === 0 && follows() && online.peek()) runSync(); };
   let timer: ReturnType<typeof setTimeout> | undefined;
   if (tracked()) void whenPresented(deps.signal).then(() => {
     if (deps.signal.aborted) return;
@@ -108,14 +117,15 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     if (Date.now() - checked > REFRESH_MS) autoSync(); else session?.resume();
   };
   document.addEventListener('visibilitychange', resumed, { signal: deps.signal });
-  // A start while offline never armed the delayed check. The event itself is the signal: the `online` value may still be stale in this turn.
-  window.addEventListener('online', () => { if (follows()) runSync(); }, { signal: deps.signal });
+  // A start while offline never armed the delayed check, and the session that would resume it was never loaded.
+  // Once that session exists it resumes on `online` itself, including a check for new runs.
+  window.addEventListener('online', () => { if (passes === 0 && !session && follows()) runSync(); }, { signal: deps.signal });
   deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); }, { once: true });
   return {
     toggle: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
     escape: () => session?.escape() ?? false,
     saved: () => { if (session || hasPacks() || deps.launches().saved.length > 0) runSync(deps.launches().saved.length > 0); },
     route: (awake = false) => { if (session || hasPacks() || routeOfflineEnabled()) runSync(awake); },
-    retry: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.retry(); }, () => {}); }
+    retry: () => { begin(packs => packs.retry()); }
   };
 }

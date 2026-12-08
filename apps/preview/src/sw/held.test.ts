@@ -127,6 +127,10 @@ it('checks an area only once it holds the run the device serves, and shades it t
   // A move keeps the box the stored run fills, until the new area holds the served run.
   const moved = { ...pack([build()], 'route'), bounds: [2, 2, 3, 3] as Pack['bounds'], moved: true, whole: false, covered: [0, 0, 1, 1] as Pack['bounds'] };
   expect(packCoverage(moved, servedBuilds([moved], now), now)).toEqual([0, 0, 1, 1]);
+  // Runs held, basemap still short: the current box draws. A move with no remembered box does not claim its new one.
+  const short = { ...pack([build()], 'short'), whole: false as const };
+  expect(packCoverage(short, servedBuilds([short], now), now)).toEqual(short.bounds);
+  expect(packCoverage({ ...moved, covered: undefined }, servedBuilds([moved], now), now)).toBeNull();
   // A refresh that reached one area first leaves it checked: it keeps the served run beside the new one.
   const refreshed = pack([build(), newer], 'one');
   expect(packWhole(refreshed, now, servedBuilds([refreshed, older[1]!, framed], now))).toBe(true);
