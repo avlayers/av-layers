@@ -2,7 +2,6 @@
 
 import { formatNumber } from '@av/client';
 import { SINK_RATE_MPS } from '@av/soaring';
-import { WINDGRAM_HYBRID_SKY_COLOR, WINDGRAM_STRONG_INVERSION_COLOR } from './windgram-atmosphere.ts';
 import { CLIMB_BANDS, WIND_SPEED_KNOT_THRESHOLDS, windBarbSpeedColor } from '@av/contracts/units';
 import { climbBandRange } from './windgram-climb.ts';
 import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
@@ -109,15 +108,15 @@ export function renderWindgramKey(
     '<line x1="14" x2="31" y1="16.2" y2="16.2" stroke="#0f172a" stroke-width="1.8" stroke-linecap="round"/>',
   );
   const cloudDeck = icon(
-    `<rect x="2" y="2" width="28" height="18" rx="3" fill="${WINDGRAM_HYBRID_SKY_COLOR}"/>` +
+    `<rect x="2" y="2" width="28" height="18" rx="3" fill="var(--wg-plot)"/>` +
     '<rect x="2" y="2" width="28" height="3.8" rx="1.2" fill="#94a3b8" fill-opacity=".85"/>' +
     '<rect x="4" y="8.2" width="8" height="2" rx="1" fill="#e2e8f0" fill-opacity=".52"/>' +
     '<rect x="16" y="8.2" width="10" height="2" rx="1" fill="#e2e8f0" fill-opacity=".52"/>' +
     '<path d="M2 15C8 13.5 15 13 30 14.2L30 20L2 20Z" fill="#f8fafc" fill-opacity=".68"/>',
   );
   const ascentIcon = icon(
-    `<rect x="2" y="2" width="28" height="18" rx="3" fill="${WINDGRAM_HYBRID_SKY_COLOR}"/>` +
-    `<rect x="2" y="12" width="28" height="6" fill="${WINDGRAM_STRONG_INVERSION_COLOR}" fill-opacity=".75"/>` +
+    `<rect x="2" y="2" width="28" height="18" rx="3" fill="var(--wg-plot)"/>` +
+    `<rect x="2" y="12" width="28" height="6" fill="var(--wg-inversion)" fill-opacity=".75"/>` +
     '<ellipse cx="16" cy="6.5" rx="10" ry="3.2" fill="#38bdf8" fill-opacity=".42" stroke="none"/>',
   );
 

@@ -50,8 +50,17 @@ describe('routeSectionSvg', () => {
     expect(svg).toContain('route-section-rain');
     expect(svg).toContain('route-section-crux');
     expect(svg).toContain('Lift w*');
+    expect(svg).toContain('data-wg-theme="paper"');
+    expect(svg).toContain('wg-lift-chip');
     expect(svg).toContain('data-cursor-readout');
     expect(svg).not.toContain('<title>Hazard');
+  });
+
+  it('keeps navy axes free of lift chips', () => {
+    const svg = routeSectionSvg(input([column(0), column(20_000), column(40_000)], { theme: 'navy' }));
+    expect(svg).toContain('data-wg-theme="navy"');
+    expect(svg).not.toContain('wg-lift-chip');
+    expect(svg).toContain('Lift w*');
   });
 
   it('labels miles in imperial', () => {

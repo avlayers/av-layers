@@ -70,6 +70,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const build = computed(() => view.forecast.value.build), frame = computed(() => view.forecast.value.selectedFrame);
   const timeZone = computed(() => view.forecast.value.timeZone);
   const unitSystem = computed(() => view.intent.value.units as UnitSystem);
+  const chartTheme = computed(() => view.intent.value.windgramTheme);
   const runFrames = computed(() => {
     const pinned = build.value;
     return pinned ? renderedFrames(pinned.manifest).flatMap(item => item.id ? [{ id: item.id, validMs: Date.parse(item.validTime) }] : []) : [];
@@ -347,7 +348,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const Strip = () => (
     <RouteStrip
       points={points.value} profile={profile.value} verdict={verdict.value} current={current.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
-      units={unitSystem.value} timeZone={timeZone.value}
+      units={unitSystem.value} theme={chartTheme.value} timeZone={timeZone.value}
       drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
       hours={hours.value} selectedFrame={start.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
       hoursStale={!!hourScores.value && hourScores.value.run !== hourWanted.value}

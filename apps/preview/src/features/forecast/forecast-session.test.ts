@@ -23,7 +23,7 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
     theme: 'stone',
     liftVisible: true, cloudsVisible: true, rainVisible: true, isobarsVisible: false, convergenceLinesVisible: false, ascentOnly: false, terrainWave: true, peeking: false,
     windStyle: 'trails', windVisible: true, windPaused: false,
-    windHeight: 'surface', fixedWindHeight: 0, pointHorizon: 'day', pointViewMode: '1d', requestedTime: null
+    windHeight: 'surface', fixedWindHeight: 0, pointHorizon: 'day', pointViewMode: '1d', windgramTheme: 'paper', requestedTime: null
   };
   let current = { ...intent };
   let center = { lat: 40, lon: -100 };
