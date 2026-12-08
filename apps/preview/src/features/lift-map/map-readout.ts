@@ -15,7 +15,7 @@ const STATUS_TEXT = { 'no-lift': 'no usable lift', unavailable: 'unavailable', o
 const OFFSET_PX = 14;
 
 /**
- * One reading as its value in display units, or why there is none; a coarse value reads `≈`, an up/down field signs
+ * One reading as its value in display units, or why there is none; a coarse value reads `≈` and a block's peak `≤`, an up/down field signs
  * its rising values and Climb reads the peak net climb (`–` at or below zero).
  */
 export function formatReadout(readout: NumericReadout, units: UnitSystem): string {
@@ -30,7 +30,7 @@ export function formatReadout(readout: NumericReadout, units: UnitSystem): strin
   }
   // A layer scaled to its grid (convergence) can sit well under 0.1 m/s on coarse grids.
   const digits = layerRecord(readout.layer).scalar?.scale ? 2 : 1, sign = canHideSink(readout.layer) && readout.value > 0 ? '+' : '';
-  return `${readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}`;
+  return `${readout.peak ? '≤' : readout.coarse ? '≈' : ''}${sign}${formatValue(readout.value, LAYERS[readout.layer].units, units, digits)}`;
 }
 
 const STAR = glyphHtml('star', { width: 14, height: 14 });

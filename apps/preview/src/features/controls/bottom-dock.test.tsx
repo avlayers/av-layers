@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { NORTHERN_LAMBERT } from '../../../../../tests/lambert-fixtures';
 import type { LayerId } from '@av/contracts/layers';
 import type { PinnedBuild } from '@av/client';
 import type { PreviewCommands } from '../../app/preview-commands';
@@ -57,5 +58,16 @@ describe('BottomDock capsule view', () => {
     expect(field).not.toContain('legend-convergence-lines');
     expect(dock(withConvergence, 'usable-lift-agl', { convergenceLinesVisible: true })).toContain('id="legend-convergence-lines"');
     expect(dock(fixtureBuild(), 'usable-lift-agl', { requestedLayer: 'bl-convergence' })).toContain('id="legend-field-note"');
+  });
+
+  it('lists the line levels in the Convergence key only while lines draw', () => {
+    const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
+    build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+    Object.assign(build.manifest.surfaces.find(surface => surface.kind === 'native')!, { grid: { ...NORTHERN_LAMBERT, dxM: 3000, dyM: 3000 } });
+    const shown = { requestedLayer: 'bl-convergence', customLayer: 'bl-convergence' } as const;
+    expect(dock(build, 'bl-convergence', { ...shown, convergenceLinesVisible: true })).toMatch(/Lines 0\.\d+ \/ bold/);
+    expect(dock(build, 'bl-convergence', { ...shown, convergenceLinesVisible: false })).not.toContain('Lines ');
+    expect(dock(build, 'bl-convergence', { ...shown, convergenceLinesVisible: true, peeking: true })).not.toContain('Lines ');
+    expect(dock(build, 'bl-convergence', { ...shown, convergenceLinesVisible: true })).toMatch(/Lines 0\.\d+ \/ bold/);
   });
 });

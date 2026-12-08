@@ -43,6 +43,13 @@ const upstreamSchema = z.object({ protocol: z.literal('split-grib2'), provider: 
     precipitation: field.extend({ kind: z.literal('single-level'), statistic: z.literal(1) }).optional() }).strict()
 }).strict();
 
+/** What a field's values become before use, for its object receipts: a unit and scale, a conversion, or both. */
+export interface SplitGribNormalization { readonly units?: string; readonly scale?: number; readonly conversion?: 'geometric-w-to-omega' | 'dewpoint-to-specific-humidity' }
+function normalization({ unit, scale, conversion }: { field: string; unit?: string; scale?: number; conversion?: SplitGribNormalization['conversion'] }): SplitGribNormalization | undefined {
+  if (unit === undefined && conversion === undefined) return undefined;
+  return { ...unit !== undefined ? { units: unit, scale } : {}, ...conversion ? { conversion } : {} };
+}
+
 export function splitSource(model: ModelDefinition, requirements?: AuxiliaryRequirements) {
   const verticalCoordinate = model.capabilities.verticalCoordinate;
   const upstream = upstreamSchema.parse(model.upstream);
@@ -121,7 +128,7 @@ export function splitSource(model: ModelDefinition, requirements?: AuxiliaryRequ
     discipline: 0, parameterCategory: value.parameter[0], parameterNumber: value.parameter[1], templateNumber: 'statistic' in value && value.statistic !== undefined ? 8 : 0,
     firstFixedSurfaceType: value.surface[0], firstFixedSurfaceValue: value.surface[1] ?? null, secondFixedSurfaceType: value.surface[2] ?? 255,
     secondFixedSurfaceValue: value.surface.length === 4 ? value.surface[3] : undefined,
-    normalization: 'unit' in value ? { units: value.unit, scale: value.scale } : undefined,
+    normalization: normalization(value),
     statisticalProcessCode: 'statistic' in value ? value.statistic ?? null : null,
     sentinel: value.sentinel === undefined ? undefined : Array.isArray(value.sentinel) ? value.sentinel : [value.sentinel] }]));
   const fields = Object.fromEntries(Object.entries(upstream.fields).filter(([, spec]) => spec !== undefined).map(([role, spec]) => [role, spec!.field])) as {

@@ -133,7 +133,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     prepareLayer(target) {
       const current = ctx.build(), frame = ctx.selectedFrame();
-      const id = target === 'lift' ? liftLayerFor(ctx.intent().reference) : target;
+      const id = target === 'lift' ? liftLayerFor(ctx.intent().reference) : rowField(target) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : target;
       if (current && frame && drawable(current, id)) live.overlay?.prepare(id, frame);
     },
     prepareWeatherChannel(channel) {
