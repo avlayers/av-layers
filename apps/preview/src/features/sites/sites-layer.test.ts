@@ -272,4 +272,26 @@ describe('SitesChannel', () => {
       update: [{ id: 0, removeAllProperties: true, addOrUpdateProperties: [{ key: 'n', value: 'Launch' }] }]
     });
   });
+
+  it('keeps the saved name on the star when the tile row has none, including a rename', async () => {
+    const map = fakeMap();
+    const key = tileKey(46.1, 7.1);
+    const catalog = new SiteCatalog(url => Promise.resolve(Number(/(\d+)\.json$/.exec(url)?.[1]) === key ? tile([''], 46.1, 7.1) : {}));
+    const channel = new SitesChannel(map as unknown as Map, view(), catalog, 24, () => {}, () => null);
+    const saved = [{ name: 'My ridge', lat: 46.1, lon: 7.1, own: true as const }];
+    catalog.setSaved(saved);
+    channel.setSaved(saved);
+    channel.want({ lat: 46.1, lon: 7.1 });
+    await settle();
+    expect(map.sources['av-sites']!.updateData).toHaveBeenLastCalledWith({
+      update: [{ id: 0, removeAllProperties: true, addOrUpdateProperties: [{ key: 'n', value: 'My ridge' }, { key: 's', value: true }, { key: 'o', value: true }] }]
+    });
+    const renamed = [{ name: 'North ridge', lat: 46.1, lon: 7.1, own: true as const }];
+    catalog.setSaved(renamed);
+    channel.setSaved(renamed);
+    expect(map.sources['av-sites']!.updateData).toHaveBeenLastCalledWith({
+      update: [{ id: 0, removeAllProperties: true, addOrUpdateProperties: [{ key: 'n', value: 'North ridge' }, { key: 's', value: true }, { key: 'o', value: true }] }]
+    });
+    expect(channel.snap({ lat: 46.1, lon: 7.1 }, 9)?.name).toBe('North ridge');
+  });
 });

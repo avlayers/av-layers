@@ -161,4 +161,15 @@ describe('SiteCatalog', () => {
     expect([...catalog.sites()].some(site => site.name === 'My ridge')).toBe(true);
     catalog.setSaved([]);
   });
+
+  it('keeps a saved name when the catalog row has none', async () => {
+    const key = tileKey(46.1, 7.1);
+    const catalog = new SiteCatalog(() => Promise.resolve({ pge: section([['', 46.1, 7.1]]) }));
+    catalog.want([key], () => {});
+    await settle();
+    catalog.setSaved([{ name: 'My ridge', lat: 46.1, lon: 7.1, own: true }]);
+    expect(catalog.launchAt({ lat: 46.1, lon: 7.1 })).toBeNull();
+    expect(catalog.at({ lat: 46.1, lon: 7.1 })).toMatchObject({ name: 'My ridge', own: true });
+    expect(catalog.nearestSaved({ lat: 46.1, lon: 7.1 }, 500)?.name).toBe('My ridge');
+  });
 });

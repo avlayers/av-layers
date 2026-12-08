@@ -247,7 +247,8 @@ export class SiteCatalog {
   nearest(point: GeoPoint, radiusM: number): Site | null {
     const launch = this.nearestLaunch(point, radiusM);
     const saved = this.nearestSaved(point, radiusM);
-    if (!launch) return saved;
+    // A catalog row with no name does not take the click from a saved place, or open a blank title.
+    if (!launch?.name) return saved;
     if (!saved) return launch;
     return distanceM(point, saved) < distanceM(point, launch) ? saved : launch;
   }
@@ -259,7 +260,9 @@ export class SiteCatalog {
   launchAt(point: GeoPoint): Site | null {
     const same = (site: Site) => Math.abs(site.lat - point.lat) < 1e-7 && Math.abs(site.lon - point.lon) < 1e-7;
     const near = this.nearestLaunch(point, 0.05), tiled = near && same(near) ? near : null, indexed = this.world?.sites.find(same);
-    return tiled || indexed ? { ...indexed, ...tiled } as Site : null;
+    const name = tiled?.name || indexed?.name;
+    // A row with no name is not a launch: a starred point there keeps the name the pilot gave it.
+    return name ? { ...indexed, ...tiled, name } as Site : null;
   }
 
   /** The catalog launch or saved place at `point`, or null. */
