@@ -14,7 +14,7 @@ import { registerWorkerWhenPresented } from '../features/packs/worker-registrati
 import { RasterOverlay } from '../features/raster/raster-overlay';
 import { SkyComposite } from '../features/sky/sky-composite';
 import { SiteCatalog, type Site } from '../features/sites/site-catalog';
-import { spotKey, type SavedPlace } from '../features/sites/saved-places';
+import { SAVED_PLACES_KEY, spotKey, type SavedPlace } from '../features/sites/saved-places';
 import { SitesChannel } from '../features/sites/sites-layer';
 import { createCompactTimeline } from '../features/timeline/timeline-controller';
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
@@ -271,7 +271,12 @@ export function createPreviewApp(options: {
       triedFacing.add(attempt);
       void import('../features/sites/site-facing')
         .then(({ estimateFacing }) => estimateFacing(place, ctx.lifecycle.signal))
-        .then(wind => { if (wind !== null && !ctx.aborted()) ctx.savedPlaces.setWind(place, wind); })
+        .then(wind => {
+          if (wind === null || ctx.aborted()) return;
+          // Unstarred while the tiles were loading: the next save of this spot takes the sectors.
+          if (ctx.savedPlaces.at(place)) ctx.savedPlaces.setWind(place, wind);
+          else ctx.savedPlaces.holdWind(place, wind);
+        })
         .catch(() => {});
     };
     const point = live.point = createPointWiring({
@@ -382,17 +387,21 @@ export function createPreviewApp(options: {
     // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
     if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
       launches: () => ({ saved: ctx.savedPlaces.list.peek(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
-    let savedReady = false;
+    let savedReady = false, packKey = '';
+    window.addEventListener('storage', event => { if (event.key === SAVED_PLACES_KEY) ctx.savedPlaces.reload(); }, { signal });
     signal.addEventListener('abort', effect(() => {
       const places = ctx.savedPlaces.list.value;
+      // Packs follow which spots are saved. A rename or a terrain estimate leaves the download running.
+      const nextKey = places.map(place => `${place.lat},${place.lon}`).join('|');
       untracked(() => {
         catalog?.setSaved(places);
         sites?.setSaved(places);
         if (savedReady) {
           live.point?.relabel(view.intent.peek().units);
-          live.packs?.saved();
+          if (nextKey !== packKey) live.packs?.saved();
         }
         savedReady = true;
+        packKey = nextKey;
       });
     }), { once: true });
     installExclusivePanels(store, point, live.route, live.packs && { close: () => void live.packs?.escape() }, () => ops.writeUrl('replace'), signal);

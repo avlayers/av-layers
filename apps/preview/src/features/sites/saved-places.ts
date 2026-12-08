@@ -25,12 +25,16 @@ interface SavedPlaces {
   readonly list: ReadonlySignal<readonly SavedPlace[]>;
   /** Saved place at `point` (within 5e-6 degrees), or null. */
   at(point: GeoPoint): SavedPlace | null;
-  /** Saves `place` at the front, or drops it if already saved. Returns true when saved, false when removed. */
+  /** Saves `place` when this tab shows it unsaved, or drops it when this tab shows it saved. Returns whether it is saved afterwards. */
   toggle(place: SavedPlace): boolean;
   /** Renames the saved place at `point`; an empty name returns it to its default coordinate name. */
   rename(point: GeoPoint, name: string): void;
   /** Stores terrain-estimated wind sectors for the saved place at `point`. */
   setWind(point: GeoPoint, wind: number): void;
+  /** Remembers sectors that arrived after the place was unstarred, applied by the next `toggle` that saves it. */
+  holdWind(point: GeoPoint, wind: number): void;
+  /** Replaces the list with what storage holds now. Another tab's write arrives as a `storage` event. */
+  reload(): void;
 }
 
 const round5 = (value: number): number => Math.round(value * 1e5) / 1e5;
@@ -80,8 +84,8 @@ function safeGet(storage: StorageLike | null, key: string): string | null {
   try { return storage?.getItem(key) ?? null; } catch { return null; }
 }
 
-function safeSet(storage: StorageLike | null, key: string, value: string): void {
-  try { storage?.setItem(key, value); } catch { /* private mode or quota full: keep in memory */ }
+function safeSet(storage: StorageLike | null, key: string, value: string): boolean {
+  try { storage?.setItem(key, value); return true; } catch { return false; }
 }
 
 /** Reads `av.places.v1`, migrating `preview-favorite-sites` once if present. */
@@ -92,12 +96,16 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
     const legacy = safeGet(storage, LEGACY_KEY);
     if (legacy === null) return [];
     const migrated = parseList(legacy);
-    safeSet(storage, SAVED_PLACES_KEY, JSON.stringify(migrated));
-    try { storage?.removeItem?.(LEGACY_KEY); } catch { /* ignore */ }
+    // A failed write keeps the old key: it is the only copy once this page is gone.
+    if (safeSet(storage, SAVED_PLACES_KEY, JSON.stringify(migrated))) {
+      try { storage?.removeItem?.(LEGACY_KEY); } catch { /* ignore */ }
+    }
     return migrated;
   })();
 
   const list = signal<readonly SavedPlace[]>(initial);
+  /** Sectors estimated after an unstar, keyed by spot, until the next save of that spot. */
+  const heldWind = new Map<string, number>();
 
   /** Re-reads storage before mutating so saves from another tab survive; falls back to in-memory state if storage is blocked. */
   const mutate = (change: (current: SavedPlace[]) => SavedPlace[]): void => {
@@ -114,13 +122,21 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
     toggle(place) {
       const normalized = normalizePlace({ ...place, name: place.name.trim() || defaultName(place) });
       if (!normalized) return false;
-      let added = false;
+      // The star shows this tab's list. Storage is re-read so another tab's other places stay, and a click does not
+      // remove a place that tab saved while this star still showed unsaved.
+      const wantSaved = !list.peek().some(other => sameSavedSpot(other, normalized));
+      const key = spotKey(normalized);
+      const remembered = heldWind.get(key);
+      const withWind = normalized.wind !== undefined || remembered === undefined ? normalized : { ...normalized, wind: remembered };
+      let saved = false;
       mutate(current => {
-        if (current.some(other => sameSavedSpot(other, normalized))) return current.filter(other => !sameSavedSpot(other, normalized));
-        added = true;
-        return [normalized, ...current];
+        const has = current.some(other => sameSavedSpot(other, normalized));
+        saved = wantSaved;
+        if (wantSaved) return has ? current : [withWind, ...current];
+        return has ? current.filter(other => !sameSavedSpot(other, normalized)) : current;
       });
-      return added;
+      if (saved) heldWind.delete(key);
+      return saved;
     },
     rename(point, name) {
       const clean = name.trim().slice(0, MAX_NAME);
@@ -129,6 +145,14 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
     setWind(point, wind) {
       if (!Number.isInteger(wind) || wind < 0 || wind > 0xffff) return;
       mutate(current => current.map(place => sameSavedSpot(place, point) ? { ...place, wind } : place));
+    },
+    holdWind(point, wind) {
+      if (!Number.isInteger(wind) || wind < 0 || wind > 0xffff) return;
+      heldWind.set(spotKey(point), wind);
+    },
+    reload() {
+      const raw = safeGet(storage, SAVED_PLACES_KEY);
+      if (raw !== null) list.value = parseList(raw);
     }
   };
 }

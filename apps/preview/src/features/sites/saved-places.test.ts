@@ -70,6 +70,31 @@ describe('saved-places', () => {
     expect(saved.at({ lat: 45.81234, lon: 6.25123 })?.wind).toBe(1 << 6 | 2 << 8 | 1 << 10);
   });
 
+  it('keeps the old key when the new one cannot be stored', () => {
+    const storage = memoryStorage({ 'preview-favorite-sites': JSON.stringify([{ name: 'Keep', lat: 45, lon: 6 }]) });
+    storage.setItem = () => { throw new Error('quota'); };
+    const saved = createSavedPlaces(storage);
+    expect(saved.list.value).toEqual([{ name: 'Keep', lat: 45, lon: 6 }]);
+    expect(storage.map.get('preview-favorite-sites')).toContain('Keep');
+    expect(storage.map.has(SAVED_PLACES_KEY)).toBe(false);
+  });
+
+  it('does not remove a place another tab saved while this star still showed unsaved', () => {
+    const storage = memoryStorage();
+    const shown = createSavedPlaces(storage), other = createSavedPlaces(storage);
+    other.toggle({ name: 'Theirs', lat: 46, lon: 7, own: true });
+    expect(shown.list.value).toEqual([]);
+    expect(shown.toggle({ name: 'Theirs', lat: 46, lon: 7, own: true })).toBe(true);
+    expect(shown.list.value.map(place => place.name)).toEqual(['Theirs']);
+  });
+
+  it('applies sectors that arrived while the place was unsaved', () => {
+    const saved = createSavedPlaces(memoryStorage());
+    saved.holdWind({ lat: 45.81234, lon: 6.25123 }, 42);
+    saved.toggle({ name: 'Ridge', lat: 45.81234, lon: 6.25123, own: true });
+    expect(saved.at({ lat: 45.81234, lon: 6.25123 })?.wind).toBe(42);
+  });
+
   it('re-reads storage before writing so another tab\'s saves survive, and keeps working when storage throws', () => {
     const storage = memoryStorage();
     const tabA = createSavedPlaces(storage), tabB = createSavedPlaces(storage);
