@@ -131,10 +131,13 @@ export class SitesChannel implements MapChannel {
       if (id === undefined) {
         add.push(this.feature(site, this.idOf(site)));
       } else {
-        const before = this.placed[id], prevPlace = prev.get(key);
-        const windChanged = !this.fromTile.has(id) && (before?.wind ?? 0) !== (site.wind ?? 0);
+        const before = this.placed[id], prevPlace = prev.get(key), namedLaunch = Boolean(this.catalog.launchAt(place));
+        const windChanged = (!this.fromTile.has(id) || !namedLaunch) && (before?.wind ?? 0) !== (site.wind ?? 0);
         if (!this.fromTile.has(id)) this.placed[id] = site;
-        else if (!this.catalog.launchAt(place) && this.placed[id]) this.placed[id] = { ...this.placed[id]!, name: site.name, ...(site.own ? { own: true as const } : {}) };
+        else if (!namedLaunch && this.placed[id]) this.placed[id] = {
+          ...this.placed[id]!, name: site.name, ...(site.own ? { own: true as const } : {}),
+          ...(site.wind !== undefined ? { wind: site.wind, ...(site.windEstimated ? { windEstimated: true as const } : {}) } : {})
+        };
         if (!prevPlace || prevPlace.name !== place.name || windChanged) {
           if (windChanged) { this.fits.delete(id); this.partial.delete(id); }
           update.push(this.diff(this.placed[id]!, id));
@@ -255,7 +258,8 @@ export class SitesChannel implements MapChannel {
             if (!wasTile) {
               // Upgrade a saved placeholder with the tile's launch data. A row with no name keeps the saved title.
               const prior = this.placed[existing];
-              const next = site.name || !prior?.name ? site : { ...site, name: prior.name, ...(prior.own ? { own: true as const } : {}) };
+              const keptWind = !site.wind && prior?.wind !== undefined ? { wind: prior.wind, ...(prior.windEstimated ? { windEstimated: true as const } : {}) } : {};
+              const next = site.name || !prior?.name ? site : { ...site, name: prior.name, ...(prior.own ? { own: true as const } : {}), ...keptWind };
               this.placed[existing] = next;
               this.fits.delete(existing);
               this.partial.delete(existing);
