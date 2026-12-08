@@ -201,8 +201,21 @@ export function createPreviewApp(options: {
       if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`${response.status}`);
       return response.json();
     }));
+    /** A saved own point the catalog now knows as a launch becomes that launch: its name, its wing, no terrain sectors. */
+    const promoteSavedLaunches = (): boolean => {
+      if (!catalog) return false;
+      let promoted = false;
+      for (const place of ctx.savedPlaces.list.peek()) {
+        if (!place.own) continue;
+        const launch = catalog.launchAt(place);
+        if (!launch?.name) continue;
+        ctx.savedPlaces.adoptLaunch(place, launch.name);
+        promoted = true;
+      }
+      return promoted;
+    };
     // A point opened before its site's tile arrived takes the site's name once it does.
-    sites = live.sitesLayer = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => live.point?.relabel(ctx.intent().units), () => wind.launchWind());
+    sites = live.sitesLayer = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => { promoteSavedLaunches(); live.point?.relabel(ctx.intent().units); }, () => wind.launchWind());
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : [])];
     ops.syncChannels();
 
@@ -272,12 +285,14 @@ export function createPreviewApp(options: {
       void import('../features/sites/site-facing')
         .then(({ estimateFacing }) => estimateFacing(place, ctx.lifecycle.signal))
         .then(wind => {
-          if (wind === null || ctx.aborted()) return;
+          if (ctx.aborted()) return;
+          // A missing sample is a tile that was not there. The next label tries again.
+          if (wind === null) { triedFacing.delete(attempt); return; }
           // Unstarred while the tiles were loading: the next save of this spot takes the sectors.
           if (ctx.savedPlaces.at(place)) ctx.savedPlaces.setWind(place, wind);
           else ctx.savedPlaces.holdWind(place, wind);
         })
-        .catch(() => {});
+        .catch(() => { triedFacing.delete(attempt); });
     };
     const point = live.point = createPointWiring({
       root, map, store, series: services.pointSeries, build: ctx.build, selectedFrame: ctx.selectedFrame,
@@ -387,21 +402,34 @@ export function createPreviewApp(options: {
     // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
     if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
       launches: () => ({ saved: ctx.savedPlaces.list.peek(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
-    let savedReady = false, packKey = '';
+    let savedReady = false, packKey = '', packNames = '';
     window.addEventListener('storage', event => { if (event.key === SAVED_PLACES_KEY) ctx.savedPlaces.reload(); }, { signal });
     signal.addEventListener('abort', effect(() => {
       const places = ctx.savedPlaces.list.value;
-      // Packs follow which spots are saved. A rename or a terrain estimate leaves the download running.
-      const nextKey = places.map(place => `${place.lat},${place.lon}`).join('|');
       untracked(() => {
+        // Adopting a launch writes the list again, and this effect runs with that list.
+        if (promoteSavedLaunches()) return;
+        // An own point may be a launch whose tile has not arrived. The tile and the search index both name it.
+        if (catalog && places.some(place => place.own && !catalog.launchAt(place))) {
+          for (const place of places) if (place.own && !catalog.launchAt(place)) sites?.want(place);
+          void catalog.loadWorld().then(() => { if (!ctx.aborted()) promoteSavedLaunches(); });
+        }
         catalog?.setSaved(places);
         sites?.setSaved(places);
         if (savedReady) {
           live.point?.relabel(view.intent.peek().units);
+          // Which spots are saved restarts the download. A new name only retitles the pack.
+          const nextKey = places.map(place => `${place.lat},${place.lon}`).join('|');
+          const nextNames = places.map(place => place.name).join('|');
           if (nextKey !== packKey) live.packs?.saved();
+          else if (nextNames !== packNames) live.packs?.retitle();
+          packKey = nextKey;
+          packNames = nextNames;
+        } else {
+          savedReady = true;
+          packKey = places.map(place => `${place.lat},${place.lon}`).join('|');
+          packNames = places.map(place => place.name).join('|');
         }
-        savedReady = true;
-        packKey = nextKey;
       });
     }), { once: true });
     installExclusivePanels(store, point, live.route, live.packs && { close: () => void live.packs?.escape() }, () => ops.writeUrl('replace'), signal);

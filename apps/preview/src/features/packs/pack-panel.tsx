@@ -337,6 +337,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     // The open list is a popover: the dismiss stack closes it first.
     escape: () => { if (!open) return false; show(false); return true; },
     sync: () => { void packs.sync(saved()); },
+    retitle: () => { void packs.retitle(saved()); },
     resume
   };
 };

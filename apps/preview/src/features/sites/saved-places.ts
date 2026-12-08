@@ -33,6 +33,8 @@ interface SavedPlaces {
   setWind(point: GeoPoint, wind: number): void;
   /** Remembers sectors that arrived after the place was unstarred, applied by the next `toggle` that saves it. */
   holdWind(point: GeoPoint, wind: number): void;
+  /** Replaces an own placeholder with the catalog launch at the same spot. The launch's name replaces a coordinate name. */
+  adoptLaunch(point: GeoPoint, name: string): void;
   /** Replaces the list with what storage holds now. Another tab's write arrives as a `storage` event. */
   reload(): void;
 }
@@ -130,10 +132,13 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
       const withWind = normalized.wind !== undefined || remembered === undefined ? normalized : { ...normalized, wind: remembered };
       let saved = false;
       mutate(current => {
-        const has = current.some(other => sameSavedSpot(other, normalized));
+        const has = current.find(other => sameSavedSpot(other, normalized));
         saved = wantSaved;
-        if (wantSaved) return has ? current : [withWind, ...current];
-        return has ? current.filter(other => !sameSavedSpot(other, normalized)) : current;
+        if (!wantSaved) return has ? current.filter(other => !sameSavedSpot(other, normalized)) : current;
+        if (!has) return [withWind, ...current];
+        // This tab held sectors while another tab saved the spot without them.
+        if (withWind.wind === undefined || has.wind !== undefined) return current;
+        return current.map(place => sameSavedSpot(place, normalized) ? { ...place, wind: withWind.wind } : place);
       });
       if (saved) heldWind.delete(key);
       return saved;
@@ -144,7 +149,23 @@ export function createSavedPlaces(storage: StorageLike | null): SavedPlaces {
     },
     setWind(point, wind) {
       if (!Number.isInteger(wind) || wind < 0 || wind > 0xffff) return;
+      const raw = safeGet(storage, SAVED_PLACES_KEY);
+      const stored = raw !== null ? parseList(raw) : null;
+      // Storage no longer has the place: another tab unstarred it, or the save could not be written. Remember the
+      // sectors and keep the place this tab still shows. The storage event adopts the other tab's list.
+      if (stored && !stored.some(place => sameSavedSpot(place, point))) {
+        heldWind.set(spotKey(point), wind);
+        if (list.peek().some(place => sameSavedSpot(place, point))) {
+          list.value = list.peek().map(place => sameSavedSpot(place, point) ? { ...place, wind } : place);
+        }
+        return;
+      }
       mutate(current => current.map(place => sameSavedSpot(place, point) ? { ...place, wind } : place));
+    },
+    adoptLaunch(point, name) {
+      const clean = name.trim().slice(0, MAX_NAME);
+      if (!clean) return;
+      mutate(current => current.map(place => sameSavedSpot(place, point) && place.own ? { name: clean, lat: place.lat, lon: place.lon } : place));
     },
     holdWind(point, wind) {
       if (!Number.isInteger(wind) || wind < 0 || wind > 0xffff) return;

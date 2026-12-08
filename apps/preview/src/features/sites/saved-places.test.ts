@@ -88,6 +88,33 @@ describe('saved-places', () => {
     expect(shown.list.value.map(place => place.name)).toEqual(['Theirs']);
   });
 
+  it('keeps sectors for a place this tab still shows when storage no longer has it', () => {
+    const storage = memoryStorage();
+    const shown = createSavedPlaces(storage);
+    shown.toggle({ name: 'Ridge', lat: 45, lon: 6, own: true });
+    const other = createSavedPlaces(storage);
+    other.toggle({ name: 'Ridge', lat: 45, lon: 6, own: true });
+    shown.setWind({ lat: 45, lon: 6 }, 42);
+    expect(shown.at({ lat: 45, lon: 6 })?.wind).toBe(42);
+    expect(JSON.parse(storage.map.get(SAVED_PLACES_KEY)!)).toEqual([]);
+  });
+
+  it('fills sectors another tab left off the place', () => {
+    const storage = memoryStorage();
+    const shown = createSavedPlaces(storage), other = createSavedPlaces(storage);
+    shown.holdWind({ lat: 45, lon: 6 }, 42);
+    other.toggle({ name: 'Ridge', lat: 45, lon: 6, own: true });
+    expect(shown.toggle({ name: 'Ridge', lat: 45, lon: 6, own: true })).toBe(true);
+    expect(shown.at({ lat: 45, lon: 6 })?.wind).toBe(42);
+  });
+
+  it('replaces an own placeholder with the catalog launch', () => {
+    const saved = createSavedPlaces(memoryStorage());
+    saved.toggle({ name: defaultName({ lat: 45, lon: 6 }), lat: 45, lon: 6, own: true, wind: 9 });
+    saved.adoptLaunch({ lat: 45, lon: 6 }, 'Col de la Forclaz');
+    expect(saved.at({ lat: 45, lon: 6 })).toEqual({ name: 'Col de la Forclaz', lat: 45, lon: 6 });
+  });
+
   it('applies sectors that arrived while the place was unsaved', () => {
     const saved = createSavedPlaces(memoryStorage());
     saved.holdWind({ lat: 45.81234, lon: 6.25123 }, 42);

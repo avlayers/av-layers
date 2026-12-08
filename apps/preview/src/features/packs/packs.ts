@@ -85,6 +85,8 @@ export interface Packs {
    * saved launches and the saved route follow it. `state.failed` says whether any stopped short.
    */
   sync(saved?: SavedPlaces, awake?: boolean): Promise<void>;
+  /** Rewrites each saved pack's name from `saved`. A download already running keeps going and picks the name up when it finishes. */
+  retitle(saved: SavedPlaces): Promise<void>;
   dispose(): void;
 }
 
@@ -240,6 +242,14 @@ export function createPacks(env: Environment): Packs {
     progress() {
       const { active, pass } = state.value, part = active?.total ? active.done / active.total : 0;
       return !active ? null : pass ? (pass.index + part) / Math.max(1, pass.count) : part;
+    },
+    retitle(next) {
+      wanted = next;
+      // After the download in progress, so its writes are not replaced mid-pass. Idle, this is the next turn of the queue.
+      return queue = queue.catch(() => {}).then(async () => {
+        await follow(await open(), wanted ?? next);
+        await list();
+      });
     },
     sync(saved, awake = false) {
       // What was saved changed: a running pass stops after the requests in flight, and this one starts from the new list. A download the pilot started runs on.
