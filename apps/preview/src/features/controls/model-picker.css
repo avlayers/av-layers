@@ -37,7 +37,7 @@
     opacity: 0.92;
   }
   .model-emblem-auto { opacity: 0.98; }
-  .model-name, .model-run { overflow: hidden; text-overflow: ellipsis; }
+  .model-name, .model-run-text { overflow: hidden; text-overflow: ellipsis; }
   .model-name { white-space: nowrap; }
   .model-copy {
     flex: 1;
@@ -47,12 +47,17 @@
     line-height: 1.1;
   }
   .model-run {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
     font-size: 9.5px;
     font-weight: 550;
-    opacity: 0.82;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
+  .model-run-text { opacity: 0.82; }
+  .model-offline { flex: none; display: inline-flex; color: var(--av-warn); }
   .model-res-badge {
     padding: 1.5px 4px;
     border-radius: 4px;

@@ -1,6 +1,7 @@
 import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
 import { compassPoint, displayedWindSpeed, gustStandsOut, KNOTS_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
@@ -39,6 +40,9 @@ interface PointCardProps {
   readonly theme: MapTheme;
   /** Why the actions are off, or null when they work. */
   readonly actionsOff: string | null;
+  /** Offline pack for a saved place, when one is downloading or held. */
+  readonly pack?: PackState | null;
+  readonly onRetryPack?: () => void;
   readonly onClose: () => void;
   readonly onToggleSaved: () => void;
   readonly onRename: (name: string) => void;
@@ -169,13 +173,18 @@ function WindRose({ values, units, sectors, sectorsEstimated, hazard }: { values
   );
 }
 
-/** Shared star toggle for the point card and Windgram heads. */
-export function SaveStar({ saved, className = '', id, onToggle }: { readonly saved: boolean; readonly className?: string; readonly id?: string; readonly onToggle: () => void }) {
-  const label = saved ? 'Remove saved place' : 'Save place';
+/** Shared star toggle for the point card and Windgram heads. A pack status draws the download on the card's star. */
+export function SaveStar({ saved, className = '', id, onToggle, pack, onRetry }: { readonly saved: boolean; readonly className?: string; readonly id?: string; readonly onToggle: () => void; readonly pack?: PackState | null; readonly onRetry?: () => void }) {
+  const status = saved ? pack?.status : undefined, retry = status === 'stopped';
+  const label = !saved ? 'Save place' : status === 'active' ? `Saved, downloading ${pack!.percent ?? 0}%`
+    : status === 'waiting' ? 'Saved, waiting to download' : status === 'whole' ? 'Saved offline'
+    : retry ? 'Retry download' : 'Remove saved place';
   return (
-    <button type="button" id={id} class={`point-close point-save${className ? ` ${className}` : ''}`}
-      aria-pressed={saved ? 'true' : 'false'} aria-label={label} title={label} onClick={onToggle}>
-      <Glyph id={saved ? 'star' : 'star-outline'} width={15} height={15} />
+    <button type="button" id={id} class={`point-close point-save point-star${className ? ` ${className}` : ''}`} data-status={status}
+      aria-pressed={retry ? undefined : saved ? 'true' : 'false'} aria-label={label} title={label} onClick={retry ? onRetry : onToggle}>
+      <Glyph id={saved ? 'star' : 'star-outline'} width={status ? 13 : 15} height={status ? 13 : 15} />
+      {status === 'active' ? <span class="point-star-pct">{`${pack!.percent ?? 0}%`}</span>
+        : status ? <Glyph id={status === 'whole' ? 'check' : status === 'waiting' ? 'busy' : 'retry'} class="point-star-mark" width={11} height={11} /> : null}
     </button>
   );
 }
@@ -263,12 +272,15 @@ function Card(props: PointCardProps) {
         )}
         <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, props.timeZone)}</span> {cardHour(validMs, props.timeZone)}</>}</span>
         <span class="point-head-tools">
-          <SaveStar id="point-save" saved={props.saved} onToggle={props.onToggleSaved} />
+          <SaveStar id="point-save" saved={props.saved} pack={props.pack} onToggle={props.onToggleSaved} onRetry={props.onRetryPack} />
           <details class="pop point-more">
             <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>
             <div class="point-more-body pop-body">
               {POINT_ACTIONS.filter(action => action.inHead).map(action => actionButton(action, 'point-action', true))}
               <button type="button" id="point-copy" class="point-action" data-dismiss onClick={props.onCopy}><Glyph id="copy" width={13} height={13} />Copy</button>
+              {props.saved && props.pack?.status === 'stopped' ? (
+                <button type="button" id="point-unsave" class="point-action" data-dismiss onClick={props.onToggleSaved}><Glyph id="star-outline" width={13} height={13} />Unsave</button>
+              ) : null}
             </div>
           </details>
           <button type="button" id="point-close" class="point-close" aria-label="Close point forecast" onClick={props.onClose}>
@@ -310,6 +322,7 @@ function Card(props: PointCardProps) {
 /** The card for the store's point while its Windgram is closed. */
 export function PointCard({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
+  const pack = point.saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
   return (
     <Card
       open={point.open && !point.expanded}
@@ -328,6 +341,8 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       reference={intent.reference}
       theme={intent.theme}
       actionsOff={forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null}
+      pack={pack}
+      onRetryPack={commands.retryPacks}
       onClose={commands.closePoint}
       onToggleSaved={commands.toggleSaved}
       onRename={commands.renameSaved}

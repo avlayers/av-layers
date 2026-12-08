@@ -2,6 +2,7 @@ import { signal, type ReadonlySignal } from '@preact/signals';
 import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import { estimateAssetBytes } from './pack-assets';
 import { flagPacks } from './pack-flag';
+import { launchPack, ROUTE_PACK, routePackBounds } from './pack-ids';
 import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { clearPackStore, openPackStore, PACK_CHANNEL, PackQuotaError, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
 import { lonNear } from '../map/mercator';
@@ -31,7 +32,7 @@ export interface SavedPlaces {
   readonly launches: ReadonlyArray<PackPoint & { readonly name: string }>;
   /** Launches opened lately: their forecasts join the packs they lie in. */
   readonly recent: readonly PackPoint[];
-  /** The route the planner last held. It is packed on a device that holds another pack: opening the planner alone downloads nothing. */
+  /** The route the planner holds, when the pilot switched Offline on for it. */
   readonly route: readonly PackPoint[] | null;
 }
 
@@ -39,9 +40,6 @@ export interface SavedPlaces {
 const LAUNCH_HALF = 0.25, DETAIL_HALF = 0.06;
 /** Saved launches that get a pack, the last saved first: eight launch packs stay near the basemap host's limit for one download (pack-assets.ts). */
 const MAX_LAUNCH_PACKS = 8;
-/** Margin around a route, and the longest side a route pack may have (250 km, the panel's limit), in degrees of latitude. */
-const ROUTE_MARGIN = 0.1, ROUTE_MAX = 2.25;
-const ROUTE_PACK = 'route', launchPack = (point: PackPoint): string => `site:${point.lat},${point.lon}`;
 /** Whether the pack follows something saved, so it is not the pilot's to delete here. */
 export const followsSaved = (pack: Pick<Pack, 'id'>): boolean => pack.id === ROUTE_PACK || pack.id.startsWith('site:');
 
@@ -53,20 +51,16 @@ const around = (lat: number, lon: number, half: number): GeographicBounds => {
 type SavedPack = Pick<Pack, 'id' | 'name' | 'bounds' | 'detail' | 'line'>;
 
 /**
- * The packs `saved` asks for. The route gets one when `withRoute`, with full wind detail at its turnpoints;
- * a route across the antimeridian, or longer than `ROUTE_MAX`, gets none.
+ * The packs `saved` asks for. When `saved.route` is set, the route gets a pack with full wind detail at
+ * its turnpoints; a route across the antimeridian, or longer than `ROUTE_MAX`, gets none.
  */
-function savedPacks(saved: SavedPlaces, withRoute: boolean): SavedPack[] {
+function savedPacks(saved: SavedPlaces): SavedPack[] {
   const packs: SavedPack[] = saved.launches.filter(({ lat }) => Math.abs(lat) < 84).slice(0, MAX_LAUNCH_PACKS).map(launch =>
     ({ id: launchPack(launch), name: launch.name, bounds: around(launch.lat, launch.lon, LAUNCH_HALF), detail: [around(launch.lat, launch.lon, DETAIL_HALF)] }));
-  if (withRoute && saved.route?.length) {
-    const lats = saved.route.map(point => point.lat), lons = saved.route.map(point => point.lon);
-    const south = Math.min(...lats) - ROUTE_MARGIN, north = Math.max(...lats) + ROUTE_MARGIN, wide = ROUTE_MARGIN / Math.max(0.2, Math.cos((south + north) / 2 * Math.PI / 180));
-    const west = Math.min(...lons) - wide, east = Math.max(...lons) + wide;
-    if (south > -85 && north < 85 && west > -180 && east < 180 && north - south <= ROUTE_MAX && (east - west) * Math.cos((south + north) / 2 * Math.PI / 180) <= ROUTE_MAX) {
-      const line = saved.route.map(({ lat, lon }) => ({ lat, lon }));
-      packs.push({ id: ROUTE_PACK, name: 'Route', bounds: [west, south, east, north], detail: line.map(point => around(point.lat, point.lon, DETAIL_HALF)), line });
-    }
+  const bounds = saved.route ? routePackBounds(saved.route) : null;
+  if (bounds && saved.route) {
+    const line = saved.route.map(({ lat, lon }) => ({ lat, lon }));
+    packs.push({ id: ROUTE_PACK, name: 'Route', bounds, detail: line.map(point => around(point.lat, point.lon, DETAIL_HALF)), line });
   }
   return packs;
 }
@@ -175,11 +169,11 @@ export function createPacks(env: Environment): Packs {
   /** Makes the stored packs follow `saved`, in one transaction: adds and moves the packs of saved launches and the route, drops those no longer saved, and lists each pack's launches. */
   async function follow(db: PackStore, saved: SavedPlaces): Promise<void> {
     const launches = [...saved.launches, ...saved.recent], tx = db.transaction('packs', 'readwrite'), stored = await tx.store.getAll();
-    const wanted = new Map(savedPacks(saved, stored.some(pack => pack.id !== ROUTE_PACK) || saved.launches.length > 0).map(pack => [pack.id, pack]));
+    const wanted = new Map(savedPacks(saved).map(pack => [pack.id, pack]));
     const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id)).map(pack => {
       const area = wanted.get(pack.id);
-      // A pack that moved keeps serving what it holds; the next sync fills the new area.
-      return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true, whole: false, map: false } : area ? { ...pack, name: area.name } : pack;
+      // A pack that moved keeps serving what it holds (`covered`); the next sync fills the new area and drops that box.
+      return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true, whole: false, map: false, covered: pack.covered ?? pack.bounds } : area ? { ...pack, name: area.name } : pack;
     });
     for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: (env.now ?? Date.now)(), builds: [], whole: false, map: false });
     for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) await tx.store.delete(pack.id);

@@ -91,9 +91,15 @@
     position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px;
     border: 0; border-radius: 50%; background: var(--av-surface-hover); color: var(--av-text); cursor: pointer;
   }
+  .point-star { display: inline-flex; align-items: center; justify-content: center; gap: 2px; padding: 0; }
+  .point-star[data-status] { width: auto; min-width: 30px; padding: 0 7px; border-radius: var(--av-radius-pill); font-size: 11px; font-weight: 750; }
+  .point-star[data-status="waiting"] .point-star-mark { color: var(--av-text-muted); }
+  .point-star[data-status="whole"] .point-star-mark { color: var(--av-accent); }
+  .point-star[data-status="stopped"] { color: var(--av-text-warn); }
+  .point-star-pct { font-variant-numeric: tabular-nums; }
   /* Neighbours 4 px apart split the gap; the row's ends pad outward. */
   .point-head-tools .point-close::before { left: -2px; right: -2px; }
-  .point-head-tools > :first-child::before { left: -7px; }
+  .point-head-tools > :first-child::before, .point-head-tools > :first-child > .point-close::before { left: -7px; }
   .point-head-tools > :last-child::before { right: -7px; }
   .point-card-close, .point-card-full, .point-card-save { position: absolute; z-index: 5; top: -10px; right: -10px; box-shadow: var(--av-shadow-raised); }
   /* A short landscape phone has no height to grow the Windgram into at its own shape. */
