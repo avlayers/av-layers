@@ -13,7 +13,7 @@ import { createUrlWiring } from './url-wiring';
 const site = { lat: 46, lon: 7 };
 const deferred = () => { let resolve!: () => void; return { promise: new Promise<void>(done => { resolve = done; }), resolve: () => resolve() }; };
 
-function setup(shown: GeoPoint | null = null) {
+function setup(shown: GeoPoint | null = null, center = site) {
   const build = fixtureBuild(), zone = deferred(), forecast = deferred();
   const location = { search: `?model=gfs&t=${build.manifest.frames[0]!.validTime}&site=46,7&run=new-run` };
   vi.stubGlobal('window', { location });
@@ -43,7 +43,7 @@ function setup(shown: GeoPoint | null = null) {
   });
   const ctx = {
     store, startup, history,
-    live: { point, map: { getCenter: () => ({ lat: 46, lng: 7 }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: zone.promise } },
+    live: { point, map: { getCenter: () => ({ lat: center.lat, lng: center.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: zone.promise } },
     state: { pendingSite: null, arriving: false, hourSet: false, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
@@ -96,4 +96,33 @@ it('reopens the same launch when history selects another immutable run', async (
   expect(test.store.view.intent.value.requestedRun).toBe('new-run');
   expect(new URLSearchParams(test.location.search).get('site')).toBe('46.00000,7.00000');
   test.forecast.resolve();
+});
+
+it('keeps the keyboard point when the restored launch finishes waiting for its timezone', async () => {
+  const center = { lat: 45, lon: 8 }, test = setup(null, center), restoring = test.ops.applyHistory();
+  await vi.waitFor(() => expect(test.load).toHaveBeenCalledOnce());
+  test.commands.forecastAtCenter();
+  expect(test.history.restoring()).toBe(false);
+  expect(test.point.open).toHaveBeenCalledWith(center, 'windgram');
+  expect(test.writes.at(-1)?.mode).toBe('push');
+  test.zone.resolve();
+  await restoring;
+  expect(test.point.open).toHaveBeenCalledOnce();
+  expect(test.point.site()).toEqual(center);
+  expect(test.writes).toHaveLength(1);
+  test.forecast.resolve();
+});
+
+it('drops a restored launch when a model choice moves to another region', async () => {
+  const test = setup(), restoring = test.ops.applyHistory();
+  await vi.waitFor(() => expect(test.load).toHaveBeenCalledOnce());
+  test.ops.inView = () => false;
+  test.ops.focusRegion = vi.fn();
+  test.commands.selectModel('icon');
+  expect(test.ops.focusRegion).toHaveBeenCalledWith('icon');
+  test.zone.resolve();
+  await restoring;
+  expect(test.point.open).not.toHaveBeenCalled();
+  expect(test.point.site()).toBeNull();
+  expect(new URLSearchParams(test.location.search).has('site')).toBe(false);
 });

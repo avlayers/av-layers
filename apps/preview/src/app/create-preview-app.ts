@@ -406,7 +406,11 @@ export function createPreviewApp(options: {
     if (options.routePlanner) {
       const route = live.route = createRouteWiring(ctx, ops, {
         root, hint: commands.hint, snap, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null, load: options.routePlanner,
-        selectFrame: selectFrameById, openPoint: at => { point.open(at).catch(() => undefined); },
+        selectFrame: selectFrameById, openPoint: at => {
+          ctx.history.cancelRestore();
+          state.pendingSite = null; state.arriving = false;
+          point.open(at).catch(() => undefined);
+        },
         closePoint: () => { if (store.view.point.value.open) point.close(); },
         routeOffline: awake => live.packs?.route(awake),
         retryPacks: () => live.packs?.retry()

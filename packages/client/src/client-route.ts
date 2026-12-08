@@ -120,6 +120,7 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
   if (!read || read.neighbours.some(n => !packs.has(n.pack))) return null;
   const layers: Record<string, FrameSampleLayer> = {};
   for (const layer of ROUTE_LAYERS) {
+    let neighbours = read.neighbours;
     const categorical = (STAR_RATING_LAYER_IDS as readonly string[]).includes(layer), fine = routePackSurface(build.manifest.surfaces)?.kind === 'fine';
     if (categorical && fine && read.neighbours.some(n => packs.get(n.pack)?.version === 2)) {
       for (const neighbour of read.neighbours) {
@@ -127,13 +128,18 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
         const l = native?.layers.indexOf(layer) ?? -1;
         if (!native || cell < 0 || l < 0 || pack.frames[read.frame] !== read.frameId) continue;
         const i = (l * pack.frames.length + read.frame) * native.cells.length + cell, raw = native.values[i]!;
-        const sample = sampleCells({ contributors: [{ index: cell, row: 0, column: 0, weight: 1 }] }, [{ value: raw === ROUTE_PACK_NULL ? NaN : raw / native.scales[l]!, flags: native.flags[i]! }], publishedReduction(layer, build.manifest.descriptors.layers[layer]));
+        let sample;
+        try { sample = sampleCells({ contributors: [{ index: cell, row: 0, column: 0, weight: 1 }] }, [{ value: raw === ROUTE_PACK_NULL ? NaN : raw / native.scales[l]!, flags: native.flags[i]! }], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
+        catch { continue; }
         layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
         break;
       }
-      continue;
+      if (layers[layer]) continue;
+      const nearest = neighbours.reduce((best, cell) => nearerContributor(cell.weight, cell.row, cell.column, best.weight, best.row, best.column) ? cell : best);
+      if (packs.get(nearest.pack)!.version !== 1) continue;
+      neighbours = [{ ...nearest, weight: 1 }];
     }
-    const cells = read.neighbours.map(n => {
+    const cells = neighbours.map(n => {
       const pack = packs.get(n.pack)!, l = pack.layers.indexOf(layer);
       if (l < 0 || pack.frames[read.frame] !== read.frameId) return null;
       const i = (l * pack.frames.length + read.frame) * pack.columns * pack.rows + n.index, raw = pack.values[i]!;
@@ -141,7 +147,7 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
     });
     if (cells.some(cell => !cell)) continue;
     let sample;
-    try { sample = sampleCells({ contributors: read.neighbours }, cells as Cell[], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
+    try { sample = sampleCells({ contributors: neighbours }, cells as Cell[], publishedReduction(layer, build.manifest.descriptors.layers[layer])); }
     catch { continue; }
     layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
   }

@@ -99,6 +99,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       history.cancelRestore();
       // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region.
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
+      if (away) { state.pendingSite = null; state.arriving = false; }
       // Auto's hold lasts until a build ends it, since a map move restarts its resolve.
       void ctx.forecastSession.load(model, undefined, true).finally(model === AUTO_MODEL_ID ? undefined : release);
       if (away) ops.focusRegion(model);
@@ -240,6 +241,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     forecastAtCenter() {
       const map = live.map;
       if (!map || ctx.mapFailed() || !live.point) return;
+      history.cancelRestore();
+      state.pendingSite = null; state.arriving = false;
       const center = map.getCenter(), feature = live.point.feature;
       void live.point.open(normalizePoint(center.lat, center.lng), 'windgram').then(() => { if (feature.current) focusPointOr(); }).catch(() => {});
     },

@@ -8,7 +8,7 @@ import type { OverlayState, RasterOverlayOptions } from '../features/raster/rast
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, worldLoads: 0, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, worldLoads: 0, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -33,7 +33,7 @@ vi.mock('../features/lazy', () => ({
     mocks.pointOptions = options;
     const session = {
       frameId: options.getSelectedFrame(), current: null as unknown, pending: false,
-      async open(point: unknown) { session.current = { build: options.getBuild(), point }; },
+      async open(point: Parameters<PointSessionOptions['publish']['open']>[0]) { session.current = { build: options.getBuild(), point }; if (mocks.publishPointOpen) options.publish.open(point); },
       close() { session.current = null; },
       updateSelection() {}, followMapFrame(frame: string | null) { session.frameId = frame; },
       formatWindTime(validMs: number) { return new Date(validMs).toISOString(); },
@@ -42,6 +42,7 @@ vi.mock('../features/lazy', () => ({
       syncViewMode() { mocks.windgramRedraws++; }
     };
     mocks.point = session;
+    mocks.beforePointSession?.();
     return session;
   },
   createWindControls: (_host: unknown, options: WindControlsOptions) => { mocks.windControls = options; return { state: { visible: false }, setUnits() {}, setStatus() {}, setQuality() {}, setState() {}, destroy() {} }; }
@@ -115,7 +116,7 @@ let map: {
   center: { lat: number; lng: number };
 };
 
-async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-100&z=6', settle = true) {
+async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-100&z=6', settle = true, options?: Parameters<typeof createPreviewApp>[0]) {
   const handlers = new Map<string, ((...args: never[]) => void)[]>();
   const listen = (type: string, handler: (...args: never[]) => void) => { handlers.set(type, [...handlers.get(type) ?? [], handler]); };
   map = {
@@ -140,7 +141,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   vi.stubGlobal('window', win);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('navigator', {});
-  const root = { dataset: {}, querySelector: (selector: string) => hosts.get(selector) ?? null, querySelectorAll: () => [] } as unknown as HTMLElement;
+  const root = { dataset: {}, querySelector: (selector: string) => hosts.get(selector) ?? null, querySelectorAll: () => [], toggleAttribute() {} } as unknown as HTMLElement;
   const build = liveBuild(legacyRainTileDescriptors());
   if (wind) build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const frames = build.manifest.frames;
@@ -152,8 +153,8 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
   mocks.estimateFacing = () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10);
   mocks.launchHidden = false;
-  mocks.unnamedLaunch = false;
-  const app = createPreviewApp();
+  mocks.unnamedLaunch = false; mocks.beforePointSession = null; mocks.publishPointOpen = false;
+  const app = createPreviewApp(options);
   started = app;
   app.start(root);
   map.fire('style.load');
@@ -781,4 +782,31 @@ it.each(['linked hour', 'day selection', 'selected-hour badge'])('keeps a %s whe
   await until(() => expect(mocks.point?.current).toBeTruthy());
   expect(test.app.store.view.forecast.value.selectedFrame).toBe(frames[2]!.id);
   expect(test.app.store.view.intent.value.requestedTime).toBe(requested);
+});
+
+it.each(['map', 'route'])('records the launch picked from the %s while a restored point loads its lazy session', async source => {
+  let openRoutePoint: ((at: { lat: number; lon: number }) => void) | null = null;
+  const options: Parameters<typeof createPreviewApp>[0] = source === 'route' ? { routePlanner: async () => ({
+    createRouteSession(_ctx, _ops, deps) {
+      openRoutePoint = deps.openPoint;
+      return { toggle: () => deps.opened(true), fromPoint() {}, escape: () => false, key: () => false, encoded: () => '????', briefing: () => ({}), restore: encoded => deps.opened(encoded !== null) };
+    }
+  }) } : undefined;
+  const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false, options);
+  test.requests[0]!.resolve({ build: test.build, frame: test.frames[0] });
+  await until(() => expect(test.app.store.view.forecast.value.build).toBe(test.build));
+  if (source === 'route') {
+    test.app.commands.toggleRoute();
+    await until(() => expect(openRoutePoint).not.toBeNull());
+  }
+  map.zoom = 10;
+  test.writes.length = 0;
+  test.location.search = `?model=auto&t=${test.frames[0]!.validTime}&site=40,-100${source === 'route' ? '&route=????' : ''}`;
+  mocks.publishPointOpen = true;
+  mocks.beforePointSession = () => source === 'route' ? openRoutePoint!({ lat: 42.5001, lon: -98.2502 }) : map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
+  window.dispatchEvent(new Event('popstate'));
+  test.requests.at(-1)!.resolve({ build: test.build, frame: test.frames[0] });
+  await until(() => expect(mocks.point?.current).toMatchObject({ point: { lat: 42.5001, lon: -98.2502 } }));
+  await until(() => expect(test.location.search).toContain('site=42.50010,-98.25020'));
+  expect(test.writes.at(-1)?.mode).toBe('push');
 });

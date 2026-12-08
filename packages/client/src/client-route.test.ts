@@ -3,8 +3,9 @@ import { SUPPORT_CUMULUS } from '@av/contracts';
 import { LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring';
 import { fixtureBuild } from '../../../tests/forecast-fixture';
 import { ApiClient } from './client-api';
-import { encodeRoutePack } from '@av/contracts/route-pack';
-import { routeSampleValues } from './client-route';
+import { prepareGridGeometry } from '@av/contracts/geometry';
+import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackNativeCells, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
+import { routePackReads, routePackValues, routeSampleValues } from './client-route';
 
 it('reads a route sample: lift, net climb, cloud base only under cumulus, BL wind and the hazard', () => {
   const build = fixtureBuild(), cell = (value: number | null, support = 0, status: 'valid' | 'no-usable-lift' | 'hazard' = 'valid') => ({ value, status, support, interpolated: false, surfaceId: 'gfs-native' });
@@ -38,4 +39,44 @@ it('negotiates native categories and only falls back for an unsupported version 
   fetchImpl.mockImplementation(async () => Response.json({ title: 'invalid-parameter', detail: 'Invalid route pack' }, { status: 400 }));
   await expect(api.routePack(build, [0, 0], 0)).rejects.toThrow('Invalid route pack');
   expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
+
+it('leaves malformed native categories unknown without rejecting the route', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason'] });
+  const point = prepareGridGeometry(routePackSurface(build.manifest.surfaces)!.grid).gridToGeographic(0, 0)!, frame = build.manifest.frames[0]!.id;
+  const { reads, packs } = routePackReads(build, [{ ...point, frame }]);
+  const pack = decodeRoutePack(encodeRoutePack({
+    version: 2, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: [frame],
+    layers: ['usable-lift-msl'], scales: [1], values: new Int16Array([2000]), flags: new Uint8Array(1),
+    native: { cells: [0], layers: ['star-rating', 'star-rating-reason'], scales: [100, 100], values: new Int16Array([ROUTE_PACK_NULL, 0]), flags: new Uint8Array(2) }
+  }));
+  expect(routePackValues(build, reads[0]!, new Map([[packs[0]!.key, pack]])))
+    .toMatchObject({ covered: true, liftMslM: 2000, hazard: 'hazard-data-missing' });
+});
+
+it('keeps a legacy hazard across a mixed-version block seam on a factor-one grid', () => {
+  const build = fixtureBuild({ model: 'av-wrf', layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason'] });
+  const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid;
+  build.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid = grid;
+  const point = prepareGridGeometry(grid).gridToGeographic(15.25, 8)!, frame = build.manifest.frames[0]!.id;
+  const { reads, packs } = routePackReads(build, [{ ...point, frame }]);
+  const legacy: RoutePack = {
+    version: 1, buildId: build.manifest.buildId, block: [0, 0], columns: 16, rows: 16, frames: [frame],
+    layers: ['star-rating', 'star-rating-reason'], scales: [100, 100],
+    values: new Int16Array(512).fill(1400, 256), flags: new Uint8Array(512).fill(1, 0, 256)
+  };
+  const cells = routePackNativeCells(grid, grid, [1, 0]);
+  const current: RoutePack = {
+    version: 2, buildId: build.manifest.buildId, block: [1, 0], columns: 16, rows: 16, frames: [frame],
+    layers: [], scales: [], values: new Int16Array(), flags: new Uint8Array(),
+    native: { cells, layers: ['star-rating', 'star-rating-reason'], scales: [100, 100], values: new Int16Array(cells.length * 2).fill(100), flags: new Uint8Array(cells.length * 2) }
+  };
+  const read = () => routePackValues(build, reads[0]!, new Map([
+    [packs[0]!.key, decodeRoutePack(encodeRoutePack(legacy))], [packs[1]!.key, decodeRoutePack(encodeRoutePack(current))]
+  ]));
+  expect(read()?.hazard).toBe('unknown');
+  legacy.flags.fill(0);
+  expect(read()?.hazard).toBe('hazard-data-missing');
+  legacy.flags.fill(1, 0, 256); legacy.values.fill(1200, 256);
+  expect(read()?.hazard).toBe('hazard-data-missing');
 });

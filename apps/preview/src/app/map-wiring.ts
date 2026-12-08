@@ -45,6 +45,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     // A tap that stopped a moving map (a pan, a fling or the card's own ease) does nothing else; the popover stack swallows one that closed a popover.
     // While planning or downloading, map clicks belong to that view: one opens no forecast over it.
     if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS || routeOpen.peek() || packsOpen.peek()) return;
+    history.cancelRestore();
     state.pendingSite = null; state.arriving = false;
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
     // A tap on the touch reticle's chip opens the point the chip reads, not the spot under the finger.
