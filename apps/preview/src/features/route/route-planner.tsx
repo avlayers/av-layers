@@ -451,7 +451,8 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     syncQueued = true;
     queueMicrotask(() => {
       syncQueued = false;
-      if (!ctx.aborted() && routeOfflineEnabled()) deps.routeOffline?.(false);
+      // The argument is the screen lock. An edit continues the download the switch started, and keeps the screen on for it.
+      if (!ctx.aborted() && routeOfflineEnabled()) deps.routeOffline?.(true);
     });
   };
 
@@ -476,7 +477,10 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
         const savedMs = Number(ms);
         return [{ points: route, name: deps.launch(route[0]!, RECENT_NAME_M)?.name ?? null, savedMs: Number.isFinite(savedMs) && ms ? savedMs : null }];
       }),
-      setOffline: on => { setRouteOffline(on); deps.routeOffline?.(on); },
+      setOffline: on => {
+        if (on && !routePackBounds(planner?.points() ?? points)) return;
+        setRouteOffline(on); deps.routeOffline?.(on);
+      },
       retryOffline: () => deps.retryPacks?.(),
       closed: () => { close(); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); }
     }, points, !given);
@@ -504,7 +508,10 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     const prev = readStored(SAVED_KEY);
     encodedNow = encodeRoute(points);
     writeStored(SAVED_KEY, encodedNow);
-    if (encodedNow !== prev && routeOfflineEnabled()) scheduleRouteSync();
+    if (!routeOfflineEnabled()) return;
+    // Past one pack the route is not kept: the switch goes off and the pack goes with it.
+    if (!routePackBounds(points)) { setRouteOffline(false); deps.routeOffline?.(false); return; }
+    if (encodedNow !== prev) scheduleRouteSync();
   }
 
   function close(): void {

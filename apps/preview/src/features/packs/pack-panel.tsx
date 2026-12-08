@@ -7,7 +7,7 @@ import { apiBaseUrl } from '../../app/services';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import { homeScreenBrowser } from '../install/install-offer';
-import { packAge, packMap, packWhole, servedBuilds, type Pack } from './pack-store';
+import { packAge, packCoverage, packMap, packWhole, servedBuilds, type Pack } from './pack-store';
 import { coverage, covers, uncovered } from './pack-cover';
 import { hasPacks } from './pack-flag';
 import { ensureWorker, removeWorker, switchedOff } from './worker-control';
@@ -54,8 +54,13 @@ const boxes = (rects: readonly (readonly [number, number, number, number])[]): G
 
 /** What the whole packs cover, as boxes that do not overlap: areas downloaded over each other shade once. A refresh leaves the shade: it holds a stored run throughout. */
 const shade = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection => boxes(coverage(packs.filter(pack => packWhole(pack, now)).map(pack => pack.bounds)));
+/** Boxes whose stored run the device draws: the served run, and a moved pack's previous box until the new area is filled. */
+const heldBoxes = (packs: readonly Pack[], now: number): readonly (readonly [number, number, number, number])[] => {
+  const served = servedBuilds(packs, now);
+  return packs.flatMap(pack => { const box = packCoverage(pack, served, now); return box ? [box] : []; });
+};
 /** The map outside held coverage: dimmed offline so the pilot sees where stored forecasts end. */
-const scrim = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection => boxes(uncovered(packs.filter(pack => packWhole(pack, now)).map(pack => pack.bounds)));
+const scrim = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection => boxes(uncovered(heldBoxes(packs, now)));
 
 const placeName = (bounds: GeographicBounds, launch: PackSessionDeps['launch']): string => {
   const [west, south, east, north] = bounds, lat = (south + north) / 2, lon = lonNear(west + ((east < west ? east + 360 : east) - west) / 2, 0);
@@ -308,7 +313,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
       map.setPaintProperty(LAYER, 'line-width', ['case', mine, 4, open ? 2 : 1]);
       map.setPaintProperty(LAYER, 'line-opacity', ['case', mine, 1, open ? 1 : 0.55]);
       map.setPaintProperty(HELD, 'fill-opacity', open ? 0.22 : 0);
-      map.setPaintProperty(SCRIM, 'fill-opacity', !online.value && !open && shell.value && list.some(pack => packWhole(pack, now)) ? 0.42 : 0);
+      map.setPaintProperty(SCRIM, 'fill-opacity', !online.value && !open && shell.value && heldBoxes(list, now).length > 0 ? 0.42 : 0);
       // Later overlays join above these: the dim stays over the map, and the outlines stay over the dim.
       map.moveLayer(SCRIM); map.moveLayer(HELD); map.moveLayer(LAYER);
       drawn = list;

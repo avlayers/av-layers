@@ -170,8 +170,8 @@ export function createPacks(env: Environment): Packs {
     const wanted = new Map(savedPacks(saved).map(pack => [pack.id, pack]));
     const next = stored.filter(pack => !followsSaved(pack) || wanted.has(pack.id)).map(pack => {
       const area = wanted.get(pack.id);
-      // A pack that moved keeps serving what it holds; the next sync fills the new area.
-      return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true, whole: false, map: false } : area ? { ...pack, name: area.name } : pack;
+      // A pack that moved keeps serving what it holds (`covered`); the next sync fills the new area and drops that box.
+      return area && JSON.stringify([pack.bounds, pack.detail, pack.line]) !== JSON.stringify([area.bounds, area.detail, area.line]) ? { ...pack, ...area, moved: true, whole: false, map: false, covered: pack.covered ?? pack.bounds } : area ? { ...pack, name: area.name } : pack;
     });
     for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: (env.now ?? Date.now)(), builds: [], whole: false, map: false });
     for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) await tx.store.delete(pack.id);

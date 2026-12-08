@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '@av/client/api';
 import { fixturePointSample } from '../../../../tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '../../../../tests/forecast-fixture';
-import { buildCache, heldBuilds, openPackStore, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
+import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
 import { createHeldResponder } from './held';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
@@ -121,7 +121,12 @@ it('checks an area only once it holds the run the device serves, and shades it t
   const served = servedBuilds([...older, framed], now);
   expect(served.get('gfs')).toBe('build-a');
   expect([packWhole(framed, now), packWhole(framed, now, served)]).toEqual([true, false]);
+  expect(packCoverage(framed, served, now)).toBeNull();
   expect(older.map(item => packWhole(item, now, served))).toEqual([true, true]);
+  expect(packCoverage(older[0]!, served, now)).toEqual(older[0]!.bounds);
+  // A move keeps the box the stored run fills, until the new area holds the served run.
+  const moved = { ...pack([build()], 'route'), bounds: [2, 2, 3, 3] as Pack['bounds'], moved: true, whole: false, covered: [0, 0, 1, 1] as Pack['bounds'] };
+  expect(packCoverage(moved, servedBuilds([moved], now), now)).toEqual([0, 0, 1, 1]);
   // A refresh that reached one area first leaves it checked: it keeps the served run beside the new one.
   const refreshed = pack([build(), newer], 'one');
   expect(packWhole(refreshed, now, servedBuilds([refreshed, older[1]!, framed], now))).toBe(true);

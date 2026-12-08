@@ -34,6 +34,8 @@ export interface Pack {
   readonly line?: readonly PackPoint[];
   /** Set when the area changed since its runs were stored: they serve what they hold until the next sync fills the new area. */
   readonly moved?: boolean;
+  /** The box those stored runs fill, kept while `moved` is set. The next finished sync drops it. */
+  readonly covered?: GeographicBounds;
   /** Set once a sync stored everything the area needs, basemap included; cleared when the area changes. A refresh of a whole pack leaves it whole. */
   readonly whole?: boolean;
   /** Set once the area's basemap and terrain are stored; cleared when the area changes. Unlike the runs, they do not expire. */
@@ -104,6 +106,17 @@ export function packAge(pack: Pick<Pack, 'syncedAt' | 'createdAt' | 'builds'>, n
 export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number, served?: ReadonlyMap<string, string>): boolean =>
   (pack.whole ?? !pack.moved) && pack.builds.some(build => live(build, now))
   && (!served || pack.builds.every(build => !live(build, now) || pack.builds.some(other => other.buildId === served.get(build.model) && live(other, now))));
+
+/**
+ * The box whose stored run the device draws. A pack that moved still covers `covered` until the new area is filled.
+ * An area that holds a newer run than the one served covers nothing: the map asks for the served run.
+ */
+export function packCoverage(pack: Pick<Pack, 'covered' | 'bounds' | 'whole' | 'moved' | 'builds'>, served: ReadonlyMap<string, string>, now: number): GeographicBounds | null {
+  const holds = pack.builds.some(build => live(build, now) && served.get(build.model) === build.buildId);
+  if (!holds) return null;
+  if (pack.covered && !packWhole(pack, now, served)) return pack.covered;
+  return packWhole(pack, now, served) ? pack.bounds : null;
+}
 /** Empties every store: what the kill switch does, in the app and in the worker. */
 export const clearPackStore = (db: PackStore): Promise<unknown> => Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);
 /** Whether the pack holds its map. A pack from before `map` was recorded holds it where it counts as whole. */

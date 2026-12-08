@@ -540,7 +540,9 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'syncedAt'> = {}) => {
     const tx = deps.store.transaction('packs', 'readwrite'), current = await tx.store.get(id);
     if (!current || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)) { tx.abort(); await tx.done.catch(() => {}); throw new PackChangedError(`Pack ${id} changed`); }
-    pack = { ...current, builds: builds(current.builds), ...patch };
+    const next = { ...current, builds: builds(current.builds), ...patch };
+    // The new area is filled: the box the move kept serving goes with `moved`.
+    if (patch.moved === false) { const { covered: _covered, ...kept } = next; pack = kept; } else pack = next;
     await Promise.all([tx.store.put(pack), tx.done]).catch(quota);
   };
   const { text, models } = await catalogOf(deps, signal);

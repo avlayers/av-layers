@@ -96,6 +96,20 @@ it('deletes a pack at once but sweeps only when no download holds the lock', asy
   packs.dispose();
 });
 
+it('keeps the box a moved route still serves when the new download stops', async () => {
+  const { packs } = device(), route = [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }];
+  await packs.sync({ launches: [], recent: [], route });
+  const db = await openPackStore(), stored = await db.get('packs', 'route');
+  const run: PackBuild = { model: 'gfs', buildId: 'build-a', cycle: '2026-12-06T06:00:00.000Z', throughMs: Date.now() + 3_600_000, held: true };
+  await db.put('packs', { ...stored!, builds: [run], whole: true, map: true });
+  db.close();
+  await packs.sync({ launches: [], recent: [], route: [{ lat: 46.3, lon: 7.2 }, { lat: 46.6, lon: 7.7 }] });
+  const pack = packs.state.value.packs.find(item => item.id === 'route');
+  expect(pack).toMatchObject({ moved: true, whole: false, covered: stored!.bounds });
+  expect(pack!.bounds).not.toEqual(stored!.bounds);
+  packs.dispose();
+});
+
 it('packs a route when it is asked for, and at most eight saved launches', async () => {
   const { packs, worker } = device(), route = [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }];
   await packs.sync({ launches: [], recent: [], route });

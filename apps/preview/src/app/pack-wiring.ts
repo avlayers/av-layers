@@ -108,6 +108,8 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     if (Date.now() - checked > REFRESH_MS) autoSync(); else session?.resume();
   };
   document.addEventListener('visibilitychange', resumed, { signal: deps.signal });
+  // A start while offline never armed the delayed check. The event itself is the signal: the `online` value may still be stale in this turn.
+  window.addEventListener('online', () => { if (follows()) runSync(); }, { signal: deps.signal });
   deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); }, { once: true });
   return {
     toggle: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },

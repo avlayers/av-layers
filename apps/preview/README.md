@@ -144,7 +144,7 @@ dashed cloud base, the leg wind along the course, and a bar marking hazards (red
 and no data (grey). Each sample is read at its arrival hour at ground speed
 (cruise speed plus the wind along the leg); past a leg with no progress, times
 and forecast stay unknown. The Download menu's Offline switch keeps the route on the
-device; XCTrack shows a QR to scan, the app link and a `.xctsk` file; ⋯ also downloads
+device. A route too wide for one pack leaves the switch off. XCTrack shows a QR to scan, the app link and a `.xctsk` file; ⋯ also downloads
 `.cup`, `.gpx` and `.kml` and copies a link that carries the route. A task (`.xctsk`,
 its QR, `.cup`) carries every turnpoint's ground height or stays off; GPX and KML leave
 an unknown height out. Without a network the model chip shows a no-signal mark and the

@@ -248,7 +248,8 @@ function Download({ actions, taskBlocked, offlineSupported, offline, packable, o
     const link = location.href;
     void import('./route-export').then(({ qrSvg }) => setQr(qrSvg(link) ?? ''));
   };
-  const status = offline && packable ? offlinePack?.status ?? null : null;
+  const kept = offline && packable;
+  const status = kept ? offlinePack?.status ?? null : null;
   const dot = offlineSupported && (status === 'whole' || status === 'stopped') ? status : null;
   return (
     <details class="pop route-menu" onToggle={opened}>
@@ -261,12 +262,12 @@ function Download({ actions, taskBlocked, offlineSupported, offline, packable, o
         {offlineSupported ? (
           <>
             <div class="route-offline" data-idle={packable ? undefined : ''}>
-              <button type="button" id="route-offline" class="route-offline-toggle" role="switch" aria-checked={offline}
-                title={packable ? undefined : 'Too wide for offline'}
-                onClick={() => actions.setOffline?.(!offline)}>
+              <button type="button" id="route-offline" class="route-offline-toggle" role="switch" aria-checked={kept}
+                onClick={() => { if (packable) actions.setOffline?.(!offline); }}>
                 <Glyph id="offline" width={16} height={16} />
                 <span class="route-offline-label">Offline</span>
-                {status === 'active' ? <span class="route-offline-state">{`${offlinePack!.percent ?? 0}%`}</span>
+                {!packable ? <span class="route-offline-state">Too wide</span>
+                  : status === 'active' ? <span class="route-offline-state">{`${offlinePack!.percent ?? 0}%`}</span>
                   : status === 'waiting' ? <span class="route-offline-state" role="img" aria-label="Waiting"><Glyph id="busy" width={14} height={14} /></span>
                   : status === 'whole' ? <span class="route-offline-state" data-status="whole" role="img" aria-label="Downloaded"><Glyph id="check" width={14} height={14} /></span>
                   : null}
