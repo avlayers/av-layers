@@ -168,24 +168,33 @@ no age-based expiry; later forecasts reuse them.
 
 ### Series copy
 
-After a build publishes, the `Series copy` job stores its map data again under
-`series/v1/{model}/{buildId}/`, laid out so that an offline download reads up
-to twelve forecast hours of a tile in one range
-(`packages/contracts/src/wind-series.ts`). It copies every kind but native wind,
-checks each published object against its digest first, and writes `index.json`
-last: a copy without its index is not served, and the next run proves what is
-there by hash and writes the rest. The job then removes the copies of every
-build but the latest and the retained one before it.
+When a [Forecast](../.github/workflows/forecast.yml) run commits a build, it
+uploads `forecast-published-{model}` with that build id. The
+[series workflow](../.github/workflows/forecast-series.yml) then stores the map
+data again under `series/v1/{model}/{buildId}/`, laid out so that an offline
+download reads up to twelve forecast hours of a tile in one range
+(`packages/contracts/src/wind-series.ts`). Stored chunks are frame-major.
+`GET …/series/pack?order=plane` returns each planar chunk with one plane across
+the window, which is what the map asks for while it warms later hours. It copies
+every kind but native wind, checks each published object against its digest
+first, and writes `index.json` last: a copy without its index is not served, and
+the next run proves what is there by hash and writes the rest. It then removes
+the copies of every build but the copied one and the greatest other retained id.
 
-The job changes nothing under `builds/`, the manifest or the pointer, and may
-fail without failing the build: downloads then read the published map data
-frame by frame, as they do for the minutes before a copy lands. Its step summary
-says what it wrote. It follows the pointer, so it also runs after a resumed
-publication. A rollback, or a run that finds no new cycle, writes no copy: the
-latest build's copy then appears with the next publication, or when the job of
-the last forecast run is rerun. `series/` is outside the
-`builds/` bucket lock and has no age-based expiry of its own, so the job is what
-removes old copies.
+The copy leaves `builds/`, the manifest and the pointer unchanged. A forecast
+that does not commit uploads no artifact, and this workflow writes nothing. A
+failed copy leaves the forecast run as it finished: downloads read the published
+map data frame by frame until a copy lands. The step summary says what it wrote.
+`series/` is outside the `builds/` bucket lock and has no age-based expiry, so
+this workflow is what removes old copies.
+
+To copy the pointer's latest build, or one retained build, dispatch it:
+
+```sh
+gh workflow run forecast-series.yml --ref main -f environment=production -f model=gfs
+gh workflow run forecast-series.yml --ref main -f environment=production -f model=gfs \
+  -f build-id=BUILD_ID
+```
 
 ### Coarse raster lift pyramid
 

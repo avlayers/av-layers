@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import * as z from 'zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
-import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
+import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
 import { assertForecastInputs, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
 import { createBuildStamp, type BuildOptions } from './build.js';
 import { loadCoverage } from './coverage.js';
@@ -28,8 +28,8 @@ import { writeServingGroups } from './serving-groups.js';
 import { uploadBounded, verifyObjectReceipts, writeImmutable, type ObjectReceipt } from './immutable-upload.js';
 import { runConcurrent } from './concurrent.js';
 import { hourSampleParts, verifyPublicationReceipts } from './build-receipts.js';
-import { createWindDataWriter, estimateWindData, localWindData, windFrameObjects } from './wind-data.js';
-import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT, windDataSchema } from '@av/contracts/wind-data';
+import { createWindDataWriter, estimateWindData, localWindData, sharedWindLayoutBytes, windFrameObjects } from './wind-data.js';
+import { WIND_FRAME_LIMIT, WIND_ROOT_LIMIT, parseWindFrame, windDataSchema } from '@av/contracts/wind-data';
 
 // Frame descriptors are small JSON reads; validateBuild owns the receipt HEADs.
 const WIND_DESCRIPTOR_READS = 8;
@@ -194,6 +194,17 @@ async function assertWholeDomainProvenance(root: string, plan: BuildPlan, shard:
 
 const terrainStaging = new Map<string, Promise<void>>();
 
+async function coverageDependencies(coverage: WholeDomainPrepared['native']): Promise<Array<Pick<ObjectReceipt, 'key' | 'bytes' | 'sha256'>>> {
+  const prefix = `coverage/${coverage.hash}`;
+  const paged = await encodePagedSparseCoverage(coverage.mask.coverage, coverage.mask.grid, coverage.hash, coverage.descriptor.files.sparse.sha256);
+  return [
+    { key: `${prefix}/manifest.json`, bytes: coverage.bytes.length, sha256: coverage.hash },
+    ...(['sparse', 'tiles'] as const).map(name => ({ key: `${prefix}/${name}.bin`, ...coverage.descriptor.files[name] })),
+    { key: `${prefix}/paged-v1/root.json`, bytes: paged.rootBytes.length, sha256: sha256(paged.rootBytes) },
+    ...paged.root.pages.map((page, index) => ({ key: `${prefix}/paged-v1/p${index}.bin`, bytes: page.bytes, sha256: page.sha256 }))
+  ];
+}
+
 async function stagePlanTerrain(root: string, plan: BuildPlan, whole: WholeDomainPrepared, store: ObjectStorage, signal?: AbortSignal): Promise<void> {
   const key = `${root}\0${plan.buildId}`;
   const current = terrainStaging.get(key);
@@ -212,8 +223,7 @@ async function stagePlanTerrainOnce(root: string, plan: BuildPlan, whole: WholeD
     coverage: whole.fine.mask.coverage, coverageDescriptor: whole.fine.bytes, signal });
   const expected = new Map<string, { bytes: number; sha256: string }>();
   for (const coverage of [whole.native, whole.fine]) {
-    expected.set(`coverage/${coverage.hash}/manifest.json`, { bytes: coverage.bytes.length, sha256: coverage.hash });
-    for (const name of ['sparse', 'tiles'] as const) expected.set(`coverage/${coverage.hash}/${name}.bin`, coverage.descriptor.files[name]);
+    for (const reference of await coverageDependencies(coverage)) expected.set(reference.key, reference);
   }
   await validateSparsePreparedTerrain(whole.terrain, async asset => {
     expected.set(asset.key, asset);
@@ -254,10 +264,10 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   const dependencies: ObjectReceipt[] = [];
   if (options.store) {
     for (const coverage of [prepared.native, prepared.fine]) {
-      for (const key of [`coverage/${coverage.hash}/manifest.json`, `coverage/${coverage.hash}/sparse.bin`, `coverage/${coverage.hash}/tiles.bin`]) {
+      for (const { key, bytes: size, sha256: expectedSha256 } of await coverageDependencies(coverage)) {
         if (dependencies.some(item => item.key === key)) continue;
-        const bytes = await readLocalFile(localPath(root, key), BUILD_BUDGETS.samplePackBytes);
-        dependencies.push(await writeImmutable(options.store, key, bytes, { contentType: key.endsWith('.json') ? 'application/json' : 'application/octet-stream', signal: options.signal, requireDigestMetadata: true }));
+        const bytes = await readLocalFile(localPath(root, key), size, size);
+        dependencies.push(await writeImmutable(options.store, key, bytes, { contentType: key.endsWith('.json') ? 'application/json' : 'application/octet-stream', signal: options.signal, expectedSha256, requireDigestMetadata: true }));
       }
     }
     await validateSparsePreparedTerrain(prepared.terrain, async asset => {
@@ -396,7 +406,6 @@ export async function buildShard(options: ForecastInputs & { plan: BuildPlan; sh
 async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomainPrepared, receipts: WholeDomainReceipt[], store?: ObjectStorage, signal?: AbortSignal, checkOnly = false) {
   if (!plan.numericWind) return;
   const prefix = `builds/${plan.model}/${plan.buildId}`, frames = receipts.flatMap(receipt => receipt.numeric?.frames ?? []);
-  const rootBytes = encodeBoundedJson(windDataSchema.parse({ version: 1, model: plan.model, buildId: plan.buildId, frames }), WIND_ROOT_LIMIT);
   const descriptors = new Map<string, Uint8Array>();
   const reads = receipts.flatMap(receipt => (receipt.numeric?.frames ?? []).map(frame => {
     const key = `${prefix}/map-data/${frame.id}.json`, recorded = receipt.numeric!.objects.find(object => object.key === key);
@@ -414,8 +423,13 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
     const expected = new Map(numeric.frames.flatMap(frame => windFrameObjects(prefix, frame, descriptors.get(`${prefix}/map-data/${frame.id}.json`)!, whole.plan)).map(object => [object.key, object]));
     if (objects.size !== expected.size || [...expected].some(([key, value]) => { const object = objects.get(key); return !object || object.bytes !== value.bytes || object.sha256 !== value.sha256 || (store && !object.etag); })) throw new Error('Numeric wind object receipt set mismatch');
   }
-  const key = `${prefix}/map-data.json`, reference = { bytes: rootBytes.length, sha256: sha256(rootBytes) };
-  let rootReceipt: ObjectReceipt | undefined;
+  const layoutBytes = sharedWindLayoutBytes(frames.map(frame => parseWindFrame(descriptors.get(`${prefix}/map-data/${frame.id}.json`)!)));
+  const layoutRef = layoutBytes ? { bytes: layoutBytes.length, sha256: sha256(layoutBytes) } : undefined;
+  const rootBytes = encodeBoundedJson(windDataSchema.parse({
+    version: 1, model: plan.model, buildId: plan.buildId, frames, layout: layoutRef ?? 'heterogeneous'
+  }), WIND_ROOT_LIMIT);
+  const key = `${prefix}/map-data.json`, layoutKey = `${prefix}/map-data/layout.json`, reference = { bytes: rootBytes.length, sha256: sha256(rootBytes) };
+  let rootReceipt: ObjectReceipt | undefined, layoutReceipt: ObjectReceipt | undefined;
   if (checkOnly) {
     const localBytes = await readLocalFile(localPath(root, key), WIND_ROOT_LIMIT, reference.bytes).catch((error: NodeJS.ErrnoException) => {
       if (error?.code === 'ENOENT' && store) return null;
@@ -423,22 +437,41 @@ async function assembleWindData(root: string, plan: BuildPlan, whole: WholeDomai
     });
     const bytes = localBytes ?? (await store!.get(key, undefined, reference.bytes, signal))?.bytes;
     if (!bytes || !Buffer.from(bytes).equals(rootBytes)) throw new Error('Numeric wind root differs from shard receipts');
+    if (layoutRef && layoutBytes) {
+      const localLayout = await readLocalFile(localPath(root, layoutKey), WIND_FRAME_LIMIT, layoutRef.bytes).catch((error: NodeJS.ErrnoException) => {
+        if (error?.code === 'ENOENT' && store) return null;
+        throw error;
+      });
+      const remoteLayout = localLayout ?? (await store!.get(layoutKey, undefined, layoutRef.bytes, signal))?.bytes;
+      if (!remoteLayout || !Buffer.from(remoteLayout).equals(layoutBytes)) throw new Error('Numeric wind layout differs from shard receipts');
+    }
     if (store) {
       const head = await store.head(key, signal);
       if (!head || head.size !== reference.bytes || !head.etag) throw new Error('Numeric wind root receipt missing in remote store');
       rootReceipt = { key, bytes: reference.bytes, sha256: reference.sha256, etag: head.etag };
+      if (layoutRef) {
+        const layoutHead = await store.head(layoutKey, signal);
+        if (!layoutHead || layoutHead.size !== layoutRef.bytes || !layoutHead.etag) throw new Error('Numeric wind layout receipt missing in remote store');
+        layoutReceipt = { key: layoutKey, bytes: layoutRef.bytes, sha256: layoutRef.sha256, etag: layoutHead.etag };
+      }
     }
   } else {
-    await mkdir(localPath(root, prefix), { recursive: true });
+    await mkdir(localPath(root, `${prefix}/map-data`), { recursive: true });
+    if (layoutBytes && layoutRef) await writeFile(localPath(root, layoutKey), layoutBytes);
     await writeFile(localPath(root, key), rootBytes);
-    if (store) rootReceipt = await writeImmutable(store, key, rootBytes, { contentType: 'application/json', signal, expectedSha256: reference.sha256, requireDigestMetadata: true });
+    if (store) {
+      if (layoutBytes && layoutRef) layoutReceipt = await writeImmutable(store, layoutKey, layoutBytes, { contentType: 'application/json', signal, expectedSha256: layoutRef.sha256, requireDigestMetadata: true });
+      rootReceipt = await writeImmutable(store, key, rootBytes, { contentType: 'application/json', signal, expectedSha256: reference.sha256, requireDigestMetadata: true });
+    }
   }
   if (!store) {
     const manifest = { model: plan.model, buildId: plan.buildId, frames: frames.map(frame => ({ id: frame.id })), mapFrameCount: frames.length,
       surfaces: [{ kind: 'native', grid: whole.plan.native }, { kind: 'fine', grid: whole.plan.fine }] } as ManifestV5;
     await localWindData(root, manifest, signal);
   }
-  const windReceipts: ObjectReceipt[] = store ? [...receipts.flatMap(receipt => (receipt.numeric?.objects ?? []).map(object => ({ ...object, etag: object.etag! }))), rootReceipt!] : [];
+  const windReceipts: ObjectReceipt[] = store
+    ? [...receipts.flatMap(receipt => (receipt.numeric?.objects ?? []).map(object => ({ ...object, etag: object.etag! }))), ...(layoutReceipt ? [layoutReceipt] : []), rootReceipt!]
+    : [];
   return { reference, objects: windReceipts };
 }
 
@@ -548,6 +581,10 @@ export async function verifyBuildReceipts(root: string, manifest: ManifestV5, st
       || manifest.createdAt !== plan.createdAt || !sameJsonValue(manifest.recipe, plan.recipe)) throw new Error('Manifest forecast plan identity mismatch');
   const whole = admitted.prepared;
   await stagePlanTerrain(root, plan, whole, store, signal);
+  for (const [hash, reference] of Object.entries(manifest.tool.pagedCoverage ?? {})) {
+    const dependency = plan.dependencies!.find(item => item.key === `coverage/${hash}/paged-v1/root.json`);
+    if (!dependency || dependency.bytes !== reference.bytes || dependency.sha256 !== reference.sha256) throw new Error('Manifest paged coverage identity mismatch');
+  }
   const receipts = await readShardReceipts(root, plan, admitted.product, whole, inputs.provider.maxLevels);
   if (receipts.some(receipt => !receipt.objects)) throw new Error('Forecast shard lacks remote object receipts');
   const assembledWind = await assembleWindData(root, plan, whole, receipts, store, signal, true);

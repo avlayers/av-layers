@@ -46,6 +46,8 @@ export interface RequestMetrics {
   coalesced: number;
   queueTimeouts?: number;
   admitMs?: number;
+  admitR2Reads?: number;
+  admitR2Bytes?: number;
   r2WaitMs?: number;
   responseCache?: 'hit' | 'miss' | 'bypass';
   route?: string;

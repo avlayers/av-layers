@@ -457,7 +457,7 @@ function coarseFixture() {
 describe('coarse raster fallback', () => {
   it('advertises that tiles follow artifact maxZoom on /healthz', async () => {
     const response = await createV5Fixture().request('/healthz');
-    expect(await response.json()).toMatchObject({ ok: true, capabilities: ['artifact-max-zoom', 'manifest-format-1'] });
+    expect(await response.json()).toMatchObject({ ok: true, capabilities: ['artifact-max-zoom', 'manifest-format-1', 'manifest-format-2'] });
   });
 
   it('advertises and serves fine raster tiles only to the published raster zoom', async () => {

@@ -30,6 +30,16 @@ export function workflowAuthority(env: NodeJS.ProcessEnv = process.env): Publica
   return { [issued]: true, model, environment, group: `forecast-${environment}-${model}`, runId: env.GITHUB_RUN_ID! };
 }
 
+/** Series copy admits the forecast-series workflow and returns no publication receipt. */
+export function seriesWorkflowAuthority(env: NodeJS.ProcessEnv = process.env): void {
+  const { repository } = workflowContext(env);
+  const series = env.GITHUB_WORKFLOW_REF === `${repository}/.github/workflows/forecast-series.yml@refs/heads/main`;
+  const target = environmentSchema.safeParse(env.TARGET_ENV);
+  if (!series || !/^\d+$/.test(env.GITHUB_RUN_ID ?? '') || !target.success || !env.MODEL || !getProduct(env.MODEL)) {
+    throw new Error('Series copy requires the serialized forecast-series workflow on main');
+  }
+}
+
 export function assertAuthority(authority: PublicationAuthority, model: ModelId): void {
   if (!authority || authority[issued] !== true || authority.model !== model || authority.group !== `forecast-${authority.environment}-${model}`) throw new Error('Missing matching serialized publication authority');
 }

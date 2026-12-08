@@ -93,10 +93,78 @@ it('serves authenticated bounded chunks and rejects absent references and bad di
 it('serves one checksum-free layout for a build whose frames share it', async () => {
   const store = bucket(), frames = local.manifest.frames.slice(0, local.manifest.mapFrameCount ?? local.manifest.frames.length);
   expect(frames.length).toBeGreaterThan(1);
-  const layout = frameLayoutSchema.parse(JSON.parse(new TextDecoder().decode(await frameLayout(store.bucket, local.manifest, entry(), ctx, signal))));
+  const layoutBytes = await frameLayout(store.bucket, local.manifest, entry(), ctx, signal);
+  const layoutReads = store.reads.slice();
+  const layout = frameLayoutSchema.parse(JSON.parse(new TextDecoder().decode(layoutBytes)));
   for (const frame of frames) expect(windFrameLayout((await windFrame(store.bucket, local.manifest, entry(), frame.id, ctx, signal)).descriptor)).toEqual(layout);
   expect(JSON.stringify(layout)).not.toMatch(/sha256|"frame"/);
+  expect(numeric.objects.some(object => object.key.endsWith('/map-data/layout.json'))).toBe(true);
+  // One root + one layout payload; no per-frame descriptor fan-out.
+  expect(layoutReads.filter(read => read.key.endsWith('/map-data.json'))).toHaveLength(1);
+  expect(layoutReads.filter(read => read.key.endsWith('/map-data/layout.json'))).toHaveLength(1);
+  expect(layoutReads.filter(read => /\/map-data\/[^/]+\.json$/.test(read.key) && !read.key.endsWith('/layout.json'))).toHaveLength(0);
   await expect(frameLayout(store.bucket, local.manifest, { ...entry(), mapData: undefined }, ctx, signal)).rejects.toMatchObject({ status: 409 });
+});
+
+it('returns 404 for heterogeneous layouts and falls back when layout is absent', async () => {
+  const store = bucket();
+  const rootKey = numeric.objects.find(object => object.key.endsWith('/map-data.json'))!.key;
+  const root = JSON.parse(new TextDecoder().decode(await readFile(join(local.root, rootKey)))) as { layout?: unknown; frames: unknown[] };
+  const objects = numeric.objects.filter(object => !object.key.endsWith('/map-data/layout.json') && !object.key.endsWith('/map-data.json'));
+  const encode = async (value: unknown) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    const { createHash } = await import('node:crypto');
+    return { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), body: bytes };
+  };
+  const heterogenous = await encode({ ...root, layout: 'heterogeneous' });
+  const legacy = await encode((({ layout: _omit, ...rest }) => rest)(root));
+  const withMapData = (payload: { bytes: number; sha256: string }) => ({
+    entry: { ...entry(), mapData: { bytes: payload.bytes, sha256: payload.sha256 } },
+    manifest: { ...local.manifest, mapData: { bytes: payload.bytes, sha256: payload.sha256 } }
+  });
+  const serve = (payload: { bytes: number; sha256: string; body: Uint8Array }, includeLayout = true) => {
+    const refs = [...objects, { key: rootKey, bytes: payload.bytes, sha256: payload.sha256 },
+      ...(includeLayout ? numeric.objects.filter(object => object.key.endsWith('/map-data/layout.json')) : [])];
+    const get = async (key: string, options?: { range?: { offset: number; length: number } }) => {
+      if (key === rootKey) return { size: payload.bytes, customMetadata: { sha256: payload.sha256 }, body: bodyOf(payload.body) };
+      const ref = refs.find(object => object.key === key);
+      if (!ref) return null;
+      const file = await readFile(join(local.root, key));
+      const range = options?.range, bytes = Uint8Array.from(range ? file.subarray(range.offset, range.offset + range.length) : file);
+      return { size: file.length, ...(range ? { range } : {}), customMetadata: { sha256: ref.sha256 }, body: bodyOf(bytes) };
+    };
+    return { get } as unknown as R2Bucket;
+  };
+  const hetero = withMapData(heterogenous);
+  await expect(frameLayout(serve(heterogenous), hetero.manifest, hetero.entry, ctx, signal))
+    .rejects.toMatchObject({ status: 404, code: 'unknown-resource' });
+  const legacyCase = withMapData(legacy);
+  const legacyLayout = frameLayoutSchema.parse(JSON.parse(new TextDecoder().decode(
+    await frameLayout(serve(legacy, false), legacyCase.manifest, legacyCase.entry, ctx, signal))));
+  expect(legacyLayout).toEqual(frameLayoutSchema.parse(JSON.parse(new TextDecoder().decode(
+    await frameLayout(store.bucket, local.manifest, entry(), ctx, signal)))));
+});
+
+it('binds shared layouts to the manifest and rechecks expiry after reading', async () => {
+  const store = bucket(), retained = entry();
+  const mismatched = { ...local.manifest, mapData: { ...numeric.reference, sha256: '0'.repeat(64) } };
+  await expect(frameLayout(store.bucket, mismatched, retained, ctx, signal)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
+  expect(store.reads).toHaveLength(0);
+  const now = Date.now(), clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  retained.expiresAt = new Date(now + 1000).toISOString();
+  const shared = through(store, (object, key) => {
+    if (key.endsWith('/layout.json')) clock.mockReturnValue(now + 1001);
+    return object;
+  });
+  try {
+    await expect(frameLayout(shared, local.manifest, retained, ctx, signal)).rejects.toMatchObject({ status: 404 });
+    clock.mockReturnValue(now);
+    await frameLayout(store.bucket, local.manifest, retained, ctx, signal);
+    const aborted = AbortSignal.abort();
+    await expect(frameLayout(store.bucket, local.manifest, retained, ctx, aborted)).rejects.toMatchObject({ name: 'AbortError' });
+    clock.mockReturnValue(now + 1001);
+    await expect(frameLayout(store.bucket, local.manifest, retained, ctx, signal)).rejects.toMatchObject({ status: 404 });
+  } finally { clock.mockRestore(); }
 });
 
 it('serves verified overview ranges and rejects unknown levels without reading payloads', async () => {

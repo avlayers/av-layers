@@ -1,0 +1,94 @@
+name: Forecast series
+run-name: Series ${{ github.event_name == 'workflow_dispatch' && format('{0} {1}', inputs.environment, inputs.model) || 'after forecast' }}
+on:
+  workflow_run:
+    workflows: [Forecast]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target Cloudflare environment
+        type: choice
+        options: [staging, production]
+        default: production
+        required: true
+      model:
+        description: Forecast model
+        type: string
+        required: true
+      build-id:
+        description: Retained build to copy; empty follows the pointer
+        type: string
+        default: ''
+permissions:
+  contents: read
+  actions: read
+jobs:
+  discover:
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      count: ${{ steps.matrix.outputs.count }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: List published builds
+        id: list
+        if: github.event_name == 'workflow_run'
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
+        run: node --import tsx scripts/series-dispatch.ts list
+      - name: Download published builds
+        if: ${{ github.event_name == 'workflow_run' && steps.list.outputs.found == 'true' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: forecast-published-*
+          path: published
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Select series copies
+        id: matrix
+        env:
+          SERIES_EVENT: ${{ github.event_name }}
+          TARGET_ENV: ${{ inputs.environment || '' }}
+          MODEL: ${{ inputs.model || '' }}
+          SERIES_BUILD_ID: ${{ inputs['build-id'] || '' }}
+          PUBLISHED_DIR: published
+        run: node --import tsx scripts/series-dispatch.ts
+  series:
+    name: Series copy ${{ matrix.model }}
+    needs: discover
+    if: ${{ needs.discover.result == 'success' && needs.discover.outputs.count != '0' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    concurrency:
+      group: forecast-series-${{ matrix.environment }}-${{ matrix.model }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    environment: ${{ matrix.environment }}
+    env:
+      TARGET_ENV: ${{ matrix.environment }}
+      MODEL: ${{ matrix.model }}
+      SERIES_BUILD_ID: ${{ matrix.buildId }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      RESUME_RUN_ID: ''
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Write series copy
+        run: pnpm operations forecast-series

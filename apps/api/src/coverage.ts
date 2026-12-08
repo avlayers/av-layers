@@ -1,6 +1,6 @@
-import { MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
-import { SAMPLE_SHARD_TARGET_BYTES, prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/forecast';
-import { countCacheHit, ByteCache, MaterializedReads, perBucket, readVerifiedObject, readBoundedStream, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
+import { CELL_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_PAGE_BLOCKS, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
+import { SAMPLE_SHARD_TARGET_BYTES, planSample, prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/forecast';
+import { countCacheHit, ByteCache, MaterializedReads, ObjectSizeError, ResourceLimitError, perBucket, readVerifiedObject, readBoundedStream, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
 
 export class CoverageError extends Error {}
 interface FrameGroupShard {
@@ -30,6 +30,15 @@ const COVERAGE_CACHE_ENTRIES = 32;
 const MAX_API_SPARSE_BYTES = MAX_SPARSE_COVERAGE_BYTES;
 interface SparseLease { refs: number; loading: boolean; bytes: number; release?: () => void; value?: ResolvedSparseCoverage }
 const sparseLeases = new WeakMap<R2Bucket, Map<string, SparseLease>>();
+const PAGED_POINT_PAGES = 4;
+const pagedFlights = new WeakMap<R2Bucket, MaterializedReads<ResolvedSparseCoverage | null>>();
+interface PagedReference { sha256: string; bytes: number }
+
+/** True when this isolate already holds the full sparse directory for `hash`. */
+function sparseCoverageResident(bucket: R2Bucket, hash: string): boolean {
+  return Boolean(caches.get(bucket)?.get(hash) || sparseLeases.get(bucket)?.get(hash)?.value);
+}
+
 /** @internal */
 export function coverageMemory(bucket: R2Bucket): { cachedBytes: number; leasedBytes: number; leaseRefs: number } {
   const leases = [...(sparseLeases.get(bucket)?.values() ?? [])];
@@ -285,4 +294,138 @@ function sparseRetainedBytes(value: ResolvedSparseCoverage): number {
   for (const layout of value.layouts.values()) bytes += layout.indexBytes + layout.shards.length * 64;
   for (const layout of value.profileLayouts.values()) bytes += layout.indexBytes + layout.shards.length * 64;
   return bytes;
+}
+
+function popcountByte(value: number): number {
+  value -= (value >>> 1) & 0x55;
+  value = (value & 0x33) + ((value >>> 2) & 0x33);
+  return (value + (value >>> 4)) & 0x0f;
+}
+
+async function loadSparseDescriptor(bucket: R2Bucket, surface: ForecastSurfaceV5, bounds: readonly number[] | undefined, ctx: WaitContext | undefined, signal: AbortSignal): Promise<SparseCoverageDescriptor> {
+  const { hash, maskKey } = surface.coverage, prefix = coveragePrefix(hash);
+  if (maskKey !== `${prefix}/manifest.json`) throw new CoverageError('Invalid coverage descriptor key');
+  const bytes = await readVerifiedBlob(bucket, maskKey, hash, MAX_COVERAGE_DESCRIPTOR_BYTES, ctx, signal, 'Coverage descriptor');
+  let descriptor: SparseCoverageDescriptor;
+  try { descriptor = sparseCoverageDescriptorSchema.parse(parseBoundedJson(bytes)); }
+  catch { throw new CoverageError('Invalid sparse coverage descriptor'); }
+  if (await sha256Hex(new TextEncoder().encode(canonicalGridJson(descriptor.grid))) !== descriptor.gridHash) throw new CoverageError('Sparse coverage grid hash mismatch');
+  assertSurfaceCoverage(descriptor, surface, bounds);
+  return descriptor;
+}
+
+function assertPagedBinding(root: PagedSparseRoot, surface: ForecastSurfaceV5, descriptor: SparseCoverageDescriptor): void {
+  const blocks = (descriptor.files.sparse.bytes - 60) / PAGED_SPARSE_BLOCK_BYTES;
+  if (root.coverageHash !== surface.coverage.hash || root.gridHash !== descriptor.gridHash || root.gridHash !== surface.gridHash
+    || root.sparseSha256 !== descriptor.files.sparse.sha256 || root.blockCount !== blocks || root.blockCount !== surface.samples.blockCount
+    || root.totalStoredCells !== surface.samples.storedCells
+    || (surface.profiles && (surface.profiles.blockCount !== root.blockCount || surface.profiles.storedCells !== root.totalStoredCells))) {
+    throw new CoverageError('Paged sparse identity mismatch');
+  }
+}
+
+/** Full sparse directory when it is already warm, the paged sidecar is unpinned or absent, or the query spans more than four pages. */
+export async function openPointCoverage(bucket: R2Bucket, surface: ForecastSurfaceV5, points: readonly { lat: number; lon: number }[], ctx: WaitContext | undefined, bounds: readonly number[] | undefined, waiterSignal: AbortSignal | undefined, kind: 'sample' | 'profile' = 'sample', pagedReference?: PagedReference): Promise<{ coverage: ResolvedSparseCoverage; release: () => void }> {
+  waiterSignal?.throwIfAborted();
+  if (pagedReference && !sparseCoverageResident(bucket, surface.coverage.hash)) {
+    try {
+      const reads = perBucket(pagedFlights, bucket, () => new MaterializedReads<ResolvedSparseCoverage | null>(2));
+      const key = `${pagedReference.sha256}:${surface.samples.shards[0]!.key}:${kind}:${points.map(point => `${point.lat},${point.lon}`).join(';')}`;
+      const paged = await reads.run(key, signal => loadPagedPointCoverage(bucket, surface, points, ctx, bounds, signal, kind, pagedReference), ctx, waiterSignal);
+      if (paged) {
+        assertSurfaceCoverage(paged.descriptor, surface, bounds);
+        return { coverage: paged, release: reserveAllocation(sparseRetainedBytes(paged)) };
+      }
+    } catch (error) {
+      if (waiterSignal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
+      if (error instanceof ResourceLimitError && !(error instanceof ObjectSizeError)) throw error;
+    }
+  }
+  return resolveSparseCoverage(bucket, surface, ctx, bounds, waiterSignal, kind);
+}
+
+async function loadPagedPointCoverage(bucket: R2Bucket, surface: ForecastSurfaceV5, points: readonly { lat: number; lon: number }[], ctx: WaitContext | undefined, bounds: readonly number[] | undefined, signal: AbortSignal, kind: 'sample' | 'profile', reference: PagedReference): Promise<ResolvedSparseCoverage | null> {
+  const rootKey = `${coveragePrefix(surface.coverage.hash)}/paged-v1/root.json`;
+  const release = reserveAllocation(reference.bytes * 6 + PAGED_POINT_PAGES * PAGED_SPARSE_PAGE_BLOCKS * 256);
+  try {
+    const descriptor = await loadSparseDescriptor(bucket, surface, bounds, ctx, signal);
+    const rootBytes = await readVerifiedBlob(bucket, rootKey, reference.sha256, reference.bytes, ctx, signal, 'Paged sparse root');
+    if (rootBytes.length !== reference.bytes || rootBytes.length > PAGED_SPARSE_ROOT_LIMIT) throw new CoverageError('Paged sparse root size mismatch');
+    const root = parsePagedSparseRoot(rootBytes);
+    assertPagedBinding(root, surface, descriptor);
+    const columns = Math.ceil(descriptor.grid.width / SAMPLE_BLOCK_SIZE);
+    const pages = new Set<number>();
+    for (const point of points) {
+      const plan = planSample(descriptor.grid, point.lat, point.lon);
+      if (!plan) continue;
+      for (const cell of plan.contributors) {
+        const index = pagedSparsePageIndex(root, Math.floor(cell.row / SAMPLE_BLOCK_SIZE) * columns + Math.floor(cell.column / SAMPLE_BLOCK_SIZE));
+        if (index >= 0) pages.add(index);
+      }
+    }
+    if (pages.size > PAGED_POINT_PAGES) return null;
+    const records: Array<{ id: number; prefix: number; output: Uint8Array; halo: Uint8Array }> = [];
+    for (const index of [...pages].sort((left, right) => left - right)) {
+      const page = root.pages[index]!;
+      const bytes = await readVerifiedBlob(bucket, `${coveragePrefix(surface.coverage.hash)}/paged-v1/p${index}.bin`, page.sha256, page.bytes, ctx, signal, 'Paged sparse page');
+      if (bytes.length !== page.bytes) throw new CoverageError('Paged sparse page hash mismatch');
+      decodePagedSparsePage(bytes, page.blockCount);
+      const first = lookupPagedSparseBlock(bytes, page.firstSlot), last = lookupPagedSparseBlock(bytes, page.lastSlot);
+      if (!first || first.ordinal !== 0 || !last || last.ordinal !== page.blockCount - 1) throw new CoverageError('Paged sparse page mismatch');
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (let i = 0; i < page.blockCount; i++) {
+        const origin = i * PAGED_SPARSE_BLOCK_BYTES;
+        records.push({
+          id: view.getUint32(origin, true), prefix: view.getUint32(origin + 4, true),
+          output: bytes.slice(origin + 8, origin + 40), halo: bytes.slice(origin + 40, origin + 72)
+        });
+      }
+    }
+    const blockIds = Uint32Array.from(records, record => record.id);
+    const output = new Uint8Array(records.length * 32), halo = new Uint8Array(records.length * 32), offsets = new Uint32Array(records.length + 1);
+    let active = 0;
+    for (const [block, record] of records.entries()) {
+      offsets[block] = active;
+      output.set(record.output, block * 32);
+      halo.set(record.halo, block * 32);
+      for (let i = 0; i < 32; i++) active += popcountByte(output[block * 32 + i]! | halo[block * 32 + i]!);
+    }
+    offsets[records.length] = active;
+    const coverage = createSparseCoverage({
+      width: descriptor.grid.width, height: descriptor.grid.height, wrapLongitude: descriptor.grid.wrapLongitude,
+      gridHash: descriptor.gridHash, blockIds, offsets, output, halo
+    });
+    const bySlot = new Map(records.map(record => [record.id, record.prefix]));
+    const { blockCount, totalStoredCells } = root;
+    const strideOf = (channelCount: number, recordBytes: number) => {
+      const stride = channelCount * recordBytes, byteLength = totalStoredCells * stride;
+      if (!Number.isSafeInteger(byteLength)) throw new CoverageError('Paged sparse layout exceeds byte budget');
+      const layout: ShardedSamplePackLayout = {
+        grid: descriptor.grid, channelCount, recordBytes, blockCount, storedCells: totalStoredCells, byteLength, indexBytes: bySlot.size * 64,
+        shards: [{ firstBlock: 0, blockCount, byteLength }],
+        block() { throw new RangeError('Paged coverage has no full block index'); },
+        blockFor(index) {
+          const slot = Math.floor(Math.floor(index / descriptor.grid.width) / SAMPLE_BLOCK_SIZE) * columns + Math.floor((index % descriptor.grid.width) / SAMPLE_BLOCK_SIZE);
+          const prefix = bySlot.get(slot);
+          if (prefix === undefined) return null;
+          const extent = pagedBlockExtent(descriptor.grid, slot);
+          return { slot, ...extent, shard: 0, byteOffset: prefix * stride, byteLength: extent.width * extent.height * stride };
+        }
+      };
+      return layout;
+    };
+    const groups = frameGroups(surface);
+    const layouts = new Map([...new Set(groups.map(group => group.channelCount))].map(count => [count, strideOf(count, CELL_BYTES)]));
+    const profileLayouts = new Map<string, ShardedSamplePackLayout>();
+    if (kind === 'profile' && surface.profiles) {
+      for (const group of surface.profiles.groups) {
+        const key = `${group.frameCount}:${surface.profiles.recordBytes}`;
+        if (!profileLayouts.has(key)) profileLayouts.set(key, strideOf(group.frameCount, surface.profiles.recordBytes));
+      }
+    }
+    return {
+      descriptor, groups, layouts, profileLayouts,
+      mask: { grid: descriptor.grid, bounds: descriptor.bounds, maxZoom: descriptor.maxZoom, coverage, tiles: new Uint8Array(0) }
+    };
+  } finally { release(); }
 }

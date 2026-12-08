@@ -2,12 +2,14 @@ import { expect, it, vi } from 'vitest';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
 import { FINE_CELL, LIFT_OVERVIEW_CELL_BYTES, WIND_FINE_CELL_BYTES, decodeLift, decodeTileMask, encodeLift, encodeTileMask, liftOverviewLayout, liftOverviewStrides, toBytePlanes, windFrameLayout, windLayout, type WindFrame } from '@av/contracts/wind-data';
+import { seriesPlaneBytes, transposeSeriesWindow } from '@av/contracts/wind-series';
 import { encodeWindColumns } from '@av/forecast/wind';
 import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
 import { LiftMapSource } from './client-lift-map.ts';
 import { MOSAIC_VIEW_MAX_BYTES as LIFT_VIEW_MAX_BYTES, fineCellMetres, selectLiftStride } from './client-numeric-mosaic.ts';
 import { createPreparationBudget } from './client-preparation-budget.ts';
 import { WindCapacityError, WindDataCache, WindDataSource } from './client-wind.ts';
+import { resetSeriesWarmCache, warmSeriesWindow } from './client-wind-series.ts';
 import { bytesResponse, deferred, jsonResponse } from '../../../tests/client-fetch.ts';
 
 
@@ -371,4 +373,71 @@ it('draws the chunks it has when some are missing, and fails when all are', asyn
   expect(texel(await loaded(source.load(request())), 150, 30)).toMatchObject({ msl: 250, mslFlags: STATUS_VALID });
   missing.add('1').add('2');
   await expect(liftSource(fetchImpl).load(request())).rejects.toThrow('Numeric chunk missing');
+});
+
+it('keeps the foreground hour on single-frame reads and serves a warmed hour from the series window', async () => {
+  resetSeriesWarmCache();
+  const fixture = mapData(regional, { version: 5 }), frame = fixture.frame, frame2 = fixture.pinned.manifest.frames[1]!.id;
+  fixture.pinned.manifest.mapFrameCount = 2;
+  const bounds = [20, 5, 30, 10] as const, metresPerPixel = 20_000, stored = new Map<string, Uint8Array>(), requests: string[] = [];
+  const painted = encodeLift(4000);
+  const retint = (bytes: Uint8Array, kind: string) => {
+    const planes = seriesPlaneBytes(kind), copy = bytes.slice(), cells = copy.length / planes;
+    copy.fill(painted & 255, 2 * cells, 3 * cells);
+    copy.fill(painted >> 8, 3 * cells, 4 * cells);
+    return copy;
+  };
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input), path = new URL(url).pathname;
+    requests.push(path);
+    if (path.endsWith('/series')) {
+      const kinds = new Map<string, number>();
+      for (const [key, bytes] of stored) kinds.set(key.slice(0, key.lastIndexOf('/')), bytes.length);
+      return jsonResponse({ frames: [frame, frame2], kinds: [...kinds].map(([kind, chunkBytes]) => ({ kind, chunkBytes, window: 2, chunks: 64 })) });
+    }
+    if (path.endsWith('/series/pack')) {
+      const parts: Uint8Array[] = [];
+      for (const run of new URL(url).searchParams.get('runs')!.split(',')) {
+        const match = /^(fine|lift-[0-9]+):(\d+):(\d+)(?:-(\d+))?$/.exec(run);
+        if (!match) return new Response(null, { status: 400 });
+        const kind = match[1]!, start = Number(match[3]), end = Number(match[4] ?? match[3]);
+        for (let tile = start; tile <= end; tile++) {
+          const first = stored.get(`${kind}/${tile}`);
+          if (!first) return new Response(null, { status: 404 });
+          const second = retint(first, kind), window = new Uint8Array(first.length * 2);
+          window.set(first, 0); window.set(second, first.length);
+          parts.push(transposeSeriesWindow(window, 2, seriesPlaneBytes(kind)));
+        }
+      }
+      const body = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+      let at = 0;
+      for (const part of parts) { body.set(part, at); at += part.length; }
+      return bytesResponse(body);
+    }
+    if (path.endsWith(`/data/${frame2}`)) {
+      const descriptor = await (await fixture.fetchImpl(url.replace(`/data/${frame2}`, `/data/${frame}`), init)).json() as { frame: string };
+      descriptor.frame = frame2;
+      return jsonResponse(descriptor);
+    }
+    const response = await fixture.fetchImpl(input, init);
+    if (path.includes(`/data/${frame}/`)) {
+      const [kind, tile] = path.split('/').slice(-2) as [string, string];
+      stored.set(`${kind}/${tile}`, new Uint8Array(await response.clone().arrayBuffer()));
+    }
+    return response;
+  });
+  const source = liftSource(fetchImpl);
+  const first = await loaded(source.load(view(fixture, bounds, metresPerPixel)));
+  expect(requests.some(path => path.includes('/series'))).toBe(false);
+  expect(texel(first, 80, 20).msl).toBe(180);
+  const mark = requests.length;
+  await warmSeriesWindow({ source, build: fixture.pinned, frames: [frame2, frame], bounds, metresPerPixel });
+  const warmed = requests.slice(mark);
+  expect(warmed.some(path => path.endsWith('/series'))).toBe(true);
+  expect(warmed.some(path => path.endsWith('/series/pack'))).toBe(true);
+  const after = requests.length;
+  const second = await loaded(source.load({ ...view(fixture, bounds, metresPerPixel), frame: frame2, priority: 'background' }));
+  expect(requests.slice(after).some(path => /\/(?:fine|lift-[0-9]+)\//.test(path))).toBe(false);
+  expect(texel(second, 80, 20).msl).toBe(4000);
+  first.release(); second.release();
 });

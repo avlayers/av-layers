@@ -10,6 +10,7 @@ export * from './palette-color.js';
 export * from './coverage.js';
 export * from './whole-domain-grid.js';
 export * from './sparse-coverage.js';
+export * from './sparse-coverage-paged.js';
 export * from './publication.js';
 export * from './descriptors.js';
 export * from './reader-digest.js';

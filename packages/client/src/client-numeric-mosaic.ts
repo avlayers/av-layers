@@ -53,6 +53,15 @@ export interface MosaicLevel {
 export interface Placement { slot: number; x: number; y: number; columns: number; rows: number }
 export interface MosaicPlan { root: string; level: MosaicLevel; tasks: WindChunkTask[]; placements: Placement[]; box: { x: number; y: number; width: number; height: number }; transport: WindTransport; descriptor: FrameLayout }
 
+/** What the series warmer calls on a mosaic source. The warmer is loaded on its own, after the first hour. */
+export interface SeriesWarmTarget {
+  seriesBase(): string;
+  seriesFetch(): typeof fetch;
+  seriesTasks(request: MosaicViewRequest & { layer?: string }): Promise<WindChunkTask[] | null>;
+  hasChunk(build: PinnedBuild, frame: string, kind: string, tile: number, bytes: number): boolean;
+  seedChunk(build: PinnedBuild, frame: string, kind: string, tile: number, bytes: Uint8Array): boolean;
+}
+
 /** Largest fetched set for one view; a view that needs more uses a coarser level. */
 export const MOSAIC_VIEW_MAX_BYTES = 1024 * 1024;
 /** Largest mosaic, so that masked holes or a wide box cannot allocate far past the fetched bytes. */
@@ -141,6 +150,32 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   /** True once a build's map-data proved to be a format this client cannot read (e.g. v3). */
   unsupported(buildId: string): boolean {
     return this.unsupportedBuilds.has(buildId);
+  }
+
+  seriesBase(): string { return this.options.baseUrl.replace(/\/+$/, ''); }
+
+  seriesFetch(): typeof fetch { return this.options.fetchImpl ?? fetch; }
+
+  /** Tiles a background view of `request` would fetch, or null when the view cannot be planned. */
+  async seriesTasks(request: Request): Promise<WindChunkTask[] | null> {
+    const plan = await this.plan({ ...request, priority: 'background' });
+    if (plan === 'unavailable') return null;
+    const tasks = plan.tasks.map(task => ({ kind: task.kind, tile: task.tile, bytes: task.bytes }));
+    plan.transport.releaseAll();
+    return tasks;
+  }
+
+  hasChunk(build: PinnedBuild, frame: string, kind: string, tile: number, bytes: number): boolean {
+    return this.options.cache.hasReady(this.chunkUrl(build, frame, kind, tile), bytes);
+  }
+
+  seedChunk(build: PinnedBuild, frame: string, kind: string, tile: number, bytes: Uint8Array): boolean {
+    return this.options.cache.seedReady(this.chunkUrl(build, frame, kind, tile), bytes, build.expiresAtMs);
+  }
+
+  private chunkUrl(build: PinnedBuild, frame: string, kind: string, tile: number): string {
+    const { model, buildId } = build.manifest;
+    return `${this.seriesBase()}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}/data/${encodeURIComponent(frame)}/${kind}/${tile}`;
   }
 
   /**

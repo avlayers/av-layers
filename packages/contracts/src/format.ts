@@ -19,3 +19,5 @@ export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 /** Gateway statuses a client retries. */
 export const isTransientStatus = (status: number): boolean => status === 502 || status === 503 || status === 504;
 export const DEFAULT_PROBE_TIMEOUT_MS = 30_000;
+
+export const PAGED_SPARSE_ROOT_LIMIT = 2 * 1024 * 1024;

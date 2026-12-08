@@ -1,0 +1,173 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import type { PinnedBuild } from './client-types.ts';
+import type { SeriesWarmTarget } from './client-numeric-mosaic.ts';
+import { fixtureBuild } from '../../../tests/forecast-fixture.ts';
+import { jsonResponse, bytesResponse, streamResponse } from '../../../tests/client-fetch.ts';
+import { seriesPlaneBytes, transposeSeriesWindow } from '@av/contracts/wind-series';
+import { resetSeriesWarmCache, warmSeriesWindow } from './client-wind-series.ts';
+
+import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
+import { createForecastRequestScheduler } from './client-request-scheduler.ts';
+import { createPreparationBudget } from './client-preparation-budget.ts';
+
+afterEach(() => vi.useRealTimers());
+
+const bounds = [0, 0, 1, 1] as const;
+
+function target(fetchImpl: typeof fetch, seeded = new Map<string, Uint8Array>()): SeriesWarmTarget & { seeded: Map<string, Uint8Array> } {
+  return {
+    seeded,
+    seriesBase: () => 'https://api.test',
+    seriesFetch: () => fetchImpl,
+    seriesTasks: async () => [{ kind: 'fine', tile: 0, bytes: 20 }],
+    hasChunk: (_build, frame, kind, tile) => seeded.has(`${frame}/${kind}/${tile}`),
+    seedChunk: (_build, frame, kind, tile, bytes) => { seeded.set(`${frame}/${kind}/${tile}`, bytes.slice()); return true; }
+  };
+}
+
+const build = (): PinnedBuild => {
+  const pinned = fixtureBuild();
+  pinned.manifest.frames = pinned.manifest.frames.slice(0, 2).map((frame, i) => ({ ...frame, id: `f${i}` }));
+  pinned.expiresAtMs = Date.now() + 60_000;
+  return pinned;
+};
+
+it('untransposes a plane-major window into the per-frame chunk keys and skips a second fill', async () => {
+  resetSeriesWarmCache();
+  const frames = ['f0', 'f1'], cells = 2, planes = seriesPlaneBytes('fine');
+  const first = Uint8Array.from({ length: cells * planes }, (_, i) => i + 1);
+  const second = Uint8Array.from({ length: cells * planes }, (_, i) => 100 + i);
+  const stored = new Uint8Array(first.length * 2);
+  stored.set(first, 0); stored.set(second, first.length);
+  const plane = transposeSeriesWindow(stored, 2, planes);
+  const fetchImpl = vi.fn<typeof fetch>(async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/series')) return jsonResponse({ frames, kinds: [{ kind: 'fine', chunkBytes: first.length, window: 2, chunks: 1 }] });
+    expect(url.searchParams.get('order')).toBe('plane');
+    expect(url.searchParams.get('runs')).toBe('fine:0:0');
+    return bytesResponse(plane);
+  });
+  const source = target(fetchImpl), pinned = build();
+  await warmSeriesWindow({ source, build: pinned, frames, bounds, metresPerPixel: 1000 });
+  expect(source.seeded.get('f0/fine/0')).toEqual(first);
+  expect(source.seeded.get('f1/fine/0')).toEqual(second);
+  const calls = fetchImpl.mock.calls.length;
+  await warmSeriesWindow({ source, build: pinned, frames, bounds, metresPerPixel: 1000 });
+  expect(fetchImpl.mock.calls.length).toBe(calls);
+});
+
+it('remembers a missing series copy and ignores an aborted fill', async () => {
+  resetSeriesWarmCache();
+  const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }));
+  const source = target(fetchImpl), pinned = build();
+  await warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000 });
+  await warmSeriesWindow({ source, build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000 });
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+  resetSeriesWarmCache();
+  const aborted = vi.fn<typeof fetch>();
+  await expect(warmSeriesWindow({ source: target(aborted), build: pinned, frames: ['f0', 'f1'], bounds, metresPerPixel: 1000, signal: AbortSignal.abort() })).resolves.toBeUndefined();
+  expect(aborted).not.toHaveBeenCalled();
+});
+
+it.each([404, 503])('releases scheduler slots and buffers after a series %s', async status => {
+  resetSeriesWarmCache();
+  const budget = createPreparationBudget(2 * 1024 * 1024);
+  const error = streamResponse({ status, headers: { 'content-type': 'application/problem+json' } });
+  const scheduler = createForecastRequestScheduler({ fetchImpl: async () => error.response, budget });
+  try {
+    await warmSeriesWindow({ source: target(scheduler.fetch), build: build(), frames: ['f0'], bounds, metresPerPixel: 1000 });
+    expect(error.cancel).toHaveBeenCalledOnce();
+    expect(scheduler.stats()).toEqual({ active: 0, queued: 0 });
+    expect(budget.used).toBe(0);
+  } finally { scheduler.dispose(); }
+});
+
+it('leaves foreground capacity available while warming a series', async () => {
+  resetSeriesWarmCache();
+  const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }));
+  const scheduler = createForecastRequestScheduler({ fetchImpl });
+  scheduler.setForegroundPending(1, true);
+  try {
+    const pending = warmSeriesWindow({ source: target(scheduler.fetch), build: build(), frames: ['f0'], bounds, metresPerPixel: 1000 });
+    await vi.waitFor(() => expect(scheduler.stats().queued).toBe(1));
+    expect(fetchImpl).not.toHaveBeenCalled();
+    scheduler.setForegroundPending(2, false);
+    await pending;
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  } finally { scheduler.dispose(); }
+});
+
+it('falls back after a stalled series body and releases its request', async () => {
+  resetSeriesWarmCache();
+  vi.useFakeTimers();
+  const stalled = streamResponse({ headers: { 'content-type': 'application/json' } });
+  const fetchImpl = vi.fn<typeof fetch>(async () => stalled.response);
+  const budget = createPreparationBudget(2 * 1024 * 1024);
+  const scheduler = createForecastRequestScheduler({ fetchImpl, budget });
+  try {
+    const pending = warmSeriesWindow({ source: target(scheduler.fetch), build: build(), frames: ['f0'], bounds, metresPerPixel: 1000 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+    await pending;
+    expect(stalled.cancel).toHaveBeenCalledOnce();
+    expect(scheduler.stats()).toEqual({ active: 0, queued: 0 });
+    expect(budget.used).toBe(0);
+  } finally { scheduler.dispose(); }
+});
+
+it.each(['error', 'oversized'] as const)('releases an %s series pack without seeding chunks', async outcome => {
+  resetSeriesWarmCache();
+  const pack = streamResponse({ status: outcome === 'error' ? 503 : 200, headers: { 'content-type': 'application/octet-stream' } });
+  if (outcome === 'oversized') pack.stream.enqueue(new Uint8Array(41));
+  const fetchImpl = vi.fn<typeof fetch>(async input => String(input).endsWith('/series')
+    ? jsonResponse({ frames: ['f0', 'f1'], kinds: [{ kind: 'fine', chunkBytes: 20, window: 2, chunks: 1 }] })
+    : pack.response);
+  const budget = createPreparationBudget(2 * 1024 * 1024);
+  const scheduler = createForecastRequestScheduler({ fetchImpl, budget });
+  const source = target(scheduler.fetch);
+  try {
+    await warmSeriesWindow({ source, build: build(), frames: ['f0', 'f1'], bounds, metresPerPixel: 1000 });
+    expect(pack.cancel).toHaveBeenCalledOnce();
+    expect(source.seeded.size).toBe(0);
+    expect(scheduler.stats()).toEqual({ active: 0, queued: 0 });
+    expect(budget.used).toBe(0);
+  } finally { scheduler.dispose(); }
+});
+
+
+it('rejects a series layout whose frame order differs from the pinned build', async () => {
+  resetSeriesWarmCache();
+  const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({ frames: ['f1', 'f0'], kinds: [{ kind: 'fine', chunkBytes: 20, window: 2, chunks: 1 }] }));
+  const source = target(fetchImpl);
+  await warmSeriesWindow({ source, build: build(), frames: ['f0', 'f1'], bounds, metresPerPixel: 1000 });
+  expect(fetchImpl).toHaveBeenCalledOnce();
+  expect(source.seeded.size).toBe(0);
+});
+
+
+it('reports completed windows before later packs and bounds the whole fill', async () => {
+  resetSeriesWarmCache();
+  vi.useFakeTimers();
+  const chunkBytes = 300_000, progress = vi.fn(), stalled = streamResponse({ headers: { 'content-type': 'application/octet-stream' } });
+  const fetchImpl = vi.fn<typeof fetch>(async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/series')) return jsonResponse({ frames: ['f0', 'f1'], kinds: [{ kind: 'fine', chunkBytes, window: 1, chunks: 1 }] });
+    if (url.searchParams.get('runs') === 'fine:0:0') {
+      await new Promise(resolve => setTimeout(resolve, 10_000));
+      return bytesResponse(new Uint8Array(chunkBytes));
+    }
+    return stalled.response;
+  });
+  const source = target(fetchImpl);
+  source.seriesTasks = async () => [{ kind: 'fine', tile: 0, bytes: chunkBytes }];
+  const pending = warmSeriesWindow({ source, build: build(), frames: ['f0', 'f1'], bounds, metresPerPixel: 1000, onProgress: progress });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(progress).toHaveBeenCalledWith(['f0']);
+  expect(source.seeded.has('f0/fine/0')).toBe(true);
+  expect(source.seeded.has('f1/fine/0')).toBe(false);
+  await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS - 10_000);
+  await pending;
+  expect(stalled.cancel).toHaveBeenCalledOnce();
+  expect(progress).toHaveBeenCalledOnce();
+});

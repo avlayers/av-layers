@@ -11,6 +11,7 @@
     "./geometry": "./src/geometry.ts",
     "./coverage-query": "./src/coverage-query.ts",
     "./sparse-coverage": "./src/sparse-coverage.ts",
+    "./sparse-coverage-paged": "./src/sparse-coverage-paged.ts",
     "./layers": "./src/layers.ts",
     "./palette-color": "./src/palette-color.ts",
     "./publication": "./src/publication.ts",

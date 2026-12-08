@@ -11,6 +11,7 @@ import { buildShard, createBuildPlan, finalizeBuild, parseForecastShardReceipt, 
 import { publish, rollback } from './publication.js';
 import { buildObjects, forecastObjects } from './publication-objects.js';
 import { validateBuild } from './validate.js';
+import { sha256 } from './local-file.js';
 
 const overrides = vi.hoisted(() => ({ product: undefined as ProductDefinition | undefined, provider: undefined as ForecastProvider | undefined, mask: undefined as CoverageMask | undefined, fine: undefined as Awaited<ReturnType<typeof syntheticWholeDomain>>['fine'] | undefined }));
 vi.mock('@av/contracts/models', async importOriginal => {
@@ -40,6 +41,23 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
     const wholeDomain = await syntheticWholeDomain(root, configured); overrides.fine = wholeDomain.fine;
     const plan = await createBuildPlan({ out: root, cycle, product: configured, mask, provider, shards: 2, store, numericWind: true, wholeDomain });
     expect(plan.numericWind).toBe(true);
+    for (const hash of new Set([plan.wholeDomain.nativeCoverageHash, plan.wholeDomain.fineCoverage.hash])) {
+      const prefix = `coverage/${hash}/paged-v1`, rootKey = `${prefix}/root.json`, rootObject = store.objects.get(rootKey)!;
+      expect(rootObject).toBeDefined();
+      const paged = JSON.parse(Buffer.from(rootObject.bytes).toString());
+      for (const [index, page] of paged.pages.entries()) {
+        const key = `${prefix}/p${index}.bin`, object = store.objects.get(key)!;
+        expect(object).toBeDefined();
+        expect(plan.dependencies).toContainEqual({ key, bytes: page.bytes, sha256: page.sha256, etag: object.etag });
+        expect(sha256(object.bytes)).toBe(page.sha256);
+      }
+    }
+    const pageKey = plan.dependencies!.find(item => item.key.endsWith('/paged-v1/p0.bin'))!.key;
+    const pageObject = store.objects.get(pageKey)!;
+    store.objects.delete(pageKey);
+    await expect(buildShard({ out: root, plan, shard: 0, product: configured, mask, provider, store })).rejects.toThrow('receipt mismatch');
+    store.objects.set(pageKey, pageObject);
+    await rm(join(root, 'shards/0'), { recursive: true, force: true });
     for (let shard = 0; shard < plan.groups.length; shard++) await buildShard({ out: root, plan, shard, product: configured, mask, provider, store });
     const receiptPath = join(root, 'shards/0/receipt.json'), original = await readFile(receiptPath), receipt = JSON.parse(original.toString());
     const manyObjects = structuredClone(receipt);
@@ -69,9 +87,13 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
         object.etag = etag;
         get.mockClear();
         await publish(store, root, result.manifest, { authority, validated: result, receiptsOnly: true, publishNumericWind: true });
+        for (const [hash, reference] of Object.entries(result.manifest.tool.pagedCoverage!)) {
+          const bytes = store.objects.get(`coverage/${hash}/paged-v1/root.json`)!.bytes;
+          expect({ bytes: bytes.length, sha256: sha256(bytes) }).toEqual(reference);
+        }
         expect(get.mock.calls.filter(([name, range]) => name.includes('/map-data/') && name.endsWith('.bin') && range)).toHaveLength(0);
         // The sealed receipts replace a second verifyBuildReceipts pass: each frame descriptor is read once, by verifyRemoteWind.
-        const descriptorReads = get.mock.calls.filter(([name]) => /\/map-data\/[^/]+\.json$/.test(name)).map(([name]) => name);
+        const descriptorReads = get.mock.calls.filter(([name]) => /\/map-data\/[^/]+\.json$/.test(name) && !name.endsWith('/layout.json')).map(([name]) => name);
         expect(descriptorReads).toHaveLength(result.manifest.frames.length);
         expect(new Set(descriptorReads).size).toBe(descriptorReads.length);
         expect(get.mock.calls.some(([name]) => name.includes('/terrain/'))).toBe(false);
@@ -86,6 +108,9 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
         const allObjects = await buildObjects(root, result.manifest, { store });
         expect(allObjects.length).toBeGreaterThan(forecastObjects(result.manifest).length);
         const receipts = await verifyBuildReceipts(root, result.manifest, store);
+        const wrongPin = structuredClone(result.manifest), coverageHash = wrongPin.surfaces[0]!.coverage.hash;
+        wrongPin.tool.pagedCoverage![coverageHash]!.sha256 = 'a'.repeat(64);
+        await expect(verifyBuildReceipts(root, wrongPin, store)).rejects.toThrow('Manifest paged coverage identity mismatch');
         await expect(validateBuild(root, result.manifest, mask, configured, {
           store,
           objects: receipts.filter(item => !item.key.endsWith('map-data.json'))
@@ -104,6 +129,38 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
           expect(peakRange).toBeGreaterThan(1);
           expect(peakRange).toBeLessThanOrEqual(4);
         } finally { rangeSpy.mockRestore(); }
+        const prefix = `builds/gfs/${result.manifest.buildId}`, rootKey = `${prefix}/map-data.json`, layoutKey = `${prefix}/map-data/layout.json`;
+        const manifestKey = `${prefix}/manifest.json`, pointerKey = 'catalog/gfs/latest.json';
+        const originals = new Map([rootKey, layoutKey, manifestKey, pointerKey].map(key => [key, store.objects.get(key)!]));
+        const originalLayout = await readFile(join(root, layoutKey)), originalRoot = await readFile(join(root, rootKey));
+        async function replaceLayout(bytes: Buffer) {
+          const descriptor = JSON.parse(originalRoot.toString());
+          descriptor.layout = { bytes: bytes.length, sha256: sha256(bytes) };
+          const rootBytes = Buffer.from(JSON.stringify(descriptor)), mapData = { bytes: rootBytes.length, sha256: sha256(rootBytes) };
+          const changedManifest = { ...result.manifest, mapData }, pointer = JSON.parse(Buffer.from(originals.get(pointerKey)!.bytes).toString());
+          pointer.retained.find((item: { buildId: string }) => item.buildId === result.manifest.buildId).mapData = mapData;
+          for (const [key, body] of [[layoutKey, bytes], [rootKey, rootBytes], [manifestKey, Buffer.from(JSON.stringify(changedManifest))], [pointerKey, Buffer.from(JSON.stringify(pointer))]] as const) {
+            store.objects.set(key, { ...originals.get(key)!, bytes: body });
+          }
+          await writeFile(join(root, layoutKey), bytes); await writeFile(join(root, rootKey), rootBytes);
+          return changedManifest;
+        }
+        try {
+          // A valid layout can exceed the 16 KiB chunk-index limit while staying within its own 32 KiB limit.
+          const padded = Buffer.from(originalLayout.toString().padEnd(20 * 1024, ' '));
+          const changedManifest = await replaceLayout(padded);
+          await expect(buildObjects(root, changedManifest, { store })).resolves.toEqual(allObjects.map(object => object.key === layoutKey
+            ? { ...object, bytes: padded.length, sha256: sha256(padded) }
+            : object.key === rootKey ? { ...object, ...changedManifest.mapData } : object));
+          await expect(rollback(store, 'gfs', result.manifest.buildId, authority)).resolves.toBeUndefined();
+          const differing = JSON.parse(originalLayout.toString()); differing.levels++;
+          const mismatch = await replaceLayout(Buffer.from(JSON.stringify(differing)));
+          await expect(buildObjects(root, mismatch, { store })).rejects.toThrow('Wind frame layout mismatch');
+          await expect(rollback(store, 'gfs', result.manifest.buildId, authority)).rejects.toThrow('Wind frame layout mismatch');
+        } finally {
+          for (const [key, object] of originals) store.objects.set(key, object);
+          await writeFile(join(root, layoutKey), originalLayout); await writeFile(join(root, rootKey), originalRoot);
+        }
         const head = store.head.bind(store), put = store.put.bind(store);
         let active = 0, peak = 0, activeBytes = 0, peakBytes = 0, heads = 0, peakHeads = 0;
         const maxShard = Math.max(...[...store.objects].filter(([name]) => name.includes('/map-data/') && name.endsWith('.bin')).map(([, item]) => item.bytes.length));

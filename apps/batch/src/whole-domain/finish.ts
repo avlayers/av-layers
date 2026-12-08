@@ -1,14 +1,14 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { createWholeDomainDescriptors, encodeBoundedJson, liftRenderStyle, PALETTES, manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS,
-  MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, PROFILE_PACK_FORMAT, RETENTION_DAYS, SAMPLE_BLOCK_SIZE, TERRAIN_CLEARANCE_METHOD, terrainColumnMethodForProduct,
+  MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, PAGED_SPARSE_ROOT_LIMIT, PROFILE_PACK_FORMAT, RETENTION_DAYS, SAMPLE_BLOCK_SIZE, TERRAIN_CLEARANCE_METHOD, terrainColumnMethodForProduct,
   type ManifestV5 } from '@av/contracts';
 import type { BuildStamp, ForecastInputs } from '../frame-build.js';
 import { failureReason } from '../failure.js';
 import { checkPerformance, rendererTotals } from '../capacity.js';
 import { RASTER_SAMPLING } from '../raster.js';
 import { finalizeValidatedMetrics, validateBuild, type ValidatedBuild } from '../validate.js';
-import { localPath, sha256 } from '../local-file.js';
+import { localPath, readLocalFile, sha256 } from '../local-file.js';
 import { writeServingGroups } from '../serving-groups.js';
 import type { WholeDomainFrameResult } from './frames.js';
 import type { WholeDomainPrepared } from './prepare.js';
@@ -75,6 +75,11 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
           verticalDatum: surface.terrain.verticalDatum, surface: surface.terrain.surface, gridHash: surface.gridHash,
           coverageHash: surface.coverage.hash, layoutVersion: 1 as const } } : {}) });
     }
+    const pagedCoverage: NonNullable<ManifestV5['tool']['pagedCoverage']> = {};
+    for (const { coverage } of surfaces) {
+      const bytes = await readLocalFile(localPath(root, `coverage/${coverage.hash}/paged-v1/root.json`), PAGED_SPARSE_ROOT_LIMIT);
+      pagedCoverage[coverage.hash] = { sha256: sha256(bytes), bytes: bytes.length };
+    }
     const base = {
       version: 5 as const, descriptors, recipe: options.identity.recipe, model: product.modelId, buildId, cycle: result.cycle, createdAt,
       expiresAt: new Date(started + RETENTION_DAYS * 86400000).toISOString(),
@@ -84,7 +89,7 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       source: { provider: provider.provider, model: product.modelId, temporalApproximation: 'interval flux with endpoint profile',
         frameCount: result.frames.length, provenanceKey, provenanceSha256: sha256(provenanceBytes),
         terrain: { dataId: surfaces.find(surface => surface.terrain)?.terrain?.dataId ?? '', key: prepared.terrain.key, sha256: prepared.terrain.sha256, arrayBytes: prepared.terrain.arrayBytes } },
-      tool: { components: options.identity.components, node: process.version, tileFormat: 'webp', liftRenderStyle: liftRenderStyle(PALETTES.lift.interpolation),
+      tool: { pagedCoverage, components: options.identity.components, node: process.version, tileFormat: 'webp', liftRenderStyle: liftRenderStyle(PALETTES.lift.interpolation),
         terrainMethod: refinementMethod.id, terrainClearance: TERRAIN_CLEARANCE_METHOD.id,
         ...(surfaces.some(surface => surface.profiles) ? { profileDewpointReference: 'liquid-vapor-pressure' as const } : {}),
         ...RASTER_SAMPLING },

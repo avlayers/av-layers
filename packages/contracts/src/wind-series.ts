@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { WIND_CHUNK_LIMIT, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES } from './wind-data.ts';
+import { FIELD_CELL_BYTES, LIFT_OVERVIEW_CELL_BYTES, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES } from './wind-data.ts';
 
 /**
  * The series copy of a build's map data: the published chunks of every kind but native wind, stored again with a tile's
@@ -51,3 +51,36 @@ export type WindSeries = z.infer<typeof windSeriesSchema>;
 /** What `GET …/series` tells a download: the frames in copy order, and each kind's chunks and how many frames make its windows. */
 export const windSeriesLayoutSchema = z.strictObject({ frames: z.array(z.string()).min(1),
   kinds: z.array(z.strictObject({ kind: z.string(), chunkBytes: z.number().int().positive(), window: z.number().int().positive(), chunks: z.number().int().positive() })) });
+export type WindSeriesLayout = z.infer<typeof windSeriesLayoutSchema>;
+
+/**
+ * Bytes of one cell in a planar chunk of `kind`, which is also its plane count. Native wind and overview chunks
+ * stay frame-major: they return 0.
+ */
+export function seriesPlaneBytes(kind: string): number {
+  if (kind === 'fine') return WIND_FINE_CELL_BYTES;
+  if (/^lift-[1-9][0-9]{0,4}$/.test(kind)) return LIFT_OVERVIEW_CELL_BYTES;
+  if (/^field-[a-z][a-z0-9-]{0,62}[a-z0-9]$/.test(kind)) return FIELD_CELL_BYTES;
+  return 0;
+}
+
+/**
+ * Reorders one chunk window between frame-major `[frame][plane][cells]` and plane-major `[plane][frame][cells]`.
+ * `frames` is the window length and `planeBytes` is `seriesPlaneBytes(kind)`. One frame, or a kind with no planes,
+ * is already both orders.
+ */
+function reorderSeriesWindow(bytes: Uint8Array, frames: number, planeBytes: number, toPlane: boolean): Uint8Array {
+  if (!Number.isInteger(frames) || frames < 1 || !Number.isInteger(planeBytes) || planeBytes < 0) throw new RangeError('Series window shape is invalid');
+  if (planeBytes === 0 || frames < 2) return bytes;
+  const chunkBytes = bytes.length / frames;
+  if (!Number.isInteger(chunkBytes) || chunkBytes % planeBytes !== 0) throw new RangeError('Series window is not a whole number of planes');
+  const cells = chunkBytes / planeBytes, out = new Uint8Array(bytes.length);
+  for (let frame = 0; frame < frames; frame++) for (let plane = 0; plane < planeBytes; plane++) {
+    const frameAt = frame * chunkBytes + plane * cells, planeAt = plane * frames * cells + frame * cells;
+    out.set(bytes.subarray(toPlane ? frameAt : planeAt, (toPlane ? frameAt : planeAt) + cells), toPlane ? planeAt : frameAt);
+  }
+  return out;
+}
+
+export const transposeSeriesWindow = (bytes: Uint8Array, frames: number, planeBytes: number): Uint8Array => reorderSeriesWindow(bytes, frames, planeBytes, true);
+export const untransposeSeriesWindow = (bytes: Uint8Array, frames: number, planeBytes: number): Uint8Array => reorderSeriesWindow(bytes, frames, planeBytes, false);

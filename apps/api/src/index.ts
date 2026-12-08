@@ -10,7 +10,7 @@ import {
   isTileCovered,
   modelPointerSchema,
   renderedLayers,
-  ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITY, readerDigest, sha256Hex,
+  ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITIES, readerDigest, sha256Hex,
   type CatalogModelEntry,
   type LayerId,
   type ModelId,
@@ -125,7 +125,7 @@ function get(route: Route, handler: (c: Context<Env>, url: URL) => Promise<Respo
 
 let readers: Promise<Record<string, string>> | undefined;
 get(ROUTES.health, async c =>
-  json({ ok: true, deploymentId: c.env.AV_DEPLOYMENT_ID, capabilities: [ARTIFACT_MAX_ZOOM_CAPABILITY, MANIFEST_FORMAT_CAPABILITY],
+  json({ ok: true, deploymentId: c.env.AV_DEPLOYMENT_ID, capabilities: [ARTIFACT_MAX_ZOOM_CAPABILITY, ...MANIFEST_FORMAT_CAPABILITIES],
     readers: await (readers ??= Promise.all(Object.entries(products).map(async ([model, product]) => [model, await readerDigest(product)] as const)).then(Object.fromEntries)) }));
 
 // Counts browser fallbacks from the numeric lift map to raster tiles; one log line per report, no storage.
@@ -285,11 +285,18 @@ get(
 async function pinnedBuild(c: Context<Env>) {
   const model = modelId(c), buildId = requiredParam(c, 'buildId'), signal = c.req.raw.signal;
   const metrics = (c.executionCtx as WaitContext).metrics, started = performance.now();
+  const beforeReads = metrics?.r2Reads ?? 0, beforeBytes = metrics?.r2Bytes ?? 0;
   try {
     const entry = await admit(c.env.BUCKET, model, buildId, c.executionCtx, undefined, signal);
     if (metrics) metrics.buildId = buildId;
     return { entry, manifest: await manifest(c.env.BUCKET, model, buildId, entry, c.executionCtx, products[model], signal) };
-  } finally { if (metrics) metrics.admitMs = performance.now() - started; }
+  } finally {
+    if (metrics) {
+      metrics.admitMs = performance.now() - started;
+      metrics.admitR2Reads = metrics.r2Reads - beforeReads;
+      metrics.admitR2Bytes = metrics.r2Bytes - beforeBytes;
+    }
+  }
 }
 const pinnedManifest = async (c: Context<Env>) => (await pinnedBuild(c)).manifest;
 
@@ -387,9 +394,10 @@ get(ROUTES.series, async c => {
  */
 app.get(ROUTES.seriesPack.path, async c => {
   const url = new URL(c.req.url);
-  query(url, ['runs']);
-  const named = url.searchParams.get('runs') ?? '', list = named.split(',');
-  if (named.length > 2048 || list.length > WIND_PACK_MAX_SPANS) fail(400, 'invalid-parameter', 'Invalid series request');
+  query(url, ['runs', 'order']);
+  const named = url.searchParams.get('runs') ?? '', list = named.split(','), orderParam = url.searchParams.get('order');
+  if (named.length > 2048 || list.length > WIND_PACK_MAX_SPANS || (orderParam !== null && orderParam !== 'frame' && orderParam !== 'plane')) fail(400, 'invalid-parameter', 'Invalid series request');
+  const order = orderParam === 'plane' ? 'plane' : 'frame';
   const runs = list.map(item => {
     const run = /^(fine|(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9]):(0|[1-9][0-9]{0,2}):(0|[1-9][0-9]{0,9})(?:-(0|[1-9][0-9]{0,9}))?$/.exec(item);
     const start = run ? Number(run[3]) : -1, end = run ? Number(run[4] ?? run[3]) : -1;
@@ -397,9 +405,13 @@ app.get(ROUTES.seriesPack.path, async c => {
     return { kind: run[1]!, window: Number(run[2]), start, count: end - start + 1 };
   });
   const { entry, manifest: m } = await pinnedBuild(c);
-  return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(c.req.raw, url, { runs: named }), m.expiresAt, c.executionCtx, async () => {
-    const bytes = await seriesChunks(c.env.BUCKET, m, entry, runs, c.executionCtx, c.req.raw.signal);
-    return response(bytes, 'application/octet-stream', m.expiresAt, `series-${await sha256Hex(new TextEncoder().encode(named))}`);
+  // `order=frame` keeps the cache key of a request that omits `order`.
+  const canonical: Record<string, string> = { runs: named };
+  if (order === 'plane') canonical.order = 'plane';
+  return gzipOnSend(edgeRevalidate(await cached(canonicalRequest(c.req.raw, url, canonical), m.expiresAt, c.executionCtx, async () => {
+    const bytes = await seriesChunks(c.env.BUCKET, m, entry, runs, c.executionCtx, c.req.raw.signal, order);
+    const tag = await sha256Hex(new TextEncoder().encode(order === 'plane' ? `${named}|plane` : named));
+    return response(bytes, 'application/octet-stream', m.expiresAt, order === 'plane' ? `series-plane-${tag}` : `series-${tag}`);
   })));
 });
 
@@ -504,7 +516,11 @@ return {
       if (metrics.admitMs !== undefined) timing.push(`admit;dur=${metrics.admitMs.toFixed(2)}`);
       if (r2WaitMs !== undefined) timing.push(`r2;dur=${r2WaitMs.toFixed(2)}`);
       result.headers.set('server-timing', timing.join(', '));
-      for (const [name, value] of Object.entries({ 'r2-reads': metrics.r2Reads, 'r2-bytes': metrics.r2Bytes, 'cache-hits': metrics.cacheHits, coalesced: metrics.coalesced })) {
+      for (const [name, value] of Object.entries({
+        'r2-reads': metrics.r2Reads, 'r2-bytes': metrics.r2Bytes, 'cache-hits': metrics.cacheHits, coalesced: metrics.coalesced,
+        ...(metrics.admitR2Reads !== undefined ? { 'admit-r2-reads': metrics.admitR2Reads } : {}),
+        ...(metrics.admitR2Bytes !== undefined ? { 'admit-r2-bytes': metrics.admitR2Bytes } : {})
+      })) {
         result.headers.set(`x-av-${name}`, String(value));
       }
       const aborted = request.signal.aborted;

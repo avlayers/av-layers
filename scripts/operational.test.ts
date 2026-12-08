@@ -83,21 +83,41 @@ describe('declarative workflows', () => {
 
   it('scopes publication credentials to the selected environment', () => {
     const jobs = record(workflow('forecast-model.yml').jobs);
-    for (const name of ['prepare', 'build-publish', 'series']) {
+    for (const name of ['prepare', 'build-publish']) {
       const job = record(jobs[name]);
       expect(job.environment).toBe('${{ inputs.environment }}');
       expect(record(job.env).R2_SECRET_ACCESS_KEY).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
     }
+    const series = record(record(workflow('forecast-series.yml').jobs).series);
+    expect(series.environment).toBe('${{ matrix.environment }}');
+    expect(record(series.env).R2_SECRET_ACCESS_KEY).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
     const maintenance = record(record(workflow('maintenance.yml').jobs).maintain);
     expect(maintenance.environment).toBe("${{ inputs.environment || 'production' }}");
     expect(record(maintenance.env).R2_SECRET_ACCESS_KEY).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
   });
 
-  it('writes the series copy after any publication, resumed ones too, without failing the build', () => {
-    const series = record(record(workflow('forecast-model.yml').jobs).series);
-    expect(series).toMatchObject({ needs: 'build-publish', 'continue-on-error': true, if: "${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-publish.result != 'skipped' }}" });
-    // The command refuses a resume id, and the copy follows the pointer whichever run moved it.
-    expect(record(series.env).RESUME_RUN_ID).toBe('');
+  it('copies a committed build from its own workflow, off the forecast lock', () => {
+    const model = workflow('forecast-model.yml'), publisher = record(record(model.jobs)['build-publish']);
+    expect(record(model.jobs).series).toBeUndefined();
+    expect(record(record(model.on).workflow_call).outputs).toMatchObject({ 'build-id': { value: '${{ jobs.build-publish.outputs.build-id }}' } });
+    expect(record(publisher.outputs)['build-id']).toBe('${{ steps.published.outputs.build-id }}');
+    const published = steps(publisher);
+    expect(published.find(step => step.id === 'published')).toMatchObject({ if: 'always()', run: 'node --import tsx scripts/published-build.ts' });
+    const pin = published.find(step => step.name === 'Upload published build')!;
+    expect(pin.if).toBe("${{ always() && steps.published.outputs.build-id != '' }}");
+    expect(record(pin.with).name).toBe('forecast-published-${{ env.MODEL }}');
+    const series = workflow('forecast-series.yml'), jobs = record(series.jobs), copy = record(jobs.series);
+    expect(record(series.on).workflow_run).toEqual({ workflows: ['Forecast'], types: ['completed'] });
+    expect(record(copy.concurrency)).toEqual({ group: 'forecast-series-${{ matrix.environment }}-${{ matrix.model }}', 'cancel-in-progress': false });
+    expect(copy.environment).toBe('${{ matrix.environment }}');
+    expect(record(copy.env).SERIES_BUILD_ID).toBe('${{ matrix.buildId }}');
+    expect(record(copy.env).RESUME_RUN_ID).toBe('');
+    expect(copy.permissions).toEqual({ contents: 'read' });
+    expect(steps(copy).find(step => step.run === 'pnpm operations forecast-series')).toBeTruthy();
+    const discover = record(jobs.discover);
+    expect(String(discover.if)).toContain("github.event.workflow_run.head_branch == 'main'");
+    expect(steps(discover).find(step => step.run === 'node --import tsx scripts/series-dispatch.ts list')?.env).toMatchObject({ GH_TOKEN: '${{ github.token }}' });
+    expect(record(discover.env ?? {}).R2_SECRET_ACCESS_KEY).toBeUndefined();
   });
 
   it('isolates forecast shards from publication credentials and preserves the resume path', () => {
@@ -117,7 +137,7 @@ describe('declarative workflows', () => {
       for (const key of ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY', 'FORECAST_SHARD_CREDENTIAL_KEY']) expect(env[key]).toBeUndefined();
     }
     // Only the publisher calls gh (resume download, current-main check).
-    for (const env of [record(forecast.env), record(shard.env), record(prepare.env), record(record(jobs.series).env)]) expect(env.GH_TOKEN).toBeUndefined();
+    for (const env of [record(forecast.env), record(shard.env), record(prepare.env)]) expect(env.GH_TOKEN).toBeUndefined();
     expect(record(publisher.env).GH_TOKEN).toBe('${{ github.token }}');
     for (const env of [record(forecast.env), record(shard.env), record(publisher.env), record(prepare.env)]) {
       for (const key of ['CLOUDFLARE_API_TOKEN', 'GH_CREDENTIAL_ISSUER_TOKEN']) expect(env[key]).toBeUndefined();
@@ -153,13 +173,14 @@ describe('declarative workflows', () => {
       "${{ inputs.cycle || '' }}": '', "${{ inputs['allow-same-cycle'] || false }}": flag, "${{ inputs['resume-run-id'] || '' }}": resume,
       "${{ inputs['retain-full-artifacts'] || false }}": flag, "${{ inputs['wind-data'] }}": flag,
       '${{ inputs.action }}': build ? 'rollback' : 'cleanup', "${{ inputs['build-id'] }}": build, '${{ matrix.shard.id }}': '0',
+      '${{ matrix.environment }}': environment, '${{ matrix.model }}': DEFAULT_MODEL, '${{ matrix.buildId }}': build,
       '${{ vars.API_BASE_URL }}': 'https://api.example/', '${{ vars.PAGES_PROJECT_NAME }}': 'windy-av-preview',
       '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}': '0'.repeat(32), '${{ secrets.CLOUDFLARE_API_TOKEN }}': 'token', '${{ secrets.FORECAST_SHARD_CREDENTIAL_KEY }}': 'ab'.repeat(32),
       '${{ secrets.R2_ACCESS_KEY_ID }}': 'access', '${{ secrets.R2_SECRET_ACCESS_KEY }}': 'secret', [terrainCatalog]: '{}'
     };
     const runner = { GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1' };
     const checked = new Set<string>();
-    for (const name of ['forecast-model.yml', 'maintenance.yml', 'deploy.yml']) {
+    for (const name of ['forecast-model.yml', 'forecast-series.yml', 'maintenance.yml', 'deploy.yml']) {
       const file = workflow(name);
       for (const job of Object.values(record(file.jobs)).map(record)) {
         for (const step of job.steps ? steps(job) : []) {

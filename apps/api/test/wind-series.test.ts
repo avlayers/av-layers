@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { ManifestV5 } from '@av/contracts';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
-import { seriesPrefix, windSeriesLayoutSchema } from '@av/contracts/wind-series';
+import { seriesPlaneBytes, seriesPrefix, untransposeSeriesWindow, windSeriesLayoutSchema } from '@av/contracts/wind-series';
 import { createApp } from '../src/index';
 import { apiRequest, bodyOf, encodeJson, limiter, workerEnv } from './api-env';
 
@@ -84,6 +84,22 @@ it('serves a short window as the frames it holds', async () => {
     expect([...await bytesOf(await call(`/series/pack?runs=${kind}:0:0,${kind}:0:${chunks - 1}`))], kind).toEqual(frames);
     expect((await call(`/series/pack?runs=${kind}:1:0`)).status).toBe(404);
   }
+});
+
+it('serves plane order as a lossless transpose of the stored window', async () => {
+  const { call } = serving(wide.objects, undefined, wide.metadata), layout = windSeriesLayoutSchema.parse(await (await call('/series')).json());
+  for (const kind of layout.kinds) {
+    const frame = await bytesOf(await call(`/series/pack?runs=${kind.kind}:0:0`));
+    const named = await bytesOf(await call(`/series/pack?runs=${kind.kind}:0:0&order=frame`));
+    const planeRes = await call(`/series/pack?runs=${kind.kind}:0:0&order=plane`);
+    const plane = await bytesOf(planeRes);
+    expect([...named], kind.kind).toEqual([...frame]);
+    const frames = frame.length / kind.chunkBytes, planes = seriesPlaneBytes(kind.kind);
+    expect([...(planes ? untransposeSeriesWindow(plane, frames, planes) : plane)], kind.kind).toEqual([...frame]);
+    expect((await call(`/series/pack?runs=${kind.kind}:0:0&order=frame`)).headers.get('etag')).toBe((await call(`/series/pack?runs=${kind.kind}:0:0`)).headers.get('etag'));
+    expect(planeRes.headers.get('etag')).not.toBe((await call(`/series/pack?runs=${kind.kind}:0:0`)).headers.get('etag'));
+  }
+  expect((await call('/series/pack?runs=fine:0:0&order=cell')).status).toBe(400);
 });
 
 it('joins runs in the order asked, one range read a run', async () => {

@@ -17,7 +17,7 @@ const JOBS = 3;
 const FRAME_READS = 4;
 
 interface WindSeriesOutcome {
-  /** `written`: the latest build's copy is new. `present`: it was whole already. `unavailable`: nothing to copy, for `reason`. */
+  /** `written`: this build's copy is new. `present`: it was whole already. `unavailable`: nothing to copy, for `reason`. */
   status: 'written' | 'present' | 'unavailable';
   buildId?: string;
   reason?: string;
@@ -40,6 +40,7 @@ async function copy(store: ObjectStorage, model: ModelId, entry: Entry & { mapDa
   const { buildId } = entry, prefix = seriesPrefix(model, buildId), source = `builds/${model}/${buildId}`;
   const root = windDataSchema.parse(parseBoundedJson(await published(store, `${source}/map-data.json`, entry.mapData, signal)));
   if (root.model !== model || root.buildId !== buildId) throw new Error('Map data identity mismatch');
+  if (root.layout === 'heterogeneous') return 'frame layouts differ';
   const frames = await runConcurrent(root.frames, 8, async ref => {
     const frame = parseWindFrame(await published(store, `${source}/map-data/${ref.id}.json`, ref, signal));
     if (frame.frame !== ref.id) throw new Error('Map frame identity mismatch');
@@ -82,14 +83,17 @@ async function copy(store: ObjectStorage, model: ModelId, entry: Entry & { mapDa
 }
 
 /**
- * Writes the series copy (`@av/contracts/wind-series`) of the model's latest published build unless it is there, then
- * removes the copies of every build but the latest and the retained one before it, which downloads begun before the
- * switch still read. Reads the pointer and the build's published map data; writes only under `series/`.
+ * Writes the series copy (`@av/contracts/wind-series`) of `options.buildId` when the pointer retains it, otherwise the
+ * model's latest published build, unless that copy is there. Then removes the copies of every build but that one and
+ * the retained one before it, which downloads begun before the switch still read. Reads the pointer and the build's
+ * published map data; writes only under `series/`.
  */
-export async function writeWindSeries(store: ObjectStorage, model: ModelId, signal?: AbortSignal): Promise<WindSeriesOutcome> {
+export async function writeWindSeries(store: ObjectStorage, model: ModelId, options: { buildId?: string; signal?: AbortSignal } = {}): Promise<WindSeriesOutcome> {
+  const { signal } = options;
   const { pointer } = await readPointer(store, model, signal);
   if (!pointer) return { status: 'unavailable', reason: 'no published build', objects: 0, bytes: 0, deleted: 0 };
-  const buildId = pointer.latestBuildId, entry = pointer.retained.find(item => item.buildId === buildId);
+  if (options.buildId !== undefined && !pointer.retained.some(item => item.buildId === options.buildId)) throw new Error(`Series build is not retained: ${options.buildId}`);
+  const buildId = options.buildId ?? pointer.latestBuildId, entry = pointer.retained.find(item => item.buildId === buildId);
   let outcome: Omit<WindSeriesOutcome, 'deleted'>;
   if (!entry?.mapData) outcome = { status: 'unavailable', buildId, reason: 'build has no map data', objects: 0, bytes: 0 };
   else if (await store.head(`${seriesPrefix(model, buildId)}/index.json`, signal)) outcome = { status: 'present', buildId, objects: 0, bytes: 0 };

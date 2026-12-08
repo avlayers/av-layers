@@ -1,4 +1,4 @@
-import { WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, windFrameLayout, windFrameParts, windDataSchema, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
+import { WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, parseFrameLayout, windFrameLayout, windFrameParts, windDataSchema, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
 import { sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
 import { ensureLive } from './http';
@@ -13,7 +13,14 @@ export const hexSlice = (bytes: Uint8Array, start: number, end: number): string 
   return out;
 };
 type Entry = StoredModelPointer['retained'][number];
-interface ParsedRoot { model: string; buildId: string; frameIds: string[]; framesById: Map<string, { id: string; bytes: number; sha256: string }> }
+type WindRoot = ReturnType<typeof windDataSchema.parse>;
+interface ParsedRoot {
+  model: string;
+  buildId: string;
+  frameIds: string[];
+  framesById: Map<string, { id: string; bytes: number; sha256: string }>;
+  layout: WindRoot['layout'];
+}
 interface ParsedFrame { descriptor: WindFrame; parts: Map<string, WindFrame['wind']> }
 const caches = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
 const parsedRoots = new WeakMap<R2Bucket, ByteCache<string, ParsedRoot>>();
@@ -69,7 +76,10 @@ async function loadFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, frame: s
   if (!root) {
     let parsed;
     try { parsed = windDataSchema.parse(parseBoundedJson(rootBytes)); } catch { return fail(503, 'publication-invalid', 'Invalid wind descriptor'); }
-    root = { model: parsed.model, buildId: parsed.buildId, frameIds: parsed.frames.map(item => item.id), framesById: new Map(parsed.frames.map(item => [item.id, item])) };
+    root = {
+      model: parsed.model, buildId: parsed.buildId, frameIds: parsed.frames.map(item => item.id),
+      framesById: new Map(parsed.frames.map(item => [item.id, item])), layout: parsed.layout
+    };
     rootCache.set(rootKey, root, rootBytes.byteLength + 256, until);
   }
   if (root.model !== m.model || root.buildId !== m.buildId || root.frameIds.length !== expectedFrames.length || root.frameIds.some((id, i) => id !== expectedFrames[i])) {
@@ -104,17 +114,46 @@ export async function windFrame(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
   return { descriptor: result.descriptor, bytes: result.bytes.slice(), sha256: result.sha256, prefix: result.prefix };
 }
 
-/** The build's frame layout. Reads every map frame once per isolate without caching the frames. */
+/** The build's frame layout. Prefers `map-data/layout.json` when the root names it; otherwise reads every map frame. */
 export async function frameLayout(bucket: R2Bucket, m: ManifestV5, entry: Entry, ctx: WaitContext, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+  signal.throwIfAborted();
+  ensureLive(entry.expiresAt);
+  const mapData = entry.mapData;
+  if (!mapData) return fail(409, 'product-unavailable', 'Numeric wind is unavailable for this build');
+  if (m.mapData && (m.mapData.sha256 !== mapData.sha256 || m.mapData.bytes !== mapData.bytes)) {
+    return fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
+  }
   const cache = perBucket(layouts, bucket, () => new ByteCache(32, 512 * 1024));
-  const key = `${entry.mapData?.sha256}:${entry.mapData?.bytes}`, hit = cache.get(key), differ = () => fail(404, 'unknown-resource', 'Frame layouts differ in this build');
+  const key = `${mapData.sha256}:${mapData.bytes}`, hit = cache.get(key), differ = () => fail(404, 'unknown-resource', 'Frame layouts differ in this build');
   // An empty entry records a build whose layouts differ.
   if (hit) { countCacheHit(ctx); return hit.length ? hit.slice() : differ(); }
-  const frames = renderedFrames(m).map(item => item.id);
-  const texts = await mapBounded(frames, LAYOUT_READS, signal, async (frame, reads) =>
-    JSON.stringify(windFrameLayout((await loadFrame(bucket, m, entry, frame, ctx, reads, false)).descriptor)));
-  const bytes = texts.every(text => text === texts[0]) ? new TextEncoder().encode(texts[0]) : new Uint8Array(0);
-  cache.set(key, bytes, bytes.byteLength + 64, Date.parse(entry.expiresAt));
+  const prefix = `builds/${m.model}/${m.buildId}`, until = Date.parse(entry.expiresAt);
+  const rootBytes = await verified(bucket, `${prefix}/map-data.json`, mapData, WIND_ROOT_LIMIT, entry.expiresAt, ctx, signal);
+  let parsed: WindRoot;
+  try { parsed = windDataSchema.parse(parseBoundedJson(rootBytes)); } catch { return fail(503, 'publication-invalid', 'Invalid wind descriptor'); }
+  const expectedFrames = renderedFrames(m).map(item => item.id);
+  if (parsed.model !== m.model || parsed.buildId !== m.buildId || parsed.frames.length !== expectedFrames.length || parsed.frames.some((frame, i) => frame.id !== expectedFrames[i])) {
+    return fail(503, 'publication-invalid', 'Wind descriptor identity mismatch');
+  }
+  const native = m.surfaces.find(surface => surface.kind === 'native'), fine = m.surfaces.find(surface => surface.kind === 'fine');
+  if (!native || !fine) return fail(503, 'publication-invalid', 'Wind grid missing');
+  let bytes: Uint8Array;
+  if (parsed.layout === 'heterogeneous') {
+    bytes = new Uint8Array(0);
+  } else if (parsed.layout) {
+    const layoutBytes = await verified(bucket, `${prefix}/map-data/layout.json`, parsed.layout, WIND_FRAME_LIMIT, entry.expiresAt, ctx, signal);
+    try {
+      assertWindFrameLayout(parseFrameLayout(layoutBytes), { native: native.grid, fine: fine.grid });
+    } catch { return fail(503, 'publication-invalid', 'Invalid wind layout'); }
+    bytes = layoutBytes;
+  } else {
+    const texts = await mapBounded(expectedFrames, LAYOUT_READS, signal, async (frame, reads) =>
+      JSON.stringify(windFrameLayout((await loadFrame(bucket, m, entry, frame, ctx, reads, false)).descriptor)));
+    bytes = texts.every(text => text === texts[0]) ? new TextEncoder().encode(texts[0]) : new Uint8Array(0);
+  }
+  ensureLive(entry.expiresAt);
+  signal.throwIfAborted();
+  cache.set(key, bytes, bytes.byteLength + 64, until);
   return bytes.length ? bytes.slice() : differ();
 }
 

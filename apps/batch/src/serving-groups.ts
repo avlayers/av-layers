@@ -88,8 +88,8 @@ function servingTransfers(input: ServingPlan, groups: readonly PlannedGroup[], l
     uploadWork = Math.max(uploadWork, group.shards.length);
   }
   for (const lanes of TRANSFER_LANES) {
-    // Hard links stage local inputs without buffers, so they need a lane but no reservation.
-    const downloads = Math.min(lanes, stageWork), upload = Math.min(lanes, uploadWork), workingBytes = lane * (downloads + upload) + mergeBytes;
+    // One stage, one merge and one upload run together. Hard links take a stage lane and no buffer.
+    const downloads = Math.min(lanes, stageWork), upload = Math.min(lanes, uploadWork), workingBytes = lane * downloads + lane * upload + mergeBytes;
     if (workingBytes <= availableBytes) return { stage: Math.max(1, downloads), upload, workingBytes };
   }
   throw new Error('Serving compaction exceeds memory budget');
@@ -163,13 +163,17 @@ function estimateGroupResources(input: ServingPlan, groups: readonly PlannedGrou
   const lastUse = input.parts.map((_, index) => Math.max(...groups.filter(group => group.sources.some(source => source.partIndex === index)).map(group => group.group)));
   const staged = new Set<number>();
   let diskBytes = 0, outputBytes = 0, sourceBytes = 0, mergeBytes = 0;
-  for (const group of groups) {
+  for (const [index, group] of groups.entries()) {
     for (const source of group.sources) if (!staged.has(source.partIndex)) { staged.add(source.partIndex); sourceBytes += partBytes[source.partIndex]!; }
-    const retained = [...staged].reduce((n, index) => n + stagedBytes[index]!, 0);
+    // Merge of this group overlaps staging of the next, so both sets of inputs are on disk with this group's output.
+    const present = new Set(staged);
+    const next = groups[index + 1];
+    if (next) for (const source of next.sources) present.add(source.partIndex);
+    const retained = [...present].reduce((n, part) => n + stagedBytes[part]!, 0);
     outputBytes += group.layout.byteLength;
     diskBytes = Math.max(diskBytes, outputBytes + retained);
     mergeBytes = Math.max(mergeBytes, (SAMPLE_BLOCK_SIZE + 1) ** 2 * CELL_BYTES * (group.layout.channelCount + group.sources.reduce((n, source) => n + input.parts[source.partIndex]!.frameCount * input.layers, 0)));
-    for (const index of staged) if (lastUse[index] === group.group) staged.delete(index);
+    for (const part of staged) if (lastUse[part] === group.group) staged.delete(part);
   }
   if (![diskBytes, sourceBytes, outputBytes, mergeBytes].every(Number.isSafeInteger) || outputBytes > BUILD_BUDGETS.numericBytes || sourceBytes > BUILD_BUDGETS.numericBytes) throw new Error('Serving sample bytes exceed build budget');
   return { diskBytes, sourceBytes, outputBytes, mergeBytes, lastUse };
@@ -209,8 +213,12 @@ export async function writeServingGroups(input: ServingPlan & { root: string; st
   const staged = new Set<number>(), { lastUse } = resources;
   const shards: ServingSampleShard[] = [], objects: ObjectReceipt[] = [];
   const phasesMs = { stageMs: 0, mergeMs: 0, uploadMs: 0 };
+  const stop = new AbortController();
+  const onParentAbort = () => { if (!stop.signal.aborted) stop.abort(input.signal?.reason); };
+  input.signal?.addEventListener('abort', onParentAbort);
+  const throwIfStopped = (): void => { input.signal?.throwIfAborted(); stop.signal.throwIfAborted(); if (failure) throw failure; };
   async function stage(hour: HourSampleShard): Promise<void> {
-    input.signal?.throwIfAborted();
+    throwIfStopped();
     const destination = localPath(staging, hour.key);
     await mkdir(dirname(destination), { recursive: true });
     if (localInputs.has(hour.key)) {
@@ -218,50 +226,75 @@ export async function writeServingGroups(input: ServingPlan & { root: string; st
       return;
     }
     if (!input.store) throw new Error(`Missing sample hour shard ${hour.key}`);
-    const object = await input.store.get(hour.key, undefined, hour.bytes, input.signal);
-    input.signal?.throwIfAborted();
+    const object = await input.store.get(hour.key, undefined, hour.bytes, stop.signal);
+    throwIfStopped();
     if (!object || object.bytes.byteLength !== hour.bytes || sha256(object.bytes) !== hour.sha256) throw new Error(`Sample hour shard hash mismatch: ${hour.key}`);
-    await writeFile(destination, object.bytes, { flag: 'wx', signal: input.signal });
+    await writeFile(destination, object.bytes, { flag: 'wx', signal: stop.signal });
   }
+  let failure: unknown;
+  const pending: Promise<void>[] = [];
+  const track = (task: Promise<unknown>): Promise<unknown> => {
+    // A failed stage must not cancel a merge or upload that already started: its output is a completed group.
+    pending.push(task.then(() => undefined, (error: unknown) => { failure ??= error; }));
+    return task;
+  };
+  // One stage, one merge and one upload. Group g+1 stages while g merges, and g uploads while g+1 merges.
+  let stageGate: Promise<unknown> = Promise.resolve(), mergeGate: Promise<unknown> = Promise.resolve(), uploadGate: Promise<unknown> = Promise.resolve();
   try {
     for (const group of groups) {
-      input.signal?.throwIfAborted();
-      let started = Date.now();
-      const fresh = group.sources.filter(source => !staged.has(source.partIndex)).map(source => source.partIndex);
-      await runConcurrent(fresh.flatMap(index => input.parts[index]!.shards), transfers.stage, stage);
-      for (const index of fresh) staged.add(index);
-      phasesMs.stageMs += Date.now() - started;
-      const sources: ShardedSamplePackInput[] = group.sources.map(source => ({ root: staging,
-        channelCount: input.parts[source.partIndex]!.frameCount * input.layers,
-        selection: { firstChannel: source.sourceFrame * input.layers, channelCount: source.frames * input.layers },
-        shards: input.parts[source.partIndex]!.shards }));
-      started = Date.now();
-      const merged = await mergeShardedSamplePacks(group.layout, sources,
-        { root: input.root, model: input.model, buildId: input.buildId, surfaceId: input.surfaceId, group: group.group, role: 'serving' }, { signal: input.signal });
-      phasesMs.mergeMs += Date.now() - started;
-      for (const [index, shard] of merged.entries()) {
+      const stageTask = track(stageGate.then(async () => {
+        throwIfStopped();
+        const started = Date.now();
+        const fresh = group.sources.filter(source => !staged.has(source.partIndex)).map(source => source.partIndex);
+        await runConcurrent(fresh.flatMap(index => input.parts[index]!.shards), transfers.stage, stage);
+        for (const index of fresh) staged.add(index);
+        phasesMs.stageMs += Date.now() - started;
+      }));
+      const mergeTask = track(Promise.all([stageTask, mergeGate]).then(async () => {
+        throwIfStopped();
+        const started = Date.now();
+        const sources: ShardedSamplePackInput[] = group.sources.map(source => ({ root: staging,
+          channelCount: input.parts[source.partIndex]!.frameCount * input.layers,
+          selection: { firstChannel: source.sourceFrame * input.layers, channelCount: source.frames * input.layers },
+          shards: input.parts[source.partIndex]!.shards }));
+        const merged = await mergeShardedSamplePacks(group.layout, sources,
+          { root: input.root, model: input.model, buildId: input.buildId, surfaceId: input.surfaceId, group: group.group, role: 'serving' }, { signal: stop.signal });
+        phasesMs.mergeMs += Date.now() - started;
+        for (const [index, shard] of merged.entries()) shards.push({ ...group.shards[index]!, sha256: shard.sha256 });
+        for (const index of [...staged]) if (lastUse[index] === group.group) {
+          for (const hour of input.parts[index]!.shards) await rm(localPath(staging, hour.key), { force: true });
+          staged.delete(index);
+        }
+        return merged;
+      }));
+      const uploadTask = track(Promise.all([mergeTask, uploadGate]).then(async () => {
+        const merged = await mergeTask as Awaited<ReturnType<typeof mergeShardedSamplePacks>>;
+        if (!input.store) return;
         input.signal?.throwIfAborted();
-        shards.push({ ...group.shards[index]!, sha256: shard.sha256 });
-      }
-      if (input.store) {
-        started = Date.now();
+        stop.signal.throwIfAborted();
+        const started = Date.now();
         const uploaded: ObjectReceipt[] = new Array(merged.length);
         await runConcurrent([...merged.entries()], readers.length, async ([index, shard]) => {
           input.signal?.throwIfAborted();
+          stop.signal.throwIfAborted();
           const read = readers.pop()!;
           try {
             uploaded[index] = await read(localPath(input.root, shard.key), shard.bytes,
-              bytes => writeImmutable(input.store!, shard.key, bytes, { contentType: 'application/octet-stream', signal: input.signal, expectedSha256: shard.sha256, requireDigestMetadata: true }), input.signal);
+              bytes => writeImmutable(input.store!, shard.key, bytes, { contentType: 'application/octet-stream', signal: stop.signal, expectedSha256: shard.sha256, requireDigestMetadata: true }), stop.signal);
           } finally { readers.push(read); }
         });
         objects.push(...uploaded);
         phasesMs.uploadMs += Date.now() - started;
-      }
-      for (const index of staged) if (lastUse[index] === group.group) {
-        for (const hour of input.parts[index]!.shards) await rm(localPath(staging, hour.key), { force: true });
-        staged.delete(index);
-      }
+      }));
+      stageGate = stageTask; mergeGate = mergeTask; uploadGate = uploadTask;
     }
+    await Promise.all(pending);
+    if (failure) throw failure;
     return { shards, objects, phasesMs };
-  } finally { await rm(staging, { recursive: true, force: true }); }
+  } finally {
+    input.signal?.removeEventListener('abort', onParentAbort);
+    if (!stop.signal.aborted) stop.abort();
+    await Promise.allSettled(pending);
+    await rm(staging, { recursive: true, force: true });
+  }
 }

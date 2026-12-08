@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { readLocalFile, sha256 } from './local-file.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertSparseCoverageHalo, canonicalGridJson, coverageDescriptorSchema, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, encodeSparseCoverage, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, parseBoundedJson, sameGrid, SAMPLE_BLOCK_SIZE, type CoverageDescriptor, type CoverageMask, type ProductDefinition, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
+import { assertSparseCoverageHalo, canonicalGridJson, coverageDescriptorSchema, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, encodePagedSparseCoverage, encodeSparseCoverage, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_COVERAGE_BITSET_BYTES, MAX_SPARSE_COVERAGE_BYTES, parseBoundedJson, sameGrid, SAMPLE_BLOCK_SIZE, type CoverageDescriptor, type CoverageMask, type ProductDefinition, type SparseCoverage, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
 
 const names = ['output', 'halo', 'tiles'] as const;
 
@@ -59,16 +59,29 @@ export function describeSparseCoverage(mask: SparseCoverageMask, product: Covera
   return { descriptor, bytes, sparseBytes, hash: sha256(bytes) };
 }
 
+async function writeExact(path: string, bytes: Uint8Array): Promise<void> {
+  try { await writeFile(path, bytes, { flag: 'wx' }); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !Buffer.from(await readLocalFile(path, bytes.byteLength, bytes.byteLength)).equals(bytes)) throw error;
+  }
+}
+
+/** Content-addressed block pages beside `sparse.bin`. Point reads use these and keep `sparse.bin` as the fallback. */
+export async function writePagedSparseCoverage(directory: string, coverage: SparseCoverage, coverageHash: string, sparseSha256: string): Promise<void> {
+  const encoded = await encodePagedSparseCoverage(coverage, coverage, coverageHash, sparseSha256);
+  const dir = join(directory, 'paged-v1');
+  await mkdir(dir, { recursive: true });
+  await writeExact(join(dir, 'root.json'), encoded.rootBytes);
+  for (const [index, page] of encoded.pages.entries()) await writeExact(join(dir, `p${index}.bin`), page);
+}
+
 export async function writeSparseCoverage(root: string, mask: SparseCoverageMask, product: CoverageDefinition): Promise<string> {
   const description = describeSparseCoverage(mask, product), dir = join(root, coveragePrefix(description.hash));
   await mkdir(dir, { recursive: true });
   for (const [name, bytes] of [['sparse.bin', description.sparseBytes], ['tiles.bin', mask.tiles], ['manifest.json', description.bytes]] as const) {
-    const path = join(dir, name);
-    try { await writeFile(path, bytes, { flag: 'wx' }); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !Buffer.from(await readLocalFile(path, bytes.byteLength, bytes.byteLength)).equals(bytes)) throw error;
-    }
+    await writeExact(join(dir, name), bytes);
   }
+  await writePagedSparseCoverage(dir, mask.coverage, description.hash, description.descriptor.files.sparse.sha256);
   return description.hash;
 }
 
