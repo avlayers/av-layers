@@ -3,16 +3,11 @@ import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { fromUrl } from 'geotiff';
 import pRetry from 'p-retry';
+import { FACING_FROM_M, FACING_MIN_DROP_M, FACING_SHARE, FACING_STEP_M, FACING_TO_M, facingSectors } from '../apps/preview/src/features/sites/site-facing';
 
 const ORIGIN = 'https://copernicus-dem-30m.s3.amazonaws.com';
 /** Ground sampled around a launch, metres. */
 const WINDOW_M = 600;
-/** Ground the facing test averages, metres out from the launch. */
-const FACING_FROM_M = 100, FACING_TO_M = 500, FACING_STEP_M = 50;
-/** A launch faces a sector whose ground falls at least this far on average (about a 13% slope) … */
-const FACING_MIN_DROP_M = 40;
-/** … and at least this share of the steepest sector's fall. */
-const FACING_SHARE = 0.8;
 /** Tags the cache file, so one from other settings is read again; bump the leading number when `launchGround` or `patchWindow` logic changes. */
 const CACHE_VERSION = `3:${WINDOW_M}:${FACING_FROM_M}-${FACING_TO_M}/${FACING_STEP_M}:${FACING_MIN_DROP_M}:${FACING_SHARE}`;
 
@@ -52,11 +47,7 @@ export function launchGround(patch: TerrainPatch): LaunchTerrain {
     for (let r = FACING_FROM_M; r <= FACING_TO_M; r += FACING_STEP_M, count++) sum += bilinear(patch, x + r * Math.sin(bearing) / patch.dxM, y - r * Math.cos(bearing) / patch.dyM);
     falls.push(z0 - sum / count);
   }
-  if (falls.some(Number.isNaN)) return { altitudeM: Math.round(z0), wind: 0 };
-  const sectors = Array.from({ length: 8 }, (_, s) => falls[(2 * s + 15) % 16]! / 4 + falls[2 * s]! / 2 + falls[2 * s + 1]! / 4);
-  const steepest = Math.max(...sectors), floor = Math.max(FACING_MIN_DROP_M, FACING_SHARE * steepest);
-  const wind = steepest < FACING_MIN_DROP_M ? 0 : sectors.reduce((code, fall, s) => fall >= floor ? code | 2 << (2 * s) : code, 0);
-  return { altitudeM: Math.round(z0), wind };
+  return { altitudeM: Math.round(z0), wind: facingSectors(falls) };
 }
 
 const tileId = (lat: number, lon: number) => {

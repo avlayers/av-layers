@@ -74,11 +74,12 @@ XC stars and the phone full-screen Windgram, the entry is 83,321 B, the entry CS
 (cap 163,650) and the lazy CSS 11,233 B (cap 11,300); the MapLibre worker stays 146,670 B (cap 147,000).
 The second convergence audit's map fixes (nearest status at native detail, the peak readout, line halving and the
 Convergence help) bring the first-forecast group to 746,787 B (cap 746,900), the entry to 83,312 B and the lazy group
-to 163,470 B. With the day chips, the chart theme and the offline cues, the entry is 83,322 B (cap 83,450),
-the entry CSS 11,586 B (cap 12,500), the first-forecast group 747,531 B (cap 747,700), its CSS 14,349 B (cap 15,300),
-the lazy group 166,190 B (cap 166,350) and the lazy CSS 12,724 B (cap 13,600).
-The online series warmer, in its own lazy chunk, measures entry 83,452 B (cap 83,540), first-forecast 748,220 B
-(cap 748,400) and lazy 168,354 B (cap 168,500). CSS and the worker stay at the sizes above.
+to 163,470 B. Saved places with the chart theme and the offline cues: the entry is 83,340 B (cap 83,450),
+the entry CSS 11,684 B (cap 12,500), the first-forecast group 751,040 B (cap 751,300), its CSS 14,447 B (cap 15,300),
+the lazy group 167,629 B (cap 167,850) and the lazy CSS 12,724 B (cap 13,600).
+The online series warmer, in its own lazy chunk, measures entry 83,451 B (cap 85,000), first-forecast 751,789 B
+(cap 756,000) and lazy 169,799 B (cap 172,000). CSS is 11,684 B, 14,447 B and 12,724 B (caps 13,000, 16,000 and
+14,500). The MapLibre worker stays 146,670 B (cap 148,000) and the service worker 9,228 B (cap 10,000).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for

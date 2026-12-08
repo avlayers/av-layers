@@ -6,9 +6,9 @@ import { SiteCatalog, tileKey } from './site-catalog';
 import { SitesChannel, snapRadius } from './sites-layer';
 import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, siteMarksVersion, type LaunchWind } from './launch-fit';
 
-vi.mock('./site-icon', () => ({ wingIcon: (ink: string, halo: string) => ({ ink, halo }) }));
+vi.mock('./site-icon', () => ({ wingIcon: (ink: string, halo: string) => ({ ink, halo }), starIcon: (ink: string, halo: string) => ({ star: ink, halo }) }));
 
-type Feature = { id: number; properties: { n?: string } };
+type Feature = { id: number; properties: { n?: string; s?: boolean; o?: boolean } };
 type Spec = Record<string, unknown> & { data: { features: Feature[] } };
 
 const tile = (names: string[], lat: number, lon: number, wind?: number[]) => ({ pge: { name: names, lat: names.map((_, i) => i ? 5_000 : Math.round(lat * 1e5)), lon: names.map((_, i) => i ? 0 : Math.round(lon * 1e5)), ...(wind ? { wind } : {}) } });
@@ -122,10 +122,11 @@ describe('SitesChannel', () => {
     expect(map.setLayoutProperty).toHaveBeenCalledWith('av-sites-dot', 'visibility', 'none');
     expect(channel.snap({ lat: 46.0, lon: 7.0 }, 10)).toBeNull();
     channel.update(view({ peeking: true }));
-    expect(map.setLayoutProperty).toHaveBeenCalledTimes(5);
+    expect(map.setLayoutProperty).toHaveBeenCalledTimes(8);
     channel.update(view({ theme: 'slate', peeking: false }));
     expect(map.setPaintProperty).toHaveBeenCalledWith('av-sites-dot', 'circle-color', expect.arrayContaining(['#fbbf24']));
     expect(map.images['av-site-wing']).toMatchObject({ ink: '#fbbf24' });
+    expect(map.images['av-site-star']).toMatchObject({ star: '#fbbf24' });
   });
 
   it('loads the tile of a wanted point away from the view and reports each arrival', async () => {
@@ -220,5 +221,77 @@ describe('SitesChannel', () => {
     expect(map.layers).toEqual({});
     expect(map.sources).toEqual({});
     expect(map.images).toEqual({});
+  });
+
+  it('draws saved places as stars at every zoom, snaps to them below z8, and updates on rename, wind and unstar', async () => {
+    const map = fakeMap();
+    map.zoom = 4;
+    const fetcher = vi.fn((url: string) => {
+      const body = bodies[Number(/(\d+)\.json$/.exec(url)![1])];
+      return body ? Promise.resolve(body) : Promise.reject(new Error('missing'));
+    });
+    const catalog = new SiteCatalog(fetcher);
+    const saved = [{ name: 'My ridge', lat: 46.1, lon: 7.1, own: true as const }];
+    catalog.setSaved(saved);
+    const wind: LaunchWind = { key: {}, frame: 'f1', validMs: 1_000, sample: () => ({ mps: 4, fromDeg: 180 }) };
+    const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), catalog, 24, () => {}, () => wind);
+    channel.setSaved(saved);
+    // Installed from saved places alone before any tiles load (z4 < z5).
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(map.layers['av-sites-star']).toBeDefined();
+    expect(map.layers['av-sites-badge']).toMatchObject({ minzoom: 10.3 });
+    expect(map.sources['av-sites']!.data.features).toMatchObject([{ id: 0, properties: { n: 'My ridge', s: true, o: true } }]);
+    // Snaps at z4 within 2 km, and not across the pixel radius (~160 km at z4).
+    expect(channel.snap({ lat: 46.11, lon: 7.1 }, 4)?.name).toBe('My ridge');
+    expect(channel.snap({ lat: 46.2, lon: 7.1 }, 4)).toBeNull();
+    // Renaming and adding terrain-estimated wind updates feature properties and computes wind fit at z6+.
+    map.zoom = 9;
+    const updated = [{ name: 'North ridge', lat: 46.1, lon: 7.1, own: true as const, wind: 1 << 6 | 2 << 8 | 1 << 10 }];
+    catalog.setSaved(updated);
+    channel.setSaved(updated);
+    expect(map.sources['av-sites']!.updateData).toHaveBeenLastCalledWith({
+      update: [{ id: 0, removeAllProperties: true, addOrUpdateProperties: [{ key: 'n', value: 'North ridge' }, { key: 's', value: true }, { key: 'o', value: true }] }]
+    });
+    expect(map.states[0]).toBe(FIT_CROSS);
+    // Unstarring removes a custom saved point from the source.
+    catalog.setSaved([]);
+    channel.setSaved([]);
+    expect(map.sources['av-sites']!.updateData).toHaveBeenLastCalledWith({ remove: [0] });
+  });
+
+  it('marks a loaded launch saved without deleting it on unstar, and upgrades a saved launch when its tile arrives', async () => {
+    const { map, channel } = await rested();
+    // Star the loaded launch at (46, 7), feature id 0.
+    channel.setSaved([{ name: 'Launch', lat: 46, lon: 7 }]);
+    expect(map.sources['av-sites']!.updateData).toHaveBeenLastCalledWith({
+      update: [{ id: 0, removeAllProperties: true, addOrUpdateProperties: [{ key: 'n', value: 'Launch' }, { key: 's', value: true }] }]
+    });
+    // Unstarring strips `s` instead of removing the tile feature.
+    channel.setSaved([]);
+    expect(map.sources['av-sites']!.updateData).toHaveBeenLastCalledWith({
+      update: [{ id: 0, removeAllProperties: true, addOrUpdateProperties: [{ key: 'n', value: 'Launch' }] }]
+    });
+  });
+
+  it('keeps the saved name on the star when the tile row has none, including a rename', async () => {
+    const map = fakeMap();
+    const key = tileKey(46.1, 7.1);
+    const catalog = new SiteCatalog(url => Promise.resolve(Number(/(\d+)\.json$/.exec(url)?.[1]) === key ? tile([''], 46.1, 7.1) : {}));
+    const channel = new SitesChannel(map as unknown as Map, view(), catalog, 24, () => {}, () => null);
+    const saved = [{ name: 'My ridge', lat: 46.1, lon: 7.1, own: true as const }];
+    catalog.setSaved(saved);
+    channel.setSaved(saved);
+    channel.want({ lat: 46.1, lon: 7.1 });
+    await settle();
+    expect(map.sources['av-sites']!.updateData).toHaveBeenLastCalledWith({
+      update: [{ id: 0, removeAllProperties: true, addOrUpdateProperties: [{ key: 'n', value: 'My ridge' }, { key: 's', value: true }, { key: 'o', value: true }] }]
+    });
+    const renamed = [{ name: 'North ridge', lat: 46.1, lon: 7.1, own: true as const }];
+    catalog.setSaved(renamed);
+    channel.setSaved(renamed);
+    expect(map.sources['av-sites']!.updateData).toHaveBeenLastCalledWith({
+      update: [{ id: 0, removeAllProperties: true, addOrUpdateProperties: [{ key: 'n', value: 'North ridge' }, { key: 's', value: true }, { key: 'o', value: true }] }]
+    });
+    expect(channel.snap({ lat: 46.1, lon: 7.1 }, 9)?.name).toBe('North ridge');
   });
 });

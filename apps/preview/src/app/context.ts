@@ -17,6 +17,7 @@ import type { PointWiring } from './point-wiring';
 import type { PresentationClock } from './presentation-clock';
 import { createStartup } from './startup';
 import { safeStorage } from '../features/navigation/stored-view';
+import { createSavedPlaces } from '../features/sites/saved-places';
 import { createServices, offlineFixture, type Services } from './services';
 import type { WindWiring } from './wind-wiring';
 import type { RouteWiring } from '../features/route/route-types';
@@ -45,7 +46,9 @@ interface LiveParts {
  * the shared `ops` table, and call each other only through `ops`, so none of them owns another.
  */
 export function createPreviewContext(given?: Services) {
-  const startup = createStartup(window.location.search, safeStorage());
+  const storage = safeStorage();
+  const startup = createStartup(window.location.search, storage);
+  const savedPlaces = createSavedPlaces(storage);
   const store = createPreviewStore(startup.initial);
   const { view } = store;
   const history = createHistoryController({
@@ -81,7 +84,7 @@ export function createPreviewContext(given?: Services) {
   const forecast = () => view.forecast.value;
   const build = (): PinnedBuild | null => forecast().build;
   return {
-    startup, store, history, services, live, state, lifecycle,
+    startup, savedPlaces, store, history, services, live, state, lifecycle,
     /** Set once by `createForecastWiring`, before anything can call it. */
     forecastSession: null as unknown as ReturnType<typeof createForecastSession>,
     intent, forecast, build,

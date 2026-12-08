@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { register } from '../../app/dismiss-stack';
 import { Glyph } from '../../ui/glyphs';
 import { FIT_CROSS, FIT_ON, LAUNCH_GREEN, LAUNCH_INK, siteMarksVersion } from './launch-fit';
+import { defaultName } from './saved-places';
 import { formatAway, formatPlace, type SearchMarks, type SiteHit, type SiteResultGroup } from './site-search';
 
 interface SiteSearchProps {
@@ -112,14 +113,14 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
               <div key={group.title} role="group" aria-label={group === hourGroup ? `${group.title}, wind ${marks!.hour}` : group.title}>
                 <p class="site-search-title" aria-hidden="true">{group.title}{group === hourGroup ? <span class="site-search-hour"> · wind {marks!.hour}</span> : null}</p>
                 {group.hits.map(hit => {
-                  const index = row++, place = hit.name ? formatPlace(hit, units) : 'Open forecast', shown = MARKS[markOf(hit)];
+                  const index = row++, place = hit.name ? (hit.own && hit.name !== defaultName(hit) ? defaultName(hit) : formatPlace(hit, units)) : 'Open forecast', shown = MARKS[markOf(hit)];
                   return (
                     <button
                       key={index} id={`site-result-${index}`} type="button" role="option" tabIndex={-1} aria-selected={index === chosen}
                       class="site-result" onPointerMove={() => setActive(index)} onClick={() => pick(index)}
                     >
                       <span class="site-result-name">
-                        {hit.name ? <span class="site-result-mark" data-mark={shown?.name} title={shown && `${shown.words} · ${marks!.hour}`} aria-hidden="true"><Glyph id="launch" width={12} height={12} /></span> : null}
+                        {hit.name ? <span class="site-result-mark" data-mark={shown?.name} title={shown && `${shown.words} · ${marks!.hour}`} aria-hidden="true"><Glyph id={hit.own ? 'star' : 'launch'} width={12} height={12} /></span> : null}
                         {hit.name || coords(hit)}{shown ? <span class="sr-only">, {shown.words},</span> : null}<small>{place || '\u00a0'}</small>
                       </span>
                       <span class="site-result-away">{formatAway(hit, units)}</span>

@@ -45,6 +45,8 @@ interface PackSession {
   escape(): boolean;
   /** Brings the device's packs up to date, the packs of saved launches and the route among them. */
   sync(awake?: boolean): Promise<void>;
+  /** A saved place was renamed: its pack takes the new name and a download already running keeps going. */
+  retitle(): void;
   /** Retries downloads that stopped short. */
   retry(): Promise<void>;
   /** Picks up a download that stopped short. */
@@ -66,7 +68,7 @@ export interface PackSessionDeps {
 /** The packs chunk ([pack-panel.tsx](../features/packs/pack-panel.tsx)), loaded on first use. */
 export interface PackPanelModule { createPackSession(deps: PackSessionDeps): PackSession }
 
-export interface PackWiring extends Pick<PackSession, 'toggle' | 'escape'> {
+export interface PackWiring extends Pick<PackSession, 'toggle' | 'escape' | 'retitle'> {
   /** A launch was saved or unsaved: its pack follows. */
   saved(): void;
   /** The route's offline switch or saved route changed: its pack follows. */
@@ -127,6 +129,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     toggle: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
     escape: () => session?.escape() ?? false,
     saved: () => { if (session || hasPacks() || deps.launches().saved.length > 0) runSync(deps.launches().saved.length > 0); },
+    retitle: () => { if (session || follows()) void ready().then(packs => packs.retitle(), () => {}); },
     route: (awake = false) => { if (session || hasPacks() || routeOfflineEnabled()) runSync(awake); },
     retry: () => { begin(packs => packs.retry()); }
   };
