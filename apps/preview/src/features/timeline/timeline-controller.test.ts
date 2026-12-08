@@ -381,10 +381,10 @@ it('steps keys across days like the app shortcuts, and Home and End within the d
   t.timeline.destroy();
 });
 
-it('paints star colours per hour, hatches hazards on the chips and fades a stale place', () => {
+it('paints star colours per hour, hatches hazards and clears stale values and accessibility during loading', () => {
   const { root, timeline } = weekRail();
   const stars = new Map<string, number | 'hazard' | null>([['14-9', 2], ['14-12', 3.5], ['14-15', 5], ['13-12', 'hazard'], ['15-9', 4.5], ['15-12', 'hazard'], ['15-15', 4.5]]);
-  timeline.setStars?.({ stars, palette: { colors: ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'], hatch: 'var(--hatch)' }, stale: false });
+  timeline.setStars?.({ stars, palette: { colors: ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'], hatch: 'var(--hatch)' }, state: 'ready' });
   const lane = byClass(chips(root)[1]!, 'ct-lane');
   expect(lane.style.background).toContain('var(--s4)');
   expect(lane.style.background).toContain('var(--s5)');
@@ -393,9 +393,12 @@ it('paints star colours per hour, hatches hazards on the chips and fades a stale
   expect([noon.dataset.hazard, noon.style['--swatch-bg']]).toEqual(['', 'var(--hatch)']);
   expect(byClass(root, 'ct-track').getAttribute('aria-valuetext')).toMatch(/, hazard$/);
   expect(byClass(root, 'ct-cells').hasAttribute('data-stale')).toBe(false);
-  timeline.setStars?.({ stars, palette: { colors: ['a'], hatch: null }, stale: true });
+  timeline.setStars?.({ stars, palette: { colors: ['a'], hatch: null }, state: 'loading' });
   expect(byClass(root, 'ct-cells').hasAttribute('data-stale')).toBe(true);
   expect(byClass(root, 'ct-days').hasAttribute('data-stale')).toBe(true);
+  expect(named(root, 'ct-hazard')).toHaveLength(0);
+  expect(byClass(root, 'ct-track').getAttribute('aria-valuetext')).not.toMatch(/hazard|stars/);
+  expect(byClass(root, 'ct-track').getAttribute('aria-busy')).toBe('true');
   timeline.setStars?.(null);
   expect(named(root, 'ct-lane')).toEqual([]);
   timeline.destroy();
@@ -540,4 +543,16 @@ it('never peeks at the selected day', () => {
   vi.advanceTimersByTime(600);
   expect(hidden(t.loupe)).toBe('');
   t.timeline.destroy();
+});
+
+it('shows the selected UTC instant separately from a surrogate frame', () => {
+  const { root, timeline, track } = weekRail();
+  timeline.setRequestedTime?.('2026-11-12T14:00:00Z');
+  expect(text(root, 'ct-time-local')).toContain('14:00');
+  expect(text(root, 'ct-date')).toContain('12');
+  expect(text(root, 'ct-note')).toContain('Showing');
+  expect(track.getAttribute('aria-valuetext')).toContain('14:00');
+  timeline.setRequestedTime?.(null);
+  expect(byClass(root, 'ct-note').hasAttribute('hidden')).toBe(true);
+  timeline.destroy();
 });

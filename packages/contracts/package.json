@@ -20,6 +20,7 @@
     "./wind-series": "./src/wind-series.ts",
     "./point-products": "./src/point-products.ts",
     "./route-pack": "./src/route-pack.ts",
+    "./sample-reduction": "./src/sample-reduction.ts",
     "./models": "./src/products.ts",
     "./model-options": "./src/model-options.ts",
     "./fixture-product": "./src/fixture-product.ts"

@@ -60,7 +60,8 @@ export interface PointWiring {
   readonly isOpen: () => boolean;
   /** Keeps the marker and the desktop card on the point as the map moves. */
   syncPosition(): void;
-  open(point: Coords, view?: PointOpenView): Promise<void>;
+  /** `opened` runs once the point identity is set, before its forecast finishes loading. */
+  open(point: Coords, view?: PointOpenView, opened?: () => void): Promise<void>;
   /** How the open point shows now, so a reopen can restore it. */
   shownAs(): PointOpenView;
   /** Shows the Windgram for the open point; `models` opens its Models view. */
@@ -111,7 +112,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       void options.loadSites().then(() => {
         if (coords !== at || options.destroyed()) return;
         syncSite();
-        if (spot?.altitude !== undefined) feature.syncViewMode?.();
+        if (spot?.altitude !== undefined) { relabel(view.intent.value.units); feature.syncViewMode?.(); }
       });
     }
     const next = spot ? { lat: spot.lat, lon: spot.lon } : null;
@@ -119,7 +120,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     linked = next;
     options.siteChanged();
   };
-  const siteView = () => spot && { lat: spot.lat, lon: spot.lon, wind: spot.wind, windEstimated: spot.windEstimated, ref: spot.ref, ...(spot.own ? { own: true as const } : {}) };
+  const siteView = () => spot && { lat: spot.lat, lon: spot.lon, altitude: spot.altitude, wind: spot.wind, windEstimated: spot.windEstimated, ref: spot.ref, ...(spot.own ? { own: true as const } : {}) };
   let elevation: Elevation = { metres: null, reference: null };
   /** The Windgram was opened without a card under it, so going back closes the point. */
   let direct = false;
@@ -276,7 +277,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   function shownAs(): PointOpenView {
     return !view.point.value.expanded ? 'card' : direct ? 'windgram' : 'expanded';
   }
-  function open(point: Coords, mode: PointOpenView = 'card'): Promise<void> {
+  function open(point: Coords, mode: PointOpenView = 'card', opened?: () => void): Promise<void> {
     // A point picked while a model loads ends the hold: the held point closes.
     if (held) wiring.close();
     const was = { direct, expanded: view.point.value.expanded ?? false };
@@ -284,7 +285,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     writer.point(mode === 'card' ? { expanded: false, full: false } : { expanded: true });
     // An open that bails (no live build, a failed import) leaves the view as it was.
     const restore = () => { if (!feature.current && !feature.pending) { direct = was.direct; writer.point({ expanded: view.point.value.open && was.expanded }); } };
-    return feature.open(point).then(restore, error => { restore(); throw error; });
+    return feature.open(point, opened).then(restore, error => { restore(); throw error; });
   }
 
   const wiring: PointWiring = {

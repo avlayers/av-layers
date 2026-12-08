@@ -447,6 +447,7 @@ export class LiftMapOverlay implements LiftSurface {
     this.requested = this.displayed = this.shown = this.drawn = null;
     this.build = null; this.family = null; this.view = null; this.intent = [];
     this.replacementFailed = this.selectedLimited = this.horizonLimited = this.held = false;
+    this.trace.clear();
     this.render();
     for (const mosaic of mosaics) mosaic.release();
     this.emit();
@@ -546,6 +547,8 @@ export class LiftMapOverlay implements LiftSurface {
     if (!kind || !grid) return null;
     const geometry = this.geometryOf(grid), base = { build, layer, frame, coarse: drawn.coarse }, outside = { ...base, value: null, status: 'outside' as const };
     const point = geometry.geographicToGrid(lat, normalize(lon)), { mosaic } = drawn, { stride } = mosaic;
+    // Area averages cannot supply a point ceiling, even when this level fills the settled view.
+    if (isLiftLayer(layer) && stride > 1) return null;
     if (!point) return outside;
     // Texel coordinates as `mosaicCrop` builds them: texel k spans k … k + 1.
     const node = (value: number) => stride === 1 ? value : (value - (stride - 1) / 2) / stride;

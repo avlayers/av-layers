@@ -362,7 +362,14 @@ export async function cleanup(store: ObjectStorage, model: ModelId, authority: P
     const captured = await readPointer(store, model, signal);
     signal?.throwIfAborted();
     if (!captured.pointer) throw new Error('Cannot cleanup without an authoritative pointer');
-    const live = captured.pointer.retained.filter(item => Date.parse(item.expiresAt) > now || item.buildId === captured.pointer!.latestBuildId);
+    const present = new Set<string>();
+    await runConcurrent(captured.pointer.retained, 4, async item => {
+      const head = await store.head(item.manifestKey, signal);
+      if (head) present.add(item.buildId);
+      else if (item.buildId === captured.pointer!.latestBuildId) throw new Error('Latest manifest missing; publish or rollback before cleanup');
+    });
+    signal?.throwIfAborted();
+    const live = captured.pointer.retained.filter(item => present.has(item.buildId) && (Date.parse(item.expiresAt) > now || item.buildId === captured.pointer!.latestBuildId));
     if (live.length !== captured.pointer.retained.length) await casPointer(store, model, { ...captured.pointer, retained: live }, captured.etag);
     signal?.throwIfAborted();
     const batches = store.listBuilds ? store.listBuilds(prefix, signal) : (async function* () { yield await store.list(prefix, signal); })();

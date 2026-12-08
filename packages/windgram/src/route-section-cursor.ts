@@ -156,6 +156,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
   const header = (p: RoutePick) => {
     const column = columns[p.index]!, agl = p.heightM - groundOf(column);
     const height = `${formatQuantity(Math.max(0, agl), 'elevation', undefined, system)} AGL`;
+    if (p.snap === 'tol' && column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) return `Dry top ${height}`;
     return p.snap === 'ground' ? SNAP_LABEL.ground : p.snap && p.snap !== 'tol' ? `${SNAP_LABEL[p.snap]} ${height}` : height;
   };
 
@@ -184,7 +185,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
   const describe = (p: RoutePick) => {
     const column = columns[p.index]!, reading = routeReading(column, p.heightM, input.winds, p.index);
     const climb = reading.estimatedClimbMps;
-    return [column.time, p.snap === 'tol' ? `Top of lift ${header(p)}` : header(p), `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
+    return [column.time, p.snap === 'tol' && !(column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) ? `Top of lift ${header(p)}` : header(p), `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
       climb ? `Climb ${formatQuantity(climb, 'lift', 1, system)}` : null].filter(Boolean).join(', ');
   };
 

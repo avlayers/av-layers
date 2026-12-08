@@ -547,8 +547,8 @@ export class RasterOverview {
       if (maskTemplate) {
         const maskUrl = frameTileUrl(maskTemplate, job.frame)
           .replaceAll('{z}', String(location.z)).replaceAll('{x}', String(location.canonicalX)).replaceAll('{y}', String(location.y));
-        const maskRes = await this.protocol.requestTile(maskUrl, { priority, signal: job.controller.signal }).response.catch(() => null);
-        if (maskRes) { maskData = maskRes.data; maskRes.release(); }
+        const maskRes = await this.protocol.requestTile(maskUrl, { priority, signal: job.controller.signal }).response;
+        maskData = maskRes.data; maskRes.release();
       }
       if (!this.ownsJob(job, context)) return null;
       return remapTileToBitmap(data, theme, maskData, { priority, signal: job.controller.signal });

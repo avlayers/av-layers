@@ -3,7 +3,9 @@ import { render } from 'preact';
 import { renderToString } from 'preact-render-to-string';
 import { Window } from 'happy-dom';
 import { STAR_FLAG_STORM, STAR_FLAG_WET, type PointCardStars, type PointCardValues } from '@av/client';
-import { PlaceName, roseLabel, SaveStar, Verdict } from './point-card';
+import { createStartup } from '../../app/startup';
+import { createPreviewStore } from '../../stores/app-store';
+import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
 
 const values = { windFromDeg: 270, windMps: 5, gustMps: 9 } as PointCardValues;
 
@@ -93,4 +95,26 @@ it('edits a saved place name in place: Enter and blur commit, Escape cancels', a
     globalThis.document = prevDoc;
     void win.happyDOM.close();
   }
+});
+
+
+it('heads a named launch with catalogue MSL and shows signed ceiling clearance above it', () => {
+  const store = createPreviewStore(createStartup('', null).initial);
+  store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { lat: 45.85, lon: 6.22, altitude: 960 },
+    card: { ...values, liftMslM: 983, liftAglM: 116, dryTopMslM: 1210, dryTopAglM: 343, cloudBase: false, noLift: false, stars: null, climbMps: 1 } });
+  const card = () => renderToString(<PointCard store={store} commands={{} as never} />);
+  expect(card()).toContain('960 m');
+  expect(card()).toContain('23 m');
+  expect(card()).toContain('250 m <span class="point-ref">↑ Launch</span>');
+  expect(card()).not.toContain('116 m');
+  store.writer.point({ card: { ...store.view.point.value.card!, liftMslM: 940, dryTopMslM: 930 } });
+  expect(card()).toContain('data-below-launch');
+  expect(card()).toContain('-20 m');
+  expect(card()).toContain('<span data-below-launch>-30 m <span class="point-ref">↑ Launch</span></span>');
+  store.writer.intent({ reference: 'msl' });
+  expect(card()).toContain('↓ 20 m');
+  expect(card()).toContain('930 m <span class="point-ref">MSL</span>');
+  store.writer.intent({ reference: 'agl' });
+  store.writer.point({ site: undefined, card: { ...store.view.point.value.card!, dryTopMslM: undefined, dryTopAglM: 343 } });
+  expect(card()).toContain('343 m <span class="point-ref">AGL</span>');
 });

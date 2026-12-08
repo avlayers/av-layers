@@ -138,6 +138,12 @@ try {
   const withWorker = await warmPresented(page);
   console.log(`warm reload to first forecast: ${withWorker} ms with a held pack, ${withoutWorker} ms without a worker`);
 
+  // The document arrives online while every immutable asset network request fails.
+  await context.route(`${stack.baseUrl}/assets/**`, route => route.abort('failed'));
+  await page.reload();
+  check('cached scripts survive an online shell with failed asset requests', await presented(page).then(() => true, () => false));
+  await context.unroute(`${stack.baseUrl}/assets/**`);
+
   // A launch saved inside the area: the next sync, which opening the app starts, stores its point forecast.
   await page.evaluate(launch => localStorage.setItem('preview-favorite-sites', JSON.stringify([launch])), LAUNCH);
   await page.reload();

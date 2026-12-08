@@ -20,7 +20,8 @@ interface TimelineView {
   painted(): boolean;
   /** Visible note that the map still shows another hour; empty clears it. */
   setShowing(text: string): void;
-  /** Each frame's stars by frame id, with the palette to paint them; `stale` fades them while a new place loads. */
+  setRequestedTime(validTime: string | null): void;
+  /** Each frame's stars by frame id, with the palette to paint them; `state` clears them while another place loads. */
   setStars(stars: StarPaint | null): void;
   /** `Tue 8 · 14:00` for frame `index`. */
   frameLabel(index: number): string;
@@ -37,7 +38,7 @@ interface TimelineView {
 export interface StarPaint {
   readonly stars: ReadonlyMap<string, PointHourStars>;
   readonly palette: { readonly colors: readonly string[]; readonly hatch: string | null };
-  readonly stale: boolean;
+  readonly state: 'ready' | 'loading' | 'unavailable';
 }
 
 interface ViewPaint {
@@ -129,6 +130,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   root.append(readout, rail, dayLoupe);
   host.append(root);
 
+  let requestedMs = Number.NaN;
   let highlighted: readonly string[] = [], starPaint: StarPaint | null = null, starRevision = 0;
   let paintedWidth = -1, layoutKey = '', destroyed = false, showing = '';
   let lastScale: HourScale | null = null;
@@ -224,7 +226,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       if (lane) chip.append(lane);
       return chip;
     }));
-    days.toggleAttribute('data-stale', Boolean(starPaint?.stale));
+    days.toggleAttribute('data-stale', starPaint?.state === 'loading');
   }
 
   function paintHours(scale: HourScale): void {
@@ -258,7 +260,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       nodes.push(cell);
     }
     cells.replaceChildren(...nodes);
-    cells.toggleAttribute('data-stale', Boolean(starPaint?.stale));
+    cells.toggleAttribute('data-stale', starPaint?.state === 'loading');
   }
 
   function paintSelection(scale: HourScale): void {
@@ -294,13 +296,17 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   }
 
   function paintNote(): void {
-    note.textContent = showing;
-    if (showing) note.removeAttribute('hidden'); else note.setAttribute('hidden', '');
+    const actual = win.framesMs[win.selectedIndex], surrogate = Number.isFinite(requestedMs) && actual !== undefined && actual !== requestedMs;
+    const text = showing || (surrogate ? `Showing ${formatZoneTime(actual, win.timeZone, 'stamp')}` : '');
+    note.textContent = text;
+    if (text) note.removeAttribute('hidden'); else note.setAttribute('hidden', '');
   }
 
   function paintTime({ scale, width, loupeX }: ViewPaint): void {
     const frame = win.selectedIndex >= 0 ? win.frames[win.selectedIndex] : undefined;
-    const ms = frame ? win.framesMs[win.selectedIndex]! : Number.NaN;
+    const actual = frame ? win.framesMs[win.selectedIndex]! : Number.NaN;
+    const ms = Number.isFinite(requestedMs) ? requestedMs : actual;
+    paintNote();
     const local = frame ? localTimeFromMs(ms, win.timeZone) : null;
     if (!frame || !local) {
       localLabel.textContent = '--:--'; utcLabel.textContent = ''; dateLabel.textContent = '';
@@ -314,8 +320,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     localLabel.textContent = localClock;
     dateLabel.textContent = readoutDate(local.day);
     utcLabel.textContent = split < 0 ? '' : clock.slice(split);
-    timeLabel.setAttribute('dateTime', frame.validTime);
-    const stars = starsText(starPaint?.stars.get(frame.id));
+    timeLabel.setAttribute('dateTime', new Date(ms).toISOString());
+    const stars = ms === actual ? starsText(starPaint?.stars.get(frame.id)) : '';
     track.setAttribute('aria-valuetext', `${formatZoneTime(ms, win.timeZone, 'stamp')}${stars ? `, ${stars.replace('★', ' stars')}` : ''}`);
     if (loupeX !== null) {
       loupeText.textContent = `${shortDay(local.day)} · ${localClock}`;
@@ -345,13 +351,16 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   return {
     root, days, track, render, trackWidth, loupeCanvas,
     painted: () => paintedWidth >= 0,
+    setRequestedTime(validTime) { requestedMs = Date.parse(validTime ?? ''); },
     setShowing(text) {
       if (text === showing) return;
       showing = text;
       paintNote();
     },
     setStars(next) {
-      starPaint = next;
+      starPaint = next && next.state === 'ready' ? next : next && { ...next, stars: new Map() };
+      root.dataset.stars = next?.state ?? 'unavailable';
+      track.setAttribute('aria-busy', String(next?.state === 'loading'));
       starRevision++;
       if (lastScale) paintLayout(lastScale);
     },

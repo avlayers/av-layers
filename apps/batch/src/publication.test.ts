@@ -901,3 +901,26 @@ it('keeps bare build-name objects outside streamed build-prefix deletion', async
   expect(await cleanup(paged, 'gfs', authority, now)).toBe(0);
   expect(remove).not.toHaveBeenCalled();
 });
+
+it('reconciles absent retained manifests before cleanup without evicting the current build', async () => {
+  const { store, manifest } = await published();
+  const original = JSON.parse(Buffer.from(store.objects.get(POINTER)!.bytes).toString()) as ModelPointer;
+  const absent = { ...original.retained[0], buildId: 'missing', manifestKey: 'builds/gfs/missing/manifest.json' };
+  await store.put(POINTER, Buffer.from(JSON.stringify({ ...original, retained: [...original.retained, absent] })), { ifMatch: store.objects.get(POINTER)!.etag });
+  await cleanup(store, 'gfs', authority, now);
+  const current = JSON.parse(Buffer.from(store.objects.get(POINTER)!.bytes).toString()) as ModelPointer;
+  expect(current.retained).toEqual(original.retained);
+  expect(current.latestBuildId).toBe(manifest.buildId);
+});
+
+it('preserves the pointer on transient manifest errors and refuses cleanup of a missing latest', async () => {
+  const { store, manifest } = await published();
+  const original = Buffer.from(store.objects.get(POINTER)!.bytes).toString(), head = store.head.bind(store);
+  store.head = async () => { throw new Error('temporary head failure'); };
+  await expect(cleanup(store, 'gfs', authority, now)).rejects.toThrow('temporary head failure');
+  expect(Buffer.from(store.objects.get(POINTER)!.bytes).toString()).toBe(original);
+  store.head = head;
+  store.objects.delete(`builds/gfs/${manifest.buildId}/manifest.json`);
+  await expect(cleanup(store, 'gfs', authority, now)).rejects.toThrow('Latest manifest missing');
+  expect(Buffer.from(store.objects.get(POINTER)!.bytes).toString()).toBe(original);
+});

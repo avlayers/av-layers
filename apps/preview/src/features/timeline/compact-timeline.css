@@ -221,3 +221,8 @@
   }
   .ct-track:focus-visible { outline-offset: var(--av-focus-inset); }
 }
+
+@layer features {
+  .compact-timeline[data-stars="loading"] .ct-cells { opacity: 0.45; }
+.compact-timeline[data-stars="unavailable"] .ct-cells { border-bottom: 1px dashed var(--av-text-muted); }
+}

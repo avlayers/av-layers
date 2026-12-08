@@ -67,8 +67,10 @@ budget. Layer descriptors carry each model's `definition`; sample values stay
 the number and status. Resolve one build, then keep that `buildId` for the
 series.
 A retained build keeps the layer labels, attribution and coverage description
-it was published with; editing those in config leaves it readable. Any other
-descriptor change makes older builds return 503.
+it was published with; editing those in config leaves it readable. Earlier
+methods retain their published descriptors.
+The [retained-writer corpus](../../tests/fixtures/retained-writers/README.md)
+checks prior manifest, point, profile, tile and route-pack bytes before deployment.
 See the [OpenAPI spec](../../docs/reference/openapi.json) for limits and schemas.
 
 `/provenance` serves the run frame index; `?frame=f001` selects a verified

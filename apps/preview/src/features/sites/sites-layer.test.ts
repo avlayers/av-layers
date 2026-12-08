@@ -32,7 +32,7 @@ function fakeMap() {
     addLayer: vi.fn((spec: { id: string }, before?: string) => { layers[spec.id] = { ...spec, before }; }),
     removeLayer: vi.fn((id: string) => { delete layers[id]; }), removeSource: vi.fn((id: string) => { delete sources[id]; }),
     setPaintProperty: vi.fn(), setLayoutProperty: vi.fn(),
-    states: {} as Record<number, unknown>, getFeatureState: ({ id }: { id: number }) => ({ fit: map.states[id] }), setFeatureState: vi.fn(({ id }: { id: number }, state: { fit: number }) => { map.states[id] = state.fit; }),
+    states: {} as Record<number, unknown>, hazards: {} as Record<number, unknown>, getFeatureState: ({ id }: { id: number }) => ({ fit: map.states[id], hazard: map.hazards[id] }), setFeatureState: vi.fn(({ id }: { id: number }, state: { fit?: number; hazard?: string }) => { if (state.fit !== undefined) map.states[id] = state.fit; if (state.hazard !== undefined) map.hazards[id] = state.hazard; }),
     images: {} as Record<string, unknown>, addImage: vi.fn((id: string, image: unknown) => { map.images[id] = image; }), updateImage: vi.fn((id: string, image: unknown) => { map.images[id] = image; }),
     hasImage: (id: string) => id in map.images, removeImage: (id: string) => { delete map.images[id]; },
     getCanvas: () => map.canvas
@@ -122,7 +122,7 @@ describe('SitesChannel', () => {
     expect(map.setLayoutProperty).toHaveBeenCalledWith('av-sites-dot', 'visibility', 'none');
     expect(channel.snap({ lat: 46.0, lon: 7.0 }, 10)).toBeNull();
     channel.update(view({ peeking: true }));
-    expect(map.setLayoutProperty).toHaveBeenCalledTimes(8);
+    expect(map.setLayoutProperty).toHaveBeenCalledTimes(9);
     channel.update(view({ theme: 'slate', peeking: false }));
     expect(map.setPaintProperty).toHaveBeenCalledWith('av-sites-dot', 'circle-color', expect.arrayContaining(['#fbbf24']));
     expect(map.images['av-site-wing']).toMatchObject({ ink: '#fbbf24' });
@@ -294,4 +294,26 @@ describe('SitesChannel', () => {
     });
     expect(channel.snap({ lat: 46.1, lon: 7.1 }, 9)?.name).toBe('North ridge');
   });
+});
+
+
+it('keeps a wind-sector mark under the same-hour hazard and drops a lagging wind mark', async () => {
+  vi.useFakeTimers();
+  const map = fakeMap(), site = { lat: 46, lon: 7 };
+  const build = { manifest: { buildId: 'b1', layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'], descriptors: { maxSampleValues: 256 }, frames: [{ id: 'f1', validTime: '2026-12-08T12:00:00Z' }, { id: 'f2', validTime: '2026-12-08T13:00:00Z' }] } } as unknown as import('@av/client').PinnedBuild;
+  let frame = 'f1';
+  const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: request.frames[0], layers: { 'star-rating': { status: 'hazard', value: null } } }] } })) }));
+  const wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: Date.parse(build.manifest.frames[0]!.validTime), sample: () => ({ mps: 4, fromDeg: 180 }) };
+  const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async url => bodies[Number(/(\d+)\.json$/.exec(url)![1])]), 24, () => {}, () => wind,
+    { api: { samples } as never, current: () => ({ build, frame }) });
+  try {
+    await vi.advanceTimersByTimeAsync(601);
+    expect(channel.marksFor().mark(site)).toBe(FIT_ON);
+    expect(channel.marksFor().hazard(site)).toBe('hazard');
+    expect(map.hazards[0]).toBe('hazard');
+    frame = 'f2'; channel.refit();
+    expect(channel.marksFor().mark(site)).toBe(FIT_PLAIN);
+    expect(channel.marksFor().hazard(site)).toBe('unknown');
+    expect(channel.marksFor().validMs).toBe(Date.parse(build.manifest.frames[1]!.validTime));
+  } finally { channel.destroy(); vi.useRealTimers(); }
 });

@@ -21,22 +21,19 @@ function timeZoneForLongitude(lon: number): string {
  * returning `{ timeZone: 'UTC', isUtcFallback: true }` over international waters.
  */
 export function resolveSiteTimeZone(lat: number, lon: number): SiteTimeZoneResolution {
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90) {
-    return { timeZone: 'UTC', isUtcFallback: true };
-  }
-  try {
-    const timeZone = tzLookup(lat, normalizeLon(lon));
-    if (!timeZone || timeZone.startsWith('Etc/')) return { timeZone: 'UTC', isUtcFallback: true };
-    return { timeZone, isUtcFallback: false };
-  } catch {
-    return { timeZone: 'UTC', isUtcFallback: true };
-  }
+  const timeZone = civilZone(lat, lon);
+  return !timeZone || timeZone.startsWith('Etc/') ? { timeZone: 'UTC', isUtcFallback: true } : { timeZone, isUtcFallback: false };
 }
 
-/** Map clock zone: the civil zone on land, the nautical longitude zone (`Etc/GMT±N`) offshore. */
+function civilZone(lat: number, lon: number): string | null {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90) return null;
+  try { return tzLookup(lat, normalizeLon(lon)) || null; } catch { return null; }
+}
+
+/** Map clock zone: civil on land, nautical offshore, UTC when lookup fails. */
 export function mapClockTimeZone(lat: number, lon: number): string {
-  const site = resolveSiteTimeZone(lat, lon);
-  return site.isUtcFallback && Number.isFinite(lon) ? timeZoneForLongitude(lon) : site.timeZone;
+  const timeZone = civilZone(lat, lon);
+  return timeZone?.startsWith('Etc/') ? timeZoneForLongitude(lon) : timeZone ?? 'UTC';
 }
 
 const shortZoneFormatters = new Map<string, Intl.DateTimeFormat>();

@@ -147,13 +147,12 @@ interface RouteRequest {
 export const answers = (read: RouteRequest, shown: RouteRequest): boolean =>
   read.points === shown.points && read.startMs === shown.startMs && read.speedMps === shown.speedMps && read.buildId === shown.buildId;
 
-/** The frame nearest `ms`, or null past half an hour after the run's last frame. */
+/** The frame within half an hour of `ms`; gaps and times outside that support stay unknown. */
 export function nearestFrame(frames: readonly { readonly id: string; readonly validMs: number }[], ms: number): string | null {
-  const last = frames.at(-1);
-  if (!last || ms > last.validMs + 1_800_000) return null;
+  if (!frames.length || !Number.isFinite(ms)) return null;
   let best = frames[0]!;
   for (const frame of frames) if (Math.abs(frame.validMs - ms) < Math.abs(best.validMs - ms)) best = frame;
-  return best.id;
+  return Math.abs(best.validMs - ms) <= 1_800_000 ? best.id : null;
 }
 
 /** The component of a wind (blowing from `fromDeg`) along a course: positive is a tailwind. */

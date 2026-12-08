@@ -4,7 +4,7 @@ import * as z from 'zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
 import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
-import { assertForecastInputs, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
+import { assertForecastInputs, shardUploadCapacity, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
 import { createBuildStamp, type BuildOptions } from './build.js';
 import { loadCoverage } from './coverage.js';
 import { forecastFrame, type ForecastInputs } from './frame-build.js';
@@ -331,10 +331,11 @@ interface UploadFile { key: string; sha256: string; size: number; contentType: s
 async function uploadShardFiles(root: string, store: ObjectStorage, files: readonly UploadFile[], first: ReturnType<typeof createLocalFileReader>, signal?: AbortSignal): Promise<ObjectReceipt[]> {
   const receipts = new Array<ObjectReceipt>(files.length);
   if (!files.length) return receipts;
-  const largest = Math.max(...files.map(file => file.size)), available = BUILD_BUDGETS.workingSetBytes - process.memoryUsage().rss;
-  const lanes = [4, 2, 1].find(count => count * MAX_V5_SHARD_BYTES + 2 * largest <= available) ?? 1;
+  const largest = Math.max(...files.map(file => file.size)), rss = process.memoryUsage().rss;
+  // `first` is already resident in `rss`; only extra lanes allocate new shard readers, and one lane can run within the peak RSS ceiling.
+  const { lanes, bytes } = shardUploadCapacity(BUILD_BUDGETS.workingSetBytes - rss + MAX_V5_SHARD_BYTES, largest, BUILD_BUDGETS.peakRssBytes - rss + MAX_V5_SHARD_BYTES);
   const readers = [first, ...Array.from({ length: lanes - 1 }, () => createLocalFileReader(MAX_V5_SHARD_BYTES))];
-  await uploadBounded(files.map((file, index) => ({ ...file, index })), Math.max(2 * largest, available - lanes * MAX_V5_SHARD_BYTES), async file => {
+  await uploadBounded(files.map((file, index) => ({ ...file, index })), bytes, async file => {
     const path = localPath(root, file.key);
     const write = (bytes: Uint8Array) => writeImmutable(store, file.key, bytes, { contentType: file.contentType, signal, expectedSha256: file.sha256, requireDigestMetadata: true });
     if (file.size > MAX_V5_SHARD_BYTES) { receipts[file.index] = await write(await readLocalFile(path, BUILD_BUDGETS.samplePackBytes, file.size, signal)); return; }

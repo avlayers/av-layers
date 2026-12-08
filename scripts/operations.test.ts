@@ -218,6 +218,20 @@ it('seals the plan with the environment key only after the bucket lock and contr
   }
 });
 
+it('stops deployment before Cloudflare when retained-writer admission fails', async () => {
+  stubEnv({ ...inputs, ...workflow, RESUME_RUN_ID: undefined });
+  vi.mocked(assertCurrentMain).mockReset().mockResolvedValue(undefined);
+  vi.mocked(spawn).mockClear().mockImplementationOnce(() => {
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
+    process.nextTick(() => child.emit('close', 1));
+    return child as unknown as ReturnType<typeof spawn>;
+  });
+  const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+  await expect(runOperation('deploy')).rejects.toThrow('descriptors.test.ts exited 1');
+  expect(spawn).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it('checks API destinations and account identity before invoking Cloudflare', () => {
   expect(validateCiEnvironment(base, config).apiBaseUrl).toBe(base.API_BASE_URL);
   expect(() => validateCiEnvironment({ ...base, CLOUDFLARE_ACCOUNT_ID: 'short' }, config)).toThrow('ACCOUNT_ID');

@@ -430,13 +430,13 @@ get(
 
 app.get(ROUTES.routePack.path, async c => {
   const url = new URL(c.req.url);
-  query(url, ['block', 'day']);
+  query(url, ['block', 'day', 'version']);
   return serveRoutePack(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url);
 });
 
 app.get(ROUTES.routePacks.path, async c => {
   const url = new URL(c.req.url);
-  query(url, ['blocks', 'day']);
+  query(url, ['blocks', 'day', 'version']);
   return serveRoutePacks(c.req.raw, c.env.BUCKET, c.executionCtx, await pinnedManifest(c), url);
 });
 

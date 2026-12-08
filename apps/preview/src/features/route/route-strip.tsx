@@ -49,7 +49,7 @@ interface StripProps {
   readonly points: readonly Turnpoint[];
   readonly profile: RouteProfile | null;
   readonly verdict: Verdict | null;
-  /** The profile answers the route, start, speed and build on screen; otherwise its verdict and times fade. */
+  /** The profile answers the route, start, speed and build on screen; its verdict and times show only then. */
   readonly current: boolean;
   /** The turnpoint heights a task needs could not be read: .xctsk, CUP and XCTrack are off. */
   readonly taskBlocked: boolean;
@@ -131,12 +131,10 @@ function copyCoordinates(points: readonly Turnpoint[], actions: RouteActions): v
  */
 export function RouteStrip(props: StripProps) {
   const { profile, units, actions, sheet } = props;
-  const fresh = profile && profile.points === props.points ? profile : null;
-  // The distance follows the line at once; the profile and times wait for the forecast, the last one kept, faded.
-  // The distance leads and the verdict, which lands last, ends the line, so nothing in the head slides as they arrive.
+  const fresh = props.current && profile && profile.points === props.points ? profile : null;
+  // Geometry follows edits immediately; times and verdict wait for the current request.
   const length = props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null;
   const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone, fresh.startMs)] : ['', ''];
-  const stale = props.current ? undefined : '';
   const badge = fresh && props.verdict ? verdictBadge(props.verdict, units) : null;
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
@@ -162,8 +160,8 @@ export function RouteStrip(props: StripProps) {
           aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${end}` : ''}${badge ? `, ${badge.label}` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
-          {start ? <span class="route-times" data-stale={stale}><span class="route-start">{`${start} → `}</span>{end}</span> : null}
-          {badge ? <span class="route-verdict" data-tone={badge.tone} data-stale={stale} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
+          {start ? <span class="route-times"><span class="route-start">{`${start} → `}</span>{end}</span> : null}
+          {badge ? <span class="route-verdict" data-tone={badge.tone} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
         </button>
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
@@ -218,7 +216,7 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
       </details>
       <div class="route-hour-chips" ref={row}>
         {hours.hours.map((item, i) => {
-          const met = conditions?.[i]?.condition, hazard = conditions?.[i]?.hazard;
+          const met = stale ? undefined : conditions?.[i]?.condition, hazard = !stale && conditions?.[i]?.hazard;
           // Whole hours read `14`; a zone off the hour (India, central Australia) reads `14:30`.
           const hour = String(item.hour).padStart(2, '0'), time = `${hour}:${String(item.minute).padStart(2, '0')}`;
           return (

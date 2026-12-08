@@ -104,7 +104,7 @@ function network(state: { buildId: string; packs?: boolean; series?: number; rou
     if (url.startsWith(`${root}/data/`)) return Response.json({ frame: url });
     // Route packs, alone and (`state.routePacks`) several of a day together, at most 8, each as its length and its bytes.
     const routePack = (block: string, day: string) => routePackBytes(state.buildId, block, day);
-    const alone = /\/route-pack\?block=(\d+,\d+)&day=(\d+)$/.exec(url), together = /\/route-packs\?blocks=([\d,;]+)&day=(\d+)$/.exec(url);
+    const alone = /\/route-pack\?block=(\d+,\d+)&day=(\d+)(?:&version=2)?$/.exec(url), together = /\/route-packs\?blocks=([\d,;]+)&day=(\d+)(?:&version=2)?$/.exec(url);
     if (state.routePacks !== undefined && url.startsWith(root) && alone) return new Response(routePack(alone[1]!, alone[2]!));
     if (state.routePacks && url.startsWith(root) && together) {
       const blocks = together[1]!.split(';');
@@ -637,7 +637,7 @@ it('asks for the planner\'s data several packs at a time, stores each under its 
   const area = { bounds: [2, 41, 11, 50] as GeographicBounds, detail: [] as GeographicBounds[] }, wide = { id: 'wide', name: 'Wide', bounds: area.bounds };
   const net = network({ buildId: A, routePacks: true, area }), env = deps(net.fetchImpl), pack = await createPack(db, wide, NOW);
   expect((await syncPack(env, pack.id, live)).whole).toBe(true);
-  const together = net.seen.filter(url => url.includes('/route-packs?')), blocks = together.flatMap(url => { const [, list, day] = /blocks=([\d,;]+)&day=(\d+)$/.exec(url)!; return list!.split(';').map(block => `${API}/v1/models/gfs/runs/${A}/route-pack?block=${block}&day=${day}`); });
+  const together = net.seen.filter(url => url.includes('/route-packs?')), blocks = together.flatMap(url => { const [, list, day] = /blocks=([\d,;]+)&day=(\d+)(?:&version=2)?$/.exec(url)!; return list!.split(';').map(block => `${API}/v1/models/gfs/runs/${A}/route-pack?block=${block}&day=${day}&version=2`); });
   // Every request for several names at least two, and only the one left over of the run's day is asked for alone.
   expect(together.length).toBeGreaterThan(0);
   expect(blocks.length).toBeGreaterThanOrEqual(together.length * 2);
@@ -646,7 +646,7 @@ it('asks for the planner\'s data several packs at a time, stores each under its 
   blocks.push(...left);
   expect(new Set(blocks).size).toBe(blocks.length);
   // What the planner asks for by one block and day is what the API answers for it alone.
-  const bodies = blocks.map(url => { const [, block, day] = /block=(\d+,\d+)&day=(\d+)$/.exec(url)!; return [...routePackBytes(A, block!, day!)]; });
+  const bodies = blocks.map(url => { const [, block, day] = /block=(\d+,\d+)&day=(\d+)(?:&version=2)?$/.exec(url)!; return [...routePackBytes(A, block!, day!)]; });
   expect(await stored(env.caches, blocks)).toEqual(bodies);
   // A second download asks for none of it.
   const again = network({ buildId: A, routePacks: true, area });
@@ -685,7 +685,7 @@ it('holds the planner\'s data under a route, and keeps serving a moved pack whil
   const along = Array.from({ length: 401 }, (_, step) => ({ lat: 45.2 + 0.6 * step / 400, lon: 6.2 + 0.6 * step / 400 }));
   const wanted = routePackReads(build, along.map(point => ({ ...point, frame }))).packs;
   expect(wanted.length).toBeGreaterThan(0);
-  for (const { block, day } of wanted) expect(net.seen).toContain(`${API}/v1/models/gfs/runs/${A}/route-pack?block=${block[0]},${block[1]}&day=${day}`);
+  for (const { block, day } of wanted) expect(net.seen).toContain(`${API}/v1/models/gfs/runs/${A}/route-pack?block=${block[0]},${block[1]}&day=${day}&version=2`);
 
   // A route across 180° goes the short way: its blocks are held, not a band around the globe.
   const far = network({ buildId: A }), seam = [{ lat: 10, lon: 179.6 }, { lat: 10.4, lon: -179.6 }];
@@ -694,7 +694,7 @@ it('holds the planner\'s data under a route, and keeps serving a moved pack whil
   const crossing = routePackReads(build, Array.from({ length: 401 }, (_, step) => ({ lat: 10 + 0.4 * step / 400, lon: ((179.6 + 0.8 * step / 400 + 180) % 360) - 180, frame }))).packs;
   expect(far.seen.filter(url => url.includes('route-pack')).length).toBeLessThan(20);
   expect(crossing.length).toBeGreaterThan(0);
-  for (const { block, day } of crossing) expect(far.seen).toContain(`${API}/v1/models/gfs/runs/${A}/route-pack?block=${block[0]},${block[1]}&day=${day}`);
+  for (const { block, day } of crossing) expect(far.seen).toContain(`${API}/v1/models/gfs/runs/${A}/route-pack?block=${block[0]},${block[1]}&day=${day}&version=2`);
   await deletePack(deps(far.fetchImpl), across.id);
 
   await db.put('packs', { ...(await db.get('packs', pack.id))!, bounds: [6, 45, 8, 46], moved: true, covered: BOUNDS });
@@ -719,4 +719,37 @@ it('keeps the held run of a model the catalog lists as unavailable', async () =>
   await syncPack({ ...env, fetch: down.fetchImpl }, pack.id, live);
   expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
   expect(await db.count('tiles')).toBeGreaterThan(0);
+});
+
+it('keeps a pack retry behind Retry-After and cancels its wait', async () => {
+  const net = network({ buildId: A }), controller = new AbortController();
+  let tries = 0;
+  const wrapped: typeof fetch = async (input, init) => {
+    if (String(input).endsWith('/data-layout')) { tries++; return new Response(null, { status: 429, headers: { 'retry-after': '30' } }); }
+    return net.fetchImpl(input, init);
+  };
+  const pack = await createPack(db, { id: 'wait', name: 'Wait', bounds: BOUNDS }, NOW);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const result = syncPack(deps(wrapped), pack.id, controller.signal).then(() => '', (error: Error) => error.message);
+    for (let turn = 0; turn < 10; turn++) await vi.advanceTimersByTimeAsync(1000);
+    expect(tries).toBe(1);
+    controller.abort(new Error('stop download'));
+    expect(await result).toBe('stop download');
+    expect(tries).toBe(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it('falls back to legacy route-pack URLs when an older API rejects version=2 and stores them under legacy keys', async () => {
+  const net = network({ buildId: A, routePacks: true });
+  const legacyApi: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes('version=2')) return Response.json({ title: 'invalid-query', detail: 'Unknown query parameter: version' }, { status: 400 });
+    return net.fetchImpl(input, init);
+  };
+  const env = deps(legacyApi), pack = await createPack(db, { id: 'legacy', name: 'Legacy', bounds: BOUNDS }, NOW);
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+  const keys = [...(env.caches.stores.get(buildCache(A))?.keys() ?? [])].filter(key => key.includes('/route-pack'));
+  expect(keys.length).toBeGreaterThan(0);
+  expect(keys.every(key => !key.includes('version=2'))).toBe(true);
 });

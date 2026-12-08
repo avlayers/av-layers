@@ -331,7 +331,8 @@ Caps can only lower quality, and the lowest names the reason:
 - Storms: CAPE scaled by cumulus depth; mixed-layer CAPE counts 1.5 times.
 - Spreading: cumulus depth with humidity at the thermal top.
 - Low cloud: low-cloud cover and the first near-saturated layer, weighted to
-  blue and weak-thermal hours. Cover from a layer bounded by pressure (ICON's
+  blue and weak-thermal hours. When both support a cap, the weaker cap also
+  applies through strong thermals. Cover from a layer bounded by pressure (ICON's
   CLCL, 800 hPa to the surface; GFS and RRFS keep the same gate) counts only
   where surface pressure is 820 hPa or more; av-wrf's and HRDPS's
   terrain-following cover and the saturated layer always count

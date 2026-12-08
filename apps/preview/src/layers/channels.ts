@@ -51,11 +51,11 @@ const FIELD_KEYS: readonly { readonly field: 'lift' | LayerId; readonly key: str
 ];
 
 /** A Field's name as its picker button shows it. */
-export const fieldName = (field: 'lift' | LayerId): string => field === 'lift' ? 'Lift' : layerRecord(field).shortName ?? LAYERS[field].label;
+export const fieldName = (field: 'lift' | LayerId): string => field === 'lift' ? 'Dry top' : layerRecord(field).shortName ?? LAYERS[field].label;
 
-/** The Field button for Lift (usable thermal ceiling) or a scalar field layer (its registry name and help). */
+/** The Field button for dry top or a scalar field layer (its registry name and help). */
 export function fieldButton(field: 'lift' | LayerId): FieldButtonRecord {
   const shortcut = FIELD_KEYS.find(item => item.field === field)?.key;
-  if (field === 'lift') return { title: 'Lift', shortcut, detail: () => 'Top of usable lift', glyph: 'lift' };
+  if (field === 'lift') return { title: 'Dry top', shortcut, detail: () => '', glyph: 'lift' };
   return { title: fieldName(field), shortcut, detail: build => scalarLayer(field) ? scalarHelp(field, build) : LAYERS[field].label, glyph: FIELD_GLYPHS[field] };
 }

@@ -1,7 +1,6 @@
-import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapForecastHorizonNotice, syncCoverageSeam, type PinnedBuild, type UnitSystem } from '@av/client';
+import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapForecastHorizonNotice, syncCoverageSeam, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { drawable, layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
-import { localMinuteOfDay } from '../features/timeline/arrival-hour';
 import { outsideFrames } from '../features/timeline/timeline-model';
 import { modelInView, regionBounds } from '../features/controls/topbar-model';
 import { DEFAULT_OVERLAYS, overlayIntent, type RowField } from '../features/controls/field-overlays';
@@ -29,6 +28,7 @@ export interface PreviewOps {
   paintMapHorizon(now?: number): void;
   updateFreshness(): void;
   updateTimeUi(): void;
+  syncTimeZone(point?: GeoPoint): void;
   updateWind(): void;
   refreshSeam(): void;
   updateOverlay(): void;
@@ -43,7 +43,7 @@ export interface PreviewOps {
   writeUrl(mode: 'push' | 'replace'): void;
   applyHistory(): Promise<void>;
   /** Opens the pending site's forecast, if one waits and a build is shown. */
-  openPendingSite(): void;
+  openPendingSite(): Promise<void>;
 }
 
 /** Keeps the store's notices, the timeline and every map channel in step with the selected build and frame. */
@@ -152,7 +152,9 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     updateTimeUi() {
       const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [];
       live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed);
-      live.timeline?.setStale?.(outsideFrames(frames, ctx.intent().requestedTime));
+      const requested = ctx.intent().requestedTime;
+      live.timeline?.setRequestedTime?.(requested);
+      live.timeline?.setStale?.(outsideFrames(frames, requested) || requested !== null && Date.parse(requested) !== Date.parse(frames.find(frame => frame.id === ctx.selectedFrame())?.validTime ?? ''));
     },
 
     updateWind() { live.wind?.session.update(); live.point?.feature.syncWind(); },
@@ -193,11 +195,10 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     selectIndex(index, mode, fromTimeline = false) {
       const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [], frame = frames[index];
       if (!frame) return;
+      if (fromTimeline || mode !== 'none') ctx.history.cancelRestore();
       if (!fromTimeline) live.timeline?.cancelGesture();
       const previous = frames.findIndex(item => item.id === ctx.selectedFrame());
-      // A new hour of day counts as setting the hour; a day pick keeps the hour, so it does not.
-      const before = frames[previous], zone = ctx.forecast().timeZone;
-      if (before && localMinuteOfDay(before.validTime, zone) !== localMinuteOfDay(frame.validTime, zone)) state.hourSet = true;
+      state.hourSet = true;
       if (previous >= 0 && previous !== index) state.scrubDirection = index > previous ? 1 : -1;
       if (ctx.intent().model === AUTO_MODEL_ID && ctx.intent().requestedTime !== frame.validTime) ctx.forecastSession.cancelAuto();
       ctx.forecastSession.commitFrame(frame.id, frame.validTime);
@@ -206,6 +207,14 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
         ops.writeUrl(mode);
         if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
       }
+    },
+
+    syncTimeZone(point) {
+      if (!live.camera?.sync(true, point).changed) return;
+      const timeZone = live.camera.timeZone();
+      writer.forecast({ timeZone });
+      live.timeline?.setTimeZone(timeZone);
+      ops.updateTimeUi(); ops.paintMapHorizon(); live.point?.feature.syncSelection();
     },
 
     focusRegion(model) { live.camera?.focusRegion(regionBounds(model)); },

@@ -29,9 +29,10 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
   let center = { lat: 40, lon: -100 };
   let globe = false;
   const latest = vi.fn(async (model: string) => { calls.push(model); return builds[0]!; });
+  const run = vi.fn(async (_model: string, _buildId: string) => builds[0]!);
   const catalog = vi.fn(async () => [] as { model: string; available: boolean; cycle?: string; latestBuildId?: string }[]);
   const session = createForecastSession({
-    api: { latest, catalog } as unknown as ApiClient, handoff,
+    api: { latest, run, catalog } as unknown as ApiClient, handoff,
     writer: {
       forecast: update => { calls.push(`forecast:${JSON.stringify(update)}`); },
       intent: update => { current = { ...current, ...update }; calls.push(`intent:${JSON.stringify(update)}`); },
@@ -56,7 +57,7 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
     }
   });
   return {
-    session, calls, latest, catalog, builds, current: () => current,
+    session, calls, latest, run, catalog, builds, setRun: (requestedRun: string | null) => { current = { ...current, requestedRun }; }, current: () => current,
     setCenter(next: typeof center) { center = next; },
     setGlobe(next: boolean) { globe = next; }
   };
@@ -84,11 +85,12 @@ describe('forecast session', () => {
     expect([test.session.selectedFrame, test.current().requestedTime]).toEqual(['f048', requested]);
     await test.session.load('icon-eu');
     expect([test.session.selectedFrame, test.current().requestedTime]).toEqual(['f090', requested]);
-    // A past request gives way to the hour shown.
+    // A past request survives while the new model shows its nearest frame.
     test.latest.mockResolvedValueOnce(long);
     test.session.commitFrame('f090', iso(cycle - 30 * hour));
     await test.session.load('gfs');
-    expect(test.current().requestedTime).toBe(long.manifest.frames[0]!.validTime);
+    expect(test.current().requestedTime).toBe(iso(cycle - 30 * hour));
+    expect(test.session.selectedFrame).toBe(long.manifest.frames[0]!.id);
   });
 
   it('ignores a stale completion after a newer load starts', async () => {
@@ -340,4 +342,36 @@ describe('discovery handoff cancellation', () => {
     expect(await apis[0]!.latest('gfs', {})).toBe(test.builds[0]);
     expect(test.latest).toHaveBeenCalledTimes(1);
   });
+});
+
+it('restores an exact run and keeps an unavailable run empty until the pilot chooses a model', async () => {
+  const test = harness(), id = test.builds[0]!.manifest.buildId;
+  test.setRun(id);
+  await test.session.load('gfs');
+  expect(test.run).toHaveBeenCalledWith('gfs', id, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+  expect(test.latest).not.toHaveBeenCalled();
+  expect(test.session.build).toBe(test.builds[0]);
+  test.run.mockRejectedValueOnce(new Error('Run unavailable'));
+  await test.session.load('gfs');
+  expect(test.session.build).toBeNull();
+  expect(test.current().requestedRun).toBe(id);
+  expect(test.latest).not.toHaveBeenCalled();
+  await test.session.load('gfs', undefined, true);
+  expect(test.current().requestedRun).toBeNull();
+  expect(test.latest).toHaveBeenCalledTimes(1);
+});
+
+it('consumes discovery only when its exact run matches the briefing', async () => {
+  const pinned = build(), controller = new AbortController();
+  const same = harness({ model: 'gfs', run: pinned.manifest.buildId, result: Promise.resolve(pinned), controller });
+  same.setRun(pinned.manifest.buildId);
+  await same.session.load('gfs');
+  expect(same.session.build).toBe(pinned);
+  expect(same.latest).not.toHaveBeenCalled();
+  expect(same.run).not.toHaveBeenCalled();
+  const stale = harness({ model: 'gfs', result: Promise.resolve(pinned), controller });
+  stale.setRun(pinned.manifest.buildId);
+  await stale.session.load('gfs');
+  expect(controller.signal.aborted).toBe(true);
+  expect(stale.run).toHaveBeenCalledTimes(1);
 });

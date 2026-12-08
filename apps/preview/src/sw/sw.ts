@@ -9,12 +9,6 @@ import { createHeldResponder } from './held';
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
 const SHELL = '/index.html', SHELL_WAIT_MS = 2_500, KILL_DELAY_MS = 2_000;
-/**
- * Pages the network answered. Their hashed assets come from the browser's HTTP cache as without a
- * worker; pages served the precached shell, and any page after a worker restart, get them from the precache.
- */
-const networkPages = new Set<string>();
-
 setCacheNameDetails(SHELL_CACHE_PARTS);
 precache(self.__WB_MANIFEST);
 
@@ -64,7 +58,7 @@ async function shell(event: FetchEvent): Promise<Response> {
   try {
     const response = await Promise.race([network, new Promise<null>(resolve => { timer = setTimeout(resolve, SHELL_WAIT_MS, null); })]);
     // Redirects (opaque to the worker) and client errors are the server's answer.
-    if (response && (response.type === 'opaqueredirect' || response.status < 500)) { networkPages.add(event.resultingClientId); return response; }
+    if (response && (response.type === 'opaqueredirect' || response.status < 500)) return response;
   } catch { /* offline or unreachable */ }
   finally { clearTimeout(timer); }
   return (await matchPrecache(SHELL).catch(() => undefined)) ?? network;
@@ -90,7 +84,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(page);
     // After the page has committed: unregistering while its navigation is in flight leaves the registration in place.
     event.waitUntil(page.then(() => new Promise(resolve => setTimeout(resolve, KILL_DELAY_MS)), () => {}).then(killSwitch));
-  } else if (!networkPages.has(event.clientId) && getCacheKeyForURL(url.pathname)) {
+  } else if (getCacheKeyForURL(url.pathname)) {
     event.respondWith(matchPrecache(url.pathname).catch(() => undefined).then(hit => hit ?? fetch(request)));
   }
 });

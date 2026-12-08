@@ -1,9 +1,11 @@
 import { boundsOverlap, prepareGridGeometry, type GeographicBounds, type Grid } from '@av/contracts/geometry';
+import { STAR_RATING_LAYER_IDS } from '@av/contracts/layers';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
-import { decodeRoutePack, ROUTE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
+import { decodeRoutePack, ROUTE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
 import { parseFrameLayout, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
+import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
@@ -161,11 +163,16 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
       add(Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys));
     }
     const urls: RoutePackRead[] = [], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
+    const native = routePackSurface(manifest.surfaces)?.kind === 'fine' ? manifest.surfaces.find(surface => surface.kind === 'native') : undefined;
+    const categorical = native ? STAR_RATING_LAYER_IDS.filter(layer => manifest.layers.includes(layer)).length : 0;
+    const bytesPerFrame = new Map([...blocks].map(block => {
+      const at = block.split(',').map(Number) as [number, number], [across, down] = routePackCells(grid, at);
+      return [block, routePackDataBytes(layers - categorical, 1, across * down) + (native && categorical ? routePackDataBytes(categorical, 1, routePackNativeCells(grid, native.grid, at).length) : 0)];
+    }));
     routePackDays(manifest.frames, grid).forEach(([first, count], day) => {
       if (Date.parse(manifest.frames[first + count - 1]!.validTime) < now - PAST_FRAME_MS || urls.length + blocks.size > MAX_ROUTE_PACKS) return;
       for (const block of blocks) {
-        const [across, down] = routePackCells(grid, block.split(',').map(Number) as [number, number]);
-        urls.push({ url: `${root}/route-pack?block=${block}&day=${day}`, block, day, bytes: routePackDataBytes(layers, count, across * down) });
+        urls.push({ url: `${root}/route-pack?block=${block}&day=${day}&version=2`, block, day, bytes: bytesPerFrame.get(block)! * count });
       }
     });
     return urls;
@@ -239,13 +246,7 @@ const SERIES_BYTES = WIND_PACK_MAX_BYTES;
 /** A busy API (503, 429) is asked again after this long, then four times as long, `BUSY_TRIES` times in all. */
 const BUSY_MS = 400, BUSY_TRIES = 4;
 
-/** Waits `ms`, and up to as long again so lanes do not ask in step; rejects when `signal` aborts. */
-const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((resolve, reject) => {
-  const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, ms * (1 + Math.random()));
-  const stop = () => { clearTimeout(timer); reject(signal.reason as Error); };
-  signal.addEventListener('abort', stop, { once: true });
-  if (signal.aborted) stop();
-});
+const pause = (ms: number, signal: AbortSignal, retryAfter: string | null = null) => waitForRetry(retryDelayMs(retryAfter, ms) + ms * Math.random(), signal);
 
 /** A request that brings no byte for this long has stalled. */
 const STALL_MS = 30_000;
@@ -274,7 +275,7 @@ async function ask(deps: ApiDeps, url: string, signal: AbortSignal): Promise<Res
     const response = fromApi(await reach(deps, url, FRESH, signal));
     if ((response.status !== 503 && response.status !== 429) || attempt === BUSY_TRIES) return response;
     void response.body?.cancel().catch(() => {});
-    await pause(BUSY_MS * 4 ** (attempt - 1), signal);
+    await pause(BUSY_MS * 4 ** (attempt - 1), signal, response.headers.get('retry-after'));
   }
 }
 /** What `GET …/series` answers: the frames in the copy's order, and each kind's chunk size and frames a window. */
@@ -293,10 +294,22 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   // The planner's data: small stored objects, so it downloads beside the forecast hours, not ahead of them. A request
   // waits on its storage reads however many packs it names, so the packs of a day go as many together as the API takes.
   const beside: typeof work = [];
-  const alone = async (url: string, lane: AbortSignal) => {
-    if (await cache.match(url)) return;
+  let legacyPacks = false;
+  const hasPack = async (url: string) => Boolean(await cache.match(url) || await cache.match(url.replace('&version=2', '')));
+  const routeRequest = async (url: string, lane: AbortSignal): Promise<{ response: Response; legacy: boolean }> => {
+    if (legacyPacks) return { response: await ask(deps, url.replace('&version=2', ''), lane), legacy: true };
     const response = await ask(deps, url, lane);
-    if (response.ok) await cache.put(url, response).catch(quota);
+    if (response.status !== 400) return { response, legacy: false };
+    const problem = await response.clone().json().catch(() => null) as { title?: string; detail?: string } | null;
+    if (problem?.title !== 'invalid-query' || !problem.detail?.includes('version')) return { response, legacy: false };
+    void response.body?.cancel().catch(() => {});
+    legacyPacks = true;
+    return { response: await ask(deps, url.replace('&version=2', ''), lane), legacy: true };
+  };
+  const alone = async (url: string, lane: AbortSignal) => {
+    if (await hasPack(url)) return;
+    const { response, legacy } = await routeRequest(url, lane);
+    if (response.ok) await cache.put(legacy ? url.replace('&version=2', '') : url, response).catch(quota);
     else if (response.status >= 500 || response.status === 429) throw new Error(`${response.status} ${url}`);
   };
   let together = true;
@@ -307,16 +320,16 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
     from = to;
     beside.push({ steps: group.length, run: async lane => {
       const missing: RoutePackRead[] = [];
-      for (const pack of group) if (!await cache.match(pack.url)) missing.push(pack);
+      for (const pack of group) if (!await hasPack(pack.url)) missing.push(pack);
       if (missing.length > 1 && together) {
-        const response = await ask(deps, `${plan.root}/route-packs?blocks=${missing.map(pack => pack.block).join(';')}&day=${missing[0]!.day}`, lane);
+        const { response, legacy } = await routeRequest(`${plan.root}/route-packs?blocks=${missing.map(pack => pack.block).join(';')}&day=${missing[0]!.day}&version=2`, lane);
         if (response.ok) {
           const packs = splitRoutePacks(new Uint8Array(await response.arrayBuffer()), missing.length);
           // Each pack is stored under the URL the planner asks for it by: it must be that block's, of this run.
           for (const [index, pack] of missing.entries()) {
             const { buildId: of, block } = decodeRoutePack(packs[index]!);
             if (of !== buildId || block.join() !== pack.block) throw new Error(`Wrong route pack ${response.url}`);
-            await cache.put(pack.url, new Response(packs[index] as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } })).catch(quota);
+            await cache.put(legacy ? pack.url.replace('&version=2', '') : pack.url, new Response(packs[index] as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream' } })).catch(quota);
           }
           return;
         }

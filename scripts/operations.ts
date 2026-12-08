@@ -278,6 +278,7 @@ export async function runOperation(command: string): Promise<void> {
   const { GITHUB_SHA, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT } = run();
   const deploymentId = `${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}`;
   deploymentMarker(deploymentId);
+  await pnpm(['exec', 'vitest', 'run', '--project', 'unit', 'apps/api/test/retained-writers.test.ts', 'packages/contracts/src/descriptors.test.ts']);
   const pages = await verifyPagesProduction(cloud);
   await pnpm(['--filter', '@av/preview', 'build'], { ...process.env, AV_API_BASE: cloud.apiBaseUrl, VITE_BUILD_REVISION: deploymentId });
   await assertCurrentMain();

@@ -23,7 +23,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   function syncMapClock(settled: boolean): void {
     const camera = live.camera;
     if (!live.map || !camera) return;
-    const next = camera.sync();
+    const next = camera.sync(settled, live.point?.site() ?? undefined);
     if (!Number.isFinite(next.center.lat) || !Number.isFinite(next.center.lng)) return;
     // Avoid re-rendering <App /> or rebuilding the timeline's solar DOM at 60 fps mid-pan.
     if (settled || next.changed || ctx.forecast().mapCenter === null) writer.forecast({ mapCenter: next.center });
@@ -45,6 +45,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     // A tap that stopped a moving map (a pan, a fling or the card's own ease) does nothing else; the popover stack swallows one that closed a popover.
     // While planning or downloading, map clicks belong to that view: one opens no forecast over it.
     if (ctx.mapFailed() || moving || performance.now() - settledAt < SETTLE_MS || routeOpen.peek() || packsOpen.peek()) return;
+    history.cancelRestore();
     state.pendingSite = null; state.arriving = false;
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
     // A tap on the touch reticle's chip opens the point the chip reads, not the spot under the finger.

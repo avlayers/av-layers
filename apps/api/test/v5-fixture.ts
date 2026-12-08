@@ -119,13 +119,14 @@ interface FixtureOptions {
   coveredTile?: boolean;
   nativeLayers?: readonly LayerId[];
   nativeValue?: (layer: LayerId, frame: number, x: number, y: number) => number | null;
+  nativeFlags?: (layer: LayerId, frame: number, x: number, y: number) => number;
   /** Frames per sample shard group; one group holds the run when absent. */
   sampleGroupFrames?: number;
   /** Publish precip-rate tiles as builds did before it became samples-only. */
   legacyRainTiles?: boolean;
 }
 
-export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE_GRID, bounds = BOUNDS, maxZoom = 1, renderZoom = maxZoom, buildId = '20261101T000000Z-00000000-0000-0000-0000-000000000001', frameHours = [1, 2], mapFrameCount, framePrefix = 'h', cycleTime = NOW, coveredTile = false, nativeLayers, nativeValue, sampleGroupFrames, legacyRainTiles = false }: FixtureOptions = {}) {
+export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE_GRID, bounds = BOUNDS, maxZoom = 1, renderZoom = maxZoom, buildId = '20261101T000000Z-00000000-0000-0000-0000-000000000001', frameHours = [1, 2], mapFrameCount, framePrefix = 'h', cycleTime = NOW, coveredTile = false, nativeLayers, nativeValue, nativeFlags, sampleGroupFrames, legacyRainTiles = false }: FixtureOptions = {}) {
   const configuredNative = base.layers.filter(layer => layerSurface(layer) === 'native');
   const nativeChannels = nativeLayers ?? (configuredNative.length ? configuredNative : NATIVE_LAYERS);
   const product: ProductDefinition = { ...base, ...(nativeLayers ? { layers: [...FINE_LAYERS, ...nativeLayers] } : {}), grid, coverageId: 'native-mask', coverageDescription: 'Synthetic native surface', bounds, maxNativeZoom: renderZoom, supportHaloCells: 1, terrainSubdivisionFactor: 2 };
@@ -139,7 +140,7 @@ export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE
   }, prefix, maxZoom, coveredTile, sampleGroupFrames);
   const native = buildSurface(product, grid, 'native', 'native', [...nativeChannels], frames.length, (_x, y) => y >= 8 && y <= 10, (channel, x, y) => {
     const value = nativeValue ? nativeValue(nativeChannels[channel % nativeChannels.length]!, Math.floor(channel / nativeChannels.length), x, y) : 7 + channel;
-    return { value: value ?? NaN, flags: value === null ? 2 : 0 };
+    return { value: value ?? NaN, flags: nativeFlags?.(nativeChannels[channel % nativeChannels.length]!, Math.floor(channel / nativeChannels.length), x, y) ?? (value === null ? 2 : 0) };
   }, prefix, maxZoom, coveredTile, sampleGroupFrames);
   const layers = [...product.layers], surfaces = nativeLayers || configuredNative.length ? [fine.surface, native.surface] : [fine.surface];
   const provenance = json({

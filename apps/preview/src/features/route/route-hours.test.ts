@@ -40,9 +40,10 @@ describe('route start hours', () => {
     const value = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
     const values = samples.map((_, i) => i === 5 ? { ...value, hazard: 'storm' as const } : value);
     expect(hourConditions(byStart, values, [0, 0, null])).toEqual([{ condition: 'good', hazard: false }, { condition: 'hazard', hazard: true }]);
-    // Past the forecast is no data: the start reads from the points it has, while at least half have data.
-    expect(hourConditions([[0, -1]], values, [0, null])).toEqual([{ condition: 'good', hazard: false }]);
+    // Any missing arrival keeps a favourable departure unknown.
+    expect(hourConditions([[0, -1]], values, [0, null])).toEqual([{ condition: 'none', hazard: false }]);
     expect(hourConditions([[0, -1, -1]], values, [0, 0, null])).toEqual([{ condition: 'none', hazard: false }]);
+    expect(hourConditions([[0, 1]], [{ ...value, hazard: 'hazard-data-missing' }, value], [0, 0])).toEqual([{ condition: 'none', hazard: false }]);
     // Unknown ground under a point leaves it unknown.
     expect(hourConditions([[0, 1, 2]], values, [NaN, NaN, null])).toEqual([{ condition: 'none', hazard: false }]);
   });

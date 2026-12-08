@@ -253,13 +253,12 @@ export async function decodeAndRemapBitmap(
   if (!needsRemap(theme, data)) {
     return createImageBitmap(new Blob([data], { type: 'image/webp' }));
   }
-  const [bitmap, maskBitmap] = await Promise.all([
-    createImageBitmap(new Blob([data], { type: 'image/webp' })),
-    maskData && maskData.byteLength > 48
-      ? createImageBitmap(new Blob([maskData], { type: 'image/webp' })).catch(() => null)
-      : Promise.resolve(null)
-  ]);
+  // An empty AGL mask clears the whole MSL tile without decoding its ground colours.
+  if (maskData && maskData.byteLength <= 48) return createImageBitmap(new Blob([maskData], { type: 'image/webp' }));
+  const bitmap = await createImageBitmap(new Blob([data], { type: 'image/webp' }));
+  let maskBitmap: ImageBitmap | null = null;
   try {
+    if (maskData) maskBitmap = await createImageBitmap(new Blob([maskData], { type: 'image/webp' }));
     const maskPixels = maskBitmap ? extractPixels(maskBitmap, workspace.maskCanvas).imageData.data : null;
     const { ctx, imageData } = extractPixels(bitmap, workspace.tileCanvas);
     remapRgbaInPlace(imageData.data, bitmap.width, bitmap.height, theme, maskPixels, workspace.scratch);

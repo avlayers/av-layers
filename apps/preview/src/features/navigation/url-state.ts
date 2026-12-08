@@ -1,7 +1,7 @@
 import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
 import type { UnitSystem } from '@av/client';
-import { finiteParam, queryCamera, queryModel } from './query-model';
+import { finiteParam, queryCamera, queryModel, queryRun } from './query-model';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
 import { isLiftLayer, layerRecord, type AltitudeReference } from '../../layers/registry';
 
@@ -32,8 +32,10 @@ export function previewQuery(search: string, offline: boolean) {
   const wstyle = params.get('wstyle');
   const units = params.get('units');
   const theme = params.get('theme');
+  const routeSpeed = finiteParam(params.get('routeSpeed')), departure = params.get('routeAt');
   return {
     model: queryModel(params, offline),
+    run: queryRun(params),
     reference,
     layer: layer && !isLiftLayer(layer) ? layer : null,
     opacity: opacity === null ? null : Math.min(1, Math.max(0, opacity)),
@@ -56,12 +58,15 @@ export function previewQuery(search: string, offline: boolean) {
     site: parseSite(params.get('site')),
     /** The route planner's encoded turnpoints (`route-model.ts`), validated when the planner decodes it. */
     route: /^[?-~]{4,400}$/.test(params.get('route') ?? '') ? params.get('route') : null,
+    routeAt: departure && Number.isFinite(Date.parse(departure)) ? new Date(departure).toISOString() : null,
+    routeSpeed: routeSpeed !== null && routeSpeed >= 5 && routeSpeed <= 80 ? routeSpeed : null,
     camera: queryCamera(params)
   };
 }
 
 export function previewUrl(pathname: string, state: {
   model: string;
+  run?: string | null;
   reference: AltitudeReference;
   layer?: LayerId | null;
   /** The pilot's opacity for the shown theme and field; absent until the pilot sets one there. */
@@ -69,7 +74,7 @@ export function previewUrl(pathname: string, state: {
   lat: number;
   lon: number;
   zoom: number;
-  validTime?: string;
+  validTime?: string | null;
   theme?: MapTheme;
   liftVisible?: boolean;
   cloudsVisible?: boolean;
@@ -85,11 +90,14 @@ export function previewUrl(pathname: string, state: {
   site?: { lat: number; lon: number } | null;
   /** The open route, encoded. */
   route?: string | null;
+  routeAt?: string | null;
+  routeSpeed?: number | null;
 }): string {
   const params = new URLSearchParams({
     model: state.model, ref: state.reference, ...(state.opacity === undefined ? {} : { opacity: String(Math.round(state.opacity * 100) / 100) }),
     lat: state.lat.toFixed(4), lon: state.lon.toFixed(4), z: String(Math.round(state.zoom * 100) / 100)
   });
+  if (state.run) params.set('run', state.run);
   if (state.layer && !isLiftLayer(state.layer)) params.set('layer', state.layer);
   if (state.validTime) params.set('t', state.validTime);
   if (state.theme && state.theme !== DEFAULT_THEME) params.set('theme', state.theme);
@@ -100,6 +108,8 @@ export function previewUrl(pathname: string, state: {
   if (state.windStyle && state.windStyle !== 'trails') params.set('wstyle', state.windStyle);
   if (state.windHeight && state.windHeight !== 'surface') params.set('wheight', String(state.windHeight));
   if (state.units && state.units !== 'metric') params.set('units', state.units);
+  if (state.route && state.routeAt) params.set('routeAt', state.routeAt);
+  if (state.route && state.routeSpeed != null) params.set('routeSpeed', String(state.routeSpeed));
   const site = state.site ? `&site=${state.site.lat.toFixed(5)},${state.site.lon.toFixed(5)}` : '';
   // Last, so the readable part of a link comes first.
   const route = state.route ? `&${new URLSearchParams({ route: state.route })}` : '';

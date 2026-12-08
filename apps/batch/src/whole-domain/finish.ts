@@ -38,14 +38,16 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
   await mkdir(localPath(root, prefix), { recursive: true });
   let phase = 'provenance';
   try {
+    const descriptors = createWholeDomainDescriptors(product);
+    const temporalApproximation = descriptors.layers['usable-lift-msl']!.timeSupport === 'valid-time'
+      ? 'instantaneous flux with endpoint profile' : 'interval flux with endpoint profile';
     const provenanceKey = `${prefix}/provenance.json`, provenancePath = localPath(root, provenanceKey);
     const provenanceBytes = encodeBoundedJson({ version: 2, model: product.modelId, buildId, cycle: result.cycle, provider: provider.provider,
-      temporalApproximation: 'interval flux with endpoint profile', frames: result.receipts }, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS);
+      temporalApproximation, frames: result.receipts }, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS);
     if (!('shards' in result.metrics.renderer)) await writeFile(localPath(root, `${prefix}/diagnostics.json`),
       encodeBoundedJson({ ...result.metrics, capacity: result.capacity }, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS), { flag: 'wx' });
     await mkdir(dirname(provenancePath), { recursive: true });
     await writeFile(provenancePath, provenanceBytes, { flag: 'wx' });
-    const descriptors = createWholeDomainDescriptors(product);
     const mapFrames = result.frames.filter(frame => product.mapEndHour === undefined || Date.parse(frame.validTime) - Date.parse(result.cycle) <= product.mapEndHour * 3_600_000).length;
     const refinementMethod = terrainColumnMethodForProduct(product);
     // A coarse raster pyramid is only publishable beside the numeric map-data that draws the detail.
@@ -86,7 +88,7 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       method: { id: [...new Set(product.layers.map(layer => descriptors.layers[layer].methodId))].join('+'), hash: options.identity.scienceHash },
       frames: result.frames, ...(product.mapEndHour === undefined ? {} : { mapFrameCount: mapFrames }),
       ...(options.mapData ? { mapData: options.mapData } : {}), layers: [...product.layers], artifacts: result.artifacts, surfaces,
-      source: { provider: provider.provider, model: product.modelId, temporalApproximation: 'interval flux with endpoint profile',
+      source: { provider: provider.provider, model: product.modelId, temporalApproximation,
         frameCount: result.frames.length, provenanceKey, provenanceSha256: sha256(provenanceBytes),
         terrain: { dataId: surfaces.find(surface => surface.terrain)?.terrain?.dataId ?? '', key: prepared.terrain.key, sha256: prepared.terrain.sha256, arrayBytes: prepared.terrain.arrayBytes } },
       tool: { pagedCoverage, components: options.identity.components, node: process.version, tileFormat: 'webp', liftRenderStyle: liftRenderStyle(PALETTES.lift.interpolation),

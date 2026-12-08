@@ -1,7 +1,7 @@
 import { INDEXED_PRODUCT } from '../../../tests/model-fixtures.js';
 import { describe, expect, it } from 'vitest';
 import { type CoverageMask, type ManifestV5 } from '@av/contracts';
-import { assertForecastInputs, BUILD_BUDGETS, checkPerformance, estimateRetention, MAX_V5_SHARD_BYTES, normalizedFrameBytes } from './capacity.js';
+import { assertForecastInputs, shardUploadCapacity, BUILD_BUDGETS, checkPerformance, estimateRetention, MAX_V5_SHARD_BYTES, normalizedFrameBytes } from './capacity.js';
 import { loadBundledFineCoverage, wholeDomainPlan } from './whole-domain/coverage.js';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 
@@ -117,4 +117,15 @@ describe('build capacity admission and performance budgets', () => {
     manifest.surfaces[0]!.samples.shards[1]!.bytes++;
     expect(checkPerformance(manifest).failures).toContain('invalid v5 shard size');
   });
+});
+
+it('admits shard uploads within observed free memory, including extra readers and peak-RSS single-lane fallback', () => {
+  const shard = MAX_V5_SHARD_BYTES;
+  expect(() => shardUploadCapacity(2 * shard - 1, shard / 2)).toThrow('free working-set');
+  expect(shardUploadCapacity(2 * shard, shard / 2)).toEqual({ lanes: 1, bytes: shard });
+  expect(shardUploadCapacity(3 * shard, shard / 2)).toEqual({ lanes: 2, bytes: shard });
+  expect(shardUploadCapacity(5 * shard, shard / 2)).toEqual({ lanes: 4, bytes: shard });
+  expect(shardUploadCapacity(-shard, shard, 3 * shard)).toEqual({ lanes: 1, bytes: 2 * shard });
+  expect(() => shardUploadCapacity(-shard, shard, 3 * shard - 1)).toThrow('free working-set');
+  expect(() => shardUploadCapacity(-1, shard)).toThrow('free working-set');
 });

@@ -181,3 +181,9 @@ it('leads an arrival on a later local day with its weekday', () => {
   expect([clockText(start + 3_600_000, 'UTC', start), clockText(next, 'UTC', start), clockText(next, 'Pacific/Auckland', start), clockText(Infinity, 'UTC', start)])
     .toEqual(['04:00', 'Fri 01:00', 'Fri 13:00', '—']);
 });
+
+it('leaves interior gaps and pre-run arrivals without weather', () => {
+  const frames = [{ id: 'a', validMs: 3_600_000 }, { id: 'b', validMs: 7_200_000 }, { id: 'c', validMs: 18_000_000 }];
+  for (const ms of [0, 10_800_000, 14_400_000, 21_600_000, Infinity]) expect(nearestFrame(frames, ms)).toBeNull();
+  expect(nearestFrame(frames, 5_400_000)).toBe('a');
+});

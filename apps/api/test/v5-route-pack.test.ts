@@ -16,8 +16,8 @@ const nativeValue = (layer: LayerId, frame: number, x: number, y: number) => lay
 const fixture = () => createV5Fixture({ nativeLayers: native, nativeValue });
 const ctx = { waitUntil() {}, responseCacheEnabled: false };
 
-async function pack(f: ReturnType<typeof fixture>, block: string, day = 0): Promise<Response> {
-  const url = new URL(`https://api.test/v1/models/gfs/runs/${f.buildId}/route-pack?block=${block}&day=${day}`);
+async function pack(f: ReturnType<typeof fixture>, block: string, day = 0, version = 2): Promise<Response> {
+  const url = new URL(`https://api.test/v1/models/gfs/runs/${f.buildId}/route-pack?block=${block}&day=${day}&version=${version}`);
   return serveRoutePack(new Request(url), f.bucket, ctx, f.manifest, url);
 }
 
@@ -88,6 +88,27 @@ describe('route packs', () => {
     packed.forEach((value, i) => expectSame(value, served[i]!));
   });
 
+  it('keeps the native hazard donor across a fine-cell boundary and reads legacy packs conservatively', async () => {
+    const f = createV5Fixture({ nativeLayers: native,
+      nativeValue: (layer, frame, x, y) => layer === 'star-rating-reason' ? x >= 3 ? 14 : 3 : layer === 'star-rating' ? x >= 3 ? 0 : 4 : nativeValue(layer, frame, x, y),
+      nativeFlags: (layer, _frame, x) => layer === 'star-rating' && x >= 3 ? 1 : 0
+    });
+    const frame = f.manifest.frames[0]!.id, points = at(f, [[4.98, 18], [5, 18], [5.02, 18]]);
+    const served = await samples(f, points, frame), packed = await fromPacks(f, points, frame);
+    expect(served.map(value => value.hazard)).toEqual([null, null, 'storm']);
+    packed.forEach((value, i) => expectSame(value, served[i]!));
+    const pinned = build(f), { reads, packs } = routePackReads(pinned, points.map(point => ({ ...point, frame })));
+    const old = new Map<string, RoutePack>();
+    for (const { key, block, day } of packs) old.set(key, decodeRoutePack(new Uint8Array(await (await pack(f, block.join(','), day, 1)).arrayBuffer())));
+    expect(reads.map(read => routePackValues(pinned, read, old)?.hazard)).toEqual(['hazard-data-missing', 'hazard-data-missing', 'hazard-data-missing']);
+    const url = `/v1/models/${f.manifest.model}/runs/${f.buildId}/route-pack?block=0,1&day=0`;
+    for (const [query, version] of [['', 1], ['&version=2', 2]] as const) {
+      const response = await f.request(url + query);
+      if (response.status !== 200) throw new Error(await response.text());
+      expect(decodeRoutePack(new Uint8Array(await response.arrayBuffer())).version).toBe(version);
+    }
+  });
+
   it('reads nothing for a frame past the run or a point off the grid', () => {
     const f = fixture(), { reads, packs } = routePackReads(build(f), [{ lat: 9, lon: 0, frame: null }, { lat: 60, lon: 0, frame: f.manifest.frames[0]!.id }]);
     expect(reads).toEqual([null, null]);
@@ -104,7 +125,7 @@ describe('route packs', () => {
   it('answers several blocks of a day at once, each as its own pack, and keeps to its limits', async () => {
     const f = fixture(), [across, down] = routePackBlocks(routePackSurface(f.manifest.surfaces)!.grid);
     const packs = async (blocks: string, day = '0') => {
-      const url = new URL(`https://api.test/v1/models/gfs/runs/${f.buildId}/route-packs?blocks=${blocks}&day=${day}`);
+      const url = new URL(`https://api.test/v1/models/gfs/runs/${f.buildId}/route-packs?blocks=${blocks}&day=${day}&version=2`);
       return serveRoutePacks(new Request(url), f.bucket, ctx, f.manifest, url);
     };
     // Every block of the grid, in an order that is not the grid's.
@@ -126,8 +147,25 @@ describe('route packs', () => {
     await expect(packs('0,0', '9')).rejects.toMatchObject({ status: 400 });
     // A full day's packs: two fit the byte budget, three do not.
     const long = createV5Fixture({ nativeLayers: native, nativeValue, frameHours: Array.from({ length: 26 }, (_, i) => i + 1), sampleGroupFrames: 24 });
-    const day = async (blocks: string) => { const url = new URL(`https://api.test/v1/models/gfs/runs/${long.buildId}/route-packs?blocks=${blocks}&day=1`); return serveRoutePacks(new Request(url), long.bucket, ctx, long.manifest, url); };
+    const day = async (blocks: string) => { const url = new URL(`https://api.test/v1/models/gfs/runs/${long.buildId}/route-packs?blocks=${blocks}&day=1&version=2`); return serveRoutePacks(new Request(url), long.bucket, ctx, long.manifest, url); };
     expect(splitRoutePacks(new Uint8Array(await (await day('0,0;1,0')).arrayBuffer()), 2).map(part => decodeRoutePack(part).frames.length)).toEqual([24, 24]);
     await expect(day('0,0;1,0;2,0')).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('coalesces fine and native shard reads in one pass and scales wide star-reason codes safely', async () => {
+    const f = createV5Fixture({ nativeLayers: native,
+      nativeValue: (layer, frame, x, y) => layer === 'star-rating-reason' ? 512 + ((x + y) % 7) : nativeValue(layer, frame, x, y)
+    });
+    const spy = vi.spyOn(f.bucket, 'get');
+    const response = await pack(f, '0,1', 0, 2);
+    expect(response.status).toBe(200);
+    const decoded = decodeRoutePack(new Uint8Array(await response.arrayBuffer()));
+    expect(decoded.version).toBe(2);
+    const reasonIdx = decoded.native!.layers.indexOf('star-rating-reason');
+    expect(reasonIdx).toBeGreaterThanOrEqual(0);
+    expect(decoded.native!.scales[reasonIdx]).toBe(10);
+    // Each shard key should be read at most once across fine + native layers in a single-block day.
+    const shardGets = spy.mock.calls.map(([key]) => String(key)).filter(key => key.includes('/samples/'));
+    expect(new Set(shardGets).size).toBe(shardGets.length);
   });
 });

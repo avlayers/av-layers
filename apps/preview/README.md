@@ -40,12 +40,12 @@ hours, **L**, **T**, **C** and **K** pick the Field and **V** the previous one,
 **−** zoom, **P** or held Space peeks at the terrain, **Enter**, **1** or **3**
 open the Windgram from the card and **[**/**]** cycle themes. **?** lists every key.
 
-One row holds the Field (glyphs for Lift, Climb and Convergence, and a star for
+One row holds the Field (glyphs for Dry top, Climb and Convergence, and a star for
 the star rating; hover or long-press names one; one draws at a time), the wind,
 cloud and rain toggles, and ⋯ for isobars, convergence lines, terrain and wave, ascent only, wind
 style, theme and km / mi. A selected Field and an overlay that is on share one
 accent fill. On a phone the row sits above the dock. A Field the model in view
-lacks stays chosen, hatched, while Lift draws. Each Field remembers its wind,
+lacks stays chosen, hatched, while Dry top draws. Each Field remembers its wind,
 cloud and rain toggles; the ⋯ switches (isobars, convergence lines, terrain and
 wave, ascent only) hold for every Field and start on, isobars aside. A switch
 that draws nothing in the view keeps its state, dimmed, and Back and Forward
@@ -75,7 +75,7 @@ MapLibre's WebGL2 context (`MapLibreOverlay`, interleaved) and re-attach on
 The basemap combines AWS Terrarium DEM color-relief and multidirectional
 hillshade with OpenFreeMap vector roads, borders, airfields, peaks, and place
 labels across four map themes (Stone, Slate, Chart and Classic). Each theme
-fixes its own lift palette and cloud and rain styling. It also sets the default opacity of Lift and of Climb
+fixes its own lift palette and cloud and rain styling. It also sets the default opacity of Dry top and of Climb
 (Classic 50% and 100%, the others 90%); the opacity slider keeps a choice per
 theme and field, and a link carries it only once the pilot sets one there. Retired theme ids in old
 links fall back to the nearest kept theme.
@@ -95,8 +95,7 @@ view; lifting selects it, sliding scrubs, sliding up cancels. Each hour is
 coloured by its XC star rating at the open point card, or at the map centre when
 no card is open. Arrow keys step frames, PageUp/PageDown step a day and Home/End
 jump to the ends of the day. One history entry is made per gesture. While the
-selected hour loads the readout notes the hour still on screen. When the
-requested hour lies outside the run, the readout and the selected hour dim. Map
+selected hour loads the readout notes the hour still on screen. The readout keeps the requested UTC instant across models; a surrogate frame is named beside it and dims the selected hour. Map
 credits sit behind the ⓘ button. Previews need the lift layer to be visible.
 There is no playback.
 After the camera rests, every map frame of the active layer and the wind field
@@ -115,10 +114,10 @@ row): a small ground-wind rose, then wind, lift and climb for the selected hour
 as the Windgram's hover tile shows them (wind and gust on their barb-speed
 colours, the ceiling behind `▲ TOL`, or behind the cloud where cloud base sets it, the peak net climb on its
 Windgram band, as the route, Models and the Climb Field show it), the hour's stars or its hazard glyphs, and
-Windgram and Models. The head holds the height (MSL), the day and hour, a star
+Windgram and Models. The head holds the catalogue launch height (MSL), or the point's ground height, the day and hour, a star
 that saves the point (a saved point's name renames in place; the star shows an
 offline download), and `⋯` for Route and Copy (`lat, lon`). The same star sits
-beside full screen and close on the Windgram. Under it a strip lays out the
+beside full screen and close on the Windgram. A named launch shows ceiling clearance above its catalogue height; a ceiling below launch draws red. Under it a strip lays out the
 hour's local day, 06 to 21, in
 the map's star colours, hazard hours hatched and runs of 3★ or more bracketed;
 pressing or dragging along it picks the hour. A phone screen under 560 px tall
@@ -128,8 +127,8 @@ Around a launch, solid green arcs are good wind sectors and hatched ones
 possible. The Windgram renders at idle behind the card, so it opens at once. A
 click near a flying-site launch opens it there, and the search button or `/`
 finds a launch by name, town, region or country ([sites](src/features/sites/README.md));
-a site opens at 13:00 local unless you chose an hour. A mouse hover shows the
-value under the pointer in the same style. On touch, a reticle at the centre of
+a site opens at 13:00 local until a link, day or hour selection commits a UTC instant. A mouse hover shows the
+map field under the pointer. Dry top reads only at full grid detail. On touch, a reticle at the centre of
 the map shows the Field and the wind at the chosen height while the map moves
 or the hour scrubs, its arrow in the wind's barb-speed colour, swinging with each
 hour; a finger pans straight through it, and a tap on its chip opens the card there. Every
@@ -172,7 +171,7 @@ scalar chart covers builds that publish no native profiles.
 - [src/stores/app-store.ts](src/stores/app-store.ts): the Signals state boundary; views read it, controllers publish through narrow writer calls.
 - [src/features/forecast/forecast-model.ts](src/features/forecast/forecast-model.ts): model/layer selection policy.
 - [src/features/map/map-controller.ts](src/features/map/map-controller.ts): MapLibre lifetime, basemap, coverage seam and viewport bounds.
-- [src/features/lift-map/lift-map-overlay.ts](src/features/lift-map/lift-map-overlay.ts): the numeric map. Builds with map-data draw lift and scalar-field layers from numeric mosaics on a deck.gl layer ([lift-map-layer.ts](src/features/lift-map/lift-map-layer.ts)) coloured by a ramp in the shader ([lift-colour.ts](src/features/lift-map/lift-colour.ts) is the same rule on the CPU, for day previews and the `pnpm smoke:lift-map` browser check), so hour, MSL/AGL, theme and opacity changes use mosaics already loaded. [numeric-kinds.ts](src/features/lift-map/numeric-kinds.ts) holds what differs per layer family: lift from lift mosaics, and every layer with a `scalar` record in [registry.ts](src/layers/registry.ts) from its field. A new scalar layer needs that record and a [`FIELD_ENCODINGS`](../../packages/contracts/src/wind-data.ts) entry. [lift-router.ts](src/app/lift-router.ts) sends those layers there and other layers, and builds without readable map-data, to the raster overlay; both implement [`LiftSurface`](src/channels/lift-surface.ts). The lift map and wind share the map's one deck.gl overlay ([map-deck.ts](src/features/map/map-deck.ts)). The Field is the one fill on the map (Lift, Climb, Convergence or Stars); [convergence-lines-channel.ts](src/features/lift-map/convergence-lines-channel.ts) draws convergence lines over any Field as MapLibre vectors, tracing the Convergence Field's own picture or loading one detailed hour itself.
+- [src/features/lift-map/lift-map-overlay.ts](src/features/lift-map/lift-map-overlay.ts): the numeric map. Builds with map-data draw lift and scalar-field layers from numeric mosaics on a deck.gl layer ([lift-map-layer.ts](src/features/lift-map/lift-map-layer.ts)) coloured by a ramp in the shader ([lift-colour.ts](src/features/lift-map/lift-colour.ts) is the same rule on the CPU, for day previews and the `pnpm smoke:lift-map` browser check), so hour, MSL/AGL, theme and opacity changes use mosaics already loaded. [numeric-kinds.ts](src/features/lift-map/numeric-kinds.ts) holds what differs per layer family: lift from lift mosaics, and every layer with a `scalar` record in [registry.ts](src/layers/registry.ts) from its field. A new scalar layer needs that record and a [`FIELD_ENCODINGS`](../../packages/contracts/src/wind-data.ts) entry. [lift-router.ts](src/app/lift-router.ts) sends those layers there and other layers, and builds without readable map-data, to the raster overlay; both implement [`LiftSurface`](src/channels/lift-surface.ts). The lift map and wind share the map's one deck.gl overlay ([map-deck.ts](src/features/map/map-deck.ts)). The Field is the one fill on the map (Dry top, Climb, Convergence or Stars); [convergence-lines-channel.ts](src/features/lift-map/convergence-lines-channel.ts) draws convergence lines over any Field as MapLibre vectors, tracing the Convergence Field's own picture or loading one detailed hour itself.
 - [src/features/raster/raster-overlay.ts](src/features/raster/raster-overlay.ts): the palette raster facade, for older lift builds without readable map-data and as the per-build or per-frame fallback when map-data fails to load (newer builds keep only a coarse pyramid for this, recorded as each artifact's `maxZoom`). [lift-fallback-report.ts](src/app/lift-fallback-report.ts) counts each fallback through `GET /v1/events/lift-fallback`, with `scope` `device` once per page when the GPU cannot run the numeric map. It composes frame slots and budgets ([raster-slots.ts](src/features/raster/raster-slots.ts)), the overview-to-detail handoff ([raster-staging.ts](src/features/raster/raster-staging.ts)), prefetch planning ([raster-prefetch.ts](src/features/raster/raster-prefetch.ts)) and the low-zoom overview ([raster-overview.ts](src/features/raster/raster-overview.ts)). [ADR 0004](../../docs/decisions/0004-raster-stays-on-maplibre.md) says why it stays on MapLibre sources.
 - [src/layers/registry.ts](src/layers/registry.ts), [channels.ts](src/layers/channels.ts): one record per layer id (lift pairing, legend text, remap mask, scalar range, ramps and help) and per dock channel (copy, shortcut, glyph, visibility field).
 - [src/features/sky/sky-composite.ts](src/features/sky/sky-composite.ts): clouds, pressure and rain for the clock's hour ([display-ops.ts](src/app/display-ops.ts) `syncSky`). A channel without that hour's data stays empty and its layer button shows `loading` or `unavailable`. Cloud contours trace total cloud at the shared `SKY_COVER_TIERS` (65 % broken, 85 % overcast; [cloud-layer.ts](src/features/sky/cloud-layer.ts)), the same tiers as the legends and the Windgram sky strip; themes restyle them. [lon-window.ts](src/features/sky/lon-window.ts) keeps view windows whole across the dateline.
@@ -180,7 +179,7 @@ scalar chart covers builds that publish no native profiles.
 - [src/features/wind/wind-session.ts](src/features/wind/wind-session.ts): wind session and controls.
 - [src/features/wind/wind-deck.ts](src/features/wind/wind-deck.ts): deck.gl particles (`WindParticleLayer`), map-plane barbs and labels.
 - [src/features/wind/wind-barbs-atlas.ts](src/features/wind/wind-barbs-atlas.ts): 0–280 kt hemisphere atlas plus dynamic icons.
-- [src/features/map/map-controller.ts](src/features/map/map-controller.ts) `MapCamera.timeZone()`: the map clock is the map centre's civil IANA zone (`tz-lookup`, loaded after startup; the nautical longitude zone offshore), or the browser zone until the camera follows a place. The timeline, status line and horizon notice take each instant's own offset in that zone, so DST days group correctly.
+- [src/features/map/map-controller.ts](src/features/map/map-controller.ts) `MapCamera.timeZone()`: the map clock is the selected launch's or map centre's civil IANA zone (`tz-lookup`, loaded after startup; the nautical longitude zone offshore), or the browser zone until the camera follows a place. Each named launch and settled camera move resolves the zone; a failed lookup uses UTC. The timeline, status line and horizon notice take each instant's own offset, so DST days group correctly.
 - [src/features/timeline/timeline-controller.ts](src/features/timeline/timeline-controller.ts): routes timeline input; the view, folded-night [hour scale](src/features/timeline/hour-scale.ts), gesture and frame window each have their own module beside it.
 - [src/features/point/point-session.ts](src/features/point/point-session.ts): progressive point series, the card's values, and the Windgram rendered at idle. [point-card.tsx](src/features/point/point-card.tsx) draws the card; [point-anchor.ts](src/features/point/point-anchor.ts) keeps it beside the point on desktop.
 - [src/features/controls/field-row.tsx](src/features/controls/field-row.tsx): the Field row, ⋯, peek and the wind chip; [field-overlays.ts](src/features/controls/field-overlays.ts) holds each Field's row toggles and the shared ⋯ switches. [src/app/dismiss-stack.ts](src/app/dismiss-stack.ts): one stack for every popover and hover layer, closed by Escape or a press outside.

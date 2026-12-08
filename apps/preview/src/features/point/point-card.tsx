@@ -28,6 +28,7 @@ interface PointCardProps {
   readonly sectors?: number;
   readonly sectorsEstimated?: boolean;
   readonly elevationM: number | null;
+  readonly launchM?: number;
   /** The selected hour, null while values load. */
   readonly validMs: number | null;
   readonly timeZone: string;
@@ -248,7 +249,12 @@ export function PlaceName({ name, open, onRename }: { readonly name: string; rea
 /** The point card: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram and Models actions; the day strip. */
 function Card(props: PointCardProps) {
   const { values, units, validMs } = props;
-  const lift = props.reference === 'msl' ? values?.liftMslM ?? null : values?.liftAglM ?? null;
+  const clearance = props.launchM !== undefined && values?.liftMslM != null ? values.liftMslM - props.launchM : null;
+  const lift = props.reference === 'msl' ? values?.liftMslM ?? null : props.launchM !== undefined ? clearance : values?.liftAglM ?? null;
+  const dryTop = props.reference === 'msl' ? values?.dryTopMslM : props.launchM !== undefined && values?.dryTopMslM !== undefined ? values.dryTopMslM - props.launchM : values?.dryTopAglM;
+  const dryRef = props.reference === 'msl' ? 'MSL' : props.launchM !== undefined && values?.dryTopMslM !== undefined ? '↑ Launch' : 'AGL';
+  const dryBelowLaunch = props.launchM !== undefined && values?.dryTopMslM !== undefined && values.dryTopMslM < props.launchM;
+  const elevation = props.launchM ?? props.elevationM;
   const stars = values?.stars, ringHazard = stars ? stars.status === 'hazard' || (stars.flags & STAR_FLAG_STORM) !== 0 : false;
   const actionButton = (action: (typeof POINT_ACTIONS)[number], className: string, label: boolean) => (
     <button key={action.id} type="button" class={className} data-point-action={action.id} aria-label={label ? undefined : action.hint}
@@ -267,8 +273,8 @@ function Card(props: PointCardProps) {
           props.canRename ? <PlaceName name={props.place} open={props.open} onRename={props.onRename} />
             : <span class="point-summary-place" title={props.place}>{props.place}</span>
         ) : null}
-        {props.elevationM === null ? null : (
-          <span class="point-summary-elev" data-lead={props.place ? undefined : ''}>{formatAltitude(props.elevationM, units)} <span class="point-ref">MSL</span></span>
+        {elevation === null ? null : (
+          <span class="point-summary-elev" data-lead={props.place ? undefined : ''}>{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
         )}
         <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, props.timeZone)}</span> {cardHour(validMs, props.timeZone)}</>}</span>
         <span class="point-head-tools">
@@ -299,8 +305,10 @@ function Card(props: PointCardProps) {
                 ? <span class="point-line-lead" title="Cloud base"><Glyph id="clouds" width={15} height={15} /><span class="sr-only">Cloud base</span></span>
                 : <span class="tol-badge" title="Top of usable lift">▲ TOL</span>}
               {values?.noLift ? <span class="point-muted">No lift</span>
-                : <span>{formatAltitude(lift, units).replace('—', '–')} <span class="point-ref">{props.reference.toUpperCase()}</span></span>}
+                : <span data-below-launch={clearance !== null && clearance < 0 ? '' : undefined}>{formatAltitude(lift, units).replace('—', '–')} <span class="point-ref">{props.reference === 'agl' && props.launchM !== undefined ? '↑ Launch' : props.reference.toUpperCase()}</span></span>}
             </div>
+            {props.reference === 'msl' && clearance !== null && !values?.noLift ? <div class="point-line point-clearance" data-below-launch={clearance < 0 ? '' : undefined}><span aria-label="Launch clearance">{clearance < 0 ? '↓' : '↑'} {formatAltitude(Math.abs(clearance), units)}</span><span class="point-ref">Launch</span></div> : null}
+            {dryTop === undefined || values?.noLift ? null : <div class="point-line point-dry-top"><span class="point-ref">▲ Dry top</span><span data-below-launch={dryBelowLaunch ? '' : undefined}>{formatAltitude(dryTop, units).replace('—', '–')} <span class="point-ref">{dryRef}</span></span></div>}
             <div class="point-line">
               <span class="point-line-lead" title="Climb"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Climb</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
@@ -332,6 +340,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       sectors={point.site?.wind}
       sectorsEstimated={point.site?.windEstimated}
       elevationM={point.elevationM ?? null}
+      launchM={point.site?.altitude}
       validMs={point.validMs ?? null}
       timeZone={forecast.timeZone}
       values={point.card ?? null}

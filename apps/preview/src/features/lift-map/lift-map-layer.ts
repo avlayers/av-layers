@@ -81,7 +81,7 @@ export function liftGeometry(mosaic: MosaicPlacement, grid: Grid): LiftGeometry 
 const geometryKey = (mosaic: MosaicPlacement): string => `${mosaic.stride}:${mosaic.originX}:${mosaic.originY}:${mosaic.width}:${mosaic.height}`;
 
 type LumaModule = NonNullable<ModelProps['modules']>[number];
-type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number; hazardShare: number; nearestStatus: number; pixelRatio: number };
+type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; clearNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number; hazardShare: number; nearestStatus: number; pixelRatio: number };
 
 /** `NumericPicture` as uniforms. */
 const liftMapModule: LumaModule = {
@@ -90,6 +90,7 @@ const liftMapModule: LumaModule = {
 layout(std140) uniform liftMapUniforms {
   vec4 noLift;
   float zeroNoLift;
+  float clearNoLift;
   float hideNonPositive;
   float valueOffset;
   float rampLow;
@@ -100,7 +101,7 @@ layout(std140) uniform liftMapUniforms {
   float pixelRatio;
 } liftMap;
 `,
-  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32', hazardShare: 'f32', nearestStatus: 'f32', pixelRatio: 'f32' },
+  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', clearNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32', hazardShare: 'f32', nearestStatus: 'f32', pixelRatio: 'f32' },
   getUniforms: (props?: Partial<LiftUniforms>) => props ?? {}
 };
 
@@ -184,11 +185,11 @@ void main(void) {
     uint flag = texelFetch(u_flags, n, 0).r, status = flag & 3u;
     if (status >= 2u) discard;
     share = hazard && status == 0u ? texelLines(flag) : 0.0;
-    bool noLiftNearest = status == 1u && zeroNoLift;
-    value = noLiftNearest ? 0.0 : float(texelFetch(u_values, n, 0).r) - liftMap.valueOffset;
+    bool noLiftNearest = status == 1u;
+    value = noLiftNearest && zeroNoLift ? 0.0 : float(texelFetch(u_values, n, 0).r) - liftMap.valueOffset;
     noLiftWeight = noLiftNearest ? 1.0 : 0.0;
   }
-  if (zeroNoLift && noLiftWeight > 0.5) {
+  if ((zeroNoLift || liftMap.clearNoLift > 0.5) && noLiftWeight > 0.5) {
     float a = liftMap.hazardShare > 0.5 && !hatchLine() ? liftMap.noLift.a * ${HATCH_WASH.toFixed(2)} : liftMap.noLift.a;
     if (a > 0.0) { fragColor = vec4(liftMap.noLift.rgb, a * liftMap.opacity); return; }
     discard;
@@ -255,7 +256,7 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
   }
 
   override initializeState(): void {
-    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1, hazardShare: 0, nearestStatus: 0, pixelRatio: 1 } };
+    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, clearNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1, hazardShare: 0, nearestStatus: 0, pixelRatio: 1 } };
   }
 
   override updateState(params: UpdateParameters<Layer<LiftMapLayerProps>>): void {
@@ -279,7 +280,7 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
     if (!model || !values || !flags || !ramp || !uploaded || !picture) return;
     const [r, g, b, a] = picture.noLift, uniforms = this.state.uniforms;
     uniforms.noLift[0] = r / 255; uniforms.noLift[1] = g / 255; uniforms.noLift[2] = b / 255; uniforms.noLift[3] = a / 255;
-    uniforms.zeroNoLift = picture.zeroNoLift ? 1 : 0; uniforms.hideNonPositive = picture.hideNonPositive ? 1 : 0;
+    uniforms.zeroNoLift = picture.zeroNoLift ? 1 : 0; uniforms.clearNoLift = picture.clearNoLift ? 1 : 0; uniforms.hideNonPositive = picture.hideNonPositive ? 1 : 0;
     uniforms.valueOffset = picture.offset; uniforms.rampLow = picture.rampLow; uniforms.rampSpan = picture.rampSpan; uniforms.opacity = this.props.opacity;
     uniforms.hazardShare = picture.hazardShare ? 1 : 0; uniforms.nearestStatus = picture.nearestStatus ? 1 : 0;
     const canvas = this.context.device.getDefaultCanvasContext();

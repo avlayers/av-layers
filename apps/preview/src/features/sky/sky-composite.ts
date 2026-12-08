@@ -204,7 +204,7 @@ export class SkyComposite implements MapChannel {
     this.build = null;
     this.frame = null;
     this.synopticSeq++;
-    for (const channel of SKY_CHANNELS) { this.painted[channel] = null; this.pending[channel] = null; }
+    for (const channel of SKY_CHANNELS) { this.painted[channel] = null; this.pending[channel] = null; this.traces[channel].clear(); }
     this.clouds.clear();
     this.isobars.clear();
     this.rain.clear(release);

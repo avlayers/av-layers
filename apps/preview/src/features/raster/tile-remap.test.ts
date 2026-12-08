@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LIFT_COLORS } from '@av/contracts/layers';
 import { remapTileToBitmap } from './tile-remap';
-import { remapRgbaInPlace } from './tile-remap-core';
+import { decodeAndRemapBitmap, remapRgbaInPlace, type RemapBitmapWorkspace } from './tile-remap-core';
 
 function hexPixel(hex: string, alpha = 255): [number, number, number, number] {
   return [1, 3, 5].map(at => Number.parseInt(hex.slice(at, at + 2), 16)).concat(alpha) as [number, number, number, number];
@@ -76,4 +76,25 @@ describe('remapRgbaInPlace', () => {
       expect(postCalls).toBe(2);
     } finally { vi.unstubAllGlobals(); }
   });
+});
+
+
+it('uses an empty AGL tile as the cleared MSL fallback without decoding ground colours', async () => {
+  const clear = { width: 256, height: 256, close: vi.fn() } as unknown as ImageBitmap;
+  const decode = vi.fn(async () => clear);
+  vi.stubGlobal('createImageBitmap', decode);
+  try {
+    expect(await decodeAndRemapBitmap({} as RemapBitmapWorkspace, new ArrayBuffer(64), 'stone', new ArrayBuffer(44))).toBe(clear);
+    expect(decode).toHaveBeenCalledOnce();
+    expect((decode.mock.calls[0] as unknown as [Blob])[0].size).toBe(44);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('rejects a broken AGL mask and releases decoded MSL pixels', async () => {
+  const close = vi.fn(), decode = vi.fn().mockResolvedValueOnce({ width: 256, height: 256, close }).mockRejectedValueOnce(new Error('Broken mask'));
+  vi.stubGlobal('createImageBitmap', decode);
+  try {
+    await expect(decodeAndRemapBitmap({} as RemapBitmapWorkspace, new ArrayBuffer(64), 'stone', new ArrayBuffer(64))).rejects.toThrow('Broken mask');
+    expect(close).toHaveBeenCalledOnce();
+  } finally { vi.unstubAllGlobals(); }
 });

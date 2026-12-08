@@ -72,8 +72,8 @@ export function hourLegSpeeds(points: readonly Turnpoint[], still: { samples: re
 }
 
 /**
- * Each start's condition: the worst one over at least a quarter of its points with data, none while fewer than half
- * its points have data (a point past the run has none); at least a low ceiling's warning for a start that `stalled`
+ * Each start's condition: the worst one over at least a quarter of its points with data; missing points keep a favourable hour unknown
+ * (a point past the run has none); at least a low ceiling's warning for a start that `stalled`
  * on a leg; and whether any point meets a hazard. `ground` is what each point's ceiling must clear (`clearedGround`).
  */
 export function hourConditions(byStart: readonly number[][], values: readonly (RouteSampleValues | null)[], ground: readonly (number | null)[], stalled: readonly boolean[] = []): { condition: Condition; hazard: boolean }[] {
@@ -81,7 +81,8 @@ export function hourConditions(byStart: readonly number[][], values: readonly (R
     const met = indices.map((i, k) => i < 0 ? 'none' : condition(values[i], ground[k] === undefined ? NaN : ground[k]!));
     const known = met.filter(item => item !== 'none');
     const share = (kind: Condition) => known.filter(item => item === kind).length / (known.length || 1);
-    const found = known.length && known.length * 2 >= met.length ? CONDITIONS.find(kind => share(kind) >= HOUR_SHARE) ?? 'good' : 'none';
+    const rated = known.length ? CONDITIONS.find(kind => share(kind) >= HOUR_SHARE) ?? 'good' : 'none';
+    const found = known.length === met.length || rated === 'hazard' || rated === 'nolift' || rated === 'low' ? rated : 'none';
     return { condition: stalled[s] ? worse(found, 'low') : found, hazard: met.includes('hazard') };
   });
 }

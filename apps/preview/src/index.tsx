@@ -4,7 +4,7 @@ import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
 import './features/install/capture';
 import { createServices, initialModel, offlineFixture } from './app/services';
-import { queryModel } from './features/navigation/query-model';
+import { queryModel, queryRun } from './features/navigation/query-model';
 import { bareOpen, readStoredView, safeStorage } from './features/navigation/stored-view';
 import './styles/index.css';
 import './app-layout.css';
@@ -44,7 +44,7 @@ try {
   const model = initialModel(queryModel(params, offlineFixture));
   // A bare open under Auto asks for the model Auto showed at the stored view beside the catalog.
   const autoHint = model === AUTO_MODEL_ID && bareOpen(params, offlineFixture) ? readStoredView(safeStorage())?.auto ?? null : null;
-  const handoff = startDiscovery(services, model, autoHint);
+  const handoff = startDiscovery(services, model, autoHint, queryRun(params));
   const [{ createPreviewApp }, { App }] = await Promise.all([import('./app/create-preview-app'), import('./app')]);
   const app = createPreviewApp({
     services, handoff,

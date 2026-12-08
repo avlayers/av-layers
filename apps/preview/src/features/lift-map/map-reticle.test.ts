@@ -7,9 +7,9 @@ const reading = (layer: NumericReadout['layer'], value: number | null, status: N
 // From the south-west, 5.3 m/s: 19 km/h.
 const southWest = { u: 3.75, v: 3.75 };
 
-it('reads Lift behind the Windgram\'s TOL badge and the wind on its barb colour, with no height at the ground', () => {
+it('reads the dry top behind its badge and the wind on its barb colour, with no height at the ground', () => {
   const parts = reticleParts(reading('usable-lift-agl', 2150), southWest, 'surface', 'metric');
-  expect(parts.field).toBe('<span class="tol-badge">▲ TOL</span>2,150 m');
+  expect(parts.field).toBe('<span class="tol-badge">▲ Dry top</span>2,150 m');
   // 19 km/h is 10 kt: the green barb tier.
   expect(parts.wind).toBe('<span class="tier-pill" style="--swatch-bg:#78ff78;--swatch-ink:#0f172a">19 km/h</span><span>SW</span>');
   expect(parts).toMatchObject({ tag: '', fromDeg: 225, arrow: '#78ff78', calm: false });

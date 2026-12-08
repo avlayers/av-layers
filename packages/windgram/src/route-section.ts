@@ -249,6 +249,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   });
   // A hazard veils its stretch of sky and bands it under the sky strip: the climb there is not flyable.
   columns.forEach((column, i) => {
+    if (column.hazard === 'hazard-data-missing') parts.push(`<rect ${box(i, scale.top + SKY_STRIP + 1, scale.top + SKY_STRIP + 1 + HAZARD_BAND)} fill="url(#route-section-missing)"/>`);
     if (!isHazard(column)) return;
     parts.push(`<rect ${box(i)} class="route-section-veil"/><rect ${box(i, scale.top + SKY_STRIP + 1, scale.top + SKY_STRIP + 1 + HAZARD_BAND)} fill="url(#route-section-hazard)"/>`);
   });
@@ -295,8 +296,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
 
   // The crux: where the usable ceiling comes closest to the ground, marked with its clearance.
   let crux: { i: number; groundM: number; gapM: number } | null = null, ceilings = 0;
-  // The final glide lands: the goal's column is no crux.
-  for (let i = 0; i < columns.length - 1; i++) {
+  for (let i = 0; i < columns.length; i++) {
     const column = columns[i]!, ceiling = usableCeilingM(column), clear = column.clearM === undefined ? column.groundM : column.clearM;
     if (ceiling === null || column.pending || clear === null || !Number.isFinite(clear)) continue;
     ceilings += 1;
@@ -305,9 +305,9 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   if (crux && ceilings > 2 && crux.gapM > 0) {
     const { i, groundM, gapM } = crux;
     // The arrow stands on the high ground it clears: the highest drawn ground over the column's stretch.
-    const startM = i === 0 ? 0 : (columns[i - 1]!.atM + columns[i]!.atM) / 2, endM = (columns[i]!.atM + columns[i + 1]!.atM) / 2;
+    const startM = i === 0 ? 0 : (columns[i - 1]!.atM + columns[i]!.atM) / 2, endM = i + 1 < columns.length ? (columns[i]!.atM + columns[i + 1]!.atM) / 2 : lengthM;
     let peak = columns[i]!.atM, high = -Infinity;
-    for (const point of ground) if (point.atM >= startM && point.atM <= endM && point.m > high) { high = point.m; peak = point.atM; }
+    for (const point of ground) if (point.atM >= startM && point.atM <= endM && point.atM < lengthM && point.m > high) { high = point.m; peak = point.atM; }
     const at = Math.min(right - 4, Math.max(left + 4, x(peak))), y0 = y(groundM), y1 = y(groundM + gapM);
     if (y0 - y1 >= 12) {
       parts.push(`<g class="route-section-crux"><path d="M${fmt(at)} ${fmt(y0 - 1)}V${fmt(y1 + 1)}M${fmt(at - 3)} ${fmt(y1 + 4)}L${fmt(at)} ${fmt(y1 + 1)}L${fmt(at + 3)} ${fmt(y1 + 4)}M${fmt(at - 3)} ${fmt(y0 - 4)}L${fmt(at)} ${fmt(y0 - 1)}L${fmt(at + 3)} ${fmt(y0 - 4)}"/>`

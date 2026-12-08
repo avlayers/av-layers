@@ -87,3 +87,13 @@ describe('routeSectionSvg', () => {
     expect(Number(arrow[2])).toBeCloseTo(ridge[1] - 1, 1);
   });
 });
+
+it('marks incomplete hazard inputs and includes the final approach clearance', () => {
+  const columns = [column(0), column(10_000), column(20_000), column(30_000), column(40_000, { clearM: 1900 })];
+  const svg = routeSectionSvg(input(columns, { height: 400 }));
+  expect(svg).toContain('route-section-crux');
+  expect(svg).toContain('300 m');
+  const missing = routeSectionSvg(input([column(0, { hazard: 'hazard-data-missing' }), column(40_000)]));
+  expect(missing).toContain('fill="url(#route-section-missing)"');
+  expect(missing).not.toContain('fill="url(#route-section-hazard)"');
+});

@@ -1,10 +1,11 @@
 /**
  * Route packs: the route planner's layers for one block of grid points over one local day (`routePackDays`), so
  * the browser reads any route inside it without another request. `encodeRoutePack` (API) and `decodeRoutePack`
- * (client) own the bytes; `routePackBlocks` counts the packs over a grid.
+ * (client) own the bytes; `routePackBlocks` counts the packs over a grid. `version=2` adds native categorical
+ * donors. Version 1 stays readable; fine-grid categories leave hazard completeness unknown.
  */
 import { SAMPLE_BLOCK_SIZE } from './format.js';
-import { prepareGridGeometry, type Grid } from './geometry.js';
+import { locateSampleCell, prepareGridGeometry, type Grid } from './geometry.js';
 import type { LayerId } from './layers.js';
 
 /**
@@ -93,7 +94,7 @@ export function routePackDays(frames: readonly { readonly validTime: string }[],
 }
 
 interface RoutePackHeader {
-  readonly version: 1;
+  readonly version: 1 | 2;
   readonly buildId: string;
   readonly block: readonly [number, number];
   /** Grid cells in this pack, across and down: `ROUTE_PACK_SIDE` except at the grid's edge. */
@@ -113,6 +114,30 @@ interface RoutePackHeader {
 export interface RoutePack extends RoutePackHeader {
   readonly values: Int16Array;
   readonly flags: Uint8Array;
+  /** Version 2 keeps categorical values on their native cells, layer then frame then cell. */
+  readonly native?: {
+    readonly cells: readonly number[];
+    readonly layers: readonly LayerId[];
+    readonly scales: readonly number[];
+    readonly values: Int16Array;
+    readonly flags: Uint8Array;
+  };
+}
+
+/** Native contributors surrounding this pack's fine cells, bounded by four per pack cell. */
+export function routePackNativeCells(grid: Grid, native: Grid, block: readonly [number, number]): number[] {
+  const [columns, rows] = routePackCells(grid, block), geometry = prepareGridGeometry(grid), nativeGeometry = prepareGridGeometry(native);
+  const cells = new Set<number>();
+  for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
+    const point = geometry.gridToGeographic(block[0] * ROUTE_PACK_SIDE + column, block[1] * ROUTE_PACK_SIDE + row);
+    const at = point && locateSampleCell(native, point.lat, point.lon, nativeGeometry);
+    if (!at) continue;
+    for (const dy of [0, 1]) for (const dx of [0, 1]) {
+      if ((dx && at.fractionX === 0) || (dy && at.fractionY === 0)) continue;
+      cells.add((at.row + dy) * native.width + (at.column + dx) % native.width);
+    }
+  }
+  return [...cells].sort((a, b) => a - b);
 }
 
 /** The scale that keeps `values` within 16 bits at the finest of 100, 10 or 1 per unit. */
@@ -123,13 +148,19 @@ export function routePackScale(values: Iterable<number>): number {
 }
 
 export function encodeRoutePack(pack: RoutePack): Uint8Array {
-  const header = new TextEncoder().encode(JSON.stringify({ version: pack.version, buildId: pack.buildId, block: pack.block, columns: pack.columns, rows: pack.rows, frames: pack.frames, layers: pack.layers, scales: pack.scales }));
+  const native = pack.native ? { cells: pack.native.cells, layers: pack.native.layers, scales: pack.native.scales } : undefined;
+  const header = new TextEncoder().encode(JSON.stringify({ native, version: pack.version, buildId: pack.buildId, block: pack.block, columns: pack.columns, rows: pack.rows, frames: pack.frames, layers: pack.layers, scales: pack.scales }));
   const valuesAt = 8 + header.length + (header.length % 2);
-  const out = new Uint8Array(valuesAt + pack.values.byteLength + pack.flags.byteLength), view = new DataView(out.buffer);
+  const out = new Uint8Array(valuesAt + pack.values.byteLength + pack.flags.byteLength + (pack.native ? pack.native.values.byteLength + pack.native.flags.byteLength : 0)), view = new DataView(out.buffer);
   view.setUint32(0, MAGIC, true); view.setUint32(4, header.length, true);
   out.set(header, 8);
   for (let i = 0; i < pack.values.length; i++) view.setInt16(valuesAt + i * 2, pack.values[i]!, true);
   out.set(pack.flags, valuesAt + pack.values.byteLength);
+  if (pack.native) {
+    const at = valuesAt + pack.values.byteLength + pack.flags.byteLength;
+    for (let i = 0; i < pack.native.values.length; i++) view.setInt16(at + i * 2, pack.native.values[i]!, true);
+    out.set(pack.native.flags, at + pack.native.values.byteLength);
+  }
   return out;
 }
 
@@ -138,10 +169,18 @@ export function decodeRoutePack(bytes: Uint8Array): RoutePack {
   if (bytes.byteLength < 8 || view.getUint32(0, true) !== MAGIC) throw new RangeError('Not a route pack');
   const length = view.getUint32(4, true);
   if (8 + length > bytes.byteLength) throw new RangeError('Route pack header is cut short');
-  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + length))) as RoutePackHeader;
+  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + length))) as RoutePackHeader & { native?: Omit<NonNullable<RoutePack['native']>, 'values' | 'flags'> };
   const count = header.layers.length * header.frames.length * header.columns * header.rows, valuesAt = 8 + length + (length % 2);
-  if (header.version !== 1 || header.scales.length !== header.layers.length || valuesAt + count * 3 !== bytes.byteLength) throw new RangeError('Route pack does not match its header');
+  const nativeCount = header.native ? header.native.layers.length * header.frames.length * header.native.cells.length : 0;
+  if ((header.version !== 1 && header.version !== 2) || (header.version === 1 && header.native) ||
+      header.scales.length !== header.layers.length || (header.native && (header.native.scales.length !== header.native.layers.length || header.native.cells.length > ROUTE_PACK_SIDE ** 2 * 4)) || valuesAt + (count + nativeCount) * 3 !== bytes.byteLength) throw new RangeError('Route pack does not match its header');
   const values = new Int16Array(count);
   for (let i = 0; i < count; i++) values[i] = view.getInt16(valuesAt + i * 2, true);
-  return { ...header, values, flags: bytes.slice(valuesAt + count * 2) };
+  let native: RoutePack['native'];
+  if (header.native) {
+    const at = valuesAt + count * 3, nativeValues = new Int16Array(nativeCount);
+    for (let i = 0; i < nativeCount; i++) nativeValues[i] = view.getInt16(at + i * 2, true);
+    native = { ...header.native, values: nativeValues, flags: bytes.slice(at + nativeCount * 2) };
+  }
+  return { ...header, native, values, flags: bytes.slice(valuesAt + count * 2, valuesAt + count * 3) };
 }

@@ -45,6 +45,8 @@ export interface PreviewIntent {
   /** Chart theme for the Windgram and the route section. Kept in the browser, not the link. */
   readonly windgramTheme: WindgramTheme;
   readonly requestedTime: string | null;
+  /** Immutable build selected by a briefing link. */
+  readonly requestedRun?: string | null;
 }
 
 type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
@@ -82,7 +84,7 @@ interface PointView {
   /** Whether the open point is saved. */
   readonly saved?: boolean;
   /** The open point as a launch or saved place: coordinates for its pack, wind directions, and whether the pilot can rename it. */
-  readonly site?: { readonly lat: number; readonly lon: number; readonly wind?: number; readonly windEstimated?: true; readonly ref?: number; readonly own?: true } | null;
+  readonly site?: { readonly lat: number; readonly lon: number; readonly altitude?: number; readonly wind?: number; readonly windEstimated?: true; readonly ref?: number; readonly own?: true } | null;
   /** The Windgram is shown instead of the card. */
   readonly expanded?: boolean;
   /** The expanded Windgram fills the screen above the dock. */
@@ -205,6 +207,7 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     pointViewMode: '3d' as const,
     windgramTheme: DEFAULT_CHART_THEME,
     requestedLayer: initial.intent.customLayer,
+    requestedRun: null,
     ...initial.intent
   };
   const normalizedIntent: PreviewIntent = Object.freeze({ ...defaulted, opacity: layerOpacity(defaulted) });

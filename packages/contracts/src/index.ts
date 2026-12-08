@@ -19,3 +19,4 @@ export * from './scalar-policy.js';
 export * from './manifest-client.js';
 export * from './json.js';
 export * from './point-products.js';
+export * from './sample-reduction.js';

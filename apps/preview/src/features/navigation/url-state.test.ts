@@ -125,3 +125,11 @@ describe('route links', () => {
     expect(previewQuery('', false).route).toBeNull();
   });
 });
+
+it('round-trips briefing departure and cruise independently of the scrubbed map hour', () => {
+  const route = '??????', routeAt = '2026-12-08T13:00:00.000Z', routeSpeed = 27.5;
+  const url = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 3, route, routeAt, routeSpeed, run: '20261208T120000Z-00000000-0000-0000-0000-000000000001', validTime: '2026-12-08T15:00:00.000Z' });
+  expect(previewQuery(url.slice(1), false)).toMatchObject({ route, routeAt, routeSpeed, model: 'gfs', run: '20261208T120000Z-00000000-0000-0000-0000-000000000001', validTime: '2026-12-08T15:00:00.000Z' });
+  expect(previewQuery('?route=??????', false)).toMatchObject({ routeAt: null, routeSpeed: null });
+  expect(previewQuery('?routeAt=garbage&routeSpeed=90', false)).toMatchObject({ routeAt: null, routeSpeed: null });
+});

@@ -674,7 +674,7 @@
         "window": {"hourlyThrough": 24, "endHour": 24, "tailStepHours": 1, "minHorizonHours": 18, "framesPerShard": 2}
       },
       "freshness": {"maxCycleAgeHours": 6, "maxEarlyHours": 3},
-      "monitoring": {"environments": [], "maxCycleAgeHours": 30, "minHorizonHours": 0},
+      "monitoring": {"environments": ["staging", "production"], "maxCycleAgeHours": 30, "minHorizonHours": 0},
       "coverage": {
         "id": "wrf-va-1km-land",
         "description": "Land and 50 km coastal buffer within the northern Virginia 1 km Lambert domain.",
@@ -753,7 +753,7 @@
         "window": {"hourlyThrough": 48, "endHour": 48, "tailStepHours": 1, "minHorizonHours": 30, "framesPerShard": 2}
       },
       "freshness": {"maxCycleAgeHours": 18, "maxEarlyHours": 3},
-      "monitoring": {"environments": [], "maxCycleAgeHours": 42, "minHorizonHours": 6},
+      "monitoring": {"environments": ["staging", "production"], "maxCycleAgeHours": 42, "minHorizonHours": 6},
       "coverage": {
         "id": "wrf-nz-alps-1p5km-land",
         "description": "Land and 50 km coastal buffer within the central Southern Alps 1.5 km Lambert domain.",
@@ -831,7 +831,7 @@
         "window": {"hourlyThrough": 24, "endHour": 48, "tailStepHours": 3, "minHorizonHours": 36, "framesPerShard": 1}
       },
       "freshness": {"maxCycleAgeHours": 12},
-      "monitoring": {"environments": [], "maxCycleAgeHours": 12, "minHorizonHours": 36},
+      "monitoring": {"environments": ["staging", "production"], "maxCycleAgeHours": 12, "minHorizonHours": 36},
       "coverage": {
         "id": "hrdps-continental-land-v1",
         "description": "Land and 50 km coastal buffer within the operational ECCC HRDPS 2.5 km Continental rotated lat-lon grid south of 65°N, including adjacent US coverage; Greenland excluded.",
