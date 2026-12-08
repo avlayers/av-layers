@@ -88,9 +88,15 @@
     position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px;
     border: 0; border-radius: 50%; background: var(--av-surface-hover); color: var(--av-text); cursor: pointer;
   }
+  .point-star { display: inline-flex; align-items: center; justify-content: center; gap: 2px; padding: 0; }
+  .point-star[data-status] { width: auto; min-width: 30px; padding: 0 7px; border-radius: var(--av-radius-pill); font-size: 11px; font-weight: 750; }
+  .point-star[data-status="waiting"] .point-star-mark { color: var(--av-text-muted); }
+  .point-star[data-status="whole"] .point-star-mark { color: var(--av-accent); }
+  .point-star[data-status="stopped"] { color: var(--av-text-warn); }
+  .point-star-pct { font-variant-numeric: tabular-nums; }
   /* Neighbours 4 px apart split the gap; the row's ends pad outward. */
-  .point-head-tools > .point-close::before { left: -2px; right: -2px; }
-  .point-head-tools > :first-child::before { left: -7px; }
+  .point-head-tools .point-close::before { left: -2px; right: -2px; }
+  .point-head-tools > :first-child::before, .point-head-tools > :first-child > .point-close::before { left: -7px; }
   .point-head-tools > :last-child::before { right: -7px; }
   .point-card-close, .point-card-full { position: absolute; z-index: 5; top: -10px; right: -10px; box-shadow: var(--av-shadow-raised); }
   /* A short landscape phone has no height to grow the Windgram into at its own shape. */
@@ -263,7 +269,6 @@
   .point-wind[hidden], .point-wind:empty { display: none; }
   .point-site { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: var(--av-text-muted); font-size: 11px; line-height: 1.35; }
   .point-site a { color: inherit; }
-  .point-favorite { margin-left: auto; padding: 2px 8px; border: 1px solid currentColor; border-radius: var(--av-radius-pill); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 
   .meta { display: grid; grid-template-columns: 88px 1fr; gap: 3px 8px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--av-border-subtle); font-size: 10.5px; }
   .meta dt { color: var(--av-text-muted); }

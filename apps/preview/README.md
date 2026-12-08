@@ -115,8 +115,9 @@ row): a small ground-wind rose, then wind, lift and climb for the selected hour
 as the Windgram's hover tile shows them (wind and gust on their barb-speed
 colours, the ceiling behind `▲ TOL`, or behind the cloud where cloud base sets it, the peak net climb on its
 Windgram band, as the route, Models and the Climb Field show it), the hour's stars or its hazard glyphs, and
-Windgram and Models. The head holds the height (MSL) and the day and hour; `⋯` holds Route and
-Copy (`lat, lon`). Under it a strip lays out the hour's local day, 06 to 21, in
+Windgram and Models. The head holds the height (MSL) and the day and hour; a launch's star
+saves it for offline (and shows download progress); `⋯` holds Route and Copy (`lat, lon`).
+Under it a strip lays out the hour's local day, 06 to 21, in
 the map's star colours, hazard hours hatched and runs of 3★ or more bracketed;
 pressing or dragging along it picks the hour. A phone screen under 560 px tall
 drops the strip. The rose's wedge sits
@@ -144,10 +145,12 @@ hour, and a profile along the route: ground, the lift top coloured by net climb,
 dashed cloud base, the leg wind along the course, and a bar marking hazards (red)
 and no data (grey). Each sample is read at its arrival hour at ground speed
 (cruise speed plus the wind along the leg); past a leg with no progress, times
-and forecast stay unknown. XCTrack shows a QR to scan, the app link and a
-`.xctsk` file; ⋯ also downloads `.cup`, `.gpx` and `.kml` and copies a link that
-carries the route. A task (`.xctsk`, its QR, `.cup`) carries every turnpoint's
-ground height or stays off; GPX and KML leave an unknown height out.
+and forecast stay unknown. The Download menu's Offline switch keeps the route on the
+device. A route too wide for one pack leaves the switch off. XCTrack shows a QR to scan, the app link and a `.xctsk` file; ⋯ also downloads
+`.cup`, `.gpx` and `.kml` and copies a link that carries the route. A task (`.xctsk`,
+its QR, `.cup`) carries every turnpoint's ground height or stays off; GPX and KML leave
+an unknown height out. Without a network the model chip shows a no-signal mark and the
+map dims outside held areas. Offline areas live under ⋯.
 
 Chart times within the map horizon select raster frames. Later point times keep
 the map frame and show both clocks as local time with UTC in parentheses. The

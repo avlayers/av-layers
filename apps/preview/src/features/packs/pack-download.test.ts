@@ -697,7 +697,7 @@ it('holds the planner\'s data under a route, and keeps serving a moved pack whil
   for (const { block, day } of crossing) expect(far.seen).toContain(`${API}/v1/models/gfs/runs/${A}/route-pack?block=${block[0]},${block[1]}&day=${day}`);
   await deletePack(deps(far.fetchImpl), across.id);
 
-  await db.put('packs', { ...(await db.get('packs', pack.id))!, bounds: [6, 45, 8, 46], moved: true });
+  await db.put('packs', { ...(await db.get('packs', pack.id))!, bounds: [6, 45, 8, 46], moved: true, covered: BOUNDS });
   expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
   const wider = network({ buildId: A }), during: string[][] = [];
   let seen = false;
@@ -708,6 +708,7 @@ it('holds the planner\'s data under a route, and keeps serving a moved pack whil
   const moved = await syncPack({ ...env, fetch: watched }, pack.id, live);
   expect(during).toEqual([[A]]);
   expect(moved).toMatchObject({ moved: false, builds: [{ buildId: A, held: true }] });
+  expect(moved.covered).toBeUndefined();
   expect(wider.seen.some(url => /\/data\/[^/]+\/[a-z0-9-]+\/\d/.test(url))).toBe(true);
 });
 

@@ -2,13 +2,14 @@ import { useState } from 'preact/hooks';
 import type { ModelId } from '@av/contracts/publication';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
+import { online } from '../../platform/network';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { modelChip, modelChoices } from './topbar-model';
 
 /** The model chip and its list of models; choosing one closes the list. A model with nothing in the camera shows the go-to arrow. */
 export function ModelPicker({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, runAge = store.view.notices.value.runAge;
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, runAge = store.view.notices.value.runAge, offline = !online.value;
   const chip = modelChip(intent.model, forecast.build && !forecast.expired ? forecast.build : null, fixture);
   const choices = modelChoices(chip, fixture);
   const [away, setAway] = useState<ReadonlySet<ModelId>>(new Set());
@@ -17,12 +18,15 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
   const opened = (event: Event) => { if ((event.currentTarget as HTMLDetailsElement).open) measure(); };
   return (
     <details id="model-picker" class="model-picker pop" onToggle={opened}>
-      <summary class="model-selected glass" onClick={measure} data-model={chip.emblem} data-auto={chip.auto ? '' : undefined} title={chip.km ? `${chip.name} · ${chip.km}` : chip.name}>
+      <summary class="model-selected glass" onClick={measure} data-model={chip.emblem} data-auto={chip.auto ? '' : undefined} data-offline={offline ? '' : undefined} title={chip.km ? `${chip.name} · ${chip.km}` : chip.name}>
         {chip.auto ? <Glyph id="model-auto" class="model-emblem model-emblem-auto" /> : null}
         <span class="model-copy">
           <span class="model-name">{chip.name}</span>
           {/* Its line is kept before the run arrives, so the chip never grows. */}
-          <span class="model-run">{runAge || '\u00a0'}</span>
+          <span class="model-run">
+            {offline ? <span class="model-offline" role="img" aria-label="Offline" title="Offline"><Glyph id="no-signal" width={11} height={11} /></span> : null}
+            <span class="model-run-text">{runAge || '\u00a0'}</span>
+          </span>
         </span>
         {chip.km ? <span class="model-res-badge" aria-label={`Approximate resolution ${chip.km}`}>{chip.km}</span> : null}
         <span class="model-caret" aria-hidden="true">▾</span>

@@ -66,6 +66,8 @@ export interface PreviewCommands {
   /** Opens or closes the route planner (X). */
   toggleRoute(): void;
   togglePacks(): void;
+  /** Retries offline downloads that stopped short. */
+  retryPacks(): void;
   closePoint(): void;
   /** Fills the screen with the open Windgram, or returns it to its card. */
   togglePointFull(): void;

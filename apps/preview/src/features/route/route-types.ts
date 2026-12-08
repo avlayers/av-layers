@@ -33,6 +33,10 @@ export interface RouteHost {
   closePoint(): void;
   /** Routes closed lately, newest first, without the one open. */
   recent(): RecentRoute[];
+  /** Keeps or drops the route's offline pack. */
+  setOffline?(on: boolean): void;
+  /** Retries offline downloads that stopped short. */
+  retryOffline?(): void;
 }
 
 export interface RoutePlanner extends MapChannel {
@@ -79,6 +83,10 @@ export interface RouteSessionDeps {
   readonly closePoint: () => void;
   /** Mirrors whether the planner is open, for the rail button. */
   readonly opened: (open: boolean) => void;
+  /** Syncs the route's offline pack when Offline is toggled or the saved route changes. */
+  readonly routeOffline?: (awake?: boolean) => void;
+  /** Retries offline downloads that stopped short. */
+  readonly retryPacks?: () => void;
 }
 
 /** The planner chunk ([route-planner.tsx](route-planner.tsx)), loaded on first use. */

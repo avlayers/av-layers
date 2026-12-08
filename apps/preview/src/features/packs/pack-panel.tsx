@@ -2,16 +2,18 @@ import { computed, effect, signal, type Signal } from '@preact/signals';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { render } from 'preact';
 import type { GeographicBounds } from '@av/contracts/geometry';
-import type { PackPanelModule, PackSessionDeps } from '../../app/pack-wiring';
+import { routeOfflineEnabled, type PackPanelModule, type PackSessionDeps, type PackState, type PackStatus } from '../../app/pack-wiring';
 import { apiBaseUrl } from '../../app/services';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
-import { packAge, packMap, packWhole, servedBuilds, type Pack } from './pack-store';
-import { coverage, covers } from './pack-cover';
+import { homeScreenBrowser } from '../install/install-offer';
+import { packAge, packCoverage, packMap, packWhole, servedBuilds, type Pack } from './pack-store';
+import { coverage, covers, uncovered } from './pack-cover';
+import { hasPacks } from './pack-flag';
 import { ensureWorker, removeWorker, switchedOff } from './worker-control';
 import { createPacks, followsSaved, type Packs, type SavedPlaces } from './packs';
 import { decodeRoute, ROUTE_KEY } from '../route/route-model';
-import { constrainedNetwork } from '../../platform/network';
+import { constrainedNetwork, online } from '../../platform/network';
 import './packs.css';
 import { readStored } from '../../platform/storage';
 import { lonNear, METRES_PER_DEGREE } from '../map/mercator';
@@ -20,7 +22,7 @@ import { lonNear, METRES_PER_DEGREE } from '../map/mercator';
 const MAX_SIDE_KM = 250, KM_PER_DEGREE = METRES_PER_DEGREE / 1000;
 /** How long the map rests before the frame's size is asked for. */
 const ESTIMATE_DELAY_MS = 350;
-const SOURCE = 'av-packs', LAYER = 'av-packs-outline', HELD = 'av-packs-held';
+const SOURCE = 'av-packs', LAYER = 'av-packs-outline', HELD = 'av-packs-held', SCRIM = 'av-packs-scrim';
 /** How long a pressed delete waits for its second press. */
 const ARMED_MS = 3_000;
 /** The least an area may measure on screen, in pixels, and still carry its mark. */
@@ -43,10 +45,22 @@ const outline = (packs: readonly Pack[]): GeoJSON.FeatureCollection => ({ type: 
   return { type: 'Feature', properties: { id }, geometry: { type: 'LineString', coordinates: [[west, south], [right, south], [right, north], [west, north], [west, south]] } };
 }) });
 
+const boxes = (rects: readonly (readonly [number, number, number, number])[]): GeoJSON.FeatureCollection => ({
+  type: 'FeatureCollection',
+  features: rects.map(([west, south, east, north]) => (
+    { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]] } }
+  ))
+});
+
 /** What the whole packs cover, as boxes that do not overlap: areas downloaded over each other shade once. A refresh leaves the shade: it holds a stored run throughout. */
-const shade = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: coverage(packs.filter(pack => packWhole(pack, now)).map(pack => pack.bounds)).map(([west, south, east, north]) => (
-  { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]] } }
-)) });
+const shade = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection => boxes(coverage(packs.filter(pack => packWhole(pack, now)).map(pack => pack.bounds)));
+/** Boxes whose stored run the device draws: the served run, and a moved pack's previous box until the new area is filled. */
+const heldBoxes = (packs: readonly Pack[], now: number): readonly (readonly [number, number, number, number])[] => {
+  const served = servedBuilds(packs, now);
+  return packs.flatMap(pack => { const box = packCoverage(pack, served, now); return box ? [box] : []; });
+};
+/** The map outside held coverage: dimmed offline so the pilot sees where stored forecasts end. */
+const scrim = (packs: readonly Pack[], now: number): GeoJSON.FeatureCollection => boxes(uncovered(heldBoxes(packs, now)));
 
 const placeName = (bounds: GeographicBounds, launch: PackSessionDeps['launch']): string => {
   const [west, south, east, north] = bounds, lat = (south + north) / 2, lon = lonNear(west + ((east < west ? east + 360 : east) - west) / 2, 0);
@@ -66,8 +80,6 @@ const facts = ({ bounds: [west, south, east, north] }: Pack): string => {
   return `${Math.round(wide)} × ${Math.round(tall)} km`;
 };
 
-/** Where a pack stands: downloading, waiting its turn, whole, or stopped short of whole with nothing running. */
-type PackStatus = 'active' | 'waiting' | 'whole' | 'stopped';
 /** Whether `pack` is whole in the run the device serves. */
 const ready = (pack: Pack, packs: readonly Pack[], now = Date.now()): boolean => packWhole(pack, now, servedBuilds(packs, now));
 /**
@@ -75,8 +87,8 @@ const ready = (pack: Pack, packs: readonly Pack[], now = Date.now()): boolean =>
  * failed, or one still installing) nothing draws offline, so no area shows its check.
  */
 const shell = signal(false);
-const statusOf = (pack: Pack, state: Packs['state']['value']): PackStatus =>
-  state.active?.id === pack.id ? 'active' : shell.value && ready(pack, state.packs) ? 'whole' : state.busy ? 'waiting' : 'stopped';
+const statusOf = (pack: Pack, state: Packs['state']['value'], now = Date.now()): PackStatus =>
+  state.active?.id === pack.id ? 'active' : shell.value && ready(pack, state.packs, now) ? 'whole' : state.busy ? 'waiting' : 'stopped';
 /** The list's order: what is downloading, what waits, what stopped, then the newest area first. */
 const ORDER: readonly PackStatus[] = ['active', 'waiting', 'stopped', 'whole'];
 const listed = (packs: readonly Pack[], state: Packs['state']['value']): Pack[] =>
@@ -218,29 +230,45 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   });
   const bounds = signal<GeographicBounds | null>(null), bytes = signal<Size | null>(null), stale = signal(false), kept = signal<Kept | null>(null), listOpen = signal(false), picked = signal<string | null>(null);
   const deleted = new Set<string>(), pending = signal<Pack | null>(null);
-  let open = false, asked = false, estimating: AbortController | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+  let open = false, asked = false, iosHinted = false, estimating: AbortController | null = null, timer: ReturnType<typeof setTimeout> | undefined;
   const stopProgress = effect(() => {
-    const { packs: held, busy, failed } = packs.state.value, fraction = packs.progress(), served = shell.value;
-    // Whole percents: the rail redraws a hundred times a download.
-    const now = Date.now();
-    deps.progress(fraction === null ? (busy ? 0 : null) : Math.floor(fraction * 100) / 100, !busy && (failed !== null || (held.length > 0 && !served) || held.some(pack => !ready(pack, held, now))), served && held.length > 0 && held.every(pack => ready(pack, held, now)));
+    const state = packs.state.value, { packs: held, busy, failed, active } = state, fraction = packs.progress(), served = shell.value;
+    // Whole percents: the rail and per-pack controls redraw at most a hundred times a download.
+    const now = Date.now(), states = new Map<string, PackState>();
+    for (const pack of held) {
+      const status = statusOf(pack, state, now);
+      states.set(pack.id, status === 'active'
+        ? { status, percent: active!.total ? Math.floor(active!.done / active!.total * 100) : 0 }
+        : { status });
+    }
+    deps.progress(
+      fraction === null ? (busy ? 0 : null) : Math.floor(fraction * 100) / 100,
+      !busy && (failed !== null || (held.length > 0 && !served) || held.some(pack => !ready(pack, held, now))),
+      served && held.length > 0 && held.every(pack => ready(pack, held, now)),
+      states
+    );
   });
   // A pilot who pressed Download and filled the device is told once; the storage line shows it after.
   let full = false;
   const stopFull = effect(() => { const now = packs.state.value.failed === 'full'; if (now && !full && asked) deps.hint('Storage full'); full = now; });
   const saved = (): SavedPlaces => {
     const { saved: launches, recent } = deps.launches();
-    const kept = readStored(ROUTE_KEY);
+    const kept = routeOfflineEnabled() ? readStored(ROUTE_KEY) : null;
     return { launches, recent, route: kept ? decodeRoute(kept) : null };
   };
-  /** Picks up a download that stopped short: the connection came back, or the app did. A full device waits for the pilot. */
+  /** Picks up a download that stopped short. A full device waits for the pilot. Coming back to the app uses this; it leaves whole packs. */
   const resume = () => {
     const { packs: held, busy, failed } = packs.state.value;
     if (!busy && failed !== 'full' && !constrainedNetwork() && (failed !== null || held.some(pack => !ready(pack, held)))) void packs.sync(saved());
   };
-  window.addEventListener('online', resume);
+  // A start while offline skipped the check for new runs. The network returning is when it runs, including when every pack is whole.
+  const catchUp = () => {
+    const { packs: held, busy, failed } = packs.state.value;
+    if (!busy && failed !== 'full' && !constrainedNetwork() && (failed !== null || held.length > 0)) void packs.sync(saved());
+  };
+  window.addEventListener('online', catchUp);
 
-  const retry = () => { asked = true; void packs.sync(saved(), true); };
+  const retry = (): Promise<void> => { asked = true; return packs.sync(saved(), true); };
   // Each area's state sits at its corner on the map.
   const marks = Object.assign(document.createElement('div'), { className: 'packs-marks' });
   map.getContainer().append(marks);
@@ -263,24 +291,36 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
 
   let drawn: readonly Pack[] | null = null;
   const draw = () => {
-    const list = areas();
+    const list = areas(), now = Date.now();
     try {
       const source = map.getSource<maplibregl.GeoJSONSource>(SOURCE);
-      if (source) { if (drawn !== list) { source.setData(outline(list)); map.getSource<maplibregl.GeoJSONSource>(HELD)?.setData(shade(list, Date.now())); } }
-      else {
-        const colour = getComputedStyle(deps.root).getPropertyValue('--av-accent').trim() || 'currentColor';
-        map.addSource(HELD, { type: 'geojson', data: shade(list, Date.now()) });
+      if (source) {
+        if (drawn !== list) {
+          source.setData(outline(list));
+          map.getSource<maplibregl.GeoJSONSource>(HELD)?.setData(shade(list, now));
+          map.getSource<maplibregl.GeoJSONSource>(SCRIM)?.setData(scrim(list, now));
+        }
+      } else {
+        const style = getComputedStyle(deps.root);
+        const colour = style.getPropertyValue('--av-accent').trim() || 'currentColor';
+        const ink = style.getPropertyValue('--av-ink').trim() || '#16324f';
+        map.addSource(SCRIM, { type: 'geojson', data: scrim(list, now) });
+        map.addLayer({ id: SCRIM, type: 'fill', source: SCRIM, paint: { 'fill-color': ink, 'fill-antialias': false } });
+        map.addSource(HELD, { type: 'geojson', data: shade(list, now) });
         // Edge to edge without seams: the boxes share their sides.
         map.addLayer({ id: HELD, type: 'fill', source: HELD, paint: { 'fill-color': colour, 'fill-antialias': false } });
         map.addSource(SOURCE, { type: 'geojson', data: outline(list) });
         map.addLayer({ id: LAYER, type: 'line', source: SOURCE, paint: { 'line-color': colour, 'line-dasharray': [2, 1.5] } });
       }
       // Held areas stay outlined on the map, fainter with the panel closed; while an area is chosen, what is held is shaded.
-      // The area picked in the list stands out.
+      // Offline, everything outside held coverage dims so the pilot sees where stored forecasts end.
       const mine: maplibregl.ExpressionSpecification = ['==', ['get', 'id'], picked.value ?? ''];
       map.setPaintProperty(LAYER, 'line-width', ['case', mine, 4, open ? 2 : 1]);
       map.setPaintProperty(LAYER, 'line-opacity', ['case', mine, 1, open ? 1 : 0.55]);
       map.setPaintProperty(HELD, 'fill-opacity', open ? 0.22 : 0);
+      map.setPaintProperty(SCRIM, 'fill-opacity', !online.value && !open && shell.value && heldBoxes(list, now).length > 0 ? 0.42 : 0);
+      // Later overlays join above these: the dim stays over the map, and the outlines stay over the dim.
+      map.moveLayer(SCRIM); map.moveLayer(HELD); map.moveLayer(LAYER);
       drawn = list;
     } catch { map.once('idle', draw); } // The style is still loading.
   };
@@ -294,14 +334,18 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     const controller = estimating = new AbortController();
     timer = setTimeout(() => { packs.estimate(next, controller.signal).then(value => { if (!controller.signal.aborted) { bytes.value = value; stale.value = false; } }, () => {}); }, ESTIMATE_DELAY_MS);
   };
-  // Only a change of the list redraws the map.
-  const stopDrawing = effect(() => { void stored.value; void pending.value; void picked.value; draw(); });
+  // Only a change of the list, network, or worker redraws the map.
+  const stopDrawing = effect(() => { void stored.value; void pending.value; void picked.value; void online.value; void shell.value; draw(); });
 
   function show(next: boolean): void {
     if (open === next) return;
     open = next;
     deps.opened(open);
     if (open) {
+      if (!iosHinted && !hasPacks() && packs.state.value.packs.length === 0 && homeScreenBrowser(navigator.userAgent, navigator.maxTouchPoints) && typeof matchMedia === 'function' && matchMedia('(display-mode: browser)').matches) {
+        iosHinted = true;
+        deps.hint('Add to Home Screen');
+      }
       render(<Panel packs={packs} bounds={bounds} bytes={bytes} stale={stale} kept={kept} listOpen={listOpen} picked={picked}
         onDownload={() => {
           const area = bounds.value, id = crypto.randomUUID();
@@ -331,12 +375,13 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     }
   }
   map.on('style.load', draw);
-  map.once('remove', () => { stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); window.removeEventListener('online', resume); packs.dispose(); });
+  map.once('remove', () => { stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); window.removeEventListener('online', catchUp); packs.dispose(); });
   return {
     toggle: () => show(!open),
     // The open list is a popover: the dismiss stack closes it first.
     escape: () => { if (!open) return false; show(false); return true; },
-    sync: () => { void packs.sync(saved()); },
+    sync: (awake = false) => packs.sync(saved(), awake),
+    retry,
     resume
   };
 };

@@ -2,6 +2,7 @@ import { formatAltitude, type UnitSystem } from '@av/client';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { PackState } from '../../app/pack-wiring';
 import { cardHour } from '../point/point-card';
 import { HAZARD_GLYPH, HAZARD_WORD } from '../point/hazard-items';
 import { FINE_MEDIA } from '../../platform/layout';
@@ -36,6 +37,10 @@ export interface RouteActions {
   startAt(id: string): void;
   close(): void;
   hint(text: string): void;
+  /** Keeps or drops the route's offline pack. */
+  setOffline?(on: boolean): void;
+  /** Retries offline downloads that stopped short. */
+  retryOffline?(): void;
   /** The turnpoints with names and ground heights, for export; for a `task`, null without every height. */
   waypoints(task: boolean): Promise<Waypoint[] | null>;
 }
@@ -64,6 +69,11 @@ interface StripProps {
   readonly hourConditions: readonly { condition: Condition; hazard: boolean }[] | null;
   /** The hour colours are for the route before the last edit; a new read is under way. */
   readonly hoursStale: boolean;
+  /** Whether the browser supports offline packs, whether route Offline is switched on, whether the route fits a pack, and its pack state. */
+  readonly offlineSupported?: boolean;
+  readonly offline?: boolean;
+  readonly packable?: boolean;
+  readonly offlinePack?: PackState | null;
   readonly actions: RouteActions;
 }
 
@@ -159,7 +169,7 @@ export function RouteStrip(props: StripProps) {
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
           {clear}
-          <Download actions={actions} taskBlocked={props.taskBlocked} />
+          <Download actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
           <SizeButton sheet={sheet} onSheet={actions.sheet} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
@@ -224,8 +234,10 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
 }
 const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', weak: 'weak lift', good: 'workable lift' };
 
-/** One download button: each file format, the page link, its QR code to hand the route over at launch, and XCTrack. */
-function Download({ actions, taskBlocked }: { actions: RouteActions; taskBlocked: boolean }) {
+/** One download button: the route's Offline switch, each file format, the page link, its QR code to hand the route over at launch, and XCTrack. */
+function Download({ actions, taskBlocked, offlineSupported, offline, packable, offlinePack }: {
+  actions: RouteActions; taskBlocked: boolean; offlineSupported: boolean; offline: boolean; packable: boolean; offlinePack: PackState | null;
+}) {
   const [qr, setQr] = useState<string | null>(null);
   // A task waits for the turnpoint heights after the pop closes: the button runs the progress bar meanwhile.
   const [waiting, setWaiting] = useState(false);
@@ -238,12 +250,40 @@ function Download({ actions, taskBlocked }: { actions: RouteActions; taskBlocked
     const link = location.href;
     void import('./route-export').then(({ qrSvg }) => setQr(qrSvg(link) ?? ''));
   };
+  const kept = offline && packable;
+  const status = kept ? offlinePack?.status ?? null : null;
+  const dot = offlineSupported && (status === 'whole' || status === 'stopped') ? status : null;
   return (
     <details class="pop route-menu" onToggle={opened}>
       <summary class="route-tool" aria-label="Download or share" title="Download" aria-busy={waiting}>
-        <Glyph id="download" width={18} height={18} />{waiting ? <span class="route-progress" data-run /> : null}
+        <Glyph id="download" width={18} height={18} />
+        {dot ? <span class="route-offline-dot" data-status={dot} aria-hidden="true" /> : null}
+        {waiting ? <span class="route-progress" data-run /> : null}
       </summary>
       <div class="route-pop pop-body">
+        {offlineSupported ? (
+          <>
+            <div class="route-offline" data-idle={packable ? undefined : ''}>
+              <button type="button" id="route-offline" class="route-offline-toggle" role="switch" aria-checked={kept}
+                onClick={() => { if (packable) actions.setOffline?.(!offline); }}>
+                <Glyph id="offline" width={16} height={16} />
+                <span class="route-offline-label">Offline</span>
+                {!packable ? <span class="route-offline-state">Too wide</span>
+                  : status === 'active' ? <span class="route-offline-state">{`${offlinePack!.percent ?? 0}%`}</span>
+                  : status === 'waiting' ? <span class="route-offline-state" role="img" aria-label="Waiting"><Glyph id="busy" width={14} height={14} /></span>
+                  : status === 'whole' ? <span class="route-offline-state" data-status="whole" role="img" aria-label="Downloaded"><Glyph id="check" width={14} height={14} /></span>
+                  : null}
+                <span class="switch" aria-hidden="true" />
+              </button>
+              {status === 'stopped' ? (
+                <button type="button" class="route-offline-retry" data-tone="warn" aria-label="Retry offline download" title="Retry offline" onClick={() => actions.retryOffline?.()}>
+                  <Glyph id="retry" width={16} height={16} />
+                </button>
+              ) : null}
+            </div>
+            <hr />
+          </>
+        ) : null}
         <div class="route-row" role="group" aria-label="Download">
           {(['xctsk', 'cup', 'gpx', 'kml'] as const).map(format => (
             <button key={format} type="button" title={taskBlocked && TASK_FORMATS.has(format) ? NO_HEIGHTS : `Download .${format}`} disabled={taskBlocked && TASK_FORMATS.has(format)}

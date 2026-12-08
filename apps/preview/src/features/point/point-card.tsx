@@ -1,5 +1,6 @@
 import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
 import { compassPoint, displayedWindSpeed, gustStandsOut, KNOTS_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
+import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
@@ -34,6 +35,11 @@ interface PointCardProps {
   readonly theme: MapTheme;
   /** Why the actions are off, or null when they work. */
   readonly actionsOff: string | null;
+  /** Whether the open launch is saved, and its offline pack state when saved. */
+  readonly favorite?: boolean;
+  readonly pack?: PackState | null;
+  readonly onFavorite?: () => void;
+  readonly onRetryPack?: () => void;
   readonly onClose: () => void;
   readonly onAction: (id: PointActionId) => void;
   /** Copies the point's coordinates. */
@@ -186,11 +192,30 @@ function Card(props: PointCardProps) {
         )}
         <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, props.timeZone)}</span> {cardHour(validMs, props.timeZone)}</>}</span>
         <span class="point-head-tools">
+          {props.place ? (() => {
+            const saved = props.favorite ?? false, pack = saved ? props.pack ?? null : null, status = pack?.status;
+            const retry = status === 'stopped';
+            const label = !saved ? 'Save launch' : status === 'active' ? `Saved, downloading ${pack!.percent ?? 0}%`
+              : status === 'waiting' ? 'Saved, waiting to download' : status === 'whole' ? 'Saved offline'
+              : retry ? 'Retry offline download' : 'Remove saved launch';
+            return (
+              <button type="button" id="point-star" class="point-close point-star" data-status={status}
+                aria-pressed={retry ? undefined : saved} aria-label={label} title={retry ? 'Retry offline' : saved ? 'Saved launch' : 'Save launch'}
+                onClick={retry ? props.onRetryPack : props.onFavorite}>
+                <Glyph id={saved ? 'star' : 'star-outline'} width={status ? 13 : 15} height={status ? 13 : 15} />
+                {status === 'active' ? <span class="point-star-pct">{`${pack!.percent ?? 0}%`}</span>
+                  : status ? <Glyph id={status === 'whole' ? 'check' : status === 'waiting' ? 'busy' : 'retry'} class="point-star-mark" width={11} height={11} /> : null}
+              </button>
+            );
+          })() : null}
           <details class="pop point-more">
             <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>
             <div class="point-more-body pop-body">
               {POINT_ACTIONS.filter(action => action.inHead).map(action => actionButton(action, 'point-action', true))}
               <button type="button" id="point-copy" class="point-action" data-dismiss onClick={props.onCopy}><Glyph id="copy" width={13} height={13} />Copy</button>
+              {props.place && props.favorite && props.pack?.status === 'stopped' ? (
+                <button type="button" id="point-unsave" class="point-action" data-dismiss onClick={props.onFavorite}><Glyph id="star-outline" width={13} height={13} />Unsave</button>
+              ) : null}
             </div>
           </details>
           <button type="button" id="point-close" class="point-close" aria-label="Close point forecast" onClick={props.onClose}>
@@ -232,6 +257,7 @@ function Card(props: PointCardProps) {
 /** The card for the store's point while its Windgram is closed. */
 export function PointCard({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
+  const pack = point.site?.favorite ? packStates.value.get(launchPack(point.site)) ?? null : null;
   return (
     <Card
       open={point.open && !point.expanded}
@@ -248,6 +274,10 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       reference={intent.reference}
       theme={intent.theme}
       actionsOff={forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null}
+      favorite={point.site?.favorite ?? false}
+      pack={pack}
+      onFavorite={commands.toggleFavoriteSite}
+      onRetryPack={commands.retryPacks}
       onClose={commands.closePoint}
       onAction={commands.pointAction}
       onCopy={commands.copyPointCoords}
