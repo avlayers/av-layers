@@ -2,9 +2,10 @@ import { signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { PinnedBuild, PointCardValues, PointHorizon, UnitSystem } from '@av/client';
-import type { PointViewMode } from '@av/windgram';
+import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import type { AltitudeReference } from '../layers/registry';
 import { DEFAULT_THEME, type MapTheme } from '../themes/registry';
+import { DEFAULT_CHART_THEME } from '../themes/windgram';
 import type { OverlayState } from '../features/raster/raster-overlay';
 import type { WindHeight, WindStatus, WindStyle } from '../features/wind/wind-model';
 import type { SkyStatus } from '../features/sky/sky-composite';
@@ -41,10 +42,12 @@ export interface PreviewIntent {
   readonly fixedWindHeight: number;
   readonly pointHorizon: PointHorizon;
   readonly pointViewMode: PointViewMode;
+  /** Chart theme for the Windgram and the route section. Kept in the browser, not the link. */
+  readonly windgramTheme: WindgramTheme;
   readonly requestedTime: string | null;
 }
 
-type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'peeking' | 'pointViewMode'>;
+type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
 type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity' | 'requestedLayer'> & Partial<CompositeIntentDefaults & Pick<PreviewIntent, 'requestedLayer'>>;
 
 interface ForecastView {
@@ -200,6 +203,7 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     terrainWave: true,
     peeking: false,
     pointViewMode: '3d' as const,
+    windgramTheme: DEFAULT_CHART_THEME,
     requestedLayer: initial.intent.customLayer,
     ...initial.intent
   };

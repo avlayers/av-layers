@@ -48,6 +48,13 @@ describe('resolveDisplay', () => {
     expect(overlays('?lat=-45&lon=168.75&z=10&layer=bl-convergence', memoryStorage({})).at(-1)).toBe(false);
   });
 
+  it('keeps the chart on paper unless the browser stored another', () => {
+    expect(createStartup('', memoryStorage({}), true).initial.intent.windgramTheme).toBe('paper');
+    expect(createStartup('', memoryStorage({ 'preview-windgram-theme': 'window' }), true).initial.intent.windgramTheme).toBe('window');
+    expect(createStartup('', memoryStorage({ 'preview-windgram-theme': 'nope' }), true).initial.intent.windgramTheme).toBe('paper');
+    expect(createStartup('?theme=slate', memoryStorage({ 'preview-windgram-theme': 'navy' }), true).initial.intent.windgramTheme).toBe('navy');
+  });
+
   it('prefers the URL, then the stored preference, then the default', () => {
     const { preferences } = createStartup('', stored, true);
     expect(resolveDisplay(previewQuery('?units=metric&wstyle=hybrid', true), preferences)).toMatchObject({ units: 'metric', windStyle: 'hybrid' });

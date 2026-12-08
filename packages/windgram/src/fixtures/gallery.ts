@@ -3,6 +3,7 @@
 import type { UnitSystem } from '@av/client';
 import type { SiteForecast } from '../internal-meteo.ts';
 import { mountWindgram, type WindgramMount } from '../windgram-dom.ts';
+import { WINDGRAM_THEMES } from '../windgram-theme.ts';
 import { buildWindgramView } from '../windgram-view.ts';
 import { elementFactory } from '../panel-dom.ts';
 import { formatQuantity } from '../windgram-format.ts';
@@ -10,10 +11,11 @@ import { renderWindgramKey } from '../windgram-key.ts';
 import { SCENARIOS } from './scenarios.ts';
 import { FIXTURE_SITE, scenarioForecast } from './sounding.ts';
 
-/** Display axes to compare; the first option of each is the default. Add a theme or style axis here. */
+/** Display axes to compare; the first option of each is the default. */
 const VARIANTS = {
   units: ['metric', 'imperial'] as const satisfies readonly UnitSystem[],
   height: ['soaring', 'full'] as const,
+  theme: WINDGRAM_THEMES,
 };
 type Variant = { [K in keyof typeof VARIANTS]: (typeof VARIANTS)[K][number] };
 
@@ -23,7 +25,7 @@ function readVariant(query: URLSearchParams): Variant {
     const value = query.get(key);
     return (value !== null && options.includes(value) ? value : options[0]) as Variant[K];
   };
-  return { units: pick('units'), height: pick('height') };
+  return { units: pick('units'), height: pick('height'), theme: pick('theme') };
 }
 
 /** Computed values at the hour of the highest usable lift, so each caption states what the chart draws. */
@@ -77,6 +79,7 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
   /** Redraws every chart in place at its host's current width, keeping focus and scroll. */
   const render = () => {
     const variant = readVariant(new URLSearchParams(win.location.search));
+    host.dataset.wgTheme = variant.theme;
     keyCard.innerHTML = renderWindgramKey(variant.units);
     forecasts.forEach(({ scenario, forecast }, i) => {
       const chartHost = hosts[i]!;
@@ -86,8 +89,8 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
         heightRange: variant.height, hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: scenario.date },
       });
       const chart = charts[i];
-      if (!chart) charts.push(mountWindgram(chartHost, { view, idPrefix: `fx-${scenario.id}` }));
-      else chart.update(view);
+      if (!chart) charts.push(mountWindgram(chartHost, { view, idPrefix: `fx-${scenario.id}`, theme: variant.theme }));
+      else chart.update(view, variant.theme);
     });
   };
 

@@ -3,10 +3,11 @@
 import './styles/windgram-chart.css';
 import './styles/windgram-callout-tile.css';
 import { renderWindgramSvg } from './windgram-chart.ts';
-import { svgNumber as fmt } from './windgram-format.ts';
+import { roundedElevationLabel, svgNumber as fmt } from './windgram-format.ts';
 import { visibleTolM } from './windgram-hit-test.ts';
 import { mountWindgramInspector, type WindgramInspector } from './windgram-interaction.ts';
 import { SVG_NS } from './windgram-markup.ts';
+import type { WindgramTheme } from './windgram-theme.ts';
 import { panelContainingHour, panelShowsX } from './windgram-panels.ts';
 import { heightToY } from './windgram-vertical.ts';
 import { hourX } from './windgram-time-axis.ts';
@@ -23,6 +24,7 @@ interface WindgramMountOptions {
   onCanSnapToTol?: (canSnap: boolean) => void;
   selectedValidAt?: string | null;
   offChartReadout?: string | null;
+  theme?: WindgramTheme;
 }
 
 export function findVisibleChartHourIndex(view: WindgramView, validAt: string | null): number {
@@ -42,8 +44,88 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
   let clearInspector: WindgramInspector | null = null;
   let disposed = false;
   let view = options.view;
+  let theme: WindgramTheme = options.theme ?? 'paper';
   let selectedValidAt = options.selectedValidAt === undefined ? view.hours[view.selectedHourIndex]?.validAt ?? null : options.selectedValidAt;
   let offChartReadout: string | null = options.offChartReadout ?? null;
+  const paintInstrument = (index: number) => {
+    for (const node of host.querySelectorAll('[data-instrument], [data-synth]')) node.remove();
+    for (const node of host.querySelectorAll<SVGElement>('[data-now], [data-pill-hidden], [data-bug-hidden]')) {
+      node.removeAttribute('data-now');
+      node.removeAttribute('data-pill-hidden');
+      node.removeAttribute('data-bug-hidden');
+      node.removeAttribute('visibility');
+    }
+    const svg = host.querySelector<SVGSVGElement>('svg.windgram');
+    if (!svg || theme === 'navy' || index < 0) return;
+    const hour = view.hours[index];
+    if (!hour) return;
+    const labels = [...svg.querySelectorAll<SVGTextElement>('.wg-hour:not(.wg-hour-top)')];
+    let target = labels.find(label => Math.abs(Number(label.getAttribute('x')) - hour.x) < 1);
+    if (!target) {
+      target = host.ownerDocument.createElementNS(SVG_NS, 'text');
+      target.setAttribute('x', String(fmt(hour.x)));
+      target.setAttribute('y', String(fmt(view.bottom + 15)));
+      target.setAttribute('text-anchor', 'middle');
+      target.setAttribute('class', 'wg-hour');
+      target.setAttribute('data-synth', '');
+      target.textContent = hour.label;
+      svg.insertBefore(target, svg.querySelector('[data-windgram-cursor]'));
+    }
+    target.setAttribute('data-now', '');
+    const anchor = Number(target.getAttribute('x'));
+    for (const label of svg.querySelectorAll<SVGTextElement>('.wg-hour:not(.wg-hour-top)')) {
+      if (label === target) continue;
+      if (Math.abs(Number(label.getAttribute('x')) - anchor) < 26) {
+        label.setAttribute('visibility', 'hidden');
+        label.setAttribute('data-pill-hidden', '');
+      }
+    }
+    const caption = target.textContent ?? '';
+    const pillW = Math.max(28, caption.length * 7.2 + 12);
+    const pill = host.ownerDocument.createElementNS(SVG_NS, 'rect');
+    pill.setAttribute('class', 'wg-now-pill');
+    pill.setAttribute('data-instrument', '');
+    pill.setAttribute('x', String(fmt(anchor - pillW / 2)));
+    pill.setAttribute('y', String(fmt(view.bottom + 3.5)));
+    pill.setAttribute('width', String(fmt(pillW)));
+    pill.setAttribute('height', '16');
+    pill.setAttribute('rx', '8');
+    pill.setAttribute('pointer-events', 'none');
+    svg.insertBefore(pill, target);
+
+    const tolM = visibleTolM(view, index);
+    const altitude = tolM === null ? '' : roundedElevationLabel(tolM, view.unitSystem);
+    if (!altitude) return;
+    const y = heightToY(view, tolM!);
+    const bugW = Math.max(34, altitude.length * 6.6 + 10);
+    const bug = host.ownerDocument.createElementNS(SVG_NS, 'g');
+    bug.setAttribute('class', 'wg-tol-bug');
+    bug.setAttribute('data-instrument', '');
+    bug.setAttribute('pointer-events', 'none');
+    const bugX = Math.max(2, view.left - bugW - 6);
+    bug.insertAdjacentHTML('beforeend',
+      `<rect x="${fmt(bugX)}" y="${fmt(y - 8)}" width="${fmt(bugW)}" height="16" rx="4"/>` +
+      `<text x="${fmt(bugX + bugW / 2)}" y="${fmt(y + 4)}" text-anchor="middle">${altitude}</text>`);
+    svg.insertBefore(bug, svg.querySelector('[data-windgram-cursor]'));
+    for (const feet of svg.querySelectorAll<SVGTextElement>('.wg-axis-feet')) {
+      if (Math.abs(Number(feet.getAttribute('y')) - 4 - y) < 12) {
+        feet.setAttribute('visibility', 'hidden');
+        feet.setAttribute('data-bug-hidden', '');
+      }
+    }
+    const clip = svg.querySelector('g[clip-path]');
+    if (!clip) return;
+    const lead = host.ownerDocument.createElementNS(SVG_NS, 'line');
+    lead.setAttribute('class', 'wg-bug-lead');
+    lead.setAttribute('data-instrument', '');
+    lead.setAttribute('x1', String(fmt(view.left)));
+    lead.setAttribute('x2', String(fmt(hour.x)));
+    lead.setAttribute('y1', String(fmt(y)));
+    lead.setAttribute('y2', String(fmt(y)));
+    lead.setAttribute('stroke-width', '1');
+    lead.setAttribute('pointer-events', 'none');
+    clip.appendChild(lead);
+  };
   const select = (validAt: string | null, nextOffChartReadout?: string | null) => {
     if (disposed) return;
     selectedValidAt = validAt;
@@ -93,6 +175,7 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
         el.setAttribute('class', `wg-day-banner${isSelected ? ' is-selected' : ''}${isBest ? ' is-best' : ''}`);
       }
     }
+    paintInstrument(index);
   };
   const bindInspector = () => {
     clearInspector?.();
@@ -109,12 +192,13 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
     });
     select(selectedValidAt, offChartReadout);
   };
-  const update = (next: WindgramView) => {
+  const update = (next: WindgramView, nextTheme?: WindgramTheme) => {
     if (disposed) return;
     clearInspector?.();
     clearInspector = null;
     view = next;
-    host.innerHTML = renderWindgramSvg(view, { idPrefix: options.idPrefix });
+    if (nextTheme) theme = nextTheme;
+    host.innerHTML = renderWindgramSvg(view, { idPrefix: options.idPrefix, theme });
     const svg = host.querySelector<SVGSVGElement>('svg.windgram');
     const ownerDocument = host.ownerDocument;
     if (svg) {

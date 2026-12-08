@@ -1,5 +1,6 @@
 // SVG/HTML string helpers shared by the chart and its key.
 
+import { updraftClimbBand } from '@av/contracts/units';
 import { svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -15,6 +16,19 @@ export const heightAxisHeader = (x: number, system: UnitSystem) =>
   svgText(x, 15, `${unitLabel('elevation', system)} MSL`, 'text-anchor="end" class="wg-axis-unit"') +
   `<text x="${fmt(x)}" y="29.5" text-anchor="end" class="wg-lift">Lift w*<title>Thermal strength before glider sink</title></text>` +
   svgText(x, 41.5, unitLabel('lift', system), 'text-anchor="end" class="wg-axis-unit"');
+const CHIP_DARK = new Set(['wg-climb-light', 'wg-climb-moderate', 'wg-climb-good']);
+
+/** A climb-band chip behind a lift label, or null when `wStarMps` makes no climb. */
+export function liftChipMarkup(x: number, baseline: number, wStarMps: number | null, label: string): { markup: string; ink: 'dark' | 'light' } | null {
+  const band = updraftClimbBand(wStarMps);
+  if (!band || label === '—' || label === '…') return null;
+  const width = Math.max(26, label.length * 7 + 10);
+  return {
+    ink: CHIP_DARK.has(band.className) ? 'dark' : 'light',
+    markup: `<rect class="wg-lift-chip ${band.className}" x="${fmt(x - width / 2)}" y="${fmt(baseline - 12.5)}" width="${fmt(width)}" height="17" rx="4"/>`,
+  };
+}
+
 /** The top-of-lift line `d`: a light halo under a `coreW` core, with an optional `title`. */
 export const tolPathMarkup = (d: string, coreW: number, title = '') =>
   `<path d="${escapeMarkup(d)}" class="wg-tol-halo" stroke-width="${fmt(coreW + 1.9)}" aria-hidden="true"/>` +

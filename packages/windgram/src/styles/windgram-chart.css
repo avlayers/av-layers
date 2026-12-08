@@ -131,4 +131,153 @@
   .windgram .route-section-crux-back { fill: #1e1b3a; fill-opacity: 0.88; stroke: #ffffff; stroke-opacity: 0.7; stroke-width: 0.8; }
   .windgram .route-section-crux-label { fill: #ffffff; font-size: 10.5px; font-weight: 750; stroke: none; }
   .windgram .wg-playhead { fill: var(--av-wg-playhead); stroke: var(--av-wg-ink); stroke-width: 1.5; }
+
+  /* Paper is the default. Navy and Window override it; the host sets the same attribute so the key follows. */
+  .windgram,
+  [data-wg-theme="paper"] {
+    --wg-frame: #eef3f8;
+    --wg-plot: #eef3f8;
+    --wg-edge: #c3ced9;
+    --wg-stable: #d5deea;
+    --wg-inversion: #b3baea;
+  }
+
+  [data-wg-theme="navy"] {
+    --wg-frame: #16324f;
+    --wg-plot: #0c1d2f;
+    --wg-edge: #5b7088;
+    --wg-stable: #16324f;
+    --wg-inversion: #414e8c;
+  }
+
+  [data-wg-theme="window"] {
+    --wg-frame: transparent;
+    --wg-plot: #0f1a26;
+    --wg-edge: var(--av-border, #0f1a26);
+    --wg-stable: #1c2c3d;
+    --wg-inversion: #414e8c;
+    --wg-pin: var(--av-wg-surface, #ffffff);
+  }
+
+  .windgram[data-wg-theme="navy"] .wg-lift { fill: #fbbf24; }
+  .windgram[data-wg-theme="navy"] .wg-inversion-weak { fill: #2a3358; fill-opacity: 0.9; }
+  .windgram[data-wg-theme="navy"] .wg-inversion-strong { fill: #414e8c; fill-opacity: 0.9; }
+  .windgram[data-wg-theme="navy"] .wg-temperature-back { fill: #16324f; stroke: #cbd5e1; stroke-opacity: 0.4; }
+  .windgram[data-wg-theme="navy"] .wg-freezing-mark { fill: #16324f; }
+  .windgram[data-wg-theme="navy"] .wg-tol-halo { stroke: #0b1b28; }
+  .windgram[data-wg-theme="navy"] .wg-tol-core { stroke: #ffffff; }
+  .windgram[data-wg-theme="navy"] .wg-tol-node { fill: #ffffff; stroke: #0b1b28; }
+  .windgram[data-wg-theme="navy"] .wg-grid { stroke: #cbd5e1; opacity: 0.2; }
+  .windgram[data-wg-theme="navy"] .route-section-ground { fill: #3a495d; stroke: #cbd5e1; stroke-opacity: 0.75; }
+  .windgram[data-wg-theme="navy"] pattern rect[fill="#a7a4c0"] { fill: #1e2e42; }
+  .windgram[data-wg-theme="navy"] pattern path[stroke="#77758f"] { stroke: #3b4a5f; }
+
+  /* Paper and Window: axes in the app's type, hours once, lift in its band. */
+  .windgram[data-wg-theme="paper"],
+  .windgram[data-wg-theme="window"] { font-family: var(--av-wg-font, ui-sans-serif, system-ui, sans-serif); font-variant-numeric: tabular-nums; }
+  .windgram[data-wg-theme="paper"] .wg-footer,
+  .windgram[data-wg-theme="window"] .wg-footer,
+  .windgram[data-wg-theme="paper"]:not(.route-section) .wg-hour-top,
+  .windgram[data-wg-theme="window"]:not(.route-section) .wg-hour-top,
+  .windgram[data-wg-theme="paper"] .wg-playhead,
+  .windgram[data-wg-theme="window"] .wg-playhead { display: none; }
+
+  .windgram[data-wg-theme="paper"] .wg-hour,
+  .windgram[data-wg-theme="paper"] .wg-axis-unit,
+  .windgram[data-wg-theme="paper"] .wg-axis-feet,
+  .windgram[data-wg-theme="paper"] .wg-surface-temp,
+  .windgram[data-wg-theme="paper"] .wg-lift {
+    fill: #526170; stroke: none; font-weight: 600;
+  }
+  .windgram[data-wg-theme="paper"] .wg-axis-feet[data-major],
+  .windgram[data-wg-theme="paper"] .wg-hour-top { fill: #162434; font-weight: 700; }
+  .windgram[data-wg-theme="paper"] .wg-tick,
+  .windgram[data-wg-theme="paper"] > line[stroke="#fff"],
+  .windgram[data-wg-theme="paper"] [data-wg-axis] path.wg-tick { stroke: #a5b0be; }
+
+  .windgram[data-wg-theme="window"] .wg-hour,
+  .windgram[data-wg-theme="window"] .wg-axis-unit,
+  .windgram[data-wg-theme="window"] .wg-axis-feet,
+  .windgram[data-wg-theme="window"] .wg-surface-temp,
+  .windgram[data-wg-theme="window"] .wg-lift {
+    fill: var(--av-text-muted, #526170); stroke: none; font-weight: 600;
+  }
+  .windgram[data-wg-theme="window"] .wg-axis-feet[data-major],
+  .windgram[data-wg-theme="window"] .wg-hour-top { fill: var(--av-text-strong, #162434); font-weight: 700; }
+  .windgram[data-wg-theme="window"] .wg-tick,
+  .windgram[data-wg-theme="window"] > line[stroke="#fff"],
+  .windgram[data-wg-theme="window"] [data-wg-axis] path.wg-tick { stroke: var(--av-text-faint, #a5b0be); }
+
+  .windgram text.wg-lift[data-ink="dark"] { fill: #0b1b28; stroke: none; font-weight: 750; }
+  .windgram text.wg-lift[data-ink="light"] { fill: #ffffff; stroke: none; font-weight: 750; }
+  .windgram .wg-now-pill { fill: var(--av-wg-playhead, #f97316); }
+  .windgram text.wg-hour[data-now] { fill: #0b1b28; font-weight: 800; stroke: none; }
+  .windgram[data-wg-theme="paper"] .wg-tol-bug { fill: #16324f; }
+  .windgram[data-wg-theme="paper"] .wg-tol-bug text { fill: #ffffff; stroke: none; font-size: 11.5px; font-weight: 750; }
+  .windgram[data-wg-theme="window"] .wg-tol-bug { fill: var(--av-accent, #16324f); }
+  .windgram[data-wg-theme="window"] .wg-tol-bug text { fill: var(--av-accent-on, #ffffff); stroke: none; font-size: 11.5px; font-weight: 750; }
+  .windgram[data-wg-theme="paper"] .wg-bug-lead { stroke: #16324f; stroke-opacity: 0.75; }
+  .windgram[data-wg-theme="window"] .wg-bug-lead { stroke: #ffffff; stroke-opacity: 0.7; }
+  .windgram[data-wg-theme="paper"] [data-selected-tol-dot],
+  .windgram[data-wg-theme="window"] [data-selected-tol-dot] { stroke: var(--av-wg-playhead, #f97316); }
+  .windgram[data-wg-theme="paper"] [data-selected-hour] { fill: #16324f; fill-opacity: 0.04; stroke: #16324f; stroke-opacity: 0.3; }
+  .windgram[data-wg-theme="window"] [data-selected-hour] { fill: #ffffff; fill-opacity: 0.07; stroke: #ffffff; stroke-opacity: 0.35; }
+
+  .windgram[data-wg-theme="paper"] .wg-grid { stroke: #526170; opacity: 0.2; }
+  .windgram[data-wg-theme="paper"] .wg-hourline { stroke: #526170; opacity: 0.1; }
+  .windgram[data-wg-theme="paper"] { --wg-wind-ok: #166534; --wg-wind-mod: #1c2430; --wg-wind-caution: #9a4b00; --wg-wind-danger: #b91c1c; --wg-wind-pennant: #86198f; }
+  .windgram[data-wg-theme="paper"] .wg-barb-rim { stroke: #ffffff; stroke-opacity: 0.95; stroke-width: 3.4; }
+  .windgram[data-wg-theme="paper"] .wg-barb { stroke-width: 1.4; }
+  .windgram[data-wg-theme="paper"] .wg-inversion-weak { fill: #d9dcf4; fill-opacity: 0.95; }
+  .windgram[data-wg-theme="paper"] .wg-inversion-strong { fill: #b3baea; fill-opacity: 0.95; }
+  .windgram[data-wg-theme="paper"] .wg-isotherm { stroke: #64748b; opacity: 0.55; }
+  .windgram[data-wg-theme="paper"] .wg-isotherm-freezing { stroke: #0891b2; }
+  .windgram[data-wg-theme="paper"] .wg-temperature { fill: #162434; stroke: none; }
+  .windgram[data-wg-theme="paper"] .wg-temperature-back { fill: #ffffff; stroke: #64748b; stroke-opacity: 0.6; }
+  .windgram[data-wg-theme="paper"] .wg-temperature-freezing { fill: #0e7490; }
+  .windgram[data-wg-theme="paper"] .wg-freezing-mark { fill: #ffffff; stroke: #0891b2; }
+  .windgram[data-wg-theme="paper"] .wg-tol-halo { stroke: #ffffff; }
+  .windgram[data-wg-theme="paper"] .wg-tol-core { stroke: #16324f; }
+  .windgram[data-wg-theme="paper"] .wg-tol-node { fill: #16324f; stroke: #ffffff; }
+  .windgram[data-wg-theme="paper"] .wg-tol-native { stroke: #0284c7; }
+  .windgram[data-wg-theme="paper"] path[stroke="#fcd34d"] { stroke: #b45309; opacity: 0.7; }
+  .windgram[data-wg-theme="paper"] path[stroke="#f9a8d4"] { stroke: #be185d; opacity: 0.6; }
+  .windgram[data-wg-theme="paper"] path[stroke="#cbd5e1"],
+  .windgram[data-wg-theme="paper"] path[stroke="#94a3b8"] { stroke: #526170; }
+  .windgram[data-wg-theme="paper"] pattern rect[fill="#e2e8f0"],
+  .windgram[data-wg-theme="paper"] pattern rect[fill="#f1f5f9"] { fill: #64748b; }
+  .windgram[data-wg-theme="paper"] .wg-cloud-deck-sct { stroke: #64748b; stroke-opacity: 0.4; }
+  .windgram[data-wg-theme="paper"] .wg-cloud-deck-bkn { stroke: #64748b; stroke-opacity: 0.5; }
+  .windgram[data-wg-theme="paper"] .wg-cloud-deck-ovc { fill: #94a3b8; fill-opacity: 0.5; stroke: #64748b; }
+  .windgram[data-wg-theme="paper"] .wg-sky-bkn { fill: #94a3b8; fill-opacity: 0.6; }
+  .windgram[data-wg-theme="paper"] .wg-sky-ovc { fill: #64748b; fill-opacity: 0.85; }
+  .windgram[data-wg-theme="paper"] .wg-sky-high { fill: #94a3b8; fill-opacity: 0.4; }
+  .windgram[data-wg-theme="paper"] .route-section-ground { fill: #2b3a4e; stroke: #162434; stroke-opacity: 0.9; }
+  .windgram[data-wg-theme="paper"] .route-section-crux path { stroke: #16324f; }
+  .windgram[data-wg-theme="paper"] .route-section-crux-back { fill: #16324f; }
+  .windgram[data-wg-theme="paper"] .route-section-crux-label { fill: #ffffff; stroke: none; }
+  .windgram[data-wg-theme="paper"] .route-section-veil { fill: #dc2626; fill-opacity: 0.22; }
+  .windgram[data-wg-theme="paper"] .route-section-sunset { stroke: #d97706; }
+  .windgram[data-wg-theme="paper"] pattern path[stroke="#7dd3fc"] { stroke: #0284c7; }
+  .windgram[data-wg-theme="paper"] pattern rect[fill="#a7a4c0"] { fill: #e2e7ed; }
+  .windgram[data-wg-theme="paper"] pattern path[stroke="#77758f"] { stroke: #a5b0be; }
+  .windgram[data-wg-theme="paper"] .wg-day-banner-pill { fill: var(--av-surface-subtle, #f4f7fa); stroke: var(--av-border, #d5dde6); }
+  .windgram[data-wg-theme="paper"] .wg-day-banner-label { fill: #162434; }
+  .windgram[data-wg-theme="paper"] .wg-day-banner.is-selected .wg-day-banner-pill { fill: #16324f; stroke: #16324f; }
+  .windgram[data-wg-theme="paper"] .wg-day-banner.is-selected .wg-day-banner-label,
+  .windgram[data-wg-theme="paper"] .wg-day-banner.is-best .wg-day-banner-label { fill: #ffffff; }
+
+  .windgram[data-wg-theme="window"] .wg-grid { stroke: #94a3b8; opacity: 0.2; }
+  .windgram[data-wg-theme="window"] .wg-hourline { stroke: #94a3b8; opacity: 0.1; }
+  .windgram[data-wg-theme="window"] .wg-inversion-weak { fill: #2a3358; fill-opacity: 0.9; }
+  .windgram[data-wg-theme="window"] .wg-inversion-strong { fill: #414e8c; fill-opacity: 0.9; }
+  .windgram[data-wg-theme="window"] .wg-tol-halo { stroke: #0b1420; stroke-opacity: 0.9; }
+  .windgram[data-wg-theme="window"] .wg-tol-core { stroke: #ffffff; }
+  .windgram[data-wg-theme="window"] .wg-tol-node { fill: #ffffff; stroke: #0b1420; }
+  .windgram[data-wg-theme="window"] .wg-temperature-back { fill: #1e2e42; stroke: #94a3b8; stroke-opacity: 0.45; }
+  .windgram[data-wg-theme="window"] .wg-freezing-mark { fill: #0f1a26; }
+  .windgram[data-wg-theme="window"] .route-section-ground { fill: #3a495d; stroke: #cbd5e1; stroke-opacity: 0.75; }
+  .windgram[data-wg-theme="window"] .route-section-crux-back { fill: #0b1b28; }
+  .windgram[data-wg-theme="window"] pattern rect[fill="#a7a4c0"] { fill: #1e2e42; }
+  .windgram[data-wg-theme="window"] pattern path[stroke="#77758f"] { stroke: #3b4a5f; }
 }

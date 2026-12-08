@@ -76,7 +76,9 @@ The second convergence audit's map fixes (nearest status at native detail, the p
 Convergence help) bring the first-forecast group to 746,787 B (cap 746,900), the entry to 83,312 B and the lazy group
 to 163,470 B. Saved places bring the first-forecast group to 749,748 B (cap 750,000), the entry to 83,342 B, the entry
 CSS to 11,519 B (cap 11,600) and the lazy group to 164,895 B (cap 165,100); first-forecast CSS stays 14,218 B
-(cap 14,350) and lazy CSS stays 11,233 B.
+(cap 14,350) and lazy CSS stays 11,233 B. Merged with the chart theme, the first forecast is 749,714 B, the entry
+83,341 B, the entry CSS 11,568 B (cap 11,650), the first-forecast CSS 14,331 B (cap 14,450), the lazy group 166,291 B
+(cap 166,500) and the lazy CSS 12,563 B (cap 12,650).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for

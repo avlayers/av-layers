@@ -1,8 +1,9 @@
 import { browserTimeZone, type UnitSystem } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
-import type { PointViewMode } from '@av/windgram';
+import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry';
+import { DEFAULT_CHART_THEME, parseChartTheme } from '../themes/windgram';
 import type { Site } from '../features/sites/site-catalog';
 import { previewQuery } from '../features/navigation/url-state';
 import { bareOpen, readStoredView, storeView, type StorageLike } from '../features/navigation/stored-view';
@@ -25,6 +26,7 @@ interface Preferences {
   units(): UnitSystem | null;
   opacityChoices(): OpacityChoices;
   theme(): MapTheme | null;
+  windgramTheme(): WindgramTheme | null;
   pointViewMode(): PointViewMode | null;
   wind(): StoredWindPreferences | null;
   /** Each Field's row toggles, the ⋯ switches and the Field shown last (`av.fields.v1`). */
@@ -34,6 +36,7 @@ interface Preferences {
   setUnits(units: UnitSystem): void;
   setOpacityChoices(choices: OpacityChoices): void;
   setTheme(theme: MapTheme): void;
+  setWindgramTheme(theme: WindgramTheme): void;
   setPointViewMode(mode: PointViewMode): void;
   setWind(state: WindControlState, fixedHeight: number): void;
   setFields(fields: StoredFields): void;
@@ -43,7 +46,7 @@ interface Preferences {
 }
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
-type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'liftVisible' | 'cloudsVisible'
+type ResolvedDisplay = Pick<PreviewIntent, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'liftVisible' | 'cloudsVisible'
   | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'windStyle' | 'windVisible' | 'windHeight'>;
 
 /** The Field a view opens on: the link's, or on a visit without a view link, the one shown last, drawn as the ⋯ switches say. */
@@ -80,7 +83,7 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
  * Display settings in their one precedence: URL value, then stored preference, then default.
  * Startup and history restore both read it; history restore keeps the ⋯ settings the view has.
  */
-export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'opacityChoices' | 'theme' | 'wind' | 'fields'>): ResolvedDisplay {
+export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>): ResolvedDisplay {
   const storedWind = preferences.wind(), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();
   const overlays = resolveOverlays(query, preferences);
   return {
@@ -89,6 +92,7 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
     // keeps the pilot's choice or its default.
     opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer))]: query.opacity },
     theme,
+    windgramTheme: preferences.windgramTheme() ?? DEFAULT_CHART_THEME,
     liftVisible: query.liftVisible ?? true,
     ...overlayIntent(overlays), ...moreIntent(overlays),
     windStyle: query.windStyle ?? storedWind?.style ?? 'trails',
@@ -121,6 +125,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     units() { const value = read('preview-units'); return value === 'imperial' ? 'imperial' : value === 'metric' ? 'metric' : null; },
     opacityChoices() { return parseOpacityChoices(read('preview-layer-opacity')); },
     theme() { const value = read('preview-theme'); return parseMapTheme(value); },
+    windgramTheme() { return parseChartTheme(read('preview-windgram-theme')); },
     pointViewMode() { const value = read('preview-point-view'); return value === '3d' ? '3d' : value === '1d' ? '1d' : null; },
     wind() { return parseWindPreferences(read(WIND_STORAGE_KEY)); },
     fields() { return parseStoredFields(read(FIELDS_STORAGE_KEY)); },
@@ -128,6 +133,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     setUnits(units) { write('preview-units', units); },
     setOpacityChoices(choices) { write('preview-layer-opacity', JSON.stringify(choices)); },
     setTheme(theme) { write('preview-theme', theme); },
+    setWindgramTheme(theme) { write('preview-windgram-theme', theme); },
     setPointViewMode(mode) { write('preview-point-view', mode); },
     setRecentSites(sites) { write('preview-recent-sites', JSON.stringify(sites)); },
     setWind(state, fixedHeight) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight)); },

@@ -36,6 +36,7 @@ import {
 } from './point-view-mode.ts';
 import { renderPointSeries } from './scalar-point.ts';
 import { findVisibleChartHourIndex, mountWindgram, type WindgramMount } from './windgram-dom.ts';
+import type { WindgramTheme } from './windgram-theme.ts';
 import { renderWindgramKey } from './windgram-key.ts';
 import { formatHourReadout } from './windgram-readout.ts';
 import { buildStitchedWindgramView } from './windgram-stitched.ts';
@@ -85,6 +86,7 @@ interface PointWindgramOptions {
   readonly frameId: string | null;
   readonly mapFrameId?: string | null;
   readonly unitSystem: UnitSystem;
+  readonly theme?: WindgramTheme;
   readonly timeZone?: string;
   /** The launch's catalog elevation, m MSL, when the point is a launch. */
   readonly launchM?: number | null;
@@ -102,7 +104,7 @@ interface PointWindgramOptions {
   onFrame(id: string): void;
 }
 
-type Update = (frameId: string | null, units?: UnitSystem, mapFrameId?: string | null, loading?: boolean, mapOffsetMinutes?: number) => void;
+type Update = (frameId: string | null, units?: UnitSystem, mapFrameId?: string | null, loading?: boolean, mapOffsetMinutes?: number, theme?: WindgramTheme) => void;
 
 interface PointWindgramState {
   readonly section: HTMLElement;
@@ -156,6 +158,7 @@ function createPointWindgram(
   };
 
   let units: UnitSystem = options.unitSystem;
+  let theme: WindgramTheme = options.theme ?? 'paper';
   let explicitMapOffset = options.mapOffsetMinutes;
   let loading = options.loading ?? false;
   let selectedFrameId = options.frameId;
@@ -185,6 +188,7 @@ function createPointWindgram(
   let singleDayCache: { key: string; frames: readonly (PointFrame | undefined)[]; daylight: WindgramView; full: () => WindgramView } | null = null;
   let stitchedCache: { key: string; frames: readonly (PointFrame | undefined)[]; view: WindgramView } | null = null;
   let mountedView: WindgramView | null = null;
+  let mountedTheme: WindgramTheme | null = null;
   let mounted: WindgramMount | null = null;
   let renderEpoch = 0;
   let disposed = false;
@@ -324,11 +328,12 @@ function createPointWindgram(
     if (target && target.id !== selectedFrameId) onFrame(target.id);
   };
 
-  const update: Update = (frameId, nextUnits = units, nextMapFrameId = mapFrameId, nextLoading = loading, nextMapOffset = explicitMapOffset) => {
+  const update: Update = (frameId, nextUnits = units, nextMapFrameId = mapFrameId, nextLoading = loading, nextMapOffset = explicitMapOffset, nextTheme = theme) => {
     if (disposed) return;
     renderEpoch += 1;
     const timeZone = data.forecast.site.timeZone;
     units = nextUnits;
+    theme = nextTheme;
     if (typeof nextMapOffset === 'number') explicitMapOffset = nextMapOffset;
     loading = nextLoading;
     if (selectedFrameId !== null && frameId !== selectedFrameId) keepWindowAnchor = false;
@@ -451,6 +456,7 @@ function createPointWindgram(
         readout: srReadout,
         selectedValidAt,
         offChartReadout,
+        theme,
         onStepHour: step,
         onSelectDay: dateKey => switchMode('1d', dateKey),
         onZoomMode: (direction, dateKey) => {
@@ -465,10 +471,11 @@ function createPointWindgram(
         },
       });
     } else {
-      if (mountedView !== view) mounted.update(view);
+      if (mountedView !== view || mountedTheme !== theme) mounted.update(view, theme);
       mounted.select(selectedValidAt, offChartReadout);
     }
     mountedView = view;
+    mountedTheme = theme;
     // Fitted: as large as the host's box allows at the chart's shape, past its widest layout too.
     const svg = chartHost.querySelector<SVGSVGElement>('svg.windgram'), scale = fit && heightPx ? Math.min(hostWidth / view.width, heightPx / view.height) : 0;
     if (svg) {
@@ -491,8 +498,8 @@ function createPointWindgram(
     if (!scale || !axis) { scrolledChart = ''; return; }
     const width = Math.ceil(view.left * scale), height = Math.floor(view.height * scale);
     const fade = Math.round(Math.max(24, view.hours.length > 1 ? (view.hours[1]!.x - view.hours[0]!.x) / 2 : 0) * scale);
-    const fill = axis.firstElementChild?.getAttribute('fill');
-    svg.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-axis-pin" aria-hidden="true" viewBox="0 0 ${view.left} ${view.height}" preserveAspectRatio="xMinYMin meet" style="width:${width + fade}px;height:${height}px;margin-top:-${height}px;--wg-pin-fade:linear-gradient(90deg,transparent ${width}px,${fill} ${width}px ${width + fade / 2}px,transparent)"></svg>`);
+    const pinTheme = svg.getAttribute('data-wg-theme') ?? theme;
+    svg.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-axis-pin" data-wg-theme="${pinTheme}" aria-hidden="true" viewBox="0 0 ${view.left} ${view.height}" preserveAspectRatio="xMinYMin meet" style="width:${width + fade}px;height:${height}px;margin-top:-${height}px;--wg-pin-fade:linear-gradient(90deg,transparent ${width}px,var(--wg-pin, var(--wg-frame)) ${width}px ${width + fade / 2}px,transparent)"></svg>`);
     const pinned = svg.nextElementSibling!.appendChild(axis.cloneNode(true) as Element);
     // Square, one unit past the axis, so the fade meets it flush; the host's radius rounds the left corners.
     pinned.firstElementChild?.setAttribute('width', String(view.left + 1));
@@ -526,7 +533,8 @@ function createPointWindgram(
       viewMode = passedMode = nextOptions.viewMode;
     }
     if (typeof nextOptions.mapOffsetMinutes === 'number') explicitMapOffset = nextOptions.mapOffsetMinutes;
-    update(nextOptions.frameId, nextOptions.unitSystem, nextOptions.mapFrameId, nextOptions.loading, explicitMapOffset);
+    if (nextOptions.theme) theme = nextOptions.theme;
+    update(nextOptions.frameId, nextOptions.unitSystem, nextOptions.mapFrameId, nextOptions.loading, explicitMapOffset, theme);
   };
 
   if (activeMode() === '3d' && data.dayKeys.length < Math.min(DEFAULT_MULTI_DAY_SPAN, manifestCalendar.dayKeys.length)) {

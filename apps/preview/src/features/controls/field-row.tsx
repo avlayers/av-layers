@@ -4,6 +4,7 @@ import type { UnitSystem } from '@av/client';
 import { fieldButton, WEATHER_CHANNELS, type WeatherChannelKey } from '../../layers/channels';
 import { liftLayerFor } from '../../layers/registry';
 import { THEME_OPTIONS } from '../../themes/registry';
+import { CHART_THEMES } from '../../themes/windgram';
 import { controlsDisabled } from '../forecast/forecast-model';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { register } from '../../app/dismiss-stack';
@@ -150,6 +151,15 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
               {THEME_OPTIONS.map(option => (
                 <button key={option.id} id={`theme-${option.id}`} type="button" class="more-swatch" aria-pressed={option.id === intent.theme} aria-label={option.label} title={option.label}
                   style={{ '--swatch-bg': option.swatch }} onClick={() => commands.setTheme(option.id)} />
+              ))}
+            </span>
+          </div>
+          <div class="more-row more-themes" role="group" aria-label="Chart">
+            <span class="more-row-label">Chart</span>
+            <span class="more-swatches">
+              {CHART_THEMES.map(option => (
+                <button key={option.id} id={`chart-${option.id}`} type="button" class="more-swatch" aria-pressed={option.id === intent.windgramTheme} aria-label={option.label} title={option.label}
+                  data-ink={option.ink} style={{ '--swatch-bg': option.swatch }} onClick={() => commands.setWindgramTheme(option.id)} />
               ))}
             </span>
           </div>

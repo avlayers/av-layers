@@ -194,6 +194,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     getBuild: options.build,
     getSelectedFrame: options.selectedFrame,
     getUnits: () => view.intent.value.units,
+    getTheme: () => view.intent.value.windgramTheme,
     getHorizon: () => view.intent.value.pointHorizon,
     getViewMode: () => view.intent.value.pointViewMode,
     getExpanded: () => view.point.value.expanded ?? false,

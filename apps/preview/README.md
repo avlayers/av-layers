@@ -82,21 +82,23 @@ links fall back to the nearest kept theme.
 The offline fixture keeps the neutral background.
 
 The timeline shows the selected time, displayed time and image quality separately.
-The week rail beneath the readout spans the whole forecast. Nights fold to a moon,
-the selected day opens widest and the others shrink to equal slots. A press goes
-straight to the time under it and a drag scrubs across days, with the time in a
-bubble over the finger; the layout stays put until release. A tap on a moon or an
-empty part of a day goes to the nearest daylight frame on that side. Holding a
-touch on another day for 450 ms shows that day's preview frame above the rail,
-the active lift layer's overview for the current view; lifting selects it,
-sliding scrubs, sliding up cancels. Each daylight hour is coloured by its XC star
-rating at the open point card, or at the map centre when no card is open, with
-hazards hatched; each day is labelled with the best stars two neighbouring hours
-hold (`3½★`, as the key writes it; a hazard breaks the hold). Arrow keys step frames,
-PageUp/PageDown step a day and Home/End jump to the ends of the day. One history entry is made per gesture. While the selected hour
-loads the readout notes the hour still on screen. When the requested hour lies outside the
-run, the readout and playhead dim on the nearest hour it has. Map credits sit behind the ⓘ
-button. Previews need the lift layer to be visible. There is no playback.
+Day chips run above the selected day's hours. Each chip carries that day's star
+colours; the hours are cells in those colours, hazards hatched. Nights that hold
+hours fold to a moon at each end, and that moon opens while the selected hour is
+in it. A press on an hour goes straight to it and a drag stays on that day, with
+the time in a bubble over the finger; the moons stay put until release. A tap on
+a moon selects the night hour nearest daylight. A press on a day jumps to that
+day at the same clock time, and a drag across the chips scrubs days. A day with
+no hours is dashed. Holding a touch on another day for 450 ms shows that day's
+preview frame above the rail, the active lift layer's overview for the current
+view; lifting selects it, sliding scrubs, sliding up cancels. Each hour is
+coloured by its XC star rating at the open point card, or at the map centre when
+no card is open. Arrow keys step frames, PageUp/PageDown step a day and Home/End
+jump to the ends of the day. One history entry is made per gesture. While the
+selected hour loads the readout notes the hour still on screen. When the
+requested hour lies outside the run, the readout and the selected hour dim. Map
+credits sit behind the ⓘ button. Previews need the lift layer to be visible.
+There is no playback.
 After the camera rests, every map frame of the active layer and the wind field
 stay decoded for that view. A short pan and a time change reuse them. Fine tiles
 replace a complete overview.
@@ -177,7 +179,7 @@ scalar chart covers builds that publish no native profiles.
 - [src/features/wind/wind-deck.ts](src/features/wind/wind-deck.ts): deck.gl particles (`WindParticleLayer`), map-plane barbs and labels.
 - [src/features/wind/wind-barbs-atlas.ts](src/features/wind/wind-barbs-atlas.ts): 0–280 kt hemisphere atlas plus dynamic icons.
 - [src/features/map/map-controller.ts](src/features/map/map-controller.ts) `MapCamera.timeZone()`: the map clock is the map centre's civil IANA zone (`tz-lookup`, loaded after startup; the nautical longitude zone offshore), or the browser zone until the camera follows a place. The timeline, status line and horizon notice take each instant's own offset in that zone, so DST days group correctly.
-- [src/features/timeline/timeline-controller.ts](src/features/timeline/timeline-controller.ts): routes timeline input; the view, folded-night [day scale](src/features/timeline/day-scale.ts), gesture and frame window each have their own module beside it.
+- [src/features/timeline/timeline-controller.ts](src/features/timeline/timeline-controller.ts): routes timeline input; the view, folded-night [hour scale](src/features/timeline/hour-scale.ts), gesture and frame window each have their own module beside it.
 - [src/features/point/point-session.ts](src/features/point/point-session.ts): progressive point series, the card's values, and the Windgram rendered at idle. [point-card.tsx](src/features/point/point-card.tsx) draws the card; [point-anchor.ts](src/features/point/point-anchor.ts) keeps it beside the point on desktop.
 - [src/features/controls/field-row.tsx](src/features/controls/field-row.tsx): the Field row, ⋯, peek and the wind chip; [field-overlays.ts](src/features/controls/field-overlays.ts) holds each Field's row toggles and the shared ⋯ switches. [src/app/dismiss-stack.ts](src/app/dismiss-stack.ts): one stack for every popover and hover layer, closed by Escape or a press outside.
 - [src/features/lift-map/map-readout.ts](src/features/lift-map/map-readout.ts) and [map-reticle.ts](src/features/lift-map/map-reticle.ts): the value under a hovering mouse, and the touch reticle.

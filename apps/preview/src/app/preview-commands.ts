@@ -1,7 +1,7 @@
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { GeoPoint, PointHorizon, UnitSystem } from '@av/client';
-import type { PointViewMode } from '@av/windgram';
+import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import type { Site } from '../features/sites/site-catalog';
 import type { SearchMarks, SiteResultGroup } from '../features/sites/site-search';
 import type { WeatherChannelKey } from '../layers/channels';
@@ -31,6 +31,8 @@ export interface PreviewCommands {
   prepareLayer(layer: 'lift' | LayerId): void;
   prepareWeatherChannel(channel: WeatherChannel): void;
   setTheme(theme: MapTheme): void;
+  /** Chart theme for the Windgram and the route. Stored in the browser, not the link. */
+  setWindgramTheme(theme: WindgramTheme): void;
   toggleWeatherLayer(channel: WeatherChannel): void;
   setPeeking(peeking: boolean): void;
   setAscentOnly(ascentOnly: boolean): void;

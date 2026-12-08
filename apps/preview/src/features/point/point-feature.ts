@@ -1,7 +1,7 @@
 import {
   type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
 } from '@av/client';
-import type { PointCompareView, PointViewMode } from '@av/windgram';
+import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { PointCardState, PointSession } from './point-session';
 
@@ -18,6 +18,7 @@ interface PointFeatureOptions {
   readonly getBuild: () => PinnedBuild | null;
   readonly getSelectedFrame: () => string | null;
   readonly getUnits: () => UnitSystem;
+  readonly getTheme?: () => WindgramTheme;
   readonly getHorizon: () => PointHorizon;
   readonly getViewMode?: () => PointViewMode;
   readonly getExpanded?: () => boolean;
@@ -82,6 +83,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         getBuild: options.getBuild,
         getSelectedFrame: options.getSelectedFrame,
         getUnits: options.getUnits,
+        getTheme: options.getTheme,
         getHorizon: options.getHorizon,
         getViewMode: options.getViewMode,
         getExpanded: options.getExpanded,
