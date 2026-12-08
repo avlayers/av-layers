@@ -7,7 +7,6 @@
   }
   .compact-timeline > * { user-select: none; }
 
-
   .ct-readout {
     grid-area: readout;
     /* Date, time and UTC on one line; the note follows on the same line when it fits. */
@@ -65,126 +64,98 @@
   @keyframes ct-loupe-wait { from { opacity: 1; } to { opacity: 0.45; } }
   .ct-day-loupe-title { display: block; padding: 6px 10px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
 
-  /* One rail over every forecast day: the selected day wide with hour ticks, the others narrow, nights folded to moons. */
-  .ct-track {
+  /* Day chips over the selected day's hours. --ct-days and --ct-gap lift the bubbles clear of the chips. */
+  .ct-rail {
+    --ct-days: 26px;
+    --ct-gap: 4px;
+    --groove: color-mix(in srgb, var(--av-ink) 8%, var(--av-surface));
     grid-area: rail;
+    display: grid;
+    grid-template-rows: var(--ct-days) 44px;
+    gap: var(--ct-gap);
+    min-width: 0;
+    position: relative;
+  }
+  .ct-days { display: flex; gap: 3px; min-width: 0; height: var(--ct-days); touch-action: none; -webkit-touch-callout: none; }
+  .ct-days[aria-disabled="true"] { pointer-events: none; }
+  .ct-chip {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: 7px;
+    background: var(--groove);
+    color: var(--av-text-soft);
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 20px;
+    text-align: center;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  /* The chip is 26px; the pad reaches into the dock gap so a tap above the label still hits the day. */
+  .ct-chip::before { content: ''; position: absolute; inset: -8px 0 -2px; }
+  .ct-chip:hover { background: var(--av-surface-hover); }
+  .ct-chip[data-highlight] { box-shadow: inset 0 0 0 2px var(--av-accent); }
+  .ct-chip[data-selected] { background: var(--av-accent); color: var(--av-accent-on); box-shadow: var(--av-shadow-raised); }
+  .ct-chip[data-empty] { background: transparent; color: var(--av-text-faint); outline: 1px dashed var(--av-border); outline-offset: -1px; cursor: default; }
+  .ct-chip-label { display: block; overflow: hidden; }
+  .ct-lane { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; }
+  .ct-chip[data-selected] .ct-lane { left: 3px; right: 3px; bottom: 3px; height: 4px; border-radius: 2px; }
+  .ct-days[data-stale] .ct-lane, .ct-cells[data-stale] .ct-cell { opacity: 0.45; }
+  .ct-hazard { position: absolute; top: 0; bottom: 0; background: var(--swatch-bg); }
+
+  .ct-track {
     position: relative;
     height: 44px;
     min-width: 0;
     overflow: visible;
-    border-radius: 7px;
-    background: var(--av-surface-sunken);
     cursor: pointer;
     touch-action: none;
     -webkit-touch-callout: none;
   }
   .ct-track[aria-disabled="true"] { cursor: default; }
-  .ct-segs, .ct-marks, .ct-ticks, .ct-sel, .ct-day-frame, .ct-snap-ghost, .ct-playhead, .ct-progress, .ct-loupe, .ct-ghost { position: absolute; pointer-events: none; }
-  .ct-segs, .ct-marks { inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; }
-  .ct-marks { z-index: 1; }
-  .ct-seg { position: absolute; top: 0; bottom: 0; }
-  .ct-seg + .ct-seg:not(.ct-moon, [data-selected]) { box-shadow: inset 1px 0 0 var(--av-border); }
-  .ct-seg-fill { position: absolute; inset: 0; transition: opacity 0.2s ease; }
-  /* Colours for a place the map has left, until the new place's stars arrive. */
-  .ct-segs[data-stale] .ct-seg-fill { opacity: 0.45; }
-  .ct-hazard { position: absolute; top: 0; bottom: 0; background: var(--swatch-bg); }
-  /* Hours no frame reaches. */
-  .ct-gap { position: absolute; top: 0; bottom: 0; background: var(--av-surface-sunken); }
-  /* A day with no frames at all: flat, outlined in dashes. */
-  .ct-seg[data-empty] { margin: 3px 1px; top: 0; bottom: 0; border: 1px dashed var(--av-border); border-radius: 5px; }
-  .ct-moon { display: flex; align-items: center; justify-content: center; color: var(--av-text-muted); }
-  .ct-moon svg { display: block; width: 11px; height: 11px; }
-  .ct-seg-day, .ct-seg-stars {
-    position: absolute;
-    left: 0;
-    right: 0;
+  .ct-cells { position: absolute; inset: 0 0 auto; z-index: 1; height: 34px; }
+  .ct-band, .ct-cap, .ct-cell { position: absolute; top: 0; box-sizing: border-box; height: 34px; border: 1px solid transparent; border-radius: 6px; }
+  .ct-band { background: var(--groove); border-radius: 7px; }
+  .ct-cap { display: flex; align-items: center; justify-content: center; background: var(--groove); color: var(--av-text-faint); }
+  .ct-cap svg { display: block; width: 11px; height: 11px; }
+  .ct-cell {
+    display: grid;
+    place-items: center;
     overflow: hidden;
-    --halo: var(--av-halo);
-    color: var(--av-ink);
-    font-size: 11px;
-    font-weight: 750;
-    line-height: 12px;
-    text-align: center;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-    text-shadow: 0 0 2px var(--halo), 0 0 2px var(--halo), 1px 0 0 var(--halo), -1px 0 0 var(--halo), 0 1px 0 var(--halo), 0 -1px 0 var(--halo);
-  }
-  .ct-seg-day { top: 2px; }
-  .ct-seg-stars { bottom: 6px; font-size: 10.5px; }
-  .ct-coarse { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--av-ink) 10%, transparent); }
-  /* The selected day, or the days the Windgram shows, in one outline. */
-  .ct-sel, .ct-day-frame { z-index: 2; top: -3px; bottom: -3px; margin-left: -3px; padding-right: 6px; box-sizing: content-box; border-radius: 10px; }
-  .ct-sel { border: 2px solid var(--av-ink); }
-  .ct-day-frame { border: 2.5px solid var(--av-accent); }
-  .ct-sel[hidden], .ct-day-frame[hidden] { display: none; }
-  .ct-ticks { z-index: 2; inset: 1px 2px auto; height: 12px; }
-  .ct-tick {
-    position: absolute;
-    top: 0;
-    transform: translateX(-50%);
-    --halo: var(--av-halo);
-    color: var(--av-ink);
-    font-size: 11px;
+    background: var(--swatch-bg, var(--groove));
+    color: var(--swatch-ink, var(--av-text-soft));
+    font-size: 11.5px;
     font-weight: 700;
-    line-height: 12px;
     font-variant-numeric: tabular-nums;
+  }
+  .ct-cell[data-hazard] {
+    color: var(--av-text-strong);
+    --halo: var(--av-surface);
     text-shadow: 0 0 2px var(--halo), 0 0 2px var(--halo), 1px 0 0 var(--halo), -1px 0 0 var(--halo), 0 1px 0 var(--halo), 0 -1px 0 var(--halo);
   }
+  .ct-cell[data-selected], .ct-cap[data-selected] { z-index: 2; font-weight: 800; box-shadow: 0 0 0 2px var(--av-surface), 0 0 0 4px var(--av-ink); }
 
-  /* Target frame magnetic anchor shown during continuous arbitrary scrubbing over sparse intervals */
-  .ct-snap-ghost {
-    z-index: 2;
-    top: 13px;
-    bottom: 1px;
-    width: 2px;
-    margin-left: -1px;
-    background: color-mix(in srgb, var(--av-ink) 45%, transparent);
-  }
-  .ct-snap-ghost[hidden] { display: none; }
-  .ct-snap-ghost::after {
-    content: '';
-    position: absolute;
-    left: 50%;
-    top: 64%;
-    width: 9px;
-    height: 9px;
-    border: 1.5px dashed var(--av-ink);
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--av-halo) 45%, transparent);
-    transform: translate(-50%, -50%);
-  }
-
+  .ct-playhead, .ct-progress, .ct-loupe, .ct-ghost { position: absolute; pointer-events: none; }
   .ct-playhead {
     z-index: 3;
-    top: 13px;
-    bottom: 0;
-    width: 2px;
-    margin-left: -1px;
-    background: var(--av-ink);
-  }
-  .ct-playhead[hidden] { display: none; }
-  .ct-playhead::after {
-    content: '';
-    position: absolute;
-    left: 50%;
-    top: 64%;
-    width: 9px;
-    height: 9px;
-    border: 1.5px solid var(--av-ink);
+    top: 35px;
+    width: 8px;
+    height: 8px;
+    margin-left: -4px;
     border-radius: 50%;
     background: var(--av-playhead);
-    box-shadow: var(--av-shadow-raised);
-    transform: translate(-50%, -50%);
+    box-shadow: 0 0 0 1.5px var(--av-surface);
     transition: transform 0.1s ease;
   }
-  .compact-timeline[data-scrubbing] .ct-playhead::after {
-    transform: translate(-50%, -50%) scale(1.22);
-  }
+  .ct-playhead[hidden] { display: none; }
+  .compact-timeline[data-scrubbing] .ct-playhead { transform: scale(1.22); }
 
-  /* Raised floating time loupe above thumb while scrubbing */
+  /* Time bubble above the chips while an hour drag is moving. */
   .ct-loupe {
     z-index: 6;
-    bottom: calc(100% + 8px);
+    bottom: calc(100% + var(--ct-days) + var(--ct-gap) + 8px);
     transform: translateX(-50%);
     padding: 4px 8px;
     border-radius: var(--av-radius-pill);
@@ -200,7 +171,7 @@
   /* The time under a hovering mouse. */
   .ct-ghost {
     z-index: 5;
-    bottom: calc(100% + 6px);
+    bottom: calc(100% + var(--ct-days) + var(--ct-gap) + 6px);
     transform: translateX(-50%);
     padding: 3px 7px;
     border-radius: var(--av-radius-pill);
@@ -222,14 +193,13 @@
     border-top: 4px solid color-mix(in srgb, var(--av-text-strong) 95%, transparent);
   }
 
-  /* Subtle bottom readiness hairline inside track */
+  /* Readiness hairline along the bottom of the hour cells. */
   .ct-progress {
     z-index: 4;
     left: 0;
     right: 0;
-    bottom: 0;
+    top: 32px;
     height: 2px;
-    border-radius: 0 0 7px 7px;
     overflow: hidden;
     background: color-mix(in srgb, var(--av-ink) 14%, transparent);
   }
@@ -241,16 +211,13 @@
     background: var(--av-highlight);
     transition: transform 0.18s ease;
   }
-  .ct-progress[aria-busy="true"] .ct-progress-bar {
-    opacity: 0.72;
-  }
-
+  .ct-progress[aria-busy="true"] .ct-progress-bar { opacity: 0.72; }
 
   /* After the base rules, so forced colours win the cascade. */
   @media (forced-colors: active) {
-    .ct-sel, .ct-day-frame { border-color: Highlight; }
+    .ct-chip[data-selected], .ct-cell[data-selected], .ct-cap[data-selected] { outline: 2px solid Highlight; }
     .ct-hazard { border: 1px solid currentcolor; }
-    .ct-playhead, .ct-snap-ghost { background: Highlight; forced-color-adjust: none; }
+    .ct-playhead { background: Highlight; forced-color-adjust: none; }
   }
   .ct-track:focus-visible { outline-offset: var(--av-focus-inset); }
 }

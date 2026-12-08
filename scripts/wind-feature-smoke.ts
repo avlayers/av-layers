@@ -485,8 +485,8 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
             ['rail', '#wind-height .wind-controls-rail'],
             ['trigger', '#toggle-wind'],
             ['dock', '#map-dock'],
-            // The timeline host is `display: contents`; its hour rail stands in for its box.
-            ['timeline', '.ct-track'],
+            // The timeline host is `display: contents`; the day chips and hour rail stand in for its box.
+            ['timeline', '.ct-rail'],
             ['track', '.ct-track'],
             ['key', '#legend'],
             ['keyTrigger', '#legend-key-toggle'],
@@ -540,8 +540,9 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
         assert(layout.bodyWidth <= layout.innerWidth + 1, `${width}px body has horizontal overflow`);
         assert(layout.appTop === 0, `${width}px app starts at ${layout.appTop}px`);
         assert(layout.rail !== null && layout.trigger !== null, `${width}px wind rail or #toggle-wind is missing`);
-        // The dock holds the readout and the week rail.
-        const dockCap = width >= 721 ? 100 : 120;
+        // Day chips (26px) and a 4px gap sit on the 44px hour track.
+        // Phone: 28px readout + 8px gap + 74px rail + 16px padding + 2px border = 128.
+        const dockCap = width >= 721 ? 100 : 132;
         assert(layout.dock !== null && layout.dock.height <= dockCap, `${width}px capsule dock height is ${layout.dock?.height}, cap ${dockCap}`);
         assert(layout.track !== null && layout.track.top >= layout.dock.top - 0.5 && layout.track.bottom <= layout.dock.bottom + 0.5, `${width}px hour rail is outside the dock`);
         assert(layout.track.height >= 44, `${width}px hour rail is ${layout.track.height}px tall`);

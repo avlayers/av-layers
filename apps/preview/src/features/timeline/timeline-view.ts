@@ -1,19 +1,18 @@
 import { formatZoneTime, type PointHourStars } from '@av/client';
 import { localTimeFromMs } from './day-scale';
-import { monotonicStops, ribbonGradient } from './solar-day';
 import type { FrameWindow } from './timeline-frame-window';
-import { localMs, msToX, segmentAtMs, type WeekScale, type WeekSegment } from './week-scale';
+import { localMs, msToX, nextDay, spanAtMs, type HourScale, type HourSpan } from './hour-scale';
 import { starFigure, starSwatch } from '../controls/legend-model';
 import { glyphHtml } from '../../ui/glyphs';
 import './compact-timeline.css';
 
 /**
- * DOM for the timeline: a date/time readout and one rail over every forecast day (the dock's CSS grid places the
- * two). The selected day is wide with hour ticks; other days are narrow, labelled with their weekday and best ★, and
- * every day is painted in its hours' star colours. This module paints a frame window onto them.
+ * DOM for the timeline: a date/time readout, one chip per forecast day, and the selected day's hours (the dock's
+ * CSS grid places the readout and the rail). This module paints a frame window onto them.
  */
 interface TimelineView {
   readonly root: HTMLElement;
+  readonly days: HTMLElement;
   readonly track: HTMLElement;
   render(paint: ViewPaint): void;
   trackWidth(): number;
@@ -25,7 +24,7 @@ interface TimelineView {
   setStars(stars: StarPaint | null): void;
   /** `Tue 8 · 14:00` for frame `index`. */
   frameLabel(index: number): string;
-  /** The hover time bubble at `x` px along the rail, or hidden with null. */
+  /** The hover time bubble at `x` px along the hour track, or hidden with null. */
   setGhost(x: number | null, text?: string): void;
   readonly loupeCanvas: HTMLCanvasElement;
   /** Opens the enlarged preview titled for frame `index`, centred on `clientX`, or closes it with null. */
@@ -42,24 +41,20 @@ export interface StarPaint {
 }
 
 interface ViewPaint {
-  scale: WeekScale;
+  scale: HourScale;
   width: number;
-  /** Unsnapped playhead instant while a pointer scrubs; null otherwise. */
-  scrubMs: number | null;
+  /** Pointer x along the hour track while an hour drag is moving; null hides the bubble. */
+  loupeX: number | null;
 }
 
-const TICK_HOURS = [0, 3, 6, 9, 12, 15, 18, 21, 24] as const;
-const TICK_GAP_PX = 18;
-const EDGE_PX = 10;
-const SNAP_GHOST_MIN_PX = 3.5;
 const LOUPE_HALF_PX = 44;
-const LABEL_WEEKDAY_PX = 34;
-const LABEL_STARS_PX = 26;
-/** Two neighbouring frames this close make a held rating for a day's best ★. */
-const HELD_MS = 3 * 3_600_000;
+const LABEL_PX = 16;
+/** A chip this wide shows `Mon 7`; below that, the day number. */
+const CHIP_DAY_PX = 52;
+const CHIP_NUM_PX = 22;
 const WEEKDAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short' };
 const LONG_DAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' };
-const MOON_SVG = glyphHtml('moon', { width: 13, height: 13 });
+const MOON_SVG = glyphHtml('moon', { width: 11, height: 11 });
 
 const weekday = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', WEEKDAY);
 const shortDay = (day: string) => `${weekday(day)} ${Number(day.slice(8))}`;
@@ -71,21 +66,15 @@ const percent = (value: number) => `${Math.round(value * 10000) / 100}%`;
 const starsText = (stars: PointHourStars | undefined) => stars === 'hazard' ? 'hazard' : typeof stars === 'number' && stars >= 0.5 ? `${starFigure(stars)}★` : '';
 
 /**
- * The highest rating a day holds across two neighbouring frames, or its one frame on a day that has only one. A hazard,
- * an unrated hour or a gap over 3 h between neighbours breaks the hold, so a lone hour among hazards never labels the day;
- * below ½★ labels nothing, as on the card.
+ * Ink that reads on a star swatch. The cut is the one in `tier-colours.ts`: relative luminance above 0.22 takes
+ * dark ink. Returns a token, or null when `color` is not an rgb function (the cell keeps its soft text).
  */
-function bestStars(values: readonly { ms: number; stars: PointHourStars }[]): number | null {
-  const rated = (stars: PointHourStars | undefined): stars is number => typeof stars === 'number' && stars >= 0.5;
-  if (values.length === 1) return rated(values[0]!.stars) ? values[0]!.stars : null;
-  let best: number | null = null;
-  for (let i = 1; i < values.length; i++) {
-    const a = values[i - 1]!, b = values[i]!;
-    if (!rated(a.stars) || !rated(b.stars) || b.ms - a.ms > HELD_MS) continue;
-    const held = Math.min(a.stars, b.stars);
-    if (best === null || held > best) best = held;
-  }
-  return best;
+function inkOn(color: string): string | null {
+  const channels = color.match(/\d+(?:\.\d+)?/g);
+  if (!channels || channels.length < 3) return null;
+  const lin = (channel: number) => { const c = channel / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const [r, g, b] = channels.slice(0, 3).map(value => lin(Number(value)));
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.22 ? 'var(--av-ink)' : 'var(--av-text-inverse)';
 }
 
 export function createTimelineView(host: HTMLElement, win: FrameWindow, resized: () => void): TimelineView {
@@ -108,17 +97,15 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   const note = el('span', 'ct-note');
   note.setAttribute('hidden', '');
   readout.append(dateLabel, timeLabel, note);
+  const rail = el('div', 'ct-rail');
+  const days = el('div', 'ct-days');
+  days.setAttribute('aria-hidden', 'true');
   const track = el('div', 'ct-track');
   track.setAttribute('role', 'slider');
   track.setAttribute('aria-orientation', 'horizontal');
   track.setAttribute('aria-label', 'Forecast time');
   track.setAttribute('aria-valuemin', '0');
-  const segs = el('div', 'ct-segs');
-  const marks = el('div', 'ct-marks');
-  const ticks = el('div', 'ct-ticks');
-  const selBox = el('div', 'ct-sel');
-  const dayFrame = el('div', 'ct-day-frame');
-  const snapGhost = el('div', 'ct-snap-ghost');
+  const cells = el('div', 'ct-cells');
   const playhead = el('div', 'ct-playhead');
   const loupe = el('div', 'ct-loupe');
   const loupeText = el('span', 'ct-loupe-text');
@@ -127,10 +114,11 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   const progress = el('div', 'ct-progress');
   const progressBar = el('div', 'ct-progress-bar');
   progress.append(progressBar);
-  for (const node of [segs, marks, ticks, selBox, dayFrame, snapGhost, playhead, loupe, ghost, progress]) node.setAttribute('aria-hidden', 'true');
-  for (const node of [selBox, dayFrame, snapGhost, playhead, loupe, ghost, progress]) node.setAttribute('hidden', '');
+  for (const node of [cells, playhead, loupe, ghost, progress]) node.setAttribute('aria-hidden', 'true');
+  for (const node of [playhead, loupe, ghost, progress]) node.setAttribute('hidden', '');
   track.tabIndex = -1;
-  track.append(segs, marks, ticks, selBox, dayFrame, snapGhost, playhead, progress, loupe, ghost);
+  track.append(cells, playhead, progress, loupe, ghost);
+  rail.append(days, track);
 
   const dayLoupe = el('div', 'ct-day-loupe');
   const dayLoupeTitle = el('span', 'ct-day-loupe-title');
@@ -138,19 +126,19 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   dayLoupe.append(loupeCanvas, dayLoupeTitle);
   dayLoupe.setAttribute('aria-hidden', 'true');
   dayLoupe.setAttribute('hidden', '');
-  root.append(readout, track, dayLoupe);
+  root.append(readout, rail, dayLoupe);
   host.append(root);
 
   let highlighted: readonly string[] = [], starPaint: StarPaint | null = null, starRevision = 0;
   let paintedWidth = -1, layoutKey = '', destroyed = false, showing = '';
-  let lastScale: WeekScale | null = null;
+  let lastScale: HourScale | null = null;
 
   function trackWidth(): number {
     const width = track.getBoundingClientRect().width;
     return width > 0 ? width : 320;
   }
 
-  /** Each frame's span on the rail: half way to its neighbours, at most 90 minutes either side. */
+  /** Each frame's span: half way to its neighbours, at most 90 minutes either side. */
   function coverage(index: number): [number, number] {
     const at = win.framesMs[index]!, before = win.framesMs[index - 1], after = win.framesMs[index + 1];
     const half = (gap: number | undefined, other: number | undefined) => Math.min(90 * 60_000, (gap ?? other ?? 3_600_000) / 2);
@@ -158,169 +146,145 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     return [at - half(gapBefore, gapAfter), at + half(gapAfter, gapBefore)];
   }
 
-  /** A gradient with hard stops over `segment` for its frames' star colours, plus hatch spans for hazard runs. */
-  function starFill(segment: WeekSegment, fill: HTMLElement): void {
-    const span = segment.endMs - segment.startMs;
-    const stops: string[] = [];
-    let end = 0;
-    const place = (ms: number) => Math.min(1, Math.max(0, (ms - segment.startMs) / span));
-    win.framesMs.forEach((ms, index) => {
+  function placeBox(node: HTMLElement, span: HourSpan, width: number): void {
+    node.style.left = percent(span.x0 / width);
+    node.style.width = percent((span.x1 - span.x0) / width);
+  }
+
+  /** Hard stops for one day's frames, plus hatch marks for hazards. */
+  function paintLane(groupDay: string, indices: readonly number[]): HTMLElement | null {
+    if (!starPaint) return null;
+    const start = localMs(groupDay, 0, win.timeZone), end = localMs(nextDay(groupDay), 0, win.timeZone), span = end - start || 1;
+    const lane = el('span', 'ct-lane'), stops: string[] = [];
+    let cursor = 0, marks = 0;
+    const place = (ms: number) => Math.min(1, Math.max(0, (ms - start) / span));
+    for (const index of indices) {
       const [from, to] = coverage(index);
-      if (to <= segment.startMs || from >= segment.endMs) return;
-      const stars = starPaint!.stars.get(win.frames[index]!.id) ?? null;
       const x0 = place(from), x1 = place(to);
+      if (x1 <= x0) continue;
+      const stars = starPaint.stars.get(win.frames[index]!.id) ?? null;
       if (stars === 'hazard') {
-        const hazard = el('span', 'ct-hazard');
-        hazard.style.left = percent(x0);
-        hazard.style.width = percent(x1 - x0);
-        if (starPaint!.palette.hatch) hazard.style.setProperty('--swatch-bg', starPaint!.palette.hatch);
-        fill.append(hazard);
-        return;
+        const mark = el('span', 'ct-hazard');
+        mark.style.left = percent(x0);
+        mark.style.width = percent(x1 - x0);
+        if (starPaint.palette.hatch) mark.style.setProperty('--swatch-bg', starPaint.palette.hatch);
+        lane.append(mark);
+        marks++;
+        continue;
       }
-      const color = starSwatch(stars, starPaint!.palette);
-      if (!color) return;
-      if (x0 > end) stops.push(`transparent ${percent(end)} ${percent(x0)}`);
+      const color = starSwatch(stars, starPaint.palette);
+      if (!color) continue;
+      if (x0 > cursor) stops.push(`transparent ${percent(cursor)} ${percent(x0)}`);
       stops.push(`${color} ${percent(x0)} ${percent(x1)}`);
-      end = x1;
-    });
-    if (!stops.length) return;
-    if (end < 1) stops.push(`transparent ${percent(end)} 100%`);
-    fill.style.background = `linear-gradient(90deg, ${stops.join(', ')})`;
+      cursor = x1;
+    }
+    if (!stops.length && !marks) return null;
+    if (stops.length) {
+      if (cursor < 1) stops.push(`transparent ${percent(cursor)} 100%`);
+      lane.style.background = `linear-gradient(90deg, ${stops.join(', ')})`;
+    }
+    return lane;
   }
 
-  /** The sky ribbon of the selected day under `segment`, for when no stars are known. */
-  function skyFill(segment: WeekSegment, fill: HTMLElement): void {
-    const sky = win.daySky(win.days[segment.day]?.day ?? '');
-    if (!sky) return;
-    const span = segment.endMs - segment.startMs, daySpan = sky.endMs - sky.startMs;
-    const stops = sky.stops.map(stop => ({ color: stop.color, at: (sky.startMs + stop.at / 100 * daySpan - segment.startMs) / span * 100 }));
-    fill.style.background = ribbonGradient(monotonicStops(stops));
+  function paintSwatch(cell: HTMLElement, stars: PointHourStars | null): void {
+    if (!starPaint || stars === null) return;
+    if (stars === 'hazard') {
+      cell.dataset.hazard = '';
+      if (starPaint.palette.hatch) cell.style.setProperty('--swatch-bg', starPaint.palette.hatch);
+      return;
+    }
+    const color = starSwatch(stars, starPaint.palette);
+    if (!color) return;
+    cell.style.setProperty('--swatch-bg', color);
+    const ink = inkOn(color);
+    if (ink) cell.style.setProperty('--swatch-ink', ink);
   }
 
-  /** Grey spans where no frame reaches. */
-  function gaps(segment: WeekSegment, node: HTMLElement): void {
-    let cursor = segment.startMs;
-    const span = segment.endMs - segment.startMs;
-    const push = (from: number, to: number) => {
-      if (to - from < 60_000) return;
-      const gap = el('span', 'ct-gap');
-      gap.style.left = percent((from - segment.startMs) / span);
-      gap.style.width = percent((to - from) / span);
-      node.append(gap);
-    };
-    win.framesMs.forEach((_, index) => {
-      const [from, to] = coverage(index);
-      if (to <= cursor || from >= segment.endMs) return;
-      if (from > cursor) push(cursor, from);
-      cursor = Math.max(cursor, to);
-    });
-    if (cursor < segment.endMs) push(cursor, segment.endMs);
+  function labelEvery(scale: HourScale): number {
+    const indices = win.days[scale.day]?.indices ?? [];
+    const open = indices.filter(index => { const span = spanAtMs(scale, win.framesMs[index]!); return span && !span.folded; }).length;
+    const width = scale.spans.filter(span => !span.folded).reduce((sum, span) => sum + span.x1 - span.x0, 0);
+    const cell = open ? width / open : 0;
+    if (cell >= LABEL_PX) return 1;
+    if (cell * 2 >= LABEL_PX) return 2;
+    if (cell * 3 >= LABEL_PX) return 3;
+    return 6;
   }
 
-  function dayStarValues(day: number, scale: WeekScale): { ms: number; stars: PointHourStars }[] {
-    if (!starPaint) return [];
-    return (win.days[day]?.indices ?? []).flatMap(index => {
-      const ms = win.framesMs[index]!, segment = segmentAtMs(scale, ms);
-      return segment?.kind === 'day' && segment.day === day ? [{ ms, stars: starPaint!.stars.get(win.frames[index]!.id) ?? null }] : [];
-    });
-  }
-
-  function paintSegments(scale: WeekScale): void {
-    const width = scale.width || 1;
-    segs.toggleAttribute('data-stale', Boolean(starPaint?.stale));
-    segs.replaceChildren(...scale.segments.map(segment => {
-      const node = el('div', 'ct-seg');
-      node.style.left = percent(segment.x0 / width);
-      node.style.width = percent((segment.x1 - segment.x0) / width);
-      if (segment.folded) {
-        node.classList.add('ct-moon');
-        node.innerHTML = MOON_SVG;
-        return node;
-      }
-      const group = win.days[segment.day];
-      const selected = segment.day === scale.selected;
-      if (selected) node.dataset.selected = '';
-      if (!group?.indices.length) { node.dataset.empty = ''; return node; }
-      const fill = el('div', 'ct-seg-fill');
-      node.append(fill);
-      if (starPaint) starFill(segment, fill);
-      else if (selected) skyFill(segment, fill);
-      gaps(segment, fill);
-      if (!selected && segment.kind === 'day') {
-        const px = segment.x1 - segment.x0;
-        node.append(el('span', 'ct-seg-day', px >= LABEL_WEEKDAY_PX ? weekday(group.day) : String(Number(group.day.slice(8)))));
-        const best = px >= LABEL_STARS_PX ? bestStars(dayStarValues(segment.day, scale)) : null;
-        if (best !== null) node.append(el('span', 'ct-seg-stars', `${starFigure(best)}★`));
-      }
-      return node;
+  function paintDays(scale: HourScale): void {
+    const slot = (scale.width || 1) / Math.max(1, win.days.length);
+    days.replaceChildren(...win.days.map((group, index) => {
+      const chip = el('div', 'ct-chip');
+      if (index === scale.day) chip.dataset.selected = '';
+      if (!group.indices.length) chip.dataset.empty = '';
+      if (highlighted.includes(group.day)) chip.dataset.highlight = '';
+      const label = slot >= CHIP_DAY_PX ? shortDay(group.day) : slot >= CHIP_NUM_PX ? String(Number(group.day.slice(8))) : '';
+      chip.append(el('span', 'ct-chip-label', label));
+      const lane = group.indices.length ? paintLane(group.day, group.indices) : null;
+      if (lane) chip.append(lane);
+      return chip;
     }));
+    days.toggleAttribute('data-stale', Boolean(starPaint?.stale));
   }
 
-  /** The selected day's hour ticks, every 3 h where an open span shows them, at least 18 px apart. */
-  function paintTicks(scale: WeekScale): void {
-    const day = win.days[scale.selected]?.day;
-    let lastX = -Infinity;
-    const kept: HTMLElement[] = [], open = scale.segments.filter(segment => segment.day === scale.selected && !segment.folded);
-    // A tick against the outline's edge would sit on it.
-    const from = (open[0]?.x0 ?? 0) + EDGE_PX, to = (open.at(-1)?.x1 ?? 0) - EDGE_PX;
-    for (const hour of day ? TICK_HOURS : []) {
-      const ms = localMs(day!, hour * 60, win.timeZone), segment = segmentAtMs(scale, hour === 24 ? ms - 1 : ms);
-      if (!segment || segment.folded || segment.day !== scale.selected || ms < segment.startMs || ms > segment.endMs) continue;
-      const x = msToX(scale, hour === 24 ? ms - 1 : ms);
-      if (x - lastX < TICK_GAP_PX || x < from || x > to) continue;
-      lastX = x;
-      const tick = el('span', 'ct-tick', String(hour).padStart(2, '0'));
-      tick.style.left = percent(x / (scale.width || 1));
-      kept.push(tick);
+  function paintHours(scale: HourScale): void {
+    const width = scale.width || 1, step = labelEvery(scale), nodes: HTMLElement[] = [];
+    for (const span of scale.spans) {
+      if (span.folded) {
+        const cap = el('div', 'ct-cap');
+        cap.dataset.start = String(span.startMs);
+        placeBox(cap, span, width);
+        cap.innerHTML = MOON_SVG;
+        nodes.push(cap);
+        continue;
+      }
+      const band = el('div', 'ct-band');
+      placeBox(band, span, width);
+      nodes.push(band);
     }
-    ticks.replaceChildren(...kept);
-  }
-
-  /** Coarse spans (frames more than an hour apart) inside the selected day. */
-  function paintCoarse(scale: WeekScale): void {
-    const indices = win.days[scale.selected]?.indices ?? [], width = scale.width || 1;
-    const nodes: HTMLElement[] = [];
-    for (let i = 1; i < indices.length; i++) {
-      const from = win.framesMs[indices[i - 1]!]!, to = win.framesMs[indices[i]!]!;
-      if (to - from <= 3_600_000) continue;
-      const x0 = msToX(scale, from), x1 = msToX(scale, to);
-      const span = el('div', 'ct-coarse');
-      span.style.left = percent(x0 / width);
-      span.style.width = percent((x1 - x0) / width);
-      nodes.push(span);
+    for (const index of win.days[scale.day]?.indices ?? []) {
+      const ms = win.framesMs[index]!, span = spanAtMs(scale, ms);
+      if (!span || span.folded || ms < span.startMs) continue;
+      const [from, to] = coverage(index);
+      const x0 = msToX(scale, Math.max(span.startMs, from)), x1 = msToX(scale, Math.min(span.endMs, to));
+      if (x1 - x0 < 1) continue;
+      const cell = el('div', 'ct-cell');
+      cell.dataset.index = String(index);
+      cell.style.left = percent(x0 / width);
+      cell.style.width = percent((x1 - x0) / width);
+      paintSwatch(cell, starPaint?.stars.get(win.frames[index]!.id) ?? null);
+      const local = localTimeFromMs(ms, win.timeZone);
+      if (local && local.hour % step === 0 && x1 - x0 >= 14) cell.textContent = String(local.hour).padStart(2, '0');
+      nodes.push(cell);
     }
-    marks.replaceChildren(...nodes);
+    cells.replaceChildren(...nodes);
+    cells.toggleAttribute('data-stale', Boolean(starPaint?.stale));
   }
 
-  /** An outline round the open spans of `days` (indices into `win.days`). */
-  function outline(node: HTMLElement, scale: WeekScale, days: ReadonlySet<number>): void {
-    const open = scale.segments.filter(segment => !segment.folded && days.has(segment.day));
-    if (!open.length) { node.setAttribute('hidden', ''); return; }
-    const x0 = Math.min(...open.map(segment => segment.x0)), x1 = Math.max(...open.map(segment => segment.x1)), width = scale.width || 1;
-    node.style.left = percent(x0 / width);
-    node.style.width = percent((x1 - x0) / width);
-    node.removeAttribute('hidden');
+  function paintSelection(scale: HourScale): void {
+    const index = win.selectedIndex, ms = index >= 0 ? win.framesMs[index] : undefined;
+    const span = ms !== undefined ? spanAtMs(scale, ms) : undefined;
+    const onThisDay = Boolean(span && ms !== undefined && ms >= span.startMs && win.days[scale.day]?.indices.includes(index));
+    for (const child of cells.children) {
+      const node = child as HTMLElement;
+      const selected = onThisDay && (node.dataset.index === String(index) || (span!.folded && node.dataset.start === String(span!.startMs)));
+      if (selected) node.dataset.selected = '';
+      else delete node.dataset.selected;
+    }
+    if (!onThisDay || !span) { playhead.setAttribute('hidden', ''); return; }
+    const head = span.folded ? (span.x0 + span.x1) / 2 : (msToX(scale, Math.max(span.startMs, coverage(index)[0])) + msToX(scale, Math.min(span.endMs, coverage(index)[1]))) / 2;
+    playhead.style.left = percent(head / (scale.width || 1));
+    playhead.removeAttribute('hidden');
   }
 
-  function paintOutlines(scale: WeekScale): void {
-    const shown = new Set(win.days.flatMap((group, index) => group.indices.length && highlighted.includes(group.day) ? [index] : []));
-    outline(dayFrame, scale, shown);
-    if (shown.size) selBox.setAttribute('hidden', ''); else outline(selBox, scale, new Set([scale.selected]));
-  }
-
-  function paintLayout(scale: WeekScale): void {
-    const key = [win.revision, win.timeZone, win.centerKey(), scale.selected, Math.round(scale.width), starRevision, highlighted.join(','),
-      ...scale.segments.flatMap(segment => [segment.startMs, segment.folded, Math.round(segment.x0 * 10)])].join('|');
+  function paintLayout(scale: HourScale): void {
+    const key = [win.revision, win.timeZone, win.centerKey(), scale.day, Math.round(scale.width), starRevision, highlighted.join(','),
+      win.days.map(group => `${group.day}:${group.indices.length}`).join(','),
+      ...scale.spans.flatMap(span => [span.startMs, span.folded ? 1 : 0, Math.round(span.x0)])].join('|');
     if (key === layoutKey) return;
     layoutKey = key;
-    paintSegments(scale);
-    paintTicks(scale);
-    paintCoarse(scale);
-    paintOutlines(scale);
-  }
-
-  function hideMarkers(): void {
-    for (const node of [playhead, snapGhost, loupe]) node.setAttribute('hidden', '');
+    paintDays(scale);
+    paintHours(scale);
   }
 
   function place(bubble: HTMLElement, x: number, width: number): void {
@@ -334,7 +298,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     if (showing) note.removeAttribute('hidden'); else note.setAttribute('hidden', '');
   }
 
-  function paintTime({ scale, width, scrubMs }: ViewPaint): void {
+  function paintTime({ scale, width, loupeX }: ViewPaint): void {
     const frame = win.selectedIndex >= 0 ? win.frames[win.selectedIndex] : undefined;
     const ms = frame ? win.framesMs[win.selectedIndex]! : Number.NaN;
     const local = frame ? localTimeFromMs(ms, win.timeZone) : null;
@@ -342,7 +306,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       localLabel.textContent = '--:--'; utcLabel.textContent = ''; dateLabel.textContent = '';
       timeLabel.removeAttribute('dateTime');
       track.setAttribute('aria-valuetext', 'No forecast time');
-      hideMarkers();
+      loupe.setAttribute('hidden', '');
       return;
     }
     const clock = formatZoneTime(ms, win.timeZone, 'clock'), split = clock.indexOf(' (');
@@ -353,28 +317,22 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     timeLabel.setAttribute('dateTime', frame.validTime);
     const stars = starsText(starPaint?.stars.get(frame.id));
     track.setAttribute('aria-valuetext', `${formatZoneTime(ms, win.timeZone, 'stamp')}${stars ? `, ${stars.replace('★', ' stars')}` : ''}`);
-    const frameX = msToX(scale, ms), headX = scrubMs !== null ? msToX(scale, scrubMs) : frameX, w = scale.width || 1;
-    playhead.removeAttribute('hidden');
-    playhead.style.left = percent(headX / w);
-    if (scrubMs !== null && Math.abs(headX - frameX) * width / w >= SNAP_GHOST_MIN_PX) {
-      snapGhost.removeAttribute('hidden');
-      snapGhost.style.left = percent(frameX / w);
-    } else snapGhost.setAttribute('hidden', '');
-    if (scrubMs !== null) {
+    if (loupeX !== null) {
       loupeText.textContent = `${shortDay(local.day)} · ${localClock}`;
-      place(loupe, headX * width / w, width);
+      place(loupe, loupeX, width > 0 ? width : scale.width);
     } else loupe.setAttribute('hidden', '');
   }
 
   function render(paint: ViewPaint): void {
     lastScale = paint.scale;
-    root.toggleAttribute('data-scrubbing', paint.scrubMs !== null);
+    root.toggleAttribute('data-scrubbing', paint.loupeX !== null);
     const off = win.off();
     paintLayout(paint.scale);
+    paintSelection(paint.scale);
     paintTime(paint);
     paintedWidth = paint.width;
     track.tabIndex = off ? -1 : 0;
-    track.setAttribute('aria-disabled', String(off));
+    for (const node of [track, days]) node.setAttribute('aria-disabled', String(off));
     track.setAttribute('aria-valuemax', String(Math.max(0, win.frames.length - 1)));
     track.setAttribute('aria-valuenow', String(Math.max(0, win.selectedIndex)));
   }
@@ -385,7 +343,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   resizeObserver?.observe(track);
 
   return {
-    root, track, render, trackWidth, loupeCanvas,
+    root, days, track, render, trackWidth, loupeCanvas,
     painted: () => paintedWidth >= 0,
     setShowing(text) {
       if (text === showing) return;
@@ -429,9 +387,9 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       progress.removeAttribute('hidden');
     },
     setHighlightedDays(next) {
-      const days = next ?? [];
-      if (days.join(',') === highlighted.join(',')) return;
-      highlighted = days;
+      const nextDays = next ?? [];
+      if (nextDays.join(',') === highlighted.join(',')) return;
+      highlighted = nextDays;
       if (lastScale) paintLayout(lastScale);
     },
     destroy() {
