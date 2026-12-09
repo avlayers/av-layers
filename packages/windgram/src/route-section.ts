@@ -2,6 +2,7 @@
 // distance, with the Windgram's rows (times and Lift w* above, distance and ground temperature below) and its cursor.
 
 import { isHazard, usableCeilingM, type RouteSampleValues } from '@av/client';
+import { shownClearanceM } from '@av/contracts/units';
 import { climbDomePaths, resolveConvectiveEnvelope } from './windgram-climb.ts';
 import { cloudGlyph, skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 import { appendSkyCoverSpan, CU_TOP_REACH_M, HIGH_ONLY_LOW_CLOUD_PERCENT, skyCoverTier, type SkyCoverSpan } from './windgram-clouds.ts';
@@ -294,7 +295,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     });
   }
 
-  // The crux: where the usable ceiling comes closest to the ground, marked with its clearance.
+  // The crux: where the usable ceiling comes closest to the ground, marked with its clearance as the route's head shows it.
   let crux: { i: number; groundM: number; gapM: number } | null = null, ceilings = 0;
   for (let i = 0; i < columns.length; i++) {
     const column = columns[i]!, ceiling = usableCeilingM(column), clear = column.clearM === undefined ? column.groundM : column.clearM;
@@ -302,16 +303,20 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     ceilings += 1;
     if (!crux || ceiling - clear < crux.gapM) crux = { i, groundM: clear, gapM: ceiling - clear };
   }
-  if (crux && ceilings > 2 && crux.gapM > 0) {
-    const { i, groundM, gapM } = crux;
-    // The arrow stands on the high ground it clears: the highest drawn ground over the column's stretch.
+  if (crux && ceilings > 2) {
+    const { i, groundM, gapM } = crux, shown = shownClearanceM(gapM, system), label = formatQuantity(shown, 'elevation', undefined, system).replace('-', '−');
+    // The mark stands on the high ground the ceiling must clear: the highest drawn ground over the column's stretch.
     const startM = i === 0 ? 0 : (columns[i - 1]!.atM + columns[i]!.atM) / 2, endM = i + 1 < columns.length ? (columns[i]!.atM + columns[i + 1]!.atM) / 2 : lengthM;
     let peak = columns[i]!.atM, high = -Infinity;
     for (const point of ground) if (point.atM >= startM && point.atM <= endM && point.atM < lengthM && point.m > high) { high = point.m; peak = point.atM; }
-    const at = Math.min(right - 4, Math.max(left + 4, x(peak))), y0 = y(groundM), y1 = y(groundM + gapM);
-    if (y0 - y1 >= 12) {
+    const at = Math.min(right - 4, Math.max(left + 4, x(peak))), y0 = y(groundM), y1 = y(groundM + gapM), before = at > right - 60, labelX = before ? at - 6 : at + 6;
+    if (shown < 0) {
+      // The ground stands above the ceiling: a mark on the crest, its drop to the ceiling, and the deficit in the sky above.
+      parts.push(`<g class="route-section-crux" data-below=""><path d="M${fmt(at - 4)} ${fmt(y0 - 8)}H${fmt(at + 4)}L${fmt(at)} ${fmt(y0 - 1)}ZM${fmt(at)} ${fmt(y0)}V${fmt(Math.min(scale.bottom, y1))}"/>`
+        + cruxLabel(labelX, Math.max(scale.top + 16, y0 - 16), label, before) + '</g>');
+    } else if (gapM > 0 && y0 - y1 >= 12) {
       parts.push(`<g class="route-section-crux"><path d="M${fmt(at)} ${fmt(y0 - 1)}V${fmt(y1 + 1)}M${fmt(at - 3)} ${fmt(y1 + 4)}L${fmt(at)} ${fmt(y1 + 1)}L${fmt(at + 3)} ${fmt(y1 + 4)}M${fmt(at - 3)} ${fmt(y0 - 4)}L${fmt(at)} ${fmt(y0 - 1)}L${fmt(at + 3)} ${fmt(y0 - 4)}"/>`
-        + cruxLabel(at > right - 60 ? at - 6 : at + 6, (y0 + y1) / 2, formatQuantity(gapM, 'elevation', undefined, system), at > right - 60) + '</g>');
+        + cruxLabel(labelX, (y0 + y1) / 2, label, before) + '</g>');
     }
   }
   parts.push('</g>');

@@ -88,6 +88,30 @@ describe('routeSectionSvg', () => {
   });
 });
 
+it('labels the crux as the route head does: rounded down, and a crest above the ceiling in red over the crest', () => {
+  // Ceiling 2200 m; the middle column must clear ground `2200 − gap`.
+  const crux = (gapM: number, system: 'metric' | 'imperial', over: Partial<RouteSectionInput> = {}) => {
+    const columns = [column(0), column(10_000), column(20_000, { clearM: 2200 - gapM }), column(30_000), column(40_000)];
+    const svg = routeSectionSvg(input(columns, { height: 400, system, ...over }));
+    return { svg, label: svg.match(/class="route-section-crux-label">([^<]*)</)?.[1], below: svg.includes('class="route-section-crux" data-below=""') };
+  };
+  expect([-40, -210, 140].map(gap => crux(gap, 'metric').label)).toEqual(['−50 m', '−250 m', '100 m']);
+  expect([-40, -210, 140].map(gap => crux(gap, 'imperial').label)).toEqual(['−200 ft', '−700 ft', '400 ft']);
+  expect([-40, -210, 140].map(gap => crux(gap, 'metric').below)).toEqual([true, true, false]);
+  // 40 m of room is under the arrow's 12 px; 40 m of deficit is drawn all the same.
+  expect(crux(40, 'metric').label).toBeUndefined();
+  // The pill sits in the sky over the crest, under the chart's top edge, and flips at the right edge.
+  const pill = (svg: string) => { const [, x, y, w] = svg.match(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="15" rx="4" class="route-section-crux-back"/)!.map(Number); return { x: x!, y: y!, w: w! }; };
+  const mark = (svg: string) => { const [, x, y] = svg.match(/data-below=""><path d="M([\d.]+) ([\d.]+)H/)!.map(Number); return { x: x! + 4, crest: y! + 8 }; };
+  const mid = crux(-210, 'metric').svg;
+  expect(pill(mid).y + 15).toBeLessThanOrEqual(mark(mid).crest);
+  expect(pill(mid).x).toBeGreaterThan(mark(mid).x);
+  const high = routeSectionSvg(input([column(0), column(10_000), column(20_000, { clearM: 9000 }), column(30_000), column(40_000)], { height: 400 }));
+  expect(pill(high).y).toBeGreaterThan(40);
+  const end = routeSectionSvg(input([column(0), column(10_000), column(20_000), column(30_000), column(40_000, { clearM: 2400 })], { height: 400 }));
+  expect(pill(end).x + pill(end).w).toBeLessThan(mark(end).x);
+});
+
 it('marks incomplete hazard inputs and includes the final approach clearance', () => {
   const columns = [column(0), column(10_000), column(20_000), column(30_000), column(40_000, { clearM: 1900 })];
   const svg = routeSectionSvg(input(columns, { height: 400 }));

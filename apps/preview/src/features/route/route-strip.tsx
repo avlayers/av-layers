@@ -1,5 +1,5 @@
 import { formatAltitude, type UnitSystem } from '@av/client';
-import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { displayedWindSpeed, shownClearanceM, windSpeedUnitLabel } from '@av/contracts/units';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { PackState } from '../../app/pack-wiring';
@@ -111,7 +111,11 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
       return { glyph: 'wind-mini', figure: `−${speed}`, tone: 'warn', label: `Headwind ${speed} ${windSpeedUnitLabel(units)} on leg ${verdict.leg + 1}` };
     }
     case 'nolift': return { glyph: 'climb', figure: '0', tone: 'muted', label: 'No lift' };
-    case 'low': return { glyph: 'ground', figure: altitude(verdict.clearanceM), tone: 'warn', label: `Ceiling ${altitude(verdict.clearanceM)} above ground` };
+    case 'low': {
+      const shown = shownClearanceM(verdict.clearanceM, units), figure = formatAltitude(shown, units).replace('-', '−');
+      return shown < 0 ? { glyph: 'ground', figure, tone: 'below', label: `Ceiling ${formatAltitude(-shown, units)} below the ground` }
+        : { glyph: 'ground', figure, tone: 'warn', label: `Ceiling ${figure} above ground` };
+    }
     case 'weak': return { glyph: 'climb', figure: null, tone: 'weak', label: 'Weak lift' };
     case 'none': return { glyph: 'info', figure: null, tone: 'muted', label: 'No forecast' };
     case 'partial': return { glyph: 'info', figure: distanceText(verdict.coveredM, units), tone: 'muted', label: `Covered ${distanceText(verdict.coveredM, units)}` };

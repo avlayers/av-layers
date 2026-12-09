@@ -117,6 +117,7 @@ export type Verdict =
   | { readonly kind: 'hazard'; readonly factor: StarFactor | 'unknown' }
   | { readonly kind: 'headwind'; readonly leg: number; readonly mps: number }
   | { readonly kind: 'nolift' | 'weak' | 'none' }
+  /** The least room between ceiling and ground, m; negative where the ground stands above the ceiling. */
   | { readonly kind: 'low'; readonly clearanceM: number }
   /** The forecast and ground cover only `coveredM` of the route. */
   | { readonly kind: 'partial'; readonly coveredM: number }
@@ -142,7 +143,7 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   if (span.low > 0) {
     let clearance = Infinity;
     values.forEach((value, i) => { const ceiling = usableCeilingM(value), ground = groundM[i]; if (ceiling !== null && ground != null && Number.isFinite(ground)) clearance = Math.min(clearance, ceiling - ground); });
-    return { kind: 'low', clearanceM: Math.max(0, clearance) };
+    return { kind: 'low', clearanceM: clearance };
   }
   const stalled = legs.findIndex(leg => leg.along !== null && groundSpeedMps(speedMps, leg.along) === null);
   if (stalled >= 0) return { kind: 'headwind', leg: stalled, mps: legs[stalled]!.along! };

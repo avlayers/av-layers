@@ -98,6 +98,14 @@ describe('route reading', () => {
     expect(verdict(samples, values, clearedGround(line, samples.map(item => item.atM)), [{ along: 0, towardDeg: 0, speedMps: 0 }], 40_000, 20 / 3.6)).toEqual({ kind: 'low', clearanceM: 0 });
   });
 
+  it('reports a crest above the ceiling as a negative clearance', () => {
+    // The audit's constructed crest: a 1810 m top at the 30 km turnpoint under a 1600 m ceiling.
+    const groundAt = Array.from({ length: 21 }, (_, i) => i * 2000);
+    const line: GroundLine = { groundAt, ground: groundAt.map(() => 500), cumulative: [0, 30_000, 40_000], turnpointGround: [500, 1810, 500] };
+    const samples = [0, 10_000, 20_000, 30_000, 40_000].map(atM => sample(atM));
+    expect(verdict(samples, samples.map(() => value({ liftMslM: 1600 })), clearedGround(line, samples.map(item => item.atM)), [{ along: 0, towardDeg: 0, speedMps: 0 }], 40_000, 20 / 3.6)).toEqual({ kind: 'low', clearanceM: -210 });
+  });
+
   it('keeps the ridge immediately before the goal and missing hazard inputs', () => {
     const groundAt = [0, 2000, 4000, 6000, 8000, 10000];
     const line = { groundAt, ground: [500, 500, 500, 500, 1900, 0], cumulative: [0, 10000], turnpointGround: [500, 0] };

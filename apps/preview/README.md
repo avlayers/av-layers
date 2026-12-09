@@ -144,7 +144,8 @@ stroke; Ctrl+Z (Cmd+Z) undoes. Points dropped near a launch snap to it. The
 strip shows the distance and arrival times at the chosen speed from the selected
 hour, and a profile along the route: ground, the lift top coloured by net climb,
 dashed cloud base, the leg wind along the course, and a bar marking hazards (red)
-and no data (grey). Each sample is read at its arrival hour at ground speed
+and no data (grey). The least room between ceiling and ground shows on the head and on
+the profile, rounded down to 50 m or 100 ft; where the ground stands above the ceiling both read negative, in red. Each sample is read at its arrival hour at ground speed
 (cruise speed plus the wind along the leg); past a leg with no progress, times
 and forecast stay unknown. The Download menu's Offline switch keeps the route on the
 device. A route too wide for one pack leaves the switch off. XCTrack shows a QR to scan, the app link and a `.xctsk` file; ⋯ also downloads
