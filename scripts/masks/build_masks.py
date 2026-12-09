@@ -59,6 +59,28 @@ def model_settings(path: Path, model: str | None = None):
         raise SystemExit(f'Unknown model: {model}') from None
 
 
+def excluded_precedence(excluded_a3, excluded_continents, included_a3) -> str:
+    """Describe only the exclusion rules this model's coverage config actually uses."""
+    targets = []
+    if excluded_a3:
+        targets.append(", ".join(excluded_a3))
+    if excluded_continents:
+        targets.append(f"any country whose CONTINENT attribute is {' or '.join(excluded_continents)}")
+    if not targets:
+        return "No country is excluded."
+    text = (
+        "An output cell is cleared if its nearest-cell footprint "
+        f"intersects the filled raw ADM0 footprint of {' or '.join(targets)}, "
+        "even when that removes a buffer strip outside the excluded polygon."
+    )
+    if included_a3:
+        text += (
+            " A cell that also intersects the filled footprint of an includeValues country "
+            f"({', '.join(included_a3)}) is kept unless it touches an excludeValues country."
+        )
+    return text
+
+
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -144,21 +166,64 @@ def iter_shapefile_records(shp_path: Path):
         yield rec, row.geometry
 
 
+class Exclusions:
+    """Excluded land and the cell-clearing rule.
+
+    A cell is cleared when its footprint touches excluded land, unless the only excluded land it touches is
+    continent-excluded and it also touches an includedA3 country. excludedA3 land always clears.
+    """
+
+    def __init__(self, blocked, strict=None, included=None):
+        self.blocked = blocked
+        self.strict = blocked if strict is None else strict
+        self.included = Polygon() if included is None else included
+
+    @property
+    def is_empty(self) -> bool:
+        return self.blocked.is_empty
+
+    def map(self, fn) -> "Exclusions":
+        strict = None if self.strict is self.blocked else fn(self.strict)
+        return Exclusions(fn(self.blocked), strict, fn(self.included))
+
+    def prepare(self) -> None:
+        for geom in (self.blocked, self.strict, self.included):
+            prepare(geom)
+
+    def touches(self, footprints) -> bool:
+        return not self.blocked.is_empty and any(self.blocked.intersects(f) for f in footprints)
+
+    def kept(self, footprints) -> bool:
+        """True when a footprint that touches excluded land is kept by included land."""
+        return (not self.included.is_empty and any(self.included.intersects(f) for f in footprints)
+                and not any(self.strict.intersects(f) for f in footprints))
+
+    def clears(self, footprints) -> bool:
+        return self.touches(footprints) and not self.kept(footprints)
+
+
 def load_features(
     shp_path: Path,
     excluded_a3: tuple[str, ...],
     excluded_continents: tuple[str, ...],
+    included_a3: tuple[str, ...] = (),
 ):
     admitted = []
     excluded = []
+    strict = []
+    included = []
     iso_exceptions = []
     continent_exclusions = []
+    continents = {}
     for rec, raw_geom in iter_shapefile_records(shp_path):
         adm0 = rec.get("ADM0_A3")
         iso3 = rec.get("ISO_A3")
         iso3_eh = rec.get("ISO_A3_EH")
         continent = rec.get("CONTINENT")
-        excluded_by_continent = continent in excluded_continents and adm0 not in excluded_a3
+        continents[adm0] = continent
+        excluded_by_continent = (
+            continent in excluded_continents and adm0 not in excluded_a3 and adm0 not in included_a3
+        )
         if excluded_by_continent:
             continent_exclusions.append(
                 {
@@ -182,11 +247,27 @@ def load_features(
         for part in polygon_parts(geom):
             if adm0 in excluded_a3 or excluded_by_continent:
                 excluded.append(part)
+                if adm0 in excluded_a3:
+                    strict.append(part)
             else:
                 admitted.append(part)
+                if adm0 in included_a3:
+                    included.append(part)
+    invalid = sorted(
+        code for code in set(included_a3)
+        if continents.get(code) not in excluded_continents or code in excluded_a3
+    )
+    if invalid or len(set(included_a3)) != len(included_a3):
+        raise SystemExit(
+            "includedA3 codes must be unique Natural Earth ADM0_A3 codes on an excluded continent "
+            f"and absent from excludedA3: {', '.join(invalid) or 'duplicate code'}"
+        )
     iso_exceptions.sort(key=lambda r: (r["adm0_a3"] or "", r["admin"] or ""))
     continent_exclusions.sort(key=lambda r: (r["adm0_a3"] or "", r["admin"] or ""))
-    return admitted, unary_union(excluded), iso_exceptions, continent_exclusions
+    exclusions = Exclusions(unary_union(excluded))
+    if included:
+        exclusions = Exclusions(exclusions.blocked, unary_union(strict), unary_union(included))
+    return admitted, exclusions, iso_exceptions, continent_exclusions
 
 
 def local_aeqd(lat0: float) -> tuple[Transformer, Transformer]:
@@ -428,6 +509,7 @@ def main() -> None:
     sea_buffer_meters = coverage["seaBufferMeters"]
     excluded_a3 = tuple(coverage["excludedA3"])
     excluded_continents = tuple(coverage.get("excludedContinents", ()))
+    included_a3 = tuple(coverage.get("includedA3", ()))
     halo_cells = coverage["interpolationHaloCells"]
     lon0, lat0 = grid["lon0"], grid["lat0"]
     width, height = grid["width"], grid["height"]
@@ -514,10 +596,11 @@ def main() -> None:
                     active[row * width + col] = 1
         return active
 
-    def apply_exclusions(active: bytearray, excluded_geom) -> int:
-        if excluded_geom.is_empty:
-            return 0
-        prepare(excluded_geom)
+    def apply_exclusions(active: bytearray, exclusions: Exclusions) -> tuple[int, int]:
+        """Clear active cells per `Exclusions`; return (cleared, kept by includedA3 land)."""
+        if exclusions.is_empty:
+            return 0, 0
+        exclusions.prepare()
         indices = [i for i, v in enumerate(active) if v]
         boxes = []
         owners = []
@@ -534,14 +617,22 @@ def main() -> None:
                 boxes.append(box(a, y0, b, y1))
                 owners.append(idx)
         if not boxes:
-            return 0
-        hits = intersects(excluded_geom, boxes)
-        cleared = set()
-        for idx, hit in zip(owners, hits):
-            if hit and active[idx]:
+            return 0, 0
+        hits = intersects(exclusions.blocked, boxes)
+        footprints: dict[int, list] = {}
+        touched = set()
+        for idx, cell, hit in zip(owners, boxes, hits):
+            footprints.setdefault(idx, []).append(cell)
+            if hit:
+                touched.add(idx)
+        cleared = kept = 0
+        for idx in sorted(touched):
+            if exclusions.kept(footprints[idx]):
+                kept += 1
+            else:
                 active[idx] = 0
-                cleared.add(idx)
-        return len(cleared)
+                cleared += 1
+        return cleared, kept
 
     def build_halo(active: bytearray) -> bytearray:
         halo = bytearray(cell_count)
@@ -641,8 +732,8 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix="soaring-mask-") as tmp:
         archive, shp_path = materialize_source(args.source, Path(tmp))
-        admitted, excluded_geom, iso_exceptions, continent_exclusions = load_features(
-            shp_path, excluded_a3, excluded_continents
+        admitted, exclusions, iso_exceptions, continent_exclusions = load_features(
+            shp_path, excluded_a3, excluded_continents, included_a3
         )
         dateline_checks = dateline_shift_selfchecks(lat_min, lat_max, sea_buffer_meters)
 
@@ -673,7 +764,7 @@ def main() -> None:
 
         active = rasterize_admitted(tile_geoms)
         admitted_count = sum(active)
-        cleared = apply_exclusions(active, excluded_geom)
+        cleared, kept = apply_exclusions(active, exclusions)
         active_count = sum(active)
         halo = build_halo(active)
         halo_count = sum(halo)
@@ -717,6 +808,7 @@ def main() -> None:
                     "excludeField": "ADM0_A3",
                     "excludeValues": list(excluded_a3),
                     "excludeContinents": list(excluded_continents),
+                    "includeValues": list(included_a3),
                     "isoFallback": "ISO_A3_EH",
                     "isoExceptionRows": iso_exceptions,
                     "continentExclusionRows": continent_exclusions,
@@ -733,12 +825,7 @@ def main() -> None:
                     "50 km planar buffer with 16 quad segments; inverse-projected and "
                     "clipped to the 10-degree core."
                 ),
-                "excludedPrecedence": (
-                    "An output cell is cleared if its nearest-cell footprint "
-                    "intersects the filled raw ADM0 footprint of RUS, CHN, ATA, GRL "
-                    "or any country whose CONTINENT attribute is Africa, "
-                    "even when that removes a buffer strip outside the excluded polygon."
-                ),
+                "excludedPrecedence": excluded_precedence(excluded_a3, excluded_continents, included_a3),
                 "inlandLakes": (
                     "Interior rings of admitted country polygons are filled before "
                     "buffering, so inland lakes and enclosed water remain included."
@@ -788,6 +875,7 @@ def main() -> None:
                     "totalCells": cell_count,
                     "activeCellsBeforeExclusion": admitted_count,
                     "clearedByExcludedFootprint": cleared,
+                    "keptByIncludedFootprint": kept,
                     "activeCells": active_count,
                     "inactiveCells": cell_count - active_count,
                 },
@@ -836,7 +924,7 @@ def main() -> None:
                     "Canaries/Tenerife",
                     "Aleutians/Unalaska",
                     "New Zealand",
-                ] if policy_id == "soaring-land-v1" else [],
+                ] if settings["modelId"] == "gfs" else [],
                 "knownNaturalEarth50mOmission": (
                     "Lord Howe Island is absent from this Natural Earth 1:50m admin-0 "
                     "release and is not a required v1 test case."

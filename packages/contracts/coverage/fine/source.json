@@ -15,6 +15,19 @@
     "excludedContinents": [
       "Africa"
     ],
+    "includedA3": [
+      "ZAF",
+      "NAM",
+      "BWA",
+      "LSO",
+      "SWZ",
+      "ZWE",
+      "KEN",
+      "TZA",
+      "MAR",
+      "SAH",
+      "TUN"
+    ],
     "isoExceptions": [
       {
         "admin": "Ashmore and Cartier Islands",
@@ -100,11 +113,6 @@
       {
         "admin": "Burkina Faso",
         "adm0_a3": "BFA",
-        "continent": "Africa"
-      },
-      {
-        "admin": "Botswana",
-        "adm0_a3": "BWA",
         "continent": "Africa"
       },
       {
@@ -198,11 +206,6 @@
         "continent": "Africa"
       },
       {
-        "admin": "Kenya",
-        "adm0_a3": "KEN",
-        "continent": "Africa"
-      },
-      {
         "admin": "Liberia",
         "adm0_a3": "LBR",
         "continent": "Africa"
@@ -210,16 +213,6 @@
       {
         "admin": "Libya",
         "adm0_a3": "LBY",
-        "continent": "Africa"
-      },
-      {
-        "admin": "Lesotho",
-        "adm0_a3": "LSO",
-        "continent": "Africa"
-      },
-      {
-        "admin": "Morocco",
-        "adm0_a3": "MAR",
         "continent": "Africa"
       },
       {
@@ -248,11 +241,6 @@
         "continent": "Africa"
       },
       {
-        "admin": "Namibia",
-        "adm0_a3": "NAM",
-        "continent": "Africa"
-      },
-      {
         "admin": "Niger",
         "adm0_a3": "NER",
         "continent": "Africa"
@@ -265,11 +253,6 @@
       {
         "admin": "Rwanda",
         "adm0_a3": "RWA",
-        "continent": "Africa"
-      },
-      {
-        "admin": "Western Sahara",
-        "adm0_a3": "SAH",
         "continent": "Africa"
       },
       {
@@ -308,11 +291,6 @@
         "continent": "Africa"
       },
       {
-        "admin": "eSwatini",
-        "adm0_a3": "SWZ",
-        "continent": "Africa"
-      },
-      {
         "admin": "Chad",
         "adm0_a3": "TCD",
         "continent": "Africa"
@@ -323,33 +301,13 @@
         "continent": "Africa"
       },
       {
-        "admin": "Tunisia",
-        "adm0_a3": "TUN",
-        "continent": "Africa"
-      },
-      {
-        "admin": "United Republic of Tanzania",
-        "adm0_a3": "TZA",
-        "continent": "Africa"
-      },
-      {
         "admin": "Uganda",
         "adm0_a3": "UGA",
         "continent": "Africa"
       },
       {
-        "admin": "South Africa",
-        "adm0_a3": "ZAF",
-        "continent": "Africa"
-      },
-      {
         "admin": "Zambia",
         "adm0_a3": "ZMB",
-        "continent": "Africa"
-      },
-      {
-        "admin": "Zimbabwe",
-        "adm0_a3": "ZWE",
         "continent": "Africa"
       }
     ]
@@ -370,19 +328,21 @@
   "seaBufferMeters": 50000,
   "files": {
     "sparse": {
-      "bytes": 4426044,
-      "sha256": "bea9a151189fe07ca44ce65e84ff1dfd3579804dee0da3e392b360b17908e543"
+      "bytes": 4686900,
+      "sha256": "79e05a2e9e9f0a40ea8f9165b1353583bc502baefc0d5f30fae653482b9dab9f"
     },
     "tiles": {
       "bytes": 174763,
-      "sha256": "c3d1db5f8f0c5715bab0a4d4a29c25af4a8e416971ff47624b7804559070cc54"
+      "sha256": "cf26322f01aff9ba761235cf17976cd26a29e558d32731d6d5692077d2f60166"
     }
   },
   "generator": {
     "path": "scripts/masks/build_fine_masks.py",
-    "sha256": "17a0414399e871ee48b9a45bf79f3d3b3a226659358b23a71c011dfd435a63d7",
-    "policySha256": "28d40b4a08cd94ddac1e34a84045ecaf19ebf4525b20eb879484e724722f3856",
-    "python": "3.14.7",
+    "sha256": "acc519818342f9fdcdcd7cc3afcaef5f02ab7eda331f7f52e78460e2a6c795b4",
+    "policySha256": "59ea53b47bdc63e0d1dad93bc20bf9e41c37cd981b477aed47f1f65e042187c0",
+    "python": "3.12.3",
+    "geometrySha256": "c17143a8e894061f23b5025aff68756352ca347eafabcc7b587e8c818802990e",
+    "tilesSha256": "49b028ecd3c84aa40ef2b83271128ba2309f7643e42dceb61c8353ab69f42736",
     "geos": "3.13.1",
     "proj": "9.5.1",
     "packages": {
@@ -391,27 +351,10 @@
       "pyshp": "2.3.1"
     },
     "arguments": [
-      "--config",
-      "packages/contracts/config/gfs.json",
+      "--model",
+      "gfs",
       "--source",
-      "output/evidence/next-zoom/ne_50m_admin_0_countries.zip",
-      "--k",
-      "10",
-      "--output",
-      "packages/contracts/coverage/fine"
+      ".cache/ne_50m_admin_0_countries.zip"
     ]
-  },
-  "tilePyramid": {
-    "coverage": "coverage/fine",
-    "geometrySha256": "bea9a151189fe07ca44ce65e84ff1dfd3579804dee0da3e392b360b17908e543",
-    "previousZoom": 9,
-    "maxZoom": 10,
-    "previousTilesSha256": "92911b3ea857625e8e0f1d33fb01876e394d5c39fa3fcb0bb9977ca4ad1e4ed5",
-    "tilesSha256": "c3d1db5f8f0c5715bab0a4d4a29c25af4a8e416971ff47624b7804559070cc54",
-    "bytes": 174763,
-    "priorLevelsIdentical": true,
-    "generator": "scripts/masks/tile_pyramid.py",
-    "generatorSha256": "f37b56b33929dd3816eacf54ea55ae045b026c03a0acb03c124236350c5f9aa5",
-    "geographyRegenerated": false
   }
 }

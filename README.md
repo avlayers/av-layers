@@ -7,7 +7,9 @@ forecast files; an API serves them to map clients and Windgrams.
 The forecast workflow runs the [configured models](packages/contracts/config/models.json)
 in parallel; their source profiles select NOAA, DWD, ECCC or av-wrf inputs. Whole-domain
 terrain columns derive MSL and AGL lift; see [science](docs/science.md#terrain-columns).
-Coverage excludes Africa, Russia, China, Antarctica and Greenland. See
+Coverage excludes Russia, China, Antarctica, Greenland and most of Africa; GFS
+covers South Africa, Namibia, Botswana, Lesotho, eSwatini, Zimbabwe, Kenya,
+Tanzania, Morocco, Western Sahara and Tunisia. See
 [deployments](docs/status.md) for live applications and runs.
 
 ## Quick start

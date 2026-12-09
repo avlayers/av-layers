@@ -76,7 +76,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Grid: `regular-latlon`; 1440 columns × 721 rows; spherical Earth radius 6371229 m; periodic longitude: true.
 - Terrain subdivision factor: `10`; fine grid: 14400 columns × 7201 rows.
 - Bounds [west, south, east, north]: `[-180,-55,180,65]`.
-- Coverage: `soaring-land-v1`. Land and coastal buffer between 55°S and 65°N; Russia, China, Greenland, Antarctica and Africa excluded.
+- Coverage: `soaring-land-v2`. Land and coastal buffer between 55°S and 65°N; Russia, China, Greenland, Antarctica and Africa excluded, except South Africa, Namibia, Botswana, Lesotho, eSwatini, Zimbabwe, Kenya, Tanzania, Morocco, Western Sahara and Tunisia.
 - Native tile zoom: 0–9; coarse raster lift fallback on numeric builds: 0–7.
 - Execution: 40 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; 4 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72]`; interval: 1 hours; frame policy: `all-hours`.

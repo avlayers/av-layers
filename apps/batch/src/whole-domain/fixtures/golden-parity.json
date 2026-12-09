@@ -23,12 +23,12 @@
         "precip-rate",
         "sfc-temp-c"
       ],
-      "descriptorSha256": "39b34e366a66e7cc129539c38f9711a384898df0a4c7181c293766dda39f117d",
+      "descriptorSha256": "092b14d367d15610f06a0a9ca6d90ab5c272a898b0cfbf4c07978e8f90e97d50",
       "storedMsl": true,
       "surfaces": [
         {
           "kind": "native",
-          "coverage": "9602e94cfe31845217e4611b46d379987e883c7918cc50c819d46fe1ee404304",
+          "coverage": "9e4c8d89d112ea6b1abbc715fb255cf9a8d6219985f7720ada73680cc5f690f0",
           "samples": [
             "f5c76b931e34b4a1471d3064eb0134454821b98227849452fc22090252cd43a0"
           ],
@@ -38,7 +38,7 @@
         },
         {
           "kind": "fine",
-          "coverage": "05acda96fe42946f5ce02968a862dbf39a9a160f183d21cae18b7924de535720",
+          "coverage": "c70e5c64deaf00d05beb7bbd229441e69bd48e25b185b24d9041d61853a4c95d",
           "samples": [
             "a1cbf640412cb5e19857524ad9176f4f088f8d7c247db5e86be393c5dcf0326f"
           ]

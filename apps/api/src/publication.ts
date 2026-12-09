@@ -216,6 +216,17 @@ function earlierMethodIds(expected: ManifestV5['descriptors'], published: Manife
   return renamed;
 }
 
+/**
+ * Earlier coverage ids each current coverage id still reads, so retained builds stay readable across a coverage change.
+ * Delete an entry once every build published under its earlier ids has expired.
+ */
+const EARLIER_COVERAGE_IDS: Readonly<Record<string, readonly string[]>> = {
+  // GFS before African countries were admitted. Remove after 2026-12-20: v1 builds expire 2 days after the last v1
+  // publish, which precedes the merge (planned by 2026-12-18; if later, use merge day + 2 days).
+  'soaring-land-v2': ['soaring-land-v1']
+};
+const readsCoverage = (product: ProductDefinition, id: string) => id === product.coverageId || !!EARLIER_COVERAGE_IDS[product.coverageId]?.includes(id);
+
 async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<void> {
   if (m.recipe.id !== product.id || m.recipe.source.modelFamily !== product.source.modelFamily
       || m.recipe.source.configurationId !== product.source.configurationId || m.recipe.source.domainId !== product.source.domainId
@@ -235,7 +246,7 @@ async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<
     const expected = surface.kind === 'native' ? plan.native : plan.fine;
     const gridHash = await sha256Hex(new TextEncoder().encode(canonicalGridJson(expected)));
     if (!sameGrid(surface.grid, expected) || surface.gridHash !== gridHash || surface.coverage.gridHash !== gridHash
-        || surface.coverage.id !== product.coverageId || surface.coverage.maxZoom > MAX_NATIVE_ZOOM) fail(503, 'publication-invalid', 'Publication surface does not match admitted product');
+        || !readsCoverage(product, surface.coverage.id) || surface.coverage.maxZoom > MAX_NATIVE_ZOOM) fail(503, 'publication-invalid', 'Publication surface does not match admitted product');
   }
 }
 

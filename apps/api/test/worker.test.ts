@@ -126,6 +126,21 @@ const realSample = ({ manifest, samplePoint }: RealPublication) =>
 /** Replaces the stored manifest of `publication` with `manifest`. */
 const restore = (publication: RealPublication, manifest: object) => publication.objects.set(publication.manifestKey, encodeJson(manifest));
 
+/**
+ * Republishes `surface`'s coverage descriptor under `id` with `description` in place of today's coverage prose, as a
+ * build of an earlier coverage would have stored it.
+ */
+function relabelCoverage(publication: RealPublication, surface: RealPublication['manifest']['surfaces'][number], id: string, description: string) {
+  const old = `coverage/${surface.coverage.hash}`, current = publication.manifest.descriptors.coverageDescription;
+  const descriptor = JSON.parse(new TextDecoder().decode(publication.objects.get(surface.coverage.maskKey) as Uint8Array)) as { policy: string };
+  expect(descriptor.policy.startsWith(current)).toBe(true);
+  const bytes = encodeJson({ ...descriptor, id, policy: description + descriptor.policy.slice(current.length) }), hash = sha256Hex(bytes), prefix = `coverage/${hash}`;
+  publication.objects.set(`${prefix}/manifest.json`, bytes);
+  for (const name of ['sparse.bin', 'tiles.bin']) publication.objects.set(`${prefix}/${name}`, publication.objects.get(`${old}/${name}`));
+  return { ...surface, coverage: { ...surface.coverage, id, hash, maskKey: `${prefix}/manifest.json` }, samples: { ...surface.samples, coverageHash: hash },
+    ...(surface.terrain ? { terrain: { ...surface.terrain, coverageHash: hash } } : {}) };
+}
+
 let app: ReturnType<typeof createApp>;
 let bucket: MemoryBucket;
 let cache: MemoryCache;
@@ -226,6 +241,22 @@ describe('read-only worker', () => {
     for (const [i, publication] of publications.entries()) {
       const response = await callSparse(new SparseMemoryBucket(publication.objects, publication.shards), realSample(publication));
       expect(response.status, await response.clone().text()).toBe(cases[i]![2]);
+      await response.arrayBuffer();
+    }
+  }, 60_000);
+
+  it('reads GFS builds published under soaring-land-v1 coverage and refuses other coverage ids', async () => {
+    // The coverage prose every soaring-land-v1 GFS build carries, in its manifest and its coverage descriptors.
+    const V1_DESCRIPTION = 'Land and coastal buffer between 55°S and 65°N; Russia, China, Greenland, Antarctica and Africa excluded.';
+    const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!;
+    expect(gfs.coverageId).toBe('soaring-land-v2');
+    expect(gfs.coverageDescription).not.toBe(V1_DESCRIPTION);
+    for (const [i, [id, status]] of ([['soaring-land-v1', 200], ['soaring-land-v0', 503]] as const).entries()) {
+      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000002${i}`, now);
+      restore(publication, { ...publication.manifest, descriptors: { ...publication.manifest.descriptors, coverageDescription: V1_DESCRIPTION },
+        surfaces: publication.manifest.surfaces.map(surface => relabelCoverage(publication, surface, id, V1_DESCRIPTION)) });
+      const response = await callSparse(new SparseMemoryBucket(publication.objects, publication.shards), realSample(publication));
+      expect(response.status, await response.clone().text()).toBe(status);
       await response.arrayBuffer();
     }
   }, 60_000);

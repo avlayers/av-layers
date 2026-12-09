@@ -153,8 +153,13 @@ const productConfigSchema = z.strictObject({
     // Read only by scripts/masks/build_masks.py and build_fine_masks.py.
     seaBufferMeters: z.number().nonnegative(), excludedA3: z.array(z.string()),
     excludedContinents: z.array(z.string()).optional(),
+    // Countries exempt from excludedContinents; the mask builders check each code against Natural Earth.
+    includedA3: z.array(z.string().regex(/^[A-Z]{3}$/)).min(1).optional(),
     probes: z.array(z.tuple([z.string(), z.number(), z.number(), z.boolean()]))
-  }).refine(coverage => coverage.west < coverage.east && coverage.south < coverage.north, 'Invalid coverage bounds'),
+  }).refine(coverage => coverage.west < coverage.east && coverage.south < coverage.north, 'Invalid coverage bounds')
+    .refine(({ includedA3, excludedA3, excludedContinents }) => !includedA3 || (!!excludedContinents?.length
+      && new Set(includedA3).size === includedA3.length && includedA3.every(code => !excludedA3.includes(code))),
+    'includedA3 requires excludedContinents and unique codes absent from excludedA3'),
   upstream: z.record(z.string(), z.unknown()).readonly()
 });
 

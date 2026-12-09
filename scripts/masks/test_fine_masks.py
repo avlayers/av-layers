@@ -40,7 +40,9 @@ def reference(grid, bounds, admitted, excluded, zoom):
                 left, right = max(west, lon + shift - abs(grid['dx']) / 2), min(east, lon + shift + abs(grid['dx']) / 2)
                 if left < right and bottom < top:
                     parts.append(box(left, bottom, right, top))
-            if any(admitted.intersects(part) for part in parts) and not any(excluded.intersects(part) for part in parts):
+            touched = any(excluded.blocked.intersects(part) for part in parts)
+            kept = any(excluded.included.intersects(part) for part in parts) and not any(excluded.strict.intersects(part) for part in parts)
+            if any(admitted.intersects(part) for part in parts) and (not touched or kept):
                 output.add((col, row))
                 footprints[(col, row)] = parts
     halo = set()
@@ -114,7 +116,7 @@ class FineMasksTest(unittest.TestCase):
         def tile(parts, lon, lat, lat_min, lat_max, buffer, lon_min, lon_max, wrap):
             return admitted.intersection(box(max(lon_min, lon - 5), max(lat_min, lat - 5), min(lon_max, lon + 5), min(lat_max, lat + 5)))
         with patch.object(build_masks, 'materialize_source', return_value=(Path('fixture.zip'), Path('fixture.shp'))), \
-             patch.object(build_masks, 'load_features', return_value=([], unary_union(excluded), [], [])), \
+             patch.object(build_masks, 'load_features', return_value=([], build_masks.Exclusions(unary_union(excluded)), [], [])), \
              patch.object(build_masks, 'build_tile_geometry', side_effect=tile):
             return fine_masks.build_hierarchy(settings, k, None)
 
@@ -164,7 +166,7 @@ class FineMasksTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             args = Namespace(source=None, output=Path(tmp), config=Path('fixture.json'), model='projected-test', allow_local_libs=False)
             with patch.object(build_masks, 'materialize_source', return_value=(Path('fixture.zip'), Path('fixture.shp'))), \
-                 patch.object(build_masks, 'load_features', return_value=([box(-120, 20, -95, 45)], build_masks.Polygon(), [], [])), \
+                 patch.object(build_masks, 'load_features', return_value=([box(-120, 20, -95, 45)], build_masks.Exclusions(build_masks.Polygon()), [], [])), \
                  patch.object(build_masks, 'build_tile_geometry', side_effect=lambda *args: box(-120, 20, -95, 45)):
                 build_masks.write_projected_masks(settings, args)
             output = (Path(tmp) / 'output.bin').read_bytes()
@@ -193,7 +195,7 @@ class FineMasksTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             args = Namespace(source=None, output=Path(tmp), config=Path('fixture.json'), model='rotated-test', allow_local_libs=False)
             with patch.object(build_masks, 'materialize_source', return_value=(Path('fixture.zip'), Path('fixture.shp'))), \
-                 patch.object(build_masks, 'load_features', return_value=([box(-135, 39, -120, 48)], build_masks.Polygon(), [], [])), \
+                 patch.object(build_masks, 'load_features', return_value=([box(-135, 39, -120, 48)], build_masks.Exclusions(build_masks.Polygon()), [], [])), \
                  patch.object(build_masks, 'build_tile_geometry', side_effect=lambda *args: box(-135, 39, -120, 48)):
                 build_masks.write_projected_masks(settings, args)
             receipt = json.loads((Path(tmp) / 'source.json').read_text())
@@ -215,13 +217,14 @@ class FineMasksTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_tiles({}, {}, (), zoom)
 
-    def run_case(self, grid, bounds, admitted, excluded, k=1, zoom=3):
+    def run_case(self, grid, bounds, admitted, excluded, k=1, zoom=3, strict=None, included=None):
         settings = {'modelId': 'test', 'coverageDir': 'coverage/test', 'grid': grid,
                     'coverage': {'id': 'test', 'description': 'test', 'west': bounds[0], 'south': bounds[1],
                                  'east': bounds[2], 'north': bounds[3], 'maxNativeZoom': zoom,
                                  'seaBufferMeters': 0, 'excludedA3': [], 'excludedContinents': []}}
         admitted_union = unary_union(admitted)
-        excluded = unary_union(excluded)
+        excluded = build_masks.Exclusions(unary_union(excluded), None if strict is None else unary_union(strict),
+                                          None if included is None else unary_union(included))
         def tile(parts, lon, lat, lat_min, lat_max, buffer, lon_min, lon_max, wrap):
             core = box(max(lon_min, lon - 5), max(lat_min, lat - 5), min(lon_max, lon + 5), min(lat_max, lat + 5))
             geom = admitted_union.intersection(core)
@@ -253,6 +256,25 @@ class FineMasksTest(unittest.TestCase):
         self.assertIn((15, 20), out)
         self.assertIn((16, 20), halo)
         self.assertTrue(any(x >= 16 for x, y in halo))
+
+    def test_included_land_keeps_cells_touching_continent_exclusions(self):
+        grid = {'kind': 'regular-latlon', 'width': 9, 'height': 3, 'earthRadiusM': 6371229,
+                'lon0': 0.5, 'lat0': 2.5, 'dx': 1, 'dy': -1, 'wrapLongitude': False}
+        included, continent, strict = box(0, 0, 3.2, 3), box(3.2, 0, 6.5, 3), box(6.5, 0, 9, 3)
+        enclave = box(5.8, 0, 7, 3)
+        out, _ = self.run_case(grid, (0, 0, 9, 3), [included, box(3.2, 0, 4.2, 3), enclave], [continent, strict],
+                               strict=[strict], included=[included, enclave])
+        self.assertEqual({x for x, _ in out}, {0, 1, 2, 3, 5})
+
+    def test_precedence_receipt_describes_only_configured_rules(self):
+        self.assertEqual(build_masks.excluded_precedence((), (), ()), 'No country is excluded.')
+        strict = build_masks.excluded_precedence(('RUS',), (), ())
+        self.assertIn('footprint of RUS,', strict)
+        self.assertNotIn('CONTINENT', strict)
+        self.assertNotIn('includeValues', strict)
+        africa = build_masks.excluded_precedence(('RUS',), ('Africa',), ('ZAF', 'SAH'))
+        self.assertIn('RUS or any country whose CONTINENT attribute is Africa', africa)
+        self.assertIn('includeValues country (ZAF, SAH) is kept', africa)
 
     def test_wrap_seam_exclusions_and_poles(self):
         grid = {'kind': 'regular-latlon', 'width': 36, 'height': 19, 'earthRadiusM': 6371229,
@@ -292,7 +314,9 @@ class FineMasksTest(unittest.TestCase):
         bounds = (-8, 32, 0, 40)
         with tempfile.TemporaryDirectory() as tmp:
             archive, shp = build_masks.materialize_source(None, Path(tmp))
-            admitted, excluded, _, _ = build_masks.load_features(shp, tuple(settings['coverage']['excludedA3']), ('Africa',))
+            coverage = settings['coverage']
+            admitted, excluded, _, _ = build_masks.load_features(shp, tuple(coverage['excludedA3']), ('Africa',),
+                                                                 tuple(coverage.get('includedA3', ())))
             result = fine_masks.build_hierarchy(settings, 1, archive)
             tiles = []
             for lat in (32, 42):
