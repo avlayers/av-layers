@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import type { FieldMosaic } from '@av/client';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import { STATUS_NO_LIFT } from '@av/contracts/layers';
-import { convergenceLines } from './convergence-lines';
+import { convergenceLines, halve } from './convergence-lines';
 
 // 15 × 15 cells of 0.01° (about 1.1 km, 16.7 km north to south): the fine scale class, 1 m/s per ramp unit.
 const size = 15, mid = 7;
@@ -157,4 +157,37 @@ it('leaves a halved block with one evaluated texel out of the trace', () => {
     .flatMap(line => line.geometry.coordinates.map(([lon]) => (lon - 10) / 0.01));
   expect(xs.length).toBeGreaterThan(0);
   expect(Math.min(...xs)).toBeGreaterThan(152);
+});
+
+/** `halve` as first written, every valid texel scanning its 8 neighbours: the oracle for the shortcut. */
+function halveSlow(values: ArrayLike<number>, valid: Uint8Array, width: number, height: number) {
+  const w = width >> 1, h = height >> 1, peaks = new Float32Array(w * h), ok = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let peak = -Infinity, count = 0;
+    for (let corner = 0; corner < 4; corner++) {
+      const tx = 2 * x + (corner & 1), ty = 2 * y + (corner >> 1), i = ty * width + tx;
+      if (!valid[i]) continue;
+      count++;
+      let neighbour = -Infinity;
+      for (let ny = Math.max(0, ty - 1); ny <= Math.min(height - 1, ty + 1); ny++) for (let nx = Math.max(0, tx - 1); nx <= Math.min(width - 1, tx + 1); nx++) {
+        const n = ny * width + nx;
+        if (n !== i && valid[n] && values[n]! > neighbour) neighbour = values[n]!;
+      }
+      peak = Math.max(peak, Math.min(values[i]!, neighbour));
+    }
+    if (count >= 2) { peaks[y * w + x] = peak; ok[y * w + x] = 1; }
+  }
+  return { values: peaks, valid: ok, width: w, height: h };
+}
+
+it('halves to the same blocks as the per-texel scan, through gaps, edges, odd sizes and ties', () => {
+  let seed = 0x9e3779b9;
+  const random = () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  for (let run = 0; run < 4000; run++) {
+    // 1–12 texels a side, so most blocks touch an edge; few distinct values, so ties are common; anywhere from all to no texels valid.
+    const width = 1 + Math.floor(random() * 12), height = 1 + Math.floor(random() * 12), spread = 2 + Math.floor(random() * 6), gaps = random() < 0.2 ? 0 : random();
+    const values = run % 2 ? Uint16Array.from({ length: width * height }, () => 32768 + Math.floor(random() * spread)) : Float32Array.from({ length: width * height }, () => Math.floor(random() * spread) - random() * (run % 4 ? 0 : 1));
+    const valid = Uint8Array.from({ length: width * height }, () => random() < gaps ? 0 : 1);
+    expect(halve(values, valid, width, height), `run ${run}: ${width}×${height}`).toEqual(halveSlow(values, valid, width, height));
+  }
 });

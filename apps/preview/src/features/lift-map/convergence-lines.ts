@@ -31,24 +31,30 @@ const TRACE_TEXELS = 250_000;
 /**
  * `values` over 2×2 blocks, each the strongest of its valid texels capped at that texel's strongest valid 8-neighbour; a block with
  * fewer than two valid texels is invalid. A line one texel wide keeps its value at any angle, as the pyramid's own `max` levels
- * keep it, while a lone spike falls to its neighbours.
+ * keep it, while a lone spike falls to its neighbours. @internal
  */
-function halve(values: ArrayLike<number>, valid: Uint8Array, width: number, height: number) {
+export function halve(values: ArrayLike<number>, valid: Uint8Array, width: number, height: number) {
   const w = width >> 1, h = height >> 1, peaks = new Float32Array(w * h), ok = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let peak = -Infinity, count = 0;
-    for (let corner = 0; corner < 4; corner++) {
-      const tx = 2 * x + (corner & 1), ty = 2 * y + (corner >> 1), i = ty * width + tx;
+    let top = -1, corner = 0, count = 0;
+    for (let c = 0; c < 4; c++) {
+      const i = (2 * y + (c >> 1)) * width + 2 * x + (c & 1);
       if (!valid[i]) continue;
       count++;
-      let neighbour = -Infinity;
-      for (let ny = Math.max(0, ty - 1); ny <= Math.min(height - 1, ty + 1); ny++) for (let nx = Math.max(0, tx - 1); nx <= Math.min(width - 1, tx + 1); nx++) {
-        const n = ny * width + nx;
-        if (n !== i && valid[n] && values[n]! > neighbour) neighbour = values[n]!;
-      }
-      peak = Math.max(peak, Math.min(values[i]!, neighbour));
+      if (top < 0 || values[i]! > values[top]!) { top = i; corner = c; }
     }
-    if (count >= 2) { peaks[y * w + x] = peak; ok[y * w + x] = 1; }
+    if (count < 2) continue;
+    // Every other valid texel of the block neighbours the top one, so the block's value is the top capped at its strongest neighbour.
+    const peak = values[top]!, tx = 2 * x + (corner & 1), ty = 2 * y + (corner >> 1);
+    const west = tx > 0 ? -1 : 0, east = tx < width - 1 ? 1 : 0, south = ty < height - 1 ? 1 : 0;
+    let neighbour = -Infinity;
+    scan: for (let dy = ty > 0 ? -1 : 0; dy <= south; dy++) for (let dx = west; dx <= east; dx++) {
+      const n = top + dy * width + dx;
+      if (n === top || !valid[n] || values[n]! <= neighbour) continue;
+      neighbour = values[n]!;
+      if (neighbour >= peak) break scan;
+    }
+    peaks[y * w + x] = Math.min(peak, neighbour); ok[y * w + x] = 1;
   }
   return { values: peaks, valid: ok, width: w, height: h };
 }
