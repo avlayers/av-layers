@@ -5,7 +5,7 @@ import { fieldButton, WEATHER_CHANNELS, type WeatherChannelKey } from '../../lay
 import { liftLayerFor } from '../../layers/registry';
 import { THEME_OPTIONS } from '../../themes/registry';
 import { CHART_THEMES } from '../../themes/windgram';
-import { controlsDisabled } from '../forecast/forecast-model';
+import { controlsDisabled, validatedCustomLayer } from '../forecast/forecast-model';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { register } from '../../app/dismiss-stack';
 import { packsFailed, packsHeld, packsOpen, packsProgress } from '../../app/pack-wiring';
@@ -43,8 +43,8 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   useEffect(() => inspected === null || !picker.current ? undefined : register(picker.current, () => setInspected(null)), [inspected]);
 
   const available = (field: Field) => forecast.layers.some(option => option.id === field);
-  // Convergence draws as the Terrain and wave switch says: its button shows that layer's key and help.
-  const drawsAs = (field: Field): Field => field !== 'lift' && rowField(field) === 'bl-convergence' ? convergenceLayer(intent.terrainWave) : field;
+  // Convergence draws as the Terrain and wave switch says, where the build has that layer: its button shows the drawn layer's key and help.
+  const drawsAs = (field: Field): Field => field !== 'lift' && rowField(field) === 'bl-convergence' ? validatedCustomLayer(forecast.build, convergenceLayer(intent.terrainWave)) ?? field : field;
   const card = inspected ? fieldButton(inspected) : null;
   const shownField = rowField(chosen === 'lift' ? null : chosen), convergenceIdle = shownField === 'bl-convergence' ? null : CONVERGENCE_ONLY;
   const linesHere = !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;

@@ -3,7 +3,7 @@ import { convergenceLayer, overlaysOf, rowField, type MoreSet } from '../feature
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { renderedFrames } from '@av/contracts/publication';
-import { drawable, validatedCustomLayer } from '../features/forecast/forecast-model';
+import { validatedCustomLayer } from '../features/forecast/forecast-model';
 import { opacityKey } from '../stores/layer-opacity';
 import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
@@ -136,8 +136,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     prepareLayer(target) {
       const current = ctx.build(), frame = ctx.selectedFrame();
-      const id = target === 'lift' ? liftLayerFor(ctx.intent().reference) : rowField(target) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : target;
-      if (current && frame && drawable(current, id)) live.overlay?.prepare(id, frame);
+      const id = validatedCustomLayer(current, target === 'lift' ? liftLayerFor(ctx.intent().reference) : rowField(target) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : target);
+      if (current && frame && id) live.overlay?.prepare(id, frame);
     },
     prepareWeatherChannel(channel) {
       const frame = ctx.selectedFrame();
