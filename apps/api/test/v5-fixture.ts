@@ -122,11 +122,9 @@ interface FixtureOptions {
   nativeFlags?: (layer: LayerId, frame: number, x: number, y: number) => number;
   /** Frames per sample shard group; one group holds the run when absent. */
   sampleGroupFrames?: number;
-  /** Publish precip-rate tiles as builds did before it became samples-only. */
-  legacyRainTiles?: boolean;
 }
 
-export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE_GRID, bounds = BOUNDS, maxZoom = 1, renderZoom = maxZoom, buildId = '20261101T000000Z-00000000-0000-0000-0000-000000000001', frameHours = [1, 2], mapFrameCount, framePrefix = 'h', cycleTime = NOW, coveredTile = false, nativeLayers, nativeValue, nativeFlags, sampleGroupFrames, legacyRainTiles = false }: FixtureOptions = {}) {
+export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE_GRID, bounds = BOUNDS, maxZoom = 1, renderZoom = maxZoom, buildId = '20261101T000000Z-00000000-0000-0000-0000-000000000001', frameHours = [1, 2], mapFrameCount, framePrefix = 'h', cycleTime = NOW, coveredTile = false, nativeLayers, nativeValue, nativeFlags, sampleGroupFrames }: FixtureOptions = {}) {
   const configuredNative = base.layers.filter(layer => layerSurface(layer) === 'native');
   const nativeChannels = nativeLayers ?? (configuredNative.length ? configuredNative : NATIVE_LAYERS);
   const product: ProductDefinition = { ...base, ...(nativeLayers ? { layers: [...FINE_LAYERS, ...nativeLayers] } : {}), grid, coverageId: 'native-mask', coverageDescription: 'Synthetic native surface', bounds, maxNativeZoom: renderZoom, supportHaloCells: 1, terrainSubdivisionFactor: 2 };
@@ -150,7 +148,7 @@ export function createV5Fixture({ product: base = INDEXED_PRODUCT, grid = NATIVE
       key: `${prefix}/provenance/f${String(hour).padStart(3, '0')}.json`, bytes: 1, sha256: 'c'.repeat(64)
     }))
   });
-  const descriptors = createWholeDomainDescriptors(product, { legacyRainTiles });
+  const descriptors = createWholeDomainDescriptors(product);
   const manifest: ManifestV5 = manifestV5Schema.parse({
     version: 5, model, buildId, cycle, createdAt: cycle, expiresAt,
     descriptors, recipe: createRecipeIdentity(product, 'a'.repeat(64)),

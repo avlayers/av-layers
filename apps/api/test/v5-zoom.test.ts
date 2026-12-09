@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRODUCTS } from '@av/contracts/models';
 import { LAYER_IDS, LAYERS, MAX_NATIVE_ZOOM, renderedLayers, manifestV5Schema, sampleResponseV5Schema } from '@av/contracts';
-import { describeSparseCoverage } from '../../batch/src/coverage.js';
 import { createApp } from '../src/index';
 import { fetchApi, rangeCalls, retainBuilds, storeManifest, workerEnv } from './api-env';
 import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture } from './v5-fixture';
@@ -28,31 +27,15 @@ describe('retained v5 zoom compatibility', () => {
   });
 
   it('keeps a missing rendered archive descriptor as a publication failure', async () => {
-    const fixture = createV5Fixture({ legacyRainTiles: true });
-    fixture.manifest.artifacts = fixture.manifest.artifacts.filter(artifact => artifact.layer !== 'precip-rate' || artifact.frame !== 'h001');
+    const fixture = createV5Fixture();
+    fixture.manifest.artifacts = fixture.manifest.artifacts.filter(artifact => artifact.layer !== 'usable-lift-msl' || artifact.frame !== 'h001');
     storeManifest(fixture);
-    for (const path of [`/v1/models/gfs/runs/${fixture.buildId}/layers/precip-rate/h001/tilejson.json`, `/tiles/gfs/${fixture.buildId}/precip-rate/h001/0/0/0.webp`]) {
+    for (const path of [`/v1/models/gfs/runs/${fixture.buildId}/layers/usable-lift-msl/h001/tilejson.json`, `/tiles/gfs/${fixture.buildId}/usable-lift-msl/h001/0/0/0.webp`]) {
       const response = await fixture.request(path);
       expect(response.status).toBe(503);
       expect(await response.json()).toMatchObject({ title: 'publication-invalid' });
     }
     expect(fixture.get.mock.calls.some(([key]) => key.endsWith('.pmtiles'))).toBe(false);
-  });
-
-  it('keeps a missing advertised rendered archive as a publication failure', async () => {
-    const fixture = createV5Fixture({ legacyRainTiles: true }), surface = fixture.manifest.surfaces.find(surface => surface.kind === 'native')!;
-    fixture.native.mask.tiles[0] |= 1;
-    const coverage = describeSparseCoverage(fixture.native.mask, fixture.product), prefix = `coverage/${coverage.hash}`;
-    surface.coverage = { ...surface.coverage, hash: coverage.hash, maskKey: `${prefix}/manifest.json` };
-    surface.samples.coverageHash = coverage.hash;
-    fixture.objects.set(`${prefix}/manifest.json`, coverage.bytes);
-    fixture.objects.set(`${prefix}/sparse.bin`, coverage.sparseBytes);
-    fixture.objects.set(`${prefix}/tiles.bin`, fixture.native.mask.tiles);
-    storeManifest(fixture);
-    const response = await fixture.request(`/tiles/gfs/${fixture.buildId}/precip-rate/h001/0/0/0.webp`);
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ title: 'publication-incomplete' });
-    expect(fixture.get.mock.calls.some(([key]) => key.endsWith('/precip-rate/h001.pmtiles'))).toBe(true);
   });
 
   it.each(upgrades)('serves retained and new $product.modelId builds after upgrading z$olderZoom to z$zoom', async ({ product, olderZoom, zoom }) => {

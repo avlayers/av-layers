@@ -7,7 +7,7 @@ import { evaluateFineTerrainContributors, PointTerrainCache } from './client-poi
 import type { PinnedBuild, PointSeries } from './client-types';
 import { fixturePointBuild, fixturePointFetch, fixtureProfileBuild, retainedProfileBuild, retainedPointBuild, fixturePointSample } from '../../../tests/client-point-fixture';
 import { bytesResponse, deferred, fakeFetch, jsonResponse, untilAbort } from '../../../tests/client-fetch';
-import { legacyRainTileDescriptors } from '../../../tests/forecast-fixture';
+import { nativeTileDescriptors } from '../../../tests/forecast-fixture';
 
 const point = { lat: 32.9, lon: -117.25 }, API = 'https://api.test';
 const body = (value: unknown) => new Response(JSON.stringify(value));
@@ -57,8 +57,8 @@ describe('cached point forecast pages', () => {
   });
 
   it.each([{ lift: [] }, { lift: ['usable-lift-agl'] }] as const)('requests only the lift channels a profiled build publishes ($lift)', async ({ lift }) => {
-    // A build without lift needs another tiled layer: precip-rate as published before it became samples-only.
-    const build = fixtureProfileBuild({ layers: ['precip-rate', ...lift], frameHours: [1, 2], mapFrameCount: 1, ...(lift.length ? {} : legacyRainTileDescriptors()) });
+    // A build without lift needs another tiled layer: precip-rate drawn as native image tiles.
+    const build = fixtureProfileBuild({ layers: ['precip-rate', ...lift], frameHours: [1, 2], mapFrameCount: 1, ...(lift.length ? {} : nativeTileDescriptors()) });
     manifestV5Schema.parse(build.manifest);
     const { fetchImpl, loader } = pointApi(build), series = await loader.load('forecast');
     const samples = fetchImpl.mock.calls.map(([input]) => new URL(String(input))).filter(url => isPath(url, '/sample'));

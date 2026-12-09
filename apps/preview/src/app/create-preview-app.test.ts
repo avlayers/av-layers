@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { fixtureBuild, legacyRainTileDescriptors } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '../../../../tests/forecast-fixture';
 import type { PreparationBudget } from '@av/client';
 import type { CompactTimelineOptions } from '../features/timeline/timeline-controller';
 import type { PointSessionOptions } from '../features/point/point-session';
@@ -142,7 +142,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   vi.stubGlobal('document', doc);
   vi.stubGlobal('navigator', {});
   const root = { dataset: {}, querySelector: (selector: string) => hosts.get(selector) ?? null, querySelectorAll: () => [], toggleAttribute() {} } as unknown as HTMLElement;
-  const build = liveBuild(legacyRainTileDescriptors());
+  const build = liveBuild({});
   if (wind) build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
   const frames = build.manifest.frames;
   const requests: { resolve: (result: unknown) => void; signal: AbortSignal }[] = [];
@@ -757,13 +757,14 @@ it('keeps sky on the hour the raster shows, including a reveal inside select, an
   }
 });
 
-it('draws lift layers of map-data builds on the lift map and rain on the raster', async () => {
+it('draws lift layers of map-data builds on the lift map and never asks the raster for rain', async () => {
   const test = await harness(true);
   const selected = () => mocks.liftSelect.mock.calls.at(-1)?.[1];
   expect(selected()).toMatch(/^usable-lift-/);
   mocks.rasterSelect = vi.fn();
   test.app.commands.selectLayer('precip-rate');
-  expect(mocks.rasterSelect).toHaveBeenLastCalledWith(test.build, 'precip-rate', test.frames[0]!.id);
+  // Rain is a numeric field on every published build: the sky draws it, not image tiles.
+  expect(mocks.rasterSelect).not.toHaveBeenCalledWith(test.build, 'precip-rate', expect.anything());
   mocks.liftSelect.mockClear();
   test.app.commands.selectLayer('lift');
   expect(mocks.liftSelect).toHaveBeenCalledTimes(1);

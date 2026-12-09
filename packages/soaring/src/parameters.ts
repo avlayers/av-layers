@@ -18,6 +18,7 @@ export const DEFAULT_SOARING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   maximumProfileGapM: 1000,
   crossingFloat32UnitRoundoff: 2 ** -24,
   crossingEpsilonMultiplier: 8,
+  /** Root-solve iteration cap for `usableLiftDepthM`; the published key keeps its name so reader digests hold. */
   maximumBisectionIterations: 60
 } as const);
 
@@ -91,6 +92,7 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   cloudScaleM: 300,
   cloudBonusFullHeightM: 1000,
   cloudBonusRampM: 400,
+  heightReferenceRidgeShare: 0.5,
   mountainReliefStartM: 200,
   mountainReliefRampM: 200,
   galeKmh: 45,

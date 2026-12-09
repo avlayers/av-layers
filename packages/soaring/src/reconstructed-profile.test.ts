@@ -208,13 +208,13 @@ it('matches reference knot temperatures and support', () => {
   // At 1000 m the high donor sits at its bound and adds nothing; at 1200 m it carries a fifth of its weight.
   const cases = [
     { height: 0, ground: 20, surface: 20,
-      result: { status: 'valid', usableDepthM: 243.10541761262942, branch: 'parcel-crossing', depthM: 263.1578947368423, thermalVelocityMps: 1.180380467927981 } },
+      result: { status: 'valid', usableDepthM: 243.10541761262934, branch: 'parcel-crossing', depthM: 263.1578947368423, thermalVelocityMps: 1.180380467927981 } },
     { height: 1000, ground: 14, surface: 14,
-      result: { status: 'valid', usableDepthM: 496.4432594969815, branch: 'profile-top', depthM: 500, thermalVelocityMps: 1.461974782206831 } },
+      result: { status: 'valid', usableDepthM: 496.4432594969817, branch: 'profile-top', depthM: 500, thermalVelocityMps: 1.461974782206831 } },
     { height: 1001, ground: 14.009780419580421, surface: 14.00326231473663,
-      result: { status: 'valid', usableDepthM: 495.35662725620836, branch: 'profile-top', depthM: 499, thermalVelocityMps: 1.4609994818625298 } },
+      result: { status: 'valid', usableDepthM: 495.3566272562084, branch: 'profile-top', depthM: 499, thermalVelocityMps: 1.4609994818625298 } },
     { height: 1200, ground: 15.306666666666667, surface: 14.502564102564104,
-      result: { status: 'valid', usableDepthM: 281.8466807809347, branch: 'profile-top', depthM: 300, thermalVelocityMps: 1.233077287160652 } }
+      result: { status: 'valid', usableDepthM: 281.8466807809348, branch: 'profile-top', depthM: 300, thermalVelocityMps: 1.233077287160652 } }
   ];
   for (const item of cases) {
     expect([workspace.reconstruct(Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, item.height, 1000),

@@ -81,7 +81,7 @@ export async function realPublication(product: ProductDefinition, buildId: strin
   const manifest = manifestV5Schema.parse({
     version: 5, model: product.modelId, buildId, cycle, createdAt: cycle, expiresAt, descriptors, recipe: createRecipeIdentity(product, 'a'.repeat(64)),
     method: { id: Object.keys(descriptors.methods).join('+'), hash: 'a'.repeat(64) }, frames, mapFrameCount: mapFrameCount(product), layers: product.layers,
-    artifacts, surfaces: surfaces.map(surface => surface.surface), tool: { useStoredMslNoLift: true }, palettes: ['lift', 'rain'], metrics: {},
+    artifacts, surfaces: surfaces.map(surface => surface.surface), tool: { useStoredMslNoLift: true }, palettes: descriptors.palettes.map(palette => palette.id), metrics: {},
     source: { provider: product.source.modelFamily.toUpperCase(), provenanceKey, provenanceSha256: createHash('sha256').update(provenance).digest('hex') }
   });
   const manifestKey = `${prefix}/manifest.json`;

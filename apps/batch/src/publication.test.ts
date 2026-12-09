@@ -91,8 +91,11 @@ async function fixture(): Promise<{ root: string; manifest: ManifestV5 }> {
   const product = { ...INDEXED_PRODUCT, grid, layers: [...layers] };
   const coverage = await writeNativeCoverage(root, { grid, bounds: product.bounds, output: Uint8Array.of(7), halo: Uint8Array.of(0), tiles: Uint8Array.of(1), maxZoom: 0 }, product);
   const { gridHash } = coverage.descriptor, samplesKey = `${prefix}/surfaces/native/samples/g0-b0.bin`;
-  // The smallest tiled native build: precip-rate tiles as published before rain moved to map-data fields.
-  const descriptors = createWholeDomainDescriptors({ ...product, layers: INDEXED_PRODUCT.layers }, { legacyRainTiles: true });
+  // The smallest tiled native build. Publication checks archives against the manifest's own descriptors,
+  // so drawing precip-rate with the lift palette stands in for any layer published as image tiles.
+  const current = createWholeDomainDescriptors({ ...product, layers: INDEXED_PRODUCT.layers });
+  const { delivery: _delivery, ...rain } = current.layers['precip-rate']!;
+  const descriptors = { ...current, layers: { ...current.layers, 'precip-rate': { ...rain, palette: 'lift' as const } } };
   const artifacts = frames.map(frame => ({ layer: layers[0], frame: frame.id, tilesKey: `${prefix}/${layers[0]}/${frame.id}.pmtiles`, tilesSha256: hash }));
   const provenanceFrames = await Promise.all(frames.map(async frame => {
     const hour = Number(frame.id.slice(1)), key = `${prefix}/provenance/${frame.id}.json`;
