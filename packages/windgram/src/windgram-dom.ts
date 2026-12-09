@@ -224,6 +224,14 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
         visibility: 'hidden', 'pointer-events': 'none', 'data-selected-head': '',
       })) head.setAttribute(key, String(value));
       svg.insertBefore(head, inspectorGroup);
+
+      // The hour a click would pick, on the time track: under the hour labels and the selected hour's pill.
+      const hover = ownerDocument.createElementNS(SVG_NS, 'rect');
+      for (const [key, value] of Object.entries({
+        y: fmt(view.bottom + 3.5), height: '16', rx: '8',
+        visibility: 'hidden', 'pointer-events': 'none', 'data-hover-hour': '',
+      })) hover.setAttribute(key, String(value));
+      svg.insertBefore(hover, svg.querySelector('.wg-hour:not(.wg-hour-top)') ?? inspectorGroup);
     }
     bindInspector();
   };

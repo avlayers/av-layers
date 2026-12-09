@@ -13,10 +13,10 @@ import {
 } from './windgram-hit-test.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { bindAccessibleHost, createLiveReadout } from './windgram-live-readout.ts';
-import { panelContainingX, visiblePanelHourIndices } from './windgram-panels.ts';
+import { panelContainingHour, panelContainingX, visiblePanelHourIndices } from './windgram-panels.ts';
 import { formatSnappedMapLiftAgl, formatWindgramHourStamp, formatWindgramHourTag, formatWindgramReading } from './windgram-readout.ts';
 import { heightToY } from './windgram-vertical.ts';
-import { readScreenGeometry } from './windgram-screen-geometry.ts';
+import { readScreenGeometry, type ScreenGeometry } from './windgram-screen-geometry.ts';
 import { visibleWindgramHourIndices } from './windgram-time-axis.ts';
 import type { WindgramView } from './windgram-view.ts';
 
@@ -71,6 +71,34 @@ export function mountWindgramInspector(
   const liveReadout = createLiveReadout(host, readout, ownerDocument, interactionLabel, instructions);
   const { write: writeReadout, publish: publishReadout, cancel: cancelPendingReadout, flush: flushPendingReadout } = liveReadout;
   let disposed = false;
+
+  // Mouse cues that a click picks an hour: a chip on the time track at the hovered hour, and a pointer over the
+  // rows above and below the plot. The drawn crosshair is the cue inside the plot.
+  const hoverChip = svg?.querySelector<SVGRectElement>('[data-hover-hour]') ?? null;
+  let hoverHour: number | null = null, hostCursor = '';
+  const paintHoverChip = () => {
+    if (!hoverChip) return;
+    const selected = selectedHourIndex?.() ?? view.selectedHourIndex;
+    if (hoverHour === null || hoverHour === selected) { hoverChip.setAttribute('visibility', 'hidden'); return; }
+    const width = clamp((panelContainingHour(view.dayPanels, hoverHour)?.columnWidth ?? view.columnWidth) - 2, 10, 28);
+    hoverChip.setAttribute('x', String(Math.round((view.hours[hoverHour]!.x - width / 2) * 10) / 10));
+    hoverChip.setAttribute('width', String(width));
+    hoverChip.setAttribute('visibility', 'visible');
+  };
+  const hoverCue = (event: PointerEvent | null, geo: ScreenGeometry | null = null) => {
+    let hour: number | null = null, rows = false;
+    const target = event?.target as Element | null | undefined;
+    if (event && geo && !dayBannerKey(target ?? null) && !target?.closest?.('.wg-axis-pin')) {
+      const position = new DOMPoint(event.clientX, event.clientY).matrixTransform(geo.inverse);
+      const p = position.y <= view.bottom + 32 ? resolveChartPointer(view, visibleHours, position) : null;
+      hour = p?.hourIndex ?? null;
+      rows = hour !== null && (position.y < view.top || position.y > view.bottom);
+    }
+    hoverHour = hour;
+    paintHoverChip();
+    const cursor = rows ? 'pointer' : '';
+    if (cursor !== hostCursor) host.style.cursor = hostCursor = cursor;
+  };
 
   const clear = () => {
     cancelPendingReadout();
@@ -160,8 +188,7 @@ export function mountWindgramInspector(
     cursorPainter.paint({ hourIndex, x, heightM, tolM, useTol, aglText, mslText, compactTime, reading, touchActive, readGeometry });
   };
 
-  const resolvePointer = (event: PointerEvent): { hourIndex: number; heightM?: number; snapTol: boolean } | null => {
-    const geo = readGeometry();
+  const resolvePointer = (event: PointerEvent, geo = readGeometry()): { hourIndex: number; heightM?: number; snapTol: boolean } | null => {
     if (!geo) return null;
     const position = new DOMPoint(event.clientX, event.clientY).matrixTransform(geo.inverse);
     return resolveChartPointer(view, visibleHours, position);
@@ -185,6 +212,8 @@ export function mountWindgramInspector(
   };
 
   const onMove = (event: PointerEvent) => {
+    const geo = event.pointerType === 'mouse' ? readGeometry() : undefined;
+    if (geo !== undefined) hoverCue(event, geo);
     touchActive = event.pointerType === 'touch';
     if (event.pointerType === 'touch' && activeTouches.has(event.pointerId)) {
       activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -224,7 +253,7 @@ export function mountWindgramInspector(
       }
     }
     if (dragging && pointerStart!.moved) {
-      const p = resolvePointer(event);
+      const p = resolvePointer(event, geo);
       if (p) {
         hovering = true;
         if (!p.snapTol && p.hourIndex === activeHour && !snappedToTol && p.heightM !== undefined && p.heightM === activeHeightM) {
@@ -238,7 +267,7 @@ export function mountWindgramInspector(
       return;
     }
     if (event.pointerType !== 'mouse' || pinned) return;
-    const p = resolvePointer(event);
+    const p = resolvePointer(event, geo);
     if (p?.heightM !== undefined) {
       const wasHovering = hovering;
       hovering = true;
@@ -339,6 +368,7 @@ export function mountWindgramInspector(
     releaseCapture(event.pointerId);
   };
   const onLeave = () => {
+    hoverCue(null);
     flushPendingReadout();
     if (!pinned) endHover();
     else hovering = false;
@@ -412,6 +442,8 @@ export function mountWindgramInspector(
   host.addEventListener('pointerup', onUp, { signal });
   host.addEventListener('pointercancel', onCancel, { signal });
   host.addEventListener('pointerleave', onLeave, { signal });
+  // A scroll under a still mouse moves the hours: the chip waits for the next move.
+  host.addEventListener('scroll', () => hoverCue(null), { signal, passive: true });
   host.addEventListener('dblclick', onDblClick, { signal });
   host.addEventListener('wheel', onWheel, { passive: false, signal });
   host.addEventListener('keydown', onKey, { signal });
@@ -424,9 +456,11 @@ export function mountWindgramInspector(
     listeners.abort();
     restoreAccessibility();
     hideFloatingCursor();
+    hoverCue(null);
   }, {
     select: (index: number | null) => {
       if (disposed) return;
+      paintHoverChip();
       if (index === null || !visibleHours.includes(index)) clear();
       else update(index, false, snappedToTol ? undefined : activeHeightM ?? undefined, snappedToTol);
     },
