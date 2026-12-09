@@ -38,6 +38,7 @@ describe('star rating worked examples', () => {
     const day = { w: 2.4, h: 1500, cuPot: 400 }, hills = { ...day, relief: 400 };
     expect(rate({ ...hills, ridge: 1000 })).toMatchObject({ stars: rate({ ...hills, h: 1000 }).stars, factor: 'height' });
     expect(rate({ ...day, ridge: 1000 }).stars).toBe(rate(day).stars);
+    expect(rate({ ...day, ridge: 1000, relief: 300 }).stars).toBe(rate({ ...day, h: 1250, relief: 300 }).stars);
     // Lift below half way to the ridges still rates, held down by height: 400 m and 300 m tops rate alike.
     const low = rate({ ...hills, h: 400, ridge: 1000 });
     expect(low).toMatchObject({ status: 'valid', stars: rate({ ...hills, h: 300, ridge: 1000 }).stars, factor: 'height' });
