@@ -6,6 +6,7 @@ import { readWindgram } from './windgram-inspector.ts';
 import { resolveStitchedDayWindow } from './point-view-mode.ts';
 import { localDateKey } from './internal-meteo.ts';
 import { renderWindgramKey } from './windgram-key.ts';
+import { windgramSeriesDefinitions } from './windgram-view.ts';
 import { analyzeHourCloudLayers } from './windgram-clouds.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import { fixture, point } from './windgram-test-fixture.ts';
@@ -140,6 +141,15 @@ describe('Point windgram panel', () => {
     const wording = ['Ascent aloft', 'Moisture', 'RH 83 / 89 / 94%', 'Model lift top', 'No data', '<details class="wg-key-more">'];
     for (const text of wording) expect(hybridMetric).toContain(text);
     expect(hybridMetric).not.toContain('stable wave');
+    // More: icon rows in the chart's own guide-line colours and dashes, no prose; the DSM ground row only on DSM builds.
+    const more = hybridMetric.slice(hybridMetric.indexOf('<details class="wg-key-more">'));
+    for (const [key, label, color, dash] of windgramSeriesDefinitions()) {
+      if (!['surfaceLclM', 'thermalTopM', 'modelTerrainM'].includes(key)) continue;
+      expect(more).toContain(`stroke="${color}" stroke-width="1.5" stroke-dasharray="${dash}"/></svg><div><strong>${label}</strong>`);
+    }
+    for (const label of ['Sky cover', 'Launch', 'Ground']) expect(more).toContain(`<strong>${label}</strong>`);
+    expect(more).not.toMatch(/<p |teal|DSM/);
+    expect(renderWindgramKey('metric', false)).not.toContain('<strong>Ground</strong>');
     expect(hybridMetric).not.toMatch(/SCT\/BKN/i);
   });
 

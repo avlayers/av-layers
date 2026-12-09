@@ -396,11 +396,8 @@
     user-select: none;
   }
 
-  .wg-key-foot {
-    margin-top: 5px !important;
-    font-size: 10.5px;
-    line-height: 1.4;
-    color: var(--av-wg-key-muted);
+  .wg-key-more > .wg-key-grid {
+    margin-top: 7px;
   }
 
   /* Scalar point series fallback (.av-point-series:not(.av-windgram-panel)) */

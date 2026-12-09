@@ -73,15 +73,16 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
     }
     target.setAttribute('data-now', '');
     const anchor = Number(target.getAttribute('x'));
+    const caption = target.textContent ?? '';
+    const pillW = Math.max(28, caption.length * 7.2 + 12);
     for (const label of svg.querySelectorAll<SVGTextElement>('.wg-hour:not(.wg-hour-top)')) {
       if (label === target) continue;
-      if (Math.abs(Number(label.getAttribute('x')) - anchor) < 26) {
+      // Hide neighbours the pill would cover: wide half-hour labels ("12:30p") reach further than whole hours.
+      if (Math.abs(Number(label.getAttribute('x')) - anchor) < Math.max(26, pillW / 2 + (label.textContent?.length ?? 0) * 3.3 + 2)) {
         label.setAttribute('visibility', 'hidden');
         label.setAttribute('data-pill-hidden', '');
       }
     }
-    const caption = target.textContent ?? '';
-    const pillW = Math.max(28, caption.length * 7.2 + 12);
     const pill = host.ownerDocument.createElementNS(SVG_NS, 'rect');
     pill.setAttribute('class', 'wg-now-pill');
     pill.setAttribute('data-instrument', '');

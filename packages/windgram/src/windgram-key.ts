@@ -9,6 +9,7 @@ import { convertQuantity, formatQuantity, knotsToMps, unitLabel, type UnitSystem
 import { CALM_RADIUS, CLOUD_PATH, SNOWFLAKE_PATH } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, missingDataPattern, SVG_NS } from './windgram-markup.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
+import { windgramSeriesDefinitions } from './windgram-view.ts';
 import { barbGeometry } from './wind-barb.ts';
 
 function renderKeyWindStrip(southernHemisphere: boolean): string {
@@ -48,6 +49,35 @@ function renderKeyWindStrip(southernHemisphere: boolean): string {
     '</g>' +
     '<text x="162" y="29" text-anchor="middle" fill="#cbd5e1" font-size="8.5" font-family="ui-sans-serif,system-ui,sans-serif">hover</text>';
   return `<svg xmlns="${SVG_NS}" viewBox="0 0 184 32" width="184" height="32" class="wg-key-wind-svg" aria-hidden="true">${glyphs}${dialSample}</svg>`;
+}
+
+type KeyIcon = (content: string, width?: number) => string;
+const item = (svg: string, label: string, title?: string) =>
+  `<div class="wg-key-item"${title ? ` title="${escape(title)}"` : ''}>${svg}<div><strong>${escape(label)}</strong></div></div>`;
+
+/** The More rows: the sky strip, the thin guide lines in their chart colour and dash, the launch wedge and, on DSM builds, the ground. */
+function renderKeyMore(icon: KeyIcon, usesDsm: boolean): string {
+  const plot = '<rect x="2" y="2" width="28" height="18" rx="3" fill="var(--wg-plot)"/>';
+  // Broken, overcast, and high cloud above the chart (windgram-cloud-svg.ts, .wg-sky-* in windgram-chart.css).
+  // Broken, overcast, and high cloud above the chart: the strip along the plot top (.wg-sky-* in windgram-chart.css).
+  const sky = icon(
+    '<rect x="1" y="8" width="10" height="6" rx="1.5" fill="#cbd5e1" fill-opacity=".52"/>' +
+    '<rect x="11" y="8" width="10" height="6" fill="#94a3b8" fill-opacity=".84"/><path d="M11 14H21" stroke="#475569" stroke-width=".9"/>' +
+    '<rect x="21" y="8" width="10" height="6" rx="1.5" fill="#cbd5e1" fill-opacity=".34"/><path d="M21 14H31" stroke="#e2e8f0" stroke-opacity=".62" stroke-width=".85" stroke-dasharray="2 1.5"/>',
+  );
+  const series = new Map(windgramSeriesDefinitions().map(([key, label, color, dash]) => [key, { label, color, dash }]));
+  const guide = (key: string) => {
+    const { label, color, dash } = series.get(key)!;
+    return item(icon(`<path d="M1 11H31" stroke="${color}" stroke-width="1.5"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`), label);
+  };
+  // The axis wedge at launch height (.wg-launch).
+  const launch = icon('<path d="M21 3V19" stroke="#94a3b8" stroke-width="1.2"/><path d="M13 6.5L21 11L13 15.5Z" fill="#2f9e57" stroke="#fff" stroke-linejoin="round"/>');
+  const dsmGround = icon(
+    `${plot}<path d="M2 17.5H30V20H2Z" fill="#94a3b8"/><path d="M8 17.5V14M8 9L5.2 14.3H10.8Z" stroke="#2f9e57" stroke-width="1.2" fill="#2f9e57" stroke-linejoin="round"/>` +
+    '<rect x="17" y="11" width="6" height="6.5" fill="#64748b"/><rect x="24" y="13.5" width="3.6" height="4" fill="#64748b"/>',
+  );
+  return item(sky, 'Sky cover') + guide('surfaceLclM') + guide('thermalTopM') + guide('modelTerrainM') + item(launch, 'Launch') +
+    (usesDsm ? item(dsmGround, 'Ground', 'Ground includes trees and buildings') : '');
 }
 
 const CLIMB_SHORT_LABELS = ['Marginal', 'Light', 'Moderate', 'Good', 'Strong', 'Booming'] as const;
@@ -109,7 +139,6 @@ export function renderWindgramKey(
   );
   const cloudDeck = icon(
     `<rect x="2" y="2" width="28" height="18" rx="3" fill="var(--wg-plot)"/>` +
-    '<rect x="2" y="2" width="28" height="3.8" rx="1.2" fill="#94a3b8" fill-opacity=".85"/>' +
     '<rect x="4" y="8.2" width="8" height="2" rx="1" fill="#e2e8f0" fill-opacity=".52"/>' +
     '<rect x="16" y="8.2" width="10" height="2" rx="1" fill="#e2e8f0" fill-opacity=".52"/>' +
     '<path d="M2 15C8 13.5 15 13 30 14.2L30 20L2 20Z" fill="#f8fafc" fill-opacity=".68"/>',
@@ -143,9 +172,7 @@ export function renderWindgramKey(
     `<div class="wg-key-item">${freezing}<div><strong>${escape(formatQuantity(0, 'temperature', undefined, system))}</strong></div></div>` +
     `<div class="wg-key-item">${missing}<div><strong>No data</strong></div></div>` +
     `</div>` +
-    `<details class="wg-key-more"><summary>More</summary>` +
-    `<p class="wg-key-foot">Top strip: sky cover · dashed pink: LCL · amber: parcel top · teal: cloud limit · slate: model ground${usesDsm ? ' · ground is DSM, includes trees and buildings' : ''}</p>` +
-    `</details>` +
+    `<details class="wg-key-more"><summary>More</summary><div class="wg-key-grid">${renderKeyMore(icon, usesDsm)}</div></details>` +
     `</div>`
   );
 }
