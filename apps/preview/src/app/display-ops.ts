@@ -151,7 +151,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
 
     updateTimeUi() {
       const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [];
-      live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed);
+      live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed, current?.manifest.frames.slice(frames.length));
       const requested = ctx.intent().requestedTime;
       live.timeline?.setRequestedTime?.(requested);
       live.timeline?.setStale?.(outsideFrames(frames, requested) || requested !== null && Date.parse(requested) !== Date.parse(frames.find(frame => frame.id === ctx.selectedFrame())?.validTime ?? ''));

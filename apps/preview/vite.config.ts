@@ -124,8 +124,9 @@ export default defineConfig(({ mode }) => ({
   // first forecast 751,789 B, CSS 14,447 B (entry CSS 11,684 B), lazy chunks 169,799 B, CSS 12,724 B. The Windgram time
   // track and the route sheet's peek handle took lazy chunks from 171,980 B to 173,202 B; the
   // Sounding (#297) to 179,406 B, lazy CSS 12,782 B to 13,761 B. Point and route readers on the map prefix took lazy
-  // chunks from 179,760 B to 179,798 B.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 85_000, firstForecast: 758_000, lazy: 179_900, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
+  // chunks from 179,760 B to 179,798 B. Outlook chips and the outlook Windgram (7-day PR B) to 180,914 B, lazy CSS
+  // 13,777 B to 13,865 B; first forecast 756,385 B to 757,692 B under its unchanged limit.
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 85_000, firstForecast: 758_000, lazy: 181_100, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

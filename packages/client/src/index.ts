@@ -4,6 +4,7 @@ export * from './client-auto.ts';
 export { hasNativeProfiles, pointLiftExpectation } from './client-point.ts';
 export { PointSeriesController, type PointSeriesContext } from './point-series-controller.ts';
 export * from './client-time.ts';
+export { classifyForecastDays, outlookDayFigure, zoneClock } from './client-outlook.ts';
 export * from './client-view.ts';
 export { isHazard, routePackReads, routePackValues, routeSampleValues, usableCeilingM, type RoutePackKey, type RouteSampleValues } from './client-route.ts';
 export * from './client-raster.ts';

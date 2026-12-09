@@ -78,6 +78,11 @@ export class PointSeriesController {
     this.selected = selectPointFrame(this.frames, id, this.selected);
   }
 
+  /** Selects `id` before its horizon has loaded: the next `load` keeps it once its frames hold it. */
+  focus(id: string): void {
+    if (this.opened) this.selected = id;
+  }
+
   selectFrame(context: PointSeriesContext, id: string): boolean {
     if (this.current !== context || !this.frames.includes(id)) return false;
     this.selected = id;

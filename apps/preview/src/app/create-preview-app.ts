@@ -242,6 +242,7 @@ export function createPreviewApp(options: {
         if (ctx.intent().model === AUTO_MODEL_ID) ctx.forecastSession.cancelAuto();
         ops.prepareFrameIndex(index);
       },
+      onOutlookDay: day => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day)).catch(() => {}); },
       // Day previews: the active lift raster's overview of this view, on the pinned build. Hidden lift shows plain dates.
       preview: {
         draw(index, target, width, height) {

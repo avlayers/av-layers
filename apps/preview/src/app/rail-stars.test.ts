@@ -121,3 +121,17 @@ it('drops a delayed old-build response and clears the rail while a point loads o
   expect(last(t.apply)).toMatchObject({ state: 'unavailable' });
   expect(last(t.apply)!.stars.size).toBe(0);
 });
+
+it('reads the outlook frames past the map too, and nothing extra for an open point on the day horizon', async () => {
+  const outlook = { manifest: { buildId: 'b2', layers: ['star-rating'], mapFrameCount: 1, frames: [{ id: 'h1' }, { id: 'h2' }, { id: 't1' }] } } as unknown as PinnedBuild;
+  const t = setup({ build: outlook });
+  t.stars.settled();
+  await vi.advanceTimersByTimeAsync(600);
+  expect(t.fieldSeries.mock.calls[0]![1]).toMatchObject({ frames: ['h1', 'h2', 't1'] });
+  // A point on 'day' loaded only its day's hours: the outlook lanes stay empty and nothing else is asked for.
+  t.state.hours = [{ id: 'h1', validMs: 0, stars: 2 }];
+  t.stars.refresh(); t.stars.settled();
+  await vi.advanceTimersByTimeAsync(600);
+  expect(t.fieldSeries).toHaveBeenCalledTimes(1);
+  expect([...last(t.apply)!.stars]).toEqual([['h1', 2]]);
+});

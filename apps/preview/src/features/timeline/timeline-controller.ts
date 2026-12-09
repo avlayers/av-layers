@@ -16,9 +16,12 @@ export interface CompactTimelineOptions {
   longitude?: number;
   /** Draws the held-press preview; without it a held press is a plain tap. */
   preview?: DayPreviewSource;
+  /** A tap, Enter or Space on an outlook chip: the local day `YYYY-MM-DD`. */
+  onOutlookDay?(day: string): void;
 }
 export interface CompactTimeline {
-  update(frames: readonly TimelineFrame[], selectedFrame: string | null, disabled?: boolean): void;
+  /** `tail`: the point-only frames past the map, which become outlook chips. */
+  update(frames: readonly TimelineFrame[], selectedFrame: string | null, disabled?: boolean, tail?: readonly TimelineFrame[]): void;
   cancelGesture(): { changed: boolean; delivered: boolean } | null;
   setTimeZone(timeZone: string): void;
   setRequestedTime?(validTime: string | null): void;
@@ -169,16 +172,17 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     if (queue) queueScene();
   }
 
+  /** The chip under `clientX`, clamped to the last chip holding map frames. */
   function dayIndexAt(clientX: number): number {
-    const rect = days.getBoundingClientRect();
-    if (rect.width <= 0 || !win.days.length) return -1;
+    const rect = days.getBoundingClientRect(), chips = win.chips;
+    if (rect.width <= 0 || !chips.length) return -1;
     const x = Math.min(rect.width, Math.max(0, clientX - rect.left));
-    return Math.min(win.days.length - 1, Math.floor(x / rect.width * win.days.length));
+    return Math.min(chips.findLastIndex(chip => chip.indices.length > 0), Math.floor(x / rect.width * chips.length));
   }
 
-  /** The frame on `day` nearest the minute frozen when the press began. */
+  /** The frame on chip `day` nearest the minute frozen when the press began. */
   function frameForDay(day: number): number {
-    const group = win.days[day];
+    const group = win.chips[day];
     if (!group?.indices.length) return -1;
     const minute = gesture.minute ?? win.selectedMinute() ?? 12 * 60;
     return nearestFrameIndexForDay(win.frames, group.indices, win.timeZone, Math.floor(minute / 60), minute % 60);
@@ -215,8 +219,11 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     render();
   }
 
+  const outlookChip = (event: Event) => (event.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-outlook]') ?? null;
   const onDown = (row: 'days' | 'hours') => (event: Event) => {
     const pointer = event as PointerEvent;
+    // An outlook chip is a button: its click opens the day, and a press there never scrubs or peeks.
+    if (row === 'days' && outlookChip(event)) return;
     if (destroyed || gesture.pointer !== null || (pointer.button !== undefined && pointer.button !== 0) || win.off()) return;
     view.setGhost(null);
     const width = track.getBoundingClientRect().width;
@@ -250,6 +257,10 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
   days.addEventListener('pointerdown', onDown('days'));
   track.addEventListener('pointerdown', onDown('hours'));
   days.addEventListener('contextmenu', event => event.preventDefault());
+  days.addEventListener('click', event => {
+    const chip = outlookChip(event);
+    if (chip?.dataset.day && !destroyed && !win.off()) options.onOutlookDay?.(chip.dataset.day);
+  });
   track.addEventListener('contextmenu', event => event.preventDefault());
 
   // Heard on the row and again on the document, so a press released off the row still ends.
@@ -326,15 +337,15 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
       render();
       return state;
     },
-    update(nextFrames, selectedFrame, nextDisabled = false) {
+    update(nextFrames, selectedFrame, nextDisabled = false, tail = []) {
       if (destroyed) return;
       const nextIndex = nextFrames.findIndex(frame => frame.id === selectedFrame);
-      const sameFrames = win.sameFrames(nextFrames);
+      const sameFrames = win.sameFrames(nextFrames, tail);
       const active = gesture.pointer !== null;
       if (view.painted() && sameFrames && nextDisabled === win.disabled && nextIndex === win.sceneIndex && (active || nextIndex === win.selectedIndex)) return;
       const echo = active && sameFrames && nextDisabled === win.disabled && nextIndex === win.sceneIndex;
       if (!echo) invalidateGesture();
-      if (!sameFrames) win.setFrames(nextFrames);
+      if (!sameFrames) { win.setFrames(nextFrames); win.setOutlook(tail); }
       if (!echo) win.selectedIndex = nextIndex;
       win.sceneIndex = nextIndex;
       win.disabled = nextDisabled;

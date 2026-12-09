@@ -45,3 +45,26 @@ it('gives sunrise and sunset as instants, and none for a polar day', () => {
   expect(light.sunset).toBeLessThan(Date.parse('2026-03-20T18:30:00Z'));
   expect(createFrameWindow({ latitude: 78, longitude: 15, timeZone: 'UTC' }).dayLight('2025-12-21')).toBeNull();
 });
+
+it('adds outlook chips past the map, flags a stub, and gives a part-day map chip its tail frames', () => {
+  const hours = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 48 }, (_, i) => 27 + i * 3)];
+  const at = (cycle: string) => hours.map(hour => ({ id: `f${hour}`, validTime: new Date(Date.parse(`2026-12-09T${cycle}:00:00Z`) + hour * 3_600_000).toISOString() }));
+  const chipsFor = (cycle: string) => {
+    const all = at(cycle), win = createFrameWindow({ timeZone: 'Europe/Zurich' });
+    win.setFrames(all.slice(0, 40));
+    win.setOutlook(all.slice(40));
+    win.syncDays();
+    return win.chips.map(chip => [chip.day.slice(8), chip.indices.length, chip.outlook, chip.tail.map(frame => frame.id).join(',')]);
+  };
+  // 00Z: Saturday holds the 01:00 map frame (a stub) and its tail; the next Wednesday 01:00 gets no chip.
+  expect(chipsFor('00')).toEqual([['09', 22, false, ''], ['10', 9, false, ''], ['11', 8, false, ''], ['12', 1, true, 'f75,f78,f81,f84,f87,f90,f93'],
+    ['13', 0, true, 'f96,f99,f102,f105,f108,f111,f114,f117'], ['14', 0, true, 'f120,f123,f126,f129,f132,f135,f138,f141'], ['15', 0, true, 'f144,f147,f150,f153,f156,f159,f162,f165']]);
+  // 12Z: Saturday's map ends at 13:00; its 16:00, 19:00 and 22:00 tail frames stay on that map chip.
+  expect(chipsFor('12')[3]).toEqual(['12', 5, false, 'f75,f78,f81']);
+  expect(chipsFor('12')).toHaveLength(7);
+  // No tail: the chips are the days.
+  const win = createFrameWindow({ timeZone: 'Europe/Zurich' });
+  win.setFrames(at('00').slice(0, 40));
+  win.syncDays();
+  expect(win.chips.map(chip => [chip.day, chip.indices, chip.outlook, chip.tail])).toEqual(win.days.map(day => [day.day, day.indices, false, []]));
+});

@@ -29,7 +29,7 @@ interface PointFeatureOptions {
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
-  readonly onRequestFullHorizon?: () => void;
+  readonly onRequestFullHorizon?: () => Promise<void> | void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
   /** Adds the Models view to the windgram. */
   readonly compare?: PointCompareView;
@@ -54,6 +54,8 @@ export interface PointFeature {
   expand(): Promise<void>;
   collapse(): void;
   followMapFrame(frameId: string | null): void;
+  /** See `PointSession.showFrame`. */
+  showFrame(id: string): Promise<void>;
   syncWind(): void;
   loadRange(): Promise<void>;
   suspend(): void;
@@ -153,6 +155,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     async expand() { await ensure(); await session?.expand(); },
     collapse() { session?.collapse(); },
     followMapFrame(frameId) { session?.followMapFrame(frameId); session?.updateSelection(); syncWind(); },
+    async showFrame(id) { await session?.showFrame(id); },
     syncWind,
     async loadRange() { await session?.loadRange(); },
     suspend() { openIntent = null; session?.suspend(); },

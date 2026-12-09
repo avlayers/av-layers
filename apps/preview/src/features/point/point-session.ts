@@ -41,7 +41,8 @@ export interface PointSessionOptions {
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
-  readonly onRequestFullHorizon?: () => void;
+  /** Loads the 'forecast' horizon; resolves once it has loaded. */
+  readonly onRequestFullHorizon?: () => Promise<void> | void;
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
   /** Adds the Models view to the windgram. */
   readonly compare?: PointCompareView;
@@ -77,6 +78,8 @@ export interface PointSession {
   syncViewMode?(): void;
   updateSelection(): void;
   followMapFrame(frameId: string | null): void;
+  /** Moves the open point to frame `id`, an outlook frame included, loading the 'forecast' horizon first if needed; the map keeps its hour. */
+  showFrame(id: string): Promise<void>;
   formatWindTime(validMs: number): string;
   renderBuildDetails(container: HTMLElement, build: PinnedBuild): void;
   readonly current: PointSeriesContext | null;
@@ -280,6 +283,13 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   return {
     open, close, suspend, loadRange, expand, collapse, syncViewMode, updateSelection,
     followMapFrame(frameId) { series.followMapFrame(frameId); updateSelection(); },
+    async showFrame(id) {
+      if (!series.current) return;
+      series.focus(id);
+      if (options.getHorizon() !== 'forecast') await options.onRequestFullHorizon?.();
+      updateSelection();
+      options.publish.changed();
+    },
     formatWindTime(validMs) { return series.current ? formatSitePlaceTime(validMs, series.current.point, 'stamp', activeTimeZone) : '—'; },
     renderBuildDetails(container, build) { renderBuildDetails(container, build, series.current?.point, activeTimeZone); },
     get current() { return series.current; },

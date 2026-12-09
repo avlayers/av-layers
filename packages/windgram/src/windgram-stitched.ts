@@ -26,6 +26,8 @@ export interface StitchedWindgramOptions extends WindgramOptions {
   readonly dateKeys: readonly string[];
   readonly selectedDateKey?: string | null;
   readonly bestDateKey?: string | null;
+  /** Outlook days and their figure (`PointData.outlookDays`). */
+  readonly outlookDays?: ReadonlyMap<string, string>;
 }
 
 export function buildStitchedWindgramView(
@@ -165,6 +167,7 @@ export function buildStitchedWindgramView(
       dateKey: slice.dateKey,
       label: formatShortDayLabel(slice.dateKey),
       isBestDay: options.bestDateKey === slice.dateKey,
+      outlook: options.outlookDays?.get(slice.dateKey) ?? null,
       isSelectedDay: options.selectedDateKey === slice.dateKey,
       left: panelLeft,
       width: panelWidth,

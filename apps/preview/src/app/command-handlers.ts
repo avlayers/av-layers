@@ -205,11 +205,11 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       live.wind?.set(state);
       if (ctx.intent().windVisible !== visible) saveOverlays();
     },
-    setPointHorizon(horizon) {
+    async setPointHorizon(horizon) {
       const next = horizon as PointHorizon;
       if (ctx.intent().pointHorizon === next) return;
       writer.intent({ pointHorizon: next });
-      void live.point?.feature.loadRange();
+      await live.point?.feature.loadRange();
     },
     setPointViewMode(mode) {
       // Picking a day view, such as with a shortcut, leaves the Models view.
@@ -241,12 +241,15 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       }).catch(() => {});
     },
     forecastAtCenter() {
-      const map = live.map;
-      if (!map || ctx.mapFailed() || !live.point) return;
+      const center = live.map?.getCenter();
+      if (center) void commands.openWindgramAt(normalizePoint(center.lat, center.lng));
+    },
+    async openWindgramAt(at, opened) {
+      if (!live.map || ctx.mapFailed() || !live.point) return;
       history.cancelRestore();
       state.pendingSite = null; state.arriving = false;
-      const center = map.getCenter(), feature = live.point.feature;
-      void live.point.open(normalizePoint(center.lat, center.lng), 'windgram').then(() => { if (feature.current) focusPointOr(); }).catch(() => {});
+      const feature = live.point.feature;
+      await live.point.open(at, 'windgram', opened).then(() => { if (feature.current) focusPointOr(); }, () => {});
     },
     locate() { live.locationController?.locate(); },
     prepareSiteSearch: async () => {

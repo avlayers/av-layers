@@ -257,5 +257,6 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
     nativeThermalTopM: source?.thermalTopM ?? null,
     modelPblTopM: pblDepthM === null || modelTerrainM === null ? null : modelTerrainM + pblDepthM,
     publishedLayerWind: source?.layerWind ?? null,
+    ...(source?.outlook ? { outlook: true } : {}),
   };
 }

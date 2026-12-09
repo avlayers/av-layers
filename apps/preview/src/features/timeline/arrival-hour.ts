@@ -2,7 +2,7 @@ import { localTimeFromMs, nearestFrameIndexForDay } from './day-scale';
 import type { TimelineFrame } from './timeline-model';
 
 /** The hour a site pick moves to: 13:00 local, when thermals usually peak. */
-const ARRIVAL_HOUR = 13;
+export const ARRIVAL_HOUR = 13;
 
 /**
  * The frame a site pick moves to on the selected day: the one nearest 13:00, or the first from now when

@@ -99,6 +99,12 @@
   .ct-chip[data-highlight] { box-shadow: inset 0 0 0 2px var(--av-accent); }
   .ct-chip[data-selected] { background: var(--av-accent); color: var(--av-accent-on); box-shadow: var(--av-shadow-raised); }
   .ct-chip[data-empty] { background: transparent; color: var(--av-text-faint); outline: 1px dashed var(--av-border); outline-offset: -1px; cursor: default; }
+  /* Outlook chip: a hollow button with a solid border and a thin inset lane, apart from empty (dashed), loading (dimmed) and unavailable. */
+  .ct-chip[data-outlook] { box-sizing: border-box; padding: 0 0 6px; border: 1px solid var(--av-border); background: transparent; color: var(--av-text-soft); font: inherit; font-size: 11.5px; font-weight: 700; line-height: 18px; appearance: none; }
+  .ct-chip[data-outlook]:hover { background: transparent; }
+  @media (hover: hover) { .ct-chip[data-outlook]:hover { background: var(--av-surface-hover); } }
+  .ct-chip[data-outlook][data-selected] { background: var(--av-accent); color: var(--av-accent-on); }
+  .ct-chip[data-outlook] .ct-lane { left: 3px; right: 3px; bottom: 2px; height: 3px; border-radius: 2px; }
   .ct-chip-label { display: block; overflow: hidden; }
   .ct-lane { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; }
   .ct-chip[data-selected] .ct-lane { left: 3px; right: 3px; bottom: 3px; height: 4px; border-radius: 2px; }
@@ -217,6 +223,8 @@
   @media (forced-colors: active) {
     .ct-chip[data-selected], .ct-cell[data-selected], .ct-cap[data-selected] { outline: 2px solid Highlight; }
     .ct-hazard { border: 1px solid currentcolor; }
+    .ct-chip[data-outlook] { border-color: currentcolor; }
+    .ct-chip[data-outlook][data-selected] { border: 2px solid Highlight; }
     .ct-playhead { background: Highlight; forced-color-adjust: none; }
   }
   .ct-track:focus-visible { outline-offset: var(--av-focus-inset); }

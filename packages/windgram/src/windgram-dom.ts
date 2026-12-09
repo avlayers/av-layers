@@ -171,9 +171,9 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
       const activePanel = rawIndex >= 0 ? panelContainingHour(view.dayPanels, rawIndex) : null;
       for (const el of host.querySelectorAll('[data-windgram-day]')) {
         const dayKey = el.getAttribute('data-windgram-day');
-        const isBest = Boolean(view.dayPanels.find(p => p.dateKey === dayKey)?.isBestDay);
+        const panel = view.dayPanels.find(p => p.dateKey === dayKey);
         const isSelected = Boolean(activePanel && dayKey === activePanel.dateKey);
-        el.setAttribute('class', `wg-day-banner${isSelected ? ' is-selected' : ''}${isBest ? ' is-best' : ''}`);
+        el.setAttribute('class', `wg-day-banner${isSelected ? ' is-selected' : ''}${panel?.isBestDay ? ' is-best' : ''}${panel && panel.outlook !== null ? ' is-outlook' : ''}`);
       }
     }
     paintInstrument(index);
