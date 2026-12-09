@@ -117,7 +117,7 @@ Windgram band, as the route, Models and the Climb Field show it), the hour's sta
 Windgram and Models. The head holds the catalogue launch height (MSL), or the point's ground height, the day and hour, a star
 that saves the point (a saved point's name renames in place; the star shows an
 offline download), and `⋯` for Route and Copy (`lat, lon`). The same star sits
-beside full screen and close on the Windgram. A named launch shows ceiling clearance above its catalogue height; a ceiling below launch draws red. Under it a strip lays out the
+beside full screen and close on the Windgram. In AGL a named launch shows the ceiling over its catalogue height (`–` while that height loads, for at most 1.5 s, then the grid's height above ground); a ceiling below launch draws red in both references. The cloud's title holds the dry top. Under it a strip lays out the
 hour's local day, 06 to 21, in
 the map's star colours, hazard hours hatched and runs of 3★ or more bracketed;
 pressing or dragging along it picks the hour. A phone screen under 560 px tall
@@ -144,7 +144,8 @@ stroke; Ctrl+Z (Cmd+Z) undoes. Points dropped near a launch snap to it. The
 strip shows the distance and arrival times at the chosen speed from the selected
 hour, and a profile along the route: ground, the lift top coloured by net climb,
 dashed cloud base, the leg wind along the course, and a bar marking hazards (red)
-and no data (grey). Each sample is read at its arrival hour at ground speed
+and no data (grey). The least room between ceiling and ground shows on the head and on
+the profile, rounded down to 50 m or 100 ft; where the ground stands above the ceiling both read negative, in red. Each sample is read at its arrival hour at ground speed
 (cruise speed plus the wind along the leg); past a leg with no progress, times
 and forecast stay unknown. The Download menu's Offline switch keeps the route on the
 device. A route too wide for one pack leaves the switch off. XCTrack shows a QR to scan, the app link and a `.xctsk` file; ⋯ also downloads

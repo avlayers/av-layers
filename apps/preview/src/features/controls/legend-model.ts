@@ -34,8 +34,9 @@ const timeNote = (descriptor: { timeSupport: string }): string => descriptor.tim
 /** Legend stops a scalar layer shows across its ramp range. */
 const SCALAR_LEGEND_STOPS = 6;
 
-/** The key for `layer` on `build`; `linesVisible` adds convergence line levels where the layer traces them. */
+/** The key for `layer` on `build`, null where the build does not describe it; `linesVisible` adds convergence line levels where the layer traces them. */
 export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSystem, theme: MapTheme = DEFAULT_THEME, ascentOnly = false, linesVisible = false): LegendModel | null {
+  if (!build.manifest.descriptors.layers[layer]) return null;
   if (scalarLayer(layer)) return scalarLegend(build, layer, units, theme, ascentOnly, linesVisible);
   const palette = activePalettes(build.manifest.descriptors.palettes, layer, build.manifest.descriptors.layers)[0];
   if (!palette) return null;

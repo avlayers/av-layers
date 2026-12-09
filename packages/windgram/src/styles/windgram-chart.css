@@ -130,6 +130,9 @@
   .windgram .route-section-crux path { fill: none; stroke: #fde047; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
   .windgram .route-section-crux-back { fill: #1e1b3a; fill-opacity: 0.88; stroke: #ffffff; stroke-opacity: 0.7; stroke-width: 0.8; }
   .windgram .route-section-crux-label { fill: #ffffff; font-size: 10.5px; font-weight: 750; stroke: none; }
+  /* The ground above the ceiling: red on the crest mark and its pill, in every theme. */
+  .windgram .route-section-crux[data-below] path { fill: #f87171; stroke: #f87171; }
+  .windgram .route-section-crux[data-below] .route-section-crux-back { fill: #b91c1c; fill-opacity: 1; }
   .windgram .wg-playhead { fill: var(--av-wg-playhead); stroke: var(--av-wg-ink); stroke-width: 1.5; }
 
   /* Paper is the default. Navy and Window override it; the host sets the same attribute so the key follows. */
@@ -256,6 +259,7 @@
   .windgram[data-wg-theme="paper"] .route-section-crux path { stroke: #16324f; }
   .windgram[data-wg-theme="paper"] .route-section-crux-back { fill: #16324f; }
   .windgram[data-wg-theme="paper"] .route-section-crux-label { fill: #ffffff; stroke: none; }
+  .windgram[data-wg-theme="paper"] .route-section-crux[data-below] path { fill: #ef4444; stroke: #ef4444; }
   .windgram[data-wg-theme="paper"] .route-section-veil { fill: #dc2626; fill-opacity: 0.22; }
   .windgram[data-wg-theme="paper"] .route-section-sunset { stroke: #d97706; }
   .windgram[data-wg-theme="paper"] pattern path[stroke="#7dd3fc"] { stroke: #0284c7; }

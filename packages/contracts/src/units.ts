@@ -8,6 +8,16 @@ export const KPH_PER_MPS = 3.6;
 export const MPH_PER_MPS = 3600 / METRES_PER_MILE;
 export const DISPLAY_KNOTS_PER_MPS = 1.9438444924;
 
+/**
+ * A ground clearance as shown, in metres: rounded down to 50 m or 100 ft, so the figure never overstates the room.
+ * A ceiling under the ground stays negative.
+ */
+export function shownClearanceM(clearanceM: number, system: 'metric' | 'imperial'): number {
+  const step = system === 'imperial' ? 100 * METRES_PER_FOOT : 50;
+  // The nudge keeps an exact multiple of the step (304.8 m is 1,000 ft) on its own figure.
+  return Math.floor(clearanceM / step + 1e-9) * step;
+}
+
 export type WindSpeedSystem = 'metric' | 'imperial' | 'knots';
 
 export function windSpeedUnitLabel(system: WindSpeedSystem): 'km/h' | 'mph' | 'kt' {

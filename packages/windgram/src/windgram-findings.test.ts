@@ -191,10 +191,10 @@ describe('Windgram review findings', () => {
     t.paint(resolvedColdOd, '600 m AGL', '1,600 m MSL');
     expect(t.text('tile-hazard')).toBe('OD · Cold top');
 
-    // 5) Flat-terrain strong wind + dry modeled descent (-1.4 m/s) shows '▼ Model descent'
+    // 5) Flat-terrain strong wind + dry modeled descent (-1.4 m/s) shows '▽ Model descent'
     const descent = { heightAglM: 120, speedKt: 22, estimatedClimbMps: null, waveVelocityMps: -1.4, overdeveloped: false };
     t.paint({ ...resolvedColdOd, ...descent }, '120 m AGL', '1,120 m MSL');
-    expect(t.text('tile-climb-sub')).toBe('▼ Model descent');
+    expect(t.text('tile-climb-sub')).toBe('▽ Model descent');
 
     // 6) Compound untyped precip + CAPE + Shear preserves rate and phase uncertainty ('1.4 mm/h · CAPE 1,200 · Shr') alongside preserved touch clearance
     const rainCapeShear = readWindgram(scene, 2, 2000);

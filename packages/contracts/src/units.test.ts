@@ -1,8 +1,14 @@
 import { expect, it } from 'vitest';
 import { LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring/velocity';
 import {
-  climbBandForNet, displayedWindSpeed, gustStandsOut, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, thermalVelocityForNetClimb, updraftClimbBand
+  climbBandForNet, displayedWindSpeed, gustStandsOut, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb, updraftClimbBand
 } from './units.ts';
+
+it('rounds a shown clearance down to 50 m or 100 ft, keeping exact steps and zero', () => {
+  expect([-210, -40, 0, 40, 140, 300].map(m => shownClearanceM(m, 'metric'))).toEqual([-250, -50, 0, 0, 100, 300]);
+  const feet = (m: number) => Math.round(shownClearanceM(m, 'imperial') / METRES_PER_FOOT);
+  expect([-210, -40, 0, 40, 140, 304.8, -304.8].map(feet)).toEqual([-700, -200, 0, 100, 400, 1000, -1000]);
+});
 
 it.each([['metric', 3.6], ['imperial', MPH_PER_MPS]] as const)('keeps integer speed boundaries in %s', (units, factor) => {
   expect([0, 9.999 / factor, 10.001 / factor].map(speed => displayedWindSpeed(speed, units))).toEqual([0, 9, 10]);

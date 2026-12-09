@@ -25,6 +25,8 @@
 .route-verdict[data-tone="hazard"] { background: var(--av-hazard); color: var(--av-text-inverse); }
 .route-verdict[data-tone="warn"] { background: var(--av-warn); color: var(--av-ink); }
 .route-verdict[data-tone="weak"] { color: var(--av-text-warn); }
+/* The ground above the ceiling: the card's below-launch red, as text so a filled red pill stays a hazard. */
+.route-verdict[data-tone="below"] { color: var(--av-text-error); }
 .route-verdict[data-tone="muted"] { color: var(--av-text-muted); }
 .route-verdict[data-tone="good"] { background: var(--swatch-bg); color: var(--av-ink); }
 .route-distance { flex: none; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }

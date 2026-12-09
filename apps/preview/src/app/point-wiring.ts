@@ -17,10 +17,11 @@ type Elevation = { metres: number | null; reference: 'terrain' | 'model' | null 
 
 const coordsLabel = (coords: Coords): string => `${coords.lat.toFixed(3)}°, ${coords.lon.toFixed(3)}°`;
 
-function detailLabel(coords: Coords, site: string | null, elev: Elevation, units: UnitSystem): string {
-  const base = site ? `${site} · ${coordsLabel(coords)}` : coordsLabel(coords);
-  if (elev.metres === null || !Number.isFinite(elev.metres)) return base;
-  return `${base} · ${elev.reference === 'model' ? 'model ' : ''}${formatAltitude(elev.metres, units)} MSL`;
+/** The point's name, coordinates and ground: the launch's catalog altitude when known, else the grid's. */
+function detailLabel(coords: Coords, site: string | null, elev: Elevation, units: UnitSystem, launchM?: number): string {
+  const base = site ? `${site} · ${coordsLabel(coords)}` : coordsLabel(coords), metres = launchM ?? elev.metres;
+  if (metres === null || !Number.isFinite(metres)) return base;
+  return `${base} · ${launchM === undefined && elev.reference === 'model' ? 'model ' : ''}${formatAltitude(metres, units)} MSL`;
 }
 
 interface PointWiringOptions {
@@ -49,6 +50,9 @@ interface PointWiringOptions {
   /** The open point became, or stopped being, a linked launch or saved place. */
   readonly siteChanged: () => void;
 }
+
+/** The card waits this long for a launch's altitude before showing the grid's height above ground. */
+const ALTITUDE_WAIT_MS = 1500;
 
 /** How a point shows: the card, the Windgram over the card, or the Windgram alone (F), which Escape closes. */
 type PointOpenView = 'card' | 'expanded' | 'windgram';
@@ -97,6 +101,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   let coords: Coords | null = null;
   let site: string | null = null, linked: Coords | null = null, saved = false;
   let spot: Site | null = null, elevationAsked: Coords | null = null, session = 0;
+  /** The point whose launch altitude is asked for and neither settled nor past `ALTITUDE_WAIT_MS`. */
+  let asking: Coords | null = null;
   /**
    * Reads the site at the open point and reports a change of the linked site. A launch opened from a link or the map
    * has no elevation until the search index loads; the Windgram then redraws with its launch tick.
@@ -108,19 +114,23 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     site = spot?.name ?? null;
     const at = coords;
     if (at && spot && !spot.own && spot.altitude === undefined && options.loadSites && elevationAsked !== at) {
-      elevationAsked = at;
-      void options.loadSites().then(() => {
+      elevationAsked = asking = at;
+      const settled = (): void => {
+        if (asking === at) asking = null;
         if (coords !== at || options.destroyed()) return;
-        syncSite();
-        if (spot?.altitude !== undefined) { relabel(view.intent.value.units); feature.syncViewMode?.(); }
-      });
+        relabel(view.intent.value.units);
+        if (spot?.altitude !== undefined) feature.syncViewMode?.();
+      };
+      // The grid's figure stands in once the wait is up; an altitude landing later still relabels.
+      const timer = setTimeout(settled, ALTITUDE_WAIT_MS);
+      void options.loadSites().then(settled, settled).finally(() => clearTimeout(timer));
     }
     const next = spot ? { lat: spot.lat, lon: spot.lon } : null;
     if (next === linked || samePoint(next, linked)) return;
     linked = next;
     options.siteChanged();
   };
-  const siteView = () => spot && { lat: spot.lat, lon: spot.lon, altitude: spot.altitude, wind: spot.wind, windEstimated: spot.windEstimated, ref: spot.ref, ...(spot.own ? { own: true as const } : {}) };
+  const siteView = () => spot && { lat: spot.lat, lon: spot.lon, altitude: spot.altitude, wind: spot.wind, windEstimated: spot.windEstimated, ref: spot.ref, ...(spot.own ? { own: true as const } : {}), ...(asking && asking === coords ? { altitudePending: true as const } : {}) };
   let elevation: Elevation = { metres: null, reference: null };
   /** The Windgram was opened without a card under it, so going back closes the point. */
   let direct = false;
@@ -128,7 +138,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const relabel = (units: UnitSystem): void => {
     comparison?.refresh();
     syncSite();
-    if (coords && view.point.value.open) writer.point({ location: site ?? coordsLabel(coords), detailLocation: detailLabel(coords, site, elevation, units), saved, site: siteView() });
+    if (coords && view.point.value.open) writer.point({ location: site ?? coordsLabel(coords), detailLocation: detailLabel(coords, site, elevation, units, spot?.altitude), saved, site: siteView() });
   };
   const easeAfterLayout = (token: { point: Coords; settled: boolean }): void => {
     const schedule = root.ownerDocument?.defaultView?.requestAnimationFrame ?? ((cb: FrameRequestCallback) => { cb(0); return 0; });
@@ -221,7 +231,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         marker.show(point); anchor.show(point);
         if (again?.comparing) comparing = true; else stopComparing();
         held = null;
-        writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units), saved, site: siteView() });
+        writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView() });
         if (ease) easeAfterLayout(ease);
       },
       close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], elevationM: null }); },

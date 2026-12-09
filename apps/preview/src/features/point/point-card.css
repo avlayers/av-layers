@@ -350,6 +350,5 @@
 }
 
 @layer features {
-  .point-summary [data-below-launch] { color: var(--av-error); }
-  .point-clearance, .point-dry-top { font-size: 11px; }
+  .point-summary [data-below-launch] { color: var(--av-text-error); }
 }

@@ -64,6 +64,13 @@ it('keys convergence line levels only while lines draw, and says what each grid 
   expect(legendModel(build, 'bl-w', 'metric', 'stone', false, true)!.noLift).toBe('');
 });
 
+it('has no key for a layer the build does not describe', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
+  delete (build.manifest.descriptors.layers as Partial<typeof build.manifest.descriptors.layers>)['bl-w'];
+  expect(legendModel(build, 'bl-w', 'metric', 'stone')).toBeNull();
+  expect(legendModel(build, 'bl-convergence', 'metric', 'stone')).not.toBeNull();
+});
+
 it('keys stars by band, strongest at 5, with the hazard hatch apart from the scale', () => {
   const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating'] });
   for (const theme of ['stone', 'slate'] as const) {
