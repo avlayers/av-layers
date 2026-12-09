@@ -9,7 +9,7 @@ import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import { cumulativeM, distanceText, flightMs, type Turnpoint } from './route-model';
 import { clockText, roundShown, RouteProfileChart, type RouteProfile } from './route-profile';
-import { CONDITION_COLOUR, type Condition, type Verdict } from './route-reading';
+import { condition, CONDITION_COLOUR, conditionRuns, type Condition, type Verdict } from './route-reading';
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
 
@@ -151,6 +151,7 @@ export function RouteStrip(props: StripProps) {
       {/* Undo and close sit in the top corners: neither changes the sheet's height, so neither moves under the finger. */}
       <div class="route-top">
         <button type="button" class="route-close" aria-label="Undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" disabled={!props.canUndo} onClick={actions.undo}><Glyph id="undo" width={16} height={16} /></button>
+        {sheet === 'peek' ? <PeekHandle profile={props.adding ? null : profile} dim={!fresh} onOpen={() => actions.sheet(opened.current)} /> : null}
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
       </div>
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
@@ -191,6 +192,70 @@ export function RouteStrip(props: StripProps) {
         </span>
       </header>
     </section>
+  );
+}
+
+const PEEK_W = 180, PEEK_H = 18;
+
+/** The route's ground as a filled silhouette `PEEK_W` × `PEEK_H`, broken where the ground is unknown, and its hazard runs as [x0, x1]. */
+export function peekShape(profile: RouteProfile): { ground: string; hazards: [number, number][] } | null {
+  const { groundAt, ground, samples, values } = profile, length = groundAt.at(-1) ?? 0;
+  let low = Infinity, high = -Infinity;
+  for (const m of ground) if (Number.isFinite(m)) { low = Math.min(low, m); high = Math.max(high, m); }
+  if (!(length > 0) || low > high) return null;
+  const x = (atM: number) => Math.round(atM / length * PEEK_W * 10) / 10;
+  // The ground keeps under the top 8 px, the chevron's sky.
+  const y = (m: number) => Math.round((PEEK_H - 1 - (m - low) / (high - low || 1) * (PEEK_H - 9)) * 10) / 10;
+  // A point per pixel at most, and always the last.
+  const step = Math.max(1, Math.ceil(groundAt.length / PEEK_W));
+  let path = '', run: string[] = [], first = 0, last = 0;
+  const close = () => { if (run.length > 1) path += `M${first} ${PEEK_H}L${run.join('L')}L${last} ${PEEK_H}Z`; run = []; };
+  for (let k = 0; k < groundAt.length + step - 1; k += step) {
+    const i = Math.min(k, groundAt.length - 1), m = ground[i]!;
+    if (!Number.isFinite(m)) { close(); continue; }
+    last = x(groundAt[i]!);
+    if (!run.length) first = last;
+    run.push(`${last} ${y(m)}`);
+  }
+  close();
+  if (!path) return null;
+  const hazards = conditionRuns(samples, values.map(value => condition(value, null) === 'hazard' ? 'hazard' : 'none'), length)
+    .filter(([, , kind]) => kind === 'hazard').map(([start, end]): [number, number] => [x(start), x(end)]);
+  return { ground: path, hazards };
+}
+
+/**
+ * The folded sheet's handle, between Undo and Close: an up chevron over a thumbnail of the route's ground with its
+ * hazards. A tap or an upward swipe opens the profile. The summary carries it for keyboards
+ * and screen readers.
+ */
+function PeekHandle({ profile, dim, onOpen }: { profile: RouteProfile | null; dim: boolean; onOpen(): void }) {
+  const shape = profile ? peekShape(profile) : null, from = useRef<{ x: number; y: number } | null>(null), dragged = useRef(false);
+  return (
+    <button type="button" class="route-peek" aria-hidden="true" tabIndex={-1} title="Show the profile" data-dim={shape && dim ? '' : undefined} data-bare={shape ? undefined : ''}
+      onMouseDown={event => event.preventDefault()}
+      onPointerDown={event => { from.current = { x: event.clientX, y: event.clientY }; dragged.current = false; event.currentTarget.setPointerCapture?.(event.pointerId); }}
+      onPointerUp={event => {
+        const start = from.current;
+        from.current = null;
+        if (!start) return;
+        const dy = event.clientY - start.y;
+        // A swipe up opens; any other drag is no tap.
+        dragged.current = Math.hypot(event.clientX - start.x, dy) > 10;
+        if (dy < -20) onOpen();
+      }}
+      onPointerCancel={() => { from.current = null; }}
+      onClick={() => { if (!dragged.current) onOpen(); dragged.current = false; }}>
+      <svg class="route-peek-up" width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M1.5 5 5 1.5 8.5 5" />
+      </svg>
+      {shape ? (
+        <svg width={PEEK_W} height={PEEK_H} viewBox={`0 0 ${PEEK_W} ${PEEK_H}`} preserveAspectRatio="none">
+          <path class="route-peek-ground" d={shape.ground} />
+          {shape.hazards.map(([x0, x1]) => <rect key={x0} class="route-peek-hazard" x={x0} y={PEEK_H - 3} width={Math.max(2, x1 - x0)} height={3} />)}
+        </svg>
+      ) : null}
+    </button>
   );
 }
 

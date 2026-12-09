@@ -213,6 +213,12 @@
 
   .windgram text.wg-lift[data-ink="dark"] { fill: #0b1b28; stroke: none; font-weight: 750; }
   .windgram text.wg-lift[data-ink="light"] { fill: #ffffff; stroke: none; font-weight: 750; }
+  /* The time track under the hour labels, and the hour a click would pick (mouse hover). */
+  .windgram .wg-time-track { fill: #16324f; fill-opacity: 0.15; }
+  .windgram [data-hover-hour] { fill: #16324f; fill-opacity: 0.3; }
+  .windgram[data-wg-theme="window"] :is(.wg-time-track, [data-hover-hour]) { fill: var(--av-text-strong, #162434); }
+  .windgram[data-wg-theme="navy"] .wg-time-track { fill: #ffffff; fill-opacity: 0.1; }
+  .windgram[data-wg-theme="navy"] [data-hover-hour] { fill: #ffffff; fill-opacity: 0.25; }
   .windgram .wg-now-pill { fill: var(--av-wg-playhead, #f97316); }
   .windgram text.wg-hour[data-now] { fill: #0b1b28; font-weight: 800; stroke: none; }
   .windgram[data-wg-theme="paper"] .wg-tol-bug { fill: #16324f; }
