@@ -228,3 +228,15 @@ it('halves to the same blocks as the per-texel scan, through gaps, edges, odd si
     expect(halve(values, valid, width, height), `run ${run}: ${width}×${height}`).toEqual(halveSlow(values, valid, width, height));
   }
 });
+
+it('judges a speck beside a line on its own texels, as a phone does', () => {
+  // 3 km cells; a 1.5 m/s line on row 20 and a two-texel 0.8 m/s speck four rows under it, on a phone mosaic and a halved desktop one.
+  const counts = (side: number) => {
+    const cells: Grid = { ...grid, width: side, height: side, lat0: 60, dx: 0.027, dy: -0.027 };
+    const { field } = sized(side, (x, y) => y === 20 && x >= 12 && x <= 48 ? 1.5 : y === 24 && (x === 30 || x === 31) ? 0.8 : 0);
+    const lines = convergenceLines(field, 'bl-convergence', cells).features;
+    return [lines.filter(line => !line.properties.strong).length, lines.filter(line => line.properties.strong).length];
+  };
+  expect(counts(60)).toEqual([1, 1]);
+  expect(counts(502)).toEqual(counts(60));
+});

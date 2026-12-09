@@ -77,7 +77,7 @@ function extentM(line: [number, number][]): number {
 
 /**
  * A halved contour whose extent is within `BORDERLINE_CELLS` texels of the least drawn one is judged on a full-resolution trace of its
- * texels, as a phone draws it; `BORDERLINE_MAX` of them a trace (about 4 ms), the rest on their halved extent.
+ * texels, as a phone draws it; `BORDERLINE_MAX` of them a trace (about 4 ms), strong level first, the rest on their halved extent.
  */
 const BORDERLINE_CELLS = 2, BORDERLINE_MAX = 64, WINDOW_PAD = 3;
 
@@ -100,7 +100,7 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
     const point = geometry.gridToGeographic((originX + tx) * stride + (stride - 1) / 2, (originY + ty) * stride + (stride - 1) / 2);
     return point ? [point.lon, point.lat] : [Number.NaN, Number.NaN];
   };
-  /** Whether the texels under the halved `contour`, traced at full resolution, hold a line: one long enough, or one that runs on past them. */
+  /** Whether the texels under the halved `contour`, traced at full resolution, hold a line of its own: one long enough, or one that runs on past them. */
   const lineAtFull = (contour: [number, number][], level: number): boolean => {
     const [west, east, north, south] = bounds(contour);
     const x0 = Math.max(0, Math.floor(2 * west + shift) - WINDOW_PAD), y0 = Math.max(0, Math.floor(2 * north + shift) - WINDOW_PAD);
@@ -109,19 +109,23 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y0 + y) * full.width + x0 + x; values[y * w + x] = full.values[i]!; valid[y * w + x] = full.valid[i]!; }
     // The mosaic's own edge cuts a line here as it does on a phone, so only a side inside the mosaic counts as running on.
     const runsOn = ([x, y]: [number, number]) => (x <= 0 && x0 > 0) || (y <= 0 && y0 > 0) || (x >= w - 1 && x1 < full.width - 1) || (y >= h - 1 && y1 < full.height - 1);
-    return contourLines(values, w, h, level, (x, y) => [x, y], { valid }).some(line =>
-      line.some(runsOn) || unwrap(line.map(([x, y]) => toGeo(x0 + x, y0 + y))).some(part => extentM(part) >= minExtentM));
+    // Only a piece that reaches the halved contour's own texels speaks for it; a neighbouring line crossing the padding does not.
+    const bx0 = 2 * west + shift - x0 - 1, bx1 = 2 * east + shift - x0 + 1, by0 = 2 * north + shift - y0 - 1, by1 = 2 * south + shift - y0 + 1;
+    const own = (line: [number, number][]) => { const [lx0, lx1, ly0, ly1] = bounds(line); return lx0 <= bx1 && lx1 >= bx0 && ly0 <= by1 && ly1 >= by0; };
+    return contourLines(values, w, h, level, (x, y) => [x, y], { valid }).some(line => own(line) && (
+      line.some(runsOn) || unwrap(line.map(([x, y]) => toGeo(x0 + x, y0 + y))).some(part => extentM(part) >= minExtentM)));
   };
   let borderline = 0;
-  return { type: 'FeatureCollection', features: levels.flatMap((level, index) => {
+  // The strong level is traced first, so the re-traces go to the bold lines; the features keep level order.
+  return { type: 'FeatureCollection', features: [...levels].reverse().map((level, fromStrong) => {
     const at = level * units + mosaic.offset;
     return contourLines(field.values, field.width, field.height, at, (x, y) => [x, y], { valid: field.valid })
       .flatMap(contour => unwrap(contour.map(([x, y]) => toGeo(x * step + shift, y * step + shift))).filter(line => {
         const extent = extentM(line);
         return coarse && Math.abs(extent - minExtentM) < BORDERLINE_CELLS * cellM && borderline++ < BORDERLINE_MAX ? lineAtFull(contour, at) : extent >= minExtentM;
       }))
-      .map(coordinates => ({ type: 'Feature' as const, properties: { strong: index === levels.length - 1 }, geometry: { type: 'LineString' as const, coordinates } }));
-  }) };
+      .map(coordinates => ({ type: 'Feature' as const, properties: { strong: fromStrong === 0 }, geometry: { type: 'LineString' as const, coordinates } }));
+  }).reverse().flat() };
 }
 
 /** Draws convergence lines as MapLibre vectors under place labels, re-adding them after a style change. */
