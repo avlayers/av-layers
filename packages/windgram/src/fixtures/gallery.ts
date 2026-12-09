@@ -79,7 +79,7 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
     label.append(select);
     return label;
   }));
-  host.replaceChildren(toolbar, key, grid, node('h2', 'wg-fixtures-section', 'Real forecasts'), realGrid);
+  host.replaceChildren(toolbar, key, grid, realGrid);
 
   /** Redraws every chart in place at its host's current width, keeping focus and scroll. */
   const render = () => {
@@ -119,8 +119,14 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
   let disposed = false;
   void Promise.allSettled(REAL_DAYS.map(async day => ({ ...day, forecast: await loadRealDay(day) }))).then(results => {
     if (disposed) return;
-    const real = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    const real = results.flatMap(result => {
+      if (result.status === 'fulfilled') return [result.value];
+      console.error(result.reason);
+      return [];
+    });
+    if (!real.length) return;
     days.push(...real);
+    realGrid.before(node('h2', 'wg-fixtures-section', 'Real forecasts'));
     realGrid.append(...real.map(card));
     render();
     if (!linkedSynthetic) hashTarget()?.scrollIntoView();

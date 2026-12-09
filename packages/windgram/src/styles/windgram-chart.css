@@ -62,9 +62,10 @@
   .windgram .wg-cloud-deck-bkn { stroke: #cbd5e1; stroke-opacity: 0.34; stroke-width: 0.65; stroke-dasharray: 6 2.5; }
   .windgram .wg-cloud-deck-ovc { fill: #f8fafc; fill-opacity: 0.6; stroke: #94a3b8; stroke-opacity: 0.52; stroke-width: 0.85; }
 
-  .windgram .wg-sky-bkn { fill: #cbd5e1; fill-opacity: 0.52; }
-  .windgram .wg-sky-ovc { fill: #94a3b8; fill-opacity: 0.84; }
-  .windgram .wg-sky-high { fill: #cbd5e1; fill-opacity: 0.34; }
+  /* Sky strip fills come from the theme (below), so the key's sky icon matches. */
+  .windgram .wg-sky-bkn { fill: var(--wg-sky-bkn); }
+  .windgram .wg-sky-ovc { fill: var(--wg-sky-ovc); }
+  .windgram .wg-sky-high { fill: var(--wg-sky-high); }
   .windgram .wg-sky-ovc-edge { stroke: #475569; stroke-opacity: 0.75; stroke-width: 0.9; }
   .windgram .wg-sky-high-edge { stroke: #e2e8f0; stroke-opacity: 0.62; stroke-width: 0.85; stroke-dasharray: 4 3; }
   .windgram .wg-sky-label-back { fill: #1e293b; fill-opacity: 0.86; stroke: #cbd5e1; stroke-opacity: 0.42; stroke-width: 0.55; }
@@ -143,6 +144,9 @@
     --wg-edge: #c3ced9;
     --wg-stable: #d5deea;
     --wg-inversion: #b3baea;
+    --wg-sky-bkn: #94a3b899;
+    --wg-sky-ovc: #64748bd9;
+    --wg-sky-high: #94a3b866;
   }
 
   [data-wg-theme="navy"] {
@@ -151,6 +155,9 @@
     --wg-edge: #5b7088;
     --wg-stable: #16324f;
     --wg-inversion: #414e8c;
+    --wg-sky-bkn: #cbd5e185;
+    --wg-sky-ovc: #94a3b8d6;
+    --wg-sky-high: #cbd5e157;
   }
 
   [data-wg-theme="window"] {
@@ -159,6 +166,9 @@
     --wg-edge: var(--av-border, #0f1a26);
     --wg-stable: #1c2c3d;
     --wg-inversion: #414e8c;
+    --wg-sky-bkn: #cbd5e185;
+    --wg-sky-ovc: #94a3b8d6;
+    --wg-sky-high: #cbd5e157;
     --wg-pin: var(--av-wg-surface, #ffffff);
   }
 
@@ -258,9 +268,6 @@
   .windgram[data-wg-theme="paper"] .wg-cloud-deck-sct { stroke: #64748b; stroke-opacity: 0.4; }
   .windgram[data-wg-theme="paper"] .wg-cloud-deck-bkn { stroke: #64748b; stroke-opacity: 0.5; }
   .windgram[data-wg-theme="paper"] .wg-cloud-deck-ovc { fill: #94a3b8; fill-opacity: 0.5; stroke: #64748b; }
-  .windgram[data-wg-theme="paper"] .wg-sky-bkn { fill: #94a3b8; fill-opacity: 0.6; }
-  .windgram[data-wg-theme="paper"] .wg-sky-ovc { fill: #64748b; fill-opacity: 0.85; }
-  .windgram[data-wg-theme="paper"] .wg-sky-high { fill: #94a3b8; fill-opacity: 0.4; }
   .windgram[data-wg-theme="paper"] .route-section-ground { fill: #2b3a4e; stroke: #162434; stroke-opacity: 0.9; }
   .windgram[data-wg-theme="paper"] .route-section-crux path { stroke: #16324f; }
   .windgram[data-wg-theme="paper"] .route-section-crux-back { fill: #16324f; }

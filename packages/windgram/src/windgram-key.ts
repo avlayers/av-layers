@@ -55,14 +55,14 @@ type KeyIcon = (content: string, width?: number) => string;
 const item = (svg: string, label: string, title?: string) =>
   `<div class="wg-key-item"${title ? ` title="${escape(title)}"` : ''}>${svg}<div><strong>${escape(label)}</strong></div></div>`;
 
-/** The More rows: the sky strip, the thin guide lines in their chart colour and dash, the launch wedge and, on DSM builds, the ground line. */
+/** The More rows: the sky strip, the thin guide lines in their chart colour and dash, the launch wedge and, on DSM builds, the ground over trees and buildings. */
 function renderKeyMore(icon: KeyIcon, usesDsm: boolean): string {
   const plot = '<rect x="2" y="2" width="28" height="18" rx="3" fill="var(--wg-plot)"/>';
-  // Broken, overcast, and high cloud above the chart: the strip along the plot top, in the paper theme's .wg-sky-* fills.
+  // Broken, overcast, and high cloud above the chart: the strip along the plot top, in the theme's sky fills.
   const sky = icon(
-    `${plot}<path d="M2 5C2 3.3 3.3 2 5 2H11.3V7H2Z" fill="#94a3b8" fill-opacity=".6"/>` +
-    '<rect x="11.3" y="2" width="9.4" height="5" fill="#64748b" fill-opacity=".85"/><path d="M11.3 7H20.7" stroke="#475569" stroke-opacity=".75" stroke-width=".9"/>' +
-    '<path d="M20.7 2H27C28.7 2 30 3.3 30 5V7H20.7Z" fill="#94a3b8" fill-opacity=".4"/><path d="M20.7 7H30" stroke="#e2e8f0" stroke-opacity=".62" stroke-width=".85" stroke-dasharray="4 3"/>',
+    `${plot}<path d="M2 5C2 3.3 3.3 2 5 2H11.3V7H2Z" fill="var(--wg-sky-bkn)"/>` +
+    '<rect x="11.3" y="2" width="9.4" height="5" fill="var(--wg-sky-ovc)"/><path d="M11.3 7H20.7" stroke="#475569" stroke-opacity=".75" stroke-width=".9"/>' +
+    '<path d="M20.7 2H27C28.7 2 30 3.3 30 5V7H20.7Z" fill="var(--wg-sky-high)"/><path d="M20.7 7H30" stroke="#e2e8f0" stroke-opacity=".62" stroke-width=".85" stroke-dasharray="4 3"/>',
   );
   const series = new Map(windgramSeriesDefinitions().map(([key, label, color, dash]) => [key, { label, color, dash }]));
   const guide = (key: string) => {
@@ -71,15 +71,12 @@ function renderKeyMore(icon: KeyIcon, usesDsm: boolean): string {
   };
   // The axis wedge at launch height (.wg-launch).
   const launch = icon('<path d="M21 3V19" stroke="#94a3b8" stroke-width="1.2"/><path d="M13 6.5L21 11L13 15.5Z" fill="#2f9e57" stroke="#fff" stroke-linejoin="round"/>');
-  // The fine-terrain Ground line; on DSM builds it rides on trees and buildings.
-  const ground = series.get('terrainM')!;
+  // DSM builds: the chart's ground is the surface over trees and buildings.
   const dsmGround = icon(
-    `<path d="M1 17H31" stroke="${ground.color}" stroke-width="1.5" stroke-dasharray="${ground.dash}"/>` +
-    '<path d="M8 17V13.5M8 7.5L4.8 13.6H11.2Z" stroke="#3ec483" stroke-width="1.2" fill="#3ec483" stroke-linejoin="round"/>' +
-    '<rect x="17" y="10" width="6" height="7" fill="#94a3b8"/><rect x="24" y="12.5" width="4" height="4.5" fill="#94a3b8"/>',
+    `${plot}<path d="M2 20V15H4.5L8 8.5L11.5 15H16V10H22V12.5H26V15H30V20Z" fill="#64748b" stroke="#e2e8f0" stroke-width="1" stroke-linejoin="round"/>`,
   );
   return item(sky, 'Sky cover') + guide('surfaceLclM') + guide('thermalTopM') + guide('modelTerrainM') + item(launch, 'Launch') +
-    (usesDsm ? item(dsmGround, ground.label, 'Ground includes trees and buildings') : '');
+    (usesDsm ? item(dsmGround, 'Ground', 'Includes trees and buildings') : '');
 }
 
 const CLIMB_SHORT_LABELS = ['Marginal', 'Light', 'Moderate', 'Good', 'Strong', 'Booming'] as const;
