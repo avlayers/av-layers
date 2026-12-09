@@ -51,6 +51,9 @@ interface PointWiringOptions {
   readonly siteChanged: () => void;
 }
 
+/** The card waits this long for a launch's altitude before showing the grid's height above ground. */
+const ALTITUDE_WAIT_MS = 1500;
+
 /** How a point shows: the card, the Windgram over the card, or the Windgram alone (F), which Escape closes. */
 type PointOpenView = 'card' | 'expanded' | 'windgram';
 
@@ -98,7 +101,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   let coords: Coords | null = null;
   let site: string | null = null, linked: Coords | null = null, saved = false;
   let spot: Site | null = null, elevationAsked: Coords | null = null, session = 0;
-  /** The point whose launch altitude is asked for and not yet settled. */
+  /** The point whose launch altitude is asked for and neither settled nor past `ALTITUDE_WAIT_MS`. */
   let asking: Coords | null = null;
   /**
    * Reads the site at the open point and reports a change of the linked site. A launch opened from a link or the map
@@ -118,7 +121,9 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         relabel(view.intent.value.units);
         if (spot?.altitude !== undefined) feature.syncViewMode?.();
       };
-      void options.loadSites().then(settled, settled);
+      // The grid's figure stands in once the wait is up; an altitude landing later still relabels.
+      const timer = setTimeout(settled, ALTITUDE_WAIT_MS);
+      void options.loadSites().then(settled, settled).finally(() => clearTimeout(timer));
     }
     const next = spot ? { lat: spot.lat, lon: spot.lon } : null;
     if (next === linked || samePoint(next, linked)) return;
