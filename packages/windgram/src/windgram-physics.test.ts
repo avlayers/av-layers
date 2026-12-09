@@ -179,17 +179,17 @@ describe('Windgram physics', () => {
     expect(t.text('tile-hazard')).toBe('CAPE 1,450');
     expect(t.text('tile-hazard')).not.toContain('⚡');
 
-    // c) Neutral model vertical motion ('▲ Model ascent' / '▼ Model descent').
+    // c) Neutral model vertical motion ('△ Model ascent' / '▽ Model descent').
     const wave = (over: Partial<typeof waveReading>, unit: 'imperial' | 'metric' = 'imperial', agl = '2,950 ft AGL', msl = '7,870 ft MSL') =>
       t.paint({ ...waveReading, ...over }, agl, msl, { unit });
     wave({});
-    expect(t.text('tile-climb-sub')).toBe('▲ Model ascent');
+    expect(t.text('tile-climb-sub')).toBe('△ Model ascent');
     expect(t.cls('tile-climb-fill')).toContain('is-wave');
     wave({ lapseCPer1000Ft: -2.9 });
-    expect(t.text('tile-climb-sub')).toBe('▲ Model ascent');
+    expect(t.text('tile-climb-sub')).toBe('△ Model ascent');
     wave({ waveVelocityMps: -1.4 });
     expect(t.text('tile-climb-val')).toMatch(/^-\d+ ft\/min$/);
-    expect(t.text('tile-climb-sub')).toBe('▼ Model descent');
+    expect(t.text('tile-climb-sub')).toBe('▽ Model descent');
 
     // d) Supercooled liquid icing (-4 °C, liquid RH >= 94%) vs -35 °C glaciated cirrus.
     const slw = { waveVelocityMps: 0, temperatureF: 24.8, relativeHumidityPercent: 96, cloud: 'humidity' as const, precipitationMmHr: 0 };

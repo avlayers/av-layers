@@ -234,12 +234,12 @@ export function paintClimbCell(
     }
   } else if (!hasRain && reading.waveVelocityMps != null && reading.waveVelocityMps >= 0.5) {
     displayClimbMps = reading.waveVelocityMps;
-    climbCaption = '▲ Model ascent';
+    climbCaption = '△ Model ascent';
     climbSubClass = 'wg-tile-sub is-wave';
     waveMode = 'up';
   } else if (!hasRain && reading.waveVelocityMps != null && reading.waveVelocityMps <= -0.6) {
     displayClimbMps = reading.waveVelocityMps;
-    climbCaption = '▼ Model descent';
+    climbCaption = '▽ Model descent';
     climbSubClass = 'wg-tile-sub is-caution';
     waveMode = 'down';
   } else if (inConvectiveTower) {
