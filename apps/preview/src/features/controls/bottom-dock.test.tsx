@@ -60,6 +60,16 @@ describe('BottomDock capsule view', () => {
     expect(dock(fixtureBuild(), 'usable-lift-agl', { requestedLayer: 'bl-convergence' })).toContain('id="legend-field-note"');
   });
 
+  it('keys Convergence on a build from before the all-motion layer, with Terrain and wave on', () => {
+    const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
+    build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
+    delete (build.manifest.descriptors.layers as Partial<typeof build.manifest.descriptors.layers>)['bl-w'];
+    const wave = { requestedLayer: 'bl-w', terrainWave: true } as const;
+    expect(dock(build, 'bl-convergence', { ...wave, customLayer: 'bl-convergence' })).toContain('Convergence (m/s)');
+    // A layer the build does not describe has no key.
+    expect(dock(build, 'bl-w', { ...wave, customLayer: 'bl-w' })).not.toContain('Convergence (m/s)');
+  });
+
   it('lists the line levels in the Convergence key only while lines draw', () => {
     const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] });
     build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
