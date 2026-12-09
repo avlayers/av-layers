@@ -73,7 +73,7 @@ function renderKeyMore(icon: KeyIcon, usesDsm: boolean): string {
   const launch = icon('<path d="M21 3V19" stroke="#94a3b8" stroke-width="1.2"/><path d="M13 6.5L21 11L13 15.5Z" fill="#2f9e57" stroke="#fff" stroke-linejoin="round"/>');
   // DSM builds: the chart's ground is the surface over trees and buildings.
   const dsmGround = icon(
-    `${plot}<path d="M2 20V15H4.5L8 8.5L11.5 15H16V10H22V12.5H26V15H30V20Z" fill="#64748b" stroke="#e2e8f0" stroke-width="1" stroke-linejoin="round"/>`,
+    `${plot}<path d="M2 20V15H7V12.6A3.4 3.4 0 1 1 9 12.6V15H16V10H22V12.5H26V15H30V20Z" fill="#64748b" stroke="#e2e8f0" stroke-width="1" stroke-linejoin="round"/>`,
   );
   return item(sky, 'Sky cover') + guide('surfaceLclM') + guide('thermalTopM') + guide('modelTerrainM') + item(launch, 'Launch') +
     (usesDsm ? item(dsmGround, 'Ground', 'Includes trees and buildings') : '');

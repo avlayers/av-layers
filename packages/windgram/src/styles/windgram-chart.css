@@ -155,9 +155,6 @@
     --wg-edge: #5b7088;
     --wg-stable: #16324f;
     --wg-inversion: #414e8c;
-    --wg-sky-bkn: #cbd5e185;
-    --wg-sky-ovc: #94a3b8d6;
-    --wg-sky-high: #cbd5e157;
   }
 
   [data-wg-theme="window"] {
@@ -166,10 +163,14 @@
     --wg-edge: var(--av-border, #0f1a26);
     --wg-stable: #1c2c3d;
     --wg-inversion: #414e8c;
+    --wg-pin: var(--av-wg-surface, #ffffff);
+  }
+
+  [data-wg-theme="navy"],
+  [data-wg-theme="window"] {
     --wg-sky-bkn: #cbd5e185;
     --wg-sky-ovc: #94a3b8d6;
     --wg-sky-high: #cbd5e157;
-    --wg-pin: var(--av-wg-surface, #ffffff);
   }
 
   .windgram[data-wg-theme="navy"] .wg-lift { fill: #fbbf24; }
