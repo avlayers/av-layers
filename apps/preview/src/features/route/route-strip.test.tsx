@@ -44,12 +44,12 @@ it('shows the least clearance rounded down, red and signed where the ground stan
     const [, tone, figure] = html.match(/class="route-verdict" data-tone="(\w+)"[^>]*>.*?<\/svg>([^<]*)</)!;
     return [tone, figure, html.match(/Ceiling [^"<.·,]*(?:,\d{3})?[^"<.·,]*ground/)?.[0]];
   };
-  expect(badge(-40, 'metric')).toEqual(['below', '−50 m', 'Ceiling 50 m below the ground']);
+  expect(badge(-40, 'metric')).toEqual(['below', '−50 m', 'Ceiling 50 m below ground']);
   expect(badge(40, 'metric')).toEqual(['warn', '0 m', 'Ceiling 0 m above ground']);
-  expect(badge(-210, 'metric')).toEqual(['below', '−250 m', 'Ceiling 250 m below the ground']);
+  expect(badge(-210, 'metric')).toEqual(['below', '−250 m', 'Ceiling 250 m below ground']);
   expect(badge(140, 'metric')).toEqual(['warn', '100 m', 'Ceiling 100 m above ground']);
-  expect(badge(-40, 'imperial')).toEqual(['below', '−200 ft', 'Ceiling 200 ft below the ground']);
+  expect(badge(-40, 'imperial')).toEqual(['below', '−200 ft', 'Ceiling 200 ft below ground']);
   expect(badge(40, 'imperial')).toEqual(['warn', '100 ft', 'Ceiling 100 ft above ground']);
-  expect(badge(-210, 'imperial')).toEqual(['below', '−700 ft', 'Ceiling 700 ft below the ground']);
+  expect(badge(-210, 'imperial')).toEqual(['below', '−700 ft', 'Ceiling 700 ft below ground']);
   expect(badge(140, 'imperial')).toEqual(['warn', '400 ft', 'Ceiling 400 ft above ground']);
 });

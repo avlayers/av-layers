@@ -117,7 +117,7 @@ it('heads a named launch with catalogue MSL and keeps three lines, the clearance
   // MSL: the ceiling keeps its red, and its height over the launch is its title.
   store.writer.intent({ reference: 'msl' });
   states.push(card());
-  expect(card()).toContain('<span data-below-launch title="20 m below launch">940 m <span class="point-ref">MSL</span><span class="sr-only">20 m below launch</span></span>');
+  expect(card()).toContain('<span data-below-launch title="20 m below launch">940 m <span class="point-ref">MSL</span><span class="sr-only">, 20 m below launch</span></span>');
   expect(card()).toContain('dry top 930 m MSL');
   store.writer.point({ card: { ...store.view.point.value.card!, liftMslM: 983 } });
   expect(card()).toContain('<span title="23 m above launch">983 m');
@@ -143,6 +143,12 @@ it('waits with – for a launch altitude still being read, then shows the height
   // No altitude after the read settled (catalogue gap, failed or offline load): the grid's figure.
   store.writer.point({ site });
   expect(figure()).toBe('116 m <span class="point-ref">AGL');
+  // While it waits the cloud's title names no dry top: the grid's AGL one would sit beside the –.
+  store.writer.point({ site: { ...site, altitudePending: true }, card: { ...store.view.point.value.card!, cloudBase: true, dryTopMslM: 1210, dryTopAglM: 343 } });
+  expect(renderToString(<PointCard store={store} commands={{} as never} />)).toContain('title="Cloud base"');
+  store.writer.point({ site });
+  expect(renderToString(<PointCard store={store} commands={{} as never} />)).toContain('title="Cloud base, dry top 343 m AGL"');
+  store.writer.point({ card: { ...store.view.point.value.card!, cloudBase: false } });
   // MSL never waits.
   store.writer.point({ site: { ...site, altitudePending: true } });
   store.writer.intent({ reference: 'msl' });

@@ -350,5 +350,5 @@
 }
 
 @layer features {
-  .point-summary [data-below-launch] { color: var(--av-error); }
+  .point-summary [data-below-launch] { color: var(--av-text-error); }
 }

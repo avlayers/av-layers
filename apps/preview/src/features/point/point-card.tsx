@@ -259,7 +259,7 @@ function Card(props: PointCardProps) {
   /** A height over the launch in words, for titles and labels. */
   const over = (m: number) => `${formatAltitude(Math.abs(m), units)} ${m < 0 ? 'below' : 'above'} launch`;
   const dryMsl = values?.dryTopMslM, dryTop = !agl ? dryMsl !== undefined && `${formatAltitude(dryMsl, units)} MSL`
-    : props.launchM !== undefined && dryMsl !== undefined ? over(dryMsl - props.launchM) : values?.dryTopAglM !== undefined && `${formatAltitude(values.dryTopAglM, units)} AGL`;
+    : props.launchM !== undefined && dryMsl !== undefined ? over(dryMsl - props.launchM) : !props.launchPending && values?.dryTopAglM !== undefined && `${formatAltitude(values.dryTopAglM, units)} AGL`;
   // The Windgram draws the dry top; here it is the cloud's title.
   const base = dryTop && !values?.noLift ? `Cloud base, dry top ${dryTop}` : 'Cloud base';
   // In MSL the ceiling's height over the launch is its colour and its title.
@@ -315,7 +315,7 @@ function Card(props: PointCardProps) {
                 ? <span class="point-line-lead" title={base}><Glyph id="clouds" width={15} height={15} /><span class="sr-only">{base}</span></span>
                 : <span class="tol-badge" title="Top of usable lift">▲ TOL</span>}
               {values?.noLift ? <span class="point-muted">No lift</span>
-                : <span data-below-launch={clearance !== null && clearance < 0 ? '' : undefined} title={overLaunch ?? undefined}>{signed(lift, units)} <span class="point-ref">{fromLaunch ? '↑ Launch' : props.reference.toUpperCase()}</span>{overLaunch ? <span class="sr-only">{overLaunch}</span> : null}</span>}
+                : <span data-below-launch={clearance !== null && clearance < 0 ? '' : undefined} title={overLaunch ?? undefined}>{signed(lift, units)} <span class="point-ref">{fromLaunch ? '↑ Launch' : props.reference.toUpperCase()}</span>{overLaunch ? <span class="sr-only">, {overLaunch}</span> : null}</span>}
             </div>
             <div class="point-line">
               <span class="point-line-lead" title="Climb"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Climb</span></span>

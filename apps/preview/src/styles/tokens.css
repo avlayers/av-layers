@@ -18,6 +18,8 @@
   --av-text-soft: #334155;
   --av-text-control: #526170;
   --av-text-warn: #9a4b00;
+  /* Red figures on a surface: 6:1 on the light surfaces, 5.6:1 on the dark. */
+  --av-text-error: #b91c1c;
   --av-text-inverse: #f1f5f9;
   --av-border-inverse: #334155;
   --av-accent-inverse: #f59e0b;
@@ -129,6 +131,7 @@
   --av-text-soft: #cbd5e1;
   --av-text-control: #dce6f2;
   --av-text-warn: #fbbf24;
+  --av-text-error: #f87171;
   --av-accent: #f59e0b;
   --av-accent-border: #d97706;
   --av-accent-on: #0f172a;

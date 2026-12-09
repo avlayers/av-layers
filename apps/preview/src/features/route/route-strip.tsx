@@ -113,7 +113,7 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
     case 'nolift': return { glyph: 'climb', figure: '0', tone: 'muted', label: 'No lift' };
     case 'low': {
       const shown = shownClearanceM(verdict.clearanceM, units), figure = formatAltitude(shown, units).replace('-', '−');
-      return shown < 0 ? { glyph: 'ground', figure, tone: 'below', label: `Ceiling ${formatAltitude(-shown, units)} below the ground` }
+      return shown < 0 ? { glyph: 'ground', figure, tone: 'below', label: `Ceiling ${formatAltitude(-shown, units)} below ground` }
         : { glyph: 'ground', figure, tone: 'warn', label: `Ceiling ${figure} above ground` };
     }
     case 'weak': return { glyph: 'climb', figure: null, tone: 'weak', label: 'Weak lift' };
