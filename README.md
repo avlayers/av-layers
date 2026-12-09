@@ -1,4 +1,4 @@
-# Aviation Forecast Layers
+# AV Layers
 
 Maps, native weather samples and full atmospheric profiles for GFS, ICON-EU,
 ICON (New Zealand), RRFS, HRDPS and av-wrf. A batch job builds immutable
