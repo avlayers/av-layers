@@ -115,6 +115,7 @@ export function renderSounding(input: SoundingInput): Sounding {
     for (const l of h.hour.levels) {
       if (l.heightM !== null && l.dewPointC !== null && l.heightM >= h.column.floorM && l.heightM <= topM) coldest = Math.min(coldest, skewed(l.dewPointC, l.heightM));
     }
+    if (h.hour.surface.dewPointC !== null && h.column.modelGroundM >= h.column.floorM) coldest = Math.min(coldest, skewed(h.hour.surface.dewPointC, h.column.modelGroundM));
     for (const p of h.trace) warmest = Math.max(warmest, skewed(p.t, p.z));
     if (h.triggerC !== null) warmest = Math.max(warmest, h.triggerC);
   }
@@ -198,8 +199,8 @@ export function renderSounding(input: SoundingInput): Sounding {
     parts.push(`<path class="wg-sounding-dew" d="${line(dew(l => l.dewPointC, shown.hour.surface.dewPointC))}"/>`);
     // Above the top of lift the thermal line fades: no climb there.
     const cut = shown.tolM ?? Infinity;
-    parts.push(`<path class="wg-sounding-parcel" d="${line(shown.trace.filter(p => p.z <= cut + STEP_M))}"/>`);
-    if (Number.isFinite(cut)) parts.push(`<path class="wg-sounding-parcel wg-sounding-spent" d="${line(shown.trace.filter(p => p.z >= cut - STEP_M))}"/>`);
+    if (shown.trace.length) parts.push(`<path class="wg-sounding-parcel" d="${line(shown.trace.filter(p => p.z <= cut + STEP_M))}"/>`);
+    if (shown.trace.length && Number.isFinite(cut)) parts.push(`<path class="wg-sounding-parcel wg-sounding-spent" d="${line(shown.trace.filter(p => p.z >= cut - STEP_M))}"/>`);
   }
   parts.push('</g>');
 
