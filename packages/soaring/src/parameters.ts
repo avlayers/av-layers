@@ -92,6 +92,7 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   cloudScaleM: 300,
   cloudBonusFullHeightM: 1000,
   cloudBonusRampM: 400,
+  heightReferenceRidgeShare: 0.5,
   mountainReliefStartM: 200,
   mountainReliefRampM: 200,
   galeKmh: 45,

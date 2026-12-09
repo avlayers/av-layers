@@ -303,9 +303,12 @@ daylight hour. [`rateStarColumn`](../packages/soaring/src/star-rating.ts) and
 Each piece below is piecewise-linear between its anchors.
 
 Quality comes from the climb score $c$ (thermal velocity $w^*$) and the height
-score $h_s$ (usable lift above model terrain at 1.2 m/s sink, under the cloud
-limit): $q = (2\min(c, h_s) + \max(c, h_s))/3$, so the weaker of the two leads.
-Cumulus adds up to ¼ star once usable height reaches 1,000 m, and a blue
+score $h_s$ (the usable top at 1.2 m/s sink, under the cloud limit, above model
+terrain raised, with relief, half way to the ridge reference, where pilots
+launch and fly):
+$q = (2\min(c, h_s) + \max(c, h_s))/3$, so the weaker of the two leads. Whether
+there is usable lift at all is read above model terrain.
+Cumulus adds up to ¼ star once that height reaches 1,000 m, and a blue
 top takes up to ¼ away. Thermals over 3.6 m/s hold quality down
 (`strong-thermals`); in flat terrain the hold starts at 4.2 m/s.
 
@@ -352,7 +355,7 @@ the adjacent ones at 1 star.
 By day, hazards come from whatever inputs exist, so a daylight hour without
 thermal or wind inputs is still a hazard on known rain, gust or wind and
 otherwise unavailable. Night is 0 stars with factor `night` and no hazards. A daylight hour without
-usable height is 0 stars (`no-thermals` or `cloud-too-low`); any other rated
+usable lift above model terrain is 0 stars (`no-thermals` or `cloud-too-low`); any other rated
 hour gets at least ½ star. Stars are stored in 0.05 steps rounded down, and
 shown as the half star at or below.
 
