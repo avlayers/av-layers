@@ -139,5 +139,52 @@
       "supported-terrain-column-1p2-model-levels-v3",
       "trailing-precipitation-rate-v2"
     ]
+  },
+  {
+    "file": "bb33d934-gfs.json.gz",
+    "bytes": 39403,
+    "sha256": "28f354ed84ae5f42e07fdea4d27b537d8000c84ebfb9944548237ce7e71afdc1",
+    "sourceRevision": "bb33d93423e48eea8ea33f3e12fb55f1633a73a0",
+    "methods": [
+      "native-cloud-v3",
+      "native-convergence-v4",
+      "native-soaring-v3",
+      "native-star-rating-v5",
+      "native-surface-v1",
+      "native-wind-v3",
+      "supported-terrain-column-1p2-v3",
+      "trailing-precipitation-rate-v2"
+    ]
+  },
+  {
+    "file": "bb33d934-hrdps.json.gz",
+    "bytes": 36182,
+    "sha256": "d0a295f812f8986f4c942adc34683116a096aaf812ecf3411fb9cd87c279d4bc",
+    "sourceRevision": "bb33d93423e48eea8ea33f3e12fb55f1633a73a0",
+    "methods": [
+      "native-cloud-v3",
+      "native-soaring-v3",
+      "native-star-rating-v5",
+      "native-surface-v1",
+      "native-wind-v3",
+      "supported-terrain-column-1p2-v3",
+      "trailing-precipitation-rate-v2"
+    ]
+  },
+  {
+    "file": "bb33d934-icon.json.gz",
+    "bytes": 37620,
+    "sha256": "e319c8ccd5ecc91da9999db5547b12fd31b25e32a44def3dc3cb32bb3dbf1678",
+    "sourceRevision": "bb33d93423e48eea8ea33f3e12fb55f1633a73a0",
+    "methods": [
+      "native-cloud-model-levels-v3",
+      "native-convergence-model-levels-v4",
+      "native-soaring-model-levels-v3",
+      "native-star-rating-model-levels-v5",
+      "native-surface-model-levels-v1",
+      "native-wind-model-levels-v3",
+      "supported-terrain-column-1p2-model-levels-v3",
+      "trailing-precipitation-rate-v2"
+    ]
   }
 ]

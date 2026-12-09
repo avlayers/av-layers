@@ -51,11 +51,17 @@ pnpm sites:build sites.json ne_10m_admin_1_states_provinces.geojson ne_10m_popul
 The build reads Copernicus GLO-30 terrain around each launch
 ([site-terrain.ts](../../../../../scripts/site-terrain.ts), which holds the
 thresholds), keeping it in `output/site-terrain.json` for the next run. A launch
-without an altitude takes the terrain's. Wind directions come from the source's
-table, else its written directions and OpenStreetMap orientation tags (O is east
-in German, Dutch and Scandinavian regions and west in Romance ones), else the
-sectors where the ground falls away steeply from the launch, near the steepest
-fall. The card marks the last as "(from terrain)". Every sector beside a good one
+takes the terrain's altitude at its pin where the source has none, a placeholder,
+or one over 100 m under that ground (a landing's height, or a pin on the summit
+above the launch; tow and paramotor fields excepted). A US ParaglidingEarth height
+that is the ground's in feet is read as feet. A source height above the ground
+stays, since a pin dropped in the valley is the likelier slip; a pin down the
+slope that agrees with a wrong height is fixed by hand in `ALTITUDE_CORRECTIONS`
+([scripts/sites.ts](../../../../../scripts/sites.ts)). Wind directions come from
+the source's table, else its written directions and OpenStreetMap orientation
+tags (O is east in German, Dutch and Scandinavian regions and west in Romance
+ones), else the sectors where the ground falls away steeply from the launch,
+near the steepest fall. The card marks the last as "(from terrain)". Every sector beside a good one
 counts as at least possible, since a launch takes wind up to 45° across its slope.
 
 [scripts/sites.ts](../../../../../scripts/sites.ts) writes one file per z6 Web

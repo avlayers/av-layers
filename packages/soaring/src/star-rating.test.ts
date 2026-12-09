@@ -34,6 +34,18 @@ describe('star rating worked examples', () => {
     expect(r).toMatchObject({ status: 'valid', stars: 3.85, factor: 'height' });
     expect(shownStars(r.stars!)).toBe(3.5);
   });
+  it('rates height above model terrain raised, with relief, half way to the ridges, and lift at all above model terrain', () => {
+    const day = { w: 2.4, h: 1500, cuPot: 400 }, hills = { ...day, relief: 400 };
+    expect(rate({ ...hills, ridge: 1000 })).toMatchObject({ stars: rate({ ...hills, h: 1000 }).stars, factor: 'height' });
+    expect(rate({ ...day, ridge: 1000 }).stars).toBe(rate(day).stars);
+    expect(rate({ ...day, ridge: 1000, relief: 300 }).stars).toBe(rate({ ...day, h: 1250, relief: 300 }).stars);
+    // Lift below half way to the ridges still rates, held down by height: 400 m and 300 m tops rate alike.
+    const low = rate({ ...hills, h: 400, ridge: 1000 });
+    expect(low).toMatchObject({ status: 'valid', stars: rate({ ...hills, h: 300, ridge: 1000 }).stars, factor: 'height' });
+    expect(low.stars).toBeLessThan(rate({ ...hills, h: 400 }).stars!);
+    // A big valley: ridges 1,300 m above the model floor, usable top 2,950 m above it, so 2,300 m above half way.
+    expect(rate({ w: 3, h: 2950, cuPot: 400, ridge: 1300, relief: 400 }).stars).toBe(rate({ w: 3, h: 2300, cuPot: 400, relief: 400 }).stars);
+  });
   it('caps wind in the climb, easing it on strong days, and removes convective gust', () => {
     const day = { h: 1900, cuPot: -200, wair: 27, w10: 15, g10: 30 };
     expect([rate({ ...day, w: 2.8 }), rate({ ...day, w: 1.5 })]).toMatchObject([{ stars: 4, factor: 'wind-aloft' }, { stars: 1.9, factor: 'wind-aloft' }]);
