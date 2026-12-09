@@ -54,6 +54,83 @@ Every proposed addition below must hold five production invariants enforced by
    handlers, or `⋯` presets) and lazy-loaded chunks (`0 B` added to startup JS),
    following [ADR 0002](decisions/0002-libraries-and-kept-infrastructure.md).
 
+## Next: launch safety, route physics and model choice
+
+- **Launch fit reads gusts (`apps/preview` sites):** [`launchFit`](../apps/preview/src/features/sites/launch-fit.ts)
+  judges a launch on mean ground wind and the wind `750 m` up only, so an
+  on-sector `18G41 km/h` launch draws solid green; the red ring starts at
+  `gustHazardKmh = 44`. Keep the `wind-gust-10m` value that
+  [`SiteHazards`](../apps/preview/src/features/sites/site-hazards.ts) samples
+  for the launches nearest the centre, take off the interval-maximum excess the
+  star rating removes (`gustSupport`, window from the frame's interval when the
+  descriptor marks the gust `interval-maximum`), and pass it to `launchFit`: a
+  launch with a fit is at best cross from `30 km/h` and off from `36 km/h` (the
+  star rating's `gust` anchors). Re-fit a launch when its gust arrives; one
+  whose gust is unread keeps today's fit. Tests at the anchors, for an
+  interval-maximum gust, and for a late gust. Follow-up: carry
+  `wind-gust-10m` in a sixth map-data slot (invariant 2) so every launch in
+  view fits at once, with no green flash while the gust loads.
+- **Route ground speed uses the wind triangle (`apps/preview` route):**
+  [`groundSpeedMps`](../apps/preview/src/features/route/route-model.ts) adds the
+  along-track wind to the cruise speed and ignores the crosswind, so a leg in a
+  `25 km/h` crosswind at `25 km/h` reads full speed. Add the mean cross
+  component to `legWinds` and give `groundSpeedMps` both components, so
+  `legSpeeds` and `verdict` share `√(S² − Vc²) + Va`, with no progress when
+  `|Vc| ≥ S` or the result is at most `NO_PROGRESS_MPS`. `verdict` ranks the
+  worst leg by ground speed and names it when its loss `S − G` exceeds today's
+  headwind threshold; a crosswind stall draws as the wind glyph and the wind
+  speed with no minus (today every stall reads as a headwind). Tests: pure
+  crosswind equal to speed, `18 km/h` crosswind at `25 km/h` (`17.3 km/h`),
+  head and tail winds unchanged.
+- **Auto keeps the chosen Field (`@av/client`):** [`resolveAutoBuild`](../packages/client/src/client-auto.ts)
+  picks its probe layer from `build.templates`, which lists drawn rasters only,
+  so a samples-only Field such as Convergence always falls back to Lift and
+  Auto takes the finest grid: HRDPS (`2.5 km`, no `bl-convergence`) over RRFS
+  (`3 km`) in Washington or Montana, and the lines vanish. Test the Field
+  against `manifest.layers`; within a tier, hold a finer build that lacks it as
+  a fallback and try the next model. Lift is unchanged. Test with the
+  HRDPS/RRFS overlap.
+- **Field and star reasons on touch (`apps/preview`):** a Field's card opens
+  on hover, focus or a `400 ms` press, and a tap on the chosen Field does
+  nothing; the Point Card's limiting-factor glyphs
+  ([`Verdict`](../apps/preview/src/features/point/point-card.tsx)) carry their
+  words only in `title`, which touch never shows. Make a tap on the chosen
+  Field open its card, and a tap on `Verdict`'s glyphs show their words through
+  `commands.hint`. No new visible text at rest.
+
+## Platform: resilience and headroom
+
+- **Serve the last build through an outage (`apps/batch`, `apps/api`, `@av/client`):**
+  builds expire after `2 d` (`expiresAt`, fixed at publish) and R2 deletes
+  `builds/` after `3 d` ([operations](operations.md)), so GFS or ICON goes dark
+  when its upstream or runners stop for two days. Hold each global model's
+  newest build past `expiresAt` in the API and the client until a newer one
+  publishes, stored outside the `builds/` lifecycle; batch cleanup and the
+  catalog keep the held copy. Mark a held run with a stale glyph beside the run
+  age, and update the retention text in [operations](operations.md).
+- **Retire the lift palette raster (`apps/preview`, `apps/batch`):** lift and
+  rain draw from numeric map-data; [`RasterOverlay`](../apps/preview/src/features/raster/raster-overlay.ts)
+  and its remap worker remain for day previews, builds without readable
+  map-data and browsers without WebGL2, and every build still publishes lift
+  `.pmtiles`. Lift is offered only when its raster template exists, and Auto
+  probes through templates. In order, after *Auto keeps the chosen Field*: key
+  Lift availability on `manifest.layers`, draw day previews from the numeric
+  `lift-{stride}` pyramid, decide the
+  no-WebGL2 case, move `tile-remap-core` (shared with the lift and sky layers)
+  out of `features/raster/`, then stop publishing lift rasters and delete the
+  rest ([ADR 0004](decisions/0004-raster-stays-on-maplibre.md) names this as
+  its revisit point). Record the bytes recovered.
+- **First-forecast headroom (`@av/client`, `@av/contracts`):** the
+  first-forecast group is `756,382 B` gzip against a `758,000 B` budget, and
+  about `27 KB` of it is `zod`, preloaded to parse API responses in the browser.
+  Move the shared contract schemas to `zod/mini` (one set for API and browser;
+  `docs:generate` must still emit the same `openapi.json`), and lower the
+  budget by what it saves.
+- **Keep downloads on Safari (`apps/preview` packs):** Safari deletes a site's
+  storage after seven days without a visit unless it is on the home screen
+  ([ADR 0006](decisions/0006-service-worker.md)). Call
+  `navigator.storage.persist()` when a pack downloads.
+
 ## Phase 1: Column coherence & surface physics
 
 - **Fine-column thermal velocity (`@av/forecast`, `@av/client`, `@av/windgram`):**
@@ -96,6 +173,9 @@ Every proposed addition below must hold five production invariants enforced by
   already loads (Terrarium DEM to z11, [`basemap.ts`](../apps/preview/src/features/map/basemap.ts)),
   gated by low-level stability. A false ridge-lift or rotor mark misleads more
   than none, so validate the rule on real days at known ridge sites first.
+  Ridge lift shows as a glyph in the Point Card day strip and `Verdict`, so an
+  on-sector laminar day (Torrey Pines, Karioitahi) reads soarable while the
+  thermal stars stay at `0★`; launches keep their wind-fit mark.
 - **Wave transects (`apps/api`, `apps/preview`):** a bounded single-frame
   `/transect` reader over at most `48` native profile columns and a Route
   Planner mode plotting potential temperature isentropes and signed vertical
