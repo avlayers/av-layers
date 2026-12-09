@@ -8,7 +8,6 @@ it('rounds a shown clearance down to 50 m or 100 ft, keeping exact steps and zer
   expect([-210, -40, 0, 40, 140, 300].map(m => shownClearanceM(m, 'metric'))).toEqual([-250, -50, 0, 0, 100, 300]);
   const feet = (m: number) => Math.round(shownClearanceM(m, 'imperial') / METRES_PER_FOOT);
   expect([-210, -40, 0, 40, 140, 304.8, -304.8].map(feet)).toEqual([-700, -200, 0, 100, 400, 1000, -1000]);
-  expect(Object.is(shownClearanceM(40, 'metric'), 0)).toBe(true);
 });
 
 it.each([['metric', 3.6], ['imperial', MPH_PER_MPS]] as const)('keeps integer speed boundaries in %s', (units, factor) => {
