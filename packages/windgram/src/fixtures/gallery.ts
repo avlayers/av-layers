@@ -112,16 +112,18 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
   toolbar.addEventListener('change', onChange);
   render();
   resize.observe(grid);
-  const scrollToHash = () => { if (win.location.hash) owner.getElementById(decodeURIComponent(win.location.hash.slice(1)))?.scrollIntoView(); };
-  scrollToHash();
+  const hashTarget = () => win.location.hash ? owner.getElementById(decodeURIComponent(win.location.hash.slice(1))) : null;
+  const linkedSynthetic = hashTarget();
+  linkedSynthetic?.scrollIntoView();
   // Real days load after the synthetic charts draw; they join below them, so nothing above moves.
   let disposed = false;
-  void Promise.all(REAL_DAYS.map(async day => ({ ...day, forecast: await loadRealDay(day) }))).then(real => {
+  void Promise.allSettled(REAL_DAYS.map(async day => ({ ...day, forecast: await loadRealDay(day) }))).then(results => {
     if (disposed) return;
+    const real = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
     days.push(...real);
     realGrid.append(...real.map(card));
     render();
-    scrollToHash();
+    if (!linkedSynthetic) hashTarget()?.scrollIntoView();
   });
   return () => {
     disposed = true;

@@ -141,7 +141,7 @@ describe('Point windgram panel', () => {
     const wording = ['Ascent aloft', 'Moisture', 'RH 83 / 89 / 94%', 'Model lift top', 'No data', '<details class="wg-key-more">'];
     for (const text of wording) expect(hybridMetric).toContain(text);
     expect(hybridMetric).not.toContain('stable wave');
-    // More: icon rows in the chart's own guide-line colours and dashes, no prose; the DSM ground row only on DSM builds.
+    // More: one icon row per guide line, labelled as the chart titles it, no prose; the DSM ground row only on DSM builds.
     const more = hybridMetric.slice(hybridMetric.indexOf('<details class="wg-key-more">'));
     for (const [key, label, color, dash] of windgramSeriesDefinitions()) {
       if (!['surfaceLclM', 'thermalTopM', 'modelTerrainM'].includes(key)) continue;

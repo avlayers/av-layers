@@ -12,7 +12,7 @@ const { values, positionals } = parseArgs({ allowPositionals: true, options: {
 } });
 const [id, model, date] = positionals, { lat, lon } = values;
 if (!id || !/^[a-z0-9-]+$/.test(id) || !model || !date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !lat || !lon || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) {
-  throw new Error('Usage: pnpm windgram:example <id> <model> <YYYY-MM-DD> --lat=<lat> --lon=<lon>');
+  throw new Error('Usage: pnpm windgram:example <id> <model> <YYYY-MM-DD> --lat=<lat> --lon=<lon> [--api=https://...]');
 }
 const api = new ApiClient({ baseUrl: values.api, requestTimeoutMs: 60_000 });
 const build = await api.latest(model as ModelId);
@@ -28,8 +28,9 @@ const daytime = hours.filter(hour => {
   return hour.levels.length > 0 && h >= 8 && h <= 17;
 });
 if (daytime.length < 6) throw new Error(`${model} has ${daytime.length} profiled daytime hours on ${date} at ${lat}, ${lon}`);
-// Four significant digits keep every drawn value.
-const json = JSON.stringify({ ...forecast, hours }, (_, value: unknown) => typeof value === 'number' && !Number.isInteger(value) ? Number(value.toPrecision(4)) : value);
+// Four significant digits keep every drawn value; the site keeps its requested coordinates.
+const json = JSON.stringify({ ...forecast, hours }, (key, value: unknown) =>
+  typeof value === 'number' && !Number.isInteger(value) && key !== 'latitude' && key !== 'longitude' ? Number(value.toPrecision(4)) : value);
 const file = new URL(`../packages/windgram/src/fixtures/real/${id}.json`, import.meta.url);
 await writeFile(file, `${json}\n`);
 console.log(`${file.pathname}: ${hours.length} hours, ${json.length} B`);
