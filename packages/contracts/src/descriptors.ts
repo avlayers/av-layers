@@ -30,6 +30,7 @@ function snapshotFluxInputs(raw: unknown): unknown {
   return { ...method, inputs: Object.fromEntries(Object.entries(method.inputs).map(([key, input]) => [key, FLUX_INPUTS.includes(key) ? { ...input, timeSupport: 'valid-time' } : input])) };
 }
 export type LegacyConvergence = 'pre-upfit' | 'v1' | 'v2';
+export type LegacyStar = 'v5' | 'v3';
 interface DescriptorOptions {
   /**
    * Builds published before rain moved to map-data `fields` rendered `precip-rate` tiles with the `rain` palette.
@@ -44,10 +45,11 @@ interface DescriptorOptions {
    */
   readonly legacyConvergence?: LegacyConvergence;
   /**
-   * The star rating as version 3 (and, with the same content, version 2) builds describe it: wind through the climb,
-   * before the wind bands and terrain reference. Delete with the API's legacy acceptance once those builds have expired.
+   * An earlier star rating as retained builds describe it: `v5` (and v4, the same content) rated height above model
+   * terrain, and `v3` (and v2) also judged wind through the climb, before the wind bands and terrain reference.
+   * Delete each with the API's legacy acceptance once those builds have expired.
    */
-  readonly legacyStar?: boolean;
+  readonly legacyStar?: LegacyStar;
 }
 const V1_CONVERGENCE_QUANTITIES: Partial<Record<LayerId, string>> = { 'bl-convergence': 'boundary-layer-mean-upward-air-velocity', 'bl-terrain-w': 'terrain-forced-upward-air-velocity' };
 const V2_CONVERGENCE_INPUTS = ['uWindMps', 'vWindMps'], V2_CONVERGENCE_PARAMETERS = ['terrainDecayCells', 'minimumTerrainDecayM', 'aloftBaseAboveLayerM', 'aloftDepthM', 'minimumAloftSpanM', 'aloftCalmWindMps', 'aloftWaveWindMps', 'aloftReliefBlockM', 'aloftFlatReliefM', 'aloftWaveReliefM', 'maximumAloftRemovalSpacingM'];
@@ -78,15 +80,20 @@ function legacyConvergenceMethod(raw: unknown, generation: LegacyConvergence): u
     // Version 2's last caveat describes its removal; the one before it is version 1's method text.
     caveats: [...method.caveats.slice(0, preUpfit ? -2 : -1), ...(preUpfit ? [LEGACY_CONVERGENCE_CAVEAT] : [])] };
 }
-// Version 4's added star parameters and its replaced and added caveats, absent from version 3's descriptor.
+// Each star generation undone, newest first: version 6's height reference, then version 4's wind bands.
+const V5_STAR_CAVEAT = 'Paraglider thermal stars from w* (climb) and usable height above model terrain, then the minimum of continuous caps for wind in three bands (low, near the terrain, clear of it to the usable top), launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.';
 const V4_STAR_PARAMETERS = /^(clearGaleKmh|mountainClearGaleReductionKmh|ridgeClearanceM|ridgeClearFullM|windLeniency(Start|Ramp)Mps|terrainReference\w+|columnGaleKmh|(strongThermalFlat|lowWindLenient|climbWindLenient)\d+(X|Score))$/;
 const V3_STAR_CAVEAT = 'Paraglider thermal stars from w* (climb) and usable height above model terrain, then the minimum of continuous caps for wind through the climb, launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.';
-/** Today's star rating method descriptor rewritten as version 3 published it. */
-function v3StarMethod(raw: unknown): z.infer<typeof methodDescriptorSchema> {
+const legacyStarMethodId = (id: string, generation: LegacyStar): string => id.replace(/-v\d+$/, `-${generation}`);
+/** Today's star rating method descriptor rewritten as an earlier generation published it. */
+function legacyStarMethod(raw: unknown, generation: LegacyStar): z.infer<typeof methodDescriptorSchema> {
   const method = methodDescriptorSchema.parse(raw);
-  return { ...method, id: method.id.replace(/-v\d+$/, '-v3'),
-    parameters: Object.fromEntries(Object.entries(method.parameters).filter(([key]) => !V4_STAR_PARAMETERS.test(key))),
-    caveats: [...method.caveats.slice(0, 2), V3_STAR_CAVEAT, ...method.caveats.slice(-1)] };
+  const { heightReferenceRidgeShare: _share, ...parameters } = method.parameters;
+  const v5 = { ...method, id: legacyStarMethodId(method.id, 'v5'), parameters, caveats: method.caveats.map((caveat, i) => i === 2 ? V5_STAR_CAVEAT : caveat) };
+  if (generation === 'v5') return v5;
+  return { ...v5, id: legacyStarMethodId(method.id, 'v3'),
+    parameters: Object.fromEntries(Object.entries(v5.parameters).filter(([key]) => !V4_STAR_PARAMETERS.test(key))),
+    caveats: [...v5.caveats.slice(0, 2), V3_STAR_CAVEAT, ...v5.caveats.slice(-1)] };
 }
 function layerSpec(id: LayerId, options: DescriptorOptions): LayerSpec {
   const quantity = options.legacyConvergence && options.legacyConvergence !== 'v2' && V1_CONVERGENCE_QUANTITIES[id];
@@ -105,8 +112,8 @@ export function createProductDescriptors(product: ProductDefinition, options: De
     for (const layer of layers) {
       if (!isStarRatingLayer(layer.id)) continue;
       const current = layer.methodId, method = methods[current];
-      layer.methodId = current.replace(/-v\d+$/, '-v3');
-      if (method) { delete methods[current]; methods[layer.methodId] = v3StarMethod(method); }
+      layer.methodId = legacyStarMethodId(current, options.legacyStar);
+      if (method) { delete methods[current]; methods[layer.methodId] = legacyStarMethod(method, options.legacyStar); }
     }
   }
   // A build from before `bl-w` describes the convergence method without that output.

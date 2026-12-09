@@ -37,7 +37,7 @@ it.each(index)('reads $file through the candidate Worker and client', async entr
       customMetadata: { sha256: digests.get(key) }, body: bodyOf(object.slice(offset, offset + length)) };
   } } as unknown as R2Bucket;
   const product = { ...getProduct(corpus.model)!, ...corpus.product }, app = createApp({ products: { [corpus.model]: product } });
-  expect(createWholeDomainDescriptors(product).layers['star-rating']!.methodId).toMatch(/-v5$/);
+  expect(createWholeDomainDescriptors(product).layers['star-rating']!.methodId).toMatch(/-v6$/);
   const env = workerEnv(bucket);
   for (const [kind, saved] of Object.entries(corpus.responses)) {
     const response = await fetchApi(app, saved.path, env);

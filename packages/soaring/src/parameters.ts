@@ -101,6 +101,7 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   ridgeClearanceM: 500,
   /** Usable top this far above the ridge clearance eases wind clear of mountain ridges fully. */
   ridgeClearFullM: 1500,
+  heightReferenceRidgeShare: 0.5,
   /** Wind leniency grows with w* from none at the start to full over the ramp. */
   windLeniencyStartMps: 1.5,
   windLeniencyRampMps: 1.5,

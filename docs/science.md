@@ -303,8 +303,10 @@ daylight hour. [`rateStarColumn`](../packages/soaring/src/star-rating.ts) and
 Each piece below is piecewise-linear between its anchors.
 
 Quality comes from the climb score $c$ (thermal velocity $w^*$) and the height
-score $h_s$ (usable lift above model terrain at 1.2 m/s sink, under the cloud
-limit): $q = (2\min(c, h_s) + \max(c, h_s))/3$, so the weaker of the two leads.
+score $h_s$ (the usable top at 1.2 m/s sink, under the cloud limit, above model
+terrain raised half way to the ridge reference, where pilots launch and fly):
+$q = (2\min(c, h_s) + \max(c, h_s))/3$, so the weaker of the two leads. Whether
+there is usable lift at all is read above model terrain.
 Cumulus adds up to ¼ star once usable height reaches 1,000 m, and a blue
 top takes up to ¼ away. Thermals over 3.6 m/s hold quality down
 (`strong-thermals`); in flat terrain the hold starts at 4.2 m/s.

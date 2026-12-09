@@ -194,13 +194,14 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   // Missing CAPE or gust never reads as calm, stable air.
   const capG = capeEff === null || gs === null ? P.missingHazardDataStars : 5;
 
-  // Quality: climb and usable height above model ground.
-  const h = top === null ? 0 : Math.max(0, top - zM);
-  if (h === 0) {
+  // Quality: climb and usable height above the terrain pilots fly from, part way from model ground to the ridges;
+  // whether there is usable height at all is read above model ground.
+  if (top === null || top <= zM) {
     out.bits |= KIND_NONE;
     out.factor = factorIndex(w > 0 && usableLiftTopM(view, P.sinkRateMps, false) !== null ? 'cloud-too-low' : 'no-thermals');
     return out;
   }
+  const h = Math.max(0, top - zM - P.heightReferenceRidgeShare * (finite(input.ridgeM) ? Math.max(0, input.ridgeM - zM) : 0));
   const c = lerpAnchors(w * model.climbScale, A.climb), hs = lerpAnchors(h, A.height);
   const q = (2 * Math.min(c, hs) + Math.max(c, hs)) / 3;
   let cloud = cuPot === null ? 0 : P.cloudBonusStars * Math.max(-1, Math.min(1, cuPot / P.cloudScaleM));
