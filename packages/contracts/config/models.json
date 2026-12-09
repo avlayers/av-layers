@@ -589,11 +589,10 @@
       },
       "forecast": {
         "intervalHours": 1,
-        "intervalChange": {"fromHour": 39, "hours": 3},
         "cycleHoursUtc": [0],
         "statisticsResetHours": null,
         "expectedRunsPerDay": 1,
-        "window": {"hourlyThrough": 36, "endHour": 72, "tailStepHours": 3, "minHorizonHours": 36, "framesPerShard": 2}
+        "window": {"hourlyThrough": 72, "endHour": 72, "tailStepHours": 1, "minHorizonHours": 36, "framesPerShard": 3}
       },
       "freshness": {"maxCycleAgeHours": 36, "maxEarlyHours": 3},
       "monitoring": {"environments": ["staging", "production"], "maxCycleAgeHours": 36, "minHorizonHours": 36},
