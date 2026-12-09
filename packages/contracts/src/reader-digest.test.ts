@@ -14,7 +14,7 @@ it('changes with what the reader compares and not with the prose it takes from t
 // Builds in flight publish only while the deployed API's digest equals theirs; a change here strands them.
 it('pins every product reader digest', async () => {
   expect(Object.fromEntries(await Promise.all(PRODUCTS.map(async product => [product.modelId, await readerDigest(product)])))).toEqual({
-    gfs: 'efb90631ba79ccae0136750feffe5c0a50def798d5efde00dd01005d9c19ce11',
+    gfs: '0dbb5d6621c6a9c317a78727dbd70f968b1eb781eef55e065e8b1f83abbe4d33',
     'icon-eu': '0d68029a1f8c0fb118c2cab233d10411855fb26f1d1209d48be6f48fac6d0b08',
     icon: 'fc4800198338eefb92a0961e13ab581e786bf0685769e3377b9188322a43eeff',
     rrfs: '0ffe6db8a80971bccf7deefbc29f15cf136e0796f22edb18fa89e07d2c32fb9d',

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "soaring-land-v1",
+  "id": "soaring-land-v2",
   "kind": "coverage-mask",
   "maxZoom": 10,
   "crs": "EPSG:4326",
@@ -21,6 +21,19 @@
       ],
       "excludeContinents": [
         "Africa"
+      ],
+      "includeValues": [
+        "ZAF",
+        "NAM",
+        "BWA",
+        "LSO",
+        "SWZ",
+        "ZWE",
+        "KEN",
+        "TZA",
+        "MAR",
+        "SAH",
+        "TUN"
       ],
       "isoFallback": "ISO_A3_EH",
       "isoExceptionRows": [
@@ -108,11 +121,6 @@
         {
           "admin": "Burkina Faso",
           "adm0_a3": "BFA",
-          "continent": "Africa"
-        },
-        {
-          "admin": "Botswana",
-          "adm0_a3": "BWA",
           "continent": "Africa"
         },
         {
@@ -206,11 +214,6 @@
           "continent": "Africa"
         },
         {
-          "admin": "Kenya",
-          "adm0_a3": "KEN",
-          "continent": "Africa"
-        },
-        {
           "admin": "Liberia",
           "adm0_a3": "LBR",
           "continent": "Africa"
@@ -218,16 +221,6 @@
         {
           "admin": "Libya",
           "adm0_a3": "LBY",
-          "continent": "Africa"
-        },
-        {
-          "admin": "Lesotho",
-          "adm0_a3": "LSO",
-          "continent": "Africa"
-        },
-        {
-          "admin": "Morocco",
-          "adm0_a3": "MAR",
           "continent": "Africa"
         },
         {
@@ -256,11 +249,6 @@
           "continent": "Africa"
         },
         {
-          "admin": "Namibia",
-          "adm0_a3": "NAM",
-          "continent": "Africa"
-        },
-        {
           "admin": "Niger",
           "adm0_a3": "NER",
           "continent": "Africa"
@@ -273,11 +261,6 @@
         {
           "admin": "Rwanda",
           "adm0_a3": "RWA",
-          "continent": "Africa"
-        },
-        {
-          "admin": "Western Sahara",
-          "adm0_a3": "SAH",
           "continent": "Africa"
         },
         {
@@ -316,11 +299,6 @@
           "continent": "Africa"
         },
         {
-          "admin": "eSwatini",
-          "adm0_a3": "SWZ",
-          "continent": "Africa"
-        },
-        {
           "admin": "Chad",
           "adm0_a3": "TCD",
           "continent": "Africa"
@@ -331,48 +309,28 @@
           "continent": "Africa"
         },
         {
-          "admin": "Tunisia",
-          "adm0_a3": "TUN",
-          "continent": "Africa"
-        },
-        {
-          "admin": "United Republic of Tanzania",
-          "adm0_a3": "TZA",
-          "continent": "Africa"
-        },
-        {
           "admin": "Uganda",
           "adm0_a3": "UGA",
-          "continent": "Africa"
-        },
-        {
-          "admin": "South Africa",
-          "adm0_a3": "ZAF",
           "continent": "Africa"
         },
         {
           "admin": "Zambia",
           "adm0_a3": "ZMB",
           "continent": "Africa"
-        },
-        {
-          "admin": "Zimbabwe",
-          "adm0_a3": "ZWE",
-          "continent": "Africa"
         }
       ]
     }
   },
   "policy": {
-    "id": "soaring-land-v1",
+    "id": "soaring-land-v2",
     "latMin": -55,
     "latMax": 65,
     "seaBufferMeters": 50000,
     "bufferMethod": "10-degree tiles; source clipped to tile plus 4deg lon/2deg lat; per-tile WGS84 azimuthal-equidistant local metric projection; 50 km planar buffer with 16 quad segments; inverse-projected and clipped to the 10-degree core.",
-    "excludedPrecedence": "An output cell is cleared if its nearest-cell footprint intersects the filled raw ADM0 footprint of RUS, CHN, ATA, GRL or any country whose CONTINENT attribute is Africa, even when that removes a buffer strip outside the excluded polygon.",
+    "excludedPrecedence": "An output cell is cleared if its nearest-cell footprint intersects the filled raw ADM0 footprint of RUS, CHN, ATA, GRL or any country whose CONTINENT attribute is Africa, even when that removes a buffer strip outside the excluded polygon. A cell that also intersects the filled footprint of an includeValues country (ZAF, NAM, BWA, LSO, SWZ, ZWE, KEN, TZA, MAR, SAH, TUN) is kept unless it touches an excludeValues country.",
     "inlandLakes": "Interior rings of admitted country polygons are filled before buffering, so inland lakes and enclosed water remain included.",
     "cellFootprint": "Regular-grid nearest-cell rectangle: longitude center +/-0.125deg, latitude center +/-0.125deg, clipped to bounds [-180, -55, 180, 65].",
-    "tileRule": "A z0-9 XYZ bit is set iff the tile's exact EPSG:4326 Web-Mercator lon/lat bounding box intersects at least one active cell footprint; tile centers are not tested.",
+    "tileRule": "A z0-10 XYZ bit is set iff the tile's exact EPSG:4326 Web-Mercator lon/lat bounding box intersects at least one active cell footprint; tile centers are not tested.",
     "outputDomain": "union of admitted nearest-cell footprints clipped to the coverage bounds"
   },
   "grid": {
@@ -401,12 +359,13 @@
     "bytes": 129780,
     "counts": {
       "totalCells": 1038240,
-      "activeCellsBeforeExclusion": 153819,
-      "clearedByExcludedFootprint": 3864,
-      "activeCells": 149955,
-      "inactiveCells": 888285
+      "activeCellsBeforeExclusion": 163590,
+      "clearedByExcludedFootprint": 4785,
+      "keptByIncludedFootprint": 592,
+      "activeCells": 158805,
+      "inactiveCells": 879435
     },
-    "sha256": "68b4299e250ad0526b97a7aaa1d0e9f0e81237ae71839f25d480769c72726f59"
+    "sha256": "942f5743fd494f38da47439188aa25084865e0e676812be25633a615c464d489"
   },
   "halo": {
     "file": "halo.bin",
@@ -414,11 +373,11 @@
     "bytes": 129780,
     "definition": "Input-only one-cell Chebyshev ring (8-neighbour) around output-active cells, excluding output-active cells.",
     "counts": {
-      "haloOnlyCells": 14833,
-      "activePlusHaloCells": 164788,
-      "haloOverheadRatio": 0.098916
+      "haloOnlyCells": 15835,
+      "activePlusHaloCells": 174640,
+      "haloOverheadRatio": 0.099713
     },
-    "sha256": "1e4704935d6df919e705c582856807692eb7bf3c642f4f56570519ecc3ff6168"
+    "sha256": "d27acb59b76129755154bf9f537ae117e6db1ed5f6181fcfc9392e002916f4a6"
   },
   "tiles": {
     "file": "tiles.bin",
@@ -468,14 +427,14 @@
       "0": 1,
       "1": 4,
       "2": 8,
-      "3": 29,
-      "4": 84,
-      "5": 233,
-      "6": 708,
-      "7": 2235,
-      "8": 7680,
-      "9": 27916,
-      "10": 106110
+      "3": 30,
+      "4": 89,
+      "5": 247,
+      "6": 747,
+      "7": 2352,
+      "8": 8078,
+      "9": 29327,
+      "10": 111396
     },
     "activeZ5Tiles": [
       "5/0/8",
@@ -588,35 +547,49 @@
       "5/14/8",
       "5/14/12",
       "5/14/13",
+      "5/14/14",
       "5/14/16",
       "5/15/8",
       "5/15/9",
       "5/15/10",
       "5/15/11",
       "5/15/12",
+      "5/15/13",
       "5/15/17",
       "5/16/8",
       "5/16/9",
       "5/16/10",
       "5/16/11",
       "5/16/12",
+      "5/16/13",
+      "5/16/17",
       "5/17/8",
       "5/17/9",
       "5/17/10",
       "5/17/11",
       "5/17/12",
+      "5/17/17",
+      "5/17/18",
+      "5/17/19",
       "5/18/8",
       "5/18/9",
       "5/18/10",
       "5/18/11",
       "5/18/12",
       "5/18/13",
+      "5/18/16",
+      "5/18/17",
+      "5/18/18",
+      "5/18/19",
       "5/19/10",
       "5/19/11",
       "5/19/12",
       "5/19/13",
       "5/19/14",
+      "5/19/15",
+      "5/19/16",
       "5/19/17",
+      "5/19/20",
       "5/20/10",
       "5/20/11",
       "5/20/12",
@@ -712,7 +685,7 @@
       "5/31/20",
       "5/31/21"
     ],
-    "sha256": "2a596fa787e4d8cd65ac59c73b8fff48f6f472d62fe2355f44f16eeb14b5c98d"
+    "sha256": "086b95a494ab78c307f5a259a2b654a40d725596698b7a426465353f733f331a"
   },
   "approximation": {
     "cellDiagonalDegrees": 0.353553,
@@ -942,6 +915,201 @@
         }
       },
       {
+        "name": "africa_cape_town",
+        "lat": -33.9249,
+        "lon": 18.4241,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 496,
+          "col": 794,
+          "centerLat": -34.0,
+          "centerLon": 18.5
+        }
+      },
+      {
+        "name": "africa_de_aar",
+        "lat": -30.65,
+        "lon": 24.01,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 483,
+          "col": 816,
+          "centerLat": -30.75,
+          "centerLon": 24.0
+        }
+      },
+      {
+        "name": "africa_kuruman",
+        "lat": -27.45,
+        "lon": 23.43,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 470,
+          "col": 814,
+          "centerLat": -27.5,
+          "centerLon": 23.5
+        }
+      },
+      {
+        "name": "africa_kerio_valley",
+        "lat": 0.6,
+        "lon": 35.6,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 358,
+          "col": 862,
+          "centerLat": 0.5,
+          "centerLon": 35.5
+        }
+      },
+      {
+        "name": "africa_mt_elgon_kenya",
+        "lat": 1.1,
+        "lon": 34.7,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 356,
+          "col": 859,
+          "centerLat": 1.0,
+          "centerLon": 34.75
+        }
+      },
+      {
+        "name": "africa_high_atlas",
+        "lat": 31.1,
+        "lon": -7.9,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 236,
+          "col": 688,
+          "centerLat": 31.0,
+          "centerLon": -8.0
+        }
+      },
+      {
+        "name": "africa_merzouga",
+        "lat": 31.08,
+        "lon": -4.01,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 236,
+          "col": 704,
+          "centerLat": 31.0,
+          "centerLon": -4.0
+        }
+      },
+      {
+        "name": "africa_tunis",
+        "lat": 36.8,
+        "lon": 10.2,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 213,
+          "col": 761,
+          "centerLat": 36.75,
+          "centerLon": 10.25
+        }
+      },
+      {
+        "name": "africa_dakhla",
+        "lat": 23.72,
+        "lon": -15.93,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 265,
+          "col": 656,
+          "centerLat": 23.75,
+          "centerLon": -16.0
+        }
+      },
+      {
+        "name": "africa_lagouira",
+        "lat": 20.83,
+        "lon": -17.09,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 277,
+          "col": 652,
+          "centerLat": 20.75,
+          "centerLon": -17.0
+        }
+      },
+      {
+        "name": "africa_bir_lehlou",
+        "lat": 26.35,
+        "lon": -9.58,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 255,
+          "col": 682,
+          "centerLat": 26.25,
+          "centerLon": -9.5
+        }
+      },
+      {
+        "name": "africa_victoria_falls",
+        "lat": -17.93,
+        "lon": 25.84,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 432,
+          "col": 823,
+          "centerLat": -18.0,
+          "centerLon": 25.75
+        }
+      },
+      {
+        "name": "tarifa_strait",
+        "lat": 36.01,
+        "lon": -5.6,
+        "expectedOutput": true,
+        "observedOutput": true,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 216,
+          "col": 698,
+          "centerLat": 36.0,
+          "centerLon": -5.5
+        }
+      },
+      {
         "name": "exclude_africa_lagos",
         "lat": 6.5244,
         "lon": 3.3792,
@@ -957,18 +1125,108 @@
         }
       },
       {
-        "name": "exclude_africa_cape_town",
-        "lat": -33.9249,
-        "lon": 18.4241,
+        "name": "exclude_africa_kinshasa",
+        "lat": -4.32,
+        "lon": 15.31,
         "expectedOutput": false,
         "observedOutput": false,
         "observedHalo": false,
         "withinLatitudeBand": true,
         "nearestCell": {
-          "row": 496,
-          "col": 794,
-          "centerLat": -34.0,
-          "centerLon": 18.5
+          "row": 377,
+          "col": 781,
+          "centerLat": -4.25,
+          "centerLon": 15.25
+        }
+      },
+      {
+        "name": "exclude_africa_sahara_algeria",
+        "lat": 27.0,
+        "lon": 2.0,
+        "expectedOutput": false,
+        "observedOutput": false,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 252,
+          "col": 728,
+          "centerLat": 27.0,
+          "centerLon": 2.0
+        }
+      },
+      {
+        "name": "exclude_africa_addis_ababa",
+        "lat": 9.03,
+        "lon": 38.74,
+        "expectedOutput": false,
+        "observedOutput": false,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 324,
+          "col": 875,
+          "centerLat": 9.0,
+          "centerLon": 38.75
+        }
+      },
+      {
+        "name": "exclude_africa_kampala",
+        "lat": 0.35,
+        "lon": 32.58,
+        "expectedOutput": false,
+        "observedOutput": false,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 359,
+          "col": 850,
+          "centerLat": 0.25,
+          "centerLon": 32.5
+        }
+      },
+      {
+        "name": "exclude_africa_nouakchott",
+        "lat": 18.08,
+        "lon": -15.98,
+        "expectedOutput": false,
+        "observedOutput": false,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 288,
+          "col": 656,
+          "centerLat": 18.0,
+          "centerLon": -16.0
+        }
+      },
+      {
+        "name": "exclude_africa_maputo",
+        "lat": -25.97,
+        "lon": 32.57,
+        "expectedOutput": false,
+        "observedOutput": false,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 464,
+          "col": 850,
+          "centerLat": -26.0,
+          "centerLon": 32.5
+        }
+      },
+      {
+        "name": "exclude_africa_lusaka",
+        "lat": -15.42,
+        "lon": 28.28,
+        "expectedOutput": false,
+        "observedOutput": false,
+        "observedHalo": false,
+        "withinLatitudeBand": true,
+        "nearestCell": {
+          "row": 422,
+          "col": 833,
+          "centerLat": -15.5,
+          "centerLon": 28.25
         }
       },
       {
@@ -1048,7 +1306,7 @@
       }
     ],
     "xyzTileProbe": {
-      "tile": "2/2/1",
+      "tile": "2/0/1",
       "expected": true,
       "observed": true
     }
@@ -1056,12 +1314,12 @@
   "regional": {},
   "regeneration": {
     "tooling": "scripts/masks/build_masks.py",
-    "toolingSha256": "28d40b4a08cd94ddac1e34a84045ecaf19ebf4525b20eb879484e724722f3856",
-    "python": "3.14.7",
-    "pythonVersion": "3.14.7",
+    "toolingSha256": "59ea53b47bdc63e0d1dad93bc20bf9e41c37cd981b477aed47f1f65e042187c0",
+    "python": "3.12.3",
+    "pythonVersion": "3.12.3",
     "pythonImplementation": "CPython",
-    "platform": "macOS-15.8-arm64-arm-64bit-Mach-O",
-    "machine": "arm64",
+    "platform": "Linux-6.18.44-fc-v1422-x86_64-with-glibc2.39",
+    "machine": "x86_64",
     "nativeLibraries": {
       "GEOS": "3.13.1",
       "PROJ": "9.5.1"
@@ -1071,20 +1329,7 @@
       "pyproj": "3.7.2",
       "pyshp": "2.3.1"
     },
-    "command": "uv run --python 3.14.7 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/build_masks.py --config packages/contracts/config/gfs.json --output packages/contracts/coverage --source output/evidence/next-zoom/ne_50m_admin_0_countries.zip",
+    "command": "uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/build_masks.py --config packages/contracts/config/models.json --model gfs --output packages/contracts/coverage --source .cache/ne_50m_admin_0_countries.zip",
     "scheduledBuildGIS": false
-  },
-  "tilePyramid": {
-    "coverage": "coverage",
-    "geometrySha256": "68b4299e250ad0526b97a7aaa1d0e9f0e81237ae71839f25d480769c72726f59",
-    "previousZoom": 9,
-    "maxZoom": 10,
-    "previousTilesSha256": "132f830012601dfc823b2d45cc6a02166ae0e69d7b18c76c67fce6396cd754fe",
-    "tilesSha256": "2a596fa787e4d8cd65ac59c73b8fff48f6f472d62fe2355f44f16eeb14b5c98d",
-    "bytes": 174763,
-    "priorLevelsIdentical": true,
-    "generator": "scripts/masks/tile_pyramid.py",
-    "generatorSha256": "f37b56b33929dd3816eacf54ea55ae045b026c03a0acb03c124236350c5f9aa5",
-    "geographyRegenerated": false
   }
 }

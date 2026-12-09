@@ -143,10 +143,10 @@ def build_hierarchy(settings, k, source):
     with build_masks.tempfile.TemporaryDirectory(prefix='fine-mask-') as tmp:
         _, shp = build_masks.materialize_source(source, Path(tmp))
         admitted, excluded, iso_exceptions, continent_exclusions = build_masks.load_features(
-            shp, tuple(coverage['excludedA3']), tuple(coverage.get('excludedContinents', ())))
+            shp, tuple(coverage['excludedA3']), tuple(coverage.get('excludedContinents', ())), tuple(coverage.get('includedA3', ())))
         if projected:
-            excluded = projected.project(excluded)
-        build_masks.prepare(excluded)
+            excluded = excluded.map(projected.project)
+        excluded.prepare()
         lat_min, lat_max = bounds[1], bounds[3]
         lat_steps = int(math.ceil((lat_max - lat_min) / build_masks.TILE_DEG)) + 1
         lon_start = math.floor(bounds[0] / build_masks.TILE_DEG) * build_masks.TILE_DEG + build_masks.TILE_HALF_DEG
@@ -182,14 +182,14 @@ def build_hierarchy(settings, k, source):
                 union = geoms[next(iter(matches))] if len(matches) == 1 else build_masks.unary_union([geoms[i] for i in matches])
                 build_masks.prepare(union)
                 full = projected.region.covers(projected.rectangle(x, x + bw - 1, y, y + bh - 1)) if projected else bool(cells(x, x, y, y)) and bool(cells(x + bw - 1, x + bw - 1, y + bh - 1, y + bh - 1))
-                full = full and all(union.covers(part) for part in parts) and (excluded.is_empty or all(not excluded.intersects(part) for part in parts))
+                full = full and all(union.covers(part) for part in parts) and not excluded.touches(parts)
                 mask = bytearray(MASK_BYTES)
                 for r in range(bh):
                     bits = (1 << bw) - 1 if full else 0
                     if not full:
                         for c in range(bw):
                             footprints = cells(x + c, x + c, y + r, y + r)
-                            if any(union.intersects(cell) for cell in footprints) and (excluded.is_empty or all(not excluded.intersects(cell) for cell in footprints)):
+                            if any(union.intersects(cell) for cell in footprints) and not excluded.clears(footprints):
                                 bits |= 1 << c
                     mask[r * 2:r * 2 + 2] = bits.to_bytes(2, 'little')
                 if any(mask):
@@ -206,7 +206,8 @@ def build_hierarchy(settings, k, source):
                 'blockCount': len(blocks), 'source': {'dataset': build_masks.SOURCE_DATASET, 'release': build_masks.SOURCE_RELEASE,
                 'url': build_masks.SOURCE_URL, 'sha256': build_masks.SOURCE_SHA256, 'archiveBytes': build_masks.SOURCE_ARCHIVE_BYTES,
                 'license': build_masks.SOURCE_LICENSE, 'excludedA3': coverage['excludedA3'],
-                'excludedContinents': coverage.get('excludedContinents', []), 'isoExceptions': iso_exceptions,
+                'excludedContinents': coverage.get('excludedContinents', []), 'includedA3': coverage.get('includedA3', []),
+                'isoExceptions': iso_exceptions,
                 'continentExclusions': continent_exclusions}}
 
 

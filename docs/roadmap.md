@@ -181,13 +181,11 @@ Every proposed addition below must hold five production invariants enforced by
 
 ## Phase 3: High-resolution regional models, soaring Africa & `av-wrf` scaling
 
-- **Selective soaring-Africa coverage & regional `icon-za` (`models.json`):**
-  replace the blanket continent exclusion in
-  [`models.json`](../packages/contracts/config/models.json) with a selective
-  `soaring-land-v2` mask enabling Southern Africa (`ZAF`, `NAM`, `BWA`, `LSO`,
-  `SWZ`, `ZWE`), the East African Rift (`KEN`, `TZA`), and the Atlas (`MAR`) at
-  `< 12%` additional active GFS cells, paired with a `0.125° → 1.3 km` DWD ICON
-  regional domain for Southern Africa matching `icon` (New Zealand).
+- **Regional `icon-za` (`models.json`):** a `0.125° → 1.3 km` DWD ICON
+  regional domain for Southern Africa matching `icon` (New Zealand). GFS
+  `soaring-land-v2` already covers `ZAF`, `NAM`, `BWA`, `LSO`, `SWZ`, `ZWE`,
+  `KEN`, `TZA`, `MAR`, `SAH` and `TUN` (+5.9% active cells); ICON-EU still
+  excludes Africa.
 - **European `1–2.2 km` convection-permitting open feeds (`apps/batch/src/split-grib`):**
   extend the [`split-grib`](../apps/batch/src/split-grib/README.md) adapter for
   **DWD ICON-D2** (`2.2 km → 1.1 km`, 45 model levels, `00/06/12/18Z` out `48 h`)
