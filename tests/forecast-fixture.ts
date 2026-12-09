@@ -1,6 +1,6 @@
 import { getProduct } from '@av/contracts/models';
 import { CELL_BYTES, computeFreshness, createRecipeIdentity, createWholeDomainDescriptors, getProvenanceReference,
-  latestV5Schema, layerSurface, manifestV5Schema, planWholeDomainGrid,
+  latestV5Schema, layerSurface, manifestV5Schema, PALETTES, planWholeDomainGrid,
   renderedLayers, SAMPLE_BLOCK_SIZE, validateArtifactRecordsV5, type ManifestV5 } from '@av/contracts';
 import type { PinnedBuild } from '@av/client';
 
@@ -16,9 +16,14 @@ const DEFAULT_FRAMES: ManifestV5['frames'] = [3, 6, 9, 12, 15, 18, 21, 24].map(h
   intervalEnd: new Date(Date.parse(DEFAULT_CYCLE) + hour * 3_600_000).toISOString()
 }));
 
-/** Descriptors of a build published before precip-rate became samples-only; it still serves precip-rate tiles. */
-export function legacyRainTileDescriptors(model: ManifestV5['model'] = 'gfs'): Pick<ManifestV5, 'descriptors'> {
-  return { descriptors: createWholeDomainDescriptors(getProduct(model) ?? getProduct('gfs')!, { legacyRainTiles: true }) };
+/**
+ * Descriptors that draw precip-rate as image tiles on the native surface. No published build does this
+ * any more; the tests use it as the one native layer with tiles, to cover surface-owned tile zooms.
+ */
+export function nativeTileDescriptors(model: ManifestV5['model'] = 'gfs'): Pick<ManifestV5, 'descriptors'> {
+  const descriptors = createWholeDomainDescriptors(getProduct(model) ?? getProduct('gfs')!);
+  const { delivery: _delivery, ...rain } = descriptors.layers['precip-rate']!;
+  return { descriptors: { ...descriptors, layers: { ...descriptors.layers, 'precip-rate': { ...rain, palette: 'rain' } }, palettes: [...descriptors.palettes, { ...PALETTES.rain, edges: [...PALETTES.rain.edges], colors: [...PALETTES.rain.colors] }] } };
 }
 
 /** Block ranges whose shards stay within the 64 MiB shard limit. */

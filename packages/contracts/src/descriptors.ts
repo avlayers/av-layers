@@ -33,11 +33,6 @@ export type LegacyConvergence = 'pre-upfit' | 'v1' | 'v2';
 export type LegacyStar = 'v5' | 'v3';
 interface DescriptorOptions {
   /**
-   * Builds published before rain moved to map-data `fields` rendered `precip-rate` tiles with the `rain` palette.
-   * Delete with the API's legacy acceptance once those builds have expired.
-   */
-  readonly legacyRainTiles?: boolean;
-  /**
    * An earlier convergence method as retained builds describe it: `v2` filtered every field at 6 km before removing
    * the explained parts, `v1` published the whole layer mean with a 10 m terrain estimate, and `pre-upfit` also used
    * a 2 km, 0.7-weight filter and withheld wind convergence.
@@ -98,9 +93,7 @@ function legacyStarMethod(raw: unknown, generation: LegacyStar): z.infer<typeof 
 function layerSpec(id: LayerId, options: DescriptorOptions): LayerSpec {
   const quantity = options.legacyConvergence && options.legacyConvergence !== 'v2' && V1_CONVERGENCE_QUANTITIES[id];
   if (quantity) return { ...LAYERS[id], quantity };
-  if (id !== 'precip-rate' || !options.legacyRainTiles) return LAYERS[id];
-  const { delivery: _delivery, ...spec } = LAYERS[id];
-  return { ...spec, palette: 'rain' };
+  return LAYERS[id];
 }
 export function createProductDescriptors(product: ProductDefinition, options: DescriptorOptions = {}): z.infer<typeof descriptorSchema> {
   const layers = product.layers.map(id => {
