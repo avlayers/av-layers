@@ -1,5 +1,6 @@
 // Converts loaded point frames into the forecast, day calendar, and status flags the panel renders.
 
+import { renderedFrames } from '@av/contracts/publication';
 import type { PinnedBuild, PointFrame, PointSeries, PointTerrain, pointLiftExpectation } from '@av/client';
 import type { createPointForecast } from './from-av-profile.ts';
 import type { SiteForecast } from './internal-meteo.ts';
@@ -14,6 +15,8 @@ interface PointData extends Calendar {
   forecast: SiteForecast;
   siteTerrainKey: string;
   bestDayKey: string | null;
+  /** Ids of the build's map frames; the frames after them are outlook (point-only) frames. */
+  mapFrames: ReadonlySet<string>;
   daylightDayCount: number;
   hasSounding: boolean;
   hasValues: boolean;
@@ -29,6 +32,7 @@ export function createPointDataSource(
 ) {
   const { layers: liftLayers, frames: mapFrames } = lift;
   const starsPublished = build.manifest.layers.includes('star-rating');
+  const mapFrameIds: ReadonlySet<string> = new Set(renderedFrames(build.manifest).map(frame => frame.id));
   let grouped: Calendar | undefined;
   let derivedMemo: {
     frames: readonly PointFrame[];
@@ -62,8 +66,9 @@ export function createPointDataSource(
       const cell = loaded.get(id)?.layers['star-rating'];
       return [validTime, cell?.status === 'valid' && cell.value !== null ? shownStars(cell.value) : null];
     }));
+    // Only map frames rank days: an outlook day never becomes the best day.
     const forecastMap = new Map(
-      forecast.hours.map(h => [
+      forecast.hours.filter(h => mapFrameIds.has(calendar.frameIdByValidTime.get(h.validAt)!)).map(h => [
         h.validAt,
         {
           usableLiftTopM: h.mapLift.mslM,
@@ -74,8 +79,10 @@ export function createPointDataSource(
         },
       ]),
     );
-    // While frames are still loading the ranking is provisional, so no day is starred yet.
-    const bestDayKey = frames.every(({ id }) => loaded.has(id)) ? findBestSoaringDayKey(calendar.dayKeys, calendar.days, forecastMap, starsPublished) : null;
+    // While map frames are still loading the ranking is provisional, so no day is starred yet; outlook frames are not awaited.
+    const mapDayKeys = calendar.dayKeys.filter(key => calendar.days.get(key)!.some(({ id }) => mapFrameIds.has(id)));
+    const bestDayKey = frames.every(({ id }) => !mapFrameIds.has(id) || loaded.has(id))
+      ? findBestSoaringDayKey(mapDayKeys, calendar.days, forecastMap, starsPublished) : null;
     const siteTerrainKey = nextInput.siteTerrain
       ? `${nextInput.siteTerrain.status}:${nextInput.siteTerrain.elevationM ?? 'null'}`
       : '';
@@ -86,6 +93,7 @@ export function createPointDataSource(
       forecast,
       siteTerrainKey,
       bestDayKey,
+      mapFrames: mapFrameIds,
       daylightDayCount: countDaylightDays(calendar),
       hasSounding: forecast.hours.some(hour => hour.levels.length > 0),
       hasValues: nextInput.frames.some(frame => Object.values(frame.layers).some(cell => cell.status === 'valid')),

@@ -5,7 +5,8 @@ import { encodeRoutePack, joinRoutePacks, ROUTE_LAYERS, ROUTE_PACKS_MAX_BYTES, r
 import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } from '@av/contracts/wind-data';
 import { packSpans, packTiles } from '@av/client/pack-plan';
 import { routePackReads } from '../../../../../packages/client/src/client-route';
-import { fixturePointSample } from '../../../../../tests/client-point-fixture';
+import { renderedFrames } from '@av/contracts/publication';
+import { fixturePointSample, outlookPointBuild } from '../../../../../tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture';
 import { createHeldResponder } from '../../sw/held';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
@@ -109,13 +110,13 @@ function network(state: { buildId: string; packs?: boolean; series?: number; rou
     if (state.routePacks && url.startsWith(root) && together) {
       const blocks = together[1]!.split(';');
       // The API's limits: 8 different blocks, of 512 KiB of values together.
-      const grid = routePackSurface(manifest.surfaces)!.grid, count = routePackDays(manifest.frames, grid)[Number(together[2])]![1], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
+      const grid = routePackSurface(manifest.surfaces)!.grid, count = routePackDays(renderedFrames(manifest), grid)[Number(together[2])]![1], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
       const bytes = blocks.reduce((sum, block) => { const [across, down] = routePackCells(grid, block.split(',').map(Number) as [number, number]); return sum + routePackDataBytes(layers, count, across * down); }, 0);
       if (blocks.length > 8 || new Set(blocks).size !== blocks.length || bytes > ROUTE_PACKS_MAX_BYTES) return Response.json({ title: 'invalid-parameter' }, { status: 400 });
       if (state.routePacks === 'swapped') blocks.reverse();
       return new Response(joinRoutePacks(blocks.map(block => routePack(block, together[2]!))));
     }
-    if (url.startsWith(`${root}/sample?`)) return Response.json(fixturePointSample(fixtureBuild({ buildId: state.buildId, mapData: { sha256: sha, bytes: 100 } }, API), url));
+    if (url.startsWith(`${root}/sample?`)) return Response.json(fixturePointSample({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, url));
     if (url === VECTOR_TILEJSON_URL) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
     if (url.startsWith(API)) return new Response(null, { status: 404 });
     return new Response('asset');
@@ -676,6 +677,20 @@ it('asks for the planner\'s data several packs at a time, stores each under its 
   const wrong = network({ buildId: A, routePacks: 'swapped', area }), fourth = await createPack(db, wide, NOW);
   await expect(syncPack(deps(wrong.fetchImpl), fourth.id, live)).rejects.toThrow('Wrong route pack');
 }, 30_000);
+
+it('holds the planner\'s data for the map days and a saved place\'s forecast to the last outlook frame', async () => {
+  const C = '20261030T000000Z-22222222-2222-4222-8222-222222222222', { frames, mapFrameCount } = outlookPointBuild().manifest;
+  const manifest = manifests.set(C, fixtureManifestV5({ buildId: C, mapData: { sha256: sha, bytes: 100 }, frames, mapFrameCount })).get(C)!;
+  const net = network({ buildId: C, routePacks: false }), env = deps(net.fetchImpl), launch = { lat: 45.5, lon: 6.5 };
+  const pack = await createPack(db, { id: 'outlook', name: 'Outlook', bounds: BOUNDS, points: [launch] }, NOW);
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+  const grid = routePackSurface(manifest.surfaces)!.grid, days = routePackDays(renderedFrames(manifest), grid);
+  expect(days.length).toBeLessThan(routePackDays(manifest.frames, grid).length);
+  const asked = new Set(net.seen.filter(url => url.includes('/route-pack?')).map(url => Number(/&day=(\d+)/.exec(url)![1])));
+  expect(asked).toEqual(new Set(days.keys()));
+  const sampled = new Set(net.seen.filter(url => url.includes('/sample?')).flatMap(url => new URL(url).searchParams.get('frame')!.split(',')));
+  expect(sampled).toEqual(new Set(frames.map(frame => frame.id)));
+});
 
 it('holds the planner\'s data under a route, and keeps serving a moved pack while its new area downloads', async () => {
   const net = network({ buildId: A }), env = deps(net.fetchImpl), line = [{ lat: 45.2, lon: 6.2 }, { lat: 45.8, lon: 6.8 }];

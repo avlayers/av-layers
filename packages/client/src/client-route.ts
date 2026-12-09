@@ -3,6 +3,7 @@ import { cloudBaseM, peakNetClimbMps, pilotCeiling } from '@av/contracts/units';
 import { decodeStarReason, windFromComponents, type StarFactor } from '@av/soaring';
 import { nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
 import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
+import { renderedFrames } from '@av/contracts/publication';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
 
@@ -86,9 +87,9 @@ export function routePackReads(build: PinnedBuild, points: readonly { lat: numbe
   if (!grid) return { reads: points.map(() => null), packs: [] };
   let geometry = geometries.get(grid);
   if (geometry === undefined) { try { geometry = prepareGridGeometry(grid); } catch { geometry = null; } geometries.set(grid, geometry); }
-  const { width, height } = grid, frameIds = build.manifest.frames.map(frame => frame.id);
+  const { width, height } = grid, frames = renderedFrames(build.manifest), frameIds = frames.map(frame => frame.id);
   let days = dayPlans.get(build.manifest);
-  if (!days) dayPlans.set(build.manifest, days = routePackDays(build.manifest.frames, grid));
+  if (!days) dayPlans.set(build.manifest, days = routePackDays(frames, grid));
   const reads = points.map(point => {
     const frameIndex = point.frame === null ? -1 : frameIds.indexOf(point.frame), at = frameIndex < 0 ? null : geometry?.geographicToGrid(point.lat, point.lon);
     if (!at || at.y < 0 || at.y > height - 1 || (!grid.wrapLongitude && (at.x < 0 || at.x > width - 1))) return null;
