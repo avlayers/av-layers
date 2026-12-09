@@ -88,13 +88,13 @@ export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): 
   return createRouteCursor(host.querySelector('svg'), input, layout);
 }
 
-/** The section's vertical scale: just under the lowest ground to a little above the highest lift or cloud base (cumulus tops count at most `CU_TOP_REACH_M` above it), on round heights. */
+/** The section's vertical scale: just under the lowest ground to a little above the highest ground to clear, lift or cloud base (cumulus tops count at most `CU_TOP_REACH_M` above it), on round heights. */
 function routeSectionScale(input: Pick<RouteSectionInput, 'height' | 'columns' | 'ground'>): WindgramScale {
   let low = Infinity, high = -Infinity;
   for (const { m } of input.ground) if (Number.isFinite(m)) { low = Math.min(low, m); high = Math.max(high, m); }
-  for (const { liftMslM, cloudBaseM, thermalTopM } of input.columns) {
+  for (const { liftMslM, cloudBaseM, thermalTopM, clearM } of input.columns) {
     const cuTopM = cloudBaseM === null || thermalTopM === null ? null : Math.min(thermalTopM, cloudBaseM + CU_TOP_REACH_M);
-    for (const m of [liftMslM, cloudBaseM, cuTopM]) if (m !== null) high = Math.max(high, m);
+    for (const m of [liftMslM, cloudBaseM, cuTopM, clearM]) if (m != null && Number.isFinite(m)) high = Math.max(high, m);
   }
   if (!Number.isFinite(low)) { low = 0; high = Math.max(high, 1000); }
   const floorM = Math.max(0, Math.floor((low - 50) / FLOOR_STEP_M) * FLOOR_STEP_M);
@@ -183,9 +183,12 @@ function skyCover(input: RouteSectionInput, layout: RouteSectionLayout): SkyCove
   return spans;
 }
 
-/** The crux's clearance on a dark pill beside its arrow, to the left when `before`. */
-function cruxLabel(x: number, y: number, label: string, before: boolean): string {
-  const width = label.length * 6.2 + 8, left = before ? x - width : x;
+/** Width of the crux pill around `label`, px. */
+const cruxWidth = (label: string): number => label.length * 6.2 + 8;
+
+/** The crux's clearance on a dark pill from `left`, centred on `y`. */
+function cruxLabel(left: number, y: number, label: string): string {
+  const width = cruxWidth(label);
   return `<rect x="${fmt(left)}" y="${fmt(y - 7.5)}" width="${fmt(width)}" height="15" rx="4" class="route-section-crux-back"/>`
     + text(left + width / 2, y + 3.8, label, 'text-anchor="middle" class="route-section-crux-label"');
 }
@@ -309,14 +312,30 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     const startM = i === 0 ? 0 : (columns[i - 1]!.atM + columns[i]!.atM) / 2, endM = i + 1 < columns.length ? (columns[i]!.atM + columns[i + 1]!.atM) / 2 : lengthM;
     let peak = columns[i]!.atM, high = -Infinity;
     for (const point of ground) if (point.atM >= startM && point.atM <= endM && point.atM < lengthM && point.m > high) { high = point.m; peak = point.atM; }
-    const at = Math.min(right - 4, Math.max(left + 4, x(peak))), y0 = y(groundM), y1 = y(groundM + gapM), before = at > right - 60, labelX = before ? at - 6 : at + 6;
+    const at = Math.min(right - 4, Math.max(left + 4, x(peak))), y0 = y(groundM), y1 = y(groundM + gapM), wide = cruxWidth(label);
+    let pillX = at + 6 + wide > right ? at - 6 - wide : at + 6;
     if (shown < 0) {
-      // The ground stands above the ceiling: a mark on the crest, its drop to the ceiling, and the deficit in the sky above.
-      parts.push(`<g class="route-section-crux" data-below=""><path d="M${fmt(at - 4)} ${fmt(y0 - 8)}H${fmt(at + 4)}L${fmt(at)} ${fmt(y0 - 1)}ZM${fmt(at)} ${fmt(y0)}V${fmt(Math.min(scale.bottom, y1))}"/>`
-        + cruxLabel(labelX, Math.max(scale.top + 16, y0 - 16), label, before) + '</g>');
-    } else if (gapM > 0 && y0 - y1 >= 12) {
+      // The ground stands above the ceiling: a mark on the crest, its drop to the ceiling, and the deficit in the sky above, under the sky strip and hazard band.
+      const pillY = Math.max(scale.top + SKY_STRIP + 1 + HAZARD_BAND + 8.5, y0 - 16);
+      let lead = '';
+      if (pillY > y0 - 16) {
+        // No sky over the crest: the pill moves along to the nearest sky clear of the ground, a dotted leader back to the mark.
+        const inSky = (from: number) => {
+          if (from < left + 2 || from + wide > right - 2) return false;
+          for (let px = from - 2; px <= from + wide + 2; px += 2) if (y(layout.groundAt((px - left) / plotW * lengthM)) < pillY + 9.5) return false;
+          return true;
+        };
+        search: for (let d = 6; d < plotW; d += 2) for (const from of [at + d, at - d - wide]) if (inSky(from)) {
+          pillX = from;
+          if (d > 12) lead = `<path d="M${fmt(at + Math.sign(from - at) * 4)} ${fmt(y0 - 8)}L${fmt(from > at ? from : from + wide)} ${fmt(pillY)}" stroke-dasharray="1 3"/>`;
+          break search;
+        }
+      }
+      parts.push(`<g class="route-section-crux" data-below=""><path d="M${fmt(at - 4)} ${fmt(y0 - 8)}H${fmt(at + 4)}L${fmt(at)} ${fmt(y0 - 1)}ZM${fmt(at)} ${fmt(y0)}V${fmt(Math.min(scale.bottom, y1))}"/>${lead}`
+        + cruxLabel(pillX, pillY, label) + '</g>');
+    } else if (y0 - y1 >= 12) {
       parts.push(`<g class="route-section-crux"><path d="M${fmt(at)} ${fmt(y0 - 1)}V${fmt(y1 + 1)}M${fmt(at - 3)} ${fmt(y1 + 4)}L${fmt(at)} ${fmt(y1 + 1)}L${fmt(at + 3)} ${fmt(y1 + 4)}M${fmt(at - 3)} ${fmt(y0 - 4)}L${fmt(at)} ${fmt(y0 - 1)}L${fmt(at + 3)} ${fmt(y0 - 4)}"/>`
-        + cruxLabel(labelX, (y0 + y1) / 2, label, before) + '</g>');
+        + cruxLabel(pillX, (y0 + y1) / 2, label) + '</g>');
     }
   }
   parts.push('</g>');

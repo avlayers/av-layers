@@ -260,7 +260,6 @@
   .windgram[data-wg-theme="paper"] .route-section-crux-back { fill: #16324f; }
   .windgram[data-wg-theme="paper"] .route-section-crux-label { fill: #ffffff; stroke: none; }
   .windgram[data-wg-theme="paper"] .route-section-crux[data-below] path { fill: #ef4444; stroke: #ef4444; }
-  .windgram[data-wg-theme="paper"] .route-section-crux[data-below] .route-section-crux-back { fill: #b91c1c; }
   .windgram[data-wg-theme="paper"] .route-section-veil { fill: #dc2626; fill-opacity: 0.22; }
   .windgram[data-wg-theme="paper"] .route-section-sunset { stroke: #d97706; }
   .windgram[data-wg-theme="paper"] pattern path[stroke="#7dd3fc"] { stroke: #0284c7; }
@@ -283,7 +282,6 @@
   .windgram[data-wg-theme="window"] .wg-freezing-mark { fill: #0f1a26; }
   .windgram[data-wg-theme="window"] .route-section-ground { fill: #3a495d; stroke: #cbd5e1; stroke-opacity: 0.75; }
   .windgram[data-wg-theme="window"] .route-section-crux-back { fill: #0b1b28; }
-  .windgram[data-wg-theme="window"] .route-section-crux[data-below] .route-section-crux-back { fill: #b91c1c; }
   .windgram[data-wg-theme="window"] pattern rect[fill="#a7a4c0"] { fill: #1e2e42; }
   .windgram[data-wg-theme="window"] pattern path[stroke="#77758f"] { stroke: #3b4a5f; }
 }

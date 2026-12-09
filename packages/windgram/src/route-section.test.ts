@@ -112,6 +112,32 @@ it('labels the crux as the route head does: rounded down, and a crest above the 
   expect(pill(end).x + pill(end).w).toBeLessThan(mark(end).x);
 });
 
+it('keeps the crest pill inside the plot, under the hazard band and off the ground on a short chart', () => {
+  const pill = (svg: string) => { const [, x, y, w] = svg.match(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="15" rx="4" class="route-section-crux-back"/)!.map(Number); return { x: x!, y: y!, w: w! }; };
+  const groundY = (svg: string, at: number) => {
+    const line = [...svg.match(/d="([^"]*)" class="route-section-ground"/)![1]!.matchAll(/L([\d.]+) ([\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])] as const);
+    const hi = Math.max(1, line.findIndex(point => point[0] >= at)), a = line[hi - 1]!, b = line[hi]!;
+    return a[1] + (b[1] - a[1]) * Math.min(1, Math.max(0, (at - a[0]) / (b[0] - a[0])));
+  };
+  // A 2,410 m crest in the ground line under a 2,200 m ceiling: the highest thing in the frame, as a crest above the ceiling is.
+  for (const height of [124, 200]) for (const system of ['metric', 'imperial'] as const) for (const crestAt of [0, 20_000, 40_000]) {
+    const columns = [0, 10_000, 20_000, 30_000, 40_000].map(at => column(at, at === crestAt ? { groundM: 2410, clearM: 2410 } : {}));
+    const svg = routeSectionSvg(input(columns, { height, system })), { x, y, w } = pill(svg), name = `${height} ${system} ${crestAt}`;
+    expect(svg, name).toContain('data-below=""');
+    expect(y, name).toBeGreaterThanOrEqual(46 + 16);
+    expect(x, name).toBeGreaterThanOrEqual(54);
+    expect(x + w, name).toBeLessThanOrEqual(352);
+    for (const at of [x, x + w / 2, x + w]) expect(groundY(svg, at), name).toBeGreaterThan(y + 15);
+  }
+  // A crest known only from turnpoint ground lifts the scale, so its mark stays inside the plot.
+  const hidden = routeSectionSvg(input([column(0), column(10_000), column(20_000, { clearM: 3400 }), column(30_000), column(40_000)]));
+  expect(Number(hidden.match(/data-below=""><path d="M[\d.]+ ([\d.]+)H/)![1])).toBeGreaterThan(46);
+  // A long deficit near the right edge flips by its own width: −1,400 ft is wider than the old 54 px allowance.
+  const wide = routeSectionSvg(input([0, 10_000, 20_000, 31_600, 40_000].map(at => column(at, at === 31_600 ? { clearM: 2600 } : {})), { height: 400, system: 'imperial' }));
+  expect(wide).toContain('>−1,400 ft<');
+  expect(pill(wide).x + pill(wide).w).toBeLessThanOrEqual(352);
+});
+
 it('marks incomplete hazard inputs and includes the final approach clearance', () => {
   const columns = [column(0), column(10_000), column(20_000), column(30_000), column(40_000, { clearM: 1900 })];
   const svg = routeSectionSvg(input(columns, { height: 400 }));
