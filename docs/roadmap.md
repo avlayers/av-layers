@@ -66,8 +66,9 @@ Every proposed addition below must hold five production invariants enforced by
   fine lift and read it on every surface.
 - **Land/water donor partitioning (`@av/forecast`, `models.json`):** fine land
   cells near coasts and large lakes take surface fluxes and excess from water
-  donors. Every model ships a static land fraction; start with a GFS coastal
-  bias study before changing the lift method.
+  donors. Each upstream model publishes a static land fraction (GFS, RRFS and
+  HRDPS `LAND`, ICON `FR_LAND`); ingest it as a static terrain asset, then run a
+  GFS coastal bias study before changing the lift method.
 - **Snow cover (`@av/forecast`, `@av/soaring`):** fine cells on snow or ice
   above bare donors inherit the donors' heating. Donor-scale snow depth cannot
   say which 1 km cells are snowy, and freezing-level inference falsely
@@ -80,11 +81,12 @@ Every proposed addition below must hold five production invariants enforced by
   changes published lift.
 - **av-wrf 3 h flux tail:** from `f039` av-wrf pairs a 3 h mean flux with the
   valid-time profile ([`provider.ts`](../apps/batch/src/wrf-zarr/provider.ts)),
-  which keeps late-afternoon lift too long. Hourly producer output removes it.
+  which lags the diurnal cycle: late onset, late-afternoon lift held too long. Hourly producer output removes it.
 - **Real-data science replays:** frozen real-model cases for snowpack and lake
-  shoreline once the two items above exist; the synthetic
+  shoreline once snow cover and land/water partitioning exist. The synthetic
   [Windgram scenarios](../packages/windgram/src/fixtures/scenarios.ts) cover the
-  rest.
+  other regimes and [terrain-column tests](../packages/forecast/src/terrain-column.test.ts)
+  the valley clearance fallback.
 
 ## Phase 2: Soundings, 90 m shader ridge lift, wave transects & aircraft polars
 

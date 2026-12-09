@@ -21,16 +21,18 @@ describe('usableLiftDepthM', () => {
     let seed = 0x6352e7;
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
     const peak = 1.2 / LENSCHOW_F_MAX;
-    const thresholds = [1, 10_000, Number.MAX_VALUE, NaN, -1].flatMap(depth =>
+    const thresholds = [Number.MIN_VALUE, 1, 10_000, Number.MAX_VALUE, NaN, -1].flatMap(depth =>
       [0, peak, peak * (1 + Number.EPSILON), peak * (1 + 1e-9), 1.5, 1.5 * (1 - Number.EPSILON), 10, NaN].map(velocity => [depth, velocity] as const));
     const seeded = Array.from({ length: 10_000 }, () => [10 ** (random() * 8 - 3), 0.5 + random() * 1.2] as const);
     for (const [depth, velocity] of [...thresholds, ...seeded]) {
       const actual = usableLiftDepthM(depth, velocity), expected = reference(depth, velocity);
       if (expected === null) { expect(actual).toBeNull(); continue; }
       expect(actual).not.toBeNull();
-      expect(Math.abs(actual! - expected) / expected).toBeLessThan(1e-7);
+      if (expected > 0) expect(Math.abs(actual! - expected) / expected).toBeLessThan(1e-7);
       expect(actual).toBeGreaterThanOrEqual(0.3125 * depth); expect(actual).toBeLessThanOrEqual(depth);
     }
+    // A sink/w that rounds just past the curve's maximum still returns the peak height.
+    expect(usableLiftDepthM(1, 0.12288322958983301, 0.25016730238703944)).toBeGreaterThanOrEqual(0.3125);
   });
   it('applies the 1.2 m/s threshold at peak and resolved top', () => {
     expect(usableLiftDepthM(1000, 1.2 / LENSCHOW_F_MAX - 1e-6)).toBeNull();

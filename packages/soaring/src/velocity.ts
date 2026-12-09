@@ -40,7 +40,7 @@ export function usableLiftDepthM(depthM: number, velocityMps: number, sinkRateMp
   }
   if (velocityMps * lenschowNormalizedUpdraft(1) >= sinkRateMps) return depthM;
   // Solve a·u − a·b·u⁴ = sink/w for u = ζ^(1/3) past the peak: the curve is concave and falling there and below
-  // the target at u = 1, so Newton from u = 1 descends onto the root without overshoot.
+  // the target at u = 1, so Newton from u = 1 descends onto the root. Rounding at the peak can step past it.
   const target = sinkRateMps / velocityMps, a = LENSCHOW_SCALE, ab = LENSCHOW_SCALE * LENSCHOW_SHAPE;
   let u = 1;
   for (let i = 0; i < MAX_ROOT_ITERATIONS; i++) {
@@ -48,5 +48,5 @@ export function usableLiftDepthM(depthM: number, velocityMps: number, sinkRateMp
     if (!(next < u)) break;
     u = next;
   }
-  return depthM * u * u * u;
+  return u * u * u < LENSCHOW_PEAK_ZETA ? depthM * LENSCHOW_PEAK_ZETA : depthM * u * u * u;
 }
