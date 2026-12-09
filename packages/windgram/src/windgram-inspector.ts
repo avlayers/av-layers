@@ -13,6 +13,7 @@ import {
   mpsToKnots,
   finiteScalar,
 } from './windgram-format.ts';
+import { convectiveCloudBaseM } from './windgram-clouds.ts';
 import { sampleHeight } from './windgram-sampling.ts';
 import type { WindgramCloud, WindgramView } from './windgram-view.ts';
 
@@ -247,7 +248,7 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
     nearestCloudBaseAboveM,
     nearestCloudTopBelowM,
     highCloudOnly,
-    cloudBaseM: source?.surfaceLclM ?? null,
+    cloudBaseM: source ? convectiveCloudBaseM(source) ?? source.surfaceLclM : null,
     overdeveloped: source?.overdeveloped ?? null,
     cloudCapped: source?.cloudCapped ?? null,
     modelTerrainM,

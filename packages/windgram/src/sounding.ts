@@ -1,0 +1,269 @@
+// The Sounding: a skew-T of one hour at the point, on axes fixed for its day so stepping hours shows the air change.
+// Height runs up the page; isotherms lean 45°, so a dry-adiabatic layer stands upright.
+
+import { formatNumber } from '@av/client';
+import { KNOTS_PER_MPS } from '@av/contracts/units';
+import { windFromComponents } from '@av/soaring';
+import type { PublishedForecastHour } from './internal-meteo.ts';
+import { DRY_LAPSE, parcelTrace, saturatedLapseKPerM, soundingColumn, triggerTemperatureC, type SoundingColumn } from './sounding-physics.ts';
+import { barbGeometry } from './wind-barb.ts';
+import { effectiveHourUsableLiftTopM, isHourNativeLiftFallback } from './windgram-climb.ts';
+import { classifyConvectiveCloudRegime, convectiveCloudBaseM } from './windgram-clouds.ts';
+import { convertQuantity, elevationTickMeters, formatQuantity, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { barbShapeMarkup, CLOUD_PATH } from './windgram-glyphs.ts';
+import { escapeMarkup as escape, svgText as text, tolPathMarkup } from './windgram-markup.ts';
+import type { WindgramTheme } from './windgram-theme.ts';
+import { windBarbTierClass } from './windgram-wind-tiers.ts';
+import './styles/windgram-chart.css';
+import './styles/windgram-sounding.css';
+
+interface SoundingInput {
+  /** The shown day's hours: they fix the axes. */
+  readonly hours: readonly PublishedForecastHour[];
+  /** The drawn hour, an index into `hours`. */
+  readonly index: number;
+  readonly width: number;
+  readonly height: number;
+  readonly system: UnitSystem;
+  readonly southern: boolean;
+  readonly theme: WindgramTheme;
+  /** Sun up, ms; the trigger temperature shows only by day. */
+  readonly daylight: { readonly sunrise: number; readonly sunset: number } | null;
+  /** The hour, e.g. `Sat 2p`. */
+  readonly label: string;
+}
+
+interface Sounding {
+  readonly svg: string;
+  /** The values at a height under the pointer (px from the top of the SVG), or null off the plot. */
+  readAt(y: number): string | null;
+}
+
+/** Isotherm lean, °C per km: isotherms run at 45°, so the 9.8 °C/km dry adiabat stands near upright. */
+const SKEW_C_PER_KM = 10;
+/** The window: at least this far above the floor, and this far above the highest top of lift. */
+const MIN_DEPTH_M = 3000, ABOVE_TOL_M = 1500;
+/** The 500 hPa standard-atmosphere height, m: the window stops there unless a top of lift comes within `ABOVE_CAPPED_TOL_M` of it. */
+const TOP_CAP_M = 5574, ABOVE_CAPPED_TOL_M = 1000;
+const MARGIN = { left: 40, right: 30, top: 8, bottom: 18 } as const;
+const BARB_SPACING_PX = 20, STAFF = 18, PAD_C = 2;
+
+interface Hour {
+  readonly hour: PublishedForecastHour;
+  readonly column: SoundingColumn;
+  readonly tolM: number | null;
+  readonly fallback: boolean;
+  readonly baseM: number | null;
+  readonly overdeveloped: boolean;
+  /** Parcel trace from the floor, when the hour has lift to draw. */
+  readonly trace: readonly { z: number; t: number }[];
+  readonly triggerC: number | null;
+}
+
+export function renderSounding(input: SoundingInput): Sounding {
+  const { width, height, system } = input;
+  const columns = input.hours.map(hour => ({ hour, column: soundingColumn(hour) }));
+  const drawable = columns.filter((c): c is { hour: PublishedForecastHour; column: SoundingColumn } => c.column !== null);
+  const selected = columns[input.index]?.column ?? null;
+  const frame = (body: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-sounding" data-wg-theme="${input.theme}" role="img" aria-label="${escape(`Sounding, ${input.label}`)}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect class="wg-sounding-frame" width="${width}" height="${height}" rx="6"/>${body}</svg>`;
+  if (!drawable.length || !selected) return { svg: frame(`<rect class="wg-sounding-plot" x="${MARGIN.left}" y="${MARGIN.top}" width="${Math.max(0, width - MARGIN.left - MARGIN.right)}" height="${Math.max(0, height - MARGIN.top - MARGIN.bottom)}"/>`), readAt: () => null };
+
+  const floorM = floorOf(drawable);
+  const highestTolM = Math.max(...drawable.map(c => effectiveHourUsableLiftTopM(c.hour) ?? -Infinity));
+  const topM = Math.min(Math.max(TOP_CAP_M, highestTolM + ABOVE_CAPPED_TOL_M), ...drawable.map(c => c.column.topM),
+    Math.max(floorOf(drawable) + MIN_DEPTH_M, highestTolM + ABOVE_TOL_M));
+  const hours: Hour[] = drawable.map(({ hour, column }) => {
+    const tolM = effectiveHourUsableLiftTopM(hour), fallback = isHourNativeLiftFallback(hour);
+    const regime = classifyConvectiveCloudRegime(hour), baseM = convectiveCloudBaseM(hour, regime);
+    const lift = (hour.thermalVelocityMps ?? 0) > 0 && !fallback;
+    const ms = Date.parse(hour.validAt);
+    const day = input.daylight !== null && ms >= input.daylight.sunrise && ms <= input.daylight.sunset;
+    const triggerC = regime === 'none' && day ? triggerTemperatureC(column, topM) : null;
+    return {
+      hour, column, tolM, fallback, baseM, overdeveloped: regime === 'od',
+      trace: lift ? parcelTrace(column, baseM, topM) : [],
+      triggerC: triggerC !== null && column.parcel && triggerC > column.parcel.t ? triggerC : null,
+    };
+  });
+  const shown = hours.find(h => h.column === selected);
+
+  // Scales: height up the plot; temperature across it with the 45° lean, right edge on the day's warmest drawn point.
+  const left = MARGIN.left, right = width - MARGIN.right, top = MARGIN.top, bottom = height - MARGIN.bottom;
+  const plotW = Math.max(1, right - left), plotH = Math.max(1, bottom - top);
+  const pxPerM = plotH / (topM - floorM), pxPerC = pxPerM * 1000 / SKEW_C_PER_KM;
+  const skewed = (t: number, z: number) => t + SKEW_C_PER_KM * (z - floorM) / 1000;
+  // The window fits the day's air, parcel and trigger, and its dew points when there is room; it centres a narrower day.
+  let warmest = -Infinity, coldest = Infinity;
+  for (const h of hours) {
+    for (let z = h.column.floorM; z <= topM; z += 100) {
+      const air = skewed(h.column.air(z), z);
+      if (Number.isFinite(air)) { warmest = Math.max(warmest, air); coldest = Math.min(coldest, air); }
+    }
+    for (const l of h.hour.levels) {
+      if (l.heightM !== null && l.dewPointC !== null && l.heightM >= h.column.floorM && l.heightM <= topM) coldest = Math.min(coldest, skewed(l.dewPointC, l.heightM));
+    }
+    for (const p of h.trace) warmest = Math.max(warmest, skewed(p.t, p.z));
+    if (h.triggerC !== null) warmest = Math.max(warmest, h.triggerC);
+  }
+  const spanC = plotW / pxPerC;
+  const rightC = Math.max(warmest + PAD_C, (warmest + coldest) / 2 + spanC / 2);
+  const y = (z: number) => bottom - (z - floorM) * pxPerM;
+  const x = (t: number, z: number) => right - (rightC - skewed(t, z)) * pxPerC;
+  const pt = (t: number, z: number) => `${fmt(x(t, z))} ${fmt(y(z))}`;
+  const line = (points: readonly { z: number; t: number }[]) => {
+    let d = '', pen = false;
+    for (const p of points) {
+      if (!Number.isFinite(p.t) || !Number.isFinite(p.z)) { pen = false; continue; }
+      d += `${pen ? 'L' : 'M'}${pt(p.t, p.z)}`; pen = true;
+    }
+    return d;
+  };
+  const parts: string[] = [`<defs><clipPath id="wg-sounding-clip"><rect x="${left}" y="${top}" width="${plotW}" height="${plotH}"/></clipPath></defs>`,
+    `<rect class="wg-sounding-plot" x="${left}" y="${top}" width="${plotW}" height="${plotH}"/>`, '<g clip-path="url(#wg-sounding-clip)">'];
+
+  // Background: altitude grid, isotherms on round display values, dry adiabats every 10 °C, three saturated adiabats.
+  const ticks = elevationTickMeters(floorM, topM, system, plotH);
+  for (const m of ticks) parts.push(`<path class="wg-grid" d="M${left} ${fmt(y(m))}H${right}"/>`);
+  const leftC = rightC - plotW / pxPerC - SKEW_C_PER_KM * (topM - floorM) / 1000;
+  const [scale, offset] = system === 'imperial' ? [1.8, 32] : [1, 0], step = system === 'imperial' ? 20 : 10;
+  const isotherms: { c: number; label: number }[] = [];
+  for (let v = Math.ceil((leftC * scale + offset) / step) * step; (v - offset) / scale <= rightC; v += step) isotherms.push({ c: (v - offset) / scale, label: v });
+  for (const { c } of isotherms) parts.push(`<path class="${Math.abs(c) < 1e-9 ? 'wg-sounding-freezing' : 'wg-sounding-isotherm'}" d="M${pt(c, floorM)}L${pt(c, topM)}"/>`);
+  for (let c = Math.ceil((rightC - spanC) / 10) * 10; c <= rightC; c += 10) {
+    parts.push(`<path class="wg-sounding-dry" d="M${pt(c, floorM)}L${pt(c - DRY_LAPSE * (topM - floorM), topM)}"/>`);
+  }
+  for (const share of [0.35, 0.6, 0.85]) {
+    const start = Math.round((rightC - spanC * share) / 5) * 5, path: { z: number; t: number }[] = [];
+    for (let z = floorM, t = start; z <= topM; z += 100) { path.push({ z, t }); t -= saturatedLapseKPerM(t, selected.pressure(z)) * 100; }
+    parts.push(`<path class="wg-sounding-moist" d="${line(path)}"/>`);
+  }
+
+  // The thermal layer (parcel warmer than the air, up to the top of lift) and, on overdeveloped hours, storm CAPE.
+  const shade = (from: number, to: number, className: string) => {
+    if (!shown) return;
+    let run: { z: number; t: number; air: number }[] = [];
+    const flush = () => {
+      if (run.length > 1) parts.push(`<path class="${className}" d="M${run.map(p => pt(p.t, p.z)).join('L')}L${[...run].reverse().map(p => pt(p.air, p.z)).join('L')}Z"/>`);
+      run = [];
+    };
+    for (const p of shown.trace) {
+      const air = shown.column.air(p.z);
+      if (p.z >= from && p.z <= to && p.t > air) run.push({ ...p, air }); else flush();
+    }
+    flush();
+  };
+  if (shown?.tolM != null && !shown.fallback) shade(shown.column.floorM, shown.tolM, 'wg-sounding-thermal');
+  if (shown?.overdeveloped && shown.baseM !== null) shade(shown.baseM, topM, 'wg-sounding-storm');
+
+  // Ground, air (dotted below model ground), dew point, parcel.
+  const col = selected;
+  parts.push(`<rect class="wg-sounding-ground" x="${left}" y="${fmt(y(col.floorM))}" width="${plotW}" height="${fmt(Math.max(0, bottom - y(col.floorM)))}"/>`);
+  const dew = (pick: (l: PublishedForecastHour['levels'][number]) => number | null, surface: number | null) => {
+    const points = [
+      ...(surface !== null ? [{ z: col.modelGroundM, t: surface }] : []),
+      ...shown!.hour.levels.filter(l => l.heightM !== null && l.heightM > col.modelGroundM).map(l => ({ z: l.heightM!, t: pick(l) ?? NaN })),
+    ].filter(p => p.z <= topM + 1);
+    if (col.floorM <= col.modelGroundM) return points;
+    const i = points.findIndex(p => p.z >= col.floorM);
+    if (i <= 0) return points.slice(Math.max(0, i));
+    const a = points[i - 1]!, b = points[i]!;
+    return [{ z: col.floorM, t: a.t + (col.floorM - a.z) / (b.z - a.z) * (b.t - a.t) }, ...points.slice(i)];
+  };
+  if (shown) {
+    if (col.floorM < col.modelGroundM && col.parcel) {
+      parts.push(`<path class="wg-sounding-air wg-sounding-below" d="${line([{ z: col.floorM, t: col.air(col.floorM) }, { z: col.modelGroundM, t: col.air(col.modelGroundM) }])}"/>`);
+    }
+    // The air as the lift model reads it: below the first level it runs at the lowest layer's lapse, so the parcel's
+    // start sits its surface excess to the right.
+    const from = Math.max(col.floorM, col.modelGroundM);
+    const air = [{ z: from, t: col.air(from) }, ...shown.hour.levels.filter(l => l.heightM !== null && l.heightM > from && l.heightM <= topM + 1)
+      .map(l => ({ z: l.heightM!, t: l.temperatureC ?? NaN }))];
+    parts.push(`<path class="wg-sounding-air" d="${line(air)}"/>`);
+    parts.push(`<path class="wg-sounding-dew" d="${line(dew(l => l.dewPointC, shown.hour.surface.dewPointC))}"/>`);
+    if (shown.trace.length) parts.push(`<path class="wg-sounding-parcel" d="${line(shown.trace)}"/>`);
+  }
+  parts.push('</g>');
+
+  // Markers: top of lift, cumulus base, trigger temperature.
+  if (shown?.tolM != null && shown.tolM <= topM) {
+    const d = `M${left} ${fmt(y(shown.tolM))}H${right}`, title = `Top of lift ${roundedElevationLabel(shown.tolM, system)} ${unitLabel('elevation', system)}`;
+    parts.push(shown.fallback ? `<path class="wg-tol-native" d="${d}"><title>${escape(title)}</title></path>` : tolPathMarkup(d, 2.2, title));
+  }
+  if (shown && shown.baseM !== null && shown.baseM >= floorM && shown.baseM <= topM) {
+    const at = shown.trace.find(p => p.z >= shown.baseM!);
+    const cx = at ? x(at.t, at.z) : right - 24;
+    parts.push(`<g class="wg-cloud-symbol" transform="translate(${fmt(cx)} ${fmt(y(shown.baseM))}) scale(0.5)"><title>${escape(`Cloud base ${roundedElevationLabel(shown.baseM, system)} ${unitLabel('elevation', system)}`)}</title><path d="${CLOUD_PATH}" class="${shown.overdeveloped ? 'wg-cloud-od' : 'wg-cloud-cu'}"/></g>`);
+  }
+  if (shown?.triggerC != null) {
+    const tx = x(shown.triggerC, col.floorM), ty = y(col.floorM);
+    parts.push(`<g class="wg-sounding-trigger"><title>Trigger temperature</title><path d="M${fmt(tx)} ${fmt(ty)}v-7"/><g transform="translate(${fmt(tx)} ${fmt(ty - 12)}) scale(0.32)"><path d="${CLOUD_PATH}" class="wg-cloud-cu"/></g>${text(tx - 4, ty - 9, `${formatNumber(Math.round(convertQuantity(shown.triggerC, 'temperature', system)!))}°`, 'text-anchor="end" class="wg-sounding-label"')}</g>`);
+  }
+
+  // Wind barbs down the right edge.
+  if (shown) {
+    let lastY = Infinity;
+    for (const l of shown.hour.levels) {
+      if (l.heightM === null || l.heightM < col.floorM || l.heightM > topM) continue;
+      const wind = windFromComponents(l.uWindMps, l.vWindMps), by = y(l.heightM);
+      if (wind.speedMps === null || lastY - by < BARB_SPACING_PX) continue;
+      lastY = by;
+      const kt = wind.speedMps * KNOTS_PER_MPS;
+      parts.push(`<g transform="translate(${fmt(right + MARGIN.right / 2)} ${fmt(by)})" class="${windBarbTierClass(kt)}">${barbShapeMarkup(barbGeometry(kt, wind.directionDeg ?? 0, STAFF * 0.75, input.southern))}</g>`);
+    }
+  }
+
+  // Axes: altitude on the left, temperature along the bottom.
+  for (const m of ticks) parts.push(text(left - 4, y(m) + 3, roundedElevationLabel(m, system), 'text-anchor="end" class="wg-sounding-label"'));
+  let lastX = -Infinity;
+  for (const { c, label } of isotherms) {
+    const tx = x(c, floorM);
+    if (tx < left + 6 || tx > right - 6 || tx - lastX < 26) continue;
+    lastX = tx;
+    parts.push(text(tx, height - 5, `${formatNumber(label)}°`, 'text-anchor="middle" class="wg-sounding-label"'));
+  }
+
+  const readAt = (py: number): string | null => {
+    if (!shown || py < top || py > bottom) return null;
+    const z = floorM + (bottom - py) / pxPerM;
+    if (z < col.floorM) return null;
+    const t = col.air(z);
+    const td = interpolate(shown.hour.levels.filter(l => l.heightM !== null && l.dewPointC !== null).map(l => ({ z: l.heightM!, v: l.dewPointC! })), z);
+    const u = interpolate(shown.hour.levels.filter(l => l.heightM !== null && l.uWindMps !== null).map(l => ({ z: l.heightM!, v: l.uWindMps! })), z);
+    const v = interpolate(shown.hour.levels.filter(l => l.heightM !== null && l.vWindMps !== null).map(l => ({ z: l.heightM!, v: l.vWindMps! })), z);
+    const wind = windFromComponents(u, v);
+    return [
+      `${roundedElevationLabel(z, system)} ${unitLabel('elevation', system)}`,
+      formatQuantity(t, 'temperature', 0, system),
+      td === null ? null : formatQuantity(td, 'temperature', 0, system),
+      wind.speedMps === null ? null : formatQuantity(wind.speedMps, 'wind', 0, system),
+    ].filter(Boolean).join(' · ');
+  };
+  parts.push(`<path data-sounding-cursor class="wg-sounding-cursor" d="M${left} 0H${right}" visibility="hidden"/>`);
+  return { svg: frame(parts.join('')), readAt };
+}
+
+const floorOf = (columns: readonly { column: SoundingColumn }[]) => Math.min(...columns.map(c => c.column.floorM));
+
+function interpolate(nodes: readonly { z: number; v: number }[], z: number): number | null {
+  const i = nodes.findIndex(n => n.z >= z);
+  if (i < 0) return null;
+  if (i === 0) return nodes[0]!.z - z < 50 ? nodes[0]!.v : null;
+  const a = nodes[i - 1]!, b = nodes[i]!;
+  return a.v + (z - a.z) / (b.z - a.z) * (b.v - a.v);
+}
+
+/** The Sounding's key: one swatch per mark. */
+export function soundingKeyMarkup(): string {
+  const row = (swatch: string, label: string) =>
+    `<li><svg viewBox="0 0 22 10" width="22" height="10" aria-hidden="true" class="windgram">${swatch}</svg>${label}</li>`;
+  return `<ul class="wg-sounding-key">${[
+    row('<path class="wg-sounding-air" d="M1 5H21"/>', 'Air'),
+    row('<path class="wg-sounding-dew" d="M1 5H21"/>', 'Dew point'),
+    row('<path class="wg-sounding-parcel" d="M1 5H21"/>', 'Thermal'),
+    row('<rect class="wg-sounding-thermal" x="1" y="1" width="20" height="8"/>', 'Lift'),
+    row('<rect class="wg-sounding-storm" x="1" y="1" width="20" height="8"/>', 'Storm'),
+    row(tolPathMarkup('M1 5H21', 2.2), 'Top of lift'),
+    row(`<g transform="translate(11 6) scale(0.4)"><path d="${CLOUD_PATH}" class="wg-cloud-cu"/></g>`, 'Cloud base · trigger'),
+  ].join('')}</ul>`;
+}

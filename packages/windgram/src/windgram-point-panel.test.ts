@@ -387,3 +387,64 @@ describe('Point windgram Models view', () => {
     expect(barHost.children).toHaveLength(0);
   });
 });
+
+describe('Point windgram Sounding view', () => {
+  function panel(compare?: PointCompareView, viewMode: '1d' | '3d' = '1d') {
+    const fix = fixture([14, 16, 18, 20, 38, 40], 6);
+    const frames = merged(fix);
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({ maxHeight: '300px' } as CSSStyleDeclaration);
+    const root = document.createElement('div'), onFrame = vi.fn();
+    const render = (mode = viewMode) => renderPointWindgram(root, { frames }, fix.build,
+      { point, frameId: frames[1].id, unitSystem: 'metric', onFrame, compare, viewMode: mode });
+    render();
+    const find = (selector: string) => root.querySelector<HTMLElement>(selector)!;
+    return { root, render, onFrame, frames, chart: find('.av-windgram-host'), sounding: find('.av-windgram-sounding'),
+      button: (view: string) => find(`[data-point-view="${view}"]`), key: find('.av-windgram-key-btn') };
+  }
+  const compareView = () => {
+    let isOpen = false;
+    return { isOpen: () => isOpen, show: vi.fn(() => { isOpen = true; }), close: vi.fn(() => { isOpen = false; }) } satisfies PointCompareView;
+  };
+
+  it('swaps the chart for the selected hour\'s sounding and back, with its own key', async () => {
+    const view = panel();
+    expect([view.sounding.hidden, view.button('sounding').ariaPressed, view.key.ariaLabel]).toEqual([true, 'false', 'Windgram key']);
+    view.button('sounding').click();
+    await vi.dynamicImportSettled();
+    expect([view.chart.hidden, view.chart.inert, view.sounding.hidden, view.button('sounding').ariaPressed]).toEqual([true, true, false, 'true']);
+    expect(view.sounding.querySelector('svg.wg-sounding')?.getAttribute('aria-label')).toMatch(/^Sounding, \w{3} \d+(a|p)$/);
+    expect(view.key.ariaLabel).toBe('Sounding key');
+    // A redraw (a new chunk, a theme) keeps it open; the steps move the hour.
+    view.render();
+    await vi.dynamicImportSettled();
+    expect(view.sounding.hidden).toBe(false);
+    view.sounding.querySelector<HTMLElement>('.wg-sounding-head button:last-child')!.click();
+    expect(view.onFrame).toHaveBeenCalledWith(view.frames[2].id);
+    view.button('sounding').click();
+    expect([view.chart.hidden, view.sounding.hidden, view.key.ariaLabel]).toEqual([false, true, 'Windgram key']);
+  });
+
+  it('excludes Models, and leaves for a day view picked elsewhere', async () => {
+    const compare = compareView(), view = panel(compare);
+    view.button('models').click();
+    view.button('sounding').click();
+    await vi.dynamicImportSettled();
+    expect(compare.close).toHaveBeenCalledOnce();
+    expect(view.sounding.hidden).toBe(false);
+    view.button('models').click();
+    expect([view.sounding.hidden, view.button('sounding').ariaPressed]).toEqual([true, 'false']);
+    view.button('models').click();
+    view.button('sounding').click();
+    view.render('3d');
+    expect([view.sounding.hidden, view.chart.hidden]).toEqual([true, false]);
+  });
+
+  it('draws nothing once the panel is gone before the diagram loads', async () => {
+    const view = panel();
+    view.button('sounding').click();
+    disposePointWindgram(view.root);
+    await vi.dynamicImportSettled();
+    expect(view.sounding.querySelector('svg')).toBeNull();
+  });
+});
+

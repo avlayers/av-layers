@@ -89,37 +89,19 @@ Every proposed addition below must hold five production invariants enforced by
   other regimes and [terrain-column tests](../packages/forecast/src/terrain-column.test.ts)
   the valley clearance fallback.
 
-## Phase 2: Soundings, 90 m shader ridge lift, wave transects & aircraft polars
+## Phase 2: Ridge lift and wave transects
 
-- **Zero-fetch interactive Skew-T Log-P / Emagram + shear hodograph (`@av/windgram`):**
-  add a lazy `Sounding` tab beside [`@av/windgram`](../packages/windgram/README.md)
-  that renders directly from already-fetched `NativeProfile` rows anchored to
-  fine `siteTerrain`: dry/moist adiabats, mixing-ratio lines, parcel trace,
-  CAPE/CIN shading, LCL and usable-top markers, daytime surface trigger
-  temperature, and an inset `0–6 km` wind hodograph (`0 B` in startup JS and
-  `0 B` in `apps/api`).
-- **Client-shader `90 m` orographic ridge lift & lee-rotor hazard (`apps/batch/src/terrain`, `apps/preview`):**
-  publish a one-time static global `90 m` DEM slope-gradient and 8-azimuth
-  upwind-horizon blocking pack in R2, and evaluate instantaneous `90 m`
-  orographic lift and lee-rotor hazard directly in
-  [`lift-map-overlay.ts`](../apps/preview/src/features/lift-map/lift-map-overlay.ts)
-  from the active hour's `100 m / 250 m` numeric wind texture and low-level
-  Froude/stability gating (`0 B` per-cycle batch storage across every model and
-  hour).
-- **Single-frame 2D spatial vertical cross-sections (`apps/api`, `apps/preview`):**
-  trim shared schema footprint in [`routes.ts`](../apps/api/src/routes.ts) and
-  add a bounded `/v1/models/:model/runs/:buildId/transect` reader sampling at
-  most `48` native profile columns for a single frame (`< 192 KiB` coalesced
-  `16 × 16` block reads). Expose a `Wave Transect` mode inside
-  [`route-planner.tsx`](../apps/preview/src/features/route/route-planner.tsx)
-  plotting potential temperature $\theta$ isentropes, signed vertical velocity
-  $w$, cloud liquid/ice decks, and trapped lee-wave / rotor zones across
-  mountain barriers.
-- **Parameterized aircraft presets & hazard-gated XC potential distance (`@av/soaring`, `apps/preview`):**
-  add an `Aircraft` preset in `⋯` (`Paraglider 1.2 m/s`, `Hang Glider 1.0 m/s`,
-  `Sailplane MacCready polar`), widening route airspeed bounds beyond `80 km/h`
-  and computing an XC Potential Flight Distance metric that explicitly zeroes or
-  caps hours flagged for rain, storm hazards, or gale/foehn winds.
+- **Ridge lift and lee-rotor hazard (`apps/preview`):** evaluate orographic lift
+  from the active hour's `100 m / 250 m` wind over the terrain the browser
+  already loads (Terrarium DEM to z11, [`basemap.ts`](../apps/preview/src/features/map/basemap.ts)),
+  gated by low-level stability. A false ridge-lift or rotor mark misleads more
+  than none, so validate the rule on real days at known ridge sites first.
+- **Wave transects (`apps/api`, `apps/preview`):** a bounded single-frame
+  `/transect` reader over at most `48` native profile columns and a Route
+  Planner mode plotting potential temperature isentropes and signed vertical
+  velocity `w` across barriers. Profiles carry `p, z, T, Td, u, v, ω` only, so
+  cloud decks come from humidity. Trapped lee waves need the `≲ 3 km` grids
+  (HRDPS, RRFS, `av-wrf`), so this follows the `av-wrf` wave domains in Phase 3.
 
 ## Phase 3: High-resolution regional models, soaring Africa & `av-wrf` scaling
 
@@ -153,7 +135,7 @@ Every proposed addition below must hold five production invariants enforced by
   national open stations, FFVL, public Holfuy/OpenWindMap) and IGRA v2 live
   radiosondes into 5-minute geohash-sharded binary R2 tiles. Render live station
   wind-fit barbs on a dedicated `MapChannel`, overlay morning radiosonde traces
-  on the `Sounding` tab, and surface explicit **Observed vs. Model `Δ`** badges
+  on the Windgram's Sounding, and surface explicit **Observed vs. Model `Δ`** badges
   (`ΔT`, `ΔTd`, `ΔWind`, trigger-time shift) on the Point Card without mutating
   published forecast builds.
 - **Static OpenAIP airspace on map & route profile:** build daily OpenAIP vector

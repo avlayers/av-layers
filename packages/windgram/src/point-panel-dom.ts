@@ -1,4 +1,4 @@
-// Builds the point windgram panel: chart host, status lines, readout, and the bar (Models, back to Top of Lift, key).
+// Builds the point windgram panel: chart host, status lines, readout, and the bar (Sounding, Models, back to Top of Lift, key).
 
 import { elementFactory } from './panel-dom.ts';
 
@@ -16,6 +16,20 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   // The Models view takes the chart's place, so comparing adds no height to the card.
   const compareHost = node('div', 'av-windgram-compare');
   compareHost.hidden = true;
+  // The Sounding takes the chart's place the same way: the hour between steps, the diagram, the values under the pointer.
+  const soundingHost = node('div', 'av-windgram-sounding');
+  soundingHost.hidden = true;
+  const soundingHead = node('div', 'wg-sounding-head');
+  const soundingPrev = node('button', 'wg-chip', '‹'), soundingNext = node('button', 'wg-chip', '›');
+  soundingPrev.type = soundingNext.type = 'button';
+  soundingPrev.ariaLabel = 'Previous hour';
+  soundingNext.ariaLabel = 'Next hour';
+  const soundingHour = node('span', 'wg-sounding-hour');
+  soundingHead.append(soundingPrev, soundingHour, soundingNext);
+  const soundingChart = node('div', 'wg-sounding-chart');
+  const soundingRead = node('p', 'wg-sounding-read');
+  soundingRead.ariaHidden = 'true';
+  soundingHost.append(soundingHead, soundingChart, soundingRead);
 
   const srReadout = node('p', 'windgram-readout');
   srReadout.id = `${idPrefix}-readout`;
@@ -30,6 +44,14 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   compareBtn.setAttribute('data-point-view', 'models');
   compareBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h10M5 18h6"/></svg>';
   compareBtn.hidden = !hasCompare;
+
+  const soundingBtn = node('button', 'wg-models-btn');
+  soundingBtn.type = 'button';
+  soundingBtn.ariaLabel = 'Sounding';
+  soundingBtn.title = 'Sounding';
+  soundingBtn.ariaPressed = 'false';
+  soundingBtn.setAttribute('data-point-view', 'sounding');
+  soundingBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 20 16 4M9 20l3-5 2-2 1-9"/></svg>';
 
   const snapTolBtn = node('button', 'wg-chip is-alt', '↺ TOL');
   snapTolBtn.type = 'button';
@@ -51,14 +73,15 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   keySummary.append(keyIcon);
   const keyCard = node('div', 'av-windgram-key');
   keyPop.append(keySummary, keyCard);
-  bar.append(snapTolBtn, compareBtn, keyPop);
+  bar.append(snapTolBtn, soundingBtn, compareBtn, keyPop);
 
-  section.append(chartHost, compareHost, liftSummary, time, profileStatus, incomplete, srReadout);
+  section.append(chartHost, compareHost, soundingHost, liftSummary, time, profileStatus, incomplete, srReadout);
   if (barHost) barHost.replaceChildren(bar); else section.append(bar);
   container.replaceChildren(section);
 
   return {
     section, time, liftSummary, profileStatus, incomplete, chartHost, compareHost, srReadout, bar,
-    compareBtn, snapTolBtn, keyPop, keyCard,
+    compareBtn, snapTolBtn, keyPop, keySummary, keyCard,
+    sounding: { host: soundingHost, head: soundingHead, button: soundingBtn, prev: soundingPrev, next: soundingNext, hour: soundingHour, chart: soundingChart, read: soundingRead },
   };
 }

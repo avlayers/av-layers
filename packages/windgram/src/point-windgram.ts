@@ -42,6 +42,8 @@ import { formatHourReadout } from './windgram-readout.ts';
 import { buildStitchedWindgramView } from './windgram-stitched.ts';
 import { naturalWidthForHeight } from './windgram-presentation.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
+import { daylightForDate, formatWindgramHourLabel } from './windgram-time-axis.ts';
+import type { PublishedForecastHour } from './internal-meteo.ts';
 
 /** Point and map valid-time label shown when the chart hour differs from the map hour. */
 function formatSplitClocks(
@@ -69,6 +71,12 @@ function formatSplitClocks(
     ? formatSitePlaceTime(mapMs, point, 'stamp', explicitTimeZone)
     : formatPlaceTime(mapMs, mapOffsetMinutes, 'stamp');
   return `Point: ${pointStamp} · Map: ${mapStamp}`;
+}
+
+/** The Sounding's hour, such as `Sat 2p`, in the site's time zone. */
+function soundingHourLabel(validAt: string, timeZone: string): string {
+  const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(new Date(validAt));
+  return `${weekday} ${formatWindgramHourLabel(validAt, new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }))}`;
 }
 
 /** The Models view: the host page fills `host` with a comparison of the given local days at the point. */
@@ -148,7 +156,7 @@ function createPointWindgram(
   const idPrefix = `av-point-windgram-${++nextPanelId}`;
   const {
     section, time, liftSummary, profileStatus, incomplete, chartHost, compareHost, srReadout, bar,
-    compareBtn, snapTolBtn, keyPop, keyCard,
+    compareBtn, snapTolBtn, keyPop, keySummary, keyCard, sounding: soundingDom,
   } = buildPointPanel(owner, container, idPrefix, supportsMultiDay, options.compare !== undefined, options.barHost);
   const barHost = options.barHost;
 
@@ -180,6 +188,10 @@ function createPointWindgram(
   let launchM = options.launchM;
   // The Models view stands in for the chart over the same days the 3-Day view would show.
   let comparing = compare?.isOpen() ?? false;
+  // The Sounding stands in for the chart like Models; a new panel opens on the chart.
+  let sounding = false;
+  let soundingModule: Promise<Pick<typeof import('./sounding.ts'), 'renderSounding' | 'soundingKeyMarkup'>> | null = null;
+  let soundingRead: ((y: number) => string | null) | null = null;
   let chartHeightPx = 0;
   let lastPublishedDaysKey = '';
   let keySignature = '';
@@ -257,8 +269,32 @@ function createPointWindgram(
     }
   };
 
+  soundingDom.button.addEventListener('click', () => {
+    if (disposed) return;
+    sounding = !sounding;
+    if (sounding && comparing) { comparing = false; compare?.close(); }
+    update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
+  });
+  soundingDom.prev.addEventListener('click', () => step(-1));
+  soundingDom.next.addEventListener('click', () => step(1));
+  soundingDom.chart.addEventListener('pointermove', event => {
+    const svg = soundingDom.chart.firstElementChild;
+    if (!soundingRead || !(svg instanceof SVGSVGElement)) return;
+    const box = svg.getBoundingClientRect(), scale = box.height > 0 ? svg.viewBox.baseVal.height / box.height : 1;
+    const y = (event.clientY - box.top) * scale, text = soundingRead(y);
+    soundingDom.read.textContent = text ?? '';
+    const cursor = svg.querySelector('[data-sounding-cursor]');
+    cursor?.setAttribute('visibility', text ? 'visible' : 'hidden');
+    cursor?.setAttribute('transform', `translate(0 ${y})`);
+  });
+  soundingDom.chart.addEventListener('pointerleave', () => {
+    soundingDom.read.textContent = '';
+    soundingDom.chart.querySelector('[data-sounding-cursor]')?.setAttribute('visibility', 'hidden');
+  });
+
   compareBtn.addEventListener('click', () => {
     if (disposed || !compare) return;
+    sounding = false;
     if (comparing) {
       comparing = false;
       compare.close();
@@ -375,14 +411,16 @@ function createPointWindgram(
     const dayHours = targetDayKey === undefined ? undefined : data.days.get(targetDayKey);
     const showChart = dayHours !== undefined && (data.hasSounding || (!loading && data.hasValues));
     const showCompare = showChart && comparing && compare !== undefined;
+    const showSounding = showChart && sounding && !showCompare;
     // A fitted chart stays under the Models view (windgram-panel.css), so its shape still sizes the card.
     const wasFit = activeFit, fit = activeFit = chartHost.closest('[data-wg-fit]') !== null;
     // Keep the card chart's height so the card does not jump between views; a fitted or just-unfitted chart is another size.
     if (!chartHost.hidden && !fit && !wasFit && chartHost.offsetHeight > 0) chartHeightPx = chartHost.offsetHeight;
     bar.hidden = !showChart;
-    chartHost.hidden = !showChart || (showCompare && !fit);
-    chartHost.inert = showCompare;
+    chartHost.hidden = !showChart || ((showCompare || showSounding) && !fit);
+    chartHost.inert = showCompare || showSounding;
     compareHost.hidden = !showCompare;
+    soundingDom.host.hidden = !showSounding;
     liftSummary.hidden = liftLayers.length === 0 || showChart;
     if (!showChart || targetDayKey === undefined) {
       publishVisibleDays(null);
@@ -390,11 +428,15 @@ function createPointWindgram(
     }
 
     const southernHemisphere = options.point.lat < 0;
-    const nextKeySig = `${units}|${southernHemisphere ? 'S' : 'N'}`;
-    if (keySignature !== nextKeySig) {
+    const nextKeySig = `${units}|${southernHemisphere ? 'S' : 'N'}|${showSounding}`;
+    if (keySignature !== nextKeySig && !showSounding) {
       keyCard.innerHTML = renderWindgramKey(units, usesDsm, southernHemisphere);
+      keySummary.ariaLabel = 'Windgram key';
       keySignature = nextKeySig;
     }
+    const dayForecastHours = dayHours.map(hour => forecastHourAt(hour.validAt));
+    soundingDom.button.ariaPressed = String(showSounding);
+    soundingDom.button.disabled = !showSounding && !dayForecastHours.some(hour => hour?.levels.length);
 
     const effectiveMode: PointViewMode = supportsMultiDay && activeMode() === '3d' && data.daylightDayCount > 1 ? '3d' : '1d';
     compareBtn.ariaPressed = String(showCompare);
@@ -410,6 +452,13 @@ function createPointWindgram(
     const heightPx = chartHeight();
     // Under the Models view a fitted chart only has to keep sizing the card.
     const keepChart = !fit || (wasFit && mounted !== null && hostWidth === activeWidth && heightPx === activeHeight);
+    if (showSounding) {
+      // The Sounding's header names its hour.
+      time.hidden = true;
+      const keptPx = fit ? 0 : chartHeightPx || chartHeight() || 0;
+      soundingDom.host.style.minHeight = keptPx > 0 ? `${keptPx}px` : '';
+      drawSounding(targetDayKey, dayForecastHours, selectedValidAt, fit ? undefined : keptPx, southernHemisphere, nextKeySig);
+    }
     activeWidth = hostWidth;
     activeHeight = heightPx;
     // A host under `[data-wg-fit]` keeps the chart's natural shape: no wider than that shape at its height allows.
@@ -427,10 +476,12 @@ function createPointWindgram(
       }
       publishVisibleDays(win.windowDays);
       if (showCompare) { showComparison(win.windowDays); if (keepChart) return; }
+      if (showSounding && keepChart) return;
       view = stitchedDayViews(win.windowDays, targetDayKey, data.bestDayKey, widthPx, heightPx);
     } else {
       publishVisibleDays([targetDayKey]);
       if (showCompare) { showComparison([targetDayKey]); if (keepChart) return; }
+      if (showSounding && keepChart) return;
 
       const views = dayViews(targetDayKey, dayHours, widthPx, heightPx);
       const daylightView = views.daylight;
@@ -485,6 +536,43 @@ function createPointWindgram(
     }
   };
 
+  const forecastHourAt = (validAt: string): PublishedForecastHour | undefined => data.forecast.hours.find(hour => hour.validAt === validAt);
+
+  /** Draws the Sounding of the selected hour on the day's axes, once its module has loaded. */
+  const drawSounding = (dayKey: string, hours: readonly (PublishedForecastHour | undefined)[], selectedValidAt: string | null, keptPx: number | undefined, southern: boolean, keySig: string) => {
+    const epoch = renderEpoch;
+    soundingModule ??= import('./sounding.ts').then(({ renderSounding, soundingKeyMarkup }) => ({ renderSounding, soundingKeyMarkup }));
+    soundingModule.then(module => {
+      if (disposed || epoch !== renderEpoch || !sounding) return;
+      const timeZone = data.forecast.site.timeZone;
+      const present = hours.filter((hour): hour is PublishedForecastHour => hour !== undefined);
+      const index = present.findIndex(hour => hour.validAt === selectedValidAt);
+      const label = selectedValidAt ? soundingHourLabel(selectedValidAt, timeZone) : '';
+      soundingDom.hour.textContent = label;
+      const width = Math.max(240, Math.floor(soundingDom.host.clientWidth || chartWidth(false)));
+      const rows = soundingDom.head.offsetHeight + soundingDom.read.offsetHeight;
+      const height = Math.max(200, Math.floor((keptPx || soundingDom.host.clientHeight || 320) - rows - 4));
+      const drawn = module.renderSounding({
+        hours: present, index, width, height, system: units, southern, theme, label,
+        daylight: daylightForDate(data.forecast, dayKey, timeZone),
+      });
+      soundingDom.chart.innerHTML = drawn.svg;
+      soundingRead = drawn.readAt;
+      soundingDom.read.textContent = '';
+      if (keySignature !== keySig) {
+        keyCard.innerHTML = module.soundingKeyMarkup();
+        keySummary.ariaLabel = 'Sounding key';
+        keySignature = keySig;
+      }
+    }, () => {
+      // A chunk that failed to load (say, after a deploy) leaves the chart.
+      soundingModule = null;
+      if (disposed) return;
+      sounding = false;
+      update(selectedFrameId, units, mapFrameId, loading, explicitMapOffset);
+    });
+  };
+
   /**
    * A chart wider than its host pans sideways: a copy of its altitude axis stays pinned at the left edge, fading out over
    * half an hour or a label's width so a label cut by its edge can't be misread. An hour newly selected off the chart, or
@@ -529,7 +617,7 @@ function createPointWindgram(
     if (!compare?.isOpen()) comparing = false;
     if (nextOptions.viewMode !== undefined && supportsMultiDay) {
       // Picking a day view elsewhere, such as with a keyboard shortcut, leaves the Models view.
-      if (comparing && nextOptions.viewMode !== passedMode) { comparing = false; compare?.close(); }
+      if (nextOptions.viewMode !== passedMode) { sounding = false; if (comparing) { comparing = false; compare?.close(); } }
       viewMode = passedMode = nextOptions.viewMode;
     }
     if (typeof nextOptions.mapOffsetMinutes === 'number') explicitMapOffset = nextOptions.mapOffsetMinutes;

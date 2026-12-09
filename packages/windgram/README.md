@@ -39,6 +39,12 @@ Chart modules each own one concern:
   [`windgram-interaction.ts`](src/windgram-interaction.ts) handles pointer and keys;
   [`windgram-callout-tile.ts`](src/windgram-callout-tile.ts) paints the hover tile.
 
+The bar's Sounding button swaps the chart for a skew-T of the selected hour
+([`sounding.ts`](src/sounding.ts), loaded on first use): air, dew point and the
+surface parcel the lift model starts at the drawn ground
+([`sounding-physics.ts`](src/sounding-physics.ts)), with the chart's top of lift
+and cloud base.
+
 [`route-section.ts`](src/route-section.ts) (`@av/windgram/route-section`) draws the
 route planner's profile; [`wind-barb.ts`](src/wind-barb.ts) (`@av/windgram/wind-barb`)
 holds the barb geometry the map and route share.

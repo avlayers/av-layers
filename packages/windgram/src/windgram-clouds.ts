@@ -58,6 +58,14 @@ export function classifyConvectiveCloudRegime(hour: PublishedForecastHour): Conv
   return 'cu';
 }
 
+/** The hour's cumulus base, m MSL, as the Windgram draws it; null on blue hours. */
+export function convectiveCloudBaseM(hour: PublishedForecastHour, regime = classifyConvectiveCloudRegime(hour)): number | null {
+  if (regime === 'none') return null;
+  const limits = [hour.effectiveCloudLimitM, hour.surfaceLclM, ...(regime === 'od' ? [hour.mixedLayerLclM ?? null] : [])]
+    .filter((v): v is number => v !== null && Number.isFinite(v));
+  return limits.length ? Math.min(...limits) : null;
+}
+
 export interface HourCloudAnalysis {
   readonly layers: readonly WindgramCloudLayerSummary[];
   readonly convectiveLayer: WindgramCloudLayerSummary | null;
@@ -143,13 +151,8 @@ export function analyzeHourCloudLayers(
   const regime = classifyConvectiveCloudRegime(hour);
   let convectiveLayer: WindgramCloudLayerSummary | null = null;
   if (regime !== 'none') {
-    const limits = [
-      hour.effectiveCloudLimitM,
-      hour.surfaceLclM,
-      ...(regime === 'od' ? [hour.mixedLayerLclM ?? null] : []),
-    ].filter((v): v is number => v !== null && Number.isFinite(v));
-    if (limits.length) {
-      const baseM = Math.min(...limits);
+    const baseM = convectiveCloudBaseM(hour, regime);
+    if (baseM !== null) {
       const overlappingMoist = stratiformLayers.find(l => l.baseM <= baseM + 180 && l.topM >= baseM - 80);
       const parcelTop = finiteScalar(hour.thermalTopM);
       const cuPot = finiteScalar(hour.cuPotentialM);

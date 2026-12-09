@@ -17,6 +17,7 @@ import {
   analyzeHourCloudLayers,
   buildSkyCoverSpans,
   classifyConvectiveCloudRegime,
+  convectiveCloudBaseM,
   type ConvectiveCloudRegime,
   type HourCloudAnalysis,
   type SkyCoverSpan,
@@ -315,10 +316,7 @@ export function populateHourColumnMarks(args: {
     const regime = classifyConvectiveCloudRegime(h);
     const activeCu = regime !== 'none';
     const convLayer = cloudAnalyses[i]?.convectiveLayer ?? null;
-    const cuLimits = [h.effectiveCloudLimitM, h.surfaceLclM].filter((v): v is number => v !== null && Number.isFinite(v));
-    const base = activeCu
-      ? (convLayer?.baseM ?? (cuLimits.length ? Math.min(...cuLimits) : null))
-      : h.surfaceLclM;
+    const base = activeCu ? convectiveCloudBaseM(h, regime) : h.surfaceLclM;
     if (inPanel && base !== null && base >= floorM && base <= topM) {
       clouds.push({
         hourIndex: globalIdx,

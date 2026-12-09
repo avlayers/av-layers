@@ -24,6 +24,8 @@ export interface PublishedForecastHour {
   readonly validAt: string;
   readonly modelTerrainM: number | null;
   readonly fineTerrainM?: number | null;
+  /** Model surface pressure, hPa. */
+  readonly surfacePressureHpa?: number | null;
   readonly mapLift: ReturnType<typeof pointMapLift>;
   readonly surface: {
     readonly temperatureC: number | null;

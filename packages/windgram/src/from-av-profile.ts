@@ -134,6 +134,7 @@ function chartHour(
     validAt,
     modelTerrainM,
     fineTerrainM,
+    surfacePressureHpa: profile?.surfacePressureHpa ?? null,
     mapLift,
     surface: {
       temperatureC: read('sfc-temp-c'),
