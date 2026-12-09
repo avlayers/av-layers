@@ -5,7 +5,7 @@ import { cardHour, cardWeekday } from '../point/point-card';
 import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from './route-model';
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
-import { clearedGround, groundNear, type LegWind } from './route-reading';
+import { crux, groundNear, type LegWind } from './route-reading';
 
 /** The forecast and ground along one route, as the strip draws them. */
 export interface RouteProfile {
@@ -77,7 +77,6 @@ export function RouteProfileChart({ profile, units, timeZone, theme, loading, on
   useEffect(() => {
     if (!chart.current || !section) return;
     const { samples, values, cumulative } = profile, length = cumulative.at(-1) ?? 0, onScrub = scrub.current;
-    const cleared = clearedGround(profile, samples.map(sample => sample.atM));
     if (width < 120 || height < 100) {
       // Folded away: the chart and its cursor go, and the map's mark with them.
       chart.current.replaceChildren(); mounted.current = null;
@@ -87,11 +86,12 @@ export function RouteProfileChart({ profile, units, timeZone, theme, loading, on
     const made = mounted.current = section.mountRouteSection(chart.current, {
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
       columns: samples.map((sample, i) => ({
-        ...values[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM), clearM: cleared[i] ?? null,
+        ...values[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM),
         ...Number.isFinite(sample.etaMs) ? { time: cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
       })),
       ...(profile.winds ? { winds: profile.winds } : {}),
       sunsetAtM: sunsetAlong(profile),
+      crux: profile.pending ? null : crux(profile, samples, values),
       theme,
       ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
       turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone, profile.startMs) }))

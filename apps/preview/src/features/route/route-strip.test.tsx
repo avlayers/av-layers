@@ -2,7 +2,9 @@ import { expect, it } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
 import { createStartup } from '../../app/startup';
 import { RouteStrip, type RouteActions } from './route-strip';
-import type { Verdict } from './route-reading';
+import { routeSampleValues } from '@av/client';
+import { routeSectionSvg } from '@av/windgram/route-section';
+import { clearedGround, crux, verdict as routeVerdict, type Verdict } from './route-reading';
 import type { RouteProfile } from './route-profile';
 
 it('removes stale times, verdict and hour scores from visible and accessible summaries', () => {
@@ -52,4 +54,39 @@ it('shows the least clearance rounded down, red and signed where the ground stan
   expect(badge(40, 'imperial')).toEqual(['warn', '100 ft', 'Ceiling 100 ft above ground']);
   expect(badge(-210, 'imperial')).toEqual(['below', '−700 ft', 'Ceiling 700 ft below ground']);
   expect(badge(140, 'imperial')).toEqual(['warn', '400 ft', 'Ceiling 400 ft above ground']);
+});
+
+it('prints the same least clearance in the head and on the chart, at the gap the chart draws', () => {
+  // 40 km over a 2,430 m crest at 26 km; the ceiling falls from 2,600 m to 2,300 m across it, so the least room lies between samples.
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.36 }], groundAt = Array.from({ length: 81 }, (_, i) => i * 500);
+  const ground = Float32Array.from(groundAt, atM => 600 + 1830 * Math.max(0, 1 - Math.abs(atM - 26_000) / 9000));
+  const samples = [0, 10_000, 20_000, 30_000, 40_000].map(atM => ({ atM, lat: 0, lon: atM / 111_000, leg: 0, etaMs: 0, frame: 'f13' }));
+  const values = [2600, 2600, 2600, 2300, 2300].map(liftMslM => ({ ...routeSampleValues({ layers: {} }), covered: true, hazard: null, liftMslM, climbMps: 2, wStarMps: 2.5 }));
+  const profile: RouteProfile = {
+    points, cumulative: [0, 40_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [{ along: 0, towardDeg: 0, speedMps: 0 }], samples, values, groundAt, ground, turnpointGround: [600, 600]
+  };
+  const least = crux(profile, samples, values)!, verdict = routeVerdict(samples, values, clearedGround(profile, samples.map(item => item.atM)), profile.legs, 40_000, 10, least);
+  expect(least).toEqual({ atM: 26_000, groundM: 2430, clearanceM: -10 });
+  for (const units of ['metric', 'imperial'] as const) {
+    const html = renderToString(<RouteStrip
+      points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={36} units={units}
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+      selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
+    />);
+    const svg = routeSectionSvg({
+      width: 390, height: 300, lengthM: 40_000, system: units, southern: false, crux: least,
+      columns: samples.map((item, i) => ({ ...values[i]!, atM: item.atM, groundM: ground[item.atM / 500]! })),
+      ground: groundAt.map((atM, i) => ({ atM, m: ground[i]! })), turnpoints: [{ atM: 0, time: '13:00' }, { atM: 40_000, time: '14:06' }]
+    });
+    const figure = html.match(/class="route-verdict" data-tone="below"[^>]*>.*?<\/svg>([^<]*)</)![1];
+    expect(figure).toBe(units === 'metric' ? '−50 m' : '−100 ft');
+    expect(svg.match(/class="route-section-crux-label">([^<]*)</)![1]).toBe(figure);
+    // The mark runs from the drawn ground to the drawn ceiling line at its place.
+    const line = (name: string) => [...svg.match(new RegExp(`d="([^"]*)" class="${name}"`))![1]!.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])] as const);
+    const yAt = (path: (readonly [number, number])[], x: number) => { const hi = path.findIndex(point => point[0] >= x), a = path[hi - 1]!, b = path[hi]!; return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); };
+    const [, x, crest, top] = svg.match(/data-below=""><path d="M[\d.]+ [\d.]+H[\d.]+L([\d.]+) [\d.]+ZM[\d.]+ ([\d.]+)V([\d.]+)/)!.map(Number);
+    expect(crest).toBeCloseTo(yAt(line('route-section-ground').slice(1), x!), 1);
+    expect(top).toBeCloseTo(yAt(line('wg-tol-core'), x!), 1);
+  }
 });

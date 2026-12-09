@@ -1,12 +1,15 @@
 import { usableCeilingM, type RouteSampleValues } from '@av/client';
 import { describe, expect, it } from 'vitest';
-import { clearedGround, condition, conditionRuns, groundOver, legWinds, verdict, type GroundLine } from './route-reading';
+import { clearedGround, condition, conditionRuns, crux, groundOver, legWinds, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
 import type { RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
   covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
 });
 const sample = (atM: number, leg = 0): RouteSample => ({ atM, lat: 0, lon: atM / 111_000, leg, etaMs: 0, frame: 'f' });
+/** The verdict over `line`, or over one ground height per sample. */
+const verdict = (samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly (number | null)[], legs: readonly LegWind[], lengthM: number, speedMps: number, line?: GroundLine) =>
+  routeVerdict(samples, values, groundM, legs, lengthM, speedMps, crux(line ?? { groundAt: samples.map(item => item.atM), ground: groundM.map(m => m ?? NaN), cumulative: [0, lengthM + 1], turnpointGround: [] }, samples, values));
 
 describe('route reading', () => {
   it('holds the ceiling under cloud base', () => {
@@ -95,7 +98,7 @@ describe('route reading', () => {
     // A ridge between samples makes the route low where the sample's own ground would not.
     const samples = [0, 10_000, 20_000, 30_000, 40_000].map(atM => sample(atM));
     const values = samples.map(() => value({ liftMslM: 1600 }));
-    expect(verdict(samples, values, clearedGround(line, samples.map(item => item.atM)), [{ along: 0, towardDeg: 0, speedMps: 0 }], 40_000, 20 / 3.6)).toEqual({ kind: 'low', clearanceM: 0 });
+    expect(verdict(samples, values, clearedGround(line, samples.map(item => item.atM)), [{ along: 0, towardDeg: 0, speedMps: 0 }], 40_000, 20 / 3.6, line)).toEqual({ kind: 'low', clearanceM: 0 });
   });
 
   it('reports a crest above the ceiling as a negative clearance', () => {
@@ -103,7 +106,27 @@ describe('route reading', () => {
     const groundAt = Array.from({ length: 21 }, (_, i) => i * 2000);
     const line: GroundLine = { groundAt, ground: groundAt.map(() => 500), cumulative: [0, 30_000, 40_000], turnpointGround: [500, 1810, 500] };
     const samples = [0, 10_000, 20_000, 30_000, 40_000].map(atM => sample(atM));
-    expect(verdict(samples, samples.map(() => value({ liftMslM: 1600 })), clearedGround(line, samples.map(item => item.atM)), [{ along: 0, towardDeg: 0, speedMps: 0 }], 40_000, 20 / 3.6)).toEqual({ kind: 'low', clearanceM: -210 });
+    expect(verdict(samples, samples.map(() => value({ liftMslM: 1600 })), clearedGround(line, samples.map(item => item.atM)), [{ along: 0, towardDeg: 0, speedMps: 0 }], 40_000, 20 / 3.6, line)).toEqual({ kind: 'low', clearanceM: -210 });
+  });
+
+  it('reads the room under the ceiling line the chart draws, where a ceiling follows a steep slope', () => {
+    // 12 km up a flank: ground every 500 m from 1700 m at 190 m/km, the ceiling 300 m over it at the start and closing at 167 m/km.
+    const groundAt = Array.from({ length: 25 }, (_, i) => i * 500), ground = groundAt.map(atM => 1700 + atM * 0.19);
+    const line: GroundLine = { groundAt, ground, cumulative: [0, 12_000], turnpointGround: [1700, 3980] };
+    const samples = [0, 6000, 12_000].map(atM => sample(atM)), values = [2000, 3000, 4000].map(liftMslM => value({ liftMslM }));
+    const cleared = clearedGround(line, samples.map(item => item.atM)), least = crux(line, samples, values)!;
+    // The middle sample's ceiling held over its stretch stands under the stretch's highest ground; the drawn line clears every ground point.
+    expect(3000 - cleared[1]!).toBeLessThan(-400);
+    expect(least).toEqual({ atM: 11_500, groundM: 3885, clearanceM: expect.closeTo(2000 + 11_500 / 6 - 3885, 6) });
+    expect(least.clearanceM).toBeGreaterThan(0);
+    expect(Math.min(...groundAt.slice(0, -1).map(atM => 2000 + atM / 6 - (1700 + atM * 0.19)))).toBeCloseTo(least.clearanceM, 6);
+    expect(verdict(samples, values, cleared, [{ along: 0, towardDeg: 0, speedMps: 0 }], 12_000, 20 / 3.6, line)).toEqual({ kind: 'low', clearanceM: least.clearanceM });
+    // A sample without lift draws no line: its neighbour holds its ceiling to halfway, and the rest has no figure.
+    expect(crux(line, samples, [values[0]!, value({ liftMslM: null }), null])).toEqual({ atM: 3000, groundM: 2270, clearanceM: -270 });
+    expect(crux(line, samples, [null, null, null])).toBeNull();
+    // Cloud base under the top of lift is the ceiling; the landing point and unknown ground are exempt.
+    expect(crux(line, samples, values.map(item => ({ ...item, cloudBaseM: 1900 })))!.clearanceM).toBeCloseTo(1900 - 3885, 6);
+    expect(crux({ ...line, ground: ground.map((m, i) => i === 23 ? NaN : m) }, samples, values)!.atM).toBe(11_000);
   });
 
   it('keeps the ridge immediately before the goal and missing hazard inputs', () => {
@@ -111,7 +134,7 @@ describe('route reading', () => {
     const line = { groundAt, ground: [500, 500, 500, 500, 1900, 0], cumulative: [0, 10000], turnpointGround: [500, 0] };
     const samples = [0, 5000, 10000].map(at => sample(at));
     const calm = [{ along: 0, towardDeg: 0, speedMps: 0 }];
-    expect(verdict(samples, samples.map(() => value()), clearedGround(line, [0, 5000, 10000]), calm, 10000, 10)).toEqual({ kind: 'low', clearanceM: 100 });
+    expect(verdict(samples, samples.map(() => value()), clearedGround(line, [0, 5000, 10000]), calm, 10000, 10, line)).toEqual({ kind: 'low', clearanceM: 100 });
     expect(verdict(samples, [value(), value({ hazard: 'hazard-data-missing' }), value()], [500, 500, 500], calm, 10000, 10)).toEqual({ kind: 'partial', coveredM: 5000 });
   });
 

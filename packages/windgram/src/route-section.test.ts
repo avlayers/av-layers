@@ -45,7 +45,7 @@ describe('routeSectionSvg', () => {
 
   it('draws sky cover, rain from the cloud, the crux, and the Windgram rows and cursor', () => {
     const svg = routeSectionSvg(input([column(0), column(10_000, { cloudCoverPercent: 95, lowCloudPercent: 80, precipMmHr: 1.2, cloudBaseM: 1800 }), column(20_000, { liftMslM: 1100 }), column(30_000), column(40_000)],
-      { height: 220 }));
+      { height: 220, crux: { atM: 20_000, groundM: 600, clearanceM: 500 } }));
     expect(svg).toContain('data-sky-cover="ovc"');
     expect(svg).toContain('route-section-rain');
     expect(svg).toContain('route-section-crux');
@@ -67,32 +67,29 @@ describe('routeSectionSvg', () => {
     expect(routeSectionSvg(input([column(0), column(40_000)], { system: 'imperial' }))).toContain('mi of route');
   });
 
-  it('marks the crux at the ground each column must clear', () => {
-    const columns = [column(0), column(10_000), column(20_000, { liftMslM: 1700 }), column(30_000), column(40_000)];
-    const crux = (svg: string) => svg.match(/class="route-section-crux-label">([^<]*)</)?.[1];
-    expect(crux(routeSectionSvg(input(columns, { height: 220 })))).toBe('1,100 m');
-    // A ridge between the columns: the clearance is over it, and a stretch of unknown ground is no crux.
-    expect(crux(routeSectionSvg(input(columns.map(item => item.atM === 20_000 ? { ...item, clearM: 1200 } : item), { height: 220 })))).toBe('500 m');
-    expect(crux(routeSectionSvg(input(columns.map(item => item.atM === 20_000 ? { ...item, clearM: NaN } : item), { height: 220 })))).toBe('1,600 m');
-  });
-
-  it('stands the crux arrow on the ridge it clears, not in the air over the sample', () => {
-    const columns = [column(0), column(10_000), column(20_000, { liftMslM: 1700, clearM: 1200 }), column(30_000), column(40_000)];
+  it('draws the crux it is given from the ground to the ceiling line over it, and none without one', () => {
+    // A 1,200 m ridge at 23 km under a ceiling falling from 2,200 m at 20 km to 1,700 m at 30 km: 2,050 m over the ridge.
+    const columns = [column(0), column(10_000), column(20_000), column(30_000, { liftMslM: 1700 }), column(40_000)];
     const ground = [...columns.map(item => ({ atM: item.atM, m: item.groundM })), { atM: 23_000, m: 1200 }].sort((a, b) => a.atM - b.atM);
-    const svg = routeSectionSvg(input(columns, { height: 220, ground }));
-    const vertices = [...svg.match(/d="([^"]*)" class="route-section-ground"/)![1]!.matchAll(/L([\d.]+) ([\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])] as const);
-    const ridge = vertices.reduce((a, b) => b[1] < a[1] ? b : a);
-    const arrow = svg.match(/class="route-section-crux"><path d="M([\d.]+) ([\d.]+)V/)!;
-    expect(Number(arrow[1])).toBeCloseTo(ridge[0], 1);
-    expect(Number(arrow[2])).toBeCloseTo(ridge[1] - 1, 1);
+    const svg = routeSectionSvg(input(columns, { height: 220, ground, crux: { atM: 23_000, groundM: 1200, clearanceM: 850 } }));
+    const points = (name: string) => [...svg.match(new RegExp(`d="([^"]*)" class="${name}"`))![1]!.matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])] as const);
+    const at = (line: (readonly [number, number])[], x: number) => { const hi = line.findIndex(point => point[0] >= x), a = line[hi - 1]!, b = line[hi]!; return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); };
+    const [, x, foot, head] = svg.match(/class="route-section-crux"><path d="M([\d.]+) ([\d.]+)V([\d.]+)/)!.map(Number);
+    const ridge = points('route-section-ground').slice(1).reduce((a, b) => b[1] < a[1] ? b : a);
+    expect(x).toBeCloseTo(ridge[0], 1);
+    expect(foot! + 1).toBeCloseTo(ridge[1], 1);
+    expect(head! - 1).toBeCloseTo(at(points('wg-tol-core'), x!), 1);
+    expect(svg.match(/class="route-section-crux-label">([^<]*)</)?.[1]).toBe('850 m');
+    expect(routeSectionSvg(input(columns, { height: 220, ground }))).not.toContain('route-section-crux');
+    expect(routeSectionSvg(input(columns, { height: 220, ground, crux: null }))).not.toContain('route-section-crux');
   });
 });
 
 it('labels the crux as the route head does: rounded down, and a crest above the ceiling in red over the crest', () => {
-  // Ceiling 2200 m; the middle column must clear ground `2200 − gap`.
-  const crux = (gapM: number, system: 'metric' | 'imperial', over: Partial<RouteSectionInput> = {}) => {
-    const columns = [column(0), column(10_000), column(20_000, { clearM: 2200 - gapM }), column(30_000), column(40_000)];
-    const svg = routeSectionSvg(input(columns, { height: 400, system, ...over }));
+  // Ceiling 2200 m over ground at `2200 − gap` at the middle turnpoint.
+  const flat = [column(0), column(10_000), column(20_000), column(30_000), column(40_000)];
+  const crux = (gapM: number, system: 'metric' | 'imperial') => {
+    const svg = routeSectionSvg(input(flat, { height: 400, system, crux: { atM: 20_000, groundM: 2200 - gapM, clearanceM: gapM } }));
     return { svg, label: svg.match(/class="route-section-crux-label">([^<]*)</)?.[1], below: svg.includes('class="route-section-crux" data-below=""') };
   };
   expect([-40, -210, 140].map(gap => crux(gap, 'metric').label)).toEqual(['−50 m', '−250 m', '100 m']);
@@ -106,41 +103,57 @@ it('labels the crux as the route head does: rounded down, and a crest above the 
   const mid = crux(-210, 'metric').svg;
   expect(pill(mid).y + 15).toBeLessThanOrEqual(mark(mid).crest);
   expect(pill(mid).x).toBeGreaterThan(mark(mid).x);
-  const high = routeSectionSvg(input([column(0), column(10_000), column(20_000, { clearM: 9000 }), column(30_000), column(40_000)], { height: 400 }));
+  const high = routeSectionSvg(input(flat, { height: 400, crux: { atM: 20_000, groundM: 9000, clearanceM: -6800 } }));
   expect(pill(high).y).toBeGreaterThan(40);
-  const end = routeSectionSvg(input([column(0), column(10_000), column(20_000), column(30_000), column(40_000, { clearM: 2400 })], { height: 400 }));
+  const end = routeSectionSvg(input(flat, { height: 400, crux: { atM: 40_000, groundM: 2400, clearanceM: -200 } }));
   expect(pill(end).x + pill(end).w).toBeLessThan(mark(end).x);
 });
 
-it('keeps the crest pill inside the plot, under the hazard band and off the ground on a short chart', () => {
-  const pill = (svg: string) => { const [, x, y, w] = svg.match(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="15" rx="4" class="route-section-crux-back"/)!.map(Number); return { x: x!, y: y!, w: w! }; };
+it('keeps the crest pill beside its mark in clear sky, and draws the mark alone where there is none', () => {
+  const pill = (svg: string) => { const m = svg.match(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="15" rx="4" class="route-section-crux-back"/)?.map(Number); return m ? { x: m[1]!, y: m[2]!, w: m[3]! } : null; };
+  const markX = (svg: string) => Number(svg.match(/data-below=""><path d="M([\d.]+) /)![1]) + 4;
   const groundY = (svg: string, at: number) => {
     const line = [...svg.match(/d="([^"]*)" class="route-section-ground"/)![1]!.matchAll(/L([\d.]+) ([\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])] as const);
     const hi = Math.max(1, line.findIndex(point => point[0] >= at)), a = line[hi - 1]!, b = line[hi]!;
     return a[1] + (b[1] - a[1]) * Math.min(1, Math.max(0, (at - a[0]) / (b[0] - a[0])));
   };
   // A 2,410 m crest in the ground line under a 2,200 m ceiling: the highest thing in the frame, as a crest above the ceiling is.
-  for (const height of [124, 200]) for (const system of ['metric', 'imperial'] as const) for (const crestAt of [0, 20_000, 40_000]) {
-    const columns = [0, 10_000, 20_000, 30_000, 40_000].map(at => column(at, at === crestAt ? { groundM: 2410, clearM: 2410 } : {}));
-    const svg = routeSectionSvg(input(columns, { height, system })), { x, y, w } = pill(svg), name = `${height} ${system} ${crestAt}`;
+  const pills: string[] = [];
+  for (const height of [124, 200, 400]) for (const system of ['metric', 'imperial'] as const) for (const crestAt of [0, 20_000, 40_000]) {
+    const columns = [0, 10_000, 20_000, 30_000, 40_000].map(at => column(at, at === crestAt ? { groundM: 2410 } : {}));
+    const svg = routeSectionSvg(input(columns, { height, system, crux: { atM: crestAt, groundM: 2410, clearanceM: -210 } })), name = `${height} ${system} ${crestAt}`, found = pill(svg);
     expect(svg, name).toContain('data-below=""');
+    expect(svg, name).not.toContain('stroke-dasharray="1 3"');
+    if (!found) continue;
+    pills.push(name);
+    const { x, y, w } = found, at = markX(svg);
     expect(y, name).toBeGreaterThanOrEqual(46 + 16);
     expect(x, name).toBeGreaterThanOrEqual(54);
     expect(x + w, name).toBeLessThanOrEqual(352);
-    for (const at of [x, x + w / 2, x + w]) expect(groundY(svg, at), name).toBeGreaterThan(y + 15);
+    expect(Math.min(Math.abs(x - at), Math.abs(at - x - w)), name).toBeLessThanOrEqual(48.01);
+    for (let px = x; px <= x + w; px += 1) expect(groundY(svg, px), name).toBeGreaterThan(y + 15);
   }
+  expect(pills).toHaveLength(18);
+  // A plateau as high as the crest on a short chart leaves no sky within reach: the mark stands alone.
+  const plateau = routeSectionSvg(input([0, 10_000, 20_000, 30_000, 40_000].map(at => column(at, at % 40_000 ? { groundM: 2410 } : {})), { crux: { atM: 20_000, groundM: 2410, clearanceM: -210 } }));
+  expect(plateau).toContain('data-below=""');
+  expect(pill(plateau)).toBeNull();
+  expect(plateau).not.toContain('route-section-crux-label');
+  // Ground rising past the mark takes that side: the pill goes to the clear one.
+  const slope = routeSectionSvg(input([column(0), column(10_000), column(20_000, { groundM: 2410 }), column(30_000, { groundM: 3000 }), column(40_000, { groundM: 3000 })], { height: 400, crux: { atM: 20_000, groundM: 2410, clearanceM: -210 } }));
+  expect(pill(slope)!.x + pill(slope)!.w).toBeLessThan(markX(slope));
   // A crest known only from turnpoint ground lifts the scale, so its mark stays inside the plot.
-  const hidden = routeSectionSvg(input([column(0), column(10_000), column(20_000, { clearM: 3400 }), column(30_000), column(40_000)]));
+  const hidden = routeSectionSvg(input([column(0), column(10_000), column(20_000), column(30_000), column(40_000)], { crux: { atM: 20_000, groundM: 3400, clearanceM: -1200 } }));
   expect(Number(hidden.match(/data-below=""><path d="M[\d.]+ ([\d.]+)H/)![1])).toBeGreaterThan(46);
-  // A long deficit near the right edge flips by its own width: −1,400 ft is wider than the old 54 px allowance.
-  const wide = routeSectionSvg(input([0, 10_000, 20_000, 31_600, 40_000].map(at => column(at, at === 31_600 ? { clearM: 2600 } : {})), { height: 400, system: 'imperial' }));
+  // A long deficit near the right edge goes left of its mark: −1,400 ft does not fit beside it.
+  const wide = routeSectionSvg(input([0, 10_000, 20_000, 31_600, 40_000].map(at => column(at)), { height: 400, system: 'imperial', crux: { atM: 31_600, groundM: 2600, clearanceM: -400 } }));
   expect(wide).toContain('>−1,400 ft<');
-  expect(pill(wide).x + pill(wide).w).toBeLessThanOrEqual(352);
+  expect(pill(wide)!.x + pill(wide)!.w).toBeLessThan(markX(wide));
 });
 
-it('marks incomplete hazard inputs and includes the final approach clearance', () => {
-  const columns = [column(0), column(10_000), column(20_000), column(30_000), column(40_000, { clearM: 1900 })];
-  const svg = routeSectionSvg(input(columns, { height: 400 }));
+it('marks incomplete hazard inputs and a crux on the final approach', () => {
+  const columns = [column(0), column(10_000), column(20_000), column(30_000), column(40_000)];
+  const svg = routeSectionSvg(input(columns, { height: 400, crux: { atM: 40_000, groundM: 1900, clearanceM: 300 } }));
   expect(svg).toContain('route-section-crux');
   expect(svg).toContain('300 m');
   const missing = routeSectionSvg(input([column(0, { hazard: 'hazard-data-missing' }), column(40_000)]));

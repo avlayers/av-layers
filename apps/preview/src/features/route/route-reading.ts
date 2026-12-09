@@ -85,6 +85,29 @@ export function clearedGround(line: GroundLine, atM: readonly number[]): (number
   return sampleSpans(atM, length).map(([start, end]) => start === end && end === length ? null : groundOver(line, start, end, length));
 }
 
+/** Where the ceiling comes closest to the ground: the place, its ground (m MSL) and the room, negative where the ground stands above the ceiling. */
+interface Crux { readonly atM: number; readonly groundM: number; readonly clearanceM: number }
+
+/**
+ * The least room under the ceiling the chart draws: straight between the samples' usable ceilings, a sample beside
+ * one without lift holding its own to halfway, over every known ground point and turnpoint short of the landing.
+ */
+export function crux(line: GroundLine, samples: readonly RouteSample[], values: readonly (RouteSampleValues | null | undefined)[]): Crux | null {
+  const length = line.cumulative.at(-1) ?? 0, tops = values.map(usableCeilingM);
+  let least: Crux | null = null, b = 0;
+  const take = (atM: number, groundM: number | undefined) => {
+    if (groundM === undefined || !Number.isFinite(groundM) || atM >= length || !samples.length) return;
+    while (b < samples.length - 1 && samples[b]!.atM < atM) b++;
+    const a = Math.max(0, b - 1), from = samples[a]!.atM, to = samples[b]!.atM, low = tops[a], high = tops[b];
+    const top = low != null && high != null && to > from ? low + (high - low) * Math.min(1, Math.max(0, (atM - from) / (to - from))) : atM - from <= to - atM ? low : high;
+    if (top != null && (!least || top - groundM < least.clearanceM)) least = { atM, groundM, clearanceM: top - groundM };
+  };
+  line.groundAt.forEach((atM, i) => take(atM, line.ground[i]));
+  b = 0;
+  line.cumulative.forEach((atM, i) => take(atM, line.turnpointGround[i]));
+  return least;
+}
+
 /** One leg's boundary-layer wind: the mean along-track part (positive tailwind) and the mean vector, or nulls without data. */
 export interface LegWind {
   readonly along: number | null;
@@ -129,22 +152,18 @@ const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
 
 /**
  * The route's verdict from its samples (each with the ground its ceiling must clear, as `clearedGround` gives it,
- * on a route `lengthM` long), leg winds and cruise speed, worst first: a hazard, a long no-lift stretch, a low ceiling
- * anywhere (usually the ridge or pass the route must cross), a leg with no progress or a strong headwind, a long
- * stretch without forecast or ground, mostly weak lift, else the lowest ceiling.
+ * on a route `lengthM` long), leg winds, cruise speed and `crux`, worst first: a hazard, a long no-lift stretch, a low
+ * ceiling anywhere (usually the ridge or pass the route must cross) with the crux's room, a leg with no progress or a
+ * strong headwind, a long stretch without forecast or ground, mostly weak lift, else the lowest ceiling.
  */
-export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly (number | null)[], legs: readonly LegWind[], lengthM: number, speedMps: number): Verdict {
+export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly (number | null)[], legs: readonly LegWind[], lengthM: number, speedMps: number, least: Crux | null): Verdict {
   const hazard = values.find(isHazard)?.hazard;
   if (hazard) return { kind: 'hazard', factor: hazard };
   const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, weak: 0, good: 0, none: 0 };
   for (const [start, end, kind] of conditionRuns(samples, values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!)), lengthM)) span[kind] += end - start;
   const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM);
   if (span.nolift >= named) return { kind: 'nolift' };
-  if (span.low > 0) {
-    let clearance = Infinity;
-    values.forEach((value, i) => { const ceiling = usableCeilingM(value), ground = groundM[i]; if (ceiling !== null && ground != null && Number.isFinite(ground)) clearance = Math.min(clearance, ceiling - ground); });
-    return { kind: 'low', clearanceM: clearance };
-  }
+  if (span.low > 0 && least) return { kind: 'low', clearanceM: least.clearanceM };
   const stalled = legs.findIndex(leg => leg.along !== null && groundSpeedMps(speedMps, leg.along) === null);
   if (stalled >= 0) return { kind: 'headwind', leg: stalled, mps: legs[stalled]!.along! };
   const worstLeg = legs.reduce((best, leg, i) => leg.along !== null && leg.along < (legs[best]?.along ?? 0) ? i : best, -1);
