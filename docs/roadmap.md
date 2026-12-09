@@ -54,63 +54,40 @@ Every proposed addition below must hold five production invariants enforced by
    handlers, or `⋯` presets) and lazy-loaded chunks (`0 B` added to startup JS),
    following [ADR 0002](decisions/0002-libraries-and-kept-infrastructure.md).
 
-## Phase 1: Column coherence, surface physics & format headroom
+## Phase 1: Column coherence & surface physics
 
-- **Coherent fine-column Windgram dome & point terrain (`@av/forecast`, `@av/api`, `@av/windgram`):**
-  expose `terrainM` on every `/sample` frame in
-  [`sample.ts`](../apps/api/src/sample.ts) (preserving the ground elevation
-  already written into `usable-lift-msl` on `STATUS_NO_LIFT` cells and
-  `msl - agl` on valid cells) and evaluate or publish fine-column
-  `thermal-velocity` alongside fine lift so the Windgram climb dome, Point Card
-  ceiling, and map mosaic share one terrain column instead of pulling dome
-  heights from the nearest native donor.
-- **Profile derivation diagnostics & exercised `N` / `N-1` migration:** surface
-  the reconstructed-column, below-ground-bridge, and
-  [`clearanceCell`](../packages/forecast/src/clearance-cell.ts) fallback
-  branches (plus active snow or slope modifiers) in `/profile` diagnostics
-  without altering `CELL_BYTES = 5`, and keep representative prior-release
-  fixture artifacts in CI to exercise dual-read / new-write before bumping any
-  on-disk schema.
-- **Explicit snow-cover (`SNOD`) & land/water Bowen partitioning (`@av/forecast`, `@av/soaring`, `models.json`):**
-  ingest upstream snow depth/water-equivalent (`SNOD` / `WEASD` on GFS, RRFS,
-  HRDPS; `W_SNOW` / `H_SNOW` on ICON; `SNOWH` on av-wrf) alongside a static
-  `1 km` land/water/glacier fraction table prepared with
-  [`terrain/sparse.ts`](../apps/batch/src/terrain/sparse.ts). Partition water
-  and land donor weights separately across coastlines and alpine lakes (such as
-  Lake Sevan), and damp positive transferred surface excess $\delta_0$ and
-  sensible heat flux where fine cells sit on snow or permanent ice above bare
-  donors — never inferring snow from $E(h_f) \le 0^\circ\text{C}$ alone, which
-  falsely suppresses dry high-altitude summer rock peaks.
-- **Anomaly-only sub-grid solar incidence (`@av/solar`, `@av/forecast`):**
-  precompute per-cell $(\sin\phi, \cos\phi, \sin\lambda, \cos\lambda)$ and a
-  `90 m → 1 km` 75th-percentile sunlit-facet normal $(n_E, n_N, n_U)$ in
-  [`terrain/sparse.ts`](../apps/batch/src/terrain/sparse.ts) so per-frame
-  East-North-Up solar incidence reduces to 6 multiplies and 3 adds. Scale
-  sensible heating strictly by the unresolved fine-to-donor irradiance ratio
-  $\mathrm{clamp}(\mathcal{I}_{\text{fine},p75} / \mathcal{I}_{\text{donor}}, 0.65, 1.25)$
-  with a `0.25` diffuse sky-view floor (automatically `1.0` when
-  `terrainSubdivisionFactor = 1`, preventing double-penalization of slopes
-  already resolved by `1–3 km` NWP land-surface schemes).
-- **Inertia-filtered trailing-window solar flux alignment (`@av/solar`, `@av/forecast`):**
-  align multi-hour trailing mean fluxes (`3 h` GFS tail vs. `1 h` ICON/RRFS) to
-  `validTime` using regularized [`solarFluxFactor`](../packages/solar/src/position.ts)
-  ratios convolved with a `35 min` convective mixed-layer decay kernel so
-  morning onset is unlagged without collapsing late-afternoon restitution lift
-  to zero as $\cos\theta_z \to 0$.
-- **Frame-descriptor mask deduplication & solver hot-loop speedups:** omit
-  repeated `windMask`, `fineMask`, and pyramid tile bitsets from per-frame
-  `map-data/{frame}.json` when `data-layout` publishes them (cutting GFS frame
-  descriptors from ~`14 KB` to `< 3 KB` and unlocking `MAX_FRAME_FIELDS`
-  headroom); replace up to 60 `Math.cbrt` bisection steps in
-  [`usableLiftDepthM`](../packages/soaring/src/velocity.ts) with polynomial
-  Newton-Raphson ($u = \zeta^{1/3}$); and advance a monotonic 4-donor level
-  cursor across ascending heights when filling quad knots in
-  [`column.ts`](../packages/soaring/src/column.ts).
-- **Independent golden science case suite:** commit frozen replay benchmarks
-  covering dry high-desert convection, spring snowpack, low stratus / capping
-  inversion, overdeveloping cumulus, sea-breeze convergence, mountain lee wave,
-  lake shoreline, and deep-valley clearance fallback with automated before/after
-  diff reports.
+- **Fine-column thermal velocity (`@av/forecast`, `@av/client`, `@av/windgram`):**
+  the fine ceiling comes from a `w*` over the fine cell's own depth
+  ([`clearance-cell.ts`](../packages/forecast/src/clearance-cell.ts),
+  [`column.ts`](../packages/soaring/src/column.ts)), while the map, Point Card
+  climb and Windgram dome all read the native `thermal-velocity`. Summit cells
+  above model ground therefore show a stronger climb than their ceiling implies,
+  and valley cells a weaker one. Publish a fine `w*` (or fine depth) beside
+  fine lift and read it on every surface.
+- **Land/water donor partitioning (`@av/forecast`, `models.json`):** fine land
+  cells near coasts and large lakes take surface fluxes and excess from water
+  donors. Each upstream model publishes a static land fraction (GFS, RRFS and
+  HRDPS `LAND`, ICON `FR_LAND`); ingest it as a static terrain asset, then run a
+  GFS coastal bias study before changing the lift method.
+- **Snow cover (`@av/forecast`, `@av/soaring`):** fine cells on snow or ice
+  above bare donors inherit the donors' heating. Donor-scale snow depth cannot
+  say which 1 km cells are snowy, and freezing-level inference falsely
+  suppresses dry summer rock, so this needs a fine-scale snow or glacier source
+  and a real-data study first.
+- **Sub-grid slope solar incidence (`@av/solar`, `@av/forecast`):** scale fine
+  sensible heating by the unresolved slope and aspect anomaly of the `90 m` DEM
+  against the donor's resolved terrain (identity at
+  `terrainSubdivisionFactor = 1`). Validate the scaling on real days before it
+  changes published lift.
+- **av-wrf 3 h flux tail:** from `f039` av-wrf pairs a 3 h mean flux with the
+  valid-time profile ([`provider.ts`](../apps/batch/src/wrf-zarr/provider.ts)),
+  which lags the diurnal cycle: late onset, late-afternoon lift held too long.
+  Hourly producer output removes it.
+- **Real-data science replays:** frozen real-model cases for snowpack and lake
+  shoreline once snow cover and land/water partitioning exist. The synthetic
+  [Windgram scenarios](../packages/windgram/src/fixtures/scenarios.ts) cover the
+  other regimes and [terrain-column tests](../packages/forecast/src/terrain-column.test.ts)
+  the valley clearance fallback.
 
 ## Phase 2: Soundings, 90 m shader ridge lift, wave transects & aircraft polars
 
