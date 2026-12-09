@@ -14,7 +14,7 @@ export const DRY_LAPSE = C.dryLapseRateKperM;
 /** `TERRAIN_COLUMN_PARAMETERS.maximumBelowGroundExtrapolationM`: deeper floors take clearance lift, with no parcel. */
 export const MAX_BELOW_GROUND_M = 1000;
 /** Parcel ascent step, m. */
-const STEP_M = 25;
+export const STEP_M = 25;
 
 /** Pseudo-adiabatic lapse rate, K/m, of saturated air at `tempC` and `pressureHpa`. */
 export function saturatedLapseKPerM(tempC: number, pressureHpa: number): number {

@@ -44,6 +44,8 @@ import { naturalWidthForHeight } from './windgram-presentation.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
 import { daylightForDate, formatWindgramHourLabel } from './windgram-time-axis.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
+import { elementFactory } from './panel-dom.ts';
+import type { SoundingReading } from './sounding.ts';
 
 /** Point and map valid-time label shown when the chart hour differs from the map hour. */
 function formatSplitClocks(
@@ -191,7 +193,7 @@ function createPointWindgram(
   // The Sounding stands in for the chart like Models; a new panel opens on the chart.
   let sounding = false;
   let soundingModule: Promise<Pick<typeof import('./sounding.ts'), 'renderSounding' | 'soundingKeyMarkup'>> | null = null;
-  let soundingRead: ((y: number) => string | null) | null = null;
+  let soundingRead: ((y: number) => SoundingReading | null) | null = null, soundingRest: number | null = null, soundingWidth = 0;
   let chartHeightPx = 0;
   let lastPublishedDaysKey = '';
   let keySignature = '';
@@ -277,20 +279,26 @@ function createPointWindgram(
   });
   soundingDom.prev.addEventListener('click', () => step(-1));
   soundingDom.next.addEventListener('click', () => step(1));
-  soundingDom.chart.addEventListener('pointermove', event => {
+  /** Shows the values at `y` (SVG px) with the cursor line, or clears both. */
+  const showSoundingReading = (y: number | null) => {
+    const reading = y === null ? null : soundingRead?.(y) ?? null, node = elementFactory(owner);
+    soundingDom.read.replaceChildren(...(reading ? [reading.height, node('span', 'wg-read-air', reading.air),
+      ...(reading.dew ? [node('span', 'wg-read-dew', reading.dew)] : []), ...(reading.wind ? [reading.wind] : [])]
+      .flatMap((part, i) => i ? [' · ', part] : [part]) : []));
+    const cursor = soundingDom.chart.querySelector('[data-sounding-cursor]');
+    cursor?.setAttribute('visibility', reading ? 'visible' : 'hidden');
+    if (reading) cursor?.setAttribute('transform', `translate(0 ${y})`);
+  };
+  // A finger's last reading stays after it lifts; a mouse leaving returns to the top of lift.
+  const onSoundingPointer = (event: PointerEvent) => {
     const svg = soundingDom.chart.firstElementChild;
-    if (!soundingRead || !(svg instanceof SVGSVGElement)) return;
+    if (!(svg instanceof SVGSVGElement)) return;
     const box = svg.getBoundingClientRect(), scale = box.height > 0 ? svg.viewBox.baseVal.height / box.height : 1;
-    const y = (event.clientY - box.top) * scale, text = soundingRead(y);
-    soundingDom.read.textContent = text ?? '';
-    const cursor = svg.querySelector('[data-sounding-cursor]');
-    cursor?.setAttribute('visibility', text ? 'visible' : 'hidden');
-    cursor?.setAttribute('transform', `translate(0 ${y})`);
-  });
-  soundingDom.chart.addEventListener('pointerleave', () => {
-    soundingDom.read.textContent = '';
-    soundingDom.chart.querySelector('[data-sounding-cursor]')?.setAttribute('visibility', 'hidden');
-  });
+    showSoundingReading((event.clientY - box.top) * scale);
+  };
+  soundingDom.chart.addEventListener('pointerdown', onSoundingPointer);
+  soundingDom.chart.addEventListener('pointermove', onSoundingPointer);
+  soundingDom.chart.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') showSoundingReading(soundingRest); });
 
   compareBtn.addEventListener('click', () => {
     if (disposed || !compare) return;
@@ -558,7 +566,9 @@ function createPointWindgram(
       });
       soundingDom.chart.innerHTML = drawn.svg;
       soundingRead = drawn.readAt;
-      soundingDom.read.textContent = '';
+      soundingRest = drawn.restY;
+      soundingWidth = soundingDom.host.clientWidth;
+      showSoundingReading(soundingRest);
       if (keySignature !== keySig) {
         keyCard.innerHTML = module.soundingKeyMarkup();
         keySummary.ariaLabel = 'Sounding key';
@@ -633,11 +643,13 @@ function createPointWindgram(
   const resize = () => {
     if (disposed || container.children[0] !== section) return;
     const fit = chartHost.closest('[data-wg-fit]') !== null;
+    if (sounding && !soundingDom.host.hidden && soundingDom.host.clientWidth > 0 && soundingDom.host.clientWidth !== soundingWidth) { update(selectedFrameId, units, mapFrameId, loading); return; }
     if (fit !== activeFit || (!chartHost.hidden && chartHost.clientWidth > 0 && (chartWidth(fit) !== activeWidth || chartHeight() !== activeHeight))) update(selectedFrameId, units, mapFrameId, loading);
   };
   browser?.addEventListener('resize', resize);
   const observer = browser?.ResizeObserver ? new browser.ResizeObserver(resize) : null;
   observer?.observe(chartHost);
+  observer?.observe(soundingDom.host);
 
   const state: PointWindgramState = {
     section,

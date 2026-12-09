@@ -51,7 +51,7 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   soundingBtn.title = 'Sounding';
   soundingBtn.ariaPressed = 'false';
   soundingBtn.setAttribute('data-point-view', 'sounding');
-  soundingBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 20 16 4M9 20l3-5 2-2 1-9"/></svg>';
+  soundingBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 3v18h17M9 18 19 6M8 15l4-1 1-3 1-6" stroke-width="1.8"/></svg>';
 
   const snapTolBtn = node('button', 'wg-chip is-alt', '↺ TOL');
   snapTolBtn.type = 'button';

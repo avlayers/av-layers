@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ReconstructedProfileWorkspace } from '@av/soaring';
 import { THERMODYNAMIC_CONSTANTS as C } from '@av/thermodynamics';
+import { TERRAIN_COLUMN_PARAMETERS } from '../../contracts/src/methods.ts';
 import { SCENARIOS } from './fixtures/scenarios.ts';
 import { scenarioForecast } from './fixtures/sounding.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
@@ -31,11 +32,10 @@ describe('Sounding physics', () => {
     const workspace = new ReconstructedProfileWorkspace(1, levels.length);
     workspace.admit(0, { terrainM: h0, surfaceTemperatureC: hour.surface.temperatureC!, surfacePressureHpa: hour.surfacePressureHpa!,
       humidity: { dewPointC: hour.surface.dewPointC! }, sensibleHeatFluxWm2: 200, latentHeatFluxWm2: 0, levels }, levels.length);
-    for (const floor of [h0 + 600, h0 - 400, h0 - 999]) {
+    expect(MAX_BELOW_GROUND_M).toBe(TERRAIN_COLUMN_PARAMETERS.maximumBelowGroundExtrapolationM);
+    for (const floor of [h0 + 600, h0 - 400, h0 - 999, h0 - 1000]) {
       expect(workspace.reconstruct(Uint32Array.of(0), Float64Array.of(1), 0, 1, floor, MAX_BELOW_GROUND_M)).toBe(true);
-      const excess = hour.surface.temperatureC! - (levels[0]!.temperatureC + Math.max(0, Math.min(C.dryLapseRateKperM,
-        (levels[0]!.temperatureC - levels[1]!.temperatureC) / (levels[1]!.heightM - levels[0]!.heightM))) * (levels[0]!.heightM - h0));
-      expect(soundingColumn(withFloor(hour, floor))!.parcel!.t).toBeCloseTo(workspace.environmentAtGroundC + excess, 9);
+      expect(soundingColumn(withFloor(hour, floor))!.parcel!.t).toBeCloseTo(workspace.environmentAtGroundC + workspace.donorSurfaceExcessC(0), 9);
     }
     // Past the bridge the batch reads clearance lift: no parcel.
     expect(soundingColumn(withFloor(hour, h0 - 1001))!.parcel).toBeNull();
@@ -83,9 +83,12 @@ describe('Sounding scene', () => {
     const labels = (svg: string) => [...svg.matchAll(/class="wg-sounding-label">([^<]+)</g)].map(m => m[1]).join();
     expect(labels(draw(hours, 9).svg)).toBe(labels(draw(hours, 15).svg));
     const read = draw(hours, 14).readAt(150)!;
-    expect(read).toMatch(/^[\d,]+ m · -?\d+ °C · -?\d+ °C · \d+ km\/h$/);
+    expect([read.height, read.air, read.dew, read.wind].join(' · ')).toMatch(/^[\d,]+ m · -?\d+ °C · -?\d+ °C · [NESW]{1,3} \d+ km\/h$/);
     expect(draw(hours, 14).readAt(-5)).toBeNull();
-    expect(draw(hours, 14, 'imperial').readAt(150)).toMatch(/ ft · -?\d+ °F/);
+    const imperial = draw(hours, 14, 'imperial');
+    expect(`${imperial.readAt(150)!.height} ${imperial.readAt(150)!.air}`).toMatch(/ ft -?\d+ °F$/);
+    // The freezing line draws whatever the unit step.
+    expect(imperial.svg).toContain('wg-sounding-freezing');
   });
 
   it('hides air below a raised floor and draws an empty plot without levels', () => {
@@ -97,6 +100,22 @@ describe('Sounding scene', () => {
     const empty = draw(hours.map(hour => ({ ...hour, levels: [] })), 14);
     expect(empty.svg).not.toContain('wg-sounding-air');
     expect(empty.readAt(150)).toBeNull();
+    // A floor near the profile top leaves no window: an empty plot, never NaN.
+    const high = draw(hours.map(hour => withFloor(hour, hour.levels.at(-1)!.heightM! - 200)), 14);
+    expect(high.svg).not.toContain('NaN');
+    expect(high.svg).not.toContain('wg-sounding-air');
+  });
+
+  it('shades storm CAPE only on cumulus hours with storm-grade CAPE, and flips barbs south of the equator', () => {
+    const hours = scenario(SCENARIOS[0]!.id).hours;
+    const cu = hours.findIndex(hour => convectiveCloudBaseM(hour) !== null && (hour.thermalVelocityMps ?? 0) > 0);
+    expect(cu).toBeGreaterThan(-1);
+    const withCape = (cape: number) => hours.map(hour => ({ ...hour, surface: { ...hour.surface, capeJkg: cape } }));
+    expect(draw(withCape(0), cu).svg).not.toContain('wg-sounding-storm');
+    const south = renderSounding({ hours, index: 14, width: 360, height: 300, system: 'metric', southern: true, theme: 'navy', daylight: null, label: '' });
+    const barbs = (svg: string) => svg.match(/class="wg-barb-(?:ok|mod|caution|danger|pennant)">.*?<\/g>/g) ?? [];
+    expect(barbs(south.svg).length).toBeGreaterThan(0);
+    expect(barbs(south.svg)).not.toEqual(barbs(draw(hours, 14).svg));
   });
 
   it('keys every mark', () => {
