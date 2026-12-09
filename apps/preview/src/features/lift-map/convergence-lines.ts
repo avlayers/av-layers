@@ -62,19 +62,31 @@ export function halve(values: ArrayLike<number>, valid: Uint8Array, width: numbe
 /** A drawn contour spans at least this far, in metres and in mosaic texels: a speck or a single small cell is not a line, and a piece of a line between showers still is. */
 const LINE_MIN_EXTENT_M = 6000, LINE_MIN_CELLS = 3;
 
-/** Whether the contour `line` (lon/lat) spans `minExtentM` across the diagonal of its bounds, so a contour cut by the edge of the view never passes where the whole one would not. */
-function longEnough(line: [number, number][], minExtentM: number): boolean {
-  let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
-  for (const [lon, lat] of line) { west = Math.min(west, lon); east = Math.max(east, lon); south = Math.min(south, lat); north = Math.max(north, lat); }
-  return Math.hypot((east - west) * METRES_PER_DEGREE * Math.cos((south + north) * Math.PI / 360), (north - south) * METRES_PER_DEGREE) >= minExtentM;
+/** The least and greatest x, then y, of `line`. */
+function bounds(line: [number, number][]): [number, number, number, number] {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of line) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return [x0, x1, y0, y1];
 }
+
+/** Metres across the diagonal of the bounds of `line` (lon/lat), so a contour cut by the edge of the view never spans more than the whole one. */
+function extentM(line: [number, number][]): number {
+  const [west, east, south, north] = bounds(line);
+  return Math.hypot((east - west) * METRES_PER_DEGREE * Math.cos((south + north) * Math.PI / 360), (north - south) * METRES_PER_DEGREE);
+}
+
+/**
+ * A halved contour whose extent is within `BORDERLINE_CELLS` texels of the least drawn one is judged on a full-resolution trace of its
+ * texels, as a phone draws it; `BORDERLINE_MAX` of them a trace (about 4 ms), the rest on their halved extent.
+ */
+const BORDERLINE_CELLS = 2, BORDERLINE_MAX = 64, WINDOW_PAD = 3;
 
 /** Whether lines can be traced on `grid`: grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M` smear them out. */
 export const linesTraceable = (grid: Grid): boolean => gridSpacingM(grid) <= CONVERGENCE_LINE_MAX_SPACING_M;
 
 /**
  * The layer's `lines` levels traced and smoothed in grid space through the valid cells of `mosaic`
- * on `grid`, then mapped to lon/lat, keeping those long enough (`longEnough`); none on grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M`.
+ * on `grid`, then mapped to lon/lat, keeping those that span `LINE_MIN_EXTENT_M` and `LINE_MIN_CELLS`; none on grids coarser than `CONVERGENCE_LINE_MAX_SPACING_M`.
  */
 export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid, geometry: GridGeometry = prepareGridGeometry(grid)): LineCollection {
   const levels = scalarLayer(layer)?.lines ?? [], { stride, originX, originY } = mosaic;
@@ -82,17 +94,34 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
   const full = { values: mosaic.values, valid: mosaic.flags.map(flags => (flags & STATUS_MASK) === STATUS_VALID ? 1 : 0), width: mosaic.width, height: mosaic.height };
   const coarse = full.width * full.height > TRACE_TEXELS, field = coarse ? halve(full.values, full.valid, full.width, full.height) : full;
   const units = mosaic.scale * scalarScale(layer, grid), step = coarse ? 2 : 1, shift = coarse ? 0.5 : 0;
-  const minExtentM = Math.max(LINE_MIN_EXTENT_M, LINE_MIN_CELLS * gridSpacingM(grid) * stride);
+  const cellM = gridSpacingM(grid) * stride, minExtentM = Math.max(LINE_MIN_EXTENT_M, LINE_MIN_CELLS * cellM);
   // Texel nodes sit at the centres of their stride blocks; a halved node at the centre of its 2×2 texels.
-  const toGeo = (x: number, y: number): [number, number] => {
-    const tx = x * step + shift, ty = y * step + shift;
+  const toGeo = (tx: number, ty: number): [number, number] => {
     const point = geometry.gridToGeographic((originX + tx) * stride + (stride - 1) / 2, (originY + ty) * stride + (stride - 1) / 2);
     return point ? [point.lon, point.lat] : [Number.NaN, Number.NaN];
   };
-  return { type: 'FeatureCollection', features: levels.flatMap((level, index) =>
-    contourLines(field.values, field.width, field.height, level * units + mosaic.offset, (x, y) => [x, y], { valid: field.valid })
-      .flatMap(line => unwrap(line.map(([x, y]) => toGeo(x, y)))).filter(line => longEnough(line, minExtentM))
-      .map(coordinates => ({ type: 'Feature' as const, properties: { strong: index === levels.length - 1 }, geometry: { type: 'LineString' as const, coordinates } }))) };
+  /** Whether the texels under the halved `contour`, traced at full resolution, hold a line: one long enough, or one that runs on past them. */
+  const lineAtFull = (contour: [number, number][], level: number): boolean => {
+    const [west, east, north, south] = bounds(contour);
+    const x0 = Math.max(0, Math.floor(2 * west + shift) - WINDOW_PAD), y0 = Math.max(0, Math.floor(2 * north + shift) - WINDOW_PAD);
+    const x1 = Math.min(full.width - 1, Math.ceil(2 * east + shift) + WINDOW_PAD), y1 = Math.min(full.height - 1, Math.ceil(2 * south + shift) + WINDOW_PAD);
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, values = new Float32Array(w * h), valid = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y0 + y) * full.width + x0 + x; values[y * w + x] = full.values[i]!; valid[y * w + x] = full.valid[i]!; }
+    // The mosaic's own edge cuts a line here as it does on a phone, so only a side inside the mosaic counts as running on.
+    const runsOn = ([x, y]: [number, number]) => (x <= 0 && x0 > 0) || (y <= 0 && y0 > 0) || (x >= w - 1 && x1 < full.width - 1) || (y >= h - 1 && y1 < full.height - 1);
+    return contourLines(values, w, h, level, (x, y) => [x, y], { valid }).some(line =>
+      line.some(runsOn) || unwrap(line.map(([x, y]) => toGeo(x0 + x, y0 + y))).some(part => extentM(part) >= minExtentM));
+  };
+  let borderline = 0;
+  return { type: 'FeatureCollection', features: levels.flatMap((level, index) => {
+    const at = level * units + mosaic.offset;
+    return contourLines(field.values, field.width, field.height, at, (x, y) => [x, y], { valid: field.valid })
+      .flatMap(contour => unwrap(contour.map(([x, y]) => toGeo(x * step + shift, y * step + shift))).filter(line => {
+        const extent = extentM(line);
+        return coarse && Math.abs(extent - minExtentM) < BORDERLINE_CELLS * cellM && borderline++ < BORDERLINE_MAX ? lineAtFull(contour, at) : extent >= minExtentM;
+      }))
+      .map(coordinates => ({ type: 'Feature' as const, properties: { strong: index === levels.length - 1 }, geometry: { type: 'LineString' as const, coordinates } }));
+  }) };
 }
 
 /** Draws convergence lines as MapLibre vectors under place labels, re-adding them after a style change. */
