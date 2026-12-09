@@ -8,7 +8,7 @@ import type { OverlayState, RasterOverlayOptions } from '../features/raster/rast
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, worldLoads: 0, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -79,7 +79,7 @@ vi.mock('../features/sites/site-catalog', async original => ({ ...await original
     const hit = this.saved.find(p => Math.abs(p.lat - at.lat) <= 5.5e-6 && Math.abs(p.lon - at.lon) <= 5.5e-6);
     return hit ? { ...hit, ...(hit.wind ? { windEstimated: true as const } : {}) } : null;
   }
-  worldLoaded = false; named() { return []; } places() { return []; } loadWorld() { mocks.worldLoads++; this.worldLoaded = true; return Promise.resolve(); }
+  worldLoaded = false; named() { return []; } places() { return []; } loadWorld() { mocks.worldLoads++; if (mocks.worldLoad) return mocks.worldLoad(); this.worldLoaded = true; return Promise.resolve(); }
 } }));
 vi.mock('../features/sites/site-facing', () => ({ estimateFacing: () => mocks.estimateFacing() }));
 vi.mock('../features/lift-map/map-readout', () => ({ installMapReadout: () => ({ update() {}, refresh() {}, clear() {}, destroy() {} }), lazyHazardLookup: () => () => null }));
@@ -152,7 +152,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.windDestroy.mockReset(); mocks.rasterDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.schedulerDispose.mockReset(); mocks.windControls = null;
   mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
   mocks.estimateFacing = () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10);
-  mocks.launchHidden = false;
+  mocks.launchHidden = false; mocks.worldLoad = null;
   mocks.unnamedLaunch = false; mocks.beforePointSession = null; mocks.publishPointOpen = false;
   const app = createPreviewApp(options);
   started = app;
@@ -459,7 +459,7 @@ it('opens a click near a launch at the launch and names it, and keeps the clicke
   map.zoom = 10;
   expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 } })).toEqual({ lat: 42.5001, lon: -98.2502 });
   expect(test.app.store.view.point.value.location).toBe('Test launch');
-  expect(test.app.store.view.point.value.detailLocation).toBe('Test launch · 42.500°, -98.250°');
+  await until(() => expect(test.app.store.view.point.value.detailLocation).toBe('Test launch · 42.500°, -98.250° · 1,950 m MSL'));
   expect(await reopen({ lngLat: { lat: 42.5, lng: -98.25 }, originalEvent: { altKey: true } })).toEqual({ lat: 42.5, lon: -98.25 });
   expect(test.app.store.view.point.value.location).toBe('42.500°, -98.250°');
   map.zoom = 7;
@@ -476,6 +476,42 @@ it('loads the search index for a launch opened from the map, and redraws the Win
   mocks.pointOptions!.publish.open((mocks.point!.current as { point: { lat: number; lon: number } }).point);
   await until(() => expect(mocks.pointOptions!.getLaunchM?.()).toBe(1950));
   expect([mocks.worldLoads, mocks.windgramRedraws]).toEqual([1, 1]);
+});
+
+it('marks the launch altitude pending only while the search index is read, and labels the ground the card heads', async () => {
+  const test = await harness(), site = () => test.app.store.view.point.value.site, detail = () => test.app.store.view.point.value.detailLocation;
+  const openLaunch = async () => {
+    test.app.commands.closePoint();
+    await until(() => expect(mocks.point?.current).toBeNull());
+    map.zoom = 10;
+    map.fire('click', { lngLat: { lat: 42.5, lng: -98.25 } });
+    await until(() => expect(mocks.point?.current).toBeTruthy());
+    mocks.pointOptions!.publish.open((mocks.point!.current as { point: { lat: number; lon: number } }).point);
+    mocks.pointOptions!.publish.elevation?.(1890, 'model');
+    // Read before the load's promise settles.
+    return site();
+  };
+  // Closing mid-read ends the wait with the point; the read landing later changes nothing.
+  let land!: () => void;
+  mocks.worldLoad = () => new Promise<void>(resolve => { land = resolve; });
+  expect(await openLaunch()).toMatchObject({ altitudePending: true });
+  mocks.pointOptions!.publish.close();
+  expect(site()).toBeNull();
+  land();
+  // No altitude after the read: a catalogue gap, then a failed load. The grid's ground stays, named as the model's.
+  for (const load of [() => Promise.resolve(), () => Promise.reject(new Error('offline'))]) {
+    mocks.worldLoad = load;
+    expect(await openLaunch()).toMatchObject({ altitudePending: true });
+    await until(() => expect(site()?.altitudePending).toBeUndefined());
+    expect(site()?.altitude).toBeUndefined();
+    expect(detail()).toBe('Test launch · 42.500°, -98.250° · model 1,890 m MSL');
+  }
+  // The altitude arrives: the label reads the catalogue's ground, as the card's head does.
+  mocks.worldLoad = null;
+  expect(await openLaunch()).toMatchObject({ altitudePending: true });
+  await until(() => expect(site()).toMatchObject({ altitude: 1950 }));
+  expect(site()?.altitudePending).toBeUndefined();
+  expect(detail()).toBe('Test launch · 42.500°, -98.250° · 1,950 m MSL');
 });
 
 it('opens a searched site once Auto has settled on the new view, links it in the URL and drops the link when the point closes', async () => {
