@@ -80,12 +80,18 @@ describe('route packs', () => {
     expect([...days]).toEqual([1]);
   });
 
-  it('match /samples in a later day, past the fine surface\'s frames', async () => {
-    const f = createV5Fixture({ nativeLayers: native, nativeValue, frameHours: Array.from({ length: 26 }, (_, i) => i + 1), mapFrameCount: 24 });
-    const frame = f.manifest.frames[25]!.id, points = at(f, CELLS);
-    const packed = await fromPacks(f, points, frame), served = await samples(f, points, frame);
-    expect(served.every(value => value.liftMslM === null && !value.covered)).toBe(true);
+  it('cover the map frames only: a day past the map is refused and an outlook frame reads nothing', async () => {
+    const f = createV5Fixture({ nativeLayers: native, nativeValue, frameHours: Array.from({ length: 30 }, (_, i) => i + 1), mapFrameCount: 24 });
+    const points = at(f, CELLS), last = f.manifest.frames[23]!.id;
+    // UTC days split the run at 03:00: the map's second day holds frames 2 to 23, and frames 24 to 29 are outlook frames.
+    const frames = new Uint8Array(await (await pack(f, '0,0', 1)).arrayBuffer());
+    expect(decodeRoutePack(frames).frames).toEqual(f.manifest.frames.slice(2, 24).map(frame => frame.id));
+    await expect(pack(f, '0,0', 2)).rejects.toMatchObject({ status: 400 });
+    const url = new URL(`https://api.test/v1/models/gfs/runs/${f.buildId}/route-packs?blocks=0,0;1,0&day=2&version=2`);
+    await expect(serveRoutePacks(new Request(url), f.bucket, ctx, f.manifest, url)).rejects.toMatchObject({ status: 400 });
+    const packed = await fromPacks(f, points, last), served = await samples(f, points, last);
     packed.forEach((value, i) => expectSame(value, served[i]!));
+    expect(routePackReads(build(f), points.map(point => ({ ...point, frame: f.manifest.frames[25]!.id })))).toEqual({ reads: points.map(() => null), packs: [] });
   });
 
   it('keeps the native hazard donor across a fine-cell boundary and reads legacy packs conservatively', async () => {

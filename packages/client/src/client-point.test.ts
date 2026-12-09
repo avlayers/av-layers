@@ -5,7 +5,7 @@ import { WIND_FINE_CELL_BYTES, encodeLift, liftOverviewLayout, liftOverviewStrid
 import { pointLiftExpectation, pointSeriesSelection } from './client-point';
 import { evaluateFineTerrainContributors, PointTerrainCache } from './client-point-terrain';
 import type { PinnedBuild, PointSeries } from './client-types';
-import { fixturePointBuild, fixturePointFetch, fixtureProfileBuild, retainedProfileBuild, retainedPointBuild, fixturePointSample } from '../../../tests/client-point-fixture';
+import { fixturePointBuild, fixturePointFetch, fixtureProfileBuild, outlookPointBuild, retainedProfileBuild, retainedPointBuild, fixturePointSample } from '../../../tests/client-point-fixture';
 import { bytesResponse, deferred, fakeFetch, jsonResponse, untilAbort } from '../../../tests/client-fetch';
 import { nativeTileDescriptors } from '../../../tests/forecast-fixture';
 
@@ -274,6 +274,16 @@ describe('cached point forecast pages', () => {
     const { loader: closeLoader } = pointApi(build, url => { if (isPath(url, '/profile')) closePages.push(url.searchParams.get('frame')!.split(',')); return undefined; });
     await expect(closeLoader.load('day', undefined, { frameId: 'f008', onProgress: () => closeLoader.dispose() })).rejects.toThrow();
     expect(closePages).toEqual([['f008']]);
+  });
+
+  it('plans the 168 h forecast of 72 frames in 48 profile groups as nine profile pages', async () => {
+    const build = outlookPointBuild({ profiles: true }), profilePages: string[][] = [];
+    const { loader } = pointApi(build, url => { if (isPath(url, '/profile')) profilePages.push(url.searchParams.get('frame')!.split(',')); return undefined; });
+    const series = await loader.load('forecast', undefined, { frameId: 'f001' });
+    expect(profilePages).toHaveLength(9);
+    expect(profilePages[0]).toEqual(['f001']);
+    expect(profilePages.flat().sort()).toEqual(build.manifest.frames.map(frame => frame.id).sort());
+    expect(series.frames).toHaveLength(72);
   });
 
   it('prioritizes a late native hour and stops further progress after close', async () => {

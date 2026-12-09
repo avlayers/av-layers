@@ -169,8 +169,9 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
       const at = block.split(',').map(Number) as [number, number], [across, down] = routePackCells(grid, at);
       return [block, routePackDataBytes(layers - categorical, 1, across * down) + (native && categorical ? routePackDataBytes(categorical, 1, routePackNativeCells(grid, native.grid, at).length) : 0)];
     }));
-    routePackDays(manifest.frames, grid).forEach(([first, count], day) => {
-      if (Date.parse(manifest.frames[first + count - 1]!.validTime) < now - PAST_FRAME_MS || urls.length + blocks.size > MAX_ROUTE_PACKS) return;
+    const frames = renderedFrames(manifest);
+    routePackDays(frames, grid).forEach(([first, count], day) => {
+      if (Date.parse(frames[first + count - 1]!.validTime) < now - PAST_FRAME_MS || urls.length + blocks.size > MAX_ROUTE_PACKS) return;
       for (const block of blocks) {
         urls.push({ url: `${root}/route-pack?block=${block}&day=${day}&version=2`, block, day, bytes: bytesPerFrame.get(block)! * count });
       }

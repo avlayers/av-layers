@@ -1,5 +1,6 @@
 import { STAR_RATING_LAYER_IDS, STATUS_MASK, STATUS_OUTSIDE, type LayerId, type ManifestV5 } from '@av/contracts';
 import { prepareGridGeometry } from '@av/contracts/geometry';
+import { renderedFrames } from '@av/contracts/publication';
 import { encodeRoutePack, joinRoutePacks, routePackBlocks, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackScale, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES } from '@av/contracts/route-pack';
 import { cached, canonicalRequest, edgeRevalidate, finish, gzipOnSend, response } from './http';
 import { fail } from './problem';
@@ -92,7 +93,7 @@ export async function serveRoutePack(request: Request, bucket: R2Bucket, ctx: Wa
   const block = BLOCK.exec(url.searchParams.get('block') ?? ''), chosen = DAY.exec(url.searchParams.get('day') ?? '');
   const grid = routePackSurface(m.surfaces)?.grid;
   if (!grid) fail(404, 'not-found', 'Build has no sample grid');
-  const blocks = routePackBlocks(grid), bx = Number(block?.[1]), by = Number(block?.[2]), day = Number(chosen?.[1]), span = routePackDays(m.frames, grid)[day];
+  const blocks = routePackBlocks(grid), bx = Number(block?.[1]), by = Number(block?.[2]), day = Number(chosen?.[1]), span = routePackDays(renderedFrames(m), grid)[day];
   if (!block || !chosen || bx >= blocks[0] || by >= blocks[1] || !span) fail(400, 'invalid-parameter', 'Invalid route pack');
   return gzipOnSend(edgeRevalidate(await cachedRoutePack(request, bucket, ctx, m, grid, bx, by, day, span, canonicalRequest(request, url, { block: `${bx},${by}`, day: String(day), ...(version === 2 ? { version: '2' } : {}) }), version)));
 }
@@ -111,7 +112,7 @@ export async function serveRoutePacks(request: Request, bucket: R2Bucket, ctx: W
   const named = url.searchParams.get('blocks') ?? '', list = named.split(';').map(item => BLOCK.exec(item)), chosen = DAY.exec(url.searchParams.get('day') ?? '');
   const grid = routePackSurface(m.surfaces)?.grid;
   if (!grid) fail(404, 'not-found', 'Build has no sample grid');
-  const blocks = routePackBlocks(grid), day = Number(chosen?.[1]), span = routePackDays(m.frames, grid)[day];
+  const blocks = routePackBlocks(grid), day = Number(chosen?.[1]), span = routePackDays(renderedFrames(m), grid)[day];
   if (named.length > 256 || list.length > ROUTE_PACKS_MAX || !chosen || !span || list.some(block => !block || Number(block[1]) >= blocks[0] || Number(block[2]) >= blocks[1])) fail(400, 'invalid-parameter', 'Invalid route packs');
   const wanted = list.map(block => [Number(block![1]), Number(block![2])] as const), layers = ROUTE_LAYERS.filter(layer => m.layers.includes(layer)).length;
   if (new Set(wanted.map(block => block.join())).size !== wanted.length) fail(400, 'invalid-parameter', 'Invalid route packs');

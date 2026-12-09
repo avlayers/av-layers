@@ -1,6 +1,6 @@
 import { getProduct } from '@av/contracts/models';
-import { PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_PACK_FORMAT, SAMPLE_BLOCK_SIZE, gridToGeographic, mapFrameCount, profileResponseSchema, sampleResponseV5Schema, sourceIntervalHours,
-  type LayerId, type ManifestV5, type ProfileResponse } from '@av/contracts';
+import { CELL_BYTES, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_PACK_FORMAT, SAMPLE_BLOCK_SIZE, gridToGeographic, mapFrameCount, profileResponseSchema, sampleResponseV5Schema, sourceIntervalHours,
+  validateArtifactRecordsV5, type LayerId, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import type { PinnedBuild, SamplePayload } from '@av/client';
 import { deriveSoaringViews } from '@av/soaring';
 import { fixtureBuild, fixtureManifestV5 } from './forecast-fixture';
@@ -11,6 +11,10 @@ interface PointBuildOptions {
   mapFrameCount?: number;
   profiles?: boolean;
   profileLevels?: number;
+  /** Frame counts of the native profile groups, in frame order (default: one group of every frame). */
+  profileGroups?: readonly number[];
+  /** Frames per native sample group (default: one group of every frame). */
+  sampleGroupFrames?: number;
   layers?: readonly LayerId[];
   descriptors?: ManifestV5['descriptors'];
 }
@@ -24,28 +28,48 @@ export function fixturePointBuild(options: PointBuildOptions = {}): PinnedBuild 
     validTime: new Date(cycle + hour * 3600000).toISOString(), intervalEnd: new Date(cycle + hour * 3600000).toISOString(),
     intervalStart: new Date(cycle + (hour - sourceIntervalHours(product, hour)) * 3600000).toISOString() }));
   const build = fixtureBuild({ frames, mapFrameCount: count, layers: [...(options.layers ?? product.layers)], ...(options.descriptors ? { descriptors: options.descriptors } : {}) });
-  if (options.profiles) attachProfiles(build.manifest, `builds/gfs/${build.manifest.buildId}`, options.profileLevels);
+  const prefix = `builds/gfs/${build.manifest.buildId}`;
+  if (options.sampleGroupFrames) groupNativeSamples(build.manifest, prefix, options.sampleGroupFrames);
+  if (options.profiles) attachProfiles(build.manifest, prefix, options.profileLevels, options.profileGroups);
+  if (options.sampleGroupFrames || options.profileGroups) validateArtifactRecordsV5(build.manifest);
   return build;
 }
 
+/** Split the native sample shards into groups of `size` frames, as a multi-shard build publishes them. */
+function groupNativeSamples(manifest: ManifestV5, prefix: string, size: number): void {
+  const native = manifest.surfaces.find(surface => surface.kind === 'native');
+  if (!native) return;
+  const blocks = native.samples.shards.filter(shard => shard.group === 0), layers = native.layers.length, shards = [];
+  for (let group = 0, firstFrame = 0; firstFrame < manifest.frames.length; group++, firstFrame += size) {
+    const frameCount = Math.min(size, manifest.frames.length - firstFrame);
+    shards.push(...blocks.map(shard => ({ ...shard, group, firstFrame, frameCount, bytes: shard.storedCells * frameCount * layers * CELL_BYTES,
+      key: `${prefix}/surfaces/${native.id}/samples/g${group}-b${shard.blockShard}.bin` })));
+  }
+  native.samples = { ...native.samples, shards };
+}
+
 /** Declare a native profile pack without the artifact bookkeeping the builder never serves. */
-function attachProfiles(manifest: ManifestV5, prefix: string, levels = PROFILE_LEVELS): void {
+function attachProfiles(manifest: ManifestV5, prefix: string, levels = PROFILE_LEVELS, sizes: readonly number[] = [manifest.frames.length]): void {
   const native = manifest.surfaces.find(surface => surface.kind === 'native');
   if (!native) return;
   const recordBytes = PROFILE_HEADER_BYTES + levels * PROFILE_LEVEL_BYTES;
-  const frames = manifest.frames.length, totalBlocks = native.samples.blockCount;
-  const shardBlocks = Math.max(1, Math.floor((64 * 1024 * 1024) / (frames * recordBytes)));
-  const shards = [];
-  for (let firstBlock = 0, index = 0; firstBlock < totalBlocks; index++) {
-    const blockCount = Math.min(shardBlocks, totalBlocks - firstBlock);
-    shards.push({ firstBlock, blockCount, storedCells: blockCount, bytes: blockCount * frames * recordBytes,
-      key: `${prefix}/surfaces/${native.id}/profiles/g0-b${index}.bin`, sha256: 'a'.repeat(64) });
-    firstBlock += blockCount;
-  }
+  const totalBlocks = native.samples.blockCount;
+  let firstFrame = 0;
+  const groups = sizes.map((frames, group) => {
+    const shardBlocks = Math.max(1, Math.floor((64 * 1024 * 1024) / (frames * recordBytes)));
+    const shards = [];
+    for (let firstBlock = 0, index = 0; firstBlock < totalBlocks; index++) {
+      const blockCount = Math.min(shardBlocks, totalBlocks - firstBlock);
+      shards.push({ firstBlock, blockCount, storedCells: blockCount, bytes: blockCount * frames * recordBytes,
+        key: `${prefix}/surfaces/${native.id}/profiles/g${group}-b${index}.bin`, sha256: 'a'.repeat(64) });
+      firstBlock += blockCount;
+    }
+    firstFrame += frames;
+    return { firstFrame: firstFrame - frames, frameCount: frames, shards };
+  });
   native.profiles = {
     format: PROFILE_PACK_FORMAT, blockSize: SAMPLE_BLOCK_SIZE, levelCount: levels, recordBytes,
-    coverageHash: native.coverage.hash, blockCount: native.samples.blockCount, storedCells: native.samples.storedCells,
-    groups: [{ firstFrame: 0, frameCount: frames, shards }]
+    coverageHash: native.coverage.hash, blockCount: native.samples.blockCount, storedCells: native.samples.storedCells, groups
   };
   manifest.tool = { ...manifest.tool, profileDewpointReference: 'liquid-vapor-pressure' };
 }
@@ -53,6 +77,17 @@ function attachProfiles(manifest: ManifestV5, prefix: string, levels = PROFILE_L
 /** Profile-backed tiny GFS grid. */
 export function fixtureProfileBuild(options: Omit<PointBuildOptions, 'profiles'> = {}): PinnedBuild {
   return fixturePointBuild({ ...options, profiles: true });
+}
+
+/** GFS hours to 168 h: hourly to 24 h, then 3-hourly. */
+const OUTLOOK_HOURS = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 48 }, (_, i) => 27 + i * 3)];
+
+/**
+ * GFS to 168 h with the map ending at 72 h (40 map frames, 32 outlook frames), published as 40 one-frame map shards and
+ * 8 four-frame tail shards: one profile group per shard, and native samples in 24-frame groups.
+ */
+export function outlookPointBuild(options: Omit<PointBuildOptions, 'frameHours' | 'mapFrameCount' | 'profileGroups' | 'sampleGroupFrames'> = {}): PinnedBuild {
+  return fixturePointBuild({ ...options, frameHours: OUTLOOK_HOURS, mapFrameCount: 40, profileGroups: [...Array<number>(40).fill(1), ...Array<number>(8).fill(4)], sampleGroupFrames: 24 });
 }
 
 const retainedHours = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 120 }, (_, i) => 27 + i * 3)];

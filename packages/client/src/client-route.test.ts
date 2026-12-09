@@ -2,9 +2,11 @@ import { expect, it, vi } from 'vitest';
 import { SUPPORT_CUMULUS } from '@av/contracts';
 import { LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring';
 import { fixtureBuild } from '../../../tests/forecast-fixture';
+import { outlookPointBuild } from '../../../tests/client-point-fixture';
+import { renderedFrames } from '@av/contracts/publication';
 import { ApiClient } from './client-api';
 import { prepareGridGeometry } from '@av/contracts/geometry';
-import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackNativeCells, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
+import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackDays, routePackNativeCells, routePackSurface, type RoutePack } from '@av/contracts/route-pack';
 import { routePackReads, routePackValues, routeSampleValues } from './client-route';
 
 it('reads a route sample: lift, net climb, cloud base only under cumulus, BL wind and the hazard', () => {
@@ -79,4 +81,18 @@ it('keeps a legacy hazard across a mixed-version block seam on a factor-one grid
   expect(read()?.hazard).toBe('hazard-data-missing');
   legacy.flags.fill(1, 0, 256); legacy.values.fill(1200, 256);
   expect(read()?.hazard).toBe('hazard-data-missing');
+});
+
+it('reads route packs over the map frames and nothing at an outlook frame', () => {
+  const build = outlookPointBuild(), map = renderedFrames(build.manifest), grid = routePackSurface(build.manifest.surfaces)!.grid;
+  const days = routePackDays(map, grid), point = prepareGridGeometry(grid).gridToGeographic(grid.width / 2, grid.height / 2)!;
+  expect(days.at(-1)![0] + days.at(-1)![1]).toBe(40);
+  const { reads, packs } = routePackReads(build, map.map(frame => ({ ...point, frame: frame.id })));
+  reads.forEach((read, index) => {
+    const day = days.findIndex(([first, count]) => index < first + count);
+    expect(read).toMatchObject({ frameId: map[index]!.id, frame: index - days[day]![0] });
+    expect(read!.neighbours.every(neighbour => neighbour.pack.endsWith(`,${day}`))).toBe(true);
+  });
+  expect(new Set(packs.map(pack => pack.day))).toEqual(new Set(days.keys()));
+  expect(routePackReads(build, build.manifest.frames.slice(40).map(frame => ({ ...point, frame: frame.id })))).toEqual({ reads: Array(32).fill(null), packs: [] });
 });
