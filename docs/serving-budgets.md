@@ -70,7 +70,7 @@ combined work across all grids selected by a request.
   A rested camera keeps one decoded image per map frame for the active layer.
   Views of at most 800 km² assemble the native source-zoom rectangle plus a 10%
   per-edge margin and a one-pixel gutter; the 391×221 Armenia frame costs
-  15.8 MiB across 48 frames. Larger views keep the padded mosaic, within 768 MiB
+  23.7 MiB across 72 frames. Larger views keep the padded mosaic, within 768 MiB
   and a 4096 px edge. Devices that report at most 4 GiB keep the selected frame and
   its two neighbors. One image source uploads the selected frame. The 24 MiB
   overview reservation still limits how many fine sources stay mounted.

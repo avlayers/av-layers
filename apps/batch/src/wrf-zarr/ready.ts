@@ -53,7 +53,7 @@ export async function readRun(model: ModelDefinition, options: {
   if (!object) throw new Error(`WRF receipt unavailable: ${key}`);
   const bytes = object.bytes.length, hash = sha256(object.bytes);
   if (bytes > MAX_MANIFEST_BYTES || (pin && (bytes !== pin.bytes || hash !== pin.sha256))) throw new Error('WRF receipt changed after admission');
-  // A 48-frame producer receipt commits 1,046 objects; serving metadata retains its smaller default limit.
+  // A 72-hour producer receipt commits about 1,550 objects; serving metadata retains its smaller default limit.
   const receipt = receiptSchema.parse(parseBoundedJson(object.bytes, MAX_MANIFEST_JSON_TOKENS, 8192));
   const hostedPath = /^attempts\/([^/]+)\/[a-f0-9]{64}\/forecast\.zarr$/.exec(receipt.zarr_relpath);
   if (receipt.zarr_relpath !== 'forecast.zarr' && (!hostedPath || hostedPath[1] !== receipt.attempt_id)) throw new Error('WRF payload path differs from its admitted attempt');

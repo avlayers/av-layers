@@ -105,6 +105,11 @@ describe('model configuration', () => {
       expect(existing.monitoring).toEqual(monitoring);
       expect([existing.freshness.maxCycleAgeHours, existing.freshness.minHorizonHours]).toEqual([monitoring.maxCycleAgeHours, monitoring.minHorizonHours]);
     }
+    // WRF producers write every hourly lead; a 3 h window lags thermal onset and decay by 1.5 h and dilutes showers.
+    for (const wrf of PRODUCTS.filter(item => item.upstream.provider === 'av-wrf')) {
+      expect(wrf.frameHours.every(hour => sourceIntervalHours(wrf, hour) === 1)).toBe(true);
+    }
+    expect(getProduct('av-wrf')!.frameHours).toEqual(Array.from({ length: 72 }, (_, i) => i + 1));
     expect(product.grid).toMatchObject({
       width: 156, height: 114, dxM: 1000, dyM: 1000, x0M: -77500, y0M: -56500,
       centralMeridianDeg: -78.5, latitudeOfOriginDeg: 38.7, standardParallel1Deg: 37.5, standardParallel2Deg: 39.5

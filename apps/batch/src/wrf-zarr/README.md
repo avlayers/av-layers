@@ -24,7 +24,8 @@ only strips the checksum trailer.
 Winds are Earth-relative and omega is Pa/s. [provider.ts](provider.ts) preserves
 instantaneous values and averages source fluxes and precipitation rates over each
 configured output interval. Any missing contributing interval marks the result
-missing. This accepts both hourly and three-hour producer tails.
+missing. Every configured WRF product reads hourly windows, so its producer must
+write every hourly lead.
 
 Private R2 uses the existing source store. `--source-store-dir` reads a local
 producer store. An explicit `--cycle` selects its receipt; discovery uses the
