@@ -56,5 +56,5 @@
 
 @layer features {
   .site-result-hazard { display: inline-block; margin-right: 4px; color: var(--av-text-muted); }
-  .site-result-hazard[data-hazard="hazard"] { color: var(--av-error); }
+  .site-result-hazard[data-hazard="hazard"] { color: var(--av-text-error); }
 }

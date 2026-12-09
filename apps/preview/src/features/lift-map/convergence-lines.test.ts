@@ -240,3 +240,14 @@ it('judges a speck beside a line on its own texels, as a phone does', () => {
   expect(counts(60)).toEqual([1, 1]);
   expect(counts(502)).toEqual(counts(60));
 });
+
+it('judges a speck beside a diagonal line on its own texels', () => {
+  // The diagonal's box covers the speck's whole window; none of its points lie on the speck's texels.
+  const counts = (side: number) => {
+    const cells: Grid = { ...grid, width: side, height: side, lat0: 60, dx: 0.027, dy: -0.027 };
+    const { field } = sized(side, (x, y) => x === y && x >= 8 && x <= 52 ? 1.5 : y === 24 && (x === 30 || x === 31) ? 0.8 : 0);
+    const lines = convergenceLines(field, 'bl-convergence', cells).features;
+    return [lines.filter(line => !line.properties.strong).length, lines.filter(line => line.properties.strong).length];
+  };
+  expect(counts(502)).toEqual(counts(60));
+});

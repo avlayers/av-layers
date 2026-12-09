@@ -109,9 +109,9 @@ export function convergenceLines(mosaic: FieldMosaic, layer: LayerId, grid: Grid
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y0 + y) * full.width + x0 + x; values[y * w + x] = full.values[i]!; valid[y * w + x] = full.valid[i]!; }
     // The mosaic's own edge cuts a line here as it does on a phone, so only a side inside the mosaic counts as running on.
     const runsOn = ([x, y]: [number, number]) => (x <= 0 && x0 > 0) || (y <= 0 && y0 > 0) || (x >= w - 1 && x1 < full.width - 1) || (y >= h - 1 && y1 < full.height - 1);
-    // Only a piece that reaches the halved contour's own texels speaks for it; a neighbouring line crossing the padding does not.
+    // Only a piece with a point on the halved contour's own texels speaks for it; a neighbouring line crossing the window does not.
     const bx0 = 2 * west + shift - x0 - 1, bx1 = 2 * east + shift - x0 + 1, by0 = 2 * north + shift - y0 - 1, by1 = 2 * south + shift - y0 + 1;
-    const own = (line: [number, number][]) => { const [lx0, lx1, ly0, ly1] = bounds(line); return lx0 <= bx1 && lx1 >= bx0 && ly0 <= by1 && ly1 >= by0; };
+    const own = (line: [number, number][]) => line.some(([x, y]) => x >= bx0 && x <= bx1 && y >= by0 && y <= by1);
     return contourLines(values, w, h, level, (x, y) => [x, y], { valid }).some(line => own(line) && (
       line.some(runsOn) || unwrap(line.map(([x, y]) => toGeo(x0 + x, y0 + y))).some(part => extentM(part) >= minExtentM)));
   };
