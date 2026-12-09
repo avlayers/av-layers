@@ -81,7 +81,8 @@ Every proposed addition below must hold five production invariants enforced by
   changes published lift.
 - **av-wrf 3 h flux tail:** from `f039` av-wrf pairs a 3 h mean flux with the
   valid-time profile ([`provider.ts`](../apps/batch/src/wrf-zarr/provider.ts)),
-  which lags the diurnal cycle: late onset, late-afternoon lift held too long. Hourly producer output removes it.
+  which lags the diurnal cycle: late onset, late-afternoon lift held too long.
+  Hourly producer output removes it.
 - **Real-data science replays:** frozen real-model cases for snowpack and lake
   shoreline once snow cover and land/water partitioning exist. The synthetic
   [Windgram scenarios](../packages/windgram/src/fixtures/scenarios.ts) cover the
