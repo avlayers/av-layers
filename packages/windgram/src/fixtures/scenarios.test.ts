@@ -11,6 +11,10 @@ const peak = (id: string, read: (hour: ReturnType<typeof scenarioForecast>['hour
   if (!values.length) throw new Error(`${id}: no value`);
   return Math.max(...values);
 };
+const soaringView = (id: string) => {
+  const s = SCENARIOS.find(x => x.id === id)!;
+  return buildWindgramView(forecasts.get(id)!, { unitSystem: 'metric', timeZone: FIXTURE_SITE.timeZone, heightRange: 'soaring', hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: s.date } });
+};
 const agl = (id: string) => peak(id, h => h.thermalTopM === null ? null : h.thermalTopM - h.modelTerrainM!);
 
 describe('windgram fixture scenarios', () => {
@@ -40,7 +44,9 @@ describe('windgram fixture scenarios', () => {
     expect(peak('shear-no-lift', h => h.layerWind?.surfaceToTopShearMps)).toBeGreaterThan(8);
     expect(peak('overdevelopment', h => h.surface.capeJkg)).toBeGreaterThan(2500);
     expect(forecasts.get('overdevelopment')!.hours.some(h => h.overdeveloped)).toBe(true);
-    expect(peak('mountain-wave', h => -Math.min(...h.levels.map(l => l.omegaPaS!)))).toBeGreaterThan(0.5);
+    expect(soaringView('mountain-wave').fields.some(f => f.className.startsWith('wg-wave-'))).toBe(true);
+    const sky = soaringView('cirrus-shield').skyCoverSpans; // cirrus all day, altostratus after 14 h
+    expect(sky?.map(span => span.tier)).toEqual(['bkn', 'ovc']);
     const seaBreeze = forecasts.get('sea-breeze')!.hours;
     expect(seaBreeze[11]!.surface.windDirectionDeg).toBeGreaterThan(270);
     expect(seaBreeze[16]!.surface.windDirectionDeg).toBeLessThan(180);

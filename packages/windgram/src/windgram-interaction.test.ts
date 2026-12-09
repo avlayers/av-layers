@@ -7,7 +7,8 @@ import { fixture, point } from './windgram-test-fixture.ts';
 import { add, dayView, forecastOf, merged, siteTerrain, svgHost } from '../../../tests/windgram-harness.ts';
 import { heightToY } from './windgram-vertical.ts';
 import { hourSpans } from './windgram-hit-test.ts';
-import type { WindgramView } from './windgram-view.ts';
+import { buildWindgramView, type WindgramView } from './windgram-view.ts';
+import { loadRealDay, REAL_DAYS } from './fixtures/real.ts';
 
 
 describe('Windgram interaction', () => {
@@ -198,5 +199,26 @@ describe('Windgram interaction', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('Windgram selected-hour pill', () => {
+  it('hides the half-hour labels the pill would cover', async () => {
+    const day = REAL_DAYS.find(d => d.id === 'alice-springs')!; // UTC+9:30: labels like 12:30p
+    const forecast = await loadRealDay(day);
+    const timeZone = forecast.site.timeZone;
+    const scene = buildWindgramView(forecast, { unitSystem: 'metric', timeZone, widthPx: 440, hours: { timeZone, dateKey: day.date } });
+    const host = document.createElement('div');
+    document.body.append(host);
+    const chart = mountWindgram(host, { view: scene, idPrefix: 'pill', selectedValidAt: scene.hours[scene.selectedHourIndex]!.validAt });
+    const pill = host.querySelector('.wg-now-pill')!;
+    const [left, right] = [Number(pill.getAttribute('x')), Number(pill.getAttribute('x')) + Number(pill.getAttribute('width'))];
+    const shown = [...host.querySelectorAll('.wg-hour:not(.wg-hour-top):not([data-now]):not([data-pill-hidden])')];
+    expect(host.querySelectorAll('[data-pill-hidden]').length).toBeGreaterThan(0);
+    for (const label of shown) {
+      const x = Number(label.getAttribute('x')), half = (label.textContent ?? '').length * 3.3;
+      expect(x + half < left || x - half > right, label.textContent ?? '').toBe(true);
+    }
+    chart.dispose();
   });
 });

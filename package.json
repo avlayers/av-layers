@@ -50,7 +50,8 @@
     "verify:ci": "node scripts/setup-tool.mjs pmtiles --check && pnpm run \"/^(lint|lint:actions|typecheck:.+|knip|docs:check|build)$/\" && vitest run --project unit && git diff --check",
     "visual-check": "node --import tsx scripts/visual-check.ts",
     "preview:screens": "node --import tsx scripts/visual-check.ts --screens",
-    "api-golden": "node --import tsx scripts/api-golden.ts"
+    "api-golden": "node --import tsx scripts/api-golden.ts",
+    "windgram:example": "node --import tsx scripts/windgram-example.ts"
   },
   "devDependencies": {
     "@av/client": "workspace:*",

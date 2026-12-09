@@ -438,7 +438,9 @@ function createPointWindgram(
     const southernHemisphere = options.point.lat < 0;
     const nextKeySig = `${units}|${southernHemisphere ? 'S' : 'N'}|${showSounding}`;
     if (keySignature !== nextKeySig && !showSounding) {
+      const moreOpen = keyCard.querySelector('details')?.open === true;
       keyCard.innerHTML = renderWindgramKey(units, usesDsm, southernHemisphere);
+      if (moreOpen) keyCard.querySelector('details')!.open = true;
       keySummary.ariaLabel = 'Windgram key';
       keySignature = nextKeySig;
     }

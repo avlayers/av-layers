@@ -1,15 +1,17 @@
-// Windgram fixtures gallery: every scenario as a one-day chart, under display variants chosen from the URL query.
+// Windgram fixtures gallery: every scenario, then every real day, as a one-day chart under display variants chosen from the URL query.
 
 import type { UnitSystem } from '@av/client';
 import type { SiteForecast } from '../internal-meteo.ts';
+import { convectiveCloudBaseM } from '../windgram-clouds.ts';
 import { mountWindgram, type WindgramMount } from '../windgram-dom.ts';
 import { WINDGRAM_THEMES } from '../windgram-theme.ts';
-import { buildWindgramView } from '../windgram-view.ts';
+import { buildWindgramView, type WindgramView } from '../windgram-view.ts';
 import { elementFactory } from '../panel-dom.ts';
 import { formatQuantity } from '../windgram-format.ts';
 import { renderWindgramKey } from '../windgram-key.ts';
+import { loadRealDay, REAL_DAYS } from './real.ts';
 import { SCENARIOS } from './scenarios.ts';
-import { FIXTURE_SITE, scenarioForecast } from './sounding.ts';
+import { scenarioForecast } from './sounding.ts';
 
 /** Display axes to compare; the first option of each is the default. */
 const VARIANTS = {
@@ -28,43 +30,46 @@ function readVariant(query: URLSearchParams): Variant {
   return { units: pick('units'), height: pick('height'), theme: pick('theme') };
 }
 
-/** Computed values at the hour of the highest usable lift, so each caption states what the chart draws. */
-function peakFacts({ hours }: SiteForecast, units: UnitSystem): string {
-  const peak = hours.reduce((best, h) => (h.mapLift.aglM ?? -1) > (best.mapLift.aglM ?? -1) ? h : best, hours[13]!);
-  const ground = peak.modelTerrainM ?? 0;
-  const agl = (m: number | null) => `${formatQuantity(m, 'elevation', undefined, units)} AGL`;
-  const hour = new Date(peak.validAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: FIXTURE_SITE.timeZone });
+/** Computed values at the hour the chart highlights, heights in MSL as on its axis. */
+function selectedFacts(view: WindgramView, timeZone: string, units: UnitSystem): string {
+  const hour = view.sourceHours[view.selectedHourIndex];
+  if (!hour) return '';
+  const msl = (m: number) => `${formatQuantity(m, 'elevation', undefined, units)} MSL`;
+  const time = new Date(hour.validAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone });
+  const cuBase = convectiveCloudBaseM(hour);
   return [
-    `${hour}: usable lift ${peak.mapLift.aglM === null ? 'none' : agl(peak.mapLift.aglM)}`, `w* ${formatQuantity(peak.thermalVelocityMps, 'lift', units === 'metric' ? 1 : 0, units)}`,
-    peak.cuPotentialM != null && peak.cuPotentialM > 0 && peak.surfaceLclM !== null ? `Cu base ${agl(peak.surfaceLclM - ground)}` : 'no cumulus',
-    `CAPE ${Math.round((peak.surface.capeJkg ?? 0) / 10) * 10} J/kg`,
-    `10 m wind ${formatQuantity(peak.surface.windSpeedMps, 'wind', 0, units)}, gust ${formatQuantity(peak.surface.windGustMps, 'wind', 0, units)}`,
+    `${time}: lift ${hour.mapLift.mslM === null ? 'none' : msl(hour.mapLift.mslM)}`, `w* ${formatQuantity(hour.thermalVelocityMps, 'lift', units === 'metric' ? 1 : 0, units)}`,
+    cuBase === null ? 'no cumulus' : `Cu base ${msl(cuBase)}`,
+    `CAPE ${Math.round((hour.surface.capeJkg ?? 0) / 10) * 10} J/kg`,
+    `10 m wind ${formatQuantity(hour.surface.windSpeedMps, 'wind', 0, units)}, gust ${formatQuantity(hour.surface.windGustMps, 'wind', 0, units)}`,
   ].join(' · ');
 }
 
-/** Renders the gallery into `host` and keeps the chosen variant in the page URL; returns a disposer. */
+interface GalleryDay { readonly id: string; readonly title: string; readonly note: string; readonly date: string; readonly forecast: SiteForecast }
+
 export function mountWindgramFixtures(host: HTMLElement): () => void {
   const owner = host.ownerDocument;
   const win = owner.defaultView!;
   const node = elementFactory(owner);
-  const forecasts = SCENARIOS.map(scenario => ({ scenario, forecast: scenarioForecast(scenario) }));
-  const charts: WindgramMount[] = [];
+  const days: GalleryDay[] = SCENARIOS.map(scenario => ({ ...scenario, forecast: scenarioForecast(scenario) }));
+  const charts: WindgramMount[] = [], hosts: HTMLElement[] = [];
+  const card = ({ id, title, note }: GalleryDay) => {
+    const section = node('section', 'av-windgram-panel wg-fixture');
+    section.id = id;
+    const heading = node('h2'), link = node('a', undefined, title), chartHost = node('div', 'av-windgram-host');
+    link.href = `#${id}`;
+    heading.append(link);
+    section.append(heading, node('p', 'wg-fixture-note', note), node('p', 'wg-fixture-facts'), chartHost);
+    hosts.push(chartHost);
+    return section;
+  };
 
   const toolbar = node('form', 'wg-fixtures-bar');
   const keyCard = node('div', 'av-windgram-key');
   const key = node('details', 'wg-fixtures-key');
   key.append(node('summary', undefined, 'Chart key'), keyCard);
-  const hosts = forecasts.map(({ scenario }) => {
-    const card = node('section', 'av-windgram-panel wg-fixture');
-    card.id = scenario.id;
-    const title = node('h2'), link = node('a', undefined, scenario.title), chartHost = node('div', 'av-windgram-host');
-    link.href = `#${scenario.id}`;
-    title.append(link);
-    card.append(title, node('p', 'wg-fixture-note', scenario.note), node('p', 'wg-fixture-facts'), chartHost);
-    return chartHost;
-  });
-  const grid = node('div', 'wg-fixtures-grid');
-  grid.append(...hosts.map(chartHost => chartHost.parentElement!));
+  const grid = node('div', 'wg-fixtures-grid'), realGrid = node('div', 'wg-fixtures-grid');
+  grid.append(...days.map(card));
   const initial = readVariant(new URLSearchParams(win.location.search));
   toolbar.append(...Object.entries(VARIANTS).map(([name, options]) => {
     const label = node('label', undefined, `${name} `), select = node('select');
@@ -74,22 +79,22 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
     label.append(select);
     return label;
   }));
-  host.replaceChildren(toolbar, key, grid);
+  host.replaceChildren(toolbar, key, grid, realGrid);
 
   /** Redraws every chart in place at its host's current width, keeping focus and scroll. */
   const render = () => {
     const variant = readVariant(new URLSearchParams(win.location.search));
     host.dataset.wgTheme = variant.theme;
     keyCard.innerHTML = renderWindgramKey(variant.units);
-    forecasts.forEach(({ scenario, forecast }, i) => {
-      const chartHost = hosts[i]!;
-      chartHost.previousElementSibling!.textContent = peakFacts(forecast, variant.units);
-      const view = buildWindgramView(forecast, {
-        unitSystem: variant.units, timeZone: FIXTURE_SITE.timeZone, widthPx: chartHost.clientWidth || 420,
-        heightRange: variant.height, hours: { timeZone: FIXTURE_SITE.timeZone, dateKey: scenario.date },
+    days.forEach((day, i) => {
+      const chartHost = hosts[i]!, timeZone = day.forecast.site.timeZone;
+      const view = buildWindgramView(day.forecast, {
+        unitSystem: variant.units, timeZone, widthPx: chartHost.clientWidth || 420,
+        heightRange: variant.height, hours: { timeZone, dateKey: day.date },
       });
+      chartHost.previousElementSibling!.textContent = selectedFacts(view, timeZone, variant.units);
       const chart = charts[i];
-      if (!chart) charts.push(mountWindgram(chartHost, { view, idPrefix: `fx-${scenario.id}`, theme: variant.theme }));
+      if (!chart) charts.push(mountWindgram(chartHost, { view, idPrefix: `fx-${day.id}`, theme: variant.theme }));
       else chart.update(view, variant.theme);
     });
   };
@@ -107,8 +112,27 @@ export function mountWindgramFixtures(host: HTMLElement): () => void {
   toolbar.addEventListener('change', onChange);
   render();
   resize.observe(grid);
-  if (win.location.hash) owner.getElementById(decodeURIComponent(win.location.hash.slice(1)))?.scrollIntoView();
+  const hashTarget = () => win.location.hash ? owner.getElementById(decodeURIComponent(win.location.hash.slice(1))) : null;
+  const linkedSynthetic = hashTarget();
+  linkedSynthetic?.scrollIntoView();
+  // Real days load after the synthetic charts draw; they join below them, so nothing above moves.
+  let disposed = false;
+  void Promise.allSettled(REAL_DAYS.map(async day => ({ ...day, forecast: await loadRealDay(day) }))).then(results => {
+    if (disposed) return;
+    const real = results.flatMap(result => {
+      if (result.status === 'fulfilled') return [result.value];
+      console.error(result.reason);
+      return [];
+    });
+    if (!real.length) return;
+    days.push(...real);
+    realGrid.before(node('h2', 'wg-fixtures-section', 'Real forecasts'));
+    realGrid.append(...real.map(card));
+    render();
+    if (!linkedSynthetic) hashTarget()?.scrollIntoView();
+  });
   return () => {
+    disposed = true;
     toolbar.removeEventListener('change', onChange);
     resize.disconnect();
     for (const chart of charts) chart.dispose();

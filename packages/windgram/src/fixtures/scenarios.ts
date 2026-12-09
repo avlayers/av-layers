@@ -83,12 +83,12 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     id: 'mountain-wave', title: 'Mountain wave',
-    note: '30–55 kt cross-ridge flow over a stable layer at ridge top (1.2–1.8 km AGL). Standing ascent 1.5–7 km, lenticular near 3.7 km.',
+    note: '30–55 kt cross-ridge flow over a stable layer at ridge top (1.2–1.8 km AGL). Standing ascent from ridge top to 7 km, lenticular near 3.7 km.',
     date: '2027-03-08', terrainM: 600, tMin: -2, tMax: 8, residualC: 4, dewC: -8, heatWm2: 150,
     lapse: [[1200, 6], [1800, -2], [10000, 6.5]], dry: [[10000, 14]],
     wind: [[0, 12, 300], [1000, 30, 300], [2000, 40, 295], [4000, 55, 290], [8000, 70, 285]],
     moist: (_, z) => within(z, 3500, 3900) ? 1.5 : undefined,
-    ascent: (_, z) => within(z, 1500, 7000) ? 1.5 * Math.sin(Math.PI * (z - 1500) / 5500) : 0,
+    ascent: (_, z) => within(z, 1200, 7000) ? 2.5 * Math.sin(Math.PI * (z - 1200) / 5800) : 0,
   },
   {
     id: 'ridge-wind', title: 'Stable northwest wind',
@@ -142,7 +142,7 @@ export const SCENARIOS: readonly Scenario[] = [
     date: SPRING, terrainM: 600, tMin: 8, tMax: 18, residualC: 14, dewC: 3, heatWm2: 320, lapse: STANDARD,
     dry: [[10000, 16]], wind: [[0, 8, 160], [1500, 15, 190], [4000, 30, 220], [8000, 50, 240]],
     heat: h => 1 - 0.6 * ramp(h, 10, 16),
-    moist: (h, z) => z >= 7000 || (z >= 4500 && h >= 14) ? 2 : undefined,
+    moist: (h, z) => z >= 4500 && h >= 14 ? 0.5 : z >= 7000 ? 1 : undefined,
   },
   {
     id: 'cold-front', title: 'Cold front',
