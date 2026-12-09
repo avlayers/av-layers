@@ -83,6 +83,8 @@ export function RouteProfileChart({ profile, units, timeZone, theme, loading, on
       if (cursor.current) { cursor.current = null; onScrub(null); }
       return;
     }
+    // The chart marks the crux only under a ceiling line it draws.
+    const least = profile.pending ? null : crux(profile, samples, values);
     const made = mounted.current = section.mountRouteSection(chart.current, {
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
       columns: samples.map((sample, i) => ({
@@ -91,7 +93,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, loading, on
       })),
       ...(profile.winds ? { winds: profile.winds } : {}),
       sunsetAtM: sunsetAlong(profile),
-      crux: profile.pending ? null : crux(profile, samples, values),
+      crux: least?.drawn ? least : null,
       theme,
       ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
       turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone, profile.startMs) }))

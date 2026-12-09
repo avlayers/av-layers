@@ -117,12 +117,14 @@ describe('route reading', () => {
     const cleared = clearedGround(line, samples.map(item => item.atM)), least = crux(line, samples, values)!;
     // The middle sample's ceiling held over its stretch stands under the stretch's highest ground; the drawn line clears every ground point.
     expect(3000 - cleared[1]!).toBeLessThan(-400);
-    expect(least).toEqual({ atM: 11_500, groundM: 3885, clearanceM: expect.closeTo(2000 + 11_500 / 6 - 3885, 6) });
+    expect(least).toEqual({ atM: 11_500, groundM: 3885, clearanceM: expect.closeTo(2000 + 11_500 / 6 - 3885, 6), drawn: true });
     expect(least.clearanceM).toBeGreaterThan(0);
     expect(Math.min(...groundAt.slice(0, -1).map(atM => 2000 + atM / 6 - (1700 + atM * 0.19)))).toBeCloseTo(least.clearanceM, 6);
     expect(verdict(samples, values, cleared, [{ along: 0, towardDeg: 0, speedMps: 0 }], 12_000, 20 / 3.6, line)).toEqual({ kind: 'low', clearanceM: least.clearanceM });
-    // A sample without lift draws no line: its neighbour holds its ceiling to halfway, and the rest has no figure.
-    expect(crux(line, samples, [values[0]!, value({ liftMslM: null }), null])).toEqual({ atM: 3000, groundM: 2270, clearanceM: -270 });
+    // A sample without lift draws no line: with no drawn stretch its neighbour holds its ceiling to halfway, and the rest has no figure.
+    expect(crux(line, samples, [values[0]!, value({ liftMslM: null }), null])).toEqual({ atM: 3000, groundM: 2270, clearanceM: -270, drawn: false });
+    // Ground under a drawn stretch wins over a deeper deficit beside it, where the chart has no line to mark.
+    expect(crux(line, samples, [values[0]!, values[1]!, null])).toEqual({ atM: 6000, groundM: 2840, clearanceM: 160, drawn: true });
     expect(crux(line, samples, [null, null, null])).toBeNull();
     // Cloud base under the top of lift is the ceiling; the landing point and unknown ground are exempt.
     expect(crux(line, samples, values.map(item => ({ ...item, cloudBaseM: 1900 })))!.clearanceM).toBeCloseTo(1900 - 3885, 6);

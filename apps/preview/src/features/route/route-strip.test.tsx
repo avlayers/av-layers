@@ -67,7 +67,7 @@ it('prints the same least clearance in the head and on the chart, at the gap the
     legSpeedMps: [10], legs: [{ along: 0, towardDeg: 0, speedMps: 0 }], samples, values, groundAt, ground, turnpointGround: [600, 600]
   };
   const least = crux(profile, samples, values)!, verdict = routeVerdict(samples, values, clearedGround(profile, samples.map(item => item.atM)), profile.legs, 40_000, 10, least);
-  expect(least).toEqual({ atM: 26_000, groundM: 2430, clearanceM: -10 });
+  expect(least).toEqual({ atM: 26_000, groundM: 2430, clearanceM: -10, drawn: true });
   for (const units of ['metric', 'imperial'] as const) {
     const html = renderToString(<RouteStrip
       points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={36} units={units}
