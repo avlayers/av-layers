@@ -4,7 +4,7 @@ import { DEFAULT_SOARING_PARAMETERS } from './parameters.js';
 const {
   lenschowScale: LENSCHOW_SCALE,
   lenschowShape: LENSCHOW_SHAPE,
-  maximumBisectionIterations: MAX_BISECTION_ITERATIONS
+  maximumBisectionIterations: MAX_ROOT_ITERATIONS
 } = DEFAULT_SOARING_PARAMETERS;
 
 /** Conversion factor from feet per minute (ft/min) to meters per second (m/s). */
@@ -39,16 +39,14 @@ export function usableLiftDepthM(depthM: number, velocityMps: number, sinkRateMp
     return null;
   }
   if (velocityMps * lenschowNormalizedUpdraft(1) >= sinkRateMps) return depthM;
-  let lo: number = LENSCHOW_PEAK_ZETA;
-  let hi = 1;
-  for (let i = 0; i < MAX_BISECTION_ITERATIONS; i++) {
-    const previousLo = lo;
-    const previousHi = hi;
-    const mid = (lo + hi) / 2;
-    if (velocityMps * lenschowNormalizedUpdraft(mid) >= sinkRateMps) lo = mid;
-    else hi = mid;
-    // The next deterministic iteration cannot change an identical bracket.
-    if (lo === previousLo && hi === previousHi) break;
+  // Solve a·u − a·b·u⁴ = sink/w for u = ζ^(1/3) past the peak: the curve is concave and falling there and below
+  // the target at u = 1, so Newton from u = 1 descends onto the root without overshoot.
+  const target = sinkRateMps / velocityMps, a = LENSCHOW_SCALE, ab = LENSCHOW_SCALE * LENSCHOW_SHAPE;
+  let u = 1;
+  for (let i = 0; i < MAX_ROOT_ITERATIONS; i++) {
+    const u3 = u * u * u, next = u - (a * u - ab * u3 * u - target) / (a - 4 * ab * u3);
+    if (!(next < u)) break;
+    u = next;
   }
-  return (depthM * (lo + hi)) / 2;
+  return depthM * u * u * u;
 }

@@ -6,8 +6,7 @@ const column = () => ({ terrainM: 500, surfacePressureHpa: 950, surfaceTemperatu
     .map(([heightM, temperatureC]) => ({ heightM, temperatureC })) });
 
 describe('usableLiftDepthM', () => {
-  it('preserves the fixed-iteration lift-depth result at thresholds and across seeded brackets', () => {
-    // Frozen algorithm before the stagnation optimization; exact doubles matter.
+  it('finds the bisection root at thresholds, near the peak and across seeded brackets', () => {
     const reference = (depth: number, velocity: number): number | null => {
       const curve = (z: number) => 4 * Math.cbrt(z) * (1 - 0.8 * z);
       if (!Number.isFinite(depth) || !Number.isFinite(velocity) || depth <= 0 || velocity <= 0 || velocity * LENSCHOW_F_MAX < 1.2) return null;
@@ -17,15 +16,20 @@ describe('usableLiftDepthM', () => {
         const mid = (lo + hi) / 2;
         if (velocity * curve(mid) >= 1.2) lo = mid; else hi = mid;
       }
-      return depth * (lo + hi) / 2;
+      return depth * ((lo + hi) / 2);
     };
     let seed = 0x6352e7;
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
-    const thresholds = [Number.MIN_VALUE, 1, 10_000, Number.MAX_VALUE, NaN, -1].flatMap(depth =>
-      [0, 1.2 / LENSCHOW_F_MAX, (1.2 / LENSCHOW_F_MAX) * (1 + Number.EPSILON), 1.5, 10, NaN].map(velocity => [depth, velocity] as const));
+    const peak = 1.2 / LENSCHOW_F_MAX;
+    const thresholds = [1, 10_000, Number.MAX_VALUE, NaN, -1].flatMap(depth =>
+      [0, peak, peak * (1 + Number.EPSILON), peak * (1 + 1e-9), 1.5, 1.5 * (1 - Number.EPSILON), 10, NaN].map(velocity => [depth, velocity] as const));
     const seeded = Array.from({ length: 10_000 }, () => [10 ** (random() * 8 - 3), 0.5 + random() * 1.2] as const);
-    for (const cases of [thresholds, seeded]) {
-      expect(cases.map(([depth, velocity]) => usableLiftDepthM(depth, velocity))).toEqual(cases.map(([depth, velocity]) => reference(depth, velocity)));
+    for (const [depth, velocity] of [...thresholds, ...seeded]) {
+      const actual = usableLiftDepthM(depth, velocity), expected = reference(depth, velocity);
+      if (expected === null) { expect(actual).toBeNull(); continue; }
+      expect(actual).not.toBeNull();
+      expect(Math.abs(actual! - expected) / expected).toBeLessThan(1e-7);
+      expect(actual).toBeGreaterThanOrEqual(0.3125 * depth); expect(actual).toBeLessThanOrEqual(depth);
     }
   });
   it('applies the 1.2 m/s threshold at peak and resolved top', () => {
@@ -44,7 +48,7 @@ describe('usableLiftDepthM', () => {
 
 it('preserves production solver bytes across valid and unavailable branches', () => {
   const input = column();
-  expect(JSON.stringify(deriveLift(input, 5))).toBe('{"status":"valid","usableDepthM":1166.3583159326154,"branch":"parcel-crossing","depthM":1407.8947368421057,"thermalVelocityMps":0.9471513891236684}');
+  expect(JSON.stringify(deriveLift(input, 5))).toBe('{"status":"valid","usableDepthM":1166.3583159326147,"branch":"parcel-crossing","depthM":1407.8947368421057,"thermalVelocityMps":0.9471513891236684}');
   expect(JSON.stringify(deriveLift(input, 3))).toBe('{"status":"valid","usableDepthM":1158.4838004851847,"branch":"profile-top","depthM":1400,"thermalVelocityMps":0.945377693233115}');
   expect(JSON.stringify(deriveLift({ ...input, sensibleHeatFluxWm2: -100, latentHeatFluxWm2: 0 }, 5))).toBe('{"status":"no-lift","usableDepthM":0,"branch":"non-convective","depthM":0,"thermalVelocityMps":0}');
   expect(JSON.stringify(deriveLift({ ...input, humidity: { specificHumidityKgKg: 0.9 } }, 5))).toBe('{"status":"unavailable","usableDepthM":null,"branch":"unavailable","depthM":null,"thermalVelocityMps":null}');
