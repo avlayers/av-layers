@@ -11,6 +11,7 @@ import { FIELD_ENCODINGS, STAR_HAZARD_SHIFT, encodeLift } from '@av/contracts/wi
 import { colourTexel, liftPicture, liftRamp, type NumericPicture, type Rgba } from './src/features/lift-map/lift-colour';
 import { LiftMapLayer } from './src/features/lift-map/lift-map-layer';
 import { fieldKind } from './src/features/lift-map/numeric-kinds';
+import type { MapTheme } from './src/themes/registry';
 
 // ±3 per channel: the CPU rule rounds once, the GPU rounds the ramp texel and again on output.
 const SIZE = 64, CANVAS = 512, TOLERANCE = 3;
@@ -66,10 +67,10 @@ function syntheticConvergence(stride: number): FieldMosaic {
 
 export interface LiftMapCheck { layer: string; compared: number; mismatched: number; maxDiff: number; drawn: number; sample?: { expected: number[]; actual: number[]; tex: [number, number] } }
 
-/** A lift layer, with a visible no-lift colour where the layer zeroes no-lift texels. */
-function liftCheck(layer: LiftLayer) {
-  const mosaic = syntheticMosaic(), picture = liftPicture(mosaic, layer, 'stone'), noLift: Rgba = picture.zeroNoLift ? [10, 200, 30, 180] : [0, 0, 0, 0];
-  return check(layer, mosaic, { ...picture, noLift }, liftRamp('stone'));
+/** A lift layer in a map theme, with a visible no-lift colour where the layer zeroes no-lift texels. */
+function liftCheck(layer: LiftLayer, theme: MapTheme = 'stone') {
+  const mosaic = syntheticMosaic(), picture = liftPicture(mosaic, layer, theme), noLift: Rgba = picture.zeroNoLift ? [10, 200, 30, 180] : [0, 0, 0, 0];
+  return check(theme === 'stone' ? layer : `${layer} ${theme}`, mosaic, { ...picture, noLift }, liftRamp(theme));
 }
 
 function fieldCheck() {
@@ -136,4 +137,4 @@ async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: N
   return { layer, compared, mismatched, maxDiff, drawn, sample };
 }
 
-(window as unknown as { liftMapCheck: () => Promise<LiftMapCheck[]> }).liftMapCheck = async () => [await liftCheck('usable-lift-msl'), await liftCheck('usable-lift-agl'), await fieldCheck(), await starCheck(true), await starCheck(false), await convergenceCheck(true), await convergenceCheck(false)];
+(window as unknown as { liftMapCheck: () => Promise<LiftMapCheck[]> }).liftMapCheck = async () => [await liftCheck('usable-lift-msl'), await liftCheck('usable-lift-msl', 'classic'), await liftCheck('usable-lift-agl'), await fieldCheck(), await starCheck(true), await starCheck(false), await convergenceCheck(true), await convergenceCheck(false)];
