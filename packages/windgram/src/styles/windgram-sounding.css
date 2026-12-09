@@ -1,0 +1,33 @@
+@layer features {
+  .av-windgram-sounding { min-width: 0; display: grid; align-content: start; gap: 2px; }
+  .av-windgram-sounding[hidden] { display: none; }
+  [data-wg-fit] .av-windgram-sounding { position: absolute; inset: 0; z-index: 1; background: var(--av-wg-surface, Canvas); }
+  /* Left, under the altitude axis: the card's own controls float over the top right. */
+  .wg-sounding-head { display: flex; align-items: center; gap: 6px; padding-inline-start: 36px; font-variant-numeric: tabular-nums; }
+  .wg-sounding-head button { min-width: 28px; }
+  .wg-sounding-read { min-height: 1.3em; text-align: center; font-variant-numeric: tabular-nums; }
+  .windgram.wg-sounding { display: block; color: #e2e8f0; }
+  .windgram.wg-sounding[data-wg-theme="paper"] { color: #162434; }
+  .windgram .wg-sounding-frame { fill: var(--wg-frame); }
+  .windgram.wg-sounding[data-wg-theme="window"] .wg-sounding-label { fill: var(--av-text-muted, #526170); fill-opacity: 1; }
+  .windgram.wg-sounding[data-wg-theme="window"] .wg-sounding-trigger .wg-sounding-label { fill: #e2e8f0; }
+  .windgram .wg-sounding-plot { fill: var(--wg-plot); stroke: var(--wg-edge); }
+  .windgram .wg-sounding-isotherm, .windgram .wg-sounding-dry, .windgram .wg-sounding-moist { fill: none; stroke: currentColor; stroke-opacity: 0.16; stroke-width: 0.8; }
+  .windgram .wg-sounding-moist { stroke-dasharray: 4 3; }
+  .windgram .wg-sounding-freezing { fill: none; stroke: #38bdf8; stroke-opacity: 0.55; stroke-width: 1; }
+  .windgram .wg-sounding-ground { fill: #a8a29e; fill-opacity: 0.55; }
+  .windgram .wg-sounding-air { fill: none; stroke: #dc2626; stroke-width: 2; stroke-linejoin: round; }
+  .windgram .wg-sounding-below { stroke-dasharray: 2 3; }
+  .windgram .wg-sounding-dew { fill: none; stroke: #16a34a; stroke-width: 2; stroke-linejoin: round; }
+  .windgram .wg-sounding-parcel { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-dasharray: 5 3; }
+  .windgram .wg-sounding-spent { stroke-opacity: 0.35; }
+  .wg-read-air { color: #dc2626; font-weight: 600; }
+  .wg-read-dew { color: #16a34a; font-weight: 600; }
+  .windgram .wg-sounding-thermal { fill: #f59e0b; fill-opacity: 0.32; }
+  .windgram .wg-sounding-storm { fill: #b91c5c; fill-opacity: 0.25; }
+  .windgram .wg-sounding-trigger path:first-child { stroke: currentColor; stroke-width: 1.4; }
+  .windgram .wg-sounding-label { font-size: 10px; fill: currentColor; fill-opacity: 0.8; stroke: none; }
+  .windgram .wg-sounding-cursor { stroke: currentColor; stroke-opacity: 0.35; stroke-width: 1; stroke-dasharray: 1 2; }
+  .wg-sounding-key { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .wg-sounding-key li { display: flex; align-items: center; gap: 6px; }
+}

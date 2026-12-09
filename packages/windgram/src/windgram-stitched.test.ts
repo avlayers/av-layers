@@ -59,7 +59,7 @@ describe('Stitched windgram', () => {
     const update = renderPointWindgram(root, { frames }, build, options());
     const bar = root.querySelector('.av-windgram-bar')!;
     expect(bar.getAttribute('data-day-views')).toBe('');
-    expect([...bar.children].map(el => el.className)).toEqual(['wg-chip is-alt', 'wg-models-btn', 'av-windgram-key-pop']);
+    expect([...bar.children].map(el => el.className)).toEqual(['wg-chip is-alt', 'wg-models-btn', 'wg-models-btn', 'av-windgram-key-pop']);
     const host = root.querySelector('.av-windgram-host')!;
     expect(host.innerHTML).toContain('windgram-stitched');
     expect(onVisibleDaysChange).toHaveBeenLastCalledWith(win3.windowDays);

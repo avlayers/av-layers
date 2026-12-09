@@ -7,6 +7,7 @@ import {
   dewPointFromMixingRatioC, mixingRatioFromDewPointKgKg, omegaFromGeometricWPaS, relativeHumidityFromTempAndDewpointPercent,
   saturationMixingRatioGPerKg, THERMODYNAMIC_CONSTANTS as C,
 } from '@av/thermodynamics';
+import { saturatedLapseKPerM } from '../sounding-physics.ts';
 import { localInstantMs, type PublishedForecastHour, type SiteForecast } from '../internal-meteo.ts';
 
 /** [height m AGL, speed kt, direction from °]; linear between nodes, held beyond the ends. */
@@ -82,14 +83,11 @@ function surfaceTemperatures(flux: readonly number[], heat: (h: number) => numbe
 /** Surface-based CAPE: dry ascent to the LCL, then a pseudo-adiabat; positive area only. */
 function surfaceCape(levels: readonly { heightM: number; temperatureC: number; pressureHpa: number }[], terrainM: number, t: number, td: number, p0: number) {
   const r0 = mixingRatioFromDewPointKgKg(Math.min(t, td), p0);
-  const L = C.latentHeatVaporizationJkg;
   let parcel = t, z = terrainM, cape = 0;
   for (const level of levels) {
     for (let zz = z; zz < level.heightM; zz += 50) {
       const dz = Math.min(50, level.heightM - zz);
-      const tk = parcel + K, rs = saturationMixingRatioGPerKg(level.pressureHpa, parcel) / 1000;
-      parcel -= rs > r0 ? DRY * dz
-        : dz * G * (1 + L * rs / (RD * tk)) / (C.dryAirHeatCapacityJkgK + L * L * rs * C.waterDryAirMolarMassRatio / (RD * tk * tk));
+      parcel -= saturationMixingRatioGPerKg(level.pressureHpa, parcel) / 1000 > r0 ? DRY * dz : dz * saturatedLapseKPerM(parcel, level.pressureHpa);
     }
     const excess = parcel - level.temperatureC;
     if (excess > 0) cape += G * excess / (level.temperatureC + K) * (level.heightM - z);
@@ -190,6 +188,7 @@ export function scenarioForecast(s: Scenario): SiteForecast {
         validAt: new Date(times[i]!).toISOString(),
         modelTerrainM: terrainM,
         fineTerrainM: terrainM,
+        surfacePressureHpa: p0,
         mapLift: { msl: cell(liftTop, support), agl: cell(liftTop === null ? null : liftTop - terrainM, support), mslM: liftTop, aglM: liftTop === null ? null : liftTop - terrainM, terrainM },
         surface: {
           temperatureC: t, dewPointC: td, windSpeedMps: surface.speedMps, windDirectionDeg: surface.directionDeg, windU: u10, windV: v10,

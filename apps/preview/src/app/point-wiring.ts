@@ -264,6 +264,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     if (models && !drawn && compareView) comparing = true;
     // The Windgram action shows the Windgram, even if the Models view was open last time.
     if (!models && comparing) { stopComparing(); feature.syncViewMode?.(); }
+    // Likewise from the Sounding, which the panel keeps.
+    if (!models) root.querySelector<HTMLElement>('#windgram-bar [data-point-view="sounding"][aria-pressed="true"], #point-body [data-point-view="sounding"][aria-pressed="true"]')?.click();
     writer.point({ expanded: true });
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {
