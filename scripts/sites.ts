@@ -23,6 +23,7 @@ interface SourceSite {
   kind: string;
   roles: readonly string[];
   name: string | null;
+  country_code?: string | null;
   location: { lat: number; lng: number; altitude_m?: number | null };
   wind?: Partial<Record<typeof COMPASS[number] | 'direction' | 'direction_ideal', string | null>> | null;
   tags?: Record<string, string | undefined> | null;
@@ -206,11 +207,41 @@ export function siteTiles(collection: Collection, terrainAt: TerrainFinder = noT
   return tiles;
 }
 
-/** Altitude to 10 m, the terrain's where the source has none or a placeholder (0, -32768, heights above any launch); 0 for neither. */
+/**
+ * Launch altitudes a source has wrong where the terrain cannot tell, by `source:source_id`: the wrong height `from` and the
+ * launch's `to`, used while the source still says `from`. The pin (so its estimated wind sectors and forecast point) stays.
+ */
+const ALTITUDE_CORRECTIONS: Readonly<Record<string, { from: number; to: number }>> = {
+  // Mt Si, WA: the pin is ~300 m down the south-west face at 926 m; the launch is at the top of the trail, 3,900 ft.
+  'paraglidingearth:14099': { from: 916, to: 1189 }
+};
+/**
+ * A source height this far under the ground at the pin is a landing's, or the pin is on the ground above the launch:
+ * the ground errs high, showing less lift above launch. Not for flat tow and paramotor fields, whose pins drift uphill.
+ */
+const BELOW_GROUND_M = 100;
+const FOOT_M = 0.3048;
+const FLAT_FIELD = /\b(?:PPG|PHG|ULM|paramotor|powered|winch|tow|towing|winde|schlepp|treuil|airfield|airstrip|airport|\w*flystripe)\b/i;
+
+/**
+ * Altitude to 10 m: a correction, else the source's, else the terrain's; 0 for none. The terrain's replaces a source
+ * placeholder (0, -1, -32768, heights above any launch) or a height more than `BELOW_GROUND_M` under the ground at the
+ * pin. A US ParaglidingEarth height that is the ground's in feet, within 30 m or 10 %, is read as feet. A height above the
+ * ground stays: a pin dropped in the valley or at the landing is the likelier slip.
+ */
 function altitude(site: SourceSite, terrain: LaunchTerrain | undefined): number {
-  const valid = (metres: number | null | undefined): metres is number => Number.isFinite(metres) && metres! >= -430 && metres! <= 6500 && metres !== 0;
-  const source = site.location.altitude_m ?? Number(site.tags?.ele), metres = valid(source) ? source : terrain?.altitudeM;
-  return valid(metres) ? Math.round(metres / 10) * 10 : 0;
+  const valid = (metres: number | null | undefined): metres is number => Number.isFinite(metres) && metres! >= -430 && metres! <= 6500 && metres !== 0 && metres !== -1;
+  const ground = valid(terrain?.altitudeM) ? terrain.altitudeM : undefined, typed = site.location.altitude_m ?? Number(site.tags?.ele);
+  const correction = ALTITUDE_CORRECTIONS[`${site.source}:${site.source_id}`];
+  if (correction?.from === typed) return Math.round(correction.to / 10) * 10;
+  let source = valid(typed) ? typed : undefined;
+  if (source !== undefined && ground !== undefined) {
+    if (site.source === 'paraglidingearth' && site.country_code === 'US' && source > ground + BELOW_GROUND_M
+      && Math.abs(source * FOOT_M - ground) <= Math.max(30, ground * 0.1)) source *= FOOT_M;
+    else if (source < ground - BELOW_GROUND_M && site.kind !== 'towing' && !FLAT_FIELD.test(site.name ?? '')) source = undefined;
+  }
+  const metres = source ?? ground;
+  return metres === undefined ? 0 : Math.round(metres / 10) * 10;
 }
 
 /** The search index: every named launch with its region, altitude and English name, plus the towns in `places` within `nearKm` of a launch. */
