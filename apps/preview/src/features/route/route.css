@@ -125,11 +125,14 @@
   position: relative; display: grid; place-items: center; flex: 0 1 180px; min-width: 0; height: 22px; margin: 3px 23px 0; padding: 0;
   border: 1.5px solid var(--av-accent); border-radius: 7px; background: var(--av-surface-subtle); color: var(--av-accent); cursor: pointer; touch-action: none;
 }
-.route-peek::before { content: ""; position: absolute; inset: 0 0 -9px; }
-.route-peek > svg { width: 100%; border-radius: 0 0 6px 6px; }
+.route-peek::before { content: ""; position: absolute; inset: 0 0 -22px; }
+.route-peek > svg:not(.route-peek-up) { width: 100%; border-radius: 0 0 6px 6px; }
+/* The chevron sits in the sky over the ground, or alone before there is a profile. */
+.route-peek-up { position: absolute; top: 2px; left: calc(50% - 5px); }
+.route-peek[data-bare] > .route-peek-up { position: static; width: 14px; height: 9px; }
 .route-peek-ground { fill: var(--av-accent); fill-opacity: 0.8; }
 .route-peek-hazard { fill: var(--av-hazard); }
-.route-peek[data-dim] > svg { opacity: 0.45; transition: opacity 0.2s 0.15s; }
+.route-peek[data-dim] > svg:not(.route-peek-up) { opacity: 0.45; transition: opacity 0.2s 0.15s; }
 @media (hover: hover) { .route-peek:hover { background: var(--av-surface-hover); } }
 .route-close { display: grid; place-items: center; width: 30px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: inherit; cursor: pointer; }
 .route-close::before { content: ""; position: absolute; inset: -9px -7px; }

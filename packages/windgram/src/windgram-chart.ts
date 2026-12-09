@@ -258,11 +258,8 @@ export function renderWindgramSvg(
     }
   }
   // The time track: where a tap picks the hour, under the hour labels; the selected hour's pill rides it like the rail's thumb.
-  if (chips) {
-    const hours = stitched ? visiblePanelHourIndices(dayPanels!, view.hours) : [];
-    for (const span of hourSpans(view, hours)) {
-      parts.push(`<rect x="${fmt(span.left)}" y="${fmt(view.bottom + 3.5)}" width="${fmt(span.right - span.left)}" height="16" rx="8" class="wg-time-track" pointer-events="none"/>`);
-    }
+  for (const span of hourSpans(view, stitched ? visiblePanelHourIndices(dayPanels!, view.hours) : [])) {
+    parts.push(`<rect x="${fmt(span.left)}" y="${fmt(view.bottom + 3.5)}" width="${fmt(span.right - span.left)}" height="16" rx="8" class="wg-time-track" pointer-events="none"/>`);
   }
   for (const [axisIndex, tick] of view.timeAxis.entries()) {
     const hour = tick.hourIndex === null ? null : view.hours[tick.hourIndex];

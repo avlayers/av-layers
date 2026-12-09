@@ -102,7 +102,12 @@ it('draws the folded handle from the route\'s ground, broken where it is unknown
   };
   const shape = peekShape(profile)!;
   expect(shape.ground.match(/M/g)).toHaveLength(2);
-  expect(shape.ground.startsWith('M0 18L0 17L45 7.7L45 18Z')).toBe(true);
+  expect(shape.ground.startsWith('M0 18L0 17L45 11L45 18Z')).toBe(true);
   expect(shape.hazards).toEqual([[45, 135]]);
   expect(peekShape({ ...profile, ground: new Float32Array(5).fill(NaN) })).toBeNull();
+  // Lone points between gaps draw nothing.
+  expect(peekShape({ ...profile, ground: new Float32Array([1000, NaN, 1100, NaN, 1200]) })).toBeNull();
+  // A long ground keeps its last point.
+  const long = 1000, many = { ...profile, groundAt: Array.from({ length: long }, (_, i) => i), ground: new Float32Array(long).fill(1000).map((v, i) => v + i) };
+  expect(peekShape(many)!.ground.endsWith('L180 18Z')).toBe(true);
 });
