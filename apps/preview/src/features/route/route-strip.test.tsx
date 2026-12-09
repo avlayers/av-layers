@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
 import { createStartup } from '../../app/startup';
-import { RouteStrip, type RouteActions } from './route-strip';
+import { peekShape, RouteStrip, type RouteActions } from './route-strip';
 import { routeSampleValues } from '@av/client';
 import { routeSectionSvg } from '@av/windgram/route-section';
 import { clearedGround, crux, verdict as routeVerdict, type Verdict } from './route-reading';
@@ -89,4 +89,20 @@ it('prints the same least clearance in the head and on the chart, at the gap the
     expect(crest).toBeCloseTo(yAt(line('route-section-ground').slice(1), x!), 1);
     expect(top).toBeCloseTo(yAt(line('wg-tol-core'), x!), 1);
   }
+});
+
+it('draws the folded handle from the route\'s ground, broken where it is unknown, with hazard runs', () => {
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const sample = (atM: number) => ({ atM, lat: 0, lon: 0, leg: 0, etaMs: 0, frame: 'f' });
+  const covered = routeSampleValues({ layers: {} });
+  const profile: RouteProfile = {
+    points, cumulative: [0, 1000], startMs: 0, speedMps: 10, buildId: 'b', legSpeedMps: [10], legs: [],
+    samples: [sample(0), sample(500), sample(1000)], values: [covered, { ...covered, hazard: 'gusts' } as never, covered],
+    groundAt: [0, 250, 500, 750, 1000], ground: new Float32Array([1000, 1200, NaN, 1100, 1300]), turnpointGround: [],
+  };
+  const shape = peekShape(profile)!;
+  expect(shape.ground.match(/M/g)).toHaveLength(2);
+  expect(shape.ground.startsWith('M0 18L0 17L45 7.7L45 18Z')).toBe(true);
+  expect(shape.hazards).toEqual([[45, 135]]);
+  expect(peekShape({ ...profile, ground: new Float32Array(5).fill(NaN) })).toBeNull();
 });

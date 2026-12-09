@@ -6,6 +6,8 @@ import { placeWindgramCallout } from './windgram-callout-placement.ts';
 import { fixture, point } from './windgram-test-fixture.ts';
 import { add, dayView, forecastOf, merged, siteTerrain, svgHost } from '../../../tests/windgram-harness.ts';
 import { heightToY } from './windgram-vertical.ts';
+import { hourSpans } from './windgram-hit-test.ts';
+import type { WindgramView } from './windgram-view.ts';
 
 
 describe('Windgram interaction', () => {
@@ -98,6 +100,51 @@ describe('Windgram interaction', () => {
     host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(visibility()).toBe('hidden');
     chart.dispose();
+  });
+
+  it('marks the hour a click would pick on the time track, and points over the rows', () => {
+    const { sample, view } = fixture([12, 13, 14]);
+    const scene = view(sample.frames);
+    const { host, pointer, ...n } = svgHost(scene);
+    const chart = mountWindgram(host, { view: scene, idPrefix: 'track-card', selectedValidAt: scene.hours[0].validAt });
+    const track = host.querySelectorAll('.wg-time-track');
+    expect(track.length).toBe(1);
+    expect(Number(track[0]!.getAttribute('x'))).toBeCloseTo(scene.hours[0].x - scene.columnWidth / 2, 1);
+    const chip = () => n.attr('hover-hour', 'visibility') === 'visible'
+      ? Number(n.attr('hover-hour', 'x')) + Number(n.attr('hover-hour', 'width')) / 2 : null;
+    const row = scene.bottom + 12, plot = heightToY(scene, scene.floorM + 400);
+
+    pointer('pointermove', scene.hours[1].x, plot);
+    expect(chip()).toBeCloseTo(scene.hours[1].x, 0);
+    expect(host.style.cursor).toBe('');
+    pointer('pointermove', scene.hours[2].x, row);
+    expect(chip()).toBeCloseTo(scene.hours[2].x, 0);
+    expect(host.style.cursor).toBe('pointer');
+    pointer('pointermove', scene.hours[2].x, scene.bottom + 40);
+    expect([chip(), host.style.cursor]).toEqual([null, '']);
+
+    // A click picks the hour under the chip, where the selected pill takes over; the chip follows on after the click.
+    pointer('pointerdown', scene.hours[2].x, row);
+    pointer('pointerup', scene.hours[2].x, row);
+    expect(chip()).toBeNull();
+    pointer('pointermove', scene.hours[1].x, row);
+    expect(chip()).toBeCloseTo(scene.hours[1].x, 0);
+
+    // A drag carries the selection, and the chip stays off the selected hour.
+    pointer('pointerdown', scene.hours[1].x, plot);
+    pointer('pointermove', scene.hours[0].x, plot);
+    expect(chip()).toBeNull();
+    pointer('pointerup', scene.hours[0].x, plot);
+    pointer('pointerleave', scene.hours[0].x, plot);
+    expect([chip(), host.style.cursor]).toEqual([null, '']);
+    chart.dispose();
+  });
+
+  it('splits the time track around a day panel\'s uncovered hours', () => {
+    const hours = [10, 20, 30, 40, 50].map(x => ({ x }));
+    const panel = { startHourIndex: 0, endHourIndex: 4, columnWidth: 10, uncoveredSpans: [{ x: 25, width: 10 }] };
+    const spans = hourSpans({ hours, dayPanels: [panel], columnWidth: 10 } as unknown as WindgramView, [0, 1, 2, 3, 4]);
+    expect(spans).toEqual([{ left: 5, right: 25 }, { left: 35, right: 55 }]);
   });
 
   it('places the floating callout in calm sky pockets away from cursor bullseye and convective dome with hysteresis', () => {

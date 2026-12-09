@@ -17,7 +17,8 @@ import {
 import { barbShapeMarkup, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
 import { displayedBarbs, layoutWindgramMarks, type PlacedTemperatureLabel } from './windgram-label-layout.ts';
 import { escapeMarkup as escape, heightAxisHeader, liftChipMarkup, missingDataPattern, SVG_NS, svgText as text, tolPathMarkup } from './windgram-markup.ts';
-import { panelContainingHour, panelShowsX } from './windgram-panels.ts';
+import { panelContainingHour, panelShowsX, visiblePanelHourIndices } from './windgram-panels.ts';
+import { hourSpans } from './windgram-hit-test.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
 import { heightToY } from './windgram-vertical.ts';
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
@@ -254,6 +255,13 @@ export function renderWindgramSvg(
       if (panel.seamX !== null) {
         parts.push(`<line x1="${fmt(panel.seamX)}" x2="${fmt(panel.seamX)}" y1="${fmt(view.bottom)}" y2="${fmt(view.bottom + 28)}" class="wg-night-seam-line"/>`);
       }
+    }
+  }
+  // The time track: where a tap picks the hour, under the hour labels; the selected hour's pill rides it like the rail's thumb.
+  if (chips) {
+    const hours = stitched ? visiblePanelHourIndices(dayPanels!, view.hours) : [];
+    for (const span of hourSpans(view, hours)) {
+      parts.push(`<rect x="${fmt(span.left)}" y="${fmt(view.bottom + 3.5)}" width="${fmt(span.right - span.left)}" height="16" rx="8" class="wg-time-track" pointer-events="none"/>`);
     }
   }
   for (const [axisIndex, tick] of view.timeAxis.entries()) {

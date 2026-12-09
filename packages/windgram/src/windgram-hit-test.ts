@@ -29,6 +29,23 @@ export function dayBannerKey(target: EventTarget | null): string | null {
   return banner?.getAttribute('data-windgram-day') ?? null;
 }
 
+/** The x stretches where a click lands on an hour, as `resolveChartPointer` reads them: the time track. */
+export function hourSpans(view: WindgramView, visibleHours: readonly number[]): { left: number; right: number }[] {
+  if (!view.dayPanels?.length) {
+    return view.hours.length ? [{ left: view.hours[0]!.x - view.columnWidth / 2, right: view.hours.at(-1)!.x + view.columnWidth / 2 }] : [];
+  }
+  return view.dayPanels.flatMap(panel => {
+    const hours = visibleHours.filter(idx => idx >= panel.startHourIndex && idx <= panel.endHourIndex);
+    if (panel.endHourIndex < panel.startHourIndex || !hours.length) return [];
+    let spans = [{ left: view.hours[hours[0]!]!.x - panel.columnWidth / 2, right: view.hours[hours.at(-1)!]!.x + panel.columnWidth / 2 }];
+    for (const gap of panel.uncoveredSpans) {
+      spans = spans.flatMap(span => [{ left: span.left, right: Math.min(span.right, gap.x) }, { left: Math.max(span.left, gap.x + gap.width), right: span.right }])
+        .filter(span => span.right > span.left);
+    }
+    return spans;
+  });
+}
+
 export function resolveChartPointer(
   view: WindgramView,
   visibleHours: readonly number[],
