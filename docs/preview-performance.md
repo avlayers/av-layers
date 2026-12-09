@@ -80,8 +80,8 @@ the lazy group 167,629 B (cap 167,850) and the lazy CSS 12,724 B (cap 13,600).
 The online series warmer, in its own lazy chunk, measures entry 83,451 B (cap 85,000), first-forecast 751,789 B
 (cap 756,000) and lazy 169,799 B (cap 172,000). CSS is 11,684 B, 14,447 B and 12,724 B (caps 13,000, 16,000 and
 14,500). The MapLibre worker stays 146,670 B (cap 148,000) and the service worker 9,228 B (cap 10,000).
-Signed route clearance and the full-resolution check of borderline convergence lines measure entry 84,482 B,
-first-forecast 756,351 B (cap 758,000) and lazy 172,020 B (cap 173,000).
+Signed route clearance and the full-resolution check of borderline convergence lines measure entry 84,473 B,
+first-forecast 756,366 B (cap 758,000) and lazy 171,980 B.
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
