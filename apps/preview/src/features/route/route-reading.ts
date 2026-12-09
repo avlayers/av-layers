@@ -89,28 +89,28 @@ export function clearedGround(line: GroundLine, atM: readonly number[]): (number
 interface Crux { readonly atM: number; readonly groundM: number; readonly clearanceM: number; readonly drawn: boolean }
 
 /**
- * The least room under the ceiling the chart draws: straight between the samples' usable ceilings, over every known
- * ground point and turnpoint short of the landing. Only where no ground lies under a drawn stretch does a sample
- * beside one without lift hold its own ceiling to halfway.
+ * The least room under the ceiling over every known ground point and turnpoint short of the landing: the line the
+ * chart draws, straight between the samples' usable ceilings, and beside a sample without lift, where no line is
+ * drawn, the neighbour's ceiling held to halfway.
  */
 export function crux(line: GroundLine, samples: readonly RouteSample[], values: readonly (RouteSampleValues | null | undefined)[]): Crux | null {
   const length = line.cumulative.at(-1) ?? 0, tops = values.map(usableCeilingM);
-  let least: Crux | null = null, held: Crux | null = null, b = 0;
+  let least: Crux | null = null, b = 0;
   const take = (atM: number, groundM: number | undefined) => {
     if (groundM === undefined || !Number.isFinite(groundM) || atM >= length || !samples.length) return;
     while (b < samples.length - 1 && samples[b]!.atM < atM) b++;
     // The stretch over this ground; before the first sample, the first stretch.
-    const z = Math.max(b, Math.min(1, samples.length - 1)), a = Math.max(0, z - 1), from = samples[a]!.atM, to = samples[z]!.atM, low = tops[a], high = tops[z], drawn = low != null && high != null && to > from;
+    let z = Math.max(b, Math.min(1, samples.length - 1));
+    // On a sample where the line starts, the stretch after it.
+    if (z < samples.length - 1 && samples[z]!.atM === atM && tops[z - 1] == null) z++;
+    const a = Math.max(0, z - 1), from = samples[a]!.atM, to = samples[z]!.atM, low = tops[a], high = tops[z], drawn = low != null && high != null && to > from;
     const top = drawn ? low + (high - low) * Math.min(1, Math.max(0, (atM - from) / (to - from))) : atM - from <= to - atM ? low : high;
-    if (top == null) return;
-    const found = { atM, groundM, clearanceM: top - groundM, drawn };
-    if (drawn) { if (!least || found.clearanceM < least.clearanceM) least = found; }
-    else if (!held || found.clearanceM < held.clearanceM) held = found;
+    if (top != null && (!least || top - groundM < least.clearanceM)) least = { atM, groundM, clearanceM: top - groundM, drawn };
   };
   line.groundAt.forEach((atM, i) => take(atM, line.ground[i]));
   b = 0;
   line.cumulative.forEach((atM, i) => take(atM, line.turnpointGround[i]));
-  return least ?? held;
+  return least;
 }
 
 /** One leg's boundary-layer wind: the mean along-track part (positive tailwind) and the mean vector, or nulls without data. */

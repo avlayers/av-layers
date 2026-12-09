@@ -123,8 +123,10 @@ describe('route reading', () => {
     expect(verdict(samples, values, cleared, [{ along: 0, towardDeg: 0, speedMps: 0 }], 12_000, 20 / 3.6, line)).toEqual({ kind: 'low', clearanceM: least.clearanceM });
     // A sample without lift draws no line: with no drawn stretch its neighbour holds its ceiling to halfway, and the rest has no figure.
     expect(crux(line, samples, [values[0]!, value({ liftMslM: null }), null])).toEqual({ atM: 3000, groundM: 2270, clearanceM: -270, drawn: false });
-    // Ground under a drawn stretch wins over a deeper deficit beside it, where the chart has no line to mark.
-    expect(crux(line, samples, [values[0]!, values[1]!, null])).toEqual({ atM: 6000, groundM: 2840, clearanceM: 160, drawn: true });
+    // The tightest stretch gives the figure even where the chart has no line to mark it.
+    expect(crux(line, samples, [values[0]!, values[1]!, null])).toEqual({ atM: 9000, groundM: 3410, clearanceM: -410, drawn: false });
+    // A turnpoint on the sample where the line starts is under that line.
+    expect(crux({ groundAt: [], ground: [], cumulative: [0, 6000, 12_000], turnpointGround: [NaN, 2840, 0] }, samples, [null, values[1]!, values[2]!])).toEqual({ atM: 6000, groundM: 2840, clearanceM: 160, drawn: true });
     expect(crux(line, samples, [null, null, null])).toBeNull();
     // Cloud base under the top of lift is the ceiling; the landing point and unknown ground are exempt.
     expect(crux(line, samples, values.map(item => ({ ...item, cloudBaseM: 1900 })))!.clearanceM).toBeCloseTo(1900 - 3885, 6);
