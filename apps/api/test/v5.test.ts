@@ -49,13 +49,13 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe('API v5 metadata', () => {
   it.each([false, true])('admits reordered descriptor records while retaining array identity, modified=%s', async modified => {
-    // Legacy descriptors carry two palettes, so reversing them changes array order.
-    const fixture = createV5Fixture({ legacyRainTiles: true }), { descriptors } = fixture.manifest;
+    const fixture = createV5Fixture(), { descriptors } = fixture.manifest;
     const reverse = <T>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).reverse());
     descriptors.layers = reverse(descriptors.layers);
     descriptors.methods = reverse(descriptors.methods);
     for (const method of Object.values(descriptors.methods)) method.parameters = reverse(method.parameters);
-    if (modified) descriptors.palettes.reverse();
+    // Palette colours keep their order, so reversing them is a real change.
+    if (modified) descriptors.palettes[0]!.colors.reverse();
     storeManifest(fixture);
     const result = await fixture.request('/v1/models/gfs/latest');
     expect(result.status, await result.clone().text()).toBe(modified ? 503 : 200);
@@ -177,27 +177,26 @@ describe('API v5 metadata', () => {
     expect((await (await request('/v1/catalog')).json() as { models: { surfaces?: unknown }[] }).models[0]!.surfaces).toHaveLength(2);
   });
 
-  it.each([false, true])('serves precip-rate samples and tiles only where the build published them (legacy=%s)', async legacyRainTiles => {
-    const { request, sample, manifest } = createV5Fixture({ legacyRainTiles });
+  it('serves precip-rate as samples only, with no tiles', async () => {
+    const { request, sample, manifest } = createV5Fixture();
     const latest = await request('/v1/models/gfs/latest?expand=manifest');
     expect(latest.status).toBe(200);
     const { templates } = await latest.json() as { templates: Record<string, string> };
-    expect(Object.keys(templates)).toEqual(['usable-lift-msl', 'usable-lift-agl', ...(legacyRainTiles ? ['precip-rate'] : [])]);
-    expect(manifest.artifacts.some(artifact => artifact.layer === 'precip-rate')).toBe(legacyRainTiles);
+    expect(Object.keys(templates)).toEqual(['usable-lift-msl', 'usable-lift-agl']);
+    expect(manifest.artifacts.some(artifact => artifact.layer === 'precip-rate')).toBe(false);
     const tile = await request(`/tiles/gfs/${manifest.buildId}/precip-rate/h001/0/0/0.webp`);
-    expect(tile.status).toBe(legacyRainTiles ? 200 : 404);
-    if (legacyRainTiles) expect(tile.headers.get('content-type')).toBe('image/webp');
-    else expect(await tile.json()).toMatchObject({ title: 'unknown-resource' });
+    expect(tile.status).toBe(404);
+    expect(await tile.json()).toMatchObject({ title: 'unknown-resource' });
     const tilejson = await request(`/v1/models/gfs/runs/${manifest.buildId}/layers/precip-rate/h001/tilejson.json`);
-    expect(tilejson.status).toBe(legacyRainTiles ? 200 : 404);
+    expect(tilejson.status).toBe(404);
     await tilejson.body?.cancel();
     const rain = await cell(await sample(commonPoint.lat, commonPoint.lon, '&layers=precip-rate'), 'precip-rate');
     expect(rain).toMatchObject({ value: 7, status: 'valid', surfaceId: 'native' });
   });
 
-  it('rejects precip-rate descriptors that match neither the current nor the legacy rain-tile shape', async () => {
-    const fixture = createV5Fixture({ legacyRainTiles: true });
-    fixture.manifest.descriptors.layers['precip-rate'].palette = 'lift';
+  it('rejects precip-rate descriptors in the retired rain-tile shape', async () => {
+    const fixture = createV5Fixture(), { delivery: _delivery, ...rain } = fixture.manifest.descriptors.layers['precip-rate'];
+    fixture.manifest.descriptors.layers['precip-rate'] = { ...rain, palette: 'rain' };
     storeManifest(fixture);
     const result = await fixture.request('/v1/models/gfs/latest');
     expect(result.status).toBe(503);
