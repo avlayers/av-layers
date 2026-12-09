@@ -6,7 +6,7 @@ import { tileKey } from '../apps/preview/src/features/sites/site-catalog';
 import { launchGround, launchTerrain, patchWindow } from './site-terrain';
 import { launchWind, oDirection, regionFinder, siteIndex, siteTiles, writtenSectors } from './sites';
 
-type Extra = Partial<{ source: string; source_id: string; name: string | null; roles: string[]; altitude_m: number; wind: Record<string, string | null>; tags: Record<string, string> }>;
+type Extra = Partial<{ source: string; source_id: string; country_code: string; name: string | null; roles: string[]; altitude_m: number; wind: Record<string, string | null>; tags: Record<string, string> }>;
 const site = (kind: string, lat: number, lng: number, { altitude_m, ...extra }: Extra = {}) =>
   ({ source: 'paraglidingearth', source_id: 'node/1', name: `${kind} ${lat}`, roles: [], ...extra, kind, location: { lat, lng, altitude_m } });
 
@@ -136,6 +136,28 @@ it('takes the terrain altitude and estimated directions where the source has non
   const terrainAt = (lat: number) => lat < 46.3 ? terrain : undefined;
   expect(siteIndex(collection, () => null, [], 40, terrainAt).pge!.alt).toEqual([1230, 1230, 850]);
   expect(siteTiles(collection, terrainAt).get(tileKey(46, 7))!.pge).toMatchObject({ wind: [1 << 6 | 2 << 8 | 1 << 10, 1 << 6 | 2 << 8 | 1 << 10, 0], est: [1, 1, 0] });
+});
+
+it('replaces a source altitude that is a placeholder, far under the ground, or US feet; keeps corrections and heights above the pin', () => {
+  const alt = (terrainM: number | undefined, ...sites: ReturnType<typeof site>[]) =>
+    siteIndex({ schema_version: '2', generated_utc: '', sites }, () => null, [], 40, () => terrainM === undefined ? undefined : { altitudeM: terrainM, wind: 0 }).pge!.alt;
+  // -1 is a placeholder; 120 m under the pin is a landing's height; 100 m under stays; above the pin stays (the pin is the likelier slip).
+  expect(alt(1000, site('takeoff', 46.11111, 7.1, { altitude_m: -1 }), site('takeoff', 46.11111, 7.2, { altitude_m: 880 }),
+    site('takeoff', 46.11111, 7.3, { altitude_m: 900 }), site('takeoff', 46.11111, 7.4, { altitude_m: 1700 }))).toEqual([1000, 1000, 900, 1700]);
+  // A paramotor or tow field keeps its height: its pin is the likelier slip.
+  expect(alt(1000, site('takeoff', 46.11111, 7.1, { altitude_m: 40, name: 'Tidligere Moe mikroflystripe' }), site('towing', 46.11111, 7.2, { altitude_m: 40 }))).toEqual([40, 40]);
+  // Without terrain the source stands, and a pin at sea reads as no terrain.
+  expect(alt(undefined, site('takeoff', 46.11111, 7.1, { altitude_m: 300 }))).toEqual([300]);
+  expect(alt(0, site('takeoff', 46.11111, 7.1, { altitude_m: 300 }))).toEqual([300]);
+  // A US height that is the ground's in feet; elsewhere, or not matching, it stays.
+  expect(alt(745, site('takeoff', 46.11111, 7.1, { altitude_m: 2450, country_code: 'US' }), site('takeoff', 46.11111, 7.2, { altitude_m: 2450, country_code: 'CH' }),
+    site('takeoff', 46.11111, 7.3, { altitude_m: 1700, country_code: 'US' }))).toEqual([750, 2450, 1700]);
+  expect(alt(15, site('takeoff', 46.11111, 7.1, { altitude_m: 161, country_code: 'US' }))).toEqual([160]);
+  // Mt Si: the source and the ground at its pin agree on 916 m; the launch is at 3,900 ft.
+  expect(alt(926, site('takeoff', 47.5053, -121.744, { source_id: '14099', altitude_m: 916, country_code: 'US' }))).toEqual([1190]);
+  // Once the source changes, it is read as any other.
+  expect(alt(926, site('takeoff', 47.5053, -121.744, { source_id: '14099', altitude_m: 1185, country_code: 'US' }))).toEqual([1190]);
+  expect(alt(926, site('takeoff', 47.5053, -121.744, { source_id: '14099', altitude_m: 700, country_code: 'US' }))).toEqual([930]);
 });
 
 it('reads O as east where launches write German, Dutch or Scandinavian, and as west in Romance countries', () => {
