@@ -168,6 +168,10 @@ describe('Meteogram', () => {
     const marks = [...svg(narrow).querySelectorAll('.wg-mg-stars')].map(t => t.textContent!);
     expect(marks.length).toBeGreaterThan(0);
     expect(marks.every(m => m === '3★⚠')).toBe(true);
+    // Narrower still, every day keeps one mark, the hazard first.
+    const tiny = renderMeteogram({ hours: fc.hours, axis: fc.hours.map(hour => hour.validAt), days, timeZone, width: 150, height: 320, system: 'metric', theme: 'navy',
+      semantics: { gust: null, precipitation: null }, frame: validAt => pointFrame(stars(new Date(validAt).getUTCHours() - new Date(base.hours[0]!.validAt).getUTCHours())), gustWindowH: () => 1, idPrefix: 's' });
+    expect(new Set([...svg(tiny).querySelectorAll('.wg-mg-stars')].map(t => t.textContent))).toEqual(new Set(['⚠']));
     // At 600 px a day carries them all.
     const wide = renderMeteogram({ hours: fc.hours, axis: fc.hours.map(hour => hour.validAt), days: days.slice(0, 2), timeZone, width: 900, height: 320, system: 'metric', theme: 'paper',
       semantics: { gust: null, precipitation: null }, frame: validAt => pointFrame(stars(new Date(validAt).getUTCHours() - new Date(base.hours[0]!.validAt).getUTCHours())), gustWindowH: () => 1, idPrefix: 'w' });

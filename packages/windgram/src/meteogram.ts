@@ -173,17 +173,22 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const stars = daylight.map(h => { const f = h.hour ? input.frame(h.validAt) : undefined; return f ? pointHourStars(f) : null; });
     const best = stars.reduce<number | null>((m, s) => typeof s === 'number' && (m === null || s > m) ? s : m, null);
     const starText = best !== null && best >= 0.5 ? `${String(best).replace(/^0(?=\.)/, '').replace('.5', '½')}★` : '', hazard = stars.includes('hazard') ? '⚠' : '';
-    // A narrow day drops ◌ first (its columns already show the outlook), then keeps one mark: its stars, else the hazard;
-    // each at 10 px, else 8 px.
-    const room = d.px - 3, marks = [`${d.outlook ? '◌' : ''}${starText}${hazard}`, `${starText}${hazard}`, starText || hazard];
-    const figure = marks.find(m => textPx(m) <= room) ?? marks.find(m => textPx(m, 8) <= room) ?? '';
+    // Narrow days drop ◌ first (their columns already show the outlook), then keep one mark: the hazard, else the stars.
+    const room = d.px - 3, marks = [`${d.outlook ? '◌' : ''}${starText}${hazard}`, `${starText}${hazard}`, hazard || starText];
+    const fitAt = (size: number) => marks.findIndex(m => textPx(m, size) <= room);
     const day = weekday.format(noon), number = dayNumber.format(noon);
     // Sat/Sun and Tue/Thu keep two letters; the narrowest days, the date alone. Every day takes the form the narrowest needs.
     const names = [`${day} ${number}`, `${/^[ST]/.test(day) ? day.slice(0, 2) : day[0]}${number}`, number];
     const fit = names.findIndex(n => textPx(n) <= room);
-    return { ...d, names, fit: fit < 0 ? 2 : fit, figure, tight: textPx(figure) > room, mid: (x(Math.max(d.start, d.sun.sunrise)) + x(Math.min(d.end, d.sun.sunset))) / 2, daylight };
+    return { ...d, names, fit: fit < 0 ? 2 : fit, marks, markFit: [fitAt(10), fitAt(8)], room, mid: (x(Math.max(d.start, d.sun.sunrise)) + x(Math.min(d.end, d.sun.sunset))) / 2, daylight };
   });
-  const level = Math.max(...named.map(d => d.fit)), heads = named.map(d => ({ ...d, name: d.names[level]! }));
+  // So do the marks: every day drops ◌ together, then keeps one mark (the hazard first); 8 px before less.
+  const level = Math.max(...named.map(d => d.fit));
+  const markLevel = Math.max(...named.map(d => d.markFit[0]! < 0 ? (d.markFit[1]! < 0 ? 3 : d.markFit[1]!) : d.markFit[0]!));
+  const heads = named.map(d => {
+    const figure = markLevel > 2 ? '' : d.marks[markLevel]!;
+    return { ...d, name: d.names[level]!, figure, tight: textPx(figure) > d.room };
+  });
   // Headers stack in two lines where a day is too narrow for one; the choice depends on the axis alone.
   const stacked = heads.some(d => textPx(`${d.name} ${d.figure}`) > d.px - 3);
 
@@ -356,7 +361,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const stars = c.card?.stars;
     if (stars?.status === 'hazard' || (stars?.stars ?? 0) >= 0.5) tags.push({ y: liftY[1] - 8, text: stars!.status === 'hazard' ? '⚠' : `${String(stars!.stars).replace(/^0(?=\.)/, '').replace('.5', '½')}★`, className: 'wg-mg-val-stars' });
     if (w !== null) { dot(wy(w), 'wg-mg-dot-wind'); tags.push({ y: wy(Math.max(w, g ?? w)) - 7, text: `${s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(Math.max(g, w)))}`}`, className: 'wg-mg-val-wind' }); }
-    if (up !== null) { dot(wy(up), 'wg-mg-dot-aloft'); tags.push({ y: wy(up) + 3, text: `${system === 'imperial' ? '2,500 ft' : `${METEOGRAM_ALOFT_M} m`} ${formatNumber(Math.round(up))}`, className: 'wg-mg-val-aloft' }); }
+    if (up !== null) { dot(wy(up), 'wg-mg-dot-aloft'); tags.push({ y: wy(up) + 11, text: `${system === 'imperial' ? '2,500 ft' : `${METEOGRAM_ALOFT_M} m`} ${formatNumber(Math.round(up))}`, className: 'wg-mg-val-aloft' }); }
     if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) tags.push({ y: rainTop + 8, text: `${rainText(s.precipitationMmHr!)} ${rainUnit}`, className: 'wg-mg-val-rain' });
     // In rank order; a tag that would overlap one already placed moves across the cursor, else drops.
     const right = cx < W - R - 70, placed: [number, boolean][] = [];
