@@ -32,7 +32,7 @@ export type WindRowFiller = (row: number, data: Uint8Array) => void;
 
 export const DEFAULT_PREPARED_GRID_SIZE = 128;
 export const WIND_PREPARED_GRID_BYTES = DEFAULT_PREPARED_GRID_SIZE * DEFAULT_PREPARED_GRID_SIZE * 4;
-const PREPARED_GRID_LIMIT = 4, PREPARATION_SLICE_MS = 4, PREPARATION_SLICE_ROWS = 8;
+const PREPARED_GRID_LIMIT = 5, PREPARATION_SLICE_MS = 4, PREPARATION_SLICE_ROWS = 8;
 let nextSerial = 1;
 export const preparedGridSerial = (): number => nextSerial++;
 
@@ -45,7 +45,7 @@ export function preparedBounds(bounds: GeographicBounds): GeographicBounds {
 }
 
 /**
- * Up to four retained RGBA grids (u, v, unused, alpha) and at most one unfinished preparation. Each grid's
+ * Up to five retained RGBA grids (the one on screen and four warmed next to it) (u, v, unused, alpha) and at most one unfinished preparation. Each grid's
  * bytes stay leased from the budget until the store and every `retain()` caller release it.
  */
 export class WindPreparedGrids {

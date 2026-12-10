@@ -1546,9 +1546,9 @@ it('releases evicted and disposed borrowed grids without garbage collection', as
     const grids: Array<NonNullable<ReturnType<WindDataSource['prepare']>>> = [];
     for (let height = 0; height < 20; height++) {
       grids.push(source.prepare(height, 32)!);
-      expect(budget.used).toBeLessThanOrEqual(numeric + 4 * gridBytes);
+      expect(budget.used).toBeLessThanOrEqual(numeric + 5 * gridBytes);
     }
-    expect(budget.used).toBe(numeric + 4 * gridBytes);
+    expect(budget.used).toBe(numeric + 5 * gridBytes);
     expect(() => grids[0]!.retain!()).toThrow('Wind prepared grid is released');
     source.dispose(); cache.clear();
     expect(budget.used).toBe(0);
@@ -2148,10 +2148,10 @@ it('keeps the grid in use when warm grids fill the store', async () => {
   const source = src({ fetchImpl: frameFetch(frame) });
   expect(await source.load({ build: pinned, frame, bounds: [0, 0, 1, 1] })).toBe('ready');
   expect(source.prepare(500, 8)).not.toBeNull();
-  for (const height of [750, 1000, 1500]) expect(source.prepare(height, 8)).not.toBeNull();
+  for (const height of [750, 1000, 1500, 2000]) expect(source.prepare(height, 8)).not.toBeNull();
   // The grid on screen is touched again on install, so the next grid evicts the oldest warm one instead.
   expect(source.prepare(500, 8)).not.toBeNull();
-  expect(source.prepare(2000, 8)).not.toBeNull();
+  expect(source.prepare(3000, 8)).not.toBeNull();
   expect(source.hasPrepared(500, 8)).toBe(true);
   expect(source.hasPrepared(750, 8)).toBe(false);
 });
