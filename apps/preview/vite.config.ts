@@ -132,7 +132,7 @@ export default defineConfig(({ mode }) => ({
   // 183,041 B (+75 B, limit +100 B) and first forecast to 757,973 B under its unchanged limit. Contract schemas on
   // `zod/mini` took the entry from 84,555 B to 68,900 B, first forecast to 742,328 B (limit 758,000 B to 743,000 B) and
   // lazy chunks to 183,107 B (+66 B in cross-chunk imports, limit +100 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 85_000, firstForecast: 743_000, lazy: 183_200, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 743_000, lazy: 183_200, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

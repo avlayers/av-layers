@@ -82,7 +82,7 @@ The online series warmer, in its own lazy chunk, measures entry 83,451 B (cap 85
 14,500). The MapLibre worker stays 146,670 B (cap 148,000) and the service worker 9,228 B (cap 10,000).
 Signed route clearance and the full-resolution check of borderline convergence lines measure, in CI, entry 84,493 B,
 first-forecast 756,391 B (cap 758,000) and lazy 172,003 B (cap 173,000).
-Contract schemas on `zod/mini` measure entry 68,900 B, first-forecast 742,328 B (cap 743,000) and lazy
+Contract schemas on `zod/mini` measure entry 68,900 B (cap 69,500), first-forecast 742,328 B (cap 743,000) and lazy
 183,107 B (cap 183,200).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 

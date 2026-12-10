@@ -21,7 +21,7 @@ const HTML_SINKS = {
 // `no-restricted-syntax` block over these files repeats it.
 const ZOD_NAMESPACE = {
   selector: ":matches(ImportDeclaration[source.value='zod'], ImportDeclaration[source.value='zod/mini'], ImportDeclaration[source.value='@av/contracts/zod'], ImportDeclaration[source.value='./zod.ts']) > :matches(ImportDefaultSpecifier, ImportSpecifier[imported.name='z'])",
-  message: "Use import * as z from 'zod', or from '@av/contracts/zod' for contract schemas."
+  message: "Use import * as z from '@av/contracts/zod' in code the Worker or browser loads, or from 'zod' in batch and scripts."
 };
 
 export default tseslint.config(

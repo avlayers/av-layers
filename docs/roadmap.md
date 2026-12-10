@@ -37,7 +37,7 @@ Every proposed addition below must hold five production invariants enforced by
    frame-invariant tile bitsets from per-frame `map-data/{frame}.json` when
    `data-layout` publishes them so dense GFS frames cannot exceed `32 KiB`.
 3. **Immutable NWP Worker budget (`apps/api`):** `apps/api` enforces an
-   `850,000 B` unminified bundle gate (~`719 KB` measured) and a `115 MiB`
+   `760,000 B` unminified bundle gate (~`719 KB` measured) and a `115 MiB`
    20-request memory envelope. Ephemeral live observations, radar/satellite
    nowcasts, and airspace vector feeds belong in an isolated telemetry Worker
    and static R2 CDN assets rather than inside `apps/api`, and must never mutate
