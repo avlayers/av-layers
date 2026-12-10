@@ -227,9 +227,10 @@ pyramid at every zoom, or, on a build without lift rasters, show `Map can't draw
 on this device`. The CPU host retries a failed colouring and gives up after
 three failures in a row. Workers logs count `lift-raster-fallback` events once
 per page with `scope` `device` when the GPU fails (the CPU then draws), and
-`cpu` when the CPU fails too, with or without rasters, so `device` over `cpu`
-is the CPU fallback's success ratio (single builds or frames count as `build`
-or `frame`); production logs are sampled at 10%.
+`cpu` when the CPU fails too, with or without rasters, so `cpu` over `device`
+is the share of GPU-failure devices that can't draw Lift without rasters
+(single builds or frames count as `build` or `frame`); production logs are
+sampled at 10%.
 
 Reverting the API change while coarse builds are retained makes fallback tiles
 above their zoom fail until those builds expire, so publish a full-pyramid build
