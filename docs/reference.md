@@ -78,7 +78,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Bounds [west, south, east, north]: `[-180,-55,180,65]`.
 - Coverage: `soaring-land-v2`. Land and coastal buffer between 55°S and 65°N; Russia, China, Greenland, Antarctica and Africa excluded, except South Africa, Namibia, Botswana, Lesotho, eSwatini, Zimbabwe, Kenya, Tanzania, Morocco, Western Sahara and Tunisia.
 - Native tile zoom: 0–9; coarse raster lift fallback on numeric builds: 0–7.
-- Execution: 48 target shards; at most 48 simultaneous shard jobs; worker ceiling 3; 4 expected runs per day.
+- Execution: 48 target shards; at most 40 simultaneous shard jobs; worker ceiling 3; 4 expected runs per day.
 - Candidate forecast lead hours: `[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99,102,105,108,111,114,117,120,123,126,129,132,135,138,141,144,147,150,153,156,159,162,165,168]`; interval: 1 hours; frame policy: `all-hours`.
 - Map prefix ends at forecast hour 72; native samples and profiles retain the full selected axis.
 - Frames after the map prefix (32 of 72) build 4 per shard.

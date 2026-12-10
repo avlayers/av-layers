@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { DEFAULT_MODEL, getProduct } from '@av/contracts/models';
+import { DEFAULT_MODEL, getProduct, mapFrameCount } from '@av/contracts/models';
 import { renderedFrames, type ManifestV5 } from '@av/contracts';
 import type { ApiClientMetric } from '@av/client';
 import { probeApi, type ProbeReading } from './smoke-api.js';
@@ -21,9 +21,16 @@ function forecastFindings(manifest: ManifestV5, now: number): string[] {
   return findings;
 }
 
+/** Findings that do not fail the check: a configured point tail (the 7-day outlook) that the latest build lacks. */
+function forecastWarnings(manifest: ManifestV5): string[] {
+  const product = getProduct(manifest.model);
+  if (!product || product.frameHours.length <= mapFrameCount(product) || renderedFrames(manifest).length < manifest.frames.length) return [];
+  return ['outlook-missing: the latest build publishes no frames after the map prefix'];
+}
+
 /** Check live serving integrity and configured forecast freshness. */
 export async function monitor(baseUrl: string, model = DEFAULT_MODEL, signal?: AbortSignal) {
-  const findings: string[] = [], checkedAt = new Date().toISOString();
+  const findings: string[] = [], warnings: string[] = [], checkedAt = new Date().toISOString();
   const probes: Record<string, ProbeReading> = {};
   const clientRequests: Partial<Record<ApiClientMetric['route'], { count: number; retries: number; failed: number; maxElapsedMs: number }>> = {};
   let buildId: string | undefined, sourceRevision: string | undefined;
@@ -45,10 +52,11 @@ export async function monitor(baseUrl: string, model = DEFAULT_MODEL, signal?: A
       observeManifest(manifest) {
         buildId = manifest.buildId; sourceRevision = manifest.recipe.sourceRevision;
         findings.push(...forecastFindings(manifest, Date.now()));
+        warnings.push(...forecastWarnings(manifest));
       }
     });
   } catch (error) { findings.push(signal?.aborted ? `timeout: no result in ${MODEL_TIMEOUT_MS / 60_000} min` : `serving-integrity: ${String(error)}`); }
-  return { version: 1, checkedAt, baseUrl, model, buildId, sourceRevision, healthy: findings.length === 0, findings, probes, clientRequests, runbook: 'docs/operations.md#check-a-failure' };
+  return { version: 1, checkedAt, baseUrl, model, buildId, sourceRevision, healthy: findings.length === 0, findings, warnings, probes, clientRequests, runbook: 'docs/operations.md#check-a-failure' };
 }
 
 const MODEL_TIMEOUT_MS = 5 * 60_000;

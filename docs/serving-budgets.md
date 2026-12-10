@@ -207,7 +207,7 @@ concurrently. See [point-products.ts](../packages/contracts/src/point-products.t
 GFS publishes 72 point frames: 40 map frames to 72 h, one profile group each,
 then 32 3-hourly outlook frames to 168 h in 8 groups of 4. Its full horizon is
 9 of the loader's 16 pages. A cold 40-frame `/profile` at one cell measured
-42-46 R2 reads and 2-4.3 s against production on 2026-12-10; the deploy and
+42-46 R2 reads and 2.1-4.7 s against production on 2026-12-10; the deploy and
 health probe reads the 72 frames in two `/profile` pages (67 + 5 frames).
 
 ## Flying sites

@@ -120,3 +120,15 @@ it('reports a model that runs out of time as a timeout', async () => {
   const result = await monitor('https://api.example', DEFAULT_PRODUCT.modelId, AbortSignal.abort(new DOMException('', 'TimeoutError')));
   expect(result).toMatchObject({ healthy: false, findings: ['timeout: no result in 5 min'] });
 });
+
+it('warns without failing when a build drops the configured outlook frames', async () => {
+  const product = getProduct('gfs')!, map = product.frameHours.filter(hour => hour <= product.mapEndHour!);
+  expect(map.length).toBeLessThan(product.frameHours.length);
+  const full = { ...fixture(product), mapFrameCount: map.length }, cut = { ...fixture(product, undefined, map), mapFrameCount: map.length };
+  const now = Date.parse(full.cycle) + HOUR;
+  expect(await observe(full, now)).toMatchObject({ healthy: true, warnings: [] });
+  const missing = await observe(cut, now);
+  expect(missing).toMatchObject({ healthy: true, findings: [] });
+  expect(missing.warnings).toEqual(['outlook-missing: the latest build publishes no frames after the map prefix']);
+  expect((await observe({ ...cut, mapFrameCount: undefined }, now)).warnings).toHaveLength(1);
+});
