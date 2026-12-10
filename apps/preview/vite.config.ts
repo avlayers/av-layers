@@ -145,10 +145,14 @@ export default defineConfig(({ mode }) => ({
   // Its review fixes (finished slices while scrubbing, reused lattice and images, retries, settle from the overlay) took lazy chunks to 186,231 B (+373 B, limit +370 B to 186,330 B); first forecast 742,840 B under its unchanged limit.
   // Merged with the Sounding beside Windgram (#328): first forecast 743,011 B and lazy chunks 186,209 B under their limits.
   // The Meteogram (its card action, the Windgram | Sounding | Meteogram switch and wiring) adds 299 B to first forecast (743,310 B, limit +300 B to 743,400 B) and 84 B to first-forecast CSS; its chart, loaded on first use, took lazy chunks from 186,284 B to 193,612 B (+7,328 B, limit +7,370 B to 193,700 B) and lazy CSS from 13,947 B to 15,316 B (limit 14,500 B to 15,400 B).
+  // The Meteogram over the whole run (ceiling columns, outlook ceilings from the model column, day stars) took lazy chunks from 193,612 B to 194,367 B (+755 B; CI reads 194,419 B), limit +800 B to 194,500 B.
+  // Warming the wind heights next to the one on screen (instant altitude switches) took first forecast from 743,356 B to
+  // 744,105 B (+749 B, limit 743,400 B to 744,200 B).
   // Every launch in view reading its gust from the map (#330 PR 1: the wait and refit in the eager site hazards, the read in a lazy chunk) took first forecast from 743,310 B to 744,170 B (+860 B, limit +850 B to 744,250 B) and lazy chunks from 193,612 B to 195,015 B (+1,403 B, limit +1,400 B to 195,100 B).
   // Its review fixes (the read's bookkeeping, coverage test and `av:launches` report moved into the lazy reader; gust chunks in their own cache) took first forecast to 743,993 B (−177 B, limit 744,080 B) and lazy chunks to 195,448 B (+433 B, limit 195,530 B).
   // Review 2 (gust reads at native cells, the gust cache in the app's cache clears, its timers trimmed) took first forecast to 744,004 B (+11 B, limit 744,090 B) and lazy chunks to 195,414 B (−34 B, limit 195,500 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 744_090, lazy: 195_500, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_400 } }), {
+  // Merged with the whole-run Meteogram (#344) and warmed wind heights (#343): first forecast 744,808 B (limit 744,900 B), lazy chunks 196,191 B (limit 196,350 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 744_900, lazy: 196_350, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_400 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

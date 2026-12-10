@@ -129,7 +129,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     state: () => {
       const forecast = view.forecast.value;
       return {
-        build: forecast.build, selectedFrame: forecast.selectedFrame, height: intent().windHeight, visible: intent().windVisible,
+        build: forecast.build, selectedFrame: forecast.selectedFrame, height: intent().windHeight, visible: intent().windVisible, fixedHeight: intent().fixedWindHeight,
         mapReady: forecast.mapReady, expired: forecast.expired, mapFailed: forecast.mapFailed, aborted: options.aborted()
       };
     },

@@ -32,7 +32,7 @@ export type WindRowFiller = (row: number, data: Uint8Array) => void;
 
 export const DEFAULT_PREPARED_GRID_SIZE = 128;
 export const WIND_PREPARED_GRID_BYTES = DEFAULT_PREPARED_GRID_SIZE * DEFAULT_PREPARED_GRID_SIZE * 4;
-const PREPARED_GRID_LIMIT = 4, PREPARATION_SLICE_MS = 4, PREPARATION_SLICE_ROWS = 8;
+const PREPARATION_SLICE_MS = 4, PREPARATION_SLICE_ROWS = 8;
 let nextSerial = 1;
 export const preparedGridSerial = (): number => nextSerial++;
 
@@ -45,18 +45,30 @@ export function preparedBounds(bounds: GeographicBounds): GeographicBounds {
 }
 
 /**
- * Up to four retained RGBA grids (u, v, unused, alpha) and at most one unfinished preparation. Each grid's
- * bytes stay leased from the budget until the store and every `retain()` caller release it.
+ * Retained RGBA grids (u, v, unused, alpha), at most `limit()`, and at most one unfinished preparation. Each grid's
+ * bytes stay leased from the budget until the store and every `retain()` caller release it. A full store evicts the
+ * least recently used grid that nobody else retains, so the grid on screen stays.
  */
 export class WindPreparedGrids {
   /** Bytes allocated to retained and in-progress grids. */
   bytes = 0;
-  private readonly grids = new Map<string, { grid: WindPreparedGrid; release(): void }>();
+  private readonly grids = new Map<string, { grid: WindPreparedGrid; release(): void; shared(): boolean }>();
   private preparing?: WindPreparationTask;
-  constructor(private readonly budget?: PreparationBudget) {}
+  constructor(private readonly budget?: PreparationBudget, private readonly limit: () => number = () => 4) {}
+
+  /** A preparation is running. */
+  get busy(): boolean {
+    return !!this.preparing;
+  }
 
   has(key: string): boolean {
     return this.grids.has(key);
+  }
+
+  /** Marks `key` as just used. */
+  touch(key: string): void {
+    const item = this.grids.get(key);
+    if (item) { this.grids.delete(key); this.grids.set(key, item); }
   }
 
   /**
@@ -68,9 +80,9 @@ export class WindPreparedGrids {
     rows?: (bounds: GeographicBounds, size: number) => WindRowFiller | null): WindPreparedGrid | WindPreparationTask {
     this.preparing?.cancel();
     const cached = this.grids.get(key);
-    if (cached) return cached.grid;
-    if (this.grids.size >= PREPARED_GRID_LIMIT) {
-      const oldest = this.grids.keys().next().value!;
+    if (cached) { this.touch(key); return cached.grid; }
+    while (this.grids.size >= Math.max(1, this.limit())) {
+      const [oldest] = [...this.grids].find(([, item]) => !item.shared()) ?? [...this.grids][0]!;
       this.grids.get(oldest)!.release(); this.grids.delete(oldest);
     }
     const lease = this.budget?.reserve('wind-prepared', size * size * 4, priority);
@@ -112,7 +124,7 @@ export class WindPreparedGrids {
       },
       finish: () => {
         check(); settled = true;
-        this.grids.set(key, { grid, release });
+        this.grids.set(key, { grid, release, shared: () => references > 1 });
         if (this.preparing === task) this.preparing = undefined;
         return grid;
       },
