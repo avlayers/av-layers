@@ -135,6 +135,11 @@ describe('Meteogram', () => {
     expect(svg(draw({ ...base, hours: threeHourly }, { axis: threeHourly.map(hour => hour.validAt) })).querySelectorAll('.wg-mg-symbol')).toHaveLength(4);
   });
 
+  it('keeps the rain value at the cursor on the day\'s low', () => {
+    const drawn = draw(forecast(h => ({ precipitationMmHr: 1.5, temperatureC: h === 5 ? 2 : 10 + h / 4 })));
+    expect([...parse(drawn.cursor(at(5))).querySelectorAll('.wg-mg-val-rain')]).toHaveLength(1);
+  });
+
   it('gives 3-hourly hours 3-hour spans and leaves a failed hour a gap', () => {
     const threeHourly = base.hours.filter((_, h) => h % 3 === 0 && h !== 12);
     const fc = { ...base, hours: threeHourly.map(hour => ({ ...hour, surface: { ...hour.surface, precipitationMmHr: 1 } })) };

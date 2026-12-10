@@ -305,11 +305,11 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       const dir = s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `;
       tags.push({ y: wy(Math.max(w, g ?? w)) - 7, text: `${dir}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(g))}`}`, className: 'wg-mg-val-wind' });
     }
-    // In rank order; a tag that would overlap one already placed, or a named high or low, moves across the cursor, else drops.
+    // In rank order; a tag that would overlap one already placed moves across the cursor, else drops; the temperature also keeps off a named high or low.
     const right = cx < W - R - 70, placed: [number, boolean][] = [];
     const clashes = (y: number, onRight: boolean) => named.some(n => Math.abs(n.y - y) < 11 && (onRight ? n.x + 10 > cx + 6 && n.x - 10 < cx + 36 : n.x - 10 < cx - 6 && n.x + 10 > cx - 36));
     for (const tag of tags) {
-      const side = [right, !right].find(onRight => !placed.some(([y, r]) => r === onRight && Math.abs(y - tag.y) < 11) && !clashes(tag.y, onRight) && (onRight ? cx < W - R - 30 : cx > L + 30));
+      const side = [right, !right].find(onRight => !placed.some(([y, r]) => r === onRight && Math.abs(y - tag.y) < 11) && !(tag.className === 'wg-mg-val-temp' && clashes(tag.y, onRight)) && (onRight ? cx < W - R - 30 : cx > L + 30));
       if (side === undefined) continue;
       placed.push([tag.y, side]);
       out.push(label(side ? cx + 6 : cx - 6, tag.y + 3.5, tag.text, side ? 'start' : 'end', `wg-mg-val ${tag.className}`));
