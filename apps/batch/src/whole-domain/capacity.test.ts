@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import configuration from '../../../../packages/contracts/config/models.json' with { type: 'json' };
-import { defineProduct, mapFrameCount, PRODUCTS } from '@av/contracts/models';
+import { defineProduct, getProduct, mapFrameCount, PRODUCTS } from '@av/contracts/models';
+import { sourceIntervalHours } from '@av/contracts';
+import { sourceWindowStart } from '../source.js';
 import { forecastShardGroups } from './capacity.js';
 
 const gfs = structuredClone(configuration.models.find(model => model.modelId === 'gfs')!);
@@ -49,6 +51,21 @@ describe('forecastShardGroups', () => {
     expect(forecastShardGroups(single!, [1, 2], 8)).toEqual([[1], [2]]);
     for (const shards of [0, -1, 1.5, 257]) expect(() => forecastShardGroups(single!, [1, 2], shards)).toThrow('Invalid forecast shard count');
     expect(() => forecastShardGroups(twoRate, twoRate.frameHours, 48)).toThrow('without tail shards');
+  });
+
+  it('builds the configured GFS 168 h window map shards first, with each 3 h companion inside its own shard', () => {
+    const product = getProduct('gfs')!, groups = forecastShardGroups(product, product.frameHours), map = mapFrameCount(product);
+    expect(groups).toEqual(forecastShardGroups(twoRate, twoRate.frameHours));
+    // GitHub's concurrent job cap is about 60, so GFS keeps 40 jobs: every map shard starts in the first wave, and the
+    // matrix (plan group order) leaves only the 8 point-only tail shards for a short second wave.
+    expect(product.execution.parallelism).toBe(40);
+    expect(groups.slice(0, product.execution.parallelism).flat()).toEqual(product.frameHours.slice(0, map));
+    expect(groups.slice(product.execution.parallelism).every(group => group[0] > product.mapEndHour!)).toBe(true);
+    for (const group of groups) for (const hour of group) {
+      const interval = sourceIntervalHours(product, hour), companion = hour - interval;
+      expect(interval).toBe(hour > 72 ? 3 : 1);
+      if (sourceWindowStart(product.forecast, hour) !== companion && hour > 72) expect(group).toContain(companion);
+    }
   });
 
   it('refuses a tail that leaves the map no shard', () => {

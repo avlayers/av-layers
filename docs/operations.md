@@ -95,6 +95,22 @@ remote object receipt once, and publication reuses those sealed receipts in the
 same process; numeric wind receipts are checked again just before the pointer
 commit.
 Each model fits the job budget. The
+`parallelism.jobs` budget (84) is the repository's ceiling for one model's
+`max-parallel`, not the account's concurrency: GitHub ran at most 60 jobs at
+once on 2026-12-09, so overlapping models (RRFS uses 84) queue shard jobs. That
+costs latency, not failures. GFS keeps 40 simultaneous jobs for 48 shards: the
+plan lists its 40 map shards first, so they start in the first wave and the 8
+point-only outlook shards (75-168 h) follow as a short second wave.
+
+GFS publishes about 25 minutes later per cycle than its 72 h maps alone need.
+av-clock dispatches a model once its last frame hour (`window.endHour`, f168)
+is published, and NOAA posts f168 24-26 minutes after f072. The plan's
+admission also inventories every hour, f168 first, so a dispatch at f072 would
+only hold the plan job polling (up to 25 minutes, often too short). The
+follow-up is to dispatch and admit on `mapEndHour` and let the tail shards wait
+for their own hours.
+
+The
 global worker default may be overridden per model; CPU and memory admission bounds
 actual workers. Plans freeze rendered zoom,
 worker ceilings and frame groups for their workers.
@@ -358,7 +374,10 @@ publication fails the check.
 
 Publication admission uses `freshness`. Ongoing health uses `monitoring` for
 cycle age and remaining horizon. Exhausted valid times, expiry, and serving
-failures stay independent of those thresholds. The report records response cache
+failures stay independent of those thresholds. `warnings` lists findings that
+do not fail the check: `outlook-missing` means the latest build has no point
+frames after its map prefix although the model configures some (the GFS 7-day
+outlook chips and the regional rail link disappear). The report records response cache
 state, storage reads, Worker timings, and client JSON duration and retries. In
 Actions, correlate `forecast-stage`,
 `forecast-published`, and `forecast-failure` by model, build, run and attempt. A shard's

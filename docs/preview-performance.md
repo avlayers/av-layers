@@ -113,6 +113,9 @@ tiles, inside OpenFreeMap's limit for one offline download.
 A saved launch in the Alps (46.2°N 7.1°E) takes ICON-EU and GFS: 8.5 MB and
 7.9 MB on the wire for a whole 40 h run, 5,200 requests, and about 3 MB of
 route packs; its 451 vector and 172 terrain tiles, about 25 MB, download once.
+Saved places also keep their point series: GFS's 72 frames to 168 h are
+about 0.4 MB of JSON a place (233,857 B measured for its first 40 frames at
+Annecy; outlook frames add about 5.4 KB each, mostly `/profile`).
 Both models publish four runs a day, so eight launches refreshed on every run
 would cost about 650 MB a day. Chunks are keyed by run, so packs that overlap
 store and fetch them once.
