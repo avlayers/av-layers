@@ -117,7 +117,7 @@ combined work across all grids selected by a request.
   [wind contract](../packages/contracts/src/wind-data.ts) bounds descriptors,
   pages and chunks; serving hashes the selected range against its verified index.
   Batch admission counts the lift pyramid in the 32 KiB frame descriptor: the
-  admission reserves 21,024 B for the configured GFS coverage (20,512 B under
+  admission reserves 21,340 B for the configured GFS coverage, six scalar fields included (20,512 B under
   `soaring-land-v1`, whose written descriptors were about 14 KB); a dense GFS
   frame would need about 36 KiB.
   The build layout reads the shared layout pinned by the map-data root. Older

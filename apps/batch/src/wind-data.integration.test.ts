@@ -373,6 +373,19 @@ describe('lift pyramid', () => {
     expect([at(0, 6, 3), at(4, 3, 1), at(6, 0, 0)]).toEqual([1050, 1050, 1050]);
   });
 
+  it('stores the gust at 0.01 m/s, the strongest at coarser levels, and a negative or out-of-range gust as unavailable', async () => {
+    const { view } = await writeMockedField('wind-gust-10m', FIELD_ENCODINGS['wind-gust-10m']!, (gust, coverage) => {
+      gust.values.fill(5);
+      const set = (x: number, y: number, value: number) => { gust.values[sparseCoverageLookup(coverage, x, y)!.offset] = value; };
+      set(5, 3, 21.237); set(4, 3, 3); set(9, 3, -1); set(13, 3, 700);
+    });
+    const at = (chunk: number, x: number, y: number) => fieldAt(view)(chunk, x, y);
+    // The launch marks' upper bound, (stored + 0.5) / 100, holds the published gust.
+    expect([at(0, 5, 3), at(4, 2, 1), at(6, 1, 0)].map(cell => cell.stored)).toEqual([2124, 2124, 2124]);
+    expect([at(0, 9, 3).status, at(0, 13, 3).status]).toEqual([STATUS_UNAVAILABLE, STATUS_UNAVAILABLE]);
+    expect(at(4, 4, 1)).toEqual({ stored: 500, status: STATUS_VALID });
+  });
+
   it('keeps a lone star rating hazard at regional levels and the second-best stars', async () => {
     const { view } = await writeMockedField('star-rating', { scale: 20, offset: 0, aggregate: 'stars' }, (stars, coverage) => {
       stars.values.fill(2);
