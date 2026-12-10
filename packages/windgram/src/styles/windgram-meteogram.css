@@ -49,10 +49,6 @@
   .windgram .wg-mg-ground { stroke: var(--mg-plot-axis); stroke-width: 1.2; }
   .windgram .wg-mg-cross { stroke: #ef4444; stroke-opacity: 0.45; stroke-width: 1; stroke-dasharray: 3 3; }
   .windgram .wg-mg-key-hatch { fill: none; stroke: var(--mg-plot-axis); stroke-dasharray: 1.5 1.5; }
-  .windgram.wg-meteogram .wg-mg-head { font-size: 10px; font-weight: 750; fill: var(--mg-ink); }
-  .windgram.wg-meteogram .wg-mg-stars { font-size: 10px; font-weight: 750; fill: var(--mg-stars); }
-  .windgram.wg-meteogram .wg-mg-stars.is-tight { font-size: 8px; letter-spacing: -0.3px; }
-  .windgram.wg-meteogram .wg-mg-none { font-size: 14px; fill: var(--mg-axis); opacity: 0.7; }
   .windgram .wg-mg-storm { fill: #f59e0b; stroke: #92400e; stroke-width: 1.2; }
   .windgram .wg-mg-rain { fill: var(--mg-rain); fill-opacity: 0.4; }
   .windgram .wg-mg-rain.is-moderate { fill-opacity: 0.6; }
@@ -64,6 +60,11 @@
   .windgram .wg-mg-arrow { fill: currentColor; stroke: #334155; stroke-width: 1.1; stroke-linejoin: round; paint-order: stroke; }
   .windgram .wg-mg-calm { fill: var(--mg-plot-axis); }
   .windgram.wg-meteogram .wg-mg-label { font-size: 9.5px; fill: var(--mg-axis); stroke: none; }
+  /* After the label rule, which they refine. */
+  .windgram.wg-meteogram .wg-mg-head { font-size: 10px; font-weight: 750; fill: var(--mg-ink); }
+  .windgram.wg-meteogram .wg-mg-stars { font-size: 10px; font-weight: 750; fill: var(--mg-stars); }
+  .windgram.wg-meteogram .wg-mg-stars.is-tight { font-size: 8px; letter-spacing: -0.3px; }
+  .windgram.wg-meteogram .wg-mg-none { font-size: 14px; fill: var(--mg-axis); opacity: 0.7; }
   .windgram.wg-meteogram .wg-mg-unit { font-size: 7.5px; }
   .windgram.wg-meteogram .wg-mg-rain-label { fill: var(--mg-rain); font-weight: 700; }
   .windgram.wg-meteogram .wg-mg-hour { fill: var(--mg-axis); }
