@@ -249,12 +249,15 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (destroyed || !active() || blocked() || !job || installed !== job || installedHeight !== s.height || upgrade || upgradeTimer !== null
       || constrainedNetwork() || globalThis.document?.hidden) return;
     if (warm && warm.job !== job) cancelWarm();
-    // A height change keeps fills in flight: aborting one would make a quick switch back wait for it to drain.
+    // A height change keeps chunk fetches in flight (aborting one would make a quick switch back wait for it to drain);
+    // zoomed in, the switch's own preparation cancels a grid fill.
     const controller = warm?.controller ?? new AbortController(), current = warm = { job, height: s.height, controller };
     const heights = warmOrder(s.height, s.fixedHeight);
     job.source.keepHeights?.(heights);
     for (const height of heights) {
-      if (controller.signal.aborted || warm !== current || selected() !== job || upgrade || upgradeTimer !== null) return;
+      if (controller.signal.aborted || warm !== current || selected() !== job) return;
+      // A pending reload may replace the job: stop, and let the upgrade's end start warming again if it is not adopted.
+      if (upgrade || upgradeTimer !== null) { warm = { ...current, height: null }; return; }
       await job.source.warmHeight?.(height, controller.signal);
     }
   }
@@ -480,7 +483,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
           if (relevant() && isCapacity(error)) failure = error instanceof WindCapacityError && error.resource === 'numeric' ? 'numeric' : 'preparation';
         } finally {
           if (upgrade === attempt) upgrade = null;
-          if (!adopted) source.dispose();
+          if (!adopted) { source.dispose(); scheduleWarm(); }
           if (failure) upgradeBlocked = { resource: failure, bytes: failure === 'numeric' ? options.cache.allocatedBytes : sharedBytes() };
         }
       })();
@@ -561,7 +564,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (warm && warm.job !== selected()) cancelWarm();
     if (lastFrame !== s.selectedFrame) {
       cancelUpgrade();
-      const previousSource = lastFrame ? jobs.get(lastFrame)?.source as (WindDataSource & { setPriority?: (priority: 'foreground' | 'background') => void }) | undefined : undefined;
+      const previousSource = lastFrame ? (jobs.get(lastFrame) ?? parked.get(lastFrame))?.source as (WindDataSource & { setPriority?: (priority: 'foreground' | 'background') => void }) | undefined : undefined;
       previousSource?.setPriority?.('background');
       // Heights warmed for the hour left behind go back to the cache.
       previousSource?.trimHeights?.(s.height);

@@ -172,17 +172,17 @@ export class WindDataSource {
     return task && 'step' in task ? (this.current?.overview && this.current.native.kind === 'regular-latlon' ? finishPreparation(task) : finishPreparationSliced(task, options.signal)) : task;
   }
 
+  /** Marks the prepared grids of `heights` as just used, so warming the rest of them evicts other heights first. */
+  keepHeights(heights: readonly WindHeight[]): void {
+    for (const height of heights) this.prepared.touch(`${this.generation}:${height}:${DEFAULT_PREPARED_GRID_SIZE}`);
+  }
+
   /**
    * Readies `height` ahead of a switch without touching the height in use. Zoomed out, its overview chunks are
    * fetched at background priority into the shared cache and released at once, so a later `loadHeight` needs no
    * request and nothing stays pinned. Zoomed in, every height is loaded: its grid is prepared at background
    * priority when this source has no other preparation running. Capacity or abort just stops it.
    */
-  /** Marks the prepared grids of `heights` as just used, so warming the rest of them evicts other heights first. */
-  keepHeights(heights: readonly WindHeight[]): void {
-    for (const height of heights) this.prepared.touch(`${this.generation}:${height}:${DEFAULT_PREPARED_GRID_SIZE}`);
-  }
-
   async warmHeight(height: WindHeight, signal: AbortSignal): Promise<void> {
     const current = this.current, overview = current?.overview, mode = overviewMode(height);
     if (!current || signal.aborted || mode < 0 && !!overview) return;
