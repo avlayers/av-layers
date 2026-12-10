@@ -54,6 +54,8 @@ interface PointCardProps {
   readonly onCopy: () => void;
   /** Selects the hour `id` from the day strip. */
   readonly onHour: (id: string, history: 'push' | 'replace') => void;
+  /** Shows the verdict line's words, for a tap. */
+  readonly onHint: (text: string) => void;
 }
 
 const COMPASS_WORDS: Record<string, string> = {
@@ -78,7 +80,7 @@ export function Verdict({ stars }: { stars: PointCardStars | null | undefined })
   const hazard = stars.status === 'hazard', items = hazardItems(stars.factor, stars.flags, hazard), words = items.map(item => item.word).join(' · ');
   return (
     <>
-      {/* What limits the stars, in words, only in the title and the label. */}
+      {/* What limits the stars, in words, in the title and the label; a tap on the line hints the hour's text. */}
       {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null}
       {items.length ? (
         <span class="point-hazard" data-hazard={hazard ? '' : undefined} role="img" aria-label={words} title={words}>
@@ -321,7 +323,8 @@ function Card(props: PointCardProps) {
               <span class="point-line-lead" title="Climb"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Climb</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
             </div>
-            <div class="point-line point-verdict"><Verdict stars={stars} /></div>
+            {/* The hour's text names the stars or hazard, what limits them and the flags, also for a 0★ hour that draws nothing. */}
+            <div class="point-line point-verdict" onClick={() => { if (stars?.text) props.onHint(stars.text); }}><Verdict stars={stars} /></div>
           </div>
         )}
         <div class="point-actions">
@@ -367,6 +370,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       onAction={commands.pointAction}
       onCopy={commands.copyPointCoords}
       onHour={commands.selectFrameId}
+      onHint={commands.hint}
     />
   );
 }

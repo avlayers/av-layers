@@ -20,7 +20,7 @@ import { WIND_ENCODING_OPTIONS } from './topbar-model';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 
 type Field = 'lift' | LayerId;
-/** A press this long on a Field shows what it is instead of choosing it. */
+/** A press this long on a Field, or a tap on the chosen one, shows what it is instead of choosing it. */
 const PRESS_MS = 400;
 
 /**
@@ -46,6 +46,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   // Convergence draws as the Terrain and wave switch says, where the build has that layer: its button shows the drawn layer's key and help.
   const drawsAs = (field: Field): Field => field !== 'lift' && rowField(field) === 'bl-convergence' ? validatedCustomLayer(forecast.build, convergenceLayer(intent.terrainWave)) ?? field : field;
   const card = inspected ? fieldButton(inspected) : null;
+  const detail = inspected && fieldButton(drawsAs(inspected)).detail(forecast.build);
   const shownField = rowField(chosen === 'lift' ? null : chosen), convergenceIdle = shownField === 'bl-convergence' ? null : CONVERGENCE_ONLY;
   const linesHere = !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
 
@@ -105,10 +106,11 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
               onPointerUp={() => { if (press.current) clearTimeout(press.current.timer); }}
               onPointerCancel={() => { if (press.current) clearTimeout(press.current.timer); press.current = null; }}
               onClick={() => {
-                // A long press showed what the Field is; it does not choose it.
+                // A long press showed what the Field is; it does not choose it. A tap on the chosen Field shows or hides its card.
                 const held = press.current; press.current = null;
                 if (held?.shown && held.field === field) return;
-                if (selected) return;
+                if (selected) { if (held) setInspected(open => open === field ? null : field); return; }
+                if (held) setInspected(null);
                 commands.selectLayer(field);
               }}
             >
@@ -189,7 +191,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
             <span class="hover-card-title">{card.title}</span>
             {card.shortcut ? <kbd class="hover-card-kbd">{card.shortcut}</kbd> : null}
           </div>
-          <p class="hover-card-detail">{fieldButton(drawsAs(inspected)).detail(forecast.build)}</p>
+          {detail ? <p class="hover-card-detail">{detail}</p> : null}
           {inspected === shownField && !available(inspected) && notes.field ? <p class="hover-card-detail hover-card-blocked">{notes.field}</p> : null}
         </div>
       ) : null}
