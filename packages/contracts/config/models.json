@@ -46,11 +46,11 @@
       },
       "forecast": {
         "intervalHours": 1,
-        "intervalChange": {"fromHour": 123, "hours": 3},
+        "intervalChange": {"fromHour": 75, "hours": 3},
         "cycleHoursUtc": [0, 6, 12, 18],
         "expectedRunsPerDay": 4,
         "statisticsResetHours": 6,
-        "window": {"hourlyThrough": 24, "endHour": 72, "tailStepHours": 3, "minHorizonHours": 48, "framesPerShard": 1}
+        "window": {"hourlyThrough": 24, "endHour": 168, "tailStepHours": 3, "mapEndHour": 72, "minHorizonHours": 48, "framesPerShard": 1, "tailFramesPerShard": 4}
       },
       "freshness": {"maxCycleAgeHours": 18},
       "monitoring": {"environments": ["staging", "production"], "maxCycleAgeHours": 18, "minHorizonHours": 48},
@@ -170,7 +170,7 @@
         }
       },
       "terrainSubdivisionFactor": 10,
-      "execution": {"zoom": 9, "parallelism": 40}
+      "execution": {"zoom": 9, "parallelism": 48}
     },
     {
       "modelId": "icon-eu",

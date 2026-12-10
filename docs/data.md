@@ -94,8 +94,12 @@ Current products emit native weather and profiles through the complete
 selected horizon, including night. Precipitation retains its trailing interval
 at night. GFS hour 27 covers f026–f027: the precipitation rate is the
 one-hour mean recovered from the reset-bucket accumulation, and an amount for
-that frame is the rate multiplied by one hour. From hour 123 the GFS source
-interval is three hours, and the amount uses that duration. `mapFrameCount` selects the tiles and fine-lift prefix; native samples and
+that frame is the rate multiplied by one hour. GFS maps end at 72 h
+(`mapEndHour`); its native samples and profiles continue 3-hourly to 168 h for
+the outlook. From hour 75 the GFS source interval is three hours, and the
+amount uses that duration: f075 reads the 72-75 h record, and f078 subtracts it
+from the 72-78 h record. GFS outlook frames from 75 h use 3 h means; they catch
+showers between frames but dilute short downpours. `mapFrameCount` selects the tiles and fine-lift prefix; native samples and
 profiles cover the complete frame axis.
 `regional-daylight` builds follow the [daylight selection rule](science.md#input-fields).
 
