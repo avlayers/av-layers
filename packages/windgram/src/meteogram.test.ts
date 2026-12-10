@@ -138,6 +138,9 @@ describe('Meteogram', () => {
   it('keeps the rain value at the cursor on the day\'s low', () => {
     const drawn = draw(forecast(h => ({ precipitationMmHr: 1.5, temperatureC: h === 5 ? 2 : 10 + h / 4 })));
     expect([...parse(drawn.cursor(at(5))).querySelectorAll('.wg-mg-val-rain')]).toHaveLength(1);
+    // A low at the left edge leaves only a row up for it.
+    const edge = draw(forecast(h => ({ precipitationMmHr: 1.5, temperatureC: h === 0 ? 2 : 10 + h / 4 })), { width: 365 });
+    expect([...parse(edge.cursor(at(0))).querySelectorAll('.wg-mg-val-rain')]).toHaveLength(1);
     // Hours before the low, the rain value keeps off its label.
     const low = svg(drawn).querySelector('.wg-mg-low')!, lx = Number(low.getAttribute('x')), ly = Number(low.getAttribute('y'));
     for (const h of [2, 3, 4]) for (const tag of parse(drawn.cursor(at(h))).querySelectorAll('.wg-mg-val-rain')) {

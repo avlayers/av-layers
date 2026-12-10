@@ -305,15 +305,18 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       const dir = s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `;
       tags.push({ y: wy(Math.max(w, g ?? w)) - 7, text: `${dir}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(g))}`}`, className: 'wg-mg-val-wind' });
     }
-    // In rank order; a tag that would overlap one already placed or a named high or low moves across the cursor, else drops.
+    // In rank order; a tag that would overlap one already placed or a named high or low moves across the cursor, then a
+    // row up, else drops.
     const right = cx < W - R - 70, placed: [number, boolean][] = [];
-    const clashes = (y: number, tw: number, onRight: boolean) => named.some(n => Math.abs(n.y - y) < 11 &&
-      (onRight ? n.x + n.hw > cx + 6 && n.x - n.hw < cx + 6 + tw : n.x - n.hw < cx - 6 && n.x + n.hw > cx - 6 - tw));
+    const free = (y: number, tw: number, onRight: boolean) => (onRight ? cx < W - R - 30 : cx > L + 30) &&
+      !placed.some(([py, r]) => r === onRight && Math.abs(py - y) < 11) &&
+      !named.some(n => Math.abs(n.y - y) < 11 && (onRight ? n.x + n.hw > cx + 6 && n.x - n.hw < cx + 6 + tw : n.x - n.hw < cx - 6 && n.x + n.hw > cx - 6 - tw));
     for (const tag of tags) {
-      const side = [right, !right].find(onRight => !placed.some(([y, r]) => r === onRight && Math.abs(y - tag.y) < 11) && !clashes(tag.y, tag.text.length * 5.4, onRight) && (onRight ? cx < W - R - 30 : cx > L + 30));
-      if (side === undefined) continue;
-      placed.push([tag.y, side]);
-      out.push(label(side ? cx + 6 : cx - 6, tag.y + 3.5, tag.text, side ? 'start' : 'end', `wg-mg-val ${tag.className}`));
+      const tw = tag.text.length * 5.4;
+      const spot = [[tag.y, right], [tag.y, !right], [tag.y - 11, right], [tag.y - 11, !right]].find(([y, r]) => free(y as number, tw, r as boolean)) as [number, boolean] | undefined;
+      if (!spot) continue;
+      placed.push(spot);
+      out.push(label(spot[1] ? cx + 6 : cx - 6, spot[0] + 3.5, tag.text, spot[1] ? 'start' : 'end', `wg-mg-val ${tag.className}`));
     }
     return out.join('');
   };
