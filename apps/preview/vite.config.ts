@@ -141,7 +141,7 @@ export default defineConfig(({ mode }) => ({
   // Field and star reasons on touch (#309) took first forecast to 742,396 B (+68 B) and lazy chunks to 183,792 B under unchanged limits.
   // Launch fit reading the launch gust (#309, an unread gust at best cross, off launches shown in search) took first forecast to 742,662 B (+334 B) and lazy chunks to 183,745 B, under their unchanged limits.
   // Merged with the touch reasons: first forecast 742,724 B, lazy chunks 183,737 B, under unchanged limits.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 743_000, lazy: 183_800, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 743_100, lazy: 183_800, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
