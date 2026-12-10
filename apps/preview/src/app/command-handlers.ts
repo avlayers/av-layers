@@ -338,7 +338,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       if (!downloading && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();
     },
     pointAction(id) {
-      if (id !== 'route') { live.point?.expand(id === 'models'); return; }
+      if (id !== 'route') { live.point?.expand(id); return; }
       const at = live.point?.at();
       if (at) { live.route?.fromPoint(at); live.point?.close(); }
     },
