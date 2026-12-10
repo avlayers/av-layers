@@ -3,7 +3,7 @@ import type { PinnedBuild } from '@av/client';
 import { SiteHazards } from './site-hazards';
 
 const layers = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'];
-const build = { manifest: { buildId: 'b1', layers, descriptors: { maxSampleValues: 256 } } } as unknown as PinnedBuild;
+const build = { manifest: { buildId: 'b1', layers, descriptors: { maxSampleValues: 256, layers: {} } } } as unknown as PinnedBuild;
 const site = { lat: 46, lon: 7 };
 const frame = (id = 'f1', overrides: Record<string, { status: string; value: number | null }> = {}) => ({ id, layers: {
   ...Object.fromEntries(layers.map(layer => [layer, { status: 'valid', value: layer === 'star-rating' ? 5 : 0 }])), ...overrides
@@ -87,5 +87,32 @@ it('accumulates evaluated launches across pans and retries transient failures af
   expect((samples.mock.calls[2] as unknown as [unknown, { points: unknown[] }])[1].points).toEqual([second]);
   expect(hazards.mark(site)).toBe('hazard');
   expect(hazards.mark(second)).toBe('clear');
+  hazards.cancel();
+});
+
+it('reads the launch gust in km/h, less the frame interval\'s excess for an interval maximum', async () => {
+  vi.useFakeTimers();
+  const hour = (id: string, gust: { status: string; value: number | null }, hours = 1) => ({ ...frame(id, { 'wind-gust-10m': gust }),
+    intervalStart: '2026-12-10T12:00:00Z', intervalEnd: new Date(Date.parse('2026-12-10T12:00:00Z') + hours * 3_600_000).toISOString() });
+  const samples = vi.fn().mockResolvedValueOnce(result(hour('f1', { status: 'valid', value: 10 })))
+    .mockResolvedValueOnce(result(hour('f1', { status: 'valid', value: 10 })))
+    .mockResolvedValueOnce(result(hour('f3', { status: 'valid', value: 10 }, 3)))
+    .mockResolvedValueOnce(result(hour('f2', { status: 'unavailable', value: null })));
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
+  const maximum = { manifest: { ...build.manifest, buildId: 'b2', descriptors: { maxSampleValues: 256, layers: { 'wind-gust-10m': { timeSupport: 'interval-maximum' } } } } } as unknown as PinnedBuild;
+  // Undefined with nothing to read (no build, or one without the five layers), null while unread.
+  expect(hazards.gust(site)).toBeUndefined();
+  hazards.update({ manifest: { ...build.manifest, layers: ['star-rating'] } } as unknown as PinnedBuild, 'f1', [site]);
+  expect(hazards.gust(site)).toBeUndefined();
+  hazards.update(build, 'f1', [site]);
+  expect(hazards.gust(site)).toBeNull();
+  await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.gust(site)).toBeCloseTo(36, 9);
+  hazards.update(maximum, 'f1', [site]); await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.gust(site)).toBeCloseTo(33, 9);
+  hazards.update(maximum, 'f3', [site]); await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.gust(site)).toBeCloseTo(30, 9);
+  hazards.update(maximum, 'f2', [site]); await vi.advanceTimersByTimeAsync(600);
+  expect([hazards.gust(site), hazards.mark(site)]).toEqual([null, 'unknown']);
   hazards.cancel();
 });

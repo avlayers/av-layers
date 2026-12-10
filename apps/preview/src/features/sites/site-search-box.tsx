@@ -2,7 +2,7 @@ import type { GeoPoint, UnitSystem } from '@av/client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
 import { Glyph } from '../../ui/glyphs';
-import { FIT_CROSS, FIT_ON, LAUNCH_GREEN, LAUNCH_INK, siteMarksVersion } from './launch-fit';
+import { FIT_CROSS, FIT_OFF, FIT_ON, LAUNCH_GREEN, LAUNCH_INK, siteMarksVersion } from './launch-fit';
 import { defaultName } from './saved-places';
 import { formatAway, formatPlace, type SearchMarks, type SiteHit, type SiteResultGroup } from './site-search';
 
@@ -21,7 +21,7 @@ interface SiteSearchProps {
 }
 
 /** Each mark's style name and words: read after the name by screen readers, and the hover title. */
-const MARKS: Record<number, { name: string; words: string }> = { [FIT_ON]: { name: 'on', words: 'Wind on' }, [FIT_CROSS]: { name: 'cross', words: 'Crosswind' } };
+const MARKS: Record<number, { name: string; words: string }> = { [FIT_ON]: { name: 'on', words: 'Wind on' }, [FIT_CROSS]: { name: 'cross', words: 'Crosswind' }, [FIT_OFF]: { name: 'off', words: 'Wind off' } };
 
 const coords = (hit: SiteHit) => `${hit.lat.toFixed(4)}°, ${hit.lon.toFixed(4)}°`;
 
@@ -29,7 +29,7 @@ const coords = (hit: SiteHit) => `${hit.lat.toFixed(4)}°, ${hit.lon.toFixed(4)}
  * The launch search: a rail button that opens a text box with its results below. Arrow keys move through the
  * rows, Enter opens the chosen one, Escape, Tab or a press outside closes the box. The typed text stays for the
  * next opening, selected. Before typing, the last row lists the launches nearest the user. Each launch shows the
- * map's wing with the map's green mark for the hour on screen, and the first group holding a mark names that hour.
+ * map's wing with the map's green mark, or faded when off, for the hour on screen, and the first group holding a mark names that hour.
  */
 export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLocate, onOpen }: SiteSearchProps) {
   const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [active, setActive] = useState(0), [loaded, setLoaded] = useState(0);

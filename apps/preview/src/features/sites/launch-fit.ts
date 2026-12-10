@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import { STAR_GUST_ANCHORS } from '@av/soaring';
 import type { Site } from './site-catalog';
 
 /** How a launch suits the wind at the hour on screen; `plain` gives no verdict. */
@@ -29,23 +30,27 @@ const CALM_MPS = 6 / 3.6, TAIL_MPS = 10 / 3.6, STRONG_MPS = 28 / 3.6, ROUGH_MPS 
 export const ALOFT_M = 750;
 const LEE_MPS = 20 / 3.6;
 const ALL_GOOD = 0xaaaa;
+/** A launch gust (km/h, less an interval maximum's excess) from the star rating's middle `gust` anchor is at best cross, from its last off. */
+const [, [GUST_CROSS_KMH], [GUST_OFF_KMH]] = STAR_GUST_ANCHORS;
 
 /** Sector `index` (0 N, clockwise by 45°) of `sectors` (`Site.wind`): 2 good, 1 possible, 0 neither. */
 export const sectorLevel = (sectors: number, index: number): number => sectors >> (2 * index) & 3;
 const levelFrom = (sectors: number, fromDeg: number) => sectorLevel(sectors, Math.round((fromDeg % 360 + 360) % 360 / 45) % 8);
 
 /**
- * The launch's fit for its ground wind and the wind `ALOFT_M` above the ground, either null where unknown. Without the
- * wind aloft a launch is at best cross. Terrain-estimated and all-round sectors give no direction verdict against them.
+ * The launch's fit for its ground wind and the wind `ALOFT_M` above the ground, either null where unknown, and its gust
+ * (`gustKmh`, km/h less an interval maximum's excess; null while it is unread, left out where there is none to read).
+ * Without the wind aloft or with an unread gust a launch is at best cross. Terrain-estimated and all-round sectors give no
+ * direction verdict against them.
  */
-export function launchFit(site: Pick<Site, 'wind' | 'windEstimated'>, ground: { mps: number; fromDeg: number } | null, aloft: { mps: number; fromDeg: number } | null): LaunchFit {
+export function launchFit(site: Pick<Site, 'wind' | 'windEstimated'>, ground: { mps: number; fromDeg: number } | null, aloft: { mps: number; fromDeg: number } | null, gustKmh: number | null = 0): LaunchFit {
   const sectors = site.wind;
   if (!sectors || !ground) return FIT_PLAIN;
-  if (ground.mps >= STRONG_MPS || aloft && aloft.mps >= ROUGH_MPS) return FIT_OFF;
+  if (ground.mps >= STRONG_MPS || gustKmh !== null && gustKmh >= GUST_OFF_KMH || aloft && aloft.mps >= ROUGH_MPS) return FIT_OFF;
   const guessed = site.windEstimated || sectors === ALL_GOOD;
   if (aloft && !guessed && aloft.mps >= LEE_MPS && levelFrom(sectors, aloft.fromDeg) === 0) return FIT_OFF;
   if (ground.mps < CALM_MPS || sectors === ALL_GOOD) return FIT_PLAIN;
   const level = levelFrom(sectors, ground.fromDeg);
   if (level === 0) return ground.mps < TAIL_MPS || guessed ? FIT_PLAIN : FIT_OFF;
-  return level === 2 && !guessed && aloft ? FIT_ON : FIT_CROSS;
+  return level === 2 && !guessed && aloft && gustKmh !== null && gustKmh < GUST_CROSS_KMH ? FIT_ON : FIT_CROSS;
 }

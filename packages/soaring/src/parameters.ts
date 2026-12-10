@@ -60,6 +60,11 @@ export const CONVERGENCE_PARAMETERS = /* @__PURE__ */ Object.freeze({
   maximumAloftRemovalSpacingM: 4500
 } as const);
 
+/** The star rating's launch-gust anchors (km/h): a launch fit reads the same speeds. */
+export const STAR_GUST_ANCHORS = [[24, 5], [30, 3], [36, 1.5]] as const;
+/** km/h an interval-maximum gust exceeds the gust at an instant, by the hours its window spans. */
+export const STAR_GUST_SUPPORT_ANCHORS = [[0, 0], [1, 3], [3, 6]] as const;
+
 /**
  * Star rating anchors, each `[x, score]` and piecewise-linear between, constant beyond the ends.
  * Speeds are km/h, heights m, CAPE J/kg, rain mm/h. Sources and rationale: docs/science.md "Star rating".
@@ -74,8 +79,8 @@ export const STAR_RATING_ANCHORS = /* @__PURE__ */ Object.freeze({
   /** Lenient curves for strong days away from terrain: 0–500 m above ground, and the climb. */
   lowWindLenient: [[18, 5], [25, 3.5], [32, 2.5], [38, 1]],
   climbWindLenient: [[22, 5], [30, 4], [36, 2.5], [42, 1]],
-  gust: [[24, 5], [30, 3], [36, 1.5]],
-  gustSupport: [[0, 0], [1, 3], [3, 6]],
+  gust: STAR_GUST_ANCHORS,
+  gustSupport: STAR_GUST_SUPPORT_ANCHORS,
   stormCape: [[200, 5], [400, 3], [800, 1.5], [1200, 1]],
   stormCapeWeight: [[600, 0], [1200, 0.4]],
   spreadingHumidity: [[80, 5], [90, 2]],

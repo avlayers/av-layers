@@ -7,7 +7,7 @@
  * `finishStarRating` adds the rain at the cell (or its neighbourhood maximum) and nearby storms.
  * The method is documented in docs/science.md "Star rating".
  */
-import { STAR_RATING_ANCHORS as A, STAR_RATING_PARAMETERS as P } from './parameters.js';
+import { STAR_GUST_SUPPORT_ANCHORS, STAR_RATING_ANCHORS as A, STAR_RATING_PARAMETERS as P } from './parameters.js';
 import { usableLiftTopM, type SoaringViewInput } from './views.js';
 
 /** Reason codes in publication order; append only. */
@@ -109,6 +109,9 @@ function lerpAnchors(x: number, anchors: readonly (readonly [number, number])[])
   return anchors[anchors.length - 1]![1];
 }
 
+/** km/h a gust published as the maximum over `windowH` hours exceeds the gust at an instant (0 for an instant). */
+export const gustWindowExcessKmh = (windowH: number): number => lerpAnchors(windowH, STAR_GUST_SUPPORT_ANCHORS);
+
 /** Stars as stored: an exact 0.05 step at or below `r`. */
 export const storedStars = (r: number): number => Math.floor(r * 20 + 1e-6) / 20;
 /** Stars as shown: the half star at or below the stored value. */
@@ -176,7 +179,7 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   const capLow = windCap(wlow, A.lowWindLenient, s * (1 - m));
   const capAloft = Math.min(windCap(wridge, A.climbWindLenient, s * (1 - m)), windCap(wclear, A.climbWindLenient, s * (1 - m * k / 2)));
   // Launch gust, less the source window's excess and part of the convective gust.
-  const gs = gust === null ? null : gust - lerpAnchors(model.gustWindowH, A.gustSupport);
+  const gs = gust === null ? null : gust - gustWindowExcessKmh(model.gustWindowH);
   const capB = gs === null ? 5 : lerpAnchors(Math.max(wind10mMps * KMH, gs - Math.min(P.convectiveGustKmhPerMps * Math.max(0, w), P.maximumConvectiveGustKmh)), A.gust);
 
   // Cumulus spreading into broken or overcast cloud.

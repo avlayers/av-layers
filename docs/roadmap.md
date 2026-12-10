@@ -56,20 +56,11 @@ Every proposed addition below must hold five production invariants enforced by
 
 ## Next: launch safety, route physics and model choice
 
-- **Launch fit reads gusts (`apps/preview` sites):** [`launchFit`](../apps/preview/src/features/sites/launch-fit.ts)
-  judges a launch on mean ground wind and the wind `750 m` up only, so an
-  on-sector `18G41 km/h` launch draws solid green; the red ring starts at
-  `gustHazardKmh = 44`. Keep the `wind-gust-10m` value that
+- **Every launch fits its gust at once (`apps/preview` sites):** `launchFit`
+  reads the gust only for the launches
   [`SiteHazards`](../apps/preview/src/features/sites/site-hazards.ts) samples
-  for the launches nearest the centre, take off the interval-maximum excess the
-  star rating removes (`gustSupport`, window from the frame's interval when the
-  descriptor marks the gust `interval-maximum`), and pass it to `launchFit`: a
-  launch with a fit is at best cross from `30 km/h` and off from `36 km/h` (the
-  star rating's `gust` anchors). Re-fit a launch when its gust arrives; one
-  whose gust is unread keeps today's fit. Tests at the anchors, for an
-  interval-maximum gust, and for a late gust. Follow-up: carry
-  `wind-gust-10m` in a sixth map-data slot (invariant 2) so every launch in
-  view fits at once, with no green flash while the gust loads.
+  nearest the centre, after a green flash while it loads. Carry
+  `wind-gust-10m` in a sixth map-data slot (invariant 2).
 - **Auto keeps the chosen Field (`@av/client`):** [`resolveAutoBuild`](../packages/client/src/client-auto.ts)
   picks its probe layer from `build.templates`, which lists drawn rasters only,
   so a samples-only Field such as Convergence always falls back to Lift and

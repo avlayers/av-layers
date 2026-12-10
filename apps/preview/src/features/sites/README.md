@@ -10,8 +10,12 @@ keeps the clicked point.
 While the wind layer is on, launches with known wind directions read the
 ground wind of the hour on screen ([launch-fit.ts](launch-fit.ts) holds the
 rules): a green disc for a good direction, a green ring for a possible or
-terrain-estimated one, faded for a tailwind, strong wind, rough air aloft or
-lee 750 m up. Calm wind, all-round launches and unknown directions stay plain. Red rings mark same-hour gust, rain and storm hazards; grey rings mark unevaluated hazards. [site-hazards.ts](site-hazards.ts) reads one bounded batch of visible launches nearest the map centre after it settles. Search rows carry the same hazard glyph or unevaluated ring.
+terrain-estimated one or a launch gust from 30 km/h, faded for a tailwind,
+strong wind, a launch gust from 36 km/h, rough air aloft or lee 750 m up. The
+launch gust is the star rating's: the hazard batch's `wind-gust-10m` less an
+interval maximum's excess; until it arrives a launch is at best a ring, so its
+arrival can only promote a ring to a disc (builds without the hazard layers keep
+the mean-wind fit). Calm wind, all-round launches and unknown directions stay plain. Red rings mark same-hour gust, rain and storm hazards; grey rings mark unevaluated hazards. [site-hazards.ts](site-hazards.ts) reads one bounded batch of visible launches nearest the map centre after it settles. Search rows carry the same green mark (faded when off) and the same hazard glyph or unevaluated ring.
 
 The search button on the right rail (or `/`) finds launches, ignoring case
 and accents. Every typed word must be in the launch's name, its English

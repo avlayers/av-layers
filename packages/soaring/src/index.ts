@@ -6,11 +6,11 @@ export { deriveNativeColumnDiagnostics, nativeColumnHumidityAtHeight, nativeColu
 export type { NativeDiagnosticInput, NativeDiagnosticLevel, NativeColumnDiagnostics } from './native.js';
 export { deriveSoaringViews, usableLiftTopM, windFromComponents } from './views.js';
 export {
-  decodeStarReason, finishStarRating, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode,
+  decodeStarReason, finishStarRating, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode,
   STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET
 } from './star-rating.js';
 export type { StarColumn, StarFactor, StarModel, StarRating, StarRatingInput } from './star-rating.js';
 export type { SoaringViews } from './views.js';
-export { CONVERGENCE_PARAMETERS, NATIVE_DIAGNOSTIC_PARAMETERS, STAR_RATING_PARAMETERS } from './parameters.js';
+export { CONVERGENCE_PARAMETERS, NATIVE_DIAGNOSTIC_PARAMETERS, STAR_GUST_ANCHORS, STAR_RATING_PARAMETERS } from './parameters.js';
 export { aloftW, boundaryLayerW, terrainForcedW, unexplainedW } from './convergence.js';
 export type { VerticalMotionLevel } from './convergence.js';

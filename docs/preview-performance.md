@@ -87,6 +87,8 @@ row flown from the profile's own start, the badge on the stretch that loses the 
 (cap 183,600, up from 183,400) with first-forecast 757,976 B under its unchanged 758,000 B cap.
 Contract schemas on `zod/mini` measure entry 68,899 B (cap 69,500), first-forecast 742,328 B (cap 743,000) and,
 with the route and packs changes, lazy 183,768 B (cap 183,800).
+Launch fit reading the launch gust (#309) measures first-forecast 742,662 B (cap 743,000) and lazy 183,745 B (cap
+183,800).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
