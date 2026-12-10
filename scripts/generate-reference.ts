@@ -56,6 +56,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
       `- Execution: ${product.execution.shards} target shards; at most ${product.execution.parallelism} simultaneous shard jobs; worker ceiling ${product.execution.workers}; ${product.expectedRunsPerDay} expected runs per day.`,
       `- Candidate forecast lead hours: ${code(product.frameHours)}; interval: ${product.intervalHours} hours; frame policy: ${code(product.capabilities.daylightFrames)}.`,
       ...(product.mapEndHour === undefined ? [] : [`- Map prefix ends at forecast hour ${product.mapEndHour}; native samples and profiles retain the full selected axis.`]),
+      ...(product.tailFramesPerShard === undefined ? [] : [`- Frames after the map prefix (${product.frameHours.length - contracts.mapFrameCount(product)} of ${product.frameHours.length}) build ${product.tailFramesPerShard} per shard.`]),
       ...(product.intervalChange === undefined ? [] : [`- Source interval changes at hour ${product.intervalChange.fromHour} to ${product.intervalChange.hours} hours.`]),
       `- Vertical coordinate: ${code(product.capabilities.verticalCoordinate)}; maximum levels: ${product.capabilities.maxVerticalLevels}.`,
       `- Calculation methods: ${methods.map(method => code(method.id)).join(', ')}.`,

@@ -54,7 +54,8 @@ pnpm forecast --model icon-eu --out output --cache-dir .cache/icon-eu \
 
 `capacity` reports configured whole-domain sparse storage and working-set
 admission. `input:proof`
-downloads and validates one frame. `--cycle YYYY-MM-DDTHH:00:00Z` selects a
+downloads and validates one frame; repeat `--hour N` to check those configured
+hours instead, each against its own source interval. `--cycle YYYY-MM-DDTHH:00:00Z` selects a
 configured UTC cycle; otherwise providers discover the latest complete run
 automatically. See the [CLI reference](reference.md#batch-cli) for all flags.
 

@@ -320,6 +320,19 @@ describe('forecast hour-group builds', () => {
     expect(source.open).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { hours: [1, 2, 3, 6, 9, 12, 15, 18], mapEndHour: 3, tail: 2, shards: 6, groups: [[1], [2], [3], [6, 9], [12, 15], [18]] },
+    { hours: [1, 2, 3, 6, 9, 12, 15, 18], mapEndHour: 6, tail: 4, shards: 3, groups: [[1, 2], [3, 6], [9, 12, 15, 18]] },
+    { hours: [1, 2, 3, 6, 9, 12, 15, 18], mapEndHour: 2, tail: 4, shards: 3, groups: [[1, 2], [3, 6, 9, 12], [15, 18]] },
+    { hours: [1, 2, 3, 6], mapEndHour: 6, tail: 3, shards: 2, groups: [[1, 2], [3, 6]] }
+  ])('partitions map frames by the target and the tail by its own size: $groups', async ({ hours, mapEndHour, tail, shards, groups }) => {
+    const configured = { ...product, frameHours: hours, intervalHours: 1, mapEndHour, tailFramesPerShard: tail, execution: { ...product.execution, shards } };
+    const out = await temporaryRoot(), source = fixtureProvider();
+    const planned = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask, provider: source.provider, wholeDomain: await syntheticWholeDomain(out, configured) });
+    expect(planned.groups).toEqual(groups);
+    expect(source.open).not.toHaveBeenCalled();
+  });
+
   it.each([0, -1, 1.5, MAX_FORECAST_SHARDS + 1])('rejects an unbounded or invalid shard count %s before acquisition', async shards => {
     const out = await temporaryRoot(), provider = fixtureProvider();
     await expect(createBuildPlan({ out, cycle: CYCLE, product, mask, provider: provider.provider, shards })).rejects.toThrow();

@@ -9,8 +9,9 @@ function source(protocol: keyof typeof models) {
   const layers: LayerId[] = ['usable-lift-msl', 'usable-lift-agl', ...(protocol === 'indexed-grib2' ? ['precip-rate' as const] : [])];
   const capabilities = { ...product.capabilities, daylightFrames: protocol === 'split-grib2' ? 'regional-daylight' as const : 'all-hours' as const };
   const frameHours = Array.from({ length: 24 }, (_, index) => index + 1);
-  return { ...product, layers, upstream, capabilities, frameHours, freshness: { ...product.freshness, minHorizonHours: 6 }, mapEndHour: undefined, intervalChange: undefined,
-    forecast: { ...product.forecast, hours: frameHours, mapEndHour: undefined, intervalChange: undefined } };
+  // The fixture redefines its frames, so the source model's map end, interval change and tail shards do not apply.
+  return { ...product, layers, upstream, capabilities, frameHours, freshness: { ...product.freshness, minHorizonHours: 6 }, mapEndHour: undefined, intervalChange: undefined, tailFramesPerShard: undefined,
+    forecast: { ...product.forecast, hours: frameHours, mapEndHour: undefined, intervalChange: undefined, tailFramesPerShard: undefined } };
 }
 
 export const INDEXED_PRODUCT = source('indexed-grib2');

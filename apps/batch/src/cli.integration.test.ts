@@ -4,12 +4,19 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { BuildOptions } from './build.js';
-import { getProduct, MODEL_IDS } from '@av/contracts/models';
+import configuration from '../../../packages/contracts/config/models.json' with { type: 'json' };
+import { defineProduct, getProduct, MODEL_IDS, type ModelDefinition } from '@av/contracts/models';
 import { planWholeDomainGrid, RETENTION_DAYS, type RegularLatLonGrid } from '@av/contracts';
 import { BUILD_BUDGETS } from './capacity.js';
 
-const fake = vi.hoisted(() => ({ build: vi.fn(), read: vi.fn(), storage: vi.fn() }));
+const fake = vi.hoisted(() => ({ build: vi.fn(), read: vi.fn(), storage: vi.fn(), proof: vi.fn(), product: undefined as ModelDefinition | undefined }));
 vi.mock('./build.js', () => ({ buildProduct: fake.build }));
+vi.mock('./input-proof.js', () => ({ proveForecastInputs: fake.proof }));
+// A test may stand a synthetic product in for its registered model ID.
+vi.mock('@av/contracts/models', async importOriginal => {
+  const actual = await importOriginal<typeof import('@av/contracts/models')>();
+  return { ...actual, getProduct: (model: string) => fake.product?.modelId === model ? fake.product : actual.getProduct(model) };
+});
 vi.mock('./local-file.js', async importOriginal => ({ ...await importOriginal<typeof import('./local-file.js')>(), readLocalFile: fake.read }));
 vi.mock('./storage.js', () => ({ r2Storage: fake.storage }));
 import { runBatch } from './cli.js';
@@ -21,6 +28,8 @@ const readRealFiles = async () => { fake.read.mockImplementation((await vi.impor
 const catalogRef = { key: `terrain/catalogs/${'c'.repeat(64)}.json`, sha256: 'c'.repeat(64), bytes: 100 };
 beforeEach(() => {
   vi.clearAllMocks();
+  fake.product = undefined;
+  fake.proof.mockResolvedValue([{ hour: 6 }]);
   vi.spyOn(console, 'log').mockImplementation(() => {});
   fake.build.mockResolvedValue('output/manifest.json');
   fake.read.mockResolvedValue(Buffer.from(JSON.stringify(catalogRef)));
@@ -157,4 +166,40 @@ it('accepts retention overrides and rejects geometry overrides for whole-domain 
     retentionBasis: 'cadence-override', retainedNumericBytes: 6 * report.capacity.numericBytes });
   await expect(runBatch(['capacity', '--model', 'gfs', '--frames', '2'])).rejects.toThrow('Unknown option');
   expect(fake.storage).not.toHaveBeenCalled();
+});
+
+it('reports a product whose maps end before its frames with map and tail shard shapes', async () => {
+  await readRealFiles();
+  // Both windows are pinned, so the comparison holds whatever GFS's configured window is.
+  const gfs = structuredClone(configuration.models.find(model => model.modelId === 'gfs')!);
+  const report = async (window: Record<string, number>) => {
+    fake.product = defineProduct({ ...gfs, forecast: { ...gfs.forecast, window } });
+    await runBatch(['capacity', '--model', 'gfs']);
+    return JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string);
+  };
+  const single = await report({ hourlyThrough: 24, endHour: 72, tailStepHours: 3, minHorizonHours: 48, framesPerShard: 1 });
+  const twoRate = await report({ hourlyThrough: 24, endHour: 168, tailStepHours: 3, mapEndHour: 72, minHorizonHours: 48, framesPerShard: 1, tailFramesPerShard: 4 });
+  expect(single.capacity).toMatchObject({ frames: 40, mapFrames: 40, shardMapFrames: 1 });
+  // 40 one-frame map groups and 8 four-frame tail groups: no map frame joins a tail group, an even 48-way split would give 2.
+  expect(twoRate.capacity).toMatchObject({ frames: 72, mapFrames: 40, shardMapFrames: 1, tiles: single.capacity.tiles, fineSampleBytes: single.capacity.fineSampleBytes });
+  expect(twoRate.capacity.nativeSampleBytes).toBe(single.capacity.nativeSampleBytes * 72 / 40);
+  expect(twoRate.capacity.profileBytes).toBeGreaterThan(single.capacity.profileBytes * 1.7);
+  // The working set is the worst shard the plan runs, a one-frame map shard, not four map frames with a prefetch frame.
+  expect(twoRate.capacity).toMatchObject({ prefetchFrameCount: 0, workingSet: single.capacity.workingSet, estimatedPeakBytes: single.capacity.estimatedPeakBytes });
+  expect(twoRate.violations).toEqual([]);
+});
+
+it('passes repeated --hour values to the input proof and prints every hour', async () => {
+  fake.proof.mockResolvedValue([{ hour: 6 }, { hour: 24 }]);
+  await runBatch(['input-proof', '--model', 'gfs', '--hour', '6', '--hour', '24']);
+  expect(fake.proof).toHaveBeenCalledWith(getProduct('gfs'), expect.anything(), expect.objectContaining({ hours: [6, 24] }));
+  expect(JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string)).toEqual([{ hour: 6 }, { hour: 24 }]);
+  await runBatch(['input-proof', '--model', 'gfs']);
+  expect(fake.proof.mock.lastCall![2]).not.toHaveProperty('hours');
+  expect(JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string)).toEqual({ hour: 6 });
+});
+
+it.each(['70', '0', '6.0', 'x', ''])('rejects --hour %j off the configured axis before proving', async hour => {
+  await expect(runBatch(['input-proof', '--model', 'gfs', '--hour', hour])).rejects.toThrow('--hour must be a configured frame hour of gfs');
+  untouched(fake.proof);
 });

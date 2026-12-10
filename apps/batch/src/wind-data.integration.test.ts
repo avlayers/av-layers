@@ -120,14 +120,14 @@ it.each(PRODUCTS)('admits actual full and partial shard pages for $modelId', pro
 });
 
 it.each(PRODUCTS)('admits sparse wind alongside configured whole-domain and shard capacity for $modelId', async product => {
-  const [{ getForecastProvider }, { nativeSparseMask }, { packedTerrainColumnBudget }, { admitWholeDomain, MAX_PACKED_COLUMN_BYTES, partitionForecastHours, wholeDomainCapacityInput }] = await Promise.all([
+  const [{ getForecastProvider }, { nativeSparseMask }, { packedTerrainColumnBudget }, { admitWholeDomain, MAX_PACKED_COLUMN_BYTES, forecastShardGroups, wholeDomainCapacityInput }] = await Promise.all([
     import('./providers.js'), import('./whole-domain/coverage.js'), import('@av/forecast/refinement'), import('./whole-domain/capacity.js')
   ]);
   const { mask, plan, fine, active } = await loadProductSupport(product), provider = getForecastProvider(product.modelId);
   const columns = packedTerrainColumnBudget(plan, fine.mask.coverage, active, provider.maxLevels,
     { maxBytes: MAX_PACKED_COLUMN_BYTES, clearanceFallback: 'unsupported', expectedGridHash: fine.descriptor.gridHash });
   const geometry = { plan, native: { mask: nativeSparseMask(mask) }, nativeMask: mask, fine, acquisitionActive: active, columns };
-  const groups = partitionForecastHours(product.frameHours, product.execution.shards), sparsity = { activeIndices: active, fineCoverage: fine.mask.coverage };
+  const groups = forecastShardGroups(product, product.frameHours), sparsity = { activeIndices: active, fineCoverage: fine.mask.coverage };
   const admits = (capacity: ReturnType<typeof admitWholeDomain>) => {
     expect(capacity.violations).toEqual([]);
     if (capacity.mapFrames > 0) expect(() => createWindDataWriter('.', product.modelId, 'build', provider.maxLevels, plan, capacity, undefined, sparsity)).not.toThrow();

@@ -68,9 +68,9 @@ export async function runBatch(args = process.argv.slice(2)): Promise<void> {
     const provider = getForecastProvider(product.modelId, { numericWind }), fine = await loadBundledFineCoverage(product, plan);
     const { active } = acquisitionSupport(plan, fine.mask.coverage, mask);
     const { packedTerrainColumnBudget } = await import('@av/forecast/refinement');
-    const { admitWholeDomain, MAX_PACKED_COLUMN_BYTES, partitionForecastHours, wholeDomainCapacityInput } = await import('./whole-domain/capacity.js');
+    const { admitWholeDomain, MAX_PACKED_COLUMN_BYTES, forecastShardGroups, wholeDomainCapacityInput } = await import('./whole-domain/capacity.js');
     const columns = packedTerrainColumnBudget(plan, fine.mask.coverage, active, provider.maxLevels, { maxBytes: MAX_PACKED_COLUMN_BYTES, clearanceFallback: 'unsupported', expectedGridHash: fine.descriptor.gridHash });
-    const groups = partitionForecastHours(product.frameHours, product.execution.shards);
+    const groups = forecastShardGroups(product, product.frameHours);
     const capacity = admitWholeDomain(wholeDomainCapacityInput(product, provider,
       { plan, native: { mask: nativeSparseMask(mask) }, nativeMask: mask, fine, acquisitionActive: active, columns }, groups, numericWind));
     const wind = numericWind && capacity.mapFrames
@@ -89,8 +89,14 @@ export async function runBatch(args = process.argv.slice(2)): Promise<void> {
     const localSource = values['source-store-dir'];
     const store = localSource ? (await import('./local-source.js')).localForecastSource(localSource, sourceModelId(product))
       : provider.resolveRun ? (await import('./storage.js')).r2Storage() : undefined;
+    const hours = values.hour?.map(value => {
+      const hour = Number(value);
+      if (!/^\d+$/.test(value) || !product.frameHours.includes(hour)) throw new UsageError(`--hour must be a configured frame hour of ${product.modelId}`);
+      return hour;
+    });
     const { proveForecastInputs } = await import('./input-proof.js');
-    console.log(JSON.stringify(await proveForecastInputs(product, provider, { cycle: values.cycle, cacheDir: values['cache-dir'], ...(store ? { store } : {}) }), null, 2));
+    const proofs = await proveForecastInputs(product, provider, { cycle: values.cycle, cacheDir: values['cache-dir'], ...(store ? { store } : {}), ...(hours ? { hours } : {}) });
+    console.log(JSON.stringify(hours ? proofs : proofs[0], null, 2));
   } else if (command === 'validate') {
     if (!values.manifest) throw new UsageError('--manifest is required');
     const remote = values['receipts-only'] ? { store: (await import('./storage.js')).r2Storage() } : undefined;
