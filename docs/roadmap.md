@@ -114,10 +114,6 @@ Every proposed addition below must hold five production invariants enforced by
   Move the shared contract schemas to `zod/mini` (one set for API and browser;
   `docs:generate` must still emit the same `openapi.json`), and lower the
   budget by what it saves.
-- **Keep downloads on Safari (`apps/preview` packs):** Safari deletes a site's
-  storage after seven days without a visit unless it is on the home screen
-  ([ADR 0006](decisions/0006-service-worker.md)). Call
-  `navigator.storage.persist()` when a pack downloads.
 
 ## Phase 1: Column coherence & surface physics
 
