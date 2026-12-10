@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from './zod.ts';
 import { FIELD_CELL_BYTES, LIFT_OVERVIEW_CELL_BYTES, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES } from './wind-data.ts';
 
 /**
@@ -27,30 +27,30 @@ export const seriesPrefix = (model: string, buildId: string): string => `series/
 /** Chunks one part object holds: whole chunks of a full window within `SERIES_PART_BYTES`, at least one. */
 export const seriesPartSlots = (chunkBytes: number): number => Math.min(WIND_INDEX_ENTRIES, Math.max(1, Math.floor(SERIES_PART_BYTES / (seriesWindow(chunkBytes) * chunkBytes))));
 
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const object = z.strictObject({ sha256: digest, bytes: z.number().int().positive().max(64 * 1024 * 1024) });
+const digest = z.string().check(z.regex(/^[a-f0-9]{64}$/));
+const object = z.strictObject({ sha256: digest, bytes: z.number().check(z.int(), z.positive(), z.lte(64 * 1024 * 1024)) });
 export const windSeriesSchema = z.strictObject({
   version: z.literal(1), model: z.string(), buildId: z.string(),
   /** The published map-data root the copy was built from. */
-  mapData: z.strictObject({ sha256: digest, bytes: z.number().int().positive() }),
-  frames: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)).min(1).max(256),
+  mapData: z.strictObject({ sha256: digest, bytes: z.number().check(z.int(), z.positive()) }),
+  frames: z.array(z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/))).check(z.minLength(1), z.maxLength(256)),
   kinds: z.array(z.strictObject({
-    kind: z.string().regex(/^(?:fine|(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/),
-    chunkBytes: z.number().int().positive().max(WIND_CHUNK_LIMIT),
+    kind: z.string().check(z.regex(/^(?:fine|(?:overview|lift)-[1-9][0-9]{0,4}|field-[a-z][a-z0-9-]{0,62}[a-z0-9])$/)),
+    chunkBytes: z.number().check(z.int(), z.positive(), z.lte(WIND_CHUNK_LIMIT)),
     /** Frames a window: `seriesWindow(chunkBytes)` when written. */
-    window: z.number().int().positive().max(64),
+    window: z.number().check(z.int(), z.positive(), z.lte(64)),
     /** Chunks a part object holds, but for a page's last: `seriesPartSlots(chunkBytes)` when written. */
-    slots: z.number().int().positive().max(WIND_INDEX_ENTRIES),
+    slots: z.number().check(z.int(), z.positive(), z.lte(WIND_INDEX_ENTRIES)),
     /** Per page: its chunk count, and per window the digest file's SHA-256 and the part objects in order. */
-    pages: z.array(z.strictObject({ count: z.number().int().positive().max(WIND_INDEX_ENTRIES),
-      windows: z.array(z.strictObject({ indexSha256: digest, parts: z.array(object).min(1).max(WIND_INDEX_ENTRIES) })).min(1).max(256) })).min(1).max(256)
-  })).min(1).max(128)
+    pages: z.array(z.strictObject({ count: z.number().check(z.int(), z.positive(), z.lte(WIND_INDEX_ENTRIES)),
+      windows: z.array(z.strictObject({ indexSha256: digest, parts: z.array(object).check(z.minLength(1), z.maxLength(WIND_INDEX_ENTRIES)) })).check(z.minLength(1), z.maxLength(256)) })).check(z.minLength(1), z.maxLength(256))
+  })).check(z.minLength(1), z.maxLength(128))
 });
 export type WindSeries = z.infer<typeof windSeriesSchema>;
 
 /** What `GET …/series` tells a download: the frames in copy order, and each kind's chunks and how many frames make its windows. */
-export const windSeriesLayoutSchema = z.strictObject({ frames: z.array(z.string()).min(1),
-  kinds: z.array(z.strictObject({ kind: z.string(), chunkBytes: z.number().int().positive(), window: z.number().int().positive(), chunks: z.number().int().positive() })) });
+export const windSeriesLayoutSchema = z.strictObject({ frames: z.array(z.string()).check(z.minLength(1)),
+  kinds: z.array(z.strictObject({ kind: z.string(), chunkBytes: z.number().check(z.int(), z.positive()), window: z.number().check(z.int(), z.positive()), chunks: z.number().check(z.int(), z.positive()) })) });
 export type WindSeriesLayout = z.infer<typeof windSeriesLayoutSchema>;
 
 /**

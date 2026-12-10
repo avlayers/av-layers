@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from './zod.ts';
 import { encodeBoundedJson, parseBoundedJson, ResourceLimitError } from './json.js';
 import { PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE } from './format.js';
 export { PAGED_SPARSE_ROOT_LIMIT } from './format.js';
@@ -12,23 +12,23 @@ const PAGED_ROOT_TOKENS = 262_144;
 const PAGED_ROOT_ENTRIES = 16_384;
 const MASK_BYTES = 32;
 
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const digest = z.string().check(z.regex(/^[a-f0-9]{64}$/));
 const pageSchema = z.strictObject({
-  firstBlock: z.number().int().nonnegative(),
-  blockCount: z.number().int().positive().max(PAGED_SPARSE_PAGE_BLOCKS),
-  firstSlot: z.number().int().nonnegative(),
-  lastSlot: z.number().int().nonnegative(),
+  firstBlock: z.number().check(z.int(), z.nonnegative()),
+  blockCount: z.number().check(z.int(), z.positive(), z.lte(PAGED_SPARSE_PAGE_BLOCKS)),
+  firstSlot: z.number().check(z.int(), z.nonnegative()),
+  lastSlot: z.number().check(z.int(), z.nonnegative()),
   sha256: digest,
-  bytes: z.number().int().positive().max(PAGED_SPARSE_PAGE_BLOCKS * PAGED_SPARSE_BLOCK_BYTES)
+  bytes: z.number().check(z.int(), z.positive(), z.lte(PAGED_SPARSE_PAGE_BLOCKS * PAGED_SPARSE_BLOCK_BYTES))
 });
 const pagedSparseRootSchema = z.strictObject({
   version: z.literal(1),
   coverageHash: digest,
   gridHash: digest,
   sparseSha256: digest,
-  blockCount: z.number().int().positive(),
-  totalStoredCells: z.number().int().nonnegative(),
-  pages: z.array(pageSchema).min(1).max(8192)
+  blockCount: z.number().check(z.int(), z.positive()),
+  totalStoredCells: z.number().check(z.int(), z.nonnegative()),
+  pages: z.array(pageSchema).check(z.minLength(1), z.maxLength(8192))
 });
 export type PagedSparseRoot = z.infer<typeof pagedSparseRootSchema>;
 

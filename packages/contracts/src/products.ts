@@ -1,13 +1,13 @@
-import * as z from 'zod';
+import * as z from './zod.ts';
 import configuration from '../config/models.json' with { type: 'json' };
 import { MAX_SAMPLE_VALUES } from './format.js';
 import { defineProduct, parallelismSchema, type ModelDefinition } from './product.js';
 export * from './product.js';
 
-const config = z.object({
+const config = z.strictObject({
   defaultModel: z.string(), parallelism: parallelismSchema,
-  models: z.array(z.unknown()).min(1).max(MAX_SAMPLE_VALUES)
-}).strict().parse(configuration);
+  models: z.array(z.unknown()).check(z.minLength(1), z.maxLength(MAX_SAMPLE_VALUES))
+}).parse(configuration);
 
 export const FORECAST_PARALLELISM = config.parallelism;
 export const PRODUCTS: readonly ModelDefinition[] = Object.freeze(config.models.map(model => defineProduct(model, config.parallelism.workers)));

@@ -15,7 +15,7 @@ export interface RouteProfile {
   readonly speedMps: number;
   /** The build read. */
   readonly buildId: string;
-  /** Each leg's ground speed (m/s), null where the pilot makes no progress: the ETAs fly at these. */
+  /** Each leg's ground speed (m/s), null where the pilot makes no progress: the ETAs fly at these (still air where absent). */
   readonly legSpeedMps: readonly (number | null)[];
   /** Each leg's wind: from the read at the ETAs, or from the still-air read on a leg with no progress. */
   readonly legs: readonly LegWind[];

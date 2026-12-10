@@ -82,6 +82,11 @@ The online series warmer, in its own lazy chunk, measures entry 83,451 B (cap 85
 14,500). The MapLibre worker stays 146,670 B (cap 148,000) and the service worker 9,228 B (cap 10,000).
 Signed route clearance and the full-resolution check of borderline convergence lines measure, in CI, entry 84,493 B,
 first-forecast 756,391 B (cap 758,000) and lazy 172,003 B (cap 173,000).
+Route ground speed by the wind triangle, after its third review (columns read again at their retimed hours, the hour
+row flown from the profile's own start, the badge on the stretch that loses the most time), measures lazy 183,489 B
+(cap 183,600, up from 183,400) with first-forecast 757,976 B under its unchanged 758,000 B cap.
+Contract schemas on `zod/mini` measure entry 68,899 B (cap 69,500), first-forecast 742,328 B (cap 743,000) and,
+with the route and packs changes, lazy 183,768 B (cap 183,800).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for

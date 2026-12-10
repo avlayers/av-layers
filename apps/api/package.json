@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "wrangler dev --local --var AV_LOCAL_DEVELOPMENT:true",
     "test": "vitest run",
-    "build": "node --input-type=module -e \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true })\" && wrangler deploy --dry-run --env staging --outdir dist && node -e \"const bytes = require('node:fs').statSync('dist/index.js').size; if (bytes > 850000) { console.error('Worker bundle ' + bytes + ' B exceeds 850000 B (docs/serving-budgets.md)'); process.exit(1); }\""
+    "build": "node --input-type=module -e \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true })\" && wrangler deploy --dry-run --env staging --outdir dist && node -e \"const fs = require('node:fs'); const bytes = fs.statSync('dist/index.js').size; if (bytes > 760000) { console.error('Worker bundle ' + bytes + ' B exceeds 760000 B (docs/serving-budgets.md)'); process.exit(1); } if (fs.readFileSync('dist/index.js', 'utf8').includes('\\\"ZodType\\\"')) { console.error('Worker bundle includes classic zod: import contract schemas from @av/contracts/zod'); process.exit(1); }\""
   },
   "dependencies": {
     "@av/contracts": "workspace:*",
@@ -15,8 +15,7 @@
     "hono": "4.13.19",
     "lru-cache": "11.5.3",
     "p-map": "7.1.2",
-    "pmtiles": "catalog:",
-    "zod": "catalog:"
+    "pmtiles": "catalog:"
   },
   "devDependencies": {
     "@av/client": "workspace:*",

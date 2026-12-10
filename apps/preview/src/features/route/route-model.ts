@@ -105,14 +105,6 @@ export function flightMs(cumulative: readonly number[], atM: number, speedMps: n
   return ms;
 }
 
-/** Ground speed at or under this (m/s) is no progress. */
-const NO_PROGRESS_MPS = 1;
-/** A leg's ground speed: airspeed plus the wind along it; null when that makes no progress. */
-export function groundSpeedMps(speedMps: number, alongMps: number | null): number | null {
-  const speed = speedMps + (alongMps ?? 0);
-  return speed > NO_PROGRESS_MPS ? speed : null;
-}
-
 /** The time (ms) a pilot reaches `atM` along the route, between the samples' ETAs; null past a leg with no progress. */
 export function etaAt(samples: readonly RouteSample[], atM: number): number | null {
   if (!samples.length) return null;

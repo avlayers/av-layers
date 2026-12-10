@@ -2,6 +2,9 @@
 
 Shared Zod schemas, model and layer definitions, grid math, and colour palettes.
 
+Schemas are built with `zod/mini` from [`@av/contracts/zod`](src/zod.ts), which adds zod's English
+issue messages; the API and the browser parse with the same set.
+
 ## Usage
 
 ```ts

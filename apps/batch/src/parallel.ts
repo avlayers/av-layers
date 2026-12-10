@@ -1,6 +1,6 @@
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import * as z from 'zod';
+import * as z from '@av/contracts/zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
 import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
@@ -36,33 +36,33 @@ const WIND_DESCRIPTOR_READS = 8;
 const windSparsity = (whole: WholeDomainPrepared) => ({ activeIndices: whole.acquisitionActive, fineCoverage: whole.fine.mask.coverage });
 
 const digestSchema = artifactSchema.shape.tilesSha256;
-const objectReceiptSchema = z.strictObject({ key: z.string().min(1), bytes: z.number().int().positive().max(BUILD_BUDGETS.samplePackBytes), sha256: digestSchema, etag: z.string().min(1) });
-const timestampSchema = manifestV5Schema.shape.createdAt.refine(value => Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value);
-const preparationSchema = z.strictObject({ elapsedMs: z.number().nonnegative().max(BUILD_BUDGETS.elapsedMs), peakRssBytes: z.number().nonnegative().max(BUILD_BUDGETS.peakRssBytes) });
+const objectReceiptSchema = z.strictObject({ key: z.string().check(z.minLength(1)), bytes: z.number().check(z.int(), z.positive(), z.lte(BUILD_BUDGETS.samplePackBytes)), sha256: digestSchema, etag: z.string().check(z.minLength(1)) });
+const timestampSchema = manifestV5Schema.shape.createdAt.check(z.refine(value => Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value));
+const preparationSchema = z.strictObject({ elapsedMs: z.number().check(z.nonnegative(), z.lte(BUILD_BUDGETS.elapsedMs)), peakRssBytes: z.number().check(z.nonnegative(), z.lte(BUILD_BUDGETS.peakRssBytes)) });
 const wholeDomainPlanSchema = z.strictObject({
-  k: z.number().int().positive().max(64), nativeCoverageHash: digestSchema,
-  fineCoverage: z.strictObject({ id: z.string().min(1).max(128), hash: digestSchema,
-    maskKey: z.string().regex(/^coverage\/[a-f0-9]{64}\/manifest\.json$/), maxZoom: z.number().int().nonnegative(), gridHash: digestSchema }),
+  k: z.number().check(z.int(), z.positive(), z.lte(64)), nativeCoverageHash: digestSchema,
+  fineCoverage: z.strictObject({ id: z.string().check(z.minLength(1), z.maxLength(128)), hash: digestSchema,
+    maskKey: z.string().check(z.regex(/^coverage\/[a-f0-9]{64}\/manifest\.json$/)), maxZoom: z.number().check(z.int(), z.nonnegative()), gridHash: digestSchema }),
   terrain: sparseTerrainRefSchema
 });
 const buildPlanBase = z.strictObject({
   version: z.literal(2), model: manifestV5Schema.shape.model,
-  buildId: z.string().regex(/^\d{8}T\d{6}Z-[a-f0-9-]{36}$/),
+  buildId: z.string().check(z.regex(/^\d{8}T\d{6}Z-[a-f0-9-]{36}$/)),
   createdAt: timestampSchema, deadlineAt: timestampSchema, cycle: timestampSchema, coverageHash: digestSchema,
-  providerId: z.string().min(1), wholeDomain: wholeDomainPlanSchema, sourcePin: forecastSourcePinSchema.optional(),
-  dependencies: z.array(objectReceiptSchema).min(1).optional(),
+  providerId: z.string().check(z.minLength(1)), wholeDomain: wholeDomainPlanSchema, sourcePin: z.optional(forecastSourcePinSchema),
+  dependencies: z.optional(z.array(objectReceiptSchema).check(z.minLength(1))),
   preparation: preparationSchema,
-  recipe: manifestV5Schema.shape.recipe.strict().extend({ source: manifestV5Schema.shape.recipe.shape.source.strict() }),
-  execution: z.strictObject({ zoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM), workers: z.number().int().min(0).max(MAX_MODEL_WORKERS) }),
-  numericWind: z.literal(true).optional(),
+  recipe: z.strictObject({ ...manifestV5Schema.shape.recipe.shape, source: z.strictObject(manifestV5Schema.shape.recipe.shape.source.shape) }),
+  execution: z.strictObject({ zoom: z.number().check(z.int(), z.gte(0), z.lte(MAX_NATIVE_ZOOM)), workers: z.number().check(z.int(), z.gte(0), z.lte(MAX_MODEL_WORKERS)) }),
+  numericWind: z.optional(z.literal(true)),
   /** Shards render only the coarse raster fallback pyramid; set with `numericWind` when the API serves artifact `maxZoom`. */
-  coarseRaster: z.literal(true).optional(),
-  groups: z.array(z.array(z.number().int().positive()).min(1).max(MAX_SAMPLE_VALUES)).min(1).max(MAX_FORECAST_SHARDS)
+  coarseRaster: z.optional(z.literal(true)),
+  groups: z.array(z.array(z.number().check(z.int(), z.positive())).check(z.minLength(1), z.maxLength(MAX_SAMPLE_VALUES))).check(z.minLength(1), z.maxLength(MAX_FORECAST_SHARDS))
 });
-const planSchema = buildPlanBase.superRefine((plan, ctx) => {
+const planSchema = buildPlanBase.check(z.superRefine((plan, ctx) => {
   if (!isForecastPlanDeadline(plan.createdAt, Date.parse(plan.deadlineAt))) ctx.addIssue({ code: 'custom', message: 'Invalid forecast plan deadline' });
   if (plan.coarseRaster && !plan.numericWind) ctx.addIssue({ code: 'custom', message: 'Coarse raster requires numeric map-data' });
-});
+}));
 export type BuildPlan = z.infer<typeof planSchema>;
 
 interface PlanOptions {
@@ -73,12 +73,12 @@ interface PlanOptions {
   numericWind?: boolean;
   coarseRaster?: boolean;
 }
-const nonnegativeNumber = z.number().nonnegative();
+const nonnegativeNumber = z.number().check(z.nonnegative());
 const metricsSchema = z.strictObject({
   frames: z.record(z.string(), z.record(z.string(), z.unknown())),
   phasesMs: z.strictObject({ acquireMs: nonnegativeNumber, deriveMs: nonnegativeNumber, packMs: nonnegativeNumber, renderMs: nonnegativeNumber, uploadMs: nonnegativeNumber }),
   renderer: z.record(z.string(), z.unknown()), acquisition: z.record(z.string(), z.unknown()),
-  elapsedMs: nonnegativeNumber.max(BUILD_BUDGETS.elapsedMs), peakRssBytes: nonnegativeNumber.max(BUILD_BUDGETS.peakRssBytes)
+  elapsedMs: nonnegativeNumber.check(z.lte(BUILD_BUDGETS.elapsedMs)), peakRssBytes: nonnegativeNumber.check(z.lte(BUILD_BUDGETS.peakRssBytes))
 });
 function withProcessPeakRss(metrics: z.infer<typeof metricsSchema>) {
   const peakRssBytes = Math.max(metrics.peakRssBytes, process.resourceUsage().maxRSS * 1024);
@@ -86,16 +86,16 @@ function withProcessPeakRss(metrics: z.infer<typeof metricsSchema>) {
   if (!parsed.success) throw new Error(`Invalid forecast shard metrics (peakRssBytes=${peakRssBytes}): ${parsed.error.message}`);
   return parsed.data;
 }
-const sampleShardSchema = z.strictObject({ firstBlock: z.number().int().nonnegative(), blockCount: z.number().int().positive(), storedCells: z.number().int().positive(), bytes: z.number().int().positive(), key: z.string().min(1), sha256: digestSchema });
+const sampleShardSchema = z.strictObject({ firstBlock: z.number().check(z.int(), z.nonnegative()), blockCount: z.number().check(z.int(), z.positive()), storedCells: z.number().check(z.int(), z.positive()), bytes: z.number().check(z.int(), z.positive()), key: z.string().check(z.minLength(1)), sha256: digestSchema });
 const wholeDomainReceiptSchema = z.strictObject({
-  version: z.literal(2), planHash: digestSchema, shard: z.number().int().min(0).max(MAX_FORECAST_SHARDS - 1),
-  artifacts: z.array(manifestV5Schema.shape.artifacts.element).max(MAX_SAMPLE_VALUES),
-  provenance: z.array(provenanceFrameReferenceSchema).min(1).max(MAX_SAMPLE_VALUES),
-  surfaces: z.array(z.strictObject({ id: z.enum(['native', 'fine']), channelCount: z.number().int().positive(), shards: z.array(sampleShardSchema).min(1),
-    profiles: z.strictObject({ levelCount: z.number().int().positive().max(256), recordBytes: z.number().int().positive(), shards: z.array(sampleShardSchema).min(1) }).optional() })).min(1).max(2),
-  objects: z.array(objectReceiptSchema).min(1).optional(),
-  numeric: z.strictObject({ frames: z.array(z.strictObject({ id: z.string(), bytes: z.number().int().positive().max(WIND_FRAME_LIMIT), sha256: digestSchema })).max(MAX_SAMPLE_VALUES),
-    objects: z.array(objectReceiptSchema.extend({ bytes: z.number().int().positive().max(MAX_V5_SHARD_BYTES), etag: z.string().min(1).optional() })).max(MAX_FORECAST_RECEIPT_ENTRIES) }).optional(),
+  version: z.literal(2), planHash: digestSchema, shard: z.number().check(z.int(), z.gte(0), z.lte(MAX_FORECAST_SHARDS - 1)),
+  artifacts: z.array(manifestV5Schema.shape.artifacts.def.element).check(z.maxLength(MAX_SAMPLE_VALUES)),
+  provenance: z.array(provenanceFrameReferenceSchema).check(z.minLength(1), z.maxLength(MAX_SAMPLE_VALUES)),
+  surfaces: z.array(z.strictObject({ id: z.enum(['native', 'fine']), channelCount: z.number().check(z.int(), z.positive()), shards: z.array(sampleShardSchema).check(z.minLength(1)),
+    profiles: z.optional(z.strictObject({ levelCount: z.number().check(z.int(), z.positive(), z.lte(256)), recordBytes: z.number().check(z.int(), z.positive()), shards: z.array(sampleShardSchema).check(z.minLength(1)) })) })).check(z.minLength(1), z.maxLength(2)),
+  objects: z.optional(z.array(objectReceiptSchema).check(z.minLength(1))),
+  numeric: z.optional(z.strictObject({ frames: z.array(z.strictObject({ id: z.string(), bytes: z.number().check(z.int(), z.positive(), z.lte(WIND_FRAME_LIMIT)), sha256: digestSchema })).check(z.maxLength(MAX_SAMPLE_VALUES)),
+    objects: z.array(z.extend(objectReceiptSchema, { bytes: z.number().check(z.int(), z.positive(), z.lte(MAX_V5_SHARD_BYTES)), etag: z.optional(z.string().check(z.minLength(1))) })).check(z.maxLength(MAX_FORECAST_RECEIPT_ENTRIES)) })),
   metrics: metricsSchema
 });
 export type WholeDomainReceipt = z.infer<typeof wholeDomainReceiptSchema>;

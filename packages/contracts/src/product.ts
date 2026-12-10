@@ -1,14 +1,14 @@
-import * as z from 'zod';
+import * as z from './zod.ts';
 import { gridSchema } from './grid-schema.js';
 import { normalizeLon, prepareGridGeometry, type Grid } from './geometry.js';
 import { MAX_NATIVE_ZOOM, MAX_SAMPLE_VALUES, MAX_FORECAST_SHARDS } from './format.js';
 import { isConvergenceLayer, isStarRatingLayer, LAYER_IDS, type LayerId } from './layers.js';
 
-const capabilitiesSchema = z.object({
+const capabilitiesSchema = z.readonly(z.strictObject({
   verticalCoordinate: z.enum(['isobaric', 'model-levels']),
-  maxVerticalLevels: z.number().int().positive().max(256),
+  maxVerticalLevels: z.number().check(z.int(), z.positive(), z.lte(256)),
   daylightFrames: z.enum(['all-hours', 'regional-daylight'])
-}).strict().readonly();
+}));
 type ProductCapabilities = z.infer<typeof capabilitiesSchema>;
 export type VerticalCoordinateKind = ProductCapabilities['verticalCoordinate'];
 
@@ -17,14 +17,14 @@ export const environmentSchema = z.enum(['staging', 'production']);
 export type Environment = z.infer<typeof environmentSchema>;
 
 export const MAX_MODEL_WORKERS = 3;
-const workerLimit = z.number().int().min(0).max(MAX_MODEL_WORKERS);
-const jobLimit = z.number().int().positive().max(MAX_FORECAST_SHARDS);
-const modelExecutionSchema = z.object({
+const workerLimit = z.number().check(z.int(), z.gte(0), z.lte(MAX_MODEL_WORKERS));
+const jobLimit = z.number().check(z.int(), z.positive(), z.lte(MAX_FORECAST_SHARDS));
+const modelExecutionSchema = z.strictObject({
   shards: jobLimit, parallelism: jobLimit, workers: workerLimit
-}).strict();
+});
 type ModelExecution = Readonly<z.infer<typeof modelExecutionSchema>>;
 export const MODEL_CONFIG_PATH = 'packages/contracts/config/models.json';
-export const parallelismSchema = z.object({ jobs: jobLimit, workers: workerLimit }).strict().readonly();
+export const parallelismSchema = z.readonly(z.strictObject({ jobs: jobLimit, workers: workerLimit }));
 
 export interface ProductDefinition {
   /** Public catalog/URL identity, independent of the upstream family and domain. */
@@ -68,34 +68,34 @@ export interface ModelDefinition extends ProductDefinition {
     readonly tailFramesPerShard?: number; readonly cycleHoursUtc: readonly number[]; readonly statisticsResetHours: number | null };
 }
 
-const windowSchema = z.strictObject({
-  hourlyThrough: z.number().int().positive().max(MAX_SAMPLE_VALUES),
-  endHour: z.number().int().positive(), tailStepHours: z.number().int().positive(),
-  minHorizonHours: z.number().int().nonnegative(),
-  framesPerShard: z.number().int().positive().max(MAX_SAMPLE_VALUES),
+const windowSchema = z.pipe(z.strictObject({
+  hourlyThrough: z.number().check(z.int(), z.positive(), z.lte(MAX_SAMPLE_VALUES)),
+  endHour: z.number().check(z.int(), z.positive()), tailStepHours: z.number().check(z.int(), z.positive()),
+  minHorizonHours: z.number().check(z.int(), z.nonnegative()),
+  framesPerShard: z.number().check(z.int(), z.positive(), z.lte(MAX_SAMPLE_VALUES)),
   /** Last map frame; later frames carry native samples and profiles only. Defaults to the last frame. */
-  mapEndHour: z.number().int().positive().optional(),
-  tailFramesPerShard: z.number().int().positive().max(MAX_SAMPLE_VALUES).optional()
-}).transform((window, ctx) => {
+  mapEndHour: z.optional(z.number().check(z.int(), z.positive())),
+  tailFramesPerShard: z.optional(z.number().check(z.int(), z.positive(), z.lte(MAX_SAMPLE_VALUES)))
+}), z.transform((window, ctx) => {
   if (window.endHour < window.hourlyThrough) {
-    ctx.addIssue({ code: 'custom', message: 'Forecast window ends before its hourly prefix' });
+    ctx.issues.push({ code: 'custom', input: window, message: 'Forecast window ends before its hourly prefix' });
     return z.NEVER;
   }
   const tailCount = Math.floor((window.endHour - window.hourlyThrough) / window.tailStepHours);
   const frameCount = window.hourlyThrough + tailCount;
   const mapEndHour = window.mapEndHour ?? window.hourlyThrough + tailCount * window.tailStepHours;
   if (frameCount > MAX_SAMPLE_VALUES || window.minHorizonHours >= mapEndHour) {
-    ctx.addIssue({ code: 'custom', message: 'Forecast window exceeds the frame budget or lacks its useful horizon' });
+    ctx.issues.push({ code: 'custom', input: window, message: 'Forecast window exceeds the frame budget or lacks its useful horizon' });
     return z.NEVER;
   }
   const hours = Array.from({ length: frameCount }, (_, index) => index < window.hourlyThrough
     ? index + 1 : window.hourlyThrough + (index - window.hourlyThrough + 1) * window.tailStepHours);
   if (mapEndHour < window.hourlyThrough || !hours.includes(mapEndHour)) {
-    ctx.addIssue({ code: 'custom', message: 'Forecast window map end must be a frame hour at or after the hourly prefix' });
+    ctx.issues.push({ code: 'custom', input: window, message: 'Forecast window map end must be a frame hour at or after the hourly prefix' });
     return z.NEVER;
   }
   if (window.tailFramesPerShard !== undefined && window.mapEndHour === undefined) {
-    ctx.addIssue({ code: 'custom', message: 'Forecast window tail shards require mapEndHour' });
+    ctx.issues.push({ code: 'custom', input: window, message: 'Forecast window tail shards require mapEndHour' });
     return z.NEVER;
   }
   // Without tail shards every frame shares one even split, so the count describes the partition forecastShardGroups makes.
@@ -104,10 +104,10 @@ const windowSchema = z.strictObject({
     : Math.ceil(map / window.framesPerShard) + Math.ceil((frameCount - map) / window.tailFramesPerShard);
   return { hours, mapEndHour, minHorizonHours: window.minHorizonHours, shards,
     ...(window.tailFramesPerShard === undefined ? {} : { tailFramesPerShard: window.tailFramesPerShard }) };
-});
+}));
 
 const windowInputSchema = z.looseObject({
-  forecast: z.looseObject({ window: windowSchema.optional() }),
+  forecast: z.looseObject({ window: z.optional(windowSchema) }),
   execution: z.looseObject({}),
   freshness: z.looseObject({})
 });
@@ -126,69 +126,74 @@ function resolveWindow(raw: unknown): unknown {
 
 // The shared portion of source JSON. Adapter-specific upstream settings stay in
 // that adapter; adding a model never extends a union of existing config types.
-const identifier = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
+const identifier = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,63}$/));
 const productConfigSchema = z.strictObject({
-  modelId: identifier.refine(id => id !== 'all', 'Model ID is reserved for workflow selection'), id: identifier,
-  coverageDir: z.string().regex(/^coverage(?:\/[a-z0-9-]+)*$/),
+  modelId: identifier.check(z.refine(id => id !== 'all', 'Model ID is reserved for workflow selection')), id: identifier,
+  coverageDir: z.string().check(z.regex(/^coverage(?:\/[a-z0-9-]+)*$/)),
   source: z.strictObject({ modelFamily: identifier, configurationId: identifier, domainId: identifier }),
-  label: z.string().min(1), attribution: z.string().min(1),
-  layers: z.array(z.enum(LAYER_IDS)).min(1).max(LAYER_IDS.length).refine(
-    layers => new Set(layers).size === layers.length, 'Product requires unique scalar layers'
-  ).refine(
-    layers => layers.includes('precip-rate') || !layers.some(layer => isConvergenceLayer(layer) || isStarRatingLayer(layer)),
-    'Convergence and star rating read rain, so the product requires precip-rate'
-  ).readonly(),
+  label: z.string().check(z.minLength(1)), attribution: z.string().check(z.minLength(1)),
+  layers: z.readonly(z.array(z.enum(LAYER_IDS)).check(
+    z.minLength(1),
+    z.maxLength(LAYER_IDS.length),
+    z.refine(layers => new Set(layers).size === layers.length, 'Product requires unique scalar layers'),
+    z.refine(layers => layers.includes('precip-rate') || !layers.some(layer => isConvergenceLayer(layer) || isStarRatingLayer(layer)), 'Convergence and star rating read rain, so the product requires precip-rate')
+  )),
   capabilities: capabilitiesSchema,
-  execution: modelExecutionSchema.extend({
-    zoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM), workers: workerLimit.optional() }).strict(),
-  grid: gridSchema.readonly(),
+  execution: z.extend(modelExecutionSchema, {
+    zoom: z.number().check(z.int(), z.gte(0), z.lte(MAX_NATIVE_ZOOM)), workers: z.optional(workerLimit) }),
+  grid: z.readonly(gridSchema),
   forecast: z.strictObject({
-    hours: z.array(z.number().int().positive()).min(1).max(MAX_SAMPLE_VALUES).refine(
-      hours => hours.every((hour, i) => i === 0 || hour > hours[i - 1]),
-      'Product requires strictly ascending frame hours'
-    ).readonly(),
-    intervalHours: z.number().finite().positive(),
-    intervalChange: z.strictObject({ fromHour: z.number().int().positive(), hours: z.number().int().positive() }).optional(),
-    mapEndHour: z.number().int().positive().optional(),
-    tailFramesPerShard: z.number().int().positive().max(MAX_SAMPLE_VALUES).optional(),
-    cycleHoursUtc: z.array(z.number().int().min(0).max(23)).min(1).refine(hours => new Set(hours).size === hours.length).readonly(),
-    statisticsResetHours: z.number().finite().positive().nullable(),
-    expectedRunsPerDay: z.number().int().positive().max(24)
-  }).refine(forecast => forecast.intervalHours <= forecast.hours[0], 'Interval exceeds first forecast hour')
-    .refine(forecast => forecast.mapEndHour === undefined || forecast.hours.some(hour => hour <= forecast.mapEndHour!), 'Map window requires a forecast prefix')
-    .refine(forecast => forecast.tailFramesPerShard === undefined || forecast.mapEndHour !== undefined, 'Tail shards require mapEndHour')
-    .refine(forecast => !forecast.intervalChange || forecast.intervalChange.hours <= forecast.intervalChange.fromHour, 'Source interval exceeds transition hour'),
+    hours: z.readonly(z.array(z.number().check(z.int(), z.positive())).check(
+      z.minLength(1),
+      z.maxLength(MAX_SAMPLE_VALUES),
+      z.refine(hours => hours.every((hour, i) => i === 0 || hour > hours[i - 1]), 'Product requires strictly ascending frame hours')
+    )),
+    intervalHours: z.number().check(z.positive()),
+    intervalChange: z.optional(z.strictObject({ fromHour: z.number().check(z.int(), z.positive()), hours: z.number().check(z.int(), z.positive()) })),
+    mapEndHour: z.optional(z.number().check(z.int(), z.positive())),
+    tailFramesPerShard: z.optional(z.number().check(z.int(), z.positive(), z.lte(MAX_SAMPLE_VALUES))),
+    cycleHoursUtc: z.readonly(z.array(z.number().check(z.int(), z.gte(0), z.lte(23))).check(z.minLength(1), z.refine(hours => new Set(hours).size === hours.length))),
+    statisticsResetHours: z.nullable(z.number().check(z.positive())),
+    expectedRunsPerDay: z.number().check(z.int(), z.positive(), z.lte(24))
+  }).check(
+    z.refine(forecast => forecast.intervalHours <= forecast.hours[0], 'Interval exceeds first forecast hour'),
+    z.refine(forecast => forecast.mapEndHour === undefined || forecast.hours.some(hour => hour <= forecast.mapEndHour!), 'Map window requires a forecast prefix'),
+    z.refine(forecast => forecast.tailFramesPerShard === undefined || forecast.mapEndHour !== undefined, 'Tail shards require mapEndHour'),
+    z.refine(forecast => !forecast.intervalChange || forecast.intervalChange.hours <= forecast.intervalChange.fromHour, 'Source interval exceeds transition hour')
+  ),
   // maxEarlyHours admits producers that publish before their cycle origin, such as a WRF run initialised from an earlier cycle.
-  freshness: z.strictObject({ maxCycleAgeHours: z.number().positive(), minHorizonHours: z.number().nonnegative(), maxEarlyHours: z.number().finite().nonnegative().max(12).optional() }).readonly(),
-  monitoring: z.strictObject({
-    environments: z.array(environmentSchema).refine(values => new Set(values).size === values.length, 'Monitoring environments must be unique').readonly(),
-    maxCycleAgeHours: z.number().finite().positive(),
-    minHorizonHours: z.number().finite().nonnegative()
-  }).readonly(),
-  terrainSubdivisionFactor: z.number().int().positive().max(64).optional(),
+  freshness: z.readonly(z.strictObject({ maxCycleAgeHours: z.number().check(z.positive()), minHorizonHours: z.number().check(z.nonnegative()), maxEarlyHours: z.optional(z.number().check(z.nonnegative(), z.lte(12))) })),
+  monitoring: z.readonly(z.strictObject({
+    environments: z.readonly(z.array(environmentSchema).check(z.refine(values => new Set(values).size === values.length, 'Monitoring environments must be unique'))),
+    maxCycleAgeHours: z.number().check(z.positive()),
+    minHorizonHours: z.number().check(z.nonnegative())
+  })),
+  terrainSubdivisionFactor: z.optional(z.number().check(z.int(), z.positive(), z.lte(64))),
   coverage: z.strictObject({
-    id: identifier, description: z.string().min(1),
-    west: z.number().min(-180).max(180), south: z.number().min(-90).max(90),
-    east: z.number().min(-180).max(180), north: z.number().min(-90).max(90),
-    interpolationHaloCells: z.number().int().nonnegative(),
+    id: identifier, description: z.string().check(z.minLength(1)),
+    west: z.number().check(z.gte(-180), z.lte(180)), south: z.number().check(z.gte(-90), z.lte(90)),
+    east: z.number().check(z.gte(-180), z.lte(180)), north: z.number().check(z.gte(-90), z.lte(90)),
+    interpolationHaloCells: z.number().check(z.int(), z.nonnegative()),
     // Read only by scripts/masks/build_masks.py and build_fine_masks.py.
-    seaBufferMeters: z.number().nonnegative(), excludedA3: z.array(z.string()),
-    excludedContinents: z.array(z.string()).optional(),
+    seaBufferMeters: z.number().check(z.nonnegative()), excludedA3: z.array(z.string()),
+    excludedContinents: z.optional(z.array(z.string())),
     // Countries exempt from excludedContinents; the mask builders check each code against Natural Earth.
-    includedA3: z.array(z.string().regex(/^[A-Z]{3}$/)).min(1).optional(),
+    includedA3: z.optional(z.array(z.string().check(z.regex(/^[A-Z]{3}$/))).check(z.minLength(1))),
     probes: z.array(z.tuple([z.string(), z.number(), z.number(), z.boolean()]))
-  }).refine(coverage => coverage.west < coverage.east && coverage.south < coverage.north, 'Invalid coverage bounds')
-    .refine(({ includedA3, excludedA3, excludedContinents }) => !includedA3 || (!!excludedContinents?.length
+  }).check(
+    z.refine(coverage => coverage.west < coverage.east && coverage.south < coverage.north, 'Invalid coverage bounds'),
+    z.refine(({ includedA3, excludedA3, excludedContinents }) => !includedA3 || (!!excludedContinents?.length
       && new Set(includedA3).size === includedA3.length && includedA3.every(code => !excludedA3.includes(code))),
-    'includedA3 requires excludedContinents and unique codes absent from excludedA3'),
-  upstream: z.record(z.string(), z.unknown()).readonly()
-}).superRefine(({ forecast, execution }, ctx) => {
+    'includedA3 requires excludedContinents and unique codes absent from excludedA3')
+  ),
+  upstream: z.readonly(z.record(z.string(), z.unknown()))
+}).check(z.superRefine(({ forecast, execution }, ctx) => {
   if (forecast.tailFramesPerShard === undefined) return;
   const map = mapFrameCount({ frameHours: forecast.hours, mapEndHour: forecast.mapEndHour }), tail = forecast.hours.length - map;
   // forecastShardGroups gives the tail its own groups and needs at least one shard for the map prefix.
   if (!tail) ctx.addIssue({ code: 'custom', message: 'Tail shards require a frame after mapEndHour' });
   else if (execution.shards < Math.ceil(tail / forecast.tailFramesPerShard) + (map ? 1 : 0)) ctx.addIssue({ code: 'custom', message: 'Execution shards cannot hold the map prefix and tail shards' });
-});
+}));
 
 /** Validate declarative product settings without importing any source adapter. */
 export function defineProduct(raw: unknown, workers = 0): ModelDefinition {

@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from './zod.ts';
 import { parseBoundedJson, ResourceLimitError } from './json.ts';
 import type { Grid } from './geometry.ts';
 import type { LayerId } from './layers.ts';
@@ -186,42 +186,42 @@ export function windLayout(width: number, height: number, size: number, levels?:
   return { total, count, chunkBytes, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
 }
 
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const tileMaskString = z.string().min(4).max(8192);
-const reference = z.strictObject({ sha256: digest, bytes: z.number().int().positive().max(WIND_FRAME_LIMIT) });
-const shard = z.strictObject({ sha256: digest, bytes: z.number().int().positive().max(256 * 1024 * 1024), indexSha256: digest, count: z.number().int().positive().max(WIND_INDEX_ENTRIES) });
+const digest = z.string().check(z.regex(/^[a-f0-9]{64}$/));
+const tileMaskString = z.string().check(z.minLength(4), z.maxLength(8192));
+const reference = z.strictObject({ sha256: digest, bytes: z.number().check(z.int(), z.positive(), z.lte(WIND_FRAME_LIMIT)) });
+const shard = z.strictObject({ sha256: digest, bytes: z.number().check(z.int(), z.positive(), z.lte(256 * 1024 * 1024)), indexSha256: digest, count: z.number().check(z.int(), z.positive(), z.lte(WIND_INDEX_ENTRIES)) });
 export const windDataSchema = z.strictObject({ version: z.literal(1), model: z.string(), buildId: z.string(),
-  frames: z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), ...reference.shape })).min(1).max(256),
+  frames: z.array(z.strictObject({ id: z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/)), ...reference.shape })).check(z.minLength(1), z.maxLength(256)),
   /** Shared frame layout object, or `heterogeneous` when frames differ. Absent on builds written before layout objects. */
-  layout: z.union([reference, z.literal('heterogeneous')]).optional()
+  layout: z.optional(z.union([reference, z.literal('heterogeneous')]))
 });
 /** Descriptor fields shared by every frame of a build, with shards described by `shardSchema`. */
-const frameShape = <S extends z.ZodType>(shardSchema: S) => ({ version: z.union(WIND_FRAME_VERSIONS.map(version => z.literal(version))), levels: z.number().int().min(1).max(256),
-  tileSize: z.number().int().min(1).max(16), fineTileSize: z.literal(WIND_FINE_TILE_SIZE),
-  windMask: z.string().min(4).max(8192).optional(), fineMask: z.string().min(4).max(8192).optional(),
-  wind: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES), fine: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES),
-  overview: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), shards: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES) })).max(16).optional(),
-  lift: z.array(z.strictObject({ stride: z.number().int().min(2).max(65536), mask: z.string().min(4).max(8192).optional(),
-    shards: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES) })).min(1).max(16),
+const frameShape = <S extends z.ZodMiniType>(shardSchema: S) => ({ version: z.union(WIND_FRAME_VERSIONS.map(version => z.literal(version))), levels: z.number().check(z.int(), z.gte(1), z.lte(256)),
+  tileSize: z.number().check(z.int(), z.gte(1), z.lte(16)), fineTileSize: z.literal(WIND_FINE_TILE_SIZE),
+  windMask: z.optional(z.string().check(z.minLength(4), z.maxLength(8192))), fineMask: z.optional(z.string().check(z.minLength(4), z.maxLength(8192))),
+  wind: z.array(shardSchema).check(z.minLength(1), z.maxLength(WIND_FRAME_MAX_PAGES)), fine: z.array(shardSchema).check(z.minLength(1), z.maxLength(WIND_FRAME_MAX_PAGES)),
+  overview: z.optional(z.array(z.strictObject({ stride: z.number().check(z.int(), z.gte(2), z.lte(65536)), shards: z.array(shardSchema).check(z.minLength(1), z.maxLength(WIND_FRAME_MAX_PAGES)) })).check(z.maxLength(16))),
+  lift: z.array(z.strictObject({ stride: z.number().check(z.int(), z.gte(2), z.lte(65536)), mask: z.optional(z.string().check(z.minLength(4), z.maxLength(8192))),
+    shards: z.array(shardSchema).check(z.minLength(1), z.maxLength(WIND_FRAME_MAX_PAGES)) })).check(z.minLength(1), z.maxLength(16)),
   /**
    * Version 5: scalar layers on the native grid, each a pyramid from stride 1 (native cells) with
    * stored = round(value × scale) + offset as uint16 and a flags byte per cell, in byte planes.
    * One chunk kind per layer holds every level's stored tiles, level after level, so a field
    * costs a page or two of objects rather than one per level.
    */
-  fields: z.array(z.strictObject({ layer: z.string().regex(/^[a-z][a-z0-9-]{0,62}[a-z0-9]$/), scale: z.number().positive().max(1e6), offset: z.number().int().min(0).max(0xffff),
-    levels: z.array(z.strictObject({ stride: z.number().int().min(1).max(65536), mask: tileMaskString.optional() })).min(1).max(17),
-    shards: z.array(shardSchema).min(1).max(WIND_FRAME_MAX_PAGES) })).max(MAX_FRAME_FIELDS).optional()
+  fields: z.optional(z.array(z.strictObject({ layer: z.string().check(z.regex(/^[a-z][a-z0-9-]{0,62}[a-z0-9]$/)), scale: z.number().check(z.positive(), z.lte(1e6)), offset: z.number().check(z.int(), z.gte(0), z.lte(0xffff)),
+    levels: z.array(z.strictObject({ stride: z.number().check(z.int(), z.gte(1), z.lte(65536)), mask: z.optional(tileMaskString) })).check(z.minLength(1), z.maxLength(17)),
+    shards: z.array(shardSchema).check(z.minLength(1), z.maxLength(WIND_FRAME_MAX_PAGES)) })).check(z.maxLength(MAX_FRAME_FIELDS)))
 });
 const fieldsNeedV5 = [(frame: { version: number; fields?: unknown }) => frame.fields === undefined || frame.version >= 5, { message: 'Scalar fields need map-data version 5' }] as const;
 const { version, ...frameRest } = frameShape(shard);
-export const windFrameSchema = z.strictObject({ version, frame: z.string(), ...frameRest }).refine(...fieldsNeedV5);
+export const windFrameSchema = z.strictObject({ version, frame: z.string(), ...frameRest }).check(z.refine(...fieldsNeedV5));
 /**
  * A build's frame layout: every frame descriptor with its frame id and checksums removed, served
  * once per build when all frames match. Clients plan chunk requests from it; the API still checks
  * every chunk against its frame's checksums.
  */
-export const frameLayoutSchema = z.strictObject(frameShape(shard.pick({ bytes: true, count: true }))).refine(...fieldsNeedV5);
+export const frameLayoutSchema = z.strictObject(frameShape(z.pick(shard, { bytes: true, count: true }))).check(z.refine(...fieldsNeedV5));
 export type WindFrame = z.infer<typeof windFrameSchema>;
 export type FrameLayout = z.infer<typeof frameLayoutSchema>;
 

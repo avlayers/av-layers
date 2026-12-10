@@ -3,11 +3,12 @@ interface FailureReason { name: string; message: string; code?: string; details?
 /** Small provider-neutral diagnostic: bounded before serialization, without invoking detail getters. Keeps two levels of `cause`. */
 export function failureReason(error: unknown, depth = 0): FailureReason {
   const own = (value: unknown, key: string): unknown => value && typeof value === 'object' ? Object.getOwnPropertyDescriptor(value, key)?.value : undefined;
+  const inherited = (value: unknown): unknown => { try { return value instanceof Error ? value.message : undefined; } catch { return undefined; } };
   const text = (value: unknown, fallback: string, maximum: number): string => typeof value === 'string' ? value.slice(0, maximum) : fallback;
   const result: FailureReason = {
     name: text(own(error, 'name'), error instanceof Error ? error.name.slice(0, 128) : 'Error', 128),
-    // A DOMException (an AbortSignal.timeout reason) keeps its message on the prototype.
-    message: text(own(error, 'message') ?? (error instanceof DOMException ? error.message : undefined), typeof error === 'string' ? error.slice(0, 2048) : 'Unknown failure', 2048)
+    // A DOMException (an AbortSignal.timeout reason) and a zod error read their message through a getter.
+    message: text(own(error, 'message') ?? inherited(error), typeof error === 'string' ? error.slice(0, 2048) : 'Unknown failure', 2048)
   };
   const code = own(error, 'code');
   if (typeof code === 'string') result.code = code.slice(0, 128);

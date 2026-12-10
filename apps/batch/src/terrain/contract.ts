@@ -80,7 +80,7 @@ export function encodeJson(value: unknown, limit = CATALOG_MAX_BYTES): Uint8Arra
   if (!Number.isSafeInteger(limit) || limit < 1 || bytes.length > limit) throw new Error('Terrain JSON exceeds byte budget');
   return bytes;
 }
-export function parseJson<T>(bytes: Uint8Array, schema: z.ZodType<T>, limit = CATALOG_MAX_BYTES): T {
+export function parseJson<T>(bytes: Uint8Array, schema: z.core.$ZodType<T>, limit = CATALOG_MAX_BYTES): T {
   if (!Number.isSafeInteger(limit) || limit < 1 || bytes.length > limit) throw new Error('Terrain JSON exceeds byte budget');
-  return schema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+  return z.parse(schema, JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
 }

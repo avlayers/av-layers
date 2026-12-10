@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from '@av/contracts/zod';
 import { catalogSchema, clientLatestSchema, healthSchema, frameProvenanceSchema, manifestV5Schema, modelPointerSchema, multiPointSampleResponseSchema, paletteSchema,
   profileResponseSchema, provenanceSchema, sampleResponseV5Schema } from '@av/contracts';
 import { frameLayoutSchema, windFrameSchema } from '@av/contracts/wind-data';
@@ -12,25 +12,25 @@ import { windSeriesLayoutSchema } from '@av/contracts/wind-series';
  */
 export interface Route {
   path: string;
-  params: z.ZodObject;
-  query: z.ZodObject;
-  ok: { status: 200 | 204; description: string; type?: string; schema?: z.ZodType };
+  params: z.ZodMiniObject;
+  query: z.ZodMiniObject;
+  ok: { status: 200 | 204; description: string; type?: string; schema?: z.ZodMiniType };
   problems: readonly ProblemStatus[];
   /** Answers `If-None-Match` with 304. */
   etag: boolean;
 }
 type ProblemStatus = 400 | 404 | 409 | 429 | 500 | 503;
 
-const param = z.string().min(1).max(128);
-const binary = z.string().meta({ format: 'binary' });
-const manifest = manifestV5Schema.meta({ id: 'PublishedManifest' });
+const param = z.string().check(z.minLength(1), z.maxLength(128));
+const binary = z.string().register(z.globalRegistry, { format: 'binary' });
+const manifest = manifestV5Schema.clone().register(z.globalRegistry, { id: 'PublishedManifest' });
 // Problem statuses by route group. Every route answers 400 for an unknown query key and 503 when the isolate is full.
 const base = [400, 500, 503] as const, model = [400, 404, 500, 503] as const, point = [400, 404, 429, 500, 503] as const, numeric = [400, 404, 409, 429, 500, 503] as const;
 const none = z.object({});
 const run = z.object({ model: param, buildId: param });
-const located = z.object({ lat: z.string(), lon: z.string(), frame: z.string().optional(), layers: z.string().optional() });
-const ok = (schema: z.ZodType, description = 'Successful response', type = 'application/json') => ({ status: 200 as const, description, type, schema });
-const route = (path: string, params: z.ZodObject, query: z.ZodObject, success: Route['ok'], problems: Route['problems'], etag = true): Route =>
+const located = z.object({ lat: z.string(), lon: z.string(), frame: z.optional(z.string()), layers: z.optional(z.string()) });
+const ok = (schema: z.ZodMiniType, description = 'Successful response', type = 'application/json') => ({ status: 200 as const, description, type, schema });
+const route = (path: string, params: z.ZodMiniObject, query: z.ZodMiniObject, success: Route['ok'], problems: Route['problems'], etag = true): Route =>
   ({ path, params, query, ok: success, problems, etag });
 
 export const ROUTES = {
@@ -39,29 +39,29 @@ export const ROUTES = {
     z.object({ model: param, layer: param, scope: z.enum(['frame', 'build', 'device']), raster: z.enum(['coarse', 'full']) }),
     { status: 204, description: 'Fallback report logged' }, [400, 429, 500, 503], false),
   catalog: route('/v1/catalog', none, none, ok(catalogSchema), base),
-  latest: route('/v1/models/:model/latest', z.object({ model: param }), z.object({ expand: z.enum(['manifest']).optional() }),
-    ok(clientLatestSchema.extend({ manifest: manifest.optional() })), model),
+  latest: route('/v1/models/:model/latest', z.object({ model: param }), z.object({ expand: z.optional(z.enum(['manifest'])) }),
+    ok(z.extend(clientLatestSchema, { manifest: z.optional(manifest) })), model),
   runs: route('/v1/models/:model/runs', z.object({ model: param }), none, ok(z.object({ model: z.string(), retained: modelPointerSchema.shape.retained })), model),
   build: route('/v1/models/:model/runs/:buildId', run, none, ok(manifest), model),
-  provenance: route('/v1/models/:model/runs/:buildId/provenance', run, z.object({ frame: param.optional() }), ok(z.union([provenanceSchema, frameProvenanceSchema])), model),
-  tileJson: route('/v1/models/:model/runs/:buildId/layers/:layer/:frame/tilejson.json', run.extend({ layer: param, frame: param }), none,
+  provenance: route('/v1/models/:model/runs/:buildId/provenance', run, z.object({ frame: z.optional(param) }), ok(z.union([provenanceSchema, frameProvenanceSchema])), model),
+  tileJson: route('/v1/models/:model/runs/:buildId/layers/:layer/:frame/tilejson.json', z.extend(run, { layer: param, frame: param }), none,
     ok(z.object({ tilejson: z.literal('3.0.0'), name: z.string(), tiles: z.array(z.string()), minzoom: z.number(), maxzoom: z.number(), bounds: z.array(z.number()) })), model),
   dataLayout: route('/v1/models/:model/runs/:buildId/data-layout', run, none,
-    ok(frameLayoutSchema.meta({ id: 'NumericFrameLayout' }), 'Numeric frame layout shared by every frame of the build'), numeric),
-  dataFrame: route('/v1/models/:model/runs/:buildId/data/:frame', run.extend({ frame: param }), none,
-    ok(windFrameSchema.meta({ id: 'WindFrameDescriptor' }), 'Numeric wind frame descriptor'), numeric),
-  dataPack: route('/v1/models/:model/runs/:buildId/data/:frame/pack', run.extend({ frame: param }), z.object({ spans: z.string() }),
+    ok(frameLayoutSchema.clone().register(z.globalRegistry, { id: 'NumericFrameLayout' }), 'Numeric frame layout shared by every frame of the build'), numeric),
+  dataFrame: route('/v1/models/:model/runs/:buildId/data/:frame', z.extend(run, { frame: param }), none,
+    ok(windFrameSchema.clone().register(z.globalRegistry, { id: 'WindFrameDescriptor' }), 'Numeric wind frame descriptor'), numeric),
+  dataPack: route('/v1/models/:model/runs/:buildId/data/:frame/pack', z.extend(run, { frame: param }), z.object({ spans: z.string() }),
     ok(binary, 'The named chunk spans of one frame (`kind:first-last`, comma separated), verified and joined in order', 'application/octet-stream'), numeric),
-  dataChunk: route('/v1/models/:model/runs/:buildId/data/:frame/:kind/:tile', run.extend({ frame: param, kind: param, tile: param }), none,
+  dataChunk: route('/v1/models/:model/runs/:buildId/data/:frame/:kind/:tile', z.extend(run, { frame: param, kind: param, tile: param }), none,
     ok(binary, 'Verified numeric wind, fine, overview, lift or scalar field chunk (single tile or start-end span)', 'application/octet-stream'), numeric),
-  series: route('/v1/models/:model/runs/:buildId/series', run, none, ok(windSeriesLayoutSchema.meta({ id: 'NumericSeriesLayout' })), point, false),
-  seriesPack: route('/v1/models/:model/runs/:buildId/series/pack', run, z.object({ runs: z.string(), order: z.enum(['frame', 'plane']).optional() }),
+  series: route('/v1/models/:model/runs/:buildId/series', run, none, ok(windSeriesLayoutSchema.clone().register(z.globalRegistry, { id: 'NumericSeriesLayout' })), point, false),
+  seriesPack: route('/v1/models/:model/runs/:buildId/series/pack', run, z.object({ runs: z.string(), order: z.optional(z.enum(['frame', 'plane'])) }),
     ok(binary, 'The named chunk runs (`kind:window:first-last`, comma separated), each chunk as its bytes for every frame of its window, verified and joined as asked. `order=plane` returns each planar chunk with one plane across the window', 'application/octet-stream'), point),
   sample: route('/v1/models/:model/runs/:buildId/sample', run, located, ok(sampleResponseV5Schema), point),
-  samples: route('/v1/models/:model/runs/:buildId/samples', run, z.object({ points: z.string(), frame: z.string().optional(), layers: z.string().optional() }), ok(multiPointSampleResponseSchema), point),
-  routePack: route('/v1/models/:model/runs/:buildId/route-pack', run, z.object({ block: z.string(), day: z.string(), version: z.enum(['1', '2']).optional() }),
+  samples: route('/v1/models/:model/runs/:buildId/samples', run, z.object({ points: z.string(), frame: z.optional(z.string()), layers: z.optional(z.string()) }), ok(multiPointSampleResponseSchema), point),
+  routePack: route('/v1/models/:model/runs/:buildId/route-pack', run, z.object({ block: z.string(), day: z.string(), version: z.optional(z.enum(['1', '2'])) }),
     ok(binary, 'Route layers for one 16 × 16 block of route grid cells over one local day of frames; layout in `@av/contracts/route-pack`', 'application/octet-stream'), point),
-  routePacks: route('/v1/models/:model/runs/:buildId/route-packs', run, z.object({ blocks: z.string(), day: z.string(), version: z.enum(['1', '2']).optional() }),
+  routePacks: route('/v1/models/:model/runs/:buildId/route-packs', run, z.object({ blocks: z.string(), day: z.string(), version: z.optional(z.enum(['1', '2'])) }),
     ok(binary, 'The route packs of up to 8 blocks (`x,y;x,y`) for one local day, each as a `u32` little-endian length and its bytes, in the order asked; 512 KiB of values at most; layout in `@av/contracts/route-pack`', 'application/octet-stream'), point),
   profile: route('/v1/models/:model/runs/:buildId/profile', run, located, ok(profileResponseSchema), numeric),
   paletteJson: route('/v1/palettes/:id.json', z.object({ id: param }), none, ok(paletteSchema, 'Palette metadata'), model),

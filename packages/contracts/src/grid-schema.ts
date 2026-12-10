@@ -1,14 +1,14 @@
-import * as z from 'zod';
+import * as z from './zod.ts';
 import { validGridCellCount, validLambertProjection, MAX_GRID_DIMENSION } from './geometry.js';
 
-const finite = z.number().finite();
-const step = finite.refine(value => value !== 0, 'Grid spacing must be nonzero');
-const latitude = finite.min(-90).max(90);
-const interiorLatitude = finite.gt(-90).lt(90);
+const finite = z.number();
+const step = finite.check(z.refine(value => value !== 0, 'Grid spacing must be nonzero'));
+const latitude = finite.check(z.gte(-90), z.lte(90));
+const interiorLatitude = finite.check(z.gt(-90), z.lt(90));
 const common = {
-  width: z.number().int().positive().max(MAX_GRID_DIMENSION),
-  height: z.number().int().positive().max(MAX_GRID_DIMENSION),
-  earthRadiusM: finite.positive()
+  width: z.number().check(z.int(), z.positive(), z.lte(MAX_GRID_DIMENSION)),
+  height: z.number().check(z.int(), z.positive(), z.lte(MAX_GRID_DIMENSION)),
+  earthRadiusM: finite.check(z.positive())
 };
 
 export const regularLatLonGridSchema = z.object({
@@ -17,7 +17,7 @@ export const regularLatLonGridSchema = z.object({
 });
 export const lambertConformalGridSchema = z.object({
   kind: z.literal('lambert-conformal'), ...common,
-  centralMeridianDeg: finite.min(-180).max(180),
+  centralMeridianDeg: finite.check(z.gte(-180), z.lte(180)),
   latitudeOfOriginDeg: interiorLatitude,
   standardParallel1Deg: interiorLatitude,
   standardParallel2Deg: interiorLatitude,
@@ -27,22 +27,22 @@ export const lambertConformalGridSchema = z.object({
 });
 export const rotatedLatLonGridSchema = z.object({
   kind: z.literal('rotated-latlon'), ...common,
-  lon0: finite.min(-180).max(180),
+  lon0: finite.check(z.gte(-180), z.lte(180)),
   lat0: latitude,
-  dx: finite.positive(),
-  dy: finite.positive(),
+  dx: finite.check(z.positive()),
+  dy: finite.check(z.positive()),
   southPoleLatDeg: interiorLatitude,
-  southPoleLonDeg: finite.min(-180).max(180),
+  southPoleLonDeg: finite.check(z.gte(-180), z.lte(180)),
   wrapLongitude: z.literal(false)
 });
-export const gridSchema = z.discriminatedUnion('kind', [regularLatLonGridSchema, lambertConformalGridSchema, rotatedLatLonGridSchema]).superRefine((grid, ctx) => {
+export const gridSchema = z.discriminatedUnion('kind', [regularLatLonGridSchema, lambertConformalGridSchema, rotatedLatLonGridSchema]).check(z.superRefine((grid, ctx) => {
   if (!validGridCellCount(grid)) {
     ctx.addIssue({ code: 'custom', message: 'Grid cell indices exceed uint32' });
   }
   if (grid.kind === 'lambert-conformal' && !validLambertProjection(grid)) {
     ctx.addIssue({ code: 'custom', message: 'Degenerate Lambert standard parallels or origin' });
   }
-});
+}));
 export type RegularLatLonGrid = z.infer<typeof regularLatLonGridSchema>;
 export type LambertConformalGrid = z.infer<typeof lambertConformalGridSchema>;
 export type RotatedLatLonGrid = z.infer<typeof rotatedLatLonGridSchema>;

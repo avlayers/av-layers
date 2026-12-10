@@ -1,10 +1,10 @@
-import * as z from 'zod';
+import * as z from './zod.ts';
 
-const definitionId = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)+-v[1-9][0-9]*$/);
-const parameter = z.string().min(1).max(64);
-const level = z.string().min(1).max(128);
+const definitionId = z.string().check(z.regex(/^[a-z0-9]+(?:-[a-z0-9]+)+-v[1-9][0-9]*$/));
+const parameter = z.string().check(z.minLength(1), z.maxLength(64));
+const level = z.string().check(z.minLength(1), z.maxLength(128));
 
-const precipitationRateDefinition = z.object({
+const precipitationRateDefinition = z.strictObject({
   version: z.literal(1),
   id: definitionId,
   kind: z.literal('precipitation-rate'),
@@ -13,32 +13,32 @@ const precipitationRateDefinition = z.object({
   sourceQuantity: z.enum(['accumulated-amount', 'window-rate']),
   normalization: z.enum(['trailing-window-recovery', 'producer-window-rate']),
   sourceParameter: parameter,
-  sourceLevel: level.optional()
-}).strict();
+  sourceLevel: z.optional(level)
+});
 
-const cloudCoverDefinition = z.object({
+const cloudCoverDefinition = z.strictObject({
   version: z.literal(1),
   id: definitionId,
   kind: z.literal('cloud-cover'),
   layer: z.enum(['total-column', 'low']),
   sourceParameter: parameter,
-  sourceLevel: level.optional(),
+  sourceLevel: z.optional(level),
   instantaneous: z.literal(true),
-  verticalExtent: z.string().min(1).max(80).optional(),
-  overlap: z.string().min(1).max(80).optional(),
-  algorithmId: z.string().min(1).max(80).optional()
-}).strict();
+  verticalExtent: z.optional(z.string().check(z.minLength(1), z.maxLength(80))),
+  overlap: z.optional(z.string().check(z.minLength(1), z.maxLength(80))),
+  algorithmId: z.optional(z.string().check(z.minLength(1), z.maxLength(80)))
+});
 
-const capeDefinition = z.object({
+const capeDefinition = z.strictObject({
   version: z.literal(1),
   id: definitionId,
   kind: z.literal('cape'),
   parcel: z.enum(['surface-based', 'mixed-layer', 'most-unstable']),
   sourceParameter: parameter,
-  sourceLevel: level.optional(),
+  sourceLevel: z.optional(level),
   instantaneous: z.literal(true),
-  producerDefinition: z.string().min(1).max(80).optional()
-}).strict();
+  producerDefinition: z.optional(z.string().check(z.minLength(1), z.maxLength(80)))
+});
 
 export const weatherFieldDefinitionSchema = z.discriminatedUnion('kind', [precipitationRateDefinition, cloudCoverDefinition, capeDefinition]);
 type WeatherFieldDefinition = z.infer<typeof weatherFieldDefinitionSchema>;
