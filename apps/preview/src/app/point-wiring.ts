@@ -59,7 +59,7 @@ const ALTITUDE_WAIT_MS = 1500;
 /** How a point shows: the card, the Windgram over the card, or the Windgram alone (F), which Escape closes. */
 type PointOpenView = 'card' | 'expanded' | 'windgram';
 /** Which view the Windgram panel opens in. */
-export type PointPanelView = 'windgram' | 'models' | 'sounding';
+type PointPanelView = 'windgram' | 'models' | 'sounding';
 
 /** The point card, its map marker and the camera ease that keeps the point clear of the card. */
 export interface PointWiring {
