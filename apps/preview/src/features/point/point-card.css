@@ -85,8 +85,8 @@
   .point-summary-time { flex: none; margin-left: auto; font-size: 13px; font-weight: 750; white-space: nowrap; }
   .point-head-tools { display: flex; gap: 4px; }
   .point-more { position: relative; }
-  /* Beside ⋯, over the hour, so it opens inside the card wherever the card sits. */
-  .point-more-body { top: -5px; right: calc(100% + 4px); display: flex; gap: 4px; padding: 4px; }
+  /* Under ⋯, over the card's body, so it opens inside the card wherever the card sits however many rows it holds. */
+  .point-more-body { top: calc(100% + 4px); right: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px; }
   .point-close {
     position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px;
     border: 0; border-radius: 50%; background: var(--av-surface-hover); color: var(--av-text); cursor: pointer;

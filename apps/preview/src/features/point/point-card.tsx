@@ -252,7 +252,7 @@ export function PlaceName({ name, open, onRename }: { readonly name: string; rea
   );
 }
 
-/** The point card: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram and Models actions; the day strip. */
+/** The point card: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram and Sounding actions; the day strip. */
 function Card(props: PointCardProps) {
   const { values, units, validMs } = props;
   const clearance = props.launchM !== undefined && values?.liftMslM != null ? values.liftMslM - props.launchM : null;
