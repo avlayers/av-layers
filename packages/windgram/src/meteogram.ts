@@ -298,22 +298,22 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const t = temp(s.temperatureC), w = wind(s.windSpeedMps), g = gustOf(c.hour);
     if (t !== null) dot(ty(t), 'wg-mg-dot-temp');
     // A high or low named beside the cursor already reads its temperature.
-    if (t !== null && !named.some(n => n.t === Math.round(t) && Math.abs(n.x - cx) < Math.max(34, 2 * HOUR_MS * pxPerMs))) { tags.push({ y: ty(t) - 7, text: `${formatNumber(Math.round(t))}°`, className: 'wg-mg-val-temp' }); }
+    if (t !== null && !named.some(n => n.t === Math.round(t) && Math.abs(n.x - cx) < Math.max(34, 2 * HOUR_MS * pxPerMs))) { tags.push({ y: Math.max(ty(t) - 7, tempY[0] + 5), text: `${formatNumber(Math.round(t))}°`, className: 'wg-mg-val-temp' }); }
     if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) tags.push({ y: tempY[1] - 6, text: `${rainText(s.precipitationMmHr!)} ${unitLabel('rainRate', system)}`, className: 'wg-mg-val-rain' });
     if (w !== null) {
       dot(wy(w), 'wg-mg-dot-wind');
       const dir = s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `;
       tags.push({ y: wy(Math.max(w, g ?? w)) - 7, text: `${dir}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(g))}`}`, className: 'wg-mg-val-wind' });
     }
-    // In rank order; a tag that would overlap one already placed or a named high or low moves across the cursor, then a
-    // row up, else drops.
+    // In rank order; a tag that would overlap one already placed or a named high or low moves across the cursor, then up
+    // a row at a time inside the chart, else drops.
     const right = cx < W - R - 70, placed: [number, boolean][] = [];
-    const free = (y: number, tw: number, onRight: boolean) => (onRight ? cx < W - R - 30 : cx > L + 30) &&
+    const free = (y: number, tw: number, onRight: boolean) => y - 5 >= plotTop && (onRight ? cx < W - R - 30 : cx > L + 30) &&
       !placed.some(([py, r]) => r === onRight && Math.abs(py - y) < 11) &&
       !named.some(n => Math.abs(n.y - y) < 11 && (onRight ? n.x + n.hw > cx + 6 && n.x - n.hw < cx + 6 + tw : n.x - n.hw < cx - 6 && n.x + n.hw > cx - 6 - tw));
     for (const tag of tags) {
       const tw = tag.text.length * 5.4;
-      const spot = [[tag.y, right], [tag.y, !right], [tag.y - 11, right], [tag.y - 11, !right]].find(([y, r]) => free(y as number, tw, r as boolean)) as [number, boolean] | undefined;
+      const spot = [0, 11, 22, 33].flatMap(up => [[tag.y - up, right], [tag.y - up, !right]] as [number, boolean][]).find(([y, r]) => free(y, tw, r));
       if (!spot) continue;
       placed.push(spot);
       out.push(label(spot[1] ? cx + 6 : cx - 6, spot[0] + 3.5, tag.text, spot[1] ? 'start' : 'end', `wg-mg-val ${tag.className}`));
