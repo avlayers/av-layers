@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
+import { fixtureManifestV5, rasterFreeManifest } from '../../../tests/forecast-fixture.js';
 import { encodeBoundedJson, MAX_MANIFEST_BYTES, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_PACK_FORMAT, methodDescriptorSchema, parseBoundedJson, TERRAIN_COLUMN_METHOD,
   assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sampleResponseV5Schema, validateArtifactRecordsV5, validateSampleFlags, RASTER_FALLBACK_ZOOM_DROP, rasterZoomFor, layerRasterMaxZoom, type ManifestV5 } from './index.js';
 import * as z from './zod.ts';
@@ -301,6 +301,16 @@ it('rejects missing, duplicate and noncanonical artifact records', () => {
   const wrongPath = fixtureManifestV5();
   wrongPath.artifacts[0]!.tilesKey = `builds/${wrongPath.model}/other/usable-lift-msl/f003.pmtiles`;
   expect(() => validateArtifactRecordsV5(wrongPath)).toThrow(/Invalid artifact record/);
+});
+
+it('admits a build with no raster artifacts once no layer renders, and still counts them while lift renders', () => {
+  const free = rasterFreeManifest();
+  expect(free.artifacts).toEqual([]);
+  expect(manifestV5Schema.safeParse(JSON.parse(JSON.stringify(free))).success).toBe(true);
+  // Lift still delivered as tiles: an empty artifact list is short of one per map frame and layer.
+  const rendered = fixtureManifestV5({ mapData: free.mapData });
+  expect(() => validateArtifactRecordsV5({ ...rendered, artifacts: [] })).toThrow(/artifact count/);
+  expect(manifestV5Schema.safeParse({ ...rendered, artifacts: [] }).success).toBe(false);
 });
 
 it('rejects invalid packed values and layer-incompatible support flags', () => {

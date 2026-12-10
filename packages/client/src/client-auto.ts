@@ -132,6 +132,10 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
 }): Promise<AutoForecastSelection | null> {
   const { lat, lon, bounds: viewBounds = null, globe = false, validTimeMs, now: clock = Date.now, layers, field, currentBuild = null, signal } = options;
   const point = finitePoint(lat, lon);
+  // Lift ranks on manifest data alone, from raster tiles or map-data; no device check, as a device that cannot draw
+  // map-data still has the raster while builds publish it.
+  const liftLayer = (build: PinnedBuild): LayerId | undefined =>
+    layers.find(id => build.templates[id] || (build.manifest.mapData && build.manifest.layers.includes(id)));
   const hasViewport = viewBounds !== null && viewBounds !== undefined;
   let models: CatalogModelEntry[];
   try { models = await api.catalog({ signal }); }
@@ -178,7 +182,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         const match = boundsMatch(model, build.manifest.descriptors.bounds, point, viewBounds, globe);
         if (!match) continue;
         const [centerMatch, viewportMatch, fallbackMatch] = match;
-        const layer = field && build.manifest.layers.includes(field) ? field : layers.find(id => build.templates[id]);
+        const layer = field && build.manifest.layers.includes(field) ? field : liftLayer(build);
         const frames = renderedFrames(build.manifest);
         if (validTimeMs === undefined && frames.every(frame => Date.parse(frame.validTime) < now)) continue;
         const frame = validTimeMs === undefined
@@ -200,7 +204,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
           try {
             status = await probe(layer);
             // The Field has no answer here (an interval-mean at an edge frame): the grid stands on Lift, like one that lacks the Field.
-            const lift = layers.find(id => build.templates[id]);
+            const lift = liftLayer(build);
             if (layer === field && !USABLE.has(status!) && lift) status = await probe(probed = lift);
           } catch {
             signal.throwIfAborted();

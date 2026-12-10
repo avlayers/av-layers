@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild, rasterFreeBuild } from '../../../../../tests/forecast-fixture';
+import { LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, PALETTES } from '@av/contracts/layers';
+import { THEME_OPTIONS } from '../../themes/registry';
 import type { LayerId } from '@av/contracts/layers';
 import { NORTHERN_LAMBERT } from '../../../../../tests/lambert-fixtures';
 import { createStartup } from '../../app/startup';
@@ -111,4 +113,22 @@ it('labels both dry-top references and keeps the no-lift key aligned with each t
     expect(legendModel(build, layer, 'metric', 'stone')).toMatchObject({ title: `Dry top (m ${layer.endsWith('msl') ? 'MSL' : 'AGL'})`, noLift: 'No lift: clear' });
   }
 
+});
+
+it('keys Lift from the inputs the map paints: ground colours only for MSL on a theme that keeps the published palette', () => {
+  const styled = (style: string) => { const build = fixtureBuild(); Object.assign(build.manifest.tool, { liftRenderStyle: style }); return build; };
+  const builds = { step: styled(LIFT_STEP_RENDER_STYLE), linear: styled(LIFT_RENDER_STYLE), unstyled: fixtureBuild(), rasterFree: rasterFreeBuild() };
+  expect(builds.rasterFree.templates).toEqual({});
+  expect(builds.rasterFree.manifest.tool).not.toHaveProperty('liftRenderStyle');
+  for (const theme of THEME_OPTIONS) for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
+    const ground = !theme.remap && layer === 'usable-lift-msl';
+    const today = legendModel(builds.step, layer, 'metric', theme.id)!;
+    expect(today.noLift, `${theme.id} ${layer}`).toBe(ground ? 'No lift: ground colours' : 'No lift: clear');
+    for (const [name, build] of Object.entries(builds)) expect(legendModel(build, layer, 'metric', theme.id), `${name} ${theme.id} ${layer}`).toEqual(today);
+  }
+  // The samples-only build keys the lift palette's own bands.
+  const free = legendModel(builds.rasterFree, 'usable-lift-msl', 'metric', 'classic')!;
+  expect(free.stops).toHaveLength(PALETTES.lift.colors.length);
+  expect(free.stops.map(stop => stop.color)).toEqual([...PALETTES.lift.colors]);
+  expect(free).toMatchObject({ title: 'Dry top (m MSL)', unitLabel: 'Dry top m', noLift: 'No lift: ground colours' });
 });

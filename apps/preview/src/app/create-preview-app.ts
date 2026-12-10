@@ -28,7 +28,7 @@ import { createPreviewContext } from './context';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
 import { frameIntent } from './frame-intent';
 import { createForecastWiring } from './forecast-wiring';
-import { markFieldless, markNumericUnavailable } from '../features/forecast/forecast-model';
+import { markFieldless, markLiftUnsupported, markNumericUnavailable } from '../features/forecast/forecast-model';
 import { LiftRouter } from './lift-router';
 import { PresentationClock, type ShownHour } from './presentation-clock';
 import { installMapWiring } from './map-wiring';
@@ -141,6 +141,8 @@ export function createPreviewApp(options: {
       if (ctx.intent().customLayer !== before) { ops.updateOverlay(); ops.writeUrl('replace'); }
     });
     const fieldSource = { ...numericSource, onUnsupported: (buildId: string) => { if (markFieldless(buildId)) dropFields(buildId); } };
+    // Map-data this client cannot read for lift: a build without lift tiles stops offering Lift.
+    const liftSource = { ...numericSource, onUnsupported: (buildId: string) => { if (markLiftUnsupported(buildId)) dropFields(buildId); } };
     // Bound once the router exists: lines over a convergence Field trace the Field's own picture.
     let fieldScene: () => ReturnType<LiftRouter['scene']> = () => null;
     const convergence = new ConvergenceLinesChannel(map, new FieldMapSource(fieldSource), () => fieldScene(), ctx.intent());
@@ -178,7 +180,7 @@ export function createPreviewApp(options: {
       onRasterFallback: (build, layer, scope) => { if (!offlineFixture) reportLiftFallback(apiBaseUrl, build, layer, scope); },
       // No GPU for map-data: Convergence has no raster, so it stops being offered and the Field falls back to Lift.
       onDeviceUnavailable: () => { markNumericUnavailable(); dropFields(null); }
-    }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(numericSource)), fieldKind(new FieldMapSource(fieldSource))], onState, { budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged }),
+    }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(liftSource)), fieldKind(new FieldMapSource(fieldSource))], onState, { budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged }),
     ({ onState, beforeReveal, onSelectedPending }) => new RasterOverlay(map, apiBaseUrl, ctx.intent().opacity, onState, forecastScheduler.fetch, spec => forecastScheduler.request(spec), {
       budget: preparationBudget, requestLimits: services.requestLimits, theme: ctx.intent().theme,
       protectedBytes: wind.protectedBytes, beforeReveal, onSelectedPending, onPreviewsChanged

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { renderedFrames } from '@av/contracts/publication';
 import type { LayerId } from '@av/contracts/layers';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { activeLayer, committedFrame, layerOptions, markFieldless, resumeModelFor, restoredCustomLayer, validatedCustomLayer } from './forecast-model';
+import { fixtureBuild, rasterFreeBuild } from '../../../../../tests/forecast-fixture';
+import { activeLayer, committedFrame, drawable, layerOptions, markFieldless, markLiftUnsupported, markNumericUnavailable, resumeModelFor, restoredCustomLayer, validatedCustomLayer } from './forecast-model';
 
 describe('committedFrame', () => {
   it('selects the nearest frame and commits its valid time', () => {
@@ -93,6 +93,40 @@ describe('numeric layers', () => {
   });
 });
 
+describe('Lift without raster tiles', () => {
+  it('offers and selects Lift from map-data on a build with no lift tiles, at either reference', () => {
+    const build = rasterFreeBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate', 'thermal-velocity'] });
+    expect(build.templates).toEqual({});
+    expect(layerOptions(build)).toEqual([{ id: 'lift', label: 'Lift' }, { id: 'thermal-velocity', label: 'Climb' }]);
+    expect(activeLayer(build, 'agl', null)).toBe('usable-lift-agl');
+    expect(activeLayer(build, 'msl', null)).toBe('usable-lift-msl');
+    expect(drawable(build, 'usable-lift-msl')).toBe(true);
+  });
+
+  it('falls back to the published lift layer when the preferred one is missing', () => {
+    const build = rasterFreeBuild({ layers: ['usable-lift-msl', 'precip-rate'] });
+    expect(activeLayer(build, 'agl', null)).toBe('usable-lift-msl');
+  });
+
+  it('does not offer Lift without map-data or once its map-data proved unreadable', () => {
+    const bare = rasterFreeBuild();
+    delete bare.manifest.mapData;
+    expect(layerOptions(bare)).toEqual([]);
+    expect(activeLayer(bare, 'agl', null)).toBeNull();
+    const unreadable = rasterFreeBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-0000000000aa' });
+    expect(markLiftUnsupported(unreadable.manifest.buildId)).toBe(true);
+    expect(markLiftUnsupported(unreadable.manifest.buildId)).toBe(false);
+    expect(layerOptions(unreadable)).toEqual([]);
+    expect(activeLayer(unreadable, 'msl', null)).toBeNull();
+  });
+
+  it('keeps Lift on raster tiles where the build has them, even when its map-data is unreadable', () => {
+    const build = fixtureBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-0000000000ab', mapData: { sha256: 'a'.repeat(64), bytes: 1 } });
+    markLiftUnsupported(build.manifest.buildId);
+    expect(activeLayer(build, 'agl', null)).toBe('usable-lift-agl');
+  });
+});
+
 describe('resumeModelFor', () => {
   it('resumes the interrupted model', () => {
     expect(resumeModelFor('icon-eu', 'auto')).toBe('icon-eu');
@@ -119,5 +153,15 @@ describe('restoredCustomLayer', () => {
 
   it('keeps a supported layer on a same-model restore', () => {
     expect(restoredCustomLayer(fixtureBuild(), 'usable-lift-agl', false)).toBe('usable-lift-agl');
+  });
+});
+
+// Last: the device flag is page-wide and never resets.
+describe('Lift on a device that cannot draw map-data', () => {
+  it('stays offered from map-data: Lift ranks on manifest data, not the device', () => {
+    markNumericUnavailable();
+    const build = rasterFreeBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-0000000000ac' });
+    expect(layerOptions(build)).toEqual([{ id: 'lift', label: 'Lift' }]);
+    expect(activeLayer(build, 'agl', null)).toBe('usable-lift-agl');
   });
 });

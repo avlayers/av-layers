@@ -246,10 +246,11 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
 
 export function activePalettes(palettes: readonly PaletteSummary[], layerId: string | null, descriptors: ManifestV5['descriptors']['layers']): readonly PaletteSummary[] {
   if (!layerId || !Object.hasOwn(descriptors, layerId)) return palettes;
-  if (descriptors[layerId].delivery === 'samples-only') return [];
-  const targetId = descriptors[layerId].palette;
-  const matched = palettes.filter(palette => palette.id === targetId);
-  return matched.length > 0 ? matched : palettes;
+  // A palette the descriptor names keys the layer whatever its delivery: samples-only Lift draws it from map-data.
+  const { palette: targetId, delivery } = descriptors[layerId];
+  const matched = targetId === undefined ? [] : palettes.filter(palette => palette.id === targetId);
+  if (matched.length > 0) return matched;
+  return delivery === 'samples-only' ? [] : palettes;
 }
 
 export function normalizePoint(lat: number, lon: number): GeoPoint {

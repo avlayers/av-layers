@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild, rasterFreeBuild } from '../../../../tests/forecast-fixture';
 import type { PreparationBudget } from '@av/client';
 import type { CompactTimelineOptions } from '../features/timeline/timeline-controller';
 import type { PointSessionOptions } from '../features/point/point-session';
@@ -777,6 +777,20 @@ it('draws lift layers of map-data builds on the lift map and never asks the rast
   expect(mocks.liftUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'classic', opacity: 0.5 }));
   test.app.commands.setTheme('slate');
   expect(mocks.liftUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'slate', opacity: 0.4 }));
+});
+
+it('draws Lift of a build with no raster artifacts from map-data, at either reference, and never asks the raster', async () => {
+  const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false);
+  const free = rasterFreeBuild({ mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+  expect(free.templates).toEqual({});
+  mocks.rasterSelect = vi.fn();
+  test.requests[0]!.resolve({ build: free, frame: free.manifest.frames[0] });
+  await until(() => expect(test.app.store.view.forecast.value.build).toBe(free));
+  expect(test.app.store.view.forecast.value.layers.map(option => option.id)).toContain('lift');
+  expect(mocks.liftSelect).toHaveBeenLastCalledWith(free, 'usable-lift-agl', free.manifest.frames[0]!.id);
+  test.app.commands.selectReference('msl');
+  expect(mocks.liftSelect).toHaveBeenLastCalledWith(free, 'usable-lift-msl', free.manifest.frames[0]!.id);
+  expect(mocks.rasterSelect).not.toHaveBeenCalled();
 });
 
 it('asks Auto for the chosen Field, picked or linked', async () => {

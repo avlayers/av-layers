@@ -39,9 +39,27 @@ let numericDevice = true;
 /** Records that this device's GPU cannot draw map-data, so layers with no raster tiles stop being offered. */
 export function markNumericUnavailable(): void { numericDevice = false; }
 
-/** Whether the map can draw `layer` of `build`: from raster tiles, or from its scalar field in map-data. */
+const liftUnsupported = new Set<string>();
+/**
+ * Records that a build's map-data is a format this client cannot read for lift, so a build without lift tiles stops
+ * offering Lift. True the first time for a build.
+ */
+export function markLiftUnsupported(buildId: string): boolean {
+  if (liftUnsupported.has(buildId)) return false;
+  liftUnsupported.add(buildId);
+  return true;
+}
+
+/**
+ * Whether the map can draw lift `layer` of `build`: from its raster tiles, or from lift in map-data. Not gated on the
+ * device: a GPU that cannot draw map-data falls back to the raster where the build has one.
+ */
+const liftDrawable = (build: PinnedBuild, layer: LayerId): boolean =>
+  !!build.templates[layer] || (isLiftLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !liftUnsupported.has(build.manifest.buildId));
+
+/** Whether the map can draw `layer` of `build`: from raster tiles, from lift in map-data, or from its scalar field in map-data. */
 export const drawable = (build: PinnedBuild, layer: LayerId): boolean =>
-  !!build.templates[layer] || (numericDevice && !!scalarLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !fieldless.has(build.manifest.buildId));
+  liftDrawable(build, layer) || (numericDevice && !!scalarLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !fieldless.has(build.manifest.buildId));
 
 /** Whether forecast controls wait: no build, an expired run, a failed map or a model loading. */
 export const controlsDisabled = (forecast: { readonly build: PinnedBuild | null; readonly expired: boolean; readonly mapFailed: boolean; readonly pendingModel: string | null }): boolean =>
@@ -50,7 +68,7 @@ export const controlsDisabled = (forecast: { readonly build: PinnedBuild | null;
 export const shortLayerName = (layer: LayerId, descriptor?: { label: string }): string =>
   layerRecord(layer).shortName ?? (descriptor?.label ?? layer).replace(/\s*\(.*\)$/, '');
 
-const liftLayers = (build: PinnedBuild): LayerId[] => LIFT_LAYERS.filter(layer => build.templates[layer]);
+const liftLayers = (build: PinnedBuild): LayerId[] => LIFT_LAYERS.filter(layer => liftDrawable(build, layer));
 
 const nonLiftLayers = (build: PinnedBuild): LayerId[] => {
   const rendered = new Set(renderedLayers(build.manifest.layers, build.manifest.descriptors.layers));
@@ -69,7 +87,7 @@ export function activeLayer(build: PinnedBuild | null, reference: AltitudeRefere
   if (!build) return null;
   if (customLayer && drawable(build, customLayer)) return customLayer;
   const preferred = liftLayerFor(reference);
-  return build.templates[preferred] ? preferred : liftLayers(build)[0] ?? nonLiftLayers(build)[0] ?? null;
+  return liftDrawable(build, preferred) ? preferred : liftLayers(build)[0] ?? nonLiftLayers(build)[0] ?? null;
 }
 
 /** Keeps the selected UTC instant while a model draws its nearest available frame. */
