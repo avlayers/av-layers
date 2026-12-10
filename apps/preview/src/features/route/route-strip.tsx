@@ -106,13 +106,9 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
       const factor = verdict.factor === 'unknown' ? null : verdict.factor;
       return { glyph: (factor && HAZARD_GLYPH[factor]) ?? 'warn', figure: null, tone: 'hazard', label: (factor && HAZARD_WORD[factor]) ?? 'Hazard' };
     }
-    case 'headwind': {
-      const speed = `${displayedWindSpeed(-verdict.mps, units) ?? 0}`;
-      return { glyph: 'wind-mini', figure: `−${speed}`, tone: 'warn', label: `Headwind ${speed} ${windSpeedUnitLabel(units)} on leg ${verdict.leg + 1}` };
-    }
-    case 'crosswind': {
-      const speed = `${displayedWindSpeed(verdict.mps, units) ?? 0}`;
-      return { glyph: 'wind-mini', figure: speed, tone: 'warn', label: `Crosswind ${speed} ${windSpeedUnitLabel(units)} on leg ${verdict.leg + 1}` };
+    case 'headwind': case 'crosswind': {
+      const head = verdict.kind === 'headwind', speed = `${displayedWindSpeed(Math.abs(verdict.mps), units) ?? 0}`;
+      return { glyph: 'wind-mini', figure: head ? `−${speed}` : speed, tone: 'warn', label: `${head ? 'Head' : 'Cross'}wind ${speed} ${windSpeedUnitLabel(units)} on leg ${verdict.leg + 1}` };
     }
     case 'nolift': return { glyph: 'climb', figure: '0', tone: 'muted', label: 'No lift' };
     case 'low': {

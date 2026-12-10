@@ -13,7 +13,7 @@ import { apiBaseUrl } from '../../app/services';
 import { groundAlong, releaseGround } from './route-ground';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, ROUTE_KEY, unwrapped, type RouteSample, type Turnpoint } from './route-model';
 import { hourConditions, hourLegSpeeds, hourSamples, startFrame, startHours } from './route-hours';
-import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, arrivalLegs, legSpeed, legWinds, verdict as routeVerdict, type Condition } from './route-reading';
+import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, arrivalLegs, legSpeed, legWinds, retimed, verdict as routeVerdict, type Condition } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
 import { loadSection, type RouteProfile } from './route-profile';
@@ -270,7 +270,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
 
   // The hour row reads once the profile (and its ground) is in, and only while the row shows. A new profile for the
   // same route (another start hour) keeps the read in flight. Each start flies at its own ground speed: its legs' wind
-  // from a still-air read, then a second read, mostly from packs already in memory.
+  // from a still-air read (the selected start's from the profile), then a second read, mostly from packs in memory.
   let hourController: AbortController | null = null, hourRun = '';
   const stopHours = effect(() => {
     const p = profile.value, open = sheet.value !== 'peek', key = startKey.value, pinned = build.value;
@@ -283,7 +283,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const read = (samples: RouteSample[]) => forecast.read(pinned, samples, controller.signal, 'background');
     const still = hourSamples(p.points, starts, frames, p.speedMps), ground = clearedGround(p, still.along);
     read(still.samples).then(async stillValues => {
-      const speeds = hourLegSpeeds(p.points, still, stillValues, p.speedMps);
+      const speeds = hourLegSpeeds(p.points, still, stillValues, p.speedMps).map((legs, s) => starts[s] === start.peek() ? p.legSpeedMps : legs);
       const { samples, byStart } = hourSamples(p.points, starts, frames, p.speedMps, speeds), values = await read(samples);
       hourScores.value = { frames: key, run, conditions: hourConditions(byStart, values, ground, speeds.map(legs => legs.includes(null))) };
       mark('av:route-hours');
@@ -304,9 +304,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const still = planSamples(p, plan);
     const groundSpeed = async (part: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void) => {
       const stillValues = await forecast.read(build, still, signal, 'foreground', part);
-      const stillLegs = legWinds(p, still, stillValues), stillSpeeds = stillLegs.map(leg => legSpeed(leg, speedMps));
-      const samples = planSamples(p, { ...plan, legSpeedMps: stillSpeeds }), values = await forecast.read(build, samples, signal);
-      return { ...arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), samples, values };
+      const stillLegs = legWinds(p, still, stillValues);
+      const samples = planSamples(p, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) }), values = await forecast.read(build, samples, signal);
+      return retimed(p, plan, arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), values);
     };
     let ground: Float32Array | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
     // A route with nothing on screen yet shows its ground at once and fills in as each pack lands.
@@ -316,7 +316,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       // The ground alone already draws the chart: every column shimmers until its hour lands.
       const done = part?.done ?? new Set<number>();
       profile.value = {
-        ...base, legSpeedMps: p.slice(1).map(() => speedMps), legs: legWinds(p, still, part?.values ?? []), samples: still, values: part?.values ?? still.map(() => null), ground: ground.subarray(0, GROUND_SAMPLES),
+        ...base, legSpeedMps: [], legs: legWinds(p, still, part?.values ?? []), samples: still, values: part?.values ?? still.map(() => null), ground: ground.subarray(0, GROUND_SAMPLES),
         turnpointGround: Array.from(ground.subarray(GROUND_SAMPLES)), pending: new Set(still.map((_, i) => i).filter(i => !done.has(i)))
       };
     };

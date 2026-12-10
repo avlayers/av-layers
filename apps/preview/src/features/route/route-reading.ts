@@ -1,7 +1,7 @@
 import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues } from '@av/client';
 import { CLIMB_BANDS, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
-import { alongTrackMps, bearingDeg, cumulativeM, type RouteSample, type Turnpoint } from './route-model';
+import { alongTrackMps, bearingDeg, cumulativeM, planSamples, type RouteSample, type Turnpoint } from './route-model';
 
 /** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, weak lift, workable lift, or no data. */
 export type Condition = 'hazard' | 'nolift' | 'low' | 'weak' | 'good' | 'none';
@@ -163,28 +163,22 @@ export function groundSpeedMps(speedMps: number, alongMps: number | null, crossM
   return speed > NO_PROGRESS_MPS ? speed : null;
 }
 
+/** A leg's parts; without samples, its wind taken as uniform. */
+const partsOf = (leg: LegWind): NonNullable<LegWind['parts']> => leg.parts ?? [[leg.along ?? 0, leg.cross ?? 0, 1]];
+
 /**
  * A leg's ground speed at airspeed `speedMps` in its wind; null where it makes no progress. Each sample's stretch is
  * flown at its own ground speed, so the leg's is their distance-weighted harmonic mean (its length over its time),
  * and one stretch with no progress stops the leg.
  */
 export function legSpeed(leg: LegWind, speedMps: number): number | null {
-  if (!leg.parts?.length) return groundSpeedMps(speedMps, leg.along, leg.cross);
   let m = 0, s = 0;
-  for (const [along, cross, length] of leg.parts) {
+  for (const [along, cross, length] of partsOf(leg)) {
     const speed = groundSpeedMps(speedMps, along, cross);
     if (speed === null) return null;
     m += length; s += length / speed;
   }
   return m / s;
-}
-
-/** The leg's mean wind speed at its samples (the total wind, whichever way it blows); the mean vector without samples. */
-function windMps(leg: LegWind): number {
-  if (!leg.parts?.length) return leg.speedMps ?? leg.cross ?? 0;
-  let m = 0, sum = 0;
-  for (const [along, cross, length] of leg.parts) { m += length; sum += Math.hypot(along, cross) * length; }
-  return sum / m;
 }
 
 /**
@@ -194,9 +188,18 @@ function windMps(leg: LegWind): number {
  * verdict both come from these legs, so the head never names a stall on a leg it still prints an arrival for.
  */
 export function arrivalLegs(still: readonly LegWind[], read: readonly LegWind[], speedMps: number): { legs: LegWind[]; legSpeedMps: (number | null)[] } {
-  const stall = still.findIndex(leg => legSpeed(leg, speedMps) === null);
-  const legs = read.map((leg, i) => stall >= 0 && i >= stall || leg.along === null ? still[i]! : leg);
+  let stalled = false;
+  const legs = read.map((leg, i) => (stalled ||= legSpeed(still[i]!, speedMps) === null) || leg.along === null ? still[i]! : leg);
   return { legs, legSpeedMps: legs.map(leg => legSpeed(leg, speedMps)) };
+}
+
+/**
+ * The shown legs with the samples timed again at their speeds, so the columns, the scrub and the head share one set
+ * of times; a sample with no frame then (past a leg with no progress, or the run) has no values.
+ */
+export function retimed<T extends { legSpeedMps: (number | null)[] }>(points: readonly Turnpoint[], plan: Parameters<typeof planSamples>[1], legs: T, values: readonly (RouteSampleValues | null)[]) {
+  const samples = planSamples(points, { ...plan, legSpeedMps: legs.legSpeedMps });
+  return { ...legs, samples, values: values.map((value, i) => samples[i]!.frame ? value : null) };
 }
 
 /** Each leg's ground speed at airspeed `speedMps` in the samples' wind; null where it makes no progress. */
@@ -208,14 +211,14 @@ export function legSpeeds(points: readonly Turnpoint[], samples: readonly RouteS
 export type Verdict =
   | { readonly kind: 'hazard'; readonly factor: StarFactor | 'unknown' }
   /**
-   * A slow leg, mostly against the wind: `mps` is its mean along-track wind (negative), the head's `−N`. The two wind
-   * figures differ on purpose: a headwind names the part of the wind that costs the time.
+   * A slow leg, mostly against the wind: `mps` is the along-track wind (negative) on its slowest stretch, the head's
+   * `−N`. The two wind figures differ on purpose: a headwind names the part of the wind that costs the time. Both
+   * come from the slowest stretch, not the leg's mean, so a stall on one stretch is never named with a diluted wind.
    */
   | { readonly kind: 'headwind'; readonly leg: number; readonly mps: number }
   /**
-   * A slow leg, mostly across the wind: `mps` is the leg's total wind speed (the mean of its samples' speeds, not of
-   * the cross part), the head's plain `N`: crabbing costs more than the cross part alone suggests, and pilots read
-   * the whole wind.
+   * A slow leg, mostly across the wind: `mps` is the total wind speed on its slowest stretch (not the cross part),
+   * the head's plain `N`: crabbing costs more than the cross part alone suggests, and pilots read the whole wind.
    */
   | { readonly kind: 'crosswind'; readonly leg: number; readonly mps: number }
   | { readonly kind: 'nolift' | 'weak' | 'none' }
@@ -251,9 +254,11 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
     if (ground < worstMps) { worst = i; worstMps = ground; }
   });
   if (worst >= 0 && speedMps - worstMps > Math.max(SLOW_MIN_MPS, SLOW_SHARE * speedMps)) {
-    const leg = legs[worst]!, along = leg.along!, cross = Math.min(speedMps, Math.abs(leg.cross ?? 0));
-    // Read as the part that costs more: the wind against the leg, or the airspeed spent crabbing across it.
-    return -along >= speedMps - Math.sqrt(speedMps * speedMps - cross * cross) ? { kind: 'headwind', leg: worst, mps: along } : { kind: 'crosswind', leg: worst, mps: windMps(leg) };
+    // Read on the leg's slowest stretch, so one stretch that stalls is not named with a diluted mean: as the part that
+    // costs more, the wind against it or the airspeed spent crabbing across it (at most the airspeed: NaN past it).
+    const slow = (part: readonly number[]) => groundSpeedMps(speedMps, part[0]!, part[1]) ?? 0;
+    const [along, cross] = partsOf(legs[worst]!).reduce((a, b) => slow(b) < slow(a) ? b : a);
+    return -along >= speedMps - (Math.sqrt(speedMps * speedMps - cross * cross) || 0) ? { kind: 'headwind', leg: worst, mps: along } : { kind: 'crosswind', leg: worst, mps: Math.hypot(along, cross) };
   }
   const known = lengthM - span.none;
   if (known <= 0) return { kind: 'none' };

@@ -1,7 +1,7 @@
 import { usableCeilingM, type RouteSampleValues } from '@av/client';
 import { describe, expect, it } from 'vitest';
-import { arrivalLegs, clearedGround, condition, conditionRuns, crux, groundOver, groundSpeedMps, legSpeeds, legWinds, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
-import { cumulativeM, type RouteSample } from './route-model';
+import { arrivalLegs, clearedGround, retimed, condition, conditionRuns, crux, groundOver, groundSpeedMps, legSpeeds, legWinds, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
+import { cumulativeM, flightMs, planSamples, type RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
   covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
@@ -83,6 +83,8 @@ describe('route reading', () => {
     expect(flipped.parts!.map(([, cross]) => Math.sign(cross))).toEqual([1, -1]);
     expect(flipped.cross).toBeCloseTo(5);
     expect(flipped.speedMps).toBeCloseTo(0);
+    // Root-mean-square, not the mean size: 3 and 6 across read 4.74, not 4.5.
+    expect(legWinds([{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }], [sample(0), sample(111_195)], [3, 6].map(windMps => value({ windFromDeg: 0, windMps })))[0]!.cross).toBeCloseTo(Math.sqrt(22.5), 3);
   });
 
   it('flies a leg whose crosswind changes sides at each stretch\'s own ground speed', () => {
@@ -98,9 +100,14 @@ describe('route reading', () => {
     // three quarters. 20 km/h across then calm, at 25 km/h: 1 / (¼ / 15 + ¾ / 25) = 21.4 km/h.
     const halfway = [sample(0), sample(length / 2)];
     expect(legSpeeds(points, halfway, [north, value({ windFromDeg: 0, windMps: 0 })], 25 / 3.6)[0]! * 3.6).toBeCloseTo(21.43, 2);
-    // 20 then 18 km/h across at 21 km/h is named, with the distance-weighted wind: ¼ · 20 + ¾ · 18 = 18.5 km/h.
+    // 20 then 18 km/h across at 21 km/h is named with its slowest stretch's wind, not the leg's mean (18.5 km/h).
     const across = legWinds(points, halfway, [north, value({ windFromDeg: 0, windMps: 18 / 3.6 })]);
-    expect(verdict(halfway, [value(), value()], [500, 500], across, length, 21 / 3.6)).toEqual({ kind: 'crosswind', leg: 0, mps: expect.closeTo(18.5 / 3.6) });
+    expect(verdict(halfway, [value(), value()], [500, 500], across, length, 21 / 3.6)).toEqual({ kind: 'crosswind', leg: 0, mps: expect.closeTo(20 / 3.6) });
+    // A valley flow, 22 km/h against on one half and with on the other at 20 km/h, stalls on the first half: named
+    // −22, not by the mean along part (about 0). 4 with, then 18 against, names −18, not −7.
+    const flow = (...kmh: number[]) => legWinds(points, four, kmh.map(kmh => value({ windFromDeg: kmh > 0 ? 90 : 270, windMps: Math.abs(kmh) / 3.6 })));
+    expect(verdict(four, four.map(() => value()), [500, 500, 500, 500], flow(22, 22, -22, -22), length, 20 / 3.6)).toEqual({ kind: 'headwind', leg: 0, mps: expect.closeTo(-22 / 3.6) });
+    expect(verdict(four, four.map(() => value()), [500, 500, 500, 500], flow(-4, -4, 18, 18), length, 20 / 3.6)).toEqual({ kind: 'headwind', leg: 0, mps: expect.closeTo(-18 / 3.6) });
     // One stretch with no progress stops the leg.
     expect(legSpeeds(points, four, [north, north, south, value({ windFromDeg: 180, windMps: 25 / 3.6 })], 25 / 3.6)[0]).toBeNull();
     // Its crosswind verdict names the total wind at the samples, not the mean vector (which cancels to nothing).
@@ -172,6 +179,15 @@ describe('route reading', () => {
     const stalled = arrivalLegs([wind(-3), wind(-12), wind(5)], [wind(-2), wind(0), wind(0)], 10);
     expect(stalled.legSpeedMps).toEqual([8, null, 15]);
     expect(arrivalLegs([wind(-3), wind(2)], [wind(-2), none], 10).legSpeedMps).toEqual([8, 12]);
+    // The columns are timed at those speeds too, so the goal's hour is the head's landing time, and past a stall only
+    // the second read finds, no column keeps a time or a forecast.
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }, { lat: 0, lon: 0.2 }], cumulative = cumulativeM(points);
+    const plan = { startMs: 0, speedMps: 10, minSpacingM: 2000, perFrame: 20, frames: Array.from({ length: 9 }, (_, h) => ({ id: `h${h}`, validMs: h * 3_600_000 })) };
+    const read = planSamples(points, plan).map(() => value());
+    expect(retimed(points, plan, { legSpeedMps: [5, 10] }, read).samples.at(-1)!.etaMs).toBe(flightMs(cumulative, cumulative[2]!, 10, [5, 10]));
+    const cut = retimed(points, plan, crossed, read);
+    expect(cut.values.map(item => condition(item, 0))).toEqual(cut.samples.map(item => item.atM < cumulative[1]! ? 'good' : 'none'));
+    expect(cut.samples.map(item => item.etaMs)).toContain(Infinity);
   });
 
   it('merges neighbouring samples into runs', () => {

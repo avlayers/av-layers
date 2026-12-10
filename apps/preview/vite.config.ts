@@ -131,7 +131,8 @@ export default defineConfig(({ mode }) => ({
   // link labelled `More days from GFS ›` and sized by the lazy outlook code, the view keeping its hour) took lazy chunks to
   // 183,041 B (+75 B, limit +100 B) and first forecast to 757,973 B under its unchanged limit. Route ground speed by the
   // wind triangle, each sample's stretch at its own speed (the leg's harmonic mean), with the verdict's badge hint, took
-  // lazy chunks to 183,384 B (+343 B, limit +300 B) and first forecast to 757,974 B under its unchanged limit.
+  // lazy chunks to 183,384 B (+343 B, limit +300 B) and first forecast to 757,974 B under its unchanged limit; its
+  // review 2 (columns timed at the shown leg speeds, the badge read on the slowest stretch) to 183,399 B and 757,976 B.
   plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 85_000, firstForecast: 758_000, lazy: 183_400, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
     name: 'emit-notices',
     apply: 'build',
