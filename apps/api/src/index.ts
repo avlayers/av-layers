@@ -25,7 +25,7 @@ import { type RequestMetrics, boundResponse, mapBounded, r2WaitDuration, Storage
 import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, WIND_PACK_MAX_SPANS, WIND_SPAN_MAX_TILES } from '@av/contracts/wind-data';
 import { frameLayout, windChunk, windFrame, windSpanBytes, windSpans } from './wind-data';
 import { seriesChunks, seriesIndex } from './wind-series';
-import { pointer, pointerCacheState, admit, manifest, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
+import { pointer, pointerCacheState, admit, manifest, holdsLatest, servedPointer, provenanceReference, publicManifest, artifact, readProvenance, readProvenanceFrame } from './publication';
 import { asProblem, query, unknownQuery, response, json, taggedJson, finish, cached, canonicalRequest, edgeRevalidate, gzipOnSend, problemResponse, validIp, validateId, canceledRequest, handleError } from './http';
 import { Problem, fail } from './problem';
 import { apiDocs } from './api-docs';
@@ -63,7 +63,8 @@ async function discovery(c: Context<Env>, build: () => unknown, observed: readon
   }
   const until = deadlines.length ? Math.min(...deadlines) : now;
   const config = await (discoveryConfig ??= sha256Hex(new TextEncoder().encode(JSON.stringify(products))));
-  const representation = `discovery-v2:${config}:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${states.map(state => state?.identity ?? 'uncached').join(':')}`;
+  // The served expiries change while a pointer does not, when a held build's expiry is extended.
+  const representation = `discovery-v2:${config}:${c.env.AV_DEPLOYMENT_ID ?? 'local'}:${states.map(state => state?.identity ?? 'uncached').join(':')}:${expiries.join(',')}`;
   return cached(c.req.raw, expiresAt, c.executionCtx, () => taggedJson(build()), representation, until);
 }
 const modelId = (c: Context<Env>): ModelId => {
@@ -210,15 +211,16 @@ get(
     const m = await manifest(c.env.BUCKET, model, ptr.latestBuildId, entry, c.executionCtx, products[model], signal);
     const metrics = (c.executionCtx as WaitContext).metrics;
     if (metrics) metrics.buildId = m.buildId;
-    const servedManifest = publicManifest(m, url.origin);
+    const servedManifest = publicManifest(m, url.origin), served = m.expiresAt === entry.expiresAt ? ptr : servedPointer(ptr, m.expiresAt);
+    // `observed` stays the stored pointer, which holds the cache state.
     return discovery(c, () => ({
-      pointer: modelPointerSchema.parse(ptr),
+      pointer: modelPointerSchema.parse(served),
       ...(url.searchParams.has('expand') ? {
         manifest: servedManifest,
         templates: Object.fromEntries(renderedLayers(m.layers, m.descriptors.layers).map(layer => [layer, `${url.origin}/tiles/${m.model}/${m.buildId}/${layer}/{frame}/{z}/{x}/{y}.webp`]))
       } : {}),
       freshness: computeFreshness(m)
-    }), [ptr], ptr.retained.map(item => item.expiresAt), m.expiresAt);
+    }), [ptr], served.retained.map(item => item.expiresAt), m.expiresAt);
   }
 );
 
@@ -226,10 +228,17 @@ get(
   ROUTES.runs,
   async c => {
     const model = modelId(c);
-    const ptr = await pointer(c.env.BUCKET, model, false, c.executionCtx, c.req.raw.signal);
-    const retained = ptr.retained.filter(item => Date.parse(item.expiresAt) > Date.now());
+    const signal = c.req.raw.signal, ptr = await pointer(c.env.BUCKET, model, false, c.executionCtx, signal);
+    let served = ptr;
+    if (holdsLatest(model, ptr)) {
+      try {
+        const entry = await admit(c.env.BUCKET, model, ptr.latestBuildId, c.executionCtx, ptr, signal);
+        served = servedPointer(ptr, (await manifest(c.env.BUCKET, model, ptr.latestBuildId, entry, c.executionCtx, products[model], signal)).expiresAt);
+      } catch (error) { if (!(error instanceof Problem) || error.code !== 'not-retained') throw error; }
+    }
+    const retained = served.retained.filter(item => Date.parse(item.expiresAt) > Date.now());
     // Filtered again when built: the cache lookup can cross an expiry.
-    return discovery(c, () => ({ model, retained: modelPointerSchema.parse(ptr).retained.filter(item => Date.parse(item.expiresAt) > Date.now()) }), [ptr], retained.map(item => item.expiresAt));
+    return discovery(c, () => ({ model, retained: modelPointerSchema.parse(served).retained.filter(item => Date.parse(item.expiresAt) > Date.now()) }), [ptr], retained.map(item => item.expiresAt));
   }
 );
 
@@ -238,7 +247,8 @@ get(
   async (c, url) => {
     const { manifest: m } = await pinnedBuild(c);
     const served = publicManifest(m, url.origin);
-    return cached(c.req.raw, m.expiresAt, c.executionCtx, async () => json(served, m.expiresAt, `manifest-${m.buildId}-v2`), 'source-v2');
+    // The served expiry is in the body: a held build's extension changes its tag and cache entry.
+    return cached(c.req.raw, m.expiresAt, c.executionCtx, async () => json(served, m.expiresAt, `manifest-${m.buildId}-${Date.parse(m.expiresAt)}-v2`), `source-v2:${m.expiresAt}`);
   }
 );
 
@@ -290,7 +300,9 @@ async function pinnedBuild(c: Context<Env>) {
   try {
     const entry = await admit(c.env.BUCKET, model, buildId, c.executionCtx, undefined, signal);
     if (metrics) metrics.buildId = buildId;
-    return { entry, manifest: await manifest(c.env.BUCKET, model, buildId, entry, c.executionCtx, products[model], signal) };
+    const m = await manifest(c.env.BUCKET, model, buildId, entry, c.executionCtx, products[model], signal);
+    // Map-data and series read liveness and cache lifetimes from the entry.
+    return { entry: { ...entry, expiresAt: m.expiresAt }, manifest: m };
   } finally {
     if (metrics) {
       metrics.admitMs = performance.now() - started;

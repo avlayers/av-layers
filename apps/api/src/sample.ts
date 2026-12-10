@@ -23,9 +23,10 @@ export async function serveSample(request: Request, bucket: R2Bucket, ctx: WaitC
   const canonical = canonicalRequest(request, url, { lat: String(lat), lon: String(lon), frame: frames.map(f => f.id).join(','), layers: selectedLayers.join(',') });
   return cached(canonical, m.expiresAt, ctx, async () => {
     const [result] = await readSamples(canonical, bucket, ctx, m, url.origin, [{ lat, lon }], frames, selectedLayers);
-    const tag = await waitFor(sha256Hex(new TextEncoder().encode(canonical.url)), canonical.signal);
+    // The body carries the served expiry, which a held build's extension changes.
+    const tag = await waitFor(sha256Hex(new TextEncoder().encode(`${canonical.url}|${m.expiresAt}`)), canonical.signal);
     return json(result, m.expiresAt, `sample-${tag}-v5`);
-  }, 'sample-v5');
+  }, `sample-v5:${m.expiresAt}`);
 }
 
 export async function serveSamples(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, url: URL): Promise<Response> {
@@ -51,7 +52,7 @@ export async function serveSamples(request: Request, bucket: R2Bucket, ctx: Wait
       const bytes = new TextEncoder().encode(JSON.stringify(result));
       return response(bytes, 'application/json; charset=utf-8', m.expiresAt, await waitFor(sha256Hex(bytes), request.signal));
     } finally { release(); }
-  }, 'samples-v1');
+  }, `samples-v1:${m.expiresAt}`);
 }
 
 const pointKey = ({ lat, lon }: Point) => `${lat},${lon}`;

@@ -170,7 +170,30 @@ complete shard set before validating and publishing the build.
 [Publication admission](../apps/batch/src/publication.ts) checks configured source
 age, useful rendered-map horizon and build lifetime. Source age and minimum
 horizon come from [models.json](../packages/contracts/config/models.json).
-Published builds are retained for 2 days; a model whose builds all expire stops being served.
+
+### Retention and the GFS hold
+
+Published builds are retained for 2 days (`expiresAt`); a model whose builds all
+expire stops being served. The API serves GFS's latest build past that stored
+expiry while no newer GFS build publishes
+([`servedExpiry`](../apps/api/src/publication.ts)):
+
+- From 30 min before the stored expiry, every route reports and enforces the
+  served expiry: 1 h past the build's last map hour, capped at 6 h before the
+  earliest possible lifecycle deletion, and never earlier than the stored expiry.
+- Earliest deletion is UTC midnight on or before `createdAt`, plus 3 days. No
+  build object is uploaded before `createdAt`. R2's rounding of the lifecycle
+  expiration is unverified, so the rule assumes it rounds down to a UTC day.
+  A 00Z GFS build is held to cycle + 66 h, 14 h past its stored expiry; an 18Z
+  build created after 18Z gains nothing.
+- A newer publish ends the hold: the held build reverts to its stored expiry and
+  then leaves `retained`. ICON, ICON-EU and regional models are not held.
+- Health checks warn `stale-publication` while a build is served past its stored
+  expiry. `upstream-lag` and `shrinking-horizon` fail the check as usual.
+
+To relax the cap, HEAD a staging `builds/` object through the S3 API and compare
+`x-amz-expiration` with `Last-Modified` + 3 days; record the result here.
+
 Cleanup waits until every object in an unreferenced build has aged two days,
 matching the `builds/` bucket lock. Scalar source inputs share that retention;
 the build cleanup and lifecycle remove them with the other build objects.

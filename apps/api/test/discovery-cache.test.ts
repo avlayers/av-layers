@@ -189,7 +189,8 @@ it('marks only the catalog build expiring during edge lookup unavailable', async
   const fixture = createV5Fixture(), other = createV5Fixture({ product: { ...fixture.product, modelId: 'rrfs' } });
   const expiry = new Date(NOW + 2000).toISOString();
   writePointer(fixture, { ...pointer(fixture), retained: [{ ...pointer(fixture).retained[0], expiresAt: expiry }] });
-  fixture.objects.set(`builds/gfs/${fixture.buildId}/manifest.json`, encodeJson({ ...fixture.manifest, expiresAt: expiry }));
+  // Created 3 days before expiry: the GFS hold's lifecycle cap falls before the stored expiry.
+  fixture.objects.set(`builds/gfs/${fixture.buildId}/manifest.json`, encodeJson({ ...fixture.manifest, createdAt: new Date(NOW - 3 * 86_400_000).toISOString(), expiresAt: expiry }));
   for (const [key, value] of other.objects) fixture.objects.set(key, value);
   const app = createApp({ products: { gfs: fixture.product, rrfs: other.product } });
   expect((await call(fixture, '/v1/catalog', { app })).status).toBe(200);

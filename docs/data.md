@@ -114,7 +114,7 @@ owns the wire contract and page budgets.
 
 API freshness and the map notice use the last rendered frame's `validTime`.
 The full point forecast uses the complete frame axis. Historical frames remain
-viewable until the build's `expiresAt` deadline. See [operations](operations.md)
+viewable until the build's served `expiresAt`. See [operations](operations.md)
 for publication and expiry rules.
 
 ## On-disk format

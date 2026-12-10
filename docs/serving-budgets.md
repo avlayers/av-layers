@@ -93,7 +93,8 @@ combined work across all grids selected by a request.
   drop unfinished background sources to release MapLibre's upstream image queue.
   Build expiry drops
   that build's cache. Palette responses stay revalidatable. Build-specific tile,
-  manifest, provenance, and TileJSON responses stay immutable until `expiresAt`.
+  manifest, provenance, and TileJSON responses stay immutable until the served
+  `expiresAt` ([GFS hold](operations.md#retention-and-the-gfs-hold)).
 - **Lift map:** one lift view fetches at most 1 MiB of fine or `lift-{stride}`
   chunks (`MOSAIC_VIEW_MAX_BYTES`) and builds a mosaic of at most 2 MiB; a view
   that needs more uses a coarser level. Each mosaic holds a `lift-mosaic` lease in
@@ -123,7 +124,7 @@ combined work across all grids selected by a request.
   The build layout reads the shared layout pinned by the map-data root. Older
   roots read every map frame descriptor, 8 at a time. A 32-entry, 512 KiB cache
   holds the result or records that frames differ.
-- **Manifest cache:** 64 entries, 8 MiB max, bounded by `expiresAt`; 4
+- **Manifest cache:** 64 entries, 8 MiB max, bounded by the served `expiresAt`; 4
   concurrent cold loads. Validated manifest bytes also use the Cache API through
   build expiry. Shared storage entries are scoped to the API origin; each read
   verifies its body digest and each manifest rechecks retained/product binding.

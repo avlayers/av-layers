@@ -1,5 +1,5 @@
 import { getProduct } from '@av/contracts/models';
-import { MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, createWholeDomainDescriptors, type LegacyConvergence, type LegacyStar, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sameJsonValue, sha256Hex, type LayerId, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
+import { renderedFrames, MAX_POINTER_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, canonicalGridJson, createWholeDomainDescriptors, type LegacyConvergence, type LegacyStar, getProvenanceReference, manifestV5Schema, storedModelPointerSchema, parseProvenance, parseFrameProvenance, planWholeDomainGrid, sameGrid, sameJsonValue, sha256Hex, type LayerId, type ManifestV5, type ModelId, type StoredModelPointer as ModelPointer, type ProductDefinition } from '@av/contracts';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { validateId, ensureLive } from './http';
 import { Problem, fail } from './problem';
@@ -17,6 +17,64 @@ interface ManifestRead { manifest: ManifestV5; bytes: number; write?: { key: str
 const manifestReads = new WeakMap<R2Bucket, MaterializedReads<ManifestRead>>();
 const artifactIndexes = new WeakMap<ManifestV5, Map<string, ManifestV5['artifacts'][number]>>();
 const productValidations = new WeakMap<ManifestV5, { product: ProductDefinition; pending: Promise<void> }>();
+const servedCopies = new WeakMap<ManifestV5, ManifestV5>();
+
+/**
+ * Models whose latest build stays served past its stored expiry while no newer build publishes (#331). GFS alone: its
+ * grid is the coarsest, so Auto ranks every fresh regional model above a held GFS.
+ */
+const HELD_MODELS: ReadonlySet<string> = new Set(['gfs']);
+/** The served expiry replaces the stored one from this long before the stored expiry. */
+const HOLD_LEAD_MS = 30 * 60_000;
+const HOUR_MS = 3_600_000, DAY_MS = 86_400_000;
+/** The `builds/` lifecycle rule's age, in days ([operations](../../../docs/operations.md#retention-and-the-gfs-hold)). */
+const BUILD_LIFECYCLE_DAYS = 3;
+/** Time kept between the served expiry and the earliest possible lifecycle deletion. */
+const LIFECYCLE_MARGIN_MS = 6 * HOUR_MS;
+
+/**
+ * The expiry a held build is served until: one hour past its last map hour, capped at 6 h before the earliest time
+ * the R2 lifecycle may delete any of its objects, and never before its stored expiry.
+ *
+ * Earliest deletion = UTC midnight on or before `createdAt`, plus 3 days. No object of a build exists before its
+ * `createdAt`. R2's rounding of the lifecycle expiration is unverified, so the cap assumes the expiration is rounded
+ * down to a UTC day boundary; any whole-UTC-day rounding deletes no earlier than this.
+ */
+export function servedExpiry(m: Pick<ManifestV5, 'createdAt' | 'expiresAt' | 'frames' | 'mapFrameCount'>): string {
+  const lastMap = Math.max(...renderedFrames(m).map(frame => Date.parse(frame.validTime)));
+  const createdAt = Date.parse(m.createdAt), earliestDeletion = createdAt - createdAt % DAY_MS + BUILD_LIFECYCLE_DAYS * DAY_MS;
+  const served = Math.min(lastMap + HOUR_MS, earliestDeletion - LIFECYCLE_MARGIN_MS), stored = Date.parse(m.expiresAt);
+  return Number.isFinite(served) && served > stored ? new Date(served).toISOString() : m.expiresAt;
+}
+
+/** Whether `entry` is served until `servedExpiry`: the latest build of a held model, from `HOLD_LEAD_MS` before its stored expiry. */
+function holdable(model: ModelId, entry: ModelPointer['retained'][number], current: ModelPointer): boolean {
+  return HELD_MODELS.has(model) && entry.buildId === current.latestBuildId && Date.now() >= Date.parse(entry.expiresAt) - HOLD_LEAD_MS;
+}
+
+/** Whether `model`'s latest build in `current` is served until its `servedExpiry`. */
+export function holdsLatest(model: ModelId, current: ModelPointer): boolean {
+  const entry = current.retained.find(item => item.buildId === current.latestBuildId);
+  return !!entry && holdable(model, entry, current);
+}
+
+/** `current` with its latest entry's expiry replaced by `expiresAt`, the latest manifest's served expiry. */
+export function servedPointer(current: ModelPointer, expiresAt: string): ModelPointer {
+  return { ...current, retained: current.retained.map(item => item.buildId === current.latestBuildId ? { ...item, expiresAt } : item) };
+}
+
+/** `m` with its served expiry, sharing `m`'s artifact index; `m` itself when the two expiries agree. */
+function served(m: ManifestV5): ManifestV5 {
+  const expiresAt = servedExpiry(m);
+  if (expiresAt === m.expiresAt) return m;
+  let copy = servedCopies.get(m);
+  if (!copy) {
+    copy = { ...m, expiresAt };
+    artifactIndexes.set(copy, artifactIndexes.get(m)!);
+    servedCopies.set(m, copy);
+  }
+  return copy;
+}
 
 /** Stored metadata bytes parsed as JSON; an oversized object or a JSON budget or syntax error is 503 `publication-invalid`. */
 async function readMetadata(object: R2ObjectBody, limit: number, maxTokens: number | undefined, ctx: WaitContext | undefined, signal: AbortSignal, detail: string): Promise<{ bytes: Uint8Array; value: unknown }> {
@@ -99,20 +157,23 @@ export async function admit(bucket: R2Bucket, model: ModelId, build: string, ctx
     entry = current.retained.find(item => item.buildId === build);
   }
   if (!entry) return fail(404, 'not-retained', 'Build is expired or not retained');
-  ensureLive(entry.expiresAt);
+  // A holdable entry's served expiry needs its manifest: `manifest()` checks liveness.
+  const held = holdable(model, entry, current);
+  if (!held) ensureLive(entry.expiresAt);
   if (entry.manifestKey !== `builds/${model}/${build}/manifest.json`) fail(503, 'publication-invalid', 'Invalid manifest key');
-  return entry;
+  return { ...entry, holdable: held };
 }
 
 export async function manifest(
   bucket: R2Bucket,
   model: ModelId,
   build: string,
-  entry: Awaited<ReturnType<typeof admit>>,
+  entry: ModelPointer['retained'][number] & { holdable?: boolean },
   ctx?: WaitContext,
   product: ProductDefinition | undefined = getProduct(model),
   waiterSignal?: AbortSignal
 ): Promise<ManifestV5> {
+  // Identity checks and the shared-storage key use the stored expiry; liveness and callers use the served one.
   waiterSignal?.throwIfAborted();
   const entries = perBucket(manifestCache, bucket, () => new ByteCache(64, 8 * 1024 * 1024));
   const cacheKey = `${model}/${build}`;
@@ -161,17 +222,18 @@ export async function manifest(
     entries.delete(cacheKey);
     fail(503, 'publication-invalid', 'Manifest does not match retained entry');
   }
-  ensureLive(m.expiresAt);
+  const result = entry.holdable ? served(m) : m;
+  ensureLive(result.expiresAt);
   await waitFor(validateProduct(m, product), waiterSignal);
-  ensureLive(m.expiresAt);
+  ensureLive(result.expiresAt);
   if (loaded?.write) {
     const { key, bytes } = loaded.write;
     loaded.write = undefined;
     const stored = storeStorageBytes(key, { bytes, until: Date.parse(m.expiresAt) }, ctx);
     if (ctx) ctx.waitUntil(stored); else await stored;
   }
-  if (loaded) entries.set(cacheKey, m, loaded.bytes, Date.parse(m.expiresAt));
-  return m;
+  if (loaded) entries.set(cacheKey, m, loaded.bytes, Date.parse(HELD_MODELS.has(model) ? servedExpiry(m) : m.expiresAt));
+  return result;
 }
 
 async function validateProduct(m: ManifestV5, product: ProductDefinition | undefined): Promise<void> {
@@ -221,8 +283,8 @@ function earlierMethodIds(expected: ManifestV5['descriptors'], published: Manife
  * Delete an entry once every build published under its earlier ids has expired.
  */
 const EARLIER_COVERAGE_IDS: Readonly<Record<string, readonly string[]>> = {
-  // GFS before African countries were admitted. Remove after 2026-12-20: v1 builds expire 2 days after the last v1
-  // publish, which precedes the merge (planned by 2026-12-18; if later, use merge day + 2 days).
+  // GFS before African countries were admitted. Remove after 2026-12-21, once every v1 build has passed its served
+  // expiry: at most 66 h after the last v1 publish, which precedes the merge (planned by 2026-12-18; if later, use merge day + 3 days).
   'soaring-land-v2': ['soaring-land-v1']
 };
 const readsCoverage = (product: ProductDefinition, id: string) => id === product.coverageId || !!EARLIER_COVERAGE_IDS[product.coverageId]?.includes(id);

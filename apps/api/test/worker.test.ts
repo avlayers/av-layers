@@ -30,6 +30,8 @@ function publication(id: string, expiry = new Date(now + 60_000).toISOString(), 
   const fixture = createV5Fixture({ product: INDEXED_PRODUCT, grid: fixtureGrid, bounds: [-180, -10, 180, 9],
     maxZoom: 5, buildId: id, cycleTime: Date.parse(cycle), frameHours: Array.from({ length: frameCount }, (_, i) => (i + 1) * 3),
     framePrefix: 'f', coveredTile: true });
+  // Created 3 days before expiry: the R2 lifecycle cap falls before the stored expiry, so the GFS hold never extends it.
+  fixture.manifest.createdAt = new Date(Date.parse(expiry) - 3 * 86_400_000).toISOString();
   fixture.manifest.expiresAt = expiry;
   return { ...fixture, retained: { buildId: id, manifestKey: `builds/gfs/${id}/manifest.json`, cycle, expiresAt: expiry } };
 }

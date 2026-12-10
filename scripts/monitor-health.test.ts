@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { DEFAULT_PRODUCT, PRODUCTS, getProduct, mapFrameCount } from '@av/contracts/models';
-import { type ProductDefinition, type ManifestV5 } from '@av/contracts';
+import { RETENTION_DAYS, type ProductDefinition, type ManifestV5 } from '@av/contracts';
 import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
 import { assertUsefulHorizon } from '../apps/batch/src/publication.js';
 import { monitor } from './monitor-health.js';
@@ -11,7 +11,7 @@ function fixture(product: ProductDefinition = DEFAULT_PRODUCT, cycle = '2026-12-
   const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   manifest.model = product.modelId; manifest.cycle = cycle;
   manifest.createdAt = new Date(Date.parse(cycle) + 1000).toISOString();
-  manifest.expiresAt = new Date(Date.parse(cycle) + 7 * 86400000).toISOString();
+  manifest.expiresAt = new Date(Date.parse(manifest.createdAt) + RETENTION_DAYS * 86400000).toISOString();
   manifest.frames = hours.map(hour => ({
     id: `f${String(hour).padStart(3, '0')}`, validTime: new Date(Date.parse(cycle) + hour * HOUR).toISOString(),
     intervalStart: new Date(Date.parse(cycle) + (hour - product.intervalHours) * HOUR).toISOString(),
@@ -135,4 +135,16 @@ it('warns without failing when a build drops the configured outlook frames', asy
   const regional = getProduct('icon-eu')!;
   expect(regional.frameHours.length).toBe(mapFrameCount(regional));
   expect((await observe({ ...fixture(regional), mapFrameCount: regional.frameHours.length }, now)).warnings).toEqual([]);
+});
+
+it('warns without failing while the API serves the latest build past its stored expiry', async () => {
+  const product = getProduct('gfs')!, map = product.frameHours.filter(hour => hour <= product.mapEndHour!);
+  const stored = { ...fixture(product), mapFrameCount: map.length }, now = Date.parse(stored.expiresAt) - HOUR;
+  const before = await observe(stored, now);
+  expect(before.warnings).toEqual([]);
+  const served = { ...stored, expiresAt: new Date(Date.parse(stored.expiresAt) + 1000).toISOString() };
+  const result = await observe(served, now);
+  expect(result.warnings).toEqual([`stale-publication: served past its stored expiry until ${served.expiresAt}`]);
+  // The hold adds no failure: the same findings as the stored build (an old cycle's lag).
+  expect(result.findings).toEqual(before.findings);
 });

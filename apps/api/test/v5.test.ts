@@ -440,6 +440,8 @@ describe('API v5 corruption and lifecycle', () => {
 
   it('refuses an expired pinned build before numeric reads', async () => {
     const fixture = createV5Fixture(), expiredAt = new Date(NOW - 1000).toISOString();
+    // Created 3 days before expiry: the GFS hold's lifecycle cap is already past.
+    fixture.manifest.createdAt = new Date(NOW - 3 * 86_400_000).toISOString();
     fixture.manifest.expiresAt = expiredAt;
     storeManifest(fixture);
     const catalog = JSON.parse(new TextDecoder().decode(fixture.objects.get('catalog/gfs/latest.json')!));

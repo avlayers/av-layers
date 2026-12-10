@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { DEFAULT_MODEL, getProduct, mapFrameCount } from '@av/contracts/models';
-import { renderedFrames, type ManifestV5 } from '@av/contracts';
+import { RETENTION_DAYS, renderedFrames, type ManifestV5 } from '@av/contracts';
 import type { ApiClientMetric } from '@av/client';
 import { probeApi, type ProbeReading } from './smoke-api.js';
 import { monitoringEnvironment, selectWorkflowModels } from './workflow-models.js';
@@ -21,11 +21,15 @@ function forecastFindings(manifest: ManifestV5, now: number): string[] {
   return findings;
 }
 
-/** Findings that do not fail the check: a configured point tail (the 7-day outlook) that the latest build lacks. */
+/**
+ * Findings that do not fail the check: a configured point tail (the 7-day outlook) that the latest build lacks, and a
+ * latest build the API serves past its stored expiry because no newer build has published.
+ */
 function forecastWarnings(manifest: ManifestV5): string[] {
-  const product = getProduct(manifest.model);
-  if (!product || product.frameHours.length <= mapFrameCount(product) || renderedFrames(manifest).length < manifest.frames.length) return [];
-  return ['outlook-missing: the latest build publishes no frames after the map prefix'];
+  const warnings: string[] = [], product = getProduct(manifest.model);
+  if (Date.parse(manifest.expiresAt) > Date.parse(manifest.createdAt) + RETENTION_DAYS * 86_400_000) warnings.push(`stale-publication: served past its stored expiry until ${manifest.expiresAt}`);
+  if (product && product.frameHours.length > mapFrameCount(product) && renderedFrames(manifest).length === manifest.frames.length) warnings.push('outlook-missing: the latest build publishes no frames after the map prefix');
+  return warnings;
 }
 
 /** Check live serving integrity and configured forecast freshness. */
