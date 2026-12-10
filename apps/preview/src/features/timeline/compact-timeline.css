@@ -104,10 +104,11 @@
   .ct-chip[data-outlook]:hover { background: transparent; }
   @media (hover: hover) { .ct-chip[data-outlook]:hover { background: var(--av-surface-hover); } }
   .ct-chip[data-outlook][data-selected] { background: var(--av-accent); color: var(--av-accent-on); }
-  /* Same star colours, weaker ink; a lane with no stars yet is a faint bar, so the chip never looks disabled. */
-  .ct-chip[data-outlook] .ct-lane { left: 3px; right: 3px; bottom: 2px; height: 3px; border-radius: 2px; background: var(--av-border); opacity: 0.6; }
+  /* Same star colours, weaker ink (storm hatch at full ink); a lane with no stars yet is a faint bar, so the chip never looks disabled. */
+  .ct-chip[data-outlook] .ct-lane { left: 3px; right: 3px; bottom: 2px; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--av-border) 60%, transparent); }
   /* The afternoon link, in the empty track of the day the map ends. */
-  .ct-more { position: absolute; top: calc(var(--ct-days) + var(--ct-gap)); right: 0; z-index: 2; height: 34px; padding: 0 6px; border: 0; background: none; color: var(--av-text-soft); font: inherit; font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  /* Sized to its label: the track around it still scrubs and the night cap stays clear. */
+  .ct-more { position: absolute; top: calc(var(--ct-days) + var(--ct-gap)); z-index: 2; box-sizing: border-box; overflow: hidden; height: 34px; padding: 0 6px; border: 0; background: none; color: var(--av-text-soft); font: inherit; font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
   .ct-more::after { content: ' ›' / ''; }
   .ct-more[hidden] { display: none; }
   @media (hover: hover) { .ct-more:hover { color: var(--av-text); } }

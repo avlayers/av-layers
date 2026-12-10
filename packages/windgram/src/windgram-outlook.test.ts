@@ -84,11 +84,19 @@ describe('Windgram on outlook days', () => {
     t.paint({ ...reading, ...clear, estimatedClimbMps: 1.37, nearestCloudBaseAboveM: 1500 + 620, speedKt: 12, directionDeg: 200, outlook: false }, '', '');
     expect(t.texts('tile-climb-val', 'tile-wind-speed', 'tile-wind-dir')).toEqual(['+1.4 m/s', '22 km/h', 'SSW']);
     expect(t.text('tile-cloud-text')).toMatch(/Base \+620 m$/);
-    // A clearance rounds down, never up; a weak climb rounds to none and says so, and the bar and band follow.
+    // A clearance rounds down, never up, and under one step reads `<250 m`; a weak climb rounds to `~0` and stays weak
+    // lift, and the bar and band follow.
     t.paint({ ...reading, ...clear, estimatedClimbMps: 0.2, nearestCloudBaseAboveM: 1500 + 230 }, '', '');
-    expect(t.texts('tile-climb-val', 'tile-climb-sub')).toEqual(['0.0 m/s', 'Above lift']);
-    expect(t.text('tile-cloud-text')).toMatch(/Base \+0 m$/);
+    expect(t.texts('tile-climb-val', 'tile-climb-sub')).toEqual(['~0 m/s', 'Weak lift']);
+    expect(t.text('tile-cloud-text')).toMatch(/Base <250 m$/);
     expect(t.cls('tile-climb-val')).toContain('is-muted');
+    t.paint({ ...reading, ...clear, heightAglM: null, nearestCloudBaseAboveM: null, nearestCloudTopBelowM: 1500 - 200 }, '', '', { unit: 'imperial' });
+    expect(t.text('tile-cloud-text')).toMatch(/Top <1,000 ft$/);
+    // Gusts take the wind's 5 km/h step; calm reads `calm` from one of 8 points.
+    t.paint({ ...reading, ...clear, heightAglM: 50, speedKt: 10.8, surfaceWindSpeedMps: 3, gustKt: 12.5, directionDeg: 200 }, '', '');
+    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['20 km/h', 'S · G25']);
+    t.paint({ ...reading, ...clear, speedKt: 1.5, gustKt: null, directionDeg: 200 }, '', '');
+    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['calm', 'S']);
     t.paint({ ...reading, estimatedClimbMps: 1.37, heightAglM: 300 }, '', '', { unit: 'imperial' });
     expect(t.text('tile-climb-val')).toBe('+300 ft/min');
   });

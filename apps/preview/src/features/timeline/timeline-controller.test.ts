@@ -603,8 +603,8 @@ it('adds hollow outlook buttons past the map with two-letter weekdays, named wit
   stars.set(t.tail.find(frame => frame.validTime === '2026-12-13T12:00:00.000Z')!.id, 'hazard');
   t.timeline.setStars?.({ stars, palette: { colors: ['a', 'b', 'c', 'd', 'e'], hatch: 'h' }, state: 'ready' });
   expect(outlookChips(t.root).map(chip => chip.getAttribute('aria-label'))).toEqual(['Saturday 12, outlook, about 3 stars', 'Sunday 13, outlook, storms', 'Monday 14, outlook, about 3 stars', 'Tuesday 15, outlook, about 3 stars']);
-  // The outlook lane paints the tail frames' stops and the storm's hatch.
-  expect(byClass(outlookChips(t.root)[1]!, 'ct-lane').style.background).toContain('c');
+  // The outlook lane paints the tail frames' stops faint, and the storm's hatch at full ink.
+  expect(byClass(outlookChips(t.root)[1]!, 'ct-lane').style.background).toContain('color-mix(in srgb, c 60%, transparent)');
   expect(named(outlookChips(t.root)[1]!, 'ct-hazard')).toHaveLength(1);
   t.timeline.update(t.map, t.map[0]!.id, true, t.tail);
   expect(outlookChips(t.root).every(chip => chip.disabled)).toBe(true);
@@ -695,6 +695,11 @@ it('links the afternoon past the map on the day the map ends, and on no other', 
   const stub = await outlookRail('00', 'Europe/Zurich');
   stub.timeline.update(stub.map, stub.map.at(-1)!.id, false, stub.tail);
   expect([hidden(link(stub.root)), link(stub.root).dataset.day, link(stub.root).textContent]).toEqual([null, '2026-12-12', 'Afternoon: outlook']);
+  expect([link(stub.root).getAttribute('aria-label'), (link(stub.root) as unknown as HTMLElement).title]).toEqual(['Saturday 12 afternoon, outlook', 'Outlook: less certain']);
+  // Sized to its label: it starts after the map's hour and stops short of the night cap; the rest stays the track's.
+  const stubLeft = parseFloat(link(stub.root).style.left!), stubMax = parseFloat(link(stub.root).style.maxWidth!);
+  const cap = named(stub.root, 'ct-cap').map(node => parseFloat(node.style.left!)).filter(left => left >= stubLeft);
+  expect(stubLeft + stubMax).toBeCloseTo(Math.min(100, ...cap), 1);
   on(stub.root, link(stub.root), 'click');
   expect(stub.onOutlookDay.mock.calls).toEqual([['2026-12-12']]);
   expect(stub.onSelect).not.toHaveBeenCalled();
@@ -706,6 +711,7 @@ it('links the afternoon past the map on the day the map ends, and on no other', 
   part.timeline.update(part.map, part.map.at(-1)!.id, false, part.tail);
   expect([hidden(link(part.root)), link(part.root).dataset.day]).toEqual([null, '2026-12-12']);
   expect(parseFloat(link(part.root).style.left!)).toBeGreaterThan(50);
+  expect(parseFloat(link(part.root).style.left!) + parseFloat(link(part.root).style.maxWidth!)).toBeCloseTo(100, 1);
   part.timeline.destroy();
   // Denver 00Z: Friday's map holds its afternoon; only night frames follow it, so no link.
   const night = await outlookRail('00', 'America/Denver', 400);

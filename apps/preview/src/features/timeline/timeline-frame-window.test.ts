@@ -70,3 +70,23 @@ it('adds outlook chips past the map, flags a stub, and gives a part-day map chip
   win.syncDays();
   expect(win.chips.map(chip => [chip.day, chip.indices, chip.outlook, chip.tail])).toEqual(win.days.map(day => [day.day, day.indices, false, []]));
 });
+
+it('keeps the map chips when the outlook code fails to load, and tries again with the next frames', async () => {
+  vi.resetModules();
+  vi.doMock('./timeline-outlook', () => { throw new Error('offline'); });
+  const { createFrameWindow: fresh } = await import('./timeline-frame-window');
+  const all = Array.from({ length: 60 }, (_, i) => ({ id: `f${i}`, validTime: new Date(Date.parse('2026-12-09T00:00:00Z') + i * 3 * 3_600_000).toISOString() }));
+  const win = fresh({ timeZone: 'Europe/Zurich' }), loaded = vi.fn();
+  win.setFrames(all.slice(0, 30));
+  win.setOutlook(all.slice(30), loaded);
+  await vi.dynamicImportSettled();
+  win.syncDays();
+  expect(loaded).not.toHaveBeenCalled();
+  expect(win.chips.some(chip => chip.outlook)).toBe(false);
+  vi.doUnmock('./timeline-outlook');
+  win.setOutlook(all.slice(30), loaded);
+  await vi.dynamicImportSettled();
+  win.syncDays();
+  expect(loaded).toHaveBeenCalledTimes(1);
+  expect(win.chips.some(chip => chip.outlook)).toBe(true);
+});

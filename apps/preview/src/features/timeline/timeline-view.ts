@@ -60,6 +60,7 @@ const CHIP_REPEAT_PX = 40;
 const CHIP_NUM_PX = 22;
 const WEEKDAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short' };
 const LONG_DAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' };
+const OUTLOOK_TITLE = 'Outlook: less certain';
 const MOON_SVG = glyphHtml('moon', { width: 11, height: 11 });
 
 const weekday = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', WEEKDAY);
@@ -190,7 +191,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       const color = starSwatch(stars, starPaint.palette);
       if (!color) continue;
       if (x0 > cursor) stops.push(`transparent ${percent(cursor)} ${percent(x0)}`);
-      stops.push(`${color} ${percent(x0)} ${percent(x1)}`);
+      // An outlook day's stars are faint; its storm hatch keeps full ink.
+      stops.push(`${chip.outlook ? `color-mix(in srgb, ${color} 60%, transparent)` : color} ${percent(x0)} ${percent(x1)}`);
       cursor = x1;
     }
     if (!stops.length && !marks) return null;
@@ -258,7 +260,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       chip.dataset.day = group.day;
       chip.disabled = win.off();
       chip.tabIndex = group.day === rovingDay ? 0 : -1;
-      chip.title = 'Outlook: less certain';
+      chip.title = OUTLOOK_TITLE;
       chip.setAttribute('aria-label', win.outlookName(group, starPaint?.state === 'ready' ? starPaint.stars : null));
       return chip;
     }));
@@ -297,12 +299,17 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       nodes.push(cell);
     }
     cells.replaceChildren(...nodes);
+    // The link fits its label in the track between the map's last hour and the night cap; the rest of the track stays the track's.
     const chip = win.chips[scale.day], last = chip?.indices.at(-1), x = last === undefined ? width : msToX(scale, coverage(last)[1]);
-    if (!more.toggleAttribute('hidden', !chip?.afternoon || width - x < MORE_PX)) {
+    const free = (scale.spans.find(span => span.folded && span.x0 >= x - 1)?.x0 ?? width) - x;
+    if (!more.toggleAttribute('hidden', !chip?.afternoon || free < MORE_PX)) {
       more.dataset.day = chip!.day;
       more.disabled = win.off();
       more.style.left = percent(x / width);
-      more.textContent = width - x < 2 * MORE_PX ? 'Outlook' : 'Afternoon: outlook';
+      more.style.maxWidth = percent(free / width);
+      more.textContent = free < 2 * MORE_PX ? 'Outlook' : 'Afternoon: outlook';
+      more.title = OUTLOOK_TITLE;
+      more.setAttribute('aria-label', win.outlookName(chip!, null).replace(',', ' afternoon,'));
     }
     cells.toggleAttribute('data-stale', starPaint?.state === 'loading');
   }

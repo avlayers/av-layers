@@ -83,9 +83,12 @@ export function outlookClimbMps(mps: number, system: UnitSystem): number {
   return Math.round(mps * perStep) / perStep + 0;
 }
 
+/** An outlook hour's height step: 250 m, or 1,000 ft. */
+export const outlookStepM = (system: UnitSystem) => system === 'metric' ? 250 : 1000 * METRES_PER_FOOT;
+
 /** An outlook hour's height: on 250 m or 1,000 ft; `floor` keeps a clearance from growing. */
 export function outlookHeightM(metres: number, system: UnitSystem, floor = false): number {
-  const step = system === 'metric' ? 250 : 1000 * METRES_PER_FOOT;
+  const step = outlookStepM(system);
   return (floor ? Math.floor : Math.round)(metres / step) * step + 0;
 }
 

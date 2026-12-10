@@ -117,7 +117,8 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
     },
     setOutlook(next, loaded) {
       tail = next.slice();
-      if (tail.length && !outlook) void import('./timeline-outlook').then(({ outlookChips, outlookChipName }) => { outlook = { outlookChips, outlookChipName }; loaded(); });
+      // A failed load (offline, or a deploy removed the chunk) leaves the map's chips; the next frames try again.
+      if (tail.length && !outlook) void import('./timeline-outlook').then(({ outlookChips, outlookChipName }) => { outlook = { outlookChips, outlookChipName }; loaded(); }, () => {});
     },
     outlookName: (chip, stars) => outlook!.outlookChipName(chip, frames, framesMs, stars, timeZone),
     setTimeZone(next) {

@@ -30,7 +30,7 @@ const MAP_FRAME = frames[0]!.id, SATURDAY = '2026-11-03', TARGET = frames.find(f
 const MONDAY = '2026-11-02', MONDAY_FRAME = frames.find(frame => frame.validTime === '2026-11-02T18:00:00.000Z')!.id;
 const CENTRE = { lat: 40, lng: -100 };
 
-function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint } = {}) {
+function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint; zoom?: number } = {}) {
   const store = createPreviewStore({
     intent: { model: 'gfs', reference: 'agl', customLayer: null, opacityChoices: {}, units: 'metric', windStyle: 'trails', windVisible: false, windPaused: false, windHeight: 'surface', fixedWindHeight: 0, pointHorizon: 'day', requestedTime: null },
     forecast: { build, selectedFrame: MAP_FRAME, pendingModel: null, resolving: false, expired: false, mapReady: true, mapFailed: false, layers: [], timeZone: 'UTC', mapCenter: null },
@@ -63,13 +63,14 @@ function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint 
   });
   const near = (at: GeoPoint | undefined) => (point: GeoPoint, radius: number) => at && Math.hypot(at.lat - point.lat, at.lon - point.lon) * 111_000 <= radius ? { name: 'x', ...at } : null;
   const ctx = {
-    live: { point: wiring, map: { getCenter: () => CENTRE }, sites: { nearestSaved: near(places.saved), nearest: near(places.launch ?? places.saved) } },
+    live: { point: wiring, map: { getCenter: () => CENTRE, getZoom: () => places.zoom ?? 10 }, sites: { nearestSaved: near(places.saved), nearest: near(places.launch ?? places.saved) } },
     build: () => build, startup: { preferences: { recentSites: () => places.recent ? [{ name: 'r', ...places.recent }] : [] } }
   } as unknown as PreviewContext;
-  const commands = { openWindgramAt: (at: GeoPoint, opened?: () => void) => wiring.open(at, 'windgram', opened) } as unknown as PreviewCommands;
+  const hint = vi.fn();
+  const commands = { openWindgramAt: (at: GeoPoint, opened?: () => void) => wiring.open(at, 'windgram', opened), hint } as unknown as PreviewCommands;
   /** Settles every load asked for so far, and those they start, until none is pending. */
   const settleAll = async () => { for (let i = 0; i < 20; i++) { await new Promise(resolve => setTimeout(resolve, 0)); const pending = loads.splice(0); if (!pending.length) return; pending.forEach(load => load.settle()); } };
-  return { store, series, wiring, ctx, commands, loads, settleAll };
+  return { store, series, wiring, ctx, commands, hint, loads, settleAll };
 }
 
 describe('openDay from an outlook chip', () => {
@@ -77,7 +78,9 @@ describe('openDay from an outlook chip', () => {
   beforeAll(async () => { await import('@av/windgram'); await import('../lazy'); });
 
   it.each([
-    ['the most recent site within 15 km', { recent: { lat: 40.1, lon: -100 }, saved: { lat: 40.05, lon: -100 } }, { lat: 40.1, lon: -100 }],
+    ['a recent site nearer than a saved place, within 15 km', { recent: { lat: 40.05, lon: -100 }, saved: { lat: 40.1, lon: -100 } }, { lat: 40.05, lon: -100 }],
+    ['a saved place nearer than a recent site', { recent: { lat: 40.1, lon: -100 }, saved: { lat: 40.01, lon: -100 } }, { lat: 40.01, lon: -100 }],
+    ['a recent site before a nearer launch', { recent: { lat: 40.1, lon: -100 }, launch: { lat: 40.01, lon: -100 } }, { lat: 40.1, lon: -100 }],
     ['a saved place within 15 km', { saved: { lat: 40.05, lon: -100 } }, { lat: 40.05, lon: -100 }],
     ['a launch within 15 km', { launch: { lat: 39.95, lon: -100.05 } }, { lat: 39.95, lon: -100.05 }],
     ['the map centre', { saved: { lat: 41, lon: -100 } }, { lat: 40, lon: -100 }]
@@ -95,6 +98,14 @@ describe('openDay from an outlook chip', () => {
     // Direct: Back closes the point.
     t.wiring.back();
     expect(t.store.view.point.value.open).toBe(false);
+  });
+
+  it('asks for a place instead of opening the centre when zoomed out with none near it', async () => {
+    const t = setup({ saved: { lat: 41, lon: -100 }, zoom: 6 });
+    await openDay(t.ctx, t.commands, SATURDAY);
+    expect(t.hint).toHaveBeenCalledWith('Zoom in or tap a place to see Tuesday 3\'s outlook');
+    expect(t.wiring.at()).toBeNull();
+    expect(t.loads).toHaveLength(0);
   });
 
   it('expands an open card before it moves to the day, so the card never shows an outlook hour, and returns it to the map hour', async () => {
