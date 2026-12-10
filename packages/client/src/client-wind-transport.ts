@@ -86,7 +86,8 @@ export class WindTransport implements WindOwner {
 
   /** Await a shared fill; an aborted caller drains the fill when no other owner references it. */
   async wait(pending: PendingBytes, signal: AbortSignal): Promise<WindReadResult> {
-    if (this.foreground) for (const handle of pending.handles) handle.promote();
+    // A foreground owner joining a background fill promotes its requests and wakes one parked on the background budget.
+    if (this.foreground) { for (const handle of pending.handles) handle.promote(); for (const wake of [...pending.wake]) wake(); }
     signal.throwIfAborted();
     let abort!: () => void;
     const cancelled = new Promise<never>((_, reject) => {
@@ -123,7 +124,8 @@ export class WindTransport implements WindOwner {
         });
       } catch (error) {
         if (error === DEMOTED_REQUEST) { attemptSignal.throwIfAborted(); continue; }
-        if (transient(error)) this.cache.recordFailure(url);
+        // Only a read someone waits on starts a cooldown: a failed warm-ahead must not block the switch it prepared.
+        if (transient(error) && this.foreground) this.cache.recordFailure(url);
         throw error;
       }
     }

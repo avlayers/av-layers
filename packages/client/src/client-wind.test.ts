@@ -762,6 +762,36 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
   } finally { source.dispose(); cache.clear(); }
 });
 
+it('warms another overview height into the cache without holding it or moving the height in use', async () => {
+  const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame)), cache = new WindDataCache();
+  const grid = pinned.manifest.surfaces[0].grid, layout = windOverviewLayout(grid, 2);
+  metadata.overview = [level(2, layout)];
+  const bytes = scratchTile(mode => [mode + 0.254, -mode]);
+  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
+    ? jsonResponse(layoutDescriptor(pinned, metadata)) : overviewReply(String(url), grid, () => bytes));
+  const ids = () => fetcher.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/overview-2/')).map(url => Number(url.split('/').at(-1)));
+  const source = src({ fetchImpl: fetcher, cache });
+  expect(await source.load({ build: pinned, frame, bounds: [-180, -1, 180, 2], height: 500 })).toBe('ready');
+  expect(await source.prepareAsync(500, { size: 8 })).not.toBeNull();
+  const tiles = ids().length, held = cache.allocatedBytes, horizon = source.memoryUsage().horizonNumericRemaining;
+  await source.warmHeight(750, new AbortController().signal);
+  expect(ids().slice(tiles).every(id => Math.floor(id / layout.tiles) === 5)).toBe(true);
+  expect(ids()).toHaveLength(tiles * 2);
+  // Nothing warmed stays held, and the height in use and the horizon estimate are untouched.
+  expect(source.hasHeight(750)).toBe(false);
+  expect(source.hasPrepared(500, 8)).toBe(true);
+  expect(source.memoryUsage().horizonNumericRemaining).toBe(horizon);
+  expect(cache.allocatedBytes).toBe(held + tiles * layout.chunkBytes);
+  // The switch finds every chunk in the cache: no request.
+  expect(await source.prepareAsync(750, { size: 8 })).not.toBeNull();
+  expect(ids()).toHaveLength(tiles * 2);
+  expect(source.sample(0.5, 0, 750)).toEqual({ status: 'valid', u: 5.25, v: -5 });
+  // Warming a loaded height, or after an abort, does nothing.
+  const aborted = new AbortController(); aborted.abort();
+  await source.warmHeight(750, new AbortController().signal); await source.warmHeight(1000, aborted.signal);
+  expect(ids()).toHaveLength(tiles * 2);
+});
+
 it('preserves per-mode missing overview cells without inventing calm or bridging masks', async () => {
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 2);

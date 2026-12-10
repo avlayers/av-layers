@@ -167,7 +167,36 @@ export class WindDataSource {
     }
     this.aimHorizon(height);
     const task = this.beginPreparation(height, options.size ?? DEFAULT_PREPARED_GRID_SIZE);
-    return task && 'step' in task ? finishPreparationSliced(task, options.signal) : task;
+    // An overview grid fills row by row from a few small tiles in a few milliseconds: one turn, no slicing.
+    return task && 'step' in task ? (this.current?.overview ? finishPreparation(task) : finishPreparationSliced(task, options.signal)) : task;
+  }
+
+  /**
+   * Readies `height` ahead of a switch without touching the height in use. Zoomed out, its overview chunks are
+   * fetched at background priority into the shared cache and released at once, so a later `loadHeight` needs no
+   * request and nothing stays pinned. Zoomed in, every height is loaded: its grid is prepared at background
+   * priority when this source has no other preparation running. Capacity or abort just stops it.
+   */
+  async warmHeight(height: WindHeight, signal: AbortSignal): Promise<void> {
+    const current = this.current, overview = current?.overview, mode = overviewMode(height);
+    if (!current || signal.aborted || mode < 0 && !!overview) return;
+    try {
+      if (overview) {
+        if (overview.modes.has(mode) || overview.loading.has(mode)) return;
+        const layout = windOverviewLayout(current.native, overview.stride), kind = `overview-${overview.stride}`;
+        const tasks = overview.tiles.map(tile => ({ kind, tile: overviewChunkId(mode, tile, overview.tileCount), bytes: layout.chunkBytes }));
+        // Its own background transport: background lanes and request priority, and nothing held once it returns.
+        const transport = new WindTransport(this.cache, this.budget, this.options, 'background');
+        try { await transport.fetchChunks(overview.root, current.build.expiresAtMs, tasks, signal, (_, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true), true); }
+        finally { transport.releaseAll(); }
+        return;
+      }
+      if (this.hasPrepared(height) || this.prepared.busy) return;
+      const generation = this.generation;
+      const task = this.prepared.begin(`${generation}:${height}:${DEFAULT_PREPARED_GRID_SIZE}`, height, DEFAULT_PREPARED_GRID_SIZE, current.bounds, 'background', (lat, lon) => this.sample(lat, lon, height),
+        () => this.current === current && this.generation === generation && current.build.expiresAtMs > Date.now());
+      if ('step' in task) await finishPreparationSliced(task, signal);
+    } catch { /* Warming is best effort: a capacity limit, failure or abort leaves the switch to load as before. */ }
   }
 
   /** Reclaim historical heights while retaining the active height across the timeline. */

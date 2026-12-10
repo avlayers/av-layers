@@ -8,6 +8,8 @@ import { cameraBounds, coversBounds, windBounds } from '../map/viewport-policy';
 import type { WindField } from './wind-overlay';
 import type { WindHeight, WindStatus } from './wind-model';
 import { SelectionTrace, traceMark } from '../../platform/trace';
+import { constrainedNetwork } from '../../platform/network';
+import { WIND_HEIGHTS } from '@av/contracts/wind-data';
 
 interface WindSchedulerPort {
   fetch: typeof fetch;
@@ -56,6 +58,10 @@ interface WindJob extends WindView {
   done: Promise<void>;
 }
 interface Failure { attempts: number; retryAt: number | null }
+/** The slider's stops in order; TOL follows the lift and has no neighbours. */
+const WIND_STOPS: readonly WindHeight[] = ['surface', ...WIND_HEIGHTS];
+/** How long the pilot stays on an hour and height before its neighbouring heights warm. */
+const WARM_DWELL_MS = 600;
 interface WindPreparation { job: WindJob; height: WindHeight; controller: AbortController }
 interface WindUpgrade { job: WindJob; source: WindDataSource; controller: AbortController; view: string; height: WindHeight }
 
@@ -91,6 +97,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   let build: PinnedBuild | null = null, installed: WindJob | null = null, installedHeight: WindHeight = 'surface';
   let displayFailure: { job: WindJob; height: WindHeight } | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null, timerAt = 0, preparationTimer: ReturnType<typeof setTimeout> | null = null, expiryTimer: ReturnType<typeof setTimeout> | null = null, upgradeTimer: ReturnType<typeof setTimeout> | null = null;
+  let warmTimer: ReturnType<typeof setTimeout> | null = null, warm: { job: WindJob; height: WindHeight; controller: AbortController } | null = null;
   let destroyed = false, numericBlocked = false, acquisitionBlocked = false, preparationBlocked = false, direction = 1, lastFrame: string | null = null, viewKey = '';
   let preferred: readonly string[] = [];
   let blockedNumericBytes = 0, blockedSharedBytes = 0, pending: boolean | undefined, upgradeKey = '';
@@ -209,11 +216,38 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (displayFailure?.job === job) displayFailure = null;
     if (preparing?.job === job) cancelPreparation();
     if (upgrade?.job === job) cancelUpgrade();
+    if (warm?.job === job) cancelWarm();
     try { if (installed === job) clearPresentation(job, installedHeight); }
     finally { job.controller.abort(); job.source.dispose(); }
   }
+  function cancelWarm(): void {
+    if (warmTimer !== null) clearTimeout(warmTimer);
+    warmTimer = null; warm?.controller.abort(); warm = null;
+  }
+  /** Once the hour on screen shows at this height and the pilot dwells, ready the heights next to it so a switch is instant. */
+  function scheduleWarm(): void {
+    const s = state(), job = selected();
+    if (destroyed || warmTimer !== null || options.lowMemory || !job || installed !== job || installedHeight !== s.height || warm?.job === job && warm.height === s.height) return;
+    warmTimer = setTimeout(() => { warmTimer = null; void runWarm(); }, WARM_DWELL_MS);
+  }
+  async function runWarm(): Promise<void> {
+    const s = state(), job = selected();
+    if (destroyed || !active() || !job || installed !== job || installedHeight !== s.height || upgrade || upgradeTimer !== null
+      || constrainedNetwork() || globalThis.document?.hidden) return;
+    if (warm && warm.job !== job) cancelWarm();
+    // A height change keeps fills in flight: aborting one would make a quick switch back wait for it to drain.
+    const controller = warm?.controller ?? new AbortController(), index = WIND_STOPS.indexOf(s.height);
+    warm = { job, height: s.height, controller };
+    // Zoomed out every height is a fetch, so warm two either side; zoomed in only preparation, one either side.
+    const reach = job.source.isOverview ? 2 : 1, heights: WindHeight[] = [];
+    for (let step = 1; index >= 0 && step <= reach; step++) for (const at of [index + step, index - step]) if (at >= 0 && at < WIND_STOPS.length) heights.push(WIND_STOPS[at]!);
+    for (const height of heights) {
+      if (controller.signal.aborted || warm?.job !== job) return;
+      await job.source.warmHeight?.(height, controller.signal);
+    }
+  }
   function reset(): void {
-    cancelTimers(); cancelPreparation(); cancelUpgrade();
+    cancelTimers(); cancelPreparation(); cancelUpgrade(); cancelWarm();
     try { clearField(); }
     finally {
       for (const job of jobs.values()) dispose(job);
@@ -302,7 +336,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (!current()) return false;
       installed = job; installedHeight = height;
       displayFailure = null;
-      trace.mark('av:uploaded', { build: job.build, layer: 'wind', frame: job.frame }, job.bounds.join());
+      trace.mark('av:uploaded', { build: job.build, layer: 'wind', frame: job.frame }, job.bounds.join() + '|' + String(height));
       publish.displayed(true); publish.quality(job.source.isOverview === true); publish.pointWind();
       return true;
     } catch (error) {
@@ -332,6 +366,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     publish.status(options.replacementFailed() || failure || displayFailed ? 'unavailable' : available ? 'ready' : active() ? 'loading' : 'unavailable');
     options.overlay.setWindActive(active(), jobs.size > 0);
     publish.reservation();
+    scheduleWarm();
   }
   function schedulePreparation(): void {
     if (destroyed || !build || preparationTimer !== null || preparationBlocked || preparing) return;
@@ -489,6 +524,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (narrowPlans.size > 32) narrowPlans.clear();
       if (![...jobs.values(), ...parked.values()].some(job => coversJob(job, camera))) releaseAdmission();
     }
+    if (viewKey !== nextView) cancelWarm();
     viewKey = nextView;
     const covers = (job: WindJob) => coversJob(job, camera);
     const restored = new Map<string, WindJob>();
@@ -514,6 +550,9 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       cancelUpgrade();
       const previousSource = lastFrame ? jobs.get(lastFrame)?.source as (WindDataSource & { setPriority?: (priority: 'foreground' | 'background') => void }) | undefined : undefined;
       previousSource?.setPriority?.('background');
+      // Heights warmed for the hour left behind go back to the cache.
+      previousSource?.trimHeights?.(s.height);
+      cancelWarm();
       const frames = renderedFrames(s.build.manifest).map(frame => frame.id), previous = lastFrame ? frames.indexOf(lastFrame) : -1, next = frames.indexOf(s.selectedFrame);
       if (previous >= 0 && next >= 0 && previous !== next) direction = next > previous ? 1 : -1;
       lastFrame = s.selectedFrame;

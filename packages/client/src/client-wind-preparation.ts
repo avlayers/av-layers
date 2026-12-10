@@ -55,6 +55,11 @@ export class WindPreparedGrids {
   private preparing?: WindPreparationTask;
   constructor(private readonly budget?: PreparationBudget) {}
 
+  /** A preparation is running. */
+  get busy(): boolean {
+    return !!this.preparing;
+  }
+
   has(key: string): boolean {
     return this.grids.has(key);
   }
@@ -68,7 +73,8 @@ export class WindPreparedGrids {
     rows?: (bounds: GeographicBounds, size: number) => WindRowFiller | null): WindPreparedGrid | WindPreparationTask {
     this.preparing?.cancel();
     const cached = this.grids.get(key);
-    if (cached) return cached.grid;
+    // A hit is the most recent use, so the grid on screen is never the one evicted.
+    if (cached) { this.grids.delete(key); this.grids.set(key, cached); return cached.grid; }
     if (this.grids.size >= PREPARED_GRID_LIMIT) {
       const oldest = this.grids.keys().next().value!;
       this.grids.get(oldest)!.release(); this.grids.delete(oldest);
