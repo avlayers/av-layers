@@ -470,6 +470,20 @@ describe('DWD ICON-EU native adapter', () => {
     expect(session.stats).toMatchObject({ retries: 2, resumes: 0 });
   });
 
+  it('restarts when a range answer names a different Last-Modified', async () => {
+    let tries = 0;
+    const { fetchImpl, seen } = interruptedFetch({ 'last-modified': 'Wed, 10 Dec 2026 03:00:00 GMT' }, (bytes, init) => {
+      if (++tries > 1) return new Response(bytes);
+      const response = ranged(bytes, init);
+      response.headers.set('last-modified', 'Wed, 10 Dec 2026 04:00:00 GMT');
+      return response;
+    });
+    const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
+    await session.acquire(4);
+    expect(seen.map(headers => headers.get('range'))).toEqual([null, expect.stringMatching(/^bytes=/), null]);
+    expect(session.stats).toMatchObject({ retries: 2, resumes: 0 });
+  });
+
   it('does not ask for a range without a validator or a length', async () => {
     const { fetchImpl, seen } = interruptedFetch({}, bytes => new Response(bytes));
     const session = await open(shortProfile, { fetchImpl, transferTiming: quick });

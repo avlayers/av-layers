@@ -42,7 +42,7 @@ const MIRROR_TIMEOUT_MS = 10_000;
  */
 const OBJECT_STALL_MS = 30_000;
 /**
- * Upper bound on one primary read however steadily it trickles: 4.8 MB at 13 kB/s, so the object deadline fits two.
+ * Upper bound on one primary read however steadily it trickles: 4.8 MB at 13 kB/s, so the object deadline fits about two.
  * Some GitHub runners read DWD at 50-200 kB/s per connection with slower outliers, and a new connection from the
  * same runner is no faster; a retry continues from the bytes it has where the server allows it.
  */
@@ -228,14 +228,11 @@ async function loadSplitGribField(
   const deadline = AbortSignal.timeout(timing.deadlineMs), objectSignal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
   // Bytes kept across tries of this object. A retry asks for the rest only when the first response named a strong
   // validator and a length, so If-Range makes a changed object come back whole (200) instead of spliced.
-  let partial: { readonly validator: string; readonly total: number; chunks: Uint8Array[]; length: number } | undefined, resumes = 0;
-  const validatorOf = (response: Response, etagOnly = false) => {
-    const etag = response.headers.get('etag');
-    return etag && !etag.startsWith('W/') ? etag : etagOnly ? null : response.headers.get('last-modified');
-  };
+  let partial: { readonly header: 'etag' | 'last-modified'; readonly validator: string; readonly total: number; chunks: Uint8Array[]; length: number } | undefined, resumes = 0;
   const resumable = (response: Response) => {
-    const validator = validatorOf(response), total = Number(response.headers.get('content-length') ?? NaN);
-    return validator && !response.headers.has('content-encoding') && Number.isSafeInteger(total) && total > 0 ? { validator, total, chunks: [], length: 0 } : undefined;
+    const etag = response.headers.get('etag'), header = etag && !etag.startsWith('W/') ? 'etag' as const : 'last-modified' as const;
+    const validator = response.headers.get(header), total = Number(response.headers.get('content-length') ?? NaN);
+    return validator && !response.headers.has('content-encoding') && Number.isSafeInteger(total) && total > 0 ? { header, validator, total, chunks: [], length: 0 } : undefined;
   };
   const primary = async (signal: AbortSignal): Promise<Uint8Array> => {
     if (partial && partial.length === partial.total) return Buffer.concat(partial.chunks, partial.total);
@@ -246,7 +243,7 @@ async function loadSplitGribField(
       else if (response.ok && response.status !== 206) partial = resumable(response);
       else if (response.status === 206) {
         const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
-        const sent = validatorOf(response, !resume?.validator.startsWith('"'));
+        const sent = resume && response.headers.get(resume.header);
         if (!resume || response.headers.has('content-encoding') || !range || (sent !== null && sent !== resume.validator)
           || Number(range[1]) !== resume.length || Number(range[2]) !== resume.total - 1 || Number(range[3]) !== resume.total) {
           partial = undefined;
@@ -284,7 +281,7 @@ async function loadSplitGribField(
     // Past the object deadline p-retry throws the deadline's reason; the last finished try says why the earlier tries failed.
     const plural = (count: number) => `${count} ${count === 1 ? 'try' : 'tries'}`;
     const message = deadline.aborted
-      ? `Split GRIB object ${url} passed its ${timing.deadlineMs / 1000} s deadline after ${plural(tries)} (${failedTries} failed, ${tries - failedTries} cut off${resumes ? `, ${resumes} resumed` : ''}${partial ? `, ${partial.length} of ${partial.total} bytes kept` : ''})${lastFailure === undefined ? '' : `; last failure: ${transferFailure(lastFailure)}`}`
+      ? `Split GRIB object ${url} passed its ${timing.deadlineMs / 1000} s deadline after ${plural(tries)} (${failedTries} failed, ${tries - failedTries} cut off${resumes ? `, ${resumes} resumed` : ''}${partial?.length ? `, ${partial.length} of ${partial.total} bytes kept` : ''})${lastFailure === undefined ? '' : `; last failure: ${transferFailure(lastFailure)}`}`
       : `Split GRIB object ${url} failed after ${plural(tries)}: ${transferFailure(error)}`;
     throw new Error(message, { cause: lastFailure ?? error });
   }
