@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
 import type { RegularLatLonGrid } from '@av/contracts';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
+import { laneBarrier } from '../../../tests/lane-barrier.js';
 import { TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
 import { sampleShardKey } from './sample-pack-v5.js';
 import { servingGroupResources, writeServingGroups, type HourSamplePart } from './serving-groups.js';
@@ -87,13 +88,18 @@ function expected(shard: { firstFrame: number; frameCount: number; blockShard: n
   return value;
 }
 const stored = (input: Awaited<ReturnType<typeof fixture>>, key: string) => digest(input.store.objects.get(key)!);
-/** Wraps `store[method]` so each call waits `ms` and returns the peak number in flight; `active()` reads the current count. */
-function lanes(store: Store, method: 'get' | 'put', ms = 2) {
-  const original = (store[method] as (...args: unknown[]) => Promise<unknown>).bind(store);
+/**
+ * Wraps `store[method]` so each call waits `ms` and returns the peak number in flight; `active()` reads the current
+ * count. With `fill`, the first calls wait at a `laneBarrier` until `fill` are in flight; a cap above `fill` still shows
+ * as a higher peak. Range GETs (upload tail checks, remote hashing) pass through: only whole-object reads are staging.
+ */
+function lanes(store: Store, method: 'get' | 'put', ms = 2, fill = 0) {
+  const original = (store[method] as (...args: unknown[]) => Promise<unknown>).bind(store), filled = laneBarrier(fill);
   let active = 0, peak = 0;
   vi.spyOn(store, method).mockImplementation((async (...args: unknown[]) => {
+    if (method === 'get' && args[1] !== undefined) return original(...args);
     active++; peak = Math.max(peak, active);
-    try { await new Promise(resolve => setTimeout(resolve, ms)); return await original(...args); } finally { active--; }
+    try { await filled(); await new Promise(resolve => setTimeout(resolve, ms)); return await original(...args); } finally { active--; }
   }) as never);
   return { peak: () => peak, active: () => active };
 }
@@ -197,12 +203,13 @@ it('cleans staged files after a later failure and retries immutable completed ou
 });
 it('uploads with one reusable buffer per lane, preserves order and exact bytes, and reserves every lane', async () => {
   disk.shardBytes = 75 * 1024;
-  const input = await fixture(), put = input.store.put.bind(input.store);
+  const input = await fixture(), put = input.store.put.bind(input.store), filled = laneBarrier(3);
   let active = 0, peak = 0;
   vi.spyOn(input.store, 'put').mockImplementation(async (...args) => {
     active++; peak = Math.max(peak, active);
     try {
       const before = digest(args[1]);
+      await filled();
       await new Promise(resolve => setTimeout(resolve, 2));
       expect(digest(args[1])).toBe(before);
       await put(...args);
@@ -270,7 +277,7 @@ it('settles cancellation and removes staged files without publishing an incomple
 it('falls back to fewer lanes when the live working set is short', async () => {
   const input = await fixture(), lane = 4 * MAX_V5_SHARD_BYTES;
   vi.spyOn(process, 'memoryUsage').mockReturnValue({ ...process.memoryUsage(), rss: BUILD_BUDGETS.workingSetBytes - 3.5 * lane });
-  const gets = lanes(input.store, 'get');
+  const gets = lanes(input.store, 'get', 2, 2);
   try {
     // Three stage lanes plus one upload lane need four reservations; two plus one fit.
     await writeServingGroups(input);
@@ -310,7 +317,7 @@ it('caps staging at four lanes when a group has more source shards', async () =>
   // Five-frame source parts put five of them in the first 24-frame group.
   const input = await fixture(5), resources = servingGroupResources(input);
   expect(resources.stageLanes).toBe(4);
-  const gets = lanes(input.store, 'get'), puts = lanes(input.store, 'put');
+  const gets = lanes(input.store, 'get', 2, 4), puts = lanes(input.store, 'put', 2, resources.uploadLanes);
   const result = await writeServingGroups(input);
   expect(gets.peak()).toBe(4);
   expect(puts.peak()).toBe(resources.uploadLanes);

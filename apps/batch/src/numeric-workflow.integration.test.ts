@@ -12,6 +12,7 @@ import { publish, rollback } from './publication.js';
 import { buildObjects, forecastObjects } from './publication-objects.js';
 import { validateBuild } from './validate.js';
 import { sha256 } from './local-file.js';
+import { laneBarrier } from '../../../tests/lane-barrier.js';
 
 const overrides = vi.hoisted(() => ({ product: undefined as ProductDefinition | undefined, provider: undefined as ForecastProvider | undefined, mask: undefined as CoverageMask | undefined, fine: undefined as Awaited<ReturnType<typeof syntheticWholeDomain>>['fine'] | undefined }));
 vi.mock('@av/contracts/models', async importOriginal => {
@@ -118,10 +119,11 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
         // Verify rollback checks wind shards concurrently (bounded <= 4).
         const rawGet = store.get.bind(store);
         let activeRange = 0, peakRange = 0;
+        const rangesFilled = laneBarrier(2);
         const rangeSpy = vi.spyOn(store, 'get').mockImplementation(async (name, range, ...rest) => {
           if (!name.includes('/map-data/') || !range) return rawGet(name, range, ...rest);
           activeRange++; peakRange = Math.max(peakRange, activeRange);
-          try { await new Promise(resolve => setTimeout(resolve, 15)); return await rawGet(name, range, ...rest); }
+          try { await rangesFilled(); await new Promise(resolve => setTimeout(resolve, 15)); return await rawGet(name, range, ...rest); }
           finally { activeRange--; }
         });
         try {
@@ -163,18 +165,20 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
         }
         const head = store.head.bind(store), put = store.put.bind(store);
         let active = 0, peak = 0, activeBytes = 0, peakBytes = 0, heads = 0, peakHeads = 0;
+        const putsFilled = laneBarrier(2);
+        let headsFilled = laneBarrier(2);
         const maxShard = Math.max(...[...store.objects].filter(([name]) => name.includes('/map-data/') && name.endsWith('.bin')).map(([, item]) => item.bytes.length));
         const wind = (name: string) => name.includes('/map-data/') || name.endsWith('/map-data.json');
         const putSpy = vi.spyOn(store, 'put').mockImplementation(async (name, bytes, ...rest) => {
           if (!wind(name)) return put(name, bytes, ...rest);
           active++; activeBytes += bytes.byteLength; peak = Math.max(peak, active); peakBytes = Math.max(peakBytes, activeBytes);
-          try { await new Promise(resolve => setTimeout(resolve, 5)); return await put(name, bytes, ...rest); }
+          try { await putsFilled(); await new Promise(resolve => setTimeout(resolve, 5)); return await put(name, bytes, ...rest); }
           finally { active--; activeBytes -= bytes.byteLength; }
         });
         const headSpy = vi.spyOn(store, 'head').mockImplementation(async name => {
           if (!wind(name)) return head(name);
           heads++; peakHeads = Math.max(peakHeads, heads);
-          try { await new Promise(resolve => setTimeout(resolve, 5)); return await head(name); }
+          try { await headsFilled(); await new Promise(resolve => setTimeout(resolve, 5)); return await head(name); }
           finally { heads--; }
         });
         try {
@@ -183,7 +187,7 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
           expect(peak).toBe(0);
           expect(peakHeads).toBeGreaterThan(1);
           expect(peakHeads).toBeLessThanOrEqual(16);
-          peakHeads = 0;
+          peakHeads = 0; headsFilled = laneBarrier(2);
           // Without the objects, the local path uploads them again in at most four lanes.
           for (const name of [...store.objects.keys()]) if (wind(name)) store.objects.delete(name);
           await publish(store, root, result.manifest, { authority, validated: result, publishNumericWind: true });

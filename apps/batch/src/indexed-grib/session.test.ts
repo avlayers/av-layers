@@ -11,6 +11,7 @@ import { IndexedGribTransport } from './transport.ts';
 import type { IndexedGribFrameAcquisition } from './types.ts';
 import { createNormalizedFrameTarget } from '../provider.js';
 import { useTempDirs } from '../../../../tests/sources-temp.js';
+import { laneBarrier } from '../../../../tests/lane-barrier.js';
 
 const temp = useTempDirs();
 
@@ -57,16 +58,17 @@ const withoutClock = (frame: IndexedGribFrameAcquisition) => ({ ...frame, captur
 it('overlaps independent instantaneous decodes while preserving output and receipt order', async () => {
   const { fetchImpl, sample } = source();
   const original = sample.getMockImplementation()!;
-  let active = 0, peak = 0;
+  let active = 0, peak = 0, filled = laneBarrier(1);
   sample.mockImplementation(async (...args) => {
     active++; peak = Math.max(peak, active);
-    try { await new Promise(resolve => setTimeout(resolve, 1)); return await original(...args); }
+    // Terrain decodes alone before the frame fields, so only the frame fields wait for a second lane.
+    try { if (args[0].receipt.kind !== 'terrain') await filled(); await new Promise(resolve => setTimeout(resolve, 1)); return await original(...args); }
     finally { active--; }
   });
   const options = { cycle, activeIndices: Uint32Array.of(0, 1), fetchImpl };
   const serial = await createIndexedGribAcquisitionSession(profile, { ...options, fetchConcurrency: 1, decodeConcurrency: 1 });
   const expected = await serial.acquire(1); await serial.close();
-  expect(peak).toBe(1); peak = 0;
+  expect(peak).toBe(1); peak = 0; filled = laneBarrier(2);
   const parallel = temp.closeLater(await createIndexedGribAcquisitionSession(profile, { ...options, fetchConcurrency: 2, decodeConcurrency: 2 }));
   expect(withoutClock(await parallel.acquire(1))).toEqual(withoutClock(expected));
   expect(peak).toBe(2);

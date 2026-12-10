@@ -9,6 +9,7 @@ import { deriveFrame, prepareShardedSamplePackLayout, resolveProductFrameHours, 
 import { SPLIT_PRODUCT } from '../../../../tests/model-fixtures.js';
 import { gribMessage, gribSection, gribSurface, gribTime, signed16, type GribField } from '../../../../tests/sources-grib.js';
 import { useTempDirs } from '../../../../tests/sources-temp.js';
+import { laneBarrier } from '../../../../tests/lane-barrier.js';
 import { loadCoverage } from '../coverage.js';
 import { assertForecastInputs } from '../capacity.js';
 import { createNormalizedFrameTarget } from '../provider.js';
@@ -787,8 +788,11 @@ describe('ECCC HRDPS rotated-latlon isobaric adapter', () => {
 
   it('uses the configured fetch concurrency and rejects mirrors that change the object path', async () => {
     let active = 0, peak = 0;
+    const filled = laneBarrier(3);
     const fetchImpl: typeof fetch = async input => {
       active += 1; peak = Math.max(peak, active);
+      // Terrain (HGT_Sfc) is fetched alone before the frame fields, so only the frame fields wait for three lanes.
+      if (!String(input).includes('_HGT_Sfc_')) await filled();
       await new Promise(resolve => setTimeout(resolve, 5));
       active -= 1;
       return hrdpsResponse(String(input));
