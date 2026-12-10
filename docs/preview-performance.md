@@ -93,7 +93,7 @@ The Meteogram point view measures first-forecast 743,310 B (cap 743,400) and, wi
 lazy 193,612 B (cap 193,700) and lazy CSS 15,316 B (cap 15,400).
 Its rework over the whole run measures lazy 194,367 B (194,419 B in CI, cap 194,500) and lazy CSS 15,322 B.
 Its conventional layout (weather symbols, temperature over precipitation bars, cloud rows, wind barbs) took lazy from
-196,191 B to 194,989 B and lazy CSS to 15,222 B.
+196,191 B to 195,309 B and lazy CSS to 15,253 B.
 Every launch in view reading its gust from the map (#330 PR 1) measures first-forecast 744,170 B (cap 744,250) and,
 with the read in its own lazy chunk, lazy 195,015 B (cap 195,100). Its review fixes, moving the read's bookkeeping
 and the `av:launches` report into that chunk, measure first-forecast 743,993 B (cap 744,080) and lazy 195,448 B (cap 195,530).
