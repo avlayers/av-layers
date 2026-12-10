@@ -562,6 +562,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     }
     // A warm for a job no longer selected (parked by a pan or zoom) stops; a small pan keeps the job and its fills.
     if (warm && warm.job !== selected()) cancelWarm();
+    // A selected hour restored from parked by a pan back is foreground again.
+    if (restored.has(s.selectedFrame)) selected()?.source.promote?.();
     if (lastFrame !== s.selectedFrame) {
       cancelUpgrade();
       // The hour left behind, live or parked by a pan, goes to the background and gives its warmed heights back to the cache.
