@@ -25,14 +25,6 @@ Shipped behaviour lives in [science](science.md), [data](data.md),
   re-pins before the old expiry, leaves the held run within a minute of a newer
   one, and tones the run age as stale. Update [operations](operations.md).
   Regional and ICON models are not held.
-- **Ridge soaring at ridge and coastal launches** (`apps/preview` sites,
-  [#332](https://github.com/avlayers/av-layers/issues/332)): an on-sector laminar day at Torrey Pines or Karioitahi reads as no
-  thermals. Launch fit gains a soarable tier for ridge and coastal launches. It
-  ships only if a past-season check at Woodstock and the Crawford range /
-  Randolph NH, scored against Mt Washington summit and other crest winds, says
-  soarable on under 5% of blown-out days and catches at least 70% of in-range
-  on-slope days. Lift strength, a ridge map and mountain faces are out of scope;
-  lee rotor moved to Mountain wave.
 
 ## Next
 
@@ -57,6 +49,13 @@ Shipped behaviour lives in [science](science.md), [data](data.md),
 
 ## Later
 
+- **Ridge soaring at ridge and coastal launches** (`apps/preview` sites,
+  [#332](https://github.com/avlayers/av-layers/issues/332)), parked 2026-12-10: a soarable tier in
+  launch fit needs a past-season check against crest wind before it can ship
+  (under 5% soarable on blown-out days, at least 70% of in-range on-slope days
+  caught), and no in-scope ridge has a public crest station with history. The
+  rule and a dispatch-only hindcast job wait on branch `claude/ridge-rule`.
+  Lift strength, a ridge map and mountain faces stay out of scope.
 - **Surface physics research** (`@av/forecast`, `@av/soaring`, `@av/solar`,
   [#336](https://github.com/avlayers/av-layers/issues/336)): land/water donor partitioning from each model's static land fraction,
   fine-scale snow cover, and sub-grid slope solar incidence from the `90 m` DEM.
