@@ -224,10 +224,12 @@ Devices whose GPU cannot run the numeric map shader colour map-data on the CPU
 ([cpu-lift-host.ts](../apps/preview/src/features/lift-map/cpu-lift-host.ts)). Only
 where that fails too do they draw every build from the raster, at the coarse
 pyramid at every zoom, or, on a build without lift rasters, show `Map can't draw
-on this device`. Workers logs count GPU failures as `lift-raster-fallback`
-events with `scope` `device`, once per page, and again if the CPU fails too on
-a build with rasters (single builds or frames count as `build` or `frame`);
-production logs are sampled at 10%.
+on this device`. The CPU host retries a failed colouring and gives up after
+three failures in a row. Workers logs count `lift-raster-fallback` events once
+per page with `scope` `device` when the GPU fails (the CPU then draws), and
+`cpu` when the CPU fails too, with or without rasters, so `device` over `cpu`
+is the CPU fallback's success ratio (single builds or frames count as `build`
+or `frame`); production logs are sampled at 10%.
 
 Reverting the API change while coarse builds are retained makes fallback tiles
 above their zoom fail until those builds expire, so publish a full-pyramid build

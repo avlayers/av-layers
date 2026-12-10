@@ -15,7 +15,6 @@ import { remapTileToBitmap, shouldRemapTile } from './tile-remap';
 export { FOCUS_DWELL_MS } from '../map/viewport-policy';
 
 type Quality = 'overview' | 'detail';
-/** Outcome of `drawPreview`: drawn, still preparing, or not drawable for this build, layer, frame or view. */
 interface Tile {
   state: 'waiting' | 'fetching' | 'compressed' | 'decoding' | 'drawn' | 'cancelled';
   handle?: RasterTileHandle;

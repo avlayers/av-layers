@@ -2,7 +2,6 @@ import { previewRasterLayer, seamInsertBefore } from '@av/client';
 import { prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import type { ImageSource, Map } from 'maplibre-gl';
 import { invMercY, lonNear, MAX_LAT, mercY, metresPerPixel } from '../map/mercator';
-import { onSettle } from '../map/settle';
 import { colourTexel, type NumericPicture } from './lift-colour';
 import type { LiftLayerHost } from './lift-map-overlay';
 import type { LiftMapLayerProps } from './lift-map-layer';
@@ -15,8 +14,8 @@ const PIXELS_PER_TEXEL = 4;
 const CPU_PAD = 0.15;
 /** Main-thread time one colouring step may take before it yields to input and rendering. */
 const SLICE_MS = 8;
-/** Rows coloured between clock checks. */
-const SLICE_ROWS = 16;
+/** Pixels coloured between clock checks: about 1.5 ms on a phone at 6× CPU throttle. */
+const CHECK_PIXELS = 2048;
 /** Pixels between projected lattice nodes; texel coordinates between nodes are bilinear, like the GPU mesh's every 4 texels. */
 const LATTICE = 8;
 const ID = 'av-lift-cpu';
@@ -28,27 +27,41 @@ type Props = Omit<LiftMapLayerProps, 'beforeId'>;
 type Pixels = Pick<ImageData, 'width' | 'height' | 'data'>;
 
 /**
+ * Lattice nodes for one view: grid positions every `LATTICE` image pixels, filled in row order as colouring needs
+ * them. They depend only on the view, image size, grid and mosaic placement, so a new picture of the same mosaic
+ * and view reuses them.
+ */
+interface Lattice { columns: number; rows: number; done: number; gridX: Float64Array; tx: Float64Array; ty: Float64Array }
+
+/** Empty lattice nodes for a `width` × `height` image. */
+export function createLattice(width: number, height: number): Lattice {
+  const columns = Math.floor((width - 1) / LATTICE) + 2, rows = Math.floor((height - 1) / LATTICE) + 2, size = columns * rows;
+  return { columns, rows, done: 0, gridX: new Float64Array(size), tx: new Float64Array(size), ty: new Float64Array(size) };
+}
+
+/**
  * Colours `picture` into `image`, whose pixels sit evenly in Web Mercator over `box`, as the numeric
  * map's shader would draw it there: each pixel centre goes lon/lat → grid (`geometry`, any projection)
- * → mosaic texel → `colourTexel`. Grid positions come from a lattice every `LATTICE` pixels; pixels
- * off the mosaic stay clear. Colours rows `from` … `to` − 1 only, so a caller can spread the work.
+ * → mosaic texel → `colourTexel`. Grid positions come from `lattice` (filled here as far as the rows need);
+ * pixels off the mosaic stay clear. Colours rows `from` … `to` − 1 only, so a caller can spread the work.
  */
-export function colourView(picture: NumericPicture, ramp: Uint8Array, mosaic: Placement, grid: Grid, geometry: GridGeometry, box: Box, image: Pixels, from = 0, to = image.height): void {
+export function colourView(picture: NumericPicture, ramp: Uint8Array, mosaic: Placement, grid: Grid, geometry: GridGeometry, box: Box, image: Pixels, from = 0, to = image.height,
+  lattice: Lattice = createLattice(image.width, image.height)): void {
   const { width, height, data } = image, [west, south, east, north] = box, top = mercY(north), span = top - mercY(south);
-  const columns = Math.floor((width - 1) / LATTICE) + 2, rows = Math.floor((height - 1) / LATTICE) + 2;
+  const { columns, gridX, tx, ty } = lattice;
   const { stride, originX, originY } = mosaic, levelWidth = stride === 1 ? grid.width : Math.ceil(grid.width / stride);
   const node = (value: number) => stride === 1 ? value : (value - (stride - 1) / 2) / stride;
   // Longitudes near the grid's own centre keep a regional grid continuous across the antimeridian.
   const centre = geometry.gridToGeographic((grid.width - 1) / 2, (grid.height - 1) / 2)?.lon ?? 0;
-  const gridX = new Float64Array(columns * rows), tx = new Float64Array(columns * rows), ty = new Float64Array(columns * rows);
-  for (let row = Math.floor(from / LATTICE), last = Math.min(rows - 1, Math.floor((to - 1) / LATTICE) + 1); row <= last; row++) {
-    const lat = invMercY(top - (row * LATTICE + 0.5) / height * span);
+  // Lattice rows are filled in order, so a wrapped grid's columns stay continuous down the view as well as along it.
+  for (const last = Math.min(lattice.rows - 1, Math.floor((to - 1) / LATTICE) + 1); lattice.done <= last; lattice.done++) {
+    const row = lattice.done, lat = invMercY(top - (row * LATTICE + 0.5) / height * span);
     for (let column = 0; column < columns; column++) {
       const index = row * columns + column, point = geometry.geographicToGrid(lat, lonNear(west + (column * LATTICE + 0.5) / width * (east - west), centre));
       if (!point) { gridX[index] = tx[index] = ty[index] = NaN; continue; }
       let x = point.x;
       // A wrapped grid's columns restart at its seam: keep them continuous along the lattice.
-      const previous = column ? gridX[index - 1]! : row * LATTICE > from ? gridX[index - columns]! : NaN;
+      const previous = column ? gridX[index - 1]! : row ? gridX[index - columns]! : NaN;
       if (grid.wrapLongitude && Number.isFinite(previous)) x += grid.width * Math.round((previous - x) / grid.width);
       gridX[index] = x;
       tx[index] = node(x) - originX + 0.5; ty[index] = node(point.y) - originY + 0.5;
@@ -89,36 +102,75 @@ export function viewImage(bounds: Box, zoom: number, texelCss = 0): { box: Box; 
 const pictureKey = (picture: NumericPicture): string => [picture.width, picture.height, picture.offset, picture.scale, picture.rampLow, picture.rampSpan, picture.zeroNoLift,
   picture.hideNonPositive, picture.clearNoLift, picture.hazardShare, picture.nearestStatus, ...picture.noLift].join();
 
+/** Runs `task` as a new task, after input and rendering get their turn. */
+type PostTask = (task: () => void) => void;
+
+/** Posts tasks through a MessageChannel, which, unlike nested `setTimeout(0)`, is not clamped to 4 ms. */
+function messageTasks(): { post: PostTask; close(): void } {
+  if (typeof MessageChannel !== 'function') return { post: task => { setTimeout(task, 0); }, close() {} };
+  const channel = new MessageChannel(), queue: (() => void)[] = [];
+  channel.port1.onmessage = () => queue.shift()?.();
+  // Node only: a waiting port must not keep a test process alive.
+  (channel.port1 as { unref?: () => void }).unref?.();
+  return { post: task => { queue.push(task); channel.port2.postMessage(null); }, close: () => { queue.length = 0; channel.port1.close(); } };
+}
+
+/** Attempts in a row that may fail before the host gives up; a success resets the count. */
+const ATTEMPTS = 3;
+/** Wait before trying again after a failed attempt, when no settle or new picture comes first. */
+const RETRY_MS = 1000;
+
 /**
  * Draws the numeric map where the GPU cannot run its shader: the view, coloured on the CPU by `colourView`,
  * as a MapLibre image under the labels. It colours again when the picture, ramp or grid changes and when the
- * camera settles; an opacity change only restyles. A failure calls `onFailed`.
+ * overlay reports a settled camera (`settle`); an opacity change only restyles. A colouring in progress always
+ * finishes and shows, then the latest request starts, so scrubbing hours shows each one it reaches. A throw
+ * is retried; `ATTEMPTS` in a row call `onFailed`. `post` schedules each slice (tests pass their own).
  */
-export function cpuLiftHost(map: Map): LiftLayerHost {
+export function cpuLiftHost(map: Map, post?: PostTask): LiftLayerHost {
+  const tasks = post ? { post, close() {} } : messageTasks();
   const geometries = new WeakMap<Grid, GridGeometry>();
-  let props: Props | null = null, key = '', drawn = -1, failed = false, moved = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Latest props, and the props and key of the colouring in progress or last shown. */
+  let props: Props | null = null, key = '', coloured: Props | null = null, colouredKey = '';
+  /** The camera settled while hidden: the shown image is for an older view. */
+  let stale = false, failed = false, destroyed = false, failures = 0, drawn = -1;
+  /** A new colouring is wanted once the one in progress finishes; a start task is queued. */
+  let wanted = false, queued = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  /** Shown image, and the one before it, coloured into next when its size fits (MapLibre keeps the shown one). */
+  let front: ImageData | null = null, spare: ImageData | null = null;
+  let lattice: { key: string; grid: Grid; nodes: Lattice } | null = null;
   const remove = () => {
     if (map.getLayer(ID)) map.removeLayer(ID);
     if (map.getSource(ID)) map.removeSource(ID);
   };
   const opacity = () => { if (map.getLayer(ID)) map.setPaintProperty(ID, 'raster-opacity', props?.opacity ?? 0); };
   /** The colouring in progress: rows up to `row` are done. */
-  let job: { shown: Props; geometry: GridGeometry; box: Box; image: ImageData; row: number } | null = null;
-  const fail = (shown: Props) => { failed = true; job = null; shown.onFailed?.(); };
-  /** Colours the current view in slices of `SLICE_MS`, then shows it. */
-  const step = () => {
-    timer = undefined;
-    const current = job;
-    if (!current || failed) return;
-    const { shown, geometry, box, image } = current, { mosaic, picture, grid } = shown, started = performance.now();
+  let job: { shown: Props; geometry: GridGeometry; box: Box; image: ImageData; nodes: Lattice; row: number } | null = null;
+  /** A throw: try again on the next settle, picture or `RETRY_MS`, or give up after `ATTEMPTS` in a row. */
+  const failure = (shown: Props) => {
+    job = null; coloured = null; colouredKey = '';
+    if (++failures < ATTEMPTS) { clearTimeout(retry); retry = setTimeout(request, RETRY_MS); return; }
+    failed = true; shown.onFailed?.();
+  };
+  const request = () => {
+    clearTimeout(retry); retry = undefined;
+    wanted = true;
+    if (!job && !queued && !failed && !destroyed) { queued = true; tasks.post(start); }
+  };
+  /** Colours the current job in slices of about `SLICE_MS`, then shows it and starts any newer request. */
+  const step = (current: NonNullable<typeof job>) => {
+    if (job !== current || failed || destroyed) return;
+    const { shown, geometry, box, image, nodes } = current, { mosaic, picture, grid } = shown, started = performance.now();
+    // About `CHECK_PIXELS` between clock checks, so a slice overshoots `SLICE_MS` by little.
+    const rows = Math.max(1, Math.floor(CHECK_PIXELS / image.width));
     try {
       while (current.row < image.height && performance.now() - started < SLICE_MS) {
-        const to = Math.min(image.height, current.row + SLICE_ROWS);
-        colourView(picture!, shown.ramp, mosaic!, grid!, geometry, box, image, current.row, to);
+        const to = Math.min(image.height, current.row + rows);
+        colourView(picture!, shown.ramp, mosaic!, grid!, geometry, box, image, current.row, to, nodes);
         current.row = to;
       }
-      if (current.row < image.height) { timer = setTimeout(step, 0); return; }
+      if (current.row < image.height) { tasks.post(() => step(current)); return; }
       job = null;
       const [west, south, east, north] = box, coordinates: [[number, number], [number, number], [number, number], [number, number]] = [[west, north], [east, north], [east, south], [west, south]];
       if (!map.getSource(ID)) {
@@ -127,47 +179,58 @@ export function cpuLiftHost(map: Map): LiftLayerHost {
         map.addLayer({ ...layer, id: ID, source: ID, paint: { ...layer.paint, 'raster-opacity-transition': { duration: 0, delay: 0 } } }, seamInsertBefore(map));
       }
       map.getSource<ImageSource>(ID)!.updateImage({ image, coordinates });
+      spare = front; front = image;
       opacity();
-    } catch { fail(shown); return; }
+    } catch { failure(shown); return; }
+    failures = 0;
     if (drawn !== shown.mosaicSerial) { drawn = shown.mosaicSerial; shown.onDrawn?.(drawn); }
+    if (wanted) request();
   };
-  /** Starts colouring the latest props for the camera now, dropping any colouring in progress. */
+  /** Starts colouring the latest props for the camera now. */
   const start = () => {
-    timer = undefined;
+    queued = false;
+    if (!wanted || job || failed || destroyed) return;
+    wanted = false; stale = false;
     const shown = props, { mosaic, grid } = shown ?? {};
-    job = null; moved = false;
-    if (!shown || !mosaic || !grid || failed) return;
+    if (!shown || !mosaic || !grid) return;
     try {
       let geometry = geometries.get(grid);
       if (!geometry) geometries.set(grid, geometry = prepareGridGeometry(grid));
       const bounds = map.getBounds(), zoom = map.getZoom(), lat = (bounds.getSouth() + bounds.getNorth()) / 2;
       const texelMetres = (geometry.rotationAndMetrics(lat, (bounds.getWest() + bounds.getEast()) / 2)?.metersPerColumn ?? 0) * mosaic.stride;
       const { box, width, height } = viewImage([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], zoom, texelMetres / metresPerPixel(lat, zoom));
-      job = { shown, geometry, box, image: new ImageData(width, height), row: 0 };
-    } catch { fail(shown); return; }
-    step();
+      // An hour step on a still camera reuses the lattice: only the colours change.
+      const latticeKey = `${box.join()}|${width}x${height}|${mosaic.stride},${mosaic.originX},${mosaic.originY}`;
+      if (lattice?.key !== latticeKey || lattice.grid !== grid) lattice = { key: latticeKey, grid, nodes: createLattice(width, height) };
+      const image = spare?.width === width && spare.height === height ? spare : new ImageData(width, height);
+      spare = null;
+      coloured = shown; colouredKey = key;
+      job = { shown, geometry, box, image, nodes: lattice.nodes, row: 0 };
+    } catch { failure(shown); return; }
+    step(job);
   };
-  const schedule = () => { clearTimeout(timer); timer = setTimeout(start, 0); };
-  // A hidden picture (opacity 0) colours the new view once it shows again.
-  const offSettle = onSettle(map, () => { if (props?.opacity) schedule(); else moved = true; });
   // A new style drops the source.
-  const restore = () => { if (props) schedule(); };
+  const restore = () => { if (props) { coloured = null; colouredKey = ''; request(); } };
   map.on('style.load', restore);
   return {
     show(next) {
       if (!next?.mosaic?.width || !next.mosaic.height || !next.picture || !next.grid) {
-        props = null; key = ''; job = null;
+        props = null; key = ''; coloured = null; colouredKey = ''; job = null; wanted = false;
         remove();
         return true;
       }
-      const nextKey = `${next.mosaicSerial}|${next.rampSerial}|${pictureKey(next.picture)}`, same = props?.picture?.values === next.picture.values && props.grid === next.grid && key === nextKey;
+      const nextKey = `${next.mosaicSerial}|${next.rampSerial}|${pictureKey(next.picture)}`;
+      // Compared with the colouring in progress too, so a repeat call does not restart the first image.
+      const same = coloured?.picture?.values === next.picture.values && coloured.grid === next.grid && colouredKey === nextKey;
       props = next; key = nextKey;
-      if (same && !(moved && next.opacity) && map.getSource(ID)) opacity(); else schedule();
+      if (same && !(stale && next.opacity)) { wanted = false; opacity(); } else request();
       return !failed;
     },
+    // A hidden picture (opacity 0) colours the new view once it shows again.
+    settle() { if (!props) return; stale = true; if (props.opacity) request(); },
     destroy() {
-      clearTimeout(timer); timer = undefined; job = null;
-      offSettle(); map.off('style.load', restore);
+      destroyed = true; clearTimeout(retry); job = null;
+      tasks.close(); map.off('style.load', restore);
       props = null;
       remove();
     }

@@ -66,7 +66,7 @@ function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false, series
   };
   const shown: Parameters<LiftLayerHost['show']>[0][] = [];
   let hosted = true;
-  const host: LiftLayerHost = { show: props => { shown.push(props); return hosted || !props?.mosaic; }, destroy: vi.fn() };
+  const host = { show: (props: Parameters<LiftLayerHost['show']>[0]) => { shown.push(props); return hosted || !props?.mosaic; }, settle: vi.fn(), destroy: vi.fn() } satisfies LiftLayerHost;
   const states: OverlayState[] = [];
   const routed = { ...source, load: (request: LiftViewRequest) => isCoarseFirst(request) ? coarseLoad(request) : load(request) };
   // Both kinds load through the one stub; requests name their layer.
@@ -86,7 +86,7 @@ function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false, series
     pending[0]!.resolve(item); await settle(); await draw();
     return item;
   };
-  return { of, start, failHost: () => { hosted = false; }, overlay, source, pending, coarse, coarseLoad, warms, shown, last, draw, settle, emit, states, state: () => states.at(-1)!, setBounds: (value: typeof bounds) => { bounds = value; }, setZoom: (value: number) => { zoom = value; } };
+  return { of, start, failHost: () => { hosted = false; }, host, overlay, source, pending, coarse, coarseLoad, warms, shown, last, draw, settle, emit, states, state: () => states.at(-1)!, setBounds: (value: typeof bounds) => { bounds = value; }, setZoom: (value: number) => { zoom = value; } };
 }
 
 let build: PinnedBuild, frames: string[];
@@ -443,6 +443,33 @@ it('reveals an empty view at once', async () => {
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
   f.pending[0]!.resolve(mosaic(frames[0]!, 1, 0)); await f.settle();
   expect(f.state().displayed?.frame).toBe(frames[0]);
+});
+
+it('tells the host of a settle only when no new mosaic is coming for the view', async () => {
+  const f = fixture();
+  await f.start();
+  // Inside the padded box: the host redraws the view from the mosaic it has.
+  f.setBounds({ west: -117.9, east: -116.9, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  expect(f.host.settle).toHaveBeenCalledOnce();
+  // Past it: the new view's mosaic redraws it, so the host does not colour the old one first.
+  f.setBounds({ west: -110, east: -109, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  expect(f.source.load).toHaveBeenCalledTimes(2);
+  expect(f.host.settle).toHaveBeenCalledOnce();
+  // Held: nothing loads, so the host redraws.
+  f.overlay.hold();
+  f.setBounds({ west: -100, east: -99, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  expect(f.host.settle).toHaveBeenCalledTimes(2);
+});
+
+it('reveals an empty view at once while the CPU host loads after an attach failure', async () => {
+  const cpu = cpuStub();
+  const f = fixture({ cpuHost: cpu.load });
+  f.failHost();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!, 1, 0)); await f.settle();
+  expect(cpu.load).toHaveBeenCalledOnce();
+  expect(f.state().displayed?.frame).toBe(frames[0]);
+  expect(f.overlay.deviceUnavailable).toBe(false);
 });
 
 it('releases everything on clear and disposes the source on destroy', async () => {

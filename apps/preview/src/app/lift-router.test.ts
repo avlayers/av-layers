@@ -105,7 +105,7 @@ it('reports each frame and build fallback once, and a throwing reporter never bl
   expect(f.app.onRasterFallback).toHaveBeenCalledTimes(2);
 });
 
-it('reports a GPU that cannot run the numeric map once per page, as a device fallback', () => {
+it('reports a device where neither GPU nor CPU draws the numeric map once per page, with scope cpu', () => {
   const f = fixture(), stub = f.lift.stub as typeof f.lift.stub & { deviceUnavailable?: boolean };
   f.router.select(f.v4, 'usable-lift-msl', f.frame);
   stub.deviceUnavailable = true;
@@ -116,8 +116,21 @@ it('reports a GPU that cannot run the numeric map once per page, as a device fal
   f.router.select(next, 'usable-lift-msl', f.frame);
   f.lift.unavailable.add(next.manifest.buildId);
   f.lift.emit({ replacementFailed: true, requested: { build: next, layer: 'usable-lift-msl', frame: f.frame } });
-  expect(f.app.onRasterFallback.mock.calls).toEqual([[f.v4, 'usable-lift-msl', 'device']]);
+  expect(f.app.onRasterFallback.mock.calls).toEqual([[f.v4, 'usable-lift-msl', 'cpu']]);
   expect(f.app.onDeviceUnavailable).toHaveBeenCalledOnce();
+});
+
+it('reports scope cpu for a build without lift rasters too, where nothing falls back', () => {
+  const f = fixture(), stub = f.lift.stub as typeof f.lift.stub & { deviceUnavailable?: boolean };
+  delete f.v4.templates['usable-lift-msl'];
+  f.router.select(f.v4, 'usable-lift-msl', f.frame);
+  stub.deviceUnavailable = true;
+  f.lift.unavailable.add(f.v4.manifest.buildId);
+  f.lift.emit({ replacementFailed: true, requested: { build: f.v4, layer: 'usable-lift-msl', frame: f.frame } });
+  expect(f.log.some(line => line.startsWith('raster.select'))).toBe(false);
+  expect(f.app.onRasterFallback.mock.calls).toEqual([[f.v4, 'usable-lift-msl', 'cpu']]);
+  f.lift.emit({ replacementFailed: true, requested: { build: f.v4, layer: 'usable-lift-msl', frame: f.frame } });
+  expect(f.app.onRasterFallback).toHaveBeenCalledOnce();
 });
 
 it('falls back per mosaic group, so a climb frame that fails leaves lift on the lift map', () => {

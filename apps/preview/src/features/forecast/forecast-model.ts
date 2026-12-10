@@ -38,6 +38,8 @@ export function markFieldless(buildId: string): boolean {
 let numericDevice = true;
 /** Records that this device's GPU cannot draw map-data, so layers with no raster tiles stop being offered. */
 export function markNumericUnavailable(): void { numericDevice = false; }
+/** Forgets `markNumericUnavailable`, for tests that load several pages in one module. @internal */
+export function resetNumericDevice(): void { numericDevice = true; }
 
 const liftUnsupported = new Set<string>();
 /**

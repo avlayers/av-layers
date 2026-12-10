@@ -39,6 +39,8 @@ const VIEW_PAD = 0.2;
 export interface LiftLayerHost {
   /** Draws `props`, or nothing for null; false when the map cannot host the layer. */
   show(props: Omit<LiftMapLayerProps, 'beforeId'> | null): boolean;
+  /** The camera settled and no new mosaic is coming for it: a host that draws only the view draws the new one. */
+  settle?(): void;
   destroy(): void;
 }
 
@@ -469,12 +471,16 @@ export class LiftMapOverlay implements LiftSurface {
     if (this.disposed) return;
     const next = liftViewOf(this.map);
     if (!next) return;
-    if (this.view && viewCovers(this.view, next)) { if (this.requested && !this.held && !this.horizonLoad && !this.selectedLoad && !this.previewLoads.size) this.warmHorizon(); return; }
+    if (this.view && viewCovers(this.view, next)) {
+      this.host.settle?.();
+      if (this.requested && !this.held && !this.horizonLoad && !this.selectedLoad && !this.previewLoads.size) this.warmHorizon();
+      return;
+    }
     const widened = !!this.view && next.metresPerPixel > this.view.metresPerPixel;
     this.changeView(next);
     this.options.onPreviewsChanged?.();
-    // Held or idle: a later select loads this view.
-    if (!this.requested || this.held) return;
+    // Held or idle: a later select loads this view, and the shown mosaic stays meanwhile. Otherwise the new mosaic redraws the view.
+    if (!this.requested || this.held) { this.host.settle?.(); return; }
     const mosaic = this.mosaicFor(this.requested.frame);
     if (mosaic) { this.cancel('selected'); this.reveal(this.requested, mosaic); return; }
     this.loadSelected(this.requested, widened);
@@ -668,10 +674,11 @@ export class LiftMapOverlay implements LiftSurface {
     const serial = ++this.serial;
     this.shown = { selection, mosaic, serial, key: this.view?.key ?? '', coarse, group: this.family?.group ?? '' };
     this.trace.mark('av:uploaded', selection, this.view?.key);
-    if (!this.render()) { this.hostFailure(); return; }
-    // An empty view draws nothing, so nothing would report it drawn.
-    if (!mosaic.width || !mosaic.height) this.drew(serial);
-    else this.emit();
+    const hosted = this.render();
+    if (!hosted) this.hostFailure();
+    // An empty view draws nothing, so nothing would report it drawn, also while the CPU host loads.
+    if (!mosaic.width || !mosaic.height) { if (!this.hostFailed) this.drew(serial); }
+    else if (hosted) this.emit();
   }
 
   private readonly onDrawn = (serial: number): void => { queueMicrotask(() => this.drew(serial)); };

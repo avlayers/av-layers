@@ -36,7 +36,7 @@ const route = (path: string, params: z.ZodMiniObject, query: z.ZodMiniObject, su
 export const ROUTES = {
   health: route('/healthz', none, none, ok(healthSchema), base, false),
   liftFallback: route('/v1/events/lift-fallback', none,
-    z.object({ model: param, layer: param, scope: z.enum(['frame', 'build', 'device']), raster: z.enum(['coarse', 'full']) }),
+    z.object({ model: param, layer: param, scope: z.enum(['frame', 'build', 'device', 'cpu']), raster: z.enum(['coarse', 'full']) }),
     { status: 204, description: 'Fallback report logged' }, [400, 429, 500, 503], false),
   catalog: route('/v1/catalog', none, none, ok(catalogSchema), base),
   latest: route('/v1/models/:model/latest', z.object({ model: param }), z.object({ expand: z.optional(z.enum(['manifest'])) }),

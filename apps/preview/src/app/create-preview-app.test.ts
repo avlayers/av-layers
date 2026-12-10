@@ -7,6 +7,7 @@ import type { WindControlsOptions } from '../features/wind/wind-controls';
 import type { RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
+import { resetNumericDevice } from '../features/forecast/forecast-model';
 
 const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as { cpuHost?: () => Promise<{ show: unknown }> } | null, liftDevice: false }));
 
@@ -151,7 +152,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.point = null; mocks.pointOptions = null; mocks.overlayState = null; mocks.rasterOptions = null; mocks.windInstalled = null; mocks.windStaged = null; cancelled = null;
   mocks.windMemory.mockClear(); mocks.windHorizonRemaining.mockClear();
   mocks.windDestroy.mockReset(); mocks.rasterDestroy.mockReset(); mocks.overlayDestroy.mockReset(); mocks.schedulerDispose.mockReset(); mocks.windControls = null;
-  mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
+  mocks.windClear.mockReset(); mocks.windShow.mockReset(); mocks.windReady = true; mocks.rasterClear.mockReset(); mocks.rasterSelect = null; mocks.skySelect.mockReset(); mocks.skyPrepare.mockReset(); mocks.liftSelect.mockReset(); mocks.liftUpdate.mockReset(); mocks.rasterUpdate.mockReset(); mocks.liftUnavailable = false; mocks.liftDevice = false; resetNumericDevice(); mocks.liftState = null; mocks.reticleAim = null; mocks.locationReset.mockReset();
   mocks.estimateFacing = () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10);
   mocks.launchHidden = false; mocks.worldLoad = null; mocks.worldLands = false;
   mocks.unnamedLaunch = false; mocks.beforePointSession = null; mocks.publishPointOpen = false;
@@ -958,7 +959,6 @@ it('counts a GPU shader failure as a device fallback and colours Lift on the CPU
   expect(String((fetch.mock.calls[0] as unknown[])[0])).toMatch(/\/v1\/events\/lift-fallback\?.*scope=device/);
 });
 
-// Last in the file: the device mark is global to the page.
 it.each([['with', ''], ['without', 'Map can\'t draw on this device']] as const)('shows the device notice when neither GPU nor CPU can draw, only for a build %s lift rasters', async (_name, notice) => {
   const test = await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6', false);
   const build = notice ? rasterFreeBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-0000000000ae', mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString() }) : test.build;
@@ -967,10 +967,13 @@ it.each([['with', ''], ['without', 'Map can\'t draw on this device']] as const)(
   await until(() => expect(test.app.store.view.forecast.value.build).toBe(build));
   const layer = mocks.liftSelect.mock.calls.at(-1)?.[1] as string;
   mocks.rasterSelect = vi.fn();
+  const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetch);
   // As the lift map reports it: no host can draw, so no build can.
   mocks.liftDevice = mocks.liftUnavailable = true;
   mocks.liftState!({ ...emptyOverlay, requested: { build, layer: layer as never, frame: build.manifest.frames[0]!.id }, replacementFailed: true });
   await until(() => expect(test.app.store.view.notices.value.error).toBe(notice));
   if (!notice) expect(mocks.rasterSelect).toHaveBeenCalled();
-  mocks.liftDevice = false;
+  // Counted as the CPU failing too, apart from the GPU's `device`, with rasters or without.
+  expect(fetch.mock.calls.map(call => String((call as unknown[])[0]))).toEqual([expect.stringMatching(/\/v1\/events\/lift-fallback\?.*scope=cpu/)]);
 });

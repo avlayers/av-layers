@@ -8,7 +8,11 @@ import { emptyOverlay } from '../stores/app-store';
 import type { MapTheme } from '../themes/registry';
 
 type Target = 'lift' | 'raster';
-export type FallbackScope = 'build' | 'frame' | 'device';
+/**
+ * What a fallback report counts: `build` or `frame` handed to the raster, `device` when the GPU fails the numeric
+ * map shader (the CPU host then draws it), `cpu` when the CPU host fails too.
+ */
+export type FallbackScope = 'build' | 'frame' | 'device' | 'cpu';
 
 /** The app's callbacks for the surface on screen; the router passes each surface its own gated copy. */
 export interface SurfaceCallbacks {
@@ -17,7 +21,8 @@ export interface SurfaceCallbacks {
   onSelectedPending(pending: boolean, selection: RasterSelection | null): void;
   /**
    * Called once per build, or per frame, that the numeric map hands to the raster fallback, and once per
-   * page with `device` when neither the GPU nor the CPU can draw the numeric map, after which every build draws from the raster.
+   * page with `cpu` when neither the GPU nor the CPU can draw the numeric map, after which every build draws from the
+   * raster (on a build without lift rasters, the map shows a notice). The app reports `device` itself.
    */
   onRasterFallback?(build: PinnedBuild, layer: LayerId, scope: FallbackScope): void;
   /** Called once per page when neither the GPU nor the CPU can draw the numeric map, so fields with no raster stop being offered. */
@@ -202,15 +207,20 @@ export class LiftRouter implements LiftSurface {
     if (from === 'lift' && !replay && state.replacementFailed && this.lift.deviceUnavailable && !this.deviceDropped) {
       this.deviceDropped = true;
       try { this.app.onDeviceUnavailable?.(); } catch { /* the fallback below still runs */ }
+      // Counted here, raster or not: a build without lift rasters never reaches the fallback below.
+      if (last && !this.deviceReported) {
+        this.deviceReported = true;
+        try { this.app.onRasterFallback?.(last.build, last.layer, 'cpu'); } catch { /* reporting never blocks the fallback */ }
+      }
     }
     if (from === 'lift' && !replay && state.replacementFailed && last && this.lift.draws(last.layer) && last.build.templates[last.layer] && (whole || this.lift.lastFailure === 'frame')) {
       // No readable map-data: this build draws from the palette raster from now on. A frame it
       // cannot draw falls back for that frame; memory pressure or a network failure keeps the lift map.
       const id = `${last.build.manifest.buildId}|${this.lift.groupFor(last.layer)}`, key = whole ? id : `${id}|${last.frame}`;
-      const scope: FallbackScope = this.lift.deviceUnavailable ? 'device' : whole ? 'build' : 'frame';
-      const reported = scope === 'device' ? this.deviceReported : this.fallback.has(key);
+      const scope: FallbackScope = this.lift.deviceUnavailable ? 'cpu' : whole ? 'build' : 'frame';
+      const reported = scope === 'cpu' ? this.deviceReported : this.fallback.has(key);
       this.fallback.add(key);
-      if (scope === 'device') this.deviceReported = true;
+      if (scope === 'cpu') this.deviceReported = true;
       if (!reported) try { this.app.onRasterFallback?.(last.build, last.layer, scope); } catch { /* reporting never blocks the fallback */ }
       this.switchTo('raster');
       this.raster.select(last.build, last.layer, last.frame);
