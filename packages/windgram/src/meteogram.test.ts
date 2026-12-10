@@ -147,6 +147,14 @@ describe('Meteogram', () => {
     expect(draw(flat).readout(at(12))).not.toContain('750 m up');
   });
 
+  it('keeps the 750 m tag beside the wind tag at the chart\'s edge', () => {
+    const fc = { ...forecast(() => ({ windSpeedMps: 1.1, windGustMps: 1.2, windDirectionDeg: 315 })), site: base.site };
+    const close = { ...fc, hours: fc.hours.map(hour => ({ ...hour, levels: hour.levels.map(level => ({ ...level, uWindMps: 2, vWindMps: 0 })) })) };
+    const cursor = parse(draw(close).cursor(at(0)));
+    expect(cursor.querySelector('.wg-mg-val-wind')).not.toBeNull();
+    expect(cursor.querySelector('.wg-mg-val-aloft')).not.toBeNull();
+  });
+
   it('darkens broken low cloud', () => {
     const cloud = (low: number) => svg(draw(forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: low })))).querySelectorAll('.wg-mg-cloud.is-low').length;
     expect(cloud(10)).toBe(0);

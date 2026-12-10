@@ -363,7 +363,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const stars = c.card?.stars;
     if (stars?.status === 'hazard' || (stars?.stars ?? 0) >= 0.5) tags.push({ y: liftY[1] - 8, text: stars!.status === 'hazard' ? '⚠' : `${String(stars!.stars).replace(/^0(?=\.)/, '').replace('.5', '½')}★`, className: 'wg-mg-val-stars' });
     if (w !== null) { dot(wy(w), 'wg-mg-dot-wind'); tags.push({ y: wy(Math.max(w, g ?? w)) - 7, text: `${s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(Math.max(g, w)))}`}`, className: 'wg-mg-val-wind' }); }
-    if (up !== null) { dot(wy(up), 'wg-mg-dot-aloft'); tags.push({ y: up >= Math.max(w ?? 0, g ?? 0) ? wy(up) - 7 : wy(up) + 11, text: `${system === 'imperial' ? '2,500 ft' : `${METEOGRAM_ALOFT_M} m`} ${formatNumber(Math.round(up))}`, className: 'wg-mg-val-aloft' }); }
+    if (up !== null) { dot(wy(up), 'wg-mg-dot-aloft'); tags.push({ y: up >= Math.max(w ?? 0, g ?? 0) ? Math.min(wy(up) - 7, (w === null ? Infinity : wy(Math.max(w, g ?? w)) - 7) - 12) : wy(up) + 11, text: `${system === 'imperial' ? '2,500 ft' : `${METEOGRAM_ALOFT_M} m`} ${formatNumber(Math.round(up))}`, className: 'wg-mg-val-aloft' }); }
     if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) tags.push({ y: rainTop + 8, text: `${rainText(s.precipitationMmHr!)} ${rainUnit}`, className: 'wg-mg-val-rain' });
     // In rank order; a tag that would overlap one already placed moves across the cursor, else drops.
     const right = cx < W - R - 70, placed: [number, boolean][] = [];
