@@ -16,11 +16,12 @@ const HTML_SINKS = {
   message: 'Only the imperative islands write HTML.'
 };
 
-// `import * as z` lets the Worker bundle drop zod's locales (docs/decisions/0002-libraries-and-kept-infrastructure.md).
-// ESLint replaces a rule's options per block, so every later `no-restricted-syntax` block over these files repeats it.
+// `import * as z` lets the Worker and browser bundles drop zod's locales (docs/decisions/0002-libraries-and-kept-infrastructure.md);
+// contract schemas use `zod/mini` through `@av/contracts/zod`. ESLint replaces a rule's options per block, so every later
+// `no-restricted-syntax` block over these files repeats it.
 const ZOD_NAMESPACE = {
-  selector: "ImportDeclaration[source.value='zod'] > :matches(ImportDefaultSpecifier, ImportSpecifier[imported.name='z'])",
-  message: "Use import * as z from 'zod'."
+  selector: ":matches(ImportDeclaration[source.value='zod'], ImportDeclaration[source.value='zod/mini'], ImportDeclaration[source.value='@av/contracts/zod'], ImportDeclaration[source.value='./zod.ts']) > :matches(ImportDefaultSpecifier, ImportSpecifier[imported.name='z'])",
+  message: "Use import * as z from '@av/contracts/zod' in code the Worker or browser loads, or from 'zod' in batch and scripts."
 };
 
 export default tseslint.config(

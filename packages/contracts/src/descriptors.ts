@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from './zod.ts';
 import { LIFT_METHOD, LIFT_METHODS_BY_VERTICAL_COORDINATE, METHODS, terrainColumnMethodForProduct, nativeMethodForLayer } from './methods.js';
 import { weatherFieldDefinition } from './field-definitions.js';
 import { isConvergenceLayer, isStarRatingLayer, LAYERS, PALETTES, type LayerId, type LayerSpec } from './layers.js';
@@ -18,7 +18,7 @@ function methodForLayer(product: Pick<ProductDefinition, 'capabilities'>, layer:
   return method.id === LIFT_METHOD.id ? LIFT_METHODS_BY_VERTICAL_COORDINATE[product.capabilities.verticalCoordinate] : method;
 }
 const FLUX_INPUTS = ['sensibleHeatFluxWm2', 'latentHeatFluxWm2'];
-const instantaneousField = z.looseObject({ statistic: z.never().optional() });
+const instantaneousField = z.looseObject({ statistic: z.optional(z.never()) });
 /** Split GRIB fluxes without a statistic are instantaneous (template 4.0, e.g. HRDPS `SHTFL_Sfc`/`LHTFL_Sfc`). */
 function instantaneousFluxes(product: ProductDefinition): boolean {
   return z.object({ upstream: z.object({ protocol: z.literal('split-grib2'), fields: z.object({ sensibleHeatFlux: instantaneousField, latentHeatFlux: instantaneousField }) }) }).safeParse(product).success;

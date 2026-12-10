@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
 import { encodeBoundedJson, MAX_MANIFEST_BYTES, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, PROFILE_PACK_FORMAT, methodDescriptorSchema, parseBoundedJson, TERRAIN_COLUMN_METHOD,
   assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, manifestV5Schema, parseFrameProvenance, sampleResponseV5Schema, validateArtifactRecordsV5, validateSampleFlags, RASTER_FALLBACK_ZOOM_DROP, rasterZoomFor, layerRasterMaxZoom, type ManifestV5 } from './index.js';
-import * as z from 'zod';
+import * as z from './zod.ts';
 
 it('requires advertised precipitation support when API and rollback verify a frame receipt', () => {
   const manifest = fixtureManifestV5(), frame = manifest.frames[0]!;

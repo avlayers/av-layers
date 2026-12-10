@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import * as z from 'zod';
+import * as z from './zod.ts';
 import * as format from './format.js';
 import { frameProvenanceSchema, MANIFEST_FORMAT_CAPABILITY, manifestV5Schema, provenanceSchema, storedModelPointerSchema } from './publication.js';
 import { sha256Hex } from './reader-digest.js';

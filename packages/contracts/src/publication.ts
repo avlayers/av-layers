@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import * as z from './zod.ts';
 import { LAYER_IDS, layerSurface, renderedLayers, type LayerId } from './layers.js';
 import { layerDescriptorSchema, layerIdSchema, paletteSchema, sampleStatusSchema } from './layer-schemas.js';
 import { methodDescriptorSchema, methodIdSchema } from './method-schemas.js';
@@ -6,16 +6,16 @@ import { gridSchema, sameGrid } from './grid-schema.js';
 import { CELL_BYTES, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, MAX_SAMPLE_VALUES, MAX_RETAINED_BUILDS, MAX_NATIVE_ZOOM, PROFILE_PACK_FORMAT, PROFILE_HEADER_BYTES, PROFILE_LEVEL_BYTES, MAX_PROFILE_LEVELS } from './format.js';
 import { MAX_JSON_CONTAINER_ENTRIES, MAX_PROVENANCE_BYTES } from './json.js';
 
-export const modelIdSchema = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
+export const modelIdSchema = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,63}$/));
 export type ModelId = z.infer<typeof modelIdSchema>;
 
 export const descriptorSchema = z.object({
-  layers: z.record(z.string(), layerDescriptorSchema), palettes: z.array(paletteSchema).min(1).max(16),
+  layers: z.record(z.string(), layerDescriptorSchema), palettes: z.array(paletteSchema).check(z.minLength(1), z.maxLength(16)),
   methods: z.record(methodIdSchema, methodDescriptorSchema),
-  attribution: z.string().min(1).max(2048), coverageDescription: z.string().max(2048),
-  bounds: z.tuple([z.number().finite(), z.number().min(-90).max(90), z.number().finite(), z.number().min(-90).max(90)]),
-  maxSampleValues: z.number().int().positive().max(MAX_SAMPLE_VALUES)
-}).superRefine((descriptors, ctx) => {
+  attribution: z.string().check(z.minLength(1), z.maxLength(2048)), coverageDescription: z.string().check(z.maxLength(2048)),
+  bounds: z.tuple([z.number(), z.number().check(z.gte(-90), z.lte(90)), z.number(), z.number().check(z.gte(-90), z.lte(90))]),
+  maxSampleValues: z.number().check(z.int(), z.positive(), z.lte(MAX_SAMPLE_VALUES))
+}).check(z.superRefine((descriptors, ctx) => {
   for (const layer of Object.values(descriptors.layers)) {
     const method = descriptors.methods[layer.methodId];
     if (!method || !method.outputs.includes(layer.id)) ctx.addIssue({ code: 'custom', path: ['methods', layer.methodId], message: 'Layer lacks its declared method output' });
@@ -23,75 +23,75 @@ export const descriptorSchema = z.object({
   for (const [id, method] of Object.entries(descriptors.methods)) {
     if (method.id !== id || !Object.values(descriptors.layers).some(layer => layer.methodId === id)) ctx.addIssue({ code: 'custom', path: ['methods', id], message: 'Method identity or layer membership mismatch' });
   }
-});
+}));
 export const recipeIdentitySchema = z.object({
-  id: z.string().min(1).max(128), hash: z.string().regex(/^[a-f0-9]{64}$/),
-  source: z.object({ modelFamily: modelIdSchema, configurationId: z.string().min(1), domainId: z.string().min(1) }),
-  sourceRevision: z.string().min(1).max(128), sourceDirty: z.boolean(), lockHash: z.string().regex(/^[a-f0-9]{64}$/)
+  id: z.string().check(z.minLength(1), z.maxLength(128)), hash: z.string().check(z.regex(/^[a-f0-9]{64}$/)),
+  source: z.object({ modelFamily: modelIdSchema, configurationId: z.string().check(z.minLength(1)), domainId: z.string().check(z.minLength(1)) }),
+  sourceRevision: z.string().check(z.minLength(1), z.maxLength(128)), sourceDirty: z.boolean(), lockHash: z.string().check(z.regex(/^[a-f0-9]{64}$/))
 });
 const timestamp = z.iso.datetime();
-const key = z.string().min(1);
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const key = z.string().check(z.minLength(1));
+const sha256 = z.string().check(z.regex(/^[a-f0-9]{64}$/));
 export const frameSchema = z.object({ id: key, validTime: timestamp, intervalStart: timestamp, intervalEnd: timestamp });
 /**
  * `maxZoom` is the archive's highest zoom when it stops below its surface's coverage zoom: builds with
  * numeric map-data keep only a coarse raster fallback. Older clients strip the field and keep working.
  */
 export const artifactSchema = z.object({ layer: layerIdSchema, frame: key, tilesKey: key, tilesSha256: sha256,
-  maxZoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM).optional() });
+  maxZoom: z.optional(z.number().check(z.int(), z.gte(0), z.lte(MAX_NATIVE_ZOOM))) });
 const methodIdentitySchema = z.object({ id: key, hash: sha256 });
-const coverageReferenceSchema = z.object({ id: key, hash: sha256, maskKey: key, maxZoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM) });
+const coverageReferenceSchema = z.object({ id: key, hash: sha256, maskKey: key, maxZoom: z.number().check(z.int(), z.gte(0), z.lte(MAX_NATIVE_ZOOM)) });
 const publicationShape = {
   descriptors: descriptorSchema, recipe: recipeIdentitySchema, model: modelIdSchema,
   buildId: key, cycle: timestamp, createdAt: timestamp, expiresAt: timestamp, method: methodIdentitySchema,
-  frames: z.array(frameSchema).min(1).max(MAX_JSON_CONTAINER_ENTRIES), layers: z.array(layerIdSchema).min(1).max(LAYER_IDS.length),
-  artifacts: z.array(artifactSchema).min(1).max(MAX_JSON_CONTAINER_ENTRIES),
-  source: z.object({ provider: key, provenanceKey: key, provenanceSha256: sha256 }).catchall(z.unknown()),
+  frames: z.array(frameSchema).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES)), layers: z.array(layerIdSchema).check(z.minLength(1), z.maxLength(LAYER_IDS.length)),
+  artifacts: z.array(artifactSchema).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES)),
+  source: z.catchall(z.object({ provider: key, provenanceKey: key, provenanceSha256: sha256 }), z.unknown()),
   tool: z.looseObject({
     useStoredMslNoLift: z.literal(true),
-    profileDewpointReference: z.literal('liquid-vapor-pressure').optional(),
-    pagedCoverage: z.record(sha256, z.strictObject({ sha256, bytes: z.number().int().positive().max(PAGED_SPARSE_ROOT_LIMIT) })).optional()
-  }), palettes: z.array(key).min(1), metrics: z.record(z.string(), z.unknown())
+    profileDewpointReference: z.optional(z.literal('liquid-vapor-pressure')),
+    pagedCoverage: z.optional(z.record(sha256, z.strictObject({ sha256, bytes: z.number().check(z.int(), z.positive(), z.lte(PAGED_SPARSE_ROOT_LIMIT)) })))
+  }), palettes: z.array(key).check(z.minLength(1)), metrics: z.record(z.string(), z.unknown())
 };
 
 const provenanceIdentity = { model: modelIdSchema, buildId: key, cycle: timestamp };
-const provenanceDescription = { ...provenanceIdentity, provider: z.string().min(1).max(256).optional(), temporalApproximation: z.string().max(2048).optional() };
-export const provenanceFrameReferenceSchema = z.strictObject({ hour: z.number().int().positive(), frame: key, key,
-  bytes: z.number().int().positive().max(MAX_PROVENANCE_BYTES), sha256 });
+const provenanceDescription = { ...provenanceIdentity, provider: z.optional(z.string().check(z.minLength(1), z.maxLength(256))), temporalApproximation: z.optional(z.string().check(z.maxLength(2048))) };
+export const provenanceFrameReferenceSchema = z.strictObject({ hour: z.number().check(z.int(), z.positive()), frame: key, key,
+  bytes: z.number().check(z.int(), z.positive(), z.lte(MAX_PROVENANCE_BYTES)), sha256 });
 export type ProvenanceFrameReference = z.infer<typeof provenanceFrameReferenceSchema>;
 export const frameProvenanceSchema = z.strictObject({ version: z.literal(1), ...provenanceIdentity,
-  frame: frameSchema, hour: z.number().int().positive(), intervals: z.unknown(), receipt: z.unknown() });
+  frame: frameSchema, hour: z.number().check(z.int(), z.positive()), intervals: z.unknown(), receipt: z.unknown() });
 export const provenanceSchema = z.strictObject({
   version: z.literal(2), ...provenanceDescription,
-  frames: z.array(provenanceFrameReferenceSchema).min(1).max(MAX_JSON_CONTAINER_ENTRIES)
+  frames: z.array(provenanceFrameReferenceSchema).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES))
 });
 const retainedBuildSchema = z.object({ buildId: key, manifestKey: key, cycle: timestamp, expiresAt: timestamp });
 const pointerSchema = <T extends typeof retainedBuildSchema>(retained: T) => z.object({ version: z.literal(1), model: modelIdSchema, latestBuildId: key,
-  retained: z.array(retained).min(1).max(MAX_RETAINED_BUILDS) }).refine(p => p.retained.some(b => b.buildId === p.latestBuildId), { message: 'latest build must be retained' });
+  retained: z.array(retained).check(z.minLength(1), z.maxLength(MAX_RETAINED_BUILDS)) }).check(z.refine(p => p.retained.some(b => b.buildId === p.latestBuildId), { message: 'latest build must be retained' }));
 export const modelPointerSchema = pointerSchema(retainedBuildSchema);
-const mapDataReferenceSchema = z.strictObject({ sha256, bytes: z.number().int().positive().max(1024 * 1024) });
-export const storedModelPointerSchema = pointerSchema(retainedBuildSchema.extend({ mapData: mapDataReferenceSchema.optional() }));
+const mapDataReferenceSchema = z.strictObject({ sha256, bytes: z.number().check(z.int(), z.positive(), z.lte(1024 * 1024)) });
+export const storedModelPointerSchema = pointerSchema(z.extend(retainedBuildSchema, { mapData: z.optional(mapDataReferenceSchema) }));
 export type StoredModelPointer = z.infer<typeof storedModelPointerSchema>;
 const freshnessSchema = z.object({
   ageSeconds: z.number(),
   expiresAt: z.string(),
-  cycle: z.string().optional(),
-  cycleAgeSeconds: z.number().optional(),
-  earliestValidTime: z.string().optional(),
-  latestValidTime: z.string().optional(),
-  horizonRemainingSeconds: z.number().optional(),
-  horizonExhausted: z.boolean().optional()
+  cycle: z.optional(z.string()),
+  cycleAgeSeconds: z.optional(z.number()),
+  earliestValidTime: z.optional(z.string()),
+  latestValidTime: z.optional(z.string()),
+  horizonRemainingSeconds: z.optional(z.number()),
+  horizonExhausted: z.optional(z.boolean())
 });
 export type ModelPointer = z.infer<typeof modelPointerSchema>;
 type FreshnessSummary = z.infer<typeof freshnessSchema>;
 
-const safePositive = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
-const safeNonnegative = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const safePositive = z.number().check(z.int(), z.positive(), z.lte(Number.MAX_SAFE_INTEGER));
+const safeNonnegative = z.number().check(z.int(), z.nonnegative(), z.lte(Number.MAX_SAFE_INTEGER));
 const shardSchema = z.strictObject({
   firstBlock: safeNonnegative, blockCount: safePositive, storedCells: safePositive,
-  bytes: safePositive.max(64 * 1024 * 1024), key, sha256
+  bytes: safePositive.check(z.lte(64 * 1024 * 1024)), key, sha256
 });
-const frameGroupShardSchema = shardSchema.extend({
+const frameGroupShardSchema = z.extend(shardSchema, {
   group: safeNonnegative, firstFrame: safeNonnegative, frameCount: safePositive, blockShard: safeNonnegative
 });
 const sampleV5Base = {
@@ -100,21 +100,21 @@ const sampleV5Base = {
 };
 const profilePackSchema = z.strictObject({
   format: z.literal(PROFILE_PACK_FORMAT), blockSize: z.literal(SAMPLE_BLOCK_SIZE),
-  levelCount: safePositive.max(MAX_PROFILE_LEVELS), recordBytes: safePositive,
+  levelCount: safePositive.check(z.lte(MAX_PROFILE_LEVELS)), recordBytes: safePositive,
   coverageHash: sha256, blockCount: safePositive, storedCells: safePositive,
-  groups: z.array(z.strictObject({ firstFrame: safeNonnegative, frameCount: safePositive, shards: z.array(shardSchema).min(1).max(MAX_JSON_CONTAINER_ENTRIES) })).min(1).max(MAX_JSON_CONTAINER_ENTRIES)
-}).refine(pack => pack.recordBytes === PROFILE_HEADER_BYTES + pack.levelCount * PROFILE_LEVEL_BYTES, 'Profile record width differs from level capacity');
+  groups: z.array(z.strictObject({ firstFrame: safeNonnegative, frameCount: safePositive, shards: z.array(shardSchema).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES)) })).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES))
+}).check(z.refine(pack => pack.recordBytes === PROFILE_HEADER_BYTES + pack.levelCount * PROFILE_LEVEL_BYTES, 'Profile record width differs from level capacity'));
 const surfaceV5Schema = z.strictObject({
   id: modelIdSchema, kind: z.enum(['native', 'fine']), grid: gridSchema, gridHash: sha256,
-  coverage: coverageReferenceSchema.extend({ gridHash: sha256 }).strict(),
-  layers: z.array(layerIdSchema).min(1).max(LAYER_IDS.length),
-  samples: z.strictObject({ ...sampleV5Base, format: z.literal('frame-group-block-shards-v1'), shards: z.array(frameGroupShardSchema).min(1).max(MAX_JSON_CONTAINER_ENTRIES) }),
-  profiles: profilePackSchema.optional(),
-  terrain: z.strictObject({
-    dataId: sha256, key: z.string().regex(/^terrain\/prepared\/[a-f0-9]{64}\/manifest\.json$/),
-    sha256, verticalDatum: z.string().min(1).max(80), surface: z.string().min(1).max(80),
+  coverage: z.strictObject({ ...coverageReferenceSchema.shape, gridHash: sha256 }),
+  layers: z.array(layerIdSchema).check(z.minLength(1), z.maxLength(LAYER_IDS.length)),
+  samples: z.strictObject({ ...sampleV5Base, format: z.literal('frame-group-block-shards-v1'), shards: z.array(frameGroupShardSchema).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES)) }),
+  profiles: z.optional(profilePackSchema),
+  terrain: z.optional(z.strictObject({
+    dataId: sha256, key: z.string().check(z.regex(/^terrain\/prepared\/[a-f0-9]{64}\/manifest\.json$/)),
+    sha256, verticalDatum: z.string().check(z.minLength(1), z.maxLength(80)), surface: z.string().check(z.minLength(1), z.maxLength(80)),
     gridHash: sha256, coverageHash: sha256, layoutVersion: z.literal(1)
-  }).optional()
+  }))
 });
 export type ForecastSurfaceV5 = z.infer<typeof surfaceV5Schema>;
 /** Zoom levels a build with numeric map-data drops from its raster lift fallback; each level dropped removes about three quarters of the tiles. */
@@ -132,8 +132,8 @@ export const MANIFEST_FORMAT_CAPABILITY = 'manifest-format-2';
 export const MANIFEST_FORMAT_CAPABILITIES = ['manifest-format-1', MANIFEST_FORMAT_CAPABILITY] as const;
 /** `/healthz`. Publishers parse it loosely: builds on either side of a deploy read the other revision's API. */
 export const healthSchema = z.object({
-  ok: z.boolean(), deploymentId: z.string().optional(), capabilities: z.array(z.string()).optional(),
-  readers: z.record(z.string(), z.string()).optional()
+  ok: z.boolean(), deploymentId: z.optional(z.string()), capabilities: z.optional(z.array(z.string())),
+  readers: z.optional(z.record(z.string(), z.string()))
 });
 export type Health = z.infer<typeof healthSchema>;
 /** The raster zoom a build renders: its full coverage zoom, or a coarse fallback when numeric map-data draws the detail. */
@@ -148,27 +148,27 @@ export function layerRasterMaxZoom(manifest: Pick<ManifestV5, 'surfaces' | 'arti
 }
 const { source, tool, palettes, metrics, ...publicationIdentity } = publicationShape;
 const manifestV5BaseSchema = z.strictObject({
-  version: z.literal(5), ...publicationIdentity, surfaces: z.array(surfaceV5Schema).min(1).max(2),
-  source, tool, palettes, metrics, mapFrameCount: safePositive.optional(), mapData: mapDataReferenceSchema.optional()
+  version: z.literal(5), ...publicationIdentity, surfaces: z.array(surfaceV5Schema).check(z.minLength(1), z.maxLength(2)),
+  source, tool, palettes, metrics, mapFrameCount: z.optional(safePositive), mapData: z.optional(mapDataReferenceSchema)
 });
-export const manifestV5Schema = manifestV5BaseSchema.superRefine((manifest, ctx) => {
+export const manifestV5Schema = manifestV5BaseSchema.check(z.superRefine((manifest, ctx) => {
   try { validateV5Records(manifest); }
   catch (error) { ctx.addIssue({ code: 'custom', message: error instanceof Error ? error.message : 'Invalid v5 manifest' }); }
-});
+}));
 export type ManifestV5 = z.infer<typeof manifestV5Schema>;
-export const clientLatestSchema = z.object({ pointer: modelPointerSchema, manifest: z.unknown().optional(), templates: z.record(z.string(), z.string()).optional(), freshness: freshnessSchema });
+export const clientLatestSchema = z.object({ pointer: modelPointerSchema, manifest: z.optional(z.unknown()), templates: z.optional(z.record(z.string(), z.string())), freshness: freshnessSchema });
 /** @internal */
-export const latestV5Schema = clientLatestSchema.extend({ manifest: manifestV5Schema.optional() });
+export const latestV5Schema = z.extend(clientLatestSchema, { manifest: z.optional(manifestV5Schema) });
 
-const sampleValueV5Schema = z.strictObject({ value: z.number().finite().nullable(), status: sampleStatusSchema,
-  support: z.number().int(), interpolated: z.boolean(), surfaceId: modelIdSchema });
+const sampleValueV5Schema = z.strictObject({ value: z.nullable(z.number()), status: sampleStatusSchema,
+  support: z.number().check(z.int()), interpolated: z.boolean(), surfaceId: modelIdSchema });
 export const sampleResponseV5Schema = z.strictObject({
   version: z.literal(5), model: z.string(), buildId: z.string(),
-  lat: z.number().finite(), lon: z.number().finite(), method: methodIdentitySchema,
+  lat: z.number(), lon: z.number(), method: methodIdentitySchema,
   source: publicationShape.source, expiresAt: z.string(),
-  surfaces: z.array(surfaceV5Schema.pick({ id: true, kind: true, layers: true, coverage: true })).min(1).max(2),
-  frames: z.array(frameSchema.extend({ layers: z.record(z.string(), sampleValueV5Schema) }))
-}).superRefine((response, ctx) => {
+  surfaces: z.array(z.pick(surfaceV5Schema, { id: true, kind: true, layers: true, coverage: true })).check(z.minLength(1), z.maxLength(2)),
+  frames: z.array(z.extend(frameSchema, { layers: z.record(z.string(), sampleValueV5Schema) }))
+}).check(z.superRefine((response, ctx) => {
   const owners = new Map<string, string>(), ids = new Set<string>(), kinds = new Set<string>();
   for (const surface of response.surfaces) {
     if (ids.has(surface.id) || kinds.has(surface.kind)) ctx.addIssue({ code: 'custom', message: 'Duplicate surface identity' });
@@ -181,29 +181,29 @@ export const sampleResponseV5Schema = z.strictObject({
   for (const frame of response.frames) for (const [layer, value] of Object.entries(frame.layers)) {
     if (owners.get(layer) !== value.surfaceId) ctx.addIssue({ code: 'custom', message: 'Sample surface does not own layer' });
   }
-});
-const catalogBoundsSchema = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90),
-  z.number().min(-180).max(180), z.number().min(-90).max(90)]).refine(([, south, , north]) => south <= north);
+}));
+const catalogBoundsSchema = z.tuple([z.number().check(z.gte(-180), z.lte(180)), z.number().check(z.gte(-90), z.lte(90)),
+  z.number().check(z.gte(-180), z.lte(180)), z.number().check(z.gte(-90), z.lte(90))]).check(z.refine(([, south, , north]) => south <= north));
 
 const catalogModelSchema = z.object({
   model: modelIdSchema,
-  label: z.string().optional(),
-  nominalDxMeters: z.number().int().positive().optional(),
-  bounds: catalogBoundsSchema.optional(),
+  label: z.optional(z.string()),
+  nominalDxMeters: z.optional(z.number().check(z.int(), z.positive())),
+  bounds: z.optional(catalogBoundsSchema),
   available: z.boolean(),
-  latest: z.string().optional(),
+  latest: z.optional(z.string()),
   /** The build `latest` serves, so a client can tell a same-cycle correction from the build it holds. */
-  latestBuildId: z.string().optional(),
-  cycle: z.string().optional(),
-  expiresAt: z.string().optional(),
-  surfaces: sampleResponseV5Schema.shape.surfaces.optional(),
-  ageSeconds: z.number().optional(),
-  freshness: freshnessSchema.optional(),
+  latestBuildId: z.optional(z.string()),
+  cycle: z.optional(z.string()),
+  expiresAt: z.optional(z.string()),
+  surfaces: z.optional(sampleResponseV5Schema.shape.surfaces),
+  ageSeconds: z.optional(z.number()),
+  freshness: z.optional(freshnessSchema),
   /** Point-only frames past the map's (the GFS outlook); absent while the map holds every frame. */
-  outlookFrames: z.number().int().positive().optional(),
-  error: z.string().optional()
+  outlookFrames: z.optional(z.number().check(z.int(), z.positive())),
+  error: z.optional(z.string())
 });
-export const catalogSchema = z.object({ models: z.array(catalogModelSchema).max(256), deploymentId: z.string().max(128).optional() });
+export const catalogSchema = z.object({ models: z.array(catalogModelSchema).check(z.maxLength(256)), deploymentId: z.optional(z.string().check(z.maxLength(128))) });
 export type CatalogModelEntry = z.infer<typeof catalogModelSchema>;
 
 export function validateArtifactRecordsV5(manifest: ManifestV5): void {

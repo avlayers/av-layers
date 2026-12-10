@@ -1,6 +1,6 @@
 import { getBit } from './bits.js';
 export { getBit, setBit } from './bits.js';
-import * as z from 'zod';
+import * as z from './zod.ts';
 import { gridSchema } from './grid-schema.js';
 import type { Grid } from './geometry.js';
 import type { CoverageMask } from './coverage-query.js';
@@ -13,16 +13,16 @@ export const MAX_COVERAGE_DESCRIPTOR_BYTES = 128 * 1024;
 export const MAX_COVERAGE_BITSET_BYTES = 512 * 1024;
 export const MAX_GRID_CELLS = 4_000_000;
 
-const blob = z.object({ bytes: z.number().int().positive().max(MAX_COVERAGE_BITSET_BYTES), sha256: z.string().regex(/^[a-f0-9]{64}$/) });
+const blob = z.object({ bytes: z.number().check(z.int(), z.positive(), z.lte(MAX_COVERAGE_BITSET_BYTES)), sha256: z.string().check(z.regex(/^[a-f0-9]{64}$/)) });
 /** Hash the exact UTF-8 descriptor bytes; all bitsets live beneath that content identity. */
 export const coverageDescriptorSchema = z.object({
-  version: z.literal(1), id: z.string().min(1).max(128), grid: gridSchema,
-  bounds: z.tuple([z.number().finite(), z.number().min(-90).max(90), z.number().finite(), z.number().min(-90).max(90)]),
-  policy: z.string().min(1).max(4096), maxZoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM),
-  supportHaloCells: z.number().int().min(0).max(64),
+  version: z.literal(1), id: z.string().check(z.minLength(1), z.maxLength(128)), grid: gridSchema,
+  bounds: z.tuple([z.number(), z.number().check(z.gte(-90), z.lte(90)), z.number(), z.number().check(z.gte(-90), z.lte(90))]),
+  policy: z.string().check(z.minLength(1), z.maxLength(4096)), maxZoom: z.number().check(z.int(), z.gte(0), z.lte(MAX_NATIVE_ZOOM)),
+  supportHaloCells: z.number().check(z.int(), z.gte(0), z.lte(64)),
   sampleLayout: z.object({ format: z.literal('cell-major-blocks-v1'), blockSize: z.literal(SAMPLE_BLOCK_SIZE) }),
   files: z.object({ output: blob, halo: blob, tiles: blob })
-}).superRefine((value, context) => {
+}).check(z.superRefine((value, context) => {
   const cells = value.grid.width * value.grid.height;
   const cellBytes = Math.ceil(cells / 8), tileBytes = Math.ceil(((4 ** (value.maxZoom + 1) - 1) / 3) / 8);
   if (!Number.isSafeInteger(cells) || cells > MAX_GRID_CELLS || value.files.output.bytes !== cellBytes || value.files.halo.bytes !== cellBytes || value.files.tiles.bytes !== tileBytes) {
@@ -30,27 +30,27 @@ export const coverageDescriptorSchema = z.object({
   }
   const [west, south, east, north] = value.bounds;
   if (west < -180 || west > 180 || east < -180 || east > 180 || west == east || south >= north) context.addIssue({ code: 'custom', message: 'Invalid coverage bounds' });
-});
+}));
 export type CoverageDescriptor = z.infer<typeof coverageDescriptorSchema>;
 export const MAX_SPARSE_COVERAGE_BYTES = 256 * 1024 * 1024;
 export const sparseCoverageDescriptorSchema = z.strictObject({
-  version: z.literal(2), id: z.string().min(1).max(128), grid: gridSchema,
-  gridHash: z.string().regex(/^[a-f0-9]{64}$/),
-  bounds: z.tuple([z.number().finite(), z.number().min(-90).max(90), z.number().finite(), z.number().min(-90).max(90)]),
-  policy: z.string().min(1).max(4096), maxZoom: z.number().int().min(0).max(MAX_NATIVE_ZOOM),
+  version: z.literal(2), id: z.string().check(z.minLength(1), z.maxLength(128)), grid: gridSchema,
+  gridHash: z.string().check(z.regex(/^[a-f0-9]{64}$/)),
+  bounds: z.tuple([z.number(), z.number().check(z.gte(-90), z.lte(90)), z.number(), z.number().check(z.gte(-90), z.lte(90))]),
+  policy: z.string().check(z.minLength(1), z.maxLength(4096)), maxZoom: z.number().check(z.int(), z.gte(0), z.lte(MAX_NATIVE_ZOOM)),
   supportHaloCells: z.literal(1),
   sampleLayout: z.strictObject({ format: z.literal('cell-major-block-shards-v1'), blockSize: z.literal(SAMPLE_BLOCK_SIZE) }),
   files: z.strictObject({
-    sparse: z.strictObject({ bytes: z.number().int().min(60).max(MAX_SPARSE_COVERAGE_BYTES), sha256: z.string().regex(/^[a-f0-9]{64}$/) }),
+    sparse: z.strictObject({ bytes: z.number().check(z.int(), z.gte(60), z.lte(MAX_SPARSE_COVERAGE_BYTES)), sha256: z.string().check(z.regex(/^[a-f0-9]{64}$/)) }),
     tiles: blob
   })
-}).superRefine((value, context) => {
+}).check(z.superRefine((value, context) => {
   const [west, south, east, north] = value.bounds;
   const tileBytes = Math.ceil(((4 ** (value.maxZoom + 1) - 1) / 3) / 8);
   if (west < -180 || west > 180 || east < -180 || east > 180 || west === east || south >= north || value.files.tiles.bytes !== tileBytes || (value.files.sparse.bytes - 60) % 72 !== 0) {
     context.addIssue({ code: 'custom', message: 'Invalid sparse coverage dimensions or bounds' });
   }
-});
+}));
 export type SparseCoverageDescriptor = z.infer<typeof sparseCoverageDescriptorSchema>;
 export const canonicalGridJson = (grid: Grid): string => JSON.stringify(gridSchema.parse(grid));
 export const coveragePrefix = (hash: string): string => {

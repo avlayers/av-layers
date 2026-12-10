@@ -52,7 +52,7 @@ describe('build provenance validation', () => {
     if (defect === 'missing hash') delete (manifest.source as Record<string, unknown>).provenanceSha256;
     if (defect === 'wrong key') manifest.source.provenanceKey = 'builds/gfs/another/provenance.json';
     if (defect === 'invalid hash') manifest.source.provenanceSha256 = 'invalid';
-    await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject(defect === 'wrong key' ? { message: 'Invalid provenance reference' } : { name: 'ZodError' });
+    await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject(defect === 'wrong key' ? { message: 'Invalid provenance reference' } : { name: '$ZodError' });
   });
 
   it.each(['missing', 'corrupt'])('rejects the %s receipt itself, not a missing forecast artifact', async defect => {
@@ -71,7 +71,7 @@ describe('build provenance validation', () => {
     manifest.source.provenanceSha256 = sha256(bytes);
     await writeFile(join(root, key), bytes);
     const expected = field === 'version'
-      ? { name: 'ZodError', issues: expect.arrayContaining([expect.objectContaining({ path: ['version'] })]) }
+      ? { name: '$ZodError', issues: expect.arrayContaining([expect.objectContaining({ path: ['version'] })]) }
       : { message: 'Provenance does not match manifest' };
     await expect(validateBuild(root, manifest, mask, product)).rejects.toMatchObject(expected);
   });
@@ -97,7 +97,7 @@ describe('build provenance validation', () => {
   it('rejects legacy inline provenance without the required immutable sidecar', async () => {
     const { root, manifest, mask, product, receipt } = await fixture();
     const raw = { ...manifest, source: { provider: 'noaa', frames: receipt.frames } };
-    await expect(validateBuild(root, raw, mask, product)).rejects.toMatchObject({ name: 'ZodError' });
+    await expect(validateBuild(root, raw, mask, product)).rejects.toMatchObject({ name: '$ZodError' });
   });
 });
 

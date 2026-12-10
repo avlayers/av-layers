@@ -1,12 +1,12 @@
-import * as z from 'zod';
+import * as z from '@av/contracts/zod';
 import { ROUTES, type Route } from './routes';
 
 /** The OpenAPI 3.1 document for `ROUTES`, built in Node by `scripts/generate-reference.ts`; the Worker serves the generated copy. */
 export function openApiDocument() {
   const schemas: Record<string, unknown> = {};
-  const problem = z.object({ type: z.string(), title: z.string(), status: z.number(), detail: z.string() }).meta({ id: 'Problem' });
-  // Named schemas (`.meta({ id })`) become components; every reference to one points there.
-  const json = (schema: z.ZodType): unknown => {
+  const problem = z.object({ type: z.string(), title: z.string(), status: z.number(), detail: z.string() }).register(z.globalRegistry, { id: 'Problem' });
+  // Schemas registered with an `id` become components; every reference to one points there.
+  const json = (schema: z.ZodMiniType): unknown => {
     const generated = z.toJSONSchema(schema, { target: 'draft-2020-12', unrepresentable: 'any', io: 'input' });
     const { $schema: _, $defs, ...body } = JSON.parse(JSON.stringify(generated).replaceAll('"#/$defs/', '"#/components/schemas/')) as Record<string, unknown> & { $defs?: Record<string, unknown> };
     for (const [id, definition] of Object.entries($defs ?? {})) {
@@ -26,8 +26,8 @@ export function openApiDocument() {
   };
   const operation = (route: Route) => {
     const parameters = [
-      ...Object.entries(route.params.shape).map(([name, schema]) => ({ in: 'path', name, required: true, schema: json(schema as z.ZodType) })),
-      ...Object.entries(route.query.shape).map(([name, schema]) => ({ in: 'query', name, required: !(schema as z.ZodType).safeParse(undefined).success, schema: json(schema as z.ZodType) }))
+      ...Object.entries(route.params.shape).map(([name, schema]) => ({ in: 'path', name, required: true, schema: json(schema as z.ZodMiniType) })),
+      ...Object.entries(route.query.shape).map(([name, schema]) => ({ in: 'query', name, required: !(schema as z.ZodMiniType).safeParse(undefined).success, schema: json(schema as z.ZodMiniType) }))
     ];
     const { status, description, type, schema } = route.ok;
     return {

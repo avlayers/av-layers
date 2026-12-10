@@ -1,5 +1,5 @@
 /** Build-pinned batch samples and nearest-native-cell atmospheric profiles. */
-import * as z from 'zod';
+import * as z from './zod.ts';
 import type { SoaringViews } from '@av/soaring';
 import { MAX_PROFILE_LEVELS, MAX_SAMPLE_VALUES } from './format.js';
 import { frameSchema, modelIdSchema, sampleResponseV5Schema } from './publication.js';
@@ -29,30 +29,30 @@ export function maxProfileFrames(levelCount: number, layerCount: number): number
 }
 export const multiPointSampleResponseSchema = z.strictObject({
   version: z.literal(1), model: modelIdSchema, buildId: z.string(), expiresAt: z.iso.datetime(),
-  points: z.array(z.strictObject({ index: z.number().int().nonnegative().max(MAX_SAMPLE_POINTS - 1), sample: sampleResponseV5Schema })).min(1).max(MAX_SAMPLE_POINTS)
-}).superRefine((result, ctx) => {
+  points: z.array(z.strictObject({ index: z.number().check(z.int(), z.nonnegative(), z.lte(MAX_SAMPLE_POINTS - 1)), sample: sampleResponseV5Schema })).check(z.minLength(1), z.maxLength(MAX_SAMPLE_POINTS))
+}).check(z.superRefine((result, ctx) => {
   for (let i = 0; i < result.points.length; i++) {
     const point = result.points[i]!;
     if (point.index !== i || point.sample.model !== result.model || point.sample.buildId !== result.buildId || point.sample.expiresAt !== result.expiresAt) ctx.addIssue({ code: 'custom', message: 'Batch sample identity mismatch' });
   }
-});
+}));
 
-const scalar = z.number().finite().nullable(), regime = z.boolean().nullable();
+const scalar = z.nullable(z.number()), regime = z.nullable(z.boolean());
 const soaringViewsSchema = z.strictObject({
   usableLiftTopV2M: scalar, hcritWxtoflyM: scalar, dryHcritM: scalar, cuPotentialM: scalar, odPotentialM: scalar,
   wind10mSpeedMps: scalar, wind10mDirDeg: scalar, 
   blMeanWindSpeedMps: scalar, blMeanWindDirDeg: scalar, blTopWindSpeedMps: scalar, blTopWindDirDeg: scalar,
   blWindShearMps: scalar, buoyancyShearRatio: scalar, cumulus: regime, overdeveloped: regime, cloudCapped: regime
-} satisfies { [Key in keyof SoaringViews]: z.ZodType<SoaringViews[Key]> });
+} satisfies { [Key in keyof SoaringViews]: z.ZodMiniType<SoaringViews[Key]> });
 
 const profileLevelSchema = z.strictObject({
-  pressureHpa: z.number().finite().positive().nullable(), heightM: scalar, temperatureC: scalar,
+  pressureHpa: z.nullable(z.number().check(z.positive())), heightM: scalar, temperatureC: scalar,
   dewPointC: scalar, uWindMps: scalar, vWindMps: scalar, omegaPaS: scalar
 });
 const nativeProfileSchema = z.strictObject({
-  modelTerrainM: scalar, surfacePressureHpa: z.number().finite().positive().nullable(), status: z.enum(['valid', 'unavailable', 'outside-domain']),
-  levels: z.array(profileLevelSchema).max(MAX_PROFILE_LEVELS)
-}).superRefine((profile, ctx) => {
+  modelTerrainM: scalar, surfacePressureHpa: z.nullable(z.number().check(z.positive())), status: z.enum(['valid', 'unavailable', 'outside-domain']),
+  levels: z.array(profileLevelSchema).check(z.maxLength(MAX_PROFILE_LEVELS))
+}).check(z.superRefine((profile, ctx) => {
   if (profile.status === 'valid' ? profile.modelTerrainM === null || !profile.levels.length
     : profile.status === 'unavailable' && profile.modelTerrainM !== null && profile.levels.length !== 0) ctx.addIssue({ code: 'custom', message: 'Profile status and values differ' });
   if (profile.status === 'outside-domain' && (profile.modelTerrainM !== null || profile.surfacePressureHpa !== null || profile.levels.length)) ctx.addIssue({ code: 'custom', message: 'Outside profile carries a surface state' });
@@ -63,13 +63,13 @@ const nativeProfileSchema = z.strictObject({
     if (level.heightM !== null) previousHeight = level.heightM;
     if (level.pressureHpa !== null) previousPressure = level.pressureHpa;
   }
-});
+}));
 export const profileResponseSchema = z.strictObject({
   version: z.literal(1), model: modelIdSchema, buildId: z.string(), cycle: z.iso.datetime(), createdAt: z.iso.datetime(), expiresAt: z.iso.datetime(),
-  lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180),
-  cell: z.strictObject({ index: z.number().int().nonnegative(), lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), surfaceId: modelIdSchema }).nullable(),
+  lat: z.number().check(z.gte(-90), z.lte(90)), lon: z.number().check(z.gte(-180), z.lte(180)),
+  cell: z.nullable(z.strictObject({ index: z.number().check(z.int(), z.nonnegative()), lat: z.number().check(z.gte(-90), z.lte(90)), lon: z.number().check(z.gte(-180), z.lte(180)), surfaceId: modelIdSchema })),
   method: sampleResponseV5Schema.shape.method, source: sampleResponseV5Schema.shape.source,
-  frames: z.array(frameSchema.extend({ layers: sampleResponseV5Schema.shape.frames.element.shape.layers, profile: nativeProfileSchema, derived: soaringViewsSchema.extend({ mixedLayerLclM: scalar, effectiveCloudLimitM: scalar }) })).min(1).max(MAX_SAMPLE_VALUES)
+  frames: z.array(z.extend(frameSchema, { layers: sampleResponseV5Schema.shape.frames.def.element.shape.layers, profile: nativeProfileSchema, derived: z.extend(soaringViewsSchema, { mixedLayerLclM: scalar, effectiveCloudLimitM: scalar }) })).check(z.minLength(1), z.maxLength(MAX_SAMPLE_VALUES))
 });
 
 export type MultiPointSampleResponse = z.infer<typeof multiPointSampleResponseSchema>;

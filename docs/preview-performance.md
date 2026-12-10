@@ -85,6 +85,8 @@ first-forecast 756,391 B (cap 758,000) and lazy 172,003 B (cap 173,000).
 Route ground speed by the wind triangle, after its third review (columns read again at their retimed hours, the hour
 row flown from the profile's own start, the badge on the stretch that loses the most time), measures lazy 183,489 B
 (cap 183,600, up from 183,400) with first-forecast 757,976 B under its unchanged 758,000 B cap.
+Contract schemas on `zod/mini` measure entry 68,899 B (cap 69,500), first-forecast 742,328 B (cap 743,000) and,
+with the route and packs changes, lazy 183,768 B (cap 183,800).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
