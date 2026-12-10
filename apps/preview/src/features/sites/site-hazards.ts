@@ -1,7 +1,7 @@
 import { decodeStarReason, STAR_FLAG_STORM, type ApiClient, type FrameSample, type GeoPoint, type PinnedBuild } from '@av/client';
 import { gustWindowExcessKmh, STAR_RATING_PARAMETERS } from '@av/soaring';
 import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
-import { viewCovers, type LiftView } from '../lift-map/lift-map-overlay';
+import type { LiftView } from '../lift-map/lift-map-overlay';
 import { spotKey } from './saved-places';
 
 export type LaunchHazard = 'clear' | 'hazard' | 'unknown';
@@ -9,17 +9,29 @@ const GUST = 'wind-gust-10m';
 const LAYERS = ['star-rating', 'star-rating-reason', GUST, 'precip-rate', 'cape-jkg'] as const;
 const SETTLE_MS = 600, RETRY_COOLDOWN_MS = 5_000, MAX_CACHED_SITES = 512;
 /**
- * The map gust loads `GUST_SETTLE_MS` after a new hour or view. Launches wait for it `GUST_WAIT_MS` from the hour's wind
+ * The map gust loads `GUST_SETTLE_MS` after a new hour or view (at once for an hour stepped to after a pause). Launches wait for it `GUST_WAIT_MS` from the hour's wind
  * (the background read goes out once the hour's own loads are done) and at most `GUST_CAP_MS` from the new hour.
  */
 const GUST_SETTLE_MS = 250, GUST_WAIT_MS = 2_500, GUST_CAP_MS = 8_000;
 /** A launch's hazard and its gust for `launchFit` (km/h less an interval maximum's excess), or no gust where unread. */
 type LaunchRead = readonly [LaunchHazard, number?];
 
-/** Map reads of the launch gust for `sites` (by `spotKey`) in `view`; 'unavailable' where the hour has no gust field. */
-export type GustLoader = (build: PinnedBuild, frame: string, view: LiftView, sites: readonly GeoPoint[], signal: AbortSignal) => Promise<ReadonlyMap<string, number> | 'unavailable'>;
-/** What the map gust is read for: the view, the placed launches, and whether the map holds the hour's wind. */
-interface GustRead { readonly view: LiftView; readonly sites: readonly GeoPoint[]; readonly wind: boolean }
+/** What the map gust is read for: the view, the placed launches with wind sectors, those in view, and whether the map holds the hour's wind. */
+interface GustRead { readonly view: LiftView; readonly sites: readonly GeoPoint[]; readonly visible: readonly GeoPoint[]; readonly wind: boolean }
+/** The map's launch gusts at the hour on screen (lazy [launch-gust.ts](launch-gust.ts)), by `spotKey`. */
+export interface GustReader {
+  /** Whether `read` needs a map read. */
+  want(read: GustRead): boolean;
+  /** Whether a read holds the marks: the hour has no reads yet and the build may have a gust field. */
+  waits(build: PinnedBuild): boolean;
+  /** Reads; never rejects. */
+  read(build: PinnedBuild, frame: string, read: GustRead, signal: AbortSignal): Promise<void>;
+  gust(id: string): number | null | undefined;
+  clear(): void;
+  /** `av:launches` once per wait or new hour (`hazards.since`): launches in view with wind sectors, and those whose fit is `final`. */
+  report(hazards: Pick<SiteHazards, 'since' | 'demotions'>, wind: { frame: string; buildId?: string | null }, inView: (site: GeoPoint) => boolean,
+    placed: readonly ((GeoPoint & { wind?: unknown }) | null)[], final: (id: number) => boolean): void;
+}
 
 /**
  * A gust of `mps` as the star rating's launch gust, in km/h: an interval-maximum gust (by the build's descriptor) spans
@@ -50,8 +62,8 @@ function hazard(frame: FrameSample | undefined): LaunchHazard {
 }
 
 /** Whether `/samples`' gust for launch `id` is above its map read (dev builds count these). */
-function demoted(values: ReadonlyMap<string, LaunchRead>, gusts: ReadonlyMap<string, number | null>, id: string): boolean {
-  const sampled = values.get(id)?.[1], map = gusts.get(id);
+function demoted(values: ReadonlyMap<string, LaunchRead>, reader: GustReader | null, id: string): boolean {
+  const sampled = values.get(id)?.[1], map = reader?.gust(id);
   return sampled !== undefined && map != null && sampled > map;
 }
 
@@ -68,26 +80,26 @@ export class SiteHazards {
   private failed = '';
   private failedUntil = 0;
   private readable = false;
-  /** Map reads of the launch gust at `key`: the upper value in km/h, or null where the map gives none. */
-  private readonly gusts = new Map<string, number | null>();
-  private gustView: LiftView | null = null;
+  /** The map gust reader, once its chunk has loaded. */
+  reader: GustReader | null = null;
+  private loader: Promise<GustReader> | null = null;
+  /** The hour whose reader chunk failed to load: the next hour tries it again. */
+  private chunkless = '';
+  /** Whether the hour came after a pause, so its read goes out at once. */
+  private lone = false;
   private gustRequest: AbortController | null = null;
   private gustTimer: ReturnType<typeof setTimeout> | null = null;
   private waitTimer: ReturnType<typeof setTimeout> | null = null;
   private capTimer: ReturnType<typeof setTimeout> | null = null;
-  private loader: Promise<GustLoader> | null = null;
-  /** The build whose last map read found no gust field: its hours do not wait for one. */
-  private gustless = '';
   /** Launches wait for the map gust: from a new hour, or the reader starting without reads, until it lands, fails or times out. */
   pending = false;
-  /** Counts each new hour or wait, and when it began (ms). */
-  episode = 0;
+  /** When the new hour or wait began (ms). */
   since = 0;
   /** Dev builds: `/samples` gusts above their map read. Always 0. */
-  demotions = 0;
+  declare demotions?: number;
 
   constructor(private readonly api: Pick<ApiClient, 'samples'>, private readonly changed: () => void, private readonly now: () => number = Date.now,
-    private readonly loadGust?: () => Promise<GustLoader>) {}
+    private readonly loadGust?: () => Promise<GustReader>) {}
 
   mark(site: GeoPoint): LaunchHazard { return this.values.get(spotKey(site))?.[0] ?? 'unknown'; }
 
@@ -98,7 +110,7 @@ export class SiteHazards {
   gust(site: GeoPoint): number | null | undefined {
     if (!this.readable) return undefined;
     const id = spotKey(site);
-    return this.values.get(id)?.[1] ?? this.gusts.get(id) ?? null;
+    return this.values.get(id)?.[1] ?? this.reader?.gust(id) ?? null;
   }
 
   /** Whether `/samples` has read the launch's gust. */
@@ -109,11 +121,11 @@ export class SiteHazards {
     const key = build && frame ? `${build.manifest.buildId}|${frame}` : '';
     if (key !== this.key) {
       this.cancel(); this.key = key; this.values.clear(); this.failed = ''; this.failedUntil = 0;
-      this.gusts.clear(); this.gustView = null; this.episode++; this.since = this.now();
+      this.reader?.clear(); this.lone = this.now() - this.since > GUST_SETTLE_MS; this.since = this.now();
     }
     this.readable = !!build && !!frame && LAYERS.every(layer => build.manifest.layers.includes(layer));
     if (!build || !frame || !this.readable) { this.stopGust(); return; }
-    this.readGust(build, frame, sites, reader);
+    this.readGust(build, frame, reader);
     const limit = Math.min(MAX_SAMPLE_POINTS, Math.floor(build.manifest.descriptors.maxSampleValues / LAYERS.length));
     const target = sites.slice(0, limit);
     const points = target.filter(point => !this.values.has(spotKey(point)));
@@ -134,7 +146,7 @@ export class SiteHazards {
           const id = spotKey(point);
           this.values.delete(id);
           this.values.set(id, read(response.points.find(item => item.index === index)?.sample.frames.find(item => item.id === frame), build));
-          if (import.meta.env.DEV && demoted(this.values, this.gusts, id)) this.demotions++;
+          if (import.meta.env.DEV && demoted(this.values, this.reader, id)) this.demotions = (this.demotions ?? 0) + 1;
         });
         while (this.values.size > MAX_CACHED_SITES) {
           const oldest = this.values.keys().next().value;
@@ -160,36 +172,32 @@ export class SiteHazards {
   }
 
   /**
-   * One map read at a time, on a new hour or a view the last one does not cover, or for visible launches it has not read.
-   * Its landing refits, which reads again what it missed.
+   * One map read at a time, for launches in view it has not read, or for a view the last read does not cover where one
+   * reads none. Its landing refits, which reads again what it missed.
    */
-  private readGust(build: PinnedBuild, frame: string, visible: readonly GeoPoint[], read: GustRead | null): void {
+  private readGust(build: PinnedBuild, frame: string, read: GustRead | null): void {
     if (!this.loadGust || !read) { this.stopGust(); return; }
-    const load = !this.gustRequest && visible.length > 0
-      && !(this.gustView && viewCovers(this.gustView, read.view) && visible.every(site => this.gusts.has(spotKey(site))));
-    if (load && !this.gusts.size && !this.pending && this.gustless !== build.manifest.buildId) {
-      this.pending = true; this.episode++; this.since = this.now();
+    const reader = this.reader, key = this.key;
+    const load = !this.gustRequest && (reader ? reader.want(read) : read.visible.length > 0 && this.chunkless !== key);
+    if (load && !this.pending && (reader?.waits(build) ?? true)) {
+      this.pending = true; this.since = this.now();
       this.capTimer = setTimeout(() => this.settle(), GUST_CAP_MS);
     }
     if (read.wind) this.wait();
     if (!load) return;
-    const request = this.gustRequest = new AbortController(), { view, sites } = read;
-    const landed = (values: ReadonlyMap<string, number> | 'unavailable' | null) => {
+    const request = this.gustRequest = new AbortController();
+    const landed = () => {
       if (request.signal.aborted) return;
-      this.gustRequest = null; this.gustView = view;
-      if (values === 'unavailable') this.gustless = build.manifest.buildId;
-      else if (values) {
-        if (this.gustless === build.manifest.buildId) this.gustless = '';
-        for (const [id, kmh] of values) { this.gusts.set(id, kmh); if (import.meta.env.DEV && demoted(this.values, this.gusts, id)) this.demotions++; }
-      }
-      for (const site of visible) if (!this.gusts.has(spotKey(site))) this.gusts.set(spotKey(site), null);
+      this.gustRequest = null;
+      if (import.meta.env.DEV) for (const site of read.visible) if (demoted(this.values, this.reader, spotKey(site))) this.demotions = (this.demotions ?? 0) + 1;
       if (this.pending) this.settle(); else this.changed();
     };
     this.gustTimer = setTimeout(() => {
       this.gustTimer = null;
-      this.loader ??= this.loadGust!().catch(error => { this.loader = null; throw error; });
-      this.loader.then(load => load(build, frame, view, sites, request.signal)).then(landed, () => landed(null));
-    }, GUST_SETTLE_MS);
+      this.loader ??= this.loadGust!().catch(error => { this.loader = null; this.chunkless = key; throw error; });
+      this.loader.then(reader => (this.reader = reader).read(build, frame, read, request.signal)).then(landed, landed);
+    }, this.lone ? 0 : GUST_SETTLE_MS);
+    this.lone = false;
   }
 
   /** Starts the wait for a pending read. */

@@ -8,9 +8,8 @@ import { starIcon, wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 import { metresPerPixel } from '../map/mercator';
 import { spotKey, type SavedPlace } from './saved-places';
-import { SiteHazards, type GustLoader, type LaunchHazard } from './site-hazards';
+import { SiteHazards, type GustReader, type LaunchHazard } from './site-hazards';
 import { liftViewOf } from '../lift-map/lift-map-overlay';
-import { traceMark } from '../../platform/trace';
 
 const SOURCE = 'av-sites', DOT = 'av-sites-dot', DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on';
 const HAZARD = 'av-sites-hazard';
@@ -69,8 +68,6 @@ export class SitesChannel implements MapChannel {
   private fitFor: { key: object; frame: string; validMs: number } | null = null;
   /** Launches in `fits` classified without the wind aloft or the launch gust. */
   private readonly partial = new Set<number>();
-  /** The `SiteHazards` episode whose marks `av:launches` reported. */
-  private reported = 0;
 
   /**
    * `snapPx` is the click radius in CSS pixels: wider for touch. `onSites` runs after each tile's launches arrive. `wind` is
@@ -79,7 +76,7 @@ export class SitesChannel implements MapChannel {
    */
   constructor(private readonly map: MapLibreMap, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24, private readonly onSites: () => void = () => {},
     private readonly wind: () => LaunchWind | null = () => null,
-    private readonly weather?: { api: Pick<ApiClient, 'samples'>; current(): { build: PinnedBuild; frame: string } | null; gust?: () => Promise<GustLoader> }) {
+    private readonly weather?: { api: Pick<ApiClient, 'samples'>; current(): { build: PinnedBuild; frame: string } | null; gust?: () => Promise<GustReader> }) {
     this.hazards = weather ? new SiteHazards(weather.api, () => this.refit(), Date.now, weather.gust) : null;
     this.theme = view.theme;
     this.peeking = view.peeking;
@@ -418,21 +415,8 @@ export class SitesChannel implements MapChannel {
       if (marked) siteMarksVersion.value++;
       for (const [id, fit] of fits) this.write(id, fit);
     }
-    if (wind && this.hazards && !pending && this.reported !== this.hazards.episode) this.report(wind.buildId ?? null, wind.frame, bounds);
+    if (wind && !pending) this.hazards?.reader?.report(this.hazards, wind, site => bounds.contains([site.lon, site.lat]), this.placed, id => this.fits.has(id) && !this.partial.has(id));
   };
-
-  /** `av:launches`: launches in view with wind sectors, those whose fit is final, and ms from the new hour or wait. */
-  private report(buildId: string | null, frame: string, bounds: ReturnType<MapLibreMap['getBounds']>): void {
-    const hazards = this.hazards!;
-    let visible = 0, fitFinal = 0;
-    this.placed.forEach((site, id) => {
-      if (!site?.wind || !bounds.contains([site.lon, site.lat])) return;
-      visible++;
-      if (this.fits.has(id) && !this.partial.has(id)) fitFinal++;
-    });
-    this.reported = hazards.episode;
-    traceMark('av:launches', { frame, layer: null, buildId, launches: { visible, fitFinal, msToFinal: Date.now() - hazards.since, ...(import.meta.env.DEV ? { demotions: hazards.demotions } : {}) } });
-  }
 
   /**
    * The marks the map shows: when their hour is valid (NaN without marks) and, per site, its green mark
@@ -458,7 +442,7 @@ export class SitesChannel implements MapChannel {
     visible.sort((a, b) => (a.lat - center.lat) ** 2 + (a.lon - center.lng) ** 2 - (b.lat - center.lat) ** 2 - (b.lon - center.lng) ** 2);
     const view = this.windVisible && current && liftViewOf(this.map);
     this.hazards.update(current?.build ?? null, current?.frame ?? null, visible,
-      view ? { view, wind, sites: this.placed.filter((site): site is Site => !!site?.wind) } : null);
+      view ? { view, wind, sites: this.placed.filter((site): site is Site => !!site?.wind), visible: visible.filter(site => site.wind) } : null);
     let changed = current?.build !== this.hazardFrame?.build || current?.frame !== this.hazardFrame?.frame;
     this.hazardFrame = current;
     for (let id = 0; id < this.placed.length; id++) {

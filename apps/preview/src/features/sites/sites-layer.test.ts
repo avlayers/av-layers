@@ -7,7 +7,7 @@ import { SitesChannel, snapRadius } from './sites-layer';
 import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, siteMarksVersion, type LaunchWind } from './launch-fit';
 import { spotKey } from './saved-places';
 import { traceMark } from '../../platform/trace';
-import type { GustLoader } from './site-hazards';
+import { gustReader, type GustLoad } from './launch-gust';
 
 vi.mock('../../platform/trace', async original => ({ ...await original<typeof import('../../platform/trace')>(), traceMark: vi.fn() }));
 vi.mock('./site-icon', () => ({ wingIcon: (ink: string, halo: string) => ({ ink, halo }), starIcon: (ink: string, halo: string) => ({ star: ink, halo }) }));
@@ -359,20 +359,21 @@ describe('the map gust', () => {
   const many = { pge: { name: Array.from({ length: 60 }, (_, i) => `L${i}`), lat: [4_585_000, ...Array<number>(59).fill(500)], lon: [700_000, ...Array<number>(59).fill(0)], wind: Array<number>(60).fill(2 << 8) } };
   const far = { lat: 45.85, lon: 7 }, near = { lat: 46, lon: 7 };
 
-  async function mapGust(load: GustLoader, check: (map: ReturnType<typeof fakeMap>, fits: () => number[]) => Promise<void>) {
+  async function mapGust(load: GustLoad, check: (map: ReturnType<typeof fakeMap>, fits: () => number[]) => Promise<void>) {
     vi.useFakeTimers();
     const map = fakeMap(), build = gustBuild();
     const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: 'f1', layers: { 'wind-gust-10m': { status: 'valid', value: 5 } } }] } })) }));
     const wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: 0, sample: () => ({ mps: 4, fromDeg: 180 }) };
     const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async () => many), 24, () => {}, () => wind,
-      { api: { samples } as never, current: () => ({ build, frame: 'f1' }), gust: async () => load });
+      { api: { samples } as never, current: () => ({ build, frame: 'f1' }), gust: async () => gustReader(load) });
     try { await check(map, () => map.setFeatureState.mock.calls.flatMap(([, state]) => state.fit === undefined ? [] : [state.fit])); }
     finally { channel.destroy(); vi.useRealTimers(); }
     return channel;
   }
 
   it('shows no ring while pending, then marks launches past the batch final at once', async () => {
-    await mapGust(async (_build, _frame, _view, sites) => new globalThis.Map(sites.map(site => [spotKey(site), 18])), async (map, fits) => {
+    // The read takes 250 ms.
+    await mapGust(async (_build, _frame, _view, sites) => { await new Promise(done => setTimeout(done, 250)); return new globalThis.Map(sites.map(site => [spotKey(site), 18])); }, async (map, fits) => {
       await vi.advanceTimersByTimeAsync(1);
       expect([map.states[0], fits()]).toEqual([undefined, []]);
       await vi.advanceTimersByTimeAsync(250);
@@ -380,6 +381,7 @@ describe('the map gust', () => {
       expect(vi.mocked(traceMark).mock.calls.at(-1)).toEqual(['av:launches', { frame: 'f1', layer: null, buildId: 'b1', launches: { visible: 60, fitFinal: 60, msToFinal: 250, demotions: 0 } }]);
       await vi.advanceTimersByTimeAsync(600);
       expect(new Set(fits())).toEqual(new Set([FIT_ON]));
+      expect(vi.mocked(traceMark).mock.calls.filter(([name]) => name === 'av:launches')).toHaveLength(1);
     });
   });
 
