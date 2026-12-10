@@ -61,6 +61,7 @@ point it covers stays open as it was, redrawn by that model. A model with
 nothing in view shows ↗ in the list; picking it moves the map to its region.
 
 Auto selects the finest available forecast covering the map center and time, falling back to models covering at least 15% of the camera viewport when the center is over water or outside a regional domain, and clamping out-of-range timestamps to the nearest available frame.
+With a Field chosen, Auto prefers a model that has the chosen Field over a finer one that lacks it, as long as its grid spacing is at most twice the finer one's (RRFS at 3 km over HRDPS at 2.5 km for Convergence, but never GFS at 28 km); otherwise the finer model stays and Lift draws in the Field's place. Toggling the Field can therefore switch the model, and the model chip says so.
 A globe view, or a map without a location, selects GFS immediately without a center sample when that build is available.
 A URL that names no camera, model, site or route opens on the last view the URL
 showed (`av.view.v1`, [stored-view.ts](src/features/navigation/stored-view.ts)),

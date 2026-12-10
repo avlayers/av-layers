@@ -8,11 +8,12 @@ export const REGION_A_BOUNDS = [42, 38, 46, 43] as const;
 export const REGION_B_BOUNDS = [166, -48, 180, -34] as const;
 export const autoTime = (hour: number): string => new Date(Date.parse(AUTO_CYCLE) + hour * 3_600_000).toISOString();
 
-export function autoBuild(model: string, bounds: Readonly<ManifestV5['descriptors']['bounds']>, hours: number[], mapFrameCount = hours.length) {
+export function autoBuild(model: string, bounds: Readonly<ManifestV5['descriptors']['bounds']>, hours: number[], mapFrameCount = hours.length,
+  layers: ManifestV5['layers'] = ['usable-lift-msl', 'usable-lift-agl']) {
   const frames = hours.map(hour => ({ id: `f${String(hour).padStart(3, '0')}`, validTime: autoTime(hour),
     intervalStart: autoTime(hour - 1), intervalEnd: autoTime(hour) }));
   const build = fixtureBuild({ model, frames, mapFrameCount, createdAt: AUTO_CYCLE, cycle: AUTO_CYCLE, expiresAt: autoTime(96),
-    layers: ['usable-lift-msl', 'usable-lift-agl'] });
+    layers });
   build.manifest.descriptors.bounds = [...bounds];
   return build;
 }

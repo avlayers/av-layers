@@ -70,14 +70,6 @@ Every proposed addition below must hold five production invariants enforced by
   interval-maximum gust, and for a late gust. Follow-up: carry
   `wind-gust-10m` in a sixth map-data slot (invariant 2) so every launch in
   view fits at once, with no green flash while the gust loads.
-- **Auto keeps the chosen Field (`@av/client`):** [`resolveAutoBuild`](../packages/client/src/client-auto.ts)
-  picks its probe layer from `build.templates`, which lists drawn rasters only,
-  so a samples-only Field such as Convergence always falls back to Lift and
-  Auto takes the finest grid: HRDPS (`2.5 km`, no `bl-convergence`) over RRFS
-  (`3 km`) in Washington or Montana, and the lines vanish. Test the Field
-  against `manifest.layers`; within a tier, hold a finer build that lacks it as
-  a fallback and try the next model. Lift is unchanged. Test with the
-  HRDPS/RRFS overlap.
 - **Field and star reasons on touch (`apps/preview`):** a Field's card opens
   on hover, focus or a `400 ms` press, and a tap on the chosen Field does
   nothing; the Point Card's limiting-factor glyphs
@@ -101,7 +93,7 @@ Every proposed addition below must hold five production invariants enforced by
   and its remap worker remain for day previews, builds without readable
   map-data and browsers without WebGL2, and every build still publishes lift
   `.pmtiles`. Lift is offered only when its raster template exists, and Auto
-  probes through templates. In order, after *Auto keeps the chosen Field*: key
+  probes Lift through templates. In order: key
   Lift availability on `manifest.layers`, draw day previews from the numeric
   `lift-{stride}` pyramid, decide the
   no-WebGL2 case, move `tile-remap-core` (shared with the lift and sky layers)
