@@ -564,10 +564,12 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (warm && warm.job !== selected()) cancelWarm();
     if (lastFrame !== s.selectedFrame) {
       cancelUpgrade();
-      const previousSource = lastFrame ? (jobs.get(lastFrame) ?? parked.get(lastFrame))?.source as (WindDataSource & { setPriority?: (priority: 'foreground' | 'background') => void }) | undefined : undefined;
-      previousSource?.setPriority?.('background');
-      // Heights warmed for the hour left behind go back to the cache.
-      previousSource?.trimHeights?.(s.height);
+      // The hour left behind, live or parked by a pan, goes to the background and gives its warmed heights back to the cache.
+      for (const left of lastFrame ? [jobs.get(lastFrame), parked.get(lastFrame)] : []) {
+        const previousSource = left?.source as (WindDataSource & { setPriority?: (priority: 'foreground' | 'background') => void }) | undefined;
+        previousSource?.setPriority?.('background');
+        previousSource?.trimHeights?.(s.height);
+      }
       cancelWarm();
       const frames = renderedFrames(s.build.manifest).map(frame => frame.id), previous = lastFrame ? frames.indexOf(lastFrame) : -1, next = frames.indexOf(s.selectedFrame);
       if (previous >= 0 && next >= 0 && previous !== next) direction = next > previous ? 1 : -1;

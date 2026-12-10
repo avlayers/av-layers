@@ -168,8 +168,10 @@ export class WindDataSource {
     }
     this.aimHorizon(height);
     const task = this.beginPreparation(height, options.size ?? DEFAULT_PREPARED_GRID_SIZE);
-    // An overview on a regular lat/lon grid fills by rows from a few small tiles in a few milliseconds: one turn, no slicing.
-    return task && 'step' in task ? (this.current?.overview && this.current.native.kind === 'regular-latlon' ? finishPreparation(task) : finishPreparationSliced(task, options.signal)) : task;
+    // An overview grid is small: on a regular lat/lon grid its rows fill in a few milliseconds, and the hour on screen
+    // (a pilot's switch) finishes in one turn on any grid; other hours' projected grids stay sliced.
+    const whole = !!this.current?.overview && (this.current.native.kind === 'regular-latlon' || this.transport.foreground);
+    return task && 'step' in task ? (whole ? finishPreparation(task) : finishPreparationSliced(task, options.signal)) : task;
   }
 
   /** Marks the prepared grids of `heights` as just used, so warming the rest of them evicts other heights first. */
