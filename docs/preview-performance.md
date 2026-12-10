@@ -91,6 +91,7 @@ Launch fit reading the launch gust (#309) measures first-forecast 742,662 B (cap
 183,800).
 The Meteogram point view measures first-forecast 743,310 B (cap 743,400) and, with its chart loaded on first use,
 lazy 193,612 B (cap 193,700) and lazy CSS 15,316 B (cap 15,400).
+Its rework over the whole run measures lazy 194,367 B (194,419 B in CI, cap 194,500) and lazy CSS 15,322 B.
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
