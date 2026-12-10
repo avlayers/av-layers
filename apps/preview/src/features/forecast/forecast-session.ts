@@ -13,6 +13,8 @@ import type { DiscoveryHandoff } from '../../app/discovery-handoff';
 const AUTO_METADATA_CACHE_TTL_MS = 15_000;
 /** How often an open session asks the catalog whether a newer run of the pinned model exists. */
 const NEW_RUN_CHECK_MS = 5 * 60_000;
+/** A failed first catalog read retries once this soon, so one blip does not hide the outlook link for 5 min. */
+const FIRST_CATALOG_RETRY_MS = 30_000;
 
 interface ForecastHooks {
   readonly onLoading: (model: ModelId) => void;
@@ -47,8 +49,13 @@ interface ForecastSession {
   /** Resolves true once settled, false when cancelled. */
   loadAuto(): Promise<boolean>;
   cancelAuto(): void;
-  /** Asks the catalog (at most every few minutes) whether the pinned model has a newer cycle; shows a notice when it does. */
-  checkNewRun(): Promise<void>;
+  /**
+   * Asks the catalog (at once with none read yet, then at most every few minutes) whether the pinned model has a newer
+   * cycle; shows a notice when it does. Resolves true when it read the catalog.
+   */
+  checkNewRun(): Promise<boolean>;
+  /** Whether the last catalog read lists frames past `model`'s map (`outlookFrames`): GFS publishes its outlook. */
+  outlook(model: ModelId): boolean;
   /** Adopts the newest run of the current model or Auto, keeping the requested time where the new run covers it; never steps back to an older run. */
   updateRun(): Promise<void>;
   commitFrame(frameId: string, requestedTime: string): void;
@@ -93,7 +100,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   let offered: string | null = null, updating = false;
   let loadAbort: AbortController | null = null, autoAbort: AbortController | null = null, resumeModel: ModelId | null = null;
   let disposeExpiry = (): void => {}, destroyed = false;
-  let cachedCatalog: { models: CatalogModelEntry[]; expiresAtMs: number } | null = null;
+  let cachedCatalog: { models: CatalogModelEntry[]; expiresAtMs: number } | null = null, catalog: CatalogModelEntry[] | null = null;
   const cachedBuilds = new Map<string, { build: PinnedBuild; cacheExpiresAtMs: number }>();
   let handoff = options.handoff ?? null;
   /** The handed-off request for `model`, once; a different first request aborts it. */
@@ -125,7 +132,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         const handed = takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null;
         if (handed) {
           const pending: Promise<CatalogModelEntry[]> = handed.then(models => {
-            cachedCatalog = { models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
+            cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
             return models;
           }).finally(() => { if (handedCatalog === pending) handedCatalog = null; });
           pending.catch(() => undefined);
@@ -135,7 +142,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       if (handedCatalog) return untilAborted(handedCatalog, reqOptions?.signal);
       const models = await api.catalog(reqOptions);
       if (!reqOptions?.signal?.aborted) {
-        cachedCatalog = { models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
+        cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
       }
       return models;
     },
@@ -311,18 +318,23 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     }
   }
 
-  async function checkNewRun(): Promise<void> {
+  async function checkNewRun(): Promise<boolean> {
     const current = build, now = options.now();
-    if (!current || expired || destroyed || updating || now - lastRunCheck < NEW_RUN_CHECK_MS) return;
+    if (!current || expired || destroyed || updating || catalog && now - lastRunCheck < NEW_RUN_CHECK_MS) return false;
     lastRunCheck = now;
     try {
-      const entry = (await api.catalog()).find(model => model.model === current.manifest.model);
-      if (destroyed || build !== current || updating) return;
+      const entry = (catalog = await api.catalog()).find(model => model.model === current.manifest.model);
+      if (destroyed || build !== current || updating) return true;
       // Only a later run is offered: a catalog that lags or comes from the device names the run on screen or an older one.
       const kind = entry?.available ? laterRun({ cycle: entry.cycle, buildId: entry.latestBuildId }, current.manifest) : null;
       offered = kind && `${kind} ${modelLabel(current.manifest.model)} run`;
       writer.notices({ newRun: offered ?? '', newRunState: 'offered' });
-    } catch { /* Best effort: the next check retries. */ }
+      return true;
+    } catch {
+      // Best effort: a failed first read retries once after 30 s, then on the usual schedule.
+      if (!catalog) { catalog = []; lastRunCheck = now - NEW_RUN_CHECK_MS + FIRST_CATALOG_RETRY_MS; }
+      return false;
+    }
   }
 
   /** Loads the latest run of `model`, the fixed model shown; true once settled, false when cancelled. */
@@ -363,7 +375,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   }
 
   return {
-    load, loadAuto, cancelAuto() { autoAbort?.abort(); }, checkNewRun, updateRun, commitFrame, ensureLive, expire,
+    load, loadAuto, cancelAuto() { autoAbort?.abort(); }, checkNewRun, outlook: model => !!catalog?.find(entry => entry.model === model)?.outlookFrames, updateRun, commitFrame, ensureLive, expire,
     suspend() {
       resumeModel = resumeModelFor(pendingModel, intent().model);
       cachedCatalog = null; cachedBuilds.clear();

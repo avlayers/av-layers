@@ -18,10 +18,12 @@ export interface CompactTimelineOptions {
   preview?: DayPreviewSource;
   /** A tap, Enter or Space on an outlook chip or the afternoon link: the local day `YYYY-MM-DD`. */
   onOutlookDay?(day: string): void;
+  /** The same on a regional rail's link chip (`link` in `update`): the day to open in a temporary GFS view. */
+  onLinkDay?(day: string): void;
 }
 export interface CompactTimeline {
-  /** `tail`: the point-only frames past the map, which become outlook chips. */
-  update(frames: readonly TimelineFrame[], selectedFrame: string | null, disabled?: boolean, tail?: readonly TimelineFrame[]): void;
+  /** `tail`: the point-only frames past the map, which become outlook chips; `link` ends the rail in a link to GFS's. */
+  update(frames: readonly TimelineFrame[], selectedFrame: string | null, disabled?: boolean, tail?: readonly TimelineFrame[], link?: boolean): void;
   cancelGesture(): { changed: boolean; delivered: boolean } | null;
   setTimeZone(timeZone: string): void;
   setRequestedTime?(validTime: string | null): void;
@@ -172,12 +174,13 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     if (queue) queueScene();
   }
 
-  /** The chip under `clientX`, clamped to the last chip holding map frames. */
+  /** The chip under `clientX`, clamped to the last chip holding map frames. The day chips share the row left of the link chip. */
   function dayIndexAt(clientX: number): number {
-    const rect = days.getBoundingClientRect(), chips = win.chips;
-    if (rect.width <= 0 || !chips.length) return -1;
-    const x = Math.min(rect.width, Math.max(0, clientX - rect.left));
-    return Math.min(chips.findLastIndex(chip => chip.indices.length > 0), Math.floor(x / rect.width * chips.length));
+    const rect = days.getBoundingClientRect(), chips = win.chips, link = chips.at(-1)?.link && days.lastElementChild;
+    const width = link ? link.getBoundingClientRect().left - rect.left : rect.width, count = chips.length - Number(!!link);
+    if (width <= 0 || count <= 0) return -1;
+    const x = Math.min(width, Math.max(0, clientX - rect.left));
+    return Math.min(chips.findLastIndex(chip => chip.indices.length > 0), Math.floor(x / width * count));
   }
 
   /** The frame on chip `day` nearest the minute frozen when the press began. */
@@ -257,10 +260,10 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
   days.addEventListener('pointerdown', onDown('days'));
   track.addEventListener('pointerdown', onDown('hours'));
   days.addEventListener('contextmenu', event => event.preventDefault());
-  // An outlook chip, or the afternoon link in the hour track.
+  // An outlook chip, the afternoon link in the hour track, or a regional rail's link chip.
   view.root.addEventListener('click', event => {
-    const chip = outlookChip(event);
-    if (chip?.dataset.day && !destroyed && !win.off()) options.onOutlookDay?.(chip.dataset.day);
+    const chip = outlookChip(event), day = chip?.dataset.day;
+    if (day && !destroyed && !win.off()) (chip.dataset.link === undefined ? options.onOutlookDay : options.onLinkDay)?.(day);
   });
   track.addEventListener('contextmenu', event => event.preventDefault());
 
@@ -338,15 +341,15 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
       render();
       return state;
     },
-    update(nextFrames, selectedFrame, nextDisabled = false, tail = []) {
+    update(nextFrames, selectedFrame, nextDisabled = false, tail = [], link = false) {
       if (destroyed) return;
       const nextIndex = nextFrames.findIndex(frame => frame.id === selectedFrame);
-      const sameFrames = win.sameFrames(nextFrames, tail);
+      const sameFrames = win.sameFrames(nextFrames, tail, link);
       const active = gesture.pointer !== null;
       if (view.painted() && sameFrames && nextDisabled === win.disabled && nextIndex === win.sceneIndex && (active || nextIndex === win.selectedIndex)) return;
       const echo = active && sameFrames && nextDisabled === win.disabled && nextIndex === win.sceneIndex;
       if (!echo) invalidateGesture();
-      if (!sameFrames) { win.setFrames(nextFrames); win.setOutlook(tail, () => { if (!destroyed && win.syncDays()) render(); }); }
+      if (!sameFrames) { win.setFrames(nextFrames); win.setOutlook(tail, () => { if (!destroyed && win.syncDays()) render(); }, link); }
       if (!echo) win.selectedIndex = nextIndex;
       win.sceneIndex = nextIndex;
       win.disabled = nextDisabled;

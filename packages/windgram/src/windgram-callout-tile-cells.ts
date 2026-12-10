@@ -57,12 +57,12 @@ export function cloudOktasSegments(cloudPercent: number | null): number {
   return clamp(Math.ceil(clamp(cloudPercent, 0, 100) / 20), 1, 5);
 }
 
-/** On an outlook hour, spans sit on 250 m or 1,000 ft; a `clearance` rounds down, so it never grows. */
 /** A clearance (`Base +`, `Top -`, by `sign`); on an outlook hour, one under a step reads `<250 m`, never `+0 m`. */
 function formatClearance(metres: number, system: UnitSystem, outlook: boolean | undefined, sign: string): string {
   return outlook && !outlookHeightM(metres, system, true) ? `<${formatCompactSpan(outlookStepM(system), system, true)}` : sign + formatCompactSpan(metres, system, outlook, true);
 }
 
+/** On an outlook hour, spans sit on 250 m or 1,000 ft; a `clearance` rounds down, so it never grows. */
 function formatCompactSpan(metres: number, system: UnitSystem, outlook = false, clearance = false): string {
   if (outlook) return `${formatNumber(convertQuantity(outlookHeightM(metres, system, clearance), 'elevation', system)!)} ${unitLabel('elevation', system)}`;
   const converted = convertQuantity(Math.max(10, metres), 'elevation', system) ?? metres;
@@ -149,7 +149,8 @@ export function paintWindCell(
   // An outlook hour shows wind and gusts on 5 km/h (mph) from one of 8 points.
   const step = reading.outlook ? 5 : 1, roundWind = (mps: number | null) => Math.round((convertQuantity(mps, 'wind', unitSystem) ?? 0) / step) * step;
   const dir = reading.directionDeg, cardinal = dir === null ? '—' : reading.outlook ? compassPoint(dir, 8) : compass16(dir);
-  const gustRounded = gustKt !== null ? roundWind(knotsToMps(gustKt)) : 0;
+  // On an outlook hour a gust that stands out reads at least one step over the rounded wind, never `20 mph · G20`.
+  const gustRounded = gustKt !== null ? Math.max(roundWind(knotsToMps(gustKt)), reading.outlook && hasNearSurfaceGust ? roundWind(speedMps) + step : 0) : 0;
   const gustTag = hasNearSurfaceGust
     ? ` · G${gustRounded}`
     : (!nearSurface && hasSurfaceGustExcess && gustKt !== null && gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt)
@@ -187,7 +188,8 @@ export function paintWindCell(
   } else if (pgWind === 'calm') {
     setAttr(windArrow, 'visibility', 'hidden');
     setAttr(windCalm, 'visibility', 'visible');
-    setText(windSpeed, reading.outlook ? 'calm' : `${roundWind(speedMps)} ${unitLabel('wind', unitSystem)}`);
+    // Under the 5-unit step, as the clearances read `<250 m`; never `calm` beside a gust.
+    setText(windSpeed, `${reading.outlook ? `<${step}` : roundWind(speedMps)} ${unitLabel('wind', unitSystem)}`);
     setAttr(windSpeed, 'class', 'wg-tile-val is-ok');
     setText(windDir, `${cardinal}${gustTag}`);
     setAttr(windDir, 'class', borderMod ? `wg-tile-sub${borderMod}` : 'wg-tile-sub');

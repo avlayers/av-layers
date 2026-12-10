@@ -86,6 +86,8 @@ export interface PointSession {
   readonly current: PointSeriesContext | null;
   readonly pending: boolean;
   readonly frameId: string | null;
+  /** The series read lies wholly outside the build's coverage mask (GFS in a country it leaves out). */
+  readonly outside: boolean;
   dispose(): void;
 }
 
@@ -299,6 +301,9 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     get current() { return series.current; },
     get pending() { return series.pending; },
     get frameId() { return series.frameId; },
+    get outside() {
+      return !!progress?.payload.frames.length && progress.payload.frames.every(frame => { const layers = Object.values(frame.layers); return layers.length > 0 && layers.every(layer => layer.status === 'outside-domain'); });
+    },
     dispose() {
       series.close();
       if (body()) windgram?.disposePointWindgram(body()!);

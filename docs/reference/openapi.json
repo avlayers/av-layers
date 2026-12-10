@@ -2448,6 +2448,11 @@
                             "maximum": 9007199254740991,
                             "type": "integer"
                           },
+                          "outlookFrames": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
                           "surfaces": {
                             "items": {
                               "additionalProperties": false,

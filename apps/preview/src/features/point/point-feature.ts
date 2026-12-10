@@ -63,6 +63,8 @@ export interface PointFeature {
   readonly pending: boolean;
   readonly current: PointSeriesContext | null;
   readonly frameId: string | null;
+  /** See `PointSession.outside`. */
+  readonly outside: boolean;
   refreshDiagnostics(): void;
 }
 
@@ -168,6 +170,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
     get pending() { return !disposed && Boolean(openIntent || session?.pending); },
     get current() { return session?.current ?? null; },
     get frameId() { return session?.frameId ?? null; },
+    get outside() { return !!session?.outside; },
     refreshDiagnostics() {
       const container = meta(), build = options.getBuild();
       if (container && build && session?.current && !container.children.length) session.renderBuildDetails(container, build);

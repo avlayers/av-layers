@@ -34,6 +34,7 @@ function setup(shown: GeoPoint | null = null, center = site) {
       return forecast.promise;
     }),
     hold: () => () => {},
+    settled: () => Promise.resolve(),
     feature: { followMapFrame() {}, syncSelection() {} }
   };
   const load = vi.fn(async (model: ModelId, _resolved?: unknown, chosen = false) => {

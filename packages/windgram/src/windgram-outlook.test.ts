@@ -92,11 +92,20 @@ describe('Windgram on outlook days', () => {
     expect(t.cls('tile-climb-val')).toContain('is-muted');
     t.paint({ ...reading, ...clear, heightAglM: null, nearestCloudBaseAboveM: null, nearestCloudTopBelowM: 1500 - 200 }, '', '', { unit: 'imperial' });
     expect(t.text('tile-cloud-text')).toMatch(/Top <1,000 ft$/);
-    // Gusts take the wind's 5 km/h step; calm reads `calm` from one of 8 points.
+    // Gusts take the wind's 5 km/h step; calm reads `<5 km/h` from one of 8 points.
     t.paint({ ...reading, ...clear, heightAglM: 50, speedKt: 10.8, surfaceWindSpeedMps: 3, gustKt: 12.5, directionDeg: 200 }, '', '');
     expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['20 km/h', 'S · G25']);
     t.paint({ ...reading, ...clear, speedKt: 1.5, gustKt: null, directionDeg: 200 }, '', '');
-    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['calm', 'S']);
+    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['<5 km/h', 'S']);
+    // A gust that stands out never rounds onto the wind (17.6 and 22.3 mph would both read 20), and a light wind beside a
+    // gust reads `<5`, never `calm`.
+    t.paint({ ...reading, ...clear, heightAglM: 50, speedKt: 15.3, surfaceWindSpeedMps: 15.3 / 1.943844, gustKt: 19.4, directionDeg: 200 }, '', '', { unit: 'imperial' });
+    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['20 mph', 'S · G25']);
+    t.paint({ ...reading, ...clear, heightAglM: 50, speedKt: 1.5, surfaceWindSpeedMps: 1.5 / 1.943844, gustKt: 9, directionDeg: 200 }, '', '');
+    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['<5 km/h', 'S · G15']);
+    // Map hours keep their exact figures.
+    t.paint({ ...reading, ...clear, heightAglM: 50, speedKt: 15.3, surfaceWindSpeedMps: 15.3 / 1.943844, gustKt: 19.4, directionDeg: 200, outlook: false }, '', '', { unit: 'imperial' });
+    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['18 mph', 'SSW · G22']);
     t.paint({ ...reading, estimatedClimbMps: 1.37, heightAglM: 300 }, '', '', { unit: 'imperial' });
     expect(t.text('tile-climb-val')).toBe('+300 ft/min');
   });

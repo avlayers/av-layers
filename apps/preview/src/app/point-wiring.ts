@@ -49,6 +49,8 @@ interface PointWiringOptions {
   readonly loadSites?: () => Promise<void>;
   /** The open point became, or stopped being, a linked launch or saved place. */
   readonly siteChanged: () => void;
+  /** The Windgram collapsed to its card, or the point closed: a temporary GFS view ends here. */
+  readonly onWindgramExit?: () => void;
 }
 
 /** The card waits this long for a launch's altitude before showing the grid's height above ground. */
@@ -91,8 +93,10 @@ export interface PointWiring {
   hold(model: ModelId | null): () => void;
   /** `model` is loading: the point held for it waits in place, any other closes. */
   loading(model: ModelId): void;
-  /** Reopens a held point as it shows now when `build` covers it, else closes it; null (the load failed) drops the hold. */
-  buildChanged(build: PinnedBuild | null): void;
+  /** Reopens a held point as it shows now when `build` covers it, else closes it; null (the load failed) drops the hold. Settles once reopened. */
+  buildChanged(build: PinnedBuild | null): Promise<void>;
+  /** Settles once the last `buildChanged` reopen has. */
+  settled(): Promise<void>;
 }
 
 export function createPointWiring(options: PointWiringOptions): PointWiring {
@@ -134,6 +138,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   let elevation: Elevation = { metres: null, reference: null };
   /** The Windgram was opened without a card under it, so going back closes the point. */
   let direct = false;
+  /** The last reopen of a held point on a new build. */
+  let reopening = Promise.resolve();
 
   const relabel = (units: UnitSystem): void => {
     comparison?.refresh();
@@ -282,6 +288,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open], #windgram-bar details[open]')) open.open = false;
     writer.point({ expanded: false, full: false });
     feature.collapse();
+    options.onWindgramExit?.();
     // The card shows once the store renders.
     if (focusFollows) setTimeout(() => root.querySelector<HTMLElement>('#point-summary')?.focus(), 0);
   };
@@ -319,6 +326,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       feature.close();
       // Focus inside the closed card would fall to the page; the map takes it, so keys keep working.
       if (doc && active && (active === doc.body || active.closest?.('#point-card, #point-summary, #windgram-bar, .day-views'))) doc.querySelector<HTMLElement>('#map .maplibregl-canvas')?.focus({ preventScroll: true });
+      options.onWindgramExit?.();
     },
     cancelEase() { ease = null; },
     closeModels() { if (comparing) stopComparing(); },
@@ -346,16 +354,17 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       const at = held;
       held = null;
       // A build that leaves the point in place (Auto settling on the one shown) drops the hold; a failed load closes the point.
-      if (!at?.waiting || !build || options.destroyed()) return;
-      if (!withinGeographicBounds(at.point.lat, at.point.lon, build.manifest.descriptors.bounds)) { wiring.close(); return; }
+      if (!at?.waiting || !build || options.destroyed()) return reopening;
+      if (!withinGeographicBounds(at.point.lat, at.point.lon, build.manifest.descriptors.bounds)) { wiring.close(); return reopening; }
       reopen = { point: at.point, comparing: at.comparing };
       // An open that never reaches the card must not carry the reopen to the next point.
-      void open(at.point, shownAs()).finally(() => {
+      return reopening = open(at.point, shownAs()).catch(() => {}).finally(() => {
         const bailed = reopen && !feature.current && !feature.pending;
         reopen = null;
         if (bailed) wiring.close();
       });
-    }
+    },
+    settled: () => reopening
   };
   return wiring;
 }
