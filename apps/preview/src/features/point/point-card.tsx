@@ -294,7 +294,7 @@ function Card(props: PointCardProps) {
           <details class="pop point-more">
             <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>
             <div class="point-more-body pop-body">
-              {POINT_ACTIONS.filter(action => action.inHead).map(action => actionButton(action, 'point-action', true))}
+              {POINT_ACTIONS.filter(action => action.inMenu).map(action => actionButton(action, 'point-action', true))}
               <button type="button" id="point-copy" class="point-action" data-dismiss onClick={props.onCopy}><Glyph id="copy" width={13} height={13} />Copy</button>
               {props.saved && props.pack?.status === 'stopped' ? (
                 <button type="button" id="point-unsave" class="point-action" data-dismiss onClick={props.onToggleSaved}><Glyph id="star-outline" width={13} height={13} />Unsave</button>
@@ -328,7 +328,7 @@ function Card(props: PointCardProps) {
           </div>
         )}
         <div class="point-actions">
-          {POINT_ACTIONS.filter(action => !action.inHead).map(action => actionButton(action, 'point-action', true))}
+          {POINT_ACTIONS.filter(action => !action.inMenu).map(action => actionButton(action, 'point-action', true))}
         </div>
       </div>
       {validMs === null || props.failed ? <span class="point-day" aria-hidden="true" /> : (

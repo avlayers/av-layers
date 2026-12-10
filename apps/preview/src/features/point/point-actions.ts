@@ -9,12 +9,12 @@ interface PointAction {
   readonly hint: string;
   readonly glyph: GlyphId;
   /** A row in the card's ⋯ menu, beside Copy, rather than in the action column. */
-  readonly inHead?: true;
+  readonly inMenu?: true;
 }
 
 export const POINT_ACTIONS: readonly PointAction[] = [
   { id: 'windgram', label: 'Windgram', hint: 'Open the Windgram (Enter)', glyph: 'windgram' },
   { id: 'sounding', label: 'Sounding', hint: 'Open the Sounding (Skew-T)', glyph: 'sounding' },
-  { id: 'models', label: 'Models', hint: 'Compare models at this point', glyph: 'models', inHead: true },
-  { id: 'route', label: 'Route', hint: 'Start a route here, or add this point to it', glyph: 'route', inHead: true }
+  { id: 'models', label: 'Models', hint: 'Compare models at this point', glyph: 'models', inMenu: true },
+  { id: 'route', label: 'Route', hint: 'Start a route here, or add this point to it', glyph: 'route', inMenu: true }
 ];
