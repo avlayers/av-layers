@@ -102,9 +102,11 @@ describe('Meteogram', () => {
     expect(drawn.querySelector('.wg-mg-wind')).not.toBeNull();
     expect(drawn.querySelector('.wg-mg-gust-line')).not.toBeNull();
     const barbs = [...drawn.querySelectorAll('.wg-mg-barb')].map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]));
-    expect(barbs.length).toBeGreaterThan(5);
-    // One barb per 3 h symbol slot, at its middle hour; a west wind's staff runs left of it.
+    // One barb per 3 h symbol slot, under its symbol.
     expect(barbs).toHaveLength(8);
+    const symbols = [...drawn.querySelectorAll('.wg-mg-symbol')].map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]));
+    // A west wind's staff points left from its foot, half a staff right of the hour.
+    barbs.forEach((bx, i) => expect(bx).toBeCloseTo(symbols[i]! + 6.5, 1));
     // 10 m/s is 19 kt: two feathers, in the barb tier colours.
     expect(drawn.querySelector('.wg-mg-barb')!.classList.length).toBeGreaterThan(1);
     expect(drawn.querySelector('.wg-mg-barb .wg-barb')).not.toBeNull();
@@ -165,9 +167,9 @@ describe('Meteogram', () => {
   });
 
   it('keys every mark and prefixes its ids', () => {
-    expect(meteogramKeyMarkup({ gust: 'hourMax', precipitation: 'windowMeanRate' }, 'metric')).toContain('Gust, hour max');
-    expect(meteogramKeyMarkup({ gust: null, precipitation: null }, 'imperial')).toContain('Precipitation, in/h');
-    expect(meteogramKeyMarkup({ gust: null, precipitation: null }, 'metric')).toContain('Wind barbs, kt');
+    expect(meteogramKeyMarkup({ gust: 'hourMax', precipitation: 'windowMeanRate' }, 'metric', false)).toContain('Gust, hour max');
+    expect(meteogramKeyMarkup({ gust: null, precipitation: null }, 'imperial', false)).toContain('Precipitation, in/h');
+    expect(meteogramKeyMarkup({ gust: null, precipitation: null }, 'metric', true)).toContain('Wind barbs, kt');
     expect(draw(forecast(), { idPrefix: 'p7' }).svg).toContain('id="p7-mg-clip"');
   });
 });

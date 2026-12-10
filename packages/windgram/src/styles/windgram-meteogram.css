@@ -30,7 +30,7 @@
     --wg-wind-mod: #64748b;
   }
   /* Window draws a dark plot on the light card: the labels outside it take the card's ink. */
-  .windgram.wg-meteogram[data-wg-theme="window"] { --mg-axis: var(--av-text-muted, #526170); --mg-head: var(--av-text-strong, #0f2a4a); --mg-moon: #94a3b8; --mg-flake: #0369a1; }
+  .windgram.wg-meteogram[data-wg-theme="window"] { --mg-axis: var(--av-text-muted, #526170); --mg-head: var(--av-text-strong, #0f2a4a); --mg-night-opacity: 0.55; --mg-moon: #94a3b8; --mg-flake: #0369a1; }
   .av-windgram-meteogram { position: relative; min-width: 0; }
   .av-windgram-meteogram[hidden] { display: none; }
   .av-windgram-meteogram:focus-visible { outline: 2px solid var(--av-accent, #2563eb); outline-offset: -2px; border-radius: 6px; }

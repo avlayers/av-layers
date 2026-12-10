@@ -628,7 +628,7 @@ function createPointWindgram(
           hours: data.forecast.hours,
           axis: hours.map(hour => hour.validAt),
           days: span.map(day => ({ key: day.key, daylight: daylightForDate(data.forecast, day.key, timeZone) })),
-          timeZone, width, height, system: units, theme, southernHemisphere: data.forecast.site.latitude < 0,
+          timeZone, width, height, system: units, theme, southernHemisphere: options.point.lat < 0,
           frame: validAt => data.loaded.get(data.frameIdByValidTime.get(validAt) ?? ''),
           idPrefix,
         });
@@ -641,7 +641,7 @@ function createPointWindgram(
       showMeteogramCursor(selectedValidAt);
       if (selectedValidAt) srReadout.textContent = meteogram.drawn.readout(selectedValidAt);
       if (keySignature !== keySig) {
-        keyCard.innerHTML = module.meteogramKeyMarkup(data.forecast.semantics, units);
+        keyCard.innerHTML = module.meteogramKeyMarkup(data.forecast.semantics, units, options.point.lat < 0);
         keySummary.ariaLabel = 'Meteogram key';
         keySignature = keySig;
       }

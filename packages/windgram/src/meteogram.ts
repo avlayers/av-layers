@@ -1,6 +1,6 @@
 // The Meteogram: the day view's days at the point as pilots know them from meteoblue and yr. Weather symbols head each stretch of
 // daylight; below, the temperature curve over precipitation bars, high, mid and low cloud, and the wind and gust curves
-// with direction arrows. Nights are shaded; hours not loaded yet are hatched.
+// with wind barbs. Nights are shaded; hours not loaded yet are hatched.
 
 import { decodeStarReason, formatNumber, type PointFrame } from '@av/client';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
@@ -122,14 +122,14 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   });
   const isDay = (ms: number) => dayRange.some(d => ms >= d.sun.sunrise && ms <= d.sun.sunset);
 
-  // Bands: the day names, the weather symbols, temperature with precipitation, cloud rows, wind with its arrows, hours.
+  // Bands: the day names, the weather symbols, temperature with precipitation, cloud rows, wind with its barbs, hours.
   // The top margin clears the card's buttons, which float over the top right.
-  const top = 14, dayH = 14, symH = 22, gap = 4, cloudRowH = compact ? 10 : 11, arrowH = 30, axisH = 16;
-  const flex = Math.max(80, H - top - dayH - symH - gap * 2 - cloudRowH * 3 - arrowH - axisH);
+  const top = 14, dayH = 14, symH = 22, gap = 4, cloudRowH = compact ? 10 : 11, barbH = 30, axisH = 16;
+  const flex = Math.max(80, H - top - dayH - symH - gap * 2 - cloudRowH * 3 - barbH - axisH);
   const tempH = Math.round(flex * 0.58), windH = flex - tempH;
   const dayY = top, symY = dayY + dayH, tempY = [symY + symH, symY + symH + tempH] as const;
   const cloudY = [tempY[1] + gap, tempY[1] + gap + cloudRowH * 3] as const;
-  const windY = [cloudY[1] + gap, cloudY[1] + gap + windH] as const, arrowY = windY[1], axisY = arrowY + arrowH;
+  const windY = [cloudY[1] + gap, cloudY[1] + gap + windH] as const, barbY = windY[1], axisY = barbY + barbH;
   const plotTop = tempY[0], plotBottom = windY[1];
 
   const parts: string[] = [
@@ -159,19 +159,19 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const pxPerMs = plotW / (t1 - t0), slotH = [3, 6].find(n => n * HOUR_MS * pxPerMs >= SYMBOL_PX) ?? null;
   for (const d of dayRange) {
     const slots: [number, number][] = [];
-    if (slotH !== null) for (let a = d.start; a < d.end; a += slotH * HOUR_MS) slots.push([a, Math.min(d.end, a + slotH * HOUR_MS)]);
+    if (slotH !== null) for (let h = 0; h < 24; h += slotH) slots.push([localInstantMs(d.key, h, timeZone), localInstantMs(d.key, h + slotH, timeZone)]);
     else {
       const span = d.sun.sunset - d.sun.sunrise, n = span * pxPerMs >= 2 * SYMBOL_PX + 4 ? 2 : 1;
       for (let i = 0; i < n; i++) slots.push([d.sun.sunrise + span * i / n, d.sun.sunrise + span * (i + 1) / n]);
     }
     for (const [a, b] of slots) {
-      const inSlot = ready.filter(h => h.ms >= a && h.ms < Math.min(b, d.end));
-      const cx = x((a + b) / 2), sky = inSlot.length ? slotSky(inSlot.map(h => h.hour), inSlot.some(h => h.storm)) : null;
-      if (cx < L + 6 || cx > W - R - 6) continue;
-      if (sky) parts.push(symbol(sky, isDay((a + b) / 2), cx, symY + symH / 2, compact ? 0.8 : 0.9));
-      // The slot's wind barb comes from its middle hour.
+      // The slot's symbol and wind barb stand on its middle hour.
+      const inSlot = ready.filter(h => h.ms >= a && h.ms < b);
       const mid = inSlot.reduce<Ready | null>((m, h) => !m || Math.abs(h.ms - (a + b) / 2) < Math.abs(m.ms - (a + b) / 2) ? h : m, null);
-      if (mid) barbHours.push(mid);
+      if (!mid || x(mid.ms) < L + 6 || x(mid.ms) > W - R - 6) continue;
+      const sky = slotSky(inSlot.map(h => h.hour), inSlot.some(h => h.storm));
+      if (sky) parts.push(symbol(sky, isDay(mid.ms), x(mid.ms), symY + symH / 2, compact ? 0.8 : 0.9));
+      barbHours.push(mid);
     }
   }
 
@@ -182,7 +182,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const freezing = temp(0)!;
   const tLow = tValues.length ? Math.min(...tValues) : freezing, tHigh = tValues.length ? Math.max(...tValues) : freezing + 10;
   const tStep = [2, 5, 10, 20].find(s => (tempH - 12) / ((tHigh - tLow) / s + 2) >= 18) ?? 20;
-  const tFloor = Math.floor(tLow / tStep) * tStep, tMin = tLow - tFloor < tStep * 0.3 ? tFloor - tStep : tFloor, tMax = Math.ceil(tHigh / tStep) * tStep + tStep;
+  const tFloor = Math.floor(tLow / tStep) * tStep, tMin = tLow - tFloor < tStep * 0.3 ? tFloor - tStep : tFloor, tCeil = Math.ceil(tHigh / tStep) * tStep, tMax = tCeil - tHigh < tStep * 0.3 ? tCeil + tStep : tCeil;
   const ty = (v: number) => tempY[1] - 2 - (v - tMin) / (tMax - tMin) * (tempH - 4);
   for (let v = tMin; v <= tMax; v += tStep) {
     parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(ty(v))}H${W - R}"/>`);
@@ -259,7 +259,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const kt = s.windSpeedMps * KNOTS_PER_MPS, barb = barbGeometry(kt, s.windDirectionDeg, BARB_STAFF, input.southernHemisphere);
     // The staff points into the wind; its middle sits on the hour at the row's centre.
     const rad = s.windDirectionDeg * Math.PI / 180, dx = -Math.sin(rad) * BARB_STAFF / 2, dy = Math.cos(rad) * BARB_STAFF / 2;
-    parts.push(`<g class="wg-mg-barb ${windBarbTierClass(kt)}" transform="translate(${fmt(x(h.ms) + dx)} ${fmt(arrowY + arrowH / 2 + dy)})">${barbShapeMarkup(barb)}</g>`);
+    parts.push(`<g class="wg-mg-barb ${windBarbTierClass(kt)}" transform="translate(${fmt(x(h.ms) + dx)} ${fmt(barbY + barbH / 2 + dy)})">${barbShapeMarkup(barb)}</g>`);
   }
   parts.push('<g data-mg-cursor></g>');
 
@@ -295,7 +295,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const t = temp(s.temperatureC), w = wind(s.windSpeedMps), g = gustOf(c.hour);
     if (t !== null) dot(ty(t), 'wg-mg-dot-temp');
     // A high or low named beside the cursor already reads its temperature.
-    if (t !== null && !named.some(n => n.t === Math.round(t) && Math.abs(n.x - cx) < 22)) { tags.push({ y: ty(t) - 7, text: `${formatNumber(Math.round(t))}°`, className: 'wg-mg-val-temp' }); }
+    if (t !== null && !named.some(n => n.t === Math.round(t) && Math.abs(n.x - cx) < Math.max(34, 2 * HOUR_MS * pxPerMs))) { tags.push({ y: ty(t) - 7, text: `${formatNumber(Math.round(t))}°`, className: 'wg-mg-val-temp' }); }
     if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) tags.push({ y: tempY[1] - 6, text: `${rainText(s.precipitationMmHr!)} ${unitLabel('rainRate', system)}`, className: 'wg-mg-val-rain' });
     if (w !== null) {
       dot(wy(w), 'wg-mg-dot-wind');
@@ -418,7 +418,7 @@ function symbol(sky: Sky, day: boolean, cx: number, cy: number, scale: number): 
 }
 
 /** The Meteogram's key: one swatch per mark, with the precipitation window and gust kind the model publishes. */
-export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system: UnitSystem): string {
+export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system: UnitSystem, southernHemisphere: boolean): string {
   const row = (swatch: string, text: string) =>
     `<li><svg viewBox="0 0 22 12" width="22" height="12" aria-hidden="true" class="windgram wg-meteogram">${swatch}</svg>${escape(text)}</li>`;
   const rain = semantics.precipitation === 'windowMeanRate' ? 'Precipitation, hour mean' : 'Precipitation';
@@ -430,7 +430,7 @@ export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system:
     row('<rect class="wg-mg-cloud" fill-opacity="0.6" x="1" y="3" width="20" height="6"/>', 'Cloud: high, mid, low'),
     row('<path class="wg-mg-wind" d="M1 6H21"/>', 'Wind 10 m'),
     row('<path class="wg-mg-gust-line" d="M1 6H21"/>', gust),
-    row(`<g class="wg-mg-barb wg-barb-ok" transform="translate(4 9)">${barbShapeMarkup(barbGeometry(15, 300, 13, false))}</g>`, 'Wind barbs, kt'),
+    row(`<g class="wg-mg-barb wg-barb-ok" transform="translate(19 ${southernHemisphere ? 2 : 10})">${barbShapeMarkup(barbGeometry(15, 270, 11, southernHemisphere))}</g>`, 'Wind barbs, kt'),
     row('<rect class="wg-mg-night" x="1" y="1" width="20" height="10"/>', 'Night'),
   ].join('')}</ul>`;
 }
