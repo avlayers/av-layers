@@ -158,9 +158,9 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   // The Models view of the point card. Nothing loads until it is shown; it stays open across a
   // model switch that holds the point, and closes with the point or when another point opens.
   let comparison: ModelComparison | null = null, comparing = false;
-  /** The next open restores a held point: the camera stays, and the Models view if it showed. */
   /** The Sounding asked for, until the Windgram can show it (showWantedSounding). */
   let soundingWanted = false;
+  /** The next open restores a held point: the camera stays, and the Models view or Sounding if it showed. */
   let reopen: { point: Coords; comparing: boolean; sounding: boolean } | null = null;
   let shown: { host: HTMLElement; days: readonly string[]; timeZone: string } | null = null;
   let held: { point: Coords; model: ModelId; comparing: boolean; sounding: boolean; waiting: boolean } | null = null;
@@ -360,7 +360,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     loading(model) {
       if (held?.model !== model || !view.point.value.open) { wiring.close(); return; }
       // The panel and marker stay; the old model's Windgram goes.
-      held.waiting = true; held.comparing = comparing; held.sounding = viewButton('sounding')?.ariaPressed === 'true';
+      held.waiting = true; held.comparing = comparing; held.sounding = soundingWanted || viewButton('sounding')?.ariaPressed === 'true';
       keepHeight(pointBody()?.offsetHeight ?? null);
       // Focus on a control the suspend removes stays in the panel.
       const refocus = focusIn('#point-body');
