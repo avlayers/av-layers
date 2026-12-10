@@ -275,8 +275,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     const button = viewButton('sounding');
     if (!view.point.value.expanded) soundingWanted = false;
     else if (button && !button.disabled && !button.parentElement?.hidden) { soundingWanted = false; if (button.ariaPressed !== 'true') button.click(); }
-    // Loaded with no levels for the day, or failed: the Windgram stays.
-    else if (!view.point.value.busy) soundingWanted = false;
+    // Loaded with no levels for the day: the Windgram stays. With no panel yet, the expand decides.
+    else if (button && !view.point.value.busy) soundingWanted = false;
   };
   const expand = (show: PointPanelView = 'windgram'): void => {
     if (!view.point.value.open) return;
@@ -294,6 +294,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     void feature.expand().then(() => {
       if (show === 'models' && drawn && !comparing && view.point.value.expanded) viewButton('models')?.click();
       showWantedSounding();
+      // Loaded and still no panel: the Windgram failed, so nothing waits for it.
+      if (!viewButton('sounding') && !view.point.value.busy) soundingWanted = false;
       if (focusFollows) setTimeout(() => { if (view.point.value.expanded) root.querySelector<HTMLElement>('#point-body')?.focus(); }, 0);
       if (ease) easeAfterLayout(ease);
     });

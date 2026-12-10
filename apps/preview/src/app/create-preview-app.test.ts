@@ -371,7 +371,8 @@ it('opens the Sounding from the card once the loading Windgram can show it, and 
   test.app.commands.pointAction('sounding');
   expect(test.app.store.view.point.value.expanded).toBe(true);
   await Promise.resolve();
-  // No panel yet, then a panel whose chart waits for data: the request waits too.
+  // No panel yet, even once the data is in, then a panel whose chart waits for data: the request waits too.
+  mocks.pointOptions!.publish.busy(false);
   mocks.pointOptions!.publish.busy(true);
   test.hosts.set(at, button);
   mocks.pointOptions!.publish.busy(true);
