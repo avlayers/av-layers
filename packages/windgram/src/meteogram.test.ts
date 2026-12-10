@@ -73,6 +73,13 @@ describe('Meteogram', () => {
     expect(svg(draw(fc, { frames: h => h === 12 ? lift(ground + 4000) : {} })).querySelector('.wg-mg-over')).not.toBeNull();
   });
 
+  it('draws an outlook hour\'s ceiling from the model column, rough', () => {
+    const fc = { ...base, hours: base.hours.map(hour => ({ ...hour, mapLift: { msl: undefined, agl: undefined, mslM: null, aglM: null, terrainM: null }, nativeUsableLiftTopM: ground + 1200, thermalVelocityMps: 2 })) };
+    const drawn = draw(fc);
+    expect(svg(drawn).querySelectorAll('.wg-mg-rough').length).toBeGreaterThan(0);
+    expect(drawn.readout(at(13))).toMatch(/ceiling about [\d,]+ m/);
+  });
+
   it('draws ∅ only once every daylight hour has loaded without lift', () => {
     expect(svg(draw(forecast(), { frames: () => noLift })).querySelector('.wg-mg-none')).not.toBeNull();
     expect(svg(draw(forecast(() => ({}), h => h !== 12), { frames: () => noLift })).querySelector('.wg-mg-none')).toBeNull();

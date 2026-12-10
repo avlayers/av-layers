@@ -39,6 +39,7 @@
   .windgram .wg-mg-cloud { fill: var(--mg-cloud); }
   .windgram .wg-mg-cloud.is-low { fill: var(--mg-ink); }
   .windgram .wg-mg-lift { fill: var(--mg-cloud); fill-opacity: 0.5; }
+  .windgram .wg-mg-rough { fill-opacity: 0.5; }
   .windgram .wg-mg-base { fill: #ffffff; stroke: var(--mg-cloud); stroke-width: 0.5; }
   .windgram .wg-mg-over { fill: var(--mg-axis); }
   .windgram .wg-mg-over.is-wind { fill: #ef4444; }
@@ -47,6 +48,7 @@
   .windgram .wg-mg-key-hatch { fill: none; stroke: var(--mg-plot-axis); stroke-dasharray: 1.5 1.5; }
   .windgram.wg-meteogram .wg-mg-head { font-size: 10px; font-weight: 750; fill: var(--mg-ink); }
   .windgram.wg-meteogram .wg-mg-stars { font-size: 10px; font-weight: 750; fill: #d97706; }
+  .windgram.wg-meteogram .wg-mg-stars.is-tight { font-size: 8px; letter-spacing: -0.3px; }
   .windgram.wg-meteogram .wg-mg-none { font-size: 14px; fill: var(--mg-axis); opacity: 0.7; }
   .windgram .wg-mg-storm { fill: #f59e0b; stroke: #92400e; stroke-width: 1.2; }
   .windgram .wg-mg-rain { fill: var(--mg-rain); fill-opacity: 0.4; }
