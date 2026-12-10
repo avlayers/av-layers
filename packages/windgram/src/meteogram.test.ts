@@ -75,9 +75,13 @@ describe('Meteogram', () => {
     const bars = [...svg(drawn).querySelectorAll('.wg-mg-rain')].map(r => [Number(r.getAttribute('x')), Number(r.getAttribute('x')) + Number(r.getAttribute('width'))]);
     const mid = (x(11) + x(13)) / 2;
     expect(bars.some(([a, b]) => a! < mid && b! > mid)).toBe(false);
-    // The 1-hourly to 3-hourly step of a long run is no gap.
+    // The 1-hourly to 3-hourly step of a long run is no gap, also at the window's end: the next day's hours tell.
     const tail = forecast(() => ({}), h => h <= 12 || h % 3 === 0);
     expect(svg(draw(tail)).querySelector('.wg-mg-temp')!.getAttribute('d')!.match(/M/g)).toHaveLength(1);
+    const late = forecast(() => ({}), h => h <= 19 || h === 22);
+    const nextDay = { ...late, hours: [...late.hours, { ...late.hours.at(-1)!, validAt: new Date(Date.parse(late.hours.at(-1)!.validAt) + 3 * 3_600_000).toISOString() }] };
+    const path = svg(draw(nextDay)).querySelector('.wg-mg-temp')!.getAttribute('d')!;
+    expect(path.match(/M/g)).toHaveLength(1);
   });
 
   it('names the day on the axis, pills the cursor hour and places values by rank', () => {

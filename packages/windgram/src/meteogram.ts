@@ -19,7 +19,7 @@ import './styles/windgram-meteogram.css';
 type Daylight = { readonly sunrise: number; readonly sunset: number } | null;
 
 export interface MeteogramInput {
-  /** Every hour of the shown days, night included, in time order. */
+  /** The forecast's hours in time order, night included; those of the shown days draw, their neighbours tell steps from gaps. */
   readonly hours: readonly PublishedForecastHour[];
   /** The shown local days (YYYY-MM-DD) and their sun times. */
   readonly days: readonly { readonly key: string; readonly daylight: Daylight; readonly outlook: boolean }[];
@@ -108,19 +108,20 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     return L + u / total * plotW;
   };
 
-  const sorted = input.hours.map(hour => ({ hour, ms: Date.parse(hour.validAt) })).filter(h => h.ms >= t0 && h.ms < t1);
-  // A step half again longer than both its neighbours (or past `MAX_STEP_MS`) is a failed hour: a gap.
-  const step = (i: number) => i > 0 && i < sorted.length ? sorted[i]!.ms - sorted[i - 1]!.ms : null;
-  const gapBefore = sorted.map((_, i) => {
+  const all = input.hours.map(hour => ({ hour, ms: Date.parse(hour.validAt) }));
+  // A step longer than half again both its neighbours (or past `MAX_STEP_MS`) is a failed hour: a gap. Hourly to 3-hourly is a step.
+  const step = (i: number) => i > 0 && i < all.length ? all[i]!.ms - all[i - 1]!.ms : null;
+  const gapBefore = all.map((_, i) => {
     const d = step(i);
     if (d === null) return false;
     const around = Math.max(step(i - 1) ?? 0, step(i + 1) ?? 0);
     return d > MAX_STEP_MS || (around > 0 && d > 1.5 * around);
   });
-  const hours: Hour[] = sorted.map(({ hour, ms }, i) => {
-    const back = step(i) !== null && !gapBefore[i] ? step(i)! : null, fwd = step(i + 1) !== null && !gapBefore[i + 1] ? step(i + 1)! : null;
+  const hours: Hour[] = all.flatMap(({ hour, ms }, i) => {
+    if (ms < t0 || ms >= t1) return [];
+    const back = step(i) !== null && !gapBefore[i] ? step(i) : null, fwd = step(i + 1) !== null && !gapBefore[i + 1] ? step(i + 1) : null;
     const own = Math.min(back ?? fwd ?? 3_600_000, fwd ?? back ?? 3_600_000);
-    return { hour, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), aloftMps: windAbove(hour, METEOGRAM_ALOFT_M) };
+    return [{ hour, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), aloftMps: windAbove(hour, METEOGRAM_ALOFT_M) }];
   });
   if (!hours.length) return none;
 
@@ -157,10 +158,6 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   }
   if (input.days.some(d => d.daylight) && t1 > dusk) nights.push([dusk, t1]);
   for (const [a, b] of nights) for (const [top, bottom] of plots) parts.push(`<rect class="wg-mg-night" x="${fmt(x(a))}" y="${top}" width="${fmt(x(b) - x(a))}" height="${bottom - top}"/>`);
-  for (const [a, b] of folds) {
-    const xm = (x(a) + x(b)) / 2;
-    parts.push(`<path class="wg-mg-fold" d="M${fmt(xm - 4)} ${axisY[0] + 6}l2-3 2 3 2-3 2 3"/>`);
-  }
   for (const day of input.days.slice(1)) {
     const dx = fmt(x(localInstantMs(day.key, 0, timeZone)));
     parts.push(`<path class="wg-mg-day" d="M${dx} ${plotTop}V${plotBottom}"/>`);
@@ -211,7 +208,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const ty = (v: number) => tempY[1] - 4 - (v - tMin) / (tMax - tMin) * (tempH - 8);
   for (let v = tMin; v <= tMax; v += tStep) {
     parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(ty(v))}H${W - R}"/>`);
-    if (ty(v) > tempY[0] + 6) parts.push(label(L - 4, ty(v) + 3, `${formatNumber(v)}°`, 'end'));
+    if (ty(v) > tempY[0] + 22) parts.push(label(L - 4, ty(v) + 3, `${formatNumber(v)}°`, 'end'));
   }
   if (freezing > tMin && freezing < tMax) parts.push(`<path class="wg-mg-freezing" d="M${L} ${fmt(ty(freezing))}H${W - R}"/>`);
   const rainUnit = system === 'imperial' ? 'in/h' : 'mm/h', rainScale = system === 'imperial' ? 1 / 25.4 : 1;
@@ -256,7 +253,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const wStep = [5, 10, 20, 30, 50].find(s => (windH - 6) / Math.ceil(wTopRaw / s) >= 13) ?? 50, wTop = Math.ceil(wTopRaw / wStep) * wStep;
   const wy = (v: number) => windY[1] - 3 - v / wTop * (windH - 6);
   for (let v = 0; v <= wTop; v += wStep) {
-    parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(wy(v))}H${W - R}"/>`, label(L - 4, wy(v) + 3, formatNumber(v), 'end'));
+    parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(wy(v))}H${W - R}"/>`);
+    if (wy(v) > windY[0] + 22) parts.push(label(L - 4, wy(v) + 3, formatNumber(v), 'end'));
   }
   const gusts = hours.filter(h => h.hour.surface.windGustMps !== null && h.hour.surface.windSpeedMps !== null);
   const runs: Hour[][] = [];
@@ -314,15 +312,19 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     for (const d of dayStarts) {
       // The tag starts at the day's midnight, in the folded night, leaving its daylight hours their ticks.
       const noon = d.start + 12 * 3_600_000;
-      const name = `${weekday.format(noon)}${compact ? '' : ` ${dayNumber.format(noon)}`}${d.outlook ? ' ◌' : ''}`;
+      const name = `${compact ? weekday.format(noon).slice(0, 2) : `${weekday.format(noon)} ${dayNumber.format(noon)}`}${d.outlook ? ' ◌' : ''}`;
       const w = name.length * 5.8 + 10, left = Math.min(Math.max(L, x(d.start) + 2), W - R - w);
       if (cx !== null && c && c.ms >= d.start && c.ms < d.end && Math.abs(cx - (left + w / 2)) < w / 2 + 20) { pillDay = weekday.format(noon); continue; }
       taken.push([left, left + w]);
       const selected = c !== undefined && c.ms >= d.start && c.ms < d.end;
       out.push(`<rect class="wg-mg-daytag${selected ? ' is-selected' : ''}" x="${fmt(left)}" y="${axisY[0] + 1}" width="${fmt(w)}" height="14" rx="7"/>`, label(left + w / 2, axisY[0] + 11, name, 'middle', `wg-mg-daytag-label${selected ? ' is-selected' : ''}`));
     }
+    for (const [a, b] of folds) {
+      const xm = (x(a) + x(b)) / 2;
+      if (!taken.some(([l, r]) => xm + 5 > l && xm - 5 < r)) out.push(`<path class="wg-mg-fold" d="M${fmt(xm - 4)} ${axisY[0] + 6}l2-3 2 3 2-3 2 3"/>`);
+    }
     const pill = c && cx !== null ? (pillDay ? `${pillDay} ${hourLabel(c.ms)}` : hourLabel(c.ms)) : null;
-    const pillW = pill ? pill.length * 6.2 + 12 : 0;
+    const pillW = pill ? pill.length * 5.8 + 10 : 0;
     const pillX = cx === null ? 0 : Math.min(Math.max(cx - pillW / 2, L - 8), W - R + 8 - pillW);
     for (let ms = Math.ceil(t0 / 3_600_000) * 3_600_000; ms < t1; ms += 3_600_000) {
       if (!isDay(ms) || Number(localHour.format(ms)) % tickEvery) continue;
@@ -348,7 +350,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (td !== null) { dot(ty(td), 'wg-mg-dot-dew', 2.6); tags.push({ y: ty(td) + 8, text: `${formatNumber(Math.round(td))}°`, className: 'wg-mg-val-dew', rank: 2 }); }
     if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) tags.push({ y: tempY[1] - 6, text: `${rainLabel(s.precipitationMmHr!)} ${rainUnit}`, className: 'wg-mg-val-rain', rank: 3 });
     if (up !== null) { dot(wy(up), 'wg-mg-dot-aloft'); tags.push({ y: wy(up), text: formatNumber(Math.round(up)), className: 'wg-mg-val-aloft', rank: 4 }); }
-    if (w !== null) { dot(wy(w), 'wg-mg-dot-wind'); tags.push({ y: wy(w) - 8, text: `${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(g))}`}`, className: 'wg-mg-val-wind', rank: 0 }); }
+    if (w !== null) { dot(wy(w), 'wg-mg-dot-wind'); tags.push({ y: wy(w) - 8, text: `${s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(g))}`}`, className: 'wg-mg-val-wind', rank: 0 }); }
     // A label that would overlap a higher-ranked one moves across the cursor, else drops.
     const right = cx < W - R - 64, placed: [number, boolean][] = [];
     for (const tag of tags.sort((a, b) => a.rank - b.rank)) {

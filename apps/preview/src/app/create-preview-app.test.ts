@@ -383,8 +383,14 @@ it('opens the Meteogram from the card, keeps it across a model switch, and leave
   meteogram.ariaPressed = 'false';
   mocks.pointOptions!.publish.busy(false);
   expect(meteogram.click).toHaveBeenCalledTimes(2);
-  // The Windgram action presses the Windgram; no view named keeps the Meteogram.
+  // Opening the Windgram with a day view (no view named) keeps the Meteogram; the Windgram action presses the Windgram.
   windgram.ariaPressed = 'false';
+  meteogram.ariaPressed = 'true';
+  test.app.store.writer.point({ expanded: false });
+  test.app.commands.setPointViewMode!('1d');
+  expect(test.app.store.view.point.value.expanded).toBe(true);
+  await Promise.resolve();
+  expect([windgram.click.mock.calls.length, meteogram.click.mock.calls.length]).toEqual([0, 2]);
   test.app.commands.pointAction('windgram');
   expect(windgram.click).toHaveBeenCalledTimes(1);
 });

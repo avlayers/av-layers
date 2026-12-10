@@ -447,6 +447,13 @@ describe('Point windgram Sounding view', () => {
     expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[2].id);
     meteogram.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
     expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[0].id);
+    // Modified keys stay the browser's; a click picks the hour under it.
+    view.onFrame.mockClear();
+    meteogram.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true }));
+    expect(view.onFrame).not.toHaveBeenCalled();
+    const width = Number(meteogram.querySelector('svg')!.getAttribute('width'));
+    meteogram.dispatchEvent(new MouseEvent('click', { clientX: width - 40, bubbles: true }));
+    expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[3].id);
     view.render('3d');
     await vi.dynamicImportSettled();
     expect([meteogram.hidden, view.chart.hidden]).toEqual([false, true]);

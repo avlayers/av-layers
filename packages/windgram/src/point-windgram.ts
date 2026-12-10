@@ -618,15 +618,14 @@ function createPointWindgram(
     meteogramModule.then(module => {
       if (disposed || epoch !== renderEpoch || alt !== 'meteogram') return;
       const timeZone = data.forecast.site.timeZone;
-      const width = Math.max(240, Math.floor(meteogramDom.host.clientWidth || chartWidth(false)));
+      const width = Math.floor(meteogramDom.host.clientWidth || chartWidth(false));
       const height = Math.max(180, Math.floor(keptPx || meteogramDom.host.clientHeight || 320));
       const dayHours = days.flatMap(day => data.days.get(day) ?? []);
       const key = `${days.join(',')}|${dayHours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}`;
       const frames = dayHours.map(hour => data.loaded.get(hour.id));
       if (meteogram?.key !== key || meteogram.frames.some((frame, i) => frame !== frames[i])) {
-        const byValidAt = new Map(data.forecast.hours.map(hour => [hour.validAt, hour]));
         const drawn = module.renderMeteogram({
-          hours: dayHours.flatMap(hour => byValidAt.get(hour.validAt) ?? []),
+          hours: data.forecast.hours,
           days: days.map(day => ({ key: day, daylight: daylightForDate(data.forecast, day, timeZone), outlook: data.outlookDays.has(day) })),
           timeZone, width, height, system: units, theme, semantics: data.forecast.semantics,
           starReason: validAt => {
