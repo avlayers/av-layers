@@ -1,8 +1,7 @@
 import { normalizePoint, zoneClock, type GeoPoint } from '@av/client';
-import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
-import type { OutlookView, PreviewContext } from '../../app/context';
+import { OUTLOOK_MODEL, type OutlookView, type PreviewContext } from '../../app/context';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { Site } from '../sites/site-catalog';
 import { distanceM } from '../map/mercator';
@@ -51,7 +50,8 @@ export async function openDay(ctx: PreviewContext, commands: PreviewCommands, da
  * A regional rail's link chip: opens `day` in a temporary GFS view. The model switches to GFS with no history entry (the
  * URL keeps the model shown), the Windgram opens on the day as `openDay` does, and the model returns when that Windgram
  * closes or collapses. A failed GFS load, nothing opened (the zoom hint), or a point GFS leaves out ("No GFS outlook
- * here") returns at once. Another model pick ends the view where it stands; Back ends it through `cancel`.
+ * here") returns at once, as does the end of the view, to the model and hour it left: a GFS hour picked in the view stays
+ * GFS's. Another model pick ends the view where it stands; Back ends it through `cancel`.
  */
 export async function openLinkDay(ctx: PreviewContext, commands: PreviewCommands, day: string): Promise<void> {
   const { state, live: { point } } = ctx;
@@ -59,6 +59,7 @@ export async function openLinkDay(ctx: PreviewContext, commands: PreviewCommands
   const leave = () => point.shownAs() === 'windgram' ? point.close() : point.collapse();
   const view: OutlookView = {
     from: ctx.intent().model,
+    requestedTime: ctx.intent().requestedTime,
     cancel() {
       if (state.outlook !== view) return;
       state.outlook = null;
@@ -68,12 +69,13 @@ export async function openLinkDay(ctx: PreviewContext, commands: PreviewCommands
   const restore = () => {
     if (state.outlook !== view) return;
     state.outlook = null;
+    ctx.store.writer.intent({ requestedTime: view.requestedTime });
     void commands.selectModel(view.from, true);
   };
   state.outlook = view;
-  await commands.selectModel(DEFAULT_MODEL, true);
+  await commands.selectModel(OUTLOOK_MODEL, true);
   if (state.outlook !== view) return;
-  if (ctx.build()?.manifest.model !== DEFAULT_MODEL) { restore(); return; }
+  if (ctx.build()?.manifest.model !== OUTLOOK_MODEL) { restore(); return; }
   await openDay(ctx, commands, day);
   if (state.outlook !== view) return;
   if (!point.at() || !ctx.store.view.point.value.expanded) { restore(); return; }

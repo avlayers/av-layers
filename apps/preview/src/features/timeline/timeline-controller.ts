@@ -174,12 +174,13 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     if (queue) queueScene();
   }
 
-  /** The chip under `clientX`, clamped to the last chip holding map frames. */
+  /** The chip under `clientX`, clamped to the last chip holding map frames. The day chips share the row left of the link chip. */
   function dayIndexAt(clientX: number): number {
-    const rect = days.getBoundingClientRect(), chips = win.chips;
-    if (rect.width <= 0 || !chips.length) return -1;
-    const x = Math.min(rect.width, Math.max(0, clientX - rect.left));
-    return Math.min(chips.findLastIndex(chip => chip.indices.length > 0), Math.floor(x / rect.width * chips.length));
+    const rect = days.getBoundingClientRect(), chips = win.chips, link = chips.at(-1)?.link && days.lastElementChild;
+    const width = link ? link.getBoundingClientRect().left - rect.left : rect.width, count = chips.length - Number(!!link);
+    if (width <= 0 || count <= 0) return -1;
+    const x = Math.min(width, Math.max(0, clientX - rect.left));
+    return Math.min(chips.findLastIndex(chip => chip.indices.length > 0), Math.floor(x / width * count));
   }
 
   /** The frame on chip `day` nearest the minute frozen when the press began. */

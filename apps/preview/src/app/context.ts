@@ -23,11 +23,15 @@ import { createServices, offlineFixture, type Services } from './services';
 import type { WindWiring } from './wind-wiring';
 import type { RouteWiring } from '../features/route/route-types';
 
+/** The model whose point frames past its map make the 7-day outlook: the regional rail's link opens it. */
+export const OUTLOOK_MODEL: ModelId = 'gfs';
+
 /**
- * The temporary GFS view a regional rail's link opened: `from` is the model the URL keeps and the view returns to. `exit`
- * (set once its Windgram shows) restores `from` when that Windgram closes; `cancel` ends the view with no load.
+ * The temporary GFS view a regional rail's link opened: `from` and `requestedTime` are the model and hour the URL keeps
+ * and the view returns to. `exit` (set once its Windgram shows) restores them when that Windgram closes; `cancel` ends
+ * the view with no load.
  */
-export interface OutlookView { readonly from: ModelId; exit?: () => void; cancel(): void }
+export interface OutlookView { readonly from: ModelId; readonly requestedTime: string | null; exit?: () => void; cancel(): void }
 
 /** The parts created on `start`, once the map exists; null before start and after disposal. */
 interface LiveParts {

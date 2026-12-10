@@ -230,23 +230,25 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
 
   /**
    * `Sa`, or for a weekday an earlier chip already shows, `Sa 19` (`19` under `CHIP_REPEAT_PX`). The link chip reads
-   * `Sa ›`: its `›` sets it apart, so it never takes the date.
+   * `linkLabel` and takes no date: it opens GFS, not a day of this build.
    */
-  function chipLabels(slot: number): string[] {
+  function chipLabels(slot: number, linkLabel: string): string[] {
     const seen = new Set<string>();
     return win.chips.map(({ day, link }) => {
-      const mark = link ? ' ›' : '';
-      if (slot >= CHIP_DAY_PX) return shortDay(day) + mark;
-      if (slot < CHIP_NUM_PX) return mark.trim();
+      if (link) return linkLabel;
+      if (slot >= CHIP_DAY_PX) return shortDay(day);
+      if (slot < CHIP_NUM_PX) return '';
       const short = weekday(day).slice(0, 2), repeat = seen.has(short);
-      if (link) return short + mark;
       seen.add(short);
       return !repeat ? short : slot >= CHIP_REPEAT_PX ? `${short} ${Number(day.slice(8))}` : String(Number(day.slice(8)));
     });
   }
 
   function paintDays(scale: HourScale): void {
-    const slot = (scale.width || 1) / Math.max(1, win.chips.length), labels = chipLabels(slot), active = doc.activeElement as HTMLElement | null;
+    // The link chip (always last) takes its label's width (`linkLayout` estimates it); the day chips share the rest.
+    const width = scale.width || 1, link = win.chips.at(-1)?.link, count = win.chips.length - (link ? 1 : 0) || 1;
+    const [linkLabel, linkPx] = link ? win.linkLayout(width, count) : ['', 0];
+    const slot = (width - linkPx) / count, labels = chipLabels(slot, linkLabel), active = doc.activeElement as HTMLElement | null;
     // A repaint replaces the chips: focus and the tab stop stay on their outlook day.
     const focused = active && days.contains(active) ? active.dataset.day : undefined;
     if (!win.chips.some(chip => chip.outlook && chip.day === rovingDay)) rovingDay = win.chips.find(chip => chip.outlook)?.day ?? '';

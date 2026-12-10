@@ -275,15 +275,7 @@ export function createPreviewApp(options: {
     // The regional rail's link to the GFS outlook shows only online.
     ctx.lifecycle.signal.addEventListener('abort', online.subscribe(() => ops.updateTimeUi()), { once: true });
 
-    /** Selects frame `id` (the Windgram's hours, the route's start hour), ending a timeline drag first. */
-    const selectFrameById = (id: string) => {
-      const cancelled = live.timeline?.cancelGesture();
-      const current = ctx.build();
-      const index = current ? renderedFrames(current.manifest).findIndex(frame => frame.id === id) : -1;
-      if (index >= 0) { ops.selectIndex(index, 'push'); return; }
-      if (cancelled?.changed) ops.writeUrl(cancelled.delivered ? 'push' : 'replace');
-      if (cancelled?.changed && ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
-    };
+    const selectFrameById = (id: string) => ops.selectFrameById(id);
     const triedFacing = new Set<string>(), facingAgain = new Set<string>();
     const ensureFacing = (place: SavedPlace, session: number): void => {
       if (offlineFixture || !place.own || place.wind !== undefined) return;

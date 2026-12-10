@@ -10,13 +10,13 @@ import type { PreviewContext } from './context';
 import { createDisplayOps, type PreviewOps } from './display-ops';
 
 /** The link flag `updateTimeUi` hands the rail for `model`'s build seen at `lat`. */
-function link(model: string, lat: number, { outlook = true, point = null as { lat: number; lon: number } | null } = {}): boolean {
+function link(model: string, lat: number, { outlook = true, point = null as { lat: number; lon: number } | null, run = null as string | null } = {}): boolean {
   const base = fixtureBuild(), build = { ...base, manifest: { ...base.manifest, model } };
   const update = vi.fn();
   const ctx = {
     store: { writer: {}, view: {} }, state: {},
     live: { timeline: { update, setRequestedTime() {}, setStale() {} }, map: { getCenter: () => ({ lat, lng: 8 }) }, point: point && { at: () => point } },
-    build: () => build, selectedFrame: () => null, forecast: () => ({ expired: false, mapFailed: false }), intent: () => ({ requestedTime: null }),
+    build: () => build, selectedFrame: () => null, forecast: () => ({ expired: false, mapFailed: false }), intent: () => ({ requestedTime: null, requestedRun: run }),
     forecastSession: { outlook: (id: string) => outlook && id === DEFAULT_MODEL }
   } as unknown as PreviewContext;
   createDisplayOps(ctx, {} as PreviewOps).updateTimeUi();
@@ -31,6 +31,8 @@ it('ends a regional rail in the GFS link only online, inside GFS\'s latitude ban
   expect(link('icon-eu', 47, { point: { lat: 68, lon: 20 } })).toBe(false);
   expect(link('icon-eu', 68, { point: { lat: 47, lon: 8 } })).toBe(true);
   expect(link('icon-eu', 47, { outlook: false })).toBe(false);
+  // A pinned run (a `run=` link) shows none: the view would ask GFS for that run.
+  expect(link('icon-eu', 47, { run: 'icon-eu-build' })).toBe(false);
   network.online.value = false;
   expect(link('icon-eu', 47)).toBe(false);
   network.online.value = true;

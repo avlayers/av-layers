@@ -13,6 +13,8 @@ import type { DiscoveryHandoff } from '../../app/discovery-handoff';
 const AUTO_METADATA_CACHE_TTL_MS = 15_000;
 /** How often an open session asks the catalog whether a newer run of the pinned model exists. */
 const NEW_RUN_CHECK_MS = 5 * 60_000;
+/** A failed first catalog read retries once this soon, so one blip does not hide the outlook link for 5 min. */
+const FIRST_CATALOG_RETRY_MS = 30_000;
 
 interface ForecastHooks {
   readonly onLoading: (model: ModelId) => void;
@@ -329,8 +331,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       writer.notices({ newRun: offered ?? '', newRunState: 'offered' });
       return true;
     } catch {
-      // Best effort: the next check retries, on the usual schedule.
-      catalog ??= [];
+      // Best effort: a failed first read retries once after 30 s, then on the usual schedule.
+      if (!catalog) { catalog = []; lastRunCheck = now - NEW_RUN_CHECK_MS + FIRST_CATALOG_RETRY_MS; }
       return false;
     }
   }

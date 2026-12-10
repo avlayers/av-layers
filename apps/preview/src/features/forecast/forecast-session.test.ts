@@ -225,7 +225,7 @@ describe('forecast session', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it('reads the outlook from Auto\'s catalog, and waits its turn after a failed first read', async () => {
+  it('reads the outlook from Auto\'s catalog, and retries a failed first read once after 30 s', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const test = harness();
@@ -240,6 +240,16 @@ describe('forecast session', () => {
       expect(await failing.session.checkNewRun()).toBe(false);
       expect(failing.catalog).toHaveBeenCalledTimes(1);
       expect(failing.session.outlook('gfs')).toBe(false);
+      vi.setSystemTime(Date.now() + 29_000);
+      await failing.session.checkNewRun();
+      expect(failing.catalog).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(Date.now() + 1_000);
+      expect(await failing.session.checkNewRun()).toBe(false);
+      expect(failing.catalog).toHaveBeenCalledTimes(2);
+      // The retry failed too: the next read waits the usual 5 min.
+      vi.setSystemTime(Date.now() + 60_000);
+      await failing.session.checkNewRun();
+      expect(failing.catalog).toHaveBeenCalledTimes(2);
     } finally { vi.useRealTimers(); }
   });
 

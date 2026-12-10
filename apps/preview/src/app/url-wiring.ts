@@ -47,14 +47,15 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     writeUrl(mode) {
       const map = live.map;
       if (!map || !ctx.forecast().mapReady || !ctx.state.urlReady || ctx.forecast().pendingModel) return;
-      // The GFS outlook view is temporary: the URL keeps the model it returns to, and it adds no entry.
-      const center = map.getCenter(), current = ctx.build(), cur = ctx.intent(), model = state.outlook?.from ?? cur.model;
+      // The GFS outlook view is temporary: the URL keeps the model and hour it returns to, never GFS's run, and it adds no entry.
+      const center = map.getCenter(), current = ctx.build(), cur = ctx.intent(), outlook = state.outlook, model = outlook?.from ?? cur.model;
       // The request rather than the frame shown, so a reload or a link returns to an hour this model lacks; Auto with none follows the clock.
-      const validTime = cur.requestedTime ?? (model === AUTO_MODEL_ID ? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime);
-      const run = live.route?.encoded() ? current?.manifest.buildId ?? cur.requestedRun : cur.requestedRun;
+      const validTime = outlook ? outlook.requestedTime ?? undefined
+        : cur.requestedTime ?? (model === AUTO_MODEL_ID ? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime);
+      const run = live.route?.encoded() && !outlook ? current?.manifest.buildId ?? cur.requestedRun : cur.requestedRun;
       history.write({
         // A link carries the chosen Field, and its opacity only while that Field draws.
-        model: run ? current?.manifest.model ?? model : model, run, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
+        model: run && !outlook ? current?.manifest.model ?? model : model, run, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly,
         windVisible: cur.windVisible,
@@ -62,7 +63,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         // A shared link's pendingSite (arriving false) stays in every replace until the point opens.
         windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units, site: live.point?.site() ?? (state.arriving ? null : state.pendingSite),
         route: live.route?.encoded() ?? null, ...live.route?.briefing()
-      }, state.outlook ? 'replace' : mode, true);
+      }, outlook ? 'replace' : mode, true);
       ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);
     },
 

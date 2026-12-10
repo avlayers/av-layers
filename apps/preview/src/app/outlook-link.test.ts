@@ -9,10 +9,11 @@ vi.mock('@av/client', async original => ({
   // Auto settles on the regional build in view.
   resolveAutoBuild: async () => { auto.calls++; return { build: auto.build, frame: auto.build.manifest.frames[0]! }; }
 }));
-const windgram = vi.hoisted(() => ({ frames: [] as Array<string | null> }));
+const windgram = vi.hoisted(() => ({ frames: [] as Array<string | null>, onFrame: null as ((id: string) => void) | null }));
 vi.mock('@av/windgram', () => ({
-  renderPointWindgram: (_host: unknown, _payload: unknown, _build: unknown, options: { frameId: string | null }) => {
+  renderPointWindgram: (_host: unknown, _payload: unknown, _build: unknown, options: { frameId: string | null; onFrame?(id: string): void }) => {
     windgram.frames.push(options.frameId);
+    windgram.onFrame = options.onFrame ?? null;
     return (frame: string | null) => { windgram.frames.push(frame); };
   },
   disposePointWindgram: () => {}
@@ -28,7 +29,7 @@ import { openLinkDay } from '../features/point/outlook-open';
 import { createPreviewStore } from '../stores/app-store';
 import { createCommands } from './command-handlers';
 import type { PreviewContext } from './context';
-import type { PreviewOps } from './display-ops';
+import { createDisplayOps, type PreviewOps } from './display-ops';
 import { createPointWiring } from './point-wiring';
 import { createStartup } from './startup';
 import { createUrlWiring } from './url-wiring';
@@ -44,10 +45,10 @@ const NOW = Date.parse('2026-10-30T06:00:00Z');
 
 const deferred = <T>() => { let resolve!: (value: T) => void, reject!: (error: unknown) => void; const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; }); return { promise, resolve, reject }; };
 
-interface Options { from?: ModelId; site?: boolean; outside?: boolean; zoom?: number }
+interface Options { from?: ModelId; site?: boolean; outside?: boolean; zoom?: number; route?: boolean }
 
-function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10 }: Options = {}) {
-  auto.build = iconEu; auto.calls = 0; windgram.frames.length = 0;
+function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10, route = false }: Options = {}) {
+  auto.build = iconEu; auto.calls = 0; windgram.frames.length = 0; windgram.onFrame = null;
   const location = { search: `?model=${from}&lat=${ZURICH.lat}&lon=${ZURICH.lon}&z=10` };
   const writes: string[] = [];
   vi.stubGlobal('window', { location });
@@ -76,7 +77,8 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10 
   let gfsLatest = deferred<PinnedBuild>();
   const ops = {} as PreviewOps;
   const state = { urlReady: true, pendingSite: null, arriving: false, hourSet: false, routeRun: false, outlook: null } as unknown as PreviewContext['state'];
-  const live = { point: null as unknown as ReturnType<typeof createPointWiring>, map: { getCenter: () => ({ lat: ZURICH.lat, lng: ZURICH.lon }), getZoom: () => zoom, jumpTo() {} }, camera: { zoneReady: Promise.resolve() }, sites: null, timeline: null };
+  const live = { point: null as unknown as ReturnType<typeof createPointWiring>, map: { getCenter: () => ({ lat: ZURICH.lat, lng: ZURICH.lon }), getZoom: () => zoom, jumpTo() {} }, camera: { zoneReady: Promise.resolve() }, sites: null, timeline: null,
+    route: route ? { encoded: () => '_p~iF~ps|U', briefing: () => ({}) } : null };
   const ctx = {
     store, startup, history, live, state,
     aborted: () => false, mapFailed: () => false,
@@ -95,14 +97,17 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10 
       watchExpiry: () => () => {}, startTimer() {}, stopTimer() {}
     }
   });
-  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true, focusRegion() {}, clearForecast() {} }, createUrlWiring(ctx, ops));
+  // The Windgram's hour taps take the app's own path: `selectFrameById`, then `selectIndex`, which commits the hour and writes the URL.
+  const display = createDisplayOps(ctx, ops);
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true, focusRegion() {}, clearForecast() {},
+    selectIndex: display.selectIndex, selectFrameById: display.selectFrameById }, createUrlWiring(ctx, ops));
   const commands = createCommands(ctx, ops);
   const hint = vi.spyOn(commands, 'hint');
   const body = { replaceChildren() {}, tabIndex: 0, focus() {} };
   const root = { ownerDocument: {}, querySelector: (selector: string) => selector === '#point-body' ? body : null, querySelectorAll: () => [] } as unknown as HTMLElement;
   const wiring = live.point = createPointWiring({
     root, map: {} as never, store, series, build: ctx.build, selectedFrame: ctx.selectedFrame, mapOffsetMinutes: () => 60, displayedFrame: ctx.selectedFrame,
-    wind: () => null, ensureLive: () => true, timeline: () => null, selectFrameById: vi.fn(), setViewMode: () => {},
+    wind: () => null, ensureLive: () => true, timeline: () => null, selectFrameById: id => ops.selectFrameById(id), setViewMode: () => {},
     setHorizon: async horizon => { store.writer.intent({ pointHorizon: horizon }); await wiring.feature.loadRange(); },
     destroyed: () => false, selectModel: model => { void commands.selectModel(model); },
     siteAt: at => ({ site: site && Math.abs(at.lat - SITE.lat) < 1e-6 ? { name: 'Site', ...SITE } : null, saved: false }),
@@ -112,7 +117,7 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10 
   /** Settles every point load asked for so far, and those they start, until none is pending. */
   const settleAll = async () => { for (let i = 0; i < 30; i++) { await new Promise(resolve => setTimeout(resolve, 0)); const pending = loads.splice(0); if (!pending.length && i > 3) return; pending.forEach(load => load()); } };
   const model = () => store.view.intent.value.model, shown = () => store.view.forecast.value.build?.manifest.model;
-  const urlModel = () => new URLSearchParams(location.search).get('model');
+  const urlModel = () => new URLSearchParams(location.search).get('model'), url = (name: string) => new URLSearchParams(location.search).get(name);
   /** Shows `from`'s regional build, with a point open as `view` (or none), before the tap. */
   async function start(view?: 'card' | 'expanded', at: GeoPoint = ZURICH) {
     await ctx.forecastSession.load(from);
@@ -129,7 +134,7 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10 
     await settleAll();
     gfsLatest = deferred<PinnedBuild>();
   }
-  return { store, ctx, ops, state, commands, hint, series, wiring, writes, location, latest, model, shown, urlModel, settleAll, start, tap };
+  return { store, ctx, ops, state, commands, hint, series, wiring, writes, location, latest, model, shown, urlModel, url, settleAll, start, tap, resolveGfs: () => gfsLatest.resolve(gfs) };
 }
 
 describe('the regional link to the GFS outlook', () => {
@@ -262,5 +267,63 @@ describe('the regional link to the GFS outlook', () => {
     await t.tap();
     expect(t.hint).toHaveBeenCalledWith('Pick a place first, then Mon 2');
     expect([t.model(), t.shown(), t.state.outlook]).toEqual([AUTO_MODEL_ID, 'icon-eu', null]);
+  });
+
+  it('keeps a GFS hour picked in the view out of the regional model, and out of the URL', async () => {
+    const t = setup({ from: 'icon-eu' });
+    await t.start('card');
+    const mapHour = t.ctx.selectedFrame(), requested = t.ctx.intent().requestedTime, urlTime = t.url('t');
+    await t.tap();
+    // A tap on a GFS map hour in the Windgram: the real `selectFrameById` commits it as GFS's requested hour.
+    const picked = t.ctx.build()!.manifest.frames[30]!;
+    expect(picked.id).not.toBe(mapHour);
+    windgram.onFrame!(picked.id);
+    await t.settleAll();
+    expect([t.ctx.selectedFrame(), t.ctx.intent().requestedTime]).toEqual([picked.id, picked.validTime]);
+    expect([t.urlModel(), t.url('t'), t.url('run')]).toEqual(['icon-eu', urlTime, null]);
+    t.wiring.back();
+    await t.settleAll();
+    expect([t.model(), t.shown()]).toEqual(['icon-eu', 'icon-eu']);
+    expect([t.ctx.selectedFrame(), t.ctx.intent().requestedTime]).toEqual([mapHour, requested]);
+    expect(t.writes).not.toContain('push');
+  });
+
+  it('writes neither GFS nor its run into the URL while a route is drawn', async () => {
+    const t = setup({ from: 'icon-eu', route: true });
+    await t.start('card');
+    t.ops.writeUrl('replace');
+    expect([t.urlModel(), t.url('run')]).toEqual(['icon-eu', iconEu.manifest.buildId]);
+    await t.tap();
+    expect(t.shown()).toBe('gfs');
+    t.ops.writeUrl('push');
+    expect([t.urlModel(), t.url('run'), t.url('route')]).toEqual(['icon-eu', null, '_p~iF~ps|U']);
+    expect(t.writes).not.toContain('push');
+  });
+
+  it('returns to the model it left on browser Back to an entry that names no model', async () => {
+    const t = setup({ from: 'icon-eu' });
+    await t.start('card');
+    await t.tap();
+    const url = new URLSearchParams(t.location.search);
+    url.delete('model');
+    t.location.search = `?${url}`;
+    const back = t.ops.applyHistory();
+    await t.settleAll();
+    await back;
+    await t.settleAll();
+    expect([t.model(), t.shown(), t.state.outlook]).toEqual(['icon-eu', 'icon-eu', null]);
+  });
+
+  it('settles a temporary model switch only once the held point has reopened on GFS', async () => {
+    const t = setup({ from: 'icon-eu' });
+    await t.start('card');
+    let reopened: unknown = 'pending';
+    const switching = t.commands.selectModel('gfs', true).then(() => { reopened = [t.wiring.feature.current?.build.manifest.model, t.store.view.point.value.busy]; });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    t.resolveGfs();
+    await t.settleAll();
+    await switching;
+    // Its series has loaded, so `openDay` moves a card that is there.
+    expect(reopened).toEqual(['gfs', false]);
   });
 });

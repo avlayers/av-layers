@@ -1,13 +1,13 @@
 import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapForecastHorizonNotice, syncCoverageSeam, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
-import { DEFAULT_MODEL, MODEL_OPTIONS } from '@av/contracts/model-options';
+import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { outsideFrames } from '../features/timeline/timeline-model';
 import { modelInView, regionBounds } from '../features/controls/topbar-model';
 import { DEFAULT_OVERLAYS, overlayIntent, type RowField } from '../features/controls/field-overlays';
 import { preparedAxisReadiness } from '../stores/app-store';
 import { themeOption } from '../themes/registry';
-import type { PreviewContext } from './context';
+import { OUTLOOK_MODEL, type PreviewContext } from './context';
 import { effect, untracked } from '@preact/signals';
 import { shownTimeNote } from './overlay-status';
 import { traceMark } from '../platform/trace';
@@ -37,6 +37,8 @@ export interface PreviewOps {
   prepareFrame(frameId: string, channel?: 'clouds' | 'rain' | 'isobars'): void;
   prepareFrameIndex(index: number): void;
   selectIndex(index: number, mode: 'none' | 'push' | 'replace', fromTimeline?: boolean): void;
+  /** Selects frame `id` (the Windgram's hours, the route's start hour), ending a timeline drag first. */
+  selectFrameById(id: string): void;
   /** Fits the map to `model`'s region. */
   focusRegion(model: ModelId): void;
   /** Whether `model` draws any of the camera's view or the open point. */
@@ -155,9 +157,10 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     updateTimeUi() {
       const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [];
       // A rail of another model ends in a link to GFS's outlook where GFS can answer: online, its latitude band holds the
-      // open point (else the map centre), and its build has frames past the map.
-      const lat = live.point?.at()?.lat ?? live.map?.getCenter().lat ?? NaN, [, south, , north] = MODEL_OPTIONS.find(option => option.modelId === DEFAULT_MODEL)!.bounds;
-      const link = !!current && current.manifest.model !== DEFAULT_MODEL && online.peek() && lat >= south! && lat <= north! && ctx.forecastSession.outlook(DEFAULT_MODEL);
+      // open point (else the map centre), and its build has frames past the map. A pinned run (`run=`) shows none: the
+      // view would load GFS at that run.
+      const lat = live.point?.at()?.lat ?? live.map?.getCenter().lat ?? NaN, [, south, , north] = MODEL_OPTIONS.find(option => option.modelId === OUTLOOK_MODEL)!.bounds;
+      const link = !!current && current.manifest.model !== OUTLOOK_MODEL && !ctx.intent().requestedRun && online.peek() && lat >= south! && lat <= north! && ctx.forecastSession.outlook(OUTLOOK_MODEL);
       live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed, current?.manifest.frames.slice(frames.length), link);
       const requested = ctx.intent().requestedTime;
       live.timeline?.setRequestedTime?.(requested);
@@ -214,6 +217,15 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
         ops.writeUrl(mode);
         if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
       }
+    },
+
+    selectFrameById(id) {
+      const cancelled = live.timeline?.cancelGesture();
+      const current = ctx.build();
+      const index = current ? renderedFrames(current.manifest).findIndex(frame => frame.id === id) : -1;
+      if (index >= 0) { ops.selectIndex(index, 'push'); return; }
+      if (cancelled?.changed) ops.writeUrl(cancelled.delivered ? 'push' : 'replace');
+      if (cancelled?.changed && ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
     },
 
     syncTimeZone(point) {
