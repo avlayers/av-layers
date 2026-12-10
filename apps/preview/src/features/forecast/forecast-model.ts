@@ -50,12 +50,15 @@ export function markLiftUnsupported(buildId: string): boolean {
   return true;
 }
 
+/** Whether this device can draw map-data at all; Auto ranks Lift from map-data only while it can. */
+export const numericAvailable = (): boolean => numericDevice;
+
 /**
- * Whether the map can draw lift `layer` of `build`: from its raster tiles, or from lift in map-data. Not gated on the
- * device: a GPU that cannot draw map-data falls back to the raster where the build has one.
+ * Whether the map can draw lift `layer` of `build`: from its raster tiles, or from lift in map-data on a device that
+ * can draw it. Raster tiles win, so a GPU that cannot draw map-data falls back to the raster where the build has one.
  */
 const liftDrawable = (build: PinnedBuild, layer: LayerId): boolean =>
-  !!build.templates[layer] || (isLiftLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !liftUnsupported.has(build.manifest.buildId));
+  !!build.templates[layer] || (numericDevice && isLiftLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !liftUnsupported.has(build.manifest.buildId));
 
 /** Whether the map can draw `layer` of `build`: from raster tiles, from lift in map-data, or from its scalar field in map-data. */
 export const drawable = (build: PinnedBuild, layer: LayerId): boolean =>

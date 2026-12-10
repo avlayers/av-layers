@@ -134,15 +134,21 @@ export function createPreviewApp(options: {
     const numericSource = { baseUrl: apiBaseUrl, cache: services.mapCache, budget: preparationBudget, fetchImpl: forecastScheduler.fetch, request: (spec: ForecastRequestSpec) => forecastScheduler.request(spec), coalesceSpans: true };
     // Builds from before scalar fields: once a field source finds none, stop offering field layers there.
     // After the load that found it settles; a field layer on screen falls back to lift.
-    const dropFields = (buildId: string | null) => queueMicrotask(() => {
-      if (state.destroyed || (buildId !== null && ctx.build()?.manifest.buildId !== buildId)) return;
-      const before = ctx.intent().customLayer;
-      ops.syncLayers();
-      if (ctx.intent().customLayer !== before) { ops.updateOverlay(); ops.writeUrl('replace'); }
-    });
-    const fieldSource = { ...numericSource, onUnsupported: (buildId: string) => { if (markFieldless(buildId)) dropFields(buildId); } };
+    /** Re-syncs layers after `mark` stops offering some; a drawn layer that is no longer offered is replaced. */
+    const dropFields = (buildId: string | null, mark: () => boolean) => {
+      const drawn = ctx.layer();
+      if (!mark()) return;
+      queueMicrotask(() => {
+        if (state.destroyed || (buildId !== null && ctx.build()?.manifest.buildId !== buildId)) return;
+        const before = ctx.intent().customLayer;
+        ops.syncLayers();
+        if (ctx.intent().customLayer !== before) { ops.updateOverlay(); ops.writeUrl('replace'); }
+        else if (ctx.layer() !== drawn) ops.updateOverlay();
+      });
+    };
+    const fieldSource = { ...numericSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markFieldless(buildId)) };
     // Map-data this client cannot read for lift: a build without lift tiles stops offering Lift.
-    const liftSource = { ...numericSource, onUnsupported: (buildId: string) => { if (markLiftUnsupported(buildId)) dropFields(buildId); } };
+    const liftSource = { ...numericSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markLiftUnsupported(buildId)) };
     // Bound once the router exists: lines over a convergence Field trace the Field's own picture.
     let fieldScene: () => ReturnType<LiftRouter['scene']> = () => null;
     const convergence = new ConvergenceLinesChannel(map, new FieldMapSource(fieldSource), () => fieldScene(), ctx.intent());
@@ -179,7 +185,7 @@ export function createPreviewApp(options: {
       onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); },
       onRasterFallback: (build, layer, scope) => { if (!offlineFixture) reportLiftFallback(apiBaseUrl, build, layer, scope); },
       // No GPU for map-data: Convergence has no raster, so it stops being offered and the Field falls back to Lift.
-      onDeviceUnavailable: () => { markNumericUnavailable(); dropFields(null); }
+      onDeviceUnavailable: () => dropFields(null, () => { markNumericUnavailable(); return true; })
     }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(liftSource)), fieldKind(new FieldMapSource(fieldSource))], onState, { budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged }),
     ({ onState, beforeReveal, onSelectedPending }) => new RasterOverlay(map, apiBaseUrl, ctx.intent().opacity, onState, forecastScheduler.fetch, spec => forecastScheduler.request(spec), {
       budget: preparationBudget, requestLimits: services.requestLimits, theme: ctx.intent().theme,

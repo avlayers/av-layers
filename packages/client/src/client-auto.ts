@@ -127,15 +127,16 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
    * spacing is at most twice the finer one's; a coarser grid (GFS behind HRDPS) leaves the finer build, and Lift draws.
    */
   field?: LayerId | null;
+  /** Whether this device draws Lift from map-data (default true); false ranks Lift from raster tiles alone. */
+  mapDataLift?: boolean;
   currentBuild?: PinnedBuild | null;
   signal: AbortSignal;
 }): Promise<AutoForecastSelection | null> {
-  const { lat, lon, bounds: viewBounds = null, globe = false, validTimeMs, now: clock = Date.now, layers, field, currentBuild = null, signal } = options;
+  const { lat, lon, bounds: viewBounds = null, globe = false, validTimeMs, now: clock = Date.now, layers, field, mapDataLift = true, currentBuild = null, signal } = options;
   const point = finitePoint(lat, lon);
-  // Lift ranks on manifest data alone, from raster tiles or map-data; no device check, as a device that cannot draw
-  // map-data still has the raster while builds publish it.
+  // Lift ranks from raster tiles, or from map-data on a device that can draw it.
   const liftLayer = (build: PinnedBuild): LayerId | undefined =>
-    layers.find(id => build.templates[id] || (build.manifest.mapData && build.manifest.layers.includes(id)));
+    layers.find(id => build.templates[id] || (mapDataLift && build.manifest.mapData && build.manifest.layers.includes(id)));
   const hasViewport = viewBounds !== null && viewBounds !== undefined;
   let models: CatalogModelEntry[];
   try { models = await api.catalog({ signal }); }

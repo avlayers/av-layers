@@ -132,6 +132,8 @@ it('ranks Lift from map-data on a build with no lift tiles, and probes it where 
   const { api, paths } = autoFetch(rows, model => model === free.manifest.model ? free : regional);
   expect((await resolveAt(api, {}))?.build.manifest.model).toBe(free.manifest.model);
   expect(paths()).toContain(`/v1/models/${free.manifest.model}/runs/${free.manifest.buildId}/sample`);
+  // A device that cannot draw map-data has no Lift on that build: the raster build wins.
+  expect((await resolveAt(api, { mapDataLift: false }))?.build.manifest.model).toBe(regional.manifest.model);
   // The Field has no answer at the point: the build stands on Lift, probed from map-data.
   const probed: string[] = [];
   const field = autoFetch(rows.slice(0, 1), () => free, payload => {

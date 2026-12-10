@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { PinnedBuild } from '@av/client';
-import { fixtureBuild, rasterFreeBuild } from '../../../../tests/forecast-fixture';
+import { fixtureBuild } from '../../../../tests/forecast-fixture';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import type { OverlayState } from '../features/raster/overlay-state';
@@ -237,26 +237,6 @@ it('keeps a layer without raster tiles on the numeric map, even when it cannot d
   expect(f.router.targetFor(older, 'thermal-velocity')).toBe('lift');
   // Lift layers on builds without map-data still draw from the raster.
   expect(f.router.targetFor(older, 'usable-lift-msl')).toBe('raster');
-});
-
-it('draws Lift of a build with no raster artifacts on the lift map, and reports its failures there', () => {
-  const f = fixture(), free = rasterFreeBuild();
-  expect(free.templates).toEqual({});
-  for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
-    expect(f.router.targetFor(free, layer)).toBe('lift');
-    f.router.select(free, layer, f.frame);
-    expect(f.log.at(-1)).toBe(`lift.select ${layer} ${f.frame}`);
-  }
-  // A frame, the whole build or the device failing leaves the failure on screen: there is no raster to fall back to.
-  f.lift.stub.lastFailure = 'frame';
-  f.lift.emit({ replacementFailed: true, requested: { build: free, layer: 'usable-lift-agl', frame: f.frame } });
-  f.lift.unavailable.add(free.manifest.buildId);
-  (f.lift.stub as typeof f.lift.stub & { deviceUnavailable?: boolean }).deviceUnavailable = true;
-  expect(() => f.lift.emit({ replacementFailed: true, requested: { build: free, layer: 'usable-lift-agl', frame: f.frame } })).not.toThrow();
-  expect(f.states.at(-1)).toMatchObject({ replacementFailed: true });
-  expect(f.log.filter(line => line.startsWith('raster.select'))).toEqual([]);
-  expect(f.app.onRasterFallback).not.toHaveBeenCalled();
-  expect(f.app.onDeviceUnavailable).toHaveBeenCalledOnce();
 });
 
 it('loads nothing while the Field is hidden, and selects the latest hour when it shows again', () => {

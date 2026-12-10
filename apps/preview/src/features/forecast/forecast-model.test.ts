@@ -158,10 +158,13 @@ describe('restoredCustomLayer', () => {
 
 // Last: the device flag is page-wide and never resets.
 describe('Lift on a device that cannot draw map-data', () => {
-  it('stays offered from map-data: Lift ranks on manifest data, not the device', () => {
-    markNumericUnavailable();
+  it('is not offered from map-data alone, and stays offered from raster tiles', () => {
     const build = rasterFreeBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-0000000000ac' });
     expect(layerOptions(build)).toEqual([{ id: 'lift', label: 'Lift' }]);
-    expect(activeLayer(build, 'agl', null)).toBe('usable-lift-agl');
+    markNumericUnavailable();
+    expect(layerOptions(build)).toEqual([]);
+    expect(activeLayer(build, 'agl', null)).toBeNull();
+    expect(layerOptions(fixtureBuild()).map(option => option.id)).toContain('lift');
+    expect(activeLayer(fixtureBuild(), 'agl', null)).toBe('usable-lift-agl');
   });
 });
