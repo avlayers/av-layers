@@ -124,8 +124,8 @@ export class WindTransport implements WindOwner {
         });
       } catch (error) {
         if (error === DEMOTED_REQUEST) { attemptSignal.throwIfAborted(); continue; }
-        // Only a read someone waits on starts a cooldown: a failed warm-ahead must not block the switch it prepared.
-        if (transient(error) && this.foreground) this.cache.recordFailure(url);
+        // Only a read a foreground owner waits on starts a cooldown: a failed background read (horizon or warm-ahead) must not block the switch to it.
+        if (transient(error) && pendingForeground(pending)) this.cache.recordFailure(url);
         throw error;
       }
     }

@@ -2123,3 +2123,35 @@ it('re-runs a demoted wind request after transient failures spent every retry', 
   expect(readOnce).toHaveBeenCalledTimes(4);
   expect(cache.failureRemaining(url)).toBe(0);
 });
+
+it('cools a failed URL down only for a foreground owner, and a foreground join wakes a parked background fill', async () => {
+  const cache = new WindDataCache(), url = 'https://api.test/wind/1';
+  const background = new WindTransport(cache, undefined, { retries: 0, retryMinTimeoutMs: 0 }, 'background');
+  const foreground = new WindTransport(cache, undefined, { retries: 0, retryMinTimeoutMs: 0 });
+  vi.spyOn(background as never as { readOnce: () => Promise<number> }, 'readOnce').mockRejectedValue(new TypeError('fetch failed'));
+  const entry = background.hold(cache.take(url, 16, Date.now() + 60000, false));
+  const pending = { controller: new AbortController(), handles: new Set(), revoke: new Map(), wake: new Set<() => void>(), entries: [entry] };
+  await expect(background.read(url, 'wind', [], pending as never)).rejects.toThrow();
+  expect(cache.failureRemaining(url)).toBe(0);
+  foreground.hold(entry);
+  await expect(background.read(url, 'wind', [], pending as never)).rejects.toThrow();
+  expect(cache.failureRemaining(url)).toBeGreaterThan(0);
+  const wake = vi.fn();
+  pending.wake.add(wake);
+  const waiting = foreground.wait({ ...pending, promise: Promise.resolve(16) } as never, new AbortController().signal);
+  expect(wake).toHaveBeenCalledOnce();
+  expect(await waiting).toBe(16);
+});
+
+it('keeps the grid in use when warm grids fill the store', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const source = src({ fetchImpl: frameFetch(frame) });
+  expect(await source.load({ build: pinned, frame, bounds: [0, 0, 1, 1] })).toBe('ready');
+  expect(source.prepare(500, 8)).not.toBeNull();
+  for (const height of [750, 1000, 1500]) expect(source.prepare(height, 8)).not.toBeNull();
+  // The grid on screen is touched again on install, so the next grid evicts the oldest warm one instead.
+  expect(source.prepare(500, 8)).not.toBeNull();
+  expect(source.prepare(2000, 8)).not.toBeNull();
+  expect(source.hasPrepared(500, 8)).toBe(true);
+  expect(source.hasPrepared(750, 8)).toBe(false);
+});

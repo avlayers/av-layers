@@ -28,7 +28,7 @@ vi.mock('@av/client/wind', () => ({
   }
 }));
 
-import { createWindSession } from './wind-session';
+import { createWindSession, warmOrder } from './wind-session';
 
 const opened: Array<{ destroy(): void }> = [];
 afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.sources.length = 0; wind.warmed.length = 0; });
@@ -122,12 +122,33 @@ describe('wind session acquisition and presentation status', () => {
     await ready(test);
     show(test);
     expect(wind.warmed).toHaveLength(0);
-    // Zoomed in (detail), one stop either side: up first.
-    await until(() => expect(wind.warmed.map(item => item.height)).toEqual([750, 250]));
+    // Zoomed in (detail): one stop either side, then Top of lift.
+    await until(() => expect(wind.warmed.map(item => item.height)).toEqual([750, 250, 'lift']));
     expect(wind.warmed.every(item => item.frame === test.framesA[0]!.id && !item.signal.aborted)).toBe(true);
     test.setFrame(test.framesA[1]!.id);
     test.session.update();
     expect(wind.warmed.every(item => item.signal.aborted)).toBe(true);
+  });
+
+  it('orders warm heights by the likely next switch, Ground and Top of lift included', () => {
+    expect(warmOrder(500, 500, false)).toEqual([750, 250, 'lift']);
+    expect(warmOrder(500, 500, true)).toEqual([750, 250, 'lift', 'surface', 1000, 100]);
+    expect(warmOrder(20, 20, true)).toEqual([100, 'surface', 'lift', 250]);
+    expect(warmOrder(4000, 4000, false)).toEqual([3000, 'lift', 'surface']);
+    expect(warmOrder('surface', 1000, false)).toEqual([1000, 'lift', 1500]);
+    expect(warmOrder('lift', 1000, true)).toEqual([1000, 'surface', 1500, 750]);
+    expect(warmOrder('lift', undefined, true)).toEqual(['surface']);
+  });
+
+  it('restarts the dwell at a new height and stops warming the old height\'s neighbours', async () => {
+    const test = harness();
+    test.setHeight(500);
+    await ready(test);
+    show(test);
+    test.setHeight(1000);
+    test.session.heightChanged(500);
+    await until(() => expect(test.fields.at(-1)).toBe(1000));
+    await until(() => expect(wind.warmed.map(item => item.height)).toEqual([1500, 750, 'lift']));
   });
 
   it('keeps the hour\'s field from the earlier view when the new view\'s request fails', async () => {

@@ -167,8 +167,8 @@ export class WindDataSource {
     }
     this.aimHorizon(height);
     const task = this.beginPreparation(height, options.size ?? DEFAULT_PREPARED_GRID_SIZE);
-    // An overview grid fills row by row from a few small tiles in a few milliseconds: one turn, no slicing.
-    return task && 'step' in task ? (this.current?.overview ? finishPreparation(task) : finishPreparationSliced(task, options.signal)) : task;
+    // An overview on a regular lat/lon grid fills by rows from a few small tiles in a few milliseconds: one turn, no slicing.
+    return task && 'step' in task ? (this.current?.overview && this.current.native.kind === 'regular-latlon' ? finishPreparation(task) : finishPreparationSliced(task, options.signal)) : task;
   }
 
   /**
