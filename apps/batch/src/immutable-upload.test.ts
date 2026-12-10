@@ -98,14 +98,18 @@ describe('an R2 conflict on a conditional create with no object behind it', () =
 
   it.each([409, 412])('sends the create again after %i, backing off', async status => {
     waits.length = 0;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const store = storeFailing(3, status);
     expect(await write(store)).toEqual({ key: 'k', bytes: bytes.length, sha256, etag });
     expect(store.put).toHaveBeenCalledTimes(4);
     expect(waits).toEqual([1000, 2000, 4000]);
+    expect(warn).toHaveBeenLastCalledWith(JSON.stringify({ event: 'r2-conflict-resend', key: 'k', attempt: 3, status }));
+    warn.mockRestore();
   });
 
   it('gives up after five resends, naming the key', async () => {
     waits.length = 0;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const store = storeFailing(Infinity);
     await expect(write(store)).rejects.toThrow('Immutable PUT conflict (HTTP 409) with no object: k');
     expect(store.put).toHaveBeenCalledTimes(6);

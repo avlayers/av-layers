@@ -74,6 +74,7 @@ export async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' |
       const status = (error as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode;
       if (status !== 409 && status !== 412) throw error;
       if (attempt === CONFLICT_RETRIES) throw new Error(`Immutable PUT conflict (HTTP ${status}) with no object: ${key}`, { cause: error });
+      console.warn(JSON.stringify({ event: 'r2-conflict-resend', key, attempt: attempt + 1, status }));
       await setTimeout(Math.min(1000 * 2 ** attempt, 8000), undefined, { signal });
     }
   }
