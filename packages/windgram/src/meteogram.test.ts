@@ -138,6 +138,12 @@ describe('Meteogram', () => {
   it('keeps the rain value at the cursor on the day\'s low', () => {
     const drawn = draw(forecast(h => ({ precipitationMmHr: 1.5, temperatureC: h === 5 ? 2 : 10 + h / 4 })));
     expect([...parse(drawn.cursor(at(5))).querySelectorAll('.wg-mg-val-rain')]).toHaveLength(1);
+    // Hours before the low, the rain value keeps off its label.
+    const low = svg(drawn).querySelector('.wg-mg-low')!, lx = Number(low.getAttribute('x')), ly = Number(low.getAttribute('y'));
+    for (const h of [2, 3, 4]) for (const tag of parse(drawn.cursor(at(h))).querySelectorAll('.wg-mg-val-rain')) {
+      const tx = Number(tag.getAttribute('x')), w = tag.textContent!.length * 5.4, a = tag.getAttribute('text-anchor') === 'end' ? tx - w : tx;
+      expect(Math.abs(Number(tag.getAttribute('y')) - ly) >= 11 || a > lx + 6 || a + w < lx - 6).toBe(true);
+    }
   });
 
   it('gives 3-hourly hours 3-hour spans and leaves a failed hour a gap', () => {
