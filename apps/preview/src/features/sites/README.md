@@ -47,6 +47,14 @@ launch show the wind directions it takes and a link to its ParaglidingEarth
 page. While the open point is a named launch or saved place the URL carries
 `site=<lat>,<lon>`, and a link with it opens that point's forecast.
 
+Ridge lift (unwired, no UI yet): [ridge-terrain.ts](ridge-terrain.ts) reads a launch's face, slope, relief and crest
+from at most two Terrarium tiles, for 30–400 m escarpments, ridges, dunes and coastal cliffs with the pin near the top;
+[ridge-lift.ts](ridge-lift.ts) judges an hour on the model wind at crest height through the lift band, sharing
+`launchOff` with the map disc. Both hold their thresholds.
+`pnpm ridge:validate sites` checks the descriptor at a fixed test set against GLO-30;
+`pnpm ridge:validate hindcast --start <date> --end <date>` runs the rule on Open-Meteo historical forecasts there
+([ridge-validate.yml](../../../../../.github/workflows/ridge-validate.yml) runs both on dispatch).
+
 ```sh
 # flying-site-collection (schema 2), Natural Earth 1:10m admin-1 and populated places
 pnpm sites:build sites.json ne_10m_admin_1_states_provinces.geojson ne_10m_populated_places_simple.geojson

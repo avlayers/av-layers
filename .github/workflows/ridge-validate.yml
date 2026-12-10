@@ -1,0 +1,51 @@
+name: Ridge validation
+run-name: Ridge hindcast ${{ inputs.start }} to ${{ inputs.end }}
+# One-off: the ridge rule on Open-Meteo historical forecasts at the test ridges (scripts/ridge-validate.ts). Reads public
+# data only; writes nothing but the run's artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: First day (UTC)
+        type: string
+        default: '2025-12-01'
+        required: true
+      end:
+        description: Last day (UTC)
+        type: string
+        default: '2026-11-30'
+        required: true
+      models:
+        description: Open-Meteo model ids to run (comma-separated; empty runs every model)
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: ridge-validate
+  cancel-in-progress: false
+jobs:
+  hindcast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      START: ${{ inputs.start }}
+      END: ${{ inputs.end }}
+      MODELS: ${{ inputs.models }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Terrain descriptor check
+        run: pnpm ridge:validate sites --out output/ridge
+      - name: Hindcast
+        run: pnpm ridge:validate hindcast --start "$START" --end "$END" ${MODELS:+--models "$MODELS"} --out output/ridge
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: ridge-validate-${{ github.run_id }}
+          path: output/ridge
+          if-no-files-found: warn
+          retention-days: 7

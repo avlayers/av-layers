@@ -30,6 +30,14 @@ describe('project runtime', () => {
 });
 
 describe('declarative workflows', () => {
+  it('runs the ridge hindcast only on dispatch, read-only, without secrets or an environment', () => {
+    const ridge = workflow('ridge-validate.yml'), text = readFileSync(fileURLToPath(new URL('../.github/workflows/ridge-validate.yml', import.meta.url)), 'utf8');
+    expect(Object.keys(record(ridge.on))).toEqual(['workflow_dispatch']);
+    expect(ridge.permissions).toEqual({ 'contents': 'read' });
+    expect(text).not.toMatch(/secrets\.|environment:|schedule:/);
+    expect(Object.values(record(ridge.jobs)).every(job => !('permissions' in record(job)))).toBe(true);
+  });
+
   it('verifies code before global terrain writes and requires every fixed shard before publication', () => {
     const terrain = workflow('terrain.yml'), jobs = record(terrain.jobs);
     expect(Object.keys(record(terrain.on))).toEqual(['workflow_dispatch']);
