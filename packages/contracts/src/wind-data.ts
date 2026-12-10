@@ -68,7 +68,8 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   'bl-w': { scale: 1000, offset: 32768, aggregate: 'max' },
   // 0.05 stars, exact steps of the stored rating.
   'star-rating': { scale: 20, offset: 0, aggregate: 'stars' },
-  // 0.01 m/s, 0 … 655.35 m/s: the published gust, before any interval maximum's excess comes off. Launch marks read it; nothing draws it.
+  // 0.01 m/s, 0 … 655.35 m/s: the published gust, before any interval maximum's excess comes off; a negative gust is unavailable here
+  // (launch marks then wait for /samples). Launch marks read it; nothing draws it.
   'wind-gust-10m': { scale: 100, offset: 0, aggregate: 'max' }
 };
 
