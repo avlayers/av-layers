@@ -70,6 +70,8 @@ async function main(baseUrl: string): Promise<void> {
     const result = await monitor(baseUrl.replace(/\/+$/, ''), model, AbortSignal.timeout(MODEL_TIMEOUT_MS));
     await writeFile(`output/health/${model}.json`, JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result));
+    // A GitHub Actions annotation keeps a warning visible on the run summary while the job stays green.
+    for (const warning of result.warnings) console.log(`::warning title=${model}::${warning}`);
     if (!result.healthy) process.exitCode = 1;
   }));
 }
