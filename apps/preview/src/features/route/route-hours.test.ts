@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hourConditions, hourLegSpeeds, hourSamples, startFrame, startHours } from './route-hours';
+import { hourConditions, hourLegSpeeds, hourSamples, profileStart, startFrame, startHours } from './route-hours';
 
 const HOUR = 3_600_000;
 // Two days of hourly frames from midnight UTC; the map's clock is UTC.
@@ -19,6 +19,13 @@ describe('route start hours', () => {
     expect(startFrame(frames, frames[2]!.validMs + 600_000)).toBe(frames[2]!.id);
     expect(startFrame(frames, frames[0]!.validMs - 7_200_000)).toBeNull();
     expect(startFrame(frames, frames.at(-1)!.validMs + 7_200_000)).toBeNull();
+  });
+
+  it('flies the profile\'s leg speeds only from the start the profile departs at', () => {
+    expect(profileStart(frames, ['f10', 'f11', 'f12'], frames[11]!.validMs)).toBe(1);
+    // A linked departure off the hour: no start flies from it, so each keeps its own reads.
+    expect(profileStart(frames, ['f10', 'f11', 'f12'], frames[11]!.validMs + 600_000)).toBe(-1);
+    expect(profileStart(frames, ['f10', 'f12'], frames[11]!.validMs)).toBe(-1);
   });
 
   it('keeps the minutes of a zone off the hour', () => {

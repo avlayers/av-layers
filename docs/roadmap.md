@@ -70,18 +70,6 @@ Every proposed addition below must hold five production invariants enforced by
   interval-maximum gust, and for a late gust. Follow-up: carry
   `wind-gust-10m` in a sixth map-data slot (invariant 2) so every launch in
   view fits at once, with no green flash while the gust loads.
-- **Route ground speed uses the wind triangle (`apps/preview` route):**
-  [`groundSpeedMps`](../apps/preview/src/features/route/route-model.ts) adds the
-  along-track wind to the cruise speed and ignores the crosswind, so a leg in a
-  `25 km/h` crosswind at `25 km/h` reads full speed. Add the mean cross
-  component to `legWinds` and give `groundSpeedMps` both components, so
-  `legSpeeds` and `verdict` share `√(S² − Vc²) + Va`, with no progress when
-  `|Vc| ≥ S` or the result is at most `NO_PROGRESS_MPS`. `verdict` ranks the
-  worst leg by ground speed and names it when its loss `S − G` exceeds today's
-  headwind threshold; a crosswind stall draws as the wind glyph and the wind
-  speed with no minus (today every stall reads as a headwind). Tests: pure
-  crosswind equal to speed, `18 km/h` crosswind at `25 km/h` (`17.3 km/h`),
-  head and tail winds unchanged.
 - **Auto keeps the chosen Field (`@av/client`):** [`resolveAutoBuild`](../packages/client/src/client-auto.ts)
   picks its probe layer from `build.templates`, which lists drawn rasters only,
   so a samples-only Field such as Convergence always falls back to Lift and

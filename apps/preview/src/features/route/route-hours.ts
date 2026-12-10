@@ -63,6 +63,12 @@ export function hourSamples(points: readonly Turnpoint[], starts: readonly strin
   return { samples, byStart, along: kept };
 }
 
+/**
+ * The start that flies a profile departing at `startMs`, or -1: only a frame valid exactly then, so a departure off the
+ * hour leaves every start on its own reads.
+ */
+export const profileStart = (frames: readonly Frame[], starts: readonly string[], startMs: number) => starts.findIndex(id => frames.find(frame => frame.id === id)?.validMs === startMs);
+
 /** Each start's leg ground speeds (null where it makes no progress), from the winds of its still-air `hourSamples` read. */
 export function hourLegSpeeds(points: readonly Turnpoint[], still: { samples: readonly RouteSample[]; byStart: readonly number[][] }, values: readonly (RouteSampleValues | null)[], speedMps: number): (number | null)[][] {
   return still.byStart.map(indices => {
