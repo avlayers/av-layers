@@ -23,7 +23,8 @@
     "./sample-reduction": "./src/sample-reduction.ts",
     "./models": "./src/products.ts",
     "./model-options": "./src/model-options.ts",
-    "./fixture-product": "./src/fixture-product.ts"
+    "./fixture-product": "./src/fixture-product.ts",
+    "./zod": "./src/zod.ts"
   },
   "dependencies": {
     "zod": "catalog:",
@@ -31,5 +32,7 @@
     "@av/soaring": "workspace:*",
     "@av/solar": "workspace:*"
   },
-  "sideEffects": false
+  "sideEffects": [
+    "./src/zod.ts"
+  ]
 }

@@ -37,7 +37,7 @@ Every proposed addition below must hold five production invariants enforced by
    frame-invariant tile bitsets from per-frame `map-data/{frame}.json` when
    `data-layout` publishes them so dense GFS frames cannot exceed `32 KiB`.
 3. **Immutable NWP Worker budget (`apps/api`):** `apps/api` enforces an
-   `850,000 B` unminified bundle gate (~`811 KB` measured) and a `115 MiB`
+   `850,000 B` unminified bundle gate (~`719 KB` measured) and a `115 MiB`
    20-request memory envelope. Ephemeral live observations, radar/satellite
    nowcasts, and airspace vector feeds belong in an isolated telemetry Worker
    and static R2 CDN assets rather than inside `apps/api`, and must never mutate
@@ -120,12 +120,6 @@ Every proposed addition below must hold five production invariants enforced by
   out of `features/raster/`, then stop publishing lift rasters and delete the
   rest ([ADR 0004](decisions/0004-raster-stays-on-maplibre.md) names this as
   its revisit point). Record the bytes recovered.
-- **First-forecast headroom (`@av/client`, `@av/contracts`):** the
-  first-forecast group is `756,382 B` gzip against a `758,000 B` budget, and
-  about `27 KB` of it is `zod`, preloaded to parse API responses in the browser.
-  Move the shared contract schemas to `zod/mini` (one set for API and browser;
-  `docs:generate` must still emit the same `openapi.json`), and lower the
-  budget by what it saves.
 - **Keep downloads on Safari (`apps/preview` packs):** Safari deletes a site's
   storage after seven days without a visit unless it is on the home screen
   ([ADR 0006](decisions/0006-service-worker.md)). Call

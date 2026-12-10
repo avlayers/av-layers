@@ -129,8 +129,10 @@ export default defineConfig(({ mode }) => ({
   // 756,385 B to 757,476 B under its unchanged limit. The regional rail's link to the GFS outlook (7-day PR E) took lazy
   // chunks from 182,408 B to 182,966 B, and first forecast to 757,846 B under its unchanged limit. Its review 1 (the
   // link labelled `More days from GFS ›` and sized by the lazy outlook code, the view keeping its hour) took lazy chunks to
-  // 183,041 B (+75 B, limit +100 B) and first forecast to 757,973 B under its unchanged limit.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 85_000, firstForecast: 758_000, lazy: 183_100, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
+  // 183,041 B (+75 B, limit +100 B) and first forecast to 757,973 B under its unchanged limit. Contract schemas on
+  // `zod/mini` took the entry from 84,555 B to 68,900 B, first forecast to 742,328 B (limit 758,000 B to 743,000 B) and
+  // lazy chunks to 183,107 B (+66 B in cross-chunk imports, limit +100 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 85_000, firstForecast: 743_000, lazy: 183_200, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
