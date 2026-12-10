@@ -50,6 +50,8 @@ export interface LiftMapOverlayOptions {
   onSelectedPending?: (pending: boolean, selection: RasterSelection | null) => void;
   onPreviewsChanged?: () => void;
   host?: LiftLayerHost;
+  /** Loads the host that colours on the CPU, used from the first time the GPU host fails (`cpu-lift-host.ts`). */
+  cpuHost?: () => Promise<LiftLayerHost>;
 }
 
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
@@ -190,7 +192,7 @@ function deckHost(map: Map): LiftLayerHost {
 }
 
 /**
- * The numeric map channel: layers drawn from numeric map-data mosaics on the GPU, each through
+ * The numeric map channel: layers drawn from numeric map-data mosaics on the GPU (on the CPU where its shader fails), each through
  * the `NumericMapKind` that draws it (lift, scalar fields). It keeps the selected mosaic and up to
  * `LIFT_RETAINED_MOSAICS` neighbours for the current build, mosaic group and view, so an hour,
  * MSL/AGL, theme or opacity change re-colours without a network request.
@@ -219,8 +221,9 @@ export class LiftMapOverlay implements LiftSurface {
   /** The coarse fill of distant frames runs: each settled preview load starts the next. */
   private chaining = false;
   private readonly failed = new Set<string>();
-  /** The map could not host the deck layer, so nothing will draw. */
+  /** Neither the deck layer nor the CPU host can draw here, so nothing will draw. */
   private hostFailed = false;
+  private cpuHost: (() => Promise<LiftLayerHost>) | null;
   /** Build, group, frame and view key of the selected load in flight. */
   private selectedFor = '';
   private intent: readonly string[] = [];
@@ -258,13 +261,14 @@ export class LiftMapOverlay implements LiftSurface {
   private readonly geometries = new WeakMap<Grid, GridGeometry>();
   private readonly sample: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0, hazardNearby: false };
   private disposed = false;
-  private readonly host: LiftLayerHost;
+  private host: LiftLayerHost;
   private readonly trace = new SelectionTrace();
 
   constructor(private readonly map: Map, private readonly kinds: readonly NumericMapKind[], private readonly onState: (state: OverlayState) => void, private readonly options: LiftMapOverlayOptions = {}) {
     this.theme = options.theme ?? DEFAULT_THEME;
     this.opacity = options.opacity ?? 1;
     this.host = options.host ?? deckHost(map);
+    this.cpuHost = options.cpuHost ?? null;
     this.offSettle = onSettle(map, this.settled);
   }
 
@@ -274,7 +278,7 @@ export class LiftMapOverlay implements LiftSurface {
   /** The mosaic group `layer` loads in, or null when this map does not draw it. Layers of one group fail and fall back together. */
   groupFor(layer: LayerId): string | null { return this.kindFor(layer)?.group(layer) ?? null; }
 
-  /** True once the GPU has failed the numeric map shader: every build then draws from the raster. */
+  /** True once neither the GPU nor the CPU host can draw: every build then draws from the raster. */
   get deviceUnavailable(): boolean { return this.hostFailed; }
 
   /** True when this map can never draw `layer` of `build`: no kind, map-data or grids, an unreadable format, or no deck layer. */
@@ -664,7 +668,7 @@ export class LiftMapOverlay implements LiftSurface {
     const serial = ++this.serial;
     this.shown = { selection, mosaic, serial, key: this.view?.key ?? '', coarse, group: this.family?.group ?? '' };
     this.trace.mark('av:uploaded', selection, this.view?.key);
-    if (!this.render()) { this.hostFailed = true; this.replacementFailed = true; this.emit(); return; }
+    if (!this.render()) { this.hostFailure(); return; }
     // An empty view draws nothing, so nothing would report it drawn.
     if (!mosaic.width || !mosaic.height) this.drew(serial);
     else this.emit();
@@ -672,10 +676,20 @@ export class LiftMapOverlay implements LiftSurface {
 
   private readonly onDrawn = (serial: number): void => { queueMicrotask(() => this.drew(serial)); };
 
-  /** The GPU cannot run the numeric map shader: every build falls back to the raster. */
-  private readonly onFailed = (): void => {
-    queueMicrotask(() => { if (this.disposed) return; this.hostFailed = true; this.replacementFailed = true; this.emit(); });
-  };
+  /** The host cannot draw: the CPU host takes over once; when it fails too, every build falls back to the raster. */
+  private hostFailure(): void {
+    const load = this.cpuHost;
+    if (this.disposed || this.hostFailed) return;
+    this.cpuHost = null;
+    if (!load) { this.hostFailed = true; this.replacementFailed = true; this.emit(); return; }
+    this.host.destroy();
+    const waiting = this.host = { show: () => true, destroy() {} };
+    load().then(host => {
+      if (this.disposed || this.host !== waiting) { host.destroy(); return; }
+      this.host = host;
+      if (!this.render()) this.hostFailure();
+    }, () => { if (this.host === waiting) this.hostFailure(); });
+  }
 
   private drew(serial: number): void {
     const shown = this.shown;
@@ -704,9 +718,12 @@ export class LiftMapOverlay implements LiftSurface {
     if (!shown || !layer || !kind) return this.host.show(null);
     const ramp = kind.ramp(layer, this.theme), grid = kind.grid(shown.selection.build);
     if (ramp !== this.ramp) { this.ramp = ramp; this.rampSerial++; }
-    return this.host.show({
+    const host = this.host;
+    return host.show({
       mosaic: shown.mosaic, mosaicSerial: shown.serial, picture: kind.picture(shown.mosaic, layer, grid, this.theme, this.ascentOnly), ramp, rampSerial: this.rampSerial,
-      opacity: this.visible ? this.opacityOf(layer) : 0, grid, onDrawn: this.onDrawn, onFailed: this.onFailed
+      opacity: this.visible ? this.opacityOf(layer) : 0, grid, onDrawn: this.onDrawn,
+      // Only the host on screen can fail: a report from a retired one changes nothing.
+      onFailed: () => queueMicrotask(() => { if (this.host === host) this.hostFailure(); })
     });
   }
 

@@ -352,6 +352,56 @@ it('gives up on every build when the map cannot host the layer', async () => {
   expect(f.overlay.unavailable(build, 'usable-lift-msl')).toBe(true);
 });
 
+/** A CPU host stub: records what it shows, answers `ok`, and reports draws through `onDrawn`. */
+function cpuStub(ok = true) {
+  const shown: Parameters<LiftLayerHost['show']>[0][] = [];
+  const host: LiftLayerHost = { show: props => { shown.push(props); return ok; }, destroy: vi.fn() };
+  return { shown, host, load: vi.fn(async () => host) };
+}
+
+it('draws on the CPU host once the GPU shader fails, keeping mosaics, previews and readings', async () => {
+  const cpu = cpuStub();
+  const f = fixture({ cpuHost: cpu.load });
+  const item = await f.start();
+  // deck.gl reports the shader link failure from a draw.
+  f.last()!.onFailed!();
+  await f.settle();
+  expect(cpu.load).toHaveBeenCalledOnce();
+  expect(cpu.shown.at(-1)?.mosaic).toBe(item);
+  // A late failure report from the retired GPU layer changes nothing.
+  f.last()!.onFailed!(); await f.settle();
+  expect(cpu.load).toHaveBeenCalledOnce();
+  f.overlay.select(build, 'usable-lift-msl', frames[1]!);
+  f.of(frames[1]).resolve(mosaic(frames[1]!)); await f.settle();
+  const props = cpu.shown.at(-1)!;
+  expect(props.mosaic).not.toBe(item);
+  props.onDrawn!(props.mosaicSerial); await f.settle();
+  expect(f.state()).toMatchObject({ replacementFailed: false, displayed: { frame: frames[1] } });
+  expect(f.overlay.deviceUnavailable).toBe(false);
+  expect(f.overlay.unavailable(build, 'usable-lift-msl')).toBe(false);
+  expect(f.overlay.readAt(32.5, -117.5)).toMatchObject({ frame: frames[1] });
+});
+
+it('switches to the CPU host when the map cannot host the deck layer, and gives up only when that fails too', async () => {
+  const cpu = cpuStub(false);
+  const f = fixture({ cpuHost: cpu.load });
+  f.failHost();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle();
+  expect(cpu.load).toHaveBeenCalledOnce();
+  expect(cpu.shown.at(-1)?.mosaic).toBeTruthy();
+  expect(f.state().replacementFailed).toBe(true);
+  expect(f.overlay.deviceUnavailable).toBe(true);
+});
+
+it('gives up when the CPU host cannot load', async () => {
+  const f = fixture({ cpuHost: () => Promise.reject(new Error('offline')) });
+  await f.start();
+  f.last()!.onFailed!(); await f.settle();
+  expect(f.overlay.deviceUnavailable).toBe(true);
+  expect(f.state().replacementFailed).toBe(true);
+});
+
 it('keeps a view reload running when the frame on screen is selected again', async () => {
   const f = fixture();
   await f.start();

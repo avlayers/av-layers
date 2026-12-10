@@ -220,10 +220,14 @@ only as a fallback. A plan renders the coarse pyramid when the build publishes
 map-data and the deployed API's `/healthz` lists the `artifact-max-zoom`
 capability; publication checks the capability again before the pointer moves.
 
-Devices whose GPU cannot run the numeric map draw every build from the raster,
-so they see the coarse pyramid at every zoom. Workers logs count those pages as
-`lift-raster-fallback` events with `scope` `device` (and single builds or frames
-as `build` or `frame`); production logs are sampled at 10%.
+Devices whose GPU cannot run the numeric map shader colour map-data on the CPU
+([cpu-lift-host.ts](../apps/preview/src/features/lift-map/cpu-lift-host.ts)). Only
+where that fails too do they draw every build from the raster, at the coarse
+pyramid at every zoom, or, on a build without lift rasters, show `Map can't draw
+on this device`. Workers logs count GPU failures as `lift-raster-fallback`
+events with `scope` `device`, once per page, and again if the CPU fails too on
+a build with rasters (single builds or frames count as `build` or `frame`);
+production logs are sampled at 10%.
 
 Reverting the API change while coarse builds are retained makes fallback tiles
 above their zoom fail until those builds expire, so publish a full-pyramid build

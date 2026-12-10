@@ -72,17 +72,12 @@ Every proposed addition below must hold five production invariants enforced by
   publishes, stored outside the `builds/` lifecycle; batch cleanup and the
   catalog keep the held copy. Mark a held run with a stale glyph beside the run
   age, and update the retention text in [operations](operations.md).
-- **Retire the lift palette raster (`apps/preview`, `apps/batch`):** lift and
-  rain draw from numeric map-data; [`RasterOverlay`](../apps/preview/src/features/raster/raster-overlay.ts)
-  and its remap worker remain for day previews, builds without readable
-  map-data and browsers without WebGL2, and every build still publishes lift
-  `.pmtiles`. Lift is offered only when its raster template exists, and Auto
-  probes Lift through templates. In order: key
-  Lift availability on `manifest.layers`, draw day previews from the numeric
-  `lift-{stride}` pyramid, decide the
-  no-WebGL2 case, move `tile-remap-core` (shared with the lift and sky layers)
-  out of `features/raster/`, then stop publishing lift rasters and delete the
-  rest ([ADR 0004](decisions/0004-raster-stays-on-maplibre.md) names this as
+- **Retire the lift palette raster (`apps/preview`, `apps/batch`):** lift,
+  day previews and rain draw from numeric map-data, on the CPU where the GPU
+  fails the shader; [`RasterOverlay`](../apps/preview/src/features/raster/raster-overlay.ts)
+  and its remap worker remain for builds without readable map-data, and every
+  build still publishes lift `.pmtiles`. Next: stop publishing lift rasters and
+  delete the rest ([ADR 0004](decisions/0004-raster-stays-on-maplibre.md) names this as
   its revisit point). Record the bytes recovered.
 
 ## Phase 1: Column coherence & surface physics

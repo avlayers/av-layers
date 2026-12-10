@@ -1,7 +1,7 @@
 import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapForecastHorizonNotice, syncCoverageSeam, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
-import { drawable, layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
+import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { outsideFrames } from '../features/timeline/timeline-model';
 import { modelInView, regionBounds } from '../features/controls/topbar-model';
 import { DEFAULT_OVERLAYS, overlayIntent, type RowField } from '../features/controls/field-overlays';
@@ -172,6 +172,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
 
     updateOverlay() {
       const current = ctx.build(), frame = ctx.selectedFrame(), selected = ctx.layer();
+      // Neither GPU nor CPU draws map-data here, and this build has no lift rasters.
+      if (current && !selected && !numericAvailable()) ops.showError('Map can\'t draw on this device');
       if (!ctx.forecast().mapReady || !current || !frame || !selected || !ctx.forecastSession.ensureLive()) return;
       traceMark('av:requested', { frame, layer: selected, buildId: current.manifest.buildId });
       ops.updateWind();

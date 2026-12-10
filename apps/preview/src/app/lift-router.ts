@@ -17,10 +17,10 @@ export interface SurfaceCallbacks {
   onSelectedPending(pending: boolean, selection: RasterSelection | null): void;
   /**
    * Called once per build, or per frame, that the numeric map hands to the raster fallback, and once per
-   * page with `device` when the GPU cannot run the numeric map, after which every build draws from the raster.
+   * page with `device` when neither the GPU nor the CPU can draw the numeric map, after which every build draws from the raster.
    */
   onRasterFallback?(build: PinnedBuild, layer: LayerId, scope: FallbackScope): void;
-  /** Called once per page when the GPU cannot run the numeric map, so fields with no raster stop being offered. */
+  /** Called once per page when neither the GPU nor the CPU can draw the numeric map, so fields with no raster stop being offered. */
   onDeviceUnavailable?(): void;
 }
 
