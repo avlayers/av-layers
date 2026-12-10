@@ -91,7 +91,7 @@ export interface PointWiring {
   relabel(units: UnitSystem): void;
   /** Stops a pending ease when the user moves the map. */
   cancelEase(): void;
-  /** Leaves the Models view or the Meteogram for the Windgram, if one is open. */
+  /** Leaves the Models view for the Windgram, if it is open. */
   closeModels(): void;
   /** Holds the open point across a switch to `model` when its region holds the point (null holds nothing); the returned call, once the load settles, drops a hold it left unused and closes a point still waiting. */
   hold(model: ModelId | null): () => void;
