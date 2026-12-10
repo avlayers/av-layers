@@ -140,8 +140,9 @@
 @media (max-width: 760px) {
   .route-speed-head > button { width: 44px; height: 40px; }
   .route-chips > button { height: 36px; }
-  /* The hidden dock keeps its last clearance for when it comes back; the strip's menu ignores it. */
+  /* Also read by app-layout.css, which puts a hint just above the strip. */
   .app { --route-strip-foot: calc(env(safe-area-inset-bottom, 0px) + 6px); }
+  /* The hidden dock keeps its last clearance for when it comes back; the strip's menu ignores it. */
   [data-route] .route-strip { bottom: var(--route-strip-foot); --dock-clearance: 0px; }
   /* The sheet stops under the right column and the credits below it, so both stay in view; 100 px is the least chart drawn. */
   [data-route] .route-profile { height: clamp(100px, 100dvh - var(--rail-clearance, 0px) - 232px, 200px); }
