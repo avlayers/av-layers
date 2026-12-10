@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 import type { ObjectStorage } from './storage.js';
 import { runConcurrent } from './concurrent.js';
+import { setTimeout } from 'node:timers/promises';
 
 export interface ObjectReceipt { key: string; bytes: number; sha256: string; etag: string }
 // HEADs move no bodies; uploads each hold a file and an SDK copy.
 const MAX_RECEIPT_HEAD_OPERATIONS = 16;
 const MAX_UPLOAD_OPERATIONS = 4;
+// Resends after 1, 2, 4, 8 and 8 s.
+const CONFLICT_RETRIES = 5;
 
 /** SHA-256 of a remote object, read in 4 MiB ranges pinned to `head.etag`. */
 export async function hashRemoteObject(store: Pick<ObjectStorage, 'get'>, key: string, head: { size: number; etag: string }, signal?: AbortSignal): Promise<string> {
@@ -60,12 +63,19 @@ export async function writeImmutable(store: Pick<ObjectStorage, 'get' | 'head' |
   const existing = await proveExisting();
   if (existing) return existing;
   signal?.throwIfAborted();
-  try { await store.put(key, bytes, { ifNoneMatch: '*', signal }, contentType, md5.toString('base64'), { sha256: sha }); }
-  catch (error) {
-    // A timeout or abort can follow a successful create. Reconcile before deciding whether to retry.
-    const existing = await proveExisting();
-    if (existing) return existing;
-    throw error;
+  // R2 can answer a conditional create with 409 (under the builds/ lock) or 412 while HEAD still finds no object, e.g.
+  // while another write of the key commits. If-None-Match: * never overwrites, so wait and send it again.
+  for (let attempt = 0; ; attempt++) {
+    try { await store.put(key, bytes, { ifNoneMatch: '*', signal }, contentType, md5.toString('base64'), { sha256: sha }); break; }
+    catch (error) {
+      // A timeout or abort can follow a successful create. Reconcile before deciding whether to retry.
+      const existing = await proveExisting();
+      if (existing) return existing;
+      const status = (error as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode;
+      if (status !== 409 && status !== 412) throw error;
+      if (attempt === CONFLICT_RETRIES) throw new Error(`Immutable PUT conflict (HTTP ${status}) with no object: ${key}`, { cause: error });
+      await setTimeout(Math.min(1000 * 2 ** attempt, 8000), undefined, { signal });
+    }
   }
   signal?.throwIfAborted();
   const head = await store.head(key, signal), etag = `"${md5.toString('hex')}"`;
