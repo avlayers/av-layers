@@ -26,7 +26,7 @@ const draw = (fc: SiteForecast, extra: Partial<MeteogramInput> & { frames?: (h: 
   const { frames = () => ({}), ...rest } = extra;
   return renderMeteogram({
     hours: fc.hours, axis: base.hours.map(hour => hour.validAt), days: [{ key: day, daylight: daylightForDate(base, day, timeZone) }], timeZone,
-    width: 600, height: 320, system: 'metric', theme: 'paper', semantics: { gust: 'instant', precipitation: 'instantRate' },
+    width: 600, height: 320, system: 'metric', theme: 'paper',
     frame: validAt => pointFrame(frames(index.get(validAt)!)), southernHemisphere: false, idPrefix: 't', ...rest,
   });
 };
@@ -103,10 +103,25 @@ describe('Meteogram', () => {
     expect(drawn.querySelector('.wg-mg-gust-line')).not.toBeNull();
     const barbs = [...drawn.querySelectorAll('.wg-mg-barb')].map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]));
     expect(barbs.length).toBeGreaterThan(5);
-    expect(barbs.every((bx, i) => i === 0 || bx - barbs[i - 1]! >= 22)).toBe(true);
+    // One barb per 3 h symbol slot, at its middle hour; a west wind's staff runs left of it.
+    expect(barbs).toHaveLength(8);
     // 10 m/s is 19 kt: two feathers, in the barb tier colours.
     expect(drawn.querySelector('.wg-mg-barb')!.classList.length).toBeGreaterThan(1);
     expect(drawn.querySelector('.wg-mg-barb .wg-barb')).not.toBeNull();
+  });
+
+  it('never draws or reads a gust below the mean wind', () => {
+    const drawn = draw(forecast(() => ({ windSpeedMps: 10, windGustMps: 4, windDirectionDeg: 90 })));
+    const d = (cls: string) => svg(drawn).querySelector(cls)!.getAttribute('d');
+    expect(d('.wg-mg-gust-line')).toBe(d('.wg-mg-wind'));
+    expect(drawn.readout(at(13))).toMatch(/wind E 36 km\/h, gusts 36 km\/h$/);
+  });
+
+  it('leaves a dry slot without cloud data unmarked; a named high or low takes the cursor\'s temperature', () => {
+    expect(svg(draw(forecast(() => ({ cloudCoverTotalPercent: null, precipitationMmHr: 0 })))).querySelector('.wg-mg-symbol')).toBeNull();
+    const drawn = draw(forecast(h => ({ temperatureC: h === 14 ? 30 : 10 })));
+    expect([...parse(drawn.cursor(at(14))).querySelectorAll('.wg-mg-val-temp')]).toHaveLength(0);
+    expect([...parse(drawn.cursor(at(10))).querySelectorAll('.wg-mg-val-temp')]).toHaveLength(1);
   });
 
   it('gives 3-hourly hours 3-hour spans and leaves a failed hour a gap', () => {
@@ -127,7 +142,7 @@ describe('Meteogram', () => {
     expect(drawn.readout(at(13))).toMatch(/^\w{3} 1p, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, wind NW 18 km\/h, gusts 32 km\/h$/);
   });
 
-  it('spans several days: narrow days shorten their names, a day reached only by night is left off', () => {
+  it('spans several days: narrow days shorten their names and keep one symbol each', () => {
     const shift = (hour: PublishedForecastHour, d: number) => ({ ...hour, validAt: new Date(Date.parse(hour.validAt) + d * 86_400_000).toISOString() });
     const hours = [0, 1, 2, 3, 4, 5, 6].flatMap(d => base.hours.map(hour => shift(hour, d)));
     const keys = [...new Set(hours.map(hour => localDateKey(hour.validAt, timeZone)))];
@@ -139,9 +154,8 @@ describe('Meteogram', () => {
     // Too tight for 6 h slots: a symbol per day.
     expect(svg(narrow).querySelectorAll('.wg-mg-symbol').length).toBeLessThanOrEqual(heads.length);
     expect(svg(narrow).querySelector('.wg-mg-hour')).toBeNull();
-    expect(heads.length).toBe(keys.length - 1);
-    expect(narrow.hours.at(-1)! <= last).toBe(true);
-    expect(narrow.hours.some(validAt => localDateKey(validAt, timeZone) === keys.at(-1))).toBe(false);
+    expect(heads.length).toBe(keys.length);
+    expect(narrow.hours.at(-1)).toBe(last);
   });
 
   it('draws a day without sun times (polar) as day', () => {
@@ -153,6 +167,7 @@ describe('Meteogram', () => {
   it('keys every mark and prefixes its ids', () => {
     expect(meteogramKeyMarkup({ gust: 'hourMax', precipitation: 'windowMeanRate' }, 'metric')).toContain('Gust, hour max');
     expect(meteogramKeyMarkup({ gust: null, precipitation: null }, 'imperial')).toContain('Precipitation, in/h');
+    expect(meteogramKeyMarkup({ gust: null, precipitation: null }, 'metric')).toContain('Wind barbs, kt');
     expect(draw(forecast(), { idPrefix: 'p7' }).svg).toContain('id="p7-mg-clip"');
   });
 });

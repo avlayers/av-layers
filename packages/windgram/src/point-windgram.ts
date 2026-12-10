@@ -621,14 +621,14 @@ function createPointWindgram(
       const width = Math.floor(meteogramDom.host.clientWidth || chartWidth(false));
       const height = Math.max(180, Math.floor(keptPx || meteogramDom.host.clientHeight || 320));
       const span = dayKeys.map(key => ({ key, hours: manifestCalendar.days.get(key) ?? data.days.get(key) ?? [] })), hours = span.flatMap(day => day.hours);
-      const key = `${span.map(day => day.key).join(',')}|${[...data.outlookDays.keys()].join(',')}|${hours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}`;
+      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}`;
       const frames = hours.map(hour => data.loaded.get(hour.id));
       if (meteogram?.key !== key || meteogram.frames.some((frame, i) => frame !== frames[i])) {
         const drawn = module.renderMeteogram({
           hours: data.forecast.hours,
           axis: hours.map(hour => hour.validAt),
           days: span.map(day => ({ key: day.key, daylight: daylightForDate(data.forecast, day.key, timeZone) })),
-          timeZone, width, height, system: units, theme, semantics: data.forecast.semantics, southernHemisphere: data.forecast.site.latitude < 0,
+          timeZone, width, height, system: units, theme, southernHemisphere: data.forecast.site.latitude < 0,
           frame: validAt => data.loaded.get(data.frameIdByValidTime.get(validAt) ?? ''),
           idPrefix,
         });
@@ -676,7 +676,7 @@ function createPointWindgram(
     const at = meteogramHourAt(event as PointerEvent), id = at === null ? undefined : meteogram?.hours.find(hour => hour.validAt === at)?.id;
     if (id && id !== selectedFrameId) onFrame(id);
   });
-  // Arrows, Home and End step through every hour of the run, night included.
+  // Arrows, Home and End step through every drawn hour, night included.
   meteogramDom.host.addEventListener('keydown', event => {
     const hours = meteogram?.hours;
     if (!hours?.length || event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;

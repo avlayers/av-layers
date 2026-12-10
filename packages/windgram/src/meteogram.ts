@@ -1,4 +1,4 @@
-// The Meteogram: the point's whole run as pilots know it from meteoblue and yr. Weather symbols head each stretch of
+// The Meteogram: the day view's days at the point as pilots know them from meteoblue and yr. Weather symbols head each stretch of
 // daylight; below, the temperature curve over precipitation bars, high, mid and low cloud, and the wind and gust curves
 // with direction arrows. Nights are shaded; hours not loaded yet are hatched.
 
@@ -32,7 +32,6 @@ export interface MeteogramInput {
   readonly height: number;
   readonly system: UnitSystem;
   readonly theme: WindgramTheme;
-  readonly semantics: SiteForecast['semantics'];
   /** Barbs' feathers sit on the left of the staff south of the equator. */
   readonly southernHemisphere: boolean;
   /** The hour's loaded point frame: its star reason names a storm. */
@@ -56,8 +55,8 @@ export interface Meteogram {
 /** An hour spans at most this far: a failed hour stays a gap. */
 const MAX_STEP_MS = 3 * 3_600_000;
 const HOUR_MS = 3_600_000;
-/** Weather symbols and wind barbs keep at least this far apart, px; the barb staff, px. */
-const SYMBOL_PX = 22, BARB_PX = 22, BARB_STAFF = 13;
+/** Weather symbols, each with its wind barb, keep at least this far apart, px; the barb staff, px. */
+const SYMBOL_PX = 26, BARB_STAFF = 13;
 const CALM_KMH = 5, RAIN_MIN_MM = 0.1, HEAVY_MM = 2.5, SNOW_C = 1, CLEAR_PERCENT = 20, CLOUDY_PERCENT = 70;
 /** A day narrower than this shows no hour labels, px. */
 const HOUR_LABEL_DAY_PX = 70;
@@ -84,10 +83,9 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const frame = (body: string) =>
     `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-meteogram" data-wg-theme="${input.theme}" role="img" aria-label="Meteogram" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${body}</svg>`;
   const none: Meteogram = { svg: frame(''), hours: [], hourAt: () => null, cursor: () => '', readout: () => '' };
-  // A day the run reaches only by night (its last, say) is left off.
   const axisMs = input.axis.map(validAt => Date.parse(validAt));
   const sunOf = (d: MeteogramInput['days'][number]) => d.daylight ?? { sunrise: localInstantMs(d.key, 0, timeZone), sunset: localInstantMs(d.key, 24, timeZone) };
-  const days = input.days.filter(d => { const sun = sunOf(d); return axisMs.some(ms => ms >= sun.sunrise && ms <= sun.sunset); });
+  const days = input.days;
   const first = days[0], last = days.at(-1);
   if (!first || !last || !axisMs.length) return none;
   const clip = `${input.idPrefix}-mg-clip`, hatch = `${input.idPrefix}-mg-hatch`, warm = `${input.idPrefix}-mg-warm`, cold = `${input.idPrefix}-mg-cold`;
@@ -113,7 +111,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     return [{
       validAt, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), hour,
       storm: hour ? thundery(hour, reason?.status === 'valid' ? reason.value : null) : false,
-      clouds: hour ? cloudRows(hour) : [null, null, null],
+      clouds: hour ? cloudRowsOf(hour) : [null, null, null],
     }];
   });
   if (!hours.length) return none;
@@ -126,7 +124,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 
   // Bands: the day names, the weather symbols, temperature with precipitation, cloud rows, wind with its arrows, hours.
   // The top margin clears the card's buttons, which float over the top right.
-  const top = 14, dayH = 14, symH = 22, gap = 4, cloudRowH = compact ? 7 : 9, arrowH = 30, axisH = 16;
+  const top = 14, dayH = 14, symH = 22, gap = 4, cloudRowH = compact ? 10 : 11, arrowH = 30, axisH = 16;
   const flex = Math.max(80, H - top - dayH - symH - gap * 2 - cloudRowH * 3 - arrowH - axisH);
   const tempH = Math.round(flex * 0.58), windH = flex - tempH;
   const dayY = top, symY = dayY + dayH, tempY = [symY + symH, symY + symH + tempH] as const;
@@ -156,20 +154,24 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     parts.push(label(mid, dayY + 10, names[i]![form]!, 'middle', 'wg-mg-head'));
   });
 
+  const barbHours: Ready[] = [];
   // Weather symbols round the clock in slots of 3 or 6 h; tighter, one or two over each day's daylight.
   const pxPerMs = plotW / (t1 - t0), slotH = [3, 6].find(n => n * HOUR_MS * pxPerMs >= SYMBOL_PX) ?? null;
   for (const d of dayRange) {
     const slots: [number, number][] = [];
-    if (slotH !== null) for (let a = d.start; a < d.end; a += slotH * HOUR_MS) slots.push([a, a + slotH * HOUR_MS]);
+    if (slotH !== null) for (let a = d.start; a < d.end; a += slotH * HOUR_MS) slots.push([a, Math.min(d.end, a + slotH * HOUR_MS)]);
     else {
       const span = d.sun.sunset - d.sun.sunrise, n = span * pxPerMs >= 2 * SYMBOL_PX + 4 ? 2 : 1;
       for (let i = 0; i < n; i++) slots.push([d.sun.sunrise + span * i / n, d.sun.sunrise + span * (i + 1) / n]);
     }
     for (const [a, b] of slots) {
-      const inSlot = ready.filter(h => h.ms >= a && h.ms < b);
-      const cx = x((a + b) / 2);
-      if (!inSlot.length || cx < L + 6 || cx > W - R - 6) continue;
-      parts.push(symbol(slotSky(inSlot.map(h => h.hour), inSlot.some(h => h.storm)), isDay((a + b) / 2), cx, symY + symH / 2, compact ? 0.8 : 0.9));
+      const inSlot = ready.filter(h => h.ms >= a && h.ms < Math.min(b, d.end));
+      const cx = x((a + b) / 2), sky = inSlot.length ? slotSky(inSlot.map(h => h.hour), inSlot.some(h => h.storm)) : null;
+      if (cx < L + 6 || cx > W - R - 6) continue;
+      if (sky) parts.push(symbol(sky, isDay((a + b) / 2), cx, symY + symH / 2, compact ? 0.8 : 0.9));
+      // The slot's wind barb comes from its middle hour.
+      const mid = inSlot.reduce<Ready | null>((m, h) => !m || Math.abs(h.ms - (a + b) / 2) < Math.abs(m.ms - (a + b) / 2) ? h : m, null);
+      if (mid) barbHours.push(mid);
     }
   }
 
@@ -180,7 +182,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const freezing = temp(0)!;
   const tLow = tValues.length ? Math.min(...tValues) : freezing, tHigh = tValues.length ? Math.max(...tValues) : freezing + 10;
   const tStep = [2, 5, 10, 20].find(s => (tempH - 12) / ((tHigh - tLow) / s + 2) >= 18) ?? 20;
-  const tMin = Math.floor(tLow / tStep) * tStep - (tHigh - tLow < tStep ? tStep : 0), tMax = Math.ceil(tHigh / tStep) * tStep + tStep;
+  const tFloor = Math.floor(tLow / tStep) * tStep, tMin = tLow - tFloor < tStep * 0.3 ? tFloor - tStep : tFloor, tMax = Math.ceil(tHigh / tStep) * tStep + tStep;
   const ty = (v: number) => tempY[1] - 2 - (v - tMin) / (tMax - tMin) * (tempH - 4);
   for (let v = tMin; v <= tMax; v += tStep) {
     parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(ty(v))}H${W - R}"/>`);
@@ -210,17 +212,19 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   parts.push(`<clipPath id="${warm}"><rect x="${L}" y="${tempY[0]}" width="${plotW}" height="${fmt(freezeY - tempY[0])}"/></clipPath><clipPath id="${cold}"><rect x="${L}" y="${fmt(freezeY)}" width="${plotW}" height="${fmt(tempY[1] - freezeY)}"/></clipPath>`);
   parts.push(`<path class="wg-mg-temp" clip-path="url(#${warm})" d="${tempPath}"/>`, `<path class="wg-mg-temp is-cold" clip-path="url(#${cold})" d="${tempPath}"/>`);
   // Each day's high and low; of two that would touch (a high at midnight and the next day's early one), the more extreme.
+  const named: { x: number; t: number }[] = [];
   const extremes = (pick: (a: number, b: number) => boolean, dy: number, className: string) => {
-    const named: Ready[] = [];
+    const picked: Ready[] = [];
     for (const d of dayRange) {
       const inDay = ready.filter(h => h.ms >= d.start && h.ms < d.end && h.hour.surface.temperatureC !== null);
       if (!inDay.length || d.px < 34) continue;
-      const best = inDay.reduce((m, h) => pick(h.hour.surface.temperatureC!, m.hour.surface.temperatureC!) ? h : m), prev = named.at(-1);
-      if (!prev || x(best.ms) - x(prev.ms) > 22) named.push(best);
-      else if (pick(best.hour.surface.temperatureC!, prev.hour.surface.temperatureC!)) named[named.length - 1] = best;
+      const best = inDay.reduce((m, h) => pick(h.hour.surface.temperatureC!, m.hour.surface.temperatureC!) ? h : m), prev = picked.at(-1);
+      if (!prev || x(best.ms) - x(prev.ms) > 22) picked.push(best);
+      else if (pick(best.hour.surface.temperatureC!, prev.hour.surface.temperatureC!)) picked[picked.length - 1] = best;
     }
-    for (const h of named) {
+    for (const h of picked) {
       const t = temp(h.hour.surface.temperatureC)!;
+      named.push({ x: x(h.ms), t: Math.round(t) });
       parts.push(label(Math.min(Math.max(x(h.ms), L + 8), W - R - 8), Math.min(Math.max(ty(t) + dy, tempY[0] + 9), tempY[1] - 2), `${formatNumber(Math.round(t))}°`, 'middle', className));
     }
   };
@@ -237,6 +241,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 
   // Wind: the mean wind and the gusts as curves, on a scale in steps of 10 or 20; barbs under it, WMO style, in knots.
   const wind = (mps: number | null) => convertQuantity(mps, 'wind', system);
+  // A gust is never below the mean wind.
+  const gustOf = (hour: PublishedForecastHour) => hour.surface.windGustMps === null ? null : wind(Math.max(hour.surface.windGustMps, hour.surface.windSpeedMps ?? 0));
   const wMax = Math.max(system === 'imperial' ? 20 : 30, ...ready.map(h => Math.max(wind(h.hour.surface.windGustMps) ?? 0, wind(h.hour.surface.windSpeedMps) ?? 0)));
   const wStep = [10, 20, 40].find(s => (windH - 4) / Math.ceil(wMax / s) >= 14) ?? 40, wTop = Math.ceil(wMax / wStep) * wStep;
   const wy = (v: number) => windY[1] - 2 - v / wTop * (windH - 6);
@@ -245,17 +251,15 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (wy(v) > windY[0] + 12) parts.push(label(L - 3, wy(v) + 3, formatNumber(v), 'end'));
   }
   parts.push(label(L - 3, windY[0] + 8, unitLabel('wind', system), 'end', 'wg-mg-unit'));
-  parts.push(`<path class="wg-mg-gust-line" clip-path="url(#${clip})" d="${path(series(h => wind(h.hour.surface.windGustMps), wy))}"/>`);
+  parts.push(`<path class="wg-mg-gust-line" clip-path="url(#${clip})" d="${path(series(h => gustOf(h.hour), wy))}"/>`);
   parts.push(`<path class="wg-mg-wind" clip-path="url(#${clip})" d="${path(series(h => wind(h.hour.surface.windSpeedMps), wy))}"/>`);
-  let lastBarb = -Infinity;
-  for (const h of ready) {
-    const s = h.hour.surface, cx = x(h.ms);
-    if (s.windSpeedMps === null || s.windDirectionDeg === null || cx < L + 5 || cx > W - R - 5 || cx - lastBarb < BARB_PX) continue;
-    lastBarb = cx;
+  for (const h of barbHours) {
+    const s = h.hour.surface;
+    if (s.windSpeedMps === null || s.windDirectionDeg === null) continue;
     const kt = s.windSpeedMps * KNOTS_PER_MPS, barb = barbGeometry(kt, s.windDirectionDeg, BARB_STAFF, input.southernHemisphere);
-    // The staff points into the wind; its foot sits on the row's centre, shifted so the barb stays inside the row.
-    const dy = Math.cos(s.windDirectionDeg * Math.PI / 180) * BARB_STAFF / 2;
-    parts.push(`<g class="wg-mg-barb ${windBarbTierClass(kt)}" transform="translate(${fmt(cx)} ${fmt(arrowY + arrowH / 2 + dy)})">${barbShapeMarkup(barb)}</g>`);
+    // The staff points into the wind; its middle sits on the hour at the row's centre.
+    const rad = s.windDirectionDeg * Math.PI / 180, dx = -Math.sin(rad) * BARB_STAFF / 2, dy = Math.cos(rad) * BARB_STAFF / 2;
+    parts.push(`<g class="wg-mg-barb ${windBarbTierClass(kt)}" transform="translate(${fmt(x(h.ms) + dx)} ${fmt(arrowY + arrowH / 2 + dy)})">${barbShapeMarkup(barb)}</g>`);
   }
   parts.push('<g data-mg-cursor></g>');
 
@@ -288,13 +292,15 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (!c.hour) return out.join('');
     const s = c.hour.surface, tags: { y: number; text: string; className: string }[] = [];
     const dot = (y: number, className: string) => out.push(`<circle class="${className}" cx="${fmt(cx)}" cy="${fmt(y)}" r="2.8"/>`);
-    const t = temp(s.temperatureC), w = wind(s.windSpeedMps), g = wind(s.windGustMps);
-    if (t !== null) { dot(ty(t), 'wg-mg-dot-temp'); tags.push({ y: ty(t) - 7, text: `${formatNumber(Math.round(t))}°`, className: 'wg-mg-val-temp' }); }
+    const t = temp(s.temperatureC), w = wind(s.windSpeedMps), g = gustOf(c.hour);
+    if (t !== null) dot(ty(t), 'wg-mg-dot-temp');
+    // A high or low named beside the cursor already reads its temperature.
+    if (t !== null && !named.some(n => n.t === Math.round(t) && Math.abs(n.x - cx) < 22)) { tags.push({ y: ty(t) - 7, text: `${formatNumber(Math.round(t))}°`, className: 'wg-mg-val-temp' }); }
     if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) tags.push({ y: tempY[1] - 6, text: `${rainText(s.precipitationMmHr!)} ${unitLabel('rainRate', system)}`, className: 'wg-mg-val-rain' });
     if (w !== null) {
       dot(wy(w), 'wg-mg-dot-wind');
       const dir = s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `;
-      tags.push({ y: wy(Math.max(w, g ?? w)) - 7, text: `${dir}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(Math.max(g, w)))}`}`, className: 'wg-mg-val-wind' });
+      tags.push({ y: wy(Math.max(w, g ?? w)) - 7, text: `${dir}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(g))}`}`, className: 'wg-mg-val-wind' });
     }
     // In rank order; a tag that would overlap one already placed moves across the cursor, else drops.
     const right = cx < W - R - 70, placed: [number, boolean][] = [];
@@ -321,7 +327,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (s.cloudCoverTotalPercent !== null) said.push(`cloud ${Math.round(s.cloudCoverTotalPercent)}%`);
     if (s.windSpeedMps !== null) {
       said.push(s.windSpeedMps * 3.6 < CALM_KMH ? 'wind calm' : `wind ${s.windDirectionDeg === null ? '' : `${compass16(s.windDirectionDeg)} `}${speed(s.windSpeedMps)}`);
-      if (s.windGustMps !== null) said.push(`gusts ${speed(s.windGustMps)}`);
+      if (s.windGustMps !== null) said.push(`gusts ${speed(Math.max(s.windGustMps, s.windSpeedMps))}`);
     }
     if (c.storm) said.push('thunderstorm');
     return said.join(', ');
@@ -357,6 +363,13 @@ function thundery(hour: PublishedForecastHour, reason: number | null): boolean {
   return (hour.surface.capeJkg ?? 0) >= HIGH_INSTABILITY_CAPE_JKG && (hour.surface.precipitationMmHr ?? 0) >= 1;
 }
 
+const cloudCache = new WeakMap<PublishedForecastHour, Hour['clouds']>();
+function cloudRowsOf(hour: PublishedForecastHour): Hour['clouds'] {
+  let rows = cloudCache.get(hour);
+  if (!rows) cloudCache.set(hour, rows = cloudRows(hour));
+  return rows;
+}
+
 /** High, mid and low cover, %: low from the model, mid from the profile's moist layers, high what the total leaves. */
 function cloudRows(hour: PublishedForecastHour): Hour['clouds'] {
   const total = hour.surface.cloudCoverTotalPercent;
@@ -367,8 +380,8 @@ function cloudRows(hour: PublishedForecastHour): Hour['clouds'] {
   return [high, mid, low];
 }
 
-/** The weather of a stretch of hours: its mean cloud, rain (or snow) once a third of them are wet, a storm if any. */
-function slotSky(hours: readonly PublishedForecastHour[], storm: boolean): Sky {
+/** The weather of a stretch of hours: its mean cloud, rain (or snow) once a third of them are wet, a storm if any; null without cloud data. */
+function slotSky(hours: readonly PublishedForecastHour[], storm: boolean): Sky | null {
   if (storm) return 'storm';
   const wet = hours.filter(h => (h.surface.precipitationMmHr ?? 0) >= RAIN_MIN_MM);
   if (wet.length && wet.length * 3 >= hours.length) {
@@ -376,7 +389,8 @@ function slotSky(hours: readonly PublishedForecastHour[], storm: boolean): Sky {
     return wet.reduce((m, h) => m + h.surface.precipitationMmHr!, 0) / wet.length >= HEAVY_MM ? 'heavy' : 'rain';
   }
   const covers = hours.flatMap(h => h.surface.cloudCoverTotalPercent === null ? [] : [h.surface.cloudCoverTotalPercent]);
-  const cover = covers.length ? covers.reduce((a, b) => a + b, 0) / covers.length : 0;
+  if (!covers.length) return null;
+  const cover = covers.reduce((a, b) => a + b, 0) / covers.length;
   return cover >= CLOUDY_PERCENT ? 'cloudy' : cover >= CLEAR_PERCENT ? 'partly' : 'clear';
 }
 
@@ -416,6 +430,7 @@ export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system:
     row('<rect class="wg-mg-cloud" fill-opacity="0.6" x="1" y="3" width="20" height="6"/>', 'Cloud: high, mid, low'),
     row('<path class="wg-mg-wind" d="M1 6H21"/>', 'Wind 10 m'),
     row('<path class="wg-mg-gust-line" d="M1 6H21"/>', gust),
+    row(`<g class="wg-mg-barb wg-barb-ok" transform="translate(4 9)">${barbShapeMarkup(barbGeometry(15, 300, 13, false))}</g>`, 'Wind barbs, kt'),
     row('<rect class="wg-mg-night" x="1" y="1" width="20" height="10"/>', 'Night'),
   ].join('')}</ul>`;
 }
