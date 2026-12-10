@@ -46,8 +46,6 @@ export interface FrameWindow {
   setOutlook(tail: readonly TimelineFrame[], loaded: () => void, link?: boolean): void;
   /** An outlook chip's accessible name (`outlookChipName`). */
   outlookName(chip: Chip, stars: ReadonlyMap<string, PointHourStars> | null): string;
-  /** The link chip's label and width beside `count` day chips in a `width` px row (`linkLayout`); only with a link chip. */
-  linkLayout(width: number, count: number): readonly [string, number];
   setTimeZone(next: string): boolean;
   setCenter(latitude: number, longitude: number): boolean;
   /** Rounded centre used in paint cache keys. */
@@ -72,7 +70,7 @@ interface FrameWindowOptions { timeZone?: string | undefined; latitude?: number 
 
 const SOLAR_CACHE_DAYS = 24;
 /** The rail's outlook code, once a build with tail frames has loaded it. */
-let outlook: Pick<typeof import('./timeline-outlook'), 'outlookChips' | 'outlookChipName' | 'linkLayout'> | null = null;
+let outlook: Pick<typeof import('./timeline-outlook'), 'outlookChips' | 'outlookChipName'> | null = null;
 
 export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
   let frames: readonly TimelineFrame[] = [], framesMs: number[] = [], days: DayGroup[] = [], daySignature = '', revision = 0;
@@ -124,10 +122,9 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       tail = next.slice();
       link = nextLink;
       // A failed load (offline, or a deploy removed the chunk) leaves the map's chips; the next frames try again.
-      if ((tail.length || link) && !outlook) void import('./timeline-outlook').then(({ outlookChips, outlookChipName, linkLayout }) => { outlook = { outlookChips, outlookChipName, linkLayout }; loaded(); }, () => {});
+      if ((tail.length || link) && !outlook) void import('./timeline-outlook').then(({ outlookChips, outlookChipName }) => { outlook = { outlookChips, outlookChipName }; loaded(); }, () => {});
     },
     outlookName: (chip, stars) => outlook!.outlookChipName(chip, frames, framesMs, stars, timeZone),
-    linkLayout: (width, count) => outlook!.linkLayout(width, count),
     setTimeZone(next) {
       if (!next || next === timeZone) return false;
       timeZone = next;

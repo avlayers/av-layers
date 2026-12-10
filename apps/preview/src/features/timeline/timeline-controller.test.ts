@@ -763,10 +763,10 @@ it('ends a regional rail in one link chip, after a Saturday the map leaves at 13
   // ICON-EU Wed 12Z on a 260 px rail: Saturday's map ends at 13:00, so Saturday keeps its chip and the link follows it.
   // The link says where its days come from, never a second `Sa`, and its name starts with that label.
   const t = await linkRail('12', 260);
-  expect(labels(t.root, 'ct-chip')).toEqual(['We', 'Th', 'Fr', 'Sa', 'More days from GFS']);
+  expect(labels(t.root, 'ct-chip')).toEqual(['Wed 9', 'Thu 10', 'Fri 11', 'Sat 12', 'GFS']);
   const link = chips(t.root).at(-1)!;
   expect([link.tag, link.type, link.dataset.day, link.dataset.link, link.dataset.outlook, link.tabIndex]).toEqual(['button', 'button', '2026-12-12', '', '', 0]);
-  const name = 'More days from GFS: Saturday 12 onward, switches the map to GFS';
+  const name = 'GFS: more days from Saturday 12, switches the map to GFS';
   expect([link.getAttribute('aria-label'), (link as unknown as HTMLElement).title]).toEqual([name, name]);
   // The day chips share the row left of the link: a press at 40 px of 122 px over four days is Thursday (of 260 px over
   // five chips it would be Wednesday).
@@ -789,11 +789,7 @@ it('ends a regional rail in one link chip, after a Saturday the map leaves at 13
   expect(labels(t.root, 'ct-chip')).toEqual(['Wed 9', 'Thu 10', 'Fri 11', 'Sat 12']);
   t.timeline.destroy();
   const desktop = await linkRail('18', 1000);
-  expect(labels(desktop.root, 'ct-chip')).toEqual(['Wed 9', 'Thu 10', 'Fri 11', 'Sat 12', 'More days from GFS']);
-  expect(chips(desktop.root).at(-1)!.getAttribute('aria-label')).toBe('More days from GFS: Sunday 13 onward, switches the map to GFS');
+  expect(labels(desktop.root, 'ct-chip')).toEqual(['Wed 9', 'Thu 10', 'Fri 11', 'Sat 12', 'GFS']);
+  expect(chips(desktop.root).at(-1)!.getAttribute('aria-label')).toBe('GFS: more days from Sunday 13, switches the map to GFS');
   desktop.timeline.destroy();
-  // Too narrow for the long label with every day chip at 26 px: `GFS ›`, still naming its source.
-  const narrow = await linkRail('12', 150);
-  expect(labels(narrow.root, 'ct-chip')).toEqual(['We', 'Th', 'Fr', 'Sa', 'GFS']);
-  narrow.timeline.destroy();
 });

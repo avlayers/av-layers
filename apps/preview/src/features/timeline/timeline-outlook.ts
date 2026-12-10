@@ -37,18 +37,10 @@ export function outlookChips(days: readonly DayGroup[], frames: readonly Timelin
     ...more ? [{ day: more, indices: [], outlook: true, link: true, afternoon: false, tail: [] }] : []];
 }
 
-/**
- * The link chip's visible label, which says where its days come from (`›` comes from CSS), and its width in px (11.5 px
- * bold plus padding): the long one while each of `count` day chips beside it in a `width` px row keeps 26 px.
- */
-export function linkLayout(width: number, count: number): readonly [string, number] {
-  return (width - 138) / count >= 26 ? ['More days from GFS', 138] : ['GFS', 48];
-}
-
 /** An outlook chip's accessible name, with the day figure from its map and tail frames' `stars` once they are ready. */
 export function outlookChipName(chip: Chip, frames: readonly TimelineFrame[], framesMs: readonly number[], stars: ReadonlyMap<string, PointHourStars> | null, timeZone: string): string {
   // The link starts with its visible label and says it switches the model: the tap is an action, not a look at this build.
-  if (chip.link) return `More days from GFS: ${outlookDayName(chip.day, '').split(',')[0]} onward, switches the map to GFS`;
+  if (chip.link) return `GFS: more days from ${outlookDayName(chip.day, '').split(',')[0]}, switches the map to GFS`;
   return outlookDayName(chip.day, stars ? outlookDayFigure([...chip.indices.map(index => ({ validMs: framesMs[index]!, stars: stars.get(frames[index]!.id) })),
     ...chip.tail.map(frame => ({ validMs: frame.ms, stars: stars.get(frame.id) }))], timeZone) : '');
 }

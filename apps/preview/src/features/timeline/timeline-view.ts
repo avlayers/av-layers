@@ -58,6 +58,8 @@ const LABEL_PX = 16;
 const CHIP_DAY_PX = 52;
 const CHIP_REPEAT_PX = 40;
 const CHIP_NUM_PX = 22;
+/** The link chip's width: `GFS ›` in 11.5 px bold plus padding. */
+const LINK_PX = 48;
 const WEEKDAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short' };
 const LONG_DAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' };
 const OUTLOOK_TITLE = 'Outlook: less certain';
@@ -230,12 +232,12 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
 
   /**
    * `Sa`, or for a weekday an earlier chip already shows, `Sa 19` (`19` under `CHIP_REPEAT_PX`). The link chip reads
-   * `linkLabel` and takes no date: it opens GFS, not a day of this build.
+   * `GFS` (`›` comes from CSS) and takes no date: it opens GFS's later days, not a day of this build.
    */
-  function chipLabels(slot: number, linkLabel: string): string[] {
+  function chipLabels(slot: number): string[] {
     const seen = new Set<string>();
     return win.chips.map(({ day, link }) => {
-      if (link) return linkLabel;
+      if (link) return 'GFS';
       if (slot >= CHIP_DAY_PX) return shortDay(day);
       if (slot < CHIP_NUM_PX) return '';
       const short = weekday(day).slice(0, 2), repeat = seen.has(short);
@@ -245,10 +247,9 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   }
 
   function paintDays(scale: HourScale): void {
-    // The link chip (always last) takes its label's width (`linkLayout` estimates it); the day chips share the rest.
+    // The link chip (always last) takes `LINK_PX`; the day chips share the rest.
     const width = scale.width || 1, link = win.chips.at(-1)?.link, count = win.chips.length - (link ? 1 : 0) || 1;
-    const [linkLabel, linkPx] = link ? win.linkLayout(width, count) : ['', 0];
-    const slot = (width - linkPx) / count, labels = chipLabels(slot, linkLabel), active = doc.activeElement as HTMLElement | null;
+    const slot = (width - (link ? LINK_PX : 0)) / count, labels = chipLabels(slot), active = doc.activeElement as HTMLElement | null;
     // A repaint replaces the chips: focus and the tab stop stay on their outlook day.
     const focused = active && days.contains(active) ? active.dataset.day : undefined;
     if (!win.chips.some(chip => chip.outlook && chip.day === rovingDay)) rovingDay = win.chips.find(chip => chip.outlook)?.day ?? '';
