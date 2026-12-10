@@ -21,11 +21,6 @@ Shipped behaviour lives in [science](science.md), [data](data.md),
 
 ## Next
 
-- **Every launch fits its gust at once** (`apps/batch`, `apps/preview` sites,
-  [#330](https://github.com/avlayers/av-layers/issues/330)): `launchFit` reads the gust only for launches
-  [`SiteHazards`](../apps/preview/src/features/sites/site-hazards.ts) samples
-  near the centre, so the rest show cross until it loads. Carry `wind-gust-10m`
-  in a sixth map-data slot ([constraint 2](#constraints)).
 - **Fine-column thermal velocity** (`@av/forecast`, `@av/client`,
   `@av/windgram`, [#333](https://github.com/avlayers/av-layers/issues/333)): the fine ceiling uses a `w*` over the fine cell's
   depth ([`clearance-cell.ts`](../packages/forecast/src/clearance-cell.ts)),
