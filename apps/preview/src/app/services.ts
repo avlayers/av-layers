@@ -1,7 +1,7 @@
 import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, PointSeriesController } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { WindDataCache } from '@av/client/wind';
-import { MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudgetBytes, WIND_CACHE_CAPACITY_BYTES } from './memory-budget';
+import { GUST_CACHE_BYTES, GUST_CACHE_ENTRIES, MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudgetBytes, WIND_CACHE_CAPACITY_BYTES } from './memory-budget';
 
 export const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
 export const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
@@ -24,11 +24,14 @@ export function createServices() {
     maxInFlightBytes: maxActive * 1024 * 1024, maxBackgroundBytes: requestLimits.maxPrefetchActive * 1024 * 1024
   });
   const api = new ApiClient({ baseUrl: apiBaseUrl, fetchImpl: forecastScheduler.fetch, budget: preparationBudget });
+  const windCache = new WindDataCache(WIND_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudget);
+  const mapCache = new WindDataCache(MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudget);
+  const gustCache = new WindDataCache(GUST_CACHE_BYTES, GUST_CACHE_ENTRIES, preparationBudget);
   return {
-    preparationBudget, requestLimits, forecastScheduler, api,
+    preparationBudget, requestLimits, forecastScheduler, api, windCache, mapCache, gustCache,
     pointSeries: new PointSeriesController(api),
-    windCache: new WindDataCache(WIND_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudget),
-    mapCache: new WindDataCache(MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudget)
+    /** Empties the wind, map and launch gust chunk caches. */
+    clearCaches: () => { windCache.clear(); mapCache.clear(); gustCache.clear(); }
   };
 }
 export type Services = ReturnType<typeof createServices>;

@@ -14,5 +14,6 @@ export { ForecastCapacityError, type ForecastRequestHandle, type ForecastRequest
 export { createPreparationBudget, type PreparationBudget, type PreparationLease } from './client-preparation-budget.ts';
 export { LiftMapSource, type LiftLayer, type LiftMosaic } from './client-lift-map.ts';
 export { FieldMapSource, fieldValue, mosaicTexelAt, type FieldMosaic, type FieldViewRequest } from './client-field-map.ts';
+export { sampleFieldAt } from './client-field-sample.ts';
 export type { MosaicBox, SeriesWarmTarget } from './client-numeric-mosaic.ts';
 export { COMPARE_DAY_HOURS, compareModelDays, strongestClimb, type ModelDayPeak, type ModelDaysRow } from './client-compare.ts';

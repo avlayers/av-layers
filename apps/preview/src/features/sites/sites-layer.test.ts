@@ -5,7 +5,11 @@ import type { ChannelView } from '../../channels/channel';
 import { SiteCatalog, tileKey } from './site-catalog';
 import { SitesChannel, snapRadius } from './sites-layer';
 import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, siteMarksVersion, type LaunchWind } from './launch-fit';
+import { spotKey } from './saved-places';
+import { traceMark } from '../../platform/trace';
+import { gustReader, type GustLoad } from './launch-gust';
 
+vi.mock('../../platform/trace', async original => ({ ...await original<typeof import('../../platform/trace')>(), traceMark: vi.fn() }));
 vi.mock('./site-icon', () => ({ wingIcon: (ink: string, halo: string) => ({ ink, halo }), starIcon: (ink: string, halo: string) => ({ star: ink, halo }) }));
 
 type Feature = { id: number; properties: { n?: string; s?: boolean; o?: boolean } };
@@ -348,4 +352,47 @@ it('keeps a launch at best cross until its gust is read, then re-fits it', async
 
 it('keeps the mean-wind fit where the build has no launch gust to read', async () => {
   expect(await gustFits(9, gustBuild(['star-rating']))).toEqual([[FIT_ON, FIT_ON], [FIT_ON, FIT_ON]]);
+});
+
+describe('the map gust', () => {
+  /** Sixty launches 0.005° apart north from (45.85, 7), facing south: the first is past the nearest 51. */
+  const many = { pge: { name: Array.from({ length: 60 }, (_, i) => `L${i}`), lat: [4_585_000, ...Array<number>(59).fill(500)], lon: [700_000, ...Array<number>(59).fill(0)], wind: Array<number>(60).fill(2 << 8) } };
+  const far = { lat: 45.85, lon: 7 }, near = { lat: 46, lon: 7 };
+
+  async function mapGust(load: GustLoad, check: (map: ReturnType<typeof fakeMap>, fits: () => number[]) => Promise<void>) {
+    vi.useFakeTimers();
+    const map = fakeMap(), build = gustBuild();
+    const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: 'f1', layers: { 'wind-gust-10m': { status: 'valid', value: 5 } } }] } })) }));
+    const wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: 0, sample: () => ({ mps: 4, fromDeg: 180 }) };
+    const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async () => many), 24, () => {}, () => wind,
+      { api: { samples } as never, current: () => ({ build, frame: 'f1' }), gust: async () => gustReader(load) });
+    try { await check(map, () => map.setFeatureState.mock.calls.flatMap(([, state]) => state.fit === undefined ? [] : [state.fit])); }
+    finally { channel.destroy(); vi.useRealTimers(); }
+    return channel;
+  }
+
+  it('shows no ring while pending, then marks launches past the batch final at once', async () => {
+    // The read takes 250 ms.
+    await mapGust(async (_build, _frame, _view, sites) => { await new Promise(done => setTimeout(done, 250)); return new globalThis.Map(sites.map(site => [spotKey(site), 18])); }, async (map, fits) => {
+      await vi.advanceTimersByTimeAsync(1);
+      expect([map.states[0], fits()]).toEqual([undefined, []]);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(map.states[0]).toBe(FIT_ON);
+      expect(vi.mocked(traceMark).mock.calls.at(-1)).toEqual(['av:launches', { frame: 'f1', layer: null, buildId: 'b1', launches: { visible: 60, fitFinal: 60, msToFinal: 250, demotions: 0 } }]);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(new Set(fits())).toEqual(new Set([FIT_ON]));
+      expect(vi.mocked(traceMark).mock.calls.filter(([name]) => name === 'av:launches')).toHaveLength(1);
+    });
+  });
+
+  it('keeps a halo launch a ring until /samples reads it', async () => {
+    const halo = (site: { lat: number; lon: number }) => Math.abs(site.lat - near.lat) < 1e-9 || Math.abs(site.lat - far.lat) < 1e-9;
+    await mapGust(async (_build, _frame, _view, sites) => new globalThis.Map(sites.filter(site => !halo(site)).map(site => [spotKey(site), 18])), async map => {
+      await vi.advanceTimersByTimeAsync(251);
+      const nearId = 30;
+      expect([map.states[0], map.states[nearId], map.states[1]]).toEqual([FIT_CROSS, FIT_CROSS, FIT_ON]);
+      await vi.advanceTimersByTimeAsync(600);
+      expect([map.states[0], map.states[nearId]]).toEqual([FIT_CROSS, FIT_ON]);
+    });
+  });
 });
