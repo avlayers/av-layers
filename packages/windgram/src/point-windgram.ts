@@ -196,6 +196,7 @@ function createPointWindgram(
   // The Sounding or Meteogram stands in for the chart like Models; a new panel opens on the chart.
   let alt: 'sounding' | 'meteogram' | null = null;
   let meteogramModule: Promise<Pick<typeof import('./meteogram.ts'), 'renderMeteogram' | 'meteogramKeyMarkup'>> | null = null;
+  let meteogramHeight = 0;
   let meteogram: { drawn: Meteogram; key: string; hours: readonly DayHour[]; frames: readonly (PointFrame | undefined)[] } | null = null, meteogramWidth = 0;
   let soundingModule: Promise<Pick<typeof import('./sounding.ts'), 'renderSounding' | 'soundingKeyMarkup'>> | null = null;
   let soundingRead: ((y: number) => SoundingReading | null) | null = null, soundingRest: number | null = null, soundingWidth = 0;
@@ -483,7 +484,7 @@ function createPointWindgram(
       drawSounding(targetDayKey, dayForecastHours, selectedValidAt, fit ? undefined : keptPx, southernHemisphere, nextKeySig);
     }
     const showMeteogramDays = (days: readonly string[]) => {
-      time.hidden = true;
+      time.hidden = profileStatus.hidden = true;
       const keptPx = fit ? 0 : chartHeightPx || chartHeight() || 0;
       meteogramDom.host.style.minHeight = keptPx > 0 ? `${keptPx}px` : '';
       drawMeteogram(days, selectedValidAt, fit ? undefined : keptPx, nextKeySig);
@@ -632,11 +633,17 @@ function createPointWindgram(
             const cell = data.loaded.get(data.frameIdByValidTime.get(validAt) ?? '')?.layers['star-rating-reason'];
             return cell?.status === 'valid' ? cell.value : null;
           },
+          gustWindowH: validAt => {
+            const frame = manifestFrameById.get(data.frameIdByValidTime.get(validAt) ?? '');
+            return frame ? (Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000 : null;
+          },
+          idPrefix,
         });
         meteogramDom.host.innerHTML = drawn.svg;
         meteogram = { drawn, key, hours: dayHours, frames };
       }
       meteogramWidth = meteogramDom.host.clientWidth;
+      meteogramHeight = meteogramDom.host.clientHeight;
       showMeteogramCursor(selectedValidAt);
       if (selectedValidAt) srReadout.textContent = meteogram.drawn.readout(selectedValidAt);
       if (keySignature !== keySig) {
@@ -666,19 +673,24 @@ function createPointWindgram(
     return meteogram.drawn.hourAt((event.clientX - box.left) * scale);
   };
   meteogramDom.host.addEventListener('pointermove', event => { const at = meteogramHourAt(event); if (at) showMeteogramCursor(at); });
-  meteogramDom.host.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') showMeteogramCursor(currentPointValidTime()); });
+  // A finger lifting off returns the cursor too: a drag picks nothing.
+  const restMeteogramCursor = () => showMeteogramCursor(currentPointValidTime());
+  meteogramDom.host.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') restMeteogramCursor(); });
+  meteogramDom.host.addEventListener('pointerup', event => { if (event.pointerType !== 'mouse') setTimeout(restMeteogramCursor, 0); });
+  meteogramDom.host.addEventListener('pointercancel', restMeteogramCursor);
   meteogramDom.host.addEventListener('click', event => {
     const at = meteogramHourAt(event as PointerEvent), id = at === null ? undefined : data.frameIdByValidTime.get(at);
     if (id && id !== selectedFrameId) onFrame(id);
   });
-  // Arrows, Home and End step through every hour of the shown days, night included.
+  // Arrows, Home and End step through every hour of the shown days, night included; past their ends, the Windgram's days.
   meteogramDom.host.addEventListener('keydown', event => {
     const hours = meteogram?.hours;
-    if (!hours?.length || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    if (!hours?.length || event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const i = hours.findIndex(hour => hour.id === selectedFrameId);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? hours.length - 1 : Math.max(0, Math.min(hours.length - 1, (i < 0 ? 0 : i) + (event.key === 'ArrowLeft' ? -1 : 1)));
-    if (hours[next]!.id !== selectedFrameId) onFrame(hours[next]!.id);
+    if (event.key === 'Home' || event.key === 'End') { const id = hours[event.key === 'Home' ? 0 : hours.length - 1]!.id; if (id !== selectedFrameId) onFrame(id); return; }
+    const delta = event.key === 'ArrowLeft' ? -1 : 1, at = Date.parse(currentPointValidTime() ?? '');
+    const next = delta > 0 ? hours.find(hour => Date.parse(hour.validAt) > at) : hours.findLast(hour => Date.parse(hour.validAt) < at);
+    if (next) onFrame(next.id); else step(delta);
   });
 
   /**
@@ -743,7 +755,8 @@ function createPointWindgram(
     if (disposed || container.children[0] !== section) return;
     const fit = chartHost.closest('[data-wg-fit]') !== null;
     if (alt === 'sounding' && !soundingDom.host.hidden && soundingDom.host.clientWidth > 0 && soundingDom.host.clientWidth !== soundingWidth) { update(selectedFrameId, units, mapFrameId, loading); return; }
-    if (alt === 'meteogram' && !meteogramDom.host.hidden && meteogramDom.host.clientWidth > 0 && meteogramDom.host.clientWidth !== meteogramWidth) { update(selectedFrameId, units, mapFrameId, loading); return; }
+    if (alt === 'meteogram' && !meteogramDom.host.hidden && meteogramDom.host.clientWidth > 0
+      && (meteogramDom.host.clientWidth !== meteogramWidth || (fit && meteogramDom.host.clientHeight !== meteogramHeight))) { update(selectedFrameId, units, mapFrameId, loading); return; }
     if (fit !== activeFit || (!chartHost.hidden && chartHost.clientWidth > 0 && (chartWidth(fit) !== activeWidth || chartHeight() !== activeHeight))) update(selectedFrameId, units, mapFrameId, loading);
   };
   browser?.addEventListener('resize', resize);

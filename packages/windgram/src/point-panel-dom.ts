@@ -39,7 +39,7 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   srReadout.id = `${idPrefix}-readout`;
   bindAccessibleHost(meteogramHost, srReadout, 'Meteogram. Use arrow keys to change hours.');
 
-  // The bar: back to Top of Lift, Models and the key.
+  // The bar: back to Top of Lift, the view switch, Models and the key.
   const bar = node('div', 'av-windgram-bar');
   if (supportsMultiDay) bar.setAttribute('data-day-views', '');
   const compareBtn = node('button', 'wg-models-btn');

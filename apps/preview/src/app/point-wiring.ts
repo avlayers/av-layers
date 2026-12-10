@@ -279,18 +279,19 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     // Loaded with no levels for the day: the Windgram stays. With no panel yet, the expand decides.
     else if (button && !view.point.value.busy) wanted = null;
   };
-  const expand = (show: PointPanelView = 'windgram'): void => {
+  /** With no view named, the panel keeps the view it shows (a day pick, F). */
+  const expand = (show?: PointPanelView): void => {
     if (!view.point.value.open) return;
     const focusFollows = focusIn('#point-summary');
     // A Windgram not drawn yet opens in the Models view; a drawn one switches to it.
     const drawn = !!viewButton('models');
     if (show === 'models' && !drawn && compareView) comparing = true;
     // The other actions leave the Models view, even if it was open last time.
-    if (show !== 'models' && comparing) { stopComparing(); feature.syncViewMode?.(); }
+    if (show !== undefined && show !== 'models' && comparing) { stopComparing(); feature.syncViewMode?.(); }
     // The Windgram action leaves the Sounding or Meteogram too, which the panel keeps.
     const windgram = viewButton('windgram');
     if (show === 'windgram' && windgram && windgram.ariaPressed !== 'true') windgram.click();
-    wanted = show === 'sounding' || show === 'meteogram' ? show : null;
+    if (show !== undefined) wanted = show === 'sounding' || show === 'meteogram' ? show : null;
     writer.point({ expanded: true });
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {

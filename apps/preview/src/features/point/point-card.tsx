@@ -271,22 +271,25 @@ function Card(props: PointCardProps) {
   const elevation = props.launchM ?? props.elevationM;
   const stars = values?.stars, ringHazard = stars ? stars.status === 'hazard' || (stars.flags & STAR_FLAG_STORM) !== 0 : false;
   // A long press on an icon action names it; the click after it is dropped.
-  const press = useRef<{ timer: ReturnType<typeof setTimeout>; shown: boolean } | null>(null);
+  const press = useRef<{ id: PointActionId; timer: ReturnType<typeof setTimeout>; shown: boolean } | null>(null);
   const actionButton = (action: (typeof POINT_ACTIONS)[number]) => (
     <button key={action.id} type="button" class="point-action" data-point-action={action.id}
       aria-label={action.icon ? (props.actionsOff ? `${action.label}: ${props.actionsOff}` : action.hint) : undefined}
       aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ? (action.icon ? `${action.label}: ${props.actionsOff}` : props.actionsOff) : action.hint}
       data-dismiss={action.icon ? undefined : ''}
-      onPointerDown={action.icon ? event => {
-        if (event.pointerType !== 'touch') return;
-        const held = { shown: false, timer: setTimeout(() => { held.shown = true; props.onHint(action.label); }, PRESS_MS) };
+      onPointerDown={event => {
+        if (press.current) clearTimeout(press.current.timer);
+        press.current = null;
+        if (!action.icon || event.pointerType !== 'touch') return;
+        const held = { id: action.id, shown: false, timer: setTimeout(() => { held.shown = true; props.onHint(action.label); }, PRESS_MS) };
         press.current = held;
-      } : undefined}
+      }}
+      onContextMenu={action.icon ? event => event.preventDefault() : undefined}
       onPointerUp={() => { if (press.current) clearTimeout(press.current.timer); }}
       onPointerCancel={() => { if (press.current) clearTimeout(press.current.timer); press.current = null; }}
       onClick={() => {
         const held = press.current; press.current = null;
-        if (!held?.shown && !props.actionsOff) props.onAction(action.id);
+        if (!(held?.shown && held.id === action.id) && !props.actionsOff) props.onAction(action.id);
       }}>
       <Glyph id={action.glyph} width={13} height={13} />{action.icon ? null : action.label}
     </button>
