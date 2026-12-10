@@ -762,6 +762,36 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
   } finally { source.dispose(); cache.clear(); }
 });
 
+it('warms another overview height into the cache without holding it or moving the height in use', async () => {
+  const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame)), cache = new WindDataCache();
+  const grid = pinned.manifest.surfaces[0].grid, layout = windOverviewLayout(grid, 2);
+  metadata.overview = [level(2, layout)];
+  const bytes = scratchTile(mode => [mode + 0.254, -mode]);
+  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith(`/data/${frame}`)
+    ? jsonResponse(layoutDescriptor(pinned, metadata)) : overviewReply(String(url), grid, () => bytes));
+  const ids = () => fetcher.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/overview-2/')).map(url => Number(url.split('/').at(-1)));
+  const source = src({ fetchImpl: fetcher, cache });
+  expect(await source.load({ build: pinned, frame, bounds: [-180, -1, 180, 2], height: 500 })).toBe('ready');
+  expect(await source.prepareAsync(500, { size: 8 })).not.toBeNull();
+  const tiles = ids().length, held = cache.allocatedBytes, horizon = source.memoryUsage().horizonNumericRemaining;
+  await source.warmHeight(750, new AbortController().signal);
+  expect(ids().slice(tiles).every(id => Math.floor(id / layout.tiles) === 5)).toBe(true);
+  expect(ids()).toHaveLength(tiles * 2);
+  // Nothing warmed stays held, and the height in use and the horizon estimate are untouched.
+  expect(source.hasHeight(750)).toBe(false);
+  expect(source.hasPrepared(500, 8)).toBe(true);
+  expect(source.memoryUsage().horizonNumericRemaining).toBe(horizon);
+  expect(cache.allocatedBytes).toBe(held + tiles * layout.chunkBytes);
+  // The switch finds every chunk in the cache: no request.
+  expect(await source.prepareAsync(750, { size: 8 })).not.toBeNull();
+  expect(ids()).toHaveLength(tiles * 2);
+  expect(source.sample(0.5, 0, 750)).toEqual({ status: 'valid', u: 5.25, v: -5 });
+  // Warming a loaded height, or after an abort, does nothing.
+  const aborted = new AbortController(); aborted.abort();
+  await source.warmHeight(750, new AbortController().signal); await source.warmHeight(1000, aborted.signal);
+  expect(ids()).toHaveLength(tiles * 2);
+});
+
 it('preserves per-mode missing overview cells without inventing calm or bridging masks', async () => {
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
   const layout = windOverviewLayout(pinned.manifest.surfaces[0].grid, 2);
@@ -1516,9 +1546,9 @@ it('releases evicted and disposed borrowed grids without garbage collection', as
     const grids: Array<NonNullable<ReturnType<WindDataSource['prepare']>>> = [];
     for (let height = 0; height < 20; height++) {
       grids.push(source.prepare(height, 32)!);
-      expect(budget.used).toBeLessThanOrEqual(numeric + 4 * gridBytes);
+      expect(budget.used).toBeLessThanOrEqual(numeric + 5 * gridBytes);
     }
-    expect(budget.used).toBe(numeric + 4 * gridBytes);
+    expect(budget.used).toBe(numeric + 5 * gridBytes);
     expect(() => grids[0]!.retain!()).toThrow('Wind prepared grid is released');
     source.dispose(); cache.clear();
     expect(budget.used).toBe(0);
@@ -2092,4 +2122,49 @@ it('re-runs a demoted wind request after transient failures spent every retry', 
   expect(await transport.read(url, 'wind', [], { controller: new AbortController() } as never)).toBe(12);
   expect(readOnce).toHaveBeenCalledTimes(4);
   expect(cache.failureRemaining(url)).toBe(0);
+});
+
+it('cools a failed URL down only for a foreground owner, and a foreground join wakes a parked background fill', async () => {
+  const cache = new WindDataCache(), url = 'https://api.test/wind/1';
+  const background = new WindTransport(cache, undefined, { retries: 0, retryMinTimeoutMs: 0 }, 'background');
+  const foreground = new WindTransport(cache, undefined, { retries: 0, retryMinTimeoutMs: 0 });
+  vi.spyOn(background as never as { readOnce: () => Promise<number> }, 'readOnce').mockRejectedValue(new TypeError('fetch failed'));
+  const entry = background.hold(cache.take(url, 16, Date.now() + 60000, false));
+  const pending = { controller: new AbortController(), handles: new Set(), revoke: new Map(), wake: new Set<() => void>(), entries: [entry] };
+  await expect(background.read(url, 'wind', [], pending as never)).rejects.toThrow();
+  expect(cache.failureRemaining(url)).toBe(0);
+  foreground.hold(entry);
+  await expect(background.read(url, 'wind', [], pending as never)).rejects.toThrow();
+  expect(cache.failureRemaining(url)).toBeGreaterThan(0);
+  const wake = vi.fn();
+  pending.wake.add(wake);
+  const waiting = foreground.wait({ ...pending, promise: Promise.resolve(16) } as never, new AbortController().signal);
+  expect(wake).toHaveBeenCalledOnce();
+  expect(await waiting).toBe(16);
+});
+
+it('keeps the grid on screen and the height just left when warm grids fill the store', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id, signal = new AbortController().signal;
+  const source = src({ fetchImpl: frameFetch(frame) });
+  expect(await source.load({ build: pinned, frame, bounds: [0, 0, 1, 1] })).toBe('ready');
+  // The overlay retains the grid on screen; warming fills the selected hour's five slots.
+  const first = source.prepare(500)!;
+  let shown = first.retain!();
+  for (const height of [750, 250, 'lift', 'surface'] as const) await source.warmHeight(height, signal);
+  expect([500, 750, 250, 'lift', 'surface'].every(height => source.hasPrepared(height as 500))).toBe(true);
+  // Switch to 750 m, then warm its neighbours: 500 m is touched again, so the oldest other grid goes.
+  const next = source.prepare(750)!.retain!(); shown(); shown = next;
+  source.keepHeights([1000, 500, 'lift', 'surface']);
+  for (const height of [1000, 500, 'lift', 'surface'] as const) await source.warmHeight(height, signal);
+  expect(source.hasPrepared(750)).toBe(true);
+  expect(source.hasPrepared(1000)).toBe(true);
+  // The height just left was kept, not prepared again.
+  expect(source.prepare(500)!.serial).toBe(first.serial);
+  expect(source.hasPrepared(250)).toBe(false);
+  // A background hour keeps four.
+  source.setPriority('background');
+  await source.warmHeight(2000, signal);
+  expect([750, 500, 1000, 'lift', 'surface', 2000].filter(height => source.hasPrepared(height as 500))).toHaveLength(4);
+  expect(source.hasPrepared(750)).toBe(true);
+  shown();
 });
