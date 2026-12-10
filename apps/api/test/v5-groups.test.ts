@@ -1,4 +1,5 @@
 import { INDEXED_PRODUCT, SPLIT_PRODUCT } from '../../../tests/model-fixtures';
+import { laneBarrier } from '../../../tests/lane-barrier';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CELL_BYTES, MAX_SAMPLE_RANGE_BYTES, sampleResponseV5Schema, type LayerId, type ManifestV5 } from '@av/contracts';
 import { ApiClient, layerMaxZoom, previewRasterSource } from '@av/client';
@@ -107,10 +108,11 @@ describe('frame-group v5 serving', () => {
     const app = createApp({ products: Object.fromEntries(fixtures.map(fixture => [fixture.product.modelId, fixture.product])) });
     const original = fixtures[0].get.getMockImplementation()!;
     let active = 0, peak = 0;
+    const filled = laneBarrier(2);
     fixtures[0].get.mockImplementation(async (key, options) => {
       if (!options?.range) return original(key, options);
       active++; peak = Math.max(peak, active);
-      try { await new Promise(resolve => setTimeout(resolve, 1)); return await original(key, options); }
+      try { await filled(); await new Promise(resolve => setTimeout(resolve, 1)); return await original(key, options); }
       finally { active--; }
     });
     const owners = waitContext();
