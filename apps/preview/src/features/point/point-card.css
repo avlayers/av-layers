@@ -294,13 +294,14 @@
     }
   }
   @media (max-width: 760px) {
+    /* The card's height; the toasts sit just above it (app-layout.css). */
+    .app { --summary-height: 152px; }
     .point-summary {
       left: max(8px, env(safe-area-inset-left));
       /* In from the right edge where its top would reach the right column. */
       right: max(8px, env(safe-area-inset-right), min((var(--rail-clearance, 0px) + var(--summary-height) + 12px + var(--row-clearance) - 100dvh) * 1000, var(--rail-inset)));
       top: auto;
       bottom: calc(var(--row-clearance) + 4px);
-      --summary-height: 152px;
       width: auto;
       height: var(--summary-height);
       padding-top: 6px;
@@ -340,7 +341,7 @@
   }
   /* A short phone screen keeps the card at its old height, under the right column: the day strip gives way. */
   @media (max-width: 760px) and (max-height: 560px) {
-    .point-summary { --summary-height: 108px; }
+    .app { --summary-height: 108px; }
     .point-summary .point-day { display: none; }
     .point-summary .point-summary-lines { gap: 2px; }
   }

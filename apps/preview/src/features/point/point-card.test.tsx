@@ -98,6 +98,41 @@ it('edits a saved place name in place: Enter and blur commit, Escape cancels', a
 });
 
 
+it('shows the verdict line\'s words as a hint on a tap anywhere along it', () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const store = createPreviewStore(createStartup('', null).initial), hint = vi.fn();
+  const show = (over: Partial<PointCardStars> | null) => {
+    store.writer.point({ open: true, card: { ...values, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: over && stars(over) } });
+    render(<PointCard store={store} commands={{ hint } as never} />, host);
+    const line = host.querySelector<HTMLElement>('.point-verdict')!;
+    line.click();
+    return [...line.querySelectorAll<HTMLElement>('[title]')].map(item => item.title);
+  };
+  try {
+    // The hour's text already carries the flags: the hint says each once.
+    expect(show({ flags: STAR_FLAG_WET, text: '3.5★ (limited by climb) · rain' })).toEqual(['3.5★ (limited by climb) · rain', 'Rain']);
+    expect(hint).toHaveBeenLastCalledWith('3.5★ (limited by climb) · rain');
+    expect(show({ status: 'hazard', stars: null, factor: 'wind-aloft', flags: STAR_FLAG_STORM, text: 'Hazard: strong wind aloft · storm nearby' })).toEqual(['Wind aloft · Storm nearby']);
+    expect(hint).toHaveBeenLastCalledWith('Hazard: strong wind aloft · storm nearby');
+    // A 0★ hour draws nothing, yet a tap says why it is zero, before any flag.
+    expect(show({ stars: 0, factor: 'no-thermals', text: '0★ (no thermals)' })).toEqual([]);
+    expect(hint).toHaveBeenLastCalledWith('0★ (no thermals)');
+    expect(show({ stars: 0, factor: 'night', text: '0★ (night) · rain', flags: STAR_FLAG_WET })).toEqual(['Rain']);
+    expect(hint).toHaveBeenLastCalledWith('0★ (night) · rain');
+    hint.mockClear();
+    // An empty line has nothing to say.
+    show(null);
+    expect(hint).not.toHaveBeenCalled();
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});
+
 const lines = (html: string) => html.match(/class="point-line[ "]/g)!.length;
 
 it('heads a named launch with catalogue MSL and keeps three lines, the clearance signed and the dry top in the cloud\'s title', () => {

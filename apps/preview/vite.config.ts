@@ -138,6 +138,7 @@ export default defineConfig(({ mode }) => ({
   // The packs panel's iOS-tab line `Add to Home Screen to keep downloads` (#310) took lazy chunks to 183,707 B (+218 B, limit +200 B to 183,800 B).
   // Contract schemas on `zod/mini` took the entry from 84,555 B to 68,900 B and first forecast from 757,973 B to
   // 742,328 B (limit 758,000 B to 743,000 B); merged with the route and packs changes, lazy chunks measure 183,768 B under their unchanged limit.
+  // Field and star reasons on touch (#309) took first forecast to 742,396 B (+68 B) and lazy chunks to 183,792 B under unchanged limits.
   plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 743_000, lazy: 183_800, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
     name: 'emit-notices',
     apply: 'build',
