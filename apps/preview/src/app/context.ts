@@ -1,5 +1,6 @@
 import type { RowField } from '../features/controls/field-overlays';
 import type { GeoPoint, PinnedBuild } from '@av/client';
+import type { ModelId } from '@av/contracts/publication';
 import type { MapChannel } from '../channels/channel';
 import { activeLayer } from '../features/forecast/forecast-model';
 import type { createForecastSession } from '../features/forecast/forecast-session';
@@ -21,6 +22,12 @@ import { createSavedPlaces } from '../features/sites/saved-places';
 import { createServices, offlineFixture, type Services } from './services';
 import type { WindWiring } from './wind-wiring';
 import type { RouteWiring } from '../features/route/route-types';
+
+/**
+ * The temporary GFS view a regional rail's link opened: `from` is the model the URL keeps and the view returns to. `exit`
+ * (set once its Windgram shows) restores `from` when that Windgram closes; `cancel` ends the view with no load.
+ */
+export interface OutlookView { readonly from: ModelId; exit?: () => void; cancel(): void }
 
 /** The parts created on `start`, once the map exists; null before start and after disposal. */
 interface LiveParts {
@@ -79,7 +86,8 @@ export function createPreviewContext(given?: Services) {
     /** The Field shown before this one, for V. */
     previousField: null as RowField | null,
     /** Sign of the last selection step on the frame axis; orders `frameIntent`. */
-    scrubDirection: 1 as -1 | 1
+    scrubDirection: 1 as -1 | 1,
+    outlook: null as OutlookView | null
   };
   const lifecycle = new AbortController();
   const intent = () => view.intent.value;

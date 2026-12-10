@@ -145,6 +145,11 @@ describe('API v5 metadata', () => {
       expect(schema.required.every(key => key in surface.coverage)).toBe(true);
     }
   });
+  it('lists frames past the map as the catalog row\'s outlookFrames, and leaves it out without any', async () => {
+    const row = async (fixture: ReturnType<typeof createV5Fixture>) => (await (await fixture.request('/v1/catalog')).json() as { models: Record<string, unknown>[] }).models[0]!;
+    expect(await row(createV5Fixture({ frameHours: [1, 2, 3], mapFrameCount: 2 }))).toMatchObject({ model: 'gfs', outlookFrames: 1 });
+    expect(await row(createV5Fixture())).not.toHaveProperty('outlookFrames');
+  });
   it('releases coverage when a sample range fails', async () => {
     const fixture = createV5Fixture();
     wrapGet(fixture.get, (object, _key, options) => { if (options?.range) throw new Error('range failed'); return object; });

@@ -13,7 +13,11 @@ import type { PointActionId } from '../features/point/point-actions';
 type WeatherChannel = WeatherChannelKey;
 
 export interface PreviewCommands {
-  selectModel(model: ModelId): void;
+  /**
+   * Shows `model`. A `temporary` pick (the GFS outlook view) adds no history entry and keeps the URL's model; any other
+   * pick ends that view. Settles once the build commits and a held point has reopened on it.
+   */
+  selectModel(model: ModelId, temporary?: boolean): Promise<void>;
   /** Whether `model` draws any of the camera's view or the open point; picking one that doesn't takes the map to its region. */
   modelInView(model: ModelId): boolean;
   /** Adopts the newer run the catalog advertises. */

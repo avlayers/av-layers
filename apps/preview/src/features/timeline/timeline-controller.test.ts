@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
+import { getProduct } from '@av/contracts/models';
 import { createCompactTimeline, type CompactTimelineOptions } from './timeline-controller';
 import type { TimelineFrame } from './timeline-model';
 
@@ -696,10 +697,12 @@ it('links the afternoon past the map on the day the map ends, and on no other', 
   stub.timeline.update(stub.map, stub.map.at(-1)!.id, false, stub.tail);
   expect([hidden(link(stub.root)), link(stub.root).dataset.day, link(stub.root).textContent]).toEqual([null, '2026-12-12', 'Afternoon: outlook']);
   expect([link(stub.root).getAttribute('aria-label'), (link(stub.root) as unknown as HTMLElement).title]).toEqual(['Saturday 12 afternoon, outlook', 'Outlook: less certain']);
-  // Sized to its label: it starts after the map's hour and stops short of the night cap; the rest stays the track's.
+  // Sized to its label: it starts after the map's hour and may reach the track's end, never past it. The map's last day
+  // holds no evening frames, so no night cap follows the link.
   const stubLeft = parseFloat(link(stub.root).style.left!), stubMax = parseFloat(link(stub.root).style.maxWidth!);
-  const cap = named(stub.root, 'ct-cap').map(node => parseFloat(node.style.left!)).filter(left => left >= stubLeft);
-  expect(stubLeft + stubMax).toBeCloseTo(Math.min(100, ...cap), 1);
+  expect(named(stub.root, 'ct-cap').filter(node => parseFloat(node.style.left!) >= stubLeft)).toEqual([]);
+  expect(stubLeft).toBeGreaterThan(0);
+  expect(stubLeft + stubMax).toBeCloseTo(100, 1);
   on(stub.root, link(stub.root), 'click');
   expect(stub.onOutlookDay.mock.calls).toEqual([['2026-12-12']]);
   expect(stub.onSelect).not.toHaveBeenCalled();
@@ -739,4 +742,44 @@ it('draws the same rail with no tail as before', async () => {
   expect(labels(t.root, 'ct-chip')).toEqual(['Wed 9', 'Thu 10', 'Fri 11', 'Sat 12']);
   expect(chips(t.root).every(chip => chip.tag === 'div' && chip.getAttribute('aria-hidden') === 'true')).toBe(true);
   t.timeline.destroy();
+});
+
+/** An ICON-EU rail in Zurich (Wed 9 Dec, `cycle`Z), with the link to GFS's outlook asked for. */
+async function linkRail(cycle: string, width = 340, link = true) {
+  const start = Date.parse(`2026-12-09T${cycle}:00:00Z`), onLinkDay = vi.fn();
+  const map = getProduct('icon-eu')!.frameHours.map(hour => ({ id: `f${String(hour).padStart(3, '0')}`, validTime: new Date(start + hour * 3_600_000).toISOString() }));
+  const t = mount({ timeZone: 'Europe/Zurich', onOutlookDay: vi.fn(), onLinkDay });
+  const days = byClass(t.root, 'ct-days');
+  days.offsetWidth = width;
+  t.track.offsetWidth = width;
+  t.frames = map;
+  t.timeline.update(map, map[0]!.id, false, [], link);
+  await vi.dynamicImportSettled();
+  return { ...t, days, map, onLinkDay };
+}
+
+it('ends a regional rail in one link chip, after a Saturday the map leaves at 13:00', async () => {
+  // ICON-EU Wed 12Z on a 240 px rail: Saturday's map ends at 13:00, so Saturday keeps its chip and the link follows it.
+  const t = await linkRail('12', 240);
+  expect(labels(t.root, 'ct-chip')).toEqual(['We', 'Th', 'Fr', 'Sa', 'Sa ›']);
+  const link = chips(t.root).at(-1)!;
+  expect([link.tag, link.type, link.dataset.day, link.dataset.link, link.dataset.outlook, link.tabIndex]).toEqual(['button', 'button', '2026-12-12', '', '', 0]);
+  expect([link.getAttribute('aria-label'), (link as unknown as HTMLElement).title]).toEqual(['More days from Saturday 12, switches to GFS', 'More days from Saturday 12, switches to GFS']);
+  expect(named(link, 'ct-lane')).toEqual([]);
+  expect(chips(t.root).slice(0, -1).every(chip => chip.tag === 'div')).toBe(true);
+  on(t.root, link, 'click');
+  expect(t.onLinkDay.mock.calls).toEqual([['2026-12-12']]);
+  expect(t.onSelect).not.toHaveBeenCalled();
+  // Off, the link is disabled and a click does nothing.
+  t.timeline.update(t.map, t.map[0]!.id, true, [], true);
+  expect(chips(t.root).at(-1)!.disabled).toBe(true);
+  on(t.root, chips(t.root).at(-1)!, 'click');
+  expect(t.onLinkDay).toHaveBeenCalledOnce();
+  // Without the link (GFS shown, out of GFS's band, offline, or no outlook yet) the rail is the map's alone.
+  t.timeline.update(t.map, t.map[0]!.id, false, [], false);
+  expect(labels(t.root, 'ct-chip')).toEqual(['Wed 9', 'Thu 10', 'Fri 11', 'Sat 12']);
+  t.timeline.destroy();
+  const desktop = await linkRail('18', 1000);
+  expect(labels(desktop.root, 'ct-chip')).toEqual(['Wed 9', 'Thu 10', 'Fri 11', 'Sat 12', 'Sun 13 ›']);
+  desktop.timeline.destroy();
 });

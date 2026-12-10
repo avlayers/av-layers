@@ -83,7 +83,8 @@ describe('openDay from an outlook chip', () => {
     ['a recent site before a nearer launch', { recent: { lat: 40.1, lon: -100 }, launch: { lat: 40.01, lon: -100 } }, { lat: 40.1, lon: -100 }],
     ['a saved place within 15 km', { saved: { lat: 40.05, lon: -100 } }, { lat: 40.05, lon: -100 }],
     ['a launch within 15 km', { launch: { lat: 39.95, lon: -100.05 } }, { lat: 39.95, lon: -100.05 }],
-    ['the map centre', { saved: { lat: 41, lon: -100 } }, { lat: 40, lon: -100 }]
+    ['the map centre', { saved: { lat: 41, lon: -100 } }, { lat: 40, lon: -100 }],
+    ['the map centre past a recent site 500 km away', { recent: { lat: 44.5, lon: -100 } }, { lat: 40, lon: -100 }]
   ])('opens a direct Windgram at %s on the day, after the deferred open settles', async (_name, places, at) => {
     const t = setup(places);
     const opening = openDay(t.ctx, t.commands, SATURDAY);
@@ -103,7 +104,7 @@ describe('openDay from an outlook chip', () => {
   it('asks for a place instead of opening the centre when zoomed out with none near it', async () => {
     const t = setup({ saved: { lat: 41, lon: -100 }, zoom: 6 });
     await openDay(t.ctx, t.commands, SATURDAY);
-    expect(t.hint).toHaveBeenCalledWith('Zoom in or tap a place to see Tuesday 3\'s outlook');
+    expect(t.hint).toHaveBeenCalledWith('Pick a place first, then Tue 3');
     expect(t.wiring.at()).toBeNull();
     expect(t.loads).toHaveLength(0);
   });

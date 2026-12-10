@@ -20,7 +20,7 @@ import { createCompactTimeline } from '../features/timeline/timeline-controller'
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import { bandSwatches } from '../features/controls/legend-model';
 import { createRailStars } from './rail-stars';
-import { constrainedNetwork } from '../platform/network';
+import { constrainedNetwork, online } from '../platform/network';
 import { whenPresented } from '../platform/trace';
 import type { PreviewStore } from '../stores/app-store';
 import { createCommands, RECENT_SITES, withSite } from './command-handlers';
@@ -243,6 +243,7 @@ export function createPreviewApp(options: {
         ops.prepareFrameIndex(index);
       },
       onOutlookDay: day => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day)).catch(() => {}); },
+      onLinkDay: day => { void import('../features/lazy').then(({ openLinkDay }) => openLinkDay(ctx, commands, day)).catch(() => {}); },
       // Day previews: the active lift raster's overview of this view, on the pinned build. Hidden lift shows plain dates.
       preview: {
         draw(index, target, width, height) {
@@ -271,6 +272,8 @@ export function createPreviewApp(options: {
     });
     // Previews follow the view once it settles; repainting every card on each move frame costs more than it shows.
     map.on('moveend', () => live.timeline?.refreshPreviews?.());
+    // The regional rail's link to the GFS outlook shows only online.
+    ctx.lifecycle.signal.addEventListener('abort', online.subscribe(() => ops.updateTimeUi()), { once: true });
 
     /** Selects frame `id` (the Windgram's hours, the route's start hour), ending a timeline drag first. */
     const selectFrameById = (id: string) => {
@@ -323,7 +326,8 @@ export function createPreviewApp(options: {
       selectFrameById,
       setViewMode: mode => commands.setPointViewMode?.(mode),
       setHorizon: horizon => commands.setPointHorizon(horizon),
-      api: offlineFixture ? undefined : services.api, selectModel: model => commands.selectModel(model),
+      api: offlineFixture ? undefined : services.api, selectModel: model => { void commands.selectModel(model); },
+      onWindgramExit: () => state.outlook?.exit?.(),
       siteAt: (at, session) => {
         const launch = catalog?.launchAt(at) ?? null;
         const saved = ctx.savedPlaces.at(at);

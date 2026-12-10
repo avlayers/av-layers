@@ -30,7 +30,7 @@ function harness(handoff?: Parameters<typeof createForecastSession>[0]['handoff'
   let globe = false;
   const latest = vi.fn(async (model: string) => { calls.push(model); return builds[0]!; });
   const run = vi.fn(async (_model: string, _buildId: string) => builds[0]!);
-  const catalog = vi.fn(async () => [] as { model: string; available: boolean; cycle?: string; latestBuildId?: string }[]);
+  const catalog = vi.fn(async () => [] as { model: string; available: boolean; cycle?: string; latestBuildId?: string; outlookFrames?: number }[]);
   const session = createForecastSession({
     api: { latest, run, catalog } as unknown as ApiClient, handoff,
     writer: {
@@ -189,14 +189,21 @@ describe('forecast session', () => {
       const pinned = test.builds[0]!, newer = build('20261030T060000Z-00000000-0000-4000-8000-000000000009');
       (newer.manifest as { cycle: string }).cycle = '2026-10-30T06:00:00.000Z';
       test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: newer.manifest.cycle, latestBuildId: newer.manifest.buildId }]);
-      await test.session.checkNewRun();
-      expect(test.catalog).not.toHaveBeenCalled();
+      // With no catalog read yet, the first check reads it at once (it also says whether GFS publishes its outlook).
+      expect(await test.session.checkNewRun()).toBe(true);
+      expect(test.catalog).toHaveBeenCalledTimes(1);
+      expect(test.session.outlook('gfs')).toBe(false);
+      expect(await test.session.checkNewRun()).toBe(false);
+      expect(test.catalog).toHaveBeenCalledTimes(1);
+      test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: newer.manifest.cycle, latestBuildId: newer.manifest.buildId, outlookFrames: 32 }]);
       later();
       await test.session.checkNewRun();
       expect(test.calls).toContain('notices:{"newRun":"New GFS run","newRunState":"offered"}');
+      expect(test.session.outlook('gfs')).toBe(true);
+      expect(test.session.outlook('icon-eu')).toBe(false);
       expect(test.session.build).toBe(pinned);
       await test.session.checkNewRun();
-      expect(test.catalog).toHaveBeenCalledTimes(1);
+      expect(test.catalog).toHaveBeenCalledTimes(2);
 
       // A latest pointer that still lags keeps the pinned build and says so, offering Update again.
       test.calls.length = 0;
@@ -213,8 +220,26 @@ describe('forecast session', () => {
       later();
       test.calls.length = 0;
       await test.session.checkNewRun();
-      expect(test.catalog).toHaveBeenCalledTimes(2);
+      expect(test.catalog).toHaveBeenCalledTimes(3);
       expect(test.calls).toContain('notices:{"newRun":"","newRunState":"offered"}');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('reads the outlook from Auto\'s catalog, and waits its turn after a failed first read', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const test = harness();
+      mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: { catalog(): Promise<unknown> }) => { await api.catalog(); return null; });
+      test.catalog.mockResolvedValue([{ model: 'gfs', available: true, outlookFrames: 32 }]);
+      await test.session.load('auto');
+      expect(test.session.outlook('gfs')).toBe(true);
+      const failing = harness();
+      await failing.session.load('gfs');
+      failing.catalog.mockRejectedValue(new Error('offline'));
+      expect(await failing.session.checkNewRun()).toBe(false);
+      expect(await failing.session.checkNewRun()).toBe(false);
+      expect(failing.catalog).toHaveBeenCalledTimes(1);
+      expect(failing.session.outlook('gfs')).toBe(false);
     } finally { vi.useRealTimers(); }
   });
 

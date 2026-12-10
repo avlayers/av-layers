@@ -1,7 +1,8 @@
-import { normalizePoint, outlookDayName, zoneClock, type GeoPoint } from '@av/client';
+import { normalizePoint, zoneClock, type GeoPoint } from '@av/client';
+import { DEFAULT_MODEL } from '@av/contracts/model-options';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
-import type { PreviewContext } from '../../app/context';
+import type { OutlookView, PreviewContext } from '../../app/context';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { Site } from '../sites/site-catalog';
 import { distanceM } from '../map/mercator';
@@ -27,7 +28,7 @@ export async function openDay(ctx: PreviewContext, commands: PreviewCommands, da
   if (!build || !point || !map) return;
   const open = point.at(), at = open ?? placeNear(ctx, map.getCenter(), map.getZoom());
   // Zoomed out with no place near the centre, the centre means nothing: ask for a place instead.
-  if (!at) { commands.hint(`Zoom in or tap a place to see ${outlookDayName(day, '').split(',')[0]}'s outlook`); return; }
+  if (!at) { commands.hint(`Pick a place first, then ${new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' })} ${Number(day.slice(8))}`); return; }
   // Picked in the place's own zone, the one its Windgram draws days in.
   const timeZone = resolveSiteTimeZone(at.lat, at.lon).timeZone, frames = build.manifest.frames, mapCount = renderedFrames(build.manifest).length;
   const indices = frames.flatMap((frame, index) => zoneClock(Date.parse(frame.validTime), timeZone)?.day === day ? [index] : []);
@@ -39,8 +40,45 @@ export async function openDay(ctx: PreviewContext, commands: PreviewCommands, da
     await point.feature.showFrame(id);
     return;
   }
-  // Focused as soon as the point opens, so its series loads on the day; a newer tap has already moved it.
-  await commands.openWindgramAt(at, () => { if (mine === latest) void point.feature.showFrame(id); });
+  // Focused as soon as the point opens, so its series loads on the day; a newer tap has already moved it. Settles once
+  // that load has.
+  let shown: Promise<void> | undefined;
+  await commands.openWindgramAt(at, () => { if (mine === latest) shown = point.feature.showFrame(id); });
+  await shown;
+}
+
+/**
+ * A regional rail's link chip: opens `day` in a temporary GFS view. The model switches to GFS with no history entry (the
+ * URL keeps the model shown), the Windgram opens on the day as `openDay` does, and the model returns when that Windgram
+ * closes or collapses. A failed GFS load, nothing opened (the zoom hint), or a point GFS leaves out ("No GFS outlook
+ * here") returns at once. Another model pick ends the view where it stands; Back ends it through `cancel`.
+ */
+export async function openLinkDay(ctx: PreviewContext, commands: PreviewCommands, day: string): Promise<void> {
+  const { state, live: { point } } = ctx;
+  if (!point || state.outlook) return;
+  const leave = () => point.shownAs() === 'windgram' ? point.close() : point.collapse();
+  const view: OutlookView = {
+    from: ctx.intent().model,
+    cancel() {
+      if (state.outlook !== view) return;
+      state.outlook = null;
+      if (view.exit) leave();
+    }
+  };
+  const restore = () => {
+    if (state.outlook !== view) return;
+    state.outlook = null;
+    void commands.selectModel(view.from, true);
+  };
+  state.outlook = view;
+  await commands.selectModel(DEFAULT_MODEL, true);
+  if (state.outlook !== view) return;
+  if (ctx.build()?.manifest.model !== DEFAULT_MODEL) { restore(); return; }
+  await openDay(ctx, commands, day);
+  if (state.outlook !== view) return;
+  if (!point.at() || !ctx.store.view.point.value.expanded) { restore(); return; }
+  view.exit = restore;
+  if (point.feature.outside) { commands.hint('No GFS outlook here'); leave(); }
 }
 
 /**

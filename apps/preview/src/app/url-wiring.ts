@@ -47,13 +47,14 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
     writeUrl(mode) {
       const map = live.map;
       if (!map || !ctx.forecast().mapReady || !ctx.state.urlReady || ctx.forecast().pendingModel) return;
-      const center = map.getCenter(), current = ctx.build(), cur = ctx.intent();
+      // The GFS outlook view is temporary: the URL keeps the model it returns to, and it adds no entry.
+      const center = map.getCenter(), current = ctx.build(), cur = ctx.intent(), model = state.outlook?.from ?? cur.model;
       // The request rather than the frame shown, so a reload or a link returns to an hour this model lacks; Auto with none follows the clock.
-      const validTime = cur.requestedTime ?? (cur.model === AUTO_MODEL_ID ? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime);
+      const validTime = cur.requestedTime ?? (model === AUTO_MODEL_ID ? undefined : current?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime);
       const run = live.route?.encoded() ? current?.manifest.buildId ?? cur.requestedRun : cur.requestedRun;
       history.write({
         // A link carries the chosen Field, and its opacity only while that Field draws.
-        model: run ? current?.manifest.model ?? cur.model : cur.model, run, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
+        model: run ? current?.manifest.model ?? model : model, run, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
         liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly,
         windVisible: cur.windVisible,
@@ -61,14 +62,19 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         // A shared link's pendingSite (arriving false) stays in every replace until the point opens.
         windStyle: cur.windStyle, windHeight: cur.windHeight, units: cur.units, site: live.point?.site() ?? (state.arriving ? null : state.pendingSite),
         route: live.route?.encoded() ?? null, ...live.route?.briefing()
-      }, mode, true);
+      }, state.outlook ? 'replace' : mode, true);
       ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);
     },
 
     async applyHistory() {
       if (ctx.aborted()) return;
       live.timeline?.cancelGesture();
+      // Back ends a GFS outlook view the in-app way, with no load of its own; the entry's model (the one the view
+      // kept in the URL) then loads as on any Back.
+      const outlook = state.outlook;
+      outlook?.cancel();
       const urlState = history.read(window.location.search), change = history.beginRestore();
+      if (outlook) urlState.model ??= outlook.from;
       try {
         const display = resolveDisplay(urlState, ctx.startup.preferences), cur = ctx.intent(), current = ctx.build();
         // Route entries carry the build shown so Copy link shares an exact briefing; moving between them keeps Auto and live-run mode.
@@ -97,7 +103,13 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         if (!urlState.run || !urlState.route || sameLiveRoute) state.routeRun = false;
         else if (changedRun) state.routeRun = true;
         writer.intent({ requestedTime: urlState.validTime, requestedRun: sameLiveRoute ? null : urlState.run });
-        if (changingBuild) { await ctx.forecastSession.load(urlState.model as ModelId); return; }
+        if (changingBuild) {
+          // Leaving the outlook view, a point that stays reopens on the entry's model, as Back would have kept it.
+          const release = outlook && live.point?.hold(urlState.model as ModelId);
+          await ctx.forecastSession.load(urlState.model as ModelId);
+          release?.();
+          return;
+        }
         if (!sameLiveRoute && ctx.intent().model === AUTO_MODEL_ID) { await ctx.forecastSession.loadAuto(); return; }
         if (current) {
           const committed = committedFrame(current, urlState.validTime, Date.now());

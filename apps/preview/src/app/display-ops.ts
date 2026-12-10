@@ -1,5 +1,6 @@
 import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapForecastHorizonNotice, syncCoverageSeam, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
+import { DEFAULT_MODEL, MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { outsideFrames } from '../features/timeline/timeline-model';
 import { modelInView, regionBounds } from '../features/controls/topbar-model';
@@ -10,6 +11,7 @@ import type { PreviewContext } from './context';
 import { effect, untracked } from '@preact/signals';
 import { shownTimeNote } from './overlay-status';
 import { traceMark } from '../platform/trace';
+import { online } from '../platform/network';
 
 /** The operations the wiring modules call on each other, resolved at call time. */
 export interface PreviewOps {
@@ -146,12 +148,17 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
         freshness: (ctx.intent().model === AUTO_MODEL_ID ? `${current.manifest.model} · ` : '') + formatBuildFreshness(current.manifest, current.expiresAtMs, now),
         runAge: formatRunAge(current.manifest.cycle, now)
       });
-      void ctx.forecastSession.checkNewRun();
+      // A first catalog read can say GFS publishes its outlook, which adds the regional rail's link.
+      void ctx.forecastSession.checkNewRun().then(read => { if (read) ops.updateTimeUi(); });
     },
 
     updateTimeUi() {
       const current = ctx.build(), frames = current ? renderedFrames(current.manifest) : [];
-      live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed, current?.manifest.frames.slice(frames.length));
+      // A rail of another model ends in a link to GFS's outlook where GFS can answer: online, its latitude band holds the
+      // open point (else the map centre), and its build has frames past the map.
+      const lat = live.point?.at()?.lat ?? live.map?.getCenter().lat ?? NaN, [, south, , north] = MODEL_OPTIONS.find(option => option.modelId === DEFAULT_MODEL)!.bounds;
+      const link = !!current && current.manifest.model !== DEFAULT_MODEL && online.peek() && lat >= south! && lat <= north! && ctx.forecastSession.outlook(DEFAULT_MODEL);
+      live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed, current?.manifest.frames.slice(frames.length), link);
       const requested = ctx.intent().requestedTime;
       live.timeline?.setRequestedTime?.(requested);
       live.timeline?.setStale?.(outsideFrames(frames, requested) || requested !== null && Date.parse(requested) !== Date.parse(frames.find(frame => frame.id === ctx.selectedFrame())?.validTime ?? ''));

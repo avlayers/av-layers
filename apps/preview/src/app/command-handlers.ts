@@ -93,8 +93,9 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   };
 
   const commands: PreviewCommands = {
-    selectModel(model) {
+    async selectModel(model, temporary) {
       if (ctx.mapFailed()) return;
+      if (!temporary) state.outlook = null;
       live.timeline?.cancelGesture();
       history.cancelRestore();
       state.routeRun = false;
@@ -102,8 +103,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
       if (away) { state.pendingSite = null; state.arriving = false; }
       // Auto's hold lasts until a build ends it, since a map move restarts its resolve.
-      void ctx.forecastSession.load(model, undefined, true).finally(model === AUTO_MODEL_ID ? undefined : release);
+      const loading = ctx.forecastSession.load(model, undefined, !temporary).finally(model === AUTO_MODEL_ID ? undefined : release);
       if (away) ops.focusRegion(model);
+      await loading;
+      await live.point?.settled();
     },
     modelInView: model => ops.inView(model),
     // While Lift draws in place of a Field this model lacks, the Field stays chosen.

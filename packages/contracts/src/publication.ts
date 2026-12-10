@@ -199,6 +199,8 @@ const catalogModelSchema = z.object({
   surfaces: sampleResponseV5Schema.shape.surfaces.optional(),
   ageSeconds: z.number().optional(),
   freshness: freshnessSchema.optional(),
+  /** Point-only frames past the map's (the GFS outlook); absent while the map holds every frame. */
+  outlookFrames: z.number().int().positive().optional(),
   error: z.string().optional()
 });
 export const catalogSchema = z.object({ models: z.array(catalogModelSchema).max(256), deploymentId: z.string().max(128).optional() });

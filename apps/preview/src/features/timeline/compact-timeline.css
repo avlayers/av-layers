@@ -115,7 +115,7 @@
   .ct-chip-label { display: block; overflow: hidden; }
   .ct-lane { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; }
   .ct-chip[data-selected] .ct-lane { left: 3px; right: 3px; bottom: 3px; height: 4px; border-radius: 2px; }
-  .ct-days[data-stale] .ct-lane, .ct-cells[data-stale] .ct-cell { opacity: 0.45; }
+  .ct-days[data-stale] .ct-lane, .ct-cells[data-stale] .ct-cell, .compact-timeline[data-stars="loading"] .ct-more { opacity: 0.45; }
   .ct-hazard { position: absolute; top: 0; bottom: 0; background: var(--swatch-bg); }
 
   .ct-track {

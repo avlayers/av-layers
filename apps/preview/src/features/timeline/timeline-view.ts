@@ -228,13 +228,18 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     return 6;
   }
 
-  /** `Sa`, or for a weekday an earlier chip already shows, `Sa 19` (`19` under `CHIP_REPEAT_PX`). */
+  /**
+   * `Sa`, or for a weekday an earlier chip already shows, `Sa 19` (`19` under `CHIP_REPEAT_PX`). The link chip reads
+   * `Sa ›`: its `›` sets it apart, so it never takes the date.
+   */
   function chipLabels(slot: number): string[] {
     const seen = new Set<string>();
-    return win.chips.map(({ day }) => {
-      if (slot >= CHIP_DAY_PX) return shortDay(day);
-      if (slot < CHIP_NUM_PX) return '';
+    return win.chips.map(({ day, link }) => {
+      const mark = link ? ' ›' : '';
+      if (slot >= CHIP_DAY_PX) return shortDay(day) + mark;
+      if (slot < CHIP_NUM_PX) return mark.trim();
       const short = weekday(day).slice(0, 2), repeat = seen.has(short);
+      if (link) return short + mark;
       seen.add(short);
       return !repeat ? short : slot >= CHIP_REPEAT_PX ? `${short} ${Number(day.slice(8))}` : String(Number(day.slice(8)));
     });
@@ -251,8 +256,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       if (!group.indices.length && !group.outlook) chip.dataset.empty = '';
       if (highlighted.includes(group.day)) chip.dataset.highlight = '';
       chip.append(el('span', 'ct-chip-label', labels[index]));
-      // An outlook chip keeps a faint bar while its stars load or are missing, so it never looks disabled.
-      const lane = paintLane(group) ?? (group.outlook ? el('span', 'ct-lane') : null);
+      // An outlook chip keeps a faint bar while its stars load or are missing, so it never looks disabled; the link has none.
+      const lane = group.link ? null : paintLane(group) ?? (group.outlook ? el('span', 'ct-lane') : null);
       if (lane) chip.append(lane);
       if (!group.outlook) { chip.setAttribute('aria-hidden', 'true'); return chip; }
       chip.type = 'button';
@@ -260,8 +265,10 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       chip.dataset.day = group.day;
       chip.disabled = win.off();
       chip.tabIndex = group.day === rovingDay ? 0 : -1;
-      chip.title = OUTLOOK_TITLE;
-      chip.setAttribute('aria-label', win.outlookName(group, starPaint?.state === 'ready' ? starPaint.stars : null));
+      const name = win.outlookName(group, starPaint?.state === 'ready' ? starPaint.stars : null);
+      chip.setAttribute('aria-label', name);
+      chip.title = group.link ? name : OUTLOOK_TITLE;
+      if (group.link) chip.dataset.link = '';
       return chip;
     }));
     if (focused) ([...days.children] as HTMLElement[]).find(chip => chip.dataset.day === focused)?.focus({ preventScroll: true });
@@ -299,9 +306,10 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       nodes.push(cell);
     }
     cells.replaceChildren(...nodes);
-    // The link fits its label in the track between the map's last hour and the night cap; the rest of the track stays the track's.
+    // The link fits its label in the track after the map's last hour, which ends the day's track (the day has no evening
+    // frames to fold into a night cap); the rest of the track stays the track's.
     const chip = win.chips[scale.day], last = chip?.indices.at(-1), x = last === undefined ? width : msToX(scale, coverage(last)[1]);
-    const free = (scale.spans.find(span => span.folded && span.x0 >= x - 1)?.x0 ?? width) - x;
+    const free = width - x;
     if (!more.toggleAttribute('hidden', !chip?.afternoon || free < MORE_PX)) {
       more.dataset.day = chip!.day;
       more.disabled = win.off();
@@ -333,8 +341,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   function paintLayout(scale: HourScale): void {
     const key = [win.revision, win.timeZone, win.centerKey(), scale.day, Math.round(scale.width), starRevision, highlighted.join(','),
       win.chips.map(chip => `${chip.day}:${chip.indices.length}:${chip.outlook ? 'o' : ''}${chip.tail.length}`).join(','),
-      // Only outlook buttons and the afternoon link repaint when the rail turns off.
-      win.chips.some(chip => chip.tail.length) && win.off(),
+      // Only outlook buttons and the links repaint when the rail turns off.
+      win.chips.some(chip => chip.tail.length || chip.link) && win.off(),
       ...scale.spans.flatMap(span => [span.startMs, span.folded ? 1 : 0, Math.round(span.x0)])].join('|');
     if (key === layoutKey) return;
     layoutKey = key;
