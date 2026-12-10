@@ -46,6 +46,7 @@
     "smoke:packs": "node --import tsx scripts/pack-smoke.ts",
     "health": "node --import tsx scripts/monitor-health.ts",
     "sites:build": "node --import tsx scripts/sites.ts",
+    "ridge:validate": "node --import tsx scripts/ridge-validate.ts",
     "verify": "pnpm run verify:ci && vitest run --project integration",
     "verify:ci": "node scripts/setup-tool.mjs pmtiles --check && pnpm run \"/^(lint|lint:actions|typecheck:.+|knip|docs:check|build)$/\" && vitest run --project unit && git diff --check",
     "visual-check": "node --import tsx scripts/visual-check.ts",

@@ -21,7 +21,7 @@ export interface LaunchTerrain { readonly altitudeM: number; readonly wind: numb
 interface TerrainPatch { readonly z: ArrayLike<number>; readonly width: number; readonly height: number; readonly x: number; readonly y: number; readonly dxM: number; readonly dyM: number; readonly noData?: number | null }
 
 /** The patch's elevation at (`x`, `y`), or NaN where any cell it blends has no ground. */
-function bilinear(patch: TerrainPatch, x: number, y: number): number {
+export function bilinear(patch: TerrainPatch, x: number, y: number): number {
   const { z, width, height, noData } = patch, cx = Math.min(Math.max(x, 0), width - 1.001), cy = Math.min(Math.max(y, 0), height - 1.001);
   const i = Math.floor(cx), j = Math.floor(cy), fx = cx - i, fy = cy - j, at = (dx: number, dy: number) => {
     const value = z[(j + dy) * width + i + dx]!;
@@ -50,7 +50,7 @@ export function launchGround(patch: TerrainPatch): LaunchTerrain {
   return { altitudeM: Math.round(z0), wind: facingSectors(falls) };
 }
 
-const tileId = (lat: number, lon: number) => {
+export const tileId = (lat: number, lon: number): string => {
   const south = Math.floor(lat), west = Math.floor(lon);
   return `Copernicus_DSM_COG_10_${south < 0 ? 'S' : 'N'}${String(Math.abs(south)).padStart(2, '0')}_00_${west < 0 ? 'W' : 'E'}${String(Math.abs(west)).padStart(3, '0')}_00_DEM`;
 };
