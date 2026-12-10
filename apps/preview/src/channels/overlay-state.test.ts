@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { fixtureBuild } from '../../../../tests/forecast-fixture';
 import { sameOverlayState, type OverlayState } from './overlay-state';
 
 const build = fixtureBuild();

@@ -1,16 +1,13 @@
 import type { Map } from 'maplibre-gl';
-import { layerRasterMaxZoom, previewRasterLayer, previewRasterSource, seamInsertBefore, type PinnedBuild, type PreparationBudget, type PreparationLease, type RasterTileSourceProtocol, type RasterTileSourceTransport } from '@av/client';
-import type { LayerId } from '@av/contracts/layers';
+import { layerRasterMaxZoom, previewRasterLayer, previewRasterSource, seamInsertBefore, type PreparationBudget, type PreparationLease, type RasterTileSourceProtocol, type RasterTileSourceTransport } from '@av/client';
 import type { MapTheme } from '../../themes/registry';
+import { matches, type RasterSelection } from '../../channels/overlay-state';
 import { MAP_TEXTURE_POOL_RESERVE_BYTES, rasterSourceBytes, rasterSourceLimit } from './raster-budget';
-import { canRemapTiles } from './tile-remap';
+import { canRemapTiles } from '../sky/remap-support';
 
-export interface RasterSelection { build: PinnedBuild; layer: LayerId; frame: string }
 /** One prepared frame: a MapLibre raster source and layer, its tile transport and its budget lease. */
 export interface Slot extends RasterSelection { id: string; transport: RasterTileSourceTransport; lease: PreparationLease | null; successful: boolean; pending: Set<object>; failed: Set<object>; sourceFailed: boolean; staleTheme?: boolean }
 export class RasterBudgetError extends Error {}
-
-export const matches = (a: RasterSelection | null, b: RasterSelection | null): boolean => !!a && !!b && a.build === b.build && a.layer === b.layer && a.frame === b.frame;
 
 /** Runs every action, then rethrows the first failure. */
 export function releaseAll(actions: readonly (() => void)[]): void {

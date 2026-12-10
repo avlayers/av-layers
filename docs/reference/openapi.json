@@ -2637,7 +2637,8 @@
               "enum": [
                 "frame",
                 "build",
-                "device"
+                "device",
+                "cpu"
               ],
               "type": "string"
             }

@@ -1,7 +1,14 @@
-import type { DetailReadiness } from './detail-readiness';
-import { matches, type RasterSelection } from './raster-slots';
+import type { PinnedBuild } from '@av/client';
+import type { LayerId } from '@av/contracts/layers';
+import type { DetailReadiness } from '../features/raster/detail-readiness';
 
-/** What the raster overlay shows and how far the requested frame has loaded. */
+/** One forecast picture: a layer of a build at one frame. */
+export interface RasterSelection { build: PinnedBuild; layer: LayerId; frame: string }
+export const matches = (a: RasterSelection | null, b: RasterSelection | null): boolean => !!a && !!b && a.build === b.build && a.layer === b.layer && a.frame === b.frame;
+/** Whether a day preview drew, waits for data, or cannot draw. */
+export type PreviewDraw = 'ready' | 'pending' | 'unavailable';
+
+/** What the forecast layer channel shows and how far the requested frame has loaded. */
 export interface OverlayState { displayed: RasterSelection | null; requested: RasterSelection | null; quality: 'overview' | 'detail' | null; viewLoading: boolean; overviewReady: number; overviewTotal: number; overviewFailed: number; incomplete: boolean; replacementFailed: boolean; previewReadyFrames?: readonly string[]; detailReadyFrames?: readonly string[]; limited?: boolean; detailState?: DetailReadiness; cameraRevision?: number; requiredTiles?: number; loadedTiles?: number; pendingTiles?: number; erroredTiles?: number; coarseReadyFrames?: readonly string[]; detailBytesReadyFrames?: readonly string[]; detailDrawableFrames?: readonly string[] }
 
 const sameSelection = (a: RasterSelection | null, b: RasterSelection | null): boolean => a === b || matches(a, b);

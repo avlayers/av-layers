@@ -8,13 +8,13 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import type { ChannelStyles } from '../../themes/theme';
 import type { LayerId } from '@av/contracts/layers';
 import { liftLayerFor, skyOverField } from '../../layers/registry';
-import { canRemapTiles } from '../raster/tile-remap';
 import { CloudLayerController } from './cloud-layer';
 import { IsobarLayerController } from './isobar-layer';
 import { RainLayerController, type LiveRainRenderState } from './rain-layer';
 import { hasRain } from './rain-field-source';
 import { rawMapViewBounds, SynopticSampler, type SynopticField } from './synoptic-sampler';
 import { SelectionTrace } from '../../platform/trace';
+import { canRemapTiles } from './remap-support';
 
 /** Clouds and rain keep one strength; the opacity slider and its per-theme defaults belong to Lift and Climb. */
 const SKY_OPACITY = 0.72;

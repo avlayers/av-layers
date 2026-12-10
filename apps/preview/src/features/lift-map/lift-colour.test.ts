@@ -173,7 +173,7 @@ it('samples a convergence cell next to an unevaluated one as the point API does,
 
 
 it('clears Stone no-lift at high terrain on the GPU picture and fallback mask', async () => {
-  const { remapRgbaInPlace } = await import('../raster/tile-remap-core');
+  const { remapRgbaInPlace } = await import('./palette-ramp');
   const grid = mosaic([[[2038, STATUS_NO_LIFT, 0, STATUS_NO_LIFT], [3101, STATUS_VALID, 1071, STATUS_VALID]]]);
   for (const stride of [1, 8]) {
     for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {

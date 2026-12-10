@@ -4,9 +4,9 @@ import { Geometry, Model, type ModelProps } from '@luma.gl/engine';
 import type { MosaicBox } from '@av/client';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import { STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
-import { STOP_RAMP_SIZE } from '../raster/tile-remap-core';
 import { HATCH_WASH, type NumericPicture } from './lift-colour';
 import { lonNear, MAX_LAT } from '../map/mercator';
+import { STOP_RAMP_SIZE } from './palette-ramp';
 
 type MosaicPlacement = Pick<MosaicBox, 'stride' | 'originX' | 'originY' | 'width' | 'height'>;
 

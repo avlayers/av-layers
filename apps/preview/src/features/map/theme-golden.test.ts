@@ -6,7 +6,7 @@ import { LIFT_COLORS } from '@av/contracts/layers';
 import { compositeBasemapStyle } from './basemap';
 import { themeLiftLegendColors } from '../../themes/palette';
 import { MAP_THEMES, themeOption, type MapTheme } from '../../themes/registry';
-import { remapRgbaInPlace } from '../raster/tile-remap-core';
+import { remapRgbaInPlace } from '../lift-map/palette-ramp';
 
 /**
  * Rendering-level fingerprint of each kept theme: basemap style, channel tokens, palettes,

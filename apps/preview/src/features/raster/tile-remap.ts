@@ -5,29 +5,12 @@ import {
   needsRemap,
   type RemapBitmapWorkspace
 } from './tile-remap-core';
+import { canRemapTiles } from '../sky/remap-support';
 import type { WorkerRemapRequest, WorkerRemapResponse } from './tile-remap.worker';
-
-let remapSupported: boolean | null = null;
 
 /** Whether this tile is repainted for `theme` in this browser. */
 export function shouldRemapTile(theme: MapTheme, data: ArrayBuffer): boolean {
   return needsRemap(theme, data) && canRemapTiles();
-}
-
-export function canRemapTiles(): boolean {
-  if (remapSupported !== null) return remapSupported;
-  if (typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function') {
-    remapSupported = false;
-    return false;
-  }
-  try {
-    const probe = new OffscreenCanvas(1, 1);
-    const ctx = probe.getContext('2d', { willReadFrequently: true });
-    remapSupported = Boolean(ctx && typeof ctx.getImageData === 'function' && typeof ctx.putImageData === 'function');
-  } catch {
-    remapSupported = false;
-  }
-  return remapSupported;
 }
 
 interface RemapTileOptions {

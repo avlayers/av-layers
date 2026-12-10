@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { OverlayState } from '../features/raster/raster-overlay';
 import { shownTimeNote, zoneClock } from './overlay-status';
+import type { OverlayState } from '../channels/overlay-state';
 
 describe('shownTimeNote', () => {
   const build = { manifest: { frames: [{ id: 'a', validTime: '2026-11-26T13:00:00Z' }, { id: 'b', validTime: '2026-11-26T14:00:00Z' }, { id: 'c', validTime: '2026-11-27T14:00:00Z' }] } };

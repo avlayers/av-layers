@@ -1,6 +1,6 @@
 import { formatZoneTime } from '@av/client';
 import type { PreviewStore } from '../../stores/app-store';
-import type { OverlayState } from '../raster/raster-overlay';
+import type { OverlayState } from '../../channels/overlay-state';
 
 type View = PreviewStore['view'];
 

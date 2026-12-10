@@ -3,7 +3,7 @@ import type { FieldMapSource, FieldMosaic, FieldViewRequest, LiftMapSource, Lift
 import type { Map } from 'maplibre-gl';
 import { WindCapacityError } from '@av/client/wind';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import type { OverlayState } from '../raster/overlay-state';
+import type { OverlayState } from '../../channels/overlay-state';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { encodeLift } from '@av/contracts/wind-data';
@@ -66,7 +66,7 @@ function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false, series
   };
   const shown: Parameters<LiftLayerHost['show']>[0][] = [];
   let hosted = true;
-  const host: LiftLayerHost = { show: props => { shown.push(props); return hosted || !props?.mosaic; }, destroy: vi.fn() };
+  const host = { show: (props: Parameters<LiftLayerHost['show']>[0]) => { shown.push(props); return hosted || !props?.mosaic; }, settle: vi.fn(), destroy: vi.fn() } satisfies LiftLayerHost;
   const states: OverlayState[] = [];
   const routed = { ...source, load: (request: LiftViewRequest) => isCoarseFirst(request) ? coarseLoad(request) : load(request) };
   // Both kinds load through the one stub; requests name their layer.
@@ -86,7 +86,7 @@ function fixture(options: LiftMapOverlayOptions = {}, holdCoarse = false, series
     pending[0]!.resolve(item); await settle(); await draw();
     return item;
   };
-  return { of, start, failHost: () => { hosted = false; }, overlay, source, pending, coarse, coarseLoad, warms, shown, last, draw, settle, emit, states, state: () => states.at(-1)!, setBounds: (value: typeof bounds) => { bounds = value; }, setZoom: (value: number) => { zoom = value; } };
+  return { of, start, failHost: () => { hosted = false; }, host, overlay, source, pending, coarse, coarseLoad, warms, shown, last, draw, settle, emit, states, state: () => states.at(-1)!, setBounds: (value: typeof bounds) => { bounds = value; }, setZoom: (value: number) => { zoom = value; } };
 }
 
 let build: PinnedBuild, frames: string[];
@@ -352,6 +352,56 @@ it('gives up on every build when the map cannot host the layer', async () => {
   expect(f.overlay.unavailable(build, 'usable-lift-msl')).toBe(true);
 });
 
+/** A CPU host stub: records what it shows, answers `ok`, and reports draws through `onDrawn`. */
+function cpuStub(ok = true) {
+  const shown: Parameters<LiftLayerHost['show']>[0][] = [];
+  const host: LiftLayerHost = { show: props => { shown.push(props); return ok; }, destroy: vi.fn() };
+  return { shown, host, load: vi.fn(async () => host) };
+}
+
+it('draws on the CPU host once the GPU shader fails, keeping mosaics, previews and readings', async () => {
+  const cpu = cpuStub();
+  const f = fixture({ cpuHost: cpu.load });
+  const item = await f.start();
+  // deck.gl reports the shader link failure from a draw.
+  f.last()!.onFailed!();
+  await f.settle();
+  expect(cpu.load).toHaveBeenCalledOnce();
+  expect(cpu.shown.at(-1)?.mosaic).toBe(item);
+  // A late failure report from the retired GPU layer changes nothing.
+  f.last()!.onFailed!(); await f.settle();
+  expect(cpu.load).toHaveBeenCalledOnce();
+  f.overlay.select(build, 'usable-lift-msl', frames[1]!);
+  f.of(frames[1]).resolve(mosaic(frames[1]!)); await f.settle();
+  const props = cpu.shown.at(-1)!;
+  expect(props.mosaic).not.toBe(item);
+  props.onDrawn!(props.mosaicSerial); await f.settle();
+  expect(f.state()).toMatchObject({ replacementFailed: false, displayed: { frame: frames[1] } });
+  expect(f.overlay.deviceUnavailable).toBe(false);
+  expect(f.overlay.unavailable(build, 'usable-lift-msl')).toBe(false);
+  expect(f.overlay.readAt(32.5, -117.5)).toMatchObject({ frame: frames[1] });
+});
+
+it('switches to the CPU host when the map cannot host the deck layer, and gives up only when that fails too', async () => {
+  const cpu = cpuStub(false);
+  const f = fixture({ cpuHost: cpu.load });
+  f.failHost();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!)); await f.settle();
+  expect(cpu.load).toHaveBeenCalledOnce();
+  expect(cpu.shown.at(-1)?.mosaic).toBeTruthy();
+  expect(f.state().replacementFailed).toBe(true);
+  expect(f.overlay.deviceUnavailable).toBe(true);
+});
+
+it('gives up when the CPU host cannot load', async () => {
+  const f = fixture({ cpuHost: () => Promise.reject(new Error('offline')) });
+  await f.start();
+  f.last()!.onFailed!(); await f.settle();
+  expect(f.overlay.deviceUnavailable).toBe(true);
+  expect(f.state().replacementFailed).toBe(true);
+});
+
 it('keeps a view reload running when the frame on screen is selected again', async () => {
   const f = fixture();
   await f.start();
@@ -393,6 +443,33 @@ it('reveals an empty view at once', async () => {
   f.overlay.select(build, 'usable-lift-msl', frames[0]!);
   f.pending[0]!.resolve(mosaic(frames[0]!, 1, 0)); await f.settle();
   expect(f.state().displayed?.frame).toBe(frames[0]);
+});
+
+it('tells the host of a settle only when no new mosaic is coming for the view', async () => {
+  const f = fixture();
+  await f.start();
+  // Inside the padded box: the host redraws the view from the mosaic it has.
+  f.setBounds({ west: -117.9, east: -116.9, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  expect(f.host.settle).toHaveBeenCalledOnce();
+  // Past it: the new view's mosaic redraws it, so the host does not colour the old one first.
+  f.setBounds({ west: -110, east: -109, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  expect(f.source.load).toHaveBeenCalledTimes(2);
+  expect(f.host.settle).toHaveBeenCalledOnce();
+  // Held: nothing loads, so the host redraws.
+  f.overlay.hold();
+  f.setBounds({ west: -100, east: -99, south: 32, north: 33 }); f.emit('movestart'); f.emit('moveend');
+  expect(f.host.settle).toHaveBeenCalledTimes(2);
+});
+
+it('reveals an empty view at once while the CPU host loads after an attach failure', async () => {
+  const cpu = cpuStub();
+  const f = fixture({ cpuHost: cpu.load });
+  f.failHost();
+  f.overlay.select(build, 'usable-lift-msl', frames[0]!);
+  f.pending[0]!.resolve(mosaic(frames[0]!, 1, 0)); await f.settle();
+  expect(cpu.load).toHaveBeenCalledOnce();
+  expect(f.state().displayed?.frame).toBe(frames[0]);
+  expect(f.overlay.deviceUnavailable).toBe(false);
 });
 
 it('releases everything on clear and disposes the source on destroy', async () => {

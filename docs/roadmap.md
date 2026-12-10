@@ -11,9 +11,9 @@ Shipped behaviour lives in [science](science.md), [data](data.md),
 
 - **Retire the lift palette raster** (`apps/preview`, `apps/batch`, `apps/api`,
   [#310](https://github.com/avlayers/av-layers/issues/310)): the client already
-  reads builds without lift rasters. Next, a CPU fallback colours lift on
-  devices whose WebGL2 shader fails, and the shared modules leave
-  `features/raster/` (target 2026-12-15). Then batch stops publishing lift
+  reads builds without lift rasters and colours lift on the CPU where the
+  WebGL2 shader fails; the lift layer no longer imports `features/raster/`.
+  Next, batch stops publishing lift
   `.pmtiles` once old-client and fallback telemetry pass their gates (target
   2027-01-05), and the raster code, routes and dependencies go after the last
   raster build expires (target 2027-01-11). Record the bytes recovered and

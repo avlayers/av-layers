@@ -4,7 +4,6 @@ import { CONVERGENCE_LINE_MAX_SPACING_M, type LayerId } from '@av/contracts/laye
 import type { ModelId } from '@av/contracts/publication';
 import { drawable, shortLayerName } from '../forecast/forecast-model';
 import { convergenceLinesTraceable } from '../lift-map/convergence-lines-channel';
-import type { RasterSelection } from '../raster/raster-slots';
 import { fieldName } from '../../layers/channels';
 import type { PreviewIntent } from '../../stores/app-store';
 import { NO_LINES, rowField } from './field-overlays';
@@ -12,6 +11,7 @@ import { formatModelResolutionKm, modelLabel } from './topbar-model';
 import { canHideSink, CLIMB_DRAWN_MPS, layerRecord, scalarHelp, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
 import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
+import type { RasterSelection } from '../../channels/overlay-state';
 
 export interface LegendStop { readonly color: string; readonly label: string }
 export interface LegendModel {

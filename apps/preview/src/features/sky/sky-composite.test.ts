@@ -30,7 +30,7 @@ const rain = {
   repaintCurrent() {}, pauseWarming() {}, warmHorizon() {}, clear() {}, dispose() {}
 };
 
-vi.mock('../raster/tile-remap', () => ({ canRemapTiles: () => true }));
+vi.mock('./remap-support', () => ({ canRemapTiles: () => true }));
 vi.mock('./synoptic-sampler', async importActual => ({ ...await importActual<object>(), SynopticSampler: class { constructor() { return sampler; } } }));
 vi.mock('./cloud-layer', () => ({ CloudLayerController: class { constructor() { return clouds; } } }));
 vi.mock('./isobar-layer', () => ({ IsobarLayerController: class { constructor() { return isobars; } } }));
