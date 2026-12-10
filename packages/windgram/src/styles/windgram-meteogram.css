@@ -25,7 +25,8 @@
     --mg-stars: #d97706;
     --wg-wind-mod: #64748b;
   }
-  .windgram.wg-meteogram[data-wg-theme="window"] { --mg-axis: var(--av-text-muted, #526170); --mg-tag-ink: #ffffff; }
+  /* Window draws a dark plot on the light card: the day headers under it take the card's ink. */
+  .windgram.wg-meteogram[data-wg-theme="window"] { --mg-axis: var(--av-text-muted, #526170); --mg-head: var(--av-text-strong, #0f2a4a); --mg-stars-head: #b45309; }
   .av-windgram-meteogram { position: relative; min-width: 0; }
   .av-windgram-meteogram[hidden] { display: none; }
   .av-windgram-meteogram:focus-visible { outline: 2px solid var(--av-accent, #2563eb); outline-offset: -2px; border-radius: 6px; }
@@ -61,8 +62,8 @@
   .windgram .wg-mg-calm { fill: var(--mg-plot-axis); }
   .windgram.wg-meteogram .wg-mg-label { font-size: 9.5px; fill: var(--mg-axis); stroke: none; }
   /* After the label rule, which they refine. */
-  .windgram.wg-meteogram .wg-mg-head { font-size: 10px; font-weight: 750; fill: var(--mg-ink); }
-  .windgram.wg-meteogram .wg-mg-stars { font-size: 10px; font-weight: 750; fill: var(--mg-stars); }
+  .windgram.wg-meteogram .wg-mg-head { font-size: 10px; font-weight: 750; fill: var(--mg-head, var(--mg-ink)); }
+  .windgram.wg-meteogram .wg-mg-stars { font-size: 10px; font-weight: 750; fill: var(--mg-stars-head, var(--mg-stars)); }
   .windgram.wg-meteogram .wg-mg-stars.is-tight { font-size: 8px; letter-spacing: -0.3px; }
   .windgram.wg-meteogram .wg-mg-none { font-size: 14px; fill: var(--mg-axis); opacity: 0.7; }
   .windgram.wg-meteogram .wg-mg-unit { font-size: 7.5px; }
