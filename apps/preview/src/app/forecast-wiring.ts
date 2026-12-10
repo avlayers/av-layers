@@ -50,7 +50,7 @@ export function createForecastWiring(ctx: PreviewContext, ops: PreviewOps, hando
       onExpired() {
         writer.notices({ horizon: '' });
         intentBuild = null;
-        ctx.services.windCache.clear(); ctx.services.mapCache.clear(); ops.clearForecast();
+        ctx.services.clearCaches(); ops.clearForecast();
         writer.notices({ freshness: 'Forecast expired', runAge: '' });
         ops.showError('Forecast expired: reload');
       },

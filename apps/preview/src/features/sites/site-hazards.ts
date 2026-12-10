@@ -88,9 +88,9 @@ export class SiteHazards {
   /** Whether the hour came after a pause, so its read goes out at once. */
   private lone = false;
   private gustRequest: AbortController | null = null;
-  private gustTimer: ReturnType<typeof setTimeout> | null = null;
-  private waitTimer: ReturnType<typeof setTimeout> | null = null;
-  private capTimer: ReturnType<typeof setTimeout> | null = null;
+  private gustTimer?: ReturnType<typeof setTimeout>;
+  private waitTimer?: ReturnType<typeof setTimeout>;
+  private capTimer?: ReturnType<typeof setTimeout>;
   /** Launches wait for the map gust: from a new hour, or the reader starting without reads, until it lands, fails or times out. */
   pending = false;
   /** When the new hour or wait began (ms). */
@@ -193,7 +193,6 @@ export class SiteHazards {
       if (this.pending) this.settle(); else this.changed();
     };
     this.gustTimer = setTimeout(() => {
-      this.gustTimer = null;
       this.loader ??= this.loadGust!().catch(error => { this.loader = null; this.chunkless = key; throw error; });
       this.loader.then(reader => (this.reader = reader).read(build, frame, read, request.signal)).then(landed, landed);
     }, this.lone ? 0 : GUST_SETTLE_MS);
@@ -202,7 +201,7 @@ export class SiteHazards {
 
   /** Starts the wait for a pending read. */
   private wait(): void {
-    if (this.pending && this.waitTimer === null) this.waitTimer = setTimeout(() => this.settle(), GUST_WAIT_MS);
+    if (this.pending) this.waitTimer ??= setTimeout(() => this.settle(), GUST_WAIT_MS);
   }
 
   /** Ends the wait, and refits. */
@@ -214,14 +213,12 @@ export class SiteHazards {
 
   private endWait(): void {
     this.pending = false;
-    if (this.waitTimer !== null) clearTimeout(this.waitTimer);
-    if (this.capTimer !== null) clearTimeout(this.capTimer);
-    this.waitTimer = this.capTimer = null;
+    clearTimeout(this.waitTimer); clearTimeout(this.capTimer);
+    this.waitTimer = undefined;
   }
 
   private stopGust(): void {
-    if (this.gustTimer !== null) clearTimeout(this.gustTimer);
-    this.gustTimer = null;
+    clearTimeout(this.gustTimer);
     this.gustRequest?.abort(); this.gustRequest = null;
     this.endWait();
   }

@@ -237,7 +237,7 @@ export function createPreviewApp(options: {
     sites = live.sitesLayer = catalog && new SitesChannel(map, ctx.intent(), catalog, window.matchMedia?.(COARSE_MEDIA).matches ? 36 : 24, () => { promoteSavedLaunches(); live.point?.relabel(ctx.intent().units); }, () => wind.launchWind(), offlineFixture ? undefined : { api: services.api, current: () => {
       const displayed = live.clock?.displayed;
       return !ctx.forecast().pendingModel && !ctx.forecast().expired && displayed?.build === ctx.build() ? displayed : null;
-    }, gust: () => import('../features/sites/launch-gust').then(({ launchGust }) => launchGust(numericSource)) });
+    }, gust: () => import('../features/sites/launch-gust').then(({ launchGust }) => launchGust({ ...numericSource, cache: services.gustCache })) });
     live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : [])];
     ops.syncChannels();
 

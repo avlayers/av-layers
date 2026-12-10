@@ -183,10 +183,14 @@ describe('the map gust', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(never.hazards.pending).toBe(false);
     never.hazards.cancel();
+    // A failed read fills launches in view, so its landing's refit does not read again.
     const failing = setup(async () => { throw new Error('busy'); });
+    failing.changed.mockImplementation(() => failing.hazards.update(build, 'f1', sites, reader()));
     failing.hazards.update(build, 'f1', sites, reader());
     await vi.advanceTimersByTimeAsync(250);
     expect([failing.hazards.pending, failing.hazards.gust(sites[59]!)]).toEqual([false, null]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(failing.loader).toHaveBeenCalledOnce();
     failing.hazards.cancel();
     // A chunk that fails to load ends the wait, and the next hour tries it again.
     const chunk = vi.fn().mockRejectedValueOnce(new Error('chunk')).mockResolvedValue(gustReader(async () => reads(20)));
@@ -290,15 +294,24 @@ describe('the map gust', () => {
     hazards.cancel();
   });
 
-  it('remembers the last builds without a gust field', async () => {
-    const { hazards } = setup(async () => 'unavailable');
+  it('remembers the last builds without a gust field, through a failed read, until one reads', async () => {
+    let load: GustLoad = async () => 'unavailable';
+    const { hazards } = setup((...args) => load(...args));
     const other = { manifest: { ...build.manifest, buildId: 'b2' } } as unknown as PinnedBuild;
     hazards.update(build, 'f1', sites, reader()); await vi.advanceTimersByTimeAsync(250);
     hazards.update(other, 'f1', sites, reader());
     expect(hazards.pending).toBe(true);
     await vi.advanceTimersByTimeAsync(250);
+    load = async () => { throw new Error('busy'); };
     hazards.update(build, 'f2', sites, reader());
     expect(hazards.pending).toBe(false);
+    await vi.advanceTimersByTimeAsync(250);
+    load = async () => reads(20);
+    hazards.update(build, 'f3', sites, reader());
+    expect(hazards.pending).toBe(false);
+    await vi.advanceTimersByTimeAsync(250);
+    hazards.update(build, 'f4', sites, reader());
+    expect(hazards.pending).toBe(true);
     hazards.cancel();
   });
 

@@ -70,7 +70,11 @@ it('reads a scalar field at native cells and at a coarser level, with its own en
   expect(coarse.flags[5]).toBe(STATUS_VALID);
   // Level 2 is chunk 2 of the one field kind: fine tiles first.
   expect(fixture.requests.filter(path => path.includes('/field-precip-rate/')).map(path => path.split('/').pop())).toEqual(['0', '1', '2']);
-  fineView.release(); coarse.release();
+  // 1 m/px asks for native cells at any zoom (the launch gust's read).
+  const cells = await source.load(view(fixture, 'precip-rate', [0, 0, 128, 64], 1));
+  if (cells === 'unavailable') throw new Error('unavailable');
+  expect(cells.stride).toBe(1);
+  fineView.release(); coarse.release(); cells.release();
 });
 
 it('gives unavailable for a layer the build does not publish as a field', async () => {

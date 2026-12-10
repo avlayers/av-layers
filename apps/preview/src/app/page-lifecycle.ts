@@ -22,7 +22,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
       () => ctx.forecastSession.dispose(), () => ctx.lifecycle.abort(),
       () => live.timeline?.destroy(), () => live.locationController?.dispose(),
       () => live.point?.marker.dispose(), () => live.point?.feature.dispose(), () => services.pointSeries.dispose(),
-      () => live.wind?.destroyControls(), () => live.wind?.session.destroy(), () => services.windCache.clear(), () => services.mapCache.clear(),
+      () => live.wind?.destroyControls(), () => live.wind?.session.destroy(), services.clearCaches,
       ...[...live.channels].reverse().map(channel => () => channel.destroy()),
       () => services.forecastScheduler.dispose(), () => live.map?.remove()
     ]);
@@ -38,7 +38,7 @@ export function createPageLifecycle(ctx: PreviewContext, ops: PreviewOps) {
       const pointInterrupted = live.point?.feature.pending;
       cleanup([
         () => { resumeModel = ctx.forecastSession.suspend(); }, () => live.clock?.cancel(),
-        () => live.wind?.session.clear(), () => services.windCache.clear(), () => services.mapCache.clear(), () => live.locationController?.reset(),
+        () => live.wind?.session.clear(), services.clearCaches, () => live.locationController?.reset(),
         () => {
           live.point?.marker.clear();
           if (!pointInterrupted) return;

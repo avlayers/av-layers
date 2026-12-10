@@ -1,5 +1,4 @@
 import { FieldMapSource, sampleFieldAt, type GeoPoint, type PinnedBuild } from '@av/client';
-import { WindDataCache } from '@av/client/wind';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { viewCovers, type LiftView } from '../lift-map/lift-map-overlay';
 import { traceMark } from '../../platform/trace';
@@ -9,17 +8,16 @@ import { launchGustKmh, type GustReader } from './site-hazards';
 /** Map reads of the launch gust for `sites` (by `spotKey`) in `view`; 'unavailable' where the hour has no gust field. */
 export type GustLoad = (build: PinnedBuild, frame: string, view: LiftView, sites: readonly GeoPoint[], signal: AbortSignal) => Promise<ReadonlyMap<string, number> | 'unavailable'>;
 
-/** Gust chunks' own cache, so a background read evicts only older gust chunks: one z6 view (85 tiles of 12 KiB) and its layouts. */
-const GUST_CACHE_BYTES = 2 * 1024 * 1024, GUST_CACHE_ENTRIES = 256;
-
 /**
- * Reads launches' gust from the map's gust field at native cells, in the background. Each read is its upper bound, half a
- * storage step over the middle (and a hair for rounding), so a map fit is never greener than `/samples`' (see README).
+ * Reads launches' gust from the map's gust field at native cells, in the background, through `options.cache` (the gust's
+ * own). It asks for native cells at any zoom (1 m/px; a coarser level reads none), unless the tile cap forces a coarser one.
+ * Each read is its upper bound, half a storage step over the middle (and a hair for rounding), so a map fit is never
+ * greener than `/samples`' (see README).
  */
 export function launchGust(options: ConstructorParameters<typeof FieldMapSource>[0]): GustReader {
-  const source = new FieldMapSource({ ...options, cache: new WindDataCache(GUST_CACHE_BYTES, GUST_CACHE_ENTRIES, options.budget) });
+  const source = new FieldMapSource(options);
   return gustReader(async (build, frame, view, sites, signal) => {
-    const mosaic = await source.load({ build, frame, layer: 'wind-gust-10m', bounds: view.bounds, metresPerPixel: view.metresPerPixel, priority: 'background', signal });
+    const mosaic = await source.load({ build, frame, layer: 'wind-gust-10m', bounds: view.bounds, metresPerPixel: 1, priority: 'background', signal });
     if (mosaic === 'unavailable') return mosaic;
     const hour = build.manifest.frames.find(item => item.id === frame)!, read = new Map<string, number>();
     try {
@@ -49,7 +47,7 @@ export function gustReader(load: GustLoad): GustReader {
       const values = await load(build, frame, view, sites, signal).catch(() => null), id = build.manifest.buildId;
       if (signal.aborted) return;
       loaded = view;
-      gustless.delete(id);
+      if (values) gustless.delete(id);
       // The last few builds whose hour had no gust field: switching between models does not wait again.
       if (values === 'unavailable') { gustless.add(id); if (gustless.size > 4) gustless.delete(gustless.values().next().value!); }
       else if (values) for (const [key, kmh] of values) gusts.set(key, kmh);

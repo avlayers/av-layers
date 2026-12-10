@@ -22,8 +22,8 @@ storage step, so the map never marks a launch greener than the batch would. A
 contributing cell that is not valid (a coastal or domain-edge halo, an unloaded
 or masked tile), a coarser level or a point past the build's bounds reads
 nothing and leaves the launch to the batch. Until the hour's map gust lands,
-fails or times out (2.5 s from its request or the hour's wind, 8 s at most),
-launches without a batch gust stay plain. Its chunks have their own 2 MiB cache,
+fails or times out (2.5 s from the hour's wind, 8 s at most),
+launches without a batch gust stay plain. Its chunks have their own 2 MiB cache (emptied with the map's),
 so they evict only older gust chunks; a zoom or a pan past the loaded box reads
 again only where a launch in view reads nothing. Calm wind, all-round launches and unknown directions stay plain. Red rings mark same-hour gust, rain and storm hazards; grey rings mark unevaluated hazards. [site-hazards.ts](site-hazards.ts) reads one bounded batch of visible launches nearest the map centre after it settles. Search rows carry the same green mark (faded when off) and the same hazard glyph or unevaluated ring.
 
