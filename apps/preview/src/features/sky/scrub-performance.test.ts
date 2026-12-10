@@ -5,12 +5,12 @@ import { LIFT_COLORS } from '@av/contracts/layers';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { createPreviewStore, emptyOverlay } from '../../stores/app-store';
 import { themeOption } from '../../themes/registry';
-import { remapRgbaInPlace } from '../raster/tile-remap-core';
 import { CloudLayerController } from './cloud-layer';
 import { IsobarLayerController } from './isobar-layer';
 import { precipFieldFromRates } from './precip-field';
 import { RainAnimator } from './rain-animator';
 import { pilotHorizonFrameOrder, SynopticSampler, type SynopticField } from './synoptic-sampler';
+import { remapRgbaInPlace } from '../lift-map/palette-ramp';
 
 interface SampleRequest { points: { lat: number; lon: number }[]; frames: readonly string[]; layers: readonly string[] }
 /** A samples API answering every point and frame with `layers(request)`. */

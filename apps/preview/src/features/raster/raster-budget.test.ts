@@ -1,34 +1,19 @@
 import { expect, it } from 'vitest';
 import type { Map } from 'maplibre-gl';
 import { WIND_NUMERIC_BYTES } from '@av/client/wind';
+import { RASTER_PAN_TILES, VIEWPORT_BYTES, WIND_DISPLAY_BYTES } from '../../app/memory-budget';
 import {
   canRetainRasterOverview,
   MAP_TEXTURE_POOL_RESERVE_BYTES,
-  preparationBudgetBytes,
   RASTER_MIPMAPPED_TILE_BYTES,
-  RASTER_PAN_TILES,
   RASTER_TRANSIENT_TILE_BYTES,
   rasterSourceBytes,
-  rasterSourceLimit,
-  VIEWPORT_BYTES,
-  WIND_CACHE_CAPACITY_BYTES,
-  WIND_DISPLAY_BYTES,
-  WIND_FIELD_SAMPLER_BYTES,
-  WIND_FRAME_PREPARED_BYTES,
-  WIND_PREPARED_GRID_BYTES,
-  windHorizonProtectedBytes
+  rasterSourceLimit
 } from './raster-budget';
 
 const map = (count: number) => ({ coveringTiles: () => ({ length: count }) }) as unknown as Pick<Map, 'coveringTiles'>;
 
-it('uses conservative device tiers and charges mipmapped tiles plus the once-per-map texture pool', () => {
-  const mib = 1024 * 1024;
-  expect(preparationBudgetBytes(2)).toBe(128 * mib);
-  expect(preparationBudgetBytes(4, true)).toBe(128 * mib);
-  expect(preparationBudgetBytes()).toBe(256 * mib);
-  expect(preparationBudgetBytes(NaN, true)).toBe(256 * mib);
-  expect(preparationBudgetBytes(8)).toBe(256 * mib);
-  expect(preparationBudgetBytes(8, true)).toBe(512 * mib);
+it('charges mipmapped tiles plus the once-per-map texture pool', () => {
   const perTile = RASTER_MIPMAPPED_TILE_BYTES + RASTER_TRANSIENT_TILE_BYTES;
   expect(RASTER_MIPMAPPED_TILE_BYTES).toBe(349_524);
   expect(RASTER_TRANSIENT_TILE_BYTES).toBe(16_384);
@@ -36,12 +21,6 @@ it('uses conservative device tiers and charges mipmapped tiles plus the once-per
   expect(RASTER_PAN_TILES).toBe(24);
   expect(rasterSourceBytes(map(1), 9)).toBe((1 + RASTER_PAN_TILES) * perTile);
   expect(rasterSourceBytes(map(24), 9)).toBe((24 + RASTER_PAN_TILES) * perTile);
-  expect(WIND_PREPARED_GRID_BYTES).toBe(65_536);
-  expect(WIND_FIELD_SAMPLER_BYTES).toBe(139_264);
-  expect(WIND_FRAME_PREPARED_BYTES).toBe(204_800);
-  expect(windHorizonProtectedBytes({ totalFrames: 40, readyFrames: 10, numericAllocatedBytes: 8 * mib, processingHeadroomBytes: 8 * mib }))
-    .toBe((WIND_CACHE_CAPACITY_BYTES - 8 * mib) + 30 * WIND_FRAME_PREPARED_BYTES + 8 * mib);
-  expect(windHorizonProtectedBytes({ totalFrames: 40, readyFrames: 40, numericAllocatedBytes: 12 * mib })).toBe(0);
 });
 
 it('reserves GPU wind display, numeric cache, and MapLibre bucket pool within the viewport envelope', () => {

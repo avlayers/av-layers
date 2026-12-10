@@ -1,10 +1,10 @@
+import type { PreviewDraw } from '../../channels/overlay-state';
 /**
  * Paints day preview canvases from a `DayPreviewSource` (the raster overview, wired in
  * `create-preview-app.ts`), at most once per animation frame. Canvases are sized to their CSS box at up to
  * 2× device pixels and cleared before each draw, so a card never keeps another frame's pixels; a card
  * whose source key is unchanged keeps its picture and skips the draw.
  */
-import type { PreviewDraw } from '../raster/raster-overview';
 
 export interface DayPreviewSource {
   /** Draws frame `index` of the rendered axis into `target` at `width` × `height` device pixels. */

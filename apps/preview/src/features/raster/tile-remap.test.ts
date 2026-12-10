@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LIFT_COLORS } from '@av/contracts/layers';
 import { remapTileToBitmap } from './tile-remap';
-import { decodeAndRemapBitmap, remapRgbaInPlace, type RemapBitmapWorkspace } from './tile-remap-core';
+import { decodeAndRemapBitmap, type RemapBitmapWorkspace } from './tile-remap-core';
+import { remapRgbaInPlace } from '../lift-map/palette-ramp';
 
 function hexPixel(hex: string, alpha = 255): [number, number, number, number] {
   return [1, 3, 5].map(at => Number.parseInt(hex.slice(at, at + 2), 16)).concat(alpha) as [number, number, number, number];

@@ -3,10 +3,8 @@ import type { LayerId } from '@av/contracts/layers';
 import type { ChannelView } from '../channels/channel';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { LiftMapOverlay, NumericReadout } from '../features/lift-map/lift-map-overlay';
-import type { OverlayState } from '../features/raster/overlay-state';
+import type { OverlayState, PreviewDraw, RasterSelection } from '../channels/overlay-state';
 import { emptyOverlay } from '../stores/app-store';
-import type { PreviewDraw } from '../features/raster/raster-overview';
-import type { RasterSelection } from '../features/raster/raster-slots';
 import type { MapTheme } from '../themes/registry';
 
 type Target = 'lift' | 'raster';

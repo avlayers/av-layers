@@ -2,8 +2,8 @@ import type { LiftLayer, LiftMosaic } from '@av/client';
 import { LAYERS, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import { LIFT_VALUE_OFFSET, STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
 import { layerRecord } from '../../layers/registry';
-import { MAX_LIFT_VAL, STOP_RAMP_SIZE, compiledPalette, rampLutFor } from '../raster/tile-remap-core';
 import { themeOption, type MapTheme } from '../../themes/registry';
+import { MAX_LIFT_VAL, STOP_RAMP_SIZE, compiledPalette, rampLutFor } from './palette-ramp';
 
 export type Rgba = readonly [number, number, number, number];
 

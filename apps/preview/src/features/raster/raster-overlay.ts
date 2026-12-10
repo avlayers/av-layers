@@ -4,22 +4,21 @@ import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { removeProtocol } from 'maplibre-gl';
 import { canRetainRasterOverview, MAX_RASTER_SOURCES } from './raster-budget';
-import { FOCUS_DWELL_MS, RasterOverview, type PreviewDraw } from './raster-overview';
+import { FOCUS_DWELL_MS, RasterOverview } from './raster-overview';
 import type { ChannelView } from '../../channels/channel';
 import type { LiftSurface } from '../../channels/lift-surface';
 import { isLiftLayer } from '../../layers/registry';
 import { layerOpacity, type OpacityChoices } from '../../stores/layer-opacity';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { coveredTileKeys, DetailTracker } from './detail-readiness';
-import { sameOverlayState, type OverlayState } from './overlay-state';
+import { matches, sameOverlayState, type OverlayState, type PreviewDraw, type RasterSelection } from '../../channels/overlay-state';
 import { bindRasterMapEvents } from './raster-map-events';
 import { BytePrefetcher, predictSelections } from './raster-prefetch';
 import { registerRasterProtocol } from './raster-protocol';
 import { RasterStaging } from './raster-staging';
-import { matches, RasterBudgetError, releaseAll, SlotPool, type RasterSelection, type Slot } from './raster-slots';
+import { RasterBudgetError, releaseAll, SlotPool, type Slot } from './raster-slots';
 import { SelectionTrace } from '../../platform/trace';
 
-export type { OverlayState } from './overlay-state';
 type Selection = RasterSelection;
 export interface RasterOverlayOptions { budget?: PreparationBudget; protectedBytes?: () => number; canExpandNative?: () => boolean; beforeReveal?: (selection: RasterSelection) => void; onSelectedPending?: (pending: boolean, selection: RasterSelection | null) => void; requestLimits?: { maxActive: number; maxPrefetchActive: number }; theme?: MapTheme; /** An overview frame finished, failed or was dropped, so day previews may draw differently. */ onPreviewsChanged?: () => void }
 

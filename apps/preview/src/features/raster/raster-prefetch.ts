@@ -4,7 +4,8 @@ import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { pairedLiftLayer } from '../../layers/registry';
 import { boundsAreaKm2, cameraBounds, createViewportWarmth } from '../map/viewport-policy';
-import { matches, type RasterSelection, type Slot } from './raster-slots';
+import { type Slot } from './raster-slots';
+import { matches, type RasterSelection } from '../../channels/overlay-state';
 
 type Direction = 1 | -1 | undefined;
 

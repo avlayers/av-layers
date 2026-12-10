@@ -4,7 +4,7 @@ import type { PreparationBudget } from '@av/client';
 import type { CompactTimelineOptions } from '../features/timeline/timeline-controller';
 import type { PointSessionOptions } from '../features/point/point-session';
 import type { WindControlsOptions } from '../features/wind/wind-controls';
-import type { OverlayState, RasterOverlayOptions } from '../features/raster/raster-overlay';
+import type { RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
 
@@ -95,6 +95,7 @@ vi.mock('../features/timeline/timeline-controller', () => ({
 }));
 
 import { createPreviewApp } from './create-preview-app';
+import type { OverlayState } from '../channels/overlay-state';
 
 let timelineOptions: CompactTimelineOptions;
 let cancelled: { changed: boolean; delivered: boolean } | null;

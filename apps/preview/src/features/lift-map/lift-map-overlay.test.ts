@@ -3,7 +3,7 @@ import type { FieldMapSource, FieldMosaic, FieldViewRequest, LiftMapSource, Lift
 import type { Map } from 'maplibre-gl';
 import { WindCapacityError } from '@av/client/wind';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import type { OverlayState } from '../raster/overlay-state';
+import type { OverlayState } from '../../channels/overlay-state';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { encodeLift } from '@av/contracts/wind-data';

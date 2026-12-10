@@ -4,7 +4,8 @@ import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { remapMaskFor } from '../../layers/registry';
 import { MAX_TILE_BYTES, RASTER_TILE_SIZE } from '@av/contracts/format';
-import type { RasterCrop } from './raster-crop';
+import type { PreviewDraw } from '../../channels/overlay-state';
+import type { RasterCrop } from '../sky/raster-crop';
 import { OverviewDisplay, type OverviewImage as Image } from './overview-display';
 import { PreviewAttempts } from './preview-attempts';
 import { canonicalZoom, contains, previewCrop, viewBounds as bounds, viewInCrop } from './overview-geometry';
@@ -15,7 +16,6 @@ export { FOCUS_DWELL_MS } from '../map/viewport-policy';
 
 type Quality = 'overview' | 'detail';
 /** Outcome of `drawPreview`: drawn, still preparing, or not drawable for this build, layer, frame or view. */
-export type PreviewDraw = 'ready' | 'pending' | 'unavailable';
 interface Tile {
   state: 'waiting' | 'fetching' | 'compressed' | 'decoding' | 'drawn' | 'cancelled';
   handle?: RasterTileHandle;

@@ -1,7 +1,7 @@
 import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, PointSeriesController } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { WindDataCache } from '@av/client/wind';
-import { MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudgetBytes, WIND_CACHE_CAPACITY_BYTES } from '../features/raster/raster-budget';
+import { MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudgetBytes, WIND_CACHE_CAPACITY_BYTES } from './memory-budget';
 
 export const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
 export const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';

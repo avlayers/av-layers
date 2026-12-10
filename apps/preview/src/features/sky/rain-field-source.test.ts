@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PinnedBuild } from '@av/client';
-import type { RasterCrop } from '../raster/raster-crop';
+import type { RasterCrop } from './raster-crop';
 import { RainFieldSource, ratesFromMosaic } from './rain-field-source';
 
 

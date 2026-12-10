@@ -3,7 +3,7 @@ import type { PinnedBuild } from '@av/client';
 import { fixtureBuild } from '../../../../tests/forecast-fixture';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
-import type { OverlayState } from '../features/raster/overlay-state';
+import type { OverlayState } from '../channels/overlay-state';
 import { emptyOverlay } from '../stores/app-store';
 import { LiftRouter, type SurfaceCallbacks } from './lift-router';
 

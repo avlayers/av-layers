@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { predictSelections, timelineFrames } from './raster-prefetch';
-import type { RasterSelection } from './raster-slots';
+import type { RasterSelection } from '../../channels/overlay-state';
 
 const build = fixtureBuild();
 const at = (layer: RasterSelection['layer'], frame: string): RasterSelection => ({ build, layer, frame });

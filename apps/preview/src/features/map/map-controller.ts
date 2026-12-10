@@ -2,10 +2,10 @@ import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import './maplibre.css';
 import { formatNumber } from '@av/client';
-import { RASTER_PAN_TILES } from '../raster/raster-budget';
 import { compositeBasemapStyle } from './basemap';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { lonNear, metresPerPixel } from './mercator';
+import { RASTER_PAN_TILES } from '../../app/memory-budget';
 
 maplibregl.setWorkerUrl(workerUrl);
 

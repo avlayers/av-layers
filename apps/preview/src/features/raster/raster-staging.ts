@@ -1,7 +1,8 @@
 import type { Map } from 'maplibre-gl';
 import type { LayerId } from '@av/contracts/layers';
 import type { RasterOverview } from './raster-overview';
-import { matches, type RasterSelection, type Slot } from './raster-slots';
+import { type Slot } from './raster-slots';
+import { matches, type RasterSelection } from '../../channels/overlay-state';
 
 interface StagingHost {
   readonly map: Map;
