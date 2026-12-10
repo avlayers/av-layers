@@ -52,6 +52,12 @@
     /* A hint alone sits just above an open point card, by the finger that tapped it; other notices stay up top. */
     .app:has(.point-summary:not([hidden])) .toasts:has(> [id="shortcut-hint"]:not([hidden])):not(:has(> .toast:not([hidden], [id="shortcut-hint"]))) { top: auto; bottom: calc(var(--row-clearance) + var(--summary-height) + 12px); }
   }
+  /* The same just above the route strip, where a tap on its badge shows the hint; a phone on its side has the strip up top. */
+  @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
+    .app[data-route]:not(:has(.point-summary:not([hidden]))) .toasts:has(> [id="shortcut-hint"]:not([hidden])):not(:has(> .toast:not([hidden], [id="shortcut-hint"]))) {
+      top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 6px + var(--route-strip-height, 0px) + 12px); /* the strip's foot, route.css */
+    }
+  }
   /* Above the dock, and on a phone above the Field row. */
   .map .maplibregl-ctrl-bottom-left { bottom: var(--row-clearance, var(--dock-clearance, 0px)); left: env(safe-area-inset-left, 0px); }
   /*
