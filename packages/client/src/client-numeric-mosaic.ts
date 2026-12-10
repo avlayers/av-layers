@@ -229,7 +229,8 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
     catch (error) {
       transport.releaseAll();
       if (!(error instanceof WindFormatError)) throw error;
-      if (!this.disposed) this.markUnsupported(manifest.buildId);
+      // An unknown version is the build's; a corrupt or mismatched descriptor fails only its own frame.
+      if (error.wholeBuild && !this.disposed) this.markUnsupported(manifest.buildId);
       return 'unavailable';
     }
     if (!layout || this.disposed) { transport.releaseAll(); return 'unavailable'; }

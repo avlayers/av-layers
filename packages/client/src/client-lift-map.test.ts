@@ -171,6 +171,34 @@ it('remembers a build whose map-data this client cannot read', async () => {
   expect(fixture.fetchImpl.mock.calls.length).toBe(calls);
 });
 
+it('fails only the frame whose own descriptor is corrupt or mismatched, never the whole build', async () => {
+  const fixture = mapData(regional), onUnsupported = vi.fn();
+  let broken: 'mismatch' | 'json' | null = 'mismatch';
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    if (broken && path.endsWith(`/data/${fixture.frame}`)) {
+      if (broken === 'json') return new Response('{', { headers: { 'content-type': 'application/json' } });
+      const good = await (await fixture.fetchImpl(input, init)).json() as Record<string, unknown>;
+      return jsonResponse({ ...good, frame: 'another-frame' });
+    }
+    return fixture.fetchImpl(input, init);
+  });
+  for (const fault of ['mismatch', 'json'] as const) {
+    broken = fault;
+    const source = liftSource(fetchImpl, { onUnsupported });
+    expect(await source.load(view(fixture, [20, 5, 30, 10], 20_000))).toBe('unavailable');
+    expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(false);
+    broken = null;
+    // The same build still draws once its frame reads.
+    (await loaded(source.load(view(fixture, [20, 5, 30, 10], 20_000)))).release();
+  }
+  expect(onUnsupported).not.toHaveBeenCalled();
+  // An unknown version is the whole build's.
+  const v9 = mapData(regional, { version: 9 }), source = liftSource(v9.fetchImpl, { onUnsupported });
+  expect(await source.load(view(v9, [20, 5, 30, 10], 20_000))).toBe('unavailable');
+  expect(onUnsupported).toHaveBeenCalledExactlyOnceWith(v9.pinned.manifest.buildId);
+});
+
 it('shares chunks through the cache: warmed and previously loaded tiles are not fetched again', async () => {
   const fixture = mapData(regional), cache = new WindDataCache();
   const first = liftSource(fixture.fetchImpl, { cache });

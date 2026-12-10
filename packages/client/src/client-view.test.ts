@@ -14,7 +14,12 @@ it('formats independent physical support and cloud regime flags', () => {
 it('honors pinned sample-only delivery for legends and every prefetch path', () => {
   const build = fixtureBuild();
   build.manifest.descriptors.layers['usable-lift-msl'].delivery = 'samples-only';
-  expect(activePalettes(build.manifest.descriptors.palettes, 'usable-lift-msl', build.manifest.descriptors.layers)).toEqual([]);
+  // Samples-only Lift still draws its named palette, from map-data.
+  expect(activePalettes(build.manifest.descriptors.palettes, 'usable-lift-msl', build.manifest.descriptors.layers).map(palette => palette.id)).toEqual(['lift']);
+  // A samples-only layer that names no palette has none; a rendered one without a match keeps every palette.
+  expect(activePalettes(build.manifest.descriptors.palettes, 'precip-rate', build.manifest.descriptors.layers)).toEqual([]);
+  const { palette: _palette, ...unnamed } = build.manifest.descriptors.layers['usable-lift-agl'];
+  expect(activePalettes(build.manifest.descriptors.palettes, 'usable-lift-agl', { ...build.manifest.descriptors.layers, 'usable-lift-agl': unnamed })).toEqual(build.manifest.descriptors.palettes);
   const options = { build, activeFrame: 'f006', viewportTiles: [{ z: 3, x: 3, y: 3 }] };
   expect(planViewportPrefetch({ ...options, activeLayer: 'usable-lift-msl' })).toEqual([]);
   const urls = planViewportPrefetch({ ...options, activeLayer: 'usable-lift-agl' });

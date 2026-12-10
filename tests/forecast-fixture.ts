@@ -26,6 +26,18 @@ export function nativeTileDescriptors(model: ManifestV5['model'] = 'gfs'): Pick<
   return { descriptors: { ...descriptors, layers: { ...descriptors.layers, 'precip-rate': { ...rain, palette: 'rain' } }, palettes: [...descriptors.palettes, { ...PALETTES.rain, edges: [...PALETTES.rain.edges], colors: [...PALETTES.rain.colors] }] } };
 }
 
+/**
+ * A build with no raster artifacts, as builds publish once lift rasters stop: both lift layers `samples-only` with their
+ * palette kept, numeric map-data, no `tool.liftRenderStyle`, and so no artifacts and no tile templates.
+ */
+export function rasterFreeManifest(overrides: Partial<ManifestV5> = {}): ManifestV5 {
+  const descriptors = createWholeDomainDescriptors(getProduct(overrides.model ?? 'gfs') ?? getProduct('gfs')!);
+  for (const id of ['usable-lift-msl', 'usable-lift-agl'] as const) descriptors.layers[id] = { ...descriptors.layers[id]!, delivery: 'samples-only' };
+  const manifest = fixtureManifestV5({ descriptors, mapData: { sha256: 'c'.repeat(64), bytes: 1024 }, ...overrides });
+  if (manifest.artifacts.length || renderedLayers(manifest.layers, manifest.descriptors.layers).length) throw new Error('fixture renders raster tiles');
+  return manifest;
+}
+
 /** Block ranges whose shards stay within the 64 MiB shard limit. */
 function blockShards(blockCount: number, blockBytes: number): { firstBlock: number; blocks: number }[] {
   const perShard = Math.max(1, Math.floor(64 * 1024 * 1024 / blockBytes));
@@ -104,5 +116,11 @@ export function fixtureLatest(manifest = fixtureManifestV5(), baseUrl = 'https:/
 
 export function fixtureBuild(overrides: Partial<ManifestV5> = {}, baseUrl = 'https://api.test'): PinnedBuild {
   const { manifest, templates } = fixtureLatest(fixtureManifestV5(overrides), baseUrl);
+  return { manifest: manifest!, templates: templates! as PinnedBuild['templates'], expiresAtMs: Date.parse(manifest!.expiresAt) };
+}
+
+/** A pinned build of `rasterFreeManifest`: no artifacts and no tile templates. */
+export function rasterFreeBuild(overrides: Partial<ManifestV5> = {}, baseUrl = 'https://api.test'): PinnedBuild {
+  const { manifest, templates } = fixtureLatest(rasterFreeManifest(overrides), baseUrl);
   return { manifest: manifest!, templates: templates! as PinnedBuild['templates'], expiresAtMs: Date.parse(manifest!.expiresAt) };
 }

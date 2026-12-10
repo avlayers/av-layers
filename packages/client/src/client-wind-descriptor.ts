@@ -13,11 +13,18 @@ interface WindFrameLayout {
   readonly fineBytes: number;
 }
 
-/** A frame descriptor this client cannot read: bad JSON, an unknown version or a layout that does not match the grids. */
+/**
+ * A frame descriptor this client cannot read: bad JSON, an unknown version or a layout that does not match the grids.
+ * `wholeBuild` is true only for a version this client does not read, which every frame of the build shares; any other
+ * fault is that frame's own.
+ */
 export class WindFormatError extends Error {
+  readonly wholeBuild: boolean;
   constructor(cause: unknown) {
     super(cause instanceof Error ? cause.message : 'Invalid numeric frame', { cause });
     this.name = 'WindFormatError';
+    const issues = (cause as { issues?: readonly { path?: readonly PropertyKey[] }[] } | null)?.issues;
+    this.wholeBuild = Array.isArray(issues) && issues.some(issue => issue.path?.[0] === 'version');
   }
 }
 

@@ -7,6 +7,7 @@ import { createWholeDomainDescriptors, createRecipeIdentity, manifestV5Schema, s
 import { deriveSoaringViews } from '@av/soaring';
 import { profileRecordBytes } from '@av/forecast';
 import { jsonResponse } from '../../../tests/client-fetch.js';
+import { fixtureLatest, rasterFreeManifest } from '../../../tests/forecast-fixture.js';
 
 const expiresAt = '2026-11-02T00:00:00.000Z';
 const created = '2026-11-01T00:00:00.000Z';
@@ -320,6 +321,20 @@ describe('ApiClient v5 pinning', () => {
     const build = await api.latest('gfs');
     await expect(api.samples(build, { points: [{ lat: 0.5, lon: 0.5 }], frames: ['h001'], layers: ['precip-rate'] })).rejects.toBeInstanceOf(InvalidApiResponseError);
     expect(batchFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the whole forecast of a build with no raster artifacts and no templates', async () => {
+    const free = rasterFreeManifest(), { templates: _templates, ...latest } = fixtureLatest(free);
+    const stored = JSON.parse(JSON.stringify(free)) as unknown;
+    const fetchImpl = vi.fn<typeof fetch>(async input => jsonResponse(String(input).includes('/latest') ? latest : stored));
+    const api = new ApiClient({ baseUrl: 'https://api.test', fetchImpl, now: () => Date.parse(free.createdAt) });
+    for (const build of [await api.latest('gfs'), await api.run('gfs', free.buildId)]) {
+      expect(build.manifest.artifacts).toEqual([]);
+      expect(build.templates).toEqual({});
+      expect(build.manifest.layers).toEqual(free.layers);
+      expect(build.manifest.mapData).toEqual(free.mapData);
+      expect(build.manifest.frames).toHaveLength(free.frames.length);
+    }
   });
 
   it('requires every rendered layer template', async () => {

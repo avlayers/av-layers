@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
 import { ApiClient, isGlobeView, resolveAutoBuild, selectAutoFrame, selectBestCatalogModel } from './index.js';
 import { REGION_A_BOUNDS, REGION_B_POINT, REGION_B_BOUNDS, REGION_A_POINT, autoBuild, autoCatalogRow, autoTime } from '../../../tests/auto-forecast-fixtures.js';
-import { fixtureLatest } from '../../../tests/forecast-fixture.js';
+import { fixtureLatest, rasterFreeBuild } from '../../../tests/forecast-fixture.js';
 import { fixturePointSample } from '../../../tests/client-point-fixture.js';
 
 const global = autoBuild('gfs', [-180, -55, 180, 65], [1, 18, 36, 60, 72]);
@@ -121,6 +121,30 @@ it('accepts older catalog rows through generated bounds and checks the pinned bu
   expect(selection?.build.manifest.model).toBe('icon-eu');
 });
 
+
+it('ranks Lift from map-data on a build with no lift tiles, and probes it where the Field has no answer', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(0)));
+  const frames = regionA.manifest.frames, free = rasterFreeBuild({ model: regionA.manifest.model, frames, cycle: regionA.manifest.cycle,
+    createdAt: regionA.manifest.createdAt, expiresAt: regionA.manifest.expiresAt, layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'] });
+  free.manifest.descriptors.bounds = [...REGION_A_BOUNDS];
+  expect(free.templates).toEqual({});
+  const rows = [autoCatalogRow(free.manifest, 3000), autoCatalogRow(regional.manifest, 6500)];
+  const { api, paths } = autoFetch(rows, model => model === free.manifest.model ? free : regional);
+  expect((await resolveAt(api, {}))?.build.manifest.model).toBe(free.manifest.model);
+  expect(paths()).toContain(`/v1/models/${free.manifest.model}/runs/${free.manifest.buildId}/sample`);
+  // A device that cannot draw map-data has no Lift on that build: the raster build wins.
+  expect((await resolveAt(api, { mapDataLift: false }))?.build.manifest.model).toBe(regional.manifest.model);
+  // The Field has no answer at the point: the build stands on Lift, probed from map-data.
+  const probed: string[] = [];
+  const field = autoFetch(rows.slice(0, 1), () => free, payload => {
+    for (const frame of payload.frames) for (const [id, layer] of Object.entries(frame.layers)) {
+      probed.push(id);
+      if (id === 'precip-rate') { layer.status = 'unavailable'; layer.value = null; }
+    }
+  });
+  expect((await resolveAt(field.api, { field: 'precip-rate' }))?.build.manifest.model).toBe(free.manifest.model);
+  expect(probed).toEqual(['precip-rate', 'usable-lift-agl']);
+});
 
 it.each(['latest', 'sample'] as const)('falls back to the coarser model after a finer %s deadline', async route => {
   vi.useFakeTimers();

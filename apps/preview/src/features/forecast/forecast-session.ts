@@ -5,7 +5,7 @@ import {
 import type { GeographicBounds } from '@av/contracts/geometry';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import type { PreviewIntent, PreviewWriter } from '../../stores/app-store';
-import { committedFrame, keptRequest, LIFT_LAYERS, resumeModelFor } from './forecast-model';
+import { committedFrame, keptRequest, LIFT_LAYERS, numericAvailable, resumeModelFor } from './forecast-model';
 import { traceMark } from '../../platform/trace';
 import { modelLabel } from '../controls/topbar-model';
 import type { DiscoveryHandoff } from '../../app/discovery-handoff';
@@ -222,7 +222,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         ...(!expired && build && !fresh ? { currentBuild: build } : {}),
         globe: options.globe?.() ?? false,
         now: options.now,
-        layers, field: intent().requestedLayer, signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
+        layers, field: intent().requestedLayer, mapDataLift: numericAvailable(), signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
       });
       if (destroyed || request.signal.aborted || autoAbort !== request || intent().model !== AUTO_MODEL_ID) return false;
       if (next) {

@@ -1,6 +1,6 @@
 import { activePalettes, formatNumber, type PinnedBuild, type UnitSystem } from '@av/client';
 import { gridSpacingM } from '@av/contracts/geometry';
-import { CONVERGENCE_LINE_MAX_SPACING_M, LIFT_RENDER_STYLE, LIFT_STEP_RENDER_STYLE, type LayerId } from '@av/contracts/layers';
+import { CONVERGENCE_LINE_MAX_SPACING_M, type LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import { drawable, shortLayerName } from '../forecast/forecast-model';
 import { convergenceLinesTraceable } from '../lift-map/convergence-lines-channel';
@@ -53,10 +53,10 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
   });
   const title = lift ? lift.legendTitle(altitudeUnit) : `${descriptor.label} (${palette.units})`;
   if (lift) {
-    const renderStyle = build.manifest.tool.liftRenderStyle;
     const sink = build.manifest.descriptors.methods[descriptor.methodId]?.parameters.sinkRateMps;
-    const opt = themeOption(theme);
-    const publishedGround = !opt.remap && lift.publishedGroundColors && (renderStyle === LIFT_STEP_RENDER_STYLE || renderStyle === LIFT_RENDER_STYLE);
+    // The map paints MSL no-lift cells at their stored ground value unless the theme clears them (`liftPicture`), on
+    // every build: the key reads the same inputs, not the build's `tool.liftRenderStyle`.
+    const publishedGround = !themeOption(theme).remap && lift.publishedGroundColors;
     return {
       title,
       unitLabel: `Dry top ${altitudeUnit}`,
