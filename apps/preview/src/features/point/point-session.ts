@@ -2,6 +2,7 @@ import {
   pointCardValues, pointHourStars, type GeoPoint, type PointHourStars, type PointCardValues, type PointSeriesController, type PinnedBuild, type PointHorizon, type PointSeries, type PointSeriesContext, type UnitSystem
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
+import { renderedFrames } from '@av/contracts/publication';
 import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import { renderBuildDetails } from './build-details';
 
@@ -211,6 +212,9 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   }
 
   function collapse(): void {
+    // The card never shows an outlook hour: it returns to the map's hour.
+    const context = series.current, frame = series.frameId;
+    if (context && frame && !renderedFrames(context.build.manifest).some(({ id }) => id === frame)) { series.followMapFrame(options.getSelectedFrame()); updateSelection(); }
     options.onVisibleDaysChange?.(null);
   }
 

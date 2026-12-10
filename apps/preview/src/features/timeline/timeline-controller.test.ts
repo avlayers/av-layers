@@ -565,7 +565,7 @@ it('shows the selected UTC instant separately from a surrogate frame', () => {
 
 /** GFS 168 h from a Wednesday 9 Dec 2026 run: hourly to 24 h, then 3-hourly; the map ends at 72 h. */
 const GFS_HOURS = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 48 }, (_, i) => 27 + i * 3)];
-function outlookRail(cycle: string, timeZone: string, width = 340, options: Partial<CompactTimelineOptions> = {}, view?: object) {
+async function outlookRail(cycle: string, timeZone: string, width = 340, options: Partial<CompactTimelineOptions> = {}, view?: object) {
   const start = Date.parse(`2026-12-09T${cycle}:00:00Z`);
   const all = GFS_HOURS.map(hour => ({ id: `f${String(hour).padStart(3, '0')}`, validTime: new Date(start + hour * 3_600_000).toISOString() }));
   const map = all.filter((_, index) => GFS_HOURS[index]! <= 72), tail = all.slice(map.length);
@@ -576,6 +576,8 @@ function outlookRail(cycle: string, timeZone: string, width = 340, options: Part
   t.track.offsetWidth = width;
   t.frames = map;
   t.timeline.update(map, map[0]!.id, false, tail);
+  // The outlook code loads with the first tail.
+  await vi.dynamicImportSettled();
   return { ...t, days, map, tail, onOutlookDay };
 }
 const outlookChips = (root: Element) => chips(root).filter(chip => chip.dataset.outlook !== undefined);
@@ -587,8 +589,8 @@ function on(days: Element, target: Element, type: string, clientX = 0, pointerTy
   return event;
 }
 
-it('adds hollow outlook buttons past the map with two-letter weekdays, named with their day figure', () => {
-  const t = outlookRail('00', 'Europe/Zurich');
+it('adds hollow outlook buttons past the map with two-letter weekdays, named with their day figure', async () => {
+  const t = await outlookRail('00', 'Europe/Zurich');
   expect(labels(t.root, 'ct-chip')).toEqual(['We', 'Th', 'Fr', 'Sa', 'Su', 'Mo', 'Tu']);
   // Saturday holds the 01:00 map frame (a stub) and the afternoon tail; the next Wednesday 01:00 is dropped.
   expect(outlookChips(t.root).map(chip => chip.dataset.day)).toEqual(['2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15']);
@@ -609,35 +611,35 @@ it('adds hollow outlook buttons past the map with two-letter weekdays, named wit
   t.timeline.destroy();
 });
 
-it('shows the date with a repeated weekday, or the date alone under 40 px', () => {
-  const wide = outlookRail('00', 'America/Denver');
+it('shows the date with a repeated weekday, or the date alone under 40 px', async () => {
+  const wide = await outlookRail('00', 'America/Denver');
   expect(labels(wide.root, 'ct-chip')).toEqual(['Tu', 'We', 'Th', 'Fr', 'Sa', 'Su', 'Mo', 'Tu 15']);
   wide.timeline.destroy();
-  const narrow = outlookRail('00', 'America/Denver', 300);
+  const narrow = await outlookRail('00', 'America/Denver', 300);
   expect(labels(narrow.root, 'ct-chip').at(-1)).toBe('15');
   narrow.timeline.destroy();
-  const desktop = outlookRail('00', 'America/Denver', 1000);
+  const desktop = await outlookRail('00', 'America/Denver', 1000);
   expect(labels(desktop.root, 'ct-chip')).toEqual(['Tue 8', 'Wed 9', 'Thu 10', 'Fri 11', 'Sat 12', 'Sun 13', 'Mon 14', 'Tue 15']);
   desktop.timeline.destroy();
 });
 
-it('opens an outlook day on a tap, never selecting a frame or peeking', () => {
+it('opens an outlook day on a tap, never selecting a frame or peeking', async () => {
   vi.useFakeTimers();
-  const t = outlookRail('06', 'America/Denver', 400, { preview: { draw: () => 'ready', key: () => 'k', prefer: () => {} } }, { matchMedia: () => ({ matches: false }) });
+  const t = await outlookRail('06', 'America/Denver', 400, { preview: { draw: () => 'ready', key: () => 'k', prefer: () => {} } }, { matchMedia: () => ({ matches: false }) });
   const sunday = outlookChips(t.root)[1]!;
   on(t.days, sunday, 'pointerdown', 260, 'touch');
   vi.advanceTimersByTime(1000);
   expect(hidden(byClass(t.root, 'ct-day-loupe'))).toBe('');
   on(t.days, sunday, 'pointerup', 260, 'touch');
-  on(t.days, sunday, 'click', 260);
+  on(t.root, sunday, 'click', 260);
   expect(t.onOutlookDay.mock.calls).toEqual([['2026-12-13']]);
   expect(t.onSelect).not.toHaveBeenCalled();
   t.timeline.destroy();
 });
 
-it('clamps a day drag to the last chip holding map frames', () => {
+it('clamps a day drag to the last chip holding map frames', async () => {
   // Denver 00Z: four map chips (Tu We Th Fr) and four outlook chips, 50 px each.
-  const t = outlookRail('00', 'America/Denver', 400);
+  const t = await outlookRail('00', 'America/Denver', 400);
   expect(chips(t.root)).toHaveLength(8);
   play(t, 'down 10; move 175', t.days);
   const friday = t.onSelect.mock.calls.at(-1)![0];
@@ -647,7 +649,7 @@ it('clamps a day drag to the last chip holding map frames', () => {
   expect(chips(t.root)[3]!.dataset.selected).toBe('');
   t.timeline.destroy();
   // Zurich 00Z: the Saturday stub holds the last map frame, so a drag ends there.
-  const z = outlookRail('00', 'Europe/Zurich', 350);
+  const z = await outlookRail('00', 'Europe/Zurich', 350);
   play(z, 'down 10; move 349; up 349', z.days);
   expect(z.onSelect.mock.calls.at(-1)![0]).toBe(z.map.length - 1);
   expect(chips(z.root)[3]!.dataset.selected).toBe('');
@@ -655,31 +657,77 @@ it('clamps a day drag to the last chip holding map frames', () => {
   z.timeline.destroy();
 });
 
-it('moves one tab stop between outlook chips with the arrow keys and keeps focus across repaints', () => {
-  const t = outlookRail('00', 'Europe/Zurich');
+it('moves one tab stop between outlook chips with the arrow keys, Home and End, and keeps focus across repaints', async () => {
+  const t = await outlookRail('00', 'Europe/Zurich');
   const [first, second] = outlookChips(t.root);
   first!.focus();
   expect(on(t.days, first!, 'keydown').defaultPrevented).toBe(false);
-  const right = new Event('keydown', { cancelable: true });
-  Object.defineProperties(right, { key: { value: 'ArrowRight' }, target: { value: first } });
-  t.days.dispatchEvent(right);
-  expect(right.defaultPrevented).toBe(true);
+  const press = (target: Element, value: string) => {
+    const event = new Event('keydown', { cancelable: true });
+    Object.defineProperties(event, { key: { value }, target: { value: target } });
+    t.days.dispatchEvent(event);
+    return event;
+  };
+  expect(press(first!, 'ArrowRight').defaultPrevented).toBe(true);
   expect(doc.activeElement).toBe(second);
   expect(outlookChips(t.root).map(chip => chip.tabIndex)).toEqual([-1, 0, -1, -1]);
   // Stars arrive: the chips repaint, and focus and the tab stop stay on Sunday.
   t.timeline.setStars?.({ stars: new Map(), palette: { colors: ['a'], hatch: null }, state: 'ready' });
   expect(doc.activeElement).toBe(outlookChips(t.root)[1]);
   expect(outlookChips(t.root).map(chip => chip.tabIndex)).toEqual([-1, 0, -1, -1]);
-  // ← off the first outlook chip onto a map chip does nothing.
-  const left = new Event('keydown', { cancelable: true });
-  Object.defineProperties(left, { key: { value: 'ArrowLeft' }, target: { value: outlookChips(t.root)[0] } });
-  t.days.dispatchEvent(left);
-  expect(left.defaultPrevented).toBe(false);
+  press(outlookChips(t.root)[1]!, 'End');
+  expect(doc.activeElement).toBe(outlookChips(t.root)[3]);
+  press(outlookChips(t.root)[3]!, 'Home');
+  expect(doc.activeElement).toBe(outlookChips(t.root)[0]);
+  // At the ends, and on ↑/↓, the key stays on the chip: it never steps the map's hour (the page's shortcuts skip a handled key).
+  for (const value of ['ArrowLeft', 'ArrowUp', 'ArrowDown']) expect(press(outlookChips(t.root)[0]!, value).defaultPrevented).toBe(true);
+  expect(doc.activeElement).toBe(outlookChips(t.root)[0]);
+  press(outlookChips(t.root)[0]!, 'End');
+  expect(press(outlookChips(t.root)[3]!, 'ArrowRight').defaultPrevented).toBe(true);
+  expect(doc.activeElement).toBe(outlookChips(t.root)[3]);
+  expect(t.onSelect).not.toHaveBeenCalled();
   t.timeline.destroy();
 });
 
-it('draws the same rail with no tail as before', () => {
-  const t = outlookRail('00', 'Europe/Zurich');
+it('links the afternoon past the map on the day the map ends, and on no other', async () => {
+  const link = (root: Element) => byClass(root, 'ct-more');
+  // Zurich 00Z: stepping onto the Saturday 01:00 stub.
+  const stub = await outlookRail('00', 'Europe/Zurich');
+  stub.timeline.update(stub.map, stub.map.at(-1)!.id, false, stub.tail);
+  expect([hidden(link(stub.root)), link(stub.root).dataset.day, link(stub.root).textContent]).toEqual([null, '2026-12-12', 'Afternoon: outlook']);
+  on(stub.root, link(stub.root), 'click');
+  expect(stub.onOutlookDay.mock.calls).toEqual([['2026-12-12']]);
+  expect(stub.onSelect).not.toHaveBeenCalled();
+  stub.timeline.update(stub.map, stub.map[0]!.id, false, stub.tail);
+  expect(hidden(link(stub.root))).toBe('');
+  stub.timeline.destroy();
+  // Zurich 12Z: Saturday's map ends at 13:00; the link sits after it.
+  const part = await outlookRail('12', 'Europe/Zurich');
+  part.timeline.update(part.map, part.map.at(-1)!.id, false, part.tail);
+  expect([hidden(link(part.root)), link(part.root).dataset.day]).toEqual([null, '2026-12-12']);
+  expect(parseFloat(link(part.root).style.left!)).toBeGreaterThan(50);
+  part.timeline.destroy();
+  // Denver 00Z: Friday's map holds its afternoon; only night frames follow it, so no link.
+  const night = await outlookRail('00', 'America/Denver', 400);
+  night.timeline.update(night.map, night.map.at(-1)!.id, false, night.tail);
+  expect(hidden(link(night.root))).toBe('');
+  night.timeline.destroy();
+});
+
+it('shows two-letter weekdays on a narrow rail with no tail', () => {
+  // Five days of hours on a 240 px rail: 48 px a chip.
+  const t = mount({ timeZone: 'UTC' });
+  byClass(t.root, 'ct-days').offsetWidth = 240;
+  t.track.offsetWidth = 240;
+  t.frames = Array.from({ length: 100 }, (_, hour) => ({ id: `h${hour}`, validTime: new Date(Date.parse('2026-12-09T01:00:00Z') + hour * 3_600_000).toISOString() }));
+  t.timeline.update(t.frames, t.frames[0]!.id, false);
+  expect(labels(t.root, 'ct-chip')).toEqual(['We', 'Th', 'Fr', 'Sa', 'Su']);
+  expect(hidden(byClass(t.root, 'ct-more'))).toBe('');
+  t.timeline.destroy();
+});
+
+it('draws the same rail with no tail as before', async () => {
+  const t = await outlookRail('00', 'Europe/Zurich');
   t.timeline.update(t.map, t.map[0]!.id, false, []);
   expect(outlookChips(t.root)).toEqual([]);
   expect(labels(t.root, 'ct-chip')).toEqual(['Wed 9', 'Thu 10', 'Fri 11', 'Sat 12']);

@@ -15,19 +15,13 @@ export function formatShortDayLabel(dateKey: string): string {
   return Number.isFinite(dayNum) && dayNum > 0 ? `${weekday} ${dayNum}` : weekday;
 }
 
-const LONG_WEEKDAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long' });
 /** About 5.8 px a character at the banner's 9.5 px bold. */
 const BANNER_CHAR_PX = 5.8;
 
-/** An outlook day's banner text: `Sa 12 · outlook`, or `Sa · outlook` in a pill narrower than that. */
+/** An outlook day's banner text, in the map days' format: `Sat 12 · outlook`, or `Sat · outlook` in a narrower pill. */
 export function outlookBannerLabel(dateKey: string, pillWidthPx: number): string {
-  const short = SHORT_WEEKDAY.format(new Date(`${dateKey}T00:00:00Z`)).slice(0, 2), full = `${short} ${Number(dateKey.slice(8, 10))} · outlook`;
-  return full.length * BANNER_CHAR_PX + 8 <= pillWidthPx ? full : `${short} · outlook`;
-}
-
-/** `Saturday 12, outlook, about 3 stars` for a banner's name and title; `figure` may be empty. */
-export function outlookDayName(dateKey: string, figure: string): string {
-  return `${LONG_WEEKDAY.format(new Date(`${dateKey}T00:00:00Z`))} ${Number(dateKey.slice(8, 10))}, outlook${figure ? `, ${figure}` : ''}`;
+  const day = formatShortDayLabel(dateKey), full = `${day} · outlook`;
+  return full.length * BANNER_CHAR_PX + 8 <= pillWidthPx ? full : `${day.slice(0, 3)} · outlook`;
 }
 
 interface StitchedDayWindow {

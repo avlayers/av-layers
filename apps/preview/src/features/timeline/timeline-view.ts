@@ -1,4 +1,4 @@
-import { formatZoneTime, outlookDayFigure, type PointHourStars } from '@av/client';
+import { formatZoneTime, type PointHourStars } from '@av/client';
 import { localTimeFromMs } from './day-scale';
 import type { Chip, FrameWindow } from './timeline-frame-window';
 import { localMs, msToX, nextDay, spanAtMs, type HourScale, type HourSpan } from './hour-scale';
@@ -49,14 +49,16 @@ interface ViewPaint {
 }
 
 const LOUPE_HALF_PX = 44;
-const TAIL_HALF_MS = 90 * 60_000;
+/** A 3-hourly frame's reach either side: the most any frame covers. */
+const HALF_STEP_MS = 90 * 60_000;
+/** The afternoon link needs this much empty track; twice this shows its long label. */
+const MORE_PX = 64;
 const LABEL_PX = 16;
 /** A chip this wide shows `Mon 7`; below that, `Mo` (`Mo 14` from 40 px, else `14`, when the weekday repeats). */
 const CHIP_DAY_PX = 52;
 const CHIP_REPEAT_PX = 40;
 const CHIP_NUM_PX = 22;
 const WEEKDAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short' };
-const LONG_WEEKDAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'long' };
 const LONG_DAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' };
 const MOON_SVG = glyphHtml('moon', { width: 11, height: 11 });
 
@@ -122,7 +124,11 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   for (const node of [playhead, loupe, ghost, progress]) node.setAttribute('hidden', '');
   track.tabIndex = -1;
   track.append(cells, playhead, progress, loupe, ghost);
-  rail.append(days, track);
+  // The afternoon link: an outlook day's opener (`data-outlook`) placed in the empty track of the day the map ends.
+  const more = el('button', 'ct-more');
+  more.type = 'button';
+  more.dataset.outlook = '';
+  rail.append(days, track, more);
 
   const dayLoupe = el('div', 'ct-day-loupe');
   const dayLoupeTitle = el('span', 'ct-day-loupe-title');
@@ -148,7 +154,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   /** Each frame's span: half way to its neighbours, at most 90 minutes either side. */
   function coverage(index: number): [number, number] {
     const at = win.framesMs[index]!, before = win.framesMs[index - 1], after = win.framesMs[index + 1];
-    const half = (gap: number | undefined, other: number | undefined) => Math.min(90 * 60_000, (gap ?? other ?? 3_600_000) / 2);
+    const half = (gap: number | undefined, other: number | undefined) => Math.min(HALF_STEP_MS, (gap ?? other ?? 3_600_000) / 2);
     const gapBefore = before === undefined ? undefined : at - before, gapAfter = after === undefined ? undefined : after - at;
     return [at - half(gapBefore, gapAfter), at + half(gapAfter, gapBefore)];
   }
@@ -165,9 +171,9 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     const lane = el('span', 'ct-lane'), stops: string[] = [];
     let cursor = 0, marks = 0;
     const place = (ms: number) => Math.min(1, Math.max(0, (ms - start) / span));
-    // Tail frames are 3-hourly: each covers 90 minutes either side.
+    // Tail frames are 3-hourly.
     const spans = [...chip.indices.map(index => [win.frames[index]!.id, ...coverage(index)] as const),
-      ...chip.tail.map(frame => [frame.id, frame.ms - TAIL_HALF_MS, frame.ms + TAIL_HALF_MS] as const)];
+      ...chip.tail.map(frame => [frame.id, frame.ms - HALF_STEP_MS, frame.ms + HALF_STEP_MS] as const)];
     for (const [id, from, to] of spans) {
       const x0 = place(from), x1 = place(to);
       if (x1 <= x0) continue;
@@ -243,27 +249,21 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       if (!group.indices.length && !group.outlook) chip.dataset.empty = '';
       if (highlighted.includes(group.day)) chip.dataset.highlight = '';
       chip.append(el('span', 'ct-chip-label', labels[index]));
-      const lane = paintLane(group);
+      // An outlook chip keeps a faint bar while its stars load or are missing, so it never looks disabled.
+      const lane = paintLane(group) ?? (group.outlook ? el('span', 'ct-lane') : null);
       if (lane) chip.append(lane);
       if (!group.outlook) { chip.setAttribute('aria-hidden', 'true'); return chip; }
-      const figure = outlookFigure(group);
       chip.type = 'button';
       chip.dataset.outlook = '';
       chip.dataset.day = group.day;
       chip.disabled = win.off();
       chip.tabIndex = group.day === rovingDay ? 0 : -1;
-      chip.setAttribute('aria-label', `${new Date(`${group.day}T00:00:00Z`).toLocaleDateString('en-US', LONG_WEEKDAY)} ${Number(group.day.slice(8))}, outlook${figure && `, ${figure}`}`);
+      chip.title = 'Outlook: less certain';
+      chip.setAttribute('aria-label', win.outlookName(group, starPaint?.state === 'ready' ? starPaint.stars : null));
       return chip;
     }));
     if (focused) ([...days.children] as HTMLElement[]).find(chip => chip.dataset.day === focused)?.focus({ preventScroll: true });
     days.toggleAttribute('data-stale', starPaint?.state === 'loading');
-  }
-
-  /** The figure an outlook chip's name gives, from its map and tail frames' stars. */
-  function outlookFigure(chip: Chip): string {
-    const stars = starPaint?.state === 'ready' ? starPaint.stars : null;
-    return stars ? outlookDayFigure([...chip.indices.map(index => ({ validMs: win.framesMs[index]!, stars: stars.get(win.frames[index]!.id) })),
-      ...chip.tail.map(frame => ({ validMs: frame.ms, stars: stars.get(frame.id) }))], win.timeZone) : '';
   }
 
   function paintHours(scale: HourScale): void {
@@ -297,6 +297,13 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       nodes.push(cell);
     }
     cells.replaceChildren(...nodes);
+    const chip = win.chips[scale.day], last = chip?.indices.at(-1), x = last === undefined ? width : msToX(scale, coverage(last)[1]);
+    if (!more.toggleAttribute('hidden', !chip?.afternoon || width - x < MORE_PX)) {
+      more.dataset.day = chip!.day;
+      more.disabled = win.off();
+      more.style.left = percent(x / width);
+      more.textContent = width - x < 2 * MORE_PX ? 'Outlook' : 'Afternoon: outlook';
+    }
     cells.toggleAttribute('data-stale', starPaint?.state === 'loading');
   }
 
@@ -318,7 +325,9 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
 
   function paintLayout(scale: HourScale): void {
     const key = [win.revision, win.timeZone, win.centerKey(), scale.day, Math.round(scale.width), starRevision, highlighted.join(','),
-      win.chips.map(chip => `${chip.day}:${chip.indices.length}:${chip.outlook ? 'o' : ''}${chip.tail.length}`).join(','), win.off(),
+      win.chips.map(chip => `${chip.day}:${chip.indices.length}:${chip.outlook ? 'o' : ''}${chip.tail.length}`).join(','),
+      // Only outlook buttons and the afternoon link repaint when the rail turns off.
+      win.chips.some(chip => chip.tail.length) && win.off(),
       ...scale.spans.flatMap(span => [span.startMs, span.folded ? 1 : 0, Math.round(span.x0)])].join('|');
     if (key === layoutKey) return;
     layoutKey = key;
@@ -380,12 +389,14 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     track.setAttribute('aria-valuenow', String(Math.max(0, win.selectedIndex)));
   }
 
-  // One tab stop for the outlook chips (`rovingDay`): ←/→ move it, and focus, to the neighbouring outlook chip.
+  // One tab stop for the outlook chips (`rovingDay`): ←/→ move it, and focus, to the neighbouring one, Home and End
+  // to the first and last. Arrows stop at the ends and never reach the map's hour keys.
   days.addEventListener('keydown', event => {
     const key = (event as KeyboardEvent).key, chip = event.target as HTMLElement;
-    const next = (key === 'ArrowRight' ? chip.nextElementSibling : key === 'ArrowLeft' ? chip.previousElementSibling : null) as HTMLElement | null;
-    if (chip.dataset.outlook === undefined || next?.dataset.outlook === undefined) return;
+    if (chip.dataset.outlook === undefined || !/^(Arrow|Home$|End$)/.test(key)) return;
     event.preventDefault();
+    const group = ([...days.children] as HTMLElement[]).filter(node => node.dataset.outlook !== undefined), at = group.indexOf(chip);
+    const next = group[key === 'Home' ? 0 : key === 'End' ? group.length - 1 : Math.max(0, Math.min(group.length - 1, at + (key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0)))]!;
     chip.tabIndex = -1;
     next.tabIndex = 0;
     rovingDay = next.dataset.day!;

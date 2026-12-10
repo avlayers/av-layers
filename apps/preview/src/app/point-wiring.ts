@@ -1,7 +1,7 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { formatAltitude, samePoint, type ApiClient, type PinnedBuild, type PointHorizon, type PointSeriesController, type UnitSystem } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
-import { renderedFrames, type ModelId } from '@av/contracts/publication';
+import type { ModelId } from '@av/contracts/publication';
 import { regionBounds } from '../features/controls/topbar-model';
 import type { ModelComparison } from '../features/point/model-compare';
 import { easePointIntoClearView } from '../features/point/point-camera';
@@ -280,9 +280,6 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     // The Windgram's bar and day switch sit in the dock and hide with it.
     const focusFollows = focusIn('#point-card') || focusIn('#windgram-bar') || focusIn('.day-views');
     for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open], #windgram-bar details[open]')) open.open = false;
-    // The card never shows an outlook hour: it returns to the rail's map hour.
-    const build = options.build(), frame = feature.frameId;
-    if (build && frame && !renderedFrames(build.manifest).some(({ id }) => id === frame)) feature.followMapFrame(options.selectedFrame());
     writer.point({ expanded: false, full: false });
     feature.collapse();
     // The card shows once the store renders.

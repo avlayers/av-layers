@@ -16,7 +16,7 @@ export interface CompactTimelineOptions {
   longitude?: number;
   /** Draws the held-press preview; without it a held press is a plain tap. */
   preview?: DayPreviewSource;
-  /** A tap, Enter or Space on an outlook chip: the local day `YYYY-MM-DD`. */
+  /** A tap, Enter or Space on an outlook chip or the afternoon link: the local day `YYYY-MM-DD`. */
   onOutlookDay?(day: string): void;
 }
 export interface CompactTimeline {
@@ -257,7 +257,8 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
   days.addEventListener('pointerdown', onDown('days'));
   track.addEventListener('pointerdown', onDown('hours'));
   days.addEventListener('contextmenu', event => event.preventDefault());
-  days.addEventListener('click', event => {
+  // An outlook chip, or the afternoon link in the hour track.
+  view.root.addEventListener('click', event => {
     const chip = outlookChip(event);
     if (chip?.dataset.day && !destroyed && !win.off()) options.onOutlookDay?.(chip.dataset.day);
   });
@@ -345,7 +346,7 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
       if (view.painted() && sameFrames && nextDisabled === win.disabled && nextIndex === win.sceneIndex && (active || nextIndex === win.selectedIndex)) return;
       const echo = active && sameFrames && nextDisabled === win.disabled && nextIndex === win.sceneIndex;
       if (!echo) invalidateGesture();
-      if (!sameFrames) { win.setFrames(nextFrames); win.setOutlook(tail); }
+      if (!sameFrames) { win.setFrames(nextFrames); win.setOutlook(tail, () => { if (!destroyed && win.syncDays()) render(); }); }
       if (!echo) win.selectedIndex = nextIndex;
       win.sceneIndex = nextIndex;
       win.disabled = nextDisabled;

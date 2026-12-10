@@ -1,5 +1,5 @@
 import { sunriseSunsetInRange } from '@av/solar';
-import { classifyForecastDays, zoneDateKey } from '@av/client';
+import { zoneDateKey, type PointHourStars } from '@av/client';
 import { localDayGroups, localTimeFromMs, type DayGroup } from './day-scale';
 import { buildHourScale, localMs, nextDay, type DayLight, type HourScale } from './hour-scale';
 import type { TimelineFrame } from './timeline-model';
@@ -38,8 +38,13 @@ export interface FrameWindow {
   setFrames(next: readonly TimelineFrame[]): void;
   /** Regroups days and chips; returns whether either changed. */
   syncDays(): boolean;
-  /** Sets the point-only frames past the map; call `syncDays` after. */
-  setOutlook(tail: readonly TimelineFrame[]): void;
+  /**
+   * Sets the point-only frames past the map; call `syncDays` after. The first tail loads the outlook code, then calls
+   * `loaded`, after which a `syncDays` adds the outlook chips.
+   */
+  setOutlook(tail: readonly TimelineFrame[], loaded: () => void): void;
+  /** An outlook chip's accessible name (`outlookChipName`). */
+  outlookName(chip: Chip, stars: ReadonlyMap<string, PointHourStars> | null): string;
   setTimeZone(next: string): boolean;
   setCenter(latitude: number, longitude: number): boolean;
   /** Rounded centre used in paint cache keys. */
@@ -54,11 +59,15 @@ export interface FrameWindow {
 export interface Chip extends DayGroup {
   readonly outlook: boolean;
   readonly tail: readonly { readonly id: string; readonly ms: number }[];
+  /** The map ends before this day's afternoon does: its hour track links to the outlook afternoon. */
+  readonly afternoon: boolean;
 }
 
 interface FrameWindowOptions { timeZone?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }
 
 const SOLAR_CACHE_DAYS = 24;
+/** The rail's outlook code, once a build with tail frames has loaded it. */
+let outlook: typeof import('./timeline-outlook') | null = null;
 
 export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
   let frames: readonly TimelineFrame[] = [], framesMs: number[] = [], days: DayGroup[] = [], daySignature = '', revision = 0;
@@ -98,11 +107,7 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
     },
     syncDays() {
       const next = localDayGroups(frames, timeZone);
-      // One rule with the Windgram's best day (`classifyForecastDays`); with no tail every chip is a map day.
-      const classified = new Map(tail.length ? classifyForecastDays([...frames, ...tail], index => index < frames.length, timeZone).map(day => [day.day, day]) : []);
-      const chip = (group: DayGroup): Chip => ({ ...group, outlook: classified.get(group.day)?.kind === 'outlook',
-        tail: classified.get(group.day)?.tail.map(index => ({ id: tail[index - frames.length]!.id, ms: Date.parse(tail[index - frames.length]!.validTime) })) ?? [] });
-      const nextChips = [...next.map(chip), ...[...classified.values()].filter(day => day.kind === 'outlook' && !day.map.length).map(day => chip({ day: day.day, indices: [] }))];
+      const nextChips = tail.length && outlook ? outlook.outlookChips(next, frames, tail, timeZone) : next.map(group => ({ ...group, outlook: false, afternoon: false, tail: [] }));
       const signature = nextChips.map(chip => `${chip.day}:${chip.indices.join('.')}:${chip.outlook}:${chip.tail.length}`).join('|');
       chips = nextChips;
       if (signature === daySignature) return false;
@@ -110,7 +115,11 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       daySignature = signature;
       return true;
     },
-    setOutlook(next) { tail = next.slice(); },
+    setOutlook(next, loaded) {
+      tail = next.slice();
+      if (tail.length && !outlook) void import('./timeline-outlook').then(({ outlookChips, outlookChipName }) => { outlook = { outlookChips, outlookChipName }; loaded(); });
+    },
+    outlookName: (chip, stars) => outlook!.outlookChipName(chip, frames, framesMs, stars, timeZone),
     setTimeZone(next) {
       if (!next || next === timeZone) return false;
       timeZone = next;

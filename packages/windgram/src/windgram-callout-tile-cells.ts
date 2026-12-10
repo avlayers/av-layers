@@ -11,6 +11,8 @@ import {
   formatClimbRate,
   knotsToMps,
   mpsToKnots,
+  outlookClimbMps,
+  outlookHeightM,
   svgNumber as fmt,
   unitLabel,
   type UnitSystem,
@@ -18,8 +20,7 @@ import {
 import { resolveSnappedTolClimb } from './windgram-readout.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
-import { FEET_PER_MINUTE_TO_MPS } from '@av/soaring';
-import { CLIMB_BANDS, classifyParagliderWind, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
+import { CLIMB_BANDS, classifyParagliderWind, compassPoint, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
 
 
 export const TILE_VARIO_MAX_PX = 18;
@@ -55,13 +56,10 @@ export function cloudOktasSegments(cloudPercent: number | null): number {
   return clamp(Math.ceil(clamp(cloudPercent, 0, 100) / 20), 1, 5);
 }
 
-/** On an outlook hour, spans round to 250 m or 1,000 ft. */
-function formatCompactSpan(metres: number, system: UnitSystem, outlook = false): string {
+/** On an outlook hour, spans sit on 250 m or 1,000 ft; a `clearance` rounds down, so it never grows. */
+function formatCompactSpan(metres: number, system: UnitSystem, outlook = false, clearance = false): string {
+  if (outlook) return `${formatNumber(convertQuantity(outlookHeightM(metres, system, clearance), 'elevation', system)!)} ${unitLabel('elevation', system)}`;
   const converted = convertQuantity(Math.max(10, metres), 'elevation', system) ?? metres;
-  if (outlook) {
-    const step = system === 'metric' ? 250 : 1000;
-    return `${formatNumber(Math.max(step, Math.round(converted / step) * step))} ${system === 'metric' ? 'm' : 'ft'}`;
-  }
   if (system === 'metric') {
     const rounded = converted >= 100 ? Math.round(converted / 10) * 10 : Math.max(10, Math.round(converted / 5) * 5);
     return `${formatNumber(rounded)} m`;
@@ -189,9 +187,10 @@ export function paintWindCell(
     setText(windDir, `${cardinal}${gustTag}`);
     setAttr(windDir, 'class', borderMod ? `wg-tile-sub${borderMod}` : 'wg-tile-sub');
   } else {
-    const dispSpeed = Math.round(convertQuantity(speedMps, 'wind', unitSystem) ?? 0);
+    // An outlook hour shows wind on 5 km/h (mph) from one of 8 points.
+    const step = reading.outlook ? 5 : 1, dispSpeed = Math.round((convertQuantity(speedMps, 'wind', unitSystem) ?? 0) / step) * step;
     const dir = reading.directionDeg;
-    const cardinal = dir === null ? '—' : compass16(dir);
+    const cardinal = dir === null ? '—' : reading.outlook ? compassPoint(dir, 8) : compass16(dir);
     if (dir !== null) {
       const downwindDeg = fmt((dir + 180) % 360);
       setAttr(windArrow, 'transform', `translate(16.5 33) rotate(${downwindDeg})`);
@@ -220,6 +219,9 @@ export function paintClimbCell(
   const { climbFill, climbVal, climbSub } = el;
   const { inInversion, shearedLift, hasRain, inConvectiveTower, activeLayer } = conditions;
   // Quadrant 2: Variometer Climb Rate & Neutral Model Vertical Motion
+  // An outlook hour rounds the climb once, before it picks the caption, band and bar.
+  const round = (mps: number | null) => mps !== null && reading.outlook ? outlookClimbMps(mps, unitSystem) : mps;
+  const estimatedClimbMps = round(reading.estimatedClimbMps);
   let displayClimbMps: number | null = null;
   let climbCaption = inInversion && !useTol ? 'Inversion lid' : 'No thermal';
   let climbSubClass = 'wg-tile-sub';
@@ -230,8 +232,8 @@ export function paintClimbCell(
       displayClimbMps = snappedClimb.climbMps;
       climbCaption = snappedClimb.tileCaption;
     }
-  } else if (reading.estimatedClimbMps !== null && reading.estimatedClimbMps >= 0.05) {
-    displayClimbMps = reading.estimatedClimbMps;
+  } else if (estimatedClimbMps !== null && estimatedClimbMps >= 0.05) {
+    displayClimbMps = estimatedClimbMps;
     if (shearedLift) {
       climbCaption = '▲ Sheared lift';
       climbSubClass = 'wg-tile-sub is-caution';
@@ -252,10 +254,11 @@ export function paintClimbCell(
     displayClimbMps = 0;
     climbCaption = activeLayer?.kind === 'overdeveloped' ? '☁ In OD layer' : '☁ In Cu tower';
     climbSubClass = 'wg-tile-sub is-cloud';
-  } else if (reading.estimatedClimbMps !== null) {
+  } else if (estimatedClimbMps !== null) {
     displayClimbMps = 0;
     climbCaption = inInversion ? 'Inversion lid' : 'Above lift';
   }
+  displayClimbMps = round(displayClimbMps);
   // Value and vario bar take the dome's climb band colour.
   const climbBand = displayClimbMps !== null && displayClimbMps >= 0.05 ? CLIMB_BANDS.find(band => displayClimbMps! < band.maxMps) ?? null : null;
   const climbStyle = waveMode === 'none' && climbBand ? `fill:${climbBand.color}` : '';
@@ -270,10 +273,7 @@ export function paintClimbCell(
     setText(climbVal, '—');
     setAttr(climbVal, 'class', 'wg-tile-val is-muted');
   } else {
-    // An outlook hour rounds to 0.5 m/s or 100 ft/min.
-    const shownMps = !reading.outlook ? displayClimbMps : unitSystem === 'metric'
-      ? Math.round(displayClimbMps * 2) / 2 : Math.round(displayClimbMps / FEET_PER_MINUTE_TO_MPS / 100) * 100 * FEET_PER_MINUTE_TO_MPS;
-    setText(climbVal, formatClimbRate(shownMps, unitSystem));
+    setText(climbVal, formatClimbRate(displayClimbMps, unitSystem));
     const valClass = waveMode === 'up'
       ? 'wg-tile-val is-wave'
       : waveMode === 'down'
@@ -405,14 +405,14 @@ export function paintSkyCell(
     setAttr(cloudText, 'class', 'wg-tile-sub is-cloud');
   } else if (reading.nearestCloudBaseAboveM != null && reading.nearestCloudBaseAboveM - reading.heightM <= 4000) {
     const clearanceM = reading.nearestCloudBaseAboveM - reading.heightM;
-    setText(cloudText, `${outsidePrefix} · Base +${formatCompactSpan(clearanceM, unitSystem, reading.outlook)}`);
+    setText(cloudText, `${outsidePrefix} · Base +${formatCompactSpan(clearanceM, unitSystem, reading.outlook, true)}`);
     setAttr(cloudText, 'class', 'wg-tile-sub');
   } else if (highOnly) {
     setText(cloudText, 'Clear · High cirrus');
     setAttr(cloudText, 'class', 'wg-tile-sub');
   } else if (reading.nearestCloudTopBelowM != null && reading.heightM - reading.nearestCloudTopBelowM <= 2500) {
     const aboveM = reading.heightM - reading.nearestCloudTopBelowM;
-    setText(cloudText, `${outsidePrefix} · Top -${formatCompactSpan(aboveM, unitSystem, reading.outlook)}`);
+    setText(cloudText, `${outsidePrefix} · Top -${formatCompactSpan(aboveM, unitSystem, reading.outlook, true)}`);
     setAttr(cloudText, 'class', 'wg-tile-sub');
   } else if (liquidRhVal !== null) {
     setText(cloudText, `${outsidePrefix} · RH ${liquidRhVal}%`);

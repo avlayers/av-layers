@@ -22,11 +22,15 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import { openDay } from './outlook-open';
 
 const build = outlookPointBuild(), frames = build.manifest.frames;
-/** The map's hour: the first map frame. Tuesday 3 Nov (UTC) is an outlook day; its 13:00-nearest frame is 12:00. */
-const MAP_FRAME = frames[0]!.id, SATURDAY = '2026-11-03', TARGET = frames.find(frame => frame.validTime === '2026-11-03T12:00:00.000Z')!.id;
+/**
+ * The map's hour: the first map frame. Tuesday 3 Nov is an outlook day; at the centre (America/Chicago, the zone its
+ * Windgram draws days in) its frame nearest 13:00 is 12:00 CST.
+ */
+const MAP_FRAME = frames[0]!.id, SATURDAY = '2026-11-03', TARGET = frames.find(frame => frame.validTime === '2026-11-03T18:00:00.000Z')!.id;
+const MONDAY = '2026-11-02', MONDAY_FRAME = frames.find(frame => frame.validTime === '2026-11-02T18:00:00.000Z')!.id;
 const CENTRE = { lat: 40, lng: -100 };
 
-function setup(places: { saved?: GeoPoint; launch?: GeoPoint } = {}) {
+function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint } = {}) {
   const store = createPreviewStore({
     intent: { model: 'gfs', reference: 'agl', customLayer: null, opacityChoices: {}, units: 'metric', windStyle: 'trails', windVisible: false, windPaused: false, windHeight: 'surface', fixedWindHeight: 0, pointHorizon: 'day', requestedTime: null },
     forecast: { build, selectedFrame: MAP_FRAME, pendingModel: null, resolving: false, expired: false, mapReady: true, mapFailed: false, layers: [], timeZone: 'UTC', mapCenter: null },
@@ -60,7 +64,7 @@ function setup(places: { saved?: GeoPoint; launch?: GeoPoint } = {}) {
   const near = (at: GeoPoint | undefined) => (point: GeoPoint, radius: number) => at && Math.hypot(at.lat - point.lat, at.lon - point.lon) * 111_000 <= radius ? { name: 'x', ...at } : null;
   const ctx = {
     live: { point: wiring, map: { getCenter: () => CENTRE }, sites: { nearestSaved: near(places.saved), nearest: near(places.launch ?? places.saved) } },
-    build: () => build, forecast: () => ({ timeZone: 'UTC' })
+    build: () => build, startup: { preferences: { recentSites: () => places.recent ? [{ name: 'r', ...places.recent }] : [] } }
   } as unknown as PreviewContext;
   const commands = { openWindgramAt: (at: GeoPoint, opened?: () => void) => wiring.open(at, 'windgram', opened) } as unknown as PreviewCommands;
   /** Settles every load asked for so far, and those they start, until none is pending. */
@@ -73,6 +77,7 @@ describe('openDay from an outlook chip', () => {
   beforeAll(async () => { await import('@av/windgram'); await import('../lazy'); });
 
   it.each([
+    ['the most recent site within 15 km', { recent: { lat: 40.1, lon: -100 }, saved: { lat: 40.05, lon: -100 } }, { lat: 40.1, lon: -100 }],
     ['a saved place within 15 km', { saved: { lat: 40.05, lon: -100 } }, { lat: 40.05, lon: -100 }],
     ['a launch within 15 km', { launch: { lat: 39.95, lon: -100.05 } }, { lat: 39.95, lon: -100.05 }],
     ['the map centre', { saved: { lat: 41, lon: -100 } }, { lat: 40, lon: -100 }]
@@ -92,16 +97,24 @@ describe('openDay from an outlook chip', () => {
     expect(t.store.view.point.value.open).toBe(false);
   });
 
-  it('expands an open card on the day, and the card returns to the map hour on collapse', async () => {
+  it('expands an open card before it moves to the day, so the card never shows an outlook hour, and returns it to the map hour', async () => {
     const t = setup();
     const opening = t.wiring.open({ lat: 40, lon: -100 }, 'card');
     await t.settleAll();
     await opening;
     expect(t.series.frameId).toBe(MAP_FRAME);
+    const shown: Array<{ validMs: number | null | undefined; expanded: boolean | undefined }> = [];
+    const stop = t.store.view.point.subscribe(({ validMs, expanded }) => shown.push({ validMs, expanded }));
     const tapped = openDay(t.ctx, t.commands, SATURDAY);
+    // While the 'forecast' load is pending, the Windgram already covers the card.
+    expect(t.loads.length).toBeGreaterThan(0);
+    expect(t.store.view.point.value.expanded).toBe(true);
     await t.settleAll();
     await tapped;
-    expect(t.store.view.point.value.expanded).toBe(true);
+    stop();
+    const outlookMs = Date.parse('2026-11-03T18:00:00.000Z');
+    expect(shown.some(state => state.validMs === outlookMs)).toBe(true);
+    expect(shown.filter(state => state.validMs === outlookMs).every(state => state.expanded)).toBe(true);
     expect(t.series.frameId).toBe(TARGET);
     t.wiring.back();
     expect(t.store.view.point.value.expanded).toBe(false);
@@ -121,7 +134,22 @@ describe('openDay from an outlook chip', () => {
     expect(t.loads).toHaveLength(0);
   });
 
-  it('stops when another point opens while the Windgram loads', async () => {
+  it('lets the last of two quick taps win', async () => {
+    const t = setup();
+    // The 3-day view's horizon: the first tap's open waits on the whole series.
+    t.store.writer.intent({ pointHorizon: 'forecast' });
+    const first = openDay(t.ctx, t.commands, SATURDAY);
+    // The first tap's point is open and its load pending when the second tap lands.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(t.wiring.at()).not.toBeNull();
+    const second = openDay(t.ctx, t.commands, MONDAY);
+    await t.settleAll();
+    await Promise.all([first, second]);
+    expect(t.series.frameId).toBe(MONDAY_FRAME);
+    expect(windgram.frames.at(-1)).toBe(MONDAY_FRAME);
+  });
+
+  it('leaves a point opened during the load alone', async () => {
     const t = setup();
     const opening = openDay(t.ctx, t.commands, SATURDAY);
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -130,5 +158,7 @@ describe('openDay from an outlook chip', () => {
     await Promise.all([opening, other]);
     expect(t.wiring.at()).toMatchObject({ lat: 45, lon: 7 });
     expect(t.store.view.point.value.expanded).toBe(false);
+    expect(t.series.frameId).not.toBe(TARGET);
+    expect(t.store.view.point.value.validMs).toBe(Date.parse(frames[0]!.validTime));
   });
 });

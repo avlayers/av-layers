@@ -1,4 +1,4 @@
-import { timeZoneOffsetMinutesAt } from './client-time.ts';
+import { zoneClock } from './client-time.ts';
 import type { PointHourStars } from './client-view.ts';
 
 /**
@@ -16,20 +16,15 @@ interface ForecastDay {
   /** Indices into the frames passed in, in order: map frames, then tail frames. */
   readonly map: readonly number[];
   readonly tail: readonly number[];
+  /** Tail frames in local 11:00-18:00: on a day holding map frames too, the map ends before its afternoon does. */
+  readonly afternoon: number;
 }
 
 const NOON = 12 * 60, AFTERNOON_FROM = 11 * 60, AFTERNOON_TO = 18 * 60;
 
-/** Local `YYYY-MM-DD` and minute of day of `ms` in IANA `timeZone`; null for a bad time. */
-export function zoneClock(ms: number, timeZone: string): { readonly day: string; readonly minute: number } | null {
-  if (!Number.isFinite(ms)) return null;
-  const shifted = new Date(ms + timeZoneOffsetMinutesAt(ms, timeZone) * 60_000);
-  return { day: shifted.toISOString().slice(0, 10), minute: shifted.getUTCHours() * 60 + shifted.getUTCMinutes() };
-}
-
 /**
- * Groups `frames` into local days in date order and classifies each (see `ForecastDay`). `isMap` says whether a frame
- * is a map frame. Inert for a build whose frames are all map frames: every day is then a `map` day.
+ * Groups `frames`, ascending, into local days in date order and classifies each (see `ForecastDay`). `isMap` says
+ * whether a frame is a map frame. Inert for a build whose frames are all map frames: every day is then a `map` day.
  */
 export function classifyForecastDays(frames: readonly { readonly validTime: string }[], isMap: (index: number) => boolean, timeZone: string): ForecastDay[] {
   const days = new Map<string, { map: number[]; tail: number[]; noon: boolean; afternoon: number }>();
@@ -41,8 +36,8 @@ export function classifyForecastDays(frames: readonly { readonly validTime: stri
     if (isMap(index)) { day.map.push(index); day.noon ||= clock.minute >= NOON; }
     else { day.tail.push(index); if (clock.minute >= AFTERNOON_FROM && clock.minute <= AFTERNOON_TO) day.afternoon++; }
   });
-  return [...days].sort(([a], [b]) => a < b ? -1 : 1).map(([day, { map, tail, noon, afternoon }]) => ({
-    day, map, tail,
+  return [...days].map(([day, { map, tail, noon, afternoon }]) => ({
+    day, map, tail, afternoon,
     kind: noon ? 'map' : afternoon >= 2 ? 'outlook' : map.length ? 'map' : 'dropped'
   }));
 }
@@ -62,4 +57,9 @@ export function outlookDayFigure(hours: Iterable<{ readonly validMs: number; rea
   if (best < 0) return '';
   const whole = Math.floor(best + 0.5);
   return `about ${whole} star${whole === 1 ? '' : 's'}`;
+}
+
+/** `Saturday 12, outlook, about 3 stars`: an outlook day's accessible name on the rail and the Windgram; `figure` may be empty. */
+export function outlookDayName(day: string, figure: string): string {
+  return `${new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long' })} ${Number(day.slice(8))}, outlook${figure && `, ${figure}`}`;
 }

@@ -98,6 +98,7 @@
   /* Outlook day: the rail's hollow chip, a plot-coloured pill with a solid muted border. */
   .windgram .wg-day-banner.is-outlook .wg-day-banner-pill { fill: var(--wg-plot); }
   .windgram .wg-day-banner.is-outlook:not(.is-selected) .wg-day-banner-pill { stroke: #94a3b8; stroke-opacity: 1; stroke-width: 1; }
+  .windgram .wg-lift-outlook { opacity: 0.6; }
 
   .windgram .wg-hour.wg-hour-stitched { font-size: 10.5px; }
   .windgram .wg-lift.wg-lift-stitched { font-size: 12px; }

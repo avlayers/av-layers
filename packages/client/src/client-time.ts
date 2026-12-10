@@ -255,6 +255,13 @@ export function zoneDateKey(utcMs: number, timeZone: string): string {
   return placeDateKey(utcMs, timeZoneOffsetMinutesAt(utcMs, timeZone));
 }
 
+/** Local `YYYY-MM-DD` and minute of day of `ms` in IANA `timeZone`; null for a bad time. */
+export function zoneClock(ms: number, timeZone: string): { readonly day: string; readonly minute: number } | null {
+  if (!Number.isFinite(ms)) return null;
+  const shifted = new Date(ms + timeZoneOffsetMinutesAt(ms, timeZone) * 60_000), day = shifted.toISOString().slice(0, 10);
+  return /^\d{4}-/.test(day) ? { day, minute: shifted.getUTCHours() * 60 + shifted.getUTCMinutes() } : null;
+}
+
 /** `formatPlaceTime` in IANA `timeZone`, with that instant's own UTC offset (DST-correct). */
 export function formatZoneTime(utcMs: number, timeZone: string, style: PlaceTimeStyle = 'stamp'): string {
   return formatPlaceTime(utcMs, timeZoneOffsetMinutesAt(utcMs, timeZone), style);

@@ -5,6 +5,7 @@ import type { PointFrame } from '@av/client';
 import { disposePointWindgram, renderPointWindgram } from './point-windgram.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
+import { outlookClimbMps } from './windgram-format.ts';
 import { fixture, point } from './windgram-test-fixture.ts';
 import { merged, stitchedView, tile } from '../../../tests/windgram-harness.ts';
 
@@ -47,39 +48,53 @@ describe('Windgram on outlook days', () => {
     const { banners } = panel(tuesday, '3d');
     // The window opens on the picked day: the map ends Sunday 1 Nov at 19:00 local, so Monday on are outlook days.
     expect(banners.map(banner => [banner.day, banner.outlook])).toEqual([['2026-11-01', false], ['2026-11-02', true], ['2026-11-03', true]]);
-    expect(banners[2]).toMatchObject({ label: 'Tu 3 · outlook', name: 'Zoom to Tuesday 3, outlook, about 2 stars', title: 'Tuesday 3, outlook, about 2 stars' });
+    expect(banners[2]).toMatchObject({ label: 'Tue 3 · outlook', name: 'Zoom to Tuesday 3, outlook, about 2 stars', title: 'Tuesday 3, outlook, about 2 stars' });
     // Sunday holds the map's last frames and a 22:00 tail frame: a map day, named as before.
     expect(banners[0]).toMatchObject({ label: 'Sun 1', name: 'Zoom to Sun 1' });
-    expect(panel(frames.find(frame => frame.validTime === '2026-11-04T18:00:00.000Z')!.id, '3d').banners[2]).toMatchObject({ label: 'We 4 · outlook', name: 'Zoom to Wednesday 4, outlook, storms' });
+    expect(panel(frames.find(frame => frame.validTime === '2026-11-04T18:00:00.000Z')!.id, '3d').banners[2]).toMatchObject({ label: 'Wed 4 · outlook', name: 'Zoom to Wednesday 4, outlook, storms' });
   });
 
   it('draws the outlook pill on a phone-width panel, and in the day view', () => {
     const { frames } = outlook();
     const wednesday = frames.find(frame => frame.validTime === '2026-11-04T18:00:00.000Z')!.id;
-    expect(panel(wednesday, '3d', 300).banners.map(banner => banner.label)).toEqual(['Mo · outlook', 'Tu · outlook', 'We · outlook']);
-    expect(panel(wednesday, '1d').banners).toEqual([expect.objectContaining({ day: '2026-11-04', outlook: true, label: 'We 4 · outlook' })]);
+    expect(panel(wednesday, '3d', 300).banners.map(banner => banner.label)).toEqual(['Mon · outlook', 'Tue · outlook', 'Wed · outlook']);
+    expect(panel(wednesday, '1d').banners).toEqual([expect.objectContaining({ day: '2026-11-04', outlook: true, label: 'Wed 4 · outlook' })]);
   });
 
-  it('shows no lift figures in outlook columns and rounds the hover tile there', () => {
+  it('shows outlook columns\' lift muted and rounded, and rounds the hover tile there', () => {
     const { forecast, frames } = outlook();
     const site = forecast(frames);
     const view = stitchedView(site, { widthPx: 900, heightPx: 400, dateKeys: ['2026-11-01', '2026-11-03'], outlookDays: new Map([['2026-11-03', '']]) });
     const svg = renderWindgramSvg(view);
-    const columns = (svg.match(/class="wg-lift wg-lift-stitched"/g) ?? []).length;
-    const mapColumns = view.timeAxis.filter(tick => tick.hourIndex !== null && !view.sourceHours[tick.hourIndex]?.outlook && view.dayPanels!.some(p => p.dateKey === '2026-11-01' && p.visibleAxisIndices.includes(view.timeAxis.indexOf(tick)))).length;
-    expect(columns).toBe(mapColumns);
-    expect(columns).toBeGreaterThan(0);
+    // Every column keeps its lift figure; outlook ones read `~2` in a muted group.
+    const muted = [...svg.matchAll(/<g class="wg-lift-outlook">\s*(?:<rect[^>]*\/>\s*)?<text[^>]*>([^<]*)<\/text>\s*<\/g>/g)].map(match => match[1]);
+    const outlookColumns = view.timeAxis.filter(tick => tick.hourIndex !== null && view.sourceHours[tick.hourIndex]?.outlook && view.dayPanels!.some(p => p.visibleAxisIndices.includes(view.timeAxis.indexOf(tick)))).length;
+    expect(muted.length).toBe(outlookColumns);
+    expect(muted.length).toBeGreaterThan(0);
+    expect(muted.every(text => /^(~\d+|—)$/.test(text!))).toBe(true);
+    expect((svg.match(/class="wg-lift wg-lift-stitched"/g) ?? []).length).toBeGreaterThan(muted.length);
     const outlookHour = view.sourceHours.findIndex(hour => hour.outlook);
     expect(outlookHour).toBeGreaterThan(0);
     const t = tile(), reading = readWindgram(view, outlookHour, 1500);
     expect(reading.outlook).toBe(true);
-    t.paint({ ...reading, estimatedClimbMps: 1.37, heightAglM: 300, cloudLayers: [], activeCloudLayer: null, nearestCloudBaseAboveM: 1500 + 620, nearestCloudTopBelowM: null }, '', '');
-    expect(t.text('tile-climb-val')).toBe('+1.5 m/s');
+    const clear = { heightAglM: 300, cloudLayers: [], activeCloudLayer: null, nearestCloudTopBelowM: null };
+    t.paint({ ...reading, ...clear, estimatedClimbMps: 1.37, nearestCloudBaseAboveM: 1500 + 620, speedKt: 12, directionDeg: 200 }, '', '');
+    expect(t.texts('tile-climb-val', 'tile-wind-speed', 'tile-wind-dir')).toEqual(['+1.5 m/s', '20 km/h', 'S']);
     expect(t.text('tile-cloud-text')).toMatch(/Base \+500 m$/);
-    t.paint({ ...reading, estimatedClimbMps: 1.37, outlook: false, heightAglM: 300, cloudLayers: [], activeCloudLayer: null, nearestCloudBaseAboveM: 1500 + 620, nearestCloudTopBelowM: null }, '', '');
-    expect(t.text('tile-climb-val')).toBe('+1.4 m/s');
+    t.paint({ ...reading, ...clear, estimatedClimbMps: 1.37, nearestCloudBaseAboveM: 1500 + 620, speedKt: 12, directionDeg: 200, outlook: false }, '', '');
+    expect(t.texts('tile-climb-val', 'tile-wind-speed', 'tile-wind-dir')).toEqual(['+1.4 m/s', '22 km/h', 'SSW']);
     expect(t.text('tile-cloud-text')).toMatch(/Base \+620 m$/);
+    // A clearance rounds down, never up; a weak climb rounds to none and says so, and the bar and band follow.
+    t.paint({ ...reading, ...clear, estimatedClimbMps: 0.2, nearestCloudBaseAboveM: 1500 + 230 }, '', '');
+    expect(t.texts('tile-climb-val', 'tile-climb-sub')).toEqual(['0.0 m/s', 'Above lift']);
+    expect(t.text('tile-cloud-text')).toMatch(/Base \+0 m$/);
+    expect(t.cls('tile-climb-val')).toContain('is-muted');
     t.paint({ ...reading, estimatedClimbMps: 1.37, heightAglM: 300 }, '', '', { unit: 'imperial' });
     expect(t.text('tile-climb-val')).toBe('+300 ft/min');
+  });
+
+  it('rounds an outlook climb on its step, never to -0', () => {
+    expect([outlookClimbMps(-0.25, 'metric'), outlookClimbMps(0.74, 'metric'), outlookClimbMps(1.6, 'imperial') * 196.850394]).toEqual([0, 0.5, expect.closeTo(300, 6)]);
+    expect(Object.is(outlookClimbMps(-0.2, 'metric'), -0)).toBe(false);
   });
 });
