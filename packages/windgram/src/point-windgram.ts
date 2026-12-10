@@ -487,7 +487,7 @@ function createPointWindgram(
       time.hidden = profileStatus.hidden = true;
       const keptPx = fit ? 0 : chartHeightPx || chartHeight() || 0;
       meteogramDom.host.style.minHeight = keptPx > 0 ? `${keptPx}px` : '';
-      drawMeteogram(dayKeys, selectedValidAt, fit ? undefined : keptPx, nextKeySig);
+      drawMeteogram(dayKeys, selectedValidAt, fit ? undefined : keptPx, southernHemisphere, nextKeySig);
     };
     activeWidth = hostWidth;
     activeHeight = heightPx;
@@ -612,7 +612,7 @@ function createPointWindgram(
   };
 
   /** Draws the Meteogram over the day view's days once its module has loaded; the cursor rests on the selected hour. */
-  const drawMeteogram = (dayKeys: readonly string[], selectedValidAt: string | null, keptPx: number | undefined, keySig: string) => {
+  const drawMeteogram = (dayKeys: readonly string[], selectedValidAt: string | null, keptPx: number | undefined, southernHemisphere: boolean, keySig: string) => {
     const epoch = renderEpoch;
     meteogramModule ??= import('./meteogram.ts').then(({ renderMeteogram, meteogramKeyMarkup }) => ({ renderMeteogram, meteogramKeyMarkup }));
     meteogramModule.then(module => {
@@ -628,7 +628,7 @@ function createPointWindgram(
           hours: data.forecast.hours,
           axis: hours.map(hour => hour.validAt),
           days: span.map(day => ({ key: day.key, daylight: daylightForDate(data.forecast, day.key, timeZone) })),
-          timeZone, width, height, system: units, theme, southernHemisphere: options.point.lat < 0,
+          timeZone, width, height, system: units, theme, southernHemisphere,
           frame: validAt => data.loaded.get(data.frameIdByValidTime.get(validAt) ?? ''),
           idPrefix,
         });
@@ -641,7 +641,7 @@ function createPointWindgram(
       showMeteogramCursor(selectedValidAt);
       if (selectedValidAt) srReadout.textContent = meteogram.drawn.readout(selectedValidAt);
       if (keySignature !== keySig) {
-        keyCard.innerHTML = module.meteogramKeyMarkup(data.forecast.semantics, units, options.point.lat < 0);
+        keyCard.innerHTML = module.meteogramKeyMarkup(data.forecast.semantics, units, southernHemisphere);
         keySummary.ariaLabel = 'Meteogram key';
         keySignature = keySig;
       }

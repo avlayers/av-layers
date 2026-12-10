@@ -126,6 +126,15 @@ describe('Meteogram', () => {
     expect([...parse(drawn.cursor(at(10))).querySelectorAll('.wg-mg-val-temp')]).toHaveLength(1);
   });
 
+  it('centres a calm ring on its hour and gives 3-hourly data 6 h slots', () => {
+    const calm = svg(draw(forecast(() => ({ windSpeedMps: 0.5, windDirectionDeg: 90 }))));
+    const bx = [...calm.querySelectorAll('.wg-mg-barb')].map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]));
+    const sx = [...calm.querySelectorAll('.wg-mg-symbol')].map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]));
+    expect(bx).toEqual(sx);
+    const threeHourly = base.hours.filter((_, h) => h % 3 === 0);
+    expect(svg(draw({ ...base, hours: threeHourly }, { axis: threeHourly.map(hour => hour.validAt) })).querySelectorAll('.wg-mg-symbol')).toHaveLength(4);
+  });
+
   it('gives 3-hourly hours 3-hour spans and leaves a failed hour a gap', () => {
     const threeHourly = base.hours.filter((_, h) => h % 3 === 0 && h !== 12);
     const fc = { ...base, hours: threeHourly.map(hour => ({ ...hour, surface: { ...hour.surface, precipitationMmHr: 1 } })) };
