@@ -170,11 +170,12 @@ Every proposed addition below must hold five production invariants enforced by
   and **MeteoSwiss ICON-CH1 / ICON-CH2** (`1.0 km` with
   `terrainSubdivisionFactor = 1` native Alpine valley winds out `33 h`, and
   `2.1 km` out `120 h`).
-- **GFS 7-day point & star horizon (`72–168 h`):** extend GFS native scalar and
-  profile frames in [`models.json`](../packages/contracts/config/models.json)
-  with 3-hourly steps through `168 h` while keeping `mapEndHour` at `72 h` so
-  7-day weekend Windgrams and Star strips ship without doubling fine DEM map
-  storage.
+- **GFS outlook run-to-run change marker:** mark each outlook day whose stars
+  changed since the previous retained run (for example `4★ → 2★`). It needs the
+  previous build's point series, a second point request per open.
+- **GFS tail-shard terrain reference:** write a small terrain-reference
+  artifact at plan time so GFS tail shards (`72–168 h`, no map frames) stop
+  loading fine terrain only for the star reference.
 - **Twice-daily 50-level `av-wrf` wave & XC domains (`av-wrf`, `av-clock`, [`wrf-zarr`](../apps/batch/src/wrf-zarr/README.md)):**
   expand custom WRF runs to `00Z` + `12Z` cycles with a raised `50 hPa` model
   top and upper Rayleigh damping layer so high-altitude mountain-wave transects

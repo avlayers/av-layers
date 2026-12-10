@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { DEFAULT_PRODUCT, PRODUCTS, getProduct } from '@av/contracts/models';
+import { DEFAULT_PRODUCT, PRODUCTS, getProduct, mapFrameCount } from '@av/contracts/models';
 import { type ProductDefinition, type ManifestV5 } from '@av/contracts';
 import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
 import { assertUsefulHorizon } from '../apps/batch/src/publication.js';
@@ -119,4 +119,20 @@ it('reports a model that runs out of time as a timeout', async () => {
   vi.spyOn(serving, 'probeApi').mockImplementation(async ({ signal }) => { signal?.throwIfAborted(); throw new Error('unreachable'); });
   const result = await monitor('https://api.example', DEFAULT_PRODUCT.modelId, AbortSignal.abort(new DOMException('', 'TimeoutError')));
   expect(result).toMatchObject({ healthy: false, findings: ['timeout: no result in 5 min'] });
+});
+
+it('warns without failing when a build drops the configured outlook frames', async () => {
+  const product = getProduct('gfs')!, map = product.frameHours.filter(hour => hour <= product.mapEndHour!);
+  expect(map.length).toBeLessThan(product.frameHours.length);
+  const full = { ...fixture(product), mapFrameCount: map.length }, cut = { ...fixture(product, undefined, map), mapFrameCount: map.length };
+  const now = Date.parse(full.cycle) + HOUR;
+  expect(await observe(full, now)).toMatchObject({ healthy: true, warnings: [] });
+  const missing = await observe(cut, now);
+  expect(missing).toMatchObject({ healthy: true, findings: [] });
+  expect(missing.warnings).toEqual(['outlook-missing: the latest build publishes no frames after the map prefix']);
+  expect((await observe({ ...cut, mapFrameCount: undefined }, now)).warnings).toHaveLength(1);
+  // A model without a configured outlook never warns.
+  const regional = getProduct('icon-eu')!;
+  expect(regional.frameHours.length).toBe(mapFrameCount(regional));
+  expect((await observe({ ...fixture(regional), mapFrameCount: regional.frameHours.length }, now)).warnings).toEqual([]);
 });
