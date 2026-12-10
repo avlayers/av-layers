@@ -201,9 +201,7 @@ Little-endian binary chunk layouts:
   so the API and preview must deploy before the batch publishes version 5.
 - `field-{layer}` (version 5): a native-grid scalar layer the batch publishes as
   values, one per [`FIELD_ENCODINGS`](../packages/contracts/src/wind-data.ts) entry
-  (today `precip-rate`, `thermal-velocity`, `bl-convergence`, `bl-w`,
-  `star-rating` and `wind-gust-10m`; launch marks read the gust, nothing draws
-  it). The descriptor's `fields`
+  (today `precip-rate` and `thermal-velocity`). The descriptor's `fields`
   entry gives `layer`, `scale`, `offset`, its pyramid `levels` (strides doubling
   from 1, each with an optional `mask`) and one `shards` list for the whole
   pyramid: chunk ids run level after level, finest first, so stride `s` starts
