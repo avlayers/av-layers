@@ -4,17 +4,20 @@ export const CLI_OPTIONS = {
   'cache-dir': { type: 'string' }, manifest: { type: 'string' },
   'source-store-dir': { type: 'string' },
   'terrain-catalog-ref': { type: 'string' }, 'terrain-store-dir': { type: 'string' }, 'cadence-hours': { type: 'string' },
-  'retention-days': { type: 'string' }, 'receipts-only': { type: 'boolean' }
+  'retention-days': { type: 'string' }, 'receipts-only': { type: 'boolean' }, hour: { type: 'string', multiple: true }
 } as const;
 
 export const CLI_COMMANDS: Readonly<Record<string, readonly (keyof typeof CLI_OPTIONS)[]>> = {
   build: ['model', 'out', 'cycle', 'cache-dir', 'source-store-dir', 'terrain-catalog-ref', 'terrain-store-dir'],
   capacity: ['model', 'cadence-hours', 'retention-days'],
-  'input-proof': ['model', 'cycle', 'cache-dir', 'source-store-dir'],
+  'input-proof': ['model', 'cycle', 'cache-dir', 'source-store-dir', 'hour'],
   validate: ['manifest', 'receipts-only']
 };
 
 /** Each command with its option tokens, as the CLI `--help` and the generated reference print them. */
 export function cliUsage(): [command: string, options: string[]][] {
-  return Object.entries(CLI_COMMANDS).map(([command, options]) => [command, options.map(option => `--${option}${CLI_OPTIONS[option].type === 'string' ? ' <string>' : ''}`)]);
+  return Object.entries(CLI_COMMANDS).map(([command, options]) => [command, options.map(option => {
+    const spec: { type: string; multiple?: boolean } = CLI_OPTIONS[option];
+    return `--${option}${spec.type === 'string' ? ' <string>' : ''}${spec.multiple ? ' (repeatable)' : ''}`;
+  })]);
 }

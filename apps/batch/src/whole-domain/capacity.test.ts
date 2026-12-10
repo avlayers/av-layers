@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import configuration from '../../../../packages/contracts/config/models.json' with { type: 'json' };
+import { defineProduct, mapFrameCount, PRODUCTS } from '@av/contracts/models';
+import { forecastShardGroups } from './capacity.js';
+
+const gfs = structuredClone(configuration.models.find(model => model.modelId === 'gfs')!);
+/** PR D's GFS window: hourly maps to 24 h, 3-hourly to 72 h, then a 3-hourly native tail to 168 h in groups of 4. */
+const twoRate = defineProduct({ ...gfs, forecast: { ...gfs.forecast,
+  window: { hourlyThrough: 24, endHour: 168, tailStepHours: 3, mapEndHour: 72, minHorizonHours: 48, framesPerShard: 1, tailFramesPerShard: 4 } } });
+
+describe('forecastShardGroups', () => {
+  it('gives every configured model its target shard count in forecast order, an even map split and bounded tail groups', () => {
+    for (const product of PRODUCTS) {
+      const groups = forecastShardGroups(product, product.frameHours), map = mapFrameCount(product);
+      expect(groups).toHaveLength(product.execution.shards);
+      expect(groups.flat()).toEqual(product.frameHours);
+      const mapGroups = groups.filter(group => group[0]! <= product.mapEndHour!);
+      expect(mapGroups.flat()).toHaveLength(map);
+      const sizes = mapGroups.map(group => group.length);
+      expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
+      expect(groups.slice(mapGroups.length).every(group => group.length <= (product.tailFramesPerShard ?? Infinity))).toBe(true);
+    }
+  });
+
+  it('shards map frames one per job and tail frames four per job', () => {
+    const groups = forecastShardGroups(twoRate, twoRate.frameHours);
+    expect(groups).toHaveLength(twoRate.execution.shards);
+    expect(groups.slice(0, 40)).toEqual(twoRate.frameHours.slice(0, 40).map(hour => [hour]));
+    expect(groups.slice(40)).toEqual([[75, 78, 81, 84], [87, 90, 93, 96], [99, 102, 105, 108], [111, 114, 117, 120],
+      [123, 126, 129, 132], [135, 138, 141, 144], [147, 150, 153, 156], [159, 162, 165, 168]]);
+    expect(groups.flat()).toEqual(twoRate.frameHours);
+  });
+
+  it('reads the map split from the resolved hours, so a dropped hour shrinks only its own group', () => {
+    const tailDrop = forecastShardGroups(twoRate, twoRate.frameHours.filter(hour => hour !== 90));
+    expect(tailDrop).toHaveLength(48);
+    expect(tailDrop[41]).toEqual([87, 93, 96]);
+    expect(tailDrop.filter((_, index) => index !== 41)).toEqual(forecastShardGroups(twoRate, twoRate.frameHours).filter((_, index) => index !== 41));
+    const mapDrop = forecastShardGroups(twoRate, twoRate.frameHours.filter(hour => hour !== 12));
+    expect(mapDrop).toHaveLength(47);
+    expect(mapDrop.slice(0, 39).every(group => group.length === 1)).toBe(true);
+    expect(mapDrop.slice(39)).toEqual(forecastShardGroups(twoRate, twoRate.frameHours).slice(40));
+    expect(forecastShardGroups(twoRate, twoRate.frameHours.slice(40))).toEqual(forecastShardGroups(twoRate, twoRate.frameHours).slice(40));
+  });
+
+  it('splits evenly for the test-only override and refuses it with tail shards', () => {
+    const single = PRODUCTS.find(product => product.tailFramesPerShard === undefined);
+    expect(forecastShardGroups(single!, [1, 2, 3, 4, 5], 2)).toEqual([[1, 2, 3], [4, 5]]);
+    expect(forecastShardGroups(single!, [1, 2], 8)).toEqual([[1], [2]]);
+    for (const shards of [0, -1, 1.5, 257]) expect(() => forecastShardGroups(single!, [1, 2], shards)).toThrow('Invalid forecast shard count');
+    expect(() => forecastShardGroups(twoRate, twoRate.frameHours, 48)).toThrow('without tail shards');
+  });
+
+  it('refuses a tail that leaves the map no shard', () => {
+    expect(() => forecastShardGroups({ ...twoRate, execution: { ...twoRate.execution, shards: 8 } }, twoRate.frameHours)).toThrow('Invalid forecast shard count');
+  });
+});

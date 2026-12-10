@@ -18,7 +18,7 @@ import { failureReason } from './failure.js';
 import { sparseTerrainRefSchema, validateSparsePreparedTerrain } from './terrain/sparse.js';
 import { loadSparsePreparedTerrain, stageSparsePreparedTerrain } from './terrain/staging.js';
 import type { ObjectStorage } from './storage.js';
-import { admitWholeDomain, partitionForecastHours, planWholeDomainCapacity, wholeDomainCapacityInput, wholeDomainSurfaceLayers } from './whole-domain/capacity.js';
+import { admitWholeDomain, forecastShardGroups, planWholeDomainCapacity, wholeDomainCapacityInput, wholeDomainSurfaceLayers } from './whole-domain/capacity.js';
 import { buildWholeDomainFrames, type WholeDomainSurfaceResult } from './whole-domain/frames.js';
 import { finishWholeDomain, type FinishWholeDomainOptions } from './whole-domain/finish.js';
 import { frozenWholeDomain, loadFrozenWholeDomain, prepareWholeDomain, wholeDomainIdentity, type WholeDomainOptions, type WholeDomainPrepared } from './whole-domain/prepare.js';
@@ -245,7 +245,7 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   const { product, provider, mask } = options, root = resolve(options.out);
   assertForecastInputs(mask, product);
   if (typeof options.cycle !== 'string' || !Number.isFinite(Date.parse(options.cycle))) throw new Error('A resolved forecast cycle is required');
-  const groups = partitionForecastHours(resolveProductFrameHours(product, mask, options.cycle), options.shards ?? product.execution.shards);
+  const groups = forecastShardGroups(product, resolveProductFrameHours(product, mask, options.cycle), options.shards);
   const execution = { zoom: product.maxNativeZoom, workers: product.execution.workers };
   const prepared = await prepareWholeDomain({ product, mask, out: root, maxLevels: provider.maxLevels, wholeDomain: options.wholeDomain, signal: options.signal });
   const capacity = admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, groups, Boolean(options.numericWind), Boolean(options.numericWind && options.coarseRaster)));
@@ -296,7 +296,9 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
   assertForecastInputs(mask, product);
   if (plan.model !== product.modelId || plan.providerId !== provider.id
       || !plan.buildId.startsWith(plan.createdAt.replace(/[-:]/g, '').slice(0, 15) + 'Z-')
-      || !sameJsonValue(plan.groups, partitionForecastHours(resolveProductFrameHours(product, mask, plan.cycle), plan.groups.length))) {
+      || !sameJsonValue(plan.groups, forecastShardGroups(product, resolveProductFrameHours(product, mask, plan.cycle),
+        // A single-rate plan may carry the test-only shard override; a two-rate plan must match its configured groups.
+        product.tailFramesPerShard === undefined ? plan.groups.length : undefined))) {
     throw new Error('Invalid forecast plan identity or frame groups');
   }
   const now = Date.now(), age = now - Date.parse(plan.createdAt);

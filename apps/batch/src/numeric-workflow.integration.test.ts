@@ -223,10 +223,13 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
   } finally { overrides.product = undefined; overrides.provider = undefined; overrides.mask = undefined; overrides.fine = undefined; await rm(root, { recursive: true, force: true }); }
 }, 120_000);
 
-it('finalizes opted-in numeric wind when a trailing shard lies past mapEndHour', async () => {
+it.each([
+  { name: 'an even split', frameHours: [12, 24], shards: 2 as number | undefined, tail: {} },
+  { name: 'tail shards', frameHours: [12, 24, 36], shards: undefined, tail: { tailFramesPerShard: 2, execution: { ...product.execution, shards: 2 } } }
+])('finalizes opted-in numeric wind when a trailing shard lies past mapEndHour ($name)', async ({ frameHours, shards, tail }) => {
   const root = await mkdtemp(join(tmpdir(), 'av-numeric-short-map-')), store = new PublicationStore();
   try {
-    const configured = { ...product, modelId: 'gfs', frameHours: [12, 24], mapEndHour: 12 }, source = fixtureProvider().provider;
+    const configured = { ...product, modelId: 'gfs', frameHours, mapEndHour: 12, ...tail }, source = fixtureProvider().provider;
     const provider: ForecastProvider = { ...source, async open(options) {
       const session = await source.open(options);
       return { ...session, async acquire(hour, target) {
@@ -239,7 +242,8 @@ it('finalizes opted-in numeric wind when a trailing shard lies past mapEndHour',
     overrides.product = configured; overrides.provider = provider; overrides.mask = mask;
     const cycle = new Date(Math.floor(Date.now() / 3600000) * 3600000 - 3600000).toISOString();
     const wholeDomain = await syntheticWholeDomain(root, configured); overrides.fine = wholeDomain.fine;
-    const plan = await createBuildPlan({ out: root, cycle, product: configured, mask, provider, shards: 2, store, numericWind: true, wholeDomain });
+    const plan = await createBuildPlan({ out: root, cycle, product: configured, mask, provider, shards, store, numericWind: true, wholeDomain });
+    expect(plan.groups).toEqual([[12], frameHours.slice(1)]);
     for (let shard = 0; shard < plan.groups.length; shard++) await buildShard({ out: root, plan, shard, product: configured, mask, provider, store });
     const tailReceiptPath = join(root, 'shards/1/receipt.json'), tailReceipt = JSON.parse(await readFile(tailReceiptPath, 'utf8'));
     expect(tailReceipt.numeric).toEqual({ frames: [], objects: [] });

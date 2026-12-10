@@ -22,6 +22,8 @@ interface WholeDomainCapacityInput {
   auxiliarySurfaceFields?: number;
   auxiliaryLevelFields?: number;
   groupFrames?: number;
+  /** Distinct `[frames, mapFrames]` of the shard groups; with more than one, the working set is that of the worst shard. */
+  groupShapes?: readonly (readonly [number, number])[];
   fine: SparseCoverageMask;
   /** The dense native mask the build holds for derivation. */
   nativeMaskBytes: number;
@@ -46,10 +48,41 @@ type CapacityGeometry = {
   terrain?: { arrayBytes: number };
 };
 
-export function partitionForecastHours(hours: readonly number[], count: number): number[][] {
+function partitionForecastHours(hours: readonly number[], count: number): number[][] {
   if (!Number.isSafeInteger(count) || count < 1 || count > MAX_FORECAST_SHARDS) throw new Error('Invalid forecast shard count');
   const n = Math.min(count, hours.length);
   return Array.from({ length: n }, (_, i) => hours.slice(Math.ceil(i * hours.length / n), Math.ceil((i + 1) * hours.length / n)));
+}
+
+/**
+ * The workflow shard groups for `hours`, the product's frame hours after `resolveProductFrameHours`. Without
+ * `tailFramesPerShard` every hour shares one even split over `execution.shards` (or the test-only `shards` override).
+ * With it, map hours (≤ `mapEndHour`) split evenly over the shards the tail does not take, and later hours are chunked
+ * by `tailFramesPerShard` at their configured positions, so a dropped hour shrinks only its own group. The map/tail split
+ * is read from `hours`.
+ */
+export function forecastShardGroups(product: Pick<ProductDefinition, 'frameHours' | 'mapEndHour' | 'tailFramesPerShard' | 'execution'>,
+  hours: readonly number[], shards?: number): number[][] {
+  const tailSize = product.tailFramesPerShard;
+  if (tailSize === undefined) return partitionForecastHours(hours, shards ?? product.execution.shards);
+  if (shards !== undefined) throw new Error('Forecast shard override requires a product without tail shards');
+  const configuredMap = mapFrameCount(product), configuredTail = product.frameHours.length - configuredMap;
+  const mapShards = product.execution.shards - Math.ceil(configuredTail / tailSize);
+  const split = mapFrameCount({ frameHours: hours, mapEndHour: product.mapEndHour });
+  const map = hours.slice(0, split), tail: number[][] = [];
+  if (!Number.isSafeInteger(tailSize) || tailSize < 1 || (map.length && mapShards < 1)) throw new Error('Invalid forecast shard count');
+  // Tail groups keep their configured boundaries, so companion hours stay together when an hour is dropped.
+  let current = -1;
+  for (const hour of hours.slice(split)) {
+    const index = product.frameHours.indexOf(hour) - configuredMap;
+    if (index < 0) throw new Error('Forecast hour is not a configured tail hour');
+    const group = Math.floor(index / tailSize);
+    if (group === current) tail.at(-1)!.push(hour);
+    else { tail.push([hour]); current = group; }
+  }
+  const groups = [...(map.length ? partitionForecastHours(map, mapShards) : []), ...tail];
+  if (!groups.length || groups.length > MAX_FORECAST_SHARDS) throw new Error('Invalid forecast shard count');
+  return groups;
 }
 
 export function wholeDomainSurfaceLayers(product: ProductDefinition): { native: LayerId[]; fine: LayerId[] } {
@@ -61,6 +94,7 @@ export function wholeDomainCapacityInput(product: ProductDefinition, provider: P
   const hours = groups.flat(), fine = geometry.fine.mask;
   const nativeBlocks = geometry.native.mask.coverage.blockIds, dense = geometry.nativeMask;
   const layers = wholeDomainSurfaceLayers(product), mapFrames = mapFrameCount({ ...product, frameHours: hours });
+  const shapes = new Map(groups.map(group => [group.length, mapFrameCount({ ...product, frameHours: group })] as const).map(shape => [shape.join('/'), shape]));
   return {
     product, plan: geometry.plan, nativeBlocks, nativeActive: geometry.acquisitionActive.length,
     fine, columns: geometry.columns,
@@ -70,7 +104,7 @@ export function wholeDomainCapacityInput(product: ProductDefinition, provider: P
     sourceMappingBytesPerCell: provider.sourceMappingBytesPerCell ?? 0,
     auxiliarySurfaceFields: provider.auxiliarySurfaceFields ?? 0, auxiliaryLevelFields: provider.auxiliaryLevelFields ?? 0,
     frames: hours.length, mapFrames,
-    groupFrames: Math.max(...groups.map(group => group.length)), nativeLayers: layers.native.length, fineLayers: layers.fine.length,
+    groupFrames: Math.max(...groups.map(group => group.length)), ...(shapes.size > 1 ? { groupShapes: [...shapes.values()] } : {}), nativeLayers: layers.native.length, fineLayers: layers.fine.length,
     ...(numericWind && mapFrames ? { windWorkingSetBytes: WIND_WORKING_SET_RESERVE_BYTES } : {}),
     rasterMaxZoom: rasterZoomFor(product.maxNativeZoom, coarseRaster && mapFrames > 0)
   };
@@ -102,7 +136,24 @@ export function admitWholeDomain(input: WholeDomainCapacityInput): WholeDomainCa
   return planWholeDomainCapacity(input).capacity;
 }
 
+/**
+ * Aggregate frames, tiles and numeric bytes cover every group. The working set, workers and prefetch are those of the
+ * worst shard the plan runs: no shard holds both the largest group and the most map frames when those differ.
+ */
 export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
+  const { groupShapes, windWorkingSetBytes, ...shared } = input;
+  const { budgetViolations, shardViolations: _aggregate, ...planned } = planCapacity(input);
+  if (!groupShapes || groupShapes.length < 2) return planned;
+  const shards = groupShapes.map(([frames, mapFrames]) => planCapacity({ ...shared, frames, mapFrames, groupFrames: frames,
+    ...(mapFrames && windWorkingSetBytes !== undefined ? { windWorkingSetBytes } : {}) }));
+  const worst = shards.reduce((max, shard) => shard.capacity.estimatedPeakBytes > max.capacity.estimatedPeakBytes ? shard : max).capacity;
+  const { workingSet, estimatedPeakBytes, prefetchFrameCount, rasterWorkers, deriveWorkers, deriveFrameCopyBytes } = worst;
+  return { ...planned, capacity: { ...planned.capacity, shardMapFrames: Math.max(...groupShapes.map(([, mapFrames]) => mapFrames)),
+    workingSet, estimatedPeakBytes, prefetchFrameCount, rasterWorkers, deriveWorkers, deriveFrameCopyBytes,
+    violations: [...budgetViolations, ...new Set(shards.flatMap(shard => shard.shardViolations))] } };
+}
+
+function planCapacity(input: WholeDomainCapacityInput) {
   const { columns, fine, frames, nativeActive, nativeLayers, fineLayers, terrainBytes, nativeMaskBytes } = input;
   const mapFrames = input.mapFrames ?? frames;
   if (!Number.isSafeInteger(frames) || frames < 1 || !Number.isSafeInteger(mapFrames) || mapFrames < 0 || mapFrames > frames) throw new Error('Invalid frame capacity');
@@ -200,17 +251,18 @@ export function planWholeDomainCapacity(input: WholeDomainCapacityInput) {
   workingSet.deriveWorkerColumns = deriveWorkers * workerColumns;
   workingSet.deriveWorkerRuntimes = deriveWorkers * RASTER_WORKER_RESERVE_BYTES;
   const estimatedPeakBytes = Object.values(workingSet).reduce((sum, bytes) => sum + bytes, 0);
-  const violations: string[] = [];
-  if (!Number.isSafeInteger(tiles) || tiles > BUILD_BUDGETS.tiles) violations.push('tile budget exceeded');
-  if (!Number.isSafeInteger(numericBytes) || numericBytes > BUILD_BUDGETS.numericBytes) violations.push('aggregate scalar and profile bytes exceed the build budget');
+  const budgetViolations: string[] = [], shardViolations: string[] = [];
+  if (!Number.isSafeInteger(tiles) || tiles > BUILD_BUDGETS.tiles) budgetViolations.push('tile budget exceeded');
+  if (!Number.isSafeInteger(numericBytes) || numericBytes > BUILD_BUDGETS.numericBytes) budgetViolations.push('aggregate scalar and profile bytes exceed the build budget');
   // Star-only shards load the terrain and build the reference before acquiring any frame: a phase of its own.
   const terrainPhaseBytes = stars && !mapFrames ? terrainBytes + Math.min(terrainBytes, ASSET_MAX_BYTES * 1.25) + workingSet.terrainReference
     + workingSet.coverage + workingSet.indices + workingSet.runtimeAndNativeReserve : 0;
-  if (Math.max(estimatedPeakBytes, terrainPhaseBytes) > BUILD_BUDGETS.workingSetBytes) violations.push(`whole-domain working set exceeds the ${BUILD_BUDGETS.workingSetBytes / 1024 ** 3} GiB process budget`);
-  if (fineFields > 512 * 1024 * 1024) violations.push('live fine packed fields exceed the inline budget');
+  if (Math.max(estimatedPeakBytes, terrainPhaseBytes) > BUILD_BUDGETS.workingSetBytes) shardViolations.push(`whole-domain working set exceeds the ${BUILD_BUDGETS.workingSetBytes / 1024 ** 3} GiB process budget`);
+  if (fineFields > 512 * 1024 * 1024) shardViolations.push('live fine packed fields exceed the inline budget');
+  const violations = [...budgetViolations, ...shardViolations];
   const capacity: WholeDomainCapacity = { frames, mapFrames, shardMapFrames: Math.min(mapFrames, input.groupFrames ?? frames), nativeLayers, fineLayers, tiles, rasterMaxZoom, nativeStoredCells: layouts.native?.storedCells ?? 0, fineStoredCells: layouts.fine?.storedCells ?? 0,
     nativeSampleBytes, fineSampleBytes, profileBytes, numericBytes, rasterWorkers, deriveWorkers, prefetchFrameCount,
     deriveFrameCopyBytes: deriveWorkers ? deriveJobCopyBytes + Math.max(0, BUILD_BUDGETS.workingSetBytes - estimatedPeakBytes) : 0,
     rasterSharedInputBytes: sharedInputBytes, workingSet, estimatedPeakBytes, violations };
-  return { capacity, layouts, profileLayout, assemblyBufferBytes: largestShard };
+  return { capacity, layouts, profileLayout, assemblyBufferBytes: largestShard, budgetViolations, shardViolations };
 }

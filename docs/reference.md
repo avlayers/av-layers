@@ -16,7 +16,7 @@ Source: [command definitions](../apps/batch/src/commands.ts), consumed by [CLI](
 
 - `build`: `--model <string>`, `--out <string>`, `--cycle <string>`, `--cache-dir <string>`, `--source-store-dir <string>`, `--terrain-catalog-ref <string>`, `--terrain-store-dir <string>`.
 - `capacity`: `--model <string>`, `--cadence-hours <string>`, `--retention-days <string>`.
-- `input-proof`: `--model <string>`, `--cycle <string>`, `--cache-dir <string>`, `--source-store-dir <string>`.
+- `input-proof`: `--model <string>`, `--cycle <string>`, `--cache-dir <string>`, `--source-store-dir <string>`, `--hour <string> (repeatable)`.
 - `validate`: `--manifest <string>`, `--receipts-only`.
 
 ## Terrain CLI

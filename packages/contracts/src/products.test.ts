@@ -17,15 +17,20 @@ function withWindow(window: unknown) {
 describe('model configuration', () => {
   it('resolves each model window once for consumers and source adapters', () => {
     for (const settings of configuration.models) {
-      const product = getProduct(settings.modelId)!, window = settings.forecast.window;
+      const product = getProduct(settings.modelId)!;
+      const window: { endHour: number; tailStepHours: number; minHorizonHours: number; framesPerShard: number; mapEndHour?: number; tailFramesPerShard?: number } = settings.forecast.window;
       expect(product.expectedRunsPerDay).toBe(settings.forecast.expectedRunsPerDay);
       expect(product.source).toEqual(settings.source);
       expect(product.frameHours).toBe(product.forecast.hours);
       expect(product.frameHours.every((hour, index, hours) => Number.isSafeInteger(hour) && hour > 0 && (!index || hour > hours[index - 1]))).toBe(true);
-      expect(product.mapEndHour).toBe(product.frameHours.at(-1));
+      // A model may end its maps before its frames; the tail then shards by its own size.
+      expect(product.mapEndHour).toBe(window.mapEndHour ?? product.frameHours.at(-1));
       expect(product.forecast.mapEndHour).toBe(product.mapEndHour);
-      expect(mapFrameCount(product)).toBe(product.frameHours.length);
-      expect(product.execution.shards).toBe(Math.ceil(product.frameHours.length / window.framesPerShard));
+      expect(product.tailFramesPerShard).toBe(window.tailFramesPerShard);
+      const map = product.frameHours.filter(hour => hour <= product.mapEndHour!).length, tail = product.frameHours.length - map;
+      expect(mapFrameCount(product)).toBe(map);
+      expect(product.execution.shards).toBe(window.tailFramesPerShard === undefined ? Math.ceil(product.frameHours.length / window.framesPerShard)
+        : Math.ceil(map / window.framesPerShard) + Math.ceil(tail / window.tailFramesPerShard));
       expect(product.freshness.minHorizonHours).toBe(window.minHorizonHours);
       expect(product.frameHours.at(-1)).toBeLessThanOrEqual(window.endHour);
       expect(product.frameHours.at(-1)! + window.tailStepHours).toBeGreaterThan(window.endHour);
@@ -49,6 +54,49 @@ describe('model configuration', () => {
     expect([27, 123].map(hour => sourceIntervalHours(product, hour))).toEqual([1, 3]);
   });
 
+  it('ends maps before frames and shards the tail by its own size', () => {
+    const window = { hourlyThrough: 24, endHour: 168, tailStepHours: 3, mapEndHour: 72, minHorizonHours: 48, framesPerShard: 1, tailFramesPerShard: 4 };
+    const product = withWindow(window);
+    expect(product.frameHours).toHaveLength(72);
+    expect(product.frameHours.at(-1)).toBe(168);
+    expect([product.mapEndHour, product.forecast.mapEndHour, mapFrameCount(product)]).toEqual([72, 72, 40]);
+    expect([product.tailFramesPerShard, product.forecast.tailFramesPerShard]).toEqual([4, 4]);
+    expect(product.execution.shards).toBe(48);
+    expect(product.freshness.minHorizonHours).toBe(48);
+    const { tailFramesPerShard: _tail, ...mapOnly } = window;
+    expect(withWindow(mapOnly)).toMatchObject({ mapEndHour: 72, execution: { shards: 72 } });
+    expect(withWindow(mapOnly)).not.toHaveProperty('tailFramesPerShard');
+    // The default equals the derived end, so spelling it out changes nothing.
+    const { mapEndHour: _map, tailFramesPerShard: _t, ...derived } = window;
+    expect(withWindow({ ...derived, mapEndHour: 168 })).toEqual(withWindow(derived));
+    // Without tail shards the count stays one even split of every frame, as forecastShardGroups partitions it.
+    expect(withWindow({ ...mapOnly, framesPerShard: 3 }).execution.shards).toBe(24);
+  });
+
+  const axis = 'map end must be a frame hour at or after the hourly prefix', horizon = 'lacks its useful horizon';
+  it.each([
+    [{ mapEndHour: 70 }, axis], [{ mapEndHour: 171 }, axis], [{ mapEndHour: 12, minHorizonHours: 6 }, axis], [{ mapEndHour: 12 }, horizon],
+    [{ mapEndHour: 0 }, 'Too small'], [{ mapEndHour: 72.5 }, 'expected int'],
+    [{ mapEndHour: 48, minHorizonHours: 48 }, horizon], [{ mapEndHour: 72, minHorizonHours: 72 }, horizon],
+    [{ tailFramesPerShard: 4 }, 'tail shards require mapEndHour'], [{ mapEndHour: 168, tailFramesPerShard: 4 }, 'Tail shards require a frame after mapEndHour'],
+    [{ mapEndHour: 72, tailFramesPerShard: 0 }, 'Too small'], [{ mapEndHour: 72, tailFramesPerShard: 257 }, 'Too big']
+  ])('rejects a map end off the hour axis, before the hourly prefix, past the frames or inside the useful horizon: %j', (invalid, message) => {
+    expect(() => withWindow({ hourlyThrough: 24, endHour: 168, tailStepHours: 3, minHorizonHours: 48, framesPerShard: 1, ...invalid })).toThrow(message);
+  });
+
+  it('requires mapEndHour for tail shards on a product without a window', () => {
+    const { window: _window, ...forecast } = configured.forecast;
+    const explicit = { ...configured, forecast: { ...forecast, hours: [1, 2, 3], intervalHours: 1 }, execution: { ...configured.execution, shards: 2 },
+      freshness: { ...configured.freshness, minHorizonHours: 1 } };
+    expect(defineProduct({ ...explicit, forecast: { ...explicit.forecast, mapEndHour: 2, tailFramesPerShard: 1 } })).toMatchObject({ mapEndHour: 2, tailFramesPerShard: 1 });
+    expect(() => defineProduct({ ...explicit, forecast: { ...explicit.forecast, tailFramesPerShard: 1 } })).toThrow('Tail shards require mapEndHour');
+    expect(() => defineProduct({ ...explicit, forecast: { ...explicit.forecast, mapEndHour: 3, tailFramesPerShard: 1 } })).toThrow('Tail shards require a frame after mapEndHour');
+    // Two tail shards for hours 4..6 and at least one for the map prefix.
+    const sixHours = { ...explicit, forecast: { ...explicit.forecast, hours: [1, 2, 3, 4, 5, 6], mapEndHour: 3, tailFramesPerShard: 2 } };
+    for (const shards of [1, 2]) expect(() => defineProduct({ ...sixHours, execution: { ...explicit.execution, shards } })).toThrow('Execution shards cannot hold the map prefix and tail shards');
+    expect(defineProduct({ ...sixHours, execution: { ...explicit.execution, shards: 3 } }).execution.shards).toBe(3);
+  });
+
   it.each([
     { hourlyThrough: 0 }, { hourlyThrough: 257 }, { hourlyThrough: 2.5 },
     { endHour: configured.forecast.window.hourlyThrough - 1 }, { endHour: Infinity }, { endHour: Number.MAX_SAFE_INTEGER + 1 },
@@ -63,6 +111,7 @@ describe('model configuration', () => {
   it.each([
     { forecast: { ...configured.forecast, hours: [1] } },
     { forecast: { ...configured.forecast, mapEndHour: 1 } },
+    { forecast: { ...configured.forecast, tailFramesPerShard: 1 } },
     { execution: { ...configured.execution, shards: 1 } },
     { freshness: { ...configured.freshness, minHorizonHours: 0 } }
   ])('rejects a second configured owner for a derived window field: %j', duplicate => {
@@ -166,11 +215,13 @@ describe('model configuration', () => {
   });
 
   it('admits a regional source with independent timing, shards, zoom and worker defaults', () => {
+    // Its own hours, so the resolved default model's map end and tail shards do not apply.
+    const { mapEndHour: _map, tailFramesPerShard: _tail, ...forecast } = raw.forecast;
     const settings = { ...raw, modelId: 'regional-test', id: 'regional-test-lift',
       coverageDir: 'coverage/regional-test',
       source: { modelFamily: 'regional-test', configurationId: 'regional-source', domainId: 'regional-area' },
       layers: ['usable-lift-agl'],
-      forecast: { ...raw.forecast, hours: [3, 6], intervalHours: 3, cycleHoursUtc: [1, 8, 19] },
+      forecast: { ...forecast, hours: [3, 6], intervalHours: 3, cycleHoursUtc: [1, 8, 19] },
       execution: { zoom: 2, shards: 24, parallelism: 2 },
       upstream: { protocol: 'regional-source' }
     };

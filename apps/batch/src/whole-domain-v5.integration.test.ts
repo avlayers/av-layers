@@ -1428,6 +1428,58 @@ it('keeps map bytes fixed across skipped hours, source intervals and native-only
   await expect(validateBuild(parallelRoot, invalid, nativeMask, configured)).rejects.toThrow();
 }, 60_000);
 
+it('builds maps that end before frames in map and tail shards with serial parity', async () => {
+  // Two map frames, one per shard, then four tail frames two per shard: groups [[2], [4], [8, 12], [16, 20]].
+  const configured: ProductDefinition = { ...product, layers: LAYER_IDS, frameHours: [2, 4, 8, 12, 16, 20], mapEndHour: 4, tailFramesPerShard: 2,
+    execution: { ...product.execution, shards: 4 }, capabilities: { ...product.capabilities, maxVerticalLevels: 3 } };
+  const setup = await fixture(configured), source = fixtureProvider();
+  const serialRoot = await root('wd-tail-serial'), parallelRoot = await root('wd-tail-parallel'), store = new PublicationStore();
+  const inputs = { product: configured, mask: nativeMask, provider: source.provider };
+  const [serial, { plan, receipts, parallel }] = await Promise.all([
+    (async () => readV5(await buildForecast({ out: serialRoot, cycle: CYCLE, ...inputs, wholeDomain: setup })))(),
+    (async () => {
+      const plan = await createBuildPlan({ out: parallelRoot, cycle: CYCLE, ...inputs, wholeDomain: setup, store });
+      await Promise.all(plan.groups.map((_, shard) => buildShard({ plan, shard, out: parallelRoot, ...inputs, store })));
+      const receipts = await Promise.all(plan.groups.map(async (_, shard) => JSON.parse(await readFile(join(parallelRoot, `shards/${shard}/receipt.json`), 'utf8'))));
+      return { plan, receipts, parallel: await readV5(await finalizeBuild({ plan, out: parallelRoot, ...inputs, store })) };
+    })()
+  ]);
+  expect(plan.groups).toEqual([[2], [4], [8, 12], [16, 20]]);
+  await expect(createBuildPlan({ out: await root('wd-tail-override'), cycle: CYCLE, ...inputs, wholeDomain: setup, shards: 2 })).rejects.toThrow('without tail shards');
+  // The tail shards carry native samples and profiles only.
+  expect(receipts.map(receipt => receipt.artifacts.length > 0)).toEqual([true, true, false, false]);
+  expect(receipts.slice(2).map(receipt => receipt.surfaces.map((item: { id: string }) => item.id))).toEqual([['native'], ['native']]);
+  for (const manifest of [serial, parallel]) {
+    expect(manifest.mapFrameCount).toBe(2);
+    expect(new Set(manifest.artifacts.map(artifact => artifact.frame))).toEqual(new Set(['f002', 'f004']));
+    expect(surface(manifest, 'fine').samples.channelCount).toBe(2 * surface(manifest, 'fine').layers.length);
+    expect(surface(manifest, 'native').samples.channelCount).toBe(6 * surface(manifest, 'native').layers.length);
+  }
+  expect(parallel.frames).toEqual(serial.frames);
+  for (const id of ['native', 'fine'] as const) expect(await surfaceBytes(parallelRoot, parallel, id)).toEqual(await surfaceBytes(serialRoot, serial, id));
+  for (const artifact of serial.artifacts) {
+    const peer = parallel.artifacts.find(item => item.layer === artifact.layer && item.frame === artifact.frame)!;
+    expect(await readFile(join(parallelRoot, peer.tilesKey))).toEqual(await readFile(join(serialRoot, artifact.tilesKey)));
+  }
+  const profiles = surface(serial, 'native').profiles!, grouped = surface(parallel, 'native').profiles!;
+  expect(grouped.groups.map(group => [group.firstFrame, group.frameCount])).toEqual([[0, 1], [1, 1], [2, 2], [4, 2]]);
+  const serialProfiles = await readFile(join(serialRoot, profiles.groups[0]!.shards[0]!.key)), frames = configured.frameHours.length;
+  for (const group of grouped.groups) {
+    const bytes = await readFile(join(parallelRoot, group.shards[0]!.key));
+    for (let cell = 0; cell < grouped.storedCells; cell++) {
+      expect(bytes.subarray(cell * group.frameCount * grouped.recordBytes, (cell + 1) * group.frameCount * grouped.recordBytes))
+        .toEqual(serialProfiles.subarray((cell * frames + group.firstFrame) * profiles.recordBytes, (cell * frames + group.firstFrame + group.frameCount) * profiles.recordBytes));
+    }
+  }
+  await expect(verifyBuildReceipts(parallelRoot, parallel, store, undefined, inputs)).resolves.toBeDefined();
+  await expect(validateBuild(parallelRoot, parallel, nativeMask, configured)).resolves.toMatchObject({ manifest: { mapFrameCount: 2 } });
+  for (const mapFrameCount of [1, 3]) await expect(validateBuild(parallelRoot, { ...parallel, mapFrameCount }, nativeMask, configured)).rejects.toThrow();
+  // The plan re-check holds a two-rate product to its configured groups.
+  for (const groups of [[[2, 4], [8], [12, 16], [20]], [[2], [4, 8], [12, 16], [20]], [[2], [4], [8], [12, 16, 20]]]) {
+    await expect(buildShard({ plan: { ...plan, groups }, shard: 0, out: await root('wd-tail-recheck'), ...inputs })).rejects.toThrow('frame groups');
+  }
+}, 60_000);
+
 it.each(['gfs', 'hrdps'])('publishes %s flux timing consistently in the manifest and provenance summary', async model => {
   const configured = { ...product, upstream: getProduct(model)!.upstream };
   const setup = await fixture(configured), out = await root(`flux-timing-${model}`);

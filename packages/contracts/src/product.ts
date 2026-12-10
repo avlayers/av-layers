@@ -44,6 +44,8 @@ export interface ProductDefinition {
   readonly terrainSubdivisionFactor?: number;
   readonly frameHours: readonly number[];
   readonly mapEndHour?: number;
+  /** Frames per workflow shard past `mapEndHour`; absent, every frame shares one even split over `execution.shards`. */
+  readonly tailFramesPerShard?: number;
   readonly intervalChange?: { readonly fromHour: number; readonly hours: number };
   readonly intervalHours: number;
   readonly layers: readonly LayerId[];
@@ -63,14 +65,17 @@ export interface ModelDefinition extends ProductDefinition {
   readonly monitoring: ModelMonitoring;
   readonly upstream: Readonly<Record<string, unknown>>;
   readonly forecast: { readonly hours: readonly number[]; readonly intervalHours: number; readonly intervalChange?: ProductDefinition['intervalChange']; readonly mapEndHour?: number;
-    readonly cycleHoursUtc: readonly number[]; readonly statisticsResetHours: number | null };
+    readonly tailFramesPerShard?: number; readonly cycleHoursUtc: readonly number[]; readonly statisticsResetHours: number | null };
 }
 
 const windowSchema = z.strictObject({
   hourlyThrough: z.number().int().positive().max(MAX_SAMPLE_VALUES),
   endHour: z.number().int().positive(), tailStepHours: z.number().int().positive(),
   minHorizonHours: z.number().int().nonnegative(),
-  framesPerShard: z.number().int().positive().max(MAX_SAMPLE_VALUES)
+  framesPerShard: z.number().int().positive().max(MAX_SAMPLE_VALUES),
+  /** Last map frame; later frames carry native samples and profiles only. Defaults to the last frame. */
+  mapEndHour: z.number().int().positive().optional(),
+  tailFramesPerShard: z.number().int().positive().max(MAX_SAMPLE_VALUES).optional()
 }).transform((window, ctx) => {
   if (window.endHour < window.hourlyThrough) {
     ctx.addIssue({ code: 'custom', message: 'Forecast window ends before its hourly prefix' });
@@ -78,14 +83,27 @@ const windowSchema = z.strictObject({
   }
   const tailCount = Math.floor((window.endHour - window.hourlyThrough) / window.tailStepHours);
   const frameCount = window.hourlyThrough + tailCount;
-  const mapEndHour = window.hourlyThrough + tailCount * window.tailStepHours;
+  const mapEndHour = window.mapEndHour ?? window.hourlyThrough + tailCount * window.tailStepHours;
   if (frameCount > MAX_SAMPLE_VALUES || window.minHorizonHours >= mapEndHour) {
     ctx.addIssue({ code: 'custom', message: 'Forecast window exceeds the frame budget or lacks its useful horizon' });
     return z.NEVER;
   }
   const hours = Array.from({ length: frameCount }, (_, index) => index < window.hourlyThrough
     ? index + 1 : window.hourlyThrough + (index - window.hourlyThrough + 1) * window.tailStepHours);
-  return { hours, mapEndHour, minHorizonHours: window.minHorizonHours, shards: Math.ceil(frameCount / window.framesPerShard) };
+  if (mapEndHour < window.hourlyThrough || !hours.includes(mapEndHour)) {
+    ctx.addIssue({ code: 'custom', message: 'Forecast window map end must be a frame hour at or after the hourly prefix' });
+    return z.NEVER;
+  }
+  if (window.tailFramesPerShard !== undefined && window.mapEndHour === undefined) {
+    ctx.addIssue({ code: 'custom', message: 'Forecast window tail shards require mapEndHour' });
+    return z.NEVER;
+  }
+  // Without tail shards every frame shares one even split, so the count describes the partition forecastShardGroups makes.
+  const mapFrames = hours.findIndex(hour => hour > mapEndHour), map = mapFrames < 0 ? frameCount : mapFrames;
+  const shards = window.tailFramesPerShard === undefined ? Math.ceil(frameCount / window.framesPerShard)
+    : Math.ceil(map / window.framesPerShard) + Math.ceil((frameCount - map) / window.tailFramesPerShard);
+  return { hours, mapEndHour, minHorizonHours: window.minHorizonHours, shards,
+    ...(window.tailFramesPerShard === undefined ? {} : { tailFramesPerShard: window.tailFramesPerShard }) };
 });
 
 const windowInputSchema = z.looseObject({
@@ -98,10 +116,11 @@ function resolveWindow(raw: unknown): unknown {
   const model = windowInputSchema.parse(raw);
   const { window, ...forecast } = model.forecast;
   if (!window) return model;
-  if ('hours' in forecast || 'mapEndHour' in forecast || 'shards' in model.execution || 'minHorizonHours' in model.freshness) {
-    throw new Error('Forecast window owns configured hours, mapEndHour, shards and minHorizonHours');
+  if ('hours' in forecast || 'mapEndHour' in forecast || 'tailFramesPerShard' in forecast || 'shards' in model.execution || 'minHorizonHours' in model.freshness) {
+    throw new Error('Forecast window owns configured hours, mapEndHour, tailFramesPerShard, shards and minHorizonHours');
   }
-  return { ...model, forecast: { ...forecast, hours: window.hours, mapEndHour: window.mapEndHour },
+  const tail = window.tailFramesPerShard === undefined ? {} : { tailFramesPerShard: window.tailFramesPerShard };
+  return { ...model, forecast: { ...forecast, hours: window.hours, mapEndHour: window.mapEndHour, ...tail },
     execution: { ...model.execution, shards: window.shards }, freshness: { ...model.freshness, minHorizonHours: window.minHorizonHours } };
 }
 
@@ -131,11 +150,13 @@ const productConfigSchema = z.strictObject({
     intervalHours: z.number().finite().positive(),
     intervalChange: z.strictObject({ fromHour: z.number().int().positive(), hours: z.number().int().positive() }).optional(),
     mapEndHour: z.number().int().positive().optional(),
+    tailFramesPerShard: z.number().int().positive().max(MAX_SAMPLE_VALUES).optional(),
     cycleHoursUtc: z.array(z.number().int().min(0).max(23)).min(1).refine(hours => new Set(hours).size === hours.length).readonly(),
     statisticsResetHours: z.number().finite().positive().nullable(),
     expectedRunsPerDay: z.number().int().positive().max(24)
   }).refine(forecast => forecast.intervalHours <= forecast.hours[0], 'Interval exceeds first forecast hour')
     .refine(forecast => forecast.mapEndHour === undefined || forecast.hours.some(hour => hour <= forecast.mapEndHour!), 'Map window requires a forecast prefix')
+    .refine(forecast => forecast.tailFramesPerShard === undefined || forecast.mapEndHour !== undefined, 'Tail shards require mapEndHour')
     .refine(forecast => !forecast.intervalChange || forecast.intervalChange.hours <= forecast.intervalChange.fromHour, 'Source interval exceeds transition hour'),
   // maxEarlyHours admits producers that publish before their cycle origin, such as a WRF run initialised from an earlier cycle.
   freshness: z.strictObject({ maxCycleAgeHours: z.number().positive(), minHorizonHours: z.number().nonnegative(), maxEarlyHours: z.number().finite().nonnegative().max(12).optional() }).readonly(),
@@ -161,6 +182,12 @@ const productConfigSchema = z.strictObject({
       && new Set(includedA3).size === includedA3.length && includedA3.every(code => !excludedA3.includes(code))),
     'includedA3 requires excludedContinents and unique codes absent from excludedA3'),
   upstream: z.record(z.string(), z.unknown()).readonly()
+}).superRefine(({ forecast, execution }, ctx) => {
+  if (forecast.tailFramesPerShard === undefined) return;
+  const map = mapFrameCount({ frameHours: forecast.hours, mapEndHour: forecast.mapEndHour }), tail = forecast.hours.length - map;
+  // forecastShardGroups gives the tail its own groups and needs at least one shard for the map prefix.
+  if (!tail) ctx.addIssue({ code: 'custom', message: 'Tail shards require a frame after mapEndHour' });
+  else if (execution.shards < Math.ceil(tail / forecast.tailFramesPerShard) + (map ? 1 : 0)) ctx.addIssue({ code: 'custom', message: 'Execution shards cannot hold the map prefix and tail shards' });
 });
 
 /** Validate declarative product settings without importing any source adapter. */
@@ -180,6 +207,7 @@ export function defineProduct(raw: unknown, workers = 0): ModelDefinition {
     ...(config.terrainSubdivisionFactor === undefined ? {} : { terrainSubdivisionFactor: config.terrainSubdivisionFactor }),
     frameHours: config.forecast.hours, intervalHours: config.forecast.intervalHours,
     ...(config.forecast.mapEndHour === undefined ? {} : { mapEndHour: config.forecast.mapEndHour }),
+    ...(config.forecast.tailFramesPerShard === undefined ? {} : { tailFramesPerShard: config.forecast.tailFramesPerShard }),
     ...(config.forecast.intervalChange ? { intervalChange: config.forecast.intervalChange } : {}),
     layers: config.layers, capabilities: config.capabilities,
     execution: Object.freeze({ ...execution, workers: workerLimit.parse(execution.workers ?? workers) }),
