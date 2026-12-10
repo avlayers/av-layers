@@ -187,8 +187,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const markLevel = Math.max(...named.map(d => d.markFit[0]! < 0 ? (d.markFit[1]! < 0 ? 3 : d.markFit[1]!) : d.markFit[0]!));
   const heads = named.map(d => {
     const figure = markLevel > 2 ? '' : d.marks[markLevel]!;
-    return { ...d, name: d.names[level]!, figure, tight: textPx(figure) > d.room };
+    return { ...d, name: d.names[level]!, figure };
   });
+  // One size for every day's marks.
+  const tight = heads.some(d => textPx(d.figure) > d.room);
   // Headers stack in two lines where a day is too narrow for one; the choice depends on the axis alone.
   const stacked = heads.some(d => textPx(`${d.name} ${d.figure}`) > d.px - 3);
 
@@ -224,7 +226,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const cx = Math.min(Math.max(d.mid, L + 14), W - R - 14);
     if (stacked) {
       parts.push(label(cx, headY + 10, d.name, 'middle', 'wg-mg-head'));
-      if (d.figure) parts.push(label(cx, headY + 21, d.figure, 'middle', `wg-mg-stars${d.tight ? ' is-tight' : ''}`));
+      if (d.figure) parts.push(label(cx, headY + 21, d.figure, 'middle', `wg-mg-stars${tight ? ' is-tight' : ''}`));
     } else {
       parts.push(`<text x="${fmt(cx)}" y="${headY + 10.5}" text-anchor="middle" class="wg-mg-label wg-mg-head">${escape(d.name)}${d.figure ? `<tspan class="wg-mg-stars"> ${escape(d.figure)}</tspan>` : ''}</text>`);
     }
@@ -361,7 +363,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const stars = c.card?.stars;
     if (stars?.status === 'hazard' || (stars?.stars ?? 0) >= 0.5) tags.push({ y: liftY[1] - 8, text: stars!.status === 'hazard' ? '⚠' : `${String(stars!.stars).replace(/^0(?=\.)/, '').replace('.5', '½')}★`, className: 'wg-mg-val-stars' });
     if (w !== null) { dot(wy(w), 'wg-mg-dot-wind'); tags.push({ y: wy(Math.max(w, g ?? w)) - 7, text: `${s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(Math.max(g, w)))}`}`, className: 'wg-mg-val-wind' }); }
-    if (up !== null) { dot(wy(up), 'wg-mg-dot-aloft'); tags.push({ y: wy(up) + 11, text: `${system === 'imperial' ? '2,500 ft' : `${METEOGRAM_ALOFT_M} m`} ${formatNumber(Math.round(up))}`, className: 'wg-mg-val-aloft' }); }
+    if (up !== null) { dot(wy(up), 'wg-mg-dot-aloft'); tags.push({ y: up >= Math.max(w ?? 0, g ?? 0) ? wy(up) - 7 : wy(up) + 11, text: `${system === 'imperial' ? '2,500 ft' : `${METEOGRAM_ALOFT_M} m`} ${formatNumber(Math.round(up))}`, className: 'wg-mg-val-aloft' }); }
     if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) tags.push({ y: rainTop + 8, text: `${rainText(s.precipitationMmHr!)} ${rainUnit}`, className: 'wg-mg-val-rain' });
     // In rank order; a tag that would overlap one already placed moves across the cursor, else drops.
     const right = cx < W - R - 70, placed: [number, boolean][] = [];
