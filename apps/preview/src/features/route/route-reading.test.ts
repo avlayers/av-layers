@@ -100,9 +100,10 @@ describe('route reading', () => {
     // three quarters. 20 km/h across then calm, at 25 km/h: 1 / (¼ / 15 + ¾ / 25) = 21.4 km/h.
     const halfway = [sample(0), sample(length / 2)];
     expect(legSpeeds(points, halfway, [north, value({ windFromDeg: 0, windMps: 0 })], 25 / 3.6)[0]! * 3.6).toBeCloseTo(21.43, 2);
-    // 20 then 18 km/h across at 21 km/h is named with its slowest stretch's wind, not the leg's mean (18.5 km/h).
+    // 20 km/h across on a quarter, then 18 on three quarters, at 21 km/h: the 18 loses more time (0.034 h a km of
+    // leg against 0.027), so it is named, not the slower 20 nor the leg's mean (18.5 km/h).
     const across = legWinds(points, halfway, [north, value({ windFromDeg: 0, windMps: 18 / 3.6 })]);
-    expect(verdict(halfway, [value(), value()], [500, 500], across, length, 21 / 3.6)).toEqual({ kind: 'crosswind', leg: 0, mps: expect.closeTo(20 / 3.6) });
+    expect(verdict(halfway, [value(), value()], [500, 500], across, length, 21 / 3.6)).toEqual({ kind: 'crosswind', leg: 0, mps: expect.closeTo(18 / 3.6) });
     // A valley flow, 22 km/h against on one half and with on the other at 20 km/h, stalls on the first half: named
     // −22, not by the mean along part (about 0). 4 with, then 18 against, names −18, not −7.
     const flow = (...kmh: number[]) => legWinds(points, four, kmh.map(kmh => value({ windFromDeg: kmh > 0 ? 90 : 270, windMps: Math.abs(kmh) / 3.6 })));
@@ -157,6 +158,13 @@ describe('route reading', () => {
     expect(verdict(two, [value(), value()], [500, 500], [calm, leg(-4, 3)], 10_000, speed)).toEqual({ kind: 'headwind', leg: 1, mps: -4 });
     // A crosswind with some headwind still names the wind speed, not the cross part.
     expect(verdict(two, [value(), value()], [500, 500], [calm, leg(-1, 6.5)], 10_000, speed)).toEqual({ kind: 'crosswind', leg: 1, mps: Math.hypot(1, 6.5) });
+    // At 30 km/h, 90% of the leg against 15 km/h and 10% across 28 km/h: the headwind costs the time, so it is named,
+    // not the slower crosswind stretch. A short stall still wins.
+    const mixed = (...parts: [number, number, number][]) => ({ ...leg(0, 0), parts: parts.map(([a, c, m]) => [a / 3.6, c / 3.6, m] as const) });
+    expect(verdict(two, [value(), value()], [500, 500], [calm, mixed([-15, 0, 9000], [0, 28, 1000])], 10_000, 30 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -15 / 3.6 });
+    expect(verdict(two, [value(), value()], [500, 500], [calm, mixed([-15, 0, 9900], [0, 30, 100])], 10_000, 30 / 3.6)).toEqual({ kind: 'crosswind', leg: 1, mps: 30 / 3.6 });
+    // The time lost, not the time taken: 8 km against 10 km/h takes longer than 2 km against 24, but loses less.
+    expect(verdict(two, [value(), value()], [500, 500], [calm, mixed([-10, 0, 8000], [-24, 0, 2000])], 10_000, 30 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -24 / 3.6 });
     // A leg without wind data is never the slow one.
     const none = { along: null, cross: null, towardDeg: null, speedMps: null };
     expect(verdict(two, [value(), value()], [500, 500], [leg(-7, 0), none], 10_000, speed)).toEqual({ kind: 'headwind', leg: 0, mps: -7 });
@@ -168,7 +176,7 @@ describe('route reading', () => {
     expect(verdict(two, [value(), value()], [500, 500], [calm, leg(-30 / 3.6, 30 / 3.6)], 10_000, speed)).toEqual({ kind: 'headwind', leg: 1, mps: -30 / 3.6 });
   });
 
-  it('shows the legs\' times from the same winds the verdict reads', () => {
+  it('shows the legs\' times from the same winds the verdict reads', async () => {
     const wind = (along: number, cross = 0) => ({ along, cross, towardDeg: 0, speedMps: Math.hypot(along, cross) });
     const none = { along: null, cross: null, towardDeg: null, speedMps: null };
     // The second read stalls leg 1 where the still-air read did not: its time is unknown, and the verdict names it.
@@ -183,11 +191,23 @@ describe('route reading', () => {
     // the second read finds, no column keeps a time or a forecast.
     const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }, { lat: 0, lon: 0.2 }], cumulative = cumulativeM(points);
     const plan = { startMs: 0, speedMps: 10, minSpacingM: 2000, perFrame: 20, frames: Array.from({ length: 9 }, (_, h) => ({ id: `h${h}`, validMs: h * 3_600_000 })) };
-    const read = planSamples(points, plan).map(() => value());
-    expect(retimed(points, plan, { legSpeedMps: [5, 10] }, read).samples.at(-1)!.etaMs).toBe(flightMs(cumulative, cumulative[2]!, 10, [5, 10]));
-    const cut = retimed(points, plan, crossed, read);
+    const still = planSamples(points, plan), read = still.map(() => value()), again = async (moved: readonly unknown[]) => moved.map(() => value());
+    expect((await retimed(points, plan, { legSpeedMps: [5, 10] }, still, read, again)).samples.at(-1)!.etaMs).toBe(flightMs(cumulative, cumulative[2]!, 10, [5, 10]));
+    const cut = await retimed(points, plan, crossed, still, read, again);
     expect(cut.values.map(item => condition(item, 0))).toEqual(cut.samples.map(item => item.atM < cumulative[1]! ? 'good' : 'none'));
     expect(cut.samples.map(item => item.etaMs)).toContain(Infinity);
+  });
+
+  it('shows each column the forecast of the hour it names', async () => {
+    // Slowed on leg 0, columns cross into later hours: those are read again at their new frames, the rest keep theirs.
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }, { lat: 0, lon: 0.2 }];
+    const plan = { startMs: 0, speedMps: 10, minSpacingM: 2000, perFrame: 20, frames: Array.from({ length: 9 }, (_, h) => ({ id: `h${h}`, validMs: h * 3_600_000 })) };
+    const still = planSamples(points, plan), asked: string[] = [];
+    const read = still.map(sample => ({ ...value(), climbMps: Number(sample.frame!.slice(1)) }));
+    const shown = await retimed(points, plan, { legSpeedMps: [4, 10] }, still, read, async moved => moved.map(sample => (asked.push(sample.frame!), { ...value(), climbMps: Number(sample.frame!.slice(1)) })));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.length).toBeLessThan(still.length);
+    expect(shown.values.map(item => item!.climbMps)).toEqual(shown.samples.map(sample => Number(sample.frame!.slice(1))));
   });
 
   it('merges neighbouring samples into runs', () => {
