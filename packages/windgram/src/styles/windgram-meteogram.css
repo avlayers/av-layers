@@ -2,14 +2,11 @@
   .windgram.wg-meteogram {
     --mg-ink: #e2e8f0;
     --mg-axis: #cbd5e1;
-    --mg-temp: #f87171;
-    --mg-dew: #4ade80;
     --mg-rain: #38bdf8;
     --mg-plot-axis: #cbd5e1;
     --mg-aloft: #60a5fa;
-    --mg-fog: #67e8f9;
     --mg-night: #94a3b8;
-    --mg-night-opacity: 0.16;
+    --mg-night-opacity: 0.22;
     --mg-gust-opacity: 0.28;
     --mg-cloud: #cbd5e1;
     color: var(--mg-ink);
@@ -17,14 +14,11 @@
   .windgram.wg-meteogram[data-wg-theme="paper"] {
     --mg-ink: #0f2a4a;
     --mg-axis: #334155;
-    --mg-temp: #dc2626;
-    --mg-dew: #16a34a;
     --mg-rain: #3b82f6;
     --mg-plot-axis: #334155;
     --mg-aloft: #2563eb;
-    --mg-fog: #0891b2;
     --mg-night: #1e293b;
-    --mg-night-opacity: 0.13;
+    --mg-night-opacity: 0.16;
     --mg-gust-opacity: 0.22;
     --mg-cloud: #475569;
     --wg-wind-mod: #64748b;
@@ -36,20 +30,25 @@
   [data-wg-fit] .av-windgram-meteogram { position: absolute; inset: 0; z-index: 1; background: var(--av-wg-surface, Canvas); }
   .windgram.wg-meteogram { touch-action: pan-y; }
   .windgram .wg-mg-frame { fill: var(--wg-frame); }
-  .windgram .wg-mg-freezing { fill: none; stroke: #38bdf8; stroke-opacity: 0.7; stroke-width: 1.2; }
   .windgram .wg-mg-plot { fill: var(--wg-plot); }
   .windgram .wg-mg-night { fill: var(--mg-night); fill-opacity: var(--mg-night-opacity); }
-  .windgram .wg-mg-fold { fill: none; stroke: var(--mg-axis); stroke-width: 1.2; stroke-linejoin: round; }
   .windgram .wg-mg-day { stroke: var(--mg-plot-axis); stroke-width: 1.5; opacity: 0.6; }
   .windgram .wg-mg-tick { stroke: currentColor; stroke-width: 0.6; opacity: 0.15; }
   .windgram.wg-meteogram .wg-mg-grid { stroke: currentColor; opacity: 0.16; stroke-width: 1; }
   .windgram .wg-mg-hatch { stroke: var(--mg-plot-axis); stroke-width: 1; opacity: 0.5; }
   .windgram .wg-mg-cloud { fill: var(--mg-cloud); }
-  .windgram .wg-mg-axis-glyph path { fill: none; stroke: var(--mg-axis); stroke-width: 2.6; }
+  .windgram .wg-mg-cloud.is-low { fill: var(--mg-ink); }
+  .windgram .wg-mg-lift { fill: var(--mg-cloud); fill-opacity: 0.5; }
+  .windgram .wg-mg-base { fill: #ffffff; stroke: var(--mg-cloud); stroke-width: 0.5; }
+  .windgram .wg-mg-over { fill: var(--mg-axis); }
+  .windgram .wg-mg-over.is-wind { fill: #ef4444; }
+  .windgram .wg-mg-ground { stroke: var(--mg-plot-axis); stroke-width: 1.2; }
+  .windgram .wg-mg-cross { stroke: #ef4444; stroke-opacity: 0.45; stroke-width: 1; stroke-dasharray: 3 3; }
+  .windgram .wg-mg-key-hatch { fill: none; stroke: var(--mg-plot-axis); stroke-dasharray: 1.5 1.5; }
+  .windgram.wg-meteogram .wg-mg-head { font-size: 10px; font-weight: 750; fill: var(--mg-ink); }
+  .windgram.wg-meteogram .wg-mg-stars { font-size: 10px; font-weight: 750; fill: #d97706; }
+  .windgram.wg-meteogram .wg-mg-none { font-size: 14px; fill: var(--mg-axis); opacity: 0.7; }
   .windgram .wg-mg-storm { fill: #f59e0b; stroke: #92400e; stroke-width: 1.2; }
-  .windgram .wg-mg-temp { fill: none; stroke: var(--mg-temp); stroke-width: 2.2; stroke-linejoin: round; }
-  .windgram .wg-mg-dew { fill: none; stroke: var(--mg-dew); stroke-width: 1.5; stroke-dasharray: 4 3; stroke-linejoin: round; }
-  .windgram .wg-mg-fog { fill: var(--mg-fog); fill-opacity: 0.45; }
   .windgram .wg-mg-rain { fill: var(--mg-rain); fill-opacity: 0.4; }
   .windgram .wg-mg-rain.is-moderate { fill-opacity: 0.6; }
   .windgram .wg-mg-rain.is-heavy { fill-opacity: 0.85; }
@@ -59,30 +58,22 @@
   .windgram .wg-mg-gust.is-cross { fill: #ef4444; fill-opacity: 0.38; }
   .windgram .wg-mg-arrow { fill: currentColor; stroke: #334155; stroke-width: 1.1; stroke-linejoin: round; paint-order: stroke; }
   .windgram .wg-mg-calm { fill: var(--mg-plot-axis); }
-  .windgram .wg-mg-rain-tick { stroke: var(--mg-rain); stroke-width: 1.2; }
   .windgram.wg-meteogram .wg-mg-label { font-size: 9.5px; fill: var(--mg-axis); stroke: none; }
-  .windgram.wg-meteogram .wg-mg-row { font-size: 8.5px; font-weight: 700; }
   .windgram.wg-meteogram .wg-mg-unit { font-size: 7.5px; }
   .windgram.wg-meteogram .wg-mg-rain-label { fill: var(--mg-rain); font-weight: 700; }
   .windgram.wg-meteogram .wg-mg-hour { fill: var(--mg-axis); }
-  .windgram .wg-mg-daytag { fill: none; stroke: var(--mg-axis); stroke-opacity: 0.45; }
-  .windgram .wg-mg-daytag.is-selected { fill: var(--mg-axis); stroke: var(--mg-axis); stroke-opacity: 1; }
-  .windgram.wg-meteogram .wg-mg-daytag-label { font-weight: 700; }
-  .windgram.wg-meteogram .wg-mg-daytag-label.is-selected { fill: var(--mg-tag-ink, var(--wg-plot)); }
   .windgram .wg-mg-cursor { stroke: #ea580c; stroke-width: 1.6; }
   .windgram .wg-mg-pill { fill: #ea580c; stroke: #ea580c; }
   .windgram.wg-meteogram .wg-mg-pill-label { fill: #ffffff; font-weight: 700; }
   .windgram .wg-mg-cursor.is-hollow { stroke-dasharray: 3 2; }
   .windgram .wg-mg-pill.is-hollow { fill: var(--wg-plot); }
   .windgram.wg-meteogram .wg-mg-pill-label.is-hollow { fill: #ea580c; }
-  .windgram.wg-meteogram .wg-mg-high, .windgram.wg-meteogram .wg-mg-val { font-size: 10px; font-weight: 700; paint-order: stroke; stroke: var(--wg-plot); stroke-width: 3.5px; }
-  .windgram.wg-meteogram .wg-mg-high, .windgram.wg-meteogram .wg-mg-val-temp { fill: var(--mg-temp); }
-  .windgram.wg-meteogram .wg-mg-val-dew { fill: var(--mg-dew); }
+  .windgram.wg-meteogram .wg-mg-val { font-size: 10px; font-weight: 700; paint-order: stroke; stroke: var(--wg-plot); stroke-width: 3.5px; }
   .windgram.wg-meteogram .wg-mg-val-rain { fill: var(--mg-rain); }
   .windgram.wg-meteogram .wg-mg-val-wind { fill: currentColor; }
   .windgram.wg-meteogram .wg-mg-val-aloft { fill: var(--mg-aloft); }
-  .windgram .wg-mg-dot-temp { fill: var(--mg-temp); stroke: var(--wg-plot); }
-  .windgram .wg-mg-dot-dew { fill: var(--mg-dew); stroke: var(--wg-plot); }
+  .windgram.wg-meteogram .wg-mg-val-lift { fill: var(--mg-ink); }
+  .windgram .wg-mg-dot-lift { fill: var(--mg-ink); stroke: var(--wg-plot); }
   .windgram .wg-mg-dot-wind { fill: currentColor; stroke: var(--wg-plot); }
   .windgram .wg-mg-dot-aloft { fill: var(--wg-plot); stroke: var(--mg-aloft); stroke-width: 1.6; }
   .wg-mg-key { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }

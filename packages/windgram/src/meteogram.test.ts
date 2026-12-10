@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+import type { PointFrame } from '@av/client';
+import { SUPPORT_CUMULUS } from '@av/contracts/layers';
+import { updraftClimbBand } from '@av/contracts/units';
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS } from './fixtures/scenarios.ts';
 import { scenarioForecast } from './fixtures/sounding.ts';
@@ -11,111 +14,140 @@ const base = scenarioForecast(SCENARIOS[0]!);
 const { timeZone } = base.site;
 const day = localDateKey(base.hours[12]!.validAt, timeZone);
 type Surface = Partial<PublishedForecastHour['surface']>;
-/** The fixture day with `surface` overrides by local hour; `keep` picks the hours drawn. */
+/** The fixture day with `surface` overrides by local hour; `keep` picks the hours loaded. */
 const forecast = (surface: (h: number) => Surface = () => ({}), keep: (h: number) => boolean = () => true): SiteForecast => ({
   ...base,
   hours: base.hours.flatMap((hour, h) => keep(h) ? [{ ...hour, surface: { ...hour.surface, ...surface(h) } }] : []),
 });
-const draw = (fc: SiteForecast, extra: Partial<MeteogramInput> = {}) => renderMeteogram({
-  hours: fc.hours, days: [{ key: day, daylight: daylightForDate(fc, day, timeZone), outlook: false }], timeZone,
-  width: 600, height: 320, system: 'metric', theme: 'paper', semantics: { gust: 'instant', precipitation: 'instantRate' },
-  starReason: () => null, gustWindowH: () => 1, idPrefix: 't', ...extra,
-});
+type Cell = { status: string; value: number | null; support?: number };
+/** A point frame with the given layer cells. */
+const pointFrame = (layers: Record<string, Cell>) => ({ layers }) as unknown as PointFrame;
+const valid = (value: number, support = 0): Cell => ({ status: 'valid', value, support });
+const draw = (fc: SiteForecast, extra: Partial<MeteogramInput> & { frames?: (h: number) => Record<string, Cell> } = {}) => {
+  const index = new Map(base.hours.map((hour, h) => [hour.validAt, h]));
+  const { frames = () => ({}), ...rest } = extra;
+  return renderMeteogram({
+    hours: fc.hours, axis: base.hours.map(hour => hour.validAt), days: [{ key: day, daylight: daylightForDate(base, day, timeZone), outlook: false }], timeZone,
+    width: 600, height: 320, system: 'metric', theme: 'paper', semantics: { gust: 'instant', precipitation: 'instantRate' },
+    frame: validAt => pointFrame(frames(index.get(validAt)!)), gustWindowH: () => 1, idPrefix: 't', ...rest,
+  });
+};
 const parse = (markup: string) => new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${markup}</svg>`, 'image/svg+xml').documentElement;
 const svg = (drawn: ReturnType<typeof draw>) => new DOMParser().parseFromString(drawn.svg, 'image/svg+xml').documentElement;
 const cursorX = (drawn: ReturnType<typeof draw>, validAt: string) => Number(/M([\d.]+)/.exec(parse(drawn.cursor(validAt)).querySelector('.wg-mg-cursor')!.getAttribute('d')!)![1]);
-const at = (fc: SiteForecast, h: number) => fc.hours.find(hour => new Date(hour.validAt).getTime() === new Date(base.hours[h]!.validAt).getTime())!.validAt;
+const at = (h: number) => base.hours[h]!.validAt;
+const ground = base.hours[12]!.fineTerrainM ?? base.hours[12]!.modelTerrainM!;
+const lift = (top: number, w = 2, cu = false) => ({ 'usable-lift-msl': valid(top), 'usable-lift-agl': valid(top - ground), 'thermal-velocity': valid(w, cu ? SUPPORT_CUMULUS : 0), 'surface-lcl-msl': valid(ground + 900) });
+const noLift = { 'usable-lift-msl': { status: 'no-usable-lift', value: null }, 'usable-lift-agl': { status: 'no-usable-lift', value: null } };
 
 describe('Meteogram', () => {
-  it('folds the night to a third and keeps dusk and dawn at full width; hourAt finds the drawn hour', () => {
+  it('folds the night to a sixth; hourAt finds the spanned hour', () => {
     const fc = forecast(), drawn = draw(fc);
     const daylight = daylightForDate(fc, day, timeZone)!;
-    const hourOf = (h: number) => Date.parse(base.hours[h]!.validAt);
-    const night = [1, 2].map(h => cursorX(drawn, at(fc, h))), noon = [12, 13].map(h => cursorX(drawn, at(fc, h)));
-    expect(hourOf(2) < daylight.sunrise - 2 * 3_600_000).toBe(true);
-    expect((night[1]! - night[0]!) / (noon[1]! - noon[0]!)).toBeCloseTo(1 / 3, 2);
-    for (const h of [0, 3, 12, 23]) expect(drawn.hourAt(cursorX(drawn, at(fc, h)))).toBe(at(fc, h));
+    expect(Date.parse(at(2)) < daylight.sunrise - 3_600_000).toBe(true);
+    const night = [1, 2].map(h => cursorX(drawn, at(h))), noon = [12, 13].map(h => cursorX(drawn, at(h)));
+    expect((night[1]! - night[0]!) / (noon[1]! - noon[0]!)).toBeCloseTo(1 / 6, 2);
+    for (const h of [0, 3, 12, 23]) expect(drawn.hourAt(cursorX(drawn, at(h)))).toBe(at(h));
     expect(drawn.hourAt(0)).toBeNull();
   });
 
-  it('gives 3-hourly hours 3-hour spans, leaves a failed hour a gap and breaks the line there', () => {
-    const fc = forecast(() => ({ precipitationMmHr: 1 }), h => h % 3 === 0 && h !== 12);
-    const rain = [...svg(draw(fc)).querySelectorAll('.wg-mg-rain')].map(r => Number(r.getAttribute('width')));
-    const drawn = draw(fc), x = (h: number) => cursorX(drawn, at(fc, h));
-    expect(Math.max(...rain)).toBeCloseTo(x(15) - x(12 + 3) + (x(18) - x(15)) - 2 * 1.2, 0);
-    expect(svg(drawn).querySelector('.wg-mg-temp')!.getAttribute('d')!.match(/M/g)).toHaveLength(2);
-    // Arrows still draw on a 3-hourly day.
-    expect(svg(drawn).querySelectorAll('.wg-mg-arrow, .wg-mg-calm').length).toBeGreaterThan(2);
+  it('keeps its axis while hours load: an hour not loaded is hatched and spans the same place', () => {
+    const all = draw(forecast()), part = draw(forecast(() => ({}), h => h < 12));
+    for (const h of [3, 12, 20]) expect(cursorX(part, at(h))).toBe(cursorX(all, at(h)));
+    expect(svg(part).querySelectorAll('[fill^="url(#t-mg-hatch)"]').length).toBeGreaterThan(svg(all).querySelectorAll('[fill^="url(#t-mg-hatch)"]').length);
+    expect(part.readout(at(15))).toMatch(/loading$/);
   });
 
-  it('marks storm spells: the rating by day, CAPE and rain at night', () => {
-    const wet = (h: number): Surface => h === 2 || h === 3 ? { capeJkg: 600, precipitationMmHr: 1 } : h === 14 ? { capeJkg: 600, precipitationMmHr: 1 } : { capeJkg: 0, precipitationMmHr: 0 };
-    const fc = forecast(wet);
-    // Star reason codes without flags: the factor's index (night 0, wind aloft 6, storm 14).
-    const [NIGHT, WIND_ALOFT, STORM] = [0, 6, 14];
-    const night = (validAt: string) => validAt === at(fc, 14) ? WIND_ALOFT : NIGHT;
-    expect(svg(draw(fc, { starReason: night })).querySelectorAll('.wg-mg-storm')).toHaveLength(1);
-    const stormy = (validAt: string) => validAt === at(fc, 14) ? STORM : NIGHT;
-    expect(svg(draw(fc, { starReason: stormy })).querySelectorAll('.wg-mg-storm')).toHaveLength(2);
-    expect(draw(fc, { starReason: stormy }).readout(at(fc, 2))).toMatch(/storm$/);
+  it('draws the card\'s ceiling as a column in the net climb\'s band, capped white where cloud base sets it', () => {
+    const fc = forecast();
+    const drawn = draw(fc, { frames: h => h === 12 ? lift(ground + 1500, 2) : h === 14 ? lift(ground + 1500, 2, true) : {} });
+    const columns = [...svg(drawn).querySelectorAll('[class^="wg-climb-"]')];
+    expect(columns).toHaveLength(2);
+    expect(columns[0]!.getAttribute('class')).toBe(updraftClimbBand(2)!.className);
+    // Cumulus: the ceiling drops to the LCL, 900 m up, under its cap.
+    expect(Number(columns[1]!.getAttribute('height'))).toBeLessThan(Number(columns[0]!.getAttribute('height')));
+    expect(svg(drawn).querySelectorAll('.wg-mg-base')).toHaveLength(1);
+    expect(drawn.readout(at(14))).toMatch(/ceiling [\d,]+ m at cloud base, climb \d\.\d m\/s/);
+    expect(parse(drawn.cursor(at(14))).querySelector('.wg-mg-val-lift')!.textContent).toMatch(/ m ☁$/);
+    // Past the panel's top (ground + 3,000 m), a column is clipped and marked.
+    expect(svg(draw(fc, { frames: h => h === 12 ? lift(ground + 4000) : {} })).querySelector('.wg-mg-over')).not.toBeNull();
   });
 
-  it('reddens gusts at the launch cross rule, less the hour-max excess of the frame\'s window', () => {
-    const fc = forecast(() => ({ windSpeedMps: 4, windGustMps: 30 / 3.6 }));
-    expect(svg(draw(fc)).querySelector('.wg-mg-gust.is-cross')).not.toBeNull();
+  it('draws ∅ only once every daylight hour has loaded without lift', () => {
+    expect(svg(draw(forecast(), { frames: () => noLift })).querySelector('.wg-mg-none')).not.toBeNull();
+    expect(svg(draw(forecast(() => ({}), h => h !== 12), { frames: () => noLift })).querySelector('.wg-mg-none')).toBeNull();
+    // A frame without the lift fields (an outlook hour) leaves the day open.
+    expect(svg(draw(forecast())).querySelector('.wg-mg-none')).toBeNull();
+  });
+
+  it('heads each day with its best stars, ◌ for an outlook day and ⚠ for a hazard hour', () => {
+    const stars = (h: number): Record<string, Cell> => h === 13 ? { 'star-rating': valid(3.4) } : h === 15 ? { 'star-rating': { status: 'hazard', value: null } } : {};
+    const head = svg(draw(forecast(), { frames: stars })).querySelector('.wg-mg-head')!.textContent!;
+    expect(head).toMatch(/^\w{3} \d+ \d(½)?★⚠$/);
+    const outlook = svg(draw(forecast(), { days: [{ key: day, daylight: daylightForDate(base, day, timeZone), outlook: true }] })).querySelector('.wg-mg-head')!.textContent;
+    expect(outlook).toMatch(/ ◌$/);
+  });
+
+  it('keeps the wind scale fixed and reddens gusts at the launch cross rule, less the hour-max excess', () => {
+    const scale = (fc: SiteForecast) => [...svg(draw(fc)).querySelectorAll('.wg-mg-label')].map(t => t.textContent).filter(t => /^\d+$/.test(t!));
+    expect(scale(forecast(() => ({ windSpeedMps: 1, windGustMps: 2 })))).toEqual(scale(forecast(() => ({ windSpeedMps: 20, windGustMps: 30 }))));
+    expect(svg(draw(forecast(() => ({ windSpeedMps: 20, windGustMps: 30 })))).querySelector('.wg-mg-over.is-wind')).not.toBeNull();
+    expect(svg(draw(forecast(() => ({ windSpeedMps: 4, windGustMps: 30 / 3.6 })))).querySelector('.wg-mg-gust.is-cross')).not.toBeNull();
     const hourMax = { semantics: { gust: 'hourMax', precipitation: null } } as const;
     expect(svg(draw(forecast(() => ({ windSpeedMps: 4, windGustMps: 32.9 / 3.6 })), hourMax)).querySelector('.wg-mg-gust.is-cross')).toBeNull();
     expect(svg(draw(forecast(() => ({ windSpeedMps: 4, windGustMps: 33 / 3.6 })), hourMax)).querySelector('.wg-mg-gust.is-cross')).not.toBeNull();
     expect(svg(draw(forecast(() => ({ windSpeedMps: 4, windGustMps: 35 / 3.6 })), { ...hourMax, gustWindowH: () => 3 })).querySelector('.wg-mg-gust.is-cross')).toBeNull();
   });
 
-  it('leaves a failed hour on an hourly model a gap', () => {
-    const fc = forecast(() => ({ precipitationMmHr: 1 }), h => h !== 12), drawn = draw(fc), x = (h: number) => cursorX(drawn, at(fc, h));
-    expect(svg(drawn).querySelector('.wg-mg-temp')!.getAttribute('d')!.match(/M/g)).toHaveLength(2);
+  it('spaces arrows on daylight hours and thins them on a narrow host', () => {
+    const arrows = (width: number) => svg(draw(forecast(() => ({ windSpeedMps: 5, windDirectionDeg: 270 })), { width })).querySelectorAll('.wg-mg-arrow').length;
+    expect(arrows(600)).toBeGreaterThan(arrows(240));
+    expect(arrows(240)).toBeGreaterThan(0);
+  });
+
+  it('gives 3-hourly hours 3-hour spans and leaves a failed hour a gap', () => {
+    const threeHourly = base.hours.filter((_, h) => h % 3 === 0 && h !== 12);
+    const fc = { ...base, hours: threeHourly.map(hour => ({ ...hour, surface: { ...hour.surface, precipitationMmHr: 1 } })) };
+    const drawn = draw(fc, { axis: threeHourly.map(hour => hour.validAt) }), x = (h: number) => cursorX(drawn, at(h));
     const bars = [...svg(drawn).querySelectorAll('.wg-mg-rain')].map(r => [Number(r.getAttribute('x')), Number(r.getAttribute('x')) + Number(r.getAttribute('width'))]);
-    const mid = (x(11) + x(13)) / 2;
+    const mid = (x(9) + x(15)) / 2;
     expect(bars.some(([a, b]) => a! < mid && b! > mid)).toBe(false);
-    // The 1-hourly to 3-hourly step of a long run is no gap, also at the window's end: the next day's hours tell.
-    const tail = forecast(() => ({}), h => h <= 12 || h % 3 === 0);
-    expect(svg(draw(tail)).querySelector('.wg-mg-temp')!.getAttribute('d')!.match(/M/g)).toHaveLength(1);
-    const late = forecast(() => ({}), h => h <= 19 || h === 22);
-    const nextDay = { ...late, hours: [...late.hours, { ...late.hours.at(-1)!, validAt: new Date(Date.parse(late.hours.at(-1)!.validAt) + 3 * 3_600_000).toISOString() }] };
-    const path = svg(draw(nextDay)).querySelector('.wg-mg-temp')!.getAttribute('d')!;
-    expect(path.match(/M/g)).toHaveLength(1);
+    expect(svg(drawn).querySelector('.wg-mg-wind')!.getAttribute('d')!.match(/M/g)).toHaveLength(2);
   });
 
-  it('names the day on the axis, pills the cursor hour and places values by rank', () => {
-    const fc = forecast(() => ({ temperatureC: 10, dewPointC: 9.8, windSpeedMps: 5, windGustMps: 9, precipitationMmHr: 0 }));
-    const drawn = draw(fc), cursor = parse(drawn.cursor(at(fc, 7)));
-    expect(cursor.querySelectorAll('.wg-mg-daytag-label, .wg-mg-pill-label').length).toBeGreaterThan(0);
-    expect(cursor.querySelector('.wg-mg-pill-label')!.textContent).toMatch(/^(\w{3} )?\d+(a|p)$/);
-    // The dew point sits on the temperature: its label drops.
-    // Rain's label would sit on the dew point's at the panel's foot: rain, ranked lower, moves across the cursor.
-    const wet = forecast(() => ({ temperatureC: 10, dewPointC: -5, precipitationMmHr: 2 })), labels = parse(draw(wet).cursor(at(wet, 7)));
-    expect(['.wg-mg-val-dew', '.wg-mg-val-rain'].map(c => labels.querySelector(c)?.getAttribute('text-anchor'))).toEqual(['start', 'end']);
-    expect(parse(draw(wet).cursor(at(wet, 7))).querySelector('.wg-mg-val-temp')).not.toBeNull();
-    expect(drawn.readout(at(fc, 7))).toMatch(/temperature 10 °C, dew point 10 °C, rain 0 mm\/h, wind \w+ 18 km\/h, gusts 32 km\/h/);
-    // Noon keeps its tick label beside the day's tag.
-    expect([...parse(drawn.cursor(at(fc, 7))).querySelectorAll('.wg-mg-hour')].map(t => t.textContent)).toContain('12p');
+  it('marks storm spells: the rating by day, CAPE and rain at night', () => {
+    const wet = (h: number): Surface => h === 2 || h === 3 || h === 14 ? { capeJkg: 600, precipitationMmHr: 1 } : { capeJkg: 0, precipitationMmHr: 0 };
+    // Star reason codes without flags: the factor's index (night 0, wind aloft 6, storm 14).
+    const reason = (code: number): Record<string, Cell> => ({ 'star-rating-reason': valid(code) });
+    expect(svg(draw(forecast(wet), { frames: h => reason(h === 14 ? 6 : 0) })).querySelectorAll('.wg-mg-storm')).toHaveLength(1);
+    const stormy = draw(forecast(wet), { frames: h => reason(h === 14 ? 14 : 0) });
+    expect(svg(stormy).querySelectorAll('.wg-mg-storm')).toHaveLength(2);
+    expect(stormy.readout(at(2))).toMatch(/storm$/);
   });
 
-  it('reads imperial units, light rain to the hundredth, and the 750 m wind from the profile', () => {
-    const fc = forecast(() => ({ temperatureC: 0, precipitationMmHr: 0.5 }));
-    expect(draw(fc, { system: 'imperial' }).readout(at(fc, 12))).toContain('temperature 32 °F');
-    expect(draw(fc, { system: 'imperial' }).readout(at(fc, 12))).toContain('rain 0.02 in/h');
-    expect(draw(fc).readout(at(fc, 12))).toMatch(/750 m up \d+ km\/h/);
+  it('pills the cursor hour and reads wind, the wind 750 m up, cloud and rain', () => {
+    const fc = forecast(() => ({ windSpeedMps: 5, windGustMps: 9, windDirectionDeg: 315, precipitationMmHr: 2, cloudCoverTotalPercent: 80 }));
+    const drawn = draw(fc), cursor = parse(drawn.cursor(at(12)));
+    expect(cursor.querySelector('.wg-mg-pill-label')!.textContent).toMatch(/^\w{3} \d+(a|p)$/);
+    expect(cursor.querySelector('.wg-mg-val-wind')!.textContent).toBe('NW 18 G32');
+    expect(cursor.querySelector('.wg-mg-val-aloft')!.textContent).toMatch(/^750 m \d+$/);
+    expect(drawn.readout(at(12))).toMatch(/wind NW 18 km\/h, gusts 32 km\/h, 750 m up \d+ km\/h, cloud 80%, rain 2\.0 mm\/h/);
+    expect([...cursor.querySelectorAll('.wg-mg-hour')].map(t => t.textContent)).toContain('3p');
+    const imperial = draw(forecast(() => ({ precipitationMmHr: 0.5 })), { system: 'imperial' });
+    expect(imperial.readout(at(12))).toMatch(/2,500 ft up \d+ mph, .*rain 0\.02 in\/h/);
     const flat = { ...fc, hours: fc.hours.map(hour => ({ ...hour, levels: [] })) };
-    expect(draw(flat).readout(at(flat, 12))).not.toContain('750 m up');
+    expect(draw(flat).readout(at(12))).not.toContain('750 m up');
+  });
+
+  it('darkens broken low cloud', () => {
+    const cloud = (low: number) => svg(draw(forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: low })))).querySelectorAll('.wg-mg-cloud.is-low').length;
+    expect(cloud(10)).toBe(0);
+    expect(cloud(60)).toBeGreaterThan(0);
+  });
+
+  it('keys every mark and prefixes its ids', () => {
     expect(meteogramKeyMarkup({ gust: 'hourMax', precipitation: 'windowMeanRate' }, 'metric')).toContain('Gust, hour max');
-  });
-
-  it('keeps only the total cloud row on a low host', () => {
-    const rows = (height: number) => new Set([...svg(draw(forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 90 })), { height })).querySelectorAll('.wg-mg-cloud')].map(r => r.getAttribute('y'))).size;
-    expect(rows(320)).toBeGreaterThan(1);
-    expect(rows(220)).toBe(1);
-  });
-
-  it('prefixes its ids', () => {
+    expect(meteogramKeyMarkup({ gust: null, precipitation: null }, 'imperial')).toContain('Wind 2,500 ft up');
     expect(draw(forecast(), { idPrefix: 'p7' }).svg).toContain('id="p7-mg-clip"');
   });
 });
