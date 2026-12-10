@@ -136,7 +136,7 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
     history: { pushState: (_: unknown, __: string, url: string) => setUrl('push', url), replaceState: (_: unknown, __: string, url: string) => setUrl('replace', url) },
     setInterval: () => 1, clearInterval() {}
   });
-  const hosts = new Map(['#map', '#wind-controls', '#compact-timeline'].map(id => [id, { hidden: false }]));
+  const hosts = new Map<string, object>(['#map', '#wind-controls', '#compact-timeline'].map(id => [id, { hidden: false }]));
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', querySelector: (selector: string) => hosts.get(selector) ?? null });
   vi.stubGlobal('window', win);
   vi.stubGlobal('document', doc);
@@ -158,14 +158,14 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   started = app;
   app.start(root);
   map.fire('style.load');
-  if (!settle) return { app, build, frames, requests, writes, location, stored };
+  if (!settle) return { app, build, frames, requests, writes, location, stored, hosts };
   requests[0]!.resolve({ build, frame: frames[0] });
   await until(() => expect(app.store.view.forecast.value.selectedFrame).toBe(frames[0]!.id));
   map.fire('click', { lngLat: { lat: 40, lng: -100 } });
   await until(() => expect(mocks.point?.current).toBeTruthy());
   if (wind) await until(() => expect(mocks.windControls).not.toBeNull());
   writes.length = 0;
-  return { app, build, frames, requests, writes, location, stored };
+  return { app, build, frames, requests, writes, location, stored, hosts };
 }
 
 function pointSelect(id: string): void {
@@ -360,6 +360,38 @@ it('keeps the point, as it shows, across a switch to a model that covers it', as
   test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
   await until(() => expect(mocks.point!.current).toEqual({ build: next, point: { lat: 40, lon: -100 } }));
   expect(test.app.store.view.point.value).toMatchObject({ open: true, expanded: true });
+});
+
+it('opens the Sounding from the card once the loading Windgram can show it, and leaves the Windgram on a day without levels', async () => {
+  const test = await harness();
+  const at = '#windgram-bar [data-point-view="sounding"], #point-body [data-point-view="sounding"]';
+  const button = { disabled: false, ariaPressed: 'false', parentElement: { hidden: true }, click: vi.fn() };
+  mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
+  mocks.pointOptions!.publish.busy(true);
+  test.app.commands.pointAction('sounding');
+  expect(test.app.store.view.point.value.expanded).toBe(true);
+  await Promise.resolve();
+  // No panel yet, even once the data is in, then a panel whose chart waits for data: the request waits too.
+  mocks.pointOptions!.publish.busy(false);
+  mocks.pointOptions!.publish.busy(true);
+  test.hosts.set(at, button);
+  mocks.pointOptions!.publish.busy(true);
+  expect(button.click).not.toHaveBeenCalled();
+  button.parentElement.hidden = false;
+  mocks.pointOptions!.publish.busy(false);
+  expect(button.click).toHaveBeenCalledTimes(1);
+  mocks.pointOptions!.publish.busy(false);
+  expect(button.click).toHaveBeenCalledTimes(1);
+
+  // A day without levels keeps its button off: once loaded, the request ends on the Windgram.
+  test.app.commands.pointAction('windgram');
+  button.click.mockClear(); button.disabled = true;
+  mocks.pointOptions!.publish.busy(true);
+  test.app.commands.pointAction('sounding');
+  mocks.pointOptions!.publish.busy(false);
+  button.disabled = false;
+  mocks.pointOptions!.publish.busy(false);
+  expect(button.click).not.toHaveBeenCalled();
 });
 
 it('closes the point when the new model leaves it out, and when the pilot closes it while the model loads', async () => {
