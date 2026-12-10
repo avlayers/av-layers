@@ -1,6 +1,7 @@
-// Builds the point windgram panel: chart host, status lines, readout, and the bar (Sounding, Models, back to Top of Lift, key).
+// Builds the point windgram panel: chart host, status lines, readout, and the bar (back to Top of Lift, the view switch, Models, key).
 
 import { elementFactory } from './panel-dom.ts';
+import { bindAccessibleHost } from './windgram-live-readout.ts';
 
 /** Replaces the container content with the panel, and `barHost`'s with the bar when given; returns the nodes the controller updates. */
 export function buildPointPanel(owner: Document, container: HTMLElement, idPrefix: string, supportsMultiDay: boolean, hasCompare = false, barHost?: HTMLElement) {
@@ -30,9 +31,13 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   const soundingRead = node('p', 'wg-sounding-read');
   soundingRead.ariaHidden = 'true';
   soundingHost.append(soundingHead, soundingChart, soundingRead);
+  // The Meteogram takes the chart's place too; it takes focus for hour stepping.
+  const meteogramHost = node('div', 'av-windgram-meteogram');
+  meteogramHost.hidden = true;
 
   const srReadout = node('p', 'windgram-readout');
   srReadout.id = `${idPrefix}-readout`;
+  bindAccessibleHost(meteogramHost, srReadout, 'Meteogram. Use arrow keys to change hours.');
 
   // The bar: back to Top of Lift, Models and the key.
   const bar = node('div', 'av-windgram-bar');
@@ -45,13 +50,23 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   compareBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M5 12h10M5 18h6"/></svg>';
   compareBtn.hidden = !hasCompare;
 
-  const soundingBtn = node('button', 'wg-models-btn');
-  soundingBtn.type = 'button';
-  soundingBtn.ariaLabel = 'Sounding';
-  soundingBtn.title = 'Sounding';
-  soundingBtn.ariaPressed = 'false';
-  soundingBtn.setAttribute('data-point-view', 'sounding');
-  soundingBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 3v18h17M9 18 19 6M8 15l4-1 1-3 1-6" stroke-width="1.8"/></svg>';
+  // Windgram | Sounding | Meteogram: the shown view is pressed.
+  const views = node('div', 'wg-views');
+  views.role = 'group';
+  views.ariaLabel = 'View';
+  const viewButton = (view: 'windgram' | 'sounding' | 'meteogram', label: string, path: string, weight = 2.2) => {
+    const button = node('button', 'wg-view-btn');
+    button.type = 'button';
+    button.ariaLabel = button.title = label;
+    button.ariaPressed = String(view === 'windgram');
+    button.setAttribute('data-point-view', view);
+    button.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="${weight}" stroke-linecap="round" aria-hidden="true"><path d="${path}"/></svg>`;
+    views.append(button);
+    return button;
+  };
+  const windgramBtn = viewButton('windgram', 'Windgram', 'M4 20V4M4 20h16M8 16l3-5 3 3 5-8');
+  const soundingBtn = viewButton('sounding', 'Sounding', 'M4 3v18h17M9 18 19 6M8 15l4-1 1-3 1-6', 1.8);
+  const meteogramBtn = viewButton('meteogram', 'Meteogram', 'M6 20v-4M10 20v-7M14 20v-3M18 20v-6M4 9c3-4 6 1 9-2s5-3 7-2');
 
   const snapTolBtn = node('button', 'wg-chip is-alt', '↺ TOL');
   snapTolBtn.type = 'button';
@@ -73,15 +88,17 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   keySummary.append(keyIcon);
   const keyCard = node('div', 'av-windgram-key');
   keyPop.append(keySummary, keyCard);
-  bar.append(snapTolBtn, soundingBtn, compareBtn, keyPop);
+  bar.append(snapTolBtn, views, compareBtn, keyPop);
 
-  section.append(chartHost, compareHost, soundingHost, liftSummary, time, profileStatus, incomplete, srReadout);
+  section.append(chartHost, compareHost, soundingHost, meteogramHost, liftSummary, time, profileStatus, incomplete, srReadout);
   if (barHost) barHost.replaceChildren(bar); else section.append(bar);
   container.replaceChildren(section);
 
   return {
     section, time, liftSummary, profileStatus, incomplete, chartHost, compareHost, srReadout, bar,
     compareBtn, snapTolBtn, keyPop, keySummary, keyCard,
+    windgramBtn,
     sounding: { host: soundingHost, head: soundingHead, button: soundingBtn, prev: soundingPrev, next: soundingNext, hour: soundingHour, chart: soundingChart, read: soundingRead },
+    meteogram: { host: meteogramHost, button: meteogramBtn },
   };
 }

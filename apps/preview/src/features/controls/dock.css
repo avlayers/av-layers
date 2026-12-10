@@ -142,8 +142,10 @@
   .day-view::before { inset: -10px -1px; }
   .day-view[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); cursor: default; }
   /* Under Models either half returns to the days. */
-  .map-dock:has(.wg-models-btn[aria-pressed="true"]) .day-view[aria-pressed="true"] { background: none; color: var(--av-accent); cursor: pointer; }
+  .map-dock:has([data-point-view="models"][aria-pressed="true"]) .day-view[aria-pressed="true"] { background: none; color: var(--av-accent); cursor: pointer; }
   .day-view:hover:not([aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  /* Room for the view switch beside it on the narrowest phones. */
+  @media (max-width: 400px) { .day-view { padding: 0 8px; } .day-view > .glyph { display: none; } .windgram-bar .wg-view-btn { width: 28px; } }
   @media (min-width: 761px) {
     .windgram-bar { justify-self: start; }
     .windgram-bar .av-windgram-key-pop > .av-windgram-key { right: auto; left: 0; }

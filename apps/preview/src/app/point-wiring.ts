@@ -59,7 +59,9 @@ const ALTITUDE_WAIT_MS = 1500;
 /** How a point shows: the card, the Windgram over the card, or the Windgram alone (F), which Escape closes. */
 type PointOpenView = 'card' | 'expanded' | 'windgram';
 /** Which view the Windgram panel opens in. */
-type PointPanelView = 'windgram' | 'models' | 'sounding';
+type PointPanelView = 'windgram' | 'models' | 'sounding' | 'meteogram';
+/** The views the panel keeps in the chart's place. */
+type ChartView = 'sounding' | 'meteogram';
 
 /** The point card, its map marker and the camera ease that keeps the point clear of the card. */
 export interface PointWiring {
@@ -72,7 +74,7 @@ export interface PointWiring {
   open(point: Coords, view?: PointOpenView, opened?: () => void): Promise<void>;
   /** How the open point shows now, so a reopen can restore it. */
   shownAs(): PointOpenView;
-  /** Shows the Windgram for the open point, in its Models or Sounding view when asked. */
+  /** Shows the Windgram for the open point, in its Models, Sounding or Meteogram view when asked. */
   expand(show?: PointPanelView): void;
   /** Back from the Windgram to the card. */
   collapse(): void;
@@ -158,8 +160,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   // The Models view of the point card. Nothing loads until it is shown; it stays open across a
   // model switch that holds the point, and closes with the point or when another point opens.
   let comparison: ModelComparison | null = null, comparing = false;
-  /** The Sounding asked for, until the Windgram can show it (showWantedSounding). */
-  let soundingWanted = false;
+  /** The Sounding or Meteogram asked for, until the Windgram can show it (showWantedView). */
+  let wanted: ChartView | null = null;
   /** The next open restores a held point: the camera stays, and the Models view if it showed. */
   let reopen: { point: Coords; comparing: boolean } | null = null;
   let shown: { host: HTMLElement; days: readonly string[]; timeZone: string } | null = null;
@@ -200,7 +202,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     card.toggleAttribute('data-wait', Boolean(px));
   };
   const forget = (): void => {
-    stopComparing(); soundingWanted = false; held = null; keepHeight(null);
+    stopComparing(); wanted = null; held = null; keepHeight(null);
     ease = null; coords = null; elevation = { metres: null, reference: null }; session++;
     syncSite();
     options.timeline()?.setHighlightedDays?.(null);
@@ -240,7 +242,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         elevation = { metres: null, reference: null };
         marker.show(point); anchor.show(point);
         if (again?.comparing) comparing = true; else stopComparing();
-        if (!again) soundingWanted = false;
+        if (!again) wanted = null;
         held = null;
         writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView() });
         if (ease) easeAfterLayout(ease);
@@ -251,7 +253,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       busy: busy => {
         writer.point({ busy });
         if (!busy) keepHeight(null);
-        showWantedSounding();
+        showWantedView();
         if (ease && !ease.settled && root.querySelector('#point-body .av-point-series')) {
           ease.settled = true;
           easeAfterLayout(ease);
@@ -267,15 +269,15 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     const active = root.ownerDocument?.activeElement;
     return !!active && !!root.querySelector(selector)?.contains(active);
   };
-  const viewButton = (id: 'models' | 'sounding') => root.querySelector<HTMLButtonElement>(`#windgram-bar [data-point-view="${id}"], #point-body [data-point-view="${id}"]`);
-  /** Shows the Sounding asked for once the Windgram can: its button waits for the panel's chart and an hour of the day with levels. */
-  const showWantedSounding = (): void => {
-    if (!soundingWanted) return;
-    const button = viewButton('sounding');
-    if (!view.point.value.expanded) soundingWanted = false;
-    else if (button && !button.disabled && !button.parentElement?.hidden) { soundingWanted = false; if (button.ariaPressed !== 'true') button.click(); }
+  const viewButton = (id: 'models' | 'windgram' | ChartView) => root.querySelector<HTMLButtonElement>(`#windgram-bar [data-point-view="${id}"], #point-body [data-point-view="${id}"]`);
+  /** Shows the view asked for once the Windgram can: its button waits for the panel's chart (and the Sounding's, an hour of the day with levels). */
+  const showWantedView = (): void => {
+    if (!wanted) return;
+    const button = viewButton(wanted);
+    if (!view.point.value.expanded) wanted = null;
+    else if (button && !button.disabled && !button.closest<HTMLElement>('.av-windgram-bar')?.hidden) { wanted = null; if (button.ariaPressed !== 'true') button.click(); }
     // Loaded with no levels for the day: the Windgram stays. With no panel yet, the expand decides.
-    else if (button && !view.point.value.busy) soundingWanted = false;
+    else if (button && !view.point.value.busy) wanted = null;
   };
   const expand = (show: PointPanelView = 'windgram'): void => {
     if (!view.point.value.open) return;
@@ -283,26 +285,26 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     // A Windgram not drawn yet opens in the Models view; a drawn one switches to it.
     const drawn = !!viewButton('models');
     if (show === 'models' && !drawn && compareView) comparing = true;
-    // The Windgram and Sounding actions leave the Models view, even if it was open last time.
+    // The other actions leave the Models view, even if it was open last time.
     if (show !== 'models' && comparing) { stopComparing(); feature.syncViewMode?.(); }
-    // The Windgram action leaves the Sounding too, which the panel keeps.
-    const sounding = viewButton('sounding');
-    if (show === 'windgram' && sounding?.ariaPressed === 'true') sounding.click();
-    soundingWanted = show === 'sounding';
+    // The Windgram action leaves the Sounding or Meteogram too, which the panel keeps.
+    const windgram = viewButton('windgram');
+    if (show === 'windgram' && windgram && windgram.ariaPressed !== 'true') windgram.click();
+    wanted = show === 'sounding' || show === 'meteogram' ? show : null;
     writer.point({ expanded: true });
     if (ease) ease.settled = false; else if (coords) ease = { point: coords, settled: false };
     void feature.expand().then(() => {
       if (show === 'models' && drawn && !comparing && view.point.value.expanded) viewButton('models')?.click();
-      showWantedSounding();
+      showWantedView();
       // Loaded and still no panel: the Windgram failed, so nothing waits for it.
-      if (!viewButton('sounding') && !view.point.value.busy) soundingWanted = false;
+      if (!viewButton('windgram') && !view.point.value.busy) wanted = null;
       if (focusFollows) setTimeout(() => { if (view.point.value.expanded) root.querySelector<HTMLElement>('#point-body')?.focus(); }, 0);
       if (ease) easeAfterLayout(ease);
     });
   };
   const collapse = (): void => {
     if (!view.point.value.expanded) return;
-    direct = false; soundingWanted = false;
+    direct = false; wanted = null;
     // The Windgram's bar and day switch sit in the dock and hide with it.
     const focusFollows = focusIn('#point-card') || focusIn('#windgram-bar') || focusIn('.day-views');
     for (const open of root.querySelectorAll<HTMLDetailsElement>('#point-card details[open], #windgram-bar details[open]')) open.open = false;
@@ -363,8 +365,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       if (held?.model !== model || !view.point.value.open) { wiring.close(); return; }
       // The panel and marker stay; the old model's Windgram goes.
       held.waiting = true; held.comparing = comparing;
-      // The next model's Windgram opens on the Sounding again once it draws.
-      soundingWanted ||= viewButton('sounding')?.ariaPressed === 'true';
+      // The next model's Windgram opens on the Sounding or Meteogram again once it draws.
+      wanted ??= (['sounding', 'meteogram'] as const).find(id => viewButton(id)?.ariaPressed === 'true') ?? null;
       keepHeight(pointBody()?.offsetHeight ?? null);
       // Focus on a control the suspend removes stays in the panel.
       const refocus = focusIn('#point-body');

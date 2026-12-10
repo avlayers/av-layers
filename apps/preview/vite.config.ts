@@ -144,7 +144,8 @@ export default defineConfig(({ mode }) => ({
   // Moving shared modules out of features/raster took first forecast from 742,906 B to 742,612 B. The CPU lift fallback (raster retirement 2/4) keeps its colouring in a lazy chunk: first forecast 742,817 B under its unchanged limit, lazy chunks 183,769 B to 185,858 B (+2,089 B, limit +2,160 B to 185,960 B).
   // Its review fixes (finished slices while scrubbing, reused lattice and images, retries, settle from the overlay) took lazy chunks to 186,231 B (+373 B, limit +370 B to 186,330 B); first forecast 742,840 B under its unchanged limit.
   // Merged with the Sounding beside Windgram (#328): first forecast 743,011 B and lazy chunks 186,209 B under their limits.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 743_100, lazy: 186_330, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
+  // The Meteogram (its card action, the Windgram | Sounding | Meteogram switch and wiring) adds 275 B to first forecast (limit +300 B to 743,400 B); its chart is a 6,078 B chunk loaded on first use.
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 743_400, lazy: 186_330, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

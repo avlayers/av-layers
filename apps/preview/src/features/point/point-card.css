@@ -177,6 +177,10 @@
   .point-action::before { top: -3px; bottom: -3px; }
   .point-action:first-child::before { top: 0; }
   .point-action:last-child::before { bottom: -8px; }
+  /* Icon actions share the last row; neighbours split the gap and the row pads outward. */
+  .point-action-icons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .point-action-icons > .point-action { justify-content: center; padding: 0; -webkit-touch-callout: none; }
+  .point-action-icons > .point-action::before { inset: -3px -3px -8px; }
   .point-action[aria-disabled="true"], .point-close[aria-disabled="true"] { opacity: var(--av-disabled); cursor: default; }
   .point-body {
     flex: 1 1 auto;

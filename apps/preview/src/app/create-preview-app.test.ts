@@ -367,7 +367,7 @@ it('keeps the point, as it shows, across a switch to a model that covers it', as
 it('opens the Sounding from the card once the loading Windgram can show it, and leaves the Windgram on a day without levels', async () => {
   const test = await harness();
   const at = '#windgram-bar [data-point-view="sounding"], #point-body [data-point-view="sounding"]';
-  const button = { disabled: false, ariaPressed: 'false', parentElement: { hidden: true }, click: vi.fn() };
+  const bar = { hidden: true }, button = { disabled: false, ariaPressed: 'false', closest: () => bar, click: vi.fn() };
   mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
   mocks.pointOptions!.publish.busy(true);
   test.app.commands.pointAction('sounding');
@@ -379,7 +379,7 @@ it('opens the Sounding from the card once the loading Windgram can show it, and 
   test.hosts.set(at, button);
   mocks.pointOptions!.publish.busy(true);
   expect(button.click).not.toHaveBeenCalled();
-  button.parentElement.hidden = false;
+  bar.hidden = false;
   mocks.pointOptions!.publish.busy(false);
   expect(button.click).toHaveBeenCalledTimes(1);
   mocks.pointOptions!.publish.busy(false);

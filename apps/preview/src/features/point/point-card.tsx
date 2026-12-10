@@ -58,6 +58,8 @@ interface PointCardProps {
   readonly onHint: (text: string) => void;
 }
 
+/** A press this long on an icon action names it (field-row's long press). */
+const PRESS_MS = 400;
 const COMPASS_WORDS: Record<string, string> = {
   N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west'
 };
@@ -252,7 +254,7 @@ export function PlaceName({ name, open, onRename }: { readonly name: string; rea
   );
 }
 
-/** The point card: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram and Sounding actions; the day strip. */
+/** The point card: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram, Sounding and Meteogram actions; the day strip. */
 function Card(props: PointCardProps) {
   const { values, units, validMs } = props;
   const clearance = props.launchM !== undefined && values?.liftMslM != null ? values.liftMslM - props.launchM : null;
@@ -268,11 +270,25 @@ function Card(props: PointCardProps) {
   const overLaunch = agl || clearance === null ? null : over(clearance);
   const elevation = props.launchM ?? props.elevationM;
   const stars = values?.stars, ringHazard = stars ? stars.status === 'hazard' || (stars.flags & STAR_FLAG_STORM) !== 0 : false;
-  const actionButton = (action: (typeof POINT_ACTIONS)[number], className: string, label: boolean) => (
-    <button key={action.id} type="button" class={className} data-point-action={action.id} aria-label={label ? undefined : action.hint}
-      aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ?? action.hint} data-dismiss={label ? '' : undefined}
-      onClick={() => { if (!props.actionsOff) props.onAction(action.id); }}>
-      <Glyph id={action.glyph} width={13} height={13} />{label ? action.label : null}
+  // A long press on an icon action names it; the click after it is dropped.
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; shown: boolean } | null>(null);
+  const actionButton = (action: (typeof POINT_ACTIONS)[number]) => (
+    <button key={action.id} type="button" class="point-action" data-point-action={action.id}
+      aria-label={action.icon ? (props.actionsOff ? `${action.label}: ${props.actionsOff}` : action.hint) : undefined}
+      aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ? (action.icon ? `${action.label}: ${props.actionsOff}` : props.actionsOff) : action.hint}
+      data-dismiss={action.icon ? undefined : ''}
+      onPointerDown={action.icon ? event => {
+        if (event.pointerType !== 'touch') return;
+        const held = { shown: false, timer: setTimeout(() => { held.shown = true; props.onHint(action.label); }, PRESS_MS) };
+        press.current = held;
+      } : undefined}
+      onPointerUp={() => { if (press.current) clearTimeout(press.current.timer); }}
+      onPointerCancel={() => { if (press.current) clearTimeout(press.current.timer); press.current = null; }}
+      onClick={() => {
+        const held = press.current; press.current = null;
+        if (!held?.shown && !props.actionsOff) props.onAction(action.id);
+      }}>
+      <Glyph id={action.glyph} width={13} height={13} />{action.icon ? null : action.label}
     </button>
   );
   return (
@@ -294,7 +310,7 @@ function Card(props: PointCardProps) {
           <details class="pop point-more">
             <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>
             <div class="point-more-body pop-body">
-              {POINT_ACTIONS.filter(action => action.inMenu).map(action => actionButton(action, 'point-action', true))}
+              {POINT_ACTIONS.filter(action => action.inMenu).map(actionButton)}
               <button type="button" id="point-copy" class="point-action" data-dismiss onClick={props.onCopy}><Glyph id="copy" width={13} height={13} />Copy</button>
               {props.saved && props.pack?.status === 'stopped' ? (
                 <button type="button" id="point-unsave" class="point-action" data-dismiss onClick={props.onToggleSaved}><Glyph id="star-outline" width={13} height={13} />Unsave</button>
@@ -328,7 +344,8 @@ function Card(props: PointCardProps) {
           </div>
         )}
         <div class="point-actions">
-          {POINT_ACTIONS.filter(action => !action.inMenu).map(action => actionButton(action, 'point-action', true))}
+          {POINT_ACTIONS.filter(action => !action.inMenu && !action.icon).map(actionButton)}
+          <div class="point-action-icons">{POINT_ACTIONS.filter(action => action.icon).map(actionButton)}</div>
         </div>
       </div>
       {validMs === null || props.failed ? <span class="point-day" aria-hidden="true" /> : (
