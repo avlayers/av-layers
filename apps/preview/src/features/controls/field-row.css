@@ -84,6 +84,8 @@
     color: var(--av-text-soft);
     font: 9.5px ui-monospace, SFMono-Regular, Menlo, monospace;
   }
+  /* A key means nothing on a phone. */
+  @media (pointer: coarse) { .hover-card-kbd { display: none; } }
   .hover-card-detail {
     margin: 0;
     font-size: 10.5px;

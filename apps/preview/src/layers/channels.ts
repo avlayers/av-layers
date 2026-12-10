@@ -56,6 +56,6 @@ export const fieldName = (field: 'lift' | LayerId): string => field === 'lift' ?
 /** The Field button for dry top or a scalar field layer (its registry name and help). */
 export function fieldButton(field: 'lift' | LayerId): FieldButtonRecord {
   const shortcut = FIELD_KEYS.find(item => item.field === field)?.key;
-  if (field === 'lift') return { title: 'Dry top', shortcut, detail: () => '', glyph: 'lift' };
+  if (field === 'lift') return { title: 'Dry top', shortcut, detail: () => 'Top of usable lift', glyph: 'lift' };
   return { title: fieldName(field), shortcut, detail: build => scalarLayer(field) ? scalarHelp(field, build) : LAYERS[field].label, glyph: FIELD_GLYPHS[field] };
 }
