@@ -212,8 +212,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const located = Number.isFinite(raw.lat) && Number.isFinite(raw.lon);
     const viewBounds = options.bounds?.() ?? null;
     const time = Date.parse(intent().requestedTime ?? '');
-    const custom = intent().requestedLayer;
-    const layers = custom ? [custom, ...LIFT_LAYERS] : intent().reference === 'agl' ? [...LIFT_LAYERS] : [...LIFT_LAYERS].reverse();
+    const layers = intent().reference === 'agl' ? [...LIFT_LAYERS] : [...LIFT_LAYERS].reverse();
     if (!build) { writer.notices({ freshness: 'Finding a forecast for this location…' }); writer.forecast({ resolving: true }); }
     try {
       // A fresh resolution skips the pinned build and asks every model's latest pointer directly.
@@ -223,7 +222,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         ...(!expired && build && !fresh ? { currentBuild: build } : {}),
         globe: options.globe?.() ?? false,
         now: options.now,
-        layers, signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
+        layers, field: intent().requestedLayer, signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
       });
       if (destroyed || request.signal.aborted || autoAbort !== request || intent().model !== AUTO_MODEL_ID) return false;
       if (next) {

@@ -12,6 +12,8 @@ const GLOBE_MAX_ZOOM = 2;
 const GLOBE_MIN_LONGITUDE_SPAN = 180;
 /** Minimum viewport degree-area fraction for an off-center regional domain to qualify as covering the camera view. */
 const VIEWPORT_MIN_OVERLAP_FRACTION = 0.15;
+/** Probe answers for a grid that holds the center: Convergence reports a skipped cell as not-evaluated and the star rating a hazard. */
+const USABLE = new Set(['valid', 'no-usable-lift', 'not-evaluated', 'hazard']);
 export interface AutoForecastSelection { build: PinnedBuild; frame: FrameLike }
 interface GlobeView { zoom?: number; west?: number; east?: number }
 
@@ -53,6 +55,17 @@ export function isGlobeView(view?: GlobeView | null): boolean {
   return longitudeSpan(west, east) >= GLOBE_MIN_LONGITUDE_SPAN;
 }
 
+/**
+ * How a grid's bounds meet the camera: it holds the center, covers enough of the view, or is the global default that
+ * overlaps the view (or, on a globe, holds the center or has none). `null` when it meets none of them.
+ */
+function boundsMatch(model: string, bounds: GeographicBounds, point: GeoPoint | null, view: GeographicBounds | null | undefined, globe: boolean): [center: boolean, viewport: boolean, fallback: boolean] | null {
+  const center = point !== null && withinGeographicBounds(point.lat, point.lon, bounds);
+  const viewport = !!view && boundsOverlapFraction(view, bounds) >= VIEWPORT_MIN_OVERLAP_FRACTION;
+  const fallback = model === DEFAULT_MODEL && ((!!view && boundsOverlap(view, bounds)) || (globe && (point === null || center)));
+  return center || viewport || fallback || (point === null && !view) ? [center, viewport, fallback] : null;
+}
+
 function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validTimeMs, nowMs = Date.now(), globe = false, clampTime = false }: CatalogSelection): RankedCandidate[] {
   const point = finitePoint(lat, lon);
   const hasViewport = viewBounds !== null && viewBounds !== undefined;
@@ -63,20 +76,13 @@ function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validT
     const expiresAt = model.expiresAt ?? model.freshness?.expiresAt;
     if (!model.available || model.model === AUTO_MODEL_ID || !bounds || spacing === undefined || !(spacing > 0) ||
       !Number.isFinite(spacing) || (expiresAt !== undefined && !(Date.parse(expiresAt) > nowMs))) return [];
-    const centerMatch = point !== null && withinGeographicBounds(point.lat, point.lon, bounds);
-    const overlap = hasViewport ? boundsOverlapFraction(viewBounds, bounds) : 0;
-    const viewportMatch = hasViewport && overlap >= VIEWPORT_MIN_OVERLAP_FRACTION;
-    const fallbackMatch = model.model === DEFAULT_MODEL && (
-      (hasViewport && boundsOverlap(viewBounds, bounds)) ||
-      (globe && (point === null || centerMatch || (hasViewport && boundsOverlap(viewBounds, bounds))))
-    );
-    if (point !== null && !centerMatch && !viewportMatch && !fallbackMatch) return [];
-    if (point === null && hasViewport && !viewportMatch && !fallbackMatch) return [];
+    const match = boundsMatch(model.model, bounds, point, viewBounds, globe);
+    if (!match) return [];
     const earliest = model.freshness?.earliestValidTime, latest = model.freshness?.latestValidTime;
     if (!clampTime && validTimeMs !== undefined && ((earliest !== undefined && !(validTimeMs >= Date.parse(earliest))) ||
       (latest !== undefined && !(validTimeMs <= Date.parse(latest))))) return [];
     if (validTimeMs === undefined && model.freshness?.horizonExhausted) return [];
-    const tier = centerMatch ? 0 : viewportMatch ? 1 : 2;
+    const tier = match[0] ? 0 : match[1] ? 1 : 2;
     return [{ model, spacing, cycle: Date.parse(model.cycle ?? '') || 0, tier }];
   });
   candidates.sort((a, b) => {
@@ -116,10 +122,15 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   validTimeMs?: number;
   now?: () => number;
   layers: readonly LayerId[];
+  /**
+   * The chosen Field. A build whose manifest lists it outranks a finer build of the same tier that does not, when its
+   * spacing is at most twice the finer one's; a coarser grid (GFS behind HRDPS) leaves the finer build, and Lift draws.
+   */
+  field?: LayerId | null;
   currentBuild?: PinnedBuild | null;
   signal: AbortSignal;
 }): Promise<AutoForecastSelection | null> {
-  const { lat, lon, bounds: viewBounds = null, globe = false, validTimeMs, now: clock = Date.now, layers, currentBuild = null, signal } = options;
+  const { lat, lon, bounds: viewBounds = null, globe = false, validTimeMs, now: clock = Date.now, layers, field, currentBuild = null, signal } = options;
   const point = finitePoint(lat, lon);
   const hasViewport = viewBounds !== null && viewBounds !== undefined;
   let models: CatalogModelEntry[];
@@ -137,9 +148,12 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
     const candidates = rankCatalogModels({ models, lat, lon, bounds: viewBounds, validTimeMs, nowMs: clock(), globe, clampTime });
     const tried = new Set<string>();
     let fallbackSelection: AutoForecastSelection | null = null;
-    let fallbackTier = Number.POSITIVE_INFINITY;
-    let fallbackSpacing = Number.POSITIVE_INFINITY;
+    let fallbackTier = 0, fallbackSpacing = 0;
+    let held: AutoForecastSelection | null = null, heldTier = 0, heldSpacing = 0;
+    // Offline, a grid that lacks the Field ranks as if twice as coarse, the same rule as `held`. A held build (its probe
+    // answered) still stands ahead of every fallback, one that keeps the Field included.
     const recordFallback = (build: PinnedBuild, frame: FrameLike, fbTier: number, spacing: number): void => {
+      if (field && !build.manifest.layers.includes(field)) spacing *= 2;
       if (!fallbackSelection || fbTier < fallbackTier || (fbTier === fallbackTier && spacing < fallbackSpacing)) {
         fallbackSelection = { build, frame };
         fallbackTier = fbTier;
@@ -147,9 +161,10 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
       }
     };
     for (let index = 0; index < candidates.length; index += 1) {
-      const { model: entry, spacing } = candidates[index]!;
+      const { model: entry, spacing, tier } = candidates[index]!;
       const model = entry.model;
       signal.throwIfAborted();
+      if (held && (tier > heldTier || spacing > 2 * heldSpacing)) break;
       if (tried.has(model)) continue;
       tried.add(model);
       try {
@@ -160,52 +175,57 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         }
         const now = clock();
         if (build.expiresAtMs <= now) continue;
-        const manifestBounds = build.manifest.descriptors.bounds;
-        const centerMatch = point !== null && withinGeographicBounds(point.lat, point.lon, manifestBounds);
-        const overlap = hasViewport ? boundsOverlapFraction(viewBounds, manifestBounds) : 0;
-        const viewportMatch = hasViewport && overlap >= VIEWPORT_MIN_OVERLAP_FRACTION;
-        const fallbackMatch = model === DEFAULT_MODEL && (
-          (hasViewport && boundsOverlap(viewBounds, manifestBounds)) ||
-          (globe && (point === null || centerMatch || (hasViewport && boundsOverlap(viewBounds, manifestBounds))))
-        );
-        if (point !== null && !centerMatch && !viewportMatch && !fallbackMatch) continue;
-        if (point === null && hasViewport && !viewportMatch && !fallbackMatch) continue;
-        const layer = layers.find(id => build.templates[id]);
+        const match = boundsMatch(model, build.manifest.descriptors.bounds, point, viewBounds, globe);
+        if (!match) continue;
+        const [centerMatch, viewportMatch, fallbackMatch] = match;
+        const layer = field && build.manifest.layers.includes(field) ? field : layers.find(id => build.templates[id]);
         const frames = renderedFrames(build.manifest);
         if (validTimeMs === undefined && frames.every(frame => Date.parse(frame.validTime) < now)) continue;
         const frame = validTimeMs === undefined
           ? selectHostFrame(frames, now)
           : (selectAutoFrame(frames, validTimeMs) ?? (clampTime ? selectHostFrame(frames, validTimeMs) : null));
         if (!layer || !frame) continue;
-        if (point === null || (globe && model === DEFAULT_MODEL && (centerMatch || viewportMatch || !hasViewport))) return { build, frame };
-        const surface = build.manifest.surfaces.find(item => item.layers.includes(layer));
-        const cell = surface && centerMatch ? locateSampleCell(surface.grid, point.lat, point.lon) : null;
-        if (!centerMatch || !surface || cell === null) {
-          if (hasViewport && (viewportMatch || fallbackMatch)) {
-            recordFallback(build, frame, viewportMatch ? 1 : 2, spacing);
+        let probed = layer;
+        if (point !== null && !(globe && model === DEFAULT_MODEL && (centerMatch || viewportMatch || !hasViewport))) {
+          const surface = build.manifest.surfaces.find(item => item.layers.includes(layer));
+          const cell = surface && centerMatch ? locateSampleCell(surface.grid, point.lat, point.lon) : null;
+          if (!centerMatch || !surface || cell === null) {
+            if (hasViewport && (viewportMatch || fallbackMatch)) {
+              recordFallback(build, frame, viewportMatch ? 1 : 2, spacing);
+            }
+            continue;
           }
-          continue;
-        }
-        let status: string | undefined;
-        try { status = (await api.sample(build, { lat: point.lat, lon: point.lon, layers: [layer], frames: [frame.id], signal })).frames[0]?.layers[layer]?.status; }
-        catch {
+          const probe = async (id: LayerId) => (await api.sample(build, { lat: point.lat, lon: point.lon, layers: [id], frames: [frame.id], signal })).frames[0]?.layers[id]?.status;
+          let status: string | undefined;
+          try {
+            status = await probe(layer);
+            // The Field has no answer here (an interval-mean at an edge frame): the grid stands on Lift, like one that lacks the Field.
+            const lift = layers.find(id => build.templates[id]);
+            if (layer === field && !USABLE.has(status!) && lift) status = await probe(probed = lift);
+          } catch {
+            signal.throwIfAborted();
+            // The probe could not be read (offline, with the run held on the device): the grid reaches the center, so it stands behind any model whose probe answers.
+            if (build.expiresAtMs > clock()) recordFallback(build, frame, 0, spacing);
+            continue;
+          }
           signal.throwIfAborted();
-          // The probe could not be read (offline, with the run held on the device): the grid reaches the center, so it stands behind any model whose probe answers.
-          if (build.expiresAtMs > clock()) recordFallback(build, frame, 0, spacing);
-          continue;
+          if (build.expiresAtMs <= clock()) continue;
+          if (!USABLE.has(status!)) {
+            // A regional grid that holds the center outranks grids that only overlap the view; the global default never does.
+            if (status === 'outside-domain' && hasViewport && (viewportMatch || fallbackMatch)) {
+              recordFallback(build, frame, model === DEFAULT_MODEL ? (viewportMatch ? 1 : 2) : 0, spacing);
+            }
+            continue;
+          }
         }
-        signal.throwIfAborted();
-        if (build.expiresAtMs <= clock()) continue;
-        // Convergence reports a skipped cell as not-evaluated and the star rating a hazard: the grid still holds the center.
-        if (status === 'valid' || status === 'no-usable-lift' || status === 'not-evaluated' || status === 'hazard') return { build, frame };
-        // A regional grid that holds the center outranks grids that only overlap the view; the global default never does.
-        if (status === 'outside-domain' && hasViewport && (viewportMatch || fallbackMatch)) {
-          recordFallback(build, frame, model === DEFAULT_MODEL ? (viewportMatch ? 1 : 2) : 0, spacing);
-        }
+        if (!field || probed === field) return { build, frame };
+        // The grid lacks the chosen Field (or it has no answer here): it stands behind a later model of its tier that keeps
+        // the Field on a grid at most twice as coarse.
+        if (!held) { held = { build, frame }; heldTier = tier; heldSpacing = spacing; }
       } catch { signal.throwIfAborted(); }
     }
     signal.throwIfAborted();
-    return fallbackSelection;
+    return held ?? fallbackSelection;
   };
 
   const primary = await runPass(false);

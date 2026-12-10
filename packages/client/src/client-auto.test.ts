@@ -207,3 +207,68 @@ it.each([
   const selection = await resolveAt(api, { bounds: REGION_A_BOUNDS });
   expect(selection?.build.manifest.model).toBe(expected);
 });
+
+const washington = { lat: 47.6, lon: -122.3 };
+const withLines = ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence'] as const;
+const hrdps = autoBuild('hrdps', [-151, 27, -52, 65], [1, 18, 36]);
+const rrfs = autoBuild('rrfs', [-134.121428, 21.122192, -60.891244, 52.628704], [1, 18, 36], 3, [...withLines]);
+const gfsLines = autoBuild('gfs', [-180, -55, 180, 65], [1, 18, 36], 3, [...withLines]);
+const gfsLift = autoBuild('gfs', [-180, -55, 180, 65], [1, 18, 36]);
+/** A model that covers part of a view east of Washington, but not its center. */
+const east = autoBuild('av-wrf', [-122, 40, -110, 55], [1, 18, 36], 3, [...withLines]);
+const SPACING: Record<string, number> = { hrdps: 2502, rrfs: 2999, gfs: 27_800, 'av-wrf': 1000 };
+interface FieldRun { field?: 'bl-convergence' | null; rrfs?: 'outside-domain' | 'unavailable'; spacing?: Record<string, number>; bounds?: AutoOptions['bounds']; offline?: boolean }
+async function runField(builds: Build[], { field = 'bl-convergence', rrfs: rrfsStatus, spacing = {}, bounds, offline = false }: FieldRun = {}) {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(0)));
+  const byModel = new Map(builds.map(build => [build.manifest.model, build]));
+  const probed: string[] = [];
+  const rows = builds.map(build => autoCatalogRow(build.manifest, { ...SPACING, ...spacing }[build.manifest.model]!));
+  const { api, fetchImpl, paths } = autoFetch(rows, model => byModel.get(model)!, (payload, model) => {
+    probed.push(`${model}:${Object.keys(payload.frames[0]!.layers).join()}`);
+    // `unavailable` blanks the Field alone: Lift still answers.
+    if (rrfsStatus && model === 'rrfs') for (const frame of payload.frames) for (const [id, layer] of Object.entries(frame.layers)) {
+      if (rrfsStatus === 'outside-domain' || id === 'bl-convergence') { layer.status = rrfsStatus; layer.value = null; }
+    }
+  });
+  const client = offline ? new ApiClient({ baseUrl: 'https://api.test', retryDelayMs: 0, fetchImpl: async (input, init) => pathOf(input).endsWith('/sample') ? new Response(null, { status: 404 }) : fetchImpl(input, init) }) : api;
+  const selection = await resolveAt(client, { ...washington, field, ...bounds ? { bounds } : {} });
+  return { model: selection?.build.manifest.model, probed, fetched: paths().filter(path => path.endsWith('/latest')).map(path => path.split('/')[3]) };
+}
+
+it('keeps a samples-only Field over a finer grid that lacks it, on a grid at most twice as coarse', async () => {
+  // Convergence: HRDPS (2.5 km) holds the center but lists no bl-convergence, so RRFS (3 km) wins and is probed on the Field.
+  expect(await runField([hrdps, rrfs, gfsLines])).toMatchObject({ model: 'rrfs', probed: ['hrdps:usable-lift-agl', 'rrfs:bl-convergence'] });
+  // Lift is unchanged: the finest grid wins.
+  expect(await runField([hrdps, rrfs, gfsLines], { field: null })).toMatchObject({ model: 'hrdps', probed: ['hrdps:usable-lift-agl'] });
+  // GFS (28 km) keeps the Field but is far coarser: HRDPS stands, and GFS is never asked.
+  expect(await runField([hrdps, gfsLines])).toEqual({ model: 'hrdps', probed: ['hrdps:usable-lift-agl'], fetched: ['hrdps'] });
+  expect((await runField([hrdps, rrfs, gfsLines], { rrfs: 'outside-domain' })).model).toBe('hrdps');
+  // The bound is twice the held grid's spacing, inclusive.
+  expect((await runField([hrdps, gfsLines], { spacing: { gfs: 5004 } })).model).toBe('gfs');
+  expect((await runField([hrdps, gfsLines], { spacing: { gfs: 5005 } })).model).toBe('hrdps');
+  // No model keeps the Field: the finest grid that holds the center stands.
+  expect(await runField([hrdps, gfsLift], { spacing: { gfs: 4000 } })).toMatchObject({ model: 'hrdps', probed: ['hrdps:usable-lift-agl', 'gfs:usable-lift-agl'] });
+});
+
+it('stands a grid on Lift where its Field has no answer', async () => {
+  // RRFS keeps the Field but it reads unavailable at the point: Lift answers, so RRFS stands ahead of coarse GFS.
+  expect(await runField([rrfs, gfsLines], { rrfs: 'unavailable' })).toMatchObject({ model: 'rrfs', probed: ['rrfs:bl-convergence', 'rrfs:usable-lift-agl'] });
+  // A model within twice its spacing that answers on the Field wins.
+  expect((await runField([rrfs, gfsLines], { rrfs: 'unavailable', spacing: { gfs: 5000 } })).model).toBe('gfs');
+  // Behind a held HRDPS, RRFS stands on Lift too and HRDPS keeps its place.
+  expect((await runField([hrdps, rrfs], { rrfs: 'unavailable' })).model).toBe('hrdps');
+});
+
+it('keeps the held grid ahead of a later tier and of a recorded fallback', async () => {
+  const view = [-124, 46, -118, 49] as const;
+  // A viewport-only model keeps the Field, but the held build holds the center: the next tier is never fetched.
+  expect(await runField([hrdps, east], { bounds: view })).toEqual({ model: 'hrdps', probed: ['hrdps:usable-lift-agl'], fetched: ['hrdps'] });
+  // RRFS misses the point and is recorded as a fallback: the held HRDPS still wins.
+  expect((await runField([hrdps, rrfs], { rrfs: 'outside-domain', bounds: view })).model).toBe('hrdps');
+});
+
+it('ranks offline fallbacks by the Field within the spacing rule', async () => {
+  expect((await runField([hrdps, rrfs, gfsLines], { offline: true })).model).toBe('rrfs');
+  expect((await runField([hrdps, gfsLines], { offline: true })).model).toBe('hrdps');
+  expect((await runField([hrdps, rrfs, gfsLines], { offline: true, field: null })).model).toBe('hrdps');
+});

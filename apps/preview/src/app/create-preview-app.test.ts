@@ -779,6 +779,19 @@ it('draws lift layers of map-data builds on the lift map and never asks the rast
   expect(mocks.liftUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ theme: 'slate', opacity: 0.4 }));
 });
 
+it('asks Auto for the chosen Field, picked or linked', async () => {
+  const fieldOf = (call = mocks.resolveAutoBuild.mock.calls.at(-1)) => (call?.[1] as { field?: string | null }).field;
+  const test = await harness();
+  test.app.commands.setTerrainWave(false);
+  const calls = mocks.resolveAutoBuild.mock.calls.length;
+  test.app.commands.selectLayer('bl-convergence');
+  await until(() => expect(mocks.resolveAutoBuild.mock.calls.length).toBeGreaterThan(calls));
+  expect(fieldOf()).toBe('bl-convergence');
+  started?.dispose();
+  await harness(false, '?model=auto&wind=0&lat=40&lon=-100&z=6&layer=bl-convergence', false);
+  expect(fieldOf(mocks.resolveAutoBuild.mock.calls[0])).toBe('bl-convergence');
+});
+
 it('keeps a Field the model in view lacks chosen: Lift draws, the link and the overlays follow the choice', async () => {
   const test = await harness(true);
   const intent = () => test.app.store.view.intent.value;

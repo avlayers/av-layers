@@ -59,23 +59,8 @@ Every proposed addition below must hold five production invariants enforced by
 - **Every launch fits its gust at once (`apps/preview` sites):** `launchFit`
   reads the gust only for the launches
   [`SiteHazards`](../apps/preview/src/features/sites/site-hazards.ts) samples
-  nearest the centre, after a green flash while it loads. Carry
+  nearest the centre; the rest show as cross until it loads. Carry
   `wind-gust-10m` in a sixth map-data slot (invariant 2).
-- **Auto keeps the chosen Field (`@av/client`):** [`resolveAutoBuild`](../packages/client/src/client-auto.ts)
-  picks its probe layer from `build.templates`, which lists drawn rasters only,
-  so a samples-only Field such as Convergence always falls back to Lift and
-  Auto takes the finest grid: HRDPS (`2.5 km`, no `bl-convergence`) over RRFS
-  (`3 km`) in Washington or Montana, and the lines vanish. Test the Field
-  against `manifest.layers`; within a tier, hold a finer build that lacks it as
-  a fallback and try the next model. Lift is unchanged. Test with the
-  HRDPS/RRFS overlap.
-- **Field and star reasons on touch (`apps/preview`):** a Field's card opens
-  on hover, focus or a `400 ms` press, and a tap on the chosen Field does
-  nothing; the Point Card's limiting-factor glyphs
-  ([`Verdict`](../apps/preview/src/features/point/point-card.tsx)) carry their
-  words only in `title`, which touch never shows. Make a tap on the chosen
-  Field open its card, and a tap on `Verdict`'s glyphs show their words through
-  `commands.hint`. No new visible text at rest.
 
 ## Platform: resilience and headroom
 
@@ -92,7 +77,7 @@ Every proposed addition below must hold five production invariants enforced by
   and its remap worker remain for day previews, builds without readable
   map-data and browsers without WebGL2, and every build still publishes lift
   `.pmtiles`. Lift is offered only when its raster template exists, and Auto
-  probes through templates. In order, after *Auto keeps the chosen Field*: key
+  probes Lift through templates. In order: key
   Lift availability on `manifest.layers`, draw day previews from the numeric
   `lift-{stride}` pyramid, decide the
   no-WebGL2 case, move `tile-remap-core` (shared with the lift and sky layers)
