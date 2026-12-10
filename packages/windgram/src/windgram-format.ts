@@ -77,6 +77,21 @@ export function elevationTickMeters(floorM: number, topM: number, system: UnitSy
   return ticks;
 }
 
+/** An outlook hour's climb: on 0.5 m/s or 100 ft/min, never -0. */
+export function outlookClimbMps(mps: number, system: UnitSystem): number {
+  const perStep = system === 'metric' ? 2 : FPM_PER_MPS / 100;
+  return Math.round(mps * perStep) / perStep + 0;
+}
+
+/** An outlook hour's height step: 250 m, or 1,000 ft. */
+export const outlookStepM = (system: UnitSystem) => system === 'metric' ? 250 : 1000 * METRES_PER_FOOT;
+
+/** An outlook hour's height: on 250 m or 1,000 ft; `floor` keeps a clearance from growing. */
+export function outlookHeightM(metres: number, system: UnitSystem, floor = false): number {
+  const step = outlookStepM(system);
+  return (floor ? Math.floor : Math.round)(metres / step) * step + 0;
+}
+
 /** Signed climb rate: ft/min rounded to 5, or m/s to one decimal. */
 export function formatClimbRate(mps: number, system: UnitSystem): string {
   const sign = mps < 0 ? '-' : '+';

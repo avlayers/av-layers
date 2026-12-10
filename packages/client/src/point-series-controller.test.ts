@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { retainedPointBuild } from '../../../tests/client-point-fixture.ts';
+import { outlookPointBuild, retainedPointBuild } from '../../../tests/client-point-fixture.ts';
 import type { PointSeries, PointSeriesLoader } from './client-types.ts';
 import { PointSeriesController } from './point-series-controller.ts';
 
@@ -132,4 +132,20 @@ it('drops retained loaders of other builds when the build changes', () => {
   expect(retained.dispose).toHaveBeenCalledOnce();
   controller.open(next, point);
   expect(pointSeries).toHaveBeenCalledTimes(2);
+});
+
+it('keeps a focused outlook hour through the forecast load, and drops it when the point reopens', async () => {
+  const build = outlookPointBuild(), tail = build.manifest.frames.at(-3)!, first = build.manifest.frames[0]!;
+  const load = vi.fn<PointSeriesLoader['load']>().mockResolvedValue(series);
+  const controller = new PointSeriesController({ pointSeries: () => ({ load, dispose: vi.fn() }) });
+  controller.open(build, point);
+  await controller.load('day', first.id, view());
+  expect(controller.selectFrame(controller.current!, tail.id)).toBe(false);
+  controller.focus(tail.id);
+  await controller.load('forecast', first.id, view());
+  expect(controller.frameId).toBe(tail.id);
+  expect(load.mock.calls[1]![2]?.frameId).toBe(tail.id);
+  // `open` resets the selection, so an outlook tap focuses only after the point has opened.
+  controller.open(build, point);
+  expect(controller.frameId).toBeNull();
 });

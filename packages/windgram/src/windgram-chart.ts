@@ -1,3 +1,4 @@
+import { outlookDayName } from '@av/client';
 import { displayedWindSpeed } from '@av/contracts/units';
 import { cloudGlyph, skyCoverSpanSvg, thinDisplayedClouds } from './windgram-cloud-svg.ts';
 import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
@@ -20,6 +21,7 @@ import { escapeMarkup as escape, heightAxisHeader, liftChipMarkup, missingDataPa
 import { panelContainingHour, panelShowsX, visiblePanelHourIndices } from './windgram-panels.ts';
 import { hourSpans } from './windgram-hit-test.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
+import { outlookBannerLabel } from './point-view-mode.ts';
 import { heightToY } from './windgram-vertical.ts';
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
@@ -242,12 +244,13 @@ export function renderWindgramSvg(
       const pillX = panel.left + 1.5;
       const pillW = Math.max(16, panel.width - 3);
       const pillCx = pillX + pillW / 2;
-      const classes = `wg-day-banner${panel.isSelectedDay ? ' is-selected' : ''}${panel.isBestDay ? ' is-best' : ''}`;
-      const pillTitle = `${panel.isBestDay ? '▲ ' : ''}${panel.label}`;
-      const rankHint = panel.isBestDay ? ' · best day' : '';
+      const outlook = panel.outlook !== null;
+      const classes = `wg-day-banner${panel.isSelectedDay ? ' is-selected' : ''}${panel.isBestDay ? ' is-best' : ''}${outlook ? ' is-outlook' : ''}`;
+      const pillTitle = outlook ? outlookBannerLabel(panel.dateKey, pillW) : `${panel.isBestDay ? '▲ ' : ''}${panel.label}`;
+      const name = outlook ? outlookDayName(panel.dateKey, panel.outlook!) : `${panel.label}${panel.isBestDay ? ' · best day' : ''}`;
       parts.push(
-        `<g class="${classes}" data-windgram-day="${escape(panel.dateKey)}" role="button" tabindex="0" aria-label="${escape(`Zoom to ${panel.label}${rankHint}`)}">` +
-        `<title>${escape(`${panel.label}${rankHint}`)}</title>` +
+        `<g class="${classes}" data-windgram-day="${escape(panel.dateKey)}" role="button" tabindex="0" aria-label="${escape(`Zoom to ${name}`)}">` +
+        `<title>${escape(name)}</title>` +
         `<rect x="${fmt(pillX)}" y="2.5" width="${fmt(pillW)}" height="14" rx="4.5" class="wg-day-banner-pill"/>` +
         text(pillCx, 12.2, pillTitle, 'text-anchor="middle" class="wg-day-banner-label"') +
         `</g>`,
@@ -267,14 +270,17 @@ export function renderWindgramSvg(
     if (!visibleHours.has(axisIndex)) continue;
     const panel = stitched ? panelForX(tick.x) : null;
     const x = panel ? labelX(tick.x, panel.left, panel.left + panel.width) : labelX(tick.x);
-    const liftStr = hour?.thermalVelocityMps == null
-      ? '—'
-      : compactLift(convertQuantity(hour.thermalVelocityMps, 'lift', system)!, system);
+    // An outlook column's lift figure sits on whole m/s or 100 ft/min, marked `~`, and is muted.
+    const outlook = tick.hourIndex !== null && view.sourceHours[tick.hourIndex]?.outlook === true;
+    const lift = convertQuantity(hour?.thermalVelocityMps, 'lift', system), step = system === 'metric' ? 1 : 100;
+    const liftStr = lift === null ? '—' : outlook ? `~${compactLift(Math.round(lift / step) * step, system)}` : compactLift(lift, system);
     const liftY = stitched ? 41.5 : 31;
     const chip = chips ? liftChipMarkup(x, liftY, hour?.thermalVelocityMps ?? null, liftStr) : null;
     parts.push(text(x, stitched ? 28 : 16, tick.label, `text-anchor="middle" class="wg-hour wg-hour-top${stitched ? ' wg-hour-stitched' : ''}"`));
+    if (outlook) parts.push('<g class="wg-lift-outlook">');
     if (chip) parts.push(chip.markup);
     parts.push(text(x, liftY, liftStr, `text-anchor="middle" class="wg-lift${stitched ? ' wg-lift-stitched' : ''}"${chip ? ` data-ink="${chip.ink}"` : ''}`));
+    if (outlook) parts.push('</g>');
     parts.push(text(x, view.bottom + 15, tick.label, `text-anchor="middle" class="wg-hour${stitched ? ' wg-hour-stitched' : ''}"`));
     parts.push(
       text(

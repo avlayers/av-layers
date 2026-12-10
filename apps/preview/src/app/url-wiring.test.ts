@@ -103,7 +103,7 @@ it('keeps the keyboard point when the restored launch finishes waiting for its t
   await vi.waitFor(() => expect(test.load).toHaveBeenCalledOnce());
   test.commands.forecastAtCenter();
   expect(test.history.restoring()).toBe(false);
-  expect(test.point.open).toHaveBeenCalledWith(center, 'windgram');
+  expect(test.point.open).toHaveBeenCalledWith(center, 'windgram', undefined);
   expect(test.writes.at(-1)?.mode).toBe('push');
   test.zone.resolve();
   await restoring;

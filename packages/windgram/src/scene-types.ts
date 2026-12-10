@@ -88,6 +88,8 @@ export interface WindgramReading {
   cloudCoverLowPercent: number | null;
   estimatedClimbMps: number | null;
   peakClimbMps: number | null;
+  /** The hour is an outlook hour: climb rounds to 0.5 m/s and spans to 250 m. */
+  outlook?: boolean;
   /** Local environmental temperature gradient (°C per 1,000 ft; > 0 indicates a temperature inversion). */
   lapseCPer1000Ft?: number | null;
   /** Hydrostatic vertical air velocity w (m/s, positive upward) converted from omegaPaS. */

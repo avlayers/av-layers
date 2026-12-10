@@ -92,6 +92,8 @@ export interface WindgramDayPanel {
   readonly dateKey: string;
   readonly label: string;
   readonly isBestDay: boolean;
+  /** On an outlook day, its figure for the banner's name (`about 3 stars`, `storms` or empty); otherwise null. */
+  readonly outlook: string | null;
   readonly isSelectedDay: boolean;
   readonly left: number;
   readonly width: number;

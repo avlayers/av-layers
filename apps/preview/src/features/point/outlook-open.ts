@@ -1,0 +1,58 @@
+import { normalizePoint, outlookDayName, zoneClock, type GeoPoint } from '@av/client';
+import { resolveSiteTimeZone } from '@av/client/timezone';
+import { renderedFrames } from '@av/contracts/publication';
+import type { PreviewContext } from '../../app/context';
+import type { PreviewCommands } from '../../app/preview-commands';
+import type { Site } from '../sites/site-catalog';
+import { distanceM } from '../map/mercator';
+import { ARRIVAL_HOUR } from '../timeline/arrival-hour';
+import { nearestFrameIndexForDay } from '../timeline/day-scale';
+
+/** A place this close to the map centre stands in for it: under one GFS cell. */
+const SNAP_M = 15_000;
+/** Below this zoom, the map centre is a region's, not a place's. */
+const PROMPT_ZOOM = 8;
+/** The latest tap: a step that runs after an await acts only for it, so a newer tap always wins. */
+let latest = 0;
+
+/**
+ * Opens the Windgram on local `day` (an outlook chip, or the rail's afternoon link) at its frame nearest 13:00, past the
+ * map's hours where the day has any, without moving the map's hour. The Windgram shows before the hour moves, so the
+ * card never shows an outlook hour. An open point expands; otherwise a direct Windgram opens at the place `placeNear`
+ * picks.
+ */
+export async function openDay(ctx: PreviewContext, commands: PreviewCommands, day: string): Promise<void> {
+  const mine = ++latest;
+  const { point, map } = ctx.live, build = ctx.build();
+  if (!build || !point || !map) return;
+  const open = point.at(), at = open ?? placeNear(ctx, map.getCenter(), map.getZoom());
+  // Zoomed out with no place near the centre, the centre means nothing: ask for a place instead.
+  if (!at) { commands.hint(`Zoom in or tap a place to see ${outlookDayName(day, '').split(',')[0]}'s outlook`); return; }
+  // Picked in the place's own zone, the one its Windgram draws days in.
+  const timeZone = resolveSiteTimeZone(at.lat, at.lon).timeZone, frames = build.manifest.frames, mapCount = renderedFrames(build.manifest).length;
+  const indices = frames.flatMap((frame, index) => zoneClock(Date.parse(frame.validTime), timeZone)?.day === day ? [index] : []);
+  const outlook = indices.filter(index => index >= mapCount);
+  const id = frames[nearestFrameIndexForDay(frames, outlook.length ? outlook : indices, timeZone, ARRIVAL_HOUR, 0)]?.id;
+  if (!id) return;
+  if (open) {
+    point.expand();
+    await point.feature.showFrame(id);
+    return;
+  }
+  // Focused as soon as the point opens, so its series loads on the day; a newer tap has already moved it.
+  await commands.openWindgramAt(at, () => { if (mine === latest) void point.feature.showFrame(id); });
+}
+
+/**
+ * Where an outlook tap with no point open shows: the nearest saved place or recent site within `SNAP_M` of the map centre
+ * (the pilot's own), else a launch there. With none, the centre itself when zoomed in (the Windgram header names where it
+ * is); zoomed out, null.
+ */
+function placeNear(ctx: PreviewContext, centre: { lat: number; lng: number }, zoom: number): GeoPoint | null {
+  const near = normalizePoint(centre.lat, centre.lng), sites = ctx.live.sites;
+  const away = (site: GeoPoint) => distanceM(near, site);
+  const own = [sites?.nearestSaved(near, SNAP_M), ...ctx.startup.preferences.recentSites()]
+    .filter((site): site is Site => !!site && away(site) <= SNAP_M).sort((a, b) => away(a) - away(b))[0];
+  const site = own ?? sites?.nearest(near, SNAP_M);
+  return site ? normalizePoint(site.lat, site.lon) : zoom < PROMPT_ZOOM ? null : near;
+}

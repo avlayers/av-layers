@@ -1,0 +1,108 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from 'vitest';
+import { Window } from 'happy-dom';
+import type { PointFrame } from '@av/client';
+import { disposePointWindgram, renderPointWindgram } from './point-windgram.ts';
+import { readWindgram } from './windgram-inspector.ts';
+import { renderWindgramSvg } from './windgram-chart.ts';
+import { outlookClimbMps } from './windgram-format.ts';
+import { fixture, point } from './windgram-test-fixture.ts';
+import { merged, stitchedView, tile } from '../../../tests/windgram-harness.ts';
+
+/** GFS 168 h, map to 72 h (40 frames), from the fixture's 30 Oct 00Z run, at a New York point (UTC-4 then UTC-5). */
+const HOURS = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 48 }, (_, i) => 27 + i * 3)];
+
+function outlook() {
+  const data = fixture(HOURS, 40), frames = merged({ sample: data.sample, profile: data.profile }) as PointFrame[];
+  const rate = (frame: PointFrame, value: number | 'hazard') => {
+    frame.layers['star-rating'] = value === 'hazard' ? { ...frame.layers['sfc-temp-c']!, status: 'hazard', value: null } : { ...frame.layers['sfc-temp-c']!, status: 'valid', value };
+  };
+  for (const frame of frames) rate(frame, 2.4);
+  // Wednesday 4 Nov: a storm at 13:00 local.
+  rate(frames.find(frame => frame.validTime === '2026-11-04T18:00:00.000Z')!, 'hazard');
+  return { ...data, frames };
+}
+
+function panel(frameId: string, viewMode: '1d' | '3d', width = 1000) {
+  const { build, frames } = outlook();
+  const other = new Window();
+  vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px' }) as never);
+  const container = other.document.createElement('div') as unknown as HTMLElement;
+  const render = () => renderPointWindgram(container, { frames }, build, { point, frameId, unitSystem: 'metric', viewMode, totalFrames: frames.length, onFrame: vi.fn() });
+  render();
+  Object.defineProperty(container.querySelector<HTMLElement>('.av-windgram-host')!, 'clientWidth', { configurable: true, value: width });
+  render();
+  const banners = [...container.querySelectorAll('.wg-day-banner')].map(node => ({
+    day: node.getAttribute('data-windgram-day'), outlook: /\bis-outlook\b/.test(node.outerHTML.slice(0, node.outerHTML.indexOf('>'))),
+    label: node.querySelector('.wg-day-banner-label')?.textContent, name: node.getAttribute('aria-label'), title: node.querySelector('title')?.textContent
+  }));
+  const html = container.innerHTML;
+  disposePointWindgram(container);
+  return { banners, html };
+}
+
+describe('Windgram on outlook days', () => {
+  it('marks outlook banners hollow with the word and names them with their figure; map days stay as they were', () => {
+    const { frames } = outlook();
+    const tuesday = frames.find(frame => frame.validTime === '2026-11-03T18:00:00.000Z')!.id;
+    const { banners } = panel(tuesday, '3d');
+    // The window opens on the picked day: the map ends Sunday 1 Nov at 19:00 local, so Monday on are outlook days.
+    expect(banners.map(banner => [banner.day, banner.outlook])).toEqual([['2026-11-01', false], ['2026-11-02', true], ['2026-11-03', true]]);
+    expect(banners[2]).toMatchObject({ label: 'Tue 3 · outlook', name: 'Zoom to Tuesday 3, outlook, about 2 stars', title: 'Tuesday 3, outlook, about 2 stars' });
+    // Sunday holds the map's last frames and a 22:00 tail frame: a map day, named as before.
+    expect(banners[0]).toMatchObject({ label: 'Sun 1', name: 'Zoom to Sun 1' });
+    expect(panel(frames.find(frame => frame.validTime === '2026-11-04T18:00:00.000Z')!.id, '3d').banners[2]).toMatchObject({ label: 'Wed 4 · outlook', name: 'Zoom to Wednesday 4, outlook, storms' });
+  });
+
+  it('draws the outlook pill on a phone-width panel, and in the day view', () => {
+    const { frames } = outlook();
+    const wednesday = frames.find(frame => frame.validTime === '2026-11-04T18:00:00.000Z')!.id;
+    expect(panel(wednesday, '3d', 300).banners.map(banner => banner.label)).toEqual(['Mon · outlook', 'Tue · outlook', 'Wed · outlook']);
+    expect(panel(wednesday, '1d').banners).toEqual([expect.objectContaining({ day: '2026-11-04', outlook: true, label: 'Wed 4 · outlook' })]);
+  });
+
+  it('shows outlook columns\' lift muted and rounded, and rounds the hover tile there', () => {
+    const { forecast, frames } = outlook();
+    const site = forecast(frames);
+    const view = stitchedView(site, { widthPx: 900, heightPx: 400, dateKeys: ['2026-11-01', '2026-11-03'], outlookDays: new Map([['2026-11-03', '']]) });
+    const svg = renderWindgramSvg(view);
+    // Every column keeps its lift figure; outlook ones read `~2` in a muted group.
+    const muted = [...svg.matchAll(/<g class="wg-lift-outlook">\s*(?:<rect[^>]*\/>\s*)?<text[^>]*>([^<]*)<\/text>\s*<\/g>/g)].map(match => match[1]);
+    const outlookColumns = view.timeAxis.filter(tick => tick.hourIndex !== null && view.sourceHours[tick.hourIndex]?.outlook && view.dayPanels!.some(p => p.visibleAxisIndices.includes(view.timeAxis.indexOf(tick)))).length;
+    expect(muted.length).toBe(outlookColumns);
+    expect(muted.length).toBeGreaterThan(0);
+    expect(muted.every(text => /^(~\d+|—)$/.test(text!))).toBe(true);
+    expect((svg.match(/class="wg-lift wg-lift-stitched"/g) ?? []).length).toBeGreaterThan(muted.length);
+    const outlookHour = view.sourceHours.findIndex(hour => hour.outlook);
+    expect(outlookHour).toBeGreaterThan(0);
+    const t = tile(), reading = readWindgram(view, outlookHour, 1500);
+    expect(reading.outlook).toBe(true);
+    const clear = { heightAglM: 300, cloudLayers: [], activeCloudLayer: null, nearestCloudTopBelowM: null };
+    t.paint({ ...reading, ...clear, estimatedClimbMps: 1.37, nearestCloudBaseAboveM: 1500 + 620, speedKt: 12, directionDeg: 200 }, '', '');
+    expect(t.texts('tile-climb-val', 'tile-wind-speed', 'tile-wind-dir')).toEqual(['+1.5 m/s', '20 km/h', 'S']);
+    expect(t.text('tile-cloud-text')).toMatch(/Base \+500 m$/);
+    t.paint({ ...reading, ...clear, estimatedClimbMps: 1.37, nearestCloudBaseAboveM: 1500 + 620, speedKt: 12, directionDeg: 200, outlook: false }, '', '');
+    expect(t.texts('tile-climb-val', 'tile-wind-speed', 'tile-wind-dir')).toEqual(['+1.4 m/s', '22 km/h', 'SSW']);
+    expect(t.text('tile-cloud-text')).toMatch(/Base \+620 m$/);
+    // A clearance rounds down, never up, and under one step reads `<250 m`; a weak climb rounds to `~0` and stays weak
+    // lift, and the bar and band follow.
+    t.paint({ ...reading, ...clear, estimatedClimbMps: 0.2, nearestCloudBaseAboveM: 1500 + 230 }, '', '');
+    expect(t.texts('tile-climb-val', 'tile-climb-sub')).toEqual(['~0 m/s', 'Weak lift']);
+    expect(t.text('tile-cloud-text')).toMatch(/Base <250 m$/);
+    expect(t.cls('tile-climb-val')).toContain('is-muted');
+    t.paint({ ...reading, ...clear, heightAglM: null, nearestCloudBaseAboveM: null, nearestCloudTopBelowM: 1500 - 200 }, '', '', { unit: 'imperial' });
+    expect(t.text('tile-cloud-text')).toMatch(/Top <1,000 ft$/);
+    // Gusts take the wind's 5 km/h step; calm reads `calm` from one of 8 points.
+    t.paint({ ...reading, ...clear, heightAglM: 50, speedKt: 10.8, surfaceWindSpeedMps: 3, gustKt: 12.5, directionDeg: 200 }, '', '');
+    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['20 km/h', 'S · G25']);
+    t.paint({ ...reading, ...clear, speedKt: 1.5, gustKt: null, directionDeg: 200 }, '', '');
+    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['calm', 'S']);
+    t.paint({ ...reading, estimatedClimbMps: 1.37, heightAglM: 300 }, '', '', { unit: 'imperial' });
+    expect(t.text('tile-climb-val')).toBe('+300 ft/min');
+  });
+
+  it('rounds an outlook climb on its step, never to -0', () => {
+    expect([outlookClimbMps(-0.25, 'metric'), outlookClimbMps(0.74, 'metric'), outlookClimbMps(1.6, 'imperial') * 196.850394]).toEqual([0, 0.5, expect.closeTo(300, 6)]);
+    expect(Object.is(outlookClimbMps(-0.2, 'metric'), -0)).toBe(false);
+  });
+});

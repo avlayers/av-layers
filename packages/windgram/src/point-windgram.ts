@@ -1,5 +1,6 @@
 // Point popup controller: frame selection, 1-day / 3-day views, day stepping, and the mounted chart lifecycle.
 
+import { renderedFrames } from '@av/contracts/publication';
 import {
   formatMapLiftCell,
   formatPlaceTime,
@@ -181,7 +182,8 @@ function createPointWindgram(
   // Models shows the 3-day window whatever day view is kept underneath it.
   const activeMode = (): PointViewMode => comparing && supportsMultiDay ? '3d' : viewMode;
   let windowAnchorKey: string | null = initialWindowStartKey;
-  let keepWindowAnchor = true;
+  // The window opens on today, unless the hour handed in is an outlook hour (a day picked past the map on the rail).
+  let keepWindowAnchor = options.frameId === null || renderedFrames(build.manifest).some(frame => frame.id === options.frameId);
   let onFrame = options.onFrame;
   let onViewModeChange = options.onViewModeChange;
   let onRequestFullHorizon = options.onRequestFullHorizon;
@@ -336,7 +338,7 @@ function createPointWindgram(
     heightPx: number | undefined,
   ): WindgramView => {
     const frames = windowDays.flatMap(d => (data.days.get(d) ?? []).map(h => data.loaded.get(h.id)));
-    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${units}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}|${launchM}`;
+    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${windowDays.map(day => data.outlookDays.get(day) ?? '-').join(',')}|${units}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}|${launchM}`;
     if (stitchedCache?.key !== key || stitchedCache.frames.some((frame, i) => frame !== frames[i])) {
       const view = buildStitchedWindgramView(data.forecast, {
         unitSystem: units,
@@ -348,6 +350,7 @@ function createPointWindgram(
         dateKeys: windowDays,
         selectedDateKey: selectedDayKey ?? null,
         bestDateKey: bestDayKey,
+        outlookDays: data.outlookDays,
       });
       stitchedCache = { key, frames, view };
     }
@@ -493,11 +496,15 @@ function createPointWindgram(
       if (showCompare) { showComparison([targetDayKey]); if (keepChart) return; }
       if (showSounding && keepChart) return;
 
-      const views = dayViews(targetDayKey, dayHours, widthPx, heightPx);
-      const daylightView = views.daylight;
-      const visibleDayHours = daylightView.hours.filter(hour => hour.x >= daylightView.left && hour.x <= daylightView.left + daylightView.plotWidth);
-      const useDaylightCrop = visibleDayHours.length >= Math.min(2, dayHours.length) && visibleDayHours.length > 0;
-      view = useDaylightCrop ? daylightView : views.full();
+      // An outlook day carries its banner pill in the day view too.
+      if (data.outlookDays.has(targetDayKey)) view = stitchedDayViews([targetDayKey], undefined, null, widthPx, heightPx);
+      else {
+        const views = dayViews(targetDayKey, dayHours, widthPx, heightPx);
+        const daylightView = views.daylight;
+        const visibleDayHours = daylightView.hours.filter(hour => hour.x >= daylightView.left && hour.x <= daylightView.left + daylightView.plotWidth);
+        const useDaylightCrop = visibleDayHours.length >= Math.min(2, dayHours.length) && visibleDayHours.length > 0;
+        view = useDaylightCrop ? daylightView : views.full();
+      }
     }
 
     const selectedInVisibleChart = findVisibleChartHourIndex(view, selectedValidAt) >= 0;

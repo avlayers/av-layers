@@ -14,6 +14,7 @@ function harness() {
   const context: PointSeriesContext = { build, point };
   const series = {
     current: context as PointSeriesContext | null, frameId: 'f024', pending: false, open: vi.fn(), close: vi.fn(), followMapFrame: vi.fn(),
+    focus: vi.fn((id: string) => { series.frameId = id; }),
     selectFrame: vi.fn((_context: PointSeriesContext, id: string) => { series.frameId = id; return true; }),
     async load(_horizon: unknown, _frame: string | null, view: { prepare?: () => Promise<void>; onProgress(payload: unknown, total: number, loading: boolean): void }) {
       await view.prepare?.();
@@ -32,6 +33,28 @@ function harness() {
 }
 
 describe('point session selection beyond the map horizon', () => {
+  it('shows an outlook frame after loading the forecast horizon, leaving the map hour alone', async () => {
+    const test = harness();
+    const update = vi.fn();
+    render.mockReturnValue(update as never);
+    await test.session.open({ lat: 40, lon: -100 });
+    let loaded!: () => void;
+    const onRequestFullHorizon = vi.fn(() => new Promise<void>(resolve => { loaded = resolve; }));
+    const session = createPointSession({ ...test.options, onRequestFullHorizon });
+    await session.open({ lat: 40, lon: -100 });
+    const showing = session.showFrame('f120');
+    expect(test.series.focus).toHaveBeenCalledWith('f120');
+    expect(onRequestFullHorizon).toHaveBeenCalledTimes(1);
+    let done = false;
+    void showing.then(() => { done = true; });
+    await Promise.resolve();
+    expect(done).toBe(false);
+    loaded();
+    await showing;
+    expect(update).toHaveBeenLastCalledWith('f120', 'metric', 'f024', undefined, 0, 'paper');
+    expect(test.options.selectFrameById).not.toHaveBeenCalled();
+  });
+
   it('refreshes the chart when no map frame exists for the selected hour', async () => {
     const test = harness();
     const update = vi.fn((frame: string | null) => { test.updates.push(frame); });

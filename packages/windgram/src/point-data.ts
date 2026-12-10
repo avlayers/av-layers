@@ -1,7 +1,7 @@
 // Converts loaded point frames into the forecast, day calendar, and status flags the panel renders.
 
 import { renderedFrames } from '@av/contracts/publication';
-import type { PinnedBuild, PointFrame, PointSeries, PointTerrain, pointLiftExpectation } from '@av/client';
+import { classifyForecastDays, outlookDayFigure, pointHourStars, type PinnedBuild, type PointFrame, type PointSeries, type PointTerrain, type pointLiftExpectation } from '@av/client';
 import type { createPointForecast } from './from-av-profile.ts';
 import type { SiteForecast } from './internal-meteo.ts';
 import { groupFrames, type Calendar } from './point-calendar.ts';
@@ -15,8 +15,8 @@ interface PointData extends Calendar {
   forecast: SiteForecast;
   siteTerrainKey: string;
   bestDayKey: string | null;
-  /** Ids of the build's map frames; the frames after them are outlook (point-only) frames. */
-  mapFrames: ReadonlySet<string>;
+  /** Outlook days (`classifyForecastDays`) with their figure for the banner's name: `about 3 stars`, `storms` or empty. */
+  outlookDays: ReadonlyMap<string, string>;
   daylightDayCount: number;
   hasSounding: boolean;
   hasValues: boolean;
@@ -30,7 +30,7 @@ export function createPointDataSource(
   lift: ReturnType<typeof pointLiftExpectation>,
   countDaylightDays: (cal: Calendar) => number,
 ) {
-  const { layers: liftLayers, frames: mapFrames } = lift;
+  const { layers: liftLayers, frames: liftFrames } = lift;
   const starsPublished = build.manifest.layers.includes('star-rating');
   const mapFrameIds: ReadonlySet<string> = new Set(renderedFrames(build.manifest).map(frame => frame.id));
   let grouped: Calendar | undefined;
@@ -66,9 +66,13 @@ export function createPointDataSource(
       const cell = loaded.get(id)?.layers['star-rating'];
       return [validTime, cell?.status === 'valid' && cell.value !== null ? shownStars(cell.value) : null];
     }));
-    // Only map frames rank days: an outlook day never becomes the best day.
+    // One day rule with the rail: map days rank with every hour they hold (a 12Z run's Saturday afternoon tail
+    // frames too); outlook days never become the best day. The pick waits for every hour of the map days only.
+    const classified = classifyForecastDays(frames, index => mapFrameIds.has(frames[index]!.id), forecast.site.timeZone);
+    const mapDays = classified.filter(day => day.kind === 'map'), ranked = mapDays.flatMap(day => [...day.map, ...day.tail].map(index => frames[index]!));
+    const rankedTimes = new Set(ranked.map(frame => frame.validTime));
     const forecastMap = new Map(
-      forecast.hours.filter(h => mapFrameIds.has(calendar.frameIdByValidTime.get(h.validAt)!)).map(h => [
+      forecast.hours.filter(h => rankedTimes.has(h.validAt)).map(h => [
         h.validAt,
         {
           usableLiftTopM: h.mapLift.mslM,
@@ -79,10 +83,12 @@ export function createPointDataSource(
         },
       ]),
     );
-    // While map frames are still loading the ranking is provisional, so no day is starred yet; outlook frames are not awaited.
-    const mapDayKeys = calendar.dayKeys.filter(key => calendar.days.get(key)!.some(({ id }) => mapFrameIds.has(id)));
-    const bestDayKey = frames.every(({ id }) => !mapFrameIds.has(id) || loaded.has(id))
-      ? findBestSoaringDayKey(mapDayKeys, calendar.days, forecastMap, starsPublished) : null;
+    const bestDayKey = ranked.every(frame => loaded.has(frame.id))
+      ? findBestSoaringDayKey(mapDays.map(day => day.day), calendar.days, forecastMap, starsPublished) : null;
+    const outlookDays = new Map(classified.filter(day => day.kind === 'outlook').map(day => [day.day, outlookDayFigure(
+      [...day.map, ...day.tail].map(index => { const frame = loaded.get(frames[index]!.id); return { validMs: Date.parse(frames[index]!.validTime), stars: frame && pointHourStars(frame) }; }),
+      forecast.site.timeZone,
+    )]));
     const siteTerrainKey = nextInput.siteTerrain
       ? `${nextInput.siteTerrain.status}:${nextInput.siteTerrain.elevationM ?? 'null'}`
       : '';
@@ -93,13 +99,13 @@ export function createPointDataSource(
       forecast,
       siteTerrainKey,
       bestDayKey,
-      mapFrames: mapFrameIds,
+      outlookDays,
       daylightDayCount: countDaylightDays(calendar),
       hasSounding: forecast.hours.some(hour => hour.levels.length > 0),
       hasValues: nextInput.frames.some(frame => Object.values(frame.layers).some(cell => cell.status === 'valid')),
       partial: frames.some(({ id }) => {
         const frame = loaded.get(id);
-        return !frame?.profile || (mapFrames.has(id) && liftLayers.some(layer => !frame.layers[layer]));
+        return !frame?.profile || (liftFrames.has(id) && liftLayers.some(layer => !frame.layers[layer]));
       }),
     };
     derivedMemo = {

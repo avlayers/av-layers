@@ -11,6 +11,9 @@ import {
   formatClimbRate,
   knotsToMps,
   mpsToKnots,
+  outlookClimbMps,
+  outlookHeightM,
+  outlookStepM,
   svgNumber as fmt,
   unitLabel,
   type UnitSystem,
@@ -18,7 +21,7 @@ import {
 import { resolveSnappedTolClimb } from './windgram-readout.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
-import { CLIMB_BANDS, classifyParagliderWind, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
+import { CLIMB_BANDS, classifyParagliderWind, compassPoint, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
 
 
 export const TILE_VARIO_MAX_PX = 18;
@@ -54,7 +57,14 @@ export function cloudOktasSegments(cloudPercent: number | null): number {
   return clamp(Math.ceil(clamp(cloudPercent, 0, 100) / 20), 1, 5);
 }
 
-function formatCompactSpan(metres: number, system: UnitSystem): string {
+/** On an outlook hour, spans sit on 250 m or 1,000 ft; a `clearance` rounds down, so it never grows. */
+/** A clearance (`Base +`, `Top -`, by `sign`); on an outlook hour, one under a step reads `<250 m`, never `+0 m`. */
+function formatClearance(metres: number, system: UnitSystem, outlook: boolean | undefined, sign: string): string {
+  return outlook && !outlookHeightM(metres, system, true) ? `<${formatCompactSpan(outlookStepM(system), system, true)}` : sign + formatCompactSpan(metres, system, outlook, true);
+}
+
+function formatCompactSpan(metres: number, system: UnitSystem, outlook = false, clearance = false): string {
+  if (outlook) return `${formatNumber(convertQuantity(outlookHeightM(metres, system, clearance), 'elevation', system)!)} ${unitLabel('elevation', system)}`;
   const converted = convertQuantity(Math.max(10, metres), 'elevation', system) ?? metres;
   if (system === 'metric') {
     const rounded = converted >= 100 ? Math.round(converted / 10) * 10 : Math.max(10, Math.round(converted / 5) * 5);
@@ -136,9 +146,10 @@ export function paintWindCell(
   const hasSurfaceGustExcess = gustStandsOut(surfaceWindKt, reading.gustKt);
   const hasNearSurfaceGust = nearSurface && hasSurfaceGustExcess;
   const gustKt = reading.gustKt !== null && Number.isFinite(reading.gustKt) ? reading.gustKt : null;
-  const gustRounded = gustKt !== null
-    ? Math.round(convertQuantity(knotsToMps(gustKt), 'wind', unitSystem) ?? 0)
-    : 0;
+  // An outlook hour shows wind and gusts on 5 km/h (mph) from one of 8 points.
+  const step = reading.outlook ? 5 : 1, roundWind = (mps: number | null) => Math.round((convertQuantity(mps, 'wind', unitSystem) ?? 0) / step) * step;
+  const dir = reading.directionDeg, cardinal = dir === null ? '—' : reading.outlook ? compassPoint(dir, 8) : compass16(dir);
+  const gustRounded = gustKt !== null ? roundWind(knotsToMps(gustKt)) : 0;
   const gustTag = hasNearSurfaceGust
     ? ` · G${gustRounded}`
     : (!nearSurface && hasSurfaceGustExcess && gustKt !== null && gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt)
@@ -174,18 +185,13 @@ export function paintWindCell(
     setText(windDir, gustTag ? gustTag.slice(3) : '—');
     setAttr(windDir, 'class', 'wg-tile-sub');
   } else if (pgWind === 'calm') {
-    const dispSpeed = Math.round(convertQuantity(speedMps, 'wind', unitSystem) ?? 0);
-    const cardinal = reading.directionDeg === null ? '—' : compass16(reading.directionDeg);
     setAttr(windArrow, 'visibility', 'hidden');
     setAttr(windCalm, 'visibility', 'visible');
-    setText(windSpeed, `${dispSpeed} ${unitLabel('wind', unitSystem)}`);
+    setText(windSpeed, reading.outlook ? 'calm' : `${roundWind(speedMps)} ${unitLabel('wind', unitSystem)}`);
     setAttr(windSpeed, 'class', 'wg-tile-val is-ok');
     setText(windDir, `${cardinal}${gustTag}`);
     setAttr(windDir, 'class', borderMod ? `wg-tile-sub${borderMod}` : 'wg-tile-sub');
   } else {
-    const dispSpeed = Math.round(convertQuantity(speedMps, 'wind', unitSystem) ?? 0);
-    const dir = reading.directionDeg;
-    const cardinal = dir === null ? '—' : compass16(dir);
     if (dir !== null) {
       const downwindDeg = fmt((dir + 180) % 360);
       setAttr(windArrow, 'transform', `translate(16.5 33) rotate(${downwindDeg})`);
@@ -195,7 +201,7 @@ export function paintWindCell(
       setAttr(windArrow, 'visibility', 'hidden');
       setAttr(windCalm, 'visibility', 'visible');
     }
-    setText(windSpeed, `${dispSpeed} ${unitLabel('wind', unitSystem)}`);
+    setText(windSpeed, `${roundWind(speedMps)} ${unitLabel('wind', unitSystem)}`);
     setAttr(windSpeed, 'class', `wg-tile-val is-${pgWind}`);
     setText(windDir, `${cardinal}${gustTag}`);
     setAttr(windDir, 'class', borderMod ? `wg-tile-sub${borderMod}` : 'wg-tile-sub');
@@ -214,6 +220,9 @@ export function paintClimbCell(
   const { climbFill, climbVal, climbSub } = el;
   const { inInversion, shearedLift, hasRain, inConvectiveTower, activeLayer } = conditions;
   // Quadrant 2: Variometer Climb Rate & Neutral Model Vertical Motion
+  // An outlook hour rounds the climb once, before it picks the caption, band and bar.
+  const round = (mps: number | null) => mps !== null && reading.outlook ? outlookClimbMps(mps, unitSystem) : mps;
+  const estimatedClimbMps = round(reading.estimatedClimbMps);
   let displayClimbMps: number | null = null;
   let climbCaption = inInversion && !useTol ? 'Inversion lid' : 'No thermal';
   let climbSubClass = 'wg-tile-sub';
@@ -224,8 +233,8 @@ export function paintClimbCell(
       displayClimbMps = snappedClimb.climbMps;
       climbCaption = snappedClimb.tileCaption;
     }
-  } else if (reading.estimatedClimbMps !== null && reading.estimatedClimbMps >= 0.05) {
-    displayClimbMps = reading.estimatedClimbMps;
+  } else if (estimatedClimbMps !== null && estimatedClimbMps >= 0.05) {
+    displayClimbMps = estimatedClimbMps;
     if (shearedLift) {
       climbCaption = '▲ Sheared lift';
       climbSubClass = 'wg-tile-sub is-caution';
@@ -246,10 +255,12 @@ export function paintClimbCell(
     displayClimbMps = 0;
     climbCaption = activeLayer?.kind === 'overdeveloped' ? '☁ In OD layer' : '☁ In Cu tower';
     climbSubClass = 'wg-tile-sub is-cloud';
-  } else if (reading.estimatedClimbMps !== null) {
+  } else if (estimatedClimbMps !== null) {
     displayClimbMps = 0;
-    climbCaption = inInversion ? 'Inversion lid' : 'Above lift';
+    // Only an outlook climb rounded to none gets here at 0.05 m/s or more: weak lift, not above it.
+    climbCaption = inInversion ? 'Inversion lid' : reading.estimatedClimbMps! >= 0.05 ? 'Weak lift' : 'Above lift';
   }
+  displayClimbMps = round(displayClimbMps);
   // Value and vario bar take the dome's climb band colour.
   const climbBand = displayClimbMps !== null && displayClimbMps >= 0.05 ? CLIMB_BANDS.find(band => displayClimbMps! < band.maxMps) ?? null : null;
   const climbStyle = waveMode === 'none' && climbBand ? `fill:${climbBand.color}` : '';
@@ -264,7 +275,7 @@ export function paintClimbCell(
     setText(climbVal, '—');
     setAttr(climbVal, 'class', 'wg-tile-val is-muted');
   } else {
-    setText(climbVal, formatClimbRate(displayClimbMps, unitSystem));
+    setText(climbVal, reading.outlook && !displayClimbMps ? `~0 ${unitLabel('lift', unitSystem)}` : formatClimbRate(displayClimbMps, unitSystem));
     const valClass = waveMode === 'up'
       ? 'wg-tile-val is-wave'
       : waveMode === 'down'
@@ -372,7 +383,7 @@ export function paintSkyCell(
         ? '☁ Moist RH'
         : '☁ In cloud';
     const label = satDepth !== null && satDepth >= 40
-      ? `${cloudPrefix} · ${formatCompactSpan(satDepth, unitSystem)}`
+      ? `${cloudPrefix} · ${formatCompactSpan(satDepth, unitSystem, reading.outlook)}`
       : cloudRhVal !== null
         ? `${cloudPrefix} · RH ${cloudRhVal}%`
         : cloudPrefix;
@@ -380,15 +391,15 @@ export function paintSkyCell(
     setAttr(cloudText, 'class', 'wg-tile-sub is-cloud');
   } else if (inStratiformDeck && activeLayer) {
     const deckPrefix = suppliedDisagreesWithLayer ? '☁ Moist layer' : `☁ ${activeLayer.coverageCode} deck`;
-    setText(cloudText, `${deckPrefix} · ${formatCompactSpan(activeLayer.depthM, unitSystem)}`);
+    setText(cloudText, `${deckPrefix} · ${formatCompactSpan(activeLayer.depthM, unitSystem, reading.outlook)}`);
     setAttr(cloudText, 'class', 'wg-tile-sub is-cloud');
   } else if (inConvectiveTower && activeLayer) {
     const tag = activeLayer.kind === 'overdeveloped' ? 'OD' : 'Cu';
-    setText(cloudText, `☁ In ${tag} · ${formatCompactSpan(activeLayer.depthM, unitSystem)} deep`);
+    setText(cloudText, `☁ In ${tag} · ${formatCompactSpan(activeLayer.depthM, unitSystem, reading.outlook)} deep`);
     setAttr(cloudText, 'class', 'wg-tile-sub is-cloud');
   } else if (useTol && reading.cloudCapped) {
     const label = cuLayer && cuLayer.depthM >= 50
-      ? `Cu base · ${formatCompactSpan(cuLayer.depthM, unitSystem)} deep`
+      ? `Cu base · ${formatCompactSpan(cuLayer.depthM, unitSystem, reading.outlook)} deep`
       : liquidRhVal !== null
         ? `At Cu base · RH ${liquidRhVal}%`
         : 'At Cu base';
@@ -396,14 +407,14 @@ export function paintSkyCell(
     setAttr(cloudText, 'class', 'wg-tile-sub is-cloud');
   } else if (reading.nearestCloudBaseAboveM != null && reading.nearestCloudBaseAboveM - reading.heightM <= 4000) {
     const clearanceM = reading.nearestCloudBaseAboveM - reading.heightM;
-    setText(cloudText, `${outsidePrefix} · Base +${formatCompactSpan(clearanceM, unitSystem)}`);
+    setText(cloudText, `${outsidePrefix} · Base ${formatClearance(clearanceM, unitSystem, reading.outlook, '+')}`);
     setAttr(cloudText, 'class', 'wg-tile-sub');
   } else if (highOnly) {
     setText(cloudText, 'Clear · High cirrus');
     setAttr(cloudText, 'class', 'wg-tile-sub');
   } else if (reading.nearestCloudTopBelowM != null && reading.heightM - reading.nearestCloudTopBelowM <= 2500) {
     const aboveM = reading.heightM - reading.nearestCloudTopBelowM;
-    setText(cloudText, `${outsidePrefix} · Top -${formatCompactSpan(aboveM, unitSystem)}`);
+    setText(cloudText, `${outsidePrefix} · Top ${formatClearance(aboveM, unitSystem, reading.outlook, '-')}`);
     setAttr(cloudText, 'class', 'wg-tile-sub');
   } else if (liquidRhVal !== null) {
     setText(cloudText, `${outsidePrefix} · RH ${liquidRhVal}%`);

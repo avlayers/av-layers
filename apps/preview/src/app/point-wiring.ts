@@ -38,7 +38,7 @@ interface PointWiringOptions {
   readonly timeline: () => { setHighlightedDays?(days: readonly string[] | null): void } | null;
   readonly selectFrameById: (id: string) => void;
   readonly setViewMode: (mode: PointViewMode) => void;
-  readonly setHorizon: (horizon: PointHorizon) => void;
+  readonly setHorizon: (horizon: PointHorizon) => Promise<void> | void;
   readonly destroyed: () => boolean;
   /** Reads other models for the Models view; without it the point card has no Models view. */
   readonly api?: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>;
@@ -216,7 +216,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     ensureLive: options.ensureLive,
     selectFrameById: options.selectFrameById,
     onViewModeChange: options.setViewMode,
-    onRequestFullHorizon: () => { if (view.intent.value.pointHorizon !== 'forecast') options.setHorizon('forecast'); },
+    onRequestFullHorizon: () => view.intent.value.pointHorizon !== 'forecast' ? options.setHorizon('forecast') : undefined,
     onVisibleDaysChange: days => options.timeline()?.setHighlightedDays?.(days),
     compare: compareView,
     publish: {

@@ -1,4 +1,4 @@
-import { timeZoneOffsetMinutesAt, zoneDateKey } from '@av/client';
+import { zoneClock, zoneDateKey } from '@av/client';
 import type { TimelineFrame } from './timeline-model';
 
 /** Local days for the timeline: civil day grouping and frame lookup by local clock time. */
@@ -9,10 +9,8 @@ export const DAY_MS = 86_400_000;
 
 /** Civil date and clock of `ms` in IANA `timeZone`, using that instant's own offset. */
 export function localTimeFromMs(ms: number, timeZone: string): LocalTime | null {
-  if (!Number.isFinite(ms)) return null;
-  const shifted = new Date(ms + timeZoneOffsetMinutesAt(ms, timeZone) * 60_000);
-  const day = shifted.toISOString().slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? { day, hour: shifted.getUTCHours(), minute: shifted.getUTCMinutes() } : null;
+  const clock = zoneClock(ms, timeZone);
+  return clock && { day: clock.day, hour: Math.floor(clock.minute / 60), minute: clock.minute % 60 };
 }
 
 export function nearestFrameIndexForDay(frames: readonly TimelineFrame[], indices: readonly number[], timeZone: string, hour: number, minute: number): number {

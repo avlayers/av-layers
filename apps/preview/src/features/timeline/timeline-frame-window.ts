@@ -1,5 +1,5 @@
 import { sunriseSunsetInRange } from '@av/solar';
-import { zoneDateKey } from '@av/client';
+import { zoneDateKey, type PointHourStars } from '@av/client';
 import { localDayGroups, localTimeFromMs, type DayGroup } from './day-scale';
 import { buildHourScale, localMs, nextDay, type DayLight, type HourScale } from './hour-scale';
 import type { TimelineFrame } from './timeline-model';
@@ -14,6 +14,11 @@ export interface FrameWindow {
   /** Each frame's valid time in ms, ascending with `frames`. */
   readonly framesMs: readonly number[];
   readonly days: readonly DayGroup[];
+  /**
+   * The day chips in date order: each of `days` (a stub day the outlook rule claims has `outlook` set), then the
+   * outlook days past the map. `tail` holds the chip's point-only frames, painted on its lane after its map frames.
+   */
+  readonly chips: readonly Chip[];
   /** Bumped whenever `frames` is replaced. */
   readonly revision: number;
   /** IANA zone the days, clocks and solar ribbon use. */
@@ -28,11 +33,18 @@ export interface FrameWindow {
   selectedDay(): string;
   selectedGroup(): DayGroup | undefined;
   selectedMinute(): number | null;
-  /** True when `next` has the same ids and valid times as `frames`. */
-  sameFrames(next: readonly TimelineFrame[]): boolean;
+  /** True when `next` and `nextTail` have the same ids and valid times as `frames` and `tail`. */
+  sameFrames(next: readonly TimelineFrame[], nextTail?: readonly TimelineFrame[]): boolean;
   setFrames(next: readonly TimelineFrame[]): void;
-  /** Regroups days; returns whether the grouping changed. */
+  /** Regroups days and chips; returns whether either changed. */
   syncDays(): boolean;
+  /**
+   * Sets the point-only frames past the map; call `syncDays` after. The first tail loads the outlook code, then calls
+   * `loaded`, after which a `syncDays` adds the outlook chips.
+   */
+  setOutlook(tail: readonly TimelineFrame[], loaded: () => void): void;
+  /** An outlook chip's accessible name (`outlookChipName`). */
+  outlookName(chip: Chip, stars: ReadonlyMap<string, PointHourStars> | null): string;
   setTimeZone(next: string): boolean;
   setCenter(latitude: number, longitude: number): boolean;
   /** Rounded centre used in paint cache keys. */
@@ -44,12 +56,22 @@ export interface FrameWindow {
 }
 
 
+export interface Chip extends DayGroup {
+  readonly outlook: boolean;
+  readonly tail: readonly { readonly id: string; readonly ms: number }[];
+  /** The map ends before this day's afternoon does: its hour track links to the outlook afternoon. */
+  readonly afternoon: boolean;
+}
+
 interface FrameWindowOptions { timeZone?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }
 
 const SOLAR_CACHE_DAYS = 24;
+/** The rail's outlook code, once a build with tail frames has loaded it. */
+let outlook: typeof import('./timeline-outlook') | null = null;
 
 export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
   let frames: readonly TimelineFrame[] = [], framesMs: number[] = [], days: DayGroup[] = [], daySignature = '', revision = 0;
+  let tail: readonly TimelineFrame[] = [], chips: readonly Chip[] = [];
   let timeZone = options.timeZone || 'UTC';
   let latitude = Number.isFinite(options.latitude) ? options.latitude! : Number.NaN;
   let longitude = Number.isFinite(options.longitude) ? options.longitude! : Number.NaN;
@@ -60,6 +82,7 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
     get frames() { return frames; },
     get framesMs() { return framesMs; },
     get days() { return days; },
+    get chips() { return chips; },
     get revision() { return revision; },
     get timeZone() { return timeZone; },
     selectedIndex: -1,
@@ -76,7 +99,7 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       const local = frame ? localTimeFromMs(Date.parse(frame.validTime), timeZone) : null;
       return local ? local.hour * 60 + local.minute : null;
     },
-    sameFrames: next => next.length === frames.length && next.every((frame, index) => frame.id === frames[index]?.id && frame.validTime === frames[index]?.validTime),
+    sameFrames: (next, nextTail = []) => [[next, frames], [nextTail, tail]].every(([a, b]) => a!.length === b!.length && a!.every((frame, index) => frame.id === b![index]!.id && frame.validTime === b![index]!.validTime)),
     setFrames(next) {
       frames = next.slice();
       framesMs = frames.map(frame => Date.parse(frame.validTime));
@@ -84,12 +107,20 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
     },
     syncDays() {
       const next = localDayGroups(frames, timeZone);
-      const signature = next.map(group => `${group.day}:${group.indices.join('.')}`).join('|');
+      const nextChips = tail.length && outlook ? outlook.outlookChips(next, frames, tail, timeZone) : next.map(group => ({ ...group, outlook: false, afternoon: false, tail: [] }));
+      const signature = nextChips.map(chip => `${chip.day}:${chip.indices.join('.')}:${chip.outlook}:${chip.tail.length}`).join('|');
+      chips = nextChips;
       if (signature === daySignature) return false;
       days = next;
       daySignature = signature;
       return true;
     },
+    setOutlook(next, loaded) {
+      tail = next.slice();
+      // A failed load (offline, or a deploy removed the chunk) leaves the map's chips; the next frames try again.
+      if (tail.length && !outlook) void import('./timeline-outlook').then(({ outlookChips, outlookChipName }) => { outlook = { outlookChips, outlookChipName }; loaded(); }, () => {});
+    },
+    outlookName: (chip, stars) => outlook!.outlookChipName(chip, frames, framesMs, stars, timeZone),
     setTimeZone(next) {
       if (!next || next === timeZone) return false;
       timeZone = next;

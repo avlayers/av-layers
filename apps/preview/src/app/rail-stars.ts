@@ -1,5 +1,4 @@
 import { pointHourStars, type ApiClient, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
-import { renderedFrames } from '@av/contracts/publication';
 import type { PointHour } from '../features/point/point-session';
 import type { StarPaint } from '../features/timeline/timeline-controller';
 import { lruSet } from '../platform/lru';
@@ -72,7 +71,8 @@ export function createRailStars(options: RailStarsOptions): { refresh(): void; m
     const controller = new AbortController();
     request = { key: want.key, controller };
     try {
-      const frames = renderedFrames(want.build.manifest).map(frame => frame.id);
+      // Every frame: the map hours and the outlook chips past them.
+      const frames = want.build.manifest.frames.map(frame => frame.id);
       const payload = await options.api!.fieldSeries(want.build, { ...want.at, layers: ['star-rating'], frames, priority: 'background', signal: controller.signal });
       if (controller.signal.aborted || options.signal.aborted || target()?.key !== want.key) return;
       lruSet(cache, want.key, new Map(payload.frames.map(frame => [frame.id, pointHourStars(frame)])), CACHE_POINTS);

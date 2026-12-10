@@ -53,6 +53,8 @@ export interface PublishedForecastHour {
   readonly overdeveloped?: boolean | null;
   readonly cloudCapped?: boolean | null;
   readonly layerWind: WindgramReading['publishedLayerWind'];
+  /** A point-only frame past the build's map (GFS 7-day outlook): the hover tile rounds, and lift chips hide. */
+  readonly outlook?: boolean;
 }
 
 export interface SiteForecast {

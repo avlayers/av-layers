@@ -95,6 +95,11 @@
   .windgram .wg-day-banner.is-selected .wg-day-banner-label,
   .windgram .wg-day-banner.is-best .wg-day-banner-label { fill: #fde68a; }
 
+  /* Outlook day: the rail's hollow chip, a plot-coloured pill with a solid muted border. */
+  .windgram .wg-day-banner.is-outlook .wg-day-banner-pill { fill: var(--wg-plot); }
+  .windgram .wg-day-banner.is-outlook:not(.is-selected) .wg-day-banner-pill { stroke: #94a3b8; stroke-opacity: 1; stroke-width: 1; }
+  .windgram .wg-lift-outlook { opacity: 0.6; }
+
   .windgram .wg-hour.wg-hour-stitched { font-size: 10.5px; }
   .windgram .wg-lift.wg-lift-stitched { font-size: 12px; }
 
@@ -284,6 +289,12 @@
   .windgram[data-wg-theme="paper"] .wg-day-banner.is-selected .wg-day-banner-pill { fill: #16324f; stroke: #16324f; }
   .windgram[data-wg-theme="paper"] .wg-day-banner.is-selected .wg-day-banner-label,
   .windgram[data-wg-theme="paper"] .wg-day-banner.is-best .wg-day-banner-label { fill: #ffffff; }
+  .windgram[data-wg-theme="paper"] .wg-day-banner.is-outlook .wg-day-banner-pill { fill: var(--wg-plot); }
+  .windgram[data-wg-theme="paper"] .wg-day-banner.is-outlook:not(.is-selected) .wg-day-banner-pill { stroke: #64748b; }
+  .windgram[data-wg-theme="paper"] .wg-day-banner.is-outlook .wg-day-banner-label { fill: #162434; }
+  @media (forced-colors: active) {
+    .windgram .wg-day-banner.is-outlook .wg-day-banner-pill { stroke: CanvasText; }
+  }
 
   .windgram[data-wg-theme="window"] .wg-grid { stroke: #94a3b8; opacity: 0.2; }
   .windgram[data-wg-theme="window"] .wg-hourline { stroke: #94a3b8; opacity: 0.1; }

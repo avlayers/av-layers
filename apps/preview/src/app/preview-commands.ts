@@ -20,6 +20,8 @@ export interface PreviewCommands {
   updateRun(): void;
   /** Opens the point forecast at the map center (the keyboard route to a point) and focuses it. */
   forecastAtCenter(): void;
+  /** Opens the Windgram alone (Back closes the point) at `at`; resolves once its series settles. `opened` runs once the point is set. */
+  openWindgramAt(at: GeoPoint, opened?: () => void): Promise<void>;
   selectReference(reference: AltitudeReference): void;
   selectLayer(layer: 'lift' | LayerId): void;
   /** Says briefly, on screen and to screen readers, why a control did nothing. */
@@ -43,7 +45,8 @@ export interface PreviewCommands {
   resetOpacityGesture(): void;
   setUnits(units: UnitSystem): void;
   setWind(state: { style: WindStyle; visible: boolean; paused: boolean; height: WindHeight }): void;
-  setPointHorizon(horizon: PointHorizon): void;
+  /** Resolves once the open point's series has loaded on `horizon`. */
+  setPointHorizon(horizon: PointHorizon): Promise<void>;
   setPointViewMode?(mode: PointViewMode): void;
   selectFrame(index: number, history: 'none' | 'push' | 'replace'): void;
   /** Selects the map's frame `id`; a frame off the map's timeline does nothing. */

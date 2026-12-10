@@ -15,6 +15,15 @@ export function formatShortDayLabel(dateKey: string): string {
   return Number.isFinite(dayNum) && dayNum > 0 ? `${weekday} ${dayNum}` : weekday;
 }
 
+/** About 5.8 px a character at the banner's 9.5 px bold. */
+const BANNER_CHAR_PX = 5.8;
+
+/** An outlook day's banner text, in the map days' format: `Sat 12 · outlook`, or `Sat · outlook` in a narrower pill. */
+export function outlookBannerLabel(dateKey: string, pillWidthPx: number): string {
+  const day = formatShortDayLabel(dateKey), full = `${day} · outlook`;
+  return full.length * BANNER_CHAR_PX + 8 <= pillWidthPx ? full : `${day.slice(0, 3)} · outlook`;
+}
+
 interface StitchedDayWindow {
   readonly windowDays: readonly string[];
   readonly startIndex: number;
