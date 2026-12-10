@@ -110,6 +110,10 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
       const speed = `${displayedWindSpeed(-verdict.mps, units) ?? 0}`;
       return { glyph: 'wind-mini', figure: `−${speed}`, tone: 'warn', label: `Headwind ${speed} ${windSpeedUnitLabel(units)} on leg ${verdict.leg + 1}` };
     }
+    case 'crosswind': {
+      const speed = `${displayedWindSpeed(verdict.mps, units) ?? 0}`;
+      return { glyph: 'wind-mini', figure: speed, tone: 'warn', label: `Crosswind ${speed} ${windSpeedUnitLabel(units)} on leg ${verdict.leg + 1}` };
+    }
     case 'nolift': return { glyph: 'climb', figure: '0', tone: 'muted', label: 'No lift' };
     case 'low': {
       const shown = shownClearanceM(verdict.clearanceM, units), figure = formatAltitude(shown, units).replace('-', '−');

@@ -56,6 +56,25 @@ it('shows the least clearance rounded down, red and signed where the ground stan
   expect(badge(140, 'imperial')).toEqual(['warn', '400 ft', 'Ceiling 400 ft above ground']);
 });
 
+it('draws a crosswind as the wind and its speed, and a headwind with a minus', () => {
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const profile: RouteProfile = {
+    points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [null], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: []
+  };
+  const badge = (verdict: Verdict) => {
+    const html = renderToString(<RouteStrip
+      points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+      selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
+    />);
+    const [, figure] = html.match(/class="route-verdict" data-tone="warn"[^>]*>.*?<\/svg>([^<]*)</)!;
+    return [figure, html.match(/(?:Head|Cross)wind [^"<]*leg \d/)?.[0]];
+  };
+  expect(badge({ kind: 'crosswind', leg: 0, mps: 25 / 3.6 })).toEqual(['25', 'Crosswind 25 km/h on leg 1']);
+  expect(badge({ kind: 'headwind', leg: 0, mps: -25 / 3.6 })).toEqual(['−25', 'Headwind 25 km/h on leg 1']);
+});
+
 it('prints the same least clearance in the head and on the chart, at the gap the chart draws', () => {
   // 40 km over a 2,430 m crest at 26 km; the ceiling falls from 2,600 m to 2,300 m across it, so the least room lies between samples.
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.36 }], groundAt = Array.from({ length: 81 }, (_, i) => i * 500);
@@ -64,7 +83,7 @@ it('prints the same least clearance in the head and on the chart, at the gap the
   const values = [2600, 2600, 2600, 2300, 2300].map(liftMslM => ({ ...routeSampleValues({ layers: {} }), covered: true, hazard: null, liftMslM, climbMps: 2, wStarMps: 2.5 }));
   const profile: RouteProfile = {
     points, cumulative: [0, 40_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [10], legs: [{ along: 0, towardDeg: 0, speedMps: 0 }], samples, values, groundAt, ground, turnpointGround: [600, 600]
+    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values, groundAt, ground, turnpointGround: [600, 600]
   };
   const least = crux(profile, samples, values)!, verdict = routeVerdict(samples, values, clearedGround(profile, samples.map(item => item.atM)), profile.legs, 40_000, 10, least);
   expect(least).toEqual({ atM: 26_000, groundM: 2430, clearanceM: -10, drawn: true });
