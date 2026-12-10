@@ -162,14 +162,15 @@ describe('SitesChannel', () => {
     expect(map.states).toEqual({ 0: 0, 1: 0 });
   });
 
-  it('gives launch search the marks the map shows, green ones only, with their hour', async () => {
+  it('gives launch search the marks the map shows, off ones faded as on the map, with their hour', async () => {
     const map = fakeMap(), key = {}, first = { lat: 46, lon: 7 }, second = { lat: 46.05, lon: 7 };
     let aloft = false, wind: LaunchWind | null = { key, frame: 'f1', validMs: 1_000, sample: (_lat, _lon, height) => height === 'surface' || aloft ? { mps: 4, fromDeg: 180 } : null };
     const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(url => Promise.resolve(bodies[Number(/(\d+)\.json$/.exec(url)![1])] ?? {})), 24, () => {}, () => wind);
     await settle();
-    // Without the wind aloft a good launch is at best cross; the off one is plain to search.
+    // Without the wind aloft a good launch is at best cross; the off one is off in search too.
     let marks = channel.marksFor();
-    expect([marks.validMs, marks.mark(first), marks.mark(second), marks.mark({ lat: 1, lon: 1 })]).toEqual([1_000, FIT_CROSS, FIT_PLAIN, FIT_PLAIN]);
+    expect([marks.validMs, marks.mark(first), marks.mark(second), marks.mark({ lat: 1, lon: 1 })]).toEqual([1_000, FIT_CROSS, FIT_OFF, FIT_PLAIN]);
+    expect(marks.mark(second)).toBe(map.states[1]);
     // The wind aloft arriving within the hour upgrades the mark and tells an open list.
     const version = siteMarksVersion.value;
     aloft = true; channel.refit();
@@ -186,7 +187,7 @@ describe('SitesChannel', () => {
     channel.refit();
     expect(siteMarksVersion.value).toBeGreaterThan(before);
     marks = channel.marksFor();
-    expect([marks.validMs, marks.mark(first), marks.mark(second)]).toEqual([3_000, FIT_PLAIN, FIT_ON]);
+    expect([marks.validMs, marks.mark(first), marks.mark(second)]).toEqual([3_000, FIT_OFF, FIT_ON]);
     channel.update(view({ windVisible: false }));
     marks = channel.marksFor();
     expect([marks.validMs, marks.mark(first)]).toEqual([NaN, FIT_PLAIN]);
@@ -300,9 +301,9 @@ describe('SitesChannel', () => {
 it('keeps a wind-sector mark under the same-hour hazard and drops a lagging wind mark', async () => {
   vi.useFakeTimers();
   const map = fakeMap(), site = { lat: 46, lon: 7 };
-  const build = { manifest: { buildId: 'b1', layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'], descriptors: { maxSampleValues: 256 }, frames: [{ id: 'f1', validTime: '2026-12-08T12:00:00Z' }, { id: 'f2', validTime: '2026-12-08T13:00:00Z' }] } } as unknown as import('@av/client').PinnedBuild;
+  const build = { manifest: { buildId: 'b1', layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'], descriptors: { maxSampleValues: 256, layers: {} }, frames: [{ id: 'f1', validTime: '2026-12-08T12:00:00Z' }, { id: 'f2', validTime: '2026-12-08T13:00:00Z' }] } } as unknown as import('@av/client').PinnedBuild;
   let frame = 'f1';
-  const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: request.frames[0], layers: { 'star-rating': { status: 'hazard', value: null } } }] } })) }));
+  const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: request.frames[0], layers: { 'star-rating': { status: 'hazard', value: null }, 'wind-gust-10m': { status: 'valid', value: 5 } } }] } })) }));
   const wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: Date.parse(build.manifest.frames[0]!.validTime), sample: () => ({ mps: 4, fromDeg: 180 }) };
   const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async url => bodies[Number(/(\d+)\.json$/.exec(url)![1])]), 24, () => {}, () => wind,
     { api: { samples } as never, current: () => ({ build, frame }) });
@@ -316,4 +317,35 @@ it('keeps a wind-sector mark under the same-hour hazard and drops a lagging wind
     expect(channel.marksFor().hazard(site)).toBe('unknown');
     expect(channel.marksFor().validMs).toBe(Date.parse(build.manifest.frames[1]!.validTime));
   } finally { channel.destroy(); vi.useRealTimers(); }
+});
+
+const gustBuild = (layers = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg']) =>
+  ({ manifest: { buildId: 'b1', layers, descriptors: { maxSampleValues: 256, layers: {} }, frames: [{ id: 'f1', validTime: '2026-12-08T12:00:00Z' }] } }) as unknown as import('@av/client').PinnedBuild;
+
+async function gustFits(gustMps: number, build = gustBuild()) {
+  vi.useFakeTimers();
+  const map = fakeMap(), site = { lat: 46, lon: 7 };
+  const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: 'f1', layers: { 'wind-gust-10m': { status: 'valid', value: gustMps } } }] } })) }));
+  const wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: 0, sample: () => ({ mps: 4, fromDeg: 180 }) };
+  const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async url => bodies[Number(/(\d+)\.json$/.exec(url)![1])]), 24, () => {}, () => wind,
+    { api: { samples } as never, current: () => ({ build, frame: 'f1' }) });
+  const seen: unknown[] = [];
+  try {
+    await vi.advanceTimersByTimeAsync(1);
+    seen.push([channel.marksFor().mark(site), map.states[0]]);
+    await vi.advanceTimersByTimeAsync(600);
+    seen.push([channel.marksFor().mark(site), map.states[0]]);
+  } finally { channel.destroy(); vi.useRealTimers(); }
+  return seen;
+}
+
+it('keeps a launch at best cross until its gust is read, then re-fits it', async () => {
+  // 9 m/s is 32 km/h: still cross once read.
+  expect(await gustFits(9)).toEqual([[FIT_CROSS, FIT_CROSS], [FIT_CROSS, FIT_CROSS]]);
+  // 7 m/s is 25 km/h: the ring is promoted to a disc once read.
+  expect(await gustFits(7)).toEqual([[FIT_CROSS, FIT_CROSS], [FIT_ON, FIT_ON]]);
+});
+
+it('keeps the mean-wind fit where the build has no launch gust to read', async () => {
+  expect(await gustFits(9, gustBuild(['star-rating']))).toEqual([[FIT_ON, FIT_ON], [FIT_ON, FIT_ON]]);
 });

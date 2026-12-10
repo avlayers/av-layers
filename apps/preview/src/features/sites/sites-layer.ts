@@ -65,7 +65,7 @@ export class SitesChannel implements MapChannel {
   /** Fits drawn for `fitFor`'s hour, by feature id. */
   private fits = new Map<number, LaunchFit>();
   private fitFor: { key: object; frame: string; validMs: number } | null = null;
-  /** Launches in `fits` classified without the wind aloft. */
+  /** Launches in `fits` classified without the wind aloft or the launch gust. */
   private readonly partial = new Set<number>();
 
   /**
@@ -396,12 +396,13 @@ export class SitesChannel implements MapChannel {
     for (let id = 0; wind && id < this.placed.length; id++) {
       const site = this.placed[id];
       if (!site || fits.has(id) && !this.partial.has(id) || !site.wind || !bounds.contains([site.lon, site.lat])) continue;
-      const ground = wind.sample(site.lat, site.lon, 'surface'), aloft = wind.sample(site.lat, site.lon, ALOFT_M);
-      // Unsampled sites, and those without the wind aloft, are tried again on the next refit.
-      const fit = ground && launchFit(site, ground, aloft);
+      const ground = wind.sample(site.lat, site.lon, 'surface'), aloft = wind.sample(site.lat, site.lon, ALOFT_M), gust = this.hazards?.gust(site);
+      // Unsampled sites, and those without the wind aloft or the gust, are tried again on the next refit (the gust's arrival
+      // refits); until the gust is read a launch is at best cross, so its arrival can only promote a ring to a disc.
+      const fit = ground && launchFit(site, ground, aloft, gust);
       // Within an hour only a changed fit is written; a fresh hour writes them all below.
       if (fit !== null && fits.get(id) !== fit) { fits.set(id, fit); if (!fresh) { this.write(id, fit); changed = true; } }
-      if (ground && !aloft) this.partial.add(id); else this.partial.delete(id);
+      if (ground && (!aloft || gust === null)) this.partial.add(id); else this.partial.delete(id);
     }
     if (changed) siteMarksVersion.value++;
     if (!fresh) return;
@@ -414,7 +415,7 @@ export class SitesChannel implements MapChannel {
 
   /**
    * The marks the map shows: when their hour is valid (NaN without marks) and, per site, its green mark
-   * (`FIT_ON`, `FIT_CROSS`) or plain. Launch search shows the same, so the list never disagrees with the map.
+   * (`FIT_ON`, `FIT_CROSS`), faded off (`FIT_OFF`) or plain. Launch search shows the same, so the list never disagrees with the map.
    */
   marksFor(): { readonly validMs: number; mark(site: GeoPoint): LaunchFit; hazard(site: GeoPoint): LaunchHazard | null } {
     const { fits, ids } = this;
@@ -422,8 +423,7 @@ export class SitesChannel implements MapChannel {
       validMs: this.hazardFrame ? Date.parse(this.hazardFrame.build.manifest.frames.find(frame => frame.id === this.hazardFrame?.frame)?.validTime ?? '') : this.fitFor?.validMs ?? NaN,
       hazard: site => this.hazardFrame ? this.hazards?.mark(site) ?? 'unknown' : null,
       mark(site) {
-        const fit = fits.get(ids.get(spotKey(site)) ?? -1);
-        return fit === FIT_ON || fit === FIT_CROSS ? fit : FIT_PLAIN;
+        return fits.get(ids.get(spotKey(site)) ?? -1) ?? FIT_PLAIN;
       }
     };
   }

@@ -32,4 +32,26 @@ describe('launchFit', () => {
     expect(launchFit({ wind: 0xaaaa }, at(30, 90), calm)).toBe(FIT_OFF);
     expect(launchFit({}, at(15, 5), calm)).toBe(FIT_PLAIN);
   });
+
+  it('caps a launch at cross from a 30 km/h gust and turns it off from 36 km/h', () => {
+    const fit = (gust?: number) => launchFit(sw, at(15, 225), calm, gust);
+    expect([fit(), fit(29.9), fit(30), fit(35.9), fit(36)]).toEqual([FIT_ON, FIT_ON, FIT_CROSS, FIT_CROSS, FIT_OFF]);
+    expect(launchFit(sw, at(15, 248), calm, 29.9)).toBe(FIT_CROSS);
+    expect(launchFit(sw, at(5, 225), calm, 36)).toBe(FIT_OFF);
+    expect(launchFit({}, at(15, 225), calm, 36)).toBe(FIT_PLAIN);
+  });
+
+  it('keeps an unread gust at best cross, never on', () => {
+    expect(launchFit(sw, at(15, 225), calm, null)).toBe(FIT_CROSS);
+    expect(launchFit(sw, at(15, 248), calm, null)).toBe(FIT_CROSS);
+    expect(launchFit(sw, at(5, 225), calm, null)).toBe(FIT_PLAIN);
+    expect(launchFit(sw, at(15, 45), calm, null)).toBe(FIT_OFF);
+  });
+
+  it('leaves all-round and terrain-estimated launches unchanged by a 30-35 km/h gust, off from 36', () => {
+    const all = { wind: 0xaaaa }, guessed = { wind: 2, windEstimated: true as const };
+    expect([30, 35.9, 36].map(gust => launchFit(all, at(15, 90), calm, gust))).toEqual([FIT_PLAIN, FIT_PLAIN, FIT_OFF]);
+    expect([30, 35.9, 36].map(gust => launchFit(guessed, at(15, 5), calm, gust))).toEqual([FIT_CROSS, FIT_CROSS, FIT_OFF]);
+    expect([30, 35.9, 36].map(gust => launchFit(guessed, at(15, 180), calm, gust))).toEqual([FIT_PLAIN, FIT_PLAIN, FIT_OFF]);
+  });
 });

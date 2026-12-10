@@ -43,11 +43,12 @@
   }
   .site-result[aria-selected="true"] { background: var(--av-surface-hover); }
   .site-result-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  /* The launch wing: quiet, unless the map marks the launch on or cross. */
+  /* The launch wing: quiet, unless the map marks the launch on or cross; faded like the map's when off. */
   .site-result-mark { display: inline-grid; place-items: center; width: 16px; height: 16px; margin: -2px 5px -2px 0; vertical-align: -2px; border-radius: 50%; color: var(--av-text-muted); }
   .site-result-mark path { stroke: currentColor; }
   .site-result-mark[data-mark="on"] { background: var(--swatch-bg); color: var(--swatch-ink); }
   .site-result-mark[data-mark="cross"] { box-shadow: inset 0 0 0 1.75px var(--swatch-bg); }
+  .site-result-mark[data-mark="off"] { opacity: 0.4; }
   .site-result-name small { display: block; color: var(--av-text-muted); font-size: 11.5px; font-weight: 400; }
   .site-result-away { flex: none; color: var(--av-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .site-search-panel :focus-visible { outline-offset: var(--av-focus-inset); }
