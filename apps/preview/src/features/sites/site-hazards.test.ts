@@ -1,6 +1,8 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import type { PinnedBuild } from '@av/client';
-import { SiteHazards } from './site-hazards';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GeoPoint, PinnedBuild } from '@av/client';
+import type { LiftView } from '../lift-map/lift-map-overlay';
+import { spotKey } from './saved-places';
+import { SiteHazards, type GustLoader } from './site-hazards';
 
 const layers = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'];
 const build = { manifest: { buildId: 'b1', layers, descriptors: { maxSampleValues: 256, layers: {} } } } as unknown as PinnedBuild;
@@ -115,4 +117,137 @@ it('reads the launch gust in km/h, less the frame interval\'s excess for an inte
   hazards.update(maximum, 'f2', [site]); await vi.advanceTimersByTimeAsync(600);
   expect([hazards.gust(site), hazards.mark(site)]).toEqual([null, 'unknown']);
   hazards.cancel();
+});
+
+describe('the map gust', () => {
+  const view: LiftView = { bounds: [6, 45, 8, 47], padded: [6, 45, 8, 47], visible: [6.5, 45.5, 7.5, 46.5], metresPerPixel: 100, key: 'v' };
+  const sites = Array.from({ length: 60 }, (_, i) => ({ lat: 46 + i / 1_000, lon: 7 }));
+  const reads = (kmh: number, from: readonly GeoPoint[] = sites) => new Map(from.map(point => [spotKey(point), kmh]));
+  const reader = (wind = true, at = view, placed = sites) => ({ view: at, sites: placed, wind });
+  function setup(load: GustLoader, samples: ReturnType<typeof vi.fn> = vi.fn(async () => result())) {
+    vi.useFakeTimers();
+    const changed = vi.fn(), loader = vi.fn(load), hazards = new SiteHazards({ samples } as never, changed, Date.now, async () => loader);
+    return { hazards, changed, loader, samples };
+  }
+
+  it('reads launches past the batch from the map, and /samples wins where it reads', async () => {
+    const samples = vi.fn(async (_build: unknown, request: { points: unknown[] }) => ({ points: request.points.map((_point, index) => ({ index, sample: { frames: [frame('f1', { 'wind-gust-10m': { status: 'valid', value: 5 } })] } })) }));
+    const { hazards, loader } = setup(async () => reads(20), samples);
+    hazards.update(build, 'f1', sites, reader());
+    expect([hazards.pending, hazards.gust(sites[59]!)]).toEqual([true, null]);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(loader).toHaveBeenCalledWith(build, 'f1', view, sites, expect.any(AbortSignal));
+    expect([hazards.pending, hazards.gust(sites[59]!), hazards.gust(sites[0]!)]).toEqual([false, 20, 20]);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(hazards.gust(sites[0]!)).toBeCloseTo(18, 9);
+    expect([hazards.gust(sites[59]!), hazards.sampled(sites[0]!), hazards.sampled(sites[59]!), hazards.demotions]).toEqual([20, true, false, 0]);
+    hazards.cancel();
+  });
+
+  it('counts a /samples gust above its map read as a demotion', async () => {
+    const samples = vi.fn(async () => result(frame('f1', { 'wind-gust-10m': { status: 'valid', value: 5 } })));
+    const { hazards } = setup(async () => reads(17.9, [site]), samples);
+    hazards.update(build, 'f1', [site], reader(true, view, [site]));
+    await vi.advanceTimersByTimeAsync(600);
+    expect([hazards.gust(site), hazards.demotions]).toEqual([18, 1]);
+    hazards.cancel();
+  });
+
+  it('reads none where the hour has no gust field, and that build\'s later hours do not wait', async () => {
+    const { hazards, changed, loader } = setup(async () => 'unavailable');
+    hazards.update(build, 'f1', sites, reader());
+    await vi.advanceTimersByTimeAsync(250);
+    expect([hazards.pending, hazards.gust(sites[59]!)]).toEqual([false, null]);
+    expect(changed).toHaveBeenCalledOnce();
+    hazards.update(build, 'f2', sites, reader());
+    expect(hazards.pending).toBe(false);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(loader).toHaveBeenCalledTimes(2);
+    hazards.cancel();
+  });
+
+  it('waits 2.5 s from the hour\'s wind, at most 8 s, and ends at a failed read or chunk', async () => {
+    const never = setup(() => new Promise(() => {}));
+    never.hazards.update(build, 'f1', sites, reader());
+    await vi.advanceTimersByTimeAsync(2_499);
+    const refits = never.changed.mock.calls.length;
+    expect(never.hazards.pending).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(never.hazards.pending).toBe(false);
+    expect(never.changed).toHaveBeenCalledTimes(refits + 1);
+    // Without the hour's wind, 8 s.
+    never.hazards.update(build, 'f2', sites, reader(false));
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(never.hazards.pending).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(never.hazards.pending).toBe(false);
+    never.hazards.cancel();
+    const failing = setup(async () => { throw new Error('busy'); });
+    failing.hazards.update(build, 'f1', sites, reader());
+    await vi.advanceTimersByTimeAsync(250);
+    expect([failing.hazards.pending, failing.hazards.gust(sites[59]!)]).toEqual([false, null]);
+    failing.hazards.cancel();
+    // A chunk that fails to load ends the wait, and the next hour tries it again.
+    const chunk = vi.fn().mockRejectedValueOnce(new Error('chunk')).mockResolvedValue(async () => reads(20));
+    const hazards = new SiteHazards({ samples: vi.fn(async () => result()) } as never, vi.fn(), Date.now, chunk);
+    hazards.update(build, 'f1', sites, reader());
+    await vi.advanceTimersByTimeAsync(250);
+    expect(hazards.pending).toBe(false);
+    hazards.update(build, 'f2', sites, reader());
+    await vi.advanceTimersByTimeAsync(250);
+    expect([chunk.mock.calls.length, hazards.gust(sites[59]!)]).toEqual([2, 20]);
+    hazards.cancel();
+  });
+
+  it('keeps launches waiting for wind that comes after 3 s, then reads them at once', async () => {
+    let land!: (value: ReadonlyMap<string, number>) => void;
+    const { hazards } = setup(() => new Promise(resolve => { land = resolve; }));
+    hazards.update(build, 'f1', sites, reader(false));
+    await vi.advanceTimersByTimeAsync(3_000);
+    hazards.update(build, 'f1', sites, reader(true));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(hazards.pending).toBe(true);
+    land(reads(20)); await vi.advanceTimersByTimeAsync(0);
+    expect([hazards.pending, hazards.gust(sites[59]!)]).toEqual([false, 20]);
+    hazards.cancel();
+  });
+
+  it('aborts the read on a new hour and drops its late result', async () => {
+    let land!: (value: ReadonlyMap<string, number>) => void;
+    const { hazards, loader } = setup(() => new Promise(resolve => { land = resolve; }));
+    hazards.update(build, 'f1', sites, reader());
+    await vi.advanceTimersByTimeAsync(250);
+    const signal = loader.mock.calls[0]![4];
+    hazards.update(build, 'f2', sites, reader());
+    expect([signal.aborted, hazards.pending]).toEqual([true, true]);
+    land(reads(20)); await vi.advanceTimersByTimeAsync(0);
+    expect(hazards.gust(sites[59]!)).toBeNull();
+    await vi.advanceTimersByTimeAsync(250);
+    hazards.cancel();
+    expect([loader.mock.calls.length, loader.mock.calls[1]![4].aborted, hazards.pending]).toEqual([2, true, false]);
+  });
+
+  it('waits when the reader starts without reads, rereads for new launches and views, and not for a pan it covers', async () => {
+    const { hazards, loader } = setup(async (_build, _frame, _view, placed) => reads(20, placed));
+    hazards.update(build, 'f1', sites.slice(0, 10), null);
+    await vi.advanceTimersByTimeAsync(250);
+    expect([hazards.pending, loader.mock.calls.length]).toEqual([false, 0]);
+    // The wind turns on.
+    hazards.update(build, 'f1', sites.slice(0, 10), reader(true, view, sites.slice(0, 10)));
+    expect(hazards.pending).toBe(true);
+    await vi.advanceTimersByTimeAsync(250);
+    expect([hazards.pending, hazards.gust(sites[9]!), hazards.gust(sites[10]!)]).toEqual([false, 20, null]);
+    hazards.update(build, 'f1', sites.slice(0, 10), reader(true, { ...view, visible: [6.6, 45.6, 7.6, 46.6] }, sites.slice(0, 10)));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(loader).toHaveBeenCalledOnce();
+    // A newly placed launch in view, then a view past the loaded box: read again without waiting.
+    hazards.update(build, 'f1', sites.slice(0, 11), reader(true, view, sites.slice(0, 11)));
+    expect(hazards.pending).toBe(false);
+    await vi.advanceTimersByTimeAsync(250);
+    expect([loader.mock.calls.length, hazards.gust(sites[10]!)]).toEqual([2, 20]);
+    hazards.update(build, 'f1', sites.slice(0, 11), reader(true, { ...view, visible: [7.5, 45.5, 8.5, 46.5] }, sites.slice(0, 11)));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(loader).toHaveBeenCalledTimes(3);
+    hazards.cancel();
+  });
 });

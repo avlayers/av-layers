@@ -57,7 +57,7 @@ export interface LiftMapOverlayOptions {
 }
 
 /** A camera view: the padded box loaded for it, the visible box and its resolution. */
-interface LiftView { bounds: GeographicBounds; padded: readonly [number, number, number, number]; visible: readonly [number, number, number, number]; metresPerPixel: number; key: string }
+export interface LiftView { bounds: GeographicBounds; padded: readonly [number, number, number, number]; visible: readonly [number, number, number, number]; metresPerPixel: number; key: string }
 /** The value the numeric map shows at one place: same build, layer and hour as the map. */
 export interface NumericReadout {
   readonly build: PinnedBuild;

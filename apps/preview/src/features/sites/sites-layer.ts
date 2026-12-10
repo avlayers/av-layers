@@ -8,7 +8,9 @@ import { starIcon, wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 import { metresPerPixel } from '../map/mercator';
 import { spotKey, type SavedPlace } from './saved-places';
-import { SiteHazards, type LaunchHazard } from './site-hazards';
+import { SiteHazards, type GustLoader, type LaunchHazard } from './site-hazards';
+import { liftViewOf } from '../lift-map/lift-map-overlay';
+import { traceMark } from '../../platform/trace';
 
 const SOURCE = 'av-sites', DOT = 'av-sites-dot', DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on';
 const HAZARD = 'av-sites-hazard';
@@ -67,15 +69,18 @@ export class SitesChannel implements MapChannel {
   private fitFor: { key: object; frame: string; validMs: number } | null = null;
   /** Launches in `fits` classified without the wind aloft or the launch gust. */
   private readonly partial = new Set<number>();
+  /** The `SiteHazards` episode whose marks `av:launches` reported. */
+  private reported = 0;
 
   /**
    * `snapPx` is the click radius in CSS pixels: wider for touch. `onSites` runs after each tile's launches arrive. `wind` is
-   * the map's wind for the hour on screen, or null; launches show how they suit it while the wind layer is on.
+   * the map's wind for the hour on screen, or null; launches show how they suit it while the wind layer is on. `weather.gust`
+   * loads the map's launch gust reader.
    */
   constructor(private readonly map: MapLibreMap, view: ChannelView, private readonly catalog: SiteCatalog, private readonly snapPx = 24, private readonly onSites: () => void = () => {},
     private readonly wind: () => LaunchWind | null = () => null,
-    private readonly weather?: { api: Pick<ApiClient, 'samples'>; current(): { build: PinnedBuild; frame: string } | null }) {
-    this.hazards = weather ? new SiteHazards(weather.api, () => this.refit()) : null;
+    private readonly weather?: { api: Pick<ApiClient, 'samples'>; current(): { build: PinnedBuild; frame: string } | null; gust?: () => Promise<GustLoader> }) {
+    this.hazards = weather ? new SiteHazards(weather.api, () => this.refit(), Date.now, weather.gust) : null;
     this.theme = view.theme;
     this.peeking = view.peeking;
     this.windVisible = view.windVisible;
@@ -382,20 +387,21 @@ export class SitesChannel implements MapChannel {
 
   /**
    * Classifies the launches and saved points in view against the map's wind for the hour on screen, writing each change as feature-state.
-   * A new hour replaces every mark at once; a site without a verdict for it is plain. With the wind layer off, while
-   * peeking or below z6, every site is plain.
+   * A new hour replaces every mark at once; a site without a verdict for it is plain, as is one without a `/samples` gust
+   * while the hour's map gust is pending. With the wind layer off, while peeking or below z6, every site is plain.
    */
   readonly refit = (): void => {
     const shown = this.weather?.current(), available = this.windVisible && !this.peeking && this.map.getZoom() >= DOT_MIN_ZOOM ? this.wind() : null;
     const wind = !this.weather || shown && available?.frame === shown.frame && available.buildId === shown.build.manifest.buildId ? available : null;
     const fresh = !wind || wind.key !== this.fitFor?.key || wind.frame !== this.fitFor.frame, fits = fresh ? new Map<number, LaunchFit>() : this.fits;
     const bounds = this.map.getBounds();
-    this.refitHazards();
+    this.refitHazards(!!wind);
     if (fresh) this.partial.clear();
     let changed = false;
+    const pending = this.hazards?.pending;
     for (let id = 0; wind && id < this.placed.length; id++) {
       const site = this.placed[id];
-      if (!site || fits.has(id) && !this.partial.has(id) || !site.wind || !bounds.contains([site.lon, site.lat])) continue;
+      if (!site || fits.has(id) && !this.partial.has(id) || !site.wind || !bounds.contains([site.lon, site.lat]) || pending && !this.hazards!.sampled(site)) continue;
       const ground = wind.sample(site.lat, site.lon, 'surface'), aloft = wind.sample(site.lat, site.lon, ALOFT_M), gust = this.hazards?.gust(site);
       // Unsampled sites, and those without the wind aloft or the gust, are tried again on the next refit (the gust's arrival
       // refits); until the gust is read a launch is at best cross, so its arrival can only promote a ring to a disc.
@@ -405,13 +411,28 @@ export class SitesChannel implements MapChannel {
       if (ground && (!aloft || gust === null)) this.partial.add(id); else this.partial.delete(id);
     }
     if (changed) siteMarksVersion.value++;
-    if (!fresh) return;
-    for (const [id, fit] of this.fits) if (fit && !fits.has(id)) this.write(id, FIT_PLAIN);
-    const marked = this.fitFor || fits.size;
-    this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame, validMs: wind.validMs };
-    if (marked) siteMarksVersion.value++;
-    for (const [id, fit] of fits) this.write(id, fit);
+    if (fresh) {
+      for (const [id, fit] of this.fits) if (fit && !fits.has(id)) this.write(id, FIT_PLAIN);
+      const marked = this.fitFor || fits.size;
+      this.fits = fits; this.fitFor = wind && { key: wind.key, frame: wind.frame, validMs: wind.validMs };
+      if (marked) siteMarksVersion.value++;
+      for (const [id, fit] of fits) this.write(id, fit);
+    }
+    if (wind && this.hazards && !pending && this.reported !== this.hazards.episode) this.report(wind.buildId ?? null, wind.frame, bounds);
   };
+
+  /** `av:launches`: launches in view with wind sectors, those whose fit is final, and ms from the new hour or wait. */
+  private report(buildId: string | null, frame: string, bounds: ReturnType<MapLibreMap['getBounds']>): void {
+    const hazards = this.hazards!;
+    let visible = 0, fitFinal = 0;
+    this.placed.forEach((site, id) => {
+      if (!site?.wind || !bounds.contains([site.lon, site.lat])) return;
+      visible++;
+      if (this.fits.has(id) && !this.partial.has(id)) fitFinal++;
+    });
+    this.reported = hazards.episode;
+    traceMark('av:launches', { frame, layer: null, buildId, launches: { visible, fitFinal, msToFinal: Date.now() - hazards.since, ...(import.meta.env.DEV ? { demotions: hazards.demotions } : {}) } });
+  }
 
   /**
    * The marks the map shows: when their hour is valid (NaN without marks) and, per site, its green mark
@@ -428,13 +449,16 @@ export class SitesChannel implements MapChannel {
     };
   }
 
-  private refitHazards(): void {
+  /** `wind`: whether the map holds the wind of the hour on screen. */
+  private refitHazards(wind: boolean): void {
     if (!this.hazards) return;
     const current = !this.peeking && this.map.getZoom() >= DOT_MIN_ZOOM ? this.weather?.current() ?? null : null;
     const bounds = this.map.getBounds(), center = this.map.getCenter();
     const visible = this.placed.filter((site): site is Site => !!site && bounds.contains([site.lon, site.lat]));
     visible.sort((a, b) => (a.lat - center.lat) ** 2 + (a.lon - center.lng) ** 2 - (b.lat - center.lat) ** 2 - (b.lon - center.lng) ** 2);
-    this.hazards.update(current?.build ?? null, current?.frame ?? null, visible);
+    const view = this.windVisible && current && liftViewOf(this.map);
+    this.hazards.update(current?.build ?? null, current?.frame ?? null, visible,
+      view ? { view, wind, sites: this.placed.filter((site): site is Site => !!site?.wind) } : null);
     let changed = current?.build !== this.hazardFrame?.build || current?.frame !== this.hazardFrame?.frame;
     this.hazardFrame = current;
     for (let id = 0; id < this.placed.length; id++) {

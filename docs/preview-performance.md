@@ -12,8 +12,8 @@ back, and reports per gesture the forecast requests by chunk kind, the hours
 they covered, the time from the gesture's start until each layer painted, and
 any layer that lost its picture (`av:cleared`). A gesture ends when the camera
 stops (`av:settled`) and requests go quiet. `?perf=1` shows first picture, the
-paint times, requests and cleared layers after the last move, long tasks and
-p95 frame time on the page, for a real device.
+paint times, requests and cleared layers after the last move, the launches
+whose wind fit is final, long tasks and p95 frame time on the page, for a real device.
 
 ## 4 December 2026 offline packs
 
@@ -91,6 +91,8 @@ Launch fit reading the launch gust (#309) measures first-forecast 742,662 B (cap
 183,800).
 The Meteogram point view measures first-forecast 743,310 B (cap 743,400) and, with its chart loaded on first use,
 lazy 193,612 B (cap 193,700) and lazy CSS 15,316 B (cap 15,400).
+Every launch in view reading its gust from the map (#330 PR 1) measures first-forecast 744,170 B (cap 744,250) and,
+with the read in its own lazy chunk, lazy 195,015 B (cap 195,100).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
@@ -349,7 +351,11 @@ Automated browsers draw wind with the reduced particle profile; the page's
 selection with [`traceMark`](../apps/preview/src/platform/trace.ts)
 (`av:requested`, `av:metadata-ready`, `av:bytes-ready`, `av:prepared`,
 `av:uploaded`, `av:painted`, `av:presented`, `av:settled` when the camera stops,
-`av:cleared` when a layer loses its picture).
+`av:cleared` when a layer loses its picture). `av:launches` marks when launch fit
+marks settle for a new hour or a new wait for the map gust: `{ visible, fitFinal,
+msToFinal }`, the launches in view with wind sectors, those whose mark is final,
+and the ms since the hour changed; dev builds add `demotions`, the `/samples`
+gusts above their map read, which must stay 0.
 
 The scrub benchmark pairs each layer’s paints by build, frame and requested
 generation within each input interval. Marks also record the loaded view. A superseded hour has no paint time.

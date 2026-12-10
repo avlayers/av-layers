@@ -1,9 +1,10 @@
 /** Readiness marks the preview bench pairs by `detail`; docs/preview-performance.md lists them. */
-type TraceMark = 'av:requested' | 'av:metadata-ready' | 'av:bytes-ready' | 'av:prepared' | 'av:uploaded' | 'av:painted' | 'av:presented' | 'av:settled' | 'av:cleared';
+type TraceMark = 'av:requested' | 'av:metadata-ready' | 'av:bytes-ready' | 'av:prepared' | 'av:uploaded' | 'av:painted' | 'av:presented' | 'av:settled' | 'av:cleared' | 'av:launches';
 
-interface TraceDetail { frame: string | null; layer: string | null; buildId: string | null; view?: string; generation?: number }
+/** `launches`: launches in view with wind sectors, those whose fit is final, ms from the new hour, and dev builds' demotions. */
+interface TraceDetail { frame: string | null; layer: string | null; buildId: string | null; view?: string; generation?: number; launches?: { visible: number; fitFinal: number; msToFinal: number; demotions?: number } }
 
-const NAMES: readonly TraceMark[] = ['av:requested', 'av:metadata-ready', 'av:bytes-ready', 'av:prepared', 'av:uploaded', 'av:painted', 'av:presented', 'av:settled', 'av:cleared'];
+const NAMES: readonly TraceMark[] = ['av:requested', 'av:metadata-ready', 'av:bytes-ready', 'av:prepared', 'av:uploaded', 'av:painted', 'av:presented', 'av:settled', 'av:cleared', 'av:launches'];
 // Read at load: the app rewrites the URL without the bench parameter. The bench keeps every mark.
 const BENCH = new URLSearchParams(globalThis.location?.search ?? '').has('benchObserver');
 /** Marks kept outside the bench before the oldest batch is cleared, so long sessions stay bounded. */
@@ -47,7 +48,7 @@ export class SelectionTrace {
   private uploaded: TraceDetail | null = null;
 
   /** `view` names the loaded area, so the same hour marks again after a pan or zoom reloads it. */
-  mark(name: Exclude<TraceMark, 'av:presented' | 'av:painted' | 'av:settled' | 'av:cleared'>, selection: TracedSelection, view = ''): void {
+  mark(name: Exclude<TraceMark, 'av:presented' | 'av:painted' | 'av:settled' | 'av:cleared' | 'av:launches'>, selection: TracedSelection, view = ''): void {
     const detail = { frame: selection.frame, layer: selection.layer, buildId: selection.build.manifest.buildId, view,
       generation: requested?.buildId === selection.build.manifest.buildId && requested.frame === selection.frame ? requested.generation : 0 };
     const key = `${detail.buildId}|${detail.layer}|${detail.frame}|${view}|${detail.generation}`;
