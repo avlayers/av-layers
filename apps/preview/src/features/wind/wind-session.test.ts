@@ -24,6 +24,7 @@ vi.mock('@av/client/wind', () => ({
     readonly prepare = vi.fn((height: WindHeight) => { this.prepared.add(height); return { bounds: [0, 0, 1, 1] as [number, number, number, number], data: new Uint8Array(4), size: 1, height, key: `prepared:${height}` }; });
     readonly prepareAsync = async (height: WindHeight) => this.prepare(height);
     readonly hasPrepared = (height: WindHeight) => this.prepared.has(height);
+    readonly keepHeights = vi.fn();
     readonly warmHeight = vi.fn(async (height: WindHeight, signal: AbortSignal) => { wind.warmed.push({ frame: this.frame, height, signal }); await wind.gate; });
   }
 }));

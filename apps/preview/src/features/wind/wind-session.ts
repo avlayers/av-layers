@@ -251,8 +251,10 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (warm && warm.job !== job) cancelWarm();
     // A height change keeps fills in flight: aborting one would make a quick switch back wait for it to drain.
     const controller = warm?.controller ?? new AbortController(), current = warm = { job, height: s.height, controller };
-    for (const height of warmOrder(s.height, s.fixedHeight)) {
-      if (controller.signal.aborted || warm !== current || selected() !== job) return;
+    const heights = warmOrder(s.height, s.fixedHeight);
+    job.source.keepHeights?.(heights);
+    for (const height of heights) {
+      if (controller.signal.aborted || warm !== current || selected() !== job || upgrade || upgradeTimer !== null) return;
       await job.source.warmHeight?.(height, controller.signal);
     }
   }

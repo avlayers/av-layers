@@ -60,7 +60,8 @@ export class WindDataSource {
     if (options.cache && options.budget) this.cache.bindBudget(options.budget);
     this.budget = options.budget ?? this.cache.preparationBudget;
     this.transport = new WindTransport(this.cache, this.budget, options, options.priority);
-    this.prepared = new WindPreparedGrids(this.budget);
+    // The selected hour keeps the grid on screen and four warmed next to it; other hours four.
+    this.prepared = new WindPreparedGrids(this.budget, () => this.transport.foreground ? 5 : 4);
   }
 
   promote(): void {
@@ -177,6 +178,11 @@ export class WindDataSource {
    * request and nothing stays pinned. Zoomed in, every height is loaded: its grid is prepared at background
    * priority when this source has no other preparation running. Capacity or abort just stops it.
    */
+  /** Marks the prepared grids of `heights` as just used, so warming the rest of them evicts other heights first. */
+  keepHeights(heights: readonly WindHeight[]): void {
+    for (const height of heights) this.prepared.touch(`${this.generation}:${height}:${DEFAULT_PREPARED_GRID_SIZE}`);
+  }
+
   async warmHeight(height: WindHeight, signal: AbortSignal): Promise<void> {
     const current = this.current, overview = current?.overview, mode = overviewMode(height);
     if (!current || signal.aborted || mode < 0 && !!overview) return;

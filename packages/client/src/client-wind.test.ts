@@ -2143,15 +2143,28 @@ it('cools a failed URL down only for a foreground owner, and a foreground join w
   expect(await waiting).toBe(16);
 });
 
-it('keeps the grid in use when warm grids fill the store', async () => {
-  const pinned = build(), frame = pinned.manifest.frames[0].id;
+it('keeps the grid on screen and the height just left when warm grids fill the store', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id, signal = new AbortController().signal;
   const source = src({ fetchImpl: frameFetch(frame) });
   expect(await source.load({ build: pinned, frame, bounds: [0, 0, 1, 1] })).toBe('ready');
-  expect(source.prepare(500, 8)).not.toBeNull();
-  for (const height of [750, 1000, 1500, 2000]) expect(source.prepare(height, 8)).not.toBeNull();
-  // The grid on screen is touched again on install, so the next grid evicts the oldest warm one instead.
-  expect(source.prepare(500, 8)).not.toBeNull();
-  expect(source.prepare(3000, 8)).not.toBeNull();
-  expect(source.hasPrepared(500, 8)).toBe(true);
-  expect(source.hasPrepared(750, 8)).toBe(false);
+  // The overlay retains the grid on screen; warming fills the selected hour's five slots.
+  const first = source.prepare(500)!;
+  let shown = first.retain!();
+  for (const height of [750, 250, 'lift', 'surface'] as const) await source.warmHeight(height, signal);
+  expect([500, 750, 250, 'lift', 'surface'].every(height => source.hasPrepared(height as 500))).toBe(true);
+  // Switch to 750 m, then warm its neighbours: 500 m is touched again, so the oldest other grid goes.
+  const next = source.prepare(750)!.retain!(); shown(); shown = next;
+  source.keepHeights([1000, 500, 'lift', 'surface']);
+  for (const height of [1000, 500, 'lift', 'surface'] as const) await source.warmHeight(height, signal);
+  expect(source.hasPrepared(750)).toBe(true);
+  expect(source.hasPrepared(1000)).toBe(true);
+  // The height just left was kept, not prepared again.
+  expect(source.prepare(500)!.serial).toBe(first.serial);
+  expect(source.hasPrepared(250)).toBe(false);
+  // A background hour keeps four.
+  source.setPriority('background');
+  await source.warmHeight(2000, signal);
+  expect([750, 500, 1000, 'lift', 'surface', 2000].filter(height => source.hasPrepared(height as 500))).toHaveLength(4);
+  expect(source.hasPrepared(750)).toBe(true);
+  shown();
 });
