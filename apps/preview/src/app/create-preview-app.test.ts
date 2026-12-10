@@ -364,10 +364,41 @@ it('keeps the point, as it shows, across a switch to a model that covers it', as
   expect(test.app.store.view.point.value).toMatchObject({ open: true, expanded: true });
 });
 
+it('opens the Meteogram from the card, keeps it across a model switch, and leaves it for the Windgram action', async () => {
+  const test = await harness();
+  const at = (view: string) => `#windgram-bar [data-point-view="${view}"], #point-body [data-point-view="${view}"]`;
+  const bar = { hidden: false }, button = (pressed = 'false') => ({ disabled: false, ariaPressed: pressed, closest: () => bar, click: vi.fn() });
+  const meteogram = button(), windgram = button('true');
+  test.hosts.set(at('meteogram'), meteogram);
+  test.hosts.set(at('windgram'), windgram);
+  mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
+  test.app.commands.pointAction('meteogram');
+  await until(() => expect(meteogram.click).toHaveBeenCalledTimes(1));
+  // The next model's panel opens on the Meteogram again once it draws.
+  meteogram.ariaPressed = 'true';
+  const next = liveBuild({ buildId: '20261030T000000Z-00000000-0000-4000-8000-000000000001' });
+  test.app.commands.selectModel('auto' as never);
+  test.requests.at(-1)!.resolve({ build: next, frame: next.manifest.frames[0] });
+  await until(() => expect(mocks.point!.current).toEqual({ build: next, point: { lat: 40, lon: -100 } }));
+  meteogram.ariaPressed = 'false';
+  mocks.pointOptions!.publish.busy(false);
+  expect(meteogram.click).toHaveBeenCalledTimes(2);
+  // Opening the Windgram with a day view (no view named) keeps the Meteogram; the Windgram action presses the Windgram.
+  windgram.ariaPressed = 'false';
+  meteogram.ariaPressed = 'true';
+  test.app.store.writer.point({ expanded: false });
+  test.app.commands.setPointViewMode!('1d');
+  expect(test.app.store.view.point.value.expanded).toBe(true);
+  await Promise.resolve();
+  expect([windgram.click.mock.calls.length, meteogram.click.mock.calls.length]).toEqual([0, 2]);
+  test.app.commands.pointAction('windgram');
+  expect(windgram.click).toHaveBeenCalledTimes(1);
+});
+
 it('opens the Sounding from the card once the loading Windgram can show it, and leaves the Windgram on a day without levels', async () => {
   const test = await harness();
   const at = '#windgram-bar [data-point-view="sounding"], #point-body [data-point-view="sounding"]';
-  const button = { disabled: false, ariaPressed: 'false', parentElement: { hidden: true }, click: vi.fn() };
+  const bar = { hidden: true }, button = { disabled: false, ariaPressed: 'false', closest: () => bar, click: vi.fn() };
   mocks.pointOptions!.publish.open({ lat: 40, lon: -100 });
   mocks.pointOptions!.publish.busy(true);
   test.app.commands.pointAction('sounding');
@@ -379,7 +410,7 @@ it('opens the Sounding from the card once the loading Windgram can show it, and 
   test.hosts.set(at, button);
   mocks.pointOptions!.publish.busy(true);
   expect(button.click).not.toHaveBeenCalled();
-  button.parentElement.hidden = false;
+  bar.hidden = false;
   mocks.pointOptions!.publish.busy(false);
   expect(button.click).toHaveBeenCalledTimes(1);
   mocks.pointOptions!.publish.busy(false);

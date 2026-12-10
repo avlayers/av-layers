@@ -119,6 +119,36 @@
     color: var(--av-wg-seg-active-fg);
   }
 
+  /* Windgram | Sounding | Meteogram: one pill, the shown view filled. */
+  .wg-views {
+    display: inline-flex;
+    flex: none;
+    height: 28px;
+    padding: 1px;
+    border-radius: 999px;
+    border: 1px solid var(--av-wg-key-btn-border);
+    background: var(--av-wg-key-btn-bg);
+  }
+
+  .wg-view-btn {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--av-wg-key-btn-fg);
+    cursor: pointer;
+  }
+
+  /* 44 px tall targets; neighbours split the gap. */
+  .wg-view-btn::before { content: ''; position: absolute; inset: -9px 0; }
+  .wg-view-btn:hover:not([aria-pressed="true"], :disabled) { background: var(--av-wg-seg-hover-bg); color: var(--av-wg-seg-hover-fg); }
+  .wg-view-btn[aria-pressed="true"] { background: var(--av-wg-seg-active-bg); color: var(--av-wg-seg-active-fg); cursor: default; }
+  .wg-view-btn:disabled { opacity: 0.4; cursor: default; }
+
   .wg-chip {
     display: inline-flex;
     flex: none;

@@ -430,8 +430,35 @@ describe('Point windgram Sounding view', () => {
     expect(view.sounding.hidden).toBe(false);
     view.sounding.querySelector<HTMLElement>('.wg-sounding-head button:last-child')!.click();
     expect(view.onFrame).toHaveBeenCalledWith(view.frames[2].id);
+    view.button('windgram').click();
+    expect([view.chart.hidden, view.sounding.hidden, view.key.ariaLabel, view.button('windgram').ariaPressed]).toEqual([false, true, 'Windgram key', 'true']);
+  });
+
+  it('swaps the chart for the Meteogram of the shown days, keeps it across day views, and steps every hour', async () => {
+    const view = panel(), meteogram = view.root.querySelector<HTMLElement>('.av-windgram-meteogram')!;
+    view.button('meteogram').click();
+    await vi.dynamicImportSettled();
+    expect([view.chart.hidden, meteogram.hidden, view.button('meteogram').ariaPressed, view.button('windgram').ariaPressed, view.key.ariaLabel])
+      .toEqual([true, false, 'true', 'false', 'Meteogram key']);
+    expect(meteogram.querySelector('svg.wg-meteogram')).not.toBeNull();
+    expect(meteogram.querySelector('[data-mg-cursor] .wg-mg-cursor')).not.toBeNull();
+    expect(view.root.querySelector('.windgram-readout')?.textContent).toMatch(/^\w{3} \d+(a|p), temperature/);
+    meteogram.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[2].id);
+    meteogram.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
+    expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[0].id);
+    // Modified keys stay the browser's; a click picks the hour under it.
+    view.onFrame.mockClear();
+    meteogram.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true }));
+    expect(view.onFrame).not.toHaveBeenCalled();
+    const width = Number(meteogram.querySelector('svg')!.getAttribute('width'));
+    meteogram.dispatchEvent(new MouseEvent('click', { clientX: width - 40, bubbles: true }));
+    expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[3].id);
+    view.render('3d');
+    await vi.dynamicImportSettled();
+    expect([meteogram.hidden, view.chart.hidden]).toEqual([false, true]);
     view.button('sounding').click();
-    expect([view.chart.hidden, view.sounding.hidden, view.key.ariaLabel]).toEqual([false, true, 'Windgram key']);
+    expect([meteogram.hidden, view.sounding.hidden]).toEqual([true, false]);
   });
 
   it('excludes Models, and leaves for a day view picked elsewhere', async () => {
@@ -447,6 +474,10 @@ describe('Point windgram Sounding view', () => {
     view.button('sounding').click();
     view.render('3d');
     expect([view.sounding.hidden, view.chart.hidden]).toEqual([true, false]);
+    // Models leaves the Meteogram too.
+    view.button('meteogram').click();
+    view.button('models').click();
+    expect([view.root.querySelector<HTMLElement>('.av-windgram-meteogram')!.hidden, view.button('meteogram').ariaPressed]).toEqual([true, 'false']);
   });
 
   it('draws nothing once the panel is gone before the diagram loads', async () => {
