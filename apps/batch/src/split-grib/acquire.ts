@@ -41,10 +41,14 @@ const MIRROR_TIMEOUT_MS = 10_000;
  * DWD serves some below 100 kB/s, so a fixed limit on the whole transfer failed slow reads that were still making progress.
  */
 const OBJECT_STALL_MS = 30_000;
-/** Upper bound on one primary read however steadily it trickles: 4.8 MB at 32 kB/s. A retry restarts from byte 0. */
-const OBJECT_TIMEOUT_MS = 150_000;
+/**
+ * Upper bound on one primary read however steadily it trickles: 4.8 MB at 13 kB/s, so the object deadline fits two.
+ * Some GitHub runners read DWD at 50-200 kB/s per connection with slower outliers, and a new connection from the
+ * same runner is no faster; a retry continues from the bytes it has where the server allows it.
+ */
+const OBJECT_TIMEOUT_MS = 360_000;
 /** All tries of one object, backoff included, so a server that trickles every read cannot hold a fetch slot for long. */
-const OBJECT_DEADLINE_MS = 8 * 60_000;
+const OBJECT_DEADLINE_MS = 12 * 60_000;
 
 interface SplitGribObjectReceipt {
   readonly field: string;
@@ -70,6 +74,8 @@ interface SplitGribTransportStats {
   decodeMs: number;
   mirrorDownloads: number;
   mirrorFallbacks: number;
+  /** Primary retries that continued a partial object with a range request instead of restarting it. */
+  resumes: number;
 }
 
 /** A field object's canonical URL (receipts and cache key) and the hosts to read it from, fastest first. */
@@ -156,7 +162,13 @@ async function loadSplitGribField(
   }
 
   const fetchFn = options.fetchImpl ?? fetch;
-  const transfer = async (target: string, stallMs: number, timeoutMs: number, signal = options.signal): Promise<Uint8Array> => {
+  /**
+   * One read of `target`. `accept` sees every response first and may return a sink that keeps each body chunk;
+   * `complete` then turns this response's body into the whole object, from the kept chunks after a resume.
+   * A 416 is retryable only for a range request, whose `accept` has already dropped the stale range.
+   */
+  const transfer = async (target: string, stallMs: number, timeoutMs: number, signal = options.signal, range?: Record<string, string>,
+    accept?: (response: Response) => ((chunk: Uint8Array) => void) | undefined, complete?: (body: Buffer) => Uint8Array): Promise<Uint8Array> => {
     const stalled = new AbortController();
     const stall = (ms: number) => () => stalled.abort(new DOMException(`No bytes for ${ms / 1000} s from ${target}`, 'TimeoutError'));
     // Connecting and the response headers get twice the gap allowed between body chunks, as a busy server answers slowly.
@@ -164,16 +176,19 @@ async function loadSplitGribField(
     const limit = setTimeout(() => stalled.abort(new DOMException(`Read of ${target} exceeded ${timeoutMs / 1000} s`, 'TimeoutError')), timeoutMs);
     const signals = [stalled.signal, ...signal ? [signal] : []];
     try {
-      const response = await fetchFn(target, { headers: { 'User-Agent': SPLIT_GRIB_USER_AGENT }, signal: AbortSignal.any(signals) });
+      const response = await fetchFn(target, { headers: { 'User-Agent': SPLIT_GRIB_USER_AGENT, ...range }, signal: AbortSignal.any(signals) });
       clearTimeout(timer); timer = setTimeout(stall(stallMs), stallMs);
+      let sink: ((chunk: Uint8Array) => void) | undefined;
+      try { sink = accept?.(response); } catch (error) { await response.body?.cancel().catch(() => {}); throw error; }
       if (!response.ok) {
         await response.body?.cancel().catch(() => {});
         const message = `HTTP ${response.status} for ${target}`;
-        if (!RETRYABLE_HTTP_STATUS.includes(response.status)) throw new InvalidSplitGribResponse(message);
+        if (!RETRYABLE_HTTP_STATUS.includes(response.status) && !(range && response.status === 416)) throw new InvalidSplitGribResponse(message);
         throw new Error(message);
       }
-      return await readBoundedBody(response, MAX_SPLIT_OBJECT_BYTES, reason => new InvalidSplitGribResponse(`${reason === 'missing' ? 'Empty Split GRIB object body' : 'Split GRIB object byte length out of bounds'} from ${target}`),
-        undefined, undefined, () => { clearTimeout(timer); timer = setTimeout(stall(stallMs), stallMs); });
+      const body = await readBoundedBody(response, MAX_SPLIT_OBJECT_BYTES, reason => new InvalidSplitGribResponse(`${reason === 'missing' ? 'Empty Split GRIB object body' : 'Split GRIB object byte length out of bounds'} from ${target}`),
+        undefined, undefined, chunk => { clearTimeout(timer); timer = setTimeout(stall(stallMs), stallMs); sink?.(chunk); });
+      return complete ? complete(body) : body;
     } finally { clearTimeout(timer); clearTimeout(limit); }
   };
   const keep = async (buffer: Uint8Array, decoded: DecodedSplitGribField) => {
@@ -211,13 +226,53 @@ async function loadSplitGribField(
 
   const timing = options.timing ?? TRANSFER_TIMING;
   const deadline = AbortSignal.timeout(timing.deadlineMs), objectSignal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  // Bytes kept across tries of this object. A retry asks for the rest only when the first response named a strong
+  // validator and a length, so If-Range makes a changed object come back whole (200) instead of spliced.
+  let partial: { readonly validator: string; readonly total: number; chunks: Uint8Array[]; length: number } | undefined, resumes = 0;
+  const validatorOf = (response: Response, etagOnly = false) => {
+    const etag = response.headers.get('etag');
+    return etag && !etag.startsWith('W/') ? etag : etagOnly ? null : response.headers.get('last-modified');
+  };
+  const resumable = (response: Response) => {
+    const validator = validatorOf(response), total = Number(response.headers.get('content-length') ?? NaN);
+    return validator && !response.headers.has('content-encoding') && Number.isSafeInteger(total) && total > 0 ? { validator, total, chunks: [], length: 0 } : undefined;
+  };
+  const primary = async (signal: AbortSignal): Promise<Uint8Array> => {
+    if (partial && partial.length === partial.total) return Buffer.concat(partial.chunks, partial.total);
+    const resume = partial && partial.length > 0 ? partial : undefined;
+    if (!resume) partial = undefined;
+    return await transfer(url, timing.stallMs, timing.timeoutMs, signal, resume && { Range: `bytes=${resume.length}-`, 'If-Range': resume.validator }, response => {
+      if (response.status === 416 || (!response.ok && !RETRYABLE_HTTP_STATUS.includes(response.status))) partial = undefined;
+      else if (response.ok && response.status !== 206) partial = resumable(response);
+      else if (response.status === 206) {
+        const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') ?? '');
+        const sent = validatorOf(response, !resume?.validator.startsWith('"'));
+        if (!resume || response.headers.has('content-encoding') || !range || (sent !== null && sent !== resume.validator)
+          || Number(range[1]) !== resume.length || Number(range[2]) !== resume.total - 1 || Number(range[3]) !== resume.total) {
+          partial = undefined;
+          throw new Error(`Unusable range response for ${url}`);
+        }
+        resumes += 1; stats.resumes += 1;
+      }
+      const kept = response.ok ? partial : undefined;
+      return kept && (chunk => {
+        if (chunk.byteLength > kept.total - kept.length) { partial = undefined; throw new Error(`Split GRIB object ${url} sent more than its ${kept.total} bytes`); }
+        kept.chunks.push(chunk); kept.length += chunk.byteLength;
+      });
+    }, body => {
+      const kept = partial;
+      if (!kept) return body;
+      if (kept.length !== kept.total) throw new Error(`Split GRIB object ${url} ended at ${kept.length} of ${kept.total} bytes`);
+      return resume ? Buffer.concat(kept.chunks, kept.total) : body;
+    });
+  };
   let buffer: Uint8Array, tries = 0, failedTries = 0, lastFailure: unknown;
   try {
     buffer = await pRetry(async attempt => {
       tries = attempt;
       if (attempt > 1) stats.retries += 1;
       const started = performance.now();
-      try { return await transfer(url, timing.stallMs, timing.timeoutMs, objectSignal); }
+      try { return await primary(objectSignal); }
       catch (error) { if (!deadline.aborted) { failedTries += 1; lastFailure = error; } throw retriable(error); }
       finally { stats.downloadMs += performance.now() - started; }
     }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: objectSignal,
@@ -229,7 +284,7 @@ async function loadSplitGribField(
     // Past the object deadline p-retry throws the deadline's reason; the last finished try says why the earlier tries failed.
     const plural = (count: number) => `${count} ${count === 1 ? 'try' : 'tries'}`;
     const message = deadline.aborted
-      ? `Split GRIB object ${url} passed its ${timing.deadlineMs / 1000} s deadline after ${plural(tries)} (${failedTries} failed, ${tries - failedTries} cut off)${lastFailure === undefined ? '' : `; last failure: ${transferFailure(lastFailure)}`}`
+      ? `Split GRIB object ${url} passed its ${timing.deadlineMs / 1000} s deadline after ${plural(tries)} (${failedTries} failed, ${tries - failedTries} cut off${resumes ? `, ${resumes} resumed` : ''}${partial ? `, ${partial.length} of ${partial.total} bytes kept` : ''})${lastFailure === undefined ? '' : `; last failure: ${transferFailure(lastFailure)}`}`
       : `Split GRIB object ${url} failed after ${plural(tries)}: ${transferFailure(error)}`;
     throw new Error(message, { cause: lastFailure ?? error });
   }
@@ -382,7 +437,8 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     downloadMs: 0,
     decodeMs: 0,
     mirrorDownloads: 0,
-    mirrorFallbacks: 0
+    mirrorFallbacks: 0,
+    resumes: 0
   };
   // A test or fixture base URL replaces every host, so mirrors apply only to the configured upstream.
   const mirrors = baseUrl ? [] : (source.upstream.mirrorUrlTemplates ?? []).map(template => ({ template, health: { tries: 0, failures: 0 } }));
