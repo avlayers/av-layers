@@ -18,13 +18,6 @@ Shipped behaviour lives in [science](science.md), [data](data.md),
   2027-01-05), and the raster code, routes and dependencies go after the last
   raster build expires (target 2027-01-11). Record the bytes recovered and
   supersede [ADR 0004](decisions/0004-raster-stays-on-maplibre.md).
-- **Serve the last GFS build through an outage** (`apps/api`, `@av/client`,
-  [#331](https://github.com/avlayers/av-layers/issues/331)): GFS goes dark when its upstream or runners stop for two days. The API
-  extends the served `expiresAt` of GFS's latest build to its last map hour
-  (capped inside the R2 lifecycle) until a newer build publishes; the client
-  re-pins before the old expiry, leaves the held run within a minute of a newer
-  one, and tones the run age as stale. Update [operations](operations.md).
-  Regional and ICON models are not held.
 
 ## Next
 
