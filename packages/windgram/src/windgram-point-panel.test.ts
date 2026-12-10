@@ -434,7 +434,7 @@ describe('Point windgram Sounding view', () => {
     expect([view.chart.hidden, view.sounding.hidden, view.key.ariaLabel, view.button('windgram').ariaPressed]).toEqual([false, true, 'Windgram key', 'true']);
   });
 
-  it('swaps the chart for the Meteogram of the run, keeps it across day views, and steps every hour', async () => {
+  it('swaps the chart for the Meteogram of the day view, keeps it across day views, and steps every hour', async () => {
     const view = panel(), meteogram = view.root.querySelector<HTMLElement>('.av-windgram-meteogram')!;
     view.button('meteogram').click();
     await vi.dynamicImportSettled();
@@ -442,7 +442,7 @@ describe('Point windgram Sounding view', () => {
       .toEqual([true, false, 'true', 'false', 'Meteogram key']);
     expect(meteogram.querySelector('svg.wg-meteogram')).not.toBeNull();
     expect(meteogram.querySelector('[data-mg-cursor] .wg-mg-cursor')).not.toBeNull();
-    expect(view.root.querySelector('.windgram-readout')?.textContent).toMatch(/^\w{3} \d+(a|p), (ceiling|no lift|wind)/);
+    expect(view.root.querySelector('.windgram-readout')?.textContent).toMatch(/^\w{3} \d+(a|p), (temperature|precipitation|cloud|wind)/);
     meteogram.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[2].id);
     meteogram.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
@@ -452,12 +452,14 @@ describe('Point windgram Sounding view', () => {
     meteogram.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true }));
     expect(view.onFrame).not.toHaveBeenCalled();
     const width = Number(meteogram.querySelector('svg')!.getAttribute('width'));
-    // The run spans both days: the right end is the next day's last hour.
+    // One day spans the day view's day; three days reach the next day's last hour.
     meteogram.dispatchEvent(new MouseEvent('click', { clientX: width - 40, bubbles: true }));
-    expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[5].id);
+    expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[3].id);
     view.render('3d');
     await vi.dynamicImportSettled();
     expect([meteogram.hidden, view.chart.hidden]).toEqual([false, true]);
+    meteogram.dispatchEvent(new MouseEvent('click', { clientX: width - 40, bubbles: true }));
+    expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[5].id);
     view.button('sounding').click();
     expect([meteogram.hidden, view.sounding.hidden]).toEqual([true, false]);
   });

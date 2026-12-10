@@ -352,7 +352,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       options.onWindgramExit?.();
     },
     cancelEase() { ease = null; },
-    closeModels() { if (comparing) stopComparing(); else if (viewButton('meteogram')?.ariaPressed === 'true') viewButton('windgram')?.click(); },
+    closeModels() { if (comparing) stopComparing(); },
     hold(model) {
       const bounds = model && regionBounds(model);
       const mine = held = model && coords && view.point.value.open && (!bounds || withinGeographicBounds(coords.lat, coords.lon, bounds)) ? { point: coords, model, comparing: false, waiting: false } : null;

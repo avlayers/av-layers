@@ -364,7 +364,7 @@ it('keeps the point, as it shows, across a switch to a model that covers it', as
   expect(test.app.store.view.point.value).toMatchObject({ open: true, expanded: true });
 });
 
-it('opens the Meteogram from the card, keeps it across a model switch, and leaves it for a day view or the Windgram action', async () => {
+it('opens the Meteogram from the card, keeps it across a model switch, keeps it across a day view, and leaves it for the Windgram action', async () => {
   const test = await harness();
   const at = (view: string) => `#windgram-bar [data-point-view="${view}"], #point-body [data-point-view="${view}"]`;
   const bar = { hidden: false }, button = (pressed = 'false') => ({ disabled: false, ariaPressed: pressed, closest: () => bar, click: vi.fn() });
@@ -383,16 +383,16 @@ it('opens the Meteogram from the card, keeps it across a model switch, and leave
   meteogram.ariaPressed = 'false';
   mocks.pointOptions!.publish.busy(false);
   expect(meteogram.click).toHaveBeenCalledTimes(2);
-  // A day view, even the one kept, leaves the Meteogram for the Windgram; so does the Windgram action.
+  // A day view keeps the Meteogram; the Windgram action leaves it.
   windgram.ariaPressed = 'false';
   meteogram.ariaPressed = 'true';
   test.app.store.writer.point({ expanded: false });
   test.app.commands.setPointViewMode!(test.app.store.view.intent.value.pointViewMode);
   expect(test.app.store.view.point.value.expanded).toBe(true);
   await Promise.resolve();
-  expect([windgram.click.mock.calls.length, meteogram.click.mock.calls.length]).toEqual([1, 2]);
+  expect([windgram.click.mock.calls.length, meteogram.click.mock.calls.length]).toEqual([0, 2]);
   test.app.commands.pointAction('windgram');
-  expect(windgram.click).toHaveBeenCalledTimes(2);
+  expect(windgram.click).toHaveBeenCalledTimes(1);
 });
 
 it('opens the Sounding from the card once the loading Windgram can show it, and leaves the Windgram on a day without levels', async () => {
