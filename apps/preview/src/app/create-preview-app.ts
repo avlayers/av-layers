@@ -1,5 +1,6 @@
 import { effect, untracked } from '@preact/signals';
-import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint } from '@av/client';
+import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint, type PinnedBuild } from '@av/client';
+import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
 import { createLocationController } from '../features/location/location-controller';
@@ -29,7 +30,7 @@ import { createDisplayOps, installDerivedViews, type PreviewOps } from './displa
 import { frameIntent } from './frame-intent';
 import { createForecastWiring } from './forecast-wiring';
 import { markFieldless, markLiftUnsupported, markNumericUnavailable } from '../features/forecast/forecast-model';
-import { LiftRouter } from './lift-router';
+import { LiftRouter, type FallbackScope } from './lift-router';
 import { PresentationClock, type ShownHour } from './presentation-clock';
 import { installMapWiring } from './map-wiring';
 import { installExclusivePanels } from './exclusive-panels';
@@ -163,6 +164,7 @@ export function createPreviewApp(options: {
       { ready: () => true, show: hour => { if (!ctx.intent().liftVisible) convergence.follow(hour); } }
     ]);
     ctx.lifecycle.signal.addEventListener('abort', () => clock.cancel(), { once: true });
+    const reportFallback = (build: PinnedBuild, layer: LayerId, scope: FallbackScope) => { if (!offlineFixture) reportLiftFallback(apiBaseUrl, build, layer, scope); };
     const overlay = live.overlay = new LiftRouter({
       onState: next => {
         if (next.displayed) revealTerrain();
@@ -183,10 +185,18 @@ export function createPreviewApp(options: {
       },
       beforeReveal: selection => clock.revealing(selection),
       onSelectedPending: pending => { state.rasterPending = pending; ops.syncSelectedAdmission(); },
-      onRasterFallback: (build, layer, scope) => { if (!offlineFixture) reportLiftFallback(apiBaseUrl, build, layer, scope); },
-      // No GPU for map-data: Convergence has no raster, so it stops being offered and the Field falls back to Lift.
+      onRasterFallback: reportFallback,
+      // Neither GPU nor CPU draws map-data: Convergence has no raster, so it stops being offered and the Field falls back to Lift.
       onDeviceUnavailable: () => dropFields(null, () => { markNumericUnavailable(); return true; })
-    }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(liftSource)), fieldKind(new FieldMapSource(fieldSource))], onState, { budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged }),
+    }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(liftSource)), fieldKind(new FieldMapSource(fieldSource))], onState, {
+      budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged,
+      // The GPU failed the numeric map shader: counted as a `device` fallback, then coloured on the CPU.
+      cpuHost: () => {
+        const build = ctx.build(), layer = ctx.layer();
+        if (build && layer) reportFallback(build, layer, 'device');
+        return import('../features/lift-map/cpu-lift-host').then(module => module.cpuLiftHost(map));
+      }
+    }),
     ({ onState, beforeReveal, onSelectedPending }) => new RasterOverlay(map, apiBaseUrl, ctx.intent().opacity, onState, forecastScheduler.fetch, spec => forecastScheduler.request(spec), {
       budget: preparationBudget, requestLimits: services.requestLimits, theme: ctx.intent().theme,
       protectedBytes: wind.protectedBytes, beforeReveal, onSelectedPending, onPreviewsChanged

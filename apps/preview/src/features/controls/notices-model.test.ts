@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { overlayNotices, toastList } from './notices-model';
-import type { OverlayState } from '../raster/raster-overlay';
+import type { OverlayState } from '../../channels/overlay-state';
 
 it('stacks the toasts in order, the fixture notice first', () => {
   const notices = { horizon: '', hint: 'Press ?', newRun: 'New run', error: 'Failed' };

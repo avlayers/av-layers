@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Map } from 'maplibre-gl';
 import { createPreparationBudget } from '@av/client';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { RasterOverlay, type OverlayState, type RasterOverlayOptions } from './raster-overlay';
+import { RasterOverlay, type RasterOverlayOptions } from './raster-overlay';
+import type { OverlayState } from '../../channels/overlay-state';
 
 vi.mock('maplibre-gl', () => ({ addProtocol: vi.fn(), removeProtocol: vi.fn() }));
 class Bitmap {

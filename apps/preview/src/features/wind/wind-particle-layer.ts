@@ -2,7 +2,7 @@ import { Layer, project32, type LayerContext, type UpdateParameters } from '@dec
 import type { Buffer, Texture } from '@luma.gl/core';
 import { BufferTransform, Geometry, Model, type ModelProps } from '@luma.gl/engine';
 import type { WindPreparedGrid } from '@av/client/wind';
-import { WIND_TRAIL_WIDTH } from '../raster/raster-budget';
+import { WIND_TRAIL_WIDTH } from '../../app/memory-budget';
 
 interface WindParticleLayerProps {
   prepared: WindPreparedGrid | null;

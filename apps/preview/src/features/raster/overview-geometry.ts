@@ -1,6 +1,6 @@
 import type { Map } from 'maplibre-gl';
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
-import { planRasterCrop, requiredSourceZoom, type RasterCrop } from './raster-crop';
+import { planRasterCrop, requiredSourceZoom, type RasterCrop } from '../sky/raster-crop';
 
 type View = [number, number, number, number];
 

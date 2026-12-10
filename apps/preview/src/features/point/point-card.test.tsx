@@ -189,3 +189,37 @@ it('waits with – for a launch altitude still being read, then shows the height
   store.writer.intent({ reference: 'msl' });
   expect(figure()).toBe('983 m <span class="point-ref">MSL');
 });
+
+it('puts Sounding and Meteogram as named icons under Windgram; a long press names one without opening it', () => {
+  vi.useFakeTimers();
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const store = createPreviewStore(createStartup('', null).initial), hint = vi.fn(), pointAction = vi.fn();
+  store.writer.point({ open: true, card: { ...values, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
+  try {
+    render(<PointCard store={store} commands={{ hint, pointAction } as never} />, host);
+    const actions = host.querySelector('.point-actions')!;
+    expect([...actions.children].map(child => child.className)).toEqual(['point-action', 'point-action-icons']);
+    const icons = [...actions.querySelectorAll<HTMLButtonElement>('.point-action-icons > button')];
+    expect(icons.map(icon => [icon.dataset.pointAction, icon.getAttribute('aria-label'), icon.textContent])).toEqual([['sounding', 'Sounding (Skew-T)', ''], ['meteogram', 'Meteogram', '']]);
+    const meteogram = icons[1]!;
+    meteogram.dispatchEvent(new win.PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }) as unknown as Event);
+    vi.advanceTimersByTime(500);
+    meteogram.dispatchEvent(new win.PointerEvent('pointerup', { pointerType: 'touch', bubbles: true }) as unknown as Event);
+    meteogram.click();
+    expect([hint.mock.calls.at(-1), pointAction.mock.calls.length]).toEqual([['Meteogram'], 0]);
+    meteogram.click();
+    expect(pointAction).toHaveBeenLastCalledWith('meteogram');
+    // Off, an icon keeps its name.
+    store.writer.forecast({ expired: true });
+    render(<PointCard store={store} commands={{ hint, pointAction } as never} />, host);
+    expect([icons[0]!.title, icons[0]!.getAttribute('aria-label')]).toEqual(['Sounding: This run has expired', 'Sounding: This run has expired']);
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+    vi.useRealTimers();
+  }
+});

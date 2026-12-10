@@ -89,6 +89,8 @@ Contract schemas on `zod/mini` measure entry 68,899 B (cap 69,500), first-foreca
 with the route and packs changes, lazy 183,768 B (cap 183,800).
 Launch fit reading the launch gust (#309) measures first-forecast 742,662 B (cap 743,000) and lazy 183,745 B (cap
 183,800).
+The Meteogram point view measures first-forecast 743,310 B (cap 743,400) and, with its chart loaded on first use,
+lazy 193,612 B (cap 193,700) and lazy CSS 15,316 B (cap 15,400).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for

@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { LIFT_COLORS } from '@av/contracts/layers';
 import { rainContourStrokePair } from './rain-contour-layer';
 import { MAP_THEMES, themeOption, type MapTheme } from '../../themes/registry';
-import { remapRgbaInPlace } from '../raster/tile-remap-core';
 import { CloudLayerController, renderSmoothCloudRgba } from './cloud-layer';
 import { IsobarLayerController } from './isobar-layer';
 import { precipFieldFromRates } from './precip-field';
 import { renderRainInnerVignetteRgba } from './rain-cuff';
 import { RainLayerController } from './rain-layer';
 import type { SynopticField } from './synoptic-sampler';
+import { remapRgbaInPlace } from '../lift-map/palette-ramp';
 
 function parseCssRgba(css: string): [number, number, number, number] {
   const clean = css.trim();

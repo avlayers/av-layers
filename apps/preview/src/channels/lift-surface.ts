@@ -1,8 +1,8 @@
 import type { PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
-import type { PreviewDraw } from '../features/raster/raster-overview';
 import type { MapTheme } from '../themes/registry';
 import type { MapChannel } from './channel';
+import type { PreviewDraw } from './overlay-state';
 
 /**
  * What the app drives on the forecast layer channel: the lift map, the palette raster, or the

@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createDayPreviews, type DayPreviewSource } from './day-previews';
-import type { PreviewDraw } from '../raster/raster-overview';
+import type { PreviewDraw } from '../../channels/overlay-state';
 
 function canvas(width = 64, height = 36) {
   const context = { clearRect: vi.fn() };

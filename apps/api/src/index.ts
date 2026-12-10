@@ -135,7 +135,7 @@ app.get(ROUTES.liftFallback.path, c => {
   query(url, ['model', 'layer', 'scope', 'raster']);
   const { model, layer, scope, raster } = Object.fromEntries(url.searchParams);
   if (!model || !Object.hasOwn(products, model) || !layer || !(LAYER_IDS as readonly string[]).includes(layer)
-    || (scope !== 'frame' && scope !== 'build' && scope !== 'device') || (raster !== 'coarse' && raster !== 'full')) fail(400, 'invalid-query', 'Invalid fallback report');
+    || !['frame', 'build', 'device', 'cpu'].includes(scope ?? '') || (raster !== 'coarse' && raster !== 'full')) fail(400, 'invalid-query', 'Invalid fallback report');
   console.log(JSON.stringify({ event: 'lift-raster-fallback', deploymentId: c.env.AV_DEPLOYMENT_ID, model, layer, scope, raster }));
   return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
 });

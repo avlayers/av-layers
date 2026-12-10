@@ -61,6 +61,7 @@ const GLYPHS = {
   models: glyph('0 0 24 24', stroke('2.2', false), path('M5 6h14M5 12h10M5 18h6')),
   // The Windgram bar's Sounding button draws the same.
   sounding: glyph('0 0 24 24', stroke('2.2', false), path('M4 3v18h17M9 18 19 6M8 15l4-1 1-3 1-6', { 'stroke-width': '1.8' })),
+  meteogram: glyph('0 0 24 24', stroke('2.2', false), path('M6 20v-4M10 20v-7M14 20v-3M18 20v-6M4 9c3-4 6 1 9-2s5-3 7-2')),
   'full-screen': glyph('0 0 24 24', stroke('2.2'), path('M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5')),
   'full-screen-exit': glyph('0 0 24 24', stroke('2.2'), path('M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5')),
   // The Windgram's day views: one day column, three day columns.

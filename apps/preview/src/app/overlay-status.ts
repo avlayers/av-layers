@@ -1,5 +1,5 @@
 import { formatZoneTime, zoneDateKey } from '@av/client';
-import type { OverlayState } from '../features/raster/raster-overlay';
+import type { OverlayState } from '../channels/overlay-state';
 
 export function sameSelection(a: OverlayState['displayed'], b: OverlayState['displayed']): boolean {
   return a === b || (!!a && !!b && a.build === b.build && a.layer === b.layer && a.frame === b.frame);

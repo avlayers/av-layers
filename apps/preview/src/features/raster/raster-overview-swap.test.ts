@@ -5,7 +5,8 @@ import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { createPreparationBudget, createSourceRasterTileProtocol } from '@av/client';
-import { RasterOverlay, type OverlayState, type RasterOverlayOptions } from './raster-overlay';
+import { RasterOverlay, type RasterOverlayOptions } from './raster-overlay';
+import type { OverlayState } from '../../channels/overlay-state';
 
 interface Selection { build: PinnedBuild; layer: LayerId; frame: string }
 interface Source { type: string; tiles?: string[]; selection?: Selection }

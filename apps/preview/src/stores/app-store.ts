@@ -6,12 +6,12 @@ import type { PointViewMode, WindgramTheme } from '@av/windgram';
 import type { AltitudeReference } from '../layers/registry';
 import { DEFAULT_THEME, type MapTheme } from '../themes/registry';
 import { DEFAULT_CHART_THEME } from '../themes/windgram';
-import type { OverlayState } from '../features/raster/raster-overlay';
 import type { WindHeight, WindStatus, WindStyle } from '../features/wind/wind-model';
 import type { SkyStatus } from '../features/sky/sky-composite';
 import type { PointHour } from '../features/point/point-session';
 import type { LayerOption } from '../features/forecast/forecast-model';
 import { layerOpacity, type OpacityChoices } from './layer-opacity';
+import type { OverlayState } from '../channels/overlay-state';
 
 export interface PreviewIntent {
   readonly model: ModelId;

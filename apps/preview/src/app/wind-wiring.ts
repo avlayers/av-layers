@@ -2,7 +2,6 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import { windFromComponents, type PinnedBuild, type PreparationBudget } from '@av/client';
 import type { WindDataCache } from '@av/client/wind';
 import { renderedFrames } from '@av/contracts/publication';
-import { windHorizonProtectedBytes } from '../features/raster/raster-budget';
 import type { LiftSurface } from '../channels/lift-surface';
 import type { WindControls } from '../features/wind/wind-controls';
 import type { WindHeight, WindStyle } from '../features/wind/wind-model';
@@ -12,6 +11,7 @@ import type { PreviewStore } from '../stores/app-store';
 import type { PointWind } from '../features/point/point-feature';
 import type { LaunchWind } from '../features/sites/launch-fit';
 import type { createStartup } from './startup';
+import { windHorizonProtectedBytes } from './memory-budget';
 
 type Preferences = ReturnType<typeof createStartup>['preferences'];
 type Scheduler = Parameters<typeof createWindSession>[0]['scheduler'];

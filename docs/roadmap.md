@@ -1,198 +1,100 @@
 # Roadmap
 
-See [deployments](status.md) for live applications, [science](science.md) for
-current calculations, [data](data.md) for published formats, and
-[extensions](extensions.md) for adding models and layers. This page lists
-proposed work only; shipped behaviour is described by those guides and the code
-they link, not here.
+Proposed work, in order. Each item names its owner area and its issue; the issue
+holds the plan and the checklist, and merged pull requests hold the history.
+Shipped behaviour lives in [science](science.md), [data](data.md),
+[operations](operations.md) and the code they link; live applications are in
+[deployments](status.md). New models and layers follow
+[extensions](extensions.md).
 
-## Architectural & budget invariants
+## Now
 
-Every proposed addition below must hold five production invariants enforced by
-[`format.ts`](../packages/contracts/src/format.ts),
-[`capacity.ts`](../apps/batch/src/capacity.ts),
-[`whole-domain/capacity.ts`](../apps/batch/src/whole-domain/capacity.ts), and
-[serving budgets](serving-budgets.md):
+- **Retire the lift palette raster** (`apps/preview`, `apps/batch`, `apps/api`,
+  [#310](https://github.com/avlayers/av-layers/issues/310)): the client already
+  reads builds without lift rasters and colours lift on the CPU where the
+  WebGL2 shader fails; the lift layer no longer imports `features/raster/`.
+  Next, batch stops publishing lift
+  `.pmtiles` once old-client and fallback telemetry pass their gates (target
+  2027-01-05), and the raster code, routes and dependencies go after the last
+  raster build expires (target 2027-01-11). Record the bytes recovered and
+  supersede [ADR 0004](decisions/0004-raster-stays-on-maplibre.md).
 
-1. **Packed sample & profile formats:** every bit of the 1-byte `flags` field in
-   the 5-byte scalar sample record (`CELL_BYTES = 5`) is assigned in
-   [`layers.ts`](../packages/contracts/src/layers.ts) (`STATUS_MASK` bits `0–1`,
-   `SUPPORT_MASK` bits `2–7`). Scalar sample shards pack up to
-   `SERVING_GROUP_FRAMES = 24` hours per group in
-   [`serving-groups.ts`](../apps/batch/src/serving-groups.ts) (`MAX_V5_SHARD_BYTES = 64 MiB`),
-   while `MAX_SAMPLE_VALUES = 256` bounds per-request `/sample` and `/samples`
-   selections (`MAX_SAMPLE_RANGE_BYTES = 256 KiB`). Upper-air columns already
-   publish in `native-column-profile-v1`
-   ([`profile-pack.ts`](../packages/forecast/src/profile-pack.ts)) at
-   `8 + 14 × levelCount` bytes (`pressureHpa`, `heightM`, `temperatureC`,
-   `dewPointC`, `uWindMps`, `vWindMps`, `omegaPaS`). New diagnostic or
-   provenance flags must therefore ride on `/profile` metadata or dedicated
-   channels rather than redefining `u8` sample support bits.
-2. **Numeric map-data descriptors & field slots:** version-5 numeric map frames
-   ([`wind-data.ts`](../packages/contracts/src/wind-data.ts)) occupy 5 of
-   `MAX_FRAME_FIELDS = 8` byte-plane scalar pyramids (`precip-rate`,
-   `thermal-velocity`, `bl-convergence`, `bl-w`, `star-rating`) within
-   `WIND_FRAME_LIMIT = 32 KiB` per `map-data/{frame}.json` descriptor. Expanding
-   global land masks or adding scalar map fields requires omitting
-   frame-invariant tile bitsets from per-frame `map-data/{frame}.json` when
-   `data-layout` publishes them so dense GFS frames cannot exceed `32 KiB`.
-3. **Immutable NWP Worker budget (`apps/api`):** `apps/api` enforces an
-   `760,000 B` unminified bundle gate (~`719 KB` measured) and a `115 MiB`
-   20-request memory envelope. Ephemeral live observations, radar/satellite
-   nowcasts, and airspace vector feeds belong in an isolated telemetry Worker
-   and static R2 CDN assets rather than inside `apps/api`, and must never mutate
-   immutable SHA-256 build artifacts, `?run=` briefing URLs, or
-   [offline packs](decisions/0006-service-worker.md).
-4. **Static terrain kinematics over per-run rasters:** time-invariant `90 m` DEM
-   properties (slope, aspect, upwind horizon blocking, land/water/glacier cover)
-   belong in reusable immutable `terrain/` assets combined at batch time or in
-   client WebGL2 shaders (`LiftMapOverlay`), avoiding per-cycle R2 storage
-   growth.
-5. **Single-row HUD & lazy chunk discipline:** new visual diagnostics mount
-   inside existing progressive surfaces (Windgram tabs,
-   [Route Planner](decisions/0005-route-editor-is-custom.md) modes, file-drop
-   handlers, or `⋯` presets) and lazy-loaded chunks (`0 B` added to startup JS),
-   following [ADR 0002](decisions/0002-libraries-and-kept-infrastructure.md).
+## Next
 
-## Next: launch safety, route physics and model choice
-
-- **Every launch fits its gust at once (`apps/preview` sites):** `launchFit`
-  reads the gust only for the launches
+- **Every launch fits its gust at once** (`apps/batch`, `apps/preview` sites,
+  [#330](https://github.com/avlayers/av-layers/issues/330)): `launchFit` reads the gust only for launches
   [`SiteHazards`](../apps/preview/src/features/sites/site-hazards.ts) samples
-  nearest the centre; the rest show as cross until it loads. Carry
-  `wind-gust-10m` in a sixth map-data slot (invariant 2).
+  near the centre, so the rest show cross until it loads. Carry `wind-gust-10m`
+  in a sixth map-data slot ([constraint 2](#constraints)).
+- **Fine-column thermal velocity** (`@av/forecast`, `@av/client`,
+  `@av/windgram`, [#333](https://github.com/avlayers/av-layers/issues/333)): the fine ceiling uses a `w*` over the fine cell's
+  depth ([`clearance-cell.ts`](../packages/forecast/src/clearance-cell.ts)),
+  while the map, Point Card climb and Windgram read the native
+  `thermal-velocity`, so summits climb stronger than their ceiling implies.
+  Publish a fine `w*` beside fine lift and read it on every surface.
+- **GFS outlook follow-ups** (`apps/batch`, `@av/client`, [#334](https://github.com/avlayers/av-layers/issues/334)): mark each
+  outlook day whose stars changed since the previous run (`4★ → 2★`); write a
+  terrain reference at plan time so tail shards stop loading fine terrain; and
+  dispatch GFS at its last map hour so maps publish about 25 min sooner.
+- **Small fixes from the December push** (several areas, [#335](https://github.com/avlayers/av-layers/issues/335)): a checklist of
+  low findings left by reviews, each a few lines. The legacy
+  `EARLIER_COVERAGE_IDS` entry goes on 2026-12-20.
 
-## Platform: resilience and headroom
+## Later
 
-- **Serve the last build through an outage (`apps/batch`, `apps/api`, `@av/client`):**
-  builds expire after `2 d` (`expiresAt`, fixed at publish) and R2 deletes
-  `builds/` after `3 d` ([operations](operations.md)), so GFS or ICON goes dark
-  when its upstream or runners stop for two days. Hold each global model's
-  newest build past `expiresAt` in the API and the client until a newer one
-  publishes, stored outside the `builds/` lifecycle; batch cleanup and the
-  catalog keep the held copy. Mark a held run with a stale glyph beside the run
-  age, and update the retention text in [operations](operations.md).
-- **Retire the lift palette raster (`apps/preview`, `apps/batch`):** lift and
-  rain draw from numeric map-data; [`RasterOverlay`](../apps/preview/src/features/raster/raster-overlay.ts)
-  and its remap worker remain for day previews, builds without readable
-  map-data and browsers without WebGL2, and every build still publishes lift
-  `.pmtiles`. Lift is offered only when its raster template exists, and Auto
-  probes Lift through templates. In order: key
-  Lift availability on `manifest.layers`, draw day previews from the numeric
-  `lift-{stride}` pyramid, decide the
-  no-WebGL2 case, move `tile-remap-core` (shared with the lift and sky layers)
-  out of `features/raster/`, then stop publishing lift rasters and delete the
-  rest ([ADR 0004](decisions/0004-raster-stays-on-maplibre.md) names this as
-  its revisit point). Record the bytes recovered.
+- **Ridge soaring at ridge and coastal launches** (`apps/preview` sites,
+  [#332](https://github.com/avlayers/av-layers/issues/332)), parked 2026-12-10: a soarable tier in
+  launch fit needs a past-season check against crest wind before it can ship
+  (under 5% soarable on blown-out days, at least 70% of in-range on-slope days
+  caught), and no in-scope ridge has a public crest station with history. The
+  rule and a dispatch-only hindcast job wait on branch `claude/ridge-rule`.
+  Lift strength, a ridge map and mountain faces stay out of scope.
+- **Surface physics research** (`@av/forecast`, `@av/soaring`, `@av/solar`,
+  [#336](https://github.com/avlayers/av-layers/issues/336)): land/water donor partitioning from each model's static land fraction,
+  fine-scale snow cover, and sub-grid slope solar incidence from the `90 m` DEM.
+  Each needs a real-data study and a frozen replay case before it changes
+  published lift.
+- **Regional and convection-permitting models** (`models.json`,
+  [`split-grib`](../apps/batch/src/split-grib/README.md),
+  [#298](https://github.com/avlayers/av-layers/issues/298)): `icon-za` for
+  Southern Africa (`0.125° → 1.3 km`), DWD ICON-D2 (`2.2 km`, `48 h`) and
+  MeteoSwiss ICON-CH1/CH2 (`1 km`, `33 h`; `2.1 km`, `120 h`).
+- **Mountain wave** (`av-wrf`, `apps/api`, `apps/preview`, [#337](https://github.com/avlayers/av-layers/issues/337)): twice-daily
+  `av-wrf` wave domains with a `50 hPa` top and damping layer, then a bounded
+  `/transect` reader and a Route Planner mode plotting isentropes and `w` across
+  barriers. Lee rotor hazard follows the wave domains.
+- **Flight-day observations** (`apps/telemetry`, `apps/preview`,
+  [#299](https://github.com/avlayers/av-layers/issues/299)): live stations and
+  radiosondes with observed-minus-model deltas on the Point Card and Sounding,
+  OpenAIP airspace on the map and route profile, a `-3 h..0 h` radar and
+  satellite scrub, and foehn `ΔP` monitors.
+- **Archive, calibration and open API** (`apps/batch`, `apps/api`,
+  [#300](https://github.com/avlayers/av-layers/issues/300)): a `90 d` compact
+  archive for `.igc` replay, MOS bias tables fitted against it, and a documented
+  public JSON API with an embeddable launch card and scheduled `av-clock` club
+  digests.
 
-## Phase 1: Column coherence & surface physics
+## Constraints
 
-- **Fine-column thermal velocity (`@av/forecast`, `@av/client`, `@av/windgram`):**
-  the fine ceiling comes from a `w*` over the fine cell's own depth
-  ([`clearance-cell.ts`](../packages/forecast/src/clearance-cell.ts),
-  [`column.ts`](../packages/soaring/src/column.ts)), while the map, Point Card
-  climb and Windgram dome all read the native `thermal-velocity`. Summit cells
-  above model ground therefore show a stronger climb than their ceiling implies,
-  and valley cells a weaker one. Publish a fine `w*` (or fine depth) beside
-  fine lift and read it on every surface.
-- **Land/water donor partitioning (`@av/forecast`, `models.json`):** fine land
-  cells near coasts and large lakes take surface fluxes and excess from water
-  donors. Each upstream model publishes a static land fraction (GFS, RRFS and
-  HRDPS `LAND`, ICON `FR_LAND`); ingest it as a static terrain asset, then run a
-  GFS coastal bias study before changing the lift method.
-- **Snow cover (`@av/forecast`, `@av/soaring`):** fine cells on snow or ice
-  above bare donors inherit the donors' heating. Donor-scale snow depth cannot
-  say which 1 km cells are snowy, and freezing-level inference falsely
-  suppresses dry summer rock, so this needs a fine-scale snow or glacier source
-  and a real-data study first.
-- **Sub-grid slope solar incidence (`@av/solar`, `@av/forecast`):** scale fine
-  sensible heating by the unresolved slope and aspect anomaly of the `90 m` DEM
-  against the donor's resolved terrain (identity at
-  `terrainSubdivisionFactor = 1`). Validate the scaling on real days before it
-  changes published lift.
-- **Real-data science replays:** frozen real-model cases for snowpack and lake
-  shoreline once snow cover and land/water partitioning exist. The synthetic
-  [Windgram scenarios](../packages/windgram/src/fixtures/scenarios.ts) cover the
-  other regimes and [terrain-column tests](../packages/forecast/src/terrain-column.test.ts)
-  the valley clearance fallback.
+For contributors: every item holds these budgets.
 
-## Phase 2: Ridge lift and wave transects
-
-- **Ridge lift and lee-rotor hazard (`apps/preview`):** evaluate orographic lift
-  from the active hour's `100 m / 250 m` wind over the terrain the browser
-  already loads (Terrarium DEM to z11, [`basemap.ts`](../apps/preview/src/features/map/basemap.ts)),
-  gated by low-level stability. A false ridge-lift or rotor mark misleads more
-  than none, so validate the rule on real days at known ridge sites first.
-  Ridge lift shows as a glyph in the Point Card day strip and `Verdict`, so an
-  on-sector laminar day (Torrey Pines, Karioitahi) reads soarable while the
-  thermal stars stay at `0★`; launches keep their wind-fit mark.
-- **Wave transects (`apps/api`, `apps/preview`):** a bounded single-frame
-  `/transect` reader over at most `48` native profile columns and a Route
-  Planner mode plotting potential temperature isentropes and signed vertical
-  velocity `w` across barriers. Profiles carry `p, z, T, Td, u, v, ω` only, so
-  cloud decks come from humidity. Trapped lee waves need the `≲ 3 km` grids
-  (HRDPS, RRFS, `av-wrf`), so this follows the `av-wrf` wave domains in Phase 3.
-
-## Phase 3: High-resolution regional models, soaring Africa & `av-wrf` scaling
-
-- **Regional `icon-za` (`models.json`):** a `0.125° → 1.3 km` DWD ICON
-  regional domain for Southern Africa matching `icon` (New Zealand). GFS
-  `soaring-land-v2` already covers `ZAF`, `NAM`, `BWA`, `LSO`, `SWZ`, `ZWE`,
-  `KEN`, `TZA`, `MAR`, `SAH` and `TUN` (+5.9% active cells); ICON-EU still
-  excludes Africa.
-- **European `1–2.2 km` convection-permitting open feeds (`apps/batch/src/split-grib`):**
-  extend the [`split-grib`](../apps/batch/src/split-grib/README.md) adapter for
-  **DWD ICON-D2** (`2.2 km → 1.1 km`, 45 model levels, `00/06/12/18Z` out `48 h`)
-  and **MeteoSwiss ICON-CH1 / ICON-CH2** (`1.0 km` with
-  `terrainSubdivisionFactor = 1` native Alpine valley winds out `33 h`, and
-  `2.1 km` out `120 h`).
-- **GFS outlook run-to-run change marker:** mark each outlook day whose stars
-  changed since the previous retained run (for example `4★ → 2★`). It needs the
-  previous build's point series, a second point request per open.
-- **GFS tail-shard terrain reference:** write a small terrain-reference
-  artifact at plan time so GFS tail shards (`72–168 h`, no map frames) stop
-  loading fine terrain only for the star reference.
-- **Twice-daily 50-level `av-wrf` wave & XC domains (`av-wrf`, `av-clock`, [`wrf-zarr`](../apps/batch/src/wrf-zarr/README.md)):**
-  expand custom WRF runs to `00Z` + `12Z` cycles with a raised `50 hPa` model
-  top and upper Rayleigh damping layer so high-altitude mountain-wave transects
-  resolve cleanly above `400 hPa`.
-
-## Phase 4: Flight-day telemetry, airspace & nowcast overlays
-
-- **Isolated `apps/telemetry` Worker & Forecast-vs-Observed deltas:** ingest
-  open surface station feeds (MADIS/CWOP, AviationWeather METAR, European
-  national open stations, FFVL, public Holfuy/OpenWindMap) and IGRA v2 live
-  radiosondes into 5-minute geohash-sharded binary R2 tiles. Render live station
-  wind-fit barbs on a dedicated `MapChannel`, overlay morning radiosonde traces
-  on the Windgram's Sounding, and surface explicit **Observed vs. Model `Δ`** badges
-  (`ΔT`, `ΔTd`, `ΔWind`, trigger-time shift) on the Point Card without mutating
-  published forecast builds.
-- **Static OpenAIP airspace on map & route profile:** build daily OpenAIP vector
-  `.pmtiles` archives into R2, drawn as an optional map channel and projected
-  onto the Route Planner's vertical elevation profile as floor/ceiling airspace
-  boxes.
-- **Timeline `-3 h..0 h` radar/visible-satellite nowcast & regional Foehn `ΔP`:**
-  prepend a lightweight `-3 h..0 h` observation scrub window (precipitation
-  radar + geostationary visible cumulus onset) ahead of forecast hour `+1 h`,
-  and compute cross-barrier MSLP pressure-difference (`ΔP`) foehn monitors from
-  existing `mslp-hpa` series across key Alpine and mountain-wave corridors.
-
-## Phase 5: 90-day `.igc` replay archive, MOS calibration & open API
-
-- **Two-tier R2 retention (`2 d` hot / `90 d` compact cold) & `.igc` track replay:**
-  keep `RETENTION_DAYS = 2` for full `map-data` and `.pmtiles` artifacts while
-  archiving compact daily `route-pack` and `profile-pack` summaries in a 90-day
-  cold prefix (`~3–5%` byte volume). Dropping an `.igc` tracklog onto the map
-  lazily loads `@av/preview` replay tooling to compare achieved climbs and
-  cloudbase against archived $w_*$, LCL, and convergence lines along the flown
-  path.
-- **Auditable station, radiosonde & flight-log MOS calibration:** fit seasonal
-  and terrain-regime diurnal bias tables (`T2m`, `Td2m`, valley-wind timing, LCL
-  offset) against the 90-day archive, live station history, and public XC ceiling
-  envelopes, surfaced as an inspectable calibration band rather than an opaque
-  black-box score.
-- **Public developer JSON API, `<av-launch-card>` widget & club digests:**
-  document and rate-limit public JSON endpoints for point series, arrival-time
-  route corridors, and launch-sector suitability, paired with an embeddable
-  `<av-launch-card>` web component and scheduled `av-clock` morning club
-  briefing digests.
+1. **Sample flags are full.** Every bit of the scalar sample `flags` byte is
+   assigned in [`layers.ts`](../packages/contracts/src/layers.ts). New
+   diagnostic or provenance flags ride on `/profile` metadata or a dedicated
+   channel.
+2. **Map-data field slots are bounded.** A numeric map frame
+   ([`wind-data.ts`](../packages/contracts/src/wind-data.ts)) has a fixed number
+   of field slots and a per-frame descriptor size cap. A new map field takes a
+   slot and must keep dense GFS frames under the cap.
+3. **`apps/api` serves immutable builds.** It holds the bundle and memory
+   envelope in [serving budgets](serving-budgets.md). Live observations, nowcasts
+   and airspace go to a separate Worker and static assets, and never change a
+   published build, a `?run=` link or an
+   [offline pack](decisions/0006-service-worker.md).
+4. **Static terrain stays static.** Time-invariant `90 m` DEM properties live in
+   reusable `terrain/` assets or client shaders, never in per-run artifacts.
+5. **Startup JS stays flat.** New diagnostics mount in existing surfaces
+   (Windgram tabs, [Route Planner](decisions/0005-route-editor-is-custom.md)
+   modes, `⋯`) as lazy chunks, under the
+   [preview budgets](preview-performance.md) and
+   [ADR 0002](decisions/0002-libraries-and-kept-infrastructure.md).

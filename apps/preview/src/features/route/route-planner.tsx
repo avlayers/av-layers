@@ -368,6 +368,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     );
   };
   render(<Strip />, host.root);
+  const stopHintPlace = placeHint(host.root);
 
   return {
     points: () => points.value,
@@ -404,7 +405,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     clear() {},
     destroy() {
       clearTimeout(timer); controller?.abort(); hourController?.abort(); cancelAnimationFrame(scrubFrame);
-      stopEditor(); stopReading(); stopFollow(); stopProfile(); stopHours();
+      stopEditor(); stopReading(); stopFollow(); stopProfile(); stopHours(); stopHintPlace();
       render(null, host.root);
       editor.destroy();
       forecast.dispose();
@@ -575,6 +576,15 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
 function inView(map: Map, points: readonly Turnpoint[]): boolean {
   const bounds = map.getBounds();
   return points.some(point => bounds.contains([point.lon, point.lat]));
+}
+
+/** Keeps `--route-strip-height` on the app, so a phone shows a tap's hint just above the strip (`app-layout.css`). */
+function placeHint(root: HTMLElement): () => void {
+  const strip = root.querySelector<HTMLElement>('.route-strip'), app = root.closest<HTMLElement>('.app');
+  if (!strip || !app || typeof ResizeObserver !== 'function') return () => {};
+  const observer = new ResizeObserver(() => app.style.setProperty('--route-strip-height', `${Math.round(strip.getBoundingClientRect().height)}px`));
+  observer.observe(strip);
+  return () => { observer.disconnect(); app.style.removeProperty('--route-strip-height'); };
 }
 
 /** How long a route opened from a link keeps refitting while the strip fills in. */

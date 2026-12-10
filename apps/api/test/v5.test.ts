@@ -490,8 +490,11 @@ describe('coarse raster fallback', () => {
     expect(log.mock.calls.map(([line]) => JSON.parse(String(line))).filter(line => line.event === 'lift-raster-fallback'))
       .toEqual([{ event: 'lift-raster-fallback', model: 'gfs', layer: 'usable-lift-agl', scope: 'frame', raster: 'coarse' }]);
     expect((await fixture.request('/v1/events/lift-fallback?model=gfs&layer=usable-lift-msl&scope=device&raster=coarse')).status).toBe(204);
+    // `cpu`: the CPU fallback failed too.
+    expect((await fixture.request('/v1/events/lift-fallback?model=gfs&layer=usable-lift-msl&scope=cpu&raster=full')).status).toBe(204);
+    expect(log.mock.calls.map(([line]) => JSON.parse(String(line))).filter(line => line.event === 'lift-raster-fallback').map(line => line.scope)).toEqual(['frame', 'device', 'cpu']);
     for (const query of ['model=nope&layer=usable-lift-agl&scope=frame&raster=coarse', 'model=gfs&layer=nope&scope=frame&raster=coarse',
-      'model=gfs&layer=usable-lift-agl&scope=all&raster=coarse', 'model=gfs&layer=usable-lift-agl&scope=frame&raster=fine',
+      'model=gfs&layer=usable-lift-agl&scope=all&raster=coarse', 'model=gfs&layer=usable-lift-agl&scope=gpu&raster=coarse', 'model=gfs&layer=usable-lift-agl&scope=frame&raster=fine',
       'model=gfs&layer=usable-lift-agl&scope=frame&raster=coarse&extra=1', 'model=gfs&model=gfs&layer=usable-lift-agl&scope=frame&raster=coarse']) {
       expect((await fixture.request(`/v1/events/lift-fallback?${query}`)).status).toBe(400);
     }
