@@ -76,6 +76,7 @@
   .windgram.wg-meteogram .wg-mg-val-wind { fill: currentColor; }
   .windgram.wg-meteogram .wg-mg-val-aloft { fill: var(--mg-aloft); }
   .windgram.wg-meteogram .wg-mg-val-lift { fill: var(--mg-ink); }
+  .windgram.wg-meteogram .wg-mg-val-stars { fill: #d97706; }
   .windgram .wg-mg-dot-lift { fill: var(--mg-ink); stroke: var(--wg-plot); }
   .windgram .wg-mg-dot-wind { fill: currentColor; stroke: var(--wg-plot); }
   .windgram .wg-mg-dot-aloft { fill: var(--wg-plot); stroke: var(--mg-aloft); stroke-width: 1.6; }

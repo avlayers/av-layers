@@ -632,7 +632,7 @@ function createPointWindgram(
       const width = Math.floor(meteogramDom.host.clientWidth || chartWidth(false));
       const height = Math.max(180, Math.floor(keptPx || meteogramDom.host.clientHeight || 320));
       const span = meteogramSpan(), hours = span.flatMap(day => day.hours);
-      const key = `${span.map(day => day.key).join(',')}|${hours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}`;
+      const key = `${span.map(day => day.key).join(',')}|${[...data.outlookDays.keys()].join(',')}|${hours.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}`;
       const frames = hours.map(hour => data.loaded.get(hour.id));
       if (meteogram?.key !== key || meteogram.frames.some((frame, i) => frame !== frames[i])) {
         const drawn = module.renderMeteogram({

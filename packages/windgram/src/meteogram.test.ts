@@ -163,7 +163,15 @@ describe('Meteogram', () => {
     const narrow = renderMeteogram({ hours: fc.hours, axis: fc.hours.map(hour => hour.validAt), days, timeZone, width: 260, height: 320, system: 'metric', theme: 'navy',
       semantics: { gust: null, precipitation: null }, frame: validAt => pointFrame(stars(new Date(validAt).getUTCHours() - new Date(base.hours[0]!.validAt).getUTCHours())), gustWindowH: () => 1, idPrefix: 'n' });
     const heads = [...svg(narrow).querySelectorAll('.wg-mg-head')].map(t => t.textContent);
-    expect(heads.every(name => /^(M|W|F|Sa|Su|Tu|Th)\d+$/.test(name!))).toBe(true);
+    expect(heads.every(name => /^((M|W|F|Sa|Su|Tu|Th)?\d+)$/.test(name!))).toBe(true);
+    // About 30 px a day: the outlook days drop ◌ to keep their stars and hazard.
+    const marks = [...svg(narrow).querySelectorAll('.wg-mg-stars')].map(t => t.textContent!);
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks.every(m => m === '3★⚠')).toBe(true);
+    // At 600 px a day carries them all.
+    const wide = renderMeteogram({ hours: fc.hours, axis: fc.hours.map(hour => hour.validAt), days: days.slice(0, 2), timeZone, width: 900, height: 320, system: 'metric', theme: 'paper',
+      semantics: { gust: null, precipitation: null }, frame: validAt => pointFrame(stars(new Date(validAt).getUTCHours() - new Date(base.hours[0]!.validAt).getUTCHours())), gustWindowH: () => 1, idPrefix: 'w' });
+    expect(svg(wide).querySelector('.wg-mg-stars')!.textContent!.trim()).toBe('3★⚠');
     // The last day holds only night hours (the run ends before its sunrise): no header, no hours.
     expect(heads.length).toBe(keys.length - 1);
     expect(narrow.hours.at(-1)! <= last).toBe(true);
