@@ -52,10 +52,11 @@
     /* A hint alone sits just above an open point card, by the finger that tapped it; other notices stay up top. */
     .app:has(.point-summary:not([hidden])) .toasts:has(> [id="shortcut-hint"]:not([hidden])):not(:has(> .toast:not([hidden], [id="shortcut-hint"]))) { top: auto; bottom: calc(var(--row-clearance) + var(--summary-height) + 12px); }
   }
-  /* The same just above the route strip, where a tap on its badge shows the hint; a phone on its side has the strip up top. */
+  /* The same just above the route strip, where a tap on its badge shows the hint, unless a strip menu is open over that
+     spot; a phone on its side has the strip up top. */
   @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
-    .app[data-route]:not(:has(.point-summary:not([hidden]))) .toasts:has(> [id="shortcut-hint"]:not([hidden])):not(:has(> .toast:not([hidden], [id="shortcut-hint"]))) {
-      top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 6px + var(--route-strip-height, 0px) + 12px); /* the strip's foot, route.css */
+    .app[data-route]:not(:has(.point-summary:not([hidden]), .route-strip [open])) .toasts:has(> [id="shortcut-hint"]:not([hidden])):not(:has(> .toast:not([hidden], [id="shortcut-hint"]))) {
+      top: auto; bottom: calc(var(--route-strip-foot) + var(--route-strip-height, 0px) + 12px);
     }
   }
   /* Above the dock, and on a phone above the Field row. */
