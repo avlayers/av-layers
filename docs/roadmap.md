@@ -19,14 +19,14 @@ Shipped behaviour lives in [science](science.md), [data](data.md),
   raster build expires (target 2027-01-11). Record the bytes recovered and
   supersede [ADR 0004](decisions/0004-raster-stays-on-maplibre.md).
 - **Serve the last GFS build through an outage** (`apps/api`, `@av/client`,
-  NEW-2): GFS goes dark when its upstream or runners stop for two days. The API
+  [#331](https://github.com/avlayers/av-layers/issues/331)): GFS goes dark when its upstream or runners stop for two days. The API
   extends the served `expiresAt` of GFS's latest build to its last map hour
   (capped inside the R2 lifecycle) until a newer build publishes; the client
   re-pins before the old expiry, leaves the held run within a minute of a newer
   one, and tones the run age as stale. Update [operations](operations.md).
   Regional and ICON models are not held.
 - **Ridge soaring at ridge and coastal launches** (`apps/preview` sites,
-  NEW-3): an on-sector laminar day at Torrey Pines or Karioitahi reads as no
+  [#332](https://github.com/avlayers/av-layers/issues/332)): an on-sector laminar day at Torrey Pines or Karioitahi reads as no
   thermals. Launch fit gains a soarable tier for ridge and coastal launches. It
   ships only if a past-season check at Woodstock and the Crawford range /
   Randolph NH, scored against Mt Washington summit and other crest winds, says
@@ -37,28 +37,28 @@ Shipped behaviour lives in [science](science.md), [data](data.md),
 ## Next
 
 - **Every launch fits its gust at once** (`apps/batch`, `apps/preview` sites,
-  NEW-1): `launchFit` reads the gust only for launches
+  [#330](https://github.com/avlayers/av-layers/issues/330)): `launchFit` reads the gust only for launches
   [`SiteHazards`](../apps/preview/src/features/sites/site-hazards.ts) samples
   near the centre, so the rest show cross until it loads. Carry `wind-gust-10m`
   in a sixth map-data slot ([constraint 2](#constraints)).
 - **Fine-column thermal velocity** (`@av/forecast`, `@av/client`,
-  `@av/windgram`, NEW-4): the fine ceiling uses a `w*` over the fine cell's
+  `@av/windgram`, [#333](https://github.com/avlayers/av-layers/issues/333)): the fine ceiling uses a `w*` over the fine cell's
   depth ([`clearance-cell.ts`](../packages/forecast/src/clearance-cell.ts)),
   while the map, Point Card climb and Windgram read the native
   `thermal-velocity`, so summits climb stronger than their ceiling implies.
   Publish a fine `w*` beside fine lift and read it on every surface.
-- **GFS outlook follow-ups** (`apps/batch`, `@av/client`, NEW-5): mark each
+- **GFS outlook follow-ups** (`apps/batch`, `@av/client`, [#334](https://github.com/avlayers/av-layers/issues/334)): mark each
   outlook day whose stars changed since the previous run (`4★ → 2★`); write a
   terrain reference at plan time so tail shards stop loading fine terrain; and
   dispatch GFS at its last map hour so maps publish about 25 min sooner.
-- **Small fixes from the December push** (several areas, NEW-6): a checklist of
+- **Small fixes from the December push** (several areas, [#335](https://github.com/avlayers/av-layers/issues/335)): a checklist of
   low findings left by reviews, each a few lines. The legacy
   `EARLIER_COVERAGE_IDS` entry goes on 2026-12-20.
 
 ## Later
 
 - **Surface physics research** (`@av/forecast`, `@av/soaring`, `@av/solar`,
-  NEW-7): land/water donor partitioning from each model's static land fraction,
+  [#336](https://github.com/avlayers/av-layers/issues/336)): land/water donor partitioning from each model's static land fraction,
   fine-scale snow cover, and sub-grid slope solar incidence from the `90 m` DEM.
   Each needs a real-data study and a frozen replay case before it changes
   published lift.
@@ -67,7 +67,7 @@ Shipped behaviour lives in [science](science.md), [data](data.md),
   [#298](https://github.com/avlayers/av-layers/issues/298)): `icon-za` for
   Southern Africa (`0.125° → 1.3 km`), DWD ICON-D2 (`2.2 km`, `48 h`) and
   MeteoSwiss ICON-CH1/CH2 (`1 km`, `33 h`; `2.1 km`, `120 h`).
-- **Mountain wave** (`av-wrf`, `apps/api`, `apps/preview`, NEW-8): twice-daily
+- **Mountain wave** (`av-wrf`, `apps/api`, `apps/preview`, [#337](https://github.com/avlayers/av-layers/issues/337)): twice-daily
   `av-wrf` wave domains with a `50 hPa` top and damping layer, then a bounded
   `/transect` reader and a Route Planner mode plotting isentropes and `w` across
   barriers. Lee rotor hazard follows the wave domains.
