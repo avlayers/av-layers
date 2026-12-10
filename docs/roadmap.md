@@ -70,18 +70,6 @@ Every proposed addition below must hold five production invariants enforced by
   interval-maximum gust, and for a late gust. Follow-up: carry
   `wind-gust-10m` in a sixth map-data slot (invariant 2) so every launch in
   view fits at once, with no green flash while the gust loads.
-- **Route ground speed uses the wind triangle (`apps/preview` route):**
-  [`groundSpeedMps`](../apps/preview/src/features/route/route-model.ts) adds the
-  along-track wind to the cruise speed and ignores the crosswind, so a leg in a
-  `25 km/h` crosswind at `25 km/h` reads full speed. Add the mean cross
-  component to `legWinds` and give `groundSpeedMps` both components, so
-  `legSpeeds` and `verdict` share `√(S² − Vc²) + Va`, with no progress when
-  `|Vc| ≥ S` or the result is at most `NO_PROGRESS_MPS`. `verdict` ranks the
-  worst leg by ground speed and names it when its loss `S − G` exceeds today's
-  headwind threshold; a crosswind stall draws as the wind glyph and the wind
-  speed with no minus (today every stall reads as a headwind). Tests: pure
-  crosswind equal to speed, `18 km/h` crosswind at `25 km/h` (`17.3 km/h`),
-  head and tail winds unchanged.
 - **Auto keeps the chosen Field (`@av/client`):** [`resolveAutoBuild`](../packages/client/src/client-auto.ts)
   picks its probe layer from `build.templates`, which lists drawn rasters only,
   so a samples-only Field such as Convergence always falls back to Lift and
@@ -120,10 +108,6 @@ Every proposed addition below must hold five production invariants enforced by
   out of `features/raster/`, then stop publishing lift rasters and delete the
   rest ([ADR 0004](decisions/0004-raster-stays-on-maplibre.md) names this as
   its revisit point). Record the bytes recovered.
-- **Keep downloads on Safari (`apps/preview` packs):** Safari deletes a site's
-  storage after seven days without a visit unless it is on the home screen
-  ([ADR 0006](decisions/0006-service-worker.md)). Call
-  `navigator.storage.persist()` when a pack downloads.
 
 ## Phase 1: Column coherence & surface physics
 

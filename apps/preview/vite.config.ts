@@ -129,10 +129,16 @@ export default defineConfig(({ mode }) => ({
   // 756,385 B to 757,476 B under its unchanged limit. The regional rail's link to the GFS outlook (7-day PR E) took lazy
   // chunks from 182,408 B to 182,966 B, and first forecast to 757,846 B under its unchanged limit. Its review 1 (the
   // link labelled `More days from GFS ›` and sized by the lazy outlook code, the view keeping its hour) took lazy chunks to
-  // 183,041 B (+75 B, limit +100 B) and first forecast to 757,973 B under its unchanged limit. Contract schemas on
-  // `zod/mini` took the entry from 84,555 B to 68,900 B, first forecast to 742,328 B (limit 758,000 B to 743,000 B) and
-  // lazy chunks to 183,107 B (+66 B in cross-chunk imports, limit +100 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 743_000, lazy: 183_200, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
+  // 183,041 B (+75 B, limit +100 B) and first forecast to 757,973 B under its unchanged limit. Route ground speed by the
+  // wind triangle, each sample's stretch at its own speed (the leg's harmonic mean), with the verdict's badge hint, took
+  // lazy chunks to 183,384 B (+343 B, limit +300 B) and first forecast to 757,974 B under its unchanged limit; its
+  // review 2 (columns timed at the shown leg speeds, the badge read on the slowest stretch) to 183,399 B and 757,976 B;
+  // its review 3 (moved columns read again, the hour row from the profile's own start, the badge on the stretch losing
+  // the most time) to 183,489 B (+90 B, limit +200 B to 183,600 B) and 757,976 B under its unchanged limit.
+  // The packs panel's iOS-tab line `Add to Home Screen to keep downloads` (#310) took lazy chunks to 183,707 B (+218 B, limit +200 B to 183,800 B).
+  // Contract schemas on `zod/mini` took the entry from 84,555 B to 68,900 B and first forecast from 757,973 B to
+  // 742,328 B (limit 758,000 B to 743,000 B); merged with the route and packs changes, lazy chunks measure 183,768 B under their unchanged limit.
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 743_000, lazy: 183_800, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 14_500 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

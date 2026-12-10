@@ -403,6 +403,94 @@ describe('DWD ICON-EU native adapter', () => {
     expect(session.stats.retries).toBe(1);
   });
 
+  /** HSURF's object; the first try sends `cut` of its bytes under `headers` and then resets, later tries go to `retry`. */
+  function interruptedFetch(headers: Record<string, string>, retry: (bytes: Uint8Array<ArrayBuffer>, init: RequestInit) => Response | Promise<Response>, cut = 0.5) {
+    const good = syntheticFetch(), seen: Headers[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      if (!hsurf(String(input))) return good(input, init);
+      const bytes = new Uint8Array(await (await good(input, init)).arrayBuffer());
+      seen.push(new Headers(init!.headers));
+      if (seen.length > 1) return retry(bytes, init!);
+      const sent = Math.floor(bytes.byteLength * cut);
+      let pulls = 0;
+      return new Response(new ReadableStream<Uint8Array>({ pull(controller) {
+        if (pulls++) controller.error(new TypeError('connection reset')); else controller.enqueue(bytes.slice(0, sent));
+      } }), { headers: { 'content-length': String(bytes.byteLength), ...headers } });
+    };
+    return { fetchImpl, seen };
+  }
+  const ranged = (bytes: Uint8Array<ArrayBuffer>, init: RequestInit, start = Number(/^bytes=(\d+)-$/.exec(new Headers(init.headers).get('range')!)![1])) =>
+    new Response(bytes.slice(start), { status: 206, headers: { 'content-range': `bytes ${start}-${bytes.byteLength - 1}/${bytes.byteLength}`, 'content-length': String(bytes.byteLength - start) } });
+
+  it('resumes an interrupted read from the bytes it already has', async () => {
+    const { fetchImpl, seen } = interruptedFetch({ etag: '"a1"' }, ranged);
+    const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
+    await session.acquire(4);
+    expect(seen[0]!.has('range')).toBe(false);
+    expect(seen[1]!.get('range')).toMatch(/^bytes=[1-9]\d*-$/);
+    expect(seen[1]!.get('if-range')).toBe('"a1"');
+    expect(session.stats).toMatchObject({ retries: 1, resumes: 1 });
+  });
+
+  it('falls back to Last-Modified and restarts when the server sends the whole object', async () => {
+    const date = 'Wed, 10 Dec 2026 03:00:00 GMT';
+    const { fetchImpl, seen } = interruptedFetch({ etag: 'W/"weak"', 'last-modified': date }, bytes => new Response(bytes));
+    const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
+    await session.acquire(4);
+    expect(seen[1]!.get('if-range')).toBe(date);
+    expect(session.stats).toMatchObject({ retries: 1, resumes: 0 });
+  });
+
+  it('keeps its bytes through a busy answer and a range that ends short', async () => {
+    let tries = 0;
+    const { fetchImpl, seen } = interruptedFetch({ etag: '"a1"' }, (bytes, init) => {
+      if (++tries === 1) return new Response('busy', { status: 503 });
+      const response = ranged(bytes, init);
+      // The first ranged answer closes cleanly ten bytes early; the next asks for only those ten.
+      return tries === 2 ? new Response(bytes.slice(Number(/\d+/.exec(new Headers(init.headers).get('range')!)![0]), -10), { status: 206, headers: response.headers }) : response;
+    });
+    const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
+    await session.acquire(4);
+    const starts = seen.map(headers => Number(/\d+/.exec(headers.get('range') ?? '0')![0]));
+    expect(starts[1]).toBeGreaterThan(0);
+    expect(starts[2]).toBe(starts[1]);
+    expect(starts[3]).toBeGreaterThan(starts[2]!);
+    expect(session.stats).toMatchObject({ retries: 3, resumes: 2 });
+  });
+
+  it.each([
+    ['a mismatched range', (bytes: Uint8Array<ArrayBuffer>) => new Response(bytes.slice(1), { status: 206, headers: { 'content-range': `bytes 1-${bytes.byteLength - 1}/${bytes.byteLength}` } })],
+    ['a refused range', () => new Response(null, { status: 416 })]
+  ])('drops the kept bytes after %s and asks for the whole object', async (_, refuse) => {
+    let tries = 0;
+    const { fetchImpl, seen } = interruptedFetch({ etag: '"a1"' }, bytes => ++tries === 1 ? refuse(bytes) : new Response(bytes));
+    const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
+    await session.acquire(4);
+    expect(seen.map(headers => headers.get('range'))).toEqual([null, expect.stringMatching(/^bytes=/), null]);
+    expect(session.stats).toMatchObject({ retries: 2, resumes: 0 });
+  });
+
+  it('restarts when a range answer names a different Last-Modified', async () => {
+    let tries = 0;
+    const { fetchImpl, seen } = interruptedFetch({ 'last-modified': 'Wed, 10 Dec 2026 03:00:00 GMT' }, (bytes, init) => {
+      if (++tries > 1) return new Response(bytes);
+      const response = ranged(bytes, init);
+      response.headers.set('last-modified', 'Wed, 10 Dec 2026 04:00:00 GMT');
+      return response;
+    });
+    const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
+    await session.acquire(4);
+    expect(seen.map(headers => headers.get('range'))).toEqual([null, expect.stringMatching(/^bytes=/), null]);
+    expect(session.stats).toMatchObject({ retries: 2, resumes: 0 });
+  });
+
+  it('does not ask for a range without a validator or a length', async () => {
+    const { fetchImpl, seen } = interruptedFetch({}, bytes => new Response(bytes));
+    const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
+    await session.acquire(4);
+    expect(seen.map(headers => headers.get('range'))).toEqual([null, null]);
+  });
+
   it('names the object after five failed tries', async () => {
     const good = syntheticFetch();
     let tries = 0;

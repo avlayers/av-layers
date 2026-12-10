@@ -6,6 +6,8 @@
     border: 2px solid var(--av-accent); border-radius: 10px; box-shadow: 0 0 0 200vmax color-mix(in srgb, var(--av-scrim) 55%, transparent);
   }
   .packs-frame[data-off] { border-style: dashed; border-color: var(--av-text-muted); }
+  /* Above the line over the sheet: sheet top 64, a gap, the one-line toast, a gap. */
+  .packs-frame[data-keep] { bottom: calc(env(safe-area-inset-bottom, 0px) + 124px); }
   .packs-sheet {
     position: absolute; z-index: var(--av-z-chrome); left: 50%; transform: translateX(-50%);
     bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); width: min(420px, calc(100% - 16px));
@@ -81,6 +83,9 @@
   .packs-storage { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: var(--av-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .packs-storage > progress { flex: 1 1 auto; height: 4px; }
   .packs-storage[data-tone="warn"] { color: var(--av-text-warn); }
+  /* Over the sheet while the device holds packs in a tab Safari may clear; the open list takes its place. */
+  .packs-keep { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); }
+  .packs-sheet:has(.packs-menu[open]) > .packs-keep { display: none; }
   .packs-sheet progress { appearance: none; border: 0; border-radius: 2px; background: var(--av-surface-subtle); overflow: hidden; }
   .packs-sheet progress::-webkit-progress-bar { background: var(--av-surface-subtle); }
   .packs-sheet progress::-webkit-progress-value { background: var(--av-accent); }

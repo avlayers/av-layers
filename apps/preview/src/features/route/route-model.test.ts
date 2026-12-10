@@ -3,7 +3,7 @@ import { clockText } from './route-profile';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
   pathBetween, planSamples, pointAlong, simplify, withRecent, distanceText, nearestFrame,
-  answers, distanceAt, etaAt, flightMs, groundSpeedMps
+  answers, distanceAt, etaAt, flightMs
 } from './route-model';
 import { distanceM } from '../map/mercator';
 
@@ -122,12 +122,7 @@ describe('distanceText and nearestFrame', () => {
 });
 
 describe('ground speed and ETAs', () => {
-  it('flies each leg at airspeed plus the wind along it, and makes no progress at 1 m/s or under', () => {
-    expect(groundSpeedMps(10, 3)).toBe(13);
-    expect(groundSpeedMps(10, null)).toBe(10);
-    expect(groundSpeedMps(10, -8.5)).toBe(1.5);
-    expect(groundSpeedMps(10, -9)).toBeNull();
-    expect(groundSpeedMps(10, -20)).toBeNull();
+  it('flies each leg at its own ground speed', () => {
     // 1 km at 10 m/s then 1 km at 5 m/s.
     expect(flightMs([0, 1000, 2000], 1500, 10, [10, 5])).toBe(200_000);
     expect(flightMs([0, 1000, 2000], 1500, 10)).toBe(150_000);
