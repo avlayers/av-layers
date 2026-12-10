@@ -43,6 +43,8 @@ export interface MeteogramInput {
 
 export interface Meteogram {
   readonly svg: string;
+  /** The drawn hours (validAt, in order): the keys and clicks step through these. */
+  readonly hours: readonly string[];
   /** The spanned hour nearest `x` (SVG px), or null outside the plot. */
   hourAt(x: number): string | null;
   /** The cursor, its values and the hour axis for the hour (validAt), or the axis alone: the `[data-mg-cursor]` group's markup. */
@@ -57,8 +59,8 @@ const METEOGRAM_ALOFT_M = 750;
 const NIGHT_RATE = 1 / 6, DUSK_MS = 0, DAWN_MS = 3_600_000;
 /** An hour spans at most this far: a failed hour stays a gap. */
 const MAX_STEP_MS = 3 * 3_600_000;
-/** The lift panel's height above the run's lowest ground, m. */
-const LIFT_SPAN_M = 3000;
+/** The lift panel's height above the run's lowest ground, m: the run's highest ceiling, in this range. */
+const LIFT_MIN_SPAN_M = 1500, LIFT_MAX_SPAN_M = 5000;
 /** The wind panel's top: 60 km/h, 40 mph. */
 const WIND_TOP = { metric: 60, imperial: 40 } as const;
 /** The rain bars' √ scale top, mm/h. */
@@ -68,7 +70,7 @@ const ARROW_GAP_PX = 16, CALM_KMH = 5, RAIN_MIN_MM = 0.05, LOW_CLOUD_PERCENT = 3
 const DETAIL_DAY_PX = 70;
 /** The launch marks' cross gust, km/h. */
 const GUST_CROSS_KMH = STAR_GUST_ANCHORS[1][0];
-const CHAR_PX = 5.6, FIGURE_PX = 7;
+const CHAR_PX = 5.6, FIGURE_PX = 7, TIGHT_PX = 5.5;
 
 interface Hour {
   readonly validAt: string;
@@ -100,7 +102,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const first = days[0], last = days.at(-1);
   const frame = (body: string, label: string) =>
     `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-meteogram" data-wg-theme="${input.theme}" role="img" aria-label="${escape(label)}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${body}</svg>`;
-  const none: Meteogram = { svg: frame('', 'Meteogram'), hourAt: () => null, cursor: () => '', readout: () => '' };
+  const none: Meteogram = { svg: frame('', 'Meteogram'), hours: [], hourAt: () => null, cursor: () => '', readout: () => '' };
   if (!first || !last || !input.axis.length) return none;
   const clip = `${input.idPrefix}-mg-clip`, hatch = `${input.idPrefix}-mg-hatch`;
   const t0 = localInstantMs(first.key, 0, timeZone), t1 = localInstantMs(last.key, 24, timeZone);
@@ -171,18 +173,20 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const stars = daylight.map(h => { const f = h.hour ? input.frame(h.validAt) : undefined; return f ? pointHourStars(f) : null; });
     const best = stars.reduce<number | null>((m, s) => typeof s === 'number' && (m === null || s > m) ? s : m, null);
     const starText = best !== null && best >= 0.5 ? `${String(best).replace(/^0(?=\.)/, '').replace('.5', '½')}★` : '', hazard = stars.includes('hazard') ? '⚠' : '';
-    // A narrow day keeps one mark: its stars, else the hazard.
-    const full = `${d.outlook ? '◌' : ''}${starText}${hazard}`, px = x(d.end) - x(d.start);
-    const figure = full.length * FIGURE_PX <= px - 4 ? full : starText || hazard;
-    const name = compact ? `${weekday.format(noon).slice(0, 1)}${dayNumber.format(noon)}` : `${weekday.format(noon)} ${dayNumber.format(noon)}`;
+    // A narrow day drops ◌ first (its columns already show the outlook), then keeps one mark: its stars, else the hazard.
+    const px = x(d.end) - x(d.start), fits = (text: string) => text.length * TIGHT_PX <= px - 2;
+    const figure = [`${d.outlook ? '◌' : ''}${starText}${hazard}`, `${starText}${hazard}`].find(fits) ?? (starText || hazard);
+    const day = weekday.format(noon), number = dayNumber.format(noon);
+    // Sat/Sun and Tue/Thu keep two letters.
+    const name = px >= 60 ? `${day} ${number}` : `${/^[ST]/.test(day) ? day.slice(0, 2) : day[0]}${number}`;
     return { ...d, name, figure, mid: (x(Math.max(d.start, d.sun.sunrise)) + x(Math.min(d.end, d.sun.sunset))) / 2, daylight };
   });
   // Headers stack in two lines where a day is too narrow for one; the choice depends on the axis alone.
   const stacked = heads.some(d => (d.name.length + 1 + 4) * CHAR_PX > d.px - 4);
 
-  // Bands: lift, wind (arrows lane on top), weather (cloud row, rain under it), the hour axis, the day headers. The
-  // card's buttons float over the top right, where the lift panel's top rarely fills.
-  const headH = stacked ? 24 : 14, axisH = 16, gap = 4, laneH = 14, cloudH = 8, top = 4;
+  // Bands: lift, wind (arrows lane on top), weather (cloud row, rain under it), the hour axis, the day headers. The top
+  // margin clears the card's buttons, which float over the top right.
+  const headH = stacked ? 24 : 14, axisH = 16, gap = 4, laneH = 14, cloudH = 10, top = 14;
   const flex = Math.max(90, H - top - headH - axisH - gap * 2);
   const weatherH = Math.min(48, Math.round(flex * 0.14)), liftH = Math.round((flex - weatherH) * 0.5), windH = flex - liftH - weatherH;
   let at = top;
@@ -223,8 +227,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 
   // Lift: the pilot ceiling as a column from the ground in the climb band's colour; a white cap where cloud base sets it.
   const grounds = ready.flatMap(h => { const g = h.hour.fineTerrainM ?? h.hour.modelTerrainM; return g === null ? [] : [g]; });
-  const floorM = grounds.length ? Math.min(...grounds) : 0, topM = floorM + LIFT_SPAN_M;
-  const ly = (m: number) => liftY[1] - (Math.min(topM, Math.max(floorM, m)) - floorM) / LIFT_SPAN_M * (liftH - 4);
+  const floorM = grounds.length ? Math.min(...grounds) : 0;
+  const highest = Math.max(0, ...ready.map(h => h.lift?.m ?? 0));
+  const topM = floorM + Math.min(LIFT_MAX_SPAN_M, Math.max(LIFT_MIN_SPAN_M, Math.ceil((highest - floorM) / 500) * 500));
+  const ly = (m: number) => liftY[1] - (Math.min(topM, Math.max(floorM, m)) - floorM) / (topM - floorM) * (liftH - 4);
   const altStep = system === 'imperial' ? 2000 : 1000, toAlt = (m: number) => convertQuantity(m, 'elevation', system)!;
   for (let v = Math.ceil(toAlt(floorM) / altStep) * altStep; v <= toAlt(topM); v += altStep) {
     const y = ly(system === 'imperial' ? v * 0.3048 : v);
@@ -236,7 +242,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const ceiling = h.lift?.m ?? null, ground = h.hour.fineTerrainM ?? h.hour.modelTerrainM ?? floorM;
     if (ceiling === null || ceiling <= ground) continue;
     const [a, w] = bar(h), top = ly(ceiling), climb = climbBandForNet(h.lift!.climbMps);
-    parts.push(`<rect class="${climb?.className ?? 'wg-mg-lift'}${h.lift!.rough ? ' wg-mg-rough' : ''}" x="${fmt(a)}" y="${fmt(top)}" width="${fmt(w)}" height="${fmt(ly(ground) - top)}"/>`);
+    parts.push(`<rect class="${h.lift!.rough ? 'wg-mg-lift wg-mg-rough' : climb?.className ?? 'wg-mg-lift'}" x="${fmt(a)}" y="${fmt(top)}" width="${fmt(w)}" height="${fmt(ly(ground) - top)}"/>`);
     if (h.lift!.cloudBase) parts.push(`<rect class="wg-mg-base" x="${fmt(a)}" y="${fmt(top)}" width="${fmt(w)}" height="2"/>`);
     if (ceiling > topM) parts.push(`<path class="wg-mg-over" d="M${fmt(a + w / 2 - 3)} ${liftY[0] + 5}l3-4 3 4z"/>`);
   }
@@ -256,7 +262,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   }
   parts.push(label(W - R + 3, wy(0) + 1, unitLabel('wind', system), 'start', 'wg-mg-unit'));
   const crossAt = (h: Hour) => wind((GUST_CROSS_KMH + (input.semantics.gust === 'hourMax' ? gustWindowExcessKmh(input.gustWindowH(h.validAt) ?? 1) : 0)) / 3.6)!;
-  parts.push(`<path class="wg-mg-cross" d="M${L} ${fmt(wy(wind(GUST_CROSS_KMH / 3.6)!))}H${W - R}"/>`);
+  parts.push(`<path class="wg-mg-cross" d="M${L} ${fmt(wy(crossAt(hours[0]!)))}H${W - R}"/>`);
   const runs: Hour[][] = [];
   for (const h of hours) {
     const s = h.hour?.surface;
@@ -276,6 +282,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const series = (value: (h: Hour) => number | null) => hours.flatMap((h, i) => {
     const v = h.hour ? value(h) : null, cut = i > 0 && h.gapBefore ? [null] : [];
     return [...cut, v === null ? null : [x(h.ms), wy(v)] as [number, number]];
+  });
+  hours.forEach((h, i) => {
+    const up = wind(h.aloftMps), before = i > 0 ? wind(hours[i - 1]!.aloftMps) : null;
+    if (up !== null && up > wTop && !(before !== null && before > wTop)) parts.push(`<path class="wg-mg-over is-aloft" d="M${fmt(x(h.ms) - 3)} ${windY[0] + laneH + 3}l3-4 3 4z"/>`);
   });
   parts.push(`<path class="wg-mg-aloft" clip-path="url(#${clip})" d="${path(series(h => wind(h.aloftMps)))}"/>`);
   parts.push(`<path class="wg-mg-wind" clip-path="url(#${clip})" d="${path(series(h => wind(h.hour!.surface.windSpeedMps)))}"/>`);
@@ -339,7 +349,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const dot = (y: number, className: string) => out.push(`<circle class="${className}" cx="${fmt(cx)}" cy="${fmt(y)}" r="2.8"/>`);
     const ceiling = c.lift?.m ?? null, w = wind(s.windSpeedMps), g = wind(s.windGustMps), up = wind(c.aloftMps);
     if (ceiling !== null) { dot(ly(ceiling), 'wg-mg-dot-lift'); tags.push({ y: Math.max(liftY[0] + 8, ly(ceiling)), text: `${c.lift!.rough ? '≈' : ''}${altText(ceiling)}${c.lift!.cloudBase ? ' ☁' : ''}`, className: 'wg-mg-val-lift' }); }
-    if (w !== null) { dot(wy(w), 'wg-mg-dot-wind'); tags.push({ y: wy(Math.max(w, g ?? w)) - 7, text: `${s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(g))}`}`, className: 'wg-mg-val-wind' }); }
+    if (w !== null) { dot(wy(w), 'wg-mg-dot-wind'); tags.push({ y: wy(Math.max(w, g ?? w)) - 7, text: `${s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `}${formatNumber(Math.round(w))}${g === null ? '' : ` G${formatNumber(Math.round(Math.max(g, w)))}`}`, className: 'wg-mg-val-wind' }); }
     if (up !== null) { dot(wy(up), 'wg-mg-dot-aloft'); tags.push({ y: wy(up) + 3, text: `${system === 'imperial' ? '2,500 ft' : `${METEOGRAM_ALOFT_M} m`} ${formatNumber(Math.round(up))}`, className: 'wg-mg-val-aloft' }); }
     if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) tags.push({ y: rainTop + 8, text: `${rainText(s.precipitationMmHr!)} ${rainUnit}`, className: 'wg-mg-val-rain' });
     // In rank order; a tag that would overlap one already placed moves across the cursor, else drops.
@@ -360,6 +370,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (!c.hour) return [...said, 'loading'].join(', ');
     const s = c.hour.surface, card = c.card, wUnit = unitLabel('wind', system);
     const speed = (mps: number | null) => mps === null ? null : `${formatNumber(Math.round(wind(mps)!))} ${wUnit}`;
+    if (card?.stars?.text) said.push(card.stars.text);
     const lift = c.lift;
     if (lift) {
       said.push(`ceiling ${lift.rough ? 'about ' : ''}${altText(lift.m)}${lift.cloudBase ? ' at cloud base' : ''}`);
@@ -382,7 +393,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     return hours.reduce((m, h) => Math.abs(x(h.ms) - px) < Math.abs(x(m.ms) - px) ? h : m).validAt;
   };
 
-  return { svg: frame(parts.join(''), 'Meteogram'), hourAt, cursor, readout };
+  return { svg: frame(parts.join(''), 'Meteogram'), hours: hours.map(h => h.validAt), hourAt, cursor, readout };
 }
 
 function path(points: readonly ([number, number] | null)[]): string {
@@ -442,7 +453,10 @@ export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system:
   return `<ul class="wg-mg-key">${[
     row(climb, 'Ceiling, climb'),
     row('<rect class="wg-climb-light" x="6" y="3" width="10" height="8"/><rect class="wg-mg-base" x="6" y="3" width="10" height="2"/>', 'Cloud base'),
-    row('<rect class="wg-climb-light wg-mg-rough" x="6" y="1" width="10" height="10"/>', 'Ceiling, outlook'),
+    row('<rect class="wg-mg-lift wg-mg-rough" x="6" y="1" width="10" height="10"/>', 'Ceiling, outlook'),
+    row('<text x="11" y="10" text-anchor="middle" class="wg-mg-label wg-mg-stars">★</text>', 'Best stars'),
+    row('<text x="11" y="10" text-anchor="middle" class="wg-mg-label wg-mg-stars">⚠</text>', 'Hazard hour'),
+    row('<text x="11" y="10" text-anchor="middle" class="wg-mg-label wg-mg-stars">◌</text>', 'Outlook day'),
     row('<text x="11" y="10" text-anchor="middle" class="wg-mg-label wg-mg-none">∅</text>', 'No lift'),
     row('<path class="wg-mg-wind" d="M1 6H21"/>', 'Wind 10 m'),
     row('<rect class="wg-mg-gust" x="1" y="2" width="20" height="8"/>', gust),

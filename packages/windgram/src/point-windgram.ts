@@ -638,7 +638,7 @@ function createPointWindgram(
         const drawn = module.renderMeteogram({
           hours: data.forecast.hours,
           axis: hours.map(hour => hour.validAt),
-          days: span.map(day => ({ key: day.key, daylight: daylightForDate(data.forecast, day.key, timeZone), outlook: !day.hours.some(hour => mapFrames.has(hour.id)) })),
+          days: span.map(day => ({ key: day.key, daylight: daylightForDate(data.forecast, day.key, timeZone), outlook: data.outlookDays.has(day.key) || !day.hours.some(hour => mapFrames.has(hour.id)) })),
           timeZone, width, height, system: units, theme, semantics: data.forecast.semantics,
           frame: validAt => data.loaded.get(data.frameIdByValidTime.get(validAt) ?? ''),
           gustWindowH: validAt => {
@@ -648,7 +648,8 @@ function createPointWindgram(
           idPrefix,
         });
         meteogramDom.host.innerHTML = drawn.svg;
-        meteogram = { drawn, key, hours, frames };
+        const drawnHours = new Set(drawn.hours);
+        meteogram = { drawn, key, hours: hours.filter(hour => drawnHours.has(hour.validAt)), frames };
       }
       meteogramWidth = meteogramDom.host.clientWidth;
       meteogramHeight = meteogramDom.host.clientHeight;

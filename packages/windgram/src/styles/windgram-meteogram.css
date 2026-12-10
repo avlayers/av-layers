@@ -5,8 +5,8 @@
     --mg-rain: #38bdf8;
     --mg-plot-axis: #cbd5e1;
     --mg-aloft: #60a5fa;
-    --mg-night: #94a3b8;
-    --mg-night-opacity: 0.22;
+    --mg-night: #000000;
+    --mg-night-opacity: 0.3;
     --mg-gust-opacity: 0.28;
     --mg-cloud: #cbd5e1;
     color: var(--mg-ink);
@@ -39,10 +39,11 @@
   .windgram .wg-mg-cloud { fill: var(--mg-cloud); }
   .windgram .wg-mg-cloud.is-low { fill: var(--mg-ink); }
   .windgram .wg-mg-lift { fill: var(--mg-cloud); fill-opacity: 0.5; }
-  .windgram .wg-mg-rough { fill-opacity: 0.5; }
+  .windgram .wg-mg-rough { fill-opacity: 0.3; stroke: var(--mg-axis); stroke-width: 0.8; stroke-dasharray: 2 2; }
   .windgram .wg-mg-base { fill: #ffffff; stroke: var(--mg-cloud); stroke-width: 0.5; }
   .windgram .wg-mg-over { fill: var(--mg-axis); }
   .windgram .wg-mg-over.is-wind { fill: #ef4444; }
+  .windgram .wg-mg-over.is-aloft { fill: var(--mg-aloft); }
   .windgram .wg-mg-ground { stroke: var(--mg-plot-axis); stroke-width: 1.2; }
   .windgram .wg-mg-cross { stroke: #ef4444; stroke-opacity: 0.45; stroke-width: 1; stroke-dasharray: 3 3; }
   .windgram .wg-mg-key-hatch { fill: none; stroke: var(--mg-plot-axis); stroke-dasharray: 1.5 1.5; }

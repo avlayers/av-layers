@@ -69,8 +69,9 @@ describe('Meteogram', () => {
     expect(svg(drawn).querySelectorAll('.wg-mg-base')).toHaveLength(1);
     expect(drawn.readout(at(14))).toMatch(/ceiling [\d,]+ m at cloud base, climb \d\.\d m\/s/);
     expect(parse(drawn.cursor(at(14))).querySelector('.wg-mg-val-lift')!.textContent).toMatch(/ m ☁$/);
-    // Past the panel's top (ground + 3,000 m), a column is clipped and marked.
-    expect(svg(draw(fc, { frames: h => h === 12 ? lift(ground + 4000) : {} })).querySelector('.wg-mg-over')).not.toBeNull();
+    // The panel tops at the run's highest ceiling, up to ground + 5,000 m: past that a column is clipped and marked.
+    expect(svg(draw(fc, { frames: h => h === 12 ? lift(ground + 4000) : {} })).querySelector('.wg-mg-over')).toBeNull();
+    expect(svg(draw(fc, { frames: h => h === 12 ? lift(ground + 6000) : {} })).querySelector('.wg-mg-over')).not.toBeNull();
   });
 
   it('draws an outlook hour\'s ceiling from the model column, rough', () => {
@@ -150,6 +151,34 @@ describe('Meteogram', () => {
     const cloud = (low: number) => svg(draw(forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: low })))).querySelectorAll('.wg-mg-cloud.is-low').length;
     expect(cloud(10)).toBe(0);
     expect(cloud(60)).toBeGreaterThan(0);
+  });
+
+  it('spans several days: narrow days shorten their names and marks, a day reached only by night is left off', () => {
+    const shift = (hour: PublishedForecastHour, d: number) => ({ ...hour, validAt: new Date(Date.parse(hour.validAt) + d * 86_400_000).toISOString() });
+    const hours = [0, 1, 2, 3, 4, 5, 6].flatMap(d => base.hours.map(hour => shift(hour, d)));
+    const keys = [...new Set(hours.map(hour => localDateKey(hour.validAt, timeZone)))];
+    const fc = { ...base, hours: hours.slice(0, -18) }, last = fc.hours.at(-1)!.validAt;
+    const days = keys.map(key => ({ key, daylight: daylightForDate(fc, key, timeZone), outlook: key > keys[3]! }));
+    const stars = (h: number): Record<string, Cell> => h === 13 ? { 'star-rating': valid(3.4) } : h === 15 ? { 'star-rating': { status: 'hazard', value: null } } : {};
+    const narrow = renderMeteogram({ hours: fc.hours, axis: fc.hours.map(hour => hour.validAt), days, timeZone, width: 260, height: 320, system: 'metric', theme: 'navy',
+      semantics: { gust: null, precipitation: null }, frame: validAt => pointFrame(stars(new Date(validAt).getUTCHours() - new Date(base.hours[0]!.validAt).getUTCHours())), gustWindowH: () => 1, idPrefix: 'n' });
+    const heads = [...svg(narrow).querySelectorAll('.wg-mg-head')].map(t => t.textContent);
+    expect(heads.every(name => /^(M|W|F|Sa|Su|Tu|Th)\d+$/.test(name!))).toBe(true);
+    // The last day holds only night hours (the run ends before its sunrise): no header, no hours.
+    expect(heads.length).toBe(keys.length - 1);
+    expect(narrow.hours.at(-1)! <= last).toBe(true);
+    expect(narrow.hours.some(validAt => localDateKey(validAt, timeZone) === keys.at(-1))).toBe(false);
+  });
+
+  it('draws a day without sun times (polar) as day', () => {
+    const drawn = draw(forecast(), { days: [{ key: day, daylight: null, outlook: false }] });
+    expect(svg(drawn).querySelectorAll('.wg-mg-night')).toHaveLength(0);
+    expect(drawn.hours).toHaveLength(24);
+  });
+
+  it('marks the wind 750 m up past the scale', () => {
+    const fc = { ...base, hours: base.hours.map(hour => ({ ...hour, levels: hour.levels.map(level => ({ ...level, uWindMps: 25, vWindMps: 0 })) })) };
+    expect(svg(draw(fc)).querySelector('.wg-mg-over.is-aloft')).not.toBeNull();
   });
 
   it('keys every mark and prefixes its ids', () => {
