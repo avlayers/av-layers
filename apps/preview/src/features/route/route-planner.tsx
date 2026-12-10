@@ -13,7 +13,7 @@ import { apiBaseUrl } from '../../app/services';
 import { groundAlong, releaseGround } from './route-ground';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, ROUTE_KEY, unwrapped, type RouteSample, type Turnpoint } from './route-model';
 import { hourConditions, hourLegSpeeds, hourSamples, startFrame, startHours } from './route-hours';
-import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, legSpeeds, legWinds, verdict as routeVerdict, type Condition, type LegWind } from './route-reading';
+import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, arrivalLegs, legSpeed, legWinds, verdict as routeVerdict, type Condition } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
 import { loadSection, type RouteProfile } from './route-profile';
@@ -304,12 +304,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const still = planSamples(p, plan);
     const groundSpeed = async (part: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void) => {
       const stillValues = await forecast.read(build, still, signal, 'foreground', part);
-      const legSpeedMps = legSpeeds(p, still, stillValues, speedMps), stillLegs = legWinds(p, still, stillValues);
-      const samples = planSamples(p, { ...plan, legSpeedMps }), values = await forecast.read(build, samples, signal);
-      // From a leg with no progress on, nothing is read past its start: those legs' winds are the still-air read's.
-      const stall = legSpeedMps.indexOf(null);
-      const legs: LegWind[] = legWinds(p, samples, values).map((leg, i) => stall >= 0 && i >= stall ? stillLegs[i]! : leg);
-      return { legSpeedMps, legs, samples, values };
+      const stillLegs = legWinds(p, still, stillValues), stillSpeeds = stillLegs.map(leg => legSpeed(leg, speedMps));
+      const samples = planSamples(p, { ...plan, legSpeedMps: stillSpeeds }), values = await forecast.read(build, samples, signal);
+      return { ...arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), samples, values };
     };
     let ground: Float32Array | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
     // A route with nothing on screen yet shows its ground at once and fills in as each pack lands.

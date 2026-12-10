@@ -1,7 +1,7 @@
 import { usableCeilingM, type RouteSampleValues } from '@av/client';
 import { describe, expect, it } from 'vitest';
-import { clearedGround, condition, conditionRuns, crux, groundOver, groundSpeedMps, legSpeeds, legWinds, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
-import type { RouteSample } from './route-model';
+import { arrivalLegs, clearedGround, condition, conditionRuns, crux, groundOver, groundSpeedMps, legSpeeds, legWinds, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
+import { cumulativeM, type RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
   covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
@@ -76,7 +76,36 @@ describe('route reading', () => {
     // A south wind across an eastbound leg blows from its right.
     const across = legWinds([{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }], [sample(0), sample(50_000)], [value({ windFromDeg: 180, windMps: 5 }), value({ windFromDeg: 180, windMps: 5 })]);
     expect(across[0]!.along).toBeCloseTo(0);
-    expect(across[0]!.cross).toBeCloseTo(-5);
+    expect(across[0]!.parts!.map(([, cross]) => cross)).toEqual([expect.closeTo(-5), expect.closeTo(-5)]);
+    // The cross part is root-mean-square: from the left on one half and the right on the other, it does not cancel.
+    const north = value({ windFromDeg: 0, windMps: 5 }), south = value({ windFromDeg: 180, windMps: 5 });
+    const flipped = legWinds([{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }], [sample(0), sample(111_195)], [north, south])[0]!;
+    expect(flipped.parts!.map(([, cross]) => Math.sign(cross))).toEqual([1, -1]);
+    expect(flipped.cross).toBeCloseTo(5);
+    expect(flipped.speedMps).toBeCloseTo(0);
+  });
+
+  it('flies a leg whose crosswind changes sides at each stretch\'s own ground speed', () => {
+    // 20 km/h from the left on the first half and from the right on the second, at 25 km/h: 15 km/h on both halves,
+    // where a mean cross part (0) would read the full 25 km/h.
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.2 }], length = cumulativeM(points)[1]!, four = [0, 1, 2, 3].map(i => sample(length * i / 3));
+    const north = value({ windFromDeg: 0, windMps: 20 / 3.6 }), south = value({ windFromDeg: 180, windMps: 20 / 3.6 });
+    expect(legSpeeds(points, four, [north, north, south, south], 25 / 3.6)[0]! * 3.6).toBeCloseTo(15, 5);
+    // A tailwind half and a headwind half: the leg's time, not its mean wind, sets the speed (2·12·28 / 40 = 16.8 km/h).
+    const west = value({ windFromDeg: 270, windMps: 8 / 3.6 }), east = value({ windFromDeg: 90, windMps: 8 / 3.6 });
+    expect(legSpeeds(points, four, [west, west, east, east], 20 / 3.6)[0]! * 3.6).toBeCloseTo(16.8, 1);
+    // Each sample stands for its stretch: at 0 and halfway, the first stands for a quarter of the leg, the second for
+    // three quarters. 20 km/h across then calm, at 25 km/h: 1 / (¼ / 15 + ¾ / 25) = 21.4 km/h.
+    const halfway = [sample(0), sample(length / 2)];
+    expect(legSpeeds(points, halfway, [north, value({ windFromDeg: 0, windMps: 0 })], 25 / 3.6)[0]! * 3.6).toBeCloseTo(21.43, 2);
+    // 20 then 18 km/h across at 21 km/h is named, with the distance-weighted wind: ¼ · 20 + ¾ · 18 = 18.5 km/h.
+    const across = legWinds(points, halfway, [north, value({ windFromDeg: 0, windMps: 18 / 3.6 })]);
+    expect(verdict(halfway, [value(), value()], [500, 500], across, length, 21 / 3.6)).toEqual({ kind: 'crosswind', leg: 0, mps: expect.closeTo(18.5 / 3.6) });
+    // One stretch with no progress stops the leg.
+    expect(legSpeeds(points, four, [north, north, south, value({ windFromDeg: 180, windMps: 25 / 3.6 })], 25 / 3.6)[0]).toBeNull();
+    // Its crosswind verdict names the total wind at the samples, not the mean vector (which cancels to nothing).
+    const legs = legWinds(points, four, [north, north, south, south]);
+    expect(verdict(four, four.map(() => value()), [500, 500, 500, 500], legs, length, 22 / 3.6)).toEqual({ kind: 'crosswind', leg: 0, mps: expect.closeTo(20 / 3.6) });
   });
 
   it('flies each leg by the wind triangle, and makes no progress at 1 m/s or under', () => {
@@ -100,6 +129,8 @@ describe('route reading', () => {
     const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }], two = [sample(0), sample(50_000)];
     expect(legSpeeds(points, two, two.map(() => value({ windFromDeg: 0, windMps: 6 })), 10)[0]).toBeCloseTo(8);
     expect(legSpeeds(points, two, two.map(() => value({ windFromDeg: 0, windMps: 10 })), 10)[0]).toBeNull();
+    // A crosswind equal to the airspeed makes no progress even with a tailwind.
+    expect(groundSpeedMps(10, 3, 10)).toBeNull();
   });
 
   it('names the slowest leg, as a headwind or a crosswind', () => {
@@ -117,6 +148,30 @@ describe('route reading', () => {
     expect(verdict(two, [value(), value()], [500, 500], [leg(-7, 0), leg(0, speed)], 10_000, speed)).toEqual({ kind: 'headwind', leg: 0, mps: -7 });
     // A headwind costing more than crabbing does reads as a headwind.
     expect(verdict(two, [value(), value()], [500, 500], [calm, leg(-4, 3)], 10_000, speed)).toEqual({ kind: 'headwind', leg: 1, mps: -4 });
+    // A crosswind with some headwind still names the wind speed, not the cross part.
+    expect(verdict(two, [value(), value()], [500, 500], [calm, leg(-1, 6.5)], 10_000, speed)).toEqual({ kind: 'crosswind', leg: 1, mps: Math.hypot(1, 6.5) });
+    // A leg without wind data is never the slow one.
+    const none = { along: null, cross: null, towardDeg: null, speedMps: null };
+    expect(verdict(two, [value(), value()], [500, 500], [leg(-7, 0), none], 10_000, speed)).toEqual({ kind: 'headwind', leg: 0, mps: -7 });
+    expect(verdict(two, [value(), value()], [500, 500], [none, leg(0, 3)], 10_000, speed).kind).toBe('ceiling');
+    // At 12 km/h a leg must lose 8 km/h, not half the speed: 11 km/h across costs about 7.
+    expect(verdict(two, [value(), value()], [500, 500], [calm, leg(0, 11 / 3.6)], 10_000, 12 / 3.6).kind).toBe('ceiling');
+    expect(verdict(two, [value(), value()], [500, 500], [calm, leg(0, 11.5 / 3.6)], 10_000, 12 / 3.6).kind).toBe('crosswind');
+    // A crosswind beyond the airspeed with a headwind as strong: crabbing costs at most the airspeed, so a headwind.
+    expect(verdict(two, [value(), value()], [500, 500], [calm, leg(-30 / 3.6, 30 / 3.6)], 10_000, speed)).toEqual({ kind: 'headwind', leg: 1, mps: -30 / 3.6 });
+  });
+
+  it('shows the legs\' times from the same winds the verdict reads', () => {
+    const wind = (along: number, cross = 0) => ({ along, cross, towardDeg: 0, speedMps: Math.hypot(along, cross) });
+    const none = { along: null, cross: null, towardDeg: null, speedMps: null };
+    // The second read stalls leg 1 where the still-air read did not: its time is unknown, and the verdict names it.
+    const crossed = arrivalLegs([wind(0), wind(0, 4)], [wind(0), wind(0, 10)], 10);
+    expect(crossed.legSpeedMps).toEqual([10, null]);
+    expect(routeVerdict([sample(0)], [value()], [500], crossed.legs, 10_000, 10, null)).toEqual({ kind: 'crosswind', leg: 1, mps: 10 });
+    // The still-air read's stall holds from its leg on; a leg the second read has no wind for keeps the still air's.
+    const stalled = arrivalLegs([wind(-3), wind(-12), wind(5)], [wind(-2), wind(0), wind(0)], 10);
+    expect(stalled.legSpeedMps).toEqual([8, null, 15]);
+    expect(arrivalLegs([wind(-3), wind(2)], [wind(-2), none], 10).legSpeedMps).toEqual([8, 12]);
   });
 
   it('merges neighbouring samples into runs', () => {

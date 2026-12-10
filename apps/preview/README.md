@@ -146,8 +146,10 @@ hour, and a profile along the route: ground, the lift top coloured by net climb,
 dashed cloud base, the leg wind along the course, and a bar marking hazards (red)
 and no data (grey). The least room between ceiling and ground shows on the head and on
 the profile, rounded down to 50 m or 100 ft; where the ground stands above the ceiling both read negative, in red. Each sample is read at its arrival hour at ground speed
-(the wind triangle: cruise speed less what crabbing into the crosswind costs, plus the wind along the leg); past a leg with no progress, times
-and forecast stay unknown. The Download menu's Offline switch keeps the route on the
+(the wind triangle: cruise speed less what crabbing into the crosswind costs, plus the wind along the leg,
+worked out for each sample's stretch, so a crosswind that changes sides along a leg still slows it); past a leg with no progress, times
+and forecast stay unknown. A leg the wind slows a lot is named on the head: a headwind as the wind along the leg
+with a minus (`−25`), a crosswind as the leg's whole wind speed (`25`); hover or tap the badge for its words. The Download menu's Offline switch keeps the route on the
 device. A route too wide for one pack leaves the switch off. XCTrack shows a QR to scan, the app link and a `.xctsk` file; ⋯ also downloads
 `.cup`, `.gpx` and `.kml` and copies a link that carries the route. A task (`.xctsk`,
 its QR, `.cup`) carries every turnpoint's ground height or stays off; GPX and KML leave

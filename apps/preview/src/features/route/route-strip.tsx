@@ -170,7 +170,10 @@ export function RouteStrip(props: StripProps) {
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
           {start ? <span class="route-times"><span class="route-start">{`${start} → `}</span>{end}</span> : null}
-          {badge ? <span class="route-verdict" data-tone={badge.tone} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
+          {/* The badge carries no words at rest: a mouse reads them in its title, and a tap shows them as a hint
+              instead of toggling the sheet (the rest of the head still does, and keys reach the head's label). */}
+          {badge ? <span class="route-verdict" data-tone={badge.tone} title={badge.label} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}
+            onClick={event => { event.stopPropagation(); actions.hint(badge.label); }}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
         </button>
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>

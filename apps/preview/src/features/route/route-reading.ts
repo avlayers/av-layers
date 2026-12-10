@@ -1,7 +1,7 @@
 import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues } from '@av/client';
 import { CLIMB_BANDS, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
-import { alongTrackMps, bearingDeg, type RouteSample, type Turnpoint } from './route-model';
+import { alongTrackMps, bearingDeg, cumulativeM, type RouteSample, type Turnpoint } from './route-model';
 
 /** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, weak lift, workable lift, or no data. */
 export type Condition = 'hazard' | 'nolift' | 'low' | 'weak' | 'good' | 'none';
@@ -116,29 +116,35 @@ export function crux(line: GroundLine, samples: readonly RouteSample[], values: 
 }
 
 /**
- * One leg's boundary-layer wind: the mean along-track part (positive tailwind), the mean cross-track part (positive
- * from the left) and the mean vector, or nulls without data.
+ * One leg's boundary-layer wind, each sample weighted by the distance it stands for on the leg: the mean along-track
+ * part (positive tailwind), the root-mean-square cross-track part (unsigned, so winds from either side do not cancel),
+ * the mean vector (the map's arrow), or nulls without data. `parts` holds each sample's along and cross parts and its
+ * distance (m); without them the leg's wind is taken as uniform at `along` and `cross`.
  */
 export interface LegWind {
   readonly along: number | null;
   readonly cross: number | null;
   readonly towardDeg: number | null;
   readonly speedMps: number | null;
+  readonly parts?: readonly (readonly [alongMps: number, crossMps: number, m: number])[];
 }
 
 export function legWinds(points: readonly Turnpoint[], samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[]): LegWind[] {
+  const cumulative = cumulativeM(points), spans = sampleSpans(samples.map(sample => sample.atM), cumulative.at(-1) ?? 0);
   return points.slice(1).map((to, leg) => {
-    const course = bearingDeg(points[leg]!, to);
-    let along = 0, cross = 0, n = 0, u = 0, v = 0;
+    const course = bearingDeg(points[leg]!, to), parts: [number, number, number][] = [];
+    let along = 0, cross = 0, total = 0, u = 0, v = 0;
     samples.forEach((sample, i) => {
       const value = values[i];
       if (sample.leg !== leg || value?.windMps == null || value.windFromDeg == null) return;
-      along += alongTrackMps(value.windMps, value.windFromDeg, course); n++;
-      cross -= value.windMps * Math.sin((value.windFromDeg - course) * RAD);
-      u -= value.windMps * Math.sin(value.windFromDeg * RAD); v -= value.windMps * Math.cos(value.windFromDeg * RAD);
+      // The sample's span on this leg; at least a metre, so a sample on a turnpoint still counts.
+      const [start, end] = spans[i]!, m = Math.max(1, Math.min(end, cumulative[leg + 1]!) - Math.max(start, cumulative[leg]!));
+      const a = alongTrackMps(value.windMps, value.windFromDeg, course), c = -value.windMps * Math.sin((value.windFromDeg - course) * RAD);
+      parts.push([a, c, m]); along += a * m; cross += c * c * m; total += m;
+      u -= m * value.windMps * Math.sin(value.windFromDeg * RAD); v -= m * value.windMps * Math.cos(value.windFromDeg * RAD);
     });
-    const mean = windFromComponents(u / n, v / n);
-    return n ? { along: along / n, cross: cross / n, towardDeg: mean.directionDeg === null ? null : (mean.directionDeg + 180) % 360, speedMps: mean.speedMps } : { along: null, cross: null, towardDeg: null, speedMps: null };
+    const mean = windFromComponents(u / total, v / total);
+    return total ? { along: along / total, cross: Math.sqrt(cross / total), towardDeg: mean.directionDeg === null ? null : (mean.directionDeg + 180) % 360, speedMps: mean.speedMps, parts } : { along: null, cross: null, towardDeg: null, speedMps: null };
   });
 }
 
@@ -146,9 +152,9 @@ export function legWinds(points: readonly Turnpoint[], samples: readonly RouteSa
 const NO_PROGRESS_MPS = 1;
 
 /**
- * A leg's ground speed by the wind triangle: the pilot crabs into the crosswind, keeping `√(S² − Vc²)` of the
- * airspeed on the course, and the wind along it adds to that. Null when that makes no progress: a crosswind at
- * least the airspeed, or a ground speed at most `NO_PROGRESS_MPS`.
+ * Ground speed by the wind triangle: the pilot crabs into the crosswind, keeping `√(S² − Vc²)` of the airspeed on
+ * the course, and the wind along it adds to that. Null when that makes no progress: a crosswind at least the
+ * airspeed, or a ground speed at most `NO_PROGRESS_MPS`.
  */
 export function groundSpeedMps(speedMps: number, alongMps: number | null, crossMps: number | null = null): number | null {
   const cross = crossMps ?? 0;
@@ -157,8 +163,41 @@ export function groundSpeedMps(speedMps: number, alongMps: number | null, crossM
   return speed > NO_PROGRESS_MPS ? speed : null;
 }
 
-/** A leg's ground speed at airspeed `speedMps` in its wind; null where it makes no progress. */
-const legSpeed = (leg: LegWind, speedMps: number): number | null => groundSpeedMps(speedMps, leg.along, leg.cross);
+/**
+ * A leg's ground speed at airspeed `speedMps` in its wind; null where it makes no progress. Each sample's stretch is
+ * flown at its own ground speed, so the leg's is their distance-weighted harmonic mean (its length over its time),
+ * and one stretch with no progress stops the leg.
+ */
+export function legSpeed(leg: LegWind, speedMps: number): number | null {
+  if (!leg.parts?.length) return groundSpeedMps(speedMps, leg.along, leg.cross);
+  let m = 0, s = 0;
+  for (const [along, cross, length] of leg.parts) {
+    const speed = groundSpeedMps(speedMps, along, cross);
+    if (speed === null) return null;
+    m += length; s += length / speed;
+  }
+  return m / s;
+}
+
+/** The leg's mean wind speed at its samples (the total wind, whichever way it blows); the mean vector without samples. */
+function windMps(leg: LegWind): number {
+  if (!leg.parts?.length) return leg.speedMps ?? leg.cross ?? 0;
+  let m = 0, sum = 0;
+  for (const [along, cross, length] of leg.parts) { m += length; sum += Math.hypot(along, cross) * length; }
+  return sum / m;
+}
+
+/**
+ * The legs a route is shown with, from the still-air read's legs and the second read's (at the still-air leg
+ * times): the second read's, except from the still-air read's first leg with no progress on (nothing past its start
+ * is read again) and where the second read has no wind (past the run's last frame). The leg times shown and the
+ * verdict both come from these legs, so the head never names a stall on a leg it still prints an arrival for.
+ */
+export function arrivalLegs(still: readonly LegWind[], read: readonly LegWind[], speedMps: number): { legs: LegWind[]; legSpeedMps: (number | null)[] } {
+  const stall = still.findIndex(leg => legSpeed(leg, speedMps) === null);
+  const legs = read.map((leg, i) => stall >= 0 && i >= stall || leg.along === null ? still[i]! : leg);
+  return { legs, legSpeedMps: legs.map(leg => legSpeed(leg, speedMps)) };
+}
 
 /** Each leg's ground speed at airspeed `speedMps` in the samples' wind; null where it makes no progress. */
 export function legSpeeds(points: readonly Turnpoint[], samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], speedMps: number): (number | null)[] {
@@ -168,9 +207,16 @@ export function legSpeeds(points: readonly Turnpoint[], samples: readonly RouteS
 /** The one thing the head says about a route, worst first. */
 export type Verdict =
   | { readonly kind: 'hazard'; readonly factor: StarFactor | 'unknown' }
-  /** A slow leg, mostly against the wind: `mps` is its along-track wind (negative). */
+  /**
+   * A slow leg, mostly against the wind: `mps` is its mean along-track wind (negative), the head's `−N`. The two wind
+   * figures differ on purpose: a headwind names the part of the wind that costs the time.
+   */
   | { readonly kind: 'headwind'; readonly leg: number; readonly mps: number }
-  /** A slow leg, mostly across the wind: `mps` is its mean wind speed. */
+  /**
+   * A slow leg, mostly across the wind: `mps` is the leg's total wind speed (the mean of its samples' speeds, not of
+   * the cross part), the head's plain `N`: crabbing costs more than the cross part alone suggests, and pilots read
+   * the whole wind.
+   */
   | { readonly kind: 'crosswind'; readonly leg: number; readonly mps: number }
   | { readonly kind: 'nolift' | 'weak' | 'none' }
   /** The least room between ceiling and ground, m; negative where the ground stands above the ceiling. */
@@ -207,7 +253,7 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   if (worst >= 0 && speedMps - worstMps > Math.max(SLOW_MIN_MPS, SLOW_SHARE * speedMps)) {
     const leg = legs[worst]!, along = leg.along!, cross = Math.min(speedMps, Math.abs(leg.cross ?? 0));
     // Read as the part that costs more: the wind against the leg, or the airspeed spent crabbing across it.
-    return -along >= speedMps - Math.sqrt(speedMps * speedMps - cross * cross) ? { kind: 'headwind', leg: worst, mps: along } : { kind: 'crosswind', leg: worst, mps: leg.speedMps ?? cross };
+    return -along >= speedMps - Math.sqrt(speedMps * speedMps - cross * cross) ? { kind: 'headwind', leg: worst, mps: along } : { kind: 'crosswind', leg: worst, mps: windMps(leg) };
   }
   const known = lengthM - span.none;
   if (known <= 0) return { kind: 'none' };

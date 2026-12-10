@@ -1,4 +1,6 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { render } from 'preact';
+import { Window } from 'happy-dom';
 import { renderToString } from 'preact-render-to-string';
 import { createStartup } from '../../app/startup';
 import { peekShape, RouteStrip, type RouteActions } from './route-strip';
@@ -73,6 +75,42 @@ it('draws a crosswind as the wind and its speed, and a headwind with a minus', (
   };
   expect(badge({ kind: 'crosswind', leg: 0, mps: 25 / 3.6 })).toEqual(['25', 'Crosswind 25 km/h on leg 1']);
   expect(badge({ kind: 'headwind', leg: 0, mps: -25 / 3.6 })).toEqual(['−25', 'Headwind 25 km/h on leg 1']);
+  // A mouse reads the words in the badge's title.
+  expect(renderToString(<RouteStrip
+    points={points} profile={profile} verdict={{ kind: 'crosswind', leg: 0, mps: 25 / 3.6 }} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
+  />)).toMatch(/class="route-verdict" data-tone="warn" title="Crosswind 25 km\/h on leg 1"/);
+});
+
+it('shows the verdict\'s words as a hint on a tap of its badge, without toggling the sheet', () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const actions = { hint: vi.fn(), sheet: vi.fn() } as unknown as RouteActions;
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const profile: RouteProfile = {
+    points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: []
+  };
+  try {
+    render(<RouteStrip
+      points={points} profile={profile} verdict={{ kind: 'headwind', leg: 1, mps: -20 / 3.6 }} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+      selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'good', hazard: false }]} hoursStale={false} actions={actions}
+    />, host);
+    host.querySelector<HTMLElement>('.route-verdict')!.click();
+    expect(actions.hint).toHaveBeenCalledWith('Headwind 20 km/h on leg 2');
+    expect(actions.sheet).not.toHaveBeenCalled();
+    // The rest of the head still opens the profile.
+    host.querySelector<HTMLElement>('.route-summary')!.click();
+    expect(actions.sheet).toHaveBeenCalledTimes(1);
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
 });
 
 it('prints the same least clearance in the head and on the chart, at the gap the chart draws', () => {
