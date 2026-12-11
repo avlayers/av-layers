@@ -174,7 +174,7 @@ describe('Meteogram', () => {
 
   it('shows model low cloud the profile misses low in the panel, and keeps cloud inside its panel', () => {
     const drawn = svg(draw(forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 90 }))));
-    const cys = (pick: (e: Element) => boolean) => [...drawn.querySelectorAll('.wg-mg-cloud')].filter(pick).map(e => Number(e.getAttribute('y')) + Number(e.getAttribute('height')) / 2);
+    const cys = (pick: (e: Element) => boolean) => [...drawn.querySelectorAll('.wg-mg-cloud')].filter(pick).map(e => Number(e.getAttribute('data-y')) + Number(e.getAttribute('data-h')) / 2);
     const low = cys(e => !e.classList.contains('is-cirrus'));
     expect(low.length).toBeGreaterThanOrEqual(20);
     const clip = drawn.querySelector('[id="t-mg-cloud-clip"] rect')!;
@@ -207,10 +207,10 @@ describe('Meteogram', () => {
     const cells = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')];
     for (const { h, layers } of thin) {
       const cx = cursorX(drawn, h.validAt);
-      const here = cells.filter(c => Number(c.getAttribute('x')) < cx && Number(c.getAttribute('x')) + Number(c.getAttribute('width')) > cx);
+      const here = cells.filter(c => Number(c.getAttribute('data-x')) < cx && Number(c.getAttribute('data-x')) + Number(c.getAttribute('data-w')) > cx);
       expect(here).toHaveLength(layers.length);
       // The lowest cell carries the model's low cover.
-      const lowest = here.reduce((m, c) => Number(c.getAttribute('y')) > Number(m.getAttribute('y')) ? c : m);
+      const lowest = here.reduce((m, c) => Number(c.getAttribute('data-y')) > Number(m.getAttribute('data-y')) ? c : m);
       expect(Number(lowest.parentElement!.getAttribute('opacity'))).toBeGreaterThanOrEqual(0.06 + 0.84 * Math.min(h.surface.cloudCoverLowPercent!, h.surface.cloudCoverTotalPercent ?? 100) / 100 - 0.01);
     }
   });
@@ -290,6 +290,23 @@ describe('Meteogram', () => {
       expect(Math.max(...ops(13))).toBeLessThanOrEqual(0.06 + 0.84 * 0.13 + 0.006);
       expect(ops(2)).toHaveLength(0);
     });
+  });
+
+  it('caps a low layer at the model\'s low cover: a humid layer under cirrus the model keeps clear down low isn\'t drawn', async () => {
+    const day = REAL_DAYS.find(d => d.id === 'coronet')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
+    const drawn = renderMeteogram({
+      hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'c',
+    });
+    const clearLow = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length && (h.surface.cloudCoverLowPercent ?? 100) < 5 &&
+      analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.baseM < (h.modelTerrainM ?? 0) + 2000 && l.coverPercent >= 50));
+    expect(clearLow.length).toBeGreaterThan(0);
+    const cells = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')];
+    for (const h of clearLow) {
+      const cx = cursorX(drawn, h.validAt), layers = analyzeHourCloudLayers(h, hourSampling(h)).layers;
+      const here = cells.filter(c => Number(c.getAttribute('data-x')) < cx && Number(c.getAttribute('data-x')) + Number(c.getAttribute('data-w')) > cx);
+      expect(here.length).toBeLessThan(layers.length);
+    }
   });
 
   it('names the freezing level at the ground when the column is freezing all the way up', () => {

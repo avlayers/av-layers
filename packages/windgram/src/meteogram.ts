@@ -8,7 +8,7 @@ import { localInstantMs } from './internal-meteo.ts';
 import { KNOTS_PER_MPS } from '@av/contracts/units';
 import { barbGeometry } from './wind-barb.ts';
 import type { WindgramCloudLayerSummary } from './scene-types.ts';
-import { analyzeHourCloudLayers, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
+import { analyzeHourCloudLayers, CLEAR_SKY_MAX_PERCENT, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
 import { effectiveHourGroundM } from './windgram-climb.ts';
 import { compass16, convertQuantity, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { barbShapeMarkup } from './windgram-glyphs.ts';
@@ -291,34 +291,65 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (cy(m) > cloudY[0] + 18 && cy(m) < cloudY[1] - 4) parts.push(label(L - 3, cy(m) + 3, roundedElevationLabel(m, system), 'end'));
   }
   parts.push(label(L - 3, cloudY[0] + 8, unitLabel('elevation', system), 'end', 'wg-mg-unit'));
-  const puffs: string[] = [];
-  for (const h of ready) {
-    // Each hour fills its own span, so neighbours meet without stacking; the blur runs them together.
-    const xa = fmt(x(h.a)), w = fmt(x(h.b) - x(h.a));
-    // A layer reads its moisture; the model's total cover caps it, so a humid layer the model keeps mostly clear draws faint.
-    const total = h.hour.surface.cloudCoverTotalPercent ?? 100;
-    const cell = (base: number, top: number, layerCover: number, className: string) => {
-      const cover = Math.min(100, layerCover, total);
-      if (cover < 5 || top <= floorM || base >= ceilM) return;
-      // A flat base and a billowed top: two puffs crown each hour (fuller on cumulus, none on a thin streak). The group
-      // takes the opacity, so the puffs and the body don't stack.
-      const y0 = Math.min(cy(top), cy(base) - 2), hh = Math.max(2, cy(base) - cy(top)), x0 = x(h.a), ww = x(h.b) - x(h.a);
-      const r = Math.min(ww / 3.2, hh / 2, 7) * (className.includes('is-cumulus') ? 1 : 0.6);
-      const puffsAt = className.includes('is-cirrus') || r < 1.5 ? '' : [0.3, 0.7].map(f => `<circle class="wg-mg-puff ${className.slice('wg-mg-cloud'.length).trim()}" cx="${fmt(x0 + ww * f)}" cy="${fmt(y0 + r * 0.35)}" r="${fmt(r)}"/>`).join('');
-      puffs.push(`<g opacity="${fmt(0.06 + 0.84 * cover / 100)}"><rect class="${className}" x="${xa}" y="${fmt(y0)}" width="${w}" height="${fmt(hh)}" rx="${fmt(Math.min(3, ww / 3))}"/>${puffsAt}</g>`);
+  // Each hour's layers as segments, then drawn as ribbons: a layer runs smoothly into the overlapping layer of the next
+  // hour (top to top, base to base), and tapers where it starts or ends, so decks and towers read as cloud, not steps.
+  type Seg = { hi: number; a: number; m: number; b: number; t: number; bo: number; op: number; kind: 'stratus' | 'cumulus' | 'cirrus' };
+  const segs: Seg[][] = [];
+  for (const [hi, h] of ready.entries()) {
+    const out: Seg[] = [];
+    segs.push(out);
+    // A layer reads its moisture; the model's cover caps it (its low cover under 2 km over the ground, its total above),
+    // so a humid layer the model keeps mostly clear draws faint and under 5% not at all.
+    const g = effectiveHourGroundM(h.hour) ?? floorM, total = h.hour.surface.cloudCoverTotalPercent ?? 100;
+    const lowCap = h.hour.surface.cloudCoverLowPercent ?? total;
+    const cell = (base: number, top: number, layerCover: number, kind: Seg['kind']) => {
+      const cover = Math.min(100, layerCover, base < g + 2000 ? lowCap : total);
+      if (cover < CLEAR_SKY_MAX_PERCENT || top <= floorM || base >= ceilM) return;
+      const bo = cy(base), t = Math.min(cy(top), bo - 2);
+      out.push({ hi, a: x(h.a), m: x(h.ms), b: x(h.b), t, bo, op: 0.06 + 0.84 * cover / 100, kind });
     };
-    // The model's low cover shades the lowest layer under 2 km, or, with none there, its band's usual height.
-    const g = effectiveHourGroundM(h.hour) ?? floorM, lows = h.layers.filter(l => l.baseM < g + 2000 && l.topM > g + 100), low = lows.find(l => lows.every(o => o.baseM >= l.baseM));
-    for (const l of h.layers) cell(l.baseM, l.topM, l === low ? Math.max(l.coverPercent, h.clouds[2] ?? 0) : l.coverPercent, l.kind === 'stratiform' ? 'wg-mg-cloud' : 'wg-mg-cloud is-cumulus');
+    // Layers that overlap in height draw as one (the larger cover, cumulus if either is), so their shades don't stack. The
+    // model's low cover shades the lowest layer under 2 km, or, with none there, its band's usual height.
+    const lows = h.layers.filter(l => l.baseM < g + 2000 && l.topM > g + 100), low = lows.find(l => lows.every(o => o.baseM >= l.baseM));
+    const merged: { base: number; top: number; cover: number; cumulus: boolean }[] = [];
+    for (const l of [...h.layers].sort((p, q) => p.baseM - q.baseM)) {
+      const cover = l === low ? Math.max(l.coverPercent, h.clouds[2] ?? 0) : l.coverPercent, last = merged.at(-1);
+      if (last && l.baseM < last.top) Object.assign(last, { top: Math.max(last.top, l.topM), cover: Math.max(last.cover, cover), cumulus: last.cumulus || l.kind !== 'stratiform' });
+      else merged.push({ base: l.baseM, top: l.topM, cover, cumulus: l.kind !== 'stratiform' });
+    }
+    for (const m of merged) cell(m.base, m.top, m.cover, m.cumulus ? 'cumulus' : 'stratus');
     for (const band of low ? [0] as const : [0, 2] as const) {
       const more = missed(h, band);
-      if (more >= 10) cell(fallbackM[band][0], fallbackM[band][1], more, band ? 'wg-mg-cloud' : 'wg-mg-cloud is-cirrus');
+      if (more >= 10) cell(fallbackM[band][0], fallbackM[band][1], more, band ? 'stratus' : 'cirrus');
     }
+  }
+  // The neighbouring hour's segment a segment runs into: the one it overlaps most in height, across no gap.
+  const partner = (s: Seg, other: Seg[] | undefined) => {
+    if (!other?.length || Math.abs((other[0]!.a < s.a ? other[0]!.b : other[0]!.a) - (other[0]!.a < s.a ? s.a : s.b)) > 0.5) return null;
+    let best: Seg | null = null, bestOverlap = 0;
+    for (const o of other) {
+      const overlap = Math.min(s.bo, o.bo) - Math.max(s.t, o.t);
+      if (o.kind !== 'cirrus' === (s.kind !== 'cirrus') && overlap > bestOverlap) { best = o; bestOverlap = overlap; }
+    }
+    return best;
+  };
+  const puffs: string[] = [];
+  for (const [hi, list] of segs.entries()) for (const s of list) {
+    const prev = partner(s, segs[hi - 1]), next = partner(s, segs[hi + 1]), hh = s.bo - s.t;
+    // Edge heights: half way to the partner's, else tapered in (the top more, the flat base barely).
+    const edge = (o: Seg | null): [number, number] => o ? [(s.t + o.t) / 2, (s.bo + o.bo) / 2] : [s.t + hh * 0.3, s.bo - hh * 0.08];
+    const [lt, lb] = edge(prev), [rt, rb] = edge(next), variant = s.kind === 'stratus' ? '' : ` is-${s.kind}`;
+    const d = `M${fmt(s.a)} ${fmt(lt)}L${fmt(s.m)} ${fmt(s.t)}L${fmt(s.b)} ${fmt(rt)}L${fmt(s.b)} ${fmt(rb)}L${fmt(s.m)} ${fmt(s.bo)}L${fmt(s.a)} ${fmt(lb)}Z`;
+    // Cumulus billows above its top in two puffs of slightly varied size; the group takes the opacity so nothing stacks.
+    const ww = s.b - s.a, r = Math.min(ww / 3.4, hh / 2, 7);
+    const crown = s.kind !== 'cumulus' || r < 1.5 ? '' : [[0.3, 0.85 + 0.075 * (hi % 3)], [0.7, 1.05 - 0.15 * (hi % 2)]]
+      .map(([f, k]) => `<circle class="wg-mg-puff${variant}" cx="${fmt(s.a + ww * f!)}" cy="${fmt(s.t + r * k! * 0.35)}" r="${fmt(r * k!)}"/>`).join('');
+    puffs.push(`<g opacity="${fmt(s.op)}"><path class="wg-mg-cloud${variant}" data-x="${fmt(s.a)}" data-w="${fmt(ww)}" data-y="${fmt(s.t)}" data-h="${fmt(hh)}" d="${d}"/>${crown}</g>`);
   }
   const cloudClip = `${input.idPrefix}-mg-cloud-clip`;
   parts.push(`<clipPath id="${cloudClip}"><rect x="${L}" y="${fmt(cloudY[0])}" width="${plotW}" height="${cloudH}"/></clipPath>`,
     // One light blur over every cell (one group, so a deck never thins where the data's step changes) softens the edges.
-    `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(2.5, Math.max(0.8, HOUR_MS * pxPerMs * 0.15)))} 0.8"/></filter>`,
+    `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(3.5, Math.max(1, HOUR_MS * pxPerMs * 0.25)))} 1"/></filter>`,
     `<g clip-path="url(#${cloudClip})"><g filter="url(#${soft})">${puffs.join('')}</g></g>`);
   // The freezing level over the clouds, named 0° at its end.
   const fl = series(h => { const m = freezingLevelM(h.hour); return m === null || m > ceilM ? null : m; }, m => Math.min(cy(m), cloudY[1] - 1));
