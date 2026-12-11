@@ -18,14 +18,14 @@ let latest = 0;
 /**
  * Opens the Windgram on local `day` (an outlook chip, or the rail's afternoon link) at its frame nearest 13:00, past the
  * map's hours where the day has any, without moving the map's hour. The Windgram shows before the hour moves, so the
- * card never shows an outlook hour. An open point expands; otherwise a direct Windgram opens at the place `placeNear`
- * picks.
+ * card never shows an outlook hour. An open point expands; otherwise a direct Windgram opens at `sampled`, where the rail
+ * read a marked chip's change (so the Windgram shows that change), else at the place `placeNear` picks.
  */
-export async function openDay(ctx: PreviewContext, commands: PreviewCommands, day: string): Promise<void> {
+export async function openDay(ctx: PreviewContext, commands: PreviewCommands, day: string, sampled?: GeoPoint): Promise<void> {
   const mine = ++latest;
   const { point, map } = ctx.live, build = ctx.build();
   if (!build || !point || !map) return;
-  const open = point.at(), at = open ?? placeNear(ctx, map.getCenter(), map.getZoom());
+  const open = point.at(), at = open ?? sampled ?? placeNear(ctx, map.getCenter(), map.getZoom());
   // Zoomed out with no place near the centre, the centre means nothing: ask for a place instead.
   if (!at) { commands.hint(`Pick a place first, then ${new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' })} ${Number(day.slice(8))}`); return; }
   // Picked in the place's own zone, the one its Windgram draws days in.

@@ -16,8 +16,8 @@ export interface CompactTimelineOptions {
   longitude?: number;
   /** Draws the held-press preview; without it a held press is a plain tap. */
   preview?: DayPreviewSource;
-  /** A tap, Enter or Space on an outlook chip or the afternoon link: the local day `YYYY-MM-DD`. */
-  onOutlookDay?(day: string): void;
+  /** A tap, Enter or Space on an outlook chip or the afternoon link: the local day `YYYY-MM-DD`, and whether it is marked. */
+  onOutlookDay?(day: string, marked: boolean): void;
   /** The same on a regional rail's link chip (`link` in `update`): the day to open in a temporary GFS view. */
   onLinkDay?(day: string): void;
 }
@@ -263,7 +263,9 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
   // An outlook chip, the afternoon link in the hour track, or a regional rail's link chip.
   view.root.addEventListener('click', event => {
     const chip = outlookChip(event), day = chip?.dataset.day;
-    if (day && !destroyed && !win.off()) (chip.dataset.link === undefined ? options.onOutlookDay : options.onLinkDay)?.(day);
+    if (!day || destroyed || win.off()) return;
+    if (chip.dataset.link === undefined) options.onOutlookDay?.(day, chip.dataset.shift !== undefined);
+    else options.onLinkDay?.(day);
   });
   track.addEventListener('contextmenu', event => event.preventDefault());
 

@@ -276,7 +276,8 @@ export class ApiClient {
       templates,
       expiresAtMs: expiryTime(manifestRaw.expiresAt),
       ...(projected.extraScalars.length ? { extraScalars: projected.extraScalars } : {}),
-      publication: projected.publication
+      publication: projected.publication,
+      retained: pointer.retained
     };
   }
 

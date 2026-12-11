@@ -6,6 +6,7 @@ import { regionBounds } from '../features/controls/topbar-model';
 import type { ModelComparison } from '../features/point/model-compare';
 import { easePointIntoClearView } from '../features/point/point-camera';
 import { createPointFeature, type PointFeature, type PointWind } from '../features/point/point-feature';
+import type { PointSessionOptions } from '../features/point/point-session';
 import { createPointMarker, type PointMarker } from '../features/point/point-marker';
 import { createPointAnchor } from '../features/point/point-anchor';
 import type { PointCompareView, PointViewMode } from '@av/windgram';
@@ -49,6 +50,8 @@ interface PointWiringOptions {
   readonly loadSites?: () => Promise<void>;
   /** The open point became, or stopped being, a linked launch or saved place. */
   readonly siteChanged: () => void;
+  /** The previous run's stars the rail reads (`createRailStars`), for the Windgram's outlook marks. */
+  readonly previous?: PointSessionOptions['previous'];
   /** The Windgram collapsed to its card, or the point closed: a temporary GFS view ends here. */
   readonly onWindgramExit?: () => void;
 }
@@ -231,6 +234,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     onRequestFullHorizon: () => view.intent.value.pointHorizon !== 'forecast' ? options.setHorizon('forecast') : undefined,
     onVisibleDaysChange: days => options.timeline()?.setHighlightedDays?.(days),
     compare: compareView,
+    previous: options.previous,
     publish: {
       open: point => {
         const again = reopen && samePoint(reopen.point, point) ? reopen : null;

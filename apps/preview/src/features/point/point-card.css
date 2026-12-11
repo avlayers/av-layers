@@ -18,7 +18,7 @@
   /* The wide card's width; toasts move beside it. */
   .app { --card-width: min(650px, 100% - 76px); }
   .point-card {
-    --av-wg-chart-max-height: min(520px, max(140px, calc(100dvh - 192px)));
+    --av-wg-chart-max-height: min(520px, max(140px, calc(100dvh - 206px)));
     position: absolute;
     z-index: var(--av-z-card);
     /* Its ⓘ and ✕ ride on its top edge, their 44 px targets clear of the top bar's. */
@@ -29,7 +29,8 @@
     overflow: visible;
     border-radius: 12px;
     border: 1px solid var(--av-border);
-    padding: 5px 6px 5px;
+    /* The top clears the ⓘ ☆ ⛶ ✕ on its edge (21 px deep), so they never cover the Windgram's day banners. */
+    padding: 19px 6px 5px;
     background: var(--av-surface-glass);
     box-shadow: var(--av-shadow-card);
     color: var(--av-text);
@@ -320,7 +321,7 @@
       --card-room: calc(100dvh - var(--row-clearance) - var(--rail-clearance, 0px) - 44px);
       --card-beside: clamp(0px, (300px - var(--card-room)) * 1000, 10000px);
       --card-height: min(56dvh, 100dvh - var(--row-clearance) - 64px, max(var(--card-room), var(--card-beside)));
-      --av-wg-chart-max-height: min(390px, max(130px, var(--card-height) - 38px));
+      --av-wg-chart-max-height: min(390px, max(130px, var(--card-height) - 52px));
       top: auto;
       left: max(8px, env(safe-area-inset-left));
       right: max(8px, env(safe-area-inset-right), min(var(--card-beside), var(--rail-inset) + 8px));

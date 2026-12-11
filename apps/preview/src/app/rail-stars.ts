@@ -1,13 +1,16 @@
 import { pointHourStars, type ApiClient, type GeoPoint, type PinnedBuild, type PointHourStars } from '@av/client';
 import type { PointHour } from '../features/point/point-session';
+import type { PreviousStarsSource } from './previous-stars';
 import type { StarPaint } from '../features/timeline/timeline-controller';
 import { lruSet } from '../platform/lru';
 
 /** The open point's hours, otherwise one background sample at the settled map centre. */
 interface RailStarsOptions {
-  readonly api: Pick<ApiClient, 'fieldSeries'> | undefined;
+  readonly api: Pick<ApiClient, 'fieldSeries' | 'run'> | undefined;
   readonly build: () => PinnedBuild | null;
   readonly centre: () => GeoPoint | null;
+  /** The open point, whose hours `pointHours` gives. */
+  readonly point?: () => GeoPoint | undefined;
   /** Current build's open point hours; empty while loading, null with no point open. */
   readonly pointFailed?: () => boolean;
   readonly pointHours: () => readonly PointHour[] | null;
@@ -16,15 +19,24 @@ interface RailStarsOptions {
   readonly signal: AbortSignal;
 }
 
+type Previous = ReturnType<typeof import('./previous-stars').createPreviousStars>;
+
 const SETTLE_MS = 600, CACHE_POINTS = 12;
 const EMPTY: ReadonlyMap<string, PointHourStars> = new Map();
 
-export function createRailStars(options: RailStarsOptions): { refresh(): void; moved(): void; settled(): void } {
+export function createRailStars(options: RailStarsOptions): {
+  refresh(): void; moved(): void; settled(): void;
+  /** The previous run's stars for the open point's Windgram; none (and nothing loaded) off GFS with outlook days. */
+  previous(): Promise<PreviousStarsSource | undefined> | undefined;
+  /** Where the painted marks were read, if the rail shows any: a marked chip opens its Windgram there. */
+  sampled(): GeoPoint | undefined;
+} {
   const cache = new Map<string, ReadonlyMap<string, PointHourStars>>();
   let applied: unknown[] = [], timer: ReturnType<typeof setTimeout> | null = null;
   let request: { key: string; controller: AbortController } | null = null, failed: string | null = null;
   let lastHours: readonly PointHour[] | null = null, moving = false;
   let pointMemo: { hours: readonly PointHour[]; stars: ReadonlyMap<string, PointHourStars> } | null = null;
+  let previous: Previous | undefined, importing: Promise<Previous | undefined> | undefined, sampled: GeoPoint | undefined;
 
   function target(): { key: string; at: GeoPoint; build: PinnedBuild } | null {
     const build = options.build(), at = options.centre();
@@ -32,11 +44,24 @@ export function createRailStars(options: RailStarsOptions): { refresh(): void; m
     return { key: `${build.manifest.buildId}|${at.lat}|${at.lon}`, at, build };
   }
 
-  function show(stars: ReadonlyMap<string, PointHourStars> | null, state: StarPaint['state']): void {
-    const palette = options.palette(), next = [stars, state, palette.colors.join(), palette.hatch];
+  /** The previous run's stars, read lazily: only a GFS build with outlook days (frames past the map) loads them. */
+  function source(): Promise<Previous | undefined> | undefined {
+    const build = options.build();
+    if (!options.api || !build?.retained || !(build.manifest.mapFrameCount! < build.manifest.frames.length)) { previous?.cancel(); return; }
+    return importing ??= import('./previous-stars').then(({ createPreviousStars }) => {
+      previous = createPreviousStars({ api: options.api!, series: cache, changed: refresh });
+      refresh();
+      return previous;
+    }, () => undefined);
+  }
+
+  function show(stars: ReadonlyMap<string, PointHourStars> | null, state: StarPaint['state'], at?: GeoPoint): void {
+    const palette = options.palette(), was = state === 'ready' && at && source() ? previous?.get(options.build()!, at) : undefined;
+    const next = [stars, state, palette.colors.join(), palette.hatch, was];
+    sampled = was && at;
     if (next.every((value, i) => value === applied[i])) return;
     applied = next;
-    options.apply(stars ? { stars, palette, state } : null);
+    options.apply(stars ? { stars, palette, state, previous: was } : null);
   }
 
   function cancel(): void {
@@ -52,14 +77,14 @@ export function createRailStars(options: RailStarsOptions): { refresh(): void; m
     if (hours !== null) {
       cancel();
       if (pointMemo?.hours !== hours) pointMemo = { hours, stars: new Map(hours.map(hour => [hour.id, hour.stars])) };
-      show(pointMemo.stars, hours.length ? 'ready' : options.pointFailed?.() ? 'unavailable' : 'loading');
+      show(pointMemo.stars, hours.length ? 'ready' : options.pointFailed?.() ? 'unavailable' : 'loading', options.point?.());
       return;
     }
     const want = target();
     if (request && request.key !== want?.key) cancel();
     if (!want) { show(null, 'unavailable'); return; }
     const cached = cache.get(want.key);
-    show(cached ?? EMPTY, cached ? 'ready' : failed === want.key ? 'unavailable' : 'loading');
+    show(cached ?? EMPTY, cached ? 'ready' : failed === want.key ? 'unavailable' : 'loading', want.at);
     if (closed && !cached && !moving) schedule();
   }
 
@@ -91,10 +116,12 @@ export function createRailStars(options: RailStarsOptions): { refresh(): void; m
     timer = setTimeout(() => void load(), SETTLE_MS);
   }
 
-  options.signal.addEventListener('abort', cancel, { once: true });
+  options.signal.addEventListener('abort', () => { cancel(); previous?.cancel(); }, { once: true });
   return {
     refresh,
-    moved() { moving = true; if (options.pointHours() === null) { cancel(); refresh(); } },
+    previous: source,
+    sampled: () => sampled,
+    moved() { moving = true; if (options.pointHours() === null) { cancel(); previous?.cancel(); refresh(); } },
     settled() { moving = false; refresh(); schedule(); }
   };
 }

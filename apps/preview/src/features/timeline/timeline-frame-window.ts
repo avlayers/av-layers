@@ -1,8 +1,10 @@
 import { sunriseSunsetInRange } from '@av/solar';
-import { zoneDateKey, type PointHourStars } from '@av/client';
+import { zoneDateKey } from '@av/client';
 import { localDayGroups, localTimeFromMs, type DayGroup } from './day-scale';
 import { buildHourScale, localMs, nextDay, type DayLight, type HourScale } from './hour-scale';
 import type { TimelineFrame } from './timeline-model';
+import type { OutlookLabel } from './timeline-outlook';
+import type { StarPaint } from './timeline-view';
 import { lruSet } from '../../platform/lru';
 
 /**
@@ -44,8 +46,8 @@ export interface FrameWindow {
    * the outlook chips.
    */
   setOutlook(tail: readonly TimelineFrame[], loaded: () => void, link?: boolean): void;
-  /** An outlook chip's accessible name (`outlookChipName`). */
-  outlookName(chip: Chip, stars: ReadonlyMap<string, PointHourStars> | null): string;
+  /** An outlook chip's accessible name, title and change mark (`outlookChipLabel`). */
+  outlookLabel(chip: Chip, paint: StarPaint | null): OutlookLabel;
   setTimeZone(next: string): boolean;
   setCenter(latitude: number, longitude: number): boolean;
   /** Rounded centre used in paint cache keys. */
@@ -70,7 +72,7 @@ interface FrameWindowOptions { timeZone?: string | undefined; latitude?: number 
 
 const SOLAR_CACHE_DAYS = 24;
 /** The rail's outlook code, once a build with tail frames has loaded it. */
-let outlook: Pick<typeof import('./timeline-outlook'), 'outlookChips' | 'outlookChipName'> | null = null;
+let outlook: Pick<typeof import('./timeline-outlook'), 'outlookChips' | 'outlookChipLabel'> | null = null;
 
 export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
   let frames: readonly TimelineFrame[] = [], framesMs: number[] = [], days: DayGroup[] = [], daySignature = '', revision = 0;
@@ -122,9 +124,9 @@ export function createFrameWindow(options: FrameWindowOptions): FrameWindow {
       tail = next.slice();
       link = nextLink;
       // A failed load (offline, or a deploy removed the chunk) leaves the map's chips; the next frames try again.
-      if ((tail.length || link) && !outlook) void import('./timeline-outlook').then(({ outlookChips, outlookChipName }) => { outlook = { outlookChips, outlookChipName }; loaded(); }, () => {});
+      if ((tail.length || link) && !outlook) void import('./timeline-outlook').then(({ outlookChips, outlookChipLabel }) => { outlook = { outlookChips, outlookChipLabel }; loaded(); }, () => {});
     },
-    outlookName: (chip, stars) => outlook!.outlookChipName(chip, frames, framesMs, stars, timeZone),
+    outlookLabel: (chip, paint) => outlook!.outlookChipLabel(chip, frames, framesMs, paint, timeZone),
     setTimeZone(next) {
       if (!next || next === timeZone) return false;
       timeZone = next;
