@@ -177,9 +177,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       if (mark === null || mark - last < Math.max(0.5, n === 1 ? 0.95 : n - 1.5) * HOUR_MS) continue;
       const noonOff = Math.abs(((clockHour.get(h)! + Math.round((mark - h.ms) / HOUR_MS)) % 24 + 24) % 24 - 12);
       if (x(h.ms) - lastX >= minPx) { out.push(h); noonOffs.push(noonOff); last = mark; lastX = x(h.ms); continue; }
-      // Too close to the last pick: keep whichever stands nearer midday, if the pick before still leaves room.
-      const before = out.at(-2);
-      if (out.length && noonOff < noonOffs.at(-1)! && (!before || x(h.ms) - x(before.ms) >= minPx)) {
+      // Too close to the last pick: keep whichever stands nearer midday.
+      if (out.length && noonOff < noonOffs.at(-1)!) {
         out[out.length - 1] = h; noonOffs[noonOffs.length - 1] = noonOff; last = mark; lastX = x(h.ms);
       }
     }
@@ -297,7 +296,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const cloudClip = `${input.idPrefix}-mg-cloud-clip`;
   parts.push(`<clipPath id="${cloudClip}"><rect x="${L}" y="${fmt(cloudY[0])}" width="${plotW}" height="${cloudH}"/></clipPath>`,
     // One blur over every cell (one group, so a deck never thins where the data's step changes), widening with the hour.
-    `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(8, Math.max(1.6, HOUR_MS * pxPerMs * 0.5)))} ${fmt(Math.min(3, Math.max(1.2, cloudH / 70)))}"/></filter>`,
+    `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(6, Math.max(1.6, HOUR_MS * pxPerMs * 0.35)))} ${fmt(Math.min(3, Math.max(1.2, cloudH / 70)))}"/></filter>`,
     `<g clip-path="url(#${cloudClip})"><g filter="url(#${soft})">${puffs.join('')}</g></g>`);
 
   // Wind: the mean wind and the gusts as curves on a scale fitted to them; barbs under it, WMO style, in knots.
