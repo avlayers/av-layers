@@ -72,7 +72,9 @@ describe('Meteogram', () => {
     const skies = (surface: (h: number) => Surface, frames?: (h: number) => Record<string, Cell>) =>
       [...svg(draw(forecast(surface), frames ? { frames } : {})).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'));
     expect(skies(() => ({ cloudCoverTotalPercent: 5, precipitationMmHr: 0 }))).toEqual(Array(12).fill('clear'));
-    expect(skies(() => ({ cloudCoverTotalPercent: 90, precipitationMmHr: 0 }))).toEqual(Array(12).fill('cloudy'));
+    expect(skies(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 90, precipitationMmHr: 0 }))).toEqual(Array(12).fill('cloudy'));
+    // Thin high cloud counts half: the sun shows through.
+    expect(skies(() => ({ cloudCoverTotalPercent: 60, cloudCoverLowPercent: 0, precipitationMmHr: 0 })).includes('cloudy')).toBe(false);
     expect(skies(h => ({ cloudCoverTotalPercent: 90, precipitationMmHr: h === 13 ? 1 : 0 }))[6]).toBe('rain');
     expect(skies(h => ({ cloudCoverTotalPercent: 90, precipitationMmHr: h === 13 ? 4 : 0 }))[6]).toBe('heavy');
     expect(skies(h => ({ cloudCoverTotalPercent: 90, temperatureC: -2, precipitationMmHr: h === 13 ? 1 : 0 }))[6]).toBe('snow');
@@ -97,7 +99,7 @@ describe('Meteogram', () => {
     expect([...drawn.querySelectorAll('.wg-mg-row')].map(t => t.textContent)).toEqual(['High', 'Mid', 'Low']);
   });
 
-  it('draws wind and gust curves on a scale in steps of 10, with WMO barbs that keep apart', () => {
+  it('draws wind and gust curves on a scale fitted to them, with a WMO barb under each symbol', () => {
     const drawn = svg(draw(forecast(() => ({ windSpeedMps: 10, windGustMps: 15, windDirectionDeg: 270 }))));
     expect(drawn.querySelector('.wg-mg-wind')).not.toBeNull();
     expect(drawn.querySelector('.wg-mg-gust-line')).not.toBeNull();
@@ -149,6 +151,19 @@ describe('Meteogram', () => {
       const tx = Number(tag.getAttribute('x')), w = tag.textContent!.length * 5.4, a = tag.getAttribute('text-anchor') === 'end' ? tx - w : tx;
       expect(Math.abs(Number(tag.getAttribute('y')) - ly) >= 11 || a > lx + 6 || a + w < lx - 6).toBe(true);
     }
+  });
+
+  it('draws each row\'s cloud as one band per shade, a single hour\'s flicker smoothed out', () => {
+    const drawn = svg(draw(forecast(h => ({ cloudCoverTotalPercent: 95, cloudCoverLowPercent: h === 12 ? 20 : 95 }))));
+    const low = [...drawn.querySelectorAll('.wg-mg-cloud')].filter(r => r.getAttribute('y') === String(Math.max(...[...drawn.querySelectorAll('.wg-mg-cloud')].map(b => Number(b.getAttribute('y'))))));
+    expect(low).toHaveLength(1);
+    expect(low[0]!.classList.contains('is-4')).toBe(true);
+  });
+
+  it('fits the wind scale to light wind', () => {
+    const labels = (mps: number) => [...svg(draw(forecast(() => ({ windSpeedMps: mps, windGustMps: mps })))).querySelectorAll('.wg-mg-label')].map(t => t.textContent);
+    expect(labels(2)).toContain('15');
+    expect(labels(2).some(t => t === '25' || t === '30')).toBe(false);
   });
 
   it('gives 3-hourly hours 3-hour spans and leaves a failed hour a gap', () => {

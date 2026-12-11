@@ -162,9 +162,12 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const dataStep = Math.max(HOUR_MS, ...hours.map((h, i) => i && !h.gapBefore && h.ms >= d.start && h.ms < d.end ? h.ms - hours[i - 1]!.ms : 0));
     const slotH = [2, 3, 6].find(n => n * HOUR_MS * pxPerMs >= SYMBOL_PX && n * HOUR_MS >= 2 * dataStep) ?? null;
     const slots: [number, number][] = [];
+    // A symbol, about 21 px wide at scale 1, keeps 7 px clear of the next.
+    let slotPx = slotH === null ? 0 : slotH * HOUR_MS * pxPerMs;
     if (slotH !== null) for (let h = 0; h < 24; h += slotH) slots.push([localInstantMs(d.key, h, timeZone), localInstantMs(d.key, h + slotH, timeZone)]);
     else {
       const span = d.sun.sunset - d.sun.sunrise, n = span * pxPerMs >= 2 * SYMBOL_PX + 4 ? 2 : 1;
+      slotPx = span * pxPerMs / n;
       for (let i = 0; i < n; i++) slots.push([d.sun.sunrise + span * i / n, d.sun.sunrise + span * (i + 1) / n]);
     }
     for (const [a, b] of slots) {
@@ -172,8 +175,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       const inSlot = ready.filter(h => h.ms >= a && h.ms < b);
       const mid = inSlot.reduce<Ready | null>((m, h) => !m || Math.abs(h.ms - (a + b) / 2) < Math.abs(m.ms - (a + b) / 2) ? h : m, null);
       if (!mid || x(mid.ms) < L + 6 || x(mid.ms) > W - R - 6) continue;
-      const sky = slotSky(inSlot.map(h => h.hour), inSlot.some(h => h.storm));
-      if (sky) parts.push(symbol(sky, isDay(mid.ms), x(mid.ms), symY + symH / 2, compact ? 1 : 1.15));
+      const sky = slotSky(inSlot, inSlot.some(h => h.storm));
+      if (sky) parts.push(symbol(sky, isDay(mid.ms), x(mid.ms), symY + symH / 2, Math.max(0.7, Math.min(compact ? 1 : 1.15, (slotPx - 7) / 21))));
       barbHours.push(mid);
     }
   }
@@ -238,20 +241,26 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   // Cloud rows: high, mid and low, grey by cover, ruled off from the panels either side.
   for (const y of [cloudY[0] - gap / 2, cloudY[1] + gap / 2]) parts.push(`<path class="wg-mg-sep" d="M${L} ${y}H${W - R}"/>`);
   ['High', 'Mid', 'Low'].forEach((name, r) => parts.push(label(L - 3, cloudY[0] + cloudRowH * r + cloudRowH - 1.5, compact ? name[0]! : name, 'end', 'wg-mg-row')));
-  // Cover in four shades, each run of one shade a single band.
+  // Cover in four shades, each hour's the median of it and its neighbours so one hour's flicker doesn't stripe the row;
+  // each run of one shade is a single band.
   const shade = (cover: number | null) => cover === null || cover < 10 ? 0 : cover < 35 ? 1 : cover < 65 ? 2 : cover < 90 ? 3 : 4;
   for (let r = 0; r < 3; r++) {
+    const cover = (i: number) => { const h = hours[i]; return h?.hour ? h.clouds[r]! : null; };
+    const smooth = (i: number) => {
+      const near = [i - 1, i, i + 1].filter(j => j === i || (j > i ? !hours[j]?.gapBefore : !hours[i]!.gapBefore)).map(cover).filter((c): c is number => c !== null).sort((a, b) => a - b);
+      return cover(i) === null ? null : near[(near.length - 1) >> 1]!;
+    };
     let run: { a: number; b: number; level: number } | null = null;
-    const flush = () => { if (run?.level) parts.push(`<rect class="wg-mg-cloud is-${run.level}" x="${fmt(x(run.a))}" y="${fmt(cloudY[0] + cloudRowH * r + 1)}" width="${fmt(x(run.b) - x(run.a))}" height="${cloudRowH - 2}" rx="2"/>`); };
-    for (const h of hours) {
-      const level = h.hour ? shade(h.clouds[r]!) : 0;
+    const flush = () => { if (run?.level) parts.push(`<rect class="wg-mg-cloud is-${run.level}" x="${fmt(x(run.a))}" y="${fmt(cloudY[0] + cloudRowH * r + 1)}" width="${fmt(x(run.b) - x(run.a))}" height="${cloudRowH - 2}"/>`); };
+    for (const [i, h] of hours.entries()) {
+      const level = shade(smooth(i));
       if (run && run.level === level && !h.gapBefore) run.b = h.b;
       else { flush(); run = { a: h.a, b: h.b, level }; }
     }
     flush();
   }
 
-  // Wind: the mean wind and the gusts as curves, on a scale in steps of 5, 10 or 20; barbs under it, WMO style, in knots.
+  // Wind: the mean wind and the gusts as curves on a scale fitted to them; barbs under it, WMO style, in knots.
   const wind = (mps: number | null) => convertQuantity(mps, 'wind', system);
   // A gust is never below the mean wind.
   const gustOf = (hour: PublishedForecastHour) => hour.surface.windGustMps === null ? null : wind(Math.max(hour.surface.windGustMps, hour.surface.windSpeedMps ?? 0));
@@ -397,15 +406,20 @@ function cloudRows(hour: PublishedForecastHour): Hour['clouds'] {
   return [high, mid, low];
 }
 
-/** The weather of a stretch of hours: its mean cloud, rain (or snow) once a third of them are wet, a storm if any; null without cloud data. */
-function slotSky(hours: readonly PublishedForecastHour[], storm: boolean): Sky | null {
+/** The weather of a stretch of hours: its mean cloud (high cloud at half weight), rain (or snow) once a third of them are wet, a storm if any; null without cloud data. */
+function slotSky(slot: readonly Ready[], storm: boolean): Sky | null {
   if (storm) return 'storm';
+  const hours = slot.map(h => h.hour);
   const wet = hours.filter(h => (h.surface.precipitationMmHr ?? 0) >= RAIN_MIN_MM);
   if (wet.length && wet.length * 3 >= hours.length) {
     if (wet.filter(h => h.surface.temperatureC !== null && h.surface.temperatureC <= SNOW_C).length * 2 > wet.length) return 'snow';
     return wet.reduce((m, h) => m + h.surface.precipitationMmHr!, 0) / wet.length >= HEAVY_MM ? 'heavy' : 'rain';
   }
-  const covers = hours.flatMap(h => h.surface.cloudCoverTotalPercent === null ? [] : [h.surface.cloudCoverTotalPercent]);
+  // Thin high cloud leaves the sun out: it counts half.
+  const covers = slot.flatMap(({ hour, clouds: [high, mid, low] }) => {
+    const total = hour.surface.cloudCoverTotalPercent;
+    return total === null ? [] : [high === null && mid === null && low === null ? total : Math.min(total, Math.max(low ?? 0, mid ?? 0, 0.5 * (high ?? 0)))];
+  });
   if (!covers.length) return null;
   const cover = covers.reduce((a, b) => a + b, 0) / covers.length;
   return cover >= CLOUDY_PERCENT ? 'cloudy' : cover >= CLEAR_PERCENT ? 'partly' : 'clear';
