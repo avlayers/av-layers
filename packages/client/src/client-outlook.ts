@@ -42,7 +42,7 @@ export function classifyForecastDays(frames: readonly { readonly validTime: stri
   }));
 }
 
-/** A day's figure: its best hour's stars, or `storms` when any hour is a hazard. */
+/** A day's figure: its best hour's stars in half stars, or `storms` when any hour is a hazard. */
 export type DayStars = number | 'storms';
 
 /** Whether `ms` is in local 06:00-21:00, the hours an outlook day's figure is taken over. */

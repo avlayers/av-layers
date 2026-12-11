@@ -3,8 +3,11 @@ import { classifyForecastDays, dayStars, daytime, wholeStars, type DayStars } fr
 import type { PinnedBuild } from './client-types.ts';
 import type { PointHourStars } from './client-view.ts';
 
-/** An outlook day whose stars changed since the previous run: both runs' figures, in whole stars, over the same hours. */
-export interface OutlookShift { readonly now: DayStars; readonly was: DayStars }
+/** A day's figure as the chip shows it: whole stars, or `storms`. Not a `DayStars`, which is in half stars. */
+export type ShiftStars = number | 'storms';
+
+/** An outlook day whose stars changed since the previous run: both runs' figures over the same hours. */
+export interface OutlookShift { readonly now: ShiftStars; readonly was: ShiftStars }
 
 /** A build and its hours' stars at one point, by frame id. */
 interface RunStars { readonly build: PinnedBuild; readonly stars: ReadonlyMap<string, PointHourStars> }
@@ -13,8 +16,8 @@ const HOUR_MS = 3_600_000, EXPIRY_MARGIN_MS = 600_000, MAX_GAP_MS = 24 * HOUR_MS
 
 /**
  * The run `build`'s outlook is compared with: the newest retained build of an older cycle (the later build of a cycle
- * built twice: the later expiry, then the later id), at most 24 h older, readable for 10 more minutes. Null for a run opened by id, which has no `retained`,
- * and after a longer gap. Recheck before each read of the previous run: it may expire in between.
+ * built twice: the later expiry, then the later id), at most 24 h older, readable for 10 more minutes. Null for a run
+ * opened by id, which has no `retained`, and after a longer gap. Recheck before each read of the previous run: it may expire in between.
  */
 export function previousRun(build: PinnedBuild, nowMs: number): ModelPointer['retained'][number] | null {
   const cycle = Date.parse(build.manifest.cycle);
@@ -46,7 +49,7 @@ export function comparableRuns(a: PinnedBuild, b: PinnedBuild): boolean {
   return !!left && !!right && sameValue(left, right);
 }
 
-const whole = (stars: DayStars): DayStars => stars === 'storms' ? stars : wholeStars(stars);
+const whole = (stars: DayStars): ShiftStars => stars === 'storms' ? stars : wholeStars(stars);
 const span = (frame: ManifestV5['frames'][number]) => `${Date.parse(frame.intervalStart)}/${Date.parse(frame.intervalEnd)}`;
 
 /**

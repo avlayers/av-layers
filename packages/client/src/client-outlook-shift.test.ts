@@ -92,6 +92,17 @@ describe('outlookShifts', () => {
       expect(comparableRuns(build('2026-12-10T12:00:00Z'), build('2026-12-10T06:00:00Z', options))).toBe(false);
     }
     expect(comparableRuns(build('2026-12-10T12:00:00Z'), build('2026-12-10T06:00:00Z'))).toBe(true);
+    // Neither rates stars: not comparable, though both identities are null.
+    const unrated = (cycle: string) => { const run = build(cycle); delete (run.manifest.descriptors.layers as Record<string, unknown>)['star-rating']; return run; };
+    expect(comparableRuns(unrated('2026-12-10T12:00:00Z'), unrated('2026-12-10T06:00:00Z'))).toBe(false);
+    // Only the native surface's coverage counts, behind a fine surface that differs.
+    const fine = (cycle: string, hash: string) => { const run = build(cycle); (run.manifest.surfaces as unknown[]).unshift({ kind: 'fine', layers: ['star-rating'], coverage: { hash } }); return run; };
+    expect(comparableRuns(fine('2026-12-10T12:00:00Z', 'x'), fine('2026-12-10T06:00:00Z', 'y'))).toBe(true);
+  });
+
+  it('reads a manifest without mapFrameCount as all map, so marks nothing', () => {
+    const now = build('2026-12-10T12:00:00Z'); delete (now.manifest as { mapFrameCount?: number }).mapFrameCount;
+    expect(outlookShifts({ build: now, stars: stars(75, NOW) }, { build: build('2026-12-10T06:00:00Z'), stars: stars(75, WAS) }, 'Africa/Johannesburg').size).toBe(0);
   });
 
   it('marks a day only where the previous run holds every daytime tail frame, so a longer gap leaves a partial day', () => {
@@ -137,6 +148,7 @@ describe('previousRun', () => {
     const retained = [entry('2026-12-10T12:00:00Z', '20261210T1621Z'), entry('2026-12-10T12:00:00Z', '20261210T1800Z'), entry('2026-12-10T06:00:00Z', '20261210T1021Z'),
       entry('2026-12-10T06:00:00Z', '20261210T1130Z'), entry('2026-12-10T00:00:00Z', '20261210T0604Z')];
     expect(previousRun(current(retained), at)?.buildId).toBe('20261210T1130Z');
+    expect(previousRun(current([retained[3]!, retained[2]!]), at)?.buildId).toBe('20261210T1130Z');
     // The later build expires later, whatever its id.
     const later = entry('2026-12-10T06:00:00Z', 'b', '2026-12-12T11:00:00Z'), earlier = entry('2026-12-10T06:00:00Z', 'c');
     expect(previousRun(current([earlier, later]), at)?.buildId).toBe('b');
