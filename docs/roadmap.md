@@ -21,16 +21,10 @@ Shipped behaviour lives in [science](science.md), [data](data.md),
 
 ## Next
 
-- **Fine-column thermal velocity** (`@av/forecast`, `@av/client`,
-  `@av/windgram`, [#333](https://github.com/avlayers/av-layers/issues/333)): the fine ceiling uses a `w*` over the fine cell's
-  depth ([`clearance-cell.ts`](../packages/forecast/src/clearance-cell.ts)),
-  while the map, Point Card climb and Windgram read the native
-  `thermal-velocity`, so summits climb stronger than their ceiling implies.
-  Publish a fine `w*` beside fine lift and read it on every surface.
-- **GFS outlook follow-ups** (`apps/batch`, `@av/client`, [#334](https://github.com/avlayers/av-layers/issues/334)): mark each
-  outlook day whose stars changed since the previous run (`4★ → 2★`); write a
-  terrain reference at plan time so tail shards stop loading fine terrain; and
-  dispatch GFS at its last map hour so maps publish about 25 min sooner.
+- **GFS outlook follow-ups** (`apps/batch`, `av-clock`, [#334](https://github.com/avlayers/av-layers/issues/334)): dispatch GFS
+  at its last map hour so maps publish about 25 min sooner, once `av-clock`
+  deploys again; time tail shards' terrain staging before writing a terrain
+  reference at plan time.
 - **Small fixes from the December push** (several areas, [#335](https://github.com/avlayers/av-layers/issues/335)): a checklist of
   low findings left by reviews, each a few lines. The legacy
   `EARLIER_COVERAGE_IDS` entry goes on 2026-12-20.
@@ -49,6 +43,10 @@ Shipped behaviour lives in [science](science.md), [data](data.md),
   fine-scale snow cover, and sub-grid slope solar incidence from the `90 m` DEM.
   Each needs a real-data study and a frozen replay case before it changes
   published lift.
+  A fine `w*` for every climb readout
+  ([#333](https://github.com/avlayers/av-layers/issues/333)) waits on the same
+  study: the fine solver's lower summit `w*` is plausibly the low end, and it
+  ships as a published field with slope solar, not as a client-only switch.
 - **Regional and convection-permitting models** (`models.json`,
   [`split-grib`](../apps/batch/src/split-grib/README.md),
   [#298](https://github.com/avlayers/av-layers/issues/298)): `icon-za` for
