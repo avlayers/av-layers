@@ -103,7 +103,7 @@ describe('Meteogram', () => {
     const ys = high.map(e => Number(e.getAttribute('y')));
     expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(1);
     const thin = clouds(() => ({ cloudCoverTotalPercent: 30, cloudCoverLowPercent: 0 })).find(e => e.classList.contains('is-cirrus'))!;
-    expect(Number(thin.getAttribute('fill-opacity'))).toBeLessThan(Number(high[0]!.getAttribute('fill-opacity')));
+    expect(Number(thin.parentElement!.getAttribute('opacity'))).toBeLessThan(Number(high[0]!.parentElement!.getAttribute('opacity')));
     expect(clouds(() => ({ cloudCoverTotalPercent: 0, cloudCoverLowPercent: 0 })).filter(e => e.classList.contains('is-cirrus'))).toHaveLength(0);
   });
 
@@ -211,7 +211,7 @@ describe('Meteogram', () => {
       expect(here).toHaveLength(layers.length);
       // The lowest cell carries the model's low cover.
       const lowest = here.reduce((m, c) => Number(c.getAttribute('y')) > Number(m.getAttribute('y')) ? c : m);
-      expect(Number(lowest.getAttribute('fill-opacity'))).toBeGreaterThanOrEqual(0.15 + 0.75 * Math.min(100, h.surface.cloudCoverLowPercent!) / 100 - 0.01);
+      expect(Number(lowest.parentElement!.getAttribute('opacity'))).toBeGreaterThanOrEqual(0.06 + 0.84 * Math.min(h.surface.cloudCoverLowPercent!, h.surface.cloudCoverTotalPercent ?? 100) / 100 - 0.01);
     }
   });
 
@@ -278,6 +278,18 @@ describe('Meteogram', () => {
     // Warm above the inversion until 2,500 m.
     expect(drawn.readout(at(13))).toMatch(/freezing level 2,500 m/);
     expect(svg(draw({ ...fc, hours }, { system: 'imperial' })).querySelector('.wg-mg-freezing-label')!.textContent).toBe('32°');
+  });
+
+  it('caps a humid layer at the model\'s total cover: a mostly clear hour draws faint, a clear one not at all', () => {
+    const day = REAL_DAYS.find(d => d.id === 'point-mountain')!;
+    return loadRealDay(day).then(fc => {
+      const tz = fc.site.timeZone, opts = { width: 600, height: 320, system: 'metric' as const, theme: 'paper' as const, frame: () => pointFrame({}), southernHemisphere: false, idPrefix: 'p' };
+      const render = (total: number) => svg(renderMeteogram({ ...opts, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: total, cloudCoverLowPercent: Math.min(total, h.surface.cloudCoverLowPercent ?? 0) } })), axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz }));
+      const ops = (total: number) => [...render(total).querySelectorAll('.wg-mg-cloud')].map(c => Number(c.parentElement!.getAttribute('opacity')));
+      expect(Math.max(...ops(100))).toBeGreaterThan(0.85);
+      expect(Math.max(...ops(13))).toBeLessThanOrEqual(0.06 + 0.84 * 0.13 + 0.006);
+      expect(ops(2)).toHaveLength(0);
+    });
   });
 
   it('names the freezing level at the ground when the column is freezing all the way up', () => {

@@ -295,8 +295,18 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   for (const h of ready) {
     // Each hour fills its own span, so neighbours meet without stacking; the blur runs them together.
     const xa = fmt(x(h.a)), w = fmt(x(h.b) - x(h.a));
-    const cell = (base: number, top: number, cover: number, className: string) =>
-      top > floorM && base < ceilM && puffs.push(`<rect class="${className}" x="${xa}" y="${fmt(Math.min(cy(top), cy(base) - 2))}" width="${w}" height="${fmt(Math.max(2, cy(base) - cy(top)))}" rx="${fmt(Math.min(3, (x(h.b) - x(h.a)) / 3))}" fill-opacity="${fmt(0.15 + 0.75 * Math.min(100, cover) / 100)}"/>`);
+    // A layer reads its moisture; the model's total cover caps it, so a humid layer the model keeps mostly clear draws faint.
+    const total = h.hour.surface.cloudCoverTotalPercent ?? 100;
+    const cell = (base: number, top: number, layerCover: number, className: string) => {
+      const cover = Math.min(100, layerCover, total);
+      if (cover < 5 || top <= floorM || base >= ceilM) return;
+      // A flat base and a billowed top: two puffs crown each hour (fuller on cumulus, none on a thin streak). The group
+      // takes the opacity, so the puffs and the body don't stack.
+      const y0 = Math.min(cy(top), cy(base) - 2), hh = Math.max(2, cy(base) - cy(top)), x0 = x(h.a), ww = x(h.b) - x(h.a);
+      const r = Math.min(ww / 3.2, hh / 2, 7) * (className.includes('is-cumulus') ? 1 : 0.6);
+      const puffsAt = className.includes('is-cirrus') || r < 1.5 ? '' : [0.3, 0.7].map(f => `<circle class="wg-mg-puff ${className.slice('wg-mg-cloud'.length).trim()}" cx="${fmt(x0 + ww * f)}" cy="${fmt(y0 + r * 0.35)}" r="${fmt(r)}"/>`).join('');
+      puffs.push(`<g opacity="${fmt(0.06 + 0.84 * cover / 100)}"><rect class="${className}" x="${xa}" y="${fmt(y0)}" width="${w}" height="${fmt(hh)}" rx="${fmt(Math.min(3, ww / 3))}"/>${puffsAt}</g>`);
+    };
     // The model's low cover shades the lowest layer under 2 km, or, with none there, its band's usual height.
     const g = effectiveHourGroundM(h.hour) ?? floorM, lows = h.layers.filter(l => l.baseM < g + 2000 && l.topM > g + 100), low = lows.find(l => lows.every(o => o.baseM >= l.baseM));
     for (const l of h.layers) cell(l.baseM, l.topM, l === low ? Math.max(l.coverPercent, h.clouds[2] ?? 0) : l.coverPercent, l.kind === 'stratiform' ? 'wg-mg-cloud' : 'wg-mg-cloud is-cumulus');
@@ -307,8 +317,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   }
   const cloudClip = `${input.idPrefix}-mg-cloud-clip`;
   parts.push(`<clipPath id="${cloudClip}"><rect x="${L}" y="${fmt(cloudY[0])}" width="${plotW}" height="${cloudH}"/></clipPath>`,
-    // One blur over every cell (one group, so a deck never thins where the data's step changes), widening with the hour.
-    `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(6, Math.max(1.6, HOUR_MS * pxPerMs * 0.35)))} ${fmt(Math.min(3, Math.max(1.2, cloudH / 70)))}"/></filter>`,
+    // One light blur over every cell (one group, so a deck never thins where the data's step changes) softens the edges.
+    `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(2.5, Math.max(0.8, HOUR_MS * pxPerMs * 0.15)))} 0.8"/></filter>`,
     `<g clip-path="url(#${cloudClip})"><g filter="url(#${soft})">${puffs.join('')}</g></g>`);
   // The freezing level over the clouds, named 0° at its end.
   const fl = series(h => { const m = freezingLevelM(h.hour); return m === null || m > ceilM ? null : m; }, m => Math.min(cy(m), cloudY[1] - 1));
