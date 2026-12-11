@@ -1,0 +1,29 @@
+name: Ridge gate fetch (temporary)
+# Throwaway branch only (plan c2-ridge-plan-v5 §5): fetches public model and station data and pushes it to
+# claude/ridge-data. Never merged.
+on:
+  push:
+    branches: [claude/ridge-fetch]
+permissions:
+  contents: write
+concurrency:
+  group: ridge-fetch
+  cancel-in-progress: false
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Resume from the data branch
+        run: |
+          git fetch origin claude/ridge-data && git worktree add data FETCH_HEAD || { git worktree add --detach data && git -C data checkout --orphan ridge-data && git -C data rm -rfq . ; }
+      - name: Fetch
+        run: node scripts/ridge-fetch.mjs "$(cat .ridge-dates | cut -d' ' -f1)" "$(cat .ridge-dates | cut -d' ' -f2)" "data/$(cut -d' ' -f1 .ridge-dates)"
+      - name: Push data
+        if: always()
+        run: |
+          cd data
+          sha256sum $(find . -path ./.git -prune -o -type f -name '*.gz' -print | sort) > SHA256SUMS || true
+          git add -A && git -c user.name=ridge-fetch -c user.email=noreply@github.com commit -qm "ridge gate data $(cat ../.ridge-dates)" || exit 0
+          git push origin HEAD:refs/heads/claude/ridge-data
