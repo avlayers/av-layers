@@ -1,5 +1,6 @@
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
-import { FIT_ON, type LaunchFit } from './launch-fit';
+import { launchOff } from './launch-fit';
+import type { Site } from './site-catalog';
 import type { RidgeFace, RidgeTerrain } from './ridge-terrain';
 
 /** A wind as the map holds it: speed and the bearing it blows from. */
@@ -45,12 +46,12 @@ export interface RidgeVerdict {
 }
 
 /** Free-stream wind at crest height (km/h): the least to stay up on a 25° face and the most anywhere in the band. */
-export interface RidgeTuning { readonly minKmh: number; readonly maxKmh: number }
+export interface RidgeTuning { readonly minKmh: number; readonly maxKmh: number; readonly crestDeg: number; readonly bandDeg: number; readonly lowCloudPct: number }
 /** Tuned on the 2024-25 station season (plan c2-ridge-plan-v5 §4.4). @internal */
-export const RIDGE_TUNING: RidgeTuning = { minKmh: 13, maxKmh: 24 };
+export const RIDGE_TUNING: RidgeTuning = { minKmh: 10, maxKmh: 26, crestDeg: 40, bandDeg: 75, lowCloudPct: 60 };
 const LOW_RIDGE_KMH = 3, LOW_RIDGE_M = 60, COMPRESSED = 0.8;
 const ROUGH_KMH = 20, ROUGH_STARS = 2, GUST_KMH = 30;
-const CREST_DEG = 40, BAND_DEG = 60, BAND_MIN_M = 300, BASE_ABOVE_M = 100, LOW_CLOUD_PCT = 60;
+const BAND_MIN_M = 300, BASE_ABOVE_M = 100;
 const SPREAD_K = 1, COAST_SPREAD_K = 2;
 /** The crest's height above model ground is clamped to this range; the 10 m wind is the lowest anchor. */
 const CREST_MIN_AGL = 20, CREST_MAX_AGL = 500, GROUND_AGL = 10;
@@ -60,8 +61,13 @@ const angle = (a: number, b: number) => Math.abs(((a - b) % 360 + 540) % 360 - 1
 const uv = ({ mps, fromDeg }: Wind) => ({ u: -mps * Math.sin(fromDeg * RAD), v: -mps * Math.cos(fromDeg * RAD) });
 const fromDeg = (u: number, v: number) => (Math.atan2(-u, -v) / RAD + 360) % 360;
 
-/** A soarable hour is one launch fit already calls on (good sector, known gust and wind aloft) that the ridge rule passes. */
-export const soarable = (fit: LaunchFit, verdict: RidgeVerdict | null): boolean => fit === FIT_ON && !!verdict?.soarable;
+/**
+ * A soarable hour: the ridge rule passes, launch fit's gust and wind aloft are read, and launch fit does not call it off.
+ * The rule's own face test (±40° at the crest, ±60° through the band) stands in for the catalogue's 45° sectors.
+ */
+export function soarable(site: Pick<Site, 'wind' | 'windEstimated'>, hour: Pick<RidgeHour, 'ground' | 'gustKmh'>, aloft: Wind | null, verdict: RidgeVerdict | null): boolean {
+  return !!verdict?.soarable && !!aloft && hour.gustKmh !== null && !launchOff(site, hour.ground, aloft, hour.gustKmh);
+}
 
 /**
  * Whether paragliders can soar `terrain`'s face this hour on model wind at crest height, or the first test that fails;
@@ -83,8 +89,8 @@ export function ridgeLift(terrain: RidgeTerrain, hour: RidgeHour, tuning = RIDGE
   const verdict = (reason: RidgeReason | null): RidgeVerdict => ({ soarable: !reason, onSlopeKmh, faceDeg: face.alphaDeg, reason, compressed });
   if (hour.night) return verdict('night');
   if (hour.wet) return verdict('wet');
-  if (clouded(hour, terrain)) return verdict('cloud');
-  if (delta > CREST_DEG || band.some(p => angle(fromDeg(p!.u, p!.v), face.alphaDeg) > BAND_DEG)) return verdict('dir');
+  if (clouded(hour, terrain, tuning.lowCloudPct)) return verdict('cloud');
+  if (delta > tuning.crestDeg || band.some(p => angle(fromDeg(p!.u, p!.v), face.alphaDeg) > tuning.bandDeg)) return verdict('dir');
   if (onSlopeKmh < minKmh(face, tuning.minKmh)) return verdict('weak');
   if (band.some(p => Math.hypot(p!.u, p!.v) * KMH >= tuning.maxKmh * (compressed ? COMPRESSED : 1))) return verdict('strong');
   if (hour.stars !== null && hour.stars >= ROUGH_STARS && onSlopeKmh >= ROUGH_KMH) return verdict('rough');
@@ -110,7 +116,7 @@ function windAt(profile: readonly { z: number; u: number; v: number }[], z: numb
 }
 
 /** Saturated air at the ground, or a low cloud deck with its base under 100 m above the crest (unknown base counts). */
-function clouded(hour: RidgeHour, terrain: RidgeTerrain): boolean {
+function clouded(hour: RidgeHour, terrain: RidgeTerrain, lowCloudPct: number): boolean {
   if (hour.spreadK !== null && hour.spreadK <= (terrain.coast ? COAST_SPREAD_K : SPREAD_K)) return true;
-  return hour.lowCloudPct !== null && hour.lowCloudPct >= LOW_CLOUD_PCT && (hour.cloudBaseM === null || hour.cloudBaseM < terrain.zc + BASE_ABOVE_M);
+  return hour.lowCloudPct !== null && hour.lowCloudPct >= lowCloudPct && (hour.cloudBaseM === null || hour.cloudBaseM < terrain.zc + BASE_ABOVE_M);
 }

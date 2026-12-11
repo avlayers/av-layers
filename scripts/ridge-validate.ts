@@ -109,35 +109,41 @@ async function loadStation(dir: string, ridge: Ridge): Promise<Map<number, Stati
 /** One ridge-day in the window: labels, and per hour what each rule said (undefined where the model has no hour). */
 interface Day { ridge: string; station: string; date: string; good: boolean; blown: boolean; strength: boolean; hours: { label: HourLabel | null; tier?: boolean; on?: boolean; b1?: boolean; reason: string | null }[]; caught: { tier: boolean; on: boolean; b1: boolean }; said: { tier: boolean; on: boolean; b1: boolean } }
 
-function ridgeDays(ridge: Ridge, site: Site, terrain: RidgeTerrain, obs: Map<number, StationHour>, model: Map<number, Parameters<typeof verdicts>[2]>, season: readonly [string, string], b1: Baseline, tuning: RidgeTuning): Day[] {
+/** A ridge's window days with their station labels and model hours, built once; `ridgeDays` scores them for a tuning. */
+interface Prepared { ridge: Ridge; site: Site; terrain: RidgeTerrain; days: { date: string; t: number[]; m: Parameters<typeof verdicts>[2][]; labels: (ReturnType<typeof hourLabel> | null)[] }[] }
+function prepare(ridge: Ridge, site: Site, terrain: RidgeTerrain, obs: Map<number, StationHour>, model: Map<number, Parameters<typeof verdicts>[2]>, season: readonly [string, string]): Prepared {
   const faces = terrain.faces.map(f => f.alphaDeg), byDate = new Map<string, number[]>();
   const from = Date.parse(`${season[0]}T00:00:00Z`) - 864e5, to = Date.parse(`${season[1]}T00:00:00Z`) + 2 * 864e5;
   for (let t = from; t < to; t += 3_600_000) {
     const { date, hour } = localHour(t, ridge.zone);
-    if (date < season[0] || date > season[1] || hour < WINDOW[0] - 1 || hour > WINDOW[1] + 1) continue;
+    if (date < season[0] || date > season[1] || hour < WINDOW[0] || hour > WINDOW[1]) continue;
     (byDate.get(date) ?? byDate.set(date, []).get(date)!).push(t);
   }
-  const days: Day[] = [];
-  for (const [date, ts] of byDate) {
-    const say = (t: number) => { const m = model.get(t); return m ? verdicts(site, terrain, m, b1, tuning) : undefined; };
-    const hours = ts.map(t => ({ t, local: localHour(t, ridge.zone).hour, o: obs.get(t), v: say(t) }));
-    const window = hours.filter(h => h.local >= WINDOW[0] && h.local <= WINDOW[1]);
-    if (window.some(h => !h.v)) continue;
-    const labelled = window.map(h => h.o ? hourLabel(h.o, faces, terrain.zc) : null);
-    const withData = labelled.filter(l => l !== null);
-    let run = 0, good = false;
-    for (const l of labelled) { run = l?.label === 'good' ? run + 1 : 0; good ||= run >= 2; }
-    const blown = withData.length >= 5 && withData.every(l => l.blown !== null);
-    const strength = blown && withData.every(l => l.blown === 'strength');
-    const near = (key: 'tier' | 'on' | 'b1') => window.some((h, i) => labelled[i]?.label === 'good' && window.some(x => Math.abs(x.t - h.t) <= 3_600_000 && x.v![key]));
-    days.push({
-      ridge: ridge.slug, station: ridge.wind, date, good, blown, strength,
-      hours: window.map((h, i) => ({ label: labelled[i]?.label ?? null, tier: h.v!.tier, on: h.v!.on, b1: h.v!.b1, reason: h.v!.on ? h.v!.reason : 'not on' })),
-      caught: { tier: near('tier'), on: near('on'), b1: near('b1') },
-      said: { tier: window.some(h => h.v!.tier), on: window.some(h => h.v!.on), b1: window.some(h => h.v!.b1) }
-    });
+  const days: Prepared['days'] = [];
+  for (const [date, t] of byDate) {
+    const m = t.map(x => model.get(x));
+    if (m.some(x => !x)) continue;
+    days.push({ date, t, m: m as Parameters<typeof verdicts>[2][], labels: t.map(x => { const o = obs.get(x); return o ? hourLabel(o, faces, terrain.zc) : null; }) });
   }
-  return days;
+  return { ridge, site, terrain, days };
+}
+
+function ridgeDays({ ridge, site, terrain, days: prepared }: Prepared, b1: Baseline, tuning: RidgeTuning): Day[] {
+  return prepared.map(({ date, t, m, labels }) => {
+    const v = m.map(x => verdicts(site, terrain, x, b1, tuning)), withData = labels.filter((l): l is ReturnType<typeof hourLabel> => l !== null);
+    let run = 0, good = false;
+    for (const l of labels) { run = l?.label === 'good' ? run + 1 : 0; good ||= run >= 2; }
+    const blown = withData.length >= 5 && withData.every(l => l.blown !== null);
+    // Strength days: blown out all window, mostly by on-face strength, no storm.
+    const strength = blown && withData.every(l => l.blown !== 'storm') && withData.filter(l => l.blown === 'strength').length * 2 >= withData.length;
+    const near = (key: Rule) => labels.some((l, i) => l?.label === 'good' && t.some((x, j) => Math.abs(x - t[i]!) <= 3_600_000 && v[j]![key]));
+    return {
+      ridge: ridge.slug, station: ridge.wind, date, good, blown, strength,
+      hours: v.map((x, i) => ({ label: labels[i]?.label ?? null, tier: x.tier, on: x.on, b1: x.b1, reason: x.reason })),
+      caught: { tier: near('tier'), on: near('on'), b1: near('b1') },
+      said: { tier: v.some(x => x.tier), on: v.some(x => x.on), b1: v.some(x => x.b1) }
+    };
+  });
 }
 
 type Rule = 'tier' | 'on' | 'b1';
@@ -211,27 +217,31 @@ function gate(days: readonly Day[], rule: 'tier' | 'b1' = 'tier') {
   return { pass: checks.every(([, ok]) => ok), checks, perRidge, b1Wins: !(boot.dBad[1] < 0), t, b };
 }
 
-/** Season-1 grid: the rule's min/max and B1's window, each the best catch whose false and bad rates hold for every model. */
-function tune(perModel: Map<string, (b1: Baseline, tuning: RidgeTuning) => Day[]>) {
-  let bestRule: { tuning: RidgeTuning; score: number } | null = null, bestB1: { b1: Baseline; score: number } | null = null;
-  const fallbackB1 = { lo: 14, hi: 24 };
-  for (let minKmh = 9; minKmh <= 17; minKmh++) for (let maxKmh = 18; maxKmh <= 32; maxKmh += 2) {
-    const ms = [...perModel.values()].map(days => metrics(days(fallbackB1, { minKmh, maxKmh }), 'tier'));
-    if (ms.some(m => !(m.strengthFalse < 0.05) || !(m.bad <= 0.1))) continue;
-    const score = Math.min(...ms.map(m => m.catch));
-    if (!bestRule || score > bestRule.score) bestRule = { tuning: { minKmh, maxKmh }, score };
-  }
-  for (let lo = 6; lo <= 18; lo += 2) for (let hi = lo + 4; hi <= 30; hi += 2) {
-    const ms = [...perModel.values()].map(days => metrics(days({ lo, hi }, RIDGE_TUNING), 'b1'));
-    if (ms.some(m => !(m.strengthFalse < 0.05) || !(m.bad <= 0.1))) continue;
-    const score = Math.min(...ms.map(m => m.catch));
-    if (!bestB1 || score > bestB1.score) bestB1 = { b1: { lo, hi }, score };
-  }
-  return { rule: bestRule, b1: bestB1 };
+/** Season-1 grid: the rule's constants and B1's window, each the best worst-model catch whose strength-false and bad-hour rates hold for every model in `models`. */
+function tune(perModel: Map<string, (b1: Baseline, tuning: RidgeTuning) => Day[]>, models: readonly string[]) {
+  const runs = models.map(m => perModel.get(m)!).filter(Boolean);
+  const best = <T>(grid: T[], score: (x: T) => Metrics[]) => {
+    let top: { x: T; catch: number; bad: number } | null = null;
+    for (const x of grid) {
+      const ms = score(x);
+      if (ms.some(m => !(m.strengthFalse < 0.05) || !(m.bad <= 0.1))) continue;
+      const c = Math.min(...ms.map(m => m.catch)), bad = Math.max(...ms.map(m => m.bad));
+      if (!top || c > top.catch + 1e-9 || Math.abs(c - top.catch) < 1e-9 && bad < top.bad) top = { x, catch: c, bad };
+    }
+    return top;
+  };
+  const rules: RidgeTuning[] = [];
+  for (let minKmh = 8; minKmh <= 15; minKmh++) for (let maxKmh = 22; maxKmh <= 32; maxKmh += 2) for (const crestDeg of [40, 50]) for (const bandDeg of [60, 75, 90]) for (const lowCloudPct of [60, 80, 101]) rules.push({ minKmh, maxKmh, crestDeg, bandDeg, lowCloudPct });
+  const windows: Baseline[] = [];
+  for (let lo = 6; lo <= 18; lo += 2) for (let hi = lo + 4; hi <= 30; hi += 2) windows.push({ lo, hi });
+  return {
+    rule: best(rules, t => runs.map(days => metrics(days(B1, t), 'tier'))),
+    b1: best(windows, w => runs.map(days => metrics(days(w, RIDGE_TUNING), 'b1')))
+  };
 }
 
 /** B1's window, frozen with the rule's constants after season 1 tuning. */
-const B1: Baseline = { lo: 14, hi: 24 };
+const B1: Baseline = { lo: 12, hi: 18 };
 
 async function score(dataDir: string, season: 1 | 2, out: string, doTune: boolean, frozen: string | undefined) {
   if (season === 2) {
@@ -243,7 +253,7 @@ async function score(dataDir: string, season: 1 | 2, out: string, doTune: boolea
   const ridges = await descriptors(), lines: string[] = [`# Ridge gate, season ${season} (${span[0]} → ${span[1]})`, ''];
   lines.push('| Ridge | Descriptor (GLO-30) | Gated |', '|---|---|---|', ...RIDGES.map(r => `| ${r.name} | ${ridgeText(ridges.get(r.slug)!.terrain)} | ${r.gated ? 'yes' : 'report'} |`), '');
   // Per model, the gate runs on one lead set: day 1 where it has every map height, else the shortest lead (plan §4.3, §7).
-  type Part = { ridge: Ridge; site: Site; terrain: RidgeTerrain; obs: Map<number, StationHour>; hours: Map<number, Parameters<typeof verdicts>[2]> };
+  type Part = Prepared;
   const perModel = new Map<string, { lead: string; days: (b1: Baseline, tuning: RidgeTuning) => Day[] }>(), reported: string[] = [];
   for (const model of ['icon-eu', 'gfs', 'hrrr']) {
     const sets = new Map<string, Part[]>();
@@ -258,22 +268,25 @@ async function score(dataDir: string, season: 1 | 2, out: string, doTune: boolea
         const unread = windowHours.filter(t => hours.get(t)!.hour.aloft.some(w => !w)).length / Math.max(1, windowHours.length);
         reported.push(`- ${lead} ${model} ${ridge.name}: ${hours.size} model hours, map heights missing ${pct(unread)}, station coverage ${pct(coverage)}${compression ? ', compression on' : ''}`);
         const covered = season === 1 ? coverage >= 0.6 : !LOW_COVERAGE.includes(ridge.wind);
-        if (ridge.gated && covered && unread < 0.05) parts.push({ ridge, site, terrain, obs, hours });
+        if (ridge.gated && covered && unread < 0.05) parts.push(prepare(ridge, site, terrain, obs, hours, span));
         else if (!ridge.gated) {
-          const days = ridgeDays(ridge, site, terrain, obs, hours, span, B1, RIDGE_TUNING), m = metrics(days, 'tier');
+          const days = ridgeDays(prepare(ridge, site, terrain, obs, hours, span), B1, RIDGE_TUNING), m = metrics(days, 'tier');
           reported.push(`  - report only: soarable on ${days.filter(d => d.said.tier).length}/${days.length} days; good station-days ${m.nGood} caught ${pct(m.catch)}; strength blown-out ${m.nStrength} called ${pct(m.strengthFalse)}`);
         }
       }
       if (parts.length) sets.set(lead, parts);
     }
     const lead = sets.has('day1') ? 'day1' : 'lead0', parts = sets.get(lead);
-    if (parts) perModel.set(model, { lead, days: (b1, tuning) => parts.flatMap(p => ridgeDays(p.ridge, p.site, p.terrain, p.obs, p.hours, span, b1, tuning)) });
+    if (parts) perModel.set(model, { lead, days: (b1, tuning) => parts.flatMap(p => ridgeDays(p, b1, tuning)) });
   }
   if (!perModel.size) throw new Error(`${dir}: no gated ridge has model and station data`);
   lines.push('## Data', '', ...reported, '');
   if (doTune) {
-    const best = tune(new Map([...perModel].map(([m, { days }]) => [m, days])));
-    lines.push(`Tuning (season 1): rule ${JSON.stringify(best.rule)}; B1 ${JSON.stringify(best.b1)}`, '');
+    const runs = new Map([...perModel].map(([m, { days }]) => [m, days]));
+    for (const models of [['icon-eu'], ['gfs'], ['icon-eu', 'gfs']]) {
+      const best = tune(runs, models);
+      lines.push(`Tuning (season 1) for ${models.join(' + ')}: rule ${JSON.stringify(best.rule)}; B1 ${JSON.stringify(best.b1)}`, '');
+    }
   }
   for (const [model, { lead, days }] of perModel) {
     const all = days(B1, RIDGE_TUNING), g = gate(all), reasons = new Map<string, number>();

@@ -1,6 +1,6 @@
 // Scores the ridge rule against station wind (plan c2-ridge-plan-v5 §4, §7). Pure: parsing, labels, verdicts, metrics.
 import { gustWindowExcessKmh } from '@av/soaring';
-import { launchFit, ALOFT_M } from '../apps/preview/src/features/sites/launch-fit';
+import { ALOFT_M, FIT_ON, launchFit, launchOff } from '../apps/preview/src/features/sites/launch-fit';
 import { RIDGE_HEIGHTS, ridgeLift, soarable, type RidgeHour, type RidgeTuning } from '../apps/preview/src/features/sites/ridge-lift';
 import type { RidgeTerrain } from '../apps/preview/src/features/sites/ridge-terrain';
 import type { Site } from '../apps/preview/src/features/sites/site-catalog';
@@ -115,14 +115,19 @@ export function modelHours(om: OpenMeteo, compression: boolean, gustWindowH: num
   return out;
 }
 
-/** Baseline B1: launch fit on and the 10 m wind within [lo, hi] km/h. */
+/** Baseline B1, the 10 m-only rule: not off, gust and wind aloft read, 10 m wind within ±40° of a face and [lo, hi] km/h, daylight. */
 export interface Baseline { readonly lo: number; readonly hi: number }
+const B1_DEG = 40;
 
 /** Per model hour: whether the tier, plain `FIT_ON` and B1 say soarable. */
 export function verdicts(site: Pick<Site, 'wind' | 'windEstimated'>, terrain: RidgeTerrain, m: { hour: RidgeHour; aloft750: { mps: number; fromDeg: number } | null }, b1: Baseline, tuning?: RidgeTuning) {
-  const fit = launchFit(site, m.hour.ground, m.aloft750, m.hour.gustKmh), on = fit === 1, kmh = m.hour.ground.mps * KMH;
-  const rule = ridgeLift(terrain, m.hour, tuning);
-  return { tier: soarable(fit, rule), on, b1: on && !m.hour.night && kmh >= b1.lo && kmh <= b1.hi, reason: rule?.reason ?? (rule ? null : 'nodata') };
+  const on = launchFit(site, m.hour.ground, m.aloft750, m.hour.gustKmh) === FIT_ON, kmh = m.hour.ground.mps * KMH, rule = ridgeLift(terrain, m.hour, tuning);
+  const ready = !!m.aloft750 && m.hour.gustKmh !== null && !launchOff(site, m.hour.ground, m.aloft750, m.hour.gustKmh);
+  const faced = terrain.faces.some(f => angle(m.hour.ground.fromDeg, f.alphaDeg) <= B1_DEG);
+  return {
+    tier: soarable(site, m.hour, m.aloft750, rule), on, b1: ready && faced && !m.hour.night && kmh >= b1.lo && kmh <= b1.hi,
+    reason: !ready ? 'launch off or unread' : rule?.reason ?? (rule ? null : 'nodata')
+  };
 }
 
 /** Wilson 95 % interval for k of n. */

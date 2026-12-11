@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FIT_CROSS, FIT_OFF, FIT_ON, launchFit, launchOff } from './launch-fit';
-import { RIDGE_HEIGHTS, ridgeLift, soarable, type RidgeHour } from './ridge-lift';
+import { FIT_CROSS, FIT_OFF, launchFit, launchOff } from './launch-fit';
+import { RIDGE_HEIGHTS, RIDGE_TUNING, ridgeLift, soarable, type RidgeHour } from './ridge-lift';
 import type { RidgeTerrain } from './ridge-terrain';
 
 /** A 100 m west-facing escarpment at 30°, crest 100 m MSL, on 50 m model ground: the crest reads 50 m above it. */
@@ -62,8 +62,10 @@ describe('ridgeLift', () => {
     expect([at(10, 100, 18.21), at(10, 100, 18.1)]).toEqual([null, 'weak']);
     expect([at(60, 100, 10.41), at(60, 100, 10.3)]).toEqual([null, 'weak']);
     expect([at(25, 59, 16.01), at(25, 59, 15.9), at(25, 60, 13.01)]).toEqual([null, 'weak', null]);
-    expect(ridgeLift(cliff, hour(22), { minKmh: 13, maxKmh: 20 })?.reason).toBe('strong');
-    expect(ridgeLift(cliff, hour(10), { minKmh: 8, maxKmh: 24 })?.reason).toBe(null);
+    expect(ridgeLift(cliff, hour(22), { ...RIDGE_TUNING, maxKmh: 20 })?.reason).toBe('strong');
+    expect(ridgeLift(cliff, hour(10), { ...RIDGE_TUNING, minKmh: 8 })?.reason).toBe(null);
+    expect(ridgeLift(cliff, hour(24, 215), { ...RIDGE_TUNING, maxKmh: 30, crestDeg: 60 })?.reason).toBe(null);
+    expect(ridgeLift(cliff, hour(18, 270, { lowCloudPct: 70 }), { ...RIDGE_TUNING, lowCloudPct: 80 })?.reason).toBe(null);
   });
 
   it('lowers the maximum by 20% when the boundary-layer top sits within one relief above the crest', () => {
@@ -101,9 +103,19 @@ describe('ridgeLift', () => {
 });
 
 describe('soarable', () => {
-  const pass = ridgeLift(cliff, hour(18))!;
-  it('needs launch fit on and the rule to pass', () => {
-    expect([soarable(FIT_ON, pass), soarable(FIT_CROSS, pass), soarable(FIT_OFF, pass), soarable(FIT_ON, null), soarable(FIT_ON, ridgeLift(cliff, hour(10)))]).toEqual([true, false, false, false, false]);
+  const h = hour(18), pass = ridgeLift(cliff, h)!, aloft = w(18);
+  it('needs the rule to pass, gust and wind aloft read, and launch fit not off', () => {
+    expect([
+      soarable(W_GOOD, h, aloft, pass), soarable(W_GOOD, h, null, pass), soarable(W_GOOD, { ...h, gustKmh: null }, aloft, pass), soarable(W_GOOD, h, w(36), pass),
+      soarable(W_GOOD, h, aloft, null), soarable(W_GOOD, h, aloft, ridgeLift(cliff, hour(10)))
+    ]).toEqual([true, false, false, false, false, false]);
+  });
+
+  it('reads the face where the catalogue only lists the wind as possible', () => {
+    // W_GOOD: W good, SW and NW possible. 300° is NW: launch fit says cross; the 270° face takes it at 30° off.
+    const nw = hour(18, 300);
+    expect(launchFit(W_GOOD, nw.ground, w(18, 300), nw.gustKmh)).toBe(FIT_CROSS);
+    expect(soarable(W_GOOD, nw, w(18, 300), ridgeLift(cliff, nw))).toBe(true);
   });
 
   it('is never soarable where launch fit is off', () => {
@@ -111,8 +123,8 @@ describe('soarable', () => {
     const grid = [0, 5, 9, 12, 18, 22, 27, 30, 36].flatMap(kmh => [0, 90, 180, 250, 270, 290].map(from => at(kmh, from)));
     let count = 0;
     for (const ground of grid) for (const aloft of [at(10, 270), at(20, 90), at(36, 270)]) for (const gust of [null, 25, 36]) {
-      const input = hour(ground.mps * 3.6, ground.fromDeg, { gustKmh: gust }), fit = launchFit(W_GOOD, ground, aloft, gust);
-      const yes = soarable(fit, ridgeLift(cliff, input));
+      const input = hour(ground.mps * 3.6, ground.fromDeg, { gustKmh: gust }), yes = soarable(W_GOOD, input, aloft, ridgeLift(cliff, input));
+      if (launchFit(W_GOOD, ground, aloft, gust) === FIT_OFF) expect(yes).toBe(false);
       if (launchOff(W_GOOD, ground, aloft, gust)) expect(yes).toBe(false);
       count += +yes;
     }
