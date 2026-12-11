@@ -1,10 +1,10 @@
-// The Meteogram: the day view's days at the point as pilots know them from meteoblue and yr. Weather symbols head each stretch of
-// daylight; below, the temperature curve over precipitation bars, high, mid and low cloud, and the wind and gust curves
-// with wind barbs. Nights are shaded; hours not loaded yet are hatched.
+// The Meteogram: the day view's days at the point as pilots know them from meteoblue and yr. Weather symbols head each
+// hour (or every few, as width allows); below, the temperature curve over precipitation bars, cloud drawn at its heights,
+// and the wind and gust curves with wind barbs. Nights are shaded; hours not loaded yet are hatched.
 
 import { decodeStarReason, formatNumber, type PointFrame } from '@av/client';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
-import { localInstantMs } from './internal-meteo.ts';
+import { localDateKey, localInstantMs } from './internal-meteo.ts';
 import { KNOTS_PER_MPS } from '@av/contracts/units';
 import { barbGeometry } from './wind-barb.ts';
 import type { WindgramCloudLayerSummary } from './scene-types.ts';
@@ -115,8 +115,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     return [{
       validAt, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), hour,
       storm: hour ? thundery(hour, reason?.status === 'valid' ? reason.value : null) : false,
-      clouds: hour ? cloudRowsOf(hour).rows : [null, null, null],
-      layers: hour ? cloudRowsOf(hour).layers : [],
+      ...(hour ? cloudRowsOf(hour) : { clouds: [null, null, null] as const, layers: [] }),
     }];
   });
   if (!hours.length) return none;
@@ -160,36 +159,42 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   });
 
   const barbHours: Ready[] = [];
-  // Weather symbols round the clock, hour by hour where the data and width allow, else every 2, 3 or 6 h, each slot
-  // centred on its hour; tighter, one or two over each day's daylight. A slot holds one of the day's data steps or more.
+  // Weather symbols round the clock, hour by hour where the width allows, else every 2, 3 or 6 local hours; an hour of
+  // coarser data stands for its own span. Each symbol reads the hours its slot holds. Too narrow even for 6 h: one or two
+  // over each day's daylight. Barbs step the same way on their own spacing.
   const pxPerMs = plotW / (t1 - t0);
-  const daySlots = dayRange.map(d => {
-    const dataStep = Math.max(HOUR_MS, ...hours.map((h, i) => i && !h.gapBefore && h.ms >= d.start && h.ms < d.end ? h.ms - hours[i - 1]!.ms : 0));
-    const slotH = [1, 2, 3, 6].find(n => n * HOUR_MS * pxPerMs >= SYMBOL_PX && n * HOUR_MS >= dataStep) ?? null;
-    const slots: [number, number][] = [];
-    let px = slotH === null ? 0 : slotH * HOUR_MS * pxPerMs;
-    if (slotH !== null) for (let h = 0; h < 24; h += slotH) slots.push([localInstantMs(d.key, h, timeZone) - slotH * HOUR_MS / 2, localInstantMs(d.key, h, timeZone) + slotH * HOUR_MS / 2]);
-    else {
-      const span = d.sun.sunset - d.sun.sunrise, n = span * pxPerMs >= 2 * SYMBOL_PX + 4 ? 2 : 1;
-      px = span * pxPerMs / n;
-      for (let i = 0; i < n; i++) slots.push([d.sun.sunrise + span * i / n, d.sun.sunrise + span * (i + 1) / n]);
+  const stepOf = (px: number) => [1, 2, 3, 6].find(n => n * HOUR_MS * pxPerMs >= px) ?? null;
+  const hourOfDay = new Map(ready.map(h => [h, Math.round((h.ms - localInstantMs(localDateKey(h.validAt, timeZone), 0, timeZone)) / HOUR_MS)]));
+  // Hourly data steps on the clock (0, 3, 6 h…); coarser data on its own hours. Either way no closer than the step.
+  const onStep = (h: Ready, n: number, last: number) => x(h.ms) - last >= Math.max(n * HOUR_MS * pxPerMs * 0.95, 1) && (hourOfDay.get(h)! % n === 0 || h.b - h.a > HOUR_MS * 1.1);
+  const inner = (h: Ready) => x(h.ms) >= L + 6 && x(h.ms) <= W - R - 6;
+  const symStep = stepOf(SYMBOL_PX);
+  const slots: { mid: Ready; inSlot: Ready[]; px: number }[] = [];
+  if (symStep !== null) {
+    let last = -Infinity;
+    for (const h of ready) {
+      if (!inner(h) || !onStep(h, symStep, last) || x(h.ms) - last < SYMBOL_PX) continue;
+      const half = Math.max(symStep * HOUR_MS, h.b - h.a) / 2;
+      slots.push({ mid: h, inSlot: ready.filter(o => o.ms >= h.ms - half && o.ms < h.ms + half), px: symStep * HOUR_MS * pxPerMs });
+      last = x(h.ms);
     }
-    return { slots, px };
-  });
-  // One size for every symbol: about 21 px wide at scale 1, kept 2 px clear of its neighbour in the tightest day's slots
-  // (as laid out; a clock change's short slot doesn't shrink them). Barbs keep BARB_PX apart, so may skip slots.
-  const slotPx = Math.min(...daySlots.map(d => d.px));
-  const scale = Math.max(0.5, Math.min(compact ? 1 : 1.15, (slotPx - 2) / 21));
-  let lastBarb = -Infinity;
-  for (const [a, b] of daySlots.flatMap(d => d.slots)) {
-    // The slot's symbol and wind barb stand on its middle hour.
-    const inSlot = ready.filter(h => h.ms >= a && h.ms < b);
-    const mid = inSlot.reduce<Ready | null>((m, h) => !m || Math.abs(h.ms - (a + b) / 2) < Math.abs(m.ms - (a + b) / 2) ? h : m, null);
-    if (!mid || x(mid.ms) < L + 6 || x(mid.ms) > W - R - 6) continue;
+  } else for (const d of dayRange) {
+    const span = d.sun.sunset - d.sun.sunrise, n = span * pxPerMs >= 2 * SYMBOL_PX + 4 ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      const a = d.sun.sunrise + span * i / n, b = d.sun.sunrise + span * (i + 1) / n, inSlot = ready.filter(h => h.ms >= a && h.ms < b);
+      const mid = inSlot.reduce<Ready | null>((m, h) => !m || Math.abs(h.ms - (a + b) / 2) < Math.abs(m.ms - (a + b) / 2) ? h : m, null);
+      if (mid && inner(mid)) slots.push({ mid, inSlot, px: span * pxPerMs / n });
+    }
+  }
+  // One size for every symbol: about 21 px wide at scale 1, shrinking to fit the nominal slot (never under half).
+  const scale = Math.max(0.5, Math.min(compact ? 1 : 1.15, (Math.min(...slots.map(sl => sl.px)) - 2) / 21));
+  for (const { mid, inSlot } of slots) {
     const sky = slotSky(inSlot, inSlot.some(h => h.storm));
     if (sky) parts.push(symbol(sky, isDay(mid.ms), x(mid.ms), symY + symH / 2, scale));
-    if (x(mid.ms) - lastBarb >= BARB_PX) { barbHours.push(mid); lastBarb = x(mid.ms); }
   }
+  const barbStep = stepOf(BARB_PX) ?? 6;
+  let lastBarb = -Infinity;
+  for (const h of ready) if (inner(h) && onStep(h, barbStep, lastBarb) && x(h.ms) - lastBarb >= BARB_PX) { barbHours.push(h); lastBarb = x(h.ms); }
 
   // Temperature: a curve, red above freezing and blue below, each day's high and low named; precipitation bars on
   // the right-hand axis.
@@ -248,35 +253,42 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   extremes((a, b) => a > b, -5, 'wg-mg-high');
   extremes((a, b) => a < b, 11, 'wg-mg-low');
 
-  // Clouds at their heights, hour by hour, as the profile's moist layers shade them (softened so the hours run together);
-  // high cloud above the profile's reach streaks the top. Ground fills the foot.
+  // Clouds at their heights, hour by hour, as the profile's moist layers shade them, softened so the hours run together.
+  // Model cloud the profile misses shows at its band's usual height: low, mid, and high streaking the top.
   for (const y of [cloudY[0] - gap / 2, cloudY[1] + gap / 2]) parts.push(`<path class="wg-mg-sep" d="M${L} ${y}H${W - R}"/>`);
   const grounds = ready.flatMap(h => { const g = effectiveHourGroundM(h.hour); return g === null ? [] : [g]; });
-  const floorM = grounds.length ? Math.min(...grounds) : 0, ceilM = floorM + 9000, cirrusM = floorM + 8000;
+  const floorM = grounds.length ? Math.min(...grounds) : 0;
+  const missed = (h: Ready, band: 0 | 1 | 2) => {
+    const name = (['high', 'mid', 'low'] as const)[band];
+    return (h.clouds[band] ?? 0) - h.layers.reduce((m, l) => l.altitudeBand === name ? Math.max(m, l.coverPercent) : m, 0);
+  };
+  // The panel fits the cloud there is: 6 km over the lowest ground at least, 12 km at most, 9 km once high cloud has no height.
+  const topM = Math.max(...ready.flatMap(h => h.layers.map(l => l.topM)), floorM);
+  const ceilM = Math.max(floorM + (ready.some(h => missed(h, 0) >= 10) ? 9000 : 6000), Math.min(floorM + 12000, topM + 500));
+  const fallbackM = [ceilM - 1000, floorM + 3500, floorM + 800] as const;
   const cy = (m: number) => cloudY[1] - (Math.min(ceilM, Math.max(floorM, m)) - floorM) / (ceilM - floorM) * cloudH;
-  const tickM = system === 'imperial' ? 5000 / 3.28084 : 2000;
-  for (let m = Math.ceil(floorM / tickM) * tickM; m < ceilM; m += tickM) {
+  const tickM = [500, 1000, 2000, 3000].find(t => t * cloudH / (ceilM - floorM) >= 14) ?? 3000;
+  const tick = system === 'imperial' ? [2000, 5000, 10000].find(t => t / 3.28084 >= tickM)! / 3.28084 : tickM;
+  for (let m = Math.ceil(floorM / tick) * tick; m < ceilM; m += tick) {
     if (m <= floorM) continue;
     parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(cy(m))}H${W - R}"/>`);
-    if (cy(m) > cloudY[0] + 12 && cy(m) < cloudY[1] - 4) parts.push(label(L - 3, cy(m) + 3, roundedElevationLabel(m, system), 'end'));
+    if (cy(m) > cloudY[0] + 18 && cy(m) < cloudY[1] - 4) parts.push(label(L - 3, cy(m) + 3, roundedElevationLabel(m, system), 'end'));
   }
   parts.push(label(L - 3, cloudY[0] + 8, unitLabel('elevation', system), 'end', 'wg-mg-unit'));
   const puffs: string[] = [];
   for (const h of ready) {
-    const xa = fmt(x(h.a)), w = fmt(x(h.b) - x(h.a) + 0.4), cx = (x(h.a) + x(h.b)) / 2, rx = Math.max(2, (x(h.b) - x(h.a)) * 0.62);
-    const cell = (base: number, topM: number, cover: number, className: string) =>
-      puffs.push(`<ellipse class="${className}" cx="${fmt(cx)}" cy="${fmt((cy(topM) + cy(base)) / 2)}" rx="${fmt(rx)}" ry="${fmt(Math.max(1.5, (cy(base) - cy(topM)) / 2 + 1))}" fill-opacity="${fmt(0.15 + 0.75 * cover / 100)}"/>`);
-    let highShown = 0;
-    for (const l of h.layers) {
-      cell(l.baseM, l.topM, l.coverPercent, l.kind === 'stratiform' ? 'wg-mg-cloud' : 'wg-mg-cloud is-cumulus');
-      if (l.altitudeBand === 'high') highShown = Math.max(highShown, l.coverPercent);
+    const cx = (x(h.a) + x(h.b)) / 2, rx = Math.max(2, (x(h.b) - x(h.a)) * 0.55);
+    const cell = (base: number, top: number, cover: number, className: string) =>
+      puffs.push(`<ellipse class="${className}" cx="${fmt(cx)}" cy="${fmt((cy(top) + cy(base)) / 2)}" rx="${fmt(rx)}" ry="${fmt(Math.max(1.5, (cy(base) - cy(top)) / 2 + 1))}" fill-opacity="${fmt(0.15 + 0.75 * Math.min(100, cover) / 100)}"/>`);
+    for (const l of h.layers) cell(l.baseM, l.topM, l.coverPercent, l.kind === 'stratiform' ? 'wg-mg-cloud' : 'wg-mg-cloud is-cumulus');
+    for (const band of [0, 1, 2] as const) {
+      const more = missed(h, band);
+      if (more >= 10) cell(fallbackM[band], fallbackM[band] + 600, more, band ? 'wg-mg-cloud' : 'wg-mg-cloud is-cirrus');
     }
-    const high = h.clouds[0] ?? 0;
-    if (high - highShown >= 10) cell(cirrusM, cirrusM + 600, high - highShown, 'wg-mg-cloud is-cirrus');
-    const g = effectiveHourGroundM(h.hour);
-    if (g !== null && g > floorM + 20) parts.push(`<rect class="wg-mg-ground" x="${xa}" y="${fmt(cy(g))}" width="${w}" height="${fmt(cloudY[1] - cy(g))}"/>`);
   }
-  parts.push(`<g clip-path="url(#${clip})" filter="url(#${soft})">${puffs.join('')}</g>`);
+  const cloudClip = `${input.idPrefix}-mg-cloud-clip`;
+  parts.push(`<clipPath id="${cloudClip}"><rect x="${L}" y="${fmt(cloudY[0])}" width="${plotW}" height="${cloudH}"/></clipPath>`,
+    `<g clip-path="url(#${cloudClip})"><g filter="url(#${soft})">${puffs.join('')}</g></g>`);
 
   // Wind: the mean wind and the gusts as curves on a scale fitted to them; barbs under it, WMO style, in knots.
   const wind = (mps: number | null) => convertQuantity(mps, 'wind', system);
@@ -407,21 +419,21 @@ function thundery(hour: PublishedForecastHour, reason: number | null): boolean {
   return (hour.surface.capeJkg ?? 0) >= HIGH_INSTABILITY_CAPE_JKG && (hour.surface.precipitationMmHr ?? 0) >= 1;
 }
 
-const cloudCache = new WeakMap<PublishedForecastHour, { rows: Hour['clouds']; layers: Hour['layers'] }>();
-function cloudRowsOf(hour: PublishedForecastHour): { rows: Hour['clouds']; layers: Hour['layers'] } {
+const cloudCache = new WeakMap<PublishedForecastHour, { clouds: Hour['clouds']; layers: Hour['layers'] }>();
+function cloudRowsOf(hour: PublishedForecastHour): { clouds: Hour['clouds']; layers: Hour['layers'] } {
   let rows = cloudCache.get(hour);
   if (!rows) cloudCache.set(hour, rows = cloudRows(hour));
   return rows;
 }
 
 /** The profile's cloud layers, and high, mid and low cover, %: low from the model, mid from the profile's moist layers, high what the total leaves. */
-function cloudRows(hour: PublishedForecastHour): { rows: Hour['clouds']; layers: Hour['layers'] } {
+function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layers: Hour['layers'] } {
   const total = hour.surface.cloudCoverTotalPercent;
   const layers = hour.levels.length ? analyzeHourCloudLayers(hour, hourSampling(hour)).layers : [];
   const band = (name: 'low' | 'mid' | 'high') => layers.reduce<number | null>((m, l) => l.altitudeBand === name ? Math.max(m ?? 0, l.coverPercent) : m, null);
   const low = hour.surface.cloudCoverLowPercent ?? band('low'), mid = band('mid') ?? (hour.levels.length ? 0 : null);
   const high = total === null ? band('high') : Math.max(band('high') ?? 0, total - Math.max(low ?? 0, mid ?? 0));
-  return { rows: [high, mid, low], layers };
+  return { clouds: [high, mid, low], layers };
 }
 
 /** The weather of a stretch of hours: its mean cloud (high cloud at half weight), rain (or snow) once a third of them are wet, a storm if any; null without cloud data. */

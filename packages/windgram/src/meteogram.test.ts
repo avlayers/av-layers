@@ -158,6 +158,37 @@ describe('Meteogram', () => {
     }
   });
 
+  it('keeps symbols apart and barbs evenly stepped when the data turns 3-hourly or the chart narrows', () => {
+    const mixed = base.hours.filter((_, h) => h < 12 || h % 3 === 0);
+    const xs = (drawn: ReturnType<typeof draw>, cls: string) => [...svg(drawn).querySelectorAll(cls)].map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]));
+    const sym = xs(draw({ ...base, hours: mixed }, { axis: mixed.map(hour => hour.validAt) }), '.wg-mg-symbol');
+    sym.slice(1).forEach((v, i) => expect(v - sym[i]!).toBeGreaterThanOrEqual(11));
+    expect(sym.length).toBe(11 + 4);
+    const barbs = xs(draw(forecast(() => ({ windSpeedMps: 5, windDirectionDeg: 0 })), { width: 365 }), '.wg-mg-barb');
+    const steps = new Set(barbs.slice(1).map((v, i) => Math.round(v - barbs[i]!)));
+    expect(steps.size).toBe(1);
+  });
+
+  it('shows model low cloud the profile misses low in the panel, and keeps cloud inside its panel', () => {
+    const drawn = svg(draw(forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 90 }))));
+    const cys = (pick: (e: Element) => boolean) => [...drawn.querySelectorAll('.wg-mg-cloud')].filter(pick).map(e => Number(e.getAttribute('cy')));
+    const low = cys(e => !e.classList.contains('is-cirrus'));
+    expect(low.length).toBeGreaterThanOrEqual(20);
+    const clip = drawn.querySelector('[id="t-mg-cloud-clip"] rect')!;
+    const [top, bottom] = [Number(clip.getAttribute('y')), Number(clip.getAttribute('y')) + Number(clip.getAttribute('height'))];
+    for (const y of low) expect(y > top && y < bottom).toBe(true);
+    expect(Math.max(...low)).toBeGreaterThan((top + bottom) / 2);
+    expect(drawn.querySelector('g[clip-path="url(#t-mg-cloud-clip)"] .wg-mg-cloud')).not.toBeNull();
+  });
+
+  it('steps 3-hourly data off the clock\'s 3 h marks evenly', () => {
+    const odd = base.hours.filter((_, h) => h % 3 === 1);
+    const barbs = [...svg(draw({ ...base, hours: odd.map(hour => ({ ...hour, surface: { ...hour.surface, windSpeedMps: 5 } })) }, { axis: odd.map(hour => hour.validAt), width: 250 })).querySelectorAll('.wg-mg-barb')]
+      .map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]));
+    expect(barbs.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(barbs.slice(1).map((v, i) => Math.round(v - barbs[i]!))).size).toBe(1);
+  });
+
   it('fits the wind scale to light wind', () => {
     const labels = (mps: number) => [...svg(draw(forecast(() => ({ windSpeedMps: mps, windGustMps: mps })))).querySelectorAll('.wg-mg-label')].map(t => t.textContent);
     expect(labels(2)).toContain('15');
