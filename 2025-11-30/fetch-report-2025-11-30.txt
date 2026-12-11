@@ -1,0 +1,34 @@
+IEM EGJB 2025: 8732 rows
+IEM EGJJ 2025: 8758 rows
+IEM LFOH 2025: 8695 rows
+IEM LFRF 2025: 0 rows
+IEM LFRF 2025: FAIL 0 rows
+IEM LEAL 2025: 8758 rows
+IEM SAN 2025: 8755 rows
+IEM MRY 2025: 8752 rows
+CO-OPS 9410230 2025a: 4344 rows
+CO-OPS 9410230 2025b: 4416 rows
+CO-OPS 9413450 2025a: 0 rows
+CO-OPS 9413450 2025b: 0 rows
+IEM EGJB 2026: 8257 rows
+IEM EGJJ 2026: 8266 rows
+IEM LFOH 2026: 8221 rows
+IEM LFRF 2026: 0 rows
+IEM LFRF 2026: FAIL 0 rows
+IEM LEAL 2026: 8270 rows
+IEM SAN 2026: 8261 rows
+IEM MRY 2026: 8257 rows
+CO-OPS 9410230 2026a: 4344 rows
+CO-OPS 9410230 2026b: 3924 rows
+CO-OPS 9413450 2026a: 0 rows
+CO-OPS 9413450 2026b: 0 rows
+probe lead0 icon-eu=dwd_icon_eu: 39/40 vars; missing boundary_layer_height; cell 49.443237,-2.5750136 elev 49
+probe lead0 gfs=ncep_gfs025: 30/40 vars; missing temperature_2m dew_point_2m wind_speed_10m wind_direction_10m cloud_cover_low precipitation weather_code boundary_layer_height wind_speed_180m wind_direction_180m; cell 49.5,-2.5 elev 0
+probe lead0 gfs=ncep_gfs025: 6/40 vars; missing temperature_2m dew_point_2m wind_speed_10m wind_direction_10m cloud_cover_low precipitation weather_code boundary_layer_height wind_speed_180m wind_direction_180m wind_speed_1000hPa wind_direction_1000hPa geopotential_height_1000hPa wind_speed_975hPa wind_direction_975hPa geopotential_height_975hPa wind_speed_950hPa wind_direction_950hPa geopotential_height_950hPa wind_speed_925hPa wind_direction_925hPa geopotential_height_925hPa wind_speed_900hPa wind_direction_900hPa geopotential_height_900hPa wind_speed_850hPa wind_direction_850hPa geopotential_height_850hPa wind_speed_800hPa wind_direction_800hPa geopotential_height_800hPa wind_speed_700hPa wind_direction_700hPa geopotential_height_700hPa; cell 49.5,-2.5 elev 0
+probe lead0 gfs=ncep_gfs025: 6/40 vars; missing temperature_2m dew_point_2m wind_speed_10m wind_direction_10m cloud_cover_low precipitation weather_code boundary_layer_height wind_speed_180m wind_direction_180m wind_speed_1000hPa wind_direction_1000hPa geopotential_height_1000hPa wind_speed_975hPa wind_direction_975hPa geopotential_height_975hPa wind_speed_950hPa wind_direction_950hPa geopotential_height_950hPa wind_speed_925hPa wind_direction_925hPa geopotential_height_925hPa wind_speed_900hPa wind_direction_900hPa geopotential_height_900hPa wind_speed_850hPa wind_direction_850hPa geopotential_height_850hPa wind_speed_800hPa wind_direction_800hPa geopotential_height_800hPa wind_speed_700hPa wind_direction_700hPa geopotential_height_700hPa; cell 49.5,-2.5 elev 0
+probe lead0 gfs=gfs025: 30/40 vars; missing temperature_2m dew_point_2m wind_speed_10m wind_direction_10m cloud_cover_low precipitation weather_code boundary_layer_height wind_speed_180m wind_direction_180m; cell 49.5,-2.5 elev 0
+probe lead0 gfs=gfs025: 6/40 vars; missing temperature_2m dew_point_2m wind_speed_10m wind_direction_10m cloud_cover_low precipitation weather_code boundary_layer_height wind_speed_180m wind_direction_180m wind_speed_1000hPa wind_direction_1000hPa geopotential_height_1000hPa wind_speed_975hPa wind_direction_975hPa geopotential_height_975hPa wind_speed_950hPa wind_direction_950hPa geopotential_height_950hPa wind_speed_925hPa wind_direction_925hPa geopotential_height_925hPa wind_speed_900hPa wind_direction_900hPa geopotential_height_900hPa wind_speed_850hPa wind_direction_850hPa geopotential_height_850hPa wind_speed_800hPa wind_direction_800hPa geopotential_height_800hPa wind_speed_700hPa wind_direction_700hPa geopotential_height_700hPa; cell 49.5,-2.5 elev 0
+probe lead0 gfs=gfs025: 6/40 vars; missing temperature_2m dew_point_2m wind_speed_10m wind_direction_10m cloud_cover_low precipitation weather_code boundary_layer_height wind_speed_180m wind_direction_180m wind_speed_1000hPa wind_direction_1000hPa geopotential_height_1000hPa wind_speed_975hPa wind_direction_975hPa geopotential_height_975hPa wind_speed_950hPa wind_direction_950hPa geopotential_height_950hPa wind_speed_925hPa wind_direction_925hPa geopotential_height_925hPa wind_speed_900hPa wind_direction_900hPa geopotential_height_900hPa wind_speed_850hPa wind_direction_850hPa geopotential_height_850hPa wind_speed_800hPa wind_direction_800hPa geopotential_height_800hPa wind_speed_700hPa wind_direction_700hPa geopotential_height_700hPa; cell 49.5,-2.5 elev 0
+probe lead0 gfs=ncep_gfs_global: 38/40 vars; missing wind_speed_180m wind_direction_180m; cell 49.378464,-2.578125 elev 0
+probe lead0 hrrr=ncep_hrrr_conus: 36/40 vars; missing wind_speed_120m wind_direction_120m wind_speed_180m wind_direction_180m; cell 32.89232,-117.26087 elev 0
+open-meteo files written: 104
