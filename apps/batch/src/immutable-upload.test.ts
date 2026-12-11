@@ -85,7 +85,8 @@ describe('an R2 conflict on a conditional create with no object behind it', () =
   const bytes = Buffer.from('field page'), sha256 = createHash('sha256').update(bytes).digest('hex');
   const etag = `"${createHash('md5').update(bytes).digest('hex')}"`;
   // What the GFS 18Z shard logged on 2026-12-10: a 409 whose body is not XML.
-  const conflict = (status = 409) => Object.assign(new Error('@aws-sdk XML parse error: unexpected content.'), { $metadata: { httpStatusCode: status, attempts: 1 } });
+  const conflict = (status = 409) => Object.assign(new Error('@aws-sdk XML parse error: unexpected content.'), {
+    $metadata: { httpStatusCode: status, attempts: 1 }, $response: { headers: { 'cf-ray': '9a1b-EWR' } }, $responseBodyText: 'x'.repeat(250) });
   const storeFailing = (failures: number, status = 409) => {
     let exists = false, left = failures;
     return {
@@ -103,7 +104,7 @@ describe('an R2 conflict on a conditional create with no object behind it', () =
     expect(await write(store)).toEqual({ key: 'k', bytes: bytes.length, sha256, etag });
     expect(store.put).toHaveBeenCalledTimes(4);
     expect(waits).toEqual([1000, 2000, 4000]);
-    expect(warn).toHaveBeenLastCalledWith(JSON.stringify({ event: 'r2-conflict-resend', key: 'k', attempt: 3, status }));
+    expect(warn).toHaveBeenLastCalledWith(JSON.stringify({ event: 'r2-conflict-resend', key: 'k', attempt: 3, status, ray: '9a1b-EWR', body: 'x'.repeat(200) }));
     warn.mockRestore();
   });
 
