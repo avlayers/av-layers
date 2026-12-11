@@ -105,6 +105,7 @@ with the outlook.
 Its review fixes measure first-forecast 745,034 B (cap 745,050) and lazy 198,162 B (cap 198,250): the point session
 gets the previous-run reader from the rail instead of importing it, and the reader hands `outlookShifts` on with its
 stars, so that code sits in the GFS-only `previous-stars` chunk and a non-GFS model never loads it.
+Merged with the brighter Meteogram (#351), lazy measures 198,996 B (cap 199,100).
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
