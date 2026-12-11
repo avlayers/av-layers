@@ -6,6 +6,11 @@ import type { PointSessionOptions } from './point-session';
 const render = vi.fn((_host: HTMLElement, _payload: unknown, _build: unknown, _options: { onFrame(id: string): void }) => vi.fn());
 const dispose = vi.fn();
 vi.mock('@av/windgram', () => ({ renderPointWindgram: render, disposePointWindgram: dispose }));
+const previous = vi.hoisted(() => ({ value: null as unknown, listeners: new Set<() => void>() }));
+vi.mock('../../app/previous-stars', () => ({
+  previousAt: () => previous.value,
+  onPrevious: (listener: () => void) => { previous.listeners.add(listener); return () => previous.listeners.delete(listener); }
+}));
 
 import { createPointSession } from './point-session';
 
@@ -136,5 +141,27 @@ describe('point card values', () => {
     expect(idle).toHaveLength(1);
     idle[0]!();
     await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1), { interval: 1 });
+  });
+
+  it('draws the previous run\'s stars once read for the open point, and stops listening when disposed', async () => {
+    // Sessions from earlier tests stay open: only this one listens.
+    previous.listeners.clear();
+    const test = harness();
+    render.mockClear();
+    render.mockReturnValue(vi.fn() as never);
+    previous.value = null;
+    await test.session.open({ lat: 40, lon: -100 });
+    await test.session.expand();
+    expect(render.mock.calls.at(-1)![3]).toMatchObject({ previous: null });
+    const calls = render.mock.calls.length;
+    for (const listener of previous.listeners) listener();
+    expect(render).toHaveBeenCalledTimes(calls);
+    previous.value = { stars: new Map() };
+    for (const listener of previous.listeners) listener();
+    expect(render).toHaveBeenCalledTimes(calls + 1);
+    expect(render.mock.calls.at(-1)![3]).toMatchObject({ previous: previous.value });
+    const before = previous.listeners.size;
+    test.session.dispose();
+    expect(previous.listeners.size).toBe(before - 1);
   });
 });

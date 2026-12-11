@@ -246,13 +246,13 @@ export function renderWindgramSvg(
       const pillCx = pillX + pillW / 2;
       const outlook = panel.outlook !== null;
       const classes = `wg-day-banner${panel.isSelectedDay ? ' is-selected' : ''}${panel.isBestDay ? ' is-best' : ''}${outlook ? ' is-outlook' : ''}`;
-      const pillTitle = outlook ? outlookBannerLabel(panel.dateKey, pillW) : `${panel.isBestDay ? '▲ ' : ''}${panel.label}`;
-      const name = outlook ? outlookDayName(panel.dateKey, panel.outlook!) : `${panel.label}${panel.isBestDay ? ' · best day' : ''}`;
+      const [pillTitle, change] = outlook ? outlookBannerLabel(panel.dateKey, pillW, panel.change?.figures) : [`${panel.isBestDay ? '▲ ' : ''}${panel.label}`, ''];
+      const name = outlook ? `${outlookDayName(panel.dateKey, panel.outlook!)}${panel.change ? `, ${panel.change.was}` : ''}` : `${panel.label}${panel.isBestDay ? ' · best day' : ''}`;
       parts.push(
         `<g class="${classes}" data-windgram-day="${escape(panel.dateKey)}" role="button" tabindex="0" aria-label="${escape(`Zoom to ${name}`)}">` +
         `<title>${escape(name)}</title>` +
         `<rect x="${fmt(pillX)}" y="2.5" width="${fmt(pillW)}" height="14" rx="4.5" class="wg-day-banner-pill"/>` +
-        text(pillCx, 12.2, pillTitle, 'text-anchor="middle" class="wg-day-banner-label"') +
+        `<text x="${fmt(pillCx)}" y="12.2" text-anchor="middle" class="wg-day-banner-label">${escape(pillTitle)}${change && `<tspan class="wg-day-banner-change">${escape(change)}</tspan>`}</text>` +
         `</g>`,
       );
       if (panel.seamX !== null) {

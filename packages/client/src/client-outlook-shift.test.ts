@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comparableRuns, outlookShifts, previousRun } from './client-outlook-shift.ts';
+import { comparableRuns, cycleLabel, outlookShifts, previousRun, shiftFigures, shiftTitle, shiftUp, shiftWas } from './client-outlook-shift.ts';
 import type { PinnedBuild } from './client-types.ts';
 import type { PointHourStars } from './client-view.ts';
 
@@ -161,5 +161,20 @@ describe('previousRun', () => {
     expect(previousRun(current([entry('2026-12-09T06:00:00Z', 'd')]), at)).toBeNull();
     expect(previousRun(current([entry('2026-12-08T18:00:00Z', 'e', '2026-12-10T22:06:35Z')]), at)).toBeNull();
     expect(previousRun(current(), at)).toBeNull();
+  });
+});
+
+describe('shift words', () => {
+  it.each([
+    [{ now: 2, was: 4 }, false, '4→2★', '4★ → 2★ since 06Z', 'was 4 stars at 06Z'],
+    [{ now: 4, was: 'storms' }, true, 'storms→4★', 'storms → 4★ since 06Z', 'was storms at 06Z'],
+    [{ now: 'storms', was: 1 }, false, '1★→storms', '1★ → storms since 06Z', 'was 1 star at 06Z'],
+    [{ now: 2, was: 0 }, true, '0→2★', '0★ → 2★ since 06Z', 'was 0 stars at 06Z']
+  ] as const)('%o: up %s, %s, %s, %s', (shift, up, figures, title, was) => {
+    expect([shiftUp(shift), shiftFigures(shift), shiftTitle(shift, '06Z'), shiftWas(shift, '06Z')]).toEqual([up, figures, title, was]);
+  });
+
+  it('names a run by its cycle hour in UTC', () => {
+    expect([cycleLabel(build('2026-12-10T06:00:00Z')), cycleLabel(build('2026-12-10T18:00:00.000Z'))]).toEqual(['06Z', '18Z']);
   });
 });

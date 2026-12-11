@@ -1,14 +1,20 @@
 // Converts loaded point frames into the forecast, day calendar, and status flags the panel renders.
 
 import { renderedFrames } from '@av/contracts/publication';
-import { classifyForecastDays, outlookDayFigure, pointHourStars, type PinnedBuild, type PointFrame, type PointSeries, type PointTerrain, type pointLiftExpectation } from '@av/client';
+import {
+  classifyForecastDays, cycleLabel, outlookDayFigure, outlookShifts, pointHourStars, shiftFigures, shiftWas, type PinnedBuild, type PointFrame, type PointHourStars,
+  type PointSeries, type PointTerrain, type pointLiftExpectation
+} from '@av/client';
 import type { createPointForecast } from './from-av-profile.ts';
 import type { SiteForecast } from './internal-meteo.ts';
+import type { OutlookChange } from './windgram-view.ts';
 import { groupFrames, type Calendar } from './point-calendar.ts';
 import { shownStars } from '@av/soaring';
 import { findBestSoaringDayKey } from './point-view-mode.ts';
 
 export type PointWindgramInput = Pick<PointSeries, 'frames' | 'siteTerrain'>;
+/** The previous run's stars at the point, by its frame ids: outlook days that changed get the banner's change. */
+export interface PreviousRunStars { readonly build: PinnedBuild; readonly stars: ReadonlyMap<string, PointHourStars> }
 
 interface PointData extends Calendar {
   loaded: ReadonlyMap<string, PointFrame>;
@@ -17,6 +23,8 @@ interface PointData extends Calendar {
   bestDayKey: string | null;
   /** Outlook days (`classifyForecastDays`) with their figure for the banner's name: `about 3 stars`, `storms` or empty. */
   outlookDays: ReadonlyMap<string, string>;
+  /** Outlook days whose stars changed since `previous` (`outlookShifts`). */
+  outlookChanges: ReadonlyMap<string, OutlookChange>;
   daylightDayCount: number;
   hasSounding: boolean;
   hasValues: boolean;
@@ -37,13 +45,15 @@ export function createPointDataSource(
   let derivedMemo: {
     frames: readonly PointFrame[];
     totalFrames: number | undefined;
+    previous: PreviousRunStars | null | undefined;
     siteTerrain: PointTerrain | null | undefined;
     data: PointData;
   } | null = null;
-  return (nextInput: PointWindgramInput, nextOptions: { readonly totalFrames?: number }): PointData => {
+  return (nextInput: PointWindgramInput, nextOptions: { readonly totalFrames?: number; readonly previous?: PreviousRunStars | null }): PointData => {
     if (
       derivedMemo &&
       derivedMemo.totalFrames === nextOptions.totalFrames &&
+      derivedMemo.previous === nextOptions.previous &&
       derivedMemo.siteTerrain === nextInput.siteTerrain &&
       derivedMemo.frames.length === nextInput.frames.length &&
       derivedMemo.frames.every((f, i) => f === nextInput.frames[i])
@@ -89,6 +99,9 @@ export function createPointDataSource(
       [...day.map, ...day.tail].map(index => { const frame = loaded.get(frames[index]!.id); return { validMs: Date.parse(frames[index]!.validTime), stars: frame && pointHourStars(frame) }; }),
       forecast.site.timeZone,
     )]));
+    const prior = nextOptions.previous, cycle = prior && cycleLabel(prior.build);
+    const outlookChanges = new Map(prior ? [...outlookShifts({ build, stars: new Map([...loaded].map(([id, frame]) => [id, pointHourStars(frame)])) }, prior, forecast.site.timeZone)]
+      .map(([day, shift]) => [day, { figures: shiftFigures(shift), was: shiftWas(shift, cycle!) }]) : []);
     const siteTerrainKey = nextInput.siteTerrain
       ? `${nextInput.siteTerrain.status}:${nextInput.siteTerrain.elevationM ?? 'null'}`
       : '';
@@ -100,6 +113,7 @@ export function createPointDataSource(
       siteTerrainKey,
       bestDayKey,
       outlookDays,
+      outlookChanges,
       daylightDayCount: countDaylightDays(calendar),
       hasSounding: forecast.hours.some(hour => hour.levels.length > 0),
       hasValues: nextInput.frames.some(frame => Object.values(frame.layers).some(cell => cell.status === 'valid')),
@@ -111,6 +125,7 @@ export function createPointDataSource(
     derivedMemo = {
       frames: nextInput.frames,
       totalFrames: nextOptions.totalFrames,
+      previous: nextOptions.previous,
       siteTerrain: nextInput.siteTerrain,
       data: result,
     };

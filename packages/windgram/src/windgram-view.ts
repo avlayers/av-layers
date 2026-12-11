@@ -88,12 +88,16 @@ interface WindgramSeries {
   dash: string | null;
   path: string;
 }
+/** An outlook day's change since the previous run: `4→2★` for the banner, `was 4 stars at 06Z` for its name. */
+export interface OutlookChange { readonly figures: string; readonly was: string }
 export interface WindgramDayPanel {
   readonly dateKey: string;
   readonly label: string;
   readonly isBestDay: boolean;
   /** On an outlook day, its figure for the banner's name (`about 3 stars`, `storms` or empty); otherwise null. */
   readonly outlook: string | null;
+  /** On an outlook day whose stars changed since the previous run (`OutlookChange`); otherwise null. */
+  readonly change: OutlookChange | null;
   readonly isSelectedDay: boolean;
   readonly left: number;
   readonly width: number;

@@ -99,6 +99,9 @@ with the read in its own lazy chunk, lazy 195,015 B (cap 195,100). Its review fi
 and the `av:launches` report into that chunk, measure first-forecast 743,993 B (cap 744,080) and lazy 195,448 B (cap 195,530).
 Review 2 (native-cell reads, the gust cache cleared with the map's) measures first-forecast 744,004 B (cap 744,090) and lazy 195,414 B (cap 195,500).
 Merged with #343 and #344 it measures first-forecast 744,808 B (cap 744,900) and lazy 196,191 B (cap 196,350).
+GFS outlook change marks (#334 item 1) measure first-forecast 744,951 B (cap 745,050) and lazy 198,272 B (cap 198,350):
+only the rail's hook is eager; the previous run's read (`app/previous-stars.ts`), `outlookShifts` and the labels load
+with the outlook.
 `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for

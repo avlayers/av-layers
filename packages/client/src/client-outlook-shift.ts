@@ -4,7 +4,7 @@ import type { PinnedBuild } from './client-types.ts';
 import type { PointHourStars } from './client-view.ts';
 
 /** A day's figure as the chip shows it: whole stars, or `storms`. Not a `DayStars`, which is in half stars. */
-export type ShiftStars = number | 'storms';
+type ShiftStars = number | 'storms';
 
 /** An outlook day whose stars changed since the previous run: both runs' figures over the same hours. */
 export interface OutlookShift { readonly now: ShiftStars; readonly was: ShiftStars }
@@ -81,3 +81,24 @@ export function outlookShifts(now: RunStars, was: RunStars, timeZone: string): M
   }
   return shifts;
 }
+
+const figure = (stars: ShiftStars): string => stars === 'storms' ? stars : `${stars}★`;
+/** Storms rank below a 0-star day. */
+const rank = (stars: ShiftStars): number => stars === 'storms' ? -1 : stars;
+
+/** Whether the day got better since the previous run. */
+export const shiftUp = ({ now, was }: OutlookShift): boolean => rank(now) > rank(was);
+
+/** `06Z`: a run's cycle hour, as the mark's words name the previous run. */
+export const cycleLabel = (build: PinnedBuild): string => `${new Date(build.manifest.cycle).toISOString().slice(11, 13)}Z`;
+
+/** `4→2★`, `storms→4★` or `4★→storms`: the Windgram banner's compact figures. */
+export const shiftFigures = ({ now, was }: OutlookShift): string =>
+  typeof now === 'number' && typeof was === 'number' ? `${was}→${now}★` : `${figure(was)}→${figure(now)}`;
+
+/** `4★ → 2★ since 06Z`: the rail chip's tooltip, after its `Outlook: less certain`. */
+export const shiftTitle = ({ now, was }: OutlookShift, cycle: string): string => `${figure(was)} → ${figure(now)} since ${cycle}`;
+
+/** `was 4 stars at 06Z` or `was storms at 06Z`: the clause an accessible name ends with. */
+export const shiftWas = ({ was }: OutlookShift, cycle: string): string =>
+  `was ${was === 'storms' ? was : `${was} star${was === 1 ? '' : 's'}`} at ${cycle}`;

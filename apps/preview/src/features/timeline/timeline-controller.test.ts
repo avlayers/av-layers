@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import { getProduct } from '@av/contracts/models';
+import type { PinnedBuild } from '@av/client';
 import { createCompactTimeline, type CompactTimelineOptions } from './timeline-controller';
 import type { TimelineFrame } from './timeline-model';
 
@@ -623,6 +624,35 @@ it('shows the date with a repeated weekday, or the date alone under 40 px', asyn
   const desktop = await outlookRail('00', 'America/Denver', 1000);
   expect(labels(desktop.root, 'ct-chip')).toEqual(['Tue 8', 'Wed 9', 'Thu 10', 'Fri 11', 'Sat 12', 'Sun 13', 'Mon 14', 'Tue 15']);
   desktop.timeline.destroy();
+});
+
+/** A GFS run of `cycle` as the comparison reads it: frames with their intervals (1 h on the map to 72 h, 3 h past it). */
+function gfsRun(cycle: string): PinnedBuild {
+  const start = Date.parse(cycle), at = (hour: number) => new Date(start + hour * 3_600_000).toISOString();
+  const frames = GFS_HOURS.map(hour => ({ id: `f${String(hour).padStart(3, '0')}`, validTime: at(hour), intervalStart: at(hour - (hour <= 72 ? 1 : 3)), intervalEnd: at(hour) }));
+  return { manifest: { cycle, frames, mapFrameCount: GFS_HOURS.filter(hour => hour <= 72).length, method: { id: 'm', hash: 'a' },
+    descriptors: { layers: { 'star-rating': { methodId: 'v6' } }, methods: { v6: {} } }, surfaces: [{ kind: 'native', layers: ['star-rating'], coverage: { hash: 'c' } }] } } as unknown as PinnedBuild;
+}
+
+it('marks an outlook day whose stars changed since the previous run, in its corner, name and title only', async () => {
+  const t = await outlookRail('00', 'Europe/Zurich');
+  const now = gfsRun('2026-12-09T00:00:00Z'), was = gfsRun('2026-12-08T18:00:00Z');
+  const stars = new Map<string, number | 'hazard'>([...t.map, ...t.tail].map(frame => [frame.id, 2.6]));
+  // The 18Z run had Monday 14 at ½★ (3 → 1 whole stars after rounding the best hour), every other hour as now.
+  const prior = new Map(was.manifest.frames.map(frame => [frame.id, frame.validTime.startsWith('2026-12-14') ? 0.5 : 2.6] as const));
+  const palette = { colors: ['a', 'b', 'c', 'd', 'e'], hatch: 'h' };
+  t.timeline.setStars?.({ stars, palette, state: 'loading', previous: { now, build: was, stars: prior } });
+  expect(chips(t.root).filter(chip => chip.dataset.shift !== undefined)).toHaveLength(0);
+  t.timeline.setStars?.({ stars, palette, state: 'ready', previous: { now, build: was, stars: prior } });
+  const marked = chips(t.root).filter(chip => chip.dataset.shift !== undefined);
+  expect(marked.map(chip => [chip.dataset.day, chip.dataset.shift, chip.getAttribute('aria-label'), (chip as unknown as HTMLElement).title])).toEqual([
+    ['2026-12-14', '↑', 'Monday 14, outlook, about 3 stars, was 1 star at 18Z', 'Outlook: less certain · 1★ → 3★ since 18Z']
+  ]);
+  expect(outlookChips(t.root).filter(chip => chip.dataset.shift === undefined).every(chip => (chip as unknown as HTMLElement).title === 'Outlook: less certain')).toBe(true);
+  // A later paint without the previous run drops the mark.
+  t.timeline.setStars?.({ stars, palette, state: 'ready' });
+  expect(chips(t.root).some(chip => chip.dataset.shift !== undefined)).toBe(false);
+  t.timeline.destroy();
 });
 
 it('opens an outlook day on a tap, never selecting a frame or peeking', async () => {

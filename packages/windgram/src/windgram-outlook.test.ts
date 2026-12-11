@@ -6,6 +6,7 @@ import { disposePointWindgram, renderPointWindgram } from './point-windgram.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { outlookClimbMps } from './windgram-format.ts';
+import { outlookBannerLabel } from './point-view-mode.ts';
 import { fixture, point } from './windgram-test-fixture.ts';
 import { merged, stitchedView, tile } from '../../../tests/windgram-harness.ts';
 
@@ -23,18 +24,20 @@ function outlook() {
   return { ...data, frames };
 }
 
-function panel(frameId: string, viewMode: '1d' | '3d', width = 1000) {
+function panel(frameId: string, viewMode: '1d' | '3d', width = 1000, changed = false) {
   const { build, frames } = outlook();
+  // The previous run as the same build with Tuesday 3 at 4½★: the banner shows `5→2★`.
+  const previous = changed ? { build, stars: new Map(frames.map(frame => [frame.id, /^2026-11-03T[12]/.test(frame.validTime) ? 4.5 : 2.4] as const)) } : undefined;
   const other = new Window();
   vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px' }) as never);
   const container = other.document.createElement('div') as unknown as HTMLElement;
-  const render = () => renderPointWindgram(container, { frames }, build, { point, frameId, unitSystem: 'metric', viewMode, totalFrames: frames.length, onFrame: vi.fn() });
+  const render = () => renderPointWindgram(container, { frames }, build, { point, frameId, unitSystem: 'metric', viewMode, totalFrames: frames.length, previous, onFrame: vi.fn() });
   render();
   Object.defineProperty(container.querySelector<HTMLElement>('.av-windgram-host')!, 'clientWidth', { configurable: true, value: width });
   render();
   const banners = [...container.querySelectorAll('.wg-day-banner')].map(node => ({
     day: node.getAttribute('data-windgram-day'), outlook: /\bis-outlook\b/.test(node.outerHTML.slice(0, node.outerHTML.indexOf('>'))),
-    label: node.querySelector('.wg-day-banner-label')?.textContent, name: node.getAttribute('aria-label'), title: node.querySelector('title')?.textContent
+    label: node.querySelector('.wg-day-banner-label')?.textContent, change: node.querySelector('.wg-day-banner-change')?.textContent ?? null, name: node.getAttribute('aria-label'), title: node.querySelector('title')?.textContent
   }));
   const html = container.innerHTML;
   disposePointWindgram(container);
@@ -59,6 +62,25 @@ describe('Windgram on outlook days', () => {
     const wednesday = frames.find(frame => frame.validTime === '2026-11-04T18:00:00.000Z')!.id;
     expect(panel(wednesday, '3d', 300).banners.map(banner => banner.label)).toEqual(['Mon · outlook', 'Tue · outlook', 'Wed · outlook']);
     expect(panel(wednesday, '1d').banners).toEqual([expect.objectContaining({ day: '2026-11-04', outlook: true, label: 'Wed 4 · outlook' })]);
+  });
+
+  it('adds the change since the previous run to a changed outlook day, muted, and its was-clause to the name', () => {
+    const { frames } = outlook();
+    const tuesday = frames.find(frame => frame.validTime === '2026-11-03T18:00:00.000Z')!.id;
+    const wide = panel(tuesday, '3d', 1000, true).banners;
+    expect(wide.map(banner => banner.change)).toEqual([null, null, '5→2★']);
+    expect(wide[2]).toMatchObject({ label: 'Tue 3 · outlook 5→2★', name: 'Zoom to Tuesday 3, outlook, about 2 stars, was 5 stars at 00Z' });
+    // A phone's three-day pill gives up the date, then the word: the figures stay.
+    expect(panel(tuesday, '3d', 300, true).banners[2]).toMatchObject({ label: 'Tue · 5→2★', change: '5→2★' });
+    expect(panel(tuesday, '1d', 390, true).banners[0]).toMatchObject({ label: 'Tue 3 · outlook 5→2★' });
+  });
+
+  it('fits the banner text to its pill: date, word, then the change', () => {
+    expect([180, 120, 80, 50].map(width => outlookBannerLabel('2026-11-03', width, '5→2★'))).toEqual([
+      ['Tue 3 · outlook ', '5→2★'], ['Tue · outlook ', '5→2★'], ['Tue · ', '5→2★'], ['Tue · outlook', '']
+    ]);
+    expect(outlookBannerLabel('2026-11-03', 90, '5★→storms')).toEqual(['Tue ', '5★→storms']);
+    expect(outlookBannerLabel('2026-11-03', 120)).toEqual(['Tue 3 · outlook', '']);
   });
 
   it('shows outlook columns\' lift muted and rounded, and rounds the hover tile there', () => {

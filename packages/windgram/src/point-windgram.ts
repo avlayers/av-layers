@@ -26,7 +26,7 @@ import {
   type Calendar,
   type DayHour,
 } from './point-calendar.ts';
-import { createPointDataSource, type PointWindgramInput } from './point-data.ts';
+import { createPointDataSource, type PointWindgramInput, type PreviousRunStars } from './point-data.ts';
 import { buildPointPanel } from './point-panel-dom.ts';
 import {
   DEFAULT_MULTI_DAY_SPAN,
@@ -103,6 +103,8 @@ interface PointWindgramOptions {
   /** The launch's catalog elevation, m MSL, when the point is a launch. */
   readonly launchM?: number | null;
   readonly totalFrames?: number;
+  /** The previous run's stars at the point: outlook banners show what changed. */
+  readonly previous?: PreviousRunStars | null;
   readonly loading?: boolean;
   readonly mapOffsetMinutes?: number;
   readonly viewMode?: PointViewMode;
@@ -345,7 +347,7 @@ function createPointWindgram(
     heightPx: number | undefined,
   ): WindgramView => {
     const frames = windowDays.flatMap(d => (data.days.get(d) ?? []).map(h => data.loaded.get(h.id)));
-    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${windowDays.map(day => data.outlookDays.get(day) ?? '-').join(',')}|${units}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}|${launchM}`;
+    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${windowDays.map(day => `${data.outlookDays.get(day) ?? '-'}${data.outlookChanges.get(day)?.was ?? ''}`).join(',')}|${units}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}|${launchM}`;
     if (stitchedCache?.key !== key || stitchedCache.frames.some((frame, i) => frame !== frames[i])) {
       const view = buildStitchedWindgramView(data.forecast, {
         unitSystem: units,
@@ -358,6 +360,7 @@ function createPointWindgram(
         selectedDateKey: selectedDayKey ?? null,
         bestDateKey: bestDayKey,
         outlookDays: data.outlookDays,
+        outlookChanges: data.outlookChanges,
       });
       stitchedCache = { key, frames, view };
     }

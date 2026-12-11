@@ -18,10 +18,16 @@ export function formatShortDayLabel(dateKey: string): string {
 /** About 5.8 px a character at the banner's 9.5 px bold. */
 const BANNER_CHAR_PX = 5.8;
 
-/** An outlook day's banner text, in the map days' format: `Sat 12 · outlook`, or `Sat · outlook` in a narrower pill. */
-export function outlookBannerLabel(dateKey: string, pillWidthPx: number): string {
-  const day = formatShortDayLabel(dateKey), full = `${day} · outlook`;
-  return full.length * BANNER_CHAR_PX + 8 <= pillWidthPx ? full : `${day.slice(0, 3)} · outlook`;
+/**
+ * An outlook day's banner text, in the map days' format: `Sat 12 · outlook`, or `Sat · outlook` in a narrower pill.
+ * A day that changed since the previous run adds `change` (`4→2★`) as `[text, change]`, giving up the date, then the
+ * word and the dot, before the change: `Sat · 4→2★` and `Sat 5★→storms` fit a phone's three-day pill.
+ */
+export function outlookBannerLabel(dateKey: string, pillWidthPx: number, change = ''): [string, string] {
+  const day = formatShortDayLabel(dateKey), short = day.slice(0, 3);
+  const fits = (text: string) => text.length * BANNER_CHAR_PX + 8 <= pillWidthPx;
+  if (change) for (const text of [`${day} · outlook `, `${short} · outlook `, `${short} · `, `${short} `]) if (fits(text + change)) return [text, change];
+  return [fits(`${day} · outlook`) ? `${day} · outlook` : `${short} · outlook`, ''];
 }
 
 interface StitchedDayWindow {

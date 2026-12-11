@@ -489,7 +489,7 @@ export function createPreviewApp(options: {
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
     const railStars = createRailStars({
       api: offlineFixture ? undefined : services.api, build: ctx.build, signal,
-      centre: () => visibleCentre(map, visibleBounds()),
+      centre: () => visibleCentre(map, visibleBounds()), point: () => live.point?.feature.current?.point,
       pointHours: () => view.point.value.open ? (live.point?.feature.current?.build.manifest.buildId === ctx.build()?.manifest.buildId ? view.point.value.hours ?? [] : []) : null,
       pointFailed: () => Boolean(view.point.value.failed),
       palette: () => bandSwatches('star-rating', ctx.intent().theme),

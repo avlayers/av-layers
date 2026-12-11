@@ -5,6 +5,7 @@ import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
 import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import { renderBuildDetails } from './build-details';
+import { onPrevious, previousAt } from '../../app/previous-stars';
 
 type PointWindgram = typeof import('@av/windgram');
 
@@ -105,6 +106,12 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   /** Days the rendered Windgram shows; the timeline highlights them only while it is expanded. */
   let visibleDays: readonly string[] | null = null;
   const expanded = (): boolean => options.getExpanded?.() ?? true;
+  /** The previous run's stars the Windgram last drew with; a read for the open point redraws it (`previous-stars`). */
+  let shownPrevious: ReturnType<typeof previousAt> = null;
+  const stopPrevious = onPrevious(() => {
+    const context = lastRendered?.context;
+    if (context && lastRendered === progress && previousAt(context.build, context.point) !== shownPrevious) renderWindgram();
+  });
 
   const body = (): HTMLElement | null => options.body();
   const setStatus = (message = ''): void => options.publish.status(message);
@@ -156,6 +163,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     const host = body();
     if (!host) return;
     lastRendered = progress;
+    shownPrevious = previousAt(context.build, context.point);
     updatePointSeries = windgram.renderPointWindgram(host, payload, context.build, {
       point: context.point,
       frameId: series.frameId,
@@ -166,6 +174,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       timeZone: activeTimeZone,
       launchM: options.getLaunchM?.(),
       totalFrames,
+      previous: shownPrevious,
       loading,
       viewMode: options.getViewMode?.(),
       onViewModeChange: options.onViewModeChange,
@@ -305,6 +314,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       return !!progress?.payload.frames.length && progress.payload.frames.every(frame => { const layers = Object.values(frame.layers); return layers.length > 0 && layers.every(layer => layer.status === 'outside-domain'); });
     },
     dispose() {
+      stopPrevious();
       series.close();
       if (body()) windgram?.disposePointWindgram(body()!);
       options.onVisibleDaysChange?.(null);

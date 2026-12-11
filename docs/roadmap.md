@@ -27,9 +27,8 @@ Shipped behaviour lives in [science](science.md), [data](data.md),
   while the map, Point Card climb and Windgram read the native
   `thermal-velocity`, so summits climb stronger than their ceiling implies.
   Publish a fine `w*` beside fine lift and read it on every surface.
-- **GFS outlook follow-ups** (`apps/batch`, `@av/client`, [#334](https://github.com/avlayers/av-layers/issues/334)): mark each
-  outlook day whose stars changed since the previous run (`4★ → 2★`); write a
-  terrain reference at plan time so tail shards stop loading fine terrain; and
+- **GFS outlook follow-ups** (`apps/batch`, [#334](https://github.com/avlayers/av-layers/issues/334)): write a
+  terrain reference at plan time so tail shards stop loading fine terrain, and
   dispatch GFS at its last map hour so maps publish about 25 min sooner.
 - **Small fixes from the December push** (several areas, [#335](https://github.com/avlayers/av-layers/issues/335)): a checklist of
   low findings left by reviews, each a few lines. The legacy
