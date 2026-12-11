@@ -302,19 +302,21 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     // so a humid layer the model keeps mostly clear draws faint and under 5% not at all.
     const g = effectiveHourGroundM(h.hour) ?? floorM, total = h.hour.surface.cloudCoverTotalPercent ?? 100;
     const lowCap = h.hour.surface.cloudCoverLowPercent ?? total;
-    const cell = (base: number, top: number, layerCover: number, kind: Seg['kind']) => {
+    const cell = (base: number, top: number, layerCover: number, kind: Seg['kind']): void => {
+      // A layer reaching past 2 km splits there: low cover below, total above, so a deep deck isn't held to low cover.
+      if (base < g + 2000 && top > g + 2000) { cell(base, g + 2000, layerCover, kind); cell(g + 2000, top, layerCover, kind); return; }
       const cover = Math.min(100, layerCover, base < g + 2000 ? lowCap : total);
       if (cover < CLEAR_SKY_MAX_PERCENT || top <= floorM || base >= ceilM) return;
       const bo = cy(base), t = Math.min(cy(top), bo - 2);
       out.push({ hi, a: x(h.a), m: x(h.ms), b: x(h.b), t, bo, op: 0.06 + 0.84 * cover / 100, kind });
     };
-    // Layers that overlap in height draw as one (the larger cover, cumulus if either is), so their shades don't stack. The
+    // Layers that overlap in height draw as one (the larger cover, and that layer's kind), so their shades don't stack. The
     // model's low cover shades the lowest layer under 2 km, or, with none there, its band's usual height.
     const lows = h.layers.filter(l => l.baseM < g + 2000 && l.topM > g + 100), low = lows.find(l => lows.every(o => o.baseM >= l.baseM));
     const merged: { base: number; top: number; cover: number; cumulus: boolean }[] = [];
     for (const l of [...h.layers].sort((p, q) => p.baseM - q.baseM)) {
       const cover = l === low ? Math.max(l.coverPercent, h.clouds[2] ?? 0) : l.coverPercent, last = merged.at(-1);
-      if (last && l.baseM < last.top) Object.assign(last, { top: Math.max(last.top, l.topM), cover: Math.max(last.cover, cover), cumulus: last.cumulus || l.kind !== 'stratiform' });
+      if (last && l.baseM < last.top) Object.assign(last, { top: Math.max(last.top, l.topM), cover: Math.max(last.cover, cover), cumulus: cover > last.cover ? l.kind !== 'stratiform' : last.cumulus });
       else merged.push({ base: l.baseM, top: l.topM, cover, cumulus: l.kind !== 'stratiform' });
     }
     for (const m of merged) cell(m.base, m.top, m.cover, m.cumulus ? 'cumulus' : 'stratus');
@@ -356,7 +358,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       const p = join.get(n)![side];
       if (n === s) continue;
       const [mt, mb] = p ? [(n.t + p.t) / 2, (n.bo + p.bo) / 2] : [n.t + (n.bo - n.t) * 0.3, n.bo];
-      if (mt < eb && mb > et) { if (et + eb < mt + mb) eb = Math.max(et, mt); else et = Math.min(eb, mb); }
+      // Give way by the order at the hour's centre (shapes there are disjoint), within its own height, at most to a point.
+      if (mt < eb && mb > et) { if (s.bo <= n.t) et = Math.min(et, eb = Math.max(s.t, Math.min(eb, mt))); else eb = Math.max(eb, et = Math.min(s.bo, Math.max(et, mb))); }
     }
     return [et, eb];
   };
@@ -365,15 +368,15 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   for (const [hi, list] of segs.entries()) for (const s of list) {
     const [prev, next] = join.get(s)!, [lt, lb] = edge(s, prev, 0, list), [rt, rb] = edge(s, next, 1, list), ww = s.b - s.a;
     // The top: straight to the hour's top and on to the boundary, or for cumulus two bumps of slightly varied size that
-    // crest just above the layer top.
+    // crest at the layer top.
     const topAt = (px: number) => px < s.m ? lt + (s.t - lt) * (px - s.a) / (s.m - s.a) : s.t + (rt - s.t) * (px - s.m) / (s.b - s.m);
     let top = `L${fmt(s.m)} ${fmt(s.t)}`;
     const bump = Math.min((s.bo - s.t) * 0.35, ww * 0.14, 5);
     if (s.kind === 'cumulus' && bump >= 1) {
       top = '';
       for (const [f0, f1, k] of [[0.08, 0.5, 0.8 + 0.1 * (hi % 3)], [0.5, 0.92, 1.1 - 0.2 * (hi % 2)]] as const) {
-        const c = ww * (f1 - f0), b = bump * k, r = (c * c / 4 + b * b) / (2 * b);
-        const at = (f: number) => `${fmt(s.a + ww * f)} ${fmt(topAt(s.a + ww * f) + bump * 0.6)}`;
+        const b = bump * k, y0 = topAt(s.a + ww * f0), y1 = topAt(s.a + ww * f1), c = Math.hypot(ww * (f1 - f0), y1 - y0);
+        const r = (c * c / 4 + b * b) / (2 * b), at = (f: number) => `${fmt(s.a + ww * f)} ${fmt(topAt(s.a + ww * f) + b)}`;
         top += `L${at(f0)}A${fmt(r)} ${fmt(r)} 0 0 1 ${at(f1)}`;
       }
     }

@@ -307,35 +307,79 @@ describe('Meteogram', () => {
     const clearLow = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length && (h.surface.cloudCoverLowPercent ?? 100) < 5 &&
       analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.baseM < (h.modelTerrainM ?? 0) + 2000 && l.coverPercent >= 50));
     expect(clearLow.length).toBeGreaterThan(0);
-    const cells = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')];
+    // The same hours with the model's low cover at its total: the humid layer then draws down to its base.
+    const lowFull = renderMeteogram({
+      hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverLowPercent: h.surface.cloudCoverTotalPercent } })), axis: fc.hours.map(h => h.validAt),
+      days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'c',
+    });
+    const lowestBase = (d: typeof drawn, cx: number) => Math.max(0, ...[...svg(d).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx).map(c => box(c).y1));
     for (const h of clearLow) {
-      const cx = cursorX(drawn, h.validAt), layers = analyzeHourCloudLayers(h, hourSampling(h)).layers;
-      const here = cells.filter(c => box(c).x0 < cx && box(c).x1 > cx);
-      expect(here.length).toBeLessThan(layers.length);
+      const cx = cursorX(drawn, h.validAt);
+      expect(lowestBase(drawn, cx)).toBeLessThan(lowestBase(lowFull, cx) - 1);
     }
   });
 
+  it('draws a deep deck reaching past 2 km at the total cover above 2 km and the low cover below', async () => {
+    const day = REAL_DAYS.find(d => d.id === 'wanaka')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
+    const drawn = renderMeteogram({
+      hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'w',
+    });
+    const h = fc.hours.find(o => o.validAt === '2026-12-09T12:00:00.000Z')!, cx = cursorX(drawn, h.validAt);
+    const here = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx).sort((p, q) => box(q).y1 - box(p).y1);
+    expect(h.surface.cloudCoverTotalPercent! - h.surface.cloudCoverLowPercent!).toBeGreaterThan(20);
+    expect(here.length).toBeGreaterThanOrEqual(2);
+    expect(shade(here[0]!)).toBeLessThanOrEqual(0.06 + 0.84 * h.surface.cloudCoverLowPercent! / 100 + 0.006);
+    expect(Math.max(...here.slice(1).map(shade))).toBeGreaterThanOrEqual(0.06 + 0.84 * 0.99);
+  });
+
+  it('draws layers overlapping in height as one shape', async () => {
+    const day = REAL_DAYS.find(d => d.id === 'rangitikei')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
+    const drawn = renderMeteogram({
+      hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'm',
+    });
+    const h = fc.hours.find(o => o.validAt === '2026-12-08T20:00:00.000Z')!, cx = cursorX(drawn, h.validAt);
+    const layers = analyzeHourCloudLayers(h, hourSampling(h)).layers.filter(l => l.topM < (h.modelTerrainM ?? 0) + 2000);
+    expect(layers.some(l => layers.some(o => o !== l && o.baseM < l.topM && o.baseM >= l.baseM))).toBe(true);
+    expect([...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx)).toHaveLength(1);
+  });
+
   it('joins each cloud layer to the next hour\'s one to one, at matching height and shade, with no two shapes stacked at an hour edge', async () => {
-    let joins = 0;
+    let joins = 0, bumps = 0, flat = 0, loose = 0;
     for (const day of REAL_DAYS) {
       const fc = await loadRealDay(day), tz = fc.site.timeZone, drawn = svg(renderMeteogram({
         hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
         width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: false, idPrefix: day.id,
       }));
       // Each shape's left and right edge: the height span of its corners at that x, and the shade there.
+      // Each shape's left and right edge: the height span of its corners at that x, its shade there, its base at the hour's
+      // centre, and whether it is cirrus.
       const sides = [...drawn.querySelectorAll('.wg-mg-cloud')].flatMap(c => {
-        const b = box(c), p = corners(c), s = stops(c);
+        const b = box(c), p = corners(c), s = stops(c), base = p.at(-2)![1], cirrus = c.classList.contains('is-cirrus');
+        // Bumps only on cumulus.
+        if (c.getAttribute('d')!.includes('A')) { bumps++; expect(c.classList.contains('is-cumulus')).toBe(true); }
         const span = (x: number) => { const ys = p.filter(q => Math.abs(q[0] - x) < 0.01).map(q => q[1]); return [Math.min(...ys), Math.max(...ys)]; };
-        return [{ side: 'left', x: b.x0, span: span(b.x0), op: s[0]! }, { side: 'right', x: b.x1, span: span(b.x1), op: s[2]! }];
+        return [{ side: 'left', x: b.x0, span: span(b.x0), op: s[0]!, base, cirrus, joined: false }, { side: 'right', x: b.x1, span: span(b.x1), op: s[2]!, base, cirrus, joined: false }];
       });
       for (const e of sides) for (const f of sides) {
         if (e === f || Math.abs(e.x - f.x) > 0.01) continue;
         const overlap = Math.min(e.span[1]!, f.span[1]!) - Math.max(e.span[0]!, f.span[0]!);
         if (e.side === f.side) expect(overlap).toBeLessThan(0.02);
-        else if (e.side === 'right' && Math.abs(e.span[0]! - f.span[0]!) < 0.02 && Math.abs(e.span[1]! - f.span[1]!) < 0.02) { joins++; expect(f.op).toBeCloseTo(e.op, 2); }
+        else if (e.side === 'right' && Math.abs(e.span[0]! - f.span[0]!) < 0.02 && Math.abs(e.span[1]! - f.span[1]!) < 0.02) {
+          joins++;
+          e.joined = f.joined = true;
+          expect(f.op).toBeCloseTo(e.op, 2);
+          expect(f.cirrus).toBe(e.cirrus);
+        }
       }
+      // An edge that joins nothing tapers its top only: its base stays at cloudbase, unless it gives way to a shape below.
+      for (const e of sides) if (!e.joined) { loose++; expect(e.span[1]).toBeLessThan(e.base + 0.01); if (Math.abs(e.span[1]! - e.base) < 0.01) flat++; }
     }
     expect(joins).toBeGreaterThan(20);
+    expect(bumps).toBeGreaterThan(5);
+    expect(flat).toBeGreaterThan(loose * 0.8);
   });
 
   it('names the freezing level at the ground when the column is freezing all the way up', () => {
