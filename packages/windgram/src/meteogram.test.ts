@@ -97,7 +97,7 @@ describe('Meteogram', () => {
     const clouds = (surface: (h: number) => Surface) => [...svg(draw(forecast(surface))).querySelectorAll('.wg-mg-cloud')];
     const high = clouds(() => ({ cloudCoverTotalPercent: 80, cloudCoverLowPercent: 0 })).filter(e => e.classList.contains('is-cirrus'));
     expect(high.length).toBeGreaterThanOrEqual(20);
-    const ys = high.map(e => Number(e.getAttribute('cy')));
+    const ys = high.map(e => Number(e.getAttribute('y')));
     expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(1);
     const thin = clouds(() => ({ cloudCoverTotalPercent: 30, cloudCoverLowPercent: 0 })).find(e => e.classList.contains('is-cirrus'))!;
     expect(Number(thin.getAttribute('fill-opacity'))).toBeLessThan(Number(high[0]!.getAttribute('fill-opacity')));
@@ -171,12 +171,12 @@ describe('Meteogram', () => {
 
   it('shows model low cloud the profile misses low in the panel, and keeps cloud inside its panel', () => {
     const drawn = svg(draw(forecast(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 90 }))));
-    const cys = (pick: (e: Element) => boolean) => [...drawn.querySelectorAll('.wg-mg-cloud')].filter(pick).map(e => Number(e.getAttribute('cy')));
+    const cys = (pick: (e: Element) => boolean) => [...drawn.querySelectorAll('.wg-mg-cloud')].filter(pick).map(e => Number(e.getAttribute('y')) + Number(e.getAttribute('height')) / 2);
     const low = cys(e => !e.classList.contains('is-cirrus'));
     expect(low.length).toBeGreaterThanOrEqual(20);
     const clip = drawn.querySelector('[id="t-mg-cloud-clip"] rect')!;
     const [top, bottom] = [Number(clip.getAttribute('y')), Number(clip.getAttribute('y')) + Number(clip.getAttribute('height'))];
-    for (const y of low) expect(y > top && y < bottom).toBe(true);
+    for (const y of low) expect(y >= top && y <= bottom).toBe(true);
     expect(Math.max(...low)).toBeGreaterThan((top + bottom) / 2);
     expect(drawn.querySelector('g[clip-path="url(#t-mg-cloud-clip)"] .wg-mg-cloud')).not.toBeNull();
   });
@@ -222,7 +222,7 @@ describe('Meteogram', () => {
     const narrow = draw(fc, { axis: fc.hours.map(hour => hour.validAt), days, width: 260 });
     const heads = [...svg(narrow).querySelectorAll('.wg-mg-head')].map(t => t.textContent);
     expect(heads.every(name => /^((M|W|F|Sa|Su|Tu|Th)?\d+)$/.test(name!))).toBe(true);
-    // Too tight for 6 h slots: a symbol per day.
+    // Too tight for 6 h slots: a symbol each midday.
     expect(svg(narrow).querySelectorAll('.wg-mg-symbol').length).toBeLessThanOrEqual(heads.length);
     expect(svg(narrow).querySelector('.wg-mg-hour')).toBeNull();
     expect(heads.length).toBe(keys.length);

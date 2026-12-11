@@ -4,7 +4,7 @@
 
 import { decodeStarReason, formatNumber, type PointFrame } from '@av/client';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
-import { localDateKey, localInstantMs } from './internal-meteo.ts';
+import { localInstantMs } from './internal-meteo.ts';
 import { KNOTS_PER_MPS } from '@av/contracts/units';
 import { barbGeometry } from './wind-barb.ts';
 import type { WindgramCloudLayerSummary } from './scene-types.ts';
@@ -137,7 +137,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const plotTop = tempY[0], plotBottom = windY[1];
 
   const parts: string[] = [
-    `<defs><clipPath id="${clip}"><rect x="${L}" y="0" width="${plotW}" height="${H}"/></clipPath><filter id="${soft}" x="-5%" y="-20%" width="110%" height="140%"><feGaussianBlur stdDeviation="1.2 0.8"/></filter><pattern id="${hatch}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path class="wg-mg-hatch" d="M0 0V5"/></pattern></defs>`,
+    `<defs><clipPath id="${clip}"><rect x="${L}" y="0" width="${plotW}" height="${H}"/></clipPath><pattern id="${hatch}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path class="wg-mg-hatch" d="M0 0V5"/></pattern></defs>`,
     `<rect class="wg-mg-frame" width="${W}" height="${H}" rx="6"/>`,
   ];
   parts.push(`<rect class="wg-mg-plot" x="${L}" y="${plotTop}" width="${plotW}" height="${plotBottom - plotTop}"/>`);
@@ -159,42 +159,34 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   });
 
   const barbHours: Ready[] = [];
-  // Weather symbols round the clock, hour by hour where the width allows, else every 2, 3 or 6 local hours; an hour of
-  // coarser data stands for its own span. Each symbol reads the hours its slot holds. Too narrow even for 6 h: one or two
-  // over each day's daylight. Barbs step the same way on their own spacing.
+  // Weather symbols round the clock, hour by hour where the width allows, else every 2, 3 or 6 h on the local clock, else
+  // one at each midday; coarser data that misses the clock's marks steps on its own hours. Positions come from the whole axis, so they
+  // hold while hours load. Each symbol reads the hours its slot holds. Barbs step the same way on their own spacing.
   const pxPerMs = plotW / (t1 - t0);
-  const stepOf = (px: number) => [1, 2, 3, 6].find(n => n * HOUR_MS * pxPerMs >= px) ?? null;
-  const hourOfDay = new Map(ready.map(h => [h, Math.round((h.ms - localInstantMs(localDateKey(h.validAt, timeZone), 0, timeZone)) / HOUR_MS)]));
-  // Hourly data steps on the clock (0, 3, 6 h…); coarser data on its own hours. Either way no closer than the step.
-  const onStep = (h: Ready, n: number, last: number) => x(h.ms) - last >= Math.max(n * HOUR_MS * pxPerMs * 0.95, 1) && (hourOfDay.get(h)! % n === 0 || h.b - h.a > HOUR_MS * 1.1);
-  const inner = (h: Ready) => x(h.ms) >= L + 6 && x(h.ms) <= W - R - 6;
+  const stepOf = (px: number) => [1, 2, 3, 6].find(n => n * HOUR_MS * pxPerMs >= px) ?? 24;
+  const clock = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' });
+  const clockHour = new Map(hours.map(h => [h, Number(clock.format(h.ms)) % 24]));
+  const marks = (n: number, minPx: number): Hour[] => {
+    const out: Hour[] = [];
+    let last = -Infinity, lastX = -Infinity;
+    for (const h of hours) {
+      const onClock = (clockHour.get(h)! + 12) % n === 0, coarse = h.b - h.a > HOUR_MS * 1.1;
+      if ((onClock || coarse && !hours.some(o => o !== h && Math.abs(o.ms - h.ms) < (h.b - h.a) / 2 && (clockHour.get(o)! + 12) % n === 0))
+        && h.ms - last >= n * HOUR_MS * 0.95 && x(h.ms) - lastX >= minPx) { out.push(h); last = h.ms; lastX = x(h.ms); }
+    }
+    return out.filter(h => x(h.ms) >= L + 6 && x(h.ms) <= W - R - 6);
+  };
   const symStep = stepOf(SYMBOL_PX);
-  const slots: { mid: Ready; inSlot: Ready[]; px: number }[] = [];
-  if (symStep !== null) {
-    let last = -Infinity;
-    for (const h of ready) {
-      if (!inner(h) || !onStep(h, symStep, last) || x(h.ms) - last < SYMBOL_PX) continue;
-      const half = Math.max(symStep * HOUR_MS, h.b - h.a) / 2;
-      slots.push({ mid: h, inSlot: ready.filter(o => o.ms >= h.ms - half && o.ms < h.ms + half), px: symStep * HOUR_MS * pxPerMs });
-      last = x(h.ms);
-    }
-  } else for (const d of dayRange) {
-    const span = d.sun.sunset - d.sun.sunrise, n = span * pxPerMs >= 2 * SYMBOL_PX + 4 ? 2 : 1;
-    for (let i = 0; i < n; i++) {
-      const a = d.sun.sunrise + span * i / n, b = d.sun.sunrise + span * (i + 1) / n, inSlot = ready.filter(h => h.ms >= a && h.ms < b);
-      const mid = inSlot.reduce<Ready | null>((m, h) => !m || Math.abs(h.ms - (a + b) / 2) < Math.abs(m.ms - (a + b) / 2) ? h : m, null);
-      if (mid && inner(mid)) slots.push({ mid, inSlot, px: span * pxPerMs / n });
-    }
+  const slotPx = symStep * HOUR_MS * pxPerMs;
+  // One size for every symbol: about 21 px wide at scale 1, shrinking to fit the slot (never under half).
+  const scale = Math.max(0.5, Math.min(compact ? 1 : 1.15, (slotPx - 2) / 21));
+  for (const h of marks(symStep, SYMBOL_PX)) {
+    if (!h.hour) continue;
+    const half = Math.max(symStep * HOUR_MS, h.b - h.a) / 2, inSlot = ready.filter(o => o.ms >= h.ms - half && o.ms < h.ms + half);
+    const sky = slotSky(inSlot, inSlot.some(o => o.storm));
+    if (sky) parts.push(symbol(sky, isDay(h.ms), x(h.ms), symY + symH / 2, scale));
   }
-  // One size for every symbol: about 21 px wide at scale 1, shrinking to fit the nominal slot (never under half).
-  const scale = Math.max(0.5, Math.min(compact ? 1 : 1.15, (Math.min(...slots.map(sl => sl.px)) - 2) / 21));
-  for (const { mid, inSlot } of slots) {
-    const sky = slotSky(inSlot, inSlot.some(h => h.storm));
-    if (sky) parts.push(symbol(sky, isDay(mid.ms), x(mid.ms), symY + symH / 2, scale));
-  }
-  const barbStep = stepOf(BARB_PX) ?? 6;
-  let lastBarb = -Infinity;
-  for (const h of ready) if (inner(h) && onStep(h, barbStep, lastBarb) && x(h.ms) - lastBarb >= BARB_PX) { barbHours.push(h); lastBarb = x(h.ms); }
+  for (const h of marks(stepOf(BARB_PX), BARB_PX)) if (h.hour) barbHours.push(h as Ready);
 
   // Temperature: a curve, red above freezing and blue below, each day's high and low named; precipitation bars on
   // the right-hand axis.
@@ -254,18 +246,19 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   extremes((a, b) => a < b, 11, 'wg-mg-low');
 
   // Clouds at their heights, hour by hour, as the profile's moist layers shade them, softened so the hours run together.
-  // Model cloud the profile misses shows at its band's usual height: low, mid, and high streaking the top.
   for (const y of [cloudY[0] - gap / 2, cloudY[1] + gap / 2]) parts.push(`<path class="wg-mg-sep" d="M${L} ${y}H${W - R}"/>`);
   const grounds = ready.flatMap(h => { const g = effectiveHourGroundM(h.hour); return g === null ? [] : [g]; });
   const floorM = grounds.length ? Math.min(...grounds) : 0;
-  const missed = (h: Ready, band: 0 | 1 | 2) => {
-    const name = (['high', 'mid', 'low'] as const)[band];
-    return (h.clouds[band] ?? 0) - h.layers.reduce((m, l) => l.altitudeBand === name ? Math.max(m, l.coverPercent) : m, 0);
+  // Model cloud the profile's layers leave out: low below 2 km over the ground, high from 5 km or the high band.
+  const missed = (h: Ready, band: 0 | 2) => {
+    const g = effectiveHourGroundM(h.hour) ?? floorM;
+    const counts = (l: WindgramCloudLayerSummary) => band ? l.baseM < g + 2000 : l.altitudeBand === 'high' || l.baseM >= g + 5000;
+    return (h.clouds[band] ?? 0) - h.layers.reduce((m, l) => counts(l) ? Math.max(m, l.coverPercent) : m, 0);
   };
-  // The panel fits the cloud there is: 6 km over the lowest ground at least, 12 km at most, 9 km once high cloud has no height.
+  // The panel fits the layers: 6 km over the lowest ground at least, 12 km at most. High cloud without a height streaks its top.
   const topM = Math.max(...ready.flatMap(h => h.layers.map(l => l.topM)), floorM);
-  const ceilM = Math.max(floorM + (ready.some(h => missed(h, 0) >= 10) ? 9000 : 6000), Math.min(floorM + 12000, topM + 500));
-  const fallbackM = [ceilM - 1000, floorM + 3500, floorM + 800] as const;
+  const ceilM = Math.max(floorM + 6000, Math.min(floorM + 12000, topM + 500)), span = ceilM - floorM;
+  const fallbackM = { 0: [ceilM - span * 0.12, ceilM - span * 0.04], 2: [floorM + 800, floorM + 1400] } as const;
   const cy = (m: number) => cloudY[1] - (Math.min(ceilM, Math.max(floorM, m)) - floorM) / (ceilM - floorM) * cloudH;
   const tickM = [500, 1000, 2000, 3000].find(t => t * cloudH / (ceilM - floorM) >= 14) ?? 3000;
   const tick = system === 'imperial' ? [2000, 5000, 10000].find(t => t / 3.28084 >= tickM)! / 3.28084 : tickM;
@@ -277,17 +270,19 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   parts.push(label(L - 3, cloudY[0] + 8, unitLabel('elevation', system), 'end', 'wg-mg-unit'));
   const puffs: string[] = [];
   for (const h of ready) {
-    const cx = (x(h.a) + x(h.b)) / 2, rx = Math.max(2, (x(h.b) - x(h.a)) * 0.55);
+    // Each hour fills its own span, so neighbours meet without stacking; the blur runs them together.
+    const xa = fmt(x(h.a)), w = fmt(x(h.b) - x(h.a));
     const cell = (base: number, top: number, cover: number, className: string) =>
-      puffs.push(`<ellipse class="${className}" cx="${fmt(cx)}" cy="${fmt((cy(top) + cy(base)) / 2)}" rx="${fmt(rx)}" ry="${fmt(Math.max(1.5, (cy(base) - cy(top)) / 2 + 1))}" fill-opacity="${fmt(0.15 + 0.75 * Math.min(100, cover) / 100)}"/>`);
+      top > floorM && base < ceilM && puffs.push(`<rect class="${className}" x="${xa}" y="${fmt(Math.min(cy(top), cy(base) - 2))}" width="${w}" height="${fmt(Math.max(2, cy(base) - cy(top)))}" rx="${fmt(Math.min(3, (x(h.b) - x(h.a)) / 3))}" fill-opacity="${fmt(0.15 + 0.75 * Math.min(100, cover) / 100)}"/>`);
     for (const l of h.layers) cell(l.baseM, l.topM, l.coverPercent, l.kind === 'stratiform' ? 'wg-mg-cloud' : 'wg-mg-cloud is-cumulus');
-    for (const band of [0, 1, 2] as const) {
+    for (const band of [0, 2] as const) {
       const more = missed(h, band);
-      if (more >= 10) cell(fallbackM[band], fallbackM[band] + 600, more, band ? 'wg-mg-cloud' : 'wg-mg-cloud is-cirrus');
+      if (more >= 10) cell(fallbackM[band][0], fallbackM[band][1], more, band ? 'wg-mg-cloud' : 'wg-mg-cloud is-cirrus');
     }
   }
   const cloudClip = `${input.idPrefix}-mg-cloud-clip`;
   parts.push(`<clipPath id="${cloudClip}"><rect x="${L}" y="${fmt(cloudY[0])}" width="${plotW}" height="${cloudH}"/></clipPath>`,
+    `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="2.6 1.6"/></filter>`,
     `<g clip-path="url(#${cloudClip})"><g filter="url(#${soft})">${puffs.join('')}</g></g>`);
 
   // Wind: the mean wind and the gusts as curves on a scale fitted to them; barbs under it, WMO style, in knots.
