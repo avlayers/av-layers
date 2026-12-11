@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { comparableRuns, outlookShifts, previousRun } from './client-outlook-shift.ts';
+import type { PinnedBuild } from './client-types.ts';
+import type { PointHourStars } from './client-view.ts';
+
+const HOUR = 3_600_000;
+/** GFS 168 h: hourly to 24 h, then 3-hourly; the map (1 h means) ends at `mapEnd`, the tail holds 3 h means. */
+const HOURS = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 48 }, (_, i) => 27 + i * 3)];
+const iso = (ms: number) => new Date(ms).toISOString();
+
+function build(cycle: string, { mapEnd = 72, end = 168, hash = 'a', coverage = 'c', method = 'native-star-rating-v6', params = { k: 1 } } = {}): PinnedBuild {
+  const start = Date.parse(cycle), hours = HOURS.filter(hour => hour <= end);
+  const frames = hours.map(hour => ({ id: `f${String(hour).padStart(3, '0')}`, validTime: iso(start + hour * HOUR),
+    intervalStart: iso(start + (hour - (hour <= mapEnd ? 1 : 3)) * HOUR), intervalEnd: iso(start + hour * HOUR) }));
+  return { manifest: { cycle, frames, mapFrameCount: hours.filter(hour => hour <= mapEnd).length, method: { id: 'm', hash },
+    descriptors: { layers: { 'star-rating': { methodId: method } }, methods: { [method]: params } },
+    surfaces: [{ kind: 'native', layers: ['star-rating'], coverage: { hash: coverage } }] } } as unknown as PinnedBuild;
+}
+
+/** Stars by forecast hour from `first`, 3-hourly: a number, `H` (hazard) or `-` (unrated). */
+const stars = (first: number, values: string) => new Map<string, PointHourStars>(values.split(' ').map((value, i) =>
+  [`f${String(first + i * 3).padStart(3, '0')}`, value === 'H' ? 'hazard' : value === '-' ? null : Number(value)]));
+
+/** A day's stars in two runs `gap` hours apart: `was` at the new run's `hours` (forecast hours, 3-hourly), shifted. */
+function pair(now: string, was: string, { first = 75, gap = 6, timeZone = 'Africa/Johannesburg', cycle = '2026-12-10T12:00:00Z', ...options }: { first?: number; gap?: number; timeZone?: string; cycle?: string } & Parameters<typeof build>[1] = {}) {
+  const prev = build(iso(Date.parse(cycle) - gap * HOUR), options);
+  return outlookShifts({ build: build(cycle), stars: stars(first, now) }, { build: prev, stars: stars(first + gap, was) }, timeZone);
+}
+
+describe('outlookShifts', () => {
+  // Johannesburg (-25.75, 27.9), 12Z against 06Z on 2026-12-10, shown stars from production (f075-f168 and f081-f168).
+  const NOW = '0.5 0 0 0 0 H 0.5 H H H 0 0 0 0.5 2 2 2 0 0 0 0 0.5 3.5 2 0.5 0 0 0 0 0.5 3 1.5';
+  const WAS = '- - H 0 0 0 0 H 0.5 H H H 0 0 0 0 1 2 3 0 0 0 0 0.5 1.5 1 H H 0 0 0 0.5';
+  const johannesburg = () => outlookShifts({ build: build('2026-12-10T12:00:00Z'), stars: stars(75, NOW) },
+    { build: build('2026-12-10T06:00:00Z'), stars: stars(75, WAS) }, 'Africa/Johannesburg');
+
+  it('marks the live pair: Sun is a map day, Mon storms both, Tue 1★ under the threshold, Wed storms to 4★, Thu partial', () => {
+    expect([...johannesburg()]).toEqual([['2026-12-16', { now: 4, was: 'storms' }]]);
+  });
+
+  it('never marks a day the new run maps, though the previous run had it as an outlook day', () => {
+    const sun = stars(75, NOW); sun.set('f072', 4); // 14:00 SAST on Sun 13, a map frame of the new run
+    expect(outlookShifts({ build: build('2026-12-10T12:00:00Z'), stars: sun }, { build: build('2026-12-10T06:00:00Z'), stars: stars(69, 'H H H H H') }, 'Africa/Johannesburg').has('2026-12-13')).toBe(false);
+  });
+
+  // A day of 3-hourly stars from 02:00 to 23:00 SAST (f087-f108 of the 12Z run: Mon 14).
+  const day = (best: string, rest = '0') => [rest, rest, best, rest, rest, rest, rest, rest].join(' ');
+  it.each([
+    ['3.5', '1.5', { now: 4, was: 2 }], ['3.5', '2', null], ['4', '3.5', null], ['2', '0', { now: 2, was: 0 }],
+    ['H', '1', { now: 'storms', was: 1 }], ['1', 'H', { now: 1, was: 'storms' }], ['H', '0.5', null], ['0.5', 'H', null], ['H', 'H', null]
+  ] as const)('marks %s against %s as %o', (now, was, shift) => {
+    expect(pair(day(now), day(was), { first: 87 }).get('2026-12-14') ?? null).toEqual(shift);
+  });
+
+  it('leaves unmarked a day whose ratings are all missing on one side', () => {
+    expect(pair(day('-', '-'), day('4'), { first: 87 }).size).toBe(0);
+  });
+
+  it('marks nothing between runs rated differently', () => {
+    for (const options of [{ hash: 'b' }, { coverage: 'd' }, { method: 'native-star-rating-v5' }, { params: { k: 2 } }]) {
+      expect(pair(day('4'), day('0'), { first: 87, ...options }).size).toBe(0);
+      expect(comparableRuns(build('2026-12-10T12:00:00Z'), build('2026-12-10T06:00:00Z', options))).toBe(false);
+    }
+    expect(comparableRuns(build('2026-12-10T12:00:00Z'), build('2026-12-10T06:00:00Z'))).toBe(true);
+  });
+
+  it('marks a day only where the previous run holds every daytime tail frame, so a longer gap leaves a partial day', () => {
+    const all = Array(32).fill('4').join(' '), none = Array(32).fill('0').join(' ');
+    const marked = (gap: number, timeZone?: string) => [...pair(all, none, { gap, timeZone }).keys()];
+    // Thu 17 is partial at any gap. A 12 h older run ends at 17:00 MST on Wed 16 and 02:00 SAST on Thu 17.
+    expect(marked(6, 'America/Denver')).toEqual(['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16']);
+    expect(marked(12, 'America/Denver')).toEqual(['2026-12-13', '2026-12-14', '2026-12-15']);
+    expect(marked(12)).toEqual(['2026-12-14', '2026-12-15', '2026-12-16']);
+    expect(marked(24)).toEqual(['2026-12-14', '2026-12-15']);
+  });
+
+  it('compares frames over the same interval only', () => {
+    // A previous run whose map reaches +96 h holds Mon 14 as 1 h means.
+    expect(pair(day('4'), day('0'), { first: 87, mapEnd: 96 }).size).toBe(0);
+  });
+
+  it('ignores a stub day morning map frame unless it changes the chip figure', () => {
+    // Europe/Zurich, 06Z run on Wed 9 Dec: Sat 12 is an outlook day whose last map frame (f072) is at 07:00.
+    const cycle = '2026-12-09T06:00:00Z', now = (morning: PointHourStars) => {
+      const values = stars(75, Array(32).fill('0').join(' ')); values.set('f075', 4); values.set('f078', 4); values.set('f072', morning);
+      return values;
+    };
+    const run = (morning: PointHourStars) => outlookShifts({ build: build(cycle), stars: now(morning) },
+      { build: build(iso(Date.parse(cycle) - 6 * HOUR)), stars: stars(81, Array(30).fill('0').join(' ')) }, 'Europe/Zurich').get('2026-12-12');
+    expect(run(0)).toEqual({ now: 4, was: 0 });
+    expect(run('hazard')).toBeUndefined();
+  });
+
+  it('keys days by local date at a half-hour offset', () => {
+    // UTC+5:30: Sun 13 holds the map's 17:30 frame; Thu 17 ends at 11:30 in the previous run.
+    const all = Array(32).fill('4').join(' '), none = Array(32).fill('0').join(' ');
+    expect([...pair(all, none, { timeZone: 'Asia/Kolkata' }).keys()]).toEqual(['2026-12-14', '2026-12-15', '2026-12-16']);
+  });
+});
+
+describe('previousRun', () => {
+  const at = Date.parse('2026-12-11T04:30:00Z');
+  const entry = (cycle: string, buildId: string, expiresAt = '2026-12-12T10:00:00Z') => ({ buildId, cycle, expiresAt, manifestKey: `builds/gfs/${buildId}/manifest.json` });
+  const current = (retained?: ReturnType<typeof entry>[]) => ({ ...build('2026-12-10T12:00:00Z'), ...retained ? { retained } : {} });
+
+  it('takes the newest older cycle, the later build of a cycle built twice', () => {
+    const retained = [entry('2026-12-10T12:00:00Z', '20261210T1621Z'), entry('2026-12-10T12:00:00Z', '20261210T1800Z'), entry('2026-12-10T06:00:00Z', '20261210T1021Z'),
+      entry('2026-12-10T06:00:00Z', '20261210T1130Z'), entry('2026-12-10T00:00:00Z', '20261210T0604Z')];
+    expect(previousRun(current(retained), at)?.buildId).toBe('20261210T1130Z');
+  });
+
+  it('skips builds expiring within 10 minutes and gaps over 24 h; a run opened by id has none', () => {
+    expect(previousRun(current([entry('2026-12-10T06:00:00Z', 'a', '2026-12-11T04:40:00Z'), entry('2026-12-10T00:00:00Z', 'b')]), at)?.buildId).toBe('b');
+    expect(previousRun(current([entry('2026-12-09T12:00:00Z', 'c')]), at)?.buildId).toBe('c');
+    expect(previousRun(current([entry('2026-12-09T06:00:00Z', 'd')]), at)).toBeNull();
+    expect(previousRun(current([entry('2026-12-08T18:00:00Z', 'e', '2026-12-10T22:06:35Z')]), at)).toBeNull();
+    expect(previousRun(current(), at)).toBeNull();
+  });
+});
