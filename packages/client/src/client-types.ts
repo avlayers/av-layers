@@ -1,7 +1,7 @@
 import type { ExtraScalarField, PublishedIdentity } from '@av/contracts/manifest-client';
 import type { LayerId } from '@av/contracts/layers';
 import type { ProfileResponse } from '@av/contracts/point-products';
-import type { ManifestV5, sampleResponseV5Schema } from '@av/contracts/publication';
+import type { ManifestV5, ModelPointer, sampleResponseV5Schema } from '@av/contracts/publication';
 
 export type PaletteSummary = ManifestV5['descriptors']['palettes'][number];
 export type SamplePayload = ReturnType<typeof sampleResponseV5Schema.parse>;
@@ -15,6 +15,8 @@ export interface PinnedBuild {
   expiresAtMs: number;
   extraScalars?: readonly ExtraScalarField[];
   publication?: PublishedIdentity;
+  /** The pointer's retained builds when `latest` pinned this one, for `previousRun`; unset for a run opened by id. */
+  retained?: ModelPointer['retained'];
 }
 
 export interface GeoPoint {

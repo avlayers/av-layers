@@ -34,6 +34,7 @@ describe('ApiClient.latest', () => {
     expect(build.templates['usable-lift-msl']).toContain('/usable-lift-msl/{frame}/{z}/{x}/{y}.webp');
     expect(build.manifest.surfaces).toEqual(manifest().surfaces);
     expect(build.expiresAtMs).toBe(Date.parse(expiresAt));
+    expect(build.retained).toEqual(latestPayload().pointer.retained);
   });
 
   it('preserves forecast-horizon metadata without rejecting retained historical forecasts', async () => {
@@ -437,6 +438,7 @@ describe('ApiClient.run', () => {
     const m = manifest(), fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(m)), api = apiWith(fetchImpl);
     const build = await api.run('gfs', m.buildId);
     expect(build.manifest.buildId).toBe(m.buildId);
+    expect(build.retained).toBeUndefined();
     expect(build.templates['usable-lift-msl']).toBe(`https://api.test/tiles/gfs/${m.buildId}/usable-lift-msl/{frame}/{z}/{x}/{y}.webp`);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(fetchImpl.mock.calls[0]![0]).toBe(`https://api.test/v1/models/gfs/runs/${m.buildId}`);

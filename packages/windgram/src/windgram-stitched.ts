@@ -17,6 +17,7 @@ import {
   formatAltitudeAxisLabels,
   resolveSceneTimeZoneMeta,
   windgramSeriesDefinitions,
+  type OutlookChange,
   type WindgramDayPanel,
   type WindgramHour,
   type WindgramView,
@@ -28,6 +29,8 @@ export interface StitchedWindgramOptions extends WindgramOptions {
   readonly bestDateKey?: string | null;
   /** Outlook days and their figure (`PointData.outlookDays`). */
   readonly outlookDays?: ReadonlyMap<string, string>;
+  /** Outlook days that changed since the previous run (`PointData.outlookChanges`). */
+  readonly outlookChanges?: ReadonlyMap<string, OutlookChange>;
 }
 
 export function buildStitchedWindgramView(
@@ -168,6 +171,7 @@ export function buildStitchedWindgramView(
       label: formatShortDayLabel(slice.dateKey),
       isBestDay: options.bestDateKey === slice.dateKey,
       outlook: options.outlookDays?.get(slice.dateKey) ?? null,
+      change: options.outlookChanges?.get(slice.dateKey) ?? null,
       isSelectedDay: options.selectedDateKey === slice.dateKey,
       left: panelLeft,
       width: panelWidth,

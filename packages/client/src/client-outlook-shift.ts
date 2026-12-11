@@ -1,0 +1,117 @@
+import type { ManifestV5, ModelPointer } from '@av/contracts/publication';
+import { classifyForecastDays, dayStars, daytime, wholeStars, type DayStars } from './client-outlook.ts';
+import type { PinnedBuild } from './client-types.ts';
+import type { PointHourStars } from './client-view.ts';
+
+/** A day's figure as the chip shows it: whole stars, or `storms`. Not a `DayStars`, which is in half stars. */
+type ShiftStars = number | 'storms';
+
+/** An outlook day whose stars changed since the previous run: both runs' figures over the same hours. */
+export interface OutlookShift { readonly now: ShiftStars; readonly was: ShiftStars }
+
+/** A build and its hours' stars at one point, by frame id. */
+interface RunStars { readonly build: PinnedBuild; readonly stars: ReadonlyMap<string, PointHourStars> }
+
+const HOUR_MS = 3_600_000, EXPIRY_MARGIN_MS = 600_000, MAX_GAP_MS = 24 * HOUR_MS;
+
+/**
+ * The run `build`'s outlook is compared with: the newest retained build of an older cycle (the later build of a cycle
+ * built twice: the later expiry, then the later id), at most 24 h older, readable for 10 more minutes. Null for a run
+ * opened by id, which has no `retained`, and after a longer gap. Recheck before each read of the previous run: it may
+ * expire in between.
+ */
+export function previousRun(build: PinnedBuild, nowMs: number): ModelPointer['retained'][number] | null {
+  const cycle = Date.parse(build.manifest.cycle);
+  let best: ModelPointer['retained'][number] | null = null;
+  for (const entry of build.retained ?? []) {
+    const at = Date.parse(entry.cycle);
+    if (at >= cycle || cycle - at > MAX_GAP_MS || Date.parse(entry.expiresAt) - EXPIRY_MARGIN_MS <= nowMs) continue;
+    const bestAt = best ? Date.parse(best.cycle) : -Infinity, later = best ? Date.parse(entry.expiresAt) - Date.parse(best.expiresAt) : 0;
+    if (at > bestAt || (at === bestAt && (later > 0 || (later === 0 && entry.buildId > best!.buildId)))) best = entry;
+  }
+  return best;
+}
+
+const sameValue = (a: unknown, b: unknown): boolean => a === b || (!!a && !!b && typeof a === 'object' && typeof b === 'object'
+  && Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([key, value]) => sameValue(value, (b as Record<string, unknown>)[key])));
+
+function starIdentity(manifest: ManifestV5): unknown[] | null {
+  const methodId = manifest.descriptors.layers['star-rating']?.methodId;
+  const coverage = manifest.surfaces.find(surface => surface.kind === 'native' && surface.layers.includes('star-rating'))?.coverage.hash;
+  return methodId && coverage ? [methodId, manifest.descriptors.methods[methodId], coverage, manifest.method.hash] : null;
+}
+
+/**
+ * Whether two builds rate stars alike: the same star method and its parameters, native coverage and science hash. A
+ * science merge or a coverage change moves stars everywhere, which a mark would present as a weather change.
+ */
+export function comparableRuns(a: PinnedBuild, b: PinnedBuild): boolean {
+  const left = starIdentity(a.manifest), right = starIdentity(b.manifest);
+  return !!left && !!right && sameValue(left, right);
+}
+
+const whole = (stars: DayStars): ShiftStars => stars === 'storms' ? stars : wholeStars(stars);
+const span = (frame: ManifestV5['frames'][number]) => `${Date.parse(frame.intervalStart)}/${Date.parse(frame.intervalEnd)}`;
+
+/**
+ * The outlook days of `now` (in `timeZone`) whose stars changed since `was`, by local date. A day is compared only when
+ * both runs rate every one of its 06:00-21:00 tail frames, over the same interval, and the chip's own figure (with any
+ * map frame) equals the figure over those frames. It changed when the half-star maxima differ by 2 or more, or when it
+ * turns to or from storms against a day of 1 star or more. Empty for runs rated differently (`comparableRuns`).
+ */
+export function outlookShifts(now: RunStars, was: RunStars, timeZone: string): Map<string, OutlookShift> {
+  const shifts = new Map<string, OutlookShift>();
+  if (!comparableRuns(now.build, was.build)) return shifts;
+  const frames = now.build.manifest.frames, mapCount = now.build.manifest.mapFrameCount ?? frames.length;
+  const earlier = new Map(was.build.manifest.frames.map(frame => [span(frame), frame.id]));
+  const validMs = (index: number) => Date.parse(frames[index]!.validTime);
+  const hour = (index: number) => ({ validMs: validMs(index), stars: now.stars.get(frames[index]!.id) });
+  for (const day of classifyForecastDays(frames, index => index < mapCount, timeZone)) {
+    if (day.kind !== 'outlook') continue;
+    const hours = day.tail.filter(index => daytime(validMs(index), timeZone))
+      .map(index => ({ ...hour(index), prior: was.stars.get(earlier.get(span(frames[index]!)) ?? '') }));
+    // Unrated or missing on either side (an hour `was` lacks, a partial series) would compare different hours.
+    if (hours.some(({ stars, prior }) => stars == null || prior == null)) continue;
+    // Both rated: an outlook day has daytime tail frames (its afternoon), so neither figure is null.
+    const current = dayStars(hours, timeZone)!, before = dayStars(hours.map(({ validMs, prior }) => ({ validMs, stars: prior })), timeZone)!;
+    if (whole(dayStars([...day.map, ...day.tail].map(hour), timeZone)!) !== whole(current)) continue;
+    const changed = typeof current === 'number' && typeof before === 'number' ? Math.abs(current - before) >= 2
+      : Math.max(current === 'storms' ? 0 : current, before === 'storms' ? 0 : before) >= 1;
+    if (changed) shifts.set(day.day, { now: whole(current), was: whole(before) });
+  }
+  return shifts;
+}
+
+const figure = (stars: ShiftStars): string => stars === 'storms' ? stars : `${stars}★`;
+/** Storms rank below a 0-star day. */
+const rank = (stars: ShiftStars): number => stars === 'storms' ? -1 : stars;
+
+/** Whether the day got better since the previous run. */
+export const shiftUp = ({ now, was }: OutlookShift): boolean => rank(now) > rank(was);
+
+/**
+ * `06Z`: a run's cycle hour, as the mark's words name the previous run. A cycle on another UTC day than `now`'s gets its
+ * weekday, `Wed 18Z`, so yesterday's 00Z never reads as the current run's own.
+ */
+export function cycleLabel(build: PinnedBuild, now: PinnedBuild): string {
+  const at = new Date(build.manifest.cycle), iso = at.toISOString();
+  return `${iso.slice(0, 10) === new Date(now.manifest.cycle).toISOString().slice(0, 10) ? '' : `${at.toUTCString().slice(0, 3)} `}${iso.slice(11, 13)}Z`;
+}
+
+/** `4→2★`, `storms→4★` or `4★→storms`: the Windgram banner's compact figures. */
+export const shiftFigures = ({ now, was }: OutlookShift): string =>
+  typeof now === 'number' && typeof was === 'number' ? `${was}→${now}★` : `${figure(was)}→${figure(now)}`;
+
+/** `4★ → 2★ since 06Z`: the rail chip's tooltip, after its `Outlook: less certain`. */
+export const shiftTitle = ({ now, was }: OutlookShift, cycle: string): string => `${figure(was)} → ${figure(now)} since ${cycle}`;
+
+/** `was 4 stars at 06Z` or `was storms at 06Z`: the clause an accessible name ends with. */
+export const shiftWas = ({ was }: OutlookShift, cycle: string): string =>
+  `was ${was === 'storms' ? was : `${was} star${was === 1 ? '' : 's'}`} at ${cycle}`;
+
+/**
+ * The comparison and its words as one value. The previous run's reader hands it on with the stars it read
+ * (`PreviousRunStars.kit`), so the chips and the Windgram never import this module: only GFS with outlook days loads it.
+ */
+export const outlookShiftKit = { outlookShifts, cycleLabel, shiftFigures, shiftTitle, shiftUp, shiftWas };
+export type OutlookShiftKit = typeof outlookShiftKit;

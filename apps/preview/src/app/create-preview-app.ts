@@ -260,7 +260,8 @@ export function createPreviewApp(options: {
         if (ctx.intent().model === AUTO_MODEL_ID) ctx.forecastSession.cancelAuto();
         ops.prepareFrameIndex(index);
       },
-      onOutlookDay: day => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day)).catch(() => {}); },
+      // A marked chip opens where the rail read its mark, so its Windgram shows the same change.
+      onOutlookDay: (day, marked) => { void import('../features/lazy').then(({ openDay }) => openDay(ctx, commands, day, marked ? railStars.sampled() : undefined)).catch(() => {}); },
       onLinkDay: day => { void import('../features/lazy').then(({ openLinkDay }) => openLinkDay(ctx, commands, day)).catch(() => {}); },
       // Day previews: the active lift raster's overview of this view, on the pinned build. Hidden lift shows plain dates.
       preview: {
@@ -338,6 +339,7 @@ export function createPreviewApp(options: {
       setHorizon: horizon => commands.setPointHorizon(horizon),
       api: offlineFixture ? undefined : services.api, selectModel: model => { void commands.selectModel(model); },
       onWindgramExit: () => state.outlook?.exit?.(),
+      previous: () => railStars.previous(),
       siteAt: (at, session) => {
         const launch = catalog?.launchAt(at) ?? null;
         const saved = ctx.savedPlaces.at(at);
@@ -489,7 +491,7 @@ export function createPreviewApp(options: {
     signal.addEventListener('abort', () => reticle?.destroy(), { once: true });
     const railStars = createRailStars({
       api: offlineFixture ? undefined : services.api, build: ctx.build, signal,
-      centre: () => visibleCentre(map, visibleBounds()),
+      centre: () => visibleCentre(map, visibleBounds()), point: () => live.point?.feature.current?.point,
       pointHours: () => view.point.value.open ? (live.point?.feature.current?.build.manifest.buildId === ctx.build()?.manifest.buildId ? view.point.value.hours ?? [] : []) : null,
       pointFailed: () => Boolean(view.point.value.failed),
       palette: () => bandSwatches('star-rating', ctx.intent().theme),

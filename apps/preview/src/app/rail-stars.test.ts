@@ -4,14 +4,17 @@ import type { PointHour } from '../features/point/point-session';
 import type { StarPaint } from '../features/timeline/timeline-controller';
 import { createRailStars } from './rail-stars';
 
+const prior = vi.hoisted(() => ({ get: vi.fn(), cancel: vi.fn(), create: vi.fn() }));
+vi.mock('./previous-stars', () => ({ createPreviousStars: (options: unknown) => { prior.create(options); return prior; } }));
+
 const build = (layers = ['star-rating']) => ({ manifest: { buildId: 'b1', layers, frames: [{ id: 'h1' }, { id: 'h2' }] } }) as unknown as PinnedBuild;
 const payload = { frames: [{ id: 'h1', layers: { 'star-rating': { status: 'valid', value: 3 } } }, { id: 'h2', layers: { 'star-rating': { status: 'hazard', value: null } } }] };
 
-function setup(start: { build?: PinnedBuild | null; hours?: readonly PointHour[] | null } = {}) {
+function setup(start: { build?: PinnedBuild | null; hours?: readonly PointHour[] | null; point?: GeoPoint } = {}) {
   const state = { build: start.build === undefined ? build() : start.build, centre: { lat: 46.512, lon: 7.988 } as GeoPoint | null, hours: start.hours ?? null };
   const fieldSeries = vi.fn(async (_build: PinnedBuild, _request: object) => payload), apply = vi.fn<(paint: StarPaint | null) => void>(), controller = new AbortController();
   const stars = createRailStars({
-    api: { fieldSeries } as never, build: () => state.build, centre: () => state.centre, pointHours: () => state.hours,
+    api: { fieldSeries } as never, build: () => state.build, centre: () => state.centre, pointHours: () => state.hours, point: () => start.point,
     // A new array each call, as bandSwatches makes.
     palette: () => ({ colors: ['a', 'b'], hatch: 'h' }), apply, signal: controller.signal
   });
@@ -134,4 +137,80 @@ it('reads the outlook frames past the map too, and nothing extra for an open poi
   await vi.advanceTimersByTimeAsync(600);
   expect(t.fieldSeries).toHaveBeenCalledTimes(1);
   expect([...last(t.apply)!.stars]).toEqual([['h1', 2]]);
+});
+
+/** A GFS build with outlook days: frames past the map, and the pointer's retained runs. */
+const gfs = (retained: unknown = []) => ({ manifest: { buildId: 'g12', layers: ['star-rating'], mapFrameCount: 1, frames: [{ id: 'h1' }, { id: 't1' }] }, retained }) as unknown as PinnedBuild;
+const flush = async () => { for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(0); };
+
+it('reads the previous run only for ready stars on a GFS build with outlook days, and paints them on', async () => {
+  prior.get.mockReset(); prior.create.mockReset(); prior.cancel.mockReset();
+  for (const other of [build(), { ...gfs(), retained: undefined } as unknown as PinnedBuild]) {
+    const t = setup({ build: other });
+    t.stars.settled(); await vi.advanceTimersByTimeAsync(600); await flush();
+  }
+  expect(prior.create).not.toHaveBeenCalled();
+  const t = setup({ build: gfs() });
+  t.stars.settled();
+  await flush();
+  // Still loading: nothing asked.
+  expect(prior.create).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(600); await flush();
+  expect(prior.create).toHaveBeenCalledTimes(1);
+  expect(prior.get).toHaveBeenCalledWith(t.state.build, { lat: 46.512, lon: 7.988 });
+  expect(last(t.apply)).toMatchObject({ state: 'ready', previous: undefined });
+  // The read finishes: `changed` paints again with it.
+  const previous = { now: t.state.build, build: gfs(), stars: new Map() };
+  prior.get.mockReturnValue(previous);
+  (prior.create.mock.calls[0]![0] as { changed(): void }).changed();
+  expect(last(t.apply)).toMatchObject({ state: 'ready', previous });
+  // A pan cancels the read for the old centre; the new one loads first.
+  t.state.centre = { lat: 47, lon: 8 };
+  t.stars.moved();
+  expect(prior.cancel).toHaveBeenCalledTimes(1);
+  expect(last(t.apply)).toMatchObject({ state: 'loading', previous: undefined });
+  prior.get.mockReset();
+});
+
+it('reads the previous run at the open point', async () => {
+  prior.get.mockReset();
+  const point = { lat: -26.2, lon: 28 }, t = setup({ build: gfs(), hours: [{ id: 't1', validMs: 0, stars: 2 }], point });
+  t.stars.refresh(); await flush();
+  t.stars.refresh();
+  expect(prior.get).toHaveBeenLastCalledWith(t.state.build, point);
+  // Map moves with a point open keep its read.
+  prior.cancel.mockReset();
+  t.stars.moved();
+  expect(prior.cancel).not.toHaveBeenCalled();
+});
+
+it('gives the Windgram the previous run only on GFS with outlook days, and where its marks were read', async () => {
+  prior.get.mockReset(); prior.create.mockReset(); prior.cancel.mockReset();
+  const other = setup();
+  expect(other.stars.previous()).toBeUndefined();
+  other.stars.settled(); await vi.advanceTimersByTimeAsync(600); await flush();
+  expect([prior.create.mock.calls.length, other.stars.sampled()]).toEqual([0, undefined]);
+  const t = setup({ build: gfs() });
+  t.stars.settled(); await vi.advanceTimersByTimeAsync(600); await flush();
+  expect(await t.stars.previous()).toBe(prior);
+  // No mark painted yet: a chip tap opens where `placeNear` picks.
+  expect(t.stars.sampled()).toBeUndefined();
+  prior.get.mockReturnValue({ now: t.state.build, build: gfs(), stars: new Map() });
+  (prior.create.mock.calls[0]![0] as { changed(): void }).changed();
+  expect(t.stars.sampled()).toEqual({ lat: 46.512, lon: 7.988 });
+  prior.get.mockReset();
+});
+
+it('cancels the previous run\'s read on a switch away from GFS, and when the page ends', async () => {
+  prior.get.mockReset(); prior.create.mockReset(); prior.cancel.mockReset();
+  const t = setup({ build: gfs() });
+  t.stars.settled(); await vi.advanceTimersByTimeAsync(600); await flush();
+  expect(prior.cancel).not.toHaveBeenCalled();
+  t.state.build = build();
+  t.stars.settled(); await vi.advanceTimersByTimeAsync(600); await flush();
+  expect(prior.cancel).toHaveBeenCalled();
+  expect(t.stars.previous()).toBeUndefined();
+  prior.cancel.mockReset();
+  t.controller.abort();
+  expect(prior.cancel).toHaveBeenCalledTimes(1);
 });

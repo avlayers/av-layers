@@ -94,7 +94,13 @@ no hours is dashed. Holding a touch on another day for 450 ms shows that day's
 preview frame above the rail, the active lift layer's overview for the current
 view; lifting selects it, sliding scrubs, sliding up cancels. Each hour is
 coloured by its XC star rating at the open point card, or at the map centre when
-no card is open. Arrow keys step frames, PageUp/PageDown step a day and Home/End
+no card is open. On GFS the days past the map are hollow outlook chips that open the day's
+Windgram. A muted ↑ or ↓ in a chip's corner marks a day whose best stars moved a lot,
+or to or from storms, since the previous run; the chip's title and name and the
+Windgram banner (`Tue · 4→2★`) give the figures, and a marked chip opens its Windgram
+where the rail read it. The previous run is read at background priority once the
+rail's stars are in, and only on GFS ([previous-stars.ts](src/app/previous-stars.ts),
+[`outlookShifts`](../../packages/client/src/client-outlook-shift.ts)). Arrow keys step frames, PageUp/PageDown step a day and Home/End
 jump to the ends of the day. One history entry is made per gesture. While the
 selected hour loads the readout notes the hour still on screen. The readout keeps the requested UTC instant across models; a surrogate frame is named beside it and dims the selected hour. Map
 credits sit behind the ⓘ button. Previews need the lift layer to be visible.

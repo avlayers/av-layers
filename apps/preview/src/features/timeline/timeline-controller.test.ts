@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import { getProduct } from '@av/contracts/models';
+import { outlookShiftKit, type PinnedBuild } from '@av/client';
 import { createCompactTimeline, type CompactTimelineOptions } from './timeline-controller';
 import type { TimelineFrame } from './timeline-model';
 
@@ -625,6 +626,40 @@ it('shows the date with a repeated weekday, or the date alone under 40 px', asyn
   desktop.timeline.destroy();
 });
 
+/** A GFS run of `cycle` as the comparison reads it: frames with their intervals (1 h on the map to 72 h, 3 h past it). */
+function gfsRun(cycle: string): PinnedBuild {
+  const start = Date.parse(cycle), at = (hour: number) => new Date(start + hour * 3_600_000).toISOString();
+  const frames = GFS_HOURS.map(hour => ({ id: `f${String(hour).padStart(3, '0')}`, validTime: at(hour), intervalStart: at(hour - (hour <= 72 ? 1 : 3)), intervalEnd: at(hour) }));
+  return { manifest: { cycle, frames, mapFrameCount: GFS_HOURS.filter(hour => hour <= 72).length, method: { id: 'm', hash: 'a' },
+    descriptors: { layers: { 'star-rating': { methodId: 'v6' } }, methods: { v6: {} } }, surfaces: [{ kind: 'native', layers: ['star-rating'], coverage: { hash: 'c' } }] } } as unknown as PinnedBuild;
+}
+
+it('marks an outlook day whose stars changed since the previous run, in its corner, name and title only', async () => {
+  const t = await outlookRail('00', 'Europe/Zurich');
+  const now = gfsRun('2026-12-09T00:00:00Z'), was = gfsRun('2026-12-08T18:00:00Z');
+  const stars = new Map<string, number | 'hazard'>([...t.map, ...t.tail].map(frame => [frame.id, 2.6]));
+  // The 18Z run had Monday 14 at ½★ (3 → 1 whole stars after rounding the best hour), every other hour as now.
+  const prior = new Map(was.manifest.frames.map(frame => [frame.id, frame.validTime.startsWith('2026-12-14') ? 0.5 : 2.6] as const));
+  const palette = { colors: ['a', 'b', 'c', 'd', 'e'], hatch: 'h' };
+  t.timeline.setStars?.({ stars, palette, state: 'loading', previous: { now, build: was, stars: prior, kit: outlookShiftKit } });
+  expect(chips(t.root).filter(chip => chip.dataset.shift !== undefined)).toHaveLength(0);
+  t.timeline.setStars?.({ stars, palette, state: 'ready', previous: { now, build: was, stars: prior, kit: outlookShiftKit } });
+  const marked = chips(t.root).filter(chip => chip.dataset.shift !== undefined);
+  // The 18Z run is the day before 00Z's: its weekday says so. The description is the plain title, the change read once.
+  expect(marked.map(chip => [chip.dataset.day, chip.dataset.shift, chip.getAttribute('aria-label'), (chip as unknown as HTMLElement).title, chip.getAttribute('aria-description')])).toEqual([
+    ['2026-12-14', '↑', 'Monday 14, outlook, about 3 stars, was 1 star at Tue 18Z', 'Outlook: less certain · 1★ → 3★ since Tue 18Z', 'Outlook: less certain']
+  ]);
+  // A tap says it is marked, so the Windgram opens where the rail read the change; an unmarked chip's does not.
+  on(t.root, marked[0]!, 'click');
+  on(t.root, outlookChips(t.root).find(chip => chip.dataset.shift === undefined)!, 'click');
+  expect(t.onOutlookDay.mock.calls.map(call => call[1])).toEqual([true, false]);
+  expect(outlookChips(t.root).filter(chip => chip.dataset.shift === undefined).every(chip => (chip as unknown as HTMLElement).title === 'Outlook: less certain')).toBe(true);
+  // A later paint without the previous run drops the mark.
+  t.timeline.setStars?.({ stars, palette, state: 'ready' });
+  expect(chips(t.root).some(chip => chip.dataset.shift !== undefined)).toBe(false);
+  t.timeline.destroy();
+});
+
 it('opens an outlook day on a tap, never selecting a frame or peeking', async () => {
   vi.useFakeTimers();
   const t = await outlookRail('06', 'America/Denver', 400, { preview: { draw: () => 'ready', key: () => 'k', prefer: () => {} } }, { matchMedia: () => ({ matches: false }) });
@@ -634,7 +669,7 @@ it('opens an outlook day on a tap, never selecting a frame or peeking', async ()
   expect(hidden(byClass(t.root, 'ct-day-loupe'))).toBe('');
   on(t.days, sunday, 'pointerup', 260, 'touch');
   on(t.root, sunday, 'click', 260);
-  expect(t.onOutlookDay.mock.calls).toEqual([['2026-12-13']]);
+  expect(t.onOutlookDay.mock.calls).toEqual([['2026-12-13', false]]);
   expect(t.onSelect).not.toHaveBeenCalled();
   t.timeline.destroy();
 });
@@ -705,7 +740,7 @@ it('links the afternoon past the map on the day the map ends, and on no other', 
   expect(stubLeft).toBeGreaterThan(0);
   expect(stubLeft + stubMax).toBeCloseTo(100, 1);
   on(stub.root, link(stub.root), 'click');
-  expect(stub.onOutlookDay.mock.calls).toEqual([['2026-12-12']]);
+  expect(stub.onOutlookDay.mock.calls).toEqual([['2026-12-12', false]]);
   expect(stub.onSelect).not.toHaveBeenCalled();
   stub.timeline.update(stub.map, stub.map[0]!.id, false, stub.tail);
   expect(hidden(link(stub.root))).toBe('');

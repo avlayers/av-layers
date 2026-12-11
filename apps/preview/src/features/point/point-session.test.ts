@@ -9,7 +9,10 @@ vi.mock('@av/windgram', () => ({ renderPointWindgram: render, disposePointWindgr
 
 import { createPointSession } from './point-session';
 
-function harness() {
+const previous = { value: null as unknown, listeners: new Set<() => void>() };
+const source = { at: () => previous.value as never, subscribe: (listener: () => void) => { previous.listeners.add(listener); return () => { previous.listeners.delete(listener); }; } };
+
+function harness(withPrevious?: PointSessionOptions['previous']) {
   const build = fixtureBuild(), point: GeoPoint = { lat: 40, lon: -100 };
   const context: PointSeriesContext = { build, point };
   const series = {
@@ -26,7 +29,7 @@ function harness() {
     body: () => ({ replaceChildren: vi.fn(), tabIndex: 0 }) as unknown as HTMLElement,
     getBuild: () => build, getSelectedFrame: () => 'f024', getUnits: () => 'metric', getHorizon: () => 'day',
     getMapOffset: () => 0, getDisplayedFrame: () => 'f024', ensureLive: () => true,
-    selectFrameById: vi.fn(),
+    selectFrameById: vi.fn(), previous: withPrevious,
     publish: { open: vi.fn(), close: vi.fn(), status: vi.fn(), busy: vi.fn(), wind: vi.fn(), changed: vi.fn() }
   };
   return { session: createPointSession(options), series, updates: [] as Array<string | null>, options };
@@ -136,5 +139,42 @@ describe('point card values', () => {
     expect(idle).toHaveLength(1);
     idle[0]!();
     await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1), { interval: 1 });
+  });
+
+  it('draws the previous run\'s stars once read for the open point, and stops listening when disposed', async () => {
+    let resolve!: (found: typeof source | undefined) => void;
+    const asked = vi.fn(() => new Promise<typeof source | undefined>(done => { resolve = done; }));
+    const test = harness(asked);
+    render.mockClear();
+    render.mockReturnValue(vi.fn() as never);
+    previous.value = null;
+    await test.session.open({ lat: 40, lon: -100 });
+    await test.session.expand();
+    expect(render.mock.calls.at(-1)![3]).toMatchObject({ previous: null });
+    // Loaded later by the rail (on GFS only): the session listens from then on, asking once.
+    previous.value = { stars: new Map() };
+    const calls = render.mock.calls.length;
+    resolve(source);
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(calls + 1), { interval: 1 });
+    expect(render.mock.calls.at(-1)![3]).toMatchObject({ previous: previous.value });
+    expect([asked.mock.calls.length, previous.listeners.size]).toEqual([1, 1]);
+    for (const listener of previous.listeners) listener();
+    expect(render).toHaveBeenCalledTimes(calls + 1);
+    previous.value = { stars: new Map([['f', 1]]) };
+    for (const listener of previous.listeners) listener();
+    expect(render).toHaveBeenCalledTimes(calls + 2);
+    test.session.dispose();
+    expect(previous.listeners.size).toBe(0);
+  });
+
+  it('draws without the previous run where the rail has none (off GFS)', async () => {
+    const asked = vi.fn(() => undefined), test = harness(asked);
+    render.mockClear();
+    render.mockReturnValue(vi.fn() as never);
+    await test.session.open({ lat: 40, lon: -100 });
+    await test.session.expand();
+    expect(render.mock.calls.at(-1)![3]).toMatchObject({ previous: null });
+    expect(asked).toHaveBeenCalled();
+    test.session.dispose();
   });
 });

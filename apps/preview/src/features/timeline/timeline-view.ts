@@ -1,4 +1,4 @@
-import { formatZoneTime, type PointHourStars } from '@av/client';
+import { formatZoneTime, type OutlookShiftKit, type PinnedBuild, type PointHourStars } from '@av/client';
 import { localTimeFromMs } from './day-scale';
 import type { Chip, FrameWindow } from './timeline-frame-window';
 import { localMs, msToX, nextDay, spanAtMs, type HourScale, type HourSpan } from './hour-scale';
@@ -39,6 +39,12 @@ export interface StarPaint {
   readonly stars: ReadonlyMap<string, PointHourStars>;
   readonly palette: { readonly colors: readonly string[]; readonly hatch: string | null };
   readonly state: 'ready' | 'loading' | 'unavailable';
+  /** The previous run (`build`) and its stars at the same place, beside the build `stars` come from (`now`): outlook chips mark changed days. */
+  readonly previous?: {
+    readonly now: PinnedBuild; readonly build: PinnedBuild; readonly stars: ReadonlyMap<string, PointHourStars>;
+    /** The comparison and its words, loaded with the read (`outlookShiftKit`). */
+    readonly kit: OutlookShiftKit;
+  } | undefined;
 }
 
 interface ViewPaint {
@@ -62,7 +68,6 @@ const CHIP_NUM_PX = 22;
 const LINK_PX = 48;
 const WEEKDAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short' };
 const LONG_DAY: Intl.DateTimeFormatOptions = { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' };
-const OUTLOOK_TITLE = 'Outlook: less certain';
 const MOON_SVG = glyphHtml('moon', { width: 11, height: 11 });
 
 const weekday = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', WEEKDAY);
@@ -268,9 +273,11 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       chip.dataset.day = group.day;
       chip.disabled = win.off();
       chip.tabIndex = group.day === rovingDay ? 0 : -1;
-      const name = win.outlookName(group, starPaint?.state === 'ready' ? starPaint.stars : null);
+      const { name, title, mark, description } = win.outlookLabel(group, starPaint);
       chip.setAttribute('aria-label', name);
-      chip.title = group.link ? name : OUTLOOK_TITLE;
+      chip.title = title;
+      // Marked, its title's change is already in the name: the description stays the plain title, read once without `★`.
+      if (mark) { chip.dataset.shift = mark; chip.setAttribute('aria-description', description!); }
       if (group.link) chip.dataset.link = '';
       return chip;
     }));
@@ -319,8 +326,9 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       more.style.left = percent(x / width);
       more.style.maxWidth = percent(free / width);
       more.textContent = free < 2 * MORE_PX ? 'Outlook' : 'Afternoon: outlook';
-      more.title = OUTLOOK_TITLE;
-      more.setAttribute('aria-label', win.outlookName(chip!, null).replace(',', ' afternoon,'));
+      const label = win.outlookLabel(chip!, null);
+      more.title = label.title;
+      more.setAttribute('aria-label', label.name.replace(',', ' afternoon,'));
     }
     cells.toggleAttribute('data-stale', starPaint?.state === 'loading');
   }
