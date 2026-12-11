@@ -170,10 +170,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const out: Hour[] = [];
     let last = -Infinity, lastX = -Infinity;
     for (const h of hours) {
-      // Hours off the clock's mark: none for hourly data; coarser data takes the hour nearest the mark.
-      const off = (clockHour.get(h)! + 12) % n, near = Math.min(off, n - off) * HOUR_MS <= Math.max(0, (h.b - h.a) / 2 - HOUR_MS / 2);
-      if ((off === 0 || near)
-        && h.ms - last >= n * HOUR_MS * 0.95 && x(h.ms) - lastX >= minPx) { out.push(h); last = h.ms; lastX = x(h.ms); }
+      // An hour stands for a clock mark on it or inside its span (coarse data); picks are spaced by the marks.
+      const off = (clockHour.get(h)! + 12) % n, back = (h.ms - h.a) / HOUR_MS, fwd = (h.b - h.ms) / HOUR_MS;
+      const mark = off === 0 ? h.ms : off < back ? h.ms - off * HOUR_MS : n - off < fwd ? h.ms + (n - off) * HOUR_MS : null;
+      if (mark !== null && mark - last >= n * HOUR_MS * 0.95 && x(h.ms) - lastX >= minPx) { out.push(h); last = mark; lastX = x(h.ms); }
     }
     return out.filter(h => x(h.ms) >= L + 6 && x(h.ms) <= W - R - 6);
   };
@@ -272,14 +272,15 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (cy(m) > cloudY[0] + 18 && cy(m) < cloudY[1] - 4) parts.push(label(L - 3, cy(m) + 3, roundedElevationLabel(m, system), 'end'));
   }
   parts.push(label(L - 3, cloudY[0] + 8, unitLabel('elevation', system), 'end', 'wg-mg-unit'));
-  const puffs: string[] = [];
+  const puffs: string[] = [], coarsePuffs: string[] = [];
   for (const h of ready) {
+    const into = h.b - h.a > HOUR_MS * 1.1 ? coarsePuffs : puffs;
     // Each hour fills its own span, so neighbours meet without stacking; the blur runs them together.
     const xa = fmt(x(h.a)), w = fmt(x(h.b) - x(h.a));
     const cell = (base: number, top: number, cover: number, className: string) =>
-      top > floorM && base < ceilM && puffs.push(`<rect class="${className}" x="${xa}" y="${fmt(Math.min(cy(top), cy(base) - 2))}" width="${w}" height="${fmt(Math.max(2, cy(base) - cy(top)))}" rx="${fmt(Math.min(3, (x(h.b) - x(h.a)) / 3))}" fill-opacity="${fmt(0.15 + 0.75 * Math.min(100, cover) / 100)}"/>`);
+      top > floorM && base < ceilM && into.push(`<rect class="${className}" x="${xa}" y="${fmt(Math.min(cy(top), cy(base) - 2))}" width="${w}" height="${fmt(Math.max(2, cy(base) - cy(top)))}" rx="${fmt(Math.min(3, (x(h.b) - x(h.a)) / 3))}" fill-opacity="${fmt(0.15 + 0.75 * Math.min(100, cover) / 100)}"/>`);
     // The model's low cover shades the lowest layer under 2 km, or, with none there, its band's usual height.
-    const g = effectiveHourGroundM(h.hour) ?? floorM, low = h.layers.find(l => l.baseM < g + 2000 && h.layers.every(o => o.baseM >= l.baseM));
+    const g = effectiveHourGroundM(h.hour) ?? floorM, lows = h.layers.filter(l => l.baseM < g + 2000 && l.topM > g + 100), low = lows.find(l => lows.every(o => o.baseM >= l.baseM));
     for (const l of h.layers) cell(l.baseM, l.topM, l === low ? Math.max(l.coverPercent, h.clouds[2] ?? 0) : l.coverPercent, l.kind === 'stratiform' ? 'wg-mg-cloud' : 'wg-mg-cloud is-cumulus');
     for (const band of low ? [0] as const : [0, 2] as const) {
       const more = missed(h, band);
@@ -288,8 +289,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   }
   const cloudClip = `${input.idPrefix}-mg-cloud-clip`;
   parts.push(`<clipPath id="${cloudClip}"><rect x="${L}" y="${fmt(cloudY[0])}" width="${plotW}" height="${cloudH}"/></clipPath>`,
-    `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(6, Math.max(1.6, HOUR_MS * pxPerMs * 0.35)))} 1.6"/></filter>`,
-    `<g clip-path="url(#${cloudClip})"><g filter="url(#${soft})">${puffs.join('')}</g></g>`);
+    // The blur widens with the hour (and again for 3-hourly cells) so neighbours run together.
+    ...([[soft, puffs, 1], [`${soft}-3h`, coarsePuffs, 3]] as const).flatMap(([id, cells, hrs]) => cells.length ? [
+      `<filter id="${id}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(12, Math.max(1.6, hrs * HOUR_MS * pxPerMs * 0.35)))} ${fmt(Math.min(3, Math.max(1.2, cloudH / 70)))}"/></filter>`,
+      `<g clip-path="url(#${cloudClip})"><g filter="url(#${id})">${cells.join('')}</g></g>`] : []));
 
   // Wind: the mean wind and the gusts as curves on a scale fitted to them; barbs under it, WMO style, in knots.
   const wind = (mps: number | null) => convertQuantity(mps, 'wind', system);

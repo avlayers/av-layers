@@ -209,7 +209,29 @@ describe('Meteogram', () => {
       const cx = cursorX(drawn, h.validAt);
       const here = cells.filter(c => Number(c.getAttribute('x')) < cx && Number(c.getAttribute('x')) + Number(c.getAttribute('width')) > cx);
       expect(here).toHaveLength(layers.length);
+      // The lowest cell carries the model's low cover.
+      const lowest = here.reduce((m, c) => Number(c.getAttribute('y')) > Number(m.getAttribute('y')) ? c : m);
+      expect(Number(lowest.getAttribute('fill-opacity'))).toBeGreaterThanOrEqual(0.15 + 0.75 * Math.min(100, h.surface.cloudCoverLowPercent!) / 100 - 0.01);
     }
+  });
+
+  it('keeps the midday barb where hourly data turns 3-hourly', () => {
+    const handover = base.hours.filter((_, h) => h <= 11 || (h - 11) % 3 === 0);
+    const drawn = draw({ ...base, hours: handover.map(hour => ({ ...hour, surface: { ...hour.surface, windSpeedMps: 5 } })) }, { axis: handover.map(hour => hour.validAt), width: 170 });
+    const barbs = [...svg(drawn).querySelectorAll('.wg-mg-barb')].map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]) - 6.5);
+    const hourPx = (cursorX(drawn, at(14)) - cursorX(drawn, at(11))) / 3, noon = cursorX(drawn, at(11)) + hourPx;
+    expect(barbs.some(bx => Math.abs(bx - noon) <= 2.01 * hourPx)).toBe(true);
+  });
+
+  it('gives a once-a-day symbol the day\'s daylight weather, not a night shower', () => {
+    const shift = (hour: PublishedForecastHour, d: number) => ({ ...hour, validAt: new Date(Date.parse(hour.validAt) + d * 86_400_000).toISOString() });
+    const hours = [0, 1, 2, 3, 4, 5, 6].flatMap(d => base.hours.map(hour => shift(hour, d)))
+      .map((hour, i) => ({ ...hour, surface: { ...hour.surface, cloudCoverTotalPercent: 0, precipitationMmHr: i % 24 < 5 || i % 24 >= 21 ? 3 : 0 } }));
+    const keys = [...new Set(hours.map(hour => localDateKey(hour.validAt, timeZone)))];
+    const fc = { ...base, hours }, days = keys.map(key => ({ key, daylight: daylightForDate(fc, key, timeZone) }));
+    const skies = [...svg(draw(fc, { axis: hours.map(hour => hour.validAt), days, width: 260 })).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'));
+    expect(skies.length).toBeGreaterThan(3);
+    expect(skies.every(sky => sky === 'clear')).toBe(true);
   });
 
   it('fits the wind scale to light wind', () => {
