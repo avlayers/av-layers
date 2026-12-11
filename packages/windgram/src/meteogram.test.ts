@@ -245,7 +245,7 @@ describe('Meteogram', () => {
     const fc = forecast(h => ({ temperatureC: 12, dewPointC: 4 + h / 6 }));
     const drawn = draw({ ...fc, hours: fc.hours.map((hour, h) => ({ ...hour, modelTerrainM: 500, surfacePressureHpa: 950 + h / 4 })) }), doc = svg(drawn);
     expect(doc.querySelector('.wg-mg-dew')!.getAttribute('d')).toMatch(/^M/);
-    // 950 hPa at 500 m and 12 °C is about 1009 hPa at sea level; the line rises with the pressure.
+    // 950 hPa at 500 m is about 1009 hPa at sea level; the line rises with the pressure.
     const label = doc.querySelector('.wg-mg-pressure-label')!.textContent!;
     expect(label).toMatch(/^10(09|1\d)$/);
     const ys = [...doc.querySelector('.wg-mg-pressure')!.getAttribute('d')!.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(m => Number(m[1]));
@@ -257,6 +257,27 @@ describe('Meteogram', () => {
     expect(drawn.readout(at(13))).toMatch(/freezing level [\d,]+ m, pressure 10\d\d hPa/);
     // No pressure from the model: no line.
     expect(svg(draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, surfacePressureHpa: null })) })).querySelector('.wg-mg-pressure')).toBeNull();
+  });
+
+  it('reads sea-level pressure through the standard atmosphere, so the day\'s heating doesn\'t swing it', () => {
+    const fc = forecast(h => ({ temperatureC: 5 + h }));
+    const doc = svg(draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, modelTerrainM: 1500, surfacePressureHpa: 850 })) }));
+    const ys = new Set([...doc.querySelector('.wg-mg-pressure')!.getAttribute('d')!.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(m => m[1]));
+    expect(ys.size).toBe(1);
+    // 850 hPa at 1,500 m is QNH 1,019 hPa.
+    expect(doc.querySelector('.wg-mg-pressure-label')!.textContent).toBe('1019');
+    // Without the model's terrain height there's no sea-level reading.
+    expect(svg(draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, modelTerrainM: null, surfacePressureHpa: 850 })) })).querySelector('.wg-mg-pressure')).toBeNull();
+  });
+
+  it('takes the highest freezing crossing above a cold night inversion, and names 32° in imperial', () => {
+    const level = (heightM: number, temperatureC: number) => ({ ...base.hours[0]!.levels[0]!, heightM, temperatureC });
+    const fc = forecast(() => ({ temperatureC: -2 }));
+    const hours = fc.hours.map(hour => ({ ...hour, modelTerrainM: 600, levels: [level(1000, 4), level(2000, 2), level(3000, -2)] }));
+    const drawn = draw({ ...fc, hours });
+    // Warm above the inversion until 2,500 m.
+    expect(drawn.readout(at(13))).toMatch(/freezing level 2,500 m/);
+    expect(svg(draw({ ...fc, hours }, { system: 'imperial' })).querySelector('.wg-mg-freezing-label')!.textContent).toBe('32°');
   });
 
   it('names the freezing level at the ground when the surface is freezing', () => {

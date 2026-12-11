@@ -235,7 +235,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const tempPath = path(series(h => temp(h.hour.surface.temperatureC), ty)), freezeY = Math.min(tempY[1], Math.max(tempY[0], ty(freezing)));
   parts.push(`<clipPath id="${warm}"><rect x="${L}" y="${tempY[0]}" width="${plotW}" height="${fmt(freezeY - tempY[0])}"/></clipPath><clipPath id="${cold}"><rect x="${L}" y="${fmt(freezeY)}" width="${plotW}" height="${fmt(tempY[1] - freezeY)}"/></clipPath>`);
   // Dew point dashed under the temperature; sea-level pressure as a thin line on its own scale, its last value named.
-  parts.push(`<path class="wg-mg-dew" d="${path(series(h => temp(h.hour.surface.dewPointC), ty))}"/>`);
+  if (ready.some(h => h.hour.surface.dewPointC !== null)) parts.push(`<path class="wg-mg-dew" d="${path(series(h => temp(h.hour.surface.dewPointC), ty))}"/>`);
   const pValues = ready.flatMap(h => { const p = seaLevelHpa(h.hour); return p === null ? [] : [p]; });
   const pLow = Math.min(...pValues), pHigh = Math.max(...pValues), pMid = (pLow + pHigh) / 2, pSpan = Math.max(12, pHigh - pLow);
   const py = (v: number) => tempY[0] + tempH * 0.5 - (v - pMid) / pSpan * tempH * 0.6;
@@ -315,7 +315,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   if (fl.some(p => p !== null)) {
     parts.push(`<path class="wg-mg-freezing-level" clip-path="url(#${cloudClip})" d="${path(fl)}"/>`);
     const end = [...fl].reverse().find((p): p is [number, number] => p !== null)!;
-    parts.push(label(Math.min(end[0], W - R - 2), Math.max(cloudY[0] + 9, end[1] - 3), '0°', 'end', 'wg-mg-freezing-label'));
+    parts.push(label(Math.min(end[0], W - R - 2), Math.max(cloudY[0] + 9, end[1] - 3), `${formatNumber(freezing)}°`, 'end', 'wg-mg-freezing-label'));
   }
 
   // Wind: the mean wind and the gusts as curves on a scale fitted to them; barbs under it, WMO style, in knots.
@@ -427,11 +427,11 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   return { svg: frame(parts.join('')), hours: hours.map(h => h.validAt), hourAt, cursor, readout };
 }
 
-/** Surface pressure reduced to sea level (standard atmosphere from the model's terrain and surface temperature), hPa. */
+/** Surface pressure reduced to sea level through the standard atmosphere (QNH), hPa: the day's heating doesn't swing it. */
 function seaLevelHpa(hour: PublishedForecastHour): number | null {
-  const ps = hour.surfacePressureHpa ?? null, z = hour.modelTerrainM ?? 0, t = hour.surface.temperatureC;
-  if (ps === null || !Number.isFinite(ps) || t === null) return null;
-  return ps * (1 - 0.0065 * z / (t + 0.0065 * z + 273.15)) ** -5.257;
+  const ps = hour.surfacePressureHpa ?? null, z = hour.modelTerrainM;
+  if (ps === null || !Number.isFinite(ps) || z === null) return null;
+  return ps * (1 - 0.0065 * z / 288.15) ** -5.2559;
 }
 
 function pressureText(hpa: number, system: UnitSystem): string {
@@ -440,20 +440,19 @@ function pressureText(hpa: number, system: UnitSystem): string {
 }
 
 const freezingCache = new WeakMap<PublishedForecastHour, number | null>();
-/** The lowest height (MSL) where the air turns to freezing going up the profile; the ground when it's freezing there. */
+/** The highest height (MSL) where the air turns to freezing going up the profile (so a night inversion's cold floor doesn't
+ * drag it down); the ground when it's freezing all the way up. */
 function freezingLevelM(hour: PublishedForecastHour): number | null {
   if (freezingCache.has(hour)) return freezingCache.get(hour)!;
   const ground = hour.modelTerrainM, t0 = hour.surface.temperatureC;
   let out: number | null = null;
   if (ground !== null && t0 !== null) {
-    if (t0 <= 0) out = ground;
-    else {
-      let below: [number, number] = [ground, t0];
-      for (const l of [...hour.levels].filter(l => l.heightM !== null && l.temperatureC !== null && l.heightM > ground).sort((a, b) => a.heightM! - b.heightM!)) {
-        if (l.temperatureC! <= 0) { out = below[0] + (l.heightM! - below[0]) * below[1] / (below[1] - l.temperatureC!); break; }
-        below = [l.heightM!, l.temperatureC!];
-      }
+    let below: [number, number] = [ground, t0];
+    for (const l of [...hour.levels].filter(l => l.heightM !== null && l.temperatureC !== null && l.heightM > ground).sort((a, b) => a.heightM! - b.heightM!)) {
+      if (below[1] > 0 && l.temperatureC! <= 0) out = below[0] + (l.heightM! - below[0]) * below[1] / (below[1] - l.temperatureC!);
+      below = [l.heightM!, l.temperatureC!];
     }
+    if (out === null && t0 <= 0) out = ground;
   }
   freezingCache.set(hour, out);
   return out;
