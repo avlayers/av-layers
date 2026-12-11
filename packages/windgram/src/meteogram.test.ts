@@ -241,6 +241,52 @@ describe('Meteogram', () => {
     expect(skies.every(sky => sky === 'clear')).toBe(true);
   });
 
+  it('draws dew point dashed, sea-level pressure on its own scale, and the freezing level over the clouds', () => {
+    const fc = forecast(h => ({ temperatureC: 12, dewPointC: 4 + h / 6 }));
+    const drawn = draw({ ...fc, hours: fc.hours.map((hour, h) => ({ ...hour, modelTerrainM: 500, surfacePressureHpa: 950 + h / 4 })) }), doc = svg(drawn);
+    expect(doc.querySelector('.wg-mg-dew')!.getAttribute('d')).toMatch(/^M/);
+    // 950 hPa at 500 m is about 1009 hPa at sea level; the line rises with the pressure.
+    const label = doc.querySelector('.wg-mg-pressure-label')!.textContent!;
+    expect(label).toMatch(/^10(09|1\d)$/);
+    const ys = [...doc.querySelector('.wg-mg-pressure')!.getAttribute('d')!.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(m => Number(m[1]));
+    expect(ys.at(-1)!).toBeLessThan(ys[0]!);
+    // 12 °C at the ground, cooling 6.5 °C/km in the fixture's own levels: freezing near 2 km over it, drawn in the cloud panel.
+    const fl = doc.querySelector('.wg-mg-freezing-level');
+    expect(fl).not.toBeNull();
+    expect(doc.querySelector('.wg-mg-freezing-label')!.textContent).toBe('0°');
+    expect(drawn.readout(at(13))).toMatch(/freezing level [\d,]+ m, QNH 10\d\d hPa/);
+    // No pressure from the model: no line.
+    expect(svg(draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, surfacePressureHpa: null })) })).querySelector('.wg-mg-pressure')).toBeNull();
+  });
+
+  it('reads sea-level pressure through the standard atmosphere, so the day\'s heating doesn\'t swing it', () => {
+    const fc = forecast(h => ({ temperatureC: 5 + h }));
+    const doc = svg(draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, modelTerrainM: 1500, surfacePressureHpa: 850 })) }));
+    const ys = new Set([...doc.querySelector('.wg-mg-pressure')!.getAttribute('d')!.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(m => m[1]));
+    expect(ys.size).toBe(1);
+    // 850 hPa at 1,500 m is QNH 1,019 hPa.
+    expect(doc.querySelector('.wg-mg-pressure-label')!.textContent).toBe('1019');
+    // Without the model's terrain height there's no sea-level reading.
+    expect(svg(draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, modelTerrainM: null, surfacePressureHpa: 850 })) })).querySelector('.wg-mg-pressure')).toBeNull();
+  });
+
+  it('takes the highest freezing crossing above a cold night inversion, and names 32° in imperial', () => {
+    const level = (heightM: number, temperatureC: number) => ({ ...base.hours[0]!.levels[0]!, heightM, temperatureC });
+    const fc = forecast(() => ({ temperatureC: -2 }));
+    const hours = fc.hours.map(hour => ({ ...hour, modelTerrainM: 600, levels: [level(1000, 4), level(2000, 2), level(3000, -2)] }));
+    const drawn = draw({ ...fc, hours });
+    // Warm above the inversion until 2,500 m.
+    expect(drawn.readout(at(13))).toMatch(/freezing level 2,500 m/);
+    expect(svg(draw({ ...fc, hours }, { system: 'imperial' })).querySelector('.wg-mg-freezing-label')!.textContent).toBe('32°');
+  });
+
+  it('names the freezing level at the ground when the column is freezing all the way up', () => {
+    const fc = forecast(() => ({ temperatureC: -3 }));
+    const drawn = draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, modelTerrainM: 600, levels: hour.levels.map(l => ({ ...l, temperatureC: -40 })) })) });
+    expect(drawn.readout(at(13))).toMatch(/freezing level 600 m/);
+  });
+
+
   it('fits the wind scale to light wind', () => {
     const labels = (mps: number) => [...svg(draw(forecast(() => ({ windSpeedMps: mps, windGustMps: mps })))).querySelectorAll('.wg-mg-label')].map(t => t.textContent);
     expect(labels(2)).toContain('15');
@@ -262,7 +308,7 @@ describe('Meteogram', () => {
     const layer = parse(drawn.cursor(at(13)));
     expect(layer.querySelector('.wg-mg-pill-label')!.textContent).toMatch(/^\w{3} 1p$/);
     expect([...layer.querySelectorAll('.wg-mg-val')].map(t => t.textContent)).toEqual(['21°', '0.4 mm/h', 'NW 18 G32']);
-    expect(drawn.readout(at(13))).toMatch(/^\w{3} 1p, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, wind NW 18 km\/h, gusts 32 km\/h$/);
+    expect(drawn.readout(at(13))).toMatch(/^\w{3} 1p, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, freezing level [\d,]+ m, QNH \d{3,4} hPa, wind NW 18 km\/h, gusts 32 km\/h$/);
   });
 
   it('spans several days: narrow days shorten their names and keep one symbol each', () => {
