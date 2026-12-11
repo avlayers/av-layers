@@ -320,9 +320,9 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       else merged.push({ base: l.baseM, top: l.topM, cover, cumulus: l.kind !== 'stratiform' });
     }
     // Cover no layer explains draws as a band, or, where a real layer of that band sits at its height (high cloud: based 5 km
-    // or more over the ground), shades that layer.
+    // or more over the ground, or inside the band), shades that layer.
     for (const band of low ? [0] as const : [0, 2] as const) {
-      const more = missed(h, band), [bandLo, bandHi] = fallbackM[band], hit = merged.find(m => m.base < bandHi && m.top > bandLo && (band || m.base >= g + 5000));
+      const more = missed(h, band), [bandLo, bandHi] = fallbackM[band], hit = merged.find(m => m.base < bandHi && m.top > bandLo && (band || m.base >= g + 5000 || m.base >= bandLo));
       if (hit) hit.cover = Math.max(hit.cover, h.clouds[band] ?? 0);
       else if (more >= 10) cell(bandLo, bandHi, more, band ? 'stratus' : 'cirrus');
     }
