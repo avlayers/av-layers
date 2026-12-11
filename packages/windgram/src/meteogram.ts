@@ -162,17 +162,20 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const dataStep = Math.max(HOUR_MS, ...hours.map((h, i) => i && !h.gapBefore && h.ms >= d.start && h.ms < d.end ? h.ms - hours[i - 1]!.ms : 0));
     const slotH = [2, 3, 6].find(n => n * HOUR_MS * pxPerMs >= SYMBOL_PX && n * HOUR_MS >= 2 * dataStep) ?? null;
     const slots: [number, number][] = [];
+    let px = slotH === null ? 0 : slotH * HOUR_MS * pxPerMs;
     if (slotH !== null) for (let h = 0; h < 24; h += slotH) slots.push([localInstantMs(d.key, h, timeZone), localInstantMs(d.key, h + slotH, timeZone)]);
     else {
       const span = d.sun.sunset - d.sun.sunrise, n = span * pxPerMs >= 2 * SYMBOL_PX + 4 ? 2 : 1;
+      px = span * pxPerMs / n;
       for (let i = 0; i < n; i++) slots.push([d.sun.sunrise + span * i / n, d.sun.sunrise + span * (i + 1) / n]);
     }
-    return slots;
+    return { slots, px };
   });
-  // One size for every symbol: about 21 px wide at scale 1, kept 7 px clear of its neighbour in the tightest slot.
-  const slotPx = Math.min(...daySlots.flat().map(([a, b]) => (b - a) * pxPerMs));
+  // One size for every symbol: about 21 px wide at scale 1, kept 7 px clear of its neighbour in the tightest day's slots
+  // (as laid out; a clock change's short slot doesn't shrink them).
+  const slotPx = Math.min(...daySlots.map(d => d.px));
   const scale = Math.max(0.7, Math.min(compact ? 1 : 1.15, (slotPx - 7) / 21));
-  for (const [a, b] of daySlots.flat()) {
+  for (const [a, b] of daySlots.flatMap(d => d.slots)) {
     // The slot's symbol and wind barb stand on its middle hour.
     const inSlot = ready.filter(h => h.ms >= a && h.ms < b);
     const mid = inSlot.reduce<Ready | null>((m, h) => !m || Math.abs(h.ms - (a + b) / 2) < Math.abs(m.ms - (a + b) / 2) ? h : m, null);
