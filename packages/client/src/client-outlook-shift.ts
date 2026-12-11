@@ -17,7 +17,8 @@ const HOUR_MS = 3_600_000, EXPIRY_MARGIN_MS = 600_000, MAX_GAP_MS = 24 * HOUR_MS
 /**
  * The run `build`'s outlook is compared with: the newest retained build of an older cycle (the later build of a cycle
  * built twice: the later expiry, then the later id), at most 24 h older, readable for 10 more minutes. Null for a run
- * opened by id, which has no `retained`, and after a longer gap. Recheck before each read of the previous run: it may expire in between.
+ * opened by id, which has no `retained`, and after a longer gap. Recheck before each read of the previous run: it may
+ * expire in between.
  */
 export function previousRun(build: PinnedBuild, nowMs: number): ModelPointer['retained'][number] | null {
   const cycle = Date.parse(build.manifest.cycle);
