@@ -21,7 +21,7 @@ const LEVELS = [1000, 975, 950, 925, 900, 850, 800, 700];
 const VARS = ['temperature_2m', 'dew_point_2m', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m', 'cloud_cover_low', 'precipitation', 'weather_code', 'is_day', 'boundary_layer_height',
   ...[80, 120, 180].flatMap(h => [`wind_speed_${h}m`, `wind_direction_${h}m`]),
   ...LEVELS.flatMap(p => [`wind_speed_${p}hPa`, `wind_direction_${p}hPa`, `geopotential_height_${p}hPa`])];
-const LEADS = { lead0: ['https://historical-forecast-api.open-meteo.com/v1/forecast', ''], day1: ['https://previous-runs-api.open-meteo.com/v1/forecast', '_previous_day1'] };
+const LEADS = { lead0: ['https://historical-forecast-api.open-meteo.com/v1/forecast', ''] }; // day1 has no pressure levels (season 1)
 const PAUSE = 35_000;
 let limited = false;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
