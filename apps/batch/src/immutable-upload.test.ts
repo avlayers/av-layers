@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { writeImmutable, verifyObjectReceipts, type ObjectReceipt } from './immutable-upload.js';
+
+const waits = vi.hoisted(() => [] as number[]);
+vi.mock('node:timers/promises', () => ({ setTimeout: async (ms: number) => { waits.push(ms); } }));
 
 it('returns the upload proof without another HEAD or body read, including on resume', async () => {
   const bytes = Buffer.from('immutable numeric data'), sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -76,4 +79,53 @@ it('checks every receipt with sixteen HEADs in flight', async () => {
   await result;
   expect(head).toHaveBeenCalledTimes(receipts.length);
   expect(peak).toBe(16);
+});
+
+describe('an R2 conflict on a conditional create with no object behind it', () => {
+  const bytes = Buffer.from('field page'), sha256 = createHash('sha256').update(bytes).digest('hex');
+  const etag = `"${createHash('md5').update(bytes).digest('hex')}"`;
+  // What the GFS 18Z shard logged on 2026-12-10: a 409 whose body is not XML.
+  const conflict = (status = 409) => Object.assign(new Error('@aws-sdk XML parse error: unexpected content.'), { $metadata: { httpStatusCode: status, attempts: 1 } });
+  const storeFailing = (failures: number, status = 409) => {
+    let exists = false, left = failures;
+    return {
+      head: vi.fn(async () => exists ? { size: bytes.length, etag, metadata: { sha256 } } : null),
+      put: vi.fn(async () => { if (left-- > 0) throw conflict(status); exists = true; }),
+      get: vi.fn(async () => ({ bytes, etag }))
+    };
+  };
+  const write = (store: ReturnType<typeof storeFailing>) => writeImmutable(store, 'k', bytes, { contentType: 'application/octet-stream', expectedSha256: sha256, requireDigestMetadata: true });
+
+  it.each([409, 412])('sends the create again after %i, backing off', async status => {
+    waits.length = 0;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const store = storeFailing(3, status);
+    expect(await write(store)).toEqual({ key: 'k', bytes: bytes.length, sha256, etag });
+    expect(store.put).toHaveBeenCalledTimes(4);
+    expect(waits).toEqual([1000, 2000, 4000]);
+    expect(warn).toHaveBeenLastCalledWith(JSON.stringify({ event: 'r2-conflict-resend', key: 'k', attempt: 3, status }));
+    warn.mockRestore();
+  });
+
+  it('gives up after five resends, naming the key', async () => {
+    waits.length = 0;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const store = storeFailing(Infinity);
+    await expect(write(store)).rejects.toThrow('Immutable PUT conflict (HTTP 409) with no object: k');
+    expect(store.put).toHaveBeenCalledTimes(6);
+    expect(waits).toEqual([1000, 2000, 4000, 8000, 8000]);
+  });
+
+  it('returns the object a competing write created instead of sending again', async () => {
+    const store = storeFailing(0);
+    store.put.mockImplementationOnce(async () => { await store.put(); throw conflict(); });
+    expect(await write(store)).toEqual({ key: 'k', bytes: bytes.length, sha256, etag });
+    expect(store.put).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not resend after any other failure', async () => {
+    const store = storeFailing(1, 500);
+    await expect(write(store)).rejects.toThrow('@aws-sdk XML parse error');
+    expect(store.put).toHaveBeenCalledOnce();
+  });
 });
