@@ -7,6 +7,9 @@ import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localDateKey } from './internal-meteo.ts';
 import { meteogramKeyMarkup, renderMeteogram, type MeteogramInput } from './meteogram.ts';
 import { daylightForDate } from './windgram-time-axis.ts';
+import { loadRealDay, REAL_DAYS } from './fixtures/real.ts';
+import { analyzeHourCloudLayers } from './windgram-clouds.ts';
+import { hourSampling } from './windgram-sampling.ts';
 
 const base = scenarioForecast(SCENARIOS[0]!);
 const { timeZone } = base.site;
@@ -187,6 +190,26 @@ describe('Meteogram', () => {
       .map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]));
     expect(barbs.length).toBeGreaterThanOrEqual(3);
     expect(new Set(barbs.slice(1).map((v, i) => Math.round(v - barbs[i]!))).size).toBe(1);
+  });
+
+  it('shades a real low layer with the model\'s low cover instead of adding a deck under it', async () => {
+    const day = REAL_DAYS.find(d => d.id === 'rangitikei')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
+    const drawn = renderMeteogram({
+      hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'r',
+    });
+    // Hours whose low layer reads thinner than the model's low cloud.
+    const thin = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length).flatMap(h => {
+      const layers = analyzeHourCloudLayers(h, hourSampling(h)).layers, low = layers.filter(l => l.baseM < (h.modelTerrainM ?? 0) + 2000);
+      return low.length && (h.surface.cloudCoverLowPercent ?? 0) - Math.max(...low.map(l => l.coverPercent)) >= 10 ? [{ h, layers }] : [];
+    });
+    expect(thin.length).toBeGreaterThan(0);
+    const cells = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')];
+    for (const { h, layers } of thin) {
+      const cx = cursorX(drawn, h.validAt);
+      const here = cells.filter(c => Number(c.getAttribute('x')) < cx && Number(c.getAttribute('x')) + Number(c.getAttribute('width')) > cx);
+      expect(here).toHaveLength(layers.length);
+    }
   });
 
   it('fits the wind scale to light wind', () => {

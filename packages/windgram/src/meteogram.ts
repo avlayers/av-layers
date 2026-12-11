@@ -148,6 +148,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   if (t1 > dusk) nights.push([dusk, t1]);
   for (const [a, b] of nights) parts.push(`<rect class="wg-mg-night" x="${fmt(x(a))}" y="${plotTop}" width="${fmt(x(b) - x(a))}" height="${plotBottom - plotTop}"/>`);
   for (const h of hours) if (!h.hour) parts.push(`<rect x="${fmt(x(h.a))}" y="${plotTop}" width="${fmt(x(h.b) - x(h.a))}" height="${plotBottom - plotTop}" fill="url(#${hatch})"/>`);
+  const localHour = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' });
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }), dayNumber = new Intl.DateTimeFormat('en-US', { timeZone, day: 'numeric' });
   const names = dayRange.map(d => { const noon = d.start + 12 * HOUR_MS, day = weekday.format(noon), n = dayNumber.format(noon); return [`${day} ${n}`, `${/^[ST]/.test(day) ? day.slice(0, 2) : day[0]}${n}`, n]; });
   // Every day takes the name form the narrowest day needs.
@@ -160,18 +161,18 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 
   const barbHours: Ready[] = [];
   // Weather symbols round the clock, hour by hour where the width allows, else every 2, 3 or 6 h on the local clock, else
-  // one at each midday; coarser data that misses the clock's marks steps on its own hours. Positions come from the whole axis, so they
+  // one at each midday; coarser data that misses the clock's marks takes the hour nearest each. Positions come from the whole axis, so they
   // hold while hours load. Each symbol reads the hours its slot holds. Barbs step the same way on their own spacing.
   const pxPerMs = plotW / (t1 - t0);
   const stepOf = (px: number) => [1, 2, 3, 6].find(n => n * HOUR_MS * pxPerMs >= px) ?? 24;
-  const clock = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' });
-  const clockHour = new Map(hours.map(h => [h, Number(clock.format(h.ms)) % 24]));
+  const clockHour = new Map(hours.map(h => [h, Number(localHour.format(h.ms)) % 24]));
   const marks = (n: number, minPx: number): Hour[] => {
     const out: Hour[] = [];
     let last = -Infinity, lastX = -Infinity;
     for (const h of hours) {
-      const onClock = (clockHour.get(h)! + 12) % n === 0, coarse = h.b - h.a > HOUR_MS * 1.1;
-      if ((onClock || coarse && !hours.some(o => o !== h && Math.abs(o.ms - h.ms) < (h.b - h.a) / 2 && (clockHour.get(o)! + 12) % n === 0))
+      // Hours off the clock's mark: none for hourly data; coarser data takes the hour nearest the mark.
+      const off = (clockHour.get(h)! + 12) % n, near = Math.min(off, n - off) * HOUR_MS <= Math.max(0, (h.b - h.a) / 2 - HOUR_MS / 2);
+      if ((off === 0 || near)
         && h.ms - last >= n * HOUR_MS * 0.95 && x(h.ms) - lastX >= minPx) { out.push(h); last = h.ms; lastX = x(h.ms); }
     }
     return out.filter(h => x(h.ms) >= L + 6 && x(h.ms) <= W - R - 6);
@@ -182,7 +183,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const scale = Math.max(0.5, Math.min(compact ? 1 : 1.15, (slotPx - 2) / 21));
   for (const h of marks(symStep, SYMBOL_PX)) {
     if (!h.hour) continue;
-    const half = Math.max(symStep * HOUR_MS, h.b - h.a) / 2, inSlot = ready.filter(o => o.ms >= h.ms - half && o.ms < h.ms + half);
+    // A once-a-day symbol reads the day's daylight; the rest read their slot.
+    const day = symStep === 24 ? dayRange.find(d => h.ms >= d.start && h.ms < d.end) : undefined;
+    const half = Math.max(symStep * HOUR_MS, h.b - h.a) / 2;
+    const inSlot = ready.filter(o => day ? o.ms >= day.sun.sunrise && o.ms <= day.sun.sunset : o.ms >= h.ms - half && o.ms < h.ms + half);
     const sky = slotSky(inSlot, inSlot.some(o => o.storm));
     if (sky) parts.push(symbol(sky, isDay(h.ms), x(h.ms), symY + symH / 2, scale));
   }
@@ -274,15 +278,17 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const xa = fmt(x(h.a)), w = fmt(x(h.b) - x(h.a));
     const cell = (base: number, top: number, cover: number, className: string) =>
       top > floorM && base < ceilM && puffs.push(`<rect class="${className}" x="${xa}" y="${fmt(Math.min(cy(top), cy(base) - 2))}" width="${w}" height="${fmt(Math.max(2, cy(base) - cy(top)))}" rx="${fmt(Math.min(3, (x(h.b) - x(h.a)) / 3))}" fill-opacity="${fmt(0.15 + 0.75 * Math.min(100, cover) / 100)}"/>`);
-    for (const l of h.layers) cell(l.baseM, l.topM, l.coverPercent, l.kind === 'stratiform' ? 'wg-mg-cloud' : 'wg-mg-cloud is-cumulus');
-    for (const band of [0, 2] as const) {
+    // The model's low cover shades the lowest layer under 2 km, or, with none there, its band's usual height.
+    const g = effectiveHourGroundM(h.hour) ?? floorM, low = h.layers.find(l => l.baseM < g + 2000 && h.layers.every(o => o.baseM >= l.baseM));
+    for (const l of h.layers) cell(l.baseM, l.topM, l === low ? Math.max(l.coverPercent, h.clouds[2] ?? 0) : l.coverPercent, l.kind === 'stratiform' ? 'wg-mg-cloud' : 'wg-mg-cloud is-cumulus');
+    for (const band of low ? [0] as const : [0, 2] as const) {
       const more = missed(h, band);
       if (more >= 10) cell(fallbackM[band][0], fallbackM[band][1], more, band ? 'wg-mg-cloud' : 'wg-mg-cloud is-cirrus');
     }
   }
   const cloudClip = `${input.idPrefix}-mg-cloud-clip`;
   parts.push(`<clipPath id="${cloudClip}"><rect x="${L}" y="${fmt(cloudY[0])}" width="${plotW}" height="${cloudH}"/></clipPath>`,
-    `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="2.6 1.6"/></filter>`,
+    `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(6, Math.max(1.6, HOUR_MS * pxPerMs * 0.35)))} 1.6"/></filter>`,
     `<g clip-path="url(#${cloudClip})"><g filter="url(#${soft})">${puffs.join('')}</g></g>`);
 
   // Wind: the mean wind and the gusts as curves on a scale fitted to them; barbs under it, WMO style, in knots.
@@ -311,7 +317,6 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 
   // The cursor layer: hour ticks, the cursor, its pill and its values.
   const hourFormat = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' });
-  const localHour = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' });
   const hourLabel = (ms: number) => formatWindgramHourLabel(ms, hourFormat);
   const tickEvery = plotW / ((t1 - t0) / HOUR_MS) * 6 >= 26 ? 6 : 12;
   const byValidAt = new Map(hours.map(h => [h.validAt, h]));
