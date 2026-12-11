@@ -174,7 +174,11 @@ describe('shift words', () => {
     expect([shiftUp(shift), shiftFigures(shift), shiftTitle(shift, '06Z'), shiftWas(shift, '06Z')]).toEqual([up, figures, title, was]);
   });
 
-  it('names a run by its cycle hour in UTC', () => {
-    expect([cycleLabel(build('2026-12-10T06:00:00Z')), cycleLabel(build('2026-12-10T18:00:00.000Z'))]).toEqual(['06Z', '18Z']);
+  it('names a run by its cycle hour in UTC, with its weekday when that is another UTC day', () => {
+    const now = build('2026-12-10T18:00:00Z');
+    expect([cycleLabel(build('2026-12-10T06:00:00Z'), now), cycleLabel(build('2026-12-10T12:00:00.000Z'), now)]).toEqual(['06Z', '12Z']);
+    // Across midnight, and a 24 h gap: Thursday 10's 00Z run against Wednesday 9's.
+    expect([cycleLabel(build('2026-12-09T18:00:00Z'), build('2026-12-10T00:00:00Z')), cycleLabel(build('2026-12-09T00:00:00Z'), build('2026-12-10T00:00:00Z'))])
+      .toEqual(['Wed 18Z', 'Wed 00Z']);
   });
 });

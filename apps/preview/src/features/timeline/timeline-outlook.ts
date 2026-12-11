@@ -1,6 +1,4 @@
-import {
-  classifyForecastDays, cycleLabel, outlookDayFigure, outlookDayName, outlookShifts, shiftTitle, shiftUp, shiftWas, zoneClock, type OutlookShift
-} from '@av/client';
+import { classifyForecastDays, outlookDayFigure, outlookDayName, zoneClock, type OutlookShift, type OutlookShiftKit } from '@av/client';
 import type { DayGroup } from './day-scale';
 import { nextDay } from './hour-scale';
 import type { Chip } from './timeline-frame-window';
@@ -45,7 +43,7 @@ export interface OutlookLabel { readonly name: string; readonly title: string; r
 
 const TITLE = 'Outlook: less certain';
 /** The chip's mark for a changed day: up or down. A dot would be `'•'`. */
-const mark = (shift: OutlookShift): string => shiftUp(shift) ? '↑' : '↓';
+const mark = (kit: OutlookShiftKit, shift: OutlookShift): string => kit.shiftUp(shift) ? '↑' : '↓';
 
 /** Each ready paint's changed days, by rail time zone (`outlookShifts`); one paint serves every chip. */
 const shifts = new WeakMap<StarPaint, { timeZone: string; days: ReadonlyMap<string, OutlookShift> }>();
@@ -54,7 +52,7 @@ function shiftOf(paint: StarPaint, day: string, timeZone: string): OutlookShift 
   if (!previous) return undefined;
   let memo = shifts.get(paint);
   if (memo?.timeZone !== timeZone) {
-    memo = { timeZone, days: outlookShifts({ build: previous.now, stars: paint.stars }, previous, timeZone) };
+    memo = { timeZone, days: previous.kit.outlookShifts({ build: previous.now, stars: paint.stars }, previous, timeZone) };
     shifts.set(paint, memo);
   }
   return memo.days.get(day);
@@ -72,6 +70,6 @@ export function outlookChipLabel(chip: Chip, frames: readonly TimelineFrame[], f
     ...chip.tail.map(frame => ({ validMs: frame.ms, stars: stars.get(frame.id) }))], timeZone) : '');
   const shift = stars && shiftOf(paint!, chip.day, timeZone);
   if (!shift) return { name, title: TITLE };
-  const cycle = cycleLabel(paint!.previous!.build);
-  return { name: `${name}, ${shiftWas(shift, cycle)}`, title: `${TITLE} · ${shiftTitle(shift, cycle)}`, mark: mark(shift) };
+  const { kit, build, now } = paint!.previous!, cycle = kit.cycleLabel(build, now);
+  return { name: `${name}, ${kit.shiftWas(shift, cycle)}`, title: `${TITLE} · ${kit.shiftTitle(shift, cycle)}`, mark: mark(kit, shift) };
 }

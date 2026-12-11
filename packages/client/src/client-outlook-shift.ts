@@ -89,8 +89,14 @@ const rank = (stars: ShiftStars): number => stars === 'storms' ? -1 : stars;
 /** Whether the day got better since the previous run. */
 export const shiftUp = ({ now, was }: OutlookShift): boolean => rank(now) > rank(was);
 
-/** `06Z`: a run's cycle hour, as the mark's words name the previous run. */
-export const cycleLabel = (build: PinnedBuild): string => `${new Date(build.manifest.cycle).toISOString().slice(11, 13)}Z`;
+/**
+ * `06Z`: a run's cycle hour, as the mark's words name the previous run. A cycle on another UTC day than `now`'s gets its
+ * weekday, `Wed 18Z`, so yesterday's 00Z never reads as the current run's own.
+ */
+export function cycleLabel(build: PinnedBuild, now: PinnedBuild): string {
+  const at = new Date(build.manifest.cycle), iso = at.toISOString();
+  return `${iso.slice(0, 10) === new Date(now.manifest.cycle).toISOString().slice(0, 10) ? '' : `${at.toUTCString().slice(0, 3)} `}${iso.slice(11, 13)}Z`;
+}
 
 /** `4→2★`, `storms→4★` or `4★→storms`: the Windgram banner's compact figures. */
 export const shiftFigures = ({ now, was }: OutlookShift): string =>
@@ -102,3 +108,10 @@ export const shiftTitle = ({ now, was }: OutlookShift, cycle: string): string =>
 /** `was 4 stars at 06Z` or `was storms at 06Z`: the clause an accessible name ends with. */
 export const shiftWas = ({ was }: OutlookShift, cycle: string): string =>
   `was ${was === 'storms' ? was : `${was} star${was === 1 ? '' : 's'}`} at ${cycle}`;
+
+/**
+ * The comparison and its words as one value. The previous run's reader hands it on with the stars it read
+ * (`PreviousRunStars.kit`), so the chips and the Windgram never import this module: only GFS with outlook days loads it.
+ */
+export const outlookShiftKit = { outlookShifts, cycleLabel, shiftFigures, shiftTitle, shiftUp, shiftWas };
+export type OutlookShiftKit = typeof outlookShiftKit;

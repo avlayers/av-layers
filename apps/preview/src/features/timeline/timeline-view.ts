@@ -1,4 +1,4 @@
-import { formatZoneTime, type PinnedBuild, type PointHourStars } from '@av/client';
+import { formatZoneTime, type OutlookShiftKit, type PinnedBuild, type PointHourStars } from '@av/client';
 import { localTimeFromMs } from './day-scale';
 import type { Chip, FrameWindow } from './timeline-frame-window';
 import { localMs, msToX, nextDay, spanAtMs, type HourScale, type HourSpan } from './hour-scale';
@@ -40,7 +40,11 @@ export interface StarPaint {
   readonly palette: { readonly colors: readonly string[]; readonly hatch: string | null };
   readonly state: 'ready' | 'loading' | 'unavailable';
   /** The previous run (`build`) and its stars at the same place, beside the build `stars` come from (`now`): outlook chips mark changed days. */
-  readonly previous?: { readonly now: PinnedBuild; readonly build: PinnedBuild; readonly stars: ReadonlyMap<string, PointHourStars> } | undefined;
+  readonly previous?: {
+    readonly now: PinnedBuild; readonly build: PinnedBuild; readonly stars: ReadonlyMap<string, PointHourStars>;
+    /** The comparison and its words, loaded with the read (`outlookShiftKit`). */
+    readonly kit: OutlookShiftKit;
+  } | undefined;
 }
 
 interface ViewPaint {
@@ -272,7 +276,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       const { name, title, mark } = win.outlookLabel(group, starPaint);
       chip.setAttribute('aria-label', name);
       chip.title = title;
-      if (mark) chip.dataset.shift = mark;
+      // Marked, its title's change is already in the name: the description stays the plain title, read once without `★`.
+      if (mark) { chip.dataset.shift = mark; chip.setAttribute('aria-description', title.split(' · ')[0]!); }
       if (group.link) chip.dataset.link = '';
       return chip;
     }));

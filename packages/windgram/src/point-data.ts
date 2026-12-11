@@ -2,7 +2,7 @@
 
 import { renderedFrames } from '@av/contracts/publication';
 import {
-  classifyForecastDays, cycleLabel, outlookDayFigure, outlookShifts, pointHourStars, shiftFigures, shiftWas, type PinnedBuild, type PointFrame, type PointHourStars,
+  classifyForecastDays, outlookDayFigure, pointHourStars, type OutlookShiftKit, type PinnedBuild, type PointFrame, type PointHourStars,
   type PointSeries, type PointTerrain, type pointLiftExpectation
 } from '@av/client';
 import type { createPointForecast } from './from-av-profile.ts';
@@ -14,7 +14,12 @@ import { findBestSoaringDayKey } from './point-view-mode.ts';
 
 export type PointWindgramInput = Pick<PointSeries, 'frames' | 'siteTerrain'>;
 /** The previous run's stars at the point, by its frame ids: outlook days that changed get the banner's change. */
-export interface PreviousRunStars { readonly build: PinnedBuild; readonly stars: ReadonlyMap<string, PointHourStars> }
+export interface PreviousRunStars {
+  readonly build: PinnedBuild;
+  readonly stars: ReadonlyMap<string, PointHourStars>;
+  /** The comparison and its words, loaded with the read: the Windgram never imports them. */
+  readonly kit: OutlookShiftKit;
+}
 
 interface PointData extends Calendar {
   loaded: ReadonlyMap<string, PointFrame>;
@@ -99,9 +104,9 @@ export function createPointDataSource(
       [...day.map, ...day.tail].map(index => { const frame = loaded.get(frames[index]!.id); return { validMs: Date.parse(frames[index]!.validTime), stars: frame && pointHourStars(frame) }; }),
       forecast.site.timeZone,
     )]));
-    const prior = nextOptions.previous, cycle = prior && cycleLabel(prior.build);
-    const outlookChanges = new Map(prior ? [...outlookShifts({ build, stars: new Map([...loaded].map(([id, frame]) => [id, pointHourStars(frame)])) }, prior, forecast.site.timeZone)]
-      .map(([day, shift]) => [day, { figures: shiftFigures(shift), was: shiftWas(shift, cycle!) }]) : []);
+    const prior = nextOptions.previous, cycle = prior && prior.kit.cycleLabel(prior.build, build);
+    const outlookChanges = new Map(prior ? [...prior.kit.outlookShifts({ build, stars: new Map([...loaded].map(([id, frame]) => [id, pointHourStars(frame)])) }, prior, forecast.site.timeZone)]
+      .map(([day, shift]) => [day, { figures: prior.kit.shiftFigures(shift), was: prior.kit.shiftWas(shift, cycle!) }]) : []);
     const siteTerrainKey = nextInput.siteTerrain
       ? `${nextInput.siteTerrain.status}:${nextInput.siteTerrain.elevationM ?? 'null'}`
       : '';

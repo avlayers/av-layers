@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
-import type { PointFrame } from '@av/client';
+import { outlookShiftKit, type PointFrame } from '@av/client';
 import { disposePointWindgram, renderPointWindgram } from './point-windgram.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
@@ -27,7 +27,7 @@ function outlook() {
 function panel(frameId: string, viewMode: '1d' | '3d', width = 1000, changed = false) {
   const { build, frames } = outlook();
   // The previous run as the same build with Tuesday 3 at 4½★: the banner shows `5→2★`.
-  const previous = changed ? { build, stars: new Map(frames.map(frame => [frame.id, /^2026-11-03T[12]/.test(frame.validTime) ? 4.5 : 2.4] as const)) } : undefined;
+  const previous = changed ? { build, stars: new Map(frames.map(frame => [frame.id, /^2026-11-03T[12]/.test(frame.validTime) ? 4.5 : 2.4] as const)), kit: outlookShiftKit } : undefined;
   const other = new Window();
   vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px' }) as never);
   const container = other.document.createElement('div') as unknown as HTMLElement;
@@ -75,10 +75,12 @@ describe('Windgram on outlook days', () => {
     expect(panel(tuesday, '1d', 390, true).banners[0]).toMatchObject({ label: 'Tue 3 · outlook 5→2★' });
   });
 
-  it('fits the banner text to its pill: date, word, then the change', () => {
-    expect([180, 120, 80, 50].map(width => outlookBannerLabel('2026-11-03', width, '5→2★'))).toEqual([
-      ['Tue 3 · outlook ', '5→2★'], ['Tue · outlook ', '5→2★'], ['Tue · ', '5→2★'], ['Tue · outlook', '']
+  it('fits the banner text to its pill: date, word, weekday, then the change', () => {
+    expect([180, 120, 80, 50, 30].map(width => outlookBannerLabel('2026-11-03', width, '5→2★'))).toEqual([
+      ['Tue 3 · outlook ', '5→2★'], ['Tue · outlook ', '5→2★'], ['Tue · ', '5→2★'], ['', '5→2★'], ['Tue', '']
     ]);
+    // `★` and `→` count wider than a letter: 89 px holds `Tue 5★→storms`, 85 px only the change.
+    expect(outlookBannerLabel('2026-11-03', 85, '5★→storms')).toEqual(['', '5★→storms']);
     expect(outlookBannerLabel('2026-11-03', 90, '5★→storms')).toEqual(['Tue ', '5★→storms']);
     expect(outlookBannerLabel('2026-11-03', 120)).toEqual(['Tue 3 · outlook', '']);
   });

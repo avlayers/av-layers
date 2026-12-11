@@ -118,8 +118,9 @@
   .ct-more[hidden] { display: none; }
   @media (hover: hover) { .ct-more:hover { color: var(--av-text); } }
   .ct-chip-label { display: block; overflow: hidden; }
-  /* A changed outlook day: its direction, muted, in the corner. The name and title say it in words. */
-  .ct-chip[data-shift]::after { content: attr(data-shift) / ''; position: absolute; top: 1px; right: 2px; color: var(--av-text-faint); font-size: 10px; line-height: 10px; pointer-events: none; }
+  /* A changed outlook day: its direction, muted, in the corner. The name and title say it in words. The chip's
+     aria-label is its name, so the glyph is never read and needs no alt text, which older Safari would drop the rule for. */
+  .ct-chip[data-shift]::after { content: attr(data-shift); position: absolute; top: 1px; right: 2px; color: var(--av-text-faint); font-size: 10px; line-height: 10px; pointer-events: none; }
   .ct-chip[data-shift][data-selected]::after { color: inherit; opacity: 0.75; }
   .ct-lane { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; }
   .ct-chip[data-selected] .ct-lane { left: 3px; right: 3px; bottom: 3px; height: 4px; border-radius: 2px; }

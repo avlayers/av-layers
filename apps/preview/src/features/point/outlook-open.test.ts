@@ -2,10 +2,11 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { PointSeriesController, type GeoPoint, type PointHorizon, type PointSeries, type PointSeriesLoader } from '@av/client';
 import { outlookPointBuild } from '../../../../../tests/client-point-fixture';
 
-const windgram = vi.hoisted(() => ({ frames: [] as Array<string | null> }));
+const windgram = vi.hoisted(() => ({ frames: [] as Array<string | null>, previous: [] as unknown[] }));
 vi.mock('@av/windgram', () => ({
-  renderPointWindgram: (_host: unknown, _payload: unknown, _build: unknown, options: { frameId: string | null }) => {
+  renderPointWindgram: (_host: unknown, _payload: unknown, _build: unknown, options: { frameId: string | null; previous?: unknown }) => {
     windgram.frames.push(options.frameId);
+    windgram.previous.push(options.previous);
     return (frame: string | null) => { windgram.frames.push(frame); };
   },
   disposePointWindgram: () => {}
@@ -20,6 +21,7 @@ import { createPreviewStore, emptyOverlay } from '../../stores/app-store';
 import type { PreviewContext } from '../../app/context';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { openDay } from './outlook-open';
+import type { PointSessionOptions } from './point-session';
 
 const build = outlookPointBuild(), frames = build.manifest.frames;
 /**
@@ -30,7 +32,7 @@ const MAP_FRAME = frames[0]!.id, SATURDAY = '2026-11-03', TARGET = frames.find(f
 const MONDAY = '2026-11-02', MONDAY_FRAME = frames.find(frame => frame.validTime === '2026-11-02T18:00:00.000Z')!.id;
 const CENTRE = { lat: 40, lng: -100 };
 
-function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint; zoom?: number } = {}) {
+function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint; zoom?: number } = {}, previous?: PointSessionOptions['previous']) {
   const store = createPreviewStore({
     intent: { model: 'gfs', reference: 'agl', customLayer: null, opacityChoices: {}, units: 'metric', windStyle: 'trails', windVisible: false, windPaused: false, windHeight: 'surface', fixedWindHeight: 0, pointHorizon: 'day', requestedTime: null },
     forecast: { build, selectedFrame: MAP_FRAME, pendingModel: null, resolving: false, expired: false, mapReady: true, mapFailed: false, layers: [], timeZone: 'UTC', mapCenter: null },
@@ -59,7 +61,7 @@ function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint;
     root, map: {} as never, store, series, build: () => build, selectedFrame: () => MAP_FRAME, mapOffsetMinutes: () => 0, displayedFrame: () => MAP_FRAME,
     wind: () => null, ensureLive: () => true, timeline: () => null, selectFrameById: vi.fn(), setViewMode: () => {},
     setHorizon: async horizon => { store.writer.intent({ pointHorizon: horizon }); await wiring.feature.loadRange(); },
-    destroyed: () => false, selectModel: () => {}, siteAt: () => ({ site: null, saved: false }), siteChanged: () => {}
+    destroyed: () => false, selectModel: () => {}, siteAt: () => ({ site: null, saved: false }), siteChanged: () => {}, previous
   });
   const near = (at: GeoPoint | undefined) => (point: GeoPoint, radius: number) => at && Math.hypot(at.lat - point.lat, at.lon - point.lon) * 111_000 <= radius ? { name: 'x', ...at } : null;
   const ctx = {
@@ -99,6 +101,21 @@ describe('openDay from an outlook chip', () => {
     // Direct: Back closes the point.
     t.wiring.back();
     expect(t.store.view.point.value.open).toBe(false);
+  });
+
+  it('opens a marked chip where the rail read its change, past a place near the centre, and draws that change', async () => {
+    // The rail read its mark off the centre (a phone's sheet moves the visible centre); a saved place lies near the centre.
+    const sampled = { lat: 39.8, lon: -100 }, stars = { now: build, build, stars: new Map() };
+    const source = { at: (_build: unknown, at: GeoPoint) => at.lat === sampled.lat && at.lon === sampled.lon ? stars : null, subscribe: () => () => {} } as never;
+    const t = setup({ saved: { lat: 40.05, lon: -100 }, zoom: 6 }, () => Promise.resolve(source));
+    windgram.previous.length = 0;
+    const opening = openDay(t.ctx, t.commands, SATURDAY, sampled);
+    await t.settleAll();
+    await opening;
+    expect(t.wiring.at()).toEqual(sampled);
+    expect(t.series.frameId).toBe(TARGET);
+    await vi.waitFor(() => expect(windgram.previous.at(-1)).toBe(stars), { interval: 1 });
+    t.wiring.back();
   });
 
   it('asks for a place instead of opening the centre when zoomed out with none near it', async () => {

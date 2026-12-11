@@ -183,3 +183,34 @@ it('reads the previous run at the open point', async () => {
   t.stars.moved();
   expect(prior.cancel).not.toHaveBeenCalled();
 });
+
+it('gives the Windgram the previous run only on GFS with outlook days, and where its marks were read', async () => {
+  prior.get.mockReset(); prior.create.mockReset(); prior.cancel.mockReset();
+  const other = setup();
+  expect(other.stars.previous()).toBeUndefined();
+  other.stars.settled(); await vi.advanceTimersByTimeAsync(600); await flush();
+  expect([prior.create.mock.calls.length, other.stars.sampled()]).toEqual([0, undefined]);
+  const t = setup({ build: gfs() });
+  t.stars.settled(); await vi.advanceTimersByTimeAsync(600); await flush();
+  expect(await t.stars.previous()).toBe(prior);
+  // No mark painted yet: a chip tap opens where `placeNear` picks.
+  expect(t.stars.sampled()).toBeUndefined();
+  prior.get.mockReturnValue({ now: t.state.build, build: gfs(), stars: new Map() });
+  (prior.create.mock.calls[0]![0] as { changed(): void }).changed();
+  expect(t.stars.sampled()).toEqual({ lat: 46.512, lon: 7.988 });
+  prior.get.mockReset();
+});
+
+it('cancels the previous run\'s read on a switch away from GFS, and when the page ends', async () => {
+  prior.get.mockReset(); prior.create.mockReset(); prior.cancel.mockReset();
+  const t = setup({ build: gfs() });
+  t.stars.settled(); await vi.advanceTimersByTimeAsync(600); await flush();
+  expect(prior.cancel).not.toHaveBeenCalled();
+  t.state.build = build();
+  t.stars.settled(); await vi.advanceTimersByTimeAsync(600); await flush();
+  expect(prior.cancel).toHaveBeenCalled();
+  expect(t.stars.previous()).toBeUndefined();
+  prior.cancel.mockReset();
+  t.controller.abort();
+  expect(prior.cancel).toHaveBeenCalledTimes(1);
+});

@@ -3,7 +3,7 @@ import {
 } from '@av/client';
 import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
-import type { PointCardState, PointSession } from './point-session';
+import type { PointCardState, PointSession, PointSessionOptions } from './point-session';
 
 export interface PointWind {
   readonly build: PinnedBuild;
@@ -33,6 +33,7 @@ interface PointFeatureOptions {
   readonly onVisibleDaysChange?: (days: readonly string[] | null) => void;
   /** Adds the Models view to the windgram. */
   readonly compare?: PointCompareView;
+  readonly previous?: PointSessionOptions['previous'];
   readonly publish: {
     open(point: GeoPoint): void;
     close(): void;
@@ -101,6 +102,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         onRequestFullHorizon: options.onRequestFullHorizon,
         onVisibleDaysChange: options.onVisibleDaysChange,
         compare: options.compare,
+        previous: options.previous,
         publish: {
           open: point => { meta()?.replaceChildren(); options.publish.open(point); },
           close: () => { options.publish.close(); },

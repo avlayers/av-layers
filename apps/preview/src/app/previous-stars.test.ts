@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import type { PinnedBuild } from '@av/client';
-import { createPreviousStars, onPrevious, previousAt } from './previous-stars';
+import { outlookShiftKit, type PinnedBuild } from '@av/client';
+import { createPreviousStars } from './previous-stars';
 
 const HOUR = 3_600_000, NOW = Date.parse('2026-12-10T17:00:00Z');
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -30,7 +30,7 @@ function setup(builds: Record<string, PinnedBuild | Error> = { p06: WAS_06 }, se
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 it('reads the previous run once, in the background, over the frames past the map only', async () => {
-  const t = setup(), now = current(), heard = vi.fn(), stop = onPrevious(heard);
+  const t = setup(), now = current(), heard = vi.fn(), stop = t.previous.subscribe(heard);
   expect(t.previous.get(now, at)).toBeUndefined();
   expect(t.previous.get(now, at)).toBeUndefined();
   await settle();
@@ -43,12 +43,14 @@ it('reads the previous run once, in the background, over the frames past the map
   expect(t.changed).toHaveBeenCalledTimes(1);
   expect(heard).toHaveBeenCalledTimes(1);
   const result = t.previous.get(now, at)!;
-  expect([result.now, result.build, result.stars.get('f081')]).toEqual([now, WAS_06, 2]);
-  expect(previousAt(now, at)).toBe(result);
+  expect([result.now, result.build, result.stars.get('f081'), result.kit]).toEqual([now, WAS_06, 2, outlookShiftKit]);
+  expect(t.previous.at(now, at)).toBe(result);
   stop();
+  t.previous.get(now, { lat: 9, lon: 9 });
+  await settle();
+  expect(heard).toHaveBeenCalledTimes(1);
 });
 
-// Reads are shared by the page (the Windgram's `previousAt`): each test reads its own places.
 it('reuses a build the rail showed and its stars there: no read after Update', async () => {
   const old = build('p06', '2026-12-10T06:00:00Z'), now = current(), at = { lat: 10, lon: 10 };
   const t = setup({}, new Map([[`p06|${at.lat}|${at.lon}`, new Map([['f081', 3]])]]));
@@ -89,8 +91,8 @@ it('reads nothing once the previous run expires between the pointer and the read
   expect(late.changed).toHaveBeenCalledTimes(1);
 });
 
-it('waits for the network offline, and gives each pair one attempt', async () => {
-  const t = setup({ p06: new Error('offline') }), now = current(), here = { lat: 3, lon: 3 };
+it('waits for the network offline, and reads a failed pair again a minute later, the manifest included', async () => {
+  const t = setup({ p06: new Error('503') }), now = current(), here = { lat: 3, lon: 3 };
   t.state.online = false;
   t.previous.get(now, here);
   await settle();
@@ -100,9 +102,28 @@ it('waits for the network offline, and gives each pair one attempt', async () =>
   await settle();
   expect(t.run).toHaveBeenCalledTimes(1);
   expect(t.previous.get(now, here)).toBeUndefined();
-  t.previous.get(now, { lat: 4, lon: 4 });
+  expect(t.previous.at(now, here)).toBeNull();
+  // Not before the minute is up at that place; another place reads the failed manifest again at once.
+  t.state.now += 59_000;
+  t.previous.get(now, here);
   await settle();
   expect(t.run).toHaveBeenCalledTimes(1);
+  t.run.mockImplementation(async () => WAS_06);
+  t.previous.get(now, { lat: 4, lon: 4 });
+  await settle();
+  expect([t.run.mock.calls.length, t.previous.get(now, { lat: 4, lon: 4 })?.build]).toEqual([2, WAS_06]);
+  t.state.now += 1_000;
+  t.previous.get(now, here);
+  await settle();
+  expect(t.previous.get(now, here)?.build).toBe(WAS_06);
+  // A read that found no comparable run is final.
+  const none = setup({}), there = { lat: 5, lon: 5 };
+  none.previous.get(current([]), there);
+  await settle();
+  none.state.now += 120_000;
+  none.previous.get(current([]), there);
+  await settle();
+  expect(none.changed).toHaveBeenCalledTimes(1);
 });
 
 it('cancels a read for another place, and reads it again when asked', async () => {
