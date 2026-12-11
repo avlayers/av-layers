@@ -302,10 +302,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     // so a humid layer the model keeps mostly clear draws faint and under 5% not at all.
     const g = effectiveHourGroundM(h.hour) ?? floorM, total = h.hour.surface.cloudCoverTotalPercent ?? 100;
     const lowCap = h.hour.surface.cloudCoverLowPercent ?? total;
-    const cell = (base: number, top: number, layerCover: number, kind: Seg['kind']): void => {
-      // A layer reaching past 2 km splits there: low cover below, total above, so a deep deck isn't held to low cover.
-      if (base < g + 2000 && top > g + 2000) { cell(base, g + 2000, layerCover, kind); cell(g + 2000, top, layerCover, kind); return; }
-      const cover = Math.min(100, layerCover, base < g + 2000 ? lowCap : total);
+    const cell = (base: number, top: number, layerCover: number, kind: Seg['kind']) => {
+      // A layer reaching past 2 km takes each cap by its share of depth, so a deep deck isn't held to low cover.
+      const below = Math.min(1, Math.max(0, (g + 2000 - base) / Math.max(1, top - base)));
+      const cover = Math.min(100, layerCover, lowCap * below + total * (1 - below));
       if (cover < CLEAR_SKY_MAX_PERCENT || top <= floorM || base >= ceilM) return;
       const bo = cy(base), t = Math.min(cy(top), bo - 2);
       out.push({ hi, a: x(h.a), m: x(h.ms), b: x(h.b), t, bo, op: 0.06 + 0.84 * cover / 100, kind });
@@ -358,8 +358,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       const p = join.get(n)![side];
       if (n === s) continue;
       const [mt, mb] = p ? [(n.t + p.t) / 2, (n.bo + p.bo) / 2] : [n.t + (n.bo - n.t) * 0.3, n.bo];
-      // Give way by the order at the hour's centre (shapes there are disjoint), within its own height, at most to a point.
-      if (mt < eb && mb > et) { if (s.bo <= n.t) et = Math.min(et, eb = Math.max(s.t, Math.min(eb, mt))); else eb = Math.max(eb, et = Math.min(s.bo, Math.max(et, mb))); }
+      // Give way by the order at the hour's centre (shapes there are disjoint); a base never drops below cloudbase.
+      if (mt < eb && mb > et) { if (s.bo <= n.t) et = Math.min(et, eb = Math.min(eb, mt)); else eb = Math.max(eb, et = Math.min(s.bo, Math.max(et, mb))); }
     }
     return [et, eb];
   };
@@ -367,20 +367,20 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   let gi = 0;
   for (const [hi, list] of segs.entries()) for (const s of list) {
     const [prev, next] = join.get(s)!, [lt, lb] = edge(s, prev, 0, list), [rt, rb] = edge(s, next, 1, list), ww = s.b - s.a;
-    // The top: straight to the hour's top and on to the boundary, or for cumulus two bumps of slightly varied size that
-    // crest at the layer top.
-    const topAt = (px: number) => px < s.m ? lt + (s.t - lt) * (px - s.a) / (s.m - s.a) : s.t + (rt - s.t) * (px - s.m) / (s.b - s.m);
-    let top = `L${fmt(s.m)} ${fmt(s.t)}`;
-    const bump = Math.min((s.bo - s.t) * 0.35, ww * 0.14, 5);
-    if (s.kind === 'cumulus' && bump >= 1) {
-      top = '';
+    // The top slopes to meet a join, or runs level where the shape ends and rounds down at its shoulder; cumulus tops are
+    // two bumps of slightly varied size cresting at the layer top.
+    const topAt = (px: number) => px < s.m ? (prev ? lt + (s.t - lt) * (px - s.a) / (s.m - s.a) : s.t) : next ? s.t + (rt - s.t) * (px - s.m) / (s.b - s.m) : s.t;
+    const bump = Math.min((s.bo - s.t) * 0.35, ww * 0.14, 5), puffy = s.kind === 'cumulus' && bump >= 1, cf = puffy ? 0.08 : 0.25;
+    const xy = (f: number, dy = 0) => `${fmt(s.a + ww * f)} ${fmt(topAt(s.a + ww * f) + dy)}`;
+    let top = prev ? '' : `Q${fmt(s.a)} ${fmt(s.t)} ${xy(cf)}`;
+    if (puffy) {
       for (const [f0, f1, k] of [[0.08, 0.5, 0.8 + 0.1 * (hi % 3)], [0.5, 0.92, 1.1 - 0.2 * (hi % 2)]] as const) {
-        const b = bump * k, y0 = topAt(s.a + ww * f0), y1 = topAt(s.a + ww * f1), c = Math.hypot(ww * (f1 - f0), y1 - y0);
-        const r = (c * c / 4 + b * b) / (2 * b), at = (f: number) => `${fmt(s.a + ww * f)} ${fmt(topAt(s.a + ww * f) + b)}`;
-        top += `L${at(f0)}A${fmt(r)} ${fmt(r)} 0 0 1 ${at(f1)}`;
+        const b = bump * k, c = Math.hypot(ww * (f1 - f0), topAt(s.a + ww * f1) - topAt(s.a + ww * f0)), r = (c * c / 4 + b * b) / (2 * b);
+        top += `L${xy(f0, b)}A${fmt(r)} ${fmt(r)} 0 0 1 ${xy(f1, b)}`;
       }
-    }
-    const d = `M${fmt(s.a)} ${fmt(lt)}${top}L${fmt(s.b)} ${fmt(rt)}L${fmt(s.b)} ${fmt(rb)}L${fmt(s.m)} ${fmt(s.bo)}L${fmt(s.a)} ${fmt(lb)}Z`;
+    } else top += `L${fmt(s.m)} ${fmt(s.t)}`;
+    top += next ? `L${fmt(s.b)} ${fmt(rt)}` : `L${xy(1 - cf)}Q${fmt(s.b)} ${fmt(s.t)} ${fmt(s.b)} ${fmt(rt)}`;
+    const d = `M${fmt(s.a)} ${fmt(lt)}${top}L${fmt(s.b)} ${fmt(rb)}L${fmt(s.m)} ${fmt(s.bo)}L${fmt(s.a)} ${fmt(lb)}Z`;
     // The shade fades across the hour to meet its partner's at the boundary, so a ribbon never steps; the colour meets
     // there too (cumulus if either side is).
     const stop = (off: number, op: number, kind: Seg['kind']) => `<stop class="wg-mg-cloud-stop${kind === 'stratus' ? '' : ` is-${kind}`}" offset="${off}" stop-opacity="${fmt(op)}"/>`;

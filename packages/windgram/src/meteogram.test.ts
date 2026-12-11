@@ -35,8 +35,8 @@ const draw = (fc: SiteForecast, extra: Partial<MeteogramInput> & { frames?: (h: 
 };
 const parse = (markup: string) => new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${markup}</svg>`, 'image/svg+xml').documentElement;
 const svg = (drawn: ReturnType<typeof draw>) => new DOMParser().parseFromString(drawn.svg, 'image/svg+xml').documentElement;
-// A cloud shape's corners (arc ends for cumulus bumps), its bounds, and its shade at the hour's centre.
-const corners = (c: Element) => [...c.getAttribute('d')!.matchAll(/[MLA]([^MLAZ]+)/g)].map(([, args]) => args!.trim().split(/[\s,]+/).map(Number).slice(-2) as [number, number]);
+// A cloud shape's corners (curve ends for cumulus bumps and shoulders), its bounds, and its shade at the hour's centre.
+const corners = (c: Element) => [...c.getAttribute('d')!.matchAll(/[MLAQ]([^MLAQZ]+)/g)].map(([, args]) => args!.trim().split(/[\s,]+/).map(Number).slice(-2) as [number, number]);
 const box = (c: Element) => { const p = corners(c), xs = p.map(q => q[0]), ys = p.map(q => q[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
 const stops = (c: Element) => [...c.ownerDocument.getElementById(/#([^)]+)/.exec(c.getAttribute('style')!)![1]!)!.children].map(s => Number(s.getAttribute('stop-opacity')));
 const shade = (c: Element) => stops(c)[1]!;
@@ -305,7 +305,7 @@ describe('Meteogram', () => {
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'c',
     });
     const clearLow = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length && (h.surface.cloudCoverLowPercent ?? 100) < 5 &&
-      analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.baseM < (h.modelTerrainM ?? 0) + 2000 && l.coverPercent >= 50));
+      analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.topM < (h.modelTerrainM ?? 0) + 2000 && l.coverPercent >= 50));
     expect(clearLow.length).toBeGreaterThan(0);
     // The same hours with the model's low cover at its total: the humid layer then draws down to its base.
     const lowFull = renderMeteogram({
@@ -313,6 +313,7 @@ describe('Meteogram', () => {
       days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'c',
     });
+    // At each such hour the lowest shape sits higher: the humid layer isn't drawn.
     const lowestBase = (d: typeof drawn, cx: number) => Math.max(0, ...[...svg(d).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx).map(c => box(c).y1));
     for (const h of clearLow) {
       const cx = cursorX(drawn, h.validAt);
@@ -320,18 +321,17 @@ describe('Meteogram', () => {
     }
   });
 
-  it('draws a deep deck reaching past 2 km at the total cover above 2 km and the low cover below', async () => {
+  it('shades a deep deck reaching past 2 km by its share of depth above 2 km, as one shape', async () => {
     const day = REAL_DAYS.find(d => d.id === 'wanaka')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
       width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'w',
     });
     const h = fc.hours.find(o => o.validAt === '2026-12-09T12:00:00.000Z')!, cx = cursorX(drawn, h.validAt);
-    const here = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx).sort((p, q) => box(q).y1 - box(p).y1);
+    const here = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx);
     expect(h.surface.cloudCoverTotalPercent! - h.surface.cloudCoverLowPercent!).toBeGreaterThan(20);
-    expect(here.length).toBeGreaterThanOrEqual(2);
-    expect(shade(here[0]!)).toBeLessThanOrEqual(0.06 + 0.84 * h.surface.cloudCoverLowPercent! / 100 + 0.006);
-    expect(Math.max(...here.slice(1).map(shade))).toBeGreaterThanOrEqual(0.06 + 0.84 * 0.99);
+    expect(here).toHaveLength(1);
+    expect(shade(here[0]!)).toBeGreaterThan(0.06 + 0.84 * h.surface.cloudCoverLowPercent! / 100 + 0.15);
   });
 
   it('draws layers overlapping in height as one shape', async () => {
@@ -353,7 +353,6 @@ describe('Meteogram', () => {
         hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
         width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: false, idPrefix: day.id,
       }));
-      // Each shape's left and right edge: the height span of its corners at that x, and the shade there.
       // Each shape's left and right edge: the height span of its corners at that x, its shade there, its base at the hour's
       // centre, and whether it is cirrus.
       const sides = [...drawn.querySelectorAll('.wg-mg-cloud')].flatMap(c => {
