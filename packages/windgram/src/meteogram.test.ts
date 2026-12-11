@@ -334,6 +334,39 @@ describe('Meteogram', () => {
     expect(shade(here[0]!)).toBeGreaterThan(0.06 + 0.84 * h.surface.cloudCoverLowPercent! / 100 + 0.15);
   });
 
+  it('keeps the shapes of one hour apart inside the hour, not only at its edges', async () => {
+    // A shape's outline as points: curves (shoulders) in steps, bump arcs as their chords (they only rise above the top).
+    const outline = (d: string) => {
+      const pts: [number, number][] = [];
+      for (const [, cmd, args] of d.matchAll(/([MLAQ])([^MLAQZ]+)/g)) {
+        const n = args!.trim().split(/[\s,]+/).map(Number), last = pts.at(-1)!;
+        if (cmd === 'Q') for (let i = 1; i <= 10; i++) { const u = i / 10, v = 1 - u; pts.push([v * v * last[0] + 2 * u * v * n[0]! + u * u * n[2]!, v * v * last[1] + 2 * u * v * n[1]! + u * u * n[3]!]); }
+        else pts.push(n.slice(-2) as [number, number]);
+      }
+      return pts;
+    };
+    // The height span where a vertical line at x crosses the outline.
+    const spanAt = (pts: [number, number][], x: number) => {
+      const ys: number[] = [];
+      pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]!; if ((p[0] - x) * (q[0] - x) <= 0 && p[0] !== q[0]) ys.push(p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0])); });
+      return ys.length ? [Math.min(...ys), Math.max(...ys)] as const : null;
+    };
+    for (const day of REAL_DAYS) for (const width of [390, 1200]) {
+      const fc = await loadRealDay(day), tz = fc.site.timeZone, drawn = svg(renderMeteogram({
+        hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
+        width, height: 360, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: false, idPrefix: day.id,
+      }));
+      const shapes = [...drawn.querySelectorAll('.wg-mg-cloud')].map(c => ({ b: box(c), pts: outline(c.getAttribute('d')!) }));
+      for (const s of shapes) for (const o of shapes) {
+        if (s === o || Math.abs(s.b.x0 - o.b.x0) > 0.01) continue;
+        for (let i = 1; i < 20; i++) {
+          const x = s.b.x0 + (s.b.x1 - s.b.x0) * i / 20, p = spanAt(s.pts, x), q = spanAt(o.pts, x);
+          if (p && q) expect(Math.min(p[1], q[1]) - Math.max(p[0], q[0])).toBeLessThan(1);
+        }
+      }
+    }
+  });
+
   it('draws layers overlapping in height as one shape', async () => {
     const day = REAL_DAYS.find(d => d.id === 'rangitikei')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const drawn = renderMeteogram({

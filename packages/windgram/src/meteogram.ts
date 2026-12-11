@@ -292,7 +292,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   }
   parts.push(label(L - 3, cloudY[0] + 8, unitLabel('elevation', system), 'end', 'wg-mg-unit'));
   // Each hour's layers as segments, then drawn as ribbons: a layer runs smoothly into the overlapping layer of the next
-  // hour (top to top, base to base), and tapers where it starts or ends, so decks and towers read as cloud, not steps.
+  // hour (top to top, base to base), and rounds off where it starts or ends, so decks and towers read as cloud, not steps.
   type Seg = { hi: number; a: number; m: number; b: number; t: number; bo: number; op: number; kind: 'stratus' | 'cumulus' | 'cirrus' };
   const segs: Seg[][] = [];
   for (const [hi, h] of ready.entries()) {
@@ -334,7 +334,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     }
   }
   // Joins at each hour boundary, one to one: the pairs that overlap most in height first, never crossing another pair, cirrus
-  // only with cirrus. A joined edge meets its partner half way; an unjoined edge tapers (its top only, so a base stays put)
+  // only with cirrus. A joined edge meets its partner half way; an unjoined edge lowers its top only (a base stays put)
   // and gives way to any edge beside it, so no two shapes of one hour share height at a boundary.
   const join = new Map<Seg, [Seg | null, Seg | null]>();
   for (const list of segs) for (const s of list) join.set(s, [null, null]);
@@ -351,35 +351,40 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       join.get(p[1])![0] = p[0];
     }
   }
-  const edge = (s: Seg, o: Seg | null, side: 0 | 1, list: Seg[]): [number, number] => {
-    if (o) return [(s.t + o.t) / 2, (s.bo + o.bo) / 2];
-    let [et, eb] = [s.t + (s.bo - s.t) * 0.3, s.bo];
+  // An edge: its top and base at the boundary, and whether its top may run level and round off (unjoined, not pushed, and
+  // no shape above reaching below this top).
+  const edge = (s: Seg, o: Seg | null, side: 0 | 1, list: Seg[]): [number, number, boolean] => {
+    if (o) return [(s.t + o.t) / 2, (s.bo + o.bo) / 2, false];
+    const t0 = s.t + (s.bo - s.t) * 0.3;
+    let [et, eb] = [t0, s.bo], level = true;
     for (const n of list) {
       const p = join.get(n)![side];
       if (n === s) continue;
-      const [mt, mb] = p ? [(n.t + p.t) / 2, (n.bo + p.bo) / 2] : [n.t + (n.bo - n.t) * 0.3, n.bo];
+      // A neighbour's span at the edge: half way to its partner, or its full height where its top may run level.
+      const [mt, mb] = p ? [(n.t + p.t) / 2, (n.bo + p.bo) / 2] : [n.t, n.bo];
+      if (s.bo > n.t && mt < eb && mb > s.t) level = false;
       // Give way by the order at the hour's centre (shapes there are disjoint); a base never drops below cloudbase.
       if (mt < eb && mb > et) { if (s.bo <= n.t) et = Math.min(et, eb = Math.min(eb, mt)); else eb = Math.max(eb, et = Math.min(s.bo, Math.max(et, mb))); }
     }
-    return [et, eb];
+    return [et, eb, level && et === t0 && eb === s.bo];
   };
   const puffs: string[] = [];
   let gi = 0;
   for (const [hi, list] of segs.entries()) for (const s of list) {
-    const [prev, next] = join.get(s)!, [lt, lb] = edge(s, prev, 0, list), [rt, rb] = edge(s, next, 1, list), ww = s.b - s.a;
+    const [prev, next] = join.get(s)!, [lt, lb, lr] = edge(s, prev, 0, list), [rt, rb, rr] = edge(s, next, 1, list), ww = s.b - s.a;
     // The top slopes to meet a join, or runs level where the shape ends and rounds down at its shoulder; cumulus tops are
     // two bumps of slightly varied size cresting at the layer top.
-    const topAt = (px: number) => px < s.m ? (prev ? lt + (s.t - lt) * (px - s.a) / (s.m - s.a) : s.t) : next ? s.t + (rt - s.t) * (px - s.m) / (s.b - s.m) : s.t;
+    const topAt = (px: number) => px < s.m ? (lr ? s.t : lt + (s.t - lt) * (px - s.a) / (s.m - s.a)) : rr ? s.t : s.t + (rt - s.t) * (px - s.m) / (s.b - s.m);
     const bump = Math.min((s.bo - s.t) * 0.35, ww * 0.14, 5), puffy = s.kind === 'cumulus' && bump >= 1, cf = puffy ? 0.08 : 0.25;
     const xy = (f: number, dy = 0) => `${fmt(s.a + ww * f)} ${fmt(topAt(s.a + ww * f) + dy)}`;
-    let top = prev ? '' : `Q${fmt(s.a)} ${fmt(s.t)} ${xy(cf)}`;
+    let top = !lr ? '' : `Q${fmt(s.a)} ${fmt(s.t)} ${xy(cf)}`;
     if (puffy) {
       for (const [f0, f1, k] of [[0.08, 0.5, 0.8 + 0.1 * (hi % 3)], [0.5, 0.92, 1.1 - 0.2 * (hi % 2)]] as const) {
         const b = bump * k, c = Math.hypot(ww * (f1 - f0), topAt(s.a + ww * f1) - topAt(s.a + ww * f0)), r = (c * c / 4 + b * b) / (2 * b);
         top += `L${xy(f0, b)}A${fmt(r)} ${fmt(r)} 0 0 1 ${xy(f1, b)}`;
       }
     } else top += `L${fmt(s.m)} ${fmt(s.t)}`;
-    top += next ? `L${fmt(s.b)} ${fmt(rt)}` : `L${xy(1 - cf)}Q${fmt(s.b)} ${fmt(s.t)} ${fmt(s.b)} ${fmt(rt)}`;
+    top += !rr ? `L${fmt(s.b)} ${fmt(rt)}` : `L${xy(1 - cf)}Q${fmt(s.b)} ${fmt(s.t)} ${fmt(s.b)} ${fmt(rt)}`;
     const d = `M${fmt(s.a)} ${fmt(lt)}${top}L${fmt(s.b)} ${fmt(rb)}L${fmt(s.m)} ${fmt(s.bo)}L${fmt(s.a)} ${fmt(lb)}Z`;
     // The shade fades across the hour to meet its partner's at the boundary, so a ribbon never steps; the colour meets
     // there too (cumulus if either side is).
