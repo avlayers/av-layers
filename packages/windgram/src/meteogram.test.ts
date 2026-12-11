@@ -254,7 +254,7 @@ describe('Meteogram', () => {
     const fl = doc.querySelector('.wg-mg-freezing-level');
     expect(fl).not.toBeNull();
     expect(doc.querySelector('.wg-mg-freezing-label')!.textContent).toBe('0°');
-    expect(drawn.readout(at(13))).toMatch(/freezing level [\d,]+ m, pressure 10\d\d hPa/);
+    expect(drawn.readout(at(13))).toMatch(/freezing level [\d,]+ m, QNH 10\d\d hPa/);
     // No pressure from the model: no line.
     expect(svg(draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, surfacePressureHpa: null })) })).querySelector('.wg-mg-pressure')).toBeNull();
   });
@@ -280,10 +280,12 @@ describe('Meteogram', () => {
     expect(svg(draw({ ...fc, hours }, { system: 'imperial' })).querySelector('.wg-mg-freezing-label')!.textContent).toBe('32°');
   });
 
-  it('names the freezing level at the ground when the surface is freezing', () => {
-    const drawn = draw(forecast(() => ({ temperatureC: -3 })));
-    expect(drawn.readout(at(13))).toMatch(/freezing level [\d,]+ m/);
+  it('names the freezing level at the ground when the column is freezing all the way up', () => {
+    const fc = forecast(() => ({ temperatureC: -3 }));
+    const drawn = draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, modelTerrainM: 600, levels: hour.levels.map(l => ({ ...l, temperatureC: -40 })) })) });
+    expect(drawn.readout(at(13))).toMatch(/freezing level 600 m/);
   });
+
 
   it('fits the wind scale to light wind', () => {
     const labels = (mps: number) => [...svg(draw(forecast(() => ({ windSpeedMps: mps, windGustMps: mps })))).querySelectorAll('.wg-mg-label')].map(t => t.textContent);
@@ -306,7 +308,7 @@ describe('Meteogram', () => {
     const layer = parse(drawn.cursor(at(13)));
     expect(layer.querySelector('.wg-mg-pill-label')!.textContent).toMatch(/^\w{3} 1p$/);
     expect([...layer.querySelectorAll('.wg-mg-val')].map(t => t.textContent)).toEqual(['21°', '0.4 mm/h', 'NW 18 G32']);
-    expect(drawn.readout(at(13))).toMatch(/^\w{3} 1p, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, freezing level [\d,]+ m, pressure \d{3,4} hPa, wind NW 18 km\/h, gusts 32 km\/h$/);
+    expect(drawn.readout(at(13))).toMatch(/^\w{3} 1p, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, freezing level [\d,]+ m, QNH \d{3,4} hPa, wind NW 18 km\/h, gusts 32 km\/h$/);
   });
 
   it('spans several days: narrow days shorten their names and keep one symbol each', () => {
