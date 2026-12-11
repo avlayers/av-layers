@@ -71,15 +71,15 @@ describe('Meteogram', () => {
   it('picks a weather symbol per slot: cloud by its mean cover, rain once a third is wet, snow when cold, thunder from the rating', () => {
     const skies = (surface: (h: number) => Surface, frames?: (h: number) => Record<string, Cell>) =>
       [...svg(draw(forecast(surface), frames ? { frames } : {})).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'));
-    expect(skies(() => ({ cloudCoverTotalPercent: 5, precipitationMmHr: 0 }))).toEqual(Array(8).fill('clear'));
-    expect(skies(() => ({ cloudCoverTotalPercent: 90, precipitationMmHr: 0 }))).toEqual(Array(8).fill('cloudy'));
-    expect(skies(h => ({ cloudCoverTotalPercent: 90, precipitationMmHr: h === 13 ? 1 : 0 }))[4]).toBe('rain');
-    expect(skies(h => ({ cloudCoverTotalPercent: 90, precipitationMmHr: h === 13 ? 4 : 0 }))[4]).toBe('heavy');
-    expect(skies(h => ({ cloudCoverTotalPercent: 90, temperatureC: -2, precipitationMmHr: h === 13 ? 1 : 0 }))[4]).toBe('snow');
+    expect(skies(() => ({ cloudCoverTotalPercent: 5, precipitationMmHr: 0 }))).toEqual(Array(12).fill('clear'));
+    expect(skies(() => ({ cloudCoverTotalPercent: 90, precipitationMmHr: 0 }))).toEqual(Array(12).fill('cloudy'));
+    expect(skies(h => ({ cloudCoverTotalPercent: 90, precipitationMmHr: h === 13 ? 1 : 0 }))[6]).toBe('rain');
+    expect(skies(h => ({ cloudCoverTotalPercent: 90, precipitationMmHr: h === 13 ? 4 : 0 }))[6]).toBe('heavy');
+    expect(skies(h => ({ cloudCoverTotalPercent: 90, temperatureC: -2, precipitationMmHr: h === 13 ? 1 : 0 }))[6]).toBe('snow');
     // Star reason codes without flags: the factor's index (night 0, wind aloft 6, storm 14).
     const reason = (code: number) => (h: number): Record<string, Cell> => ({ 'star-rating-reason': valid(h === 13 ? code : 0) });
-    expect(skies(() => ({ precipitationMmHr: 1, capeJkg: 0 }), reason(14))[4]).toBe('storm');
-    expect(skies(() => ({ precipitationMmHr: 1, capeJkg: 0 }), reason(6))[4]).toBe('rain');
+    expect(skies(() => ({ precipitationMmHr: 1, capeJkg: 0 }), reason(14))[6]).toBe('storm');
+    expect(skies(() => ({ precipitationMmHr: 1, capeJkg: 0 }), reason(6))[6]).toBe('rain');
     // At night the rating has no say: high CAPE with rain is a storm.
     expect(skies(h => ({ precipitationMmHr: h < 3 ? 2 : 0, capeJkg: 1500 }))[0]).toBe('storm');
   });
@@ -102,8 +102,8 @@ describe('Meteogram', () => {
     expect(drawn.querySelector('.wg-mg-wind')).not.toBeNull();
     expect(drawn.querySelector('.wg-mg-gust-line')).not.toBeNull();
     const barbs = [...drawn.querySelectorAll('.wg-mg-barb')].map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]));
-    // One barb per 3 h symbol slot, under its symbol.
-    expect(barbs).toHaveLength(8);
+    // One barb per 2 h symbol slot, under its symbol.
+    expect(barbs).toHaveLength(12);
     const symbols = [...drawn.querySelectorAll('.wg-mg-symbol')].map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]));
     // A west wind's staff points left from its foot, half a staff right of the hour.
     barbs.forEach((bx, i) => expect(bx).toBeCloseTo(symbols[i]! + 6.5, 1));
