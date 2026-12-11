@@ -74,7 +74,8 @@ describe('Meteogram', () => {
     expect(skies(() => ({ cloudCoverTotalPercent: 5, precipitationMmHr: 0 }))).toEqual(Array(12).fill('clear'));
     expect(skies(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 90, precipitationMmHr: 0 }))).toEqual(Array(12).fill('cloudy'));
     // Thin high cloud counts half: the sun shows through.
-    expect(skies(() => ({ cloudCoverTotalPercent: 60, cloudCoverLowPercent: 0, precipitationMmHr: 0 })).includes('cloudy')).toBe(false);
+    expect(skies(() => ({ cloudCoverTotalPercent: 90, cloudCoverLowPercent: 0, precipitationMmHr: 0 })).includes('cloudy')).toBe(false);
+    expect(skies(() => ({ cloudCoverTotalPercent: 100, cloudCoverLowPercent: 60, precipitationMmHr: 0 }))).toEqual(Array(12).fill('cloudy'));
     expect(skies(h => ({ cloudCoverTotalPercent: 90, precipitationMmHr: h === 13 ? 1 : 0 }))[6]).toBe('rain');
     expect(skies(h => ({ cloudCoverTotalPercent: 90, precipitationMmHr: h === 13 ? 4 : 0 }))[6]).toBe('heavy');
     expect(skies(h => ({ cloudCoverTotalPercent: 90, temperatureC: -2, precipitationMmHr: h === 13 ? 1 : 0 }))[6]).toBe('snow');

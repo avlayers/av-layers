@@ -158,27 +158,28 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   // Weather symbols round the clock in slots of 2, 3 or 6 h; tighter, one or two over each day's daylight.
   // A slot holds at least two of the day's data steps, so a 3-hourly day takes 6 h slots.
   const pxPerMs = plotW / (t1 - t0);
-  for (const d of dayRange) {
+  const daySlots = dayRange.map(d => {
     const dataStep = Math.max(HOUR_MS, ...hours.map((h, i) => i && !h.gapBefore && h.ms >= d.start && h.ms < d.end ? h.ms - hours[i - 1]!.ms : 0));
     const slotH = [2, 3, 6].find(n => n * HOUR_MS * pxPerMs >= SYMBOL_PX && n * HOUR_MS >= 2 * dataStep) ?? null;
     const slots: [number, number][] = [];
-    // A symbol, about 21 px wide at scale 1, keeps 7 px clear of the next.
-    let slotPx = slotH === null ? 0 : slotH * HOUR_MS * pxPerMs;
     if (slotH !== null) for (let h = 0; h < 24; h += slotH) slots.push([localInstantMs(d.key, h, timeZone), localInstantMs(d.key, h + slotH, timeZone)]);
     else {
       const span = d.sun.sunset - d.sun.sunrise, n = span * pxPerMs >= 2 * SYMBOL_PX + 4 ? 2 : 1;
-      slotPx = span * pxPerMs / n;
       for (let i = 0; i < n; i++) slots.push([d.sun.sunrise + span * i / n, d.sun.sunrise + span * (i + 1) / n]);
     }
-    for (const [a, b] of slots) {
-      // The slot's symbol and wind barb stand on its middle hour.
-      const inSlot = ready.filter(h => h.ms >= a && h.ms < b);
-      const mid = inSlot.reduce<Ready | null>((m, h) => !m || Math.abs(h.ms - (a + b) / 2) < Math.abs(m.ms - (a + b) / 2) ? h : m, null);
-      if (!mid || x(mid.ms) < L + 6 || x(mid.ms) > W - R - 6) continue;
-      const sky = slotSky(inSlot, inSlot.some(h => h.storm));
-      if (sky) parts.push(symbol(sky, isDay(mid.ms), x(mid.ms), symY + symH / 2, Math.max(0.7, Math.min(compact ? 1 : 1.15, (slotPx - 7) / 21))));
-      barbHours.push(mid);
-    }
+    return slots;
+  });
+  // One size for every symbol: about 21 px wide at scale 1, kept 7 px clear of its neighbour in the tightest slot.
+  const slotPx = Math.min(...daySlots.flat().map(([a, b]) => (b - a) * pxPerMs));
+  const scale = Math.max(0.7, Math.min(compact ? 1 : 1.15, (slotPx - 7) / 21));
+  for (const [a, b] of daySlots.flat()) {
+    // The slot's symbol and wind barb stand on its middle hour.
+    const inSlot = ready.filter(h => h.ms >= a && h.ms < b);
+    const mid = inSlot.reduce<Ready | null>((m, h) => !m || Math.abs(h.ms - (a + b) / 2) < Math.abs(m.ms - (a + b) / 2) ? h : m, null);
+    if (!mid || x(mid.ms) < L + 6 || x(mid.ms) > W - R - 6) continue;
+    const sky = slotSky(inSlot, inSlot.some(h => h.storm));
+    if (sky) parts.push(symbol(sky, isDay(mid.ms), x(mid.ms), symY + symH / 2, scale));
+    barbHours.push(mid);
   }
 
   // Temperature: a curve, red above freezing and blue below, each day's high and low named; precipitation bars on
@@ -241,14 +242,15 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   // Cloud rows: high, mid and low, grey by cover, ruled off from the panels either side.
   for (const y of [cloudY[0] - gap / 2, cloudY[1] + gap / 2]) parts.push(`<path class="wg-mg-sep" d="M${L} ${y}H${W - R}"/>`);
   ['High', 'Mid', 'Low'].forEach((name, r) => parts.push(label(L - 3, cloudY[0] + cloudRowH * r + cloudRowH - 1.5, compact ? name[0]! : name, 'end', 'wg-mg-row')));
-  // Cover in four shades, each hour's the median of it and its neighbours so one hour's flicker doesn't stripe the row;
+  // Cover in four shades, an hourly hour's the median of it and its neighbours so one hour's flicker doesn't stripe the row;
   // each run of one shade is a single band.
   const shade = (cover: number | null) => cover === null || cover < 10 ? 0 : cover < 35 ? 1 : cover < 65 ? 2 : cover < 90 ? 3 : 4;
   for (let r = 0; r < 3; r++) {
     const cover = (i: number) => { const h = hours[i]; return h?.hour ? h.clouds[r]! : null; };
     const smooth = (i: number) => {
-      const near = [i - 1, i, i + 1].filter(j => j === i || (j > i ? !hours[j]?.gapBefore : !hours[i]!.gapBefore)).map(cover).filter((c): c is number => c !== null).sort((a, b) => a - b);
-      return cover(i) === null ? null : near[(near.length - 1) >> 1]!;
+      const step = (j: number) => hours[j] && !hours[Math.max(i, j)]!.gapBefore && Math.abs(hours[j]!.ms - hours[i]!.ms) <= HOUR_MS;
+      const near = [i - 1, i, i + 1].filter(j => j === i || step(j)).map(cover).filter((c): c is number => c !== null).sort((a, b) => a - b);
+      return cover(i) === null || near.length < 3 ? cover(i) : near[1]!;
     };
     let run: { a: number; b: number; level: number } | null = null;
     const flush = () => { if (run?.level) parts.push(`<rect class="wg-mg-cloud is-${run.level}" x="${fmt(x(run.a))}" y="${fmt(cloudY[0] + cloudRowH * r + 1)}" width="${fmt(x(run.b) - x(run.a))}" height="${cloudRowH - 2}"/>`); };
@@ -415,10 +417,10 @@ function slotSky(slot: readonly Ready[], storm: boolean): Sky | null {
     if (wet.filter(h => h.surface.temperatureC !== null && h.surface.temperatureC <= SNOW_C).length * 2 > wet.length) return 'snow';
     return wet.reduce((m, h) => m + h.surface.precipitationMmHr!, 0) / wet.length >= HEAVY_MM ? 'heavy' : 'rain';
   }
-  // Thin high cloud leaves the sun out: it counts half.
+  // High cloud showing above the lower decks is thin: it counts half.
   const covers = slot.flatMap(({ hour, clouds: [high, mid, low] }) => {
     const total = hour.surface.cloudCoverTotalPercent;
-    return total === null ? [] : [high === null && mid === null && low === null ? total : Math.min(total, Math.max(low ?? 0, mid ?? 0, 0.5 * (high ?? 0)))];
+    return total === null ? [] : [total - 0.5 * Math.min(high ?? 0, Math.max(0, total - Math.max(low ?? 0, mid ?? 0)))];
   });
   if (!covers.length) return null;
   const cover = covers.reduce((a, b) => a + b, 0) / covers.length;
