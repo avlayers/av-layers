@@ -202,7 +202,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   // Temperature: a curve, red above freezing and blue below, each day's high and low named; precipitation bars on
   // the right-hand axis.
   const temp = (c: number | null) => convertQuantity(c, 'temperature', system);
-  const tValues = ready.flatMap(h => { const t = temp(h.hour.surface.temperatureC); return t === null ? [] : [t]; });
+  const tValues = ready.flatMap(h => [temp(h.hour.surface.temperatureC), temp(h.hour.surface.dewPointC)].filter((t): t is number => t !== null));
   const freezing = temp(0)!;
   const tLow = tValues.length ? Math.min(...tValues) : freezing, tHigh = tValues.length ? Math.max(...tValues) : freezing + 10;
   const tStep = [2, 5, 10, 20].find(s => (tempH - 12) / ((tHigh - tLow) / s + 2) >= 18) ?? 20;
@@ -234,6 +234,12 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   });
   const tempPath = path(series(h => temp(h.hour.surface.temperatureC), ty)), freezeY = Math.min(tempY[1], Math.max(tempY[0], ty(freezing)));
   parts.push(`<clipPath id="${warm}"><rect x="${L}" y="${tempY[0]}" width="${plotW}" height="${fmt(freezeY - tempY[0])}"/></clipPath><clipPath id="${cold}"><rect x="${L}" y="${fmt(freezeY)}" width="${plotW}" height="${fmt(tempY[1] - freezeY)}"/></clipPath>`);
+  // Dew point dashed under the temperature; sea-level pressure as a thin line on its own scale, its last value named.
+  parts.push(`<path class="wg-mg-dew" d="${path(series(h => temp(h.hour.surface.dewPointC), ty))}"/>`);
+  const pValues = ready.flatMap(h => { const p = seaLevelHpa(h.hour); return p === null ? [] : [p]; });
+  const pLow = Math.min(...pValues), pHigh = Math.max(...pValues), pMid = (pLow + pHigh) / 2, pSpan = Math.max(12, pHigh - pLow);
+  const py = (v: number) => tempY[0] + tempH * 0.5 - (v - pMid) / pSpan * tempH * 0.6;
+  if (pValues.length) parts.push(`<path class="wg-mg-pressure" d="${path(series(h => seaLevelHpa(h.hour), py))}"/>`);
   parts.push(`<path class="wg-mg-temp" clip-path="url(#${warm})" d="${tempPath}"/>`, `<path class="wg-mg-temp is-cold" clip-path="url(#${cold})" d="${tempPath}"/>`);
   // Each day's high and low; of two that would touch (a high at midnight and the next day's early one), the more extreme.
   const named: { x: number; y: number; hw: number; t: number }[] = [];
@@ -255,6 +261,12 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   };
   extremes((a, b) => a > b, -5, 'wg-mg-high');
   extremes((a, b) => a < b, 11, 'wg-mg-low');
+  // The last pressure, named in the right-hand gutter at the line's end (its unit in the key), clear of the rain scale.
+  if (pValues.length) {
+    const lastP = [...ready].reverse().find(h => seaLevelHpa(h.hour) !== null)!, y = py(seaLevelHpa(lastP.hour)!) + 3;
+    const rainYs = rainMax >= RAIN_MIN_MM ? [ry(rainTop) + 3, tempY[1] - 1] : [];
+    if (!rainYs.some(ry0 => Math.abs(ry0 - y) < 10)) parts.push(label(W - R + 3, y, pressureText(seaLevelHpa(lastP.hour)!, system), 'start', 'wg-mg-pressure-label'));
+  }
 
   // Clouds at their heights, hour by hour, as the profile's moist layers shade them, softened so the hours run together.
   for (const y of [cloudY[0] - gap / 2, cloudY[1] + gap / 2]) parts.push(`<path class="wg-mg-sep" d="M${L} ${y}H${W - R}"/>`);
@@ -298,6 +310,13 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     // One blur over every cell (one group, so a deck never thins where the data's step changes), widening with the hour.
     `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(6, Math.max(1.6, HOUR_MS * pxPerMs * 0.35)))} ${fmt(Math.min(3, Math.max(1.2, cloudH / 70)))}"/></filter>`,
     `<g clip-path="url(#${cloudClip})"><g filter="url(#${soft})">${puffs.join('')}</g></g>`);
+  // The freezing level over the clouds, named 0° at its end.
+  const fl = series(h => { const m = freezingLevelM(h.hour); return m === null || m > ceilM ? null : m; }, cy);
+  if (fl.some(p => p !== null)) {
+    parts.push(`<path class="wg-mg-freezing-level" clip-path="url(#${cloudClip})" d="${path(fl)}"/>`);
+    const end = [...fl].reverse().find((p): p is [number, number] => p !== null)!;
+    parts.push(label(Math.min(end[0], W - R - 2), Math.max(cloudY[0] + 9, end[1] - 3), '0°', 'end', 'wg-mg-freezing-label'));
+  }
 
   // Wind: the mean wind and the gusts as curves on a scale fitted to them; barbs under it, WMO style, in knots.
   const wind = (mps: number | null) => convertQuantity(mps, 'wind', system);
@@ -389,6 +408,9 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (td !== null) said.push(`dew point ${formatNumber(Math.round(td))} ${tUnit}`);
     if (s.precipitationMmHr !== null) said.push(`precipitation ${s.precipitationMmHr < RAIN_MIN_MM ? '0' : rainText(s.precipitationMmHr)} ${unitLabel('rainRate', system)}`);
     if (s.cloudCoverTotalPercent !== null) said.push(`cloud ${Math.round(s.cloudCoverTotalPercent)}%`);
+    const fz = freezingLevelM(c.hour), slp = seaLevelHpa(c.hour);
+    if (fz !== null) said.push(`freezing level ${roundedElevationLabel(fz, system)} ${unitLabel('elevation', system)}`);
+    if (slp !== null) said.push(`pressure ${pressureText(slp, system)} ${unitLabel('pressure', system)}`);
     if (s.windSpeedMps !== null) {
       said.push(s.windSpeedMps * 3.6 < CALM_KMH ? 'wind calm' : `wind ${s.windDirectionDeg === null ? '' : `${compass16(s.windDirectionDeg)} `}${speed(s.windSpeedMps)}`);
       if (s.windGustMps !== null) said.push(`gusts ${speed(Math.max(s.windGustMps, s.windSpeedMps))}`);
@@ -403,6 +425,38 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   };
 
   return { svg: frame(parts.join('')), hours: hours.map(h => h.validAt), hourAt, cursor, readout };
+}
+
+/** Surface pressure reduced to sea level (standard atmosphere from the model's terrain and surface temperature), hPa. */
+function seaLevelHpa(hour: PublishedForecastHour): number | null {
+  const ps = hour.surfacePressureHpa ?? null, z = hour.modelTerrainM ?? 0, t = hour.surface.temperatureC;
+  if (ps === null || !Number.isFinite(ps) || t === null) return null;
+  return ps * (1 - 0.0065 * z / (t + 0.0065 * z + 273.15)) ** -5.257;
+}
+
+function pressureText(hpa: number, system: UnitSystem): string {
+  // Pressure reads without a thousands separator (1013 hPa), as on charts.
+  return convertQuantity(hpa, 'pressure', system)!.toFixed(system === 'imperial' ? 2 : 0);
+}
+
+const freezingCache = new WeakMap<PublishedForecastHour, number | null>();
+/** The lowest height (MSL) where the air turns to freezing going up the profile; the ground when it's freezing there. */
+function freezingLevelM(hour: PublishedForecastHour): number | null {
+  if (freezingCache.has(hour)) return freezingCache.get(hour)!;
+  const ground = hour.modelTerrainM, t0 = hour.surface.temperatureC;
+  let out: number | null = null;
+  if (ground !== null && t0 !== null) {
+    if (t0 <= 0) out = ground;
+    else {
+      let below: [number, number] = [ground, t0];
+      for (const l of [...hour.levels].filter(l => l.heightM !== null && l.temperatureC !== null && l.heightM > ground).sort((a, b) => a.heightM! - b.heightM!)) {
+        if (l.temperatureC! <= 0) { out = below[0] + (l.heightM! - below[0]) * below[1] / (below[1] - l.temperatureC!); break; }
+        below = [l.heightM!, l.temperatureC!];
+      }
+    }
+  }
+  freezingCache.set(hour, out);
+  return out;
 }
 
 function path(points: readonly ([number, number] | null)[]): string {
@@ -495,8 +549,11 @@ export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system:
   return `<ul class="wg-mg-key">${[
     row('<path class="wg-mg-temp" d="M1 6H21"/>', 'Temperature'),
     row('<path class="wg-mg-temp is-cold" d="M1 6H21"/>', 'Below freezing'),
+    row('<path class="wg-mg-dew" d="M1 6H21"/>', 'Dew point'),
+    row('<path class="wg-mg-pressure" d="M1 6H21"/>', `Pressure, sea level, ${unitLabel('pressure', system)}`),
     row('<rect class="wg-mg-rain" x="6" y="1" width="10" height="10"/>', `${rain}, ${unitLabel('rainRate', system)}`),
     row('<rect class="wg-mg-cloud" fill-opacity="0.7" x="1" y="3" width="20" height="6" rx="3"/>', 'Cloud by height'),
+    row('<path class="wg-mg-freezing-level" d="M1 6H21"/>', 'Freezing level'),
     row('<path class="wg-mg-wind" d="M1 6H21"/>', 'Wind 10 m'),
     row('<path class="wg-mg-gust-line" d="M1 6H21"/>', gust),
     row(`<g class="wg-mg-barb wg-barb-ok" transform="translate(19 ${southernHemisphere ? 2 : 10})">${barbShapeMarkup(barbGeometry(15, 270, 11, southernHemisphere))}</g>`, 'Wind barbs, kt'),

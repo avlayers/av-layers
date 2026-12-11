@@ -241,6 +241,29 @@ describe('Meteogram', () => {
     expect(skies.every(sky => sky === 'clear')).toBe(true);
   });
 
+  it('draws dew point dashed, sea-level pressure on its own scale, and the freezing level over the clouds', () => {
+    const fc = forecast(h => ({ temperatureC: 12, dewPointC: 4 + h / 6 }));
+    const drawn = draw({ ...fc, hours: fc.hours.map((hour, h) => ({ ...hour, modelTerrainM: 500, surfacePressureHpa: 950 + h / 4 })) }), doc = svg(drawn);
+    expect(doc.querySelector('.wg-mg-dew')!.getAttribute('d')).toMatch(/^M/);
+    // 950 hPa at 500 m and 12 °C is about 1009 hPa at sea level; the line rises with the pressure.
+    const label = doc.querySelector('.wg-mg-pressure-label')!.textContent!;
+    expect(label).toMatch(/^10(09|1\d)$/);
+    const ys = [...doc.querySelector('.wg-mg-pressure')!.getAttribute('d')!.matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(m => Number(m[1]));
+    expect(ys.at(-1)!).toBeLessThan(ys[0]!);
+    // 12 °C at the ground, cooling 6.5 °C/km in the fixture's own levels: freezing near 2 km over it, drawn in the cloud panel.
+    const fl = doc.querySelector('.wg-mg-freezing-level');
+    expect(fl).not.toBeNull();
+    expect(doc.querySelector('.wg-mg-freezing-label')!.textContent).toBe('0°');
+    expect(drawn.readout(at(13))).toMatch(/freezing level [\d,]+ m, pressure 10\d\d hPa/);
+    // No pressure from the model: no line.
+    expect(svg(draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, surfacePressureHpa: null })) })).querySelector('.wg-mg-pressure')).toBeNull();
+  });
+
+  it('names the freezing level at the ground when the surface is freezing', () => {
+    const drawn = draw(forecast(() => ({ temperatureC: -3 })));
+    expect(drawn.readout(at(13))).toMatch(/freezing level [\d,]+ m/);
+  });
+
   it('fits the wind scale to light wind', () => {
     const labels = (mps: number) => [...svg(draw(forecast(() => ({ windSpeedMps: mps, windGustMps: mps })))).querySelectorAll('.wg-mg-label')].map(t => t.textContent);
     expect(labels(2)).toContain('15');
@@ -262,7 +285,7 @@ describe('Meteogram', () => {
     const layer = parse(drawn.cursor(at(13)));
     expect(layer.querySelector('.wg-mg-pill-label')!.textContent).toMatch(/^\w{3} 1p$/);
     expect([...layer.querySelectorAll('.wg-mg-val')].map(t => t.textContent)).toEqual(['21°', '0.4 mm/h', 'NW 18 G32']);
-    expect(drawn.readout(at(13))).toMatch(/^\w{3} 1p, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, wind NW 18 km\/h, gusts 32 km\/h$/);
+    expect(drawn.readout(at(13))).toMatch(/^\w{3} 1p, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, freezing level [\d,]+ m, pressure \d{3,4} hPa, wind NW 18 km\/h, gusts 32 km\/h$/);
   });
 
   it('spans several days: narrow days shorten their names and keep one symbol each', () => {
