@@ -319,11 +319,13 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       if (last && l.baseM < last.top) Object.assign(last, { top: Math.max(last.top, l.topM), cover: Math.max(last.cover, cover), cumulus: cover > last.cover ? l.kind !== 'stratiform' : last.cumulus });
       else merged.push({ base: l.baseM, top: l.topM, cover, cumulus: l.kind !== 'stratiform' });
     }
-    for (const m of merged) cell(m.base, m.top, m.cover, m.cumulus ? 'cumulus' : 'stratus');
+    // Cover no layer explains draws as a band, or, where a real layer sits at the band's height, shades that layer.
     for (const band of low ? [0] as const : [0, 2] as const) {
-      const more = missed(h, band);
-      if (more >= 10) cell(fallbackM[band][0], fallbackM[band][1], more, band ? 'stratus' : 'cirrus');
+      const more = missed(h, band), [bandLo, bandHi] = fallbackM[band], hit = merged.find(m => m.base < bandHi && m.top > bandLo);
+      if (hit) hit.cover = Math.max(hit.cover, h.clouds[band] ?? 0);
+      else if (more >= 10) cell(bandLo, bandHi, more, band ? 'stratus' : 'cirrus');
     }
+    for (const m of merged) cell(m.base, m.top, m.cover, m.cumulus ? 'cumulus' : 'stratus');
     // Shapes of one hour never share height (a fallback band or a 2 px minimum can reach into the next): an upper one
     // stops at the top of the one below it.
     out.sort((p, q) => q.bo - p.bo);

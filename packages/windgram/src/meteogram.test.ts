@@ -367,6 +367,17 @@ describe('Meteogram', () => {
     }
   });
 
+  it('shades a real high layer with the model\'s high cover instead of a band over it', async () => {
+    const day = REAL_DAYS.find(d => d.id === 'wanaka')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
+    const drawn = renderMeteogram({
+      hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'hi',
+    });
+    const cx = cursorX(drawn, fc.hours[9]!.validAt), here = [...svg(drawn).querySelectorAll('.wg-mg-cloud')].filter(c => box(c).x0 < cx && box(c).x1 > cx);
+    expect(here.filter(c => c.classList.contains('is-cirrus'))).toHaveLength(0);
+    expect(Math.max(...here.map(shade))).toBeGreaterThanOrEqual(0.06 + 0.84 * 0.4);
+  });
+
   it('draws layers overlapping in height as one shape', async () => {
     const day = REAL_DAYS.find(d => d.id === 'rangitikei')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const drawn = renderMeteogram({
