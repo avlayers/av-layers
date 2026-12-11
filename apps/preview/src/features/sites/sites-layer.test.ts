@@ -4,7 +4,7 @@ import { metresPerPixel } from '../map/mercator';
 import type { ChannelView } from '../../channels/channel';
 import { SiteCatalog, tileKey } from './site-catalog';
 import { SitesChannel, snapRadius } from './sites-layer';
-import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, siteMarksVersion, type LaunchWind } from './launch-fit';
+import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, FIT_SOAR, siteMarksVersion, type LaunchWind } from './launch-fit';
 import { spotKey } from './saved-places';
 import { traceMark } from '../../platform/trace';
 import { gustReader, type GustLoad } from './launch-gust';
@@ -126,7 +126,7 @@ describe('SitesChannel', () => {
     expect(map.setLayoutProperty).toHaveBeenCalledWith('av-sites-dot', 'visibility', 'none');
     expect(channel.snap({ lat: 46.0, lon: 7.0 }, 10)).toBeNull();
     channel.update(view({ peeking: true }));
-    expect(map.setLayoutProperty).toHaveBeenCalledTimes(9);
+    expect(map.setLayoutProperty).toHaveBeenCalledTimes(10);
     channel.update(view({ theme: 'slate', peeking: false }));
     expect(map.setPaintProperty).toHaveBeenCalledWith('av-sites-dot', 'circle-color', expect.arrayContaining(['#fbbf24']));
     expect(map.images['av-site-wing']).toMatchObject({ ink: '#fbbf24' });
@@ -394,5 +394,29 @@ describe('the map gust', () => {
       await vi.advanceTimersByTimeAsync(600);
       expect([map.states[0], map.states[nearId]]).toEqual([FIT_CROSS, FIT_ON]);
     });
+  });
+});
+
+describe('the soarable tier', () => {
+  /** A south-facing coastal cliff (rf 181: one face, 180°), S good and SE, SW possible. */
+  const cliff = { pge: { name: ['Cliff'], lat: [4_600_000], lon: [700_000], wind: [1 << 6 | 2 << 8 | 1 << 10], rf: [181] } };
+
+  async function soarFit(model: string, leadH: number, fromDeg = 180) {
+    vi.useFakeTimers();
+    const map = fakeMap(), cycle = '2026-12-08T00:00:00Z', validTime = new Date(Date.parse(cycle) + leadH * 3_600_000).toISOString();
+    const build = { manifest: { buildId: 'b1', model, cycle, layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'], descriptors: { maxSampleValues: 256, layers: {} }, frames: [{ id: 'f1', validTime }] } } as unknown as import('@av/client').PinnedBuild;
+    const samples = vi.fn(async (_build, request) => ({ points: request.points.map((_point: unknown, index: number) => ({ index, sample: { frames: [{ id: 'f1', layers: { 'wind-gust-10m': { status: 'valid', value: 5 } } }] } })) }));
+    const wind: LaunchWind = { key: {}, buildId: 'b1', frame: 'f1', validMs: Date.parse(validTime), sample: () => ({ mps: 4, fromDeg }) };
+    const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async () => cliff), 24, () => {}, () => wind,
+      { api: { samples } as never, current: () => ({ build, frame: 'f1' }) });
+    try { await vi.advanceTimersByTimeAsync(601); return [channel.marksFor().mark({ lat: 46, lon: 7 }), map.states[0]]; }
+    finally { channel.destroy(); vi.useRealTimers(); }
+  }
+
+  it('marks a coastal ridge soarable on ICON-EU for the first 12 h only', async () => {
+    expect(await soarFit('icon-eu', 12)).toEqual([FIT_SOAR, FIT_SOAR]);
+    expect(await soarFit('icon-eu', 13)).toEqual([FIT_ON, FIT_ON]);
+    expect(await soarFit('gfs', 3)).toEqual([FIT_ON, FIT_ON]);
+    expect(await soarFit('icon-eu', 3, 120)).toEqual([FIT_CROSS, FIT_CROSS]);
   });
 });

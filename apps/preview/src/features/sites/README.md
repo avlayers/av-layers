@@ -57,6 +57,12 @@ launch show the wind directions it takes and a link to its ParaglidingEarth
 page. While the open point is a named launch or saved place the URL carries
 `site=<lat>,<lon>`, and a link with it opens that point's forecast.
 
+Soarable (ICON-EU, first 12 h of a run): a coastal ridge launch with 12–18 km/h at 10 m within 40° of its face, and not
+off, gets the green disc (also where launch fit says cross) with an outer green ring ([ridge-lift.ts](ridge-lift.ts)); search shows the ringed disc.
+`pnpm sites:build` reads the faces from GLO-30 ([scripts/ridge-terrain.ts](../../../../../scripts/ridge-terrain.ts)):
+30–250 m faces with sea below, kept by the launch's own wind sectors. The rule passed a station-wind gate on two
+seasons of eight Channel and Spanish coast ridges (issue #332).
+
 ```sh
 # flying-site-collection (schema 2), Natural Earth 1:10m admin-1 and populated places
 pnpm sites:build sites.json ne_10m_admin_1_states_provinces.geojson ne_10m_populated_places_simple.geojson

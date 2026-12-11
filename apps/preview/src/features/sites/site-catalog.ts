@@ -15,6 +15,8 @@ interface SiteSection {
   readonly est?: readonly number[];
   /** Tiles: the launch's ParaglidingEarth site number, or 0. */
   readonly ref?: readonly number[];
+  /** Tiles: the coastal ridge faces, see `ridgeFaces`. */
+  readonly rf?: readonly number[];
   /** Index: row of the file's `regions`, or -1. */
   readonly rg?: readonly number[];
   /** Index: metres above sea level, or 0 where unknown. */
@@ -39,6 +41,7 @@ interface SiteTile {
   readonly wind: Uint16Array;
   readonly est: Uint8Array;
   readonly ref: Uint32Array;
+  readonly rf: Uint32Array;
 }
 
 export interface Site extends GeoPoint {
@@ -49,6 +52,8 @@ export interface Site extends GeoPoint {
   readonly windEstimated?: true;
   /** From a loaded tile: the launch's ParaglidingEarth site number, where it has one. */
   readonly ref?: number;
+  /** From a loaded tile: bearings (°) of the coastal ridge faces the launch stands on, where it is one (see `ridge-lift.ts`). */
+  readonly faces?: readonly number[];
   /** From the search index: the first-level division (state, canton, département), its English name where that differs, and the ISO 3166-1 alpha-2 country code. */
   readonly region?: string;
   readonly regionEnglish?: string;
@@ -95,6 +100,13 @@ export function tilesFor(bounds: { west: number; south: number; east: number; no
   return [...keys].sort((a, b) => a[1] - b[1]).slice(0, MAX_TILES).map(([key]) => key);
 }
 
+/** Face bearings from an `rf` code: 0 for none, else 1 + the bearing (°), plus 361 × (1 + the second bearing) for a knife-edge. */
+export function ridgeFaces(code: number): number[] {
+  const faces: number[] = [];
+  for (let rest = code; rest > 0; rest = Math.floor(rest / 361)) faces.push(rest % 361 - 1);
+  return faces;
+}
+
 const sound = (section: SiteSection | undefined): section is SiteSection =>
   !!section && Array.isArray(section.name) && section.name.length === section.lat?.length && section.name.length === section.lon?.length
   && section.name.every(name => typeof name === 'string');
@@ -107,11 +119,11 @@ function eachRow(section: SiteSection, row: (i: number, lat: number, lon: number
 
 function decodeTile(body: Pick<SiteIndex, 'pge' | 'osm'>): SiteTile {
   const sections = [body.pge, body.osm].filter(sound), size = sections.reduce((sum, section) => sum + section.name.length, 0);
-  const tile = { name: [] as string[], lat: new Float64Array(size), lon: new Float64Array(size), wind: new Uint16Array(size), est: new Uint8Array(size), ref: new Uint32Array(size) };
+  const tile = { name: [] as string[], lat: new Float64Array(size), lon: new Float64Array(size), wind: new Uint16Array(size), est: new Uint8Array(size), ref: new Uint32Array(size), rf: new Uint32Array(size) };
   for (const section of sections) {
     eachRow(section, (i, lat, lon) => {
       const row = tile.name.push(section.name[i]!) - 1;
-      tile.lat[row] = lat; tile.lon[row] = lon; tile.wind[row] = section.wind?.[i] ?? 0; tile.est[row] = section.est?.[i] ? 1 : 0; tile.ref[row] = section.ref?.[i] ?? 0;
+      tile.lat[row] = lat; tile.lon[row] = lon; tile.wind[row] = section.wind?.[i] ?? 0; tile.est[row] = section.est?.[i] ? 1 : 0; tile.ref[row] = section.ref?.[i] ?? 0; tile.rf[row] = section.rf?.[i] ?? 0;
     });
   }
   return tile;
@@ -135,7 +147,7 @@ function decodeIndex(body: SiteIndex): { sites: Site[]; places: Site[] } {
 }
 
 const siteAt = (tile: SiteTile, i: number): Site =>
-  ({ name: tile.name[i]!, lat: tile.lat[i]!, lon: tile.lon[i]!, ...(tile.wind[i] ? { wind: tile.wind[i] } : {}), ...(tile.wind[i] && tile.est[i] ? { windEstimated: true as const } : {}), ...(tile.ref[i] ? { ref: tile.ref[i] } : {}) });
+  ({ name: tile.name[i]!, lat: tile.lat[i]!, lon: tile.lon[i]!, ...(tile.wind[i] ? { wind: tile.wind[i] } : {}), ...(tile.wind[i] && tile.est[i] ? { windEstimated: true as const } : {}), ...(tile.ref[i] ? { ref: tile.ref[i] } : {}), ...(tile.rf[i] ? { faces: ridgeFaces(tile.rf[i]!) } : {}) });
 
 function* sitesIn(tile: SiteTile): Generator<Site> {
   for (let i = 0; i < tile.name.length; i++) yield siteAt(tile, i);
