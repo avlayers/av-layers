@@ -20,7 +20,7 @@ interface ForecastDay {
   readonly afternoon: number;
 }
 
-const NOON = 12 * 60, AFTERNOON_FROM = 11 * 60, AFTERNOON_TO = 18 * 60;
+const NOON = 12 * 60, AFTERNOON_FROM = 11 * 60, AFTERNOON_TO = 18 * 60, DAY_FROM = 6 * 60, DAY_TO = 21 * 60;
 
 /**
  * Groups `frames`, ascending, into local days in date order and classifies each (see `ForecastDay`). `isMap` says
@@ -42,20 +42,37 @@ export function classifyForecastDays(frames: readonly { readonly validTime: stri
   }));
 }
 
+/** A day's figure: its best hour's stars, or `storms` when any hour is a hazard. */
+export type DayStars = number | 'storms';
+
+/** Whether `ms` is in local 06:00-21:00, the hours an outlook day's figure is taken over. */
+export const daytime = (ms: number, timeZone: string): boolean => {
+  const minute = zoneClock(ms, timeZone)?.minute ?? -1;
+  return minute >= DAY_FROM && minute <= DAY_TO;
+};
+
+/** The best stars of `hours` in local 06:00-21:00 (half stars), `storms` on any hazard, or null with nothing rated. */
+export function dayStars(hours: Iterable<{ readonly validMs: number; readonly stars: PointHourStars | undefined }>, timeZone: string): DayStars | null {
+  let best: number | null = null;
+  for (const { validMs, stars } of hours) {
+    if (!daytime(validMs, timeZone)) continue;
+    if (stars === 'hazard') return 'storms';
+    if (typeof stars === 'number' && (best === null || stars > best)) best = stars;
+  }
+  return best;
+}
+
+/** Stars as a chip shows them: rounded to whole stars. */
+export const wholeStars = (stars: number): number => Math.floor(stars + 0.5);
+
 /**
- * An outlook day's figure from its hours' stars in local 06:00-21:00: `storms` if any is a hazard, else `about N
- * stars` for the best rounded to whole stars, else empty (nothing rated). The rail chip and the Windgram banner name it.
+ * An outlook day's figure from its hours' stars (`dayStars`): `storms`, `about N stars` for the best rounded to whole
+ * stars, or empty (nothing rated). The rail chip and the Windgram banner name it.
  */
 export function outlookDayFigure(hours: Iterable<{ readonly validMs: number; readonly stars: PointHourStars | undefined }>, timeZone: string): string {
-  let best = -1;
-  for (const { validMs, stars } of hours) {
-    const minute = zoneClock(validMs, timeZone)?.minute ?? -1;
-    if (minute < 6 * 60 || minute > 21 * 60) continue;
-    if (stars === 'hazard') return 'storms';
-    if (typeof stars === 'number' && stars > best) best = stars;
-  }
-  if (best < 0) return '';
-  const whole = Math.floor(best + 0.5);
+  const best = dayStars(hours, timeZone);
+  if (best === null || best === 'storms') return best ?? '';
+  const whole = wholeStars(best);
   return `about ${whole} star${whole === 1 ? '' : 's'}`;
 }
 

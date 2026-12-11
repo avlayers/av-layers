@@ -17,7 +17,7 @@ function build(cycle: string, { mapEnd = 72, end = 168, hash = 'a', coverage = '
     surfaces: [{ kind: 'native', layers: ['star-rating'], coverage: { hash: coverage } }] } } as unknown as PinnedBuild;
 }
 
-/** Stars by forecast hour from `first`, 3-hourly: a number, `H` (hazard) or `-` (unrated). */
+/** Stars by frame: value i is forecast hour `first + 3i`, a number, `H` (hazard) or `-` (unrated). */
 const stars = (first: number, values: string) => new Map<string, PointHourStars>(values.split(' ').map((value, i) =>
   [`f${String(first + i * 3).padStart(3, '0')}`, value === 'H' ? 'hazard' : value === '-' ? null : Number(value)]));
 
@@ -43,11 +43,13 @@ describe('outlookShifts', () => {
     expect(outlookShifts({ build: build('2026-12-10T12:00:00Z'), stars: sun }, { build: build('2026-12-10T06:00:00Z'), stars: stars(69, 'H H H H H') }, 'Africa/Johannesburg').has('2026-12-13')).toBe(false);
   });
 
-  // A day of 3-hourly stars from 02:00 to 23:00 SAST (f087-f108 of the 12Z run: Mon 14).
+  // Mon 14 in 3-hourly stars from 05:00 to 23:00 SAST, then Tue 02:00 (f087-f108 of the 12Z run); `best` at 11:00.
   const day = (best: string, rest = '0') => [rest, rest, best, rest, rest, rest, rest, rest].join(' ');
   it.each([
     ['3.5', '1.5', { now: 4, was: 2 }], ['3.5', '2', null], ['4', '3.5', null], ['2', '0', { now: 2, was: 0 }],
-    ['H', '1', { now: 'storms', was: 1 }], ['1', 'H', { now: 1, was: 'storms' }], ['H', '0.5', null], ['0.5', 'H', null], ['H', 'H', null]
+    ['H', '1', { now: 'storms', was: 1 }], ['1', 'H', { now: 1, was: 'storms' }], ['H', '0.5', null], ['0.5', 'H', null], ['H', 'H', null],
+    // Intentional (mark-rate.md): half-star maxima decide, so 2½/1 (shown 3/1) and a ½★ flip (shown "about 1") stay unmarked.
+    ['2.5', '1', null]
   ] as const)('marks %s against %s as %o', (now, was, shift) => {
     expect(pair(day(now), day(was), { first: 87 }).get('2026-12-14') ?? null).toEqual(shift);
   });
@@ -56,8 +58,36 @@ describe('outlookShifts', () => {
     expect(pair(day('-', '-'), day('4'), { first: 87 }).size).toBe(0);
   });
 
+  it('leaves unmarked a day with a compared hour unrated or missing on either side', () => {
+    expect(pair(day('4', '1'), day('1', '1'), { first: 87 }).get('2026-12-14')).toEqual({ now: 4, was: 1 });
+    expect(pair(day('4', '1'), day('-', '1'), { first: 87 }).size).toBe(0);
+    expect(pair(day('H', '1'), day('-', '1'), { first: 87 }).size).toBe(0);
+    expect(pair(day('-', '1'), day('4', '1'), { first: 87 }).size).toBe(0);
+    expect(pair(day('4'), day('-', '-'), { first: 87 }).size).toBe(0);
+    // A frame the previous series lacks (partial or aborted): f099 of the 06Z run is 11:00 SAST on Mon 14.
+    const partial = stars(93, day('1', '1')); partial.delete('f099');
+    expect(outlookShifts({ build: build('2026-12-10T12:00:00Z'), stars: stars(87, day('4', '1')) },
+      { build: build('2026-12-10T06:00:00Z'), stars: partial }, 'Africa/Johannesburg').size).toBe(0);
+  });
+
+  it('takes the figure over 06:00-21:00 inclusive', () => {
+    // Africa/Nairobi (UTC+3): Mon 14 is f081-f102 of the 12Z run, 00:00 to 21:00.
+    const nairobi = (now: string) => pair(now, '0 0 0 0 0 0 0 0', { first: 81, timeZone: 'Africa/Nairobi' }).get('2026-12-14') ?? null;
+    expect(nairobi('0 0 4 0 0 0 0 0')).toEqual({ now: 4, was: 0 });
+    expect(nairobi('0 0 0 0 0 0 0 4')).toEqual({ now: 4, was: 0 });
+    expect(nairobi('4 4 0 0 0 0 0 0')).toBeNull();
+    // SAST: 05:00 and 23:00 are outside.
+    expect(pair('4 0 0 0 0 0 4 0', day('0'), { first: 87 }).size).toBe(0);
+  });
+
+  it('needs the previous run to reach the last daytime frame, not the night after it', () => {
+    // The 06Z run's f108 is 20:00 SAST on Mon 14, f105 17:00.
+    expect(pair(day('4'), day('0'), { first: 87, end: 108 }).has('2026-12-14')).toBe(true);
+    expect(pair(day('4'), day('0'), { first: 87, end: 105 }).has('2026-12-14')).toBe(false);
+  });
+
   it('marks nothing between runs rated differently', () => {
-    for (const options of [{ hash: 'b' }, { coverage: 'd' }, { method: 'native-star-rating-v5' }, { params: { k: 2 } }]) {
+    for (const options of [{ hash: 'b' }, { coverage: 'd' }, { method: 'native-star-rating-v5' }, { params: { k: 2 } }, { params: { k: 1, j: 2 } }]) {
       expect(pair(day('4'), day('0'), { first: 87, ...options }).size).toBe(0);
       expect(comparableRuns(build('2026-12-10T12:00:00Z'), build('2026-12-10T06:00:00Z', options))).toBe(false);
     }
@@ -107,6 +137,10 @@ describe('previousRun', () => {
     const retained = [entry('2026-12-10T12:00:00Z', '20261210T1621Z'), entry('2026-12-10T12:00:00Z', '20261210T1800Z'), entry('2026-12-10T06:00:00Z', '20261210T1021Z'),
       entry('2026-12-10T06:00:00Z', '20261210T1130Z'), entry('2026-12-10T00:00:00Z', '20261210T0604Z')];
     expect(previousRun(current(retained), at)?.buildId).toBe('20261210T1130Z');
+    // The later build expires later, whatever its id.
+    const later = entry('2026-12-10T06:00:00Z', 'b', '2026-12-12T11:00:00Z'), earlier = entry('2026-12-10T06:00:00Z', 'c');
+    expect(previousRun(current([earlier, later]), at)?.buildId).toBe('b');
+    expect(previousRun(current([later, earlier]), at)?.buildId).toBe('b');
   });
 
   it('skips builds expiring within 10 minutes and gaps over 24 h; a run opened by id has none', () => {
