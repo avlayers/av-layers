@@ -11,19 +11,19 @@ const angle = (a: number, b: number) => Math.abs(((a - b) % 360 + 540) % 360 - 1
 /** One station hour: mean and gust km/h, direction (null when variable or calm), weather flags, ceiling m MSL. */
 export interface StationHour { readonly kmh: number; readonly gustKmh: number | null; readonly fromDeg: number | null; readonly wet: boolean; readonly storm: boolean; readonly visKm: number | null; readonly ceilingM: number | null }
 
-/** Hour labels (plan §4.1); null where the hour is unlabelled. */
+/** Hour labels (plan §4.1); null where the hour is unlabelled. Edges sit between whole knots: good 7–10 kt, strong from 14 kt, light to 4 kt. */
 export type HourLabel = 'good' | 'strong' | 'light' | 'off';
-const GOOD_DEG = 35, OFF_DEG = 70, OFF_KMH = 8, GOOD_KMH: readonly [number, number] = [13, 19], GOOD_GUST = 35;
+const GOOD_DEG = 35, OFF_DEG = 70, OFF_KMH = 8, GOOD_KMH: readonly [number, number] = [12.9, 19], GOOD_GUST = 35;
 const STRONG_KMH = 25, STRONG_GUST = 40, LIGHT_KMH = 8, BLOWN_KMH = 32, BLOWN_GUST = 45, VIS_KM = 3, CEILING_ABOVE_M = 100;
 
 /** `null` dir = no direction; on the face = within ±35° of any face. */
-export function hourLabel(obs: StationHour, faces: readonly number[], crestM: number): { label: HourLabel | null; blown: 'strength' | 'off' | null } {
+export function hourLabel(obs: StationHour, faces: readonly number[], crestM: number): { label: HourLabel | null; blown: 'strength' | 'storm' | 'off' | null } {
   const off = obs.fromDeg === null ? null : Math.min(...faces.map(f => angle(obs.fromDeg!, f)));
   const on = off !== null && off <= GOOD_DEG;
   const strong = on && (obs.kmh >= STRONG_KMH || (obs.gustKmh ?? 0) >= STRONG_GUST);
-  const blownStrength = on && (obs.kmh >= BLOWN_KMH || (obs.gustKmh ?? 0) >= BLOWN_GUST) || obs.storm;
+  const blownStrength = on && (obs.kmh >= BLOWN_KMH || (obs.gustKmh ?? 0) >= BLOWN_GUST);
   const isOff = off !== null && off > OFF_DEG && obs.kmh >= OFF_KMH;
-  const blown = blownStrength ? 'strength' : isOff ? 'off' : null;
+  const blown = blownStrength ? 'strength' : obs.storm ? 'storm' : isOff ? 'off' : null;
   if (isOff) return { label: 'off', blown };
   if (strong) return { label: 'strong', blown };
   if (on && obs.kmh <= LIGHT_KMH) return { label: 'light', blown };
@@ -63,6 +63,7 @@ export function parseIem(csv: string, elevM: number): Map<number, StationHour> {
 /** NOAA CO-OPS `product=wind&interval=h&units=metric` CSV (m/s) by UTC hour; weather comes from `wx` (a METAR by hour). */
 export function parseCoops(csv: string, wx: ReadonlyMap<number, StationHour>): Map<number, StationHour> {
   const out = new Map<number, StationHour>();
+  if (!csv.startsWith('Date Time')) throw new Error(`CO-OPS: not a wind table: ${csv.slice(0, 120)}`);
   for (const row of csv.trim().split('\n').slice(1)) {
     const [time, speed, dir, , gust] = row.split(',').map(s => s.trim()), t = Date.parse(`${time!.replace(' ', 'T')}:00Z`), mps = num(speed);
     if (!Number.isFinite(t) || mps === null) continue;
@@ -76,8 +77,11 @@ export function parseCoops(csv: string, wx: ReadonlyMap<number, StationHour>): M
 export interface OpenMeteo { readonly elevation: number; readonly hourly: Readonly<Record<string, readonly (number | string | null)[]>> }
 const LEVELS = [1000, 975, 950, 925, 900, 850, 800, 700];
 
-/** Model hours as the map would hold them, keyed by UTC ms; `compression` false drops the PBL input for a model whose app build lacks it. */
-export function modelHours(om: OpenMeteo, compression: boolean): Map<number, { hour: RidgeHour; aloft750: { mps: number; fromDeg: number } | null }> {
+/**
+ * Model hours as the map would hold them, keyed by UTC ms. `compression` false drops the PBL input; `gustWindowH` is the
+ * window of an interval-maximum gust (0 for a valid-time gust), whose excess comes off as in the app.
+ */
+export function modelHours(om: OpenMeteo, compression: boolean, gustWindowH: number): Map<number, { hour: RidgeHour; aloft750: { mps: number; fromDeg: number } | null }> {
   const h = om.hourly, out = new Map<number, { hour: RidgeHour; aloft750: { mps: number; fromDeg: number } | null }>(), elev = om.elevation;
   const v = (name: string, i: number) => { const x = h[name]?.[i]; return typeof x === 'number' ? x : null; };
   const ALOFT = RIDGE_HEIGHTS.indexOf(ALOFT_M as (typeof RIDGE_HEIGHTS)[number]);
@@ -101,7 +105,7 @@ export function modelHours(om: OpenMeteo, compression: boolean): Map<number, { h
       aloft750: aloft[ALOFT] ?? null,
       hour: {
         modelTerrainM: Number.isFinite(elev) ? elev : null, ground: { mps: ws, fromDeg: wd }, aloft,
-        gustKmh: gust === null ? null : gust * KMH - gustWindowExcessKmh(1), stars: null, night: v('is_day', i) === 0,
+        gustKmh: gust === null ? null : gust * KMH - (gustWindowH ? gustWindowExcessKmh(gustWindowH) : 0), stars: null, night: v('is_day', i) === 0,
         wet: (v('precipitation', i) ?? 0) >= 1 || (v('weather_code', i) ?? 0) >= 95, spreadK: spread, lowCloudPct: v('cloud_cover_low', i),
         cloudBaseM: spread === null || !Number.isFinite(elev) ? null : elev + 2 + 125 * Math.max(0, spread),
         pblAglM: compression ? v('boundary_layer_height', i) : null
@@ -129,7 +133,10 @@ export function wilson(k: number, n: number): [number, number] {
 }
 
 /** The calendar date and hour at `ms` in `zone`. */
+const formats = new Map<string, Intl.DateTimeFormat>();
 export function localHour(ms: number, zone: string): { date: string; hour: number } {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)).map(p => [p.type, p.value]));
+  let format = formats.get(zone);
+  if (!format) formats.set(zone, format = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }));
+  const parts = Object.fromEntries(format.formatToParts(new Date(ms)).map(p => [p.type, p.value]));
   return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
 }

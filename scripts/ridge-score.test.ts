@@ -16,7 +16,10 @@ describe('hourLabel', () => {
     ['blown out by gusts', obs(20, 270, { gustKmh: 45 }), 'strong', 'strength'],
     ['offshore', obs(12, 90), 'off', 'off'],
     ['light and off is unlabelled', obs(6, 90), null, null],
-    ['thunder', obs(16, 270, { storm: true, wet: true }), null, 'strength'],
+    ['thunder', obs(16, 270, { storm: true, wet: true }), null, 'storm'],
+    ['7 kt is good', obs(7 * 1.852, 270), 'good', null],
+    ['4 kt is light', obs(4 * 1.852, 270), 'light', null],
+    ['14 kt is strong', obs(14 * 1.852, 270), 'strong', null],
     ['rain', obs(16, 270, { wet: true }), null, null],
     ['fog', obs(16, 270, { visKm: 2 }), null, null],
     ['ceiling under crest + 100 m', obs(16, 270, { ceilingM: 190 }), null, null],
@@ -59,6 +62,7 @@ describe('station parsers', () => {
     const hours = parseCoops(coops, wx);
     expect(hours.get(Date.parse('2025-06-01T12:00:00Z'))).toMatchObject({ kmh: 18, gustKmh: 25.2, fromDeg: 270, wet: true, ceilingM: 300 });
     expect(hours.get(Date.parse('2025-06-01T13:00:00Z'))).toMatchObject({ kmh: 0, fromDeg: null, wet: false });
+    expect(() => parseCoops('{"error":{"message":"No data was found"}}', wx)).toThrow('not a wind table');
   });
 });
 
@@ -72,7 +76,7 @@ describe('modelHours', () => {
   };
 
   it('puts every source on the map heights above model ground, and reads the app hazards', () => {
-    const hours = modelHours({ elevation: 50, hourly }, true), h = hours.get(Date.parse('2025-06-01T12:00:00Z'))!;
+    const hours = modelHours({ elevation: 50, hourly }, true, 0), h = hours.get(Date.parse('2025-06-01T12:00:00Z'))!;
     expect(hours.size).toBe(1);
     expect(h.hour).toMatchObject({ modelTerrainM: 50, wet: true, night: false, lowCloudPct: 70, pblAglM: 400, stars: null });
     expect(h.hour.spreadK).toBeCloseTo(0.5, 5);
@@ -81,8 +85,10 @@ describe('modelHours', () => {
     expect(h.hour.aloft[0]!.mps).toBeCloseTo(5 + 10 / 70, 5);
     expect(h.hour.aloft[5]!.fromDeg).toBeGreaterThan(180);
     expect(h.aloft750).toEqual(h.hour.aloft[4]);
-    expect(h.hour.gustKmh).toBeLessThan(36);
-    expect(modelHours({ elevation: 50, hourly }, false).get(Date.parse('2025-06-01T12:00:00Z'))!.hour.pblAglM).toBeNull();
+    expect(h.hour.gustKmh).toBeCloseTo(36, 5);
+    const icon = modelHours({ elevation: 50, hourly }, false, 1).get(Date.parse('2025-06-01T12:00:00Z'))!.hour;
+    expect(icon.pblAglM).toBeNull();
+    expect(icon.gustKmh).toBeLessThan(36);
   });
 });
 
