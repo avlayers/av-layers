@@ -322,34 +322,74 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       const more = missed(h, band);
       if (more >= 10) cell(fallbackM[band][0], fallbackM[band][1], more, band ? 'stratus' : 'cirrus');
     }
-  }
-  // The neighbouring hour's segment a segment runs into: the one it overlaps most in height, across no gap.
-  const partner = (s: Seg, other: Seg[] | undefined) => {
-    if (!other?.length || Math.abs((other[0]!.a < s.a ? other[0]!.b : other[0]!.a) - (other[0]!.a < s.a ? s.a : s.b)) > 0.5) return null;
-    let best: Seg | null = null, bestOverlap = 0;
-    for (const o of other) {
-      const overlap = Math.min(s.bo, o.bo) - Math.max(s.t, o.t);
-      if (o.kind !== 'cirrus' === (s.kind !== 'cirrus') && overlap > bestOverlap) { best = o; bestOverlap = overlap; }
+    // Shapes of one hour never share height (a fallback band or a 2 px minimum can reach into the next): an upper one
+    // stops at the top of the one below it.
+    out.sort((p, q) => q.bo - p.bo);
+    for (let k = 1; k < out.length; k++) {
+      const s = out[k]!;
+      s.bo = Math.min(s.bo, out[k - 1]!.t);
+      if (s.bo - s.t < 1) out.splice(k--, 1);
     }
-    return best;
+  }
+  // Joins at each hour boundary, one to one: the pairs that overlap most in height first, never crossing another pair, cirrus
+  // only with cirrus. A joined edge meets its partner half way; an unjoined edge tapers (its top only, so a base stays put)
+  // and gives way to any edge beside it, so no two shapes of one hour share height at a boundary.
+  const join = new Map<Seg, [Seg | null, Seg | null]>();
+  for (const list of segs) for (const s of list) join.set(s, [null, null]);
+  for (let hi = 1; hi < segs.length; hi++) {
+    const left = segs[hi - 1]!, right = segs[hi]!;
+    if (!left.length || !right.length || Math.abs(left[0]!.b - right[0]!.a) > 0.5) continue;
+    const pairs = left.flatMap(s => right.map(o => [s, o, Math.min(s.bo, o.bo) - Math.max(s.t, o.t)] as const))
+      .filter(([s, o, v]) => v > 0 && (s.kind === 'cirrus') === (o.kind === 'cirrus')).sort((p, q) => q[2] - p[2]);
+    const taken: (readonly [Seg, Seg, number])[] = [];
+    for (const p of pairs) {
+      if (taken.some(([s, o]) => s === p[0] || o === p[1] || (s.bo - p[0].bo) * (o.bo - p[1].bo) < 0)) continue;
+      taken.push(p);
+      join.get(p[0])![1] = p[1];
+      join.get(p[1])![0] = p[0];
+    }
+  }
+  const edge = (s: Seg, o: Seg | null, side: 0 | 1, list: Seg[]): [number, number] => {
+    if (o) return [(s.t + o.t) / 2, (s.bo + o.bo) / 2];
+    let [et, eb] = [s.t + (s.bo - s.t) * 0.3, s.bo];
+    for (const n of list) {
+      const p = join.get(n)![side];
+      if (n === s) continue;
+      const [mt, mb] = p ? [(n.t + p.t) / 2, (n.bo + p.bo) / 2] : [n.t + (n.bo - n.t) * 0.3, n.bo];
+      if (mt < eb && mb > et) { if (et + eb < mt + mb) eb = Math.max(et, mt); else et = Math.min(eb, mb); }
+    }
+    return [et, eb];
   };
   const puffs: string[] = [];
+  let gi = 0;
   for (const [hi, list] of segs.entries()) for (const s of list) {
-    const prev = partner(s, segs[hi - 1]), next = partner(s, segs[hi + 1]), hh = s.bo - s.t;
-    // Edge heights: half way to the partner's, else tapered in (the top more, the flat base barely).
-    const edge = (o: Seg | null): [number, number] => o ? [(s.t + o.t) / 2, (s.bo + o.bo) / 2] : [s.t + hh * 0.3, s.bo - hh * 0.08];
-    const [lt, lb] = edge(prev), [rt, rb] = edge(next), variant = s.kind === 'stratus' ? '' : ` is-${s.kind}`;
-    const d = `M${fmt(s.a)} ${fmt(lt)}L${fmt(s.m)} ${fmt(s.t)}L${fmt(s.b)} ${fmt(rt)}L${fmt(s.b)} ${fmt(rb)}L${fmt(s.m)} ${fmt(s.bo)}L${fmt(s.a)} ${fmt(lb)}Z`;
-    // Cumulus billows above its top in two puffs of slightly varied size; the group takes the opacity so nothing stacks.
-    const ww = s.b - s.a, r = Math.min(ww / 3.4, hh / 2, 7);
-    const crown = s.kind !== 'cumulus' || r < 1.5 ? '' : [[0.3, 0.85 + 0.075 * (hi % 3)], [0.7, 1.05 - 0.15 * (hi % 2)]]
-      .map(([f, k]) => `<circle class="wg-mg-puff${variant}" cx="${fmt(s.a + ww * f!)}" cy="${fmt(s.t + r * k! * 0.35)}" r="${fmt(r * k!)}"/>`).join('');
-    puffs.push(`<g opacity="${fmt(s.op)}"><path class="wg-mg-cloud${variant}" data-x="${fmt(s.a)}" data-w="${fmt(ww)}" data-y="${fmt(s.t)}" data-h="${fmt(hh)}" d="${d}"/>${crown}</g>`);
+    const [prev, next] = join.get(s)!, [lt, lb] = edge(s, prev, 0, list), [rt, rb] = edge(s, next, 1, list), ww = s.b - s.a;
+    // The top: straight to the hour's top and on to the boundary, or for cumulus two bumps of slightly varied size that
+    // crest just above the layer top.
+    const topAt = (px: number) => px < s.m ? lt + (s.t - lt) * (px - s.a) / (s.m - s.a) : s.t + (rt - s.t) * (px - s.m) / (s.b - s.m);
+    let top = `L${fmt(s.m)} ${fmt(s.t)}`;
+    const bump = Math.min((s.bo - s.t) * 0.35, ww * 0.14, 5);
+    if (s.kind === 'cumulus' && bump >= 1) {
+      top = '';
+      for (const [f0, f1, k] of [[0.08, 0.5, 0.8 + 0.1 * (hi % 3)], [0.5, 0.92, 1.1 - 0.2 * (hi % 2)]] as const) {
+        const c = ww * (f1 - f0), b = bump * k, r = (c * c / 4 + b * b) / (2 * b);
+        const at = (f: number) => `${fmt(s.a + ww * f)} ${fmt(topAt(s.a + ww * f) + bump * 0.6)}`;
+        top += `L${at(f0)}A${fmt(r)} ${fmt(r)} 0 0 1 ${at(f1)}`;
+      }
+    }
+    const d = `M${fmt(s.a)} ${fmt(lt)}${top}L${fmt(s.b)} ${fmt(rt)}L${fmt(s.b)} ${fmt(rb)}L${fmt(s.m)} ${fmt(s.bo)}L${fmt(s.a)} ${fmt(lb)}Z`;
+    // The shade fades across the hour to meet its partner's at the boundary, so a ribbon never steps; the colour meets
+    // there too (cumulus if either side is).
+    const stop = (off: number, op: number, kind: Seg['kind']) => `<stop class="wg-mg-cloud-stop${kind === 'stratus' ? '' : ` is-${kind}`}" offset="${off}" stop-opacity="${fmt(op)}"/>`;
+    const meet = (o: Seg | null) => o?.kind === 'cumulus' ? 'cumulus' : s.kind;
+    const id = `${input.idPrefix}-mg-c${gi++}`;
+    puffs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${fmt(s.a)}" x2="${fmt(s.b)}">${stop(0, prev ? (s.op + prev.op) / 2 : s.op, meet(prev))}${stop(0.5, s.op, s.kind)}${stop(1, next ? (s.op + next.op) / 2 : s.op, meet(next))}</linearGradient>`,
+      `<path class="wg-mg-cloud${s.kind === 'stratus' ? '' : ` is-${s.kind}`}" style="fill:url(#${id})" d="${d}"/>`);
   }
   const cloudClip = `${input.idPrefix}-mg-cloud-clip`;
   parts.push(`<clipPath id="${cloudClip}"><rect x="${L}" y="${fmt(cloudY[0])}" width="${plotW}" height="${cloudH}"/></clipPath>`,
     // One light blur over every cell (one group, so a deck never thins where the data's step changes) softens the edges.
-    `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(3.5, Math.max(1, HOUR_MS * pxPerMs * 0.25)))} 1"/></filter>`,
+    `<filter id="${soft}" filterUnits="userSpaceOnUse" x="${L - 10}" y="${fmt(cloudY[0] - 10)}" width="${plotW + 20}" height="${cloudH + 20}"><feGaussianBlur stdDeviation="${fmt(Math.min(3, Math.max(1, HOUR_MS * pxPerMs * 0.2)))} 1"/></filter>`,
     `<g clip-path="url(#${cloudClip})"><g filter="url(#${soft})">${puffs.join('')}</g></g>`);
   // The freezing level over the clouds, named 0° at its end.
   const fl = series(h => { const m = freezingLevelM(h.hour); return m === null || m > ceilM ? null : m; }, m => Math.min(cy(m), cloudY[1] - 1));
