@@ -217,10 +217,17 @@ describe('Meteogram', () => {
 
   it('keeps the midday barb where hourly data turns 3-hourly', () => {
     const handover = base.hours.filter((_, h) => h <= 11 || (h - 11) % 3 === 0);
-    const drawn = draw({ ...base, hours: handover.map(hour => ({ ...hour, surface: { ...hour.surface, windSpeedMps: 5 } })) }, { axis: handover.map(hour => hour.validAt), width: 170 });
+    const drawn = draw({ ...base, hours: handover.map(hour => ({ ...hour, surface: { ...hour.surface, windSpeedMps: 5, windDirectionDeg: 270 } })) }, { axis: handover.map(hour => hour.validAt), width: 170 });
     const barbs = [...svg(drawn).querySelectorAll('.wg-mg-barb')].map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]) - 6.5);
     const hourPx = (cursorX(drawn, at(14)) - cursorX(drawn, at(11))) / 3, noon = cursorX(drawn, at(11)) + hourPx;
     expect(barbs.some(bx => Math.abs(bx - noon) <= 2.01 * hourPx)).toBe(true);
+    // Wider, where 11:00 sits close to 10:00: the pick nearer midday wins, for symbols and barbs.
+    const wide = draw({ ...base, hours: handover.map(hour => ({ ...hour, surface: { ...hour.surface, windSpeedMps: 5, windDirectionDeg: 270, cloudCoverTotalPercent: 0 } })) }, { axis: handover.map(hour => hour.validAt), width: 260 });
+    const x11 = cursorX(wide, at(11));
+    for (const cls of ['.wg-mg-symbol', '.wg-mg-barb']) {
+      const xs = [...svg(wide).querySelectorAll(cls)].map(g => Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]));
+      expect(xs.some(v => Math.abs(v - x11) <= 7), cls).toBe(true);
+    }
   });
 
   it('gives a once-a-day symbol the day\'s daylight weather, not a night shower', () => {
