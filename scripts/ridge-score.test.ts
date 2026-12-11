@@ -68,27 +68,22 @@ describe('station parsers', () => {
 
 describe('modelHours', () => {
   const hourly = {
-    time: ['2025-06-01T12:00', '2025-06-01T13:00'], temperature_2m: [18, 18], dew_point_2m: [17.5, 10], wind_speed_10m: [5, null], wind_direction_10m: [270, 270],
-    wind_gusts_10m: [10, 8], cloud_cover_low: [70, 0], precipitation: [1, 0], weather_code: [3, 0], is_day: [1, 1], boundary_layer_height: [400, 400],
+    time: ['2025-06-01T12:00', '2025-06-01T13:00'], wind_speed_10m: [5, null], wind_direction_10m: [270, 270], wind_gusts_10m: [10, 8],
     wind_speed_80m: [6, 6], wind_direction_80m: [270, 270],
     geopotential_height_1000hPa: [40, 40], wind_speed_1000hPa: [9, 9], wind_direction_1000hPa: [270, 270],
-    geopotential_height_925hPa: [1100, 1100], wind_speed_925hPa: [10, 10], wind_direction_925hPa: [180, 180]
+    geopotential_height_925hPa: [1100, 1100], wind_speed_925hPa: [10, 10], wind_direction_925hPa: [270, 270]
   };
 
-  it('puts every source on the map heights above model ground, and reads the app hazards', () => {
-    const hours = modelHours({ elevation: 50, hourly }, true, 0), h = hours.get(Date.parse('2025-06-01T12:00:00Z'))!;
+  it('reads the 10 m wind, the wind 750 m above model ground and the app gust', () => {
+    const hours = modelHours({ elevation: 50, hourly }, 0), h = hours.get(Date.parse('2025-06-01T12:00:00Z'))!;
     expect(hours.size).toBe(1);
-    expect(h.hour).toMatchObject({ modelTerrainM: 50, wet: true, night: false, lowCloudPct: 70, pblAglM: 400, stars: null });
-    expect(h.hour.spreadK).toBeCloseTo(0.5, 5);
-    expect(h.hour.cloudBaseM).toBeCloseTo(52 + 62.5, 5);
-    // 20 m between 10 m (5 m/s) and 80 m (6 m/s); 1000 hPa sits below ground and is dropped; 1000 m between 80 m and 1050 m.
-    expect(h.hour.aloft[0]!.mps).toBeCloseTo(5 + 10 / 70, 5);
-    expect(h.hour.aloft[5]!.fromDeg).toBeGreaterThan(180);
-    expect(h.aloft750).toEqual(h.hour.aloft[4]);
-    expect(h.hour.gustKmh).toBeCloseTo(36, 5);
-    const icon = modelHours({ elevation: 50, hourly }, false, 1).get(Date.parse('2025-06-01T12:00:00Z'))!.hour;
-    expect(icon.pblAglM).toBeNull();
-    expect(icon.gustKmh).toBeLessThan(36);
+    expect(h.ground).toEqual({ mps: 5, fromDeg: 270 });
+    // 1000 hPa (40 m MSL) lies under the 50 m ground and is dropped; 750 m sits between 80 m (6) and 1050 m (10).
+    expect(h.aloft!.mps).toBeCloseTo(6 + 4 * (750 - 80) / (1050 - 80), 5);
+    expect(h.aloft!.fromDeg).toBeCloseTo(270, 5);
+    expect(h.gustKmh).toBeCloseTo(36, 5);
+    expect(modelHours({ elevation: 50, hourly }, 1).get(Date.parse('2025-06-01T12:00:00Z'))!.gustKmh).toBeLessThan(36);
+    expect(modelHours({ elevation: 50, hourly: { ...hourly, geopotential_height_925hPa: [700, 700] } }, 0).get(Date.parse('2025-06-01T12:00:00Z'))!.aloft).toBeNull();
   });
 });
 

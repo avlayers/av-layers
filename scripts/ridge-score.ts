@@ -1,7 +1,7 @@
-// Scores the ridge rule against station wind (plan c2-ridge-plan-v5 §4, §7). Pure: parsing, labels, verdicts, metrics.
+// Scores the ridge rule against station wind (plan c2-ridge-plan-v5 §4, §7). Pure: parsing, labels, verdicts, Wilson.
 import { gustWindowExcessKmh } from '@av/soaring';
-import { ALOFT_M, FIT_ON, launchFit, launchOff } from '../apps/preview/src/features/sites/launch-fit';
-import { RIDGE_HEIGHTS, ridgeLift, soarable, type RidgeHour, type RidgeTuning } from '../apps/preview/src/features/sites/ridge-lift';
+import { ALOFT_M, FIT_ON, launchFit } from '../apps/preview/src/features/sites/launch-fit';
+import { soarable } from '../apps/preview/src/features/sites/ridge-lift';
 import type { RidgeTerrain } from '../apps/preview/src/features/sites/ridge-terrain';
 import type { Site } from '../apps/preview/src/features/sites/site-catalog';
 
@@ -76,58 +76,40 @@ export function parseCoops(csv: string, wx: ReadonlyMap<number, StationHour>): M
 /** Open-Meteo hourly response (any lead suffix already stripped from the keys). */
 export interface OpenMeteo { readonly elevation: number; readonly hourly: Readonly<Record<string, readonly (number | string | null)[]>> }
 const LEVELS = [1000, 975, 950, 925, 900, 850, 800, 700];
+interface Wind { mps: number; fromDeg: number }
+/** What launch fit reads at a launch for one hour: 10 m wind, wind `ALOFT_M` above model ground, gust as the app corrects it. */
+export interface ModelHour { readonly ground: Wind; readonly aloft: Wind | null; readonly gustKmh: number | null }
 
 /**
- * Model hours as the map would hold them, keyed by UTC ms. `compression` false drops the PBL input; `gustWindowH` is the
- * window of an interval-maximum gust (0 for a valid-time gust), whose excess comes off as in the app.
+ * Model hours keyed by UTC ms. The wind aloft is interpolated in u/v between the 10 m, 80/120/180 m and pressure-level
+ * winds; `gustWindowH` is the window of an interval-maximum gust (0 for a valid-time gust), whose excess comes off.
  */
-export function modelHours(om: OpenMeteo, compression: boolean, gustWindowH: number): Map<number, { hour: RidgeHour; aloft750: { mps: number; fromDeg: number } | null }> {
-  const h = om.hourly, out = new Map<number, { hour: RidgeHour; aloft750: { mps: number; fromDeg: number } | null }>(), elev = om.elevation;
+export function modelHours(om: OpenMeteo, gustWindowH: number): Map<number, ModelHour> {
+  const h = om.hourly, out = new Map<number, ModelHour>(), elev = om.elevation;
   const v = (name: string, i: number) => { const x = h[name]?.[i]; return typeof x === 'number' ? x : null; };
-  const ALOFT = RIDGE_HEIGHTS.indexOf(ALOFT_M as (typeof RIDGE_HEIGHTS)[number]);
   (h.time ?? []).forEach((time, i) => {
     const ws = v('wind_speed_10m', i), wd = v('wind_direction_10m', i);
     if (ws === null || wd === null) return;
-    const anchors: { z: number; u: number; v: number }[] = [];
+    const anchors = [{ z: 10, u: -ws * Math.sin(wd * RAD), v: -ws * Math.cos(wd * RAD) }];
     const add = (agl: number | null, s: number | null, d: number | null) => { if (agl !== null && agl > 10 && s !== null && d !== null) anchors.push({ z: agl, u: -s * Math.sin(d * RAD), v: -s * Math.cos(d * RAD) }); };
     for (const m of [80, 120, 180]) add(m, v(`wind_speed_${m}m`, i), v(`wind_direction_${m}m`, i));
     for (const p of LEVELS) { const gh = v(`geopotential_height_${p}hPa`, i); add(gh === null ? null : gh - elev, v(`wind_speed_${p}hPa`, i), v(`wind_direction_${p}hPa`, i)); }
-    anchors.sort((a, b) => a.z - b.z);
-    const profile = [{ z: 10, u: -ws * Math.sin(wd * RAD), v: -ws * Math.cos(wd * RAD) }, ...anchors.filter((a, j) => j === 0 || a.z > anchors[j - 1]!.z)];
-    const aloft = RIDGE_HEIGHTS.map(z => {
-      const k = profile.findIndex(p => p.z >= z);
-      if (k <= 0) return null;
-      const lo = profile[k - 1]!, hi = profile[k]!, f = (z - lo.z) / (hi.z - lo.z), u = lo.u + (hi.u - lo.u) * f, vv = lo.v + (hi.v - lo.v) * f;
-      return { mps: Math.hypot(u, vv), fromDeg: (Math.atan2(-u, -vv) / RAD + 360) % 360 };
-    });
-    const t2 = v('temperature_2m', i), td = v('dew_point_2m', i), gust = v('wind_gusts_10m', i), spread = t2 === null || td === null ? null : t2 - td;
-    out.set(Date.parse(`${time}:00Z`), {
-      aloft750: aloft[ALOFT] ?? null,
-      hour: {
-        modelTerrainM: Number.isFinite(elev) ? elev : null, ground: { mps: ws, fromDeg: wd }, aloft,
-        gustKmh: gust === null ? null : gust * KMH - (gustWindowH ? gustWindowExcessKmh(gustWindowH) : 0), stars: null, night: v('is_day', i) === 0,
-        wet: (v('precipitation', i) ?? 0) >= 1 || (v('weather_code', i) ?? 0) >= 95, spreadK: spread, lowCloudPct: v('cloud_cover_low', i),
-        cloudBaseM: spread === null || !Number.isFinite(elev) ? null : elev + 2 + 125 * Math.max(0, spread),
-        pblAglM: compression ? v('boundary_layer_height', i) : null
-      }
-    });
+    anchors.sort((x, y) => x.z - y.z);
+    const k = anchors.findIndex(p => p.z >= ALOFT_M);
+    let aloft: Wind | null = null;
+    if (k > 0) {
+      const lo = anchors[k - 1]!, hi = anchors[k]!, f = (ALOFT_M - lo.z) / (hi.z - lo.z), u = lo.u + (hi.u - lo.u) * f, vv = lo.v + (hi.v - lo.v) * f;
+      aloft = { mps: Math.hypot(u, vv), fromDeg: (Math.atan2(-u, -vv) / RAD + 360) % 360 };
+    }
+    const gust = v('wind_gusts_10m', i);
+    out.set(Date.parse(`${time}:00Z`), { ground: { mps: ws, fromDeg: wd }, aloft, gustKmh: gust === null ? null : gust * KMH - (gustWindowH ? gustWindowExcessKmh(gustWindowH) : 0) });
   });
   return out;
 }
 
-/** Baseline B1, the 10 m-only rule: not off, gust and wind aloft read, 10 m wind within ±40° of a face and [lo, hi] km/h, daylight. */
-export interface Baseline { readonly lo: number; readonly hi: number }
-const B1_DEG = 40;
-
-/** Per model hour: whether the tier, plain `FIT_ON` and B1 say soarable. */
-export function verdicts(site: Pick<Site, 'wind' | 'windEstimated'>, terrain: RidgeTerrain, m: { hour: RidgeHour; aloft750: { mps: number; fromDeg: number } | null }, b1: Baseline, tuning?: RidgeTuning) {
-  const on = launchFit(site, m.hour.ground, m.aloft750, m.hour.gustKmh) === FIT_ON, kmh = m.hour.ground.mps * KMH, rule = ridgeLift(terrain, m.hour, tuning);
-  const ready = !!m.aloft750 && m.hour.gustKmh !== null && !launchOff(site, m.hour.ground, m.aloft750, m.hour.gustKmh);
-  const faced = terrain.faces.some(f => angle(m.hour.ground.fromDeg, f.alphaDeg) <= B1_DEG);
-  return {
-    tier: soarable(site, m.hour, m.aloft750, rule), on, b1: ready && faced && !m.hour.night && kmh >= b1.lo && kmh <= b1.hi,
-    reason: !ready ? 'launch off or unread' : rule?.reason ?? (rule ? null : 'nodata')
-  };
+/** Per model hour: whether the ridge rule and plain `FIT_ON` say soarable. */
+export function verdicts(site: Pick<Site, 'wind' | 'windEstimated'>, terrain: RidgeTerrain, m: ModelHour) {
+  return { tier: soarable(site, terrain, m.ground, m.aloft, m.gustKmh), on: launchFit(site, m.ground, m.aloft, m.gustKmh) === FIT_ON };
 }
 
 /** Wilson 95 % interval for k of n. */
