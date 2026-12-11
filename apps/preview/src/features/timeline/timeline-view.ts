@@ -273,11 +273,11 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       chip.dataset.day = group.day;
       chip.disabled = win.off();
       chip.tabIndex = group.day === rovingDay ? 0 : -1;
-      const { name, title, mark } = win.outlookLabel(group, starPaint);
+      const { name, title, mark, description } = win.outlookLabel(group, starPaint);
       chip.setAttribute('aria-label', name);
       chip.title = title;
       // Marked, its title's change is already in the name: the description stays the plain title, read once without `★`.
-      if (mark) { chip.dataset.shift = mark; chip.setAttribute('aria-description', title.split(' · ')[0]!); }
+      if (mark) { chip.dataset.shift = mark; chip.setAttribute('aria-description', description!); }
       if (group.link) chip.dataset.link = '';
       return chip;
     }));

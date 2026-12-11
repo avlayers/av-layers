@@ -26,7 +26,7 @@ const bannerPx = (text: string) => (text.length + (text.match(/[★→]/g)?.leng
  */
 export function outlookBannerLabel(dateKey: string, pillWidthPx: number, change = ''): [string, string] {
   const day = formatShortDayLabel(dateKey), short = day.slice(0, 3);
-  const fits = (text: string) => bannerPx(text) + 8 <= pillWidthPx;
+  const fits = (text: string) => bannerPx(text) + 6 <= pillWidthPx;
   if (change) {
     for (const text of [`${day} · outlook `, `${short} · outlook `, `${short} · `, `${short} `, '']) if (fits(text + change)) return [text, change];
     // Too narrow even for the change: the weekday alone, never the word that says less.

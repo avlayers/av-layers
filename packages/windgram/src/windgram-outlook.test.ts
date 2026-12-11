@@ -81,6 +81,8 @@ describe('Windgram on outlook days', () => {
     ]);
     // `★` and `→` count wider than a letter: 89 px holds `Tue 5★→storms`, 85 px only the change.
     expect(outlookBannerLabel('2026-11-03', 85, '5★→storms')).toEqual(['', '5★→storms']);
+    // A 375 px phone's three-day pill is just under 66 px; the change renders 58 px wide.
+    expect(outlookBannerLabel('2026-11-03', 65.5, '5★→storms')).toEqual(['', '5★→storms']);
     expect(outlookBannerLabel('2026-11-03', 90, '5★→storms')).toEqual(['Tue ', '5★→storms']);
     expect(outlookBannerLabel('2026-11-03', 120)).toEqual(['Tue 3 · outlook', '']);
   });

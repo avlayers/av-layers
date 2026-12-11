@@ -39,7 +39,7 @@ export function outlookChips(days: readonly DayGroup[], frames: readonly Timelin
 }
 
 /** An outlook chip's accessible name, its `title`, and its change mark (`data-shift`) on a day that changed. */
-export interface OutlookLabel { readonly name: string; readonly title: string; readonly mark?: string }
+export interface OutlookLabel { readonly name: string; readonly title: string; readonly mark?: string; readonly description?: string }
 
 const TITLE = 'Outlook: less certain';
 /** The chip's mark for a changed day: up or down. A dot would be `'•'`. */
@@ -71,5 +71,5 @@ export function outlookChipLabel(chip: Chip, frames: readonly TimelineFrame[], f
   const shift = stars && shiftOf(paint!, chip.day, timeZone);
   if (!shift) return { name, title: TITLE };
   const { kit, build, now } = paint!.previous!, cycle = kit.cycleLabel(build, now);
-  return { name: `${name}, ${kit.shiftWas(shift, cycle)}`, title: `${TITLE} · ${kit.shiftTitle(shift, cycle)}`, mark: mark(kit, shift) };
+  return { name: `${name}, ${kit.shiftWas(shift, cycle)}`, title: `${TITLE} · ${kit.shiftTitle(shift, cycle)}`, mark: mark(kit, shift), description: TITLE };
 }
