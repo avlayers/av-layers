@@ -1,18 +1,24 @@
-// Launch terrain for `pnpm sites:build`: altitude and the sectors a launch faces, from Copernicus GLO-30.
+// Launch terrain for `pnpm sites:build`: altitude, the sectors a launch faces and its ridge faces, from Copernicus GLO-30.
 import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { fromUrl } from 'geotiff';
 import pRetry from 'p-retry';
+import { demFaces, RIDGE_OFFSETS_M, type DemFace } from './ridge-terrain';
 import { FACING_FROM_M, FACING_MIN_DROP_M, FACING_SHARE, FACING_STEP_M, FACING_TO_M, facingSectors } from '../apps/preview/src/features/sites/site-facing';
 
 const ORIGIN = 'https://copernicus-dem-30m.s3.amazonaws.com';
-/** Ground sampled around a launch, metres. */
-const WINDOW_M = 600;
-/** Tags the cache file, so one from other settings is read again; bump the leading number when `launchGround` or `patchWindow` logic changes. */
-const CACHE_VERSION = `3:${WINDOW_M}:${FACING_FROM_M}-${FACING_TO_M}/${FACING_STEP_M}:${FACING_MIN_DROP_M}:${FACING_SHARE}`;
+/** Ground sampled around a launch, metres: the ridge descriptor's outer ring (1 km) and a cell. */
+const WINDOW_M = 1050;
+/** Ground lower than this (m) is no sea for the ridge faces. */
+const BELOW_SEA_M = -10;
+/** Tags the cache file, so one from other settings is read again; bump the leading number when `launchGround`, `patchWindow` or `demFaces` logic changes. */
+const CACHE_VERSION = `4:${WINDOW_M}:${FACING_FROM_M}-${FACING_TO_M}/${FACING_STEP_M}:${FACING_MIN_DROP_M}:${FACING_SHARE}`;
 
-/** A launch's ground: altitude in metres above EGM2008 (0 where unknown) and two bits per sector it faces, 2 good. */
-export interface LaunchTerrain { readonly altitudeM: number; readonly wind: number }
+/**
+ * A launch's ground: altitude in metres above EGM2008 (0 where unknown), two bits per sector it faces (2 good) and,
+ * where it stands on one, the ridge's faces before the launch's sectors (`ridgeFor`).
+ */
+export interface LaunchTerrain { readonly altitudeM: number; readonly wind: number; readonly ridge?: readonly DemFace[] }
 
 /**
  * A patch of elevations (row-major from the north-west) around a point at column `x`, row `y`, cells `dxM` by `dyM` metres;
@@ -39,15 +45,22 @@ function bilinear(patch: TerrainPatch, x: number, y: number): number {
 export function launchGround(patch: TerrainPatch): LaunchTerrain {
   const { x, y, width, height } = patch, z0 = bilinear(patch, x, y), falls: number[] = [];
   if (Number.isNaN(z0)) return { altitudeM: 0, wind: 0 };
+  // Sea reads 0 m. Unread: a sample off the patch (past the DEM tile's edge), and land far below sea level (the Dead Sea
+  // rift), which would read as sea.
+  const ridge = demFaces(RIDGE_OFFSETS_M.map(([east, north]) => {
+    const px = x + east / patch.dxM, py = y - north / patch.dyM, z = px >= 0 && py >= 0 && px <= width - 1 && py <= height - 1 ? bilinear(patch, px, py) : Number.NaN;
+    return z >= BELOW_SEA_M ? Math.max(0, z) : Number.NaN;
+  }));
+  const ground = { altitudeM: Math.round(z0), ...(ridge.length ? { ridge } : {}) };
   const rx = FACING_TO_M / patch.dxM, ry = FACING_TO_M / patch.dyM;
-  if (x < rx || y < ry || x + rx > width - 1 || y + ry > height - 1) return { altitudeM: Math.round(z0), wind: 0 };
+  if (x < rx || y < ry || x + rx > width - 1 || y + ry > height - 1) return { ...ground, wind: 0 };
   for (let k = 0; k < 16; k++) {
     const bearing = k * Math.PI / 8;
     let sum = 0, count = 0;
     for (let r = FACING_FROM_M; r <= FACING_TO_M; r += FACING_STEP_M, count++) sum += bilinear(patch, x + r * Math.sin(bearing) / patch.dxM, y - r * Math.cos(bearing) / patch.dyM);
     falls.push(z0 - sum / count);
   }
-  return { altitudeM: Math.round(z0), wind: facingSectors(falls) };
+  return { ...ground, wind: facingSectors(falls) };
 }
 
 const tileId = (lat: number, lon: number) => {

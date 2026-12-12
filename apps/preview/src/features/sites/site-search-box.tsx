@@ -2,7 +2,7 @@ import type { GeoPoint, UnitSystem } from '@av/client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { register } from '../../app/dismiss-stack';
 import { Glyph } from '../../ui/glyphs';
-import { FIT_CROSS, FIT_OFF, FIT_ON, LAUNCH_GREEN, LAUNCH_INK, siteMarksVersion } from './launch-fit';
+import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_SOAR, LAUNCH_GREEN, LAUNCH_INK, siteMarksVersion } from './launch-fit';
 import { defaultName } from './saved-places';
 import { formatAway, formatPlace, type SearchMarks, type SiteHit, type SiteResultGroup } from './site-search';
 
@@ -21,7 +21,7 @@ interface SiteSearchProps {
 }
 
 /** Each mark's style name and words: read after the name by screen readers, and the hover title. */
-const MARKS: Record<number, { name: string; words: string }> = { [FIT_ON]: { name: 'on', words: 'Wind on' }, [FIT_CROSS]: { name: 'cross', words: 'Crosswind' }, [FIT_OFF]: { name: 'off', words: 'Wind off' } };
+const MARKS: Record<number, { name: string; words: string }> = { [FIT_ON]: { name: 'on', words: 'Wind on' }, [FIT_CROSS]: { name: 'cross', words: 'Crosswind' }, [FIT_OFF]: { name: 'off', words: 'Wind off' }, [FIT_SOAR]: { name: 'soar', words: 'Soarable' } };
 
 const coords = (hit: SiteHit) => `${hit.lat.toFixed(4)}°, ${hit.lon.toFixed(4)}°`;
 

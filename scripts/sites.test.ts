@@ -2,9 +2,9 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { tileKey } from '../apps/preview/src/features/sites/site-catalog';
+import { ridgeFaces, tileKey } from '../apps/preview/src/features/sites/site-catalog';
 import { launchGround, launchTerrain, patchWindow } from './site-terrain';
-import { launchWind, oDirection, regionFinder, siteIndex, siteTiles, writtenSectors } from './sites';
+import { launchWind, oDirection, regionFinder, ridgeCode, siteIndex, siteTiles, writtenSectors } from './sites';
 
 type Extra = Partial<{ source: string; source_id: string; country_code: string; name: string | null; roles: string[]; altitude_m: number; wind: Record<string, string | null>; tags: Record<string, string> }>;
 const site = (kind: string, lat: number, lng: number, { altitude_m, ...extra }: Extra = {}) =>
@@ -176,25 +176,25 @@ it('finds the sectors a launch faces from the fall of the ground around it', () 
   // 30 m cells, ground falling 0.3 m per metre to the south and flat elsewhere: a south-facing slope.
   const size = 41, z = Array.from({ length: size * size }, (_, i) => 1000 - Math.max(0, Math.floor(i / size) - 20) * 9);
   const slope = { z, width: size, height: size, x: 20, y: 20, dxM: 30, dyM: 30 };
-  expect(launchGround(slope)).toEqual({ altitudeM: 1000, wind: 2 << 8 });
+  expect(launchGround(slope)).toMatchObject({ altitudeM: 1000, wind: 2 << 8 });
   // A summit falls every way alike.
   const peak = { ...slope, z: Array.from({ length: size * size }, (_, i) => 1000 - Math.hypot(i % size - 20, Math.floor(i / size) - 20) * 9) };
   expect(launchGround(peak).wind).toBe(0xaaaa);
   expect(launchGround({ ...slope, z: new Array(size * size).fill(500) }).wind).toBe(0);
   // Ground cut off within 500 m, at a tile edge, gives no sectors.
-  expect(launchGround({ ...slope, x: 10 })).toEqual({ altitudeM: 1000, wind: 0 });
+  expect(launchGround({ ...slope, x: 10 })).toMatchObject({ altitudeM: 1000, wind: 0 });
   // A void read as ground would look like a 33 km cliff: no sectors beside one, no altitude on one.
   const voided = [...z]; voided[30 * size + 20] = -32767;
-  expect(launchGround({ ...slope, z: voided, noData: -32767 })).toEqual({ altitudeM: 1000, wind: 0 });
+  expect(launchGround({ ...slope, z: voided, noData: -32767 })).toMatchObject({ altitudeM: 1000, wind: 0 });
   expect(launchGround({ ...slope, z: z.map((value, i) => i === 20 * size + 20 ? Number.NaN : value) })).toEqual({ altitudeM: 0, wind: 0 });
 });
 
 it('places a launch in the pixel window around it, counting pixels from their centres', () => {
   const grid = { west: 7, north: 47, dx: 1 / 3600, dy: -1 / 3600, width: 3601, height: 3601 };
   const centre = patchWindow(grid, 46.5, 7.5);
-  expect(centre.box[2] - centre.box[0]).toBe(2 * Math.ceil(600 / centre.dxM) + 1);
-  expect(centre.x).toBeCloseTo(Math.ceil(600 / centre.dxM));
-  expect(centre.y).toBeCloseTo(Math.ceil(600 / centre.dyM));
+  expect(centre.box[2] - centre.box[0]).toBe(2 * Math.ceil(1050 / centre.dxM) + 1);
+  expect(centre.x).toBeCloseTo(Math.ceil(1050 / centre.dxM));
+  expect(centre.y).toBeCloseTo(Math.ceil(1050 / centre.dyM));
   // 100 m inside the tile's west edge: the window stops at it, so the launch gets an altitude and no sectors.
   const edge = patchWindow(grid, 46.5, 7 + 100 / (111320 * Math.cos(46.5 * Math.PI / 180)));
   expect(edge.box[0]).toBe(0);
@@ -204,8 +204,41 @@ it('places a launch in the pixel window around it, counting pixels from their ce
     const width = at.box[2] - at.box[0], height = at.box[3] - at.box[1];
     return launchGround({ ...at, width, height, z: Array.from({ length: width * height }, (_, i) => 800 - Math.max(0, Math.floor(i / width) - at.y) * 9) });
   };
-  expect(ground(centre)).toEqual({ altitudeM: 800, wind: 2 << 8 });
-  expect(ground(edge)).toEqual({ altitudeM: 800, wind: 0 });
+  expect(ground(centre)).toMatchObject({ altitudeM: 800, wind: 2 << 8 });
+  expect(ground(edge)).toMatchObject({ altitudeM: 800, wind: 0 });
+});
+
+it('reads the ridge faces of a coastal cliff out to 1 km, sea at 0 m', () => {
+  // 30 m cells: an 80 m cliff 10 m south of the pin falling at 30° to the sea; a void below reads as unread (no face), not as sea.
+  const size = 71, cliff = (row: number) => Math.max(-3, Math.min(80, 80 - ((row - 35) * 30 - 10) * Math.tan(Math.PI / 6)));
+  const patch = { z: Array.from({ length: size * size }, (_, i) => cliff(Math.floor(i / size))), width: size, height: size, x: 35, y: 35, dxM: 30, dyM: 30 };
+  const [face, ...rest] = launchGround(patch).ridge!;
+  expect(rest).toEqual([]);
+  expect(face).toMatchObject({ coast: true, reliefM: expect.closeTo(80, 0) });
+  expect(face!.demDeg).toBeCloseTo(180, 0);
+  expect(launchGround({ ...patch, z: patch.z.map(z => z < 1 ? -32767 : z), noData: -32767 }).ridge).toBeUndefined();
+  expect(launchGround({ ...patch, z: new Array(size * size).fill(80) }).ridge).toBeUndefined();
+  // A rift floor far below sea level is no sea.
+  expect(launchGround({ ...patch, z: patch.z.map(z => z < 1 ? -250 : z) }).ridge).toBeUndefined();
+});
+
+it('codes the coastal faces a launch stands on, kept by its sourced sectors', () => {
+  const face = (demDeg: number, coast = true, reliefM = 80) => ({ demDeg, reliefM, coast });
+  const terrain = (...ridge: ReturnType<typeof face>[]) => ({ altitudeM: 80, wind: 0, ridge });
+  const south = { code: 2 << 8, estimated: false };
+  expect(ridgeCode('Cliff', terrain(face(180)), south)).toBe(181);
+  expect(ridgeFaces(ridgeCode('Knife', terrain(face(0), face(180)), { code: 2 | 2 << 8, estimated: false }))).toEqual([180, 0]);
+  expect(ridgeFaces(ridgeCode('Knife', terrain(face(0, false), face(180)), { code: 2 | 2 << 8, estimated: false }))).toEqual([180]);
+  // Clamped to the sector edge as in the ridge gate.
+  expect(ridgeCode('Cliff', terrain(face(230)), south)).toBe(1 + 203);
+  for (const [name, t, wind] of [
+    ['Inland', terrain(face(180, false)), south], ['Tall', terrain(face(180, true, 260)), south], ['Cliff (HG)', terrain(face(180)), south],
+    ['Estimated', terrain(face(180)), { ...south, estimated: true }], ['All good', terrain(face(180)), { code: 0xaaaa, estimated: false }],
+    ['No sectors', terrain(face(180)), { code: 0, estimated: false }], ['No ridge', { altitudeM: 80, wind: 0 }, south]
+  ] as const) expect(ridgeCode(name, t, wind), name).toBe(0);
+  const collection = { schema_version: '2', generated_utc: '', sites: [site('takeoff', 46.12345, 7.5, { wind: { S: 'good' } }), site('takeoff', 46.23456, 7.6, { wind: { S: 'good' } })] };
+  expect(siteTiles(collection, (lat) => lat < 46.2 ? terrain(face(180)) : undefined).get(tileKey(46, 7))!.pge!.rf).toEqual([181, 0]);
+  expect(siteTiles(collection).get(tileKey(46, 7))!.pge!.rf).toBeUndefined();
 });
 
 it('reads a written O by the region a launch is in', () => {

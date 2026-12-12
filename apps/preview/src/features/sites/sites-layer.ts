@@ -5,25 +5,27 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import { removeStyle, sitesBeforeId } from '../sky/sky-layer-order';
 import { tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { starIcon, wingIcon } from './site-icon';
-import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, LAUNCH_GREEN, LAUNCH_INK, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
+import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, FIT_SOAR, LAUNCH_GREEN, LAUNCH_INK, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
 import { metresPerPixel } from '../map/mercator';
 import { spotKey, type SavedPlace } from './saved-places';
 import { SiteHazards, type GustReader, type LaunchHazard } from './site-hazards';
 import { liftViewOf } from '../lift-map/lift-map-overlay';
+import { soarable, soarShown } from './ridge-lift';
 
 const SOURCE = 'av-sites', DOT = 'av-sites-dot', DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on';
-const HAZARD = 'av-sites-hazard';
+const HAZARD = 'av-sites-hazard', SOAR = 'av-sites-soar';
 const STAR = 'av-sites-star', STAR_ON = 'av-sites-star-on', BADGE = 'av-sites-badge', LABEL = 'av-sites-label';
 const WING = 'av-site-wing', WING_ON = 'av-site-wing-on', STAR_IMG = 'av-site-star', STAR_IMG_ON = 'av-site-star-on';
 /** Opacity of a launch the wind does not suit. */
 const OFF_OPACITY = 0.4;
 const FIT = ['coalesce', ['feature-state', 'fit'], FIT_PLAIN] as ExpressionSpecification;
-const byFit = (on: unknown, cross: unknown, off: unknown, plain: unknown) => ['match', FIT, FIT_ON, on, FIT_CROSS, cross, FIT_OFF, off, plain] as ExpressionSpecification;
+/** A soarable launch draws as on, with `SOAR`'s ring. */
+const byFit = (on: unknown, cross: unknown, off: unknown, plain: unknown, soar = on) => ['match', FIT, FIT_ON, on, FIT_CROSS, cross, FIT_OFF, off, FIT_SOAR, soar, plain] as ExpressionSpecification;
 /** Dots draw, and show the wind's fit, from z6; clicks snap to launches from z8; wing icons replace the dots at z10. Tiles load from z5 so they are ready on the way in. */
 const DOT_MIN_ZOOM = 6, SITES_MIN_ZOOM = 8, ICON_MIN_ZOOM = 10, LOAD_MIN_ZOOM = 5;
 /** Dots and low-zoom saved launch stars fade out over this much zoom past z10, covering the icons' fade-in. */
 const DOT_FADE = 0.3;
-const LAYERS = [DOT, DISC, ICON, ICON_ON, STAR, STAR_ON, BADGE, HAZARD, LABEL];
+const LAYERS = [DOT, DISC, ICON, ICON_ON, STAR, STAR_ON, BADGE, HAZARD, SOAR, LABEL];
 const POINTER_LAYERS = [DOT, ICON, STAR];
 const SNAP_MAX_M = 2_000, LABEL_CHARS = 28;
 const ATTRIBUTION = 'Sites: <a href="https://www.paragliding.earth/" target="_blank">ParaglidingEarth</a> (CC BY-SA 3.0), '
@@ -369,6 +371,16 @@ export class SitesChannel implements MapChannel {
         'circle-stroke-opacity': ['match', ['coalesce', ['feature-state', 'hazard'], 'clear'], 'hazard', 1, 'unknown', 0.65, 0]
       }
     }, before);
+    // Soarable: a green ring close round the mark, or just outside the hazard ring where one shows.
+    const ringed: ExpressionSpecification = ['!=', ['coalesce', ['feature-state', 'hazard'], 'clear'], 'clear'];
+    const soarRadius = (bare: number, past: number): ExpressionSpecification => ['case', ringed, past, bare];
+    this.map.addLayer({
+      id: SOAR, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, layout: { visibility },
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], DOT_MIN_ZOOM, soarRadius(4.5, 7.5), SITES_MIN_ZOOM, soarRadius(6, 11.5), ICON_MIN_ZOOM, soarRadius(12.5, 15.5), 13, soarRadius(18.5, 20.5)],
+        'circle-opacity': 0, 'circle-stroke-width': 2, 'circle-stroke-color': LAUNCH_GREEN, 'circle-stroke-opacity': byFit(0, 0, 0, 0, 1)
+      }
+    }, before);
     this.map.addLayer({
       id: LABEL, type: 'symbol', source: SOURCE, minzoom: 11, filter: ['has', 'n'],
       layout: {
@@ -390,6 +402,7 @@ export class SitesChannel implements MapChannel {
   readonly refit = (): void => {
     const shown = this.weather?.current(), available = this.windVisible && !this.peeking && this.map.getZoom() >= DOT_MIN_ZOOM ? this.wind() : null;
     const wind = !this.weather || shown && available?.frame === shown.frame && available.buildId === shown.build.manifest.buildId ? available : null;
+    const soar = !!wind && !!shown && soarShown(shown.build.manifest.model, wind.validMs - Date.parse(shown.build.manifest.cycle));
     const fresh = !wind || wind.key !== this.fitFor?.key || wind.frame !== this.fitFor.frame, fits = fresh ? new Map<number, LaunchFit>() : this.fits;
     const bounds = this.map.getBounds();
     this.refitHazards(!!wind);
@@ -402,7 +415,7 @@ export class SitesChannel implements MapChannel {
       const ground = wind.sample(site.lat, site.lon, 'surface'), aloft = wind.sample(site.lat, site.lon, ALOFT_M), gust = this.hazards?.gust(site);
       // Unsampled sites, and those without the wind aloft or the gust, are tried again on the next refit (the gust's arrival
       // refits); until the gust is read a launch is at best cross, so its arrival can only promote a ring to a disc.
-      const fit = ground && launchFit(site, ground, aloft, gust);
+      const fit = ground && (soar && soarable(site, ground, aloft, gust ?? null) ? FIT_SOAR : launchFit(site, ground, aloft, gust));
       // Within an hour only a changed fit is written; a fresh hour writes them all below.
       if (fit !== null && fits.get(id) !== fit) { fits.set(id, fit); if (!fresh) { this.write(id, fit); changed = true; } }
       if (ground && (!aloft || gust === null)) this.partial.add(id); else this.partial.delete(id);
@@ -420,7 +433,7 @@ export class SitesChannel implements MapChannel {
 
   /**
    * The marks the map shows: when their hour is valid (NaN without marks) and, per site, its green mark
-   * (`FIT_ON`, `FIT_CROSS`), faded off (`FIT_OFF`) or plain. Launch search shows the same, so the list never disagrees with the map.
+   * (`FIT_ON`, `FIT_SOAR`, `FIT_CROSS`), faded off (`FIT_OFF`) or plain. Launch search shows the same, so the list never disagrees with the map.
    */
   marksFor(): { readonly validMs: number; mark(site: GeoPoint): LaunchFit; hazard(site: GeoPoint): LaunchHazard | null } {
     const { fits, ids } = this;

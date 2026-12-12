@@ -13,6 +13,7 @@ import { gzipSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import { TILE_ZOOM, tileKey } from '../apps/preview/src/features/sites/site-catalog';
 import { widenSectors } from '../apps/preview/src/features/sites/site-facing';
+import { faceBearings } from './ridge-terrain';
 import { launchTerrain, type LaunchTerrain } from './site-terrain';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
@@ -47,6 +48,8 @@ export interface SiteSection {
   est?: number[];
   /** Tiles: the source's numeric id of the launch, or 0. */
   ref?: number[];
+  /** Tiles: the coastal ridge faces the launch stands on (`ridgeCode`), or 0. */
+  rf?: number[];
   /** Index: row of `regions`, or -1. */
   rg?: number[];
   /** Index: metres above sea level to 10 m, the source's or else the terrain's, or 0 where unknown. */
@@ -184,12 +187,26 @@ export function launchWind(site: Pick<SourceSite, 'wind' | 'tags'>, terrain: Lau
   return { code, estimated: estimated && code !== 0 };
 }
 
+/** Catalogue names that mark a launch closed, for hang gliders, or for ground handling. */
+const NOT_SOARED = /\((?:no PG|HG|closed|g(?:rou)?nd ?handling only)\)/i;
+/** The soarable tier's scope (the ridge gate, #332): coastal faces of at most this relief. */
+const SOAR_RELIEF_M = 250;
+
+/**
+ * The `rf` code (`ridgeFaces` in site-catalog.ts) of the coastal faces a launch stands on, kept by its sourced sectors as
+ * in the ridge gate; 0 for none, and for a launch whose sectors are estimated, all good, closed, or not for paragliders.
+ */
+export function ridgeCode(name: string, terrain: LaunchTerrain | undefined, wind: { code: number; estimated: boolean }): number {
+  if (!terrain?.ridge || wind.estimated || !wind.code || wind.code === 0xaaaa || NOT_SOARED.test(name)) return 0;
+  return faceBearings(terrain.ridge.filter(face => face.coast && face.reliefM <= SOAR_RELIEF_M), { wind: wind.code }).reduce((code, deg) => code * 361 + 1 + Math.round(deg) % 360, 0);
+}
+
 /** A ParaglidingEarth launch's site number, or 0. */
 function sourceRef(site: SourceSite): number {
   return site.source === 'paraglidingearth' && /^\d+$/.test(site.source_id) ? Number(site.source_id) : 0;
 }
 
-/** Each tile's launches, a section per source, with wind directions and source ids. */
+/** Each tile's launches, a section per source, with wind directions, source ids and coastal ridge faces. */
 export function siteTiles(collection: Collection, terrainAt: TerrainFinder = noTerrain, regionOf: RegionFinder = () => null): Map<number, SiteTile> {
   const tiles = new Map<number, SiteTile>();
   for (const [key, bySource] of launchRows(collection)) {
@@ -197,10 +214,12 @@ export function siteTiles(collection: Collection, terrainAt: TerrainFinder = noT
     for (const source of Object.keys(SITE_SOURCES) as SourceId[]) {
       const list = bySource.get(source);
       if (!list) continue;
-      const winds = list.map(row => launchWind(row.site, terrainAt(row.lat / SCALE, row.lon / SCALE), oDirection(regionOf(row.lat / SCALE, row.lon / SCALE))));
+      const terrains = list.map(row => terrainAt(row.lat / SCALE, row.lon / SCALE));
+      const winds = list.map((row, i) => launchWind(row.site, terrains[i], oDirection(regionOf(row.lat / SCALE, row.lon / SCALE))));
       const wind = optional(winds.map(({ code }) => code), 0), est = optional(winds.map(({ estimated }) => estimated ? 1 : 0), 0);
       const ref = optional(list.map(row => sourceRef(row.site)), 0);
-      tile[SITE_SOURCES[source]] = { ...columns(list), ...(wind ? { wind } : {}), ...(est ? { est } : {}), ...(ref ? { ref } : {}) };
+      const rf = optional(list.map((row, i) => ridgeCode(row.name, terrains[i], winds[i]!)), 0);
+      tile[SITE_SOURCES[source]] = { ...columns(list), ...(wind ? { wind } : {}), ...(est ? { est } : {}), ...(ref ? { ref } : {}), ...(rf ? { rf } : {}) };
     }
     tiles.set(key, tile);
   }
