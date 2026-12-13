@@ -228,8 +228,7 @@ export function createLocationController(options: LocationControllerOptions): Lo
       let given = stored && onScreen(stored) ? stored : null;
       if (given) answer(given);
       const fresh = (fix: Fix): void => { if (!given || apart(fix, given)) { given = fix; answer(fix); } };
-      // A denial takes back what was given; a timeout leaves it.
-      // Re-read: a precise fix may have landed meanwhile.
+      // A denial takes back what was given; a timeout leaves it, or else answers the fix stored by then.
       const failed = (error: GeolocationPositionError): void => { if (error.code === 1) answer(null); else if (!given) answer(fixes.last()); };
       try { askCoarse(position => fresh(fixOf(position)), failed); } catch { if (!given) answer(fixes.last()); }
     },

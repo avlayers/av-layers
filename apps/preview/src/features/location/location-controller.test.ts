@@ -245,6 +245,17 @@ describe('location controller', () => {
     expect(steady.mock.calls.map(([at]) => at.lon)).toEqual([6.001]);
   });
 
+  it('a timeout with nothing answered gives the precise fix stored meanwhile', () => {
+    const h = createHarness();
+    h.controller.locate();
+    const late = vi.fn();
+    h.controller.position(late);
+    expect(late).not.toHaveBeenCalled();
+    h.precise().success(fix(6, 45, 30));
+    h.coarse().error(failure(3, 'Timeout'));
+    expect(late.mock.calls).toEqual([[expect.objectContaining({ lon: 6, lat: 45 })]]);
+  });
+
   it('a denial takes back the stored answer; a timeout leaves it', () => {
     const h = createHarness();
     h.controller.locate();
