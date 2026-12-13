@@ -110,8 +110,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     if (taken.model === model && taken.run === run) return taken.result;
     taken.controller.abort(); return null;
   }
-  /** The handed catalog while in flight: shared by every Auto attempt, cached whoever is waiting. */
-  let handedCatalog: Promise<CatalogModelEntry[]> | null = null;
+  /** The catalog request in flight (handed off or fetched): shared by every Auto attempt, cached whoever is waiting. */
+  let sharedCatalog: Promise<CatalogModelEntry[]> | null = null;
   /** The handed build of the restored view's Auto model, the same way: shared while in flight, then cached. */
   let handedLatest = options.handoff?.latest ?? null;
   if (handedLatest) {
@@ -128,23 +128,17 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     async catalog(reqOptions) {
       const now = options.now();
       if (cachedCatalog && cachedCatalog.expiresAtMs > now) return cachedCatalog.models;
-      if (!handedCatalog) {
-        const handed = takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null;
-        if (handed) {
-          const pending: Promise<CatalogModelEntry[]> = handed.then(models => {
-            cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
-            return models;
-          }).finally(() => { if (handedCatalog === pending) handedCatalog = null; });
-          pending.catch(() => undefined);
-          handedCatalog = pending;
-        }
+      if (!sharedCatalog) {
+        // Scrubbing aborts each Auto attempt; the next one joins the request still in flight instead of starting another.
+        const source = (takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null) ?? api.catalog({ priority: reqOptions?.priority });
+        const pending: Promise<CatalogModelEntry[]> = source.then(models => {
+          cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
+          return models;
+        }).finally(() => { if (sharedCatalog === pending) sharedCatalog = null; });
+        pending.catch(() => undefined);
+        sharedCatalog = pending;
       }
-      if (handedCatalog) return untilAborted(handedCatalog, reqOptions?.signal);
-      const models = await api.catalog(reqOptions);
-      if (!reqOptions?.signal?.aborted) {
-        cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
-      }
-      return models;
+      return untilAborted(sharedCatalog, reqOptions?.signal);
     },
     async latest(model, reqOptions) {
       const now = options.now();

@@ -347,6 +347,25 @@ describe('discovery handoff cancellation', () => {
     expect(test.catalog).not.toHaveBeenCalled();
   });
 
+  it('shares one fetched catalog across Auto attempts that abort while it is in flight', async () => {
+    let resolve!: (models: never[]) => void;
+    const test = harness();
+    test.catalog.mockImplementation(() => new Promise<never[]>(done => { resolve = done; }));
+    type AutoApi = { catalog(options?: { signal?: AbortSignal }): Promise<unknown> };
+    const apis: AutoApi[] = [];
+    mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: AutoApi) => { apis.push(api); return null; });
+    await test.session.load('auto');
+    const attempts = Array.from({ length: 3 }, () => new AbortController());
+    const waiting = attempts.map(controller => apis[0]!.catalog({ signal: controller.signal }).catch(error => error));
+    attempts.forEach(controller => controller.abort(new Error('moved')));
+    expect(await Promise.all(waiting)).toEqual(attempts.map(() => new Error('moved')));
+    const last = apis[0]!.catalog({});
+    resolve([]);
+    expect(await last).toEqual([]);
+    expect(await apis[0]!.catalog({})).toEqual([]);
+    expect(test.catalog).toHaveBeenCalledTimes(1);
+  });
+
   it('shares a handed latest build with every Auto attempt and keeps it once it lands', async () => {
     let resolve!: (fetched: ReturnType<typeof build>) => void;
     const handed = build();
