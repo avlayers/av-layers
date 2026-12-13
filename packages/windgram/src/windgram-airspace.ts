@@ -109,7 +109,7 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
     const box = routeBoxRect(scale, x, low), floor = box.y + box.height, inside = surface(scale, low, groundM);
     // From the ground, a shelf whose floor is at or under the top so far keeps you in: the line is the stack's top.
     let stackM = low.ceilingM ?? Infinity, owner = low;
-    if (inside) for (const zone of over) if ((zone.floorM ?? -Infinity) <= stackM + JOIN_M) {
+    if (inside) for (const zone of over) if (floorOf(zone) <= stackM + JOIN_M) {
       const topM = zone.ceilingM ?? Infinity;
       if (topM > stackM + JOIN_M || (topM >= stackM - JOIN_M && byRank(zone.kind, owner.kind) < 0)) [stackM, owner] = [Math.max(stackM, topM), zone];
     }
