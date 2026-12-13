@@ -102,7 +102,7 @@ export function sampleCloud(planes: CloudPlanes, x: number, y: number, out: Clou
   }
   const cumulus = drawn >= 0.5;
   out.tier = cumulus ? (spreads >= 0.5 * drawn ? CLOUD_SPREADS : CLOUD_CUMULUS) : any >= 0.5 ? CLOUD_MAYBE : 0;
-  out.hills = out.tier > 0 && hills >= 0.5;
+  out.hills = hills >= 0.5;
   out.base = cumulus ? drawnBase : out.tier ? anyBase : NaN;
   return out;
 }

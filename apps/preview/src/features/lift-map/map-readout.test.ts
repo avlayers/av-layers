@@ -58,12 +58,12 @@ it('labels the map height as dry top', () => {
   expect(readoutHtml(read('usable-lift-msl', 3101), 'metric')).toBe('<span class="tol-badge">▲ Dry top</span>3,101 m');
 });
 
-it('reads Cloud base to the hundred with its chips, and blue without a height unless by hilltops', () => {
+it('reads Cloud base to the hundred with its chips, and blue without a height', () => {
   const cloud = (value: number | null, cloudTier: number, hills = false, coarse = false) => readoutHtml({ ...read('surface-lcl-msl', value, 'valid', coarse), cloudTier, hills }, 'metric');
   expect(cloud(2468, 2)).toMatch(/<span>2,500 m<\/span>$/);
   expect(cloud(2468, 3, false, true)).toMatch(/<span>≈2,500 m<\/span><span class="readout-chip">spreads out<\/span>$/);
   expect(cloud(1310, 1)).toContain('<span class="readout-chip">maybe</span>');
   expect(cloud(null, 0)).toMatch(/<span>blue<\/span>$/);
-  expect(cloud(1890, 0, true)).toMatch(/<span>1,900 m<\/span><span class="readout-chip">base near hilltops<\/span>$/);
+  expect(cloud(1890, 1, true)).toMatch(/<span>1,900 m<\/span><span class="readout-chip">maybe<\/span><span class="readout-chip">base near hilltops<\/span>$/);
   expect(readoutHtml({ ...read('surface-lcl-msl', 1000), cloudTier: 2, hills: false }, 'imperial')).toContain('3,300 ft');
 });
