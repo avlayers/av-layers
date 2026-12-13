@@ -110,7 +110,7 @@ describe('airspace query', () => {
       const found = await along([start, turn, { lat: 45.001, lon: start.lon }], [500, 500]);
       expect(found.map(zone => zone.tag.slice(0, 4))).toEqual(['R h1']);
     }
-    // A leg that cuts the north-east corner of a 1 km box, x + y = −30 m from the corner (about 40 m inside), at several
+    // A leg that cuts the north-east corner of a 1 km box, x + y = −30 m from the corner (a 42 m chord, 21 m deep), at several
     // read phases.
     const corner = { lat: 45 + 0.5 / 111.195, lon: east(30, 45, 500) }, north = (m: number) => corner.lat + m / 111_195;
     for (const lead of [0, 20, 40, 60, 80]) {
