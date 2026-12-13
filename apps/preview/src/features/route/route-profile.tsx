@@ -106,16 +106,17 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
       columns: samples.map((sample, i) => ({
         ...values[i] ?? profile.unreached?.[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM),
-        ...Number.isFinite(sample.etaMs) ? { time: cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
+        // Times wait for the ground-speed read: until then they are still-air guesses.
+        ...Number.isFinite(sample.etaMs) && !profile.pending ? { time: cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
       })),
       ...(profile.winds ? { winds: profile.winds } : {}),
-      sunsetAtM: sunsetAlong(profile),
+      sunsetAtM: profile.pending ? null : sunsetAlong(profile),
       unreachedAtM: stallAlong(profile),
       crux: least?.drawn ? least : null,
       theme,
       ...(shownZones?.length ? { airspace: shownZones } : {}),
       ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
-      turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone, profile.startMs) }))
+      turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: profile.pending ? '' : clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone, profile.startMs) }))
     });
     // The cursor stays where it was as the chart redraws: same distance, same level.
     const held = cursor.current, again = held ? made.near(held.pick) : null;
