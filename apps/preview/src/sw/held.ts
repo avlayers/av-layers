@@ -97,7 +97,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       if (okOnly ? response.ok : response.status < 500) return response;
     } catch (error) {
       if (request.signal.aborted) throw error;
-      // The long wait is paid once: after it the stored copies answer first for a while, as after a failure.
+      // A long wait, or a terrain stall, is paid once: after it the stored copies answer first for a while, as after a failure.
       if (!timedOut || downOnTimeout) down.set(host, now() + NETWORK_DOWN_MS);
     } finally { clearTimeout(timer); request.signal.removeEventListener('abort', abort); }
     return stored();
