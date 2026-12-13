@@ -12,6 +12,12 @@ covers South Africa, Namibia, Botswana, Lesotho, eSwatini, Zimbabwe, Kenya,
 Tanzania, Morocco, Western Sahara and Tunisia. See
 [deployments](docs/status.md) for live applications and runs.
 
+## For pilots
+
+Open [www.windmark.app](https://www.windmark.app) on a phone or desktop; add it to the home screen to keep offline areas.
+Report a forecast that missed with the [forecast form](https://github.com/avlayers/av-layers/issues/new?template=forecast.yml),
+or a fault with the [bug form](https://github.com/avlayers/av-layers/issues/new?template=bug.yml). Both are linked from About in the app's ⋯ menu.
+
 ## Quick start
 
 Use the pnpm version in [package.json](package.json). Run from the repository root:
