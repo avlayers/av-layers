@@ -1,5 +1,5 @@
 import { sha256Hex } from '@av/contracts';
-import { readBoundedStream, reserveAllocation, type WaitContext } from './resources';
+import { matchCache, readBoundedStream, reserveAllocation, reserveOptionalAllocation, type WaitContext } from './resources';
 
 interface StoredBytes { bytes: Uint8Array; until: number; etag?: string }
 
@@ -13,9 +13,7 @@ function target(key: string, ctx?: WaitContext): { cache: Cache; request: Reques
 export async function matchStorageBytes(key: string, limit: number, ctx: WaitContext | undefined, signal: AbortSignal): Promise<StoredBytes | undefined> {
   const store = target(key, ctx);
   if (!store) return;
-  let hit: Response | undefined;
-  try { hit = await store.cache.match(store.request); }
-  catch { signal.throwIfAborted(); return; }
+  const hit = await matchCache(store.cache, store.request, ctx?.metrics);
   let release: (() => void) | undefined;
   try {
     signal.throwIfAborted();
@@ -35,13 +33,14 @@ export async function matchStorageBytes(key: string, limit: number, ctx: WaitCon
   } finally { release?.(); void hit?.body?.cancel().catch(() => {}); }
 }
 
-/** Optional writes retain their byte permit until Cache API settlement. */
+/** Optional writes retain their byte permit until Cache API settlement, and are skipped when fills hold their share of the pool. */
 export async function storeStorageBytes(key: string, value: StoredBytes, ctx?: WaitContext): Promise<void> {
   const store = target(key, ctx);
   if (!store || value.until <= Date.now() || !value.bytes.byteLength) return;
   let release: (() => void) | undefined;
   try {
-    release = reserveAllocation(value.bytes.byteLength * 2);
+    release = reserveOptionalAllocation(value.bytes.byteLength * 2);
+    if (!release) return;
     const headers = new Headers({ 'content-type': 'application/octet-stream', 'content-length': String(value.bytes.byteLength),
       'x-av-bytes': String(value.bytes.byteLength), 'x-av-until': String(value.until), 'x-av-sha256': await sha256Hex(value.bytes),
       'date': new Date().toUTCString(), 'cache-control': `public, max-age=${Math.max(0, Math.floor((value.until - Date.now()) / 1000))}` });

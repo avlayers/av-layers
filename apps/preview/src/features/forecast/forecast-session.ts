@@ -125,8 +125,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     if (taken.model === model && taken.run === run) return taken.result;
     taken.controller.abort(); return null;
   }
-  /** The handed catalog while in flight: shared by every Auto attempt, cached whoever is waiting. */
-  let handedCatalog: Promise<CatalogModelEntry[]> | null = null;
+  /** The catalog request in flight (handed off or fetched): shared by every Auto attempt, cached whoever is waiting. */
+  let sharedCatalog: Promise<CatalogModelEntry[]> | null = null, catalogAbort: AbortController | null = null;
+  /** Forgets the shared catalog request, so a late answer caches nothing; the next fetch cancels a fetched one. */
+  function dropCatalog(): void { cachedCatalog = null; sharedCatalog = null; }
   /** The handed build of the restored view's Auto model, the same way: shared while in flight, then cached. */
   let handedLatest = options.handoff?.latest ?? null;
   if (handedLatest) {
@@ -143,23 +145,19 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     async catalog(reqOptions) {
       const now = options.now();
       if (cachedCatalog && cachedCatalog.expiresAtMs > now) return cachedCatalog.models;
-      if (!handedCatalog) {
-        const handed = takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null;
-        if (handed) {
-          const pending: Promise<CatalogModelEntry[]> = handed.then(models => {
-            cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
-            return models;
-          }).finally(() => { if (handedCatalog === pending) handedCatalog = null; });
-          pending.catch(() => undefined);
-          handedCatalog = pending;
-        }
+      if (!sharedCatalog) {
+        // Scrubbing aborts each Auto attempt; the next one joins the request still in flight instead of starting another.
+        // A stalled request holds the attempts until its own timeout and retry.
+        catalogAbort?.abort(); catalogAbort = new AbortController();
+        const source = (takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null) ?? api.catalog({ signal: catalogAbort.signal });
+        const pending: Promise<CatalogModelEntry[]> = source.then(models => {
+          if (sharedCatalog === pending) cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
+          return models;
+        }).finally(() => { if (sharedCatalog === pending) sharedCatalog = null; });
+        pending.catch(() => undefined);
+        sharedCatalog = pending;
       }
-      if (handedCatalog) return untilAborted(handedCatalog, reqOptions?.signal);
-      const models = await api.catalog(reqOptions);
-      if (!reqOptions?.signal?.aborted) {
-        cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
-      }
-      return models;
+      return untilAborted(sharedCatalog, reqOptions?.signal);
     },
     async latest(model, reqOptions) {
       const now = options.now();
@@ -210,7 +208,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   function expire(): void {
     if (expired || destroyed) return;
     expired = true;
-    cachedCatalog = null; handedLatest = null;
+    dropCatalog(); handedLatest = null;
     cachedBuilds.clear();
     writer.forecast({ expired: true });
     hooks.stopTimer(); loadAbort?.abort(); disposeExpiry();
@@ -395,7 +393,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     updating = true;
     writer.intent({ requestedRun: null });
     writer.notices({ newRunState: 'loading' });
-    cachedCatalog = null; handedLatest = null; cachedBuilds.clear();
+    dropCatalog(); handedLatest = null; cachedBuilds.clear();
     const model = intent().model;
     let settled = false;
     try { settled = model === AUTO_MODEL_ID ? await loadAuto(true) : await loadLatest(model, shown); }
@@ -414,8 +412,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     },
     suspend() {
       resumeModel = resumeModelFor(pendingModel, intent().model);
-      cachedCatalog = null; cachedBuilds.clear();
-      loadAbort?.abort(); autoAbort?.abort(); hooks.stopTimer();
+      loadAbort?.abort(); autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); cachedBuilds.clear(); hooks.stopTimer();
       return resumeModel;
     },
     resume(model) { resumeModel = null; void load(model); },
@@ -423,7 +420,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       options.handoff?.controller.abort(); handoff = null;
       if (destroyed) return;
       destroyed = true;
-      loadAbort?.abort(); autoAbort?.abort(); disposeExpiry(); hooks.stopTimer();
+      loadAbort?.abort(); autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); disposeExpiry(); hooks.stopTimer();
     },
     get build() { return build; },
     get selectedFrame() { return selectedFrame; },

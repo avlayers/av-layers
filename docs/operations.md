@@ -53,7 +53,16 @@ gh workflow run forecast.yml --ref main -f environment=staging -f model=all
 ```
 
 `all` selects every model that reads its own upstream (not the av-wrf
-products). An explicit model ID selects one model.
+products). An explicit model ID selects one model. To rebuild a cycle av-clock
+missed, send the same `workflow_dispatch` it sends, with the cycle as a UTC hour
+in this exact form (av-wrf models arrive by `repository_dispatch` instead; see
+[extensions](extensions.md)):
+
+```sh
+gh workflow run forecast.yml --ref main -f environment=production -f model=gfs \
+  -f cycle=2026-12-13T06:00:00Z
+```
+
 [models.json](../packages/contracts/config/models.json) owns forecast
 windows, rendered zoom and parallelism. Tune that entry, then run
 `pnpm docs:generate`, `pnpm verify` and `pnpm capacity --model MODEL`
@@ -78,7 +87,8 @@ timeout), parallel `forecast-shard` jobs (180m timeout), and
 `forecast` (`build-publish`, 180m timeout) to assemble, validate, publish to R2,
 clean up expired builds, and verify live API serving. A new plan has three hours
 from creation, including runner queues. Existing plans keep their original
-deadline. Terrain preparation has a separate 90-minute limit per attempt.
+deadline. Terrain preparation has a separate 90-minute limit per attempt, and a
+retry starts only while a full attempt still ends within 185 minutes of the step.
 
 Each model's `forecast.window` supplies its selected hours and `framesPerShard`.
 The registry derives the shard
@@ -287,7 +297,10 @@ it is replaced; otherwise the deploy stops before it starts.
 Hourly health checks the models enrolled for that environment, two at a time
 with a five-minute deadline each. Enrollment lives in `models.json`. Every available
 model is verified through its latest build, retained list, point, provenance and
-tile routes, and any serving failure there fails deployment.
+tile routes, and any serving failure there fails deployment. Numeric map data a
+new Worker cannot parse (a format change) only warns until the model's next
+build; a digest, identity or missing-grid fault in it fails the deploy, so corrupt latest
+map data blocks deploys until a new build publishes or the model is rolled back.
 After Cloudflare Pages deploys, the job checks the revision marker and that a
 hashed `/assets/*.js` file is served with an `immutable` cache header.
 
@@ -322,8 +335,12 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   -f action=rollback -f build-id=RETAINED_BUILD_ID
 ```
 
-The target needs a map hour still ahead. Pointer rollback leaves retained
-builds readable by ID.
+The target needs 10 minutes of map hours still ahead, checked again just before
+the pointer moves. Pointer rollback leaves retained builds readable by ID. Maintenance shares
+the model's forecast lock, and GitHub keeps one waiting run per lock: a forecast
+dispatched while a rollback waits behind a running build replaces the rollback,
+which then shows as cancelled. Check the rollback run finished, and run it again
+if not.
 
 Delete unreferenced build prefixes whose newest object is at least two days old:
 

@@ -65,6 +65,7 @@ against `origin/main` pixel for pixel.
 - [Science](docs/science.md): how lift and precipitation are calculated.
 - [Development](docs/development.md): working on the code.
 - [Operations](docs/operations.md): publishing forecasts and deploying the apps.
+- [Runbook](docs/runbook.md): what to do when production breaks.
 - [Deployments](docs/status.md): live applications and build history.
 - [Decisions](docs/decisions/README.md): licence, libraries versus in-repo code, and map themes.
 - [Contributing](CONTRIBUTING.md): the contributor licence agreement and pull requests.

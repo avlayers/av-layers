@@ -193,6 +193,7 @@ export default defineConfig(({ mode }) => ({
   // leg-span winds, mid-leg samples, the hour chip rule and the stand-in departure.
   // Sky overlays marked when they have no data for the view (rain/cloud toggle hatch, isobars and zoomed-out airspace idle rows, the status rule), as CI builds
   // on main aa837a9: first forecast +386 B (755,301 B), lazy chunks +44 B (215,139 B).
+  // API, ops and security audit fixes (PR #394: Auto's shared catalog request, 429 as a transient wind read), as built locally on main f73e4f7: entry +10 B, first forecast +30 B (754,840 B), lazy chunks +13 B (212,688 B).
   // Windgram/Sounding/Meteogram audit fixes (B2, #390), local build against main: first forecast -2 B, lazy +245 B.
   // Ground wind in links, the near-me list re-ranked by a fresh fix and the search's index-failure Retry beside tile matches, as CI builds
   // on main 10d8867: first forecast 754,889 B to 754,950 B (+61 B).

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ByteCache, MaterializedReads, mapBounded, getR2Object, r2WaitDuration, readBoundedStream, readObjectBytes, inFlightAllocationBytes, reserveAllocation, binaryRead,
-  MAX_BINARY_READ_CONCURRENCY, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, boundCachedResponse, boundResponse, createBoundedResponse, forkResponseForCache, parseBoundedJson } from '../src/resources';
+  MAX_BINARY_READ_CONCURRENCY, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, CACHE_MATCH_TIMEOUT_MS, boundCachedResponse, boundResponse, createBoundedResponse, forkResponseForCache, parseBoundedJson, StorageUnavailableError } from '../src/resources';
 import { cached, finish, gzipOnSend, json, response } from '../src/http';
 import { requestMetrics } from './api-env';
 
@@ -413,4 +413,57 @@ it('stops a bounded map at its first failure and aborts the mappers still runnin
   await expect(result).rejects.toThrow('read failed');
   expect(started).toEqual([0, 1]);
   expect(aborted).toEqual([0]);
+});
+
+describe('response cache lookups', () => {
+  const later = () => new Date(Date.now() + 600_000).toISOString();
+  const setup = (match: () => Promise<Response | undefined>) => {
+    const cache = { match: vi.fn(match), put: vi.fn(async () => {}), delete: vi.fn(async () => true) };
+    vi.stubGlobal('caches', { default: cache });
+    const ctx = { waitUntil() {}, metrics: requestMetrics() };
+    const build = vi.fn(async () => response(Uint8Array.of(1, 2, 3), 'application/octet-stream', later()));
+    return { ctx, build };
+  };
+
+  it('builds after a hung lookup times out, and cancels the late hit', async () => {
+    vi.useFakeTimers();
+    try {
+      let late!: (hit: Response) => void, cancelled = false;
+      const { ctx, build } = setup(() => new Promise<Response>(resolve => { late = resolve; }));
+      const pending = cached(new Request('https://api.example/x'), later(), ctx, build);
+      await vi.advanceTimersByTimeAsync(CACHE_MATCH_TIMEOUT_MS - 1);
+      expect(build).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(new Uint8Array(await (await pending).arrayBuffer())).toEqual(Uint8Array.of(1, 2, 3));
+      expect(ctx.metrics).toMatchObject({ responseCache: 'miss', cacheMatchTimeouts: 1 });
+      late(new Response(new ReadableStream({ cancel() { cancelled = true; } })));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(cancelled).toBe(true);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+
+  it('builds at once when a lookup rejects or throws, and stops on client abort while waiting', async () => {
+    try {
+      for (const match of [() => Promise.reject(new Error('down')), () => { throw new Error('down'); }]) {
+        const { ctx, build } = setup(match as () => Promise<Response | undefined>);
+        await cached(new Request('https://api.example/x'), later(), ctx, build);
+        expect(build).toHaveBeenCalledOnce();
+        expect(ctx.metrics.cacheMatchTimeouts).toBeUndefined();
+      }
+      const { ctx, build } = setup(() => new Promise(() => {})), abort = new AbortController();
+      const pending = cached(new Request('https://api.example/x', { signal: abort.signal }), later(), ctx, build);
+      abort.abort(new Error('gone'));
+      await expect(pending).rejects.toThrow('gone');
+      expect(build).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('errors a stored exact body that ends short, as a storage fault, and leaves a cancelled one alone', async () => {
+    const onShort = vi.fn(), headers = { 'x-av-cached-bytes': '10', 'x-av-cached-exact': '1' };
+    await boundCachedResponse(new Response(new Uint8Array(10), { headers }), undefined, onShort).body!.cancel();
+    expect(onShort).not.toHaveBeenCalled();
+    const short = boundCachedResponse(new Response(new Uint8Array(4), { headers }), undefined, onShort);
+    await expect(short.arrayBuffer()).rejects.toBeInstanceOf(StorageUnavailableError);
+    expect(onShort).toHaveBeenCalledOnce();
+  });
 });
