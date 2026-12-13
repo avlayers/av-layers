@@ -22,7 +22,7 @@ const bannerPx = (text: string) => (text.length + (text.match(/[★→]/g)?.leng
 /**
  * An outlook day's banner text, in the map days' format: `Sat 12 · outlook`, or `Sat · outlook` in a narrower pill.
  * A day that changed since the previous run adds `change` (`4→2★`) as `[text, change]`, giving up the date, then the
- * word, the dot and the weekday before the change: `Sat · 4→2★` and `Sat 5★→storms` fit a phone's three-day pill.
+ * word, the dot and the weekday before the change: `Sat · 4→2★` and `Sat 5★→hazard` fit a phone's three-day pill.
  */
 export function outlookBannerLabel(dateKey: string, pillWidthPx: number, change = ''): [string, string] {
   const day = formatShortDayLabel(dateKey), short = day.slice(0, 3);

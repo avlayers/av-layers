@@ -34,6 +34,26 @@ it('overlays a same-hour hazard, keeps direction separate and marks missing inpu
   hazards.cancel();
 });
 
+it('reads the storm bolt where the build publishes its level, in place of CAPE', async () => {
+  vi.useFakeTimers();
+  const stormy = { ...build, manifest: { ...build.manifest, layers: [...layers, 'storm-level'] } } as unknown as PinnedBuild;
+  const level = (value: number | null, status = 'valid') => frame('f1', { 'storm-level': { status, value } });
+  const samples = vi.fn().mockResolvedValueOnce(result(level(2))).mockResolvedValueOnce(result(level(0)));
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
+  const sites = Array.from({ length: 100 }, (_, i) => ({ lat: 46 + i / 100, lon: 7 }));
+  hazards.update(stormy, 'f1', sites); await vi.advanceTimersByTimeAsync(600);
+  expect(samples.mock.calls[0]![1]).toMatchObject({ layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'storm-level'] });
+  expect(samples.mock.calls[0]![1].points).toHaveLength(51);
+  expect(hazards.mark(sites[0]!)).toBe('hazard');
+  hazards.update({ ...stormy, manifest: { ...stormy.manifest, buildId: 'b2' } }, 'f1', [site]); await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.mark(site)).toBe('clear');
+  // An unsettled level (rain enough for a bolt, no CAPE in reach) leaves the launch unevaluated.
+  samples.mockResolvedValueOnce(result(level(null, 'unavailable')));
+  hazards.update({ ...stormy, manifest: { ...stormy.manifest, buildId: 'b3' } }, 'f1', [site]); await vi.advanceTimersByTimeAsync(600);
+  expect(hazards.mark(site)).toBe('unknown');
+  hazards.cancel();
+});
+
 it('bounds a view batch by published value budgets and leaves unqueried launches unknown', async () => {
   vi.useFakeTimers();
   const samples = vi.fn(async () => result());
