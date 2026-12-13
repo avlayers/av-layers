@@ -69,7 +69,7 @@ export function daylightDayKeys(cal: Calendar, forecast: SiteForecast, timeZone:
   return withHours.filter((dayKey, i) => {
     if (i > 0 && i < withHours.length - 1) return true;
     const hours = cal.days.get(dayKey)!, daylight = daylightForDate(forecast, dayKey, timeZone);
-    return !daylight || Math.min(Date.parse(hours.at(-1)!.validAt), daylight.sunset) - Math.max(Date.parse(hours[0]!.validAt), daylight.sunrise) >= MIN_END_DAYLIGHT_SPAN_MS;
+    return !daylight || Math.min(Date.parse(hours.at(-1)!.validAt), daylight.sunset) - Math.max(Date.parse(hours[0]!.validAt), daylight.sunrise) >= Math.min(MIN_END_DAYLIGHT_SPAN_MS, daylight.sunset - daylight.sunrise);
   });
 }
 
