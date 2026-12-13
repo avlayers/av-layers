@@ -41,6 +41,8 @@ export function mountWindgramInspector(
     /** Whether the cursor is off an hour's Top of Lift that it could snap back to. */
     onCanSnapToTol?: (canSnap: boolean) => void;
     fallbackReadout?: () => string | null;
+    /** Puts the cursor's airspace rows under its tile. */
+    showRows?: (markup: string) => void;
   } = {},
 ): WindgramInspector {
   const system = view.unitSystem;
@@ -52,8 +54,10 @@ export function mountWindgramInspector(
     return Object.assign(() => {}, { select: (_index: number | null) => {}, snapToTol: () => {} });
   }
   const ownerDocument = host.ownerDocument;
-  const cursorPainter = createCursorPainter(svg, view);
+  const cursorPainter = createCursorPainter(svg, view, options.showRows);
   const hideFloatingCursor = cursorPainter.hide;
+  /** The airspace the readout names in an hour (`▲` above the chart left out). */
+  const names = (hourIndex: number) => cursorPainter.zonesAt(hourIndex).filter(zone => !zone.above).map(zone => zone.tag);
 
   const interactionLabel = 'Interactive windgram. Hover, tap, or drag to inspect any height, with magnetic snap on Top of Lift. Left and right arrows change hour; up and down adjust height. Escape clears the selection.';
   const restoreAccessibility = bindAccessibleHost(host, readout, interactionLabel);
@@ -156,7 +160,7 @@ export function mountWindgramInspector(
       hideFloatingCursor();
       const reading = readWindgram(view, hourIndex, minFloorM);
       publishReadout(
-        () => `${when} · ${formatPointMapLift(lift, system)} · ${formatWindgramReading(view, reading, 'surface').join(' · ')}`,
+        () => [when, formatPointMapLift(lift, system), ...formatWindgramReading(view, reading, 'surface'), ...names(hourIndex)].join(' · '),
         undefined,
         deferAriaReadout,
       );
@@ -177,7 +181,7 @@ export function mountWindgramInspector(
 
     const altHeadline = srAglText ? `${srAglText} · ${mslText}` : mslText;
     const title = `${when} · ${!useTol ? 'Inspected height' : 'Map usable lift'} · ${altHeadline}`;
-    publishReadout(() => `${title} · ${formatWindgramReading(view, reading, 'height').join(' · ')}`, title, deferAriaReadout);
+    publishReadout(() => [title, ...formatWindgramReading(view, reading, 'height'), ...names(hourIndex)].join(' · '), title, deferAriaReadout);
 
     if (!hovering && !pinned) {
       hideFloatingCursor();

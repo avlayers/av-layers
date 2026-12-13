@@ -48,8 +48,7 @@ import type { PublishedForecastHour } from './internal-meteo.ts';
 import { elementFactory } from './panel-dom.ts';
 import type { Meteogram } from './meteogram.ts';
 import type { SoundingReading } from './sounding.ts';
-import { airspaceTagsAt, type ChartAirspace } from './windgram-airspace.ts';
-import { panelContainingHour, panelShowsX } from './windgram-panels.ts';
+import type { ChartAirspace } from './windgram-airspace.ts';
 
 /** Point and map valid-time label shown when the chart hour differs from the map hour. */
 function formatSplitClocks(
@@ -133,8 +132,6 @@ interface PointWindgramState {
   dispose(): void;
 }
 
-/** The pinned tag strip's width in chart units: room for the longest tag. */
-const TAG_STRIP = 240;
 const states = new WeakMap<HTMLElement, PointWindgramState>();
 let nextPanelId = 0;
 
@@ -224,9 +221,7 @@ function createPointWindgram(
 
   snapTolBtn.addEventListener('click', () => mounted?.snapToTol());
   // The pinned axis fades over the chart only once something has scrolled under it.
-  chartHost.addEventListener('scroll', () => { chartHost.toggleAttribute('data-wg-panned', chartHost.scrollLeft > 0); pinnedTags?.(); }, { passive: true });
-  /** Redraws the pinned airspace tags for the hour at the visible right edge, while a panning chart has them. */
-  let pinnedTags: (() => void) | null = null;
+  chartHost.addEventListener('scroll', () => { chartHost.toggleAttribute('data-wg-panned', chartHost.scrollLeft > 0); }, { passive: true });
 
   const publishVisibleDays = (days: readonly string[] | null) => {
     const key = days ? days.join(',') : '';
@@ -700,25 +695,6 @@ function createPointWindgram(
     if (next) onFrame(next.id); else step(delta);
   });
 
-  /**
-   * Airspace tags on a panning chart: a strip pinned at the host's right edge, laid out for the hour under it, so each tag
-   * stays on its line where flight levels move hour by hour. The chart's own tags hide (windgram-panel.css).
-   */
-  const pinTags = (after: Element, view: WindgramView, scale: number, height: number) => {
-    if (!view.airspace?.length) return;
-    const right = view.left + view.plotWidth, strip = Math.min(TAG_STRIP, view.plotWidth), width = Math.ceil(strip * scale);
-    after.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-as-pin" data-wg-theme="${after.getAttribute('data-wg-theme') ?? theme}" aria-hidden="true" viewBox="${right - strip} 0 ${strip} ${view.height}" preserveAspectRatio="xMaxYMin meet" style="width:${width}px;height:${height}px;margin-top:-${height}px;left:calc(100% - ${width}px)"><g data-wg-as-tags=""></g></svg>`);
-    const tags = after.nextElementSibling!.firstElementChild!;
-    let shown = -1;
-    pinnedTags = () => {
-      const edge = (chartHost.scrollLeft + chartHost.clientWidth) / scale - 4;
-      // The last hour drawn left of the edge: a stitched chart hides hours past each day's panel.
-      const drawn = (x: number, i: number) => { const panel = panelContainingHour(view.dayPanels, i); return !view.dayPanels?.length || (!!panel && panelShowsX(panel, x)); };
-      const index = Math.max(0, view.hours.findLastIndex((hour, i) => hour.x <= edge && drawn(hour.x, i)));
-      if (index !== shown) { shown = index; tags.innerHTML = airspaceTagsAt(view, index); }
-    };
-    pinnedTags();
-  };
   let scrolledFor: string | null = null;
   let scrolledChart = '';
   /**
@@ -728,8 +704,6 @@ function createPointWindgram(
    */
   const pinAxis = (svg: SVGSVGElement, view: WindgramView, scale: number, selectedValidAt: string | null) => {
     chartHost.querySelector('.wg-axis-pin')?.remove();
-    chartHost.querySelector('.wg-as-pin')?.remove();
-    pinnedTags = null;
     const axis = svg.querySelector('[data-wg-axis]');
     if (!scale || !axis) { scrolledChart = ''; return; }
     const width = Math.ceil(view.left * scale), height = Math.floor(view.height * scale);
@@ -737,7 +711,6 @@ function createPointWindgram(
     const pinTheme = svg.getAttribute('data-wg-theme') ?? theme;
     svg.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-axis-pin" data-wg-theme="${pinTheme}" aria-hidden="true" viewBox="0 0 ${view.left} ${view.height}" preserveAspectRatio="xMinYMin meet" style="width:${width + fade}px;height:${height}px;margin-top:-${height}px;--wg-pin-fade:linear-gradient(90deg,transparent ${width}px,var(--wg-pin, var(--wg-frame)) ${width}px ${width + fade / 2}px,transparent)"></svg>`);
     const pinned = svg.nextElementSibling!.appendChild(axis.cloneNode(true) as Element);
-    pinTags(svg.nextElementSibling!, view, scale, height);
     // Square, one unit past the axis, so the fade meets it flush; the host's radius rounds the left corners.
     pinned.firstElementChild?.setAttribute('width', String(view.left + 1));
     pinned.firstElementChild?.setAttribute('rx', '0');

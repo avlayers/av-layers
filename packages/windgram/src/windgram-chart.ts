@@ -15,7 +15,7 @@ import {
   unitLabel,
   type UnitSystem,
 } from './windgram-format.ts';
-import { airspaceLinesMarkup, airspaceTagsAt } from './windgram-airspace.ts';
+import { airspaceLinesMarkup } from './windgram-airspace.ts';
 import { barbShapeMarkup, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
 import { displayedBarbs, layoutWindgramMarks, type PlacedTemperatureLabel } from './windgram-label-layout.ts';
 import { escapeMarkup as escape, heightAxisHeader, liftChipMarkup, missingDataPattern, SVG_NS, svgText as text, tolPathMarkup } from './windgram-markup.ts';
@@ -250,8 +250,6 @@ export function renderWindgramSvg(
       }
     }
   }
-  // At the right edge, where each line ends; a panning host pins its own copy (point-windgram.ts).
-  if (view.airspace?.length) parts.push(`<g data-wg-as-tags="">${airspaceTagsAt(view, stitched ? visiblePanelHourIndices(dayPanels!, view.hours).at(-1) ?? 0 : view.hours.length - 1)}</g>`);
   parts.push('</g>');
   parts.push(`<rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="none" stroke="var(--wg-edge)" stroke-width="1"/>`);
   if (stitched) {
@@ -331,11 +329,11 @@ export function renderWindgramSvg(
     '<circle data-cursor-point="" r="7"/>' +
     '<g data-cursor-readout="">' +
     tile2x2Renderer.renderSvg() +
-    '</g></g>',
+    '<g data-cursor-airspace=""></g></g></g>',
   );
   const first = view.timeAxis[0], last = view.timeAxis.at(-1)!;
   const dayDesc = stitched ? ` (${dayPanels!.map(p => p.label).join(', ')})` : '';
   const coverage = uncovered.length && firstData && lastData ? ` Forecast available ${firstData.label}–${lastData.label}; hatched hours unavailable.` : !view.hours.length ? ' Daylight forecast unavailable in this run.' : '';
-  const description = `Windgram${dayDesc}${first ? ` ${first.label}–${last.label}` : ''}.${coverage} Height ${unitLabel('elevation', system)} MSL. Wind feathers kt (${unitLabel('wind', system)} readout). Temperature ${unitLabel('temperature', system)}. Lift ${unitLabel('lift', system)}. Dashed moisture bands mark inferred RH ${CLOUD_SCT_RH_PERCENT}–<${CLOUD_RH_THRESHOLD_PERCENT}%; solid frosted bands mark RH ≥ ${CLOUD_RH_THRESHOLD_PERCENT}%; cloud icons mark cumulus and overdevelopment base; top strip marks model sky-cover shade. Dark hatching marks unavailable hours or vertical heights. The haloed curve shows map usable lift.`;
+  const description = `Windgram${dayDesc}${first ? ` ${first.label}–${last.label}` : ''}.${coverage} Height ${unitLabel('elevation', system)} MSL. Wind feathers kt (${unitLabel('wind', system)} readout). Temperature ${unitLabel('temperature', system)}. Lift ${unitLabel('lift', system)}. Dashed moisture bands mark inferred RH ${CLOUD_SCT_RH_PERCENT}–<${CLOUD_RH_THRESHOLD_PERCENT}%; solid frosted bands mark RH ≥ ${CLOUD_RH_THRESHOLD_PERCENT}%; cloud icons mark cumulus and overdevelopment base; top strip marks model sky-cover shade. Dark hatching marks unavailable hours or vertical heights. The haloed curve shows map usable lift.${view.airspace?.length ? ' Lines mark airspace floors (solid) and ceilings (dashed).' : ''}`;
   return `<svg xmlns="${SVG_NS}" width="${fmt(view.width)}" height="${fmt(view.height)}" viewBox="0 0 ${fmt(view.width)} ${fmt(view.height)}" role="img" aria-label="Wind, temperature and clouds by hour and altitude" aria-describedby="${id}-description" class="windgram${stitched ? ' windgram-stitched' : ''}" data-wg-theme="${theme}"><desc id="${id}-description">${escape(description)}</desc>${parts.join('\n')}</svg>`;
 }

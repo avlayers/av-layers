@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flightLevelM, limitHeightM, placeTags, routeAirspaceMarkup, routeAirspaceRows, routeZonesAt } from './windgram-airspace.ts';
+import { airspaceRows, flightLevelM, limitHeightM, pointZonesAt, routeAirspaceMarkup, routeZonesAt } from './windgram-airspace.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { routeSectionSvg } from './route-section.ts';
 import { fixture } from './windgram-test-fixture.ts';
@@ -26,48 +26,25 @@ describe('flight levels', () => {
   });
 });
 
-describe('placeTags', () => {
-  it('puts each tag on its floor, a ground-up zone on its ceiling, and only the lowest floor above the chart on the top edge', () => {
-    const tags = placeTags(scale, [
-      { tag: 'CTR', nogo: false, floor: null, ceiling: 1000 },
-      { tag: 'TMA', nogo: false, floor: 2000, ceiling: 5000 },
-      { tag: 'HIGH', nogo: false, floor: 6000, ceiling: 7000 },
-      { tag: 'HIGHER', nogo: false, floor: 6500, ceiling: 7000 },
-      { tag: 'UNDER', nogo: false, floor: null, ceiling: -10 },
-      { tag: 'OVER', nogo: true, floor: null, ceiling: 9000 }
+describe('pointZonesAt', () => {
+  it('names the zones over the point in readout order, flight levels on the hour, only the lowest floor above the chart', () => {
+    const hour = { levels: [level(1000, 100), level(850, 1500), level(700, 3100)], modelTerrainM: 400, fineTerrainM: null } as never;
+    const zones = pointZonesAt(scale, [
+      { tag: 'TMA', nogo: false, floor: { m: 1900, fl: 65 }, ceiling: null },
+      { tag: 'CTR', nogo: false, floor: null, ceiling: { m: 1000 } },
+      { tag: 'HIGH', nogo: false, floor: { m: 6000 }, ceiling: null },
+      { tag: 'HIGHER', nogo: false, floor: { m: 6500 }, ceiling: null },
+      { tag: 'UNDER', nogo: false, floor: null, ceiling: { m: -10 } },
+      { tag: 'R', nogo: true, floor: { m: 300, agl: true }, ceiling: { m: 2000, agl: true } }
+    ], hour);
+    expect(zones.map(zone => [zone.tag, Math.round(zone.floor ?? -1), zone.above])).toEqual([
+      ['R', 700, false], ['CTR', -1, false], ['TMA', Math.round(flightLevelM((hour as { levels: never[] }).levels, 65)!), false], ['HIGH', 6000, true]
     ]);
-    expect(tags).toEqual([
-      { text: '▲ HIGH', nogo: false, y: 34 },
-      { text: 'OVER', nogo: true, y: 46 },
-      { text: 'TMA', nogo: false, y: 108 },
-      { text: 'CTR', nogo: false, y: 158 }
-    ]);
-  });
-
-  it('nudges close tags apart and lifts a stack that runs off the bottom, never past the top', () => {
-    const near = placeTags(scale, [{ tag: 'A', nogo: false, floor: 2000, ceiling: null }, { tag: 'B', nogo: true, floor: 2050, ceiling: null }]);
-    expect(near.map(tag => Math.round(tag.y * 10) / 10)).toEqual([105.5, 117.5]);
-    const low = placeTags(scale, [1, 2, 3].map(i => ({ tag: `${i}`, nogo: false, floor: i, ceiling: null })));
-    expect(low.map(tag => tag.y)).toEqual([184, 196, 208]);
-    const many = placeTags(scale, [
-      { tag: 'UP', nogo: false, floor: 9000, ceiling: null },
-      ...Array.from({ length: 20 }, (_, i) => ({ tag: `${i}`, nogo: false, floor: 100 + i * 10, ceiling: null }))
-    ]);
-    expect(many.map(tag => tag.text)).toEqual(Array.from({ length: 15 }, (_, i) => `${14 - i}`));
-    expect([many[0]!.y, many.at(-1)!.y]).toEqual([40, 208]);
-    // A ▲ pinned at the top and a stack under the pilot: the low tags still fit above the bottom.
-    const pinned = placeTags(scale, [
-      { tag: 'UP', nogo: false, floor: 9000, ceiling: null }, { tag: 'R', nogo: true, floor: null, ceiling: 160 },
-      { tag: 'TMA', nogo: false, floor: 150, ceiling: 3000 }, { tag: 'CTR', nogo: false, floor: null, ceiling: 120 }
-    ]);
-    expect(pinned.map(tag => [tag.text, tag.y])).toEqual([['▲ UP', 34], ['R', 184], ['TMA', 196], ['CTR', 208]]);
-    // A floor under the chart: tagged on the ceiling.
-    expect(placeTags(scale, [{ tag: 'TMA', nogo: false, floor: -500, ceiling: 2000 }])).toEqual([{ text: 'TMA', nogo: false, y: 108 }]);
   });
 });
 
 describe('charts', () => {
-  it('draws floor and dashed ceiling lines and the tags on the Windgram, nothing without airspace', () => {
+  it('draws floor and dashed ceiling lines on the Windgram, names nothing at rest, nothing without airspace', () => {
     const fix = fixture([12, 13, 14]);
     const plain = renderWindgramSvg(dayView(fix.forecast(merged(fix)), { heightRange: 'soaring', widthPx: 620 }));
     expect(renderWindgramSvg(dayView(fix.forecast(merged(fix)), { heightRange: 'soaring', widthPx: 620, airspace: [] }))).toBe(plain);
@@ -78,8 +55,8 @@ describe('charts', () => {
     }));
     expect(svg.match(/class="wg-as-line"\//g)).toHaveLength(1);
     expect(svg.match(/class="wg-as-line" data-ceiling=""/g)).toHaveLength(2);
-    expect(svg).toContain('>CTR ANNECY D SFC–4000ft</text>');
-    expect(svg).toMatch(/<g class="wg-as-tag" data-nogo="">/);
+    expect(svg).not.toContain('CTR ANNECY');
+    expect(svg).toContain('<g data-cursor-airspace=""></g>');
   });
 
   it('tints each route stretch, stronger for no-go, with no tags at rest', () => {
@@ -108,14 +85,14 @@ describe('charts', () => {
     const texts = (markup: string) => [...markup.matchAll(/<text[^>]*>([^<]+)/g)].map(match => match[1]);
     const over = routeZonesAt(scale, zones, 3000, 10_000);
     expect(over.map(zone => zone.tag)).toEqual(['R 99', 'CTR', 'TMA', 'HIGH']);
-    const all = routeAirspaceRows(over, 70, 204, 200);
+    const all = airspaceRows(over, 70, 204, 200);
     expect(texts(all.markup)).toEqual(['R 99', 'CTR', 'TMA', '▲ HIGH']);
     expect(all.height).toBe(4 * 14 + 2);
-    expect(texts(routeAirspaceRows(over, 70, 204, 20).markup)).toEqual(['R 99 +3']);
+    expect(texts(airspaceRows(over, 70, 204, 20).markup)).toEqual(['R 99 +3']);
     // A no-go zone above the chart gives way to the airspace the pilot is in.
     const aboveNogo = routeZonesAt(scale, [{ tag: 'R HIGH', nogo: true, fromM: 0, toM: 9000, floorM: 6000, ceilingM: null }, zones[2]!], 0, 1000);
-    expect(texts(routeAirspaceRows(aboveNogo, 0, 204, 20).markup)).toEqual(['CTR +1']);
-    expect(texts(routeAirspaceRows(routeZonesAt(scale, [{ ...zones[0]!, tag: 'LTA 3 ALPES 4 BAUGES D FL125 EXTENDED' }], 0, 1000), 0, 120, 20).markup)).toEqual(['LTA 3 ALPES 4 BAU…']);
-    expect(routeAirspaceRows(routeZonesAt(scale, zones, 30_000, 31_000), 70, 204, 50)).toEqual({ markup: '', height: 0 });
+    expect(texts(airspaceRows(aboveNogo, 0, 204, 20).markup)).toEqual(['CTR +1']);
+    expect(texts(airspaceRows(routeZonesAt(scale, [{ ...zones[0]!, tag: 'LTA 3 ALPES 4 BAUGES D FL125 EXTENDED' }], 0, 1000), 0, 120, 20).markup)).toEqual(['LTA 3 ALPES 4 BAU…']);
+    expect(airspaceRows(routeZonesAt(scale, zones, 30_000, 31_000), 70, 204, 50)).toEqual({ markup: '', height: 0 });
   });
 });
