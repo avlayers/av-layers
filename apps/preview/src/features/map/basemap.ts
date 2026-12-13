@@ -6,7 +6,7 @@ import type { ChannelView, MapChannel } from '../../channels/channel';
 import { DEM_TILE_SIZE, DEM_TILES } from './dem';
 
 /**
- * The map's finest terrain, 3 m pixels at 45°, where Mapterhorn holds laser-scan data; elsewhere its tiles stop at zoom 12
+ * The map's finest terrain, 1.7 m pixels at 45°, where Mapterhorn holds laser-scan data; elsewhere its tiles stop at zoom 12
  * and its 404 sends the map to the parent tile. Offline the map climbs to `DEM_PACK_ZOOM` (sw/held.ts).
  */
 const DEM_MAX_ZOOM = 15;

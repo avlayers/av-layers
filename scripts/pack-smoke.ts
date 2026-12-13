@@ -8,8 +8,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type BrowserContext, type Page } from 'playwright';
-import { PNG } from 'pngjs';
-import { DEM_PACK_ZOOM, DEM_TILE_SIZE, DEM_TILES, isTerrain } from '../apps/preview/src/features/map/dem.js';
+import { DEM_PACK_ZOOM, DEM_TILES, isTerrain } from '../apps/preview/src/features/map/dem.js';
 import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 
@@ -23,17 +22,13 @@ const controlled = (page: Page) => page.waitForFunction(() => navigator.serviceW
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 /** Ground height of every terrain tile served here, m. */
 const GROUND_M = 1500;
-/** A Terrarium tile at `GROUND_M` everywhere. */
-const TERRAIN = (() => {
-  const tile = new PNG({ width: DEM_TILE_SIZE, height: DEM_TILE_SIZE }), encoded = GROUND_M + 32768;
-  for (let i = 0; i < tile.data.length; i += 4) tile.data.set([encoded >> 8, encoded & 255, 0, 255], i);
-  return PNG.sync.write(tile);
-})();
+/** A lossless WebP Terrarium tile at `GROUND_M` (1500 m) everywhere, as the terrain host sends. */
+const TERRAIN = Buffer.from('UklGRi4AAABXRUJQVlA4TCEAAAAv/8F/AAdQ7hZG/wMCgWR/7xmK6H/Gf/7zn//85z//+T8A', 'base64');
 /** Stands in for the basemap, font and terrain hosts. */
 async function stubHosts(context: BrowserContext, own: readonly string[]): Promise<void> {
   await context.route(url => !own.some(origin => url.href.startsWith(origin)), route => {
     const url = new URL(route.request().url()), headers = { 'access-control-allow-origin': '*' };
-    if (isTerrain(url.href)) return route.fulfill({ headers, contentType: 'image/png', body: TERRAIN });
+    if (isTerrain(url.href)) return route.fulfill({ headers, contentType: 'image/webp', body: TERRAIN });
     if (url.pathname === '/planet') return route.fulfill({ headers, json: { tilejson: '3.0.0', tiles: [`${url.origin}/planet/20260101_000000_pt/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14, vector_layers: [] } });
     if (url.pathname.endsWith('.json')) return route.fulfill({ headers, json: {} });
     if (url.pathname.endsWith('.png')) return route.fulfill({ headers, contentType: 'image/png', body: DOT });

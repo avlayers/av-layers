@@ -226,7 +226,7 @@ OpenFreeMap (https://openfreemap.org/) using the OpenMapTiles schema
 (https://openmaptiles.org/, CC-BY 4.0) derived from OpenStreetMap data
 (© OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright).
 Preview DEM hillshade and color-relief tiles are Mapterhorn Terrarium tiles
-(https://mapterhorn.com/), built from Copernicus DEM GLO-30 and national
+(https://mapterhorn.com/), built from Copernicus DEM GLO-30 (notice above) and national
 elevation models under their own licences; the map's attribution links the
 per-source list (https://mapterhorn.com/attribution).
 

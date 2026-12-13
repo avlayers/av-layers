@@ -13,12 +13,12 @@ describe('groundPixels', () => {
 });
 
 describe('groundAlong', () => {
-  it.each([[503, 2], [404, 1]])('reads a tile that answered %i again on the next edit: %i fetches', async (status, fetches) => {
+  it.each([[503, 2, NaN], [404, 1, 0]])('reads a tile that answered %i again on the next edit: %i fetches, ground %d', async (status, fetches, ground) => {
     const fetch = vi.fn(async () => new Response(null, { status }));
     vi.stubGlobal('fetch', fetch);
     try {
       const points = [{ lat: 46, lon: 7 }], signal = new AbortController().signal;
-      expect(Array.from(await groundAlong(points, signal))).toEqual([NaN]);
+      expect(Array.from(await groundAlong(points, signal))).toEqual([ground]);
       await groundAlong(points, signal);
       expect(fetch).toHaveBeenCalledTimes(fetches);
     } finally { vi.unstubAllGlobals(); releaseGround(); }

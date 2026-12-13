@@ -2,7 +2,9 @@ import { DEM_PACK_ZOOM, DEM_TILE_SIZE as SIZE, DEM_TILES } from '../map/dem';
 import { lruSet } from '../../platform/lru';
 
 /** Decoded tiles kept between edits; each is 512 KB. Dropped with `releaseGround`. */
-const MAX_TILES = 6;
+const MAX_TILES = 8;
+/** A tile the host lacks: open sea, at 0 m. */
+const SEA = new Int16Array(0);
 const tiles = new Map<string, Promise<Int16Array | null>>();
 
 /**
@@ -14,7 +16,7 @@ export async function groundAlong(points: readonly { lat: number; lon: number }[
   const keys = [...new Set(pixels.map(p => p.key))];
   const decoded = new Map(await Promise.all(keys.map(async key => [key, await tile(key, signal)] as const)));
   const out = new Float32Array(points.length).fill(Number.NaN);
-  pixels.forEach((p, i) => { const data = decoded.get(p.key); if (data) out[i] = data[p.y * SIZE + p.x]!; });
+  pixels.forEach((p, i) => { const data = decoded.get(p.key); if (data) out[i] = data === SEA ? 0 : data[p.y * SIZE + p.x]!; });
   return out;
 }
 
@@ -48,8 +50,9 @@ function tile(key: string, signal: AbortSignal): Promise<Int16Array | null> {
   const url = DEM_TILES[0]!.replace('{z}', z!).replace('{x}', x!).replace('{y}', y!);
   // A shared tile outlives the edit that asked for it, so it is not tied to that edit's signal.
   const load = fetch(url, { mode: 'cors', priority: 'low' } as RequestInit).then(async response => {
-    // A missing tile is no ground there; any other failure is read again on the next edit.
-    if (!response.ok) { if (response.status !== 404) tiles.delete(key); return null; }
+    // A missing tile is open sea; any other failure is read again on the next edit.
+    if (response.status === 404) return SEA;
+    if (!response.ok) { tiles.delete(key); return null; }
     const bitmap = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(SIZE, SIZE) : Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE });
     const context = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
