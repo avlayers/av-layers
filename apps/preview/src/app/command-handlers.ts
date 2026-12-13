@@ -314,9 +314,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const marks = live.sitesLayer?.marksFor();
       return marks && Number.isFinite(marks.validMs) ? { hour: zoneClock(marks.validMs, ctx.forecast().timeZone, true), mark: marks.mark, hazard: marks.hazard } : null;
     },
-    async locateForSearch() {
-      const fix = navigator.geolocation ? await live.locationController?.position() : null;
-      return fix ? { lat: fix.lat, lon: fix.lon } : null;
+    locateForSearch(answer) {
+      const controller = navigator.geolocation ? live.locationController : null;
+      if (controller) controller.position(fix => answer(fix && { lat: fix.lat, lon: fix.lon }));
+      else answer(null);
     },
     toggleSaved() {
       const point = live.point, at = point?.at();

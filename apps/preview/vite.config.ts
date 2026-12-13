@@ -193,6 +193,8 @@ export default defineConfig(({ mode }) => ({
   // Sky overlays marked when they have no data for the view (rain/cloud toggle hatch, isobars and zoomed-out airspace idle rows, the status rule), as CI builds
   // on main aa837a9: first forecast +386 B (755,301 B), lazy chunks +44 B (215,139 B).
   // Windgram/Sounding/Meteogram audit fixes (B2, #390), local build against main: first forecast -2 B, lazy +245 B.
+  // Ground wind in links, the near-me list re-ranked by a fresh fix and the search's index-failure Retry beside tile matches, as CI builds
+  // on main 10d8867: first forecast 754,889 B to 754,950 B (+61 B).
   // Stars v7 (the bolt and gust taper in the star caveat, the v6 legacy descriptor the contracts barrel carries), as CI builds on main 3b321b2: first forecast 754,889 B to 755,185 B (+296 B).
   plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 760_000, lazy: 217_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
     name: 'emit-notices',
