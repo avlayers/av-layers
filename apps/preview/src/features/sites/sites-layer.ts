@@ -2,7 +2,7 @@ import type { ApiClient, GeoPoint, PinnedBuild } from '@av/client';
 import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import { themeOption, type MapTheme } from '../../themes/registry';
-import { removeStyle, sitesBeforeId } from '../sky/sky-layer-order';
+import { removeStyle, sitesBeforeId, SITE_DOT_LAYER_ID } from '../sky/sky-layer-order';
 import { tilesFor, type Site, type SiteCatalog } from './site-catalog';
 import { starIcon, wingIcon } from './site-icon';
 import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, FIT_SOAR, LAUNCH_GREEN, LAUNCH_INK, launchFit, siteMarksVersion, type LaunchFit, type LaunchWind } from './launch-fit';
@@ -12,7 +12,7 @@ import { SiteHazards, type GustReader, type LaunchHazard } from './site-hazards'
 import { liftViewOf } from '../lift-map/lift-map-overlay';
 import { soarable, soarShown } from './ridge-lift';
 
-const SOURCE = 'av-sites', DOT = 'av-sites-dot', DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on';
+const SOURCE = 'av-sites', DOT = SITE_DOT_LAYER_ID, DISC = 'av-sites-disc', ICON = 'av-sites-icon', ICON_ON = 'av-sites-icon-on';
 const HAZARD = 'av-sites-hazard', SOAR = 'av-sites-soar';
 const STAR = 'av-sites-star', STAR_ON = 'av-sites-star-on', BADGE = 'av-sites-badge', LABEL = 'av-sites-label';
 const WING = 'av-site-wing', WING_ON = 'av-site-wing-on', STAR_IMG = 'av-site-star', STAR_IMG_ON = 'av-site-star-on';

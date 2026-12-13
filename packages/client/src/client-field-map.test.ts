@@ -41,7 +41,8 @@ function mapData(withFields = true) {
   const fetchImpl = vi.fn<typeof fetch>(async input => {
     const path = new URL(String(input)).pathname;
     requests.push(path);
-    if (path.endsWith(`/data/${frame}`)) return new Response(JSON.stringify(descriptor), { headers: { 'content-type': 'application/json' } });
+    const asked = pinned.manifest.frames.find(item => path.endsWith(`/data/${item.id}`));
+    if (asked) return new Response(JSON.stringify({ ...descriptor, frame: asked.id }), { headers: { 'content-type': 'application/json' } });
     const [kind, tile] = path.split('/').slice(-2) as [string, string];
     if (kind !== 'field-precip-rate') return new Response(null, { status: 404 });
     const [start, end = start] = tile.split('-').map(Number) as [number, number?];
@@ -77,9 +78,15 @@ it('reads a scalar field at native cells and at a coarser level, with its own en
   fineView.release(); coarse.release(); cells.release();
 });
 
-it('gives unavailable for a layer the build does not publish as a field', async () => {
-  const fixture = mapData(), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl });
-  expect(await source.load(view(fixture, 'thermal-velocity', [1, 1, 100, 30], 50_000))).toBe('unavailable');
+it('gives unavailable for a layer the build does not publish as a field, and says so once', async () => {
+  const onFieldMissing = vi.fn(), fixture = mapData(), source = new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl, onFieldMissing });
+  for (let i = 0; i < 2; i++) expect(await source.load(view(fixture, 'thermal-velocity', [1, 1, 100, 30], 50_000))).toBe('unavailable');
+  // One frame without it may be a gap in that hour; a second frame says the build lacks it.
+  expect(onFieldMissing).not.toHaveBeenCalled();
+  for (let i = 0; i < 2; i++) expect(await source.load({ ...view(fixture, 'thermal-velocity', [1, 1, 100, 30], 50_000), frame: fixture.pinned.manifest.frames[1]!.id })).toBe('unavailable');
+  expect(onFieldMissing).toHaveBeenCalledOnce();
+  expect(onFieldMissing).toHaveBeenCalledWith(fixture.pinned.manifest.buildId, 'thermal-velocity');
+  expect(source.unsupported(fixture.pinned.manifest.buildId)).toBe(false);
 });
 
 it('marks a build without scalar fields unsupported after one frame, without a request per frame', async () => {

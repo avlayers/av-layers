@@ -5,6 +5,7 @@ import {
 } from '@av/client';
 import { normalizeLon, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { planRasterCrop, type RasterCrop } from './raster-crop';
+import { stormCandidates } from './storm-bolts';
 import { precipFieldFromRates, type PrecipBounds, type PrecipField } from './precip-field';
 import { invMercY, MAX_LAT, mercY, METRES_PER_DEGREE } from '../map/mercator';
 import { alignedTo } from './lon-window';
@@ -78,8 +79,11 @@ function cropBounds(crop: RasterCrop): PrecipBounds {
   return { west, south: Math.max(-MAX_LAT, south), east: east > west ? east : east + 360, north: Math.min(MAX_LAT, north) };
 }
 
+/** A storm candidate and the GeoJSON bolt the map layer keeps for it. */
+const BOLT_BYTES = 256;
+
 function fieldBytes(field: PrecipField): number {
-  return field.mmh.byteLength + (field.cellWeights?.byteLength ?? 0) + field.wetIndices.byteLength + field.wetCdf.byteLength;
+  return field.mmh.byteLength + (field.cellWeights?.byteLength ?? 0) + field.wetIndices.byteLength + field.wetCdf.byteLength + (field.bolts?.candidates.length ?? 0) * BOLT_BYTES;
 }
 
 /**
@@ -168,7 +172,8 @@ export class RainFieldSource {
       if (!geometry) { geometry = prepareGridGeometry(grid); this.geometries.set(grid, geometry); }
       const rates = ratesFromMosaic(mosaic, grid, geometry, bounds, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE);
       if (!rates) return null;
-      const field = precipFieldFromRates(rates, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE, bounds, cacheKey);
+      const bolts = stormCandidates(mosaic, grid, geometry, bounds);
+      const field = { ...precipFieldFromRates(rates, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE, bounds, cacheKey), ...bolts.candidates.length && { bolts } };
       this.retain(cacheKey, field, priority);
       return field;
     } finally { mosaic.release(); }

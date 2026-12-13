@@ -107,6 +107,14 @@ function placeTiles(cells: Array<{ logical: number; slot: number }>, size: numbe
   return { placements, box: { x, y, width: Math.max(...placements.map(item => item.x + item.columns)) - x, height: Math.max(...placements.map(item => item.y + item.rows)) - y } };
 }
 
+export interface NumericMosaicOptions extends WindTransportOptions {
+  baseUrl: string;
+  cache: WindDataCache;
+  budget?: PreparationBudget;
+  /** Called once when a build proves unreadable by this source. */
+  onUnsupported?: (buildId: string) => void;
+}
+
 /**
  * Loads mosaics of numeric map-data for a view: picks a pyramid level by screen resolution, fetches
  * its stored tiles through the shared [cache](client-wind-cache.ts) and assembles them into one box
@@ -120,7 +128,7 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
   private disposed = false;
   /** Sequence of foreground loads; only the latest one to start may write hysteresis. */
   private loadSequence = 0;
-  constructor(protected readonly options: WindTransportOptions & { baseUrl: string; cache: WindDataCache; budget?: PreparationBudget; /** Called once when a build proves unreadable by this source. */ onUnsupported?: (buildId: string) => void }) {
+  constructor(protected readonly options: NumericMosaicOptions) {
     if (options.budget) options.cache.bindBudget(options.budget);
     this.budget = options.budget ?? options.cache.preparationBudget;
   }

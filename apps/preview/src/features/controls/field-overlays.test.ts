@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { convergenceLayer, DEFAULT_MORE, DEFAULT_OVERLAYS, parseStoredFields, rowField } from './field-overlays';
+import { asRowField, convergenceLayer, DEFAULT_MORE, DEFAULT_OVERLAYS, fieldOf, parseStoredFields } from './field-overlays';
 
 it('reads stored row toggles and ⋯ switches flag by flag over the defaults, and drops anything malformed', () => {
   expect(parseStoredFields(JSON.stringify({ sets: { lift: { wind: false, ascentOnly: true }, 'thermal-velocity': {}, bogus: {} }, more: { terrainWave: false, isobars: 'yes' }, last: 'star-rating' }))).toEqual({
@@ -8,6 +8,8 @@ it('reads stored row toggles and ⋯ switches flag by flag over the defaults, an
     last: 'star-rating'
   });
   const empty = { sets: {}, more: DEFAULT_MORE, last: null };
+  // CAPE keeps its own set, but a cold open never returns to it.
+  expect(parseStoredFields(JSON.stringify({ sets: { 'cape-jkg': { rain: false } }, last: 'cape-jkg' }))).toEqual({ sets: { 'cape-jkg': { ...DEFAULT_OVERLAYS['cape-jkg'], rain: false } }, more: DEFAULT_MORE, last: null });
   for (const text of [null, '', '{', '"x"', JSON.stringify({ sets: 3, more: 4, last: 'nope' })]) expect(parseStoredFields(text)).toEqual(empty);
 });
 
@@ -21,7 +23,8 @@ it('starts with terrain and wave, ascent only and convergence lines on, and airs
   expect(DEFAULT_MORE).toEqual({ isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, airspace: false });
 });
 
-it('names the row Field of a drawn layer, and the layer Convergence draws', () => {
-  expect([rowField(null), rowField('bl-convergence'), rowField('bl-w'), rowField('cape-jkg')]).toEqual(['lift', 'bl-convergence', 'bl-convergence', null]);
+it('names the Field of a drawn layer, and the layer Convergence draws', () => {
+  expect([fieldOf(null), fieldOf('bl-convergence'), fieldOf('bl-w'), fieldOf('cape-jkg'), fieldOf('usable-lift-agl'), fieldOf('precip-rate')]).toEqual(['lift', 'bl-convergence', 'bl-convergence', 'cape-jkg', null, null]);
+  expect([asRowField('star-rating'), asRowField('cape-jkg'), asRowField(null)]).toEqual(['star-rating', null, null]);
   expect([convergenceLayer(true), convergenceLayer(false)]).toEqual(['bl-w', 'bl-convergence']);
 });

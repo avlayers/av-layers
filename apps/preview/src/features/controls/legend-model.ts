@@ -6,7 +6,7 @@ import { drawable, shortLayerName } from '../forecast/forecast-model';
 import { convergenceLinesTraceable } from '../lift-map/convergence-lines-channel';
 import { fieldName } from '../../layers/channels';
 import type { PreviewIntent } from '../../stores/app-store';
-import { NO_LINES, rowField } from './field-overlays';
+import { fieldOf, NO_LINES } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
 import { canHideSink, CLIMB_DRAWN_MPS, layerRecord, scalarHelp, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
 import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
@@ -132,10 +132,10 @@ export function starSwatch(stars: number | 'hazard' | null, { colors, hatch }: {
 
 /** A stepped layer with labelled bands (stars): a swatch per visible band in the theme's colour over land, then the hatch and its word. */
 function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme): LegendModel {
-  const { bandLabels, veilLabel, help } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
+  const { bandLabels, bandUnit, veilLabel } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
   const { colors, hatch } = bandSwatches(layer, theme);
   return {
-    title: `${name} (★)`, unitLabel: name, reference: help, noLift: '', cutoff: '', banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
+    title: `${name} (${bandUnit ?? build.manifest.descriptors.layers[layer]!.units})`, unitLabel: bandUnit ? name : `${name} ${build.manifest.descriptors.layers[layer]!.units}`, reference: scalarHelp(layer, build), noLift: '', cutoff: '', banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
     ...hatch ? { veil: { color: hatch, label: veilLabel ?? 'not evaluated' } } : {}
   };
 }
@@ -196,7 +196,7 @@ export function fieldNotes(intent: PreviewIntent, build: PinnedBuild | null, fix
   const convergence = !!build && drawable(build, 'bl-convergence');
   const label = fixture ? 'This fixture' : build ? modelLabel(build.manifest.model) : '';
   const km = build && !fixture ? formatModelResolutionKm(build.manifest.model) : null;
-  const missing = !!build && !!intent.requestedLayer && rowField(intent.requestedLayer) !== rowField(intent.customLayer);
+  const missing = !!build && !!intent.requestedLayer && fieldOf(intent.requestedLayer) !== fieldOf(intent.customLayer);
   return {
     convergence,
     linesBlocked: convergence && !convergenceLinesTraceable(build) ? `Too coarse: ${label}${km ? ` ${km}` : ''}` : undefined,

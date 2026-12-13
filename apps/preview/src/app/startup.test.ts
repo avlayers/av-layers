@@ -41,6 +41,9 @@ describe('resolveDisplay', () => {
 
   it('shows a link exactly as sent, and an old view link without flags with the old defaults', () => {
     expect(createStartup('?lat=-45&lon=168.75&z=10', remembered, true).initial.intent.customLayer).toBeNull();
+    // A link opens a Field only: CAPE from ⋯, and anything else (a lift layer, rain) on Lift.
+    const linked = (layer: string) => createStartup(`?lat=-45&lon=168.75&z=10&layer=${layer}`, remembered, true).initial.intent.customLayer;
+    expect(['cape-jkg', 'usable-lift-agl', 'precip-rate'].map(linked)).toEqual(['cape-jkg', null, null]);
     expect(overlays('?lat=-45&lon=168.75&z=10&layer=thermal-velocity&wind=1&clouds=0&rain=1&isobars=0&convlines=1&ascent=0')).toEqual([true, false, true, false, true, false, false]);
     expect(overlays('?lat=-45&lon=168.75&z=10&layer=thermal-velocity')).toEqual([true, true, true, false, false, false, false]);
     // A Convergence link carries terrain and wave in its layer, whatever the reader's switch.

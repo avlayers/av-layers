@@ -354,7 +354,7 @@ it('reports a frame it cannot draw as a failed replacement without giving up on 
   f.pending[0]!.resolve('unavailable'); await f.settle();
   expect(f.state()).toMatchObject({ requested: { frame: frames[0] }, displayed: null, replacementFailed: true });
   expect(f.overlay.unavailable(build, 'usable-lift-msl')).toBe(false);
-  expect(f.overlay.unavailable(build, 'cape-jkg')).toBe(true);
+  expect(f.overlay.unavailable(build, 'sfc-temp-c')).toBe(true);
   f.source.unsupported.mockReturnValue(true);
   expect(f.overlay.unavailable(build, 'usable-lift-msl')).toBe(true);
   expect(f.overlay.unavailable(fixtureBuild(), 'usable-lift-msl')).toBe(true);

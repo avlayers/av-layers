@@ -3,6 +3,7 @@ import type { PinnedBuild, UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
+import { BOLT_FILL, BOLT_POINTS, BOLT_RIM } from '../sky/bolt-shape';
 import type { AltitudeReference } from '../../layers/registry';
 import { liftLayerFor } from '../../layers/registry';
 import type { PreviewCommands } from '../../app/preview-commands';
@@ -11,7 +12,7 @@ import type { PreviewStore } from '../../stores/app-store';
 import { controlsDisabled } from '../forecast/forecast-model';
 import { legendRangeSummary, spectrumGradientCss } from './bottom-dock-model';
 import { overlayStatus } from './notices-model';
-import { REFERENCE_OFF, rowField } from './field-overlays';
+import { fieldOf, REFERENCE_OFF } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
 
 interface DockProps {
@@ -184,6 +185,10 @@ function LayerKeyBody(props: ResolvedDockProps) {
                 {stop.label}
               </span>
             ))}
+            <span class="mini-chip">
+              <svg class="mini-bolt" viewBox="0 0 1 1" aria-hidden="true" style={{ '--swatch-bg': BOLT_FILL, '--swatch-ink': BOLT_RIM }}><polygon points={BOLT_SVG} /></svg>
+              Storm
+            </span>
           </div>
         </div>
       ) : null}
@@ -194,6 +199,8 @@ function LayerKeyBody(props: ResolvedDockProps) {
     </div>
   );
 }
+
+const BOLT_SVG = BOLT_POINTS.join(' ');
 
 function CapsuleLegendChrome(props: ResolvedDockProps) {
   const { model } = props;
@@ -307,7 +314,7 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
     liftVisible: intent.liftVisible, cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
     linesNote: linesNote(intent, notes, displayed),
     // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
-    onShowConvergence: notes.linesBlocked && rowField(intent.requestedLayer) !== 'bl-convergence' ? () => commands.selectLayer('bl-convergence') : undefined,
+    onShowConvergence: notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence' ? () => commands.selectLayer('bl-convergence') : undefined,
     fieldNote: notes.field, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units, reference: intent.reference,
     referenceOff: intent.customLayer !== null ? REFERENCE_OFF : null,
     onHint: commands.hint, disabled: controlsDisabled(forecast), opacity: intent.opacity,

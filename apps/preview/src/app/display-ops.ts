@@ -4,7 +4,7 @@ import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { outsideFrames } from '../features/timeline/timeline-model';
 import { modelInView, regionBounds } from '../features/controls/topbar-model';
-import { DEFAULT_OVERLAYS, overlayIntent, type RowField } from '../features/controls/field-overlays';
+import { DEFAULT_OVERLAYS, overlayIntent, type Field } from '../features/controls/field-overlays';
 import { preparedAxisReadiness } from '../stores/app-store';
 import { themeOption } from '../themes/registry';
 import { OUTLOOK_MODEL, type PreviewContext } from './context';
@@ -22,7 +22,7 @@ export interface PreviewOps {
   clearFrameIntent(): void;
   syncLayers(): void;
   /** Shows `field`'s remembered row toggles (or its defaults), wind included; null keeps the current ones. */
-  showFieldOverlays(field: RowField | null): void;
+  showFieldOverlays(field: Field | null): void;
   syncSelectedAdmission(): void;
   showError(message: string): void;
   updatePreparation(): void;
