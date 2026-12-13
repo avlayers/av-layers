@@ -15,12 +15,12 @@ const BOLT_GROUND_M = 12_000;
 /** The floor from zoom 9 (`BOLT_FILL_ZOOM`), or `floorM` when smaller: every 13 km ICON cell keeps its bolt up to about 41°, every GFS cell up to about 68°. */
 export const BOLT_ZOOMED_M = 14_000;
 
-/** The mosaic's storm texels inside `bounds` (map-data flag bits 2–3 at `PRECIP_STORM`). */
+/** The mosaic's storm texels inside `bounds` (map-data flag bits 2–3 at `PRECIP_STORM` or above: level 3 is model lightning). */
 export function stormCandidates(mosaic: FieldMosaic, grid: Grid, geometry: GridGeometry, bounds: PrecipBounds): StormBolts {
   const { stride, width, originX, originY, flags, values } = mosaic, candidates: StormCandidate[] = [], seen = new Set<number>();
   const levelWidth = Math.ceil(grid.width / stride), offset = (stride - 1) / 2;
   for (let i = 0; i < flags.length; i++) {
-    if ((flags[i]! & PRECIP_STORM_MASK) >> PRECIP_STORM_SHIFT !== PRECIP_STORM) continue;
+    if ((flags[i]! & PRECIP_STORM_MASK) >> PRECIP_STORM_SHIFT < PRECIP_STORM) continue;
     const nx = (originX + i % width) % levelWidth, ny = originY + Math.floor(i / width), id = ny * levelWidth + nx;
     if (seen.has(id)) continue;
     seen.add(id);
