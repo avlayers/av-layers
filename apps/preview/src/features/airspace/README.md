@@ -17,6 +17,9 @@ pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir
   `tiles.json` as empty. It draws from z8: edges (dashed for radio, caution and notice zones), a tint band inside strong
   areas other than MATZ (floor at most 3,500 m; at z8–z9 only no-go, caution and ground-up ones), and floor labels from
   z10. Higher floors keep a faint edge. Layer order: `sky-layer-order.ts`.
+- With the switch on, the Windgram and the route profile draw the floor and ceiling of each airspace over the point or
+  along the route (`airspace-query.ts`, loaded on first use, decodes the same tiles; `airspace-tiles.ts` fetches them
+  for the map and the query alike). Flight levels follow each hour's pressure; route stretches are read every ~100 m.
 - Local runs: copy a build's `tiles/` to `apps/preview/public/airspace/<tag>/` and start the app with `VITE_AIRSPACE=<tag>`.
 - Offline packs hold the deployed tag's tiles; their next sync (automatic online, except on Save-Data or 2G) replaces them.
 - Publishing: [operations](../../../../../docs/operations.md#airspace-data).

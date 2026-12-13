@@ -18,6 +18,9 @@ import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-callout-tile.css';
 import { createRouteCursor, type RouteCursor } from './route-section-cursor.ts';
+import { routeAirspaceMarkup, type RouteAirspace } from './windgram-airspace.ts';
+
+export type { RouteAirspace } from './windgram-airspace.ts';
 
 /** One forecast column along the route: the route's values at the time a pilot gets there. */
 export type RouteSectionColumn = RouteSampleValues & {
@@ -51,6 +54,8 @@ export interface RouteSectionInput {
   /** Where the ceiling comes closest to the ground, as the route's head reads it: the place, its ground (m MSL) and the room, m. */
   readonly crux?: { readonly atM: number; readonly groundM: number; readonly clearanceM: number } | null;
   readonly theme?: WindgramTheme;
+  /** Airspace along the route while the map's airspace switch is on. */
+  readonly airspace?: readonly RouteAirspace[];
 }
 
 /** Plot margins, as the Windgram lays them out: heights and the row names left, times and Lift w* above, distance and ground temperature below. */
@@ -270,6 +275,8 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     parts.push(`<path d="M${fmt(x(ground[0]!.atM))} ${scale.bottom}${ground.map(point => `L${fmt(x(point.atM))} ${fmt(y(point.m))}`).join('')}L${fmt(x(ground.at(-1)!.atM))} ${scale.bottom}Z" class="route-section-ground"/>`);
   }
 
+  const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, x(input.lengthM), input.airspace) : null;
+  if (airspace) parts.push(airspace.lines);
   for (const span of skyCover(input, layout)) parts.push(skyCoverSpanSvg(span, scale));
 
   // Cumulus and overdevelopment on their base, thinned to glyph spacing.
@@ -318,6 +325,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
         + cruxLabel(at + 6 + wide > right ? at - 6 - wide : at + 6, (y0 + y1) / 2, label) + '</g>');
     }
   }
+  if (airspace) parts.push(airspace.tags);
   parts.push('</g>');
 
   // Heights left, as the compact Windgram labels them.

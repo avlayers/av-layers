@@ -254,6 +254,9 @@ importers:
       '@luma.gl/engine':
         specifier: 9.4.2
         version: 9.4.2(@luma.gl/core@9.4.2)(@luma.gl/shadertools@9.4.2(@luma.gl/core@9.4.2))
+      '@mapbox/vector-tile':
+        specifier: 3.0.0
+        version: 3.0.0
       '@preact/signals':
         specifier: 2.11.4
         version: 2.11.4(preact@10.29.8)
@@ -263,6 +266,9 @@ importers:
       maplibre-gl:
         specifier: 6.16.0
         version: 6.16.0
+      pbf:
+        specifier: 5.1.2
+        version: 5.1.2
       preact:
         specifier: 10.29.8
         version: 10.29.8(preact-render-to-string@6.8.3)

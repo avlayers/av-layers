@@ -34,7 +34,9 @@ Chart modules each own one concern:
   [`windgram-atmosphere.ts`](src/windgram-atmosphere.ts) (inversions, model ascent,
   humidity cloud decks), contoured by [`windgram-isobands.ts`](src/windgram-isobands.ts) on `d3-contour`.
 - Drawing: [`windgram-chart.ts`](src/windgram-chart.ts) writes the SVG and
-  [`windgram-key.ts`](src/windgram-key.ts) the legend.
+  [`windgram-key.ts`](src/windgram-key.ts) the legend;
+  [`windgram-airspace.ts`](src/windgram-airspace.ts) draws the `airspace` option's floors, ceilings and tags on
+  this chart and the route profile.
 - Interaction: [`windgram-dom.ts`](src/windgram-dom.ts) mounts the chart;
   [`windgram-interaction.ts`](src/windgram-interaction.ts) handles pointer and keys;
   [`windgram-callout-tile.ts`](src/windgram-callout-tile.ts) paints the hover tile.

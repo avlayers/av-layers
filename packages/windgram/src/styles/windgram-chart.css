@@ -25,6 +25,16 @@
   }
 
   .windgram .wg-axis-feet { font-size: 12px; font-weight: 650; }
+  /* Airspace (windgram-airspace.ts): the map's hues (apps/preview/src/themes), floors solid, ceilings dashed; tags on a chip. */
+  .windgram :is(.wg-as, .wg-as-tag) { --wg-as: #2f5fd0; }
+  .windgram :is(.wg-as, .wg-as-tag)[data-nogo] { --wg-as: #c4267d; }
+  .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) :is(.wg-as, .wg-as-tag) { --wg-as: #7aa2ff; }
+  .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) :is(.wg-as, .wg-as-tag)[data-nogo] { --wg-as: #f06bb5; }
+  .windgram .wg-as-line { fill: none; stroke: var(--wg-as); stroke-width: 1.4; stroke-linejoin: round; }
+  .windgram .wg-as-line[data-ceiling] { stroke-dasharray: 5 3; }
+  .windgram .wg-as-tint { fill: var(--wg-as); fill-opacity: 0.08; }
+  .windgram .wg-as-tag rect { fill: var(--wg-plot); fill-opacity: 0.85; stroke: var(--wg-as); stroke-width: 0.6; }
+  .windgram .wg-as-tag text { fill: var(--wg-as); stroke: none; font-size: 9.5px; font-weight: 600; }
   /* The launch elevation, in the launch green of the map wing and the card rose. */
   .windgram .wg-launch { fill: #2f9e57; stroke: #ffffff; stroke-width: 1; stroke-linejoin: round; }
   .windgram .wg-axis-unit { fill: #eceaff; font-size: 11px; letter-spacing: 0.04em; }

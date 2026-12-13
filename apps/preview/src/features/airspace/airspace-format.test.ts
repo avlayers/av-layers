@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   tileKey,
-  airspaceKind, airspaceLimit, floorLowM, floorText, icaoClass, labelPriority, limitText, shortName
+  airspaceKind, airspaceLimit, ceilingHighM, floorLowM, floorText, icaoClass, labelPriority, limitKey, limitText, parseLimitKey, shortName, tagText
 } from './airspace-format';
 
 /** Height of a pressure level in a column with surface pressure `p0` hPa and ISA + `dt` °C at every level (hypsometric, layer by layer). */
@@ -79,6 +79,19 @@ describe('conservative heights', () => {
     expect(Math.round(floorLowM({ v: 140, u: 'FL', d: 'STD' }))).toBe(3503);
   });
 
+  it('keeps FL30–FL245 ceilings at or above their height at 1040 hPa, ISA +20 °C', () => {
+    for (let fl = 30; fl <= 245; fl += 5) {
+      expect(ceilingHighM({ v: fl, u: 'FL', d: 'STD' }, 0)).toBeGreaterThanOrEqual(trueHeightM(fl, 1040, 20));
+    }
+    expect(Math.round(ceilingHighM({ v: 75, u: 'FL', d: 'STD' }, 0))).toBe(2793);
+  });
+
+  it('stands AGL ceilings on the highest ground and leaves MSL ones alone', () => {
+    expect(ceilingHighM({ v: 1000, u: 'ft', d: 'GND' }, 900)).toBeCloseTo(1204.8);
+    expect(ceilingHighM({ v: 1000, u: 'ft', d: 'MSL' }, 900)).toBeCloseTo(304.8);
+    expect(ceilingHighM({ u: 'UNL' }, 900)).toBe(Infinity);
+  });
+
   it('counts AGL floors from sea level', () => {
     expect(floorLowM({ v: 1000, u: 'ft', d: 'GND' })).toBeCloseTo(304.8);
     expect(floorLowM({ u: 'UNL' })).toBe(Infinity);
@@ -99,6 +112,14 @@ describe('text', () => {
     expect(floorText({ v: 0, u: 'ft', d: 'GND' }, { v: 4000, u: 'ft', d: 'MSL' })).toBe('SFC–4000ft');
     expect(floorText({ v: 0, u: 'm', d: 'GND' }, { v: 300, u: 'm', d: 'GND' })).toBe('SFC–300m AGL');
     expect(floorText({ v: 95, u: 'FL', d: 'STD' }, { v: 195, u: 'FL', d: 'STD' })).toBe('FL95');
+  });
+
+  it('reads tile limit strings back, and tags short name, class and floor', () => {
+    for (const limit of [{ v: 4000, u: 'ft', d: 'MSL' }, { v: 95, u: 'FL', d: 'STD' }, { v: 300, u: 'm', d: 'GND' }, { u: 'UNL' }] as const) {
+      expect(parseLimitKey(limitKey(limit))).toEqual(limit);
+    }
+    expect(tagText('CTR ANNECY', 'D', { v: 0, u: 'ft', d: 'GND' }, { v: 4000, u: 'ft', d: 'MSL' })).toBe('CTR ANNECY D SFC–4000ft');
+    expect(tagText('R 99', '', { v: 500, u: 'ft', d: 'GND' }, { v: 1000, u: 'ft', d: 'GND' })).toBe('R 99 500ft AGL');
   });
 
   it('puts no-go and caution labels first, then the lower floor', () => {

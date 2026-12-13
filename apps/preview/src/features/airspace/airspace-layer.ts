@@ -1,7 +1,8 @@
 import { addProtocol, type ExpressionSpecification, type FilterSpecification, type Map as MapLibreMap, type SymbolLayerSpecification } from 'maplibre-gl';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { AIRSPACE_BAND_ID, airspaceBeforeId, airspaceLabelBeforeId, removeStyle } from '../sky/sky-layer-order';
-import { limitKey, tileKey, TILE_ZOOM } from './airspace-format';
+import { limitKey, TILE_ZOOM } from './airspace-format';
+import { airspaceTile } from './airspace-tiles';
 import { AIRSPACE_TAG } from './airspace-release';
 
 const SCHEME = 'av-airspace', SOURCE = 'av-airspace';
@@ -37,19 +38,9 @@ function colours(theme: MapTheme) {
   return { hue: ['match', kind, ['nogo', 'danger'], airspaceNoGo, airspaceControl] as ExpressionSpecification, halo: textHalo };
 }
 
-let presence: Promise<ReadonlySet<number>> | null = null;
-/** Tiles the release holds (`tiles.json`, x * 128 + y); a tile it lacks is empty sea. A failed read is retried after 30 s. */
-const held = () => presence ??= fetch(`/airspace/${AIRSPACE_TAG}/tiles.json`).then(response => {
-  if (!response.ok) throw new Error(`airspace tiles.json ${response.status}`);
-  return response.json() as Promise<number[]>;
-}).then(keys => new Set(keys), error => { setTimeout(() => { presence = null; }, 30_000); throw error; });
-
 addProtocol(SCHEME, async ({ url }, controller) => {
   const [x, y] = url.slice(SCHEME.length + 3).split('/').slice(1).map(Number) as [number, number];
-  if (!(await held()).has(tileKey(x, y))) return { data: new ArrayBuffer(0) };
-  const response = await fetch(`/airspace/${AIRSPACE_TAG}/${TILE_ZOOM}/${x}/${y}.pbf`, { signal: controller.signal });
-  if (!response.ok) throw new Error(`airspace tile ${response.status}`);
-  return { data: await response.arrayBuffer() };
+  return { data: await airspaceTile(x, y, controller.signal) ?? new ArrayBuffer(0) };
 });
 
 /**

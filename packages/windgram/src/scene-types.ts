@@ -1,3 +1,4 @@
+import type { ChartAirspace } from './windgram-airspace.ts';
 import type { UnitSystem } from './windgram-format.ts';
 
 export interface WindgramHour {
@@ -24,6 +25,8 @@ export interface WindgramLayout {
   readonly topM: number;
   /** The launch's catalog elevation, m MSL, ticked on the height axis. */
   readonly launchM?: number | null;
+  /** Airspace over the point, drawn while the map's airspace switch is on. */
+  readonly airspace?: readonly ChartAirspace[];
   /** Selected hour from which keyboard inspection begins. */
   selectedHourIndex: number;
 }
@@ -40,6 +43,7 @@ export interface WindgramOptions extends WindgramHourFilterOptions {
   heightRange?: 'soaring' | 'full';
   /** The launch's catalog elevation, m MSL, when the point is a launch. */
   launchM?: number | null;
+  airspace?: readonly ChartAirspace[];
 }
 export type SkyCoverageCode = 'CLR' | 'FEW' | 'SCT' | 'BKN' | 'OVC';
 

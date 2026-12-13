@@ -1,7 +1,7 @@
 import {
   type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
 } from '@av/client';
-import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
+import type { ChartAirspace, PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { PointCardState, PointSession, PointSessionOptions } from './point-session';
 
@@ -25,6 +25,7 @@ interface PointFeatureOptions {
   readonly getMapOffset: () => number;
   readonly getDisplayedFrame: () => string | null;
   readonly getLaunchM?: () => number | undefined;
+  readonly getAirspace?: () => readonly ChartAirspace[] | undefined;
   readonly getWind: () => PointWind | null;
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
@@ -96,6 +97,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         getMapOffset: options.getMapOffset,
         getDisplayedFrame: options.getDisplayedFrame,
         getLaunchM: options.getLaunchM,
+        getAirspace: options.getAirspace,
         ensureLive: options.ensureLive,
         selectFrameById: options.selectFrameById,
         onViewModeChange: options.onViewModeChange,
