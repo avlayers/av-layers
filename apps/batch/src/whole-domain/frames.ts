@@ -183,7 +183,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       const inMap = ordinal < mapFrames;
       const frameLayers = inMap ? product.layers : prepared.nativeSurfaceLayers;
       const scalarRejections: Partial<Record<LayerId, number>> = {};
-      const nativeFields = deriveFrame(frame, workingMask, { ...deriveOptions, layers: frameLayers, starModel: starRatingModel(product, hour), terrainReference: reference, diagnostics: inMap ? diagnostics : undefined, nativeCoverage: prepared.native.mask.coverage, scalarRejections });
+      const nativeFields = deriveFrame(frame, workingMask, { ...deriveOptions, layers: frameLayers, starModel: starRatingModel(product, hour), terrainReference: reference, diagnostics: inMap ? diagnostics : undefined, stormLevels: inMap, nativeCoverage: prepared.native.mask.coverage, scalarRejections });
       if (inMap && !nativeFields['usable-lift-msl']) throw new Error('Whole-domain terrain derivation requires native MSL flags');
       const deriveNativeWallMs = Date.now() - tDerive, tFine = Date.now();
       const nativeClearance = inMap ? { validTime: descriptor.validTime, grid: mask.grid, diagnostics: diagnostics!, flags: nativeFields['usable-lift-msl']!.flags } : undefined;

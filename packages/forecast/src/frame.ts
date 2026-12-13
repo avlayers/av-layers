@@ -63,6 +63,8 @@ export interface DeriveFrameOptions {
   readonly starModel?: StarModel;
   /** Fine-terrain reference for the star rating; without it stars use the 3×3 model terrain. */
   readonly terrainReference?: TerrainReference;
+  /** Write precip-rate's storm levels (`GridField.storm`) from the star pass: map frames only, since only map-data carries them. */
+  readonly stormLevels?: boolean;
   /** Finite output cells rejected by a physical bound, keyed by layer. */
   readonly scalarRejections?: Partial<Record<LayerId, number>>;
 }
@@ -161,7 +163,7 @@ export function deriveFrame(
   const liftAgl = activeLayers.includes('usable-lift-agl') ? field(mask) : undefined;
   const precipitation = requiresPrecip ? field(mask) : undefined;
   // Storm bolts come from the star pass's neighbourhood rain.
-  if (precipitation && options?.starModel && activeLayers.some(isStarRatingLayer)) precipitation.storm = new Uint8Array(precipitation.flags.length);
+  if (precipitation && options?.stormLevels && options.starModel && activeLayers.some(isStarRatingLayer)) precipitation.storm = new Uint8Array(precipitation.flags.length);
   const result: Partial<Record<LayerId, GridField>> = {};
   if (liftMsl) result['usable-lift-msl'] = liftMsl;
   if (liftAgl) result['usable-lift-agl'] = liftAgl;

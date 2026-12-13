@@ -37,7 +37,7 @@ that change list `precip-rate` with the `rain` palette, and the API serves their
 tiles until those builds expire.
 
 GFS, RRFS and HRDPS use surface CAPE and valid-time 10 m gusts (`GUST` or
-`GUST_AGL-10m`); HRDPS masks `CAPE_Sfc` sentinels (`-1`, `-999`) as unavailable. ICON-EU and ICON use
+`GUST_AGL-10m`); HRDPS masks the `CAPE_Sfc` sentinel `-999` as unavailable; its `-1` (no buoyant parcel), like any negative CAPE, reads as 0. ICON-EU and ICON use
 mixed-layer `CAPE_ML` and the 10 m interval maximum `VMAX_10M`. RRFS mean
 sea-level pressure uses the Eta reduction (`MSLET`). See the
 [model registry](../packages/contracts/config/models.json) for the source fields
@@ -218,7 +218,9 @@ Little-endian binary chunk layouts:
   `precip-rate` cells carry a storm level in flag bits 2–3 (`PRECIP_STORM_MASK`):
   0 none, 2 a thunderstorm ([storm bolts](science.md#storm-bolts)); 1 and 3 are
   reserved. Coarser cells keep the mean rate and take the strongest level of
-  their covered cells. Sample packs and `/samples` never carry the level.
+  their covered cells, so a coarse cell that is unavailable can still carry a
+  level: read it from the flags, not the value. Sample packs and `/samples` never
+  carry the level.
 - `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
   heights (modes) are `surface`, the fixed AGL heights
   `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.

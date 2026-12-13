@@ -378,13 +378,14 @@ to 4.5 km apart.
 The thresholds were scored against GOES-19 GLM lightning (a flash within 20 km
 and 30 minutes of the valid time) over US land east of 105° W in summer 2026,
 forecast hours 6 to 12. GFS (215 valid times, June to August): critical success
-index 0.135, bias 0.99; the star rule's storm cells score 0.072 with bias 0.34.
+index 0.135, bias 0.99, where own-cell CAPE from 1,200 J/kg with the same rain scores 0.072 with bias 0.34.
 RRFS (93 valid times, 13 August to 1 September): 0.133, bias 1.07, against 0.083.
 About three bolts in four have no flash nearby, and bolts find about one
-lightning area in four: this is the ceiling of one deterministic hourly run.
-ICON, ICON-EU, HRDPS and av-wrf are not scored, nor any other season or region.
-Surface-based CAPE misses storms at night (GFS night 0.084, rain alone 0.123);
-most-unstable CAPE would fix this and is a follow-up.
+lightning area in four. Only forecast hours 6 to 12 were scored, so later bolts
+are less certain; ICON, ICON-EU, HRDPS and av-wrf are not scored, nor any other
+season or region. The flash window (30 minutes either side) overlaps only half
+of the trailing rain hour. Surface-based CAPE misses storms at night (GFS night
+0.084, rain alone 0.122); most-unstable CAPE would fix this and is a follow-up.
 
 ## Algorithm sources
 
