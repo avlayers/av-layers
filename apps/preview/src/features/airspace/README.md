@@ -1,17 +1,15 @@
 # Airspace
 
-Airspace a free-flight pilot must avoid, from openAIP (CC BY-NC 4.0), drawn on the map and charts while the ⋯ switch is on.
+openAIP airspace (CC BY-NC 4.0) for free-flight pilots, cut into map tiles.
 
 ```sh
-pnpm airspace:fetch output/airspace/raw                   # per-country exports, checked against the API with OPENAIP_API_KEY
-pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir]
+pnpm airspace:fetch output/airspace/raw    # per-country exports; with OPENAIP_API_KEY, checked against the API
+pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir] [--accept-shrink]
 ```
 
-- `airspace-format.ts` owns the rules both sides share: which OpenAIP types and classes draw and how (`airspaceKind`),
-  limits as published (`airspaceLimit`, `limitText`), the conservative heights charts and the map cut use
-  (`floorLowM`) and short names (`shortName`).
-- `scripts/airspace.ts` writes z7 MVT tiles (extent 8192) with layers `area` (properties: `AreaProps`) and `label`
-  (`LabelProps`), plus `counts.json`, `index.json`, `report.json` and `diff.md`.
-- [`.github/workflows/airspace.yml`](../../../../../.github/workflows/airspace.yml) rebuilds weekly into a draft
-  GitHub release `airspace-<date>` whose notes list added, removed and changed airspaces; publishing it redeploys.
-  A shrink guard fails the build when the total drops over 5% or a country over 20% or to zero.
+- `airspace-format.ts` owns the rules and the tile contract: which openAIP types, classes and activities draw and how
+  (`airspaceKind`), limits as published (`airspaceLimit`, `limitText`), the conservative floor (`floorLowM`), short
+  names (`shortName`), and the tile layers' properties (`AreaProps`, `LabelProps`) at `TILE_ZOOM` and `TILE_EXTENT`.
+- `scripts/airspace.ts` writes the tiles with `counts.json`, `index.json`, `report.json` and `diff.md`. The shrink
+  guard (`shrinkGuard`) stops a build that loses over 5% of all airspace or 20% of a country's.
+- Publishing: [operations](../../../../../docs/operations.md#airspace-data).

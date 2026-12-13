@@ -33,10 +33,13 @@ describe('normalise', () => {
     expect(outcome.labels).toEqual([{ type: 'Feature', geometry: { type: 'Point', coordinates: [6.4, 45.9] }, properties: { k: 'nogo', lab: 'SFC–6000ft', lo: 0, pri: 0 } }]);
   });
 
-  it('moves a point label onto a launch under it, text above the icon', () => {
-    const outcome = normalise(record({ type: 1, name: 'R185', icaoClass: 8, upperLimit: FT(6000) }), square(6.4, 45.9, 1), [{ lon: 6.401, lat: 45.9005 }]);
-    if (!('kept' in outcome)) throw new Error(JSON.stringify(outcome));
-    expect(outcome.labels[0]).toMatchObject({ geometry: { coordinates: [6.401, 45.9005] }, properties: { up: 1 } });
+  it('moves a point label onto a launch inside the area under it, text above the icon', () => {
+    const r185 = record({ type: 1, name: 'R185', icaoClass: 8, upperLimit: FT(6000) });
+    const inside = normalise(r185, square(6.4, 45.9, 1), [{ lon: 6.401, lat: 45.9005 }]);
+    if (!('kept' in inside)) throw new Error(JSON.stringify(inside));
+    expect(inside.labels[0]).toMatchObject({ geometry: { coordinates: [6.401, 45.9005] }, properties: { up: 1 } });
+    const outside = normalise(r185, square(6.4, 45.9, 1), [{ lon: 6.408, lat: 45.9 }]);
+    expect('kept' in outside && outside.labels[0]!.geometry.coordinates).toEqual([6.4, 45.9]);
   });
 
   it('keeps a record whose whole area is tiny, but drops slivers beside a larger part', () => {
@@ -48,12 +51,19 @@ describe('normalise', () => {
 
   it('drops by rule and rejects bad data with a reason', () => {
     expect(normalise(record({ type: 7, icaoClass: 4 }), square(6, 46, 20))).toEqual({ dropped: 'type 7 class E' });
+    expect(normalise(record({ type: 1, icaoClass: 8, activity: 5 }), square(6, 46, 20))).toEqual({ dropped: 'type 1 class - free flight' });
+    expect(normalise(record({ lowerLimit: FT(4000), upperLimit: FT(4000) }), square(6, 46, 20))).toEqual({ rejected: 'floor 4000 ft MSL at or above ceiling 4000 ft MSL' });
     expect(normalise(record({ type: 10, icaoClass: 8 }), square(6, 46, 20))).toEqual({ dropped: 'type 10 class -' });
     expect(normalise(record({ type: 99 }), square(6, 46, 20))).toEqual({ rejected: 'unknown OpenAIP airspace type 99' });
     expect(normalise(record({ lowerLimit: FT(5000), upperLimit: FT(4000) }), square(6, 46, 20))).toEqual({ rejected: 'floor 5000 ft MSL at or above ceiling 4000 ft MSL' });
     expect(normalise(record({ lowerLimit: FL(999) }), square(6, 46, 20))).toEqual({ rejected: 'floor UNL' });
     const bowTie = { type: 'Polygon' as const, coordinates: [[[6, 46], [6.2, 46.2], [6.2, 46], [6, 46.2], [6, 46]]] as [number, number][][] };
     expect(normalise(record(), bowTie)).toEqual({ rejected: 'invalid geometry' });
+  });
+
+  it('reads a zero ceiling over a surface floor as unlimited', () => {
+    const outcome = normalise(record({ type: 2, icaoClass: 8, upperLimit: FT(0, 0) }), square(6, 46, 20));
+    expect('kept' in outcome && outcome.kept[0]!.properties.t).toBe('UNL');
   });
 
   it('keeps an FL floor over a feet ceiling, which only the day can order', () => {
@@ -91,9 +101,13 @@ describe('shrinkGuard', () => {
     expect(shrinkGuard({ FR: 100, CH: 50 }, { FR: 97, CH: 50, GB: 10 })).toEqual([]);
   });
 
-  it('fails a large total drop, a country drop and a country gone', () => {
+  it('fails a large total drop and a large country drop or loss', () => {
     expect(shrinkGuard({ FR: 100, CH: 50 }, { FR: 100, CH: 39 })).toEqual(['total 150 → 139', 'CH 50 → 39']);
-    expect(shrinkGuard({ FR: 1000, LI: 2 }, { FR: 1000 })).toEqual(['LI 2 → 0']);
+    expect(shrinkGuard({ FR: 1000, CH: 50 }, { FR: 1000 })).toEqual(['CH 50 → 0']);
+  });
+
+  it('lets a small country lose airspace', () => {
+    expect(shrinkGuard({ FR: 1000, LI: 2 }, { FR: 1000 })).toEqual([]);
   });
 });
 
@@ -117,11 +131,14 @@ describe('diff', () => {
   it('names added, changed and removed airspaces', () => {
     const before = airspaceIndex(build([{ record: record(), geometry: square(6.1, 45.9, 20) }, { record: record({ _id: 'b2', name: 'OLD CTR' }), geometry: square(7, 46, 20) }]).areas);
     const after = airspaceIndex(build([{ record: record({ upperLimit: FT(4500) }), geometry: square(6.1, 45.9, 20) }, { record: record({ _id: 'c3', name: 'NEW CTR' }), geometry: square(8, 46, 20) }]).areas);
-    expect(diff(before, after).split('\n')).toEqual([
-      '~ ctl | CTR ANNECY | 0 ft GND – 4000 ft MSL → ctl | CTR ANNECY | 0 ft GND – 4500 ft MSL',
-      '+ ctl | CTR NEW | 0 ft GND – 4000 ft MSL',
-      '- ctl | CTR OLD | 0 ft GND – 4000 ft MSL'
+    expect(diff(before, after).replace(/ \| [0-9a-f]{8}/g, '').split('\n')).toEqual([
+      '~ ctl D | CTR ANNECY | 0 ft GND – 4000 ft MSL → ctl D | CTR ANNECY | 0 ft GND – 4500 ft MSL',
+      '+ ctl D | CTR NEW | 0 ft GND – 4000 ft MSL',
+      '- ctl D | CTR OLD | 0 ft GND – 4000 ft MSL'
     ]);
+    const moved = airspaceIndex(build([{ record: record(), geometry: square(6.2, 45.9, 20) }]).areas);
+    const was = airspaceIndex(build([{ record: record(), geometry: square(6.1, 45.9, 20) }]).areas);
+    expect(diff(was, moved)).toMatch(/^~ /);
     expect(diff(after, after)).toBe('No changes');
   });
 });

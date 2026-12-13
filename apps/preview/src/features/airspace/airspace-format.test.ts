@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AIRSPACE_TYPES, airspaceKind, airspaceLimit, floorLowM, floorText, icaoClass, labelPriority, limitText, shortName
+  airspaceKind, airspaceLimit, floorLowM, floorText, icaoClass, labelPriority, limitText, shortName
 } from './airspace-format';
 
 /** Height of a pressure level in a column with surface pressure `p0` hPa and ISA + `dt` °C at every level (hypsometric, layer by layer). */
@@ -18,21 +18,26 @@ function trueHeightM(fl: number, p0: number, dt: number): number {
 }
 
 describe('airspaceKind', () => {
-  it('lists every OpenAIP type 0–36', () => {
-    expect(Object.keys(AIRSPACE_TYPES).map(Number)).toEqual([...Array(37).keys()]);
+  it('knows every OpenAIP type 0–36', () => {
+    for (let type = 0; type <= 36; type++) expect(() => airspaceKind(type, '')).not.toThrow();
   });
 
   it.each([
     [4, 'E', 'ctl'], [4, '', 'ctl'], [13, 'G', 'ctl'], [36, '', 'ctl'],
-    [7, 'D', 'ctl'], [7, 'E', 'drop'], [7, '', 'drop'], [26, 'C', 'ctl'], [15, 'A', 'ctl'], [34, 'B', 'ctl'],
+    [7, 'D', 'ctl'], [7, 'E', 'drop'], [7, 'G', 'drop'], [7, '', 'ctl'], [0, 'C', 'ctl'], [0, 'E', 'drop'], [0, '', 'danger'], [26, 'C', 'ctl'], [15, 'A', 'ctl'], [34, 'B', 'ctl'],
     [5, '', 'radio'], [6, 'E', 'radio'], [20, '', 'radio'], [23, '', 'radio'], [24, '', 'radio'],
-    [1, '', 'nogo'], [3, '', 'nogo'], [8, '', 'nogo'], [9, '', 'nogo'], [19, '', 'nogo'], [29, '', 'nogo'], [31, '', 'nogo'],
-    [0, '', 'danger'], [2, '', 'danger'], [17, '', 'danger'], [18, '', 'danger'], [25, '', 'danger'], [28, '', 'danger'],
+    [1, '', 'nogo'], [3, '', 'nogo'], [31, '', 'nogo'], [8, '', 'nogo'], [9, '', 'nogo'], [19, '', 'nogo'], [29, '', 'nogo'], [31, '', 'nogo'],
+    [2, '', 'danger'], [17, '', 'danger'], [18, '', 'danger'], [25, '', 'danger'], [28, '', 'danger'],
     [14, '', 'notice'],
     [10, '', 'drop'], [11, '', 'drop'], [12, '', 'drop'], [16, '', 'drop'], [21, '', 'drop'], [22, '', 'drop'],
     [27, '', 'drop'], [30, '', 'drop'], [32, '', 'drop'], [33, '', 'drop']
   ] as const)('type %i class %j → %s', (type, cls, kind) => {
     expect(airspaceKind(type, cls)).toBe(kind);
+  });
+
+  it('drops areas reserved for hang gliding and paragliding', () => {
+    expect(airspaceKind(1, '', 5)).toBe('drop');
+    expect(airspaceKind(28, '', 1)).toBe('danger');
   });
 
   it('fails on codes it does not know', () => {
@@ -52,9 +57,12 @@ describe('airspaceLimit', () => {
     expect(airspaceLimit({ value: 999, unit: 6, referenceDatum: 2 })).toEqual({ u: 'UNL' });
   });
 
-  it('rejects contradictions and unknown codes', () => {
-    expect(() => airspaceLimit({ value: 95, unit: 6, referenceDatum: 0 })).toThrow(/go together/);
-    expect(() => airspaceLimit({ value: 950, unit: 1, referenceDatum: 2 })).toThrow(/go together/);
+  it('reads a flight level filed on another datum, and feet on the standard datum, as a flight level', () => {
+    expect(airspaceLimit({ value: 195, unit: 6, referenceDatum: 1 })).toEqual({ v: 195, u: 'FL', d: 'STD' });
+    expect(airspaceLimit({ value: 10000, unit: 1, referenceDatum: 2 })).toEqual({ v: 100, u: 'FL', d: 'STD' });
+  });
+
+  it('rejects unknown codes and bad values', () => {
     expect(() => airspaceLimit({ value: 1, unit: 3, referenceDatum: 1 })).toThrow(/unit 3/);
     expect(() => airspaceLimit({ value: 1, unit: 1, referenceDatum: 5 })).toThrow(/datum 5/);
     expect(() => airspaceLimit({ value: -1, unit: 1, referenceDatum: 1 })).toThrow(/bad limit/);
@@ -103,7 +111,9 @@ describe('text', () => {
     [4, 'Annecy', 'CTR Annecy'],
     [1, 'LF-R 45 A', 'LF-R 45 A'],
     [1, 'R185', 'R185'],
-    [2, 'EGD 064', 'D EGD 064'],
+    [2, 'EGD 064', 'EGD 064'],
+    [1, 'EBR17B LIEGE', 'EBR17B LIEGE'],
+    [5, 'TMZ/RMZ HORTA', 'TMZ/RMZ HORTA'],
     [2, 'D 064  BRAUNTON', 'D 064 BRAUNTON'],
     [13, 'CTR', 'ATZ CTR'],
     [4, 'CTR', 'CTR'],

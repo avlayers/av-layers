@@ -5,18 +5,18 @@ on:
   schedule:
     - cron: '23 4 * * 1'
   workflow_dispatch:
+    inputs:
+      accept-shrink:
+        description: Publish a shrink the guard stopped, after checking the run's diff
+        type: boolean
+        default: false
   # A change to the build makes a new draft at merge.
   push:
     branches: [main]
-    paths: [scripts/airspace*.ts, apps/preview/src/features/airspace/airspace-format.ts, .github/workflows/airspace.yml]
+    paths: [scripts/airspace*.ts, apps/preview/src/features/airspace/airspace-format.ts, apps/preview/public/sites/**, .github/workflows/airspace.yml]
   release:
     types: [published]
-permissions:
-  contents: write
-  actions: write
-concurrency:
-  group: airspace
-  cancel-in-progress: false
+permissions: {}
 env:
   # From this date the refresh publishes its release itself; before it, a person publishes each draft.
   AUTO_PUBLISH_FROM: '2027-01-13'
@@ -25,7 +25,12 @@ jobs:
     if: github.event_name != 'release' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    environment: production
+    permissions:
+      contents: write
+      actions: write
+    concurrency:
+      group: airspace-refresh
+      cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -48,10 +53,15 @@ jobs:
             echo "PREVIOUS=output/airspace/previous" >> "$GITHUB_ENV"
           fi
       - name: Build tiles
-        run: NODE_OPTIONS=--max-old-space-size=6000 pnpm airspace:build output/airspace/raw output/airspace/next $PREVIOUS
+        env:
+          ACCEPT_SHRINK: ${{ inputs.accept-shrink && '--accept-shrink' || '' }}
+        run: pnpm airspace:build output/airspace/raw output/airspace/next $PREVIOUS $ACCEPT_SHRINK
       - name: Release
         run: |
-          tag="airspace-$(date -u +%F)"
+          tag="airspace-$(date -u +%F)-$GITHUB_RUN_NUMBER"
+          # A newer draft replaces older unpublished ones.
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft) | select(.tag_name | startswith("airspace-")) | .tag_name' |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
           cd output/airspace/next
           tar -czf ../tiles.tgz tiles
           tar -czf ../meta.tgz counts.json index.json report.json diff.md
@@ -65,6 +75,8 @@ jobs:
     if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'airspace-')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
