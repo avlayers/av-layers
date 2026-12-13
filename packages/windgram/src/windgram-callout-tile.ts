@@ -18,7 +18,7 @@ interface TilePaint {
   readonly aglText: string;
   readonly mslText: string;
   readonly useTol: boolean;
-  /** `compactTime` labels the header hour, such as `3p` or `Sat 3p`. */
+  /** `compactTime` labels the header hour, such as `15:00` or `Sat 15:00`. */
   readonly telemetry: { readonly compactTime: string };
   readonly reading: WindgramReading;
   readonly unitSystem: UnitSystem;

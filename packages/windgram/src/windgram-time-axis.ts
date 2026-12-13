@@ -93,9 +93,14 @@ export function selectWindgramHours(profile: SiteForecast, options: WindgramHour
   return { hours: hours.slice(first, last < 0 ? hours.length : last + 1), daySource, daylight };
 }
 
+/** An axis hour on the 24-hour clock, as the rest of the app reads time: `9`, `14`, `14:30`. `labelTime` has `hourCycle: 'h23'`. */
 export function formatWindgramHourLabel(validAtOrMs: string | number, labelTime: Intl.DateTimeFormat): string {
-  return labelTime.format(new Date(validAtOrMs)).replace(/\s/g, '').replace(':00', '').replace('AM', 'a').replace('PM', 'p');
+  return labelTime.format(new Date(validAtOrMs)).replace(/\s/g, '').replace(':00', '').replace(/^0(?=\d)/, '');
 }
+
+/** A named hour beside a weekday, such as the `14:00` of `Sat 14:00`. */
+export const formatWindgramClock = (validAtOrMs: string | number, labelTime: Intl.DateTimeFormat): string =>
+  labelTime.format(new Date(validAtOrMs)).replace(/\s/g, '').padStart(5, '0');
 
 /**
  * Computes daylight-aware horizontal layout and `timeAxis` ticks (including empty pre/post
