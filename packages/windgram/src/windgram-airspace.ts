@@ -1,4 +1,5 @@
-// Airspace over the point (Windgram) and along the route (route section): floors solid, ceilings dashed, one tag each.
+// Airspace over the point (Windgram) and along the route (route section): floors solid, ceilings dashed. The Windgram
+// tags each airspace; the route names them only in its cursor's readout.
 
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { svgText as text } from './windgram-markup.ts';
@@ -67,20 +68,28 @@ export function airspaceLinesMarkup(scale: WindgramScale, airspace: readonly Cha
 
 interface PlacedTag { readonly text: string; readonly nogo: boolean; readonly y: number }
 
+/** The zones a chart names: none under its floor, and of the floors above its top only the lowest (`above`). */
+function named<T extends { readonly floor: number | null; readonly ceiling: number | null }>(scale: WindgramScale, zones: readonly T[]): (T & { above: boolean })[] {
+  const lowest = Math.min(...zones.map(zone => zone.floor !== null && zone.floor >= scale.topM ? zone.floor : Infinity));
+  return zones.flatMap(zone => {
+    if (zone.ceiling !== null && zone.ceiling <= scale.floorM) return [];
+    const above = zone.floor !== null && zone.floor >= scale.topM;
+    return above && zone.floor !== lowest ? [] : [{ ...zone, above }];
+  });
+}
+
 /**
  * Tags laid out down the chart: each on its floor line (a ground-up zone on its ceiling, or the top edge when that is
  * above the chart); of the floors above the chart only the lowest, as `▲` on the top edge. Nudged apart, kept inside the
  * plot, lines staying where they are. Heights are m MSL where the tags stand.
  */
 export function placeTags(scale: WindgramScale, zones: readonly { tag: string; nogo: boolean; floor: number | null; ceiling: number | null }[]): PlacedTag[] {
-  const above = Math.min(...zones.map(zone => zone.floor !== null && zone.floor >= scale.topM ? zone.floor : Infinity));
   const top = scale.top + TAG_TOP, bottom = scale.bottom - 2;
-  const placed = zones.flatMap(zone => {
+  const placed = named(scale, zones).map(zone => {
+    if (zone.above) return { text: `▲ ${zone.tag}`, nogo: zone.nogo, y: top };
     // A floor under the chart reads as ground-up: the tag goes on the ceiling.
     const at = zone.floor !== null && zone.floor > scale.floorM ? zone.floor : zone.ceiling;
-    if (zone.ceiling !== null && zone.ceiling <= scale.floorM) return [];
-    if (zone.floor !== null && zone.floor >= scale.topM) return zone.floor === above ? [{ text: `▲ ${zone.tag}`, nogo: zone.nogo, y: top }] : [];
-    return [{ text: zone.tag, nogo: zone.nogo, y: at === null ? top : Math.min(bottom, Math.max(top, rawY(scale, at) - 2)) }];
+    return { text: zone.tag, nogo: zone.nogo, y: at === null ? top : Math.min(bottom, Math.max(top, rawY(scale, at) - 2)) };
   }).sort((a, b) => a.y - b.y);
   // More tags than the plot holds: the top ones (the ▲ first) give way to the low ones under the pilot.
   placed.splice(0, Math.max(0, placed.length - Math.floor((bottom - top) / TAG_GAP) - 1));
@@ -106,37 +115,36 @@ export function airspaceTagsAt(view: WindgramScale & { readonly left: number; re
   return tagsMarkup(placeTags(view, (view.airspace ?? []).map(zone => ({ tag: zone.tag, nogo: zone.nogo, floor: height(zone.floor), ceiling: height(zone.ceiling) }))), view.left + view.plotWidth - 4, 'end');
 }
 
-/**
- * Route stretches: a light tint between floor and ceiling over the stretch, the floor solid and the ceiling dashed, and a
- * tag at the first stretch of each airspace where one fits, kept left of `right`; tags that would overlap move down, or up
- * from the floor. Of floors above the chart only the lowest over each stretch is tagged.
- */
-export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, right: number, airspace: readonly RouteAirspace[]): { lines: string; tags: string } {
-  const lines = airspace.map(zone => {
+/** Route stretches: a light tint between floor and ceiling over the stretch (stronger for no-go), the floor solid and the ceiling dashed. */
+export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, airspace: readonly RouteAirspace[]): string {
+  return airspace.map(zone => {
     const x0 = x(zone.fromM), x1 = x(zone.toM), top = zone.ceilingM === null ? scale.top : rawY(scale, zone.ceilingM), bottom = zone.floorM === null ? scale.bottom : rawY(scale, zone.floorM);
     const edge = (m: number | null, dash: boolean) => m === null ? '' : `<path d="M${fmt(x0)} ${fmt(rawY(scale, m))}H${fmt(x1)}" class="wg-as-line"${dash ? ' data-ceiling=""' : ''}/>`;
     return `<g class="wg-as"${zone.nogo ? ' data-nogo=""' : ''}><rect x="${fmt(x0)}" y="${fmt(top)}" width="${fmt(Math.max(0, x1 - x0))}" height="${fmt(Math.max(0, bottom - top))}" class="wg-as-tint"/>${edge(zone.floorM, false)}${edge(zone.ceilingM, true)}</g>`;
   }).join('');
-  // Each airspace's tag, nudged only past tags it crosses; one that fits nowhere is left to a later stretch.
-  const placed: { x: number; width: number; tag: PlacedTag }[] = [];
-  const high = (zone: RouteAirspace) => zone.floorM !== null && zone.floorM >= scale.topM, tagged = new Set<string>();
-  for (const [i, zone] of airspace.entries()) {
-    const lower = (other: RouteAirspace, j: number) => j !== i && high(other) && other.fromM < zone.toM && zone.fromM < other.toM && (other.floorM! < zone.floorM! || (other.floorM === zone.floorM && j < i));
-    if ((high(zone) && airspace.some(lower)) || tagged.has(zone.tag)) continue;
-    const [tag] = placeTags(scale, [{ tag: zone.tag, nogo: zone.nogo, floor: zone.floorM, ceiling: zone.ceilingM }]);
-    if (!tag) continue;
-    const width = tagWidth(tag.text), at = Math.min(x(zone.fromM) + 3, right - width + 1);
-    const crossing = (other: { x: number; width: number }) => at < other.x + other.width && other.x < at + width;
-    let y = tag.y;
-    for (const other of placed.sort((a, b) => a.tag.y - b.tag.y)) if (crossing(other) && Math.abs(other.tag.y - y) < TAG_GAP) y = other.tag.y + TAG_GAP;
-    // Pushed past the floor: above the tags it crosses instead, or left out where none fits.
-    if (y > scale.bottom - 2) {
-      y = tag.y;
-      for (const other of placed.sort((a, b) => b.tag.y - a.tag.y)) if (crossing(other) && Math.abs(other.tag.y - y) < TAG_GAP) y = other.tag.y - TAG_GAP;
-    }
-    if (y < scale.top + TAG_TOP) continue;
-    tagged.add(zone.tag);
-    placed.push({ x: at, width, tag: { ...tag, y } });
+}
+
+/** Callout rows, px apart. */
+const ROW = 14;
+
+/**
+ * The airspace over `fromM`–`toM` of the route as chip rows for the cursor's readout, from `top` down, at most `width` wide
+ * and `rows` many (at least one): no-go first, then the lowest floor, the lowest floor above the chart as `▲`; one row per
+ * airspace, the last naming how many more are left out (`+2`). Also its names under the chart's top, for screen readers.
+ */
+export function routeAirspaceRows(scale: WindgramScale, airspace: readonly RouteAirspace[], fromM: number, toM: number, top: number, width: number, rows: number): { markup: string; height: number; names: string[] } {
+  const lowest = new Map<string, RouteAirspace>();
+  for (const zone of airspace) {
+    const seen = lowest.get(zone.tag);
+    if (zone.fromM < toM && fromM < zone.toM && (!seen || (zone.floorM ?? -Infinity) < (seen.floorM ?? -Infinity))) lowest.set(zone.tag, zone);
   }
-  return { lines, tags: placed.map(({ x: at, tag }) => tagsMarkup([tag], at, 'start')).join('') };
+  const list = named(scale, [...lowest.values()].map(zone => ({ tag: zone.tag, nogo: zone.nogo, floor: zone.floorM, ceiling: zone.ceilingM })))
+    .sort((a, b) => Number(b.nogo) - Number(a.nogo) || (a.floor ?? -Infinity) - (b.floor ?? -Infinity));
+  const shown = list.slice(0, Math.max(1, rows)), fits = Math.floor((width - 6) / TAG_CHAR);
+  const markup = shown.map((zone, i) => {
+    const more = i === shown.length - 1 && list.length > shown.length ? ` +${list.length - shown.length}` : '';
+    const name = `${zone.above ? '▲ ' : ''}${zone.tag}`, room = fits - more.length;
+    return tagsMarkup([{ text: `${name.length > room ? `${name.slice(0, room - 1)}…` : name}${more}`, nogo: zone.nogo, y: top + 2 + i * ROW + TAG_SIZE }], 3, 'start');
+  }).join('');
+  return { markup, height: shown.length ? shown.length * ROW + 2 : 0, names: list.filter(zone => !zone.above).map(zone => zone.tag) };
 }

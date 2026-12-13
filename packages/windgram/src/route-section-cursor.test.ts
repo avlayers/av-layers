@@ -75,4 +75,20 @@ describe('route section cursor', () => {
     const tower = setup([column(0), column(20_000, { cloudBaseM: 1900, thermalTopM: 9000, overdeveloped: true }), column(40_000)]);
     expect(tower.layout.scale.topM).toBe(4000);
   });
+
+  it('names the airspace over the cursor column under its tile, a zone between columns too, and hides it with the cursor', () => {
+    const host = document.createElement('div');
+    const columns = [column(0), column(20_000), column(40_000)];
+    const airspace = [{ tag: 'R 99', nogo: true, fromM: 13_000, toM: 14_000, floorM: null, ceilingM: 2000 }];
+    const cursor = mountRouteSection(host, { ...input(columns), airspace });
+    const rows = () => [...host.querySelectorAll('[data-cursor-airspace] text')].map(node => node.textContent);
+    cursor.paint(cursor.near({ atM: 20_000, heightM: 1500, snap: null })!, false);
+    expect(rows()).toEqual(['R 99']);
+    expect(cursor.describe(cursor.near({ atM: 20_000, heightM: 1500, snap: null })!)).toMatch(/, R 99$/);
+    cursor.paint(cursor.near({ atM: 40_000, heightM: 1500, snap: null })!, false);
+    expect(rows()).toEqual([]);
+    cursor.paint(cursor.near({ atM: 20_000, heightM: 1500, snap: null })!, false);
+    cursor.hide();
+    expect(host.querySelector('[data-windgram-cursor]')!.getAttribute('visibility')).toBe('hidden');
+  });
 });

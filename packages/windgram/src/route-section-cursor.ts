@@ -10,6 +10,7 @@ import { skyCoverageCode } from './windgram-clouds.ts';
 import { formatQuantity, mpsToKnots } from './windgram-format.ts';
 import { TOL_SNAP_PX } from './windgram-hit-test.ts';
 import type { RouteSectionColumn, RouteSectionInput, RouteSectionLayout, RouteSectionWind } from './route-section.ts';
+import { routeAirspaceRows } from './windgram-airspace.ts';
 
 /** A level the cursor snaps to. */
 type RouteSnap = 'ground' | 'tol' | 'base' | 'lcl' | 'top';
@@ -107,9 +108,18 @@ function routeReading(column: RouteSectionColumn, heightM: number, winds: readon
   };
 }
 
-export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSectionInput, layout: RouteSectionLayout): RouteCursor {
+/** `showRows` puts the airspace rows' markup under the tile (route-section.ts owns that HTML sink). */
+export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSectionInput, layout: RouteSectionLayout, showRows?: (markup: string) => void): RouteCursor {
   const { columns, system } = input, { x, y, scale } = layout;
   const parts = cursorParts(svg), tile = tile2x2Renderer.bind(svg), temp = svg?.querySelector('[data-tile-temp]') ?? null;
+  // The airspace over a column's span, under the tile; built once per column and row count.
+  const rowsCache = new Map<string, ReturnType<typeof routeAirspaceRows>>();
+  const rowsAt = (index: number, top: number, width: number, rows: number) => {
+    const key = `${index} ${top} ${width} ${rows}`, [fromM, toM] = layout.span(index);
+    let built = rowsCache.get(key);
+    if (!built) rowsCache.set(key, built = routeAirspaceRows(scale, input.airspace ?? [], fromM, toM, top, width, rows));
+    return built;
+  };
   const ceilingSamples = columns.map(column => ({ x: x(column.atM), ceilingY: column.liftMslM === null ? null : y(column.liftMslM) }));
   let side: CalloutHorizontalSide = 'right';
 
@@ -166,7 +176,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     side = paintCursor(parts, {
       x: x(column.atM), y: y(p.heightM), top: scale.top, bottom: scale.bottom, left: layout.left, right: layout.right,
       tolY: p.snap !== 'tol' && column.liftMslM !== null && !column.pending ? y(column.liftMslM) : null,
-      paintCallout: () => {
+      paintCallout: maxHeight => {
         const size = tile.paint({
           aglText: header(p), mslText: `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`, useTol: p.snap === 'tol',
           telemetry: { compactTime: column.time ?? '' },
@@ -174,7 +184,9 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
         });
         // The route reads no air temperature aloft: its cell stays empty, where the Windgram writes a dash.
         if (temp) temp.textContent = '';
-        return size;
+        const rows = rowsAt(p.index, size.height, size.width, Math.floor((maxHeight - size.height - 2) / 14));
+        showRows?.(rows.markup);
+        return { width: size.width, height: size.height + rows.height };
       },
       bounds: { left: 0, top: 0, right: input.width, bottom: input.height }, ceilingSamples, preferredSide: side, touchMode: touch
     });
@@ -185,8 +197,9 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
   const describe = (p: RoutePick) => {
     const column = columns[p.index]!, reading = routeReading(column, p.heightM, input.winds, p.index);
     const climb = reading.estimatedClimbMps;
+    const [fromM, toM] = layout.span(p.index), airspace = routeAirspaceRows(scale, input.airspace ?? [], fromM, toM, 0, 0, 1).names;
     return [column.time, p.snap === 'tol' && !(column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) ? `Top of lift ${header(p)}` : header(p), `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
-      climb ? `Climb ${formatQuantity(climb, 'lift', 1, system)}` : null].filter(Boolean).join(', ');
+      climb ? `Climb ${formatQuantity(climb, 'lift', 1, system)}` : null, ...airspace].filter(Boolean).join(', ');
   };
 
   return { pick, step, near, paint, hide, describe };

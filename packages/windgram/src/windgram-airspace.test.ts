@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flightLevelM, limitHeightM, placeTags, routeAirspaceMarkup } from './windgram-airspace.ts';
+import { flightLevelM, limitHeightM, placeTags, routeAirspaceMarkup, routeAirspaceRows } from './windgram-airspace.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { routeSectionSvg } from './route-section.ts';
 import { fixture } from './windgram-test-fixture.ts';
@@ -82,32 +82,36 @@ describe('charts', () => {
     expect(svg).toMatch(/<g class="wg-as-tag" data-nogo="">/);
   });
 
-  it('tints each route stretch, moves only overlapping tags, keeps tags in the plot, tags each airspace once and one floor above it per stretch', () => {
-    const x = (atM: number) => atM / 100;
-    const { lines, tags } = routeAirspaceMarkup(scale, x, 210, [
+  it('tints each route stretch, stronger for no-go, with no tags at rest', () => {
+    const zones = [
       { tag: 'CTR', nogo: false, fromM: 0, toM: 5000, floorM: null, ceilingM: 1000 },
-      { tag: 'TMA', nogo: false, fromM: 1000, toM: 9000, floorM: null, ceilingM: 1100 },
-      { tag: 'RESTRICTED', nogo: true, fromM: 20_000, toM: 21_000, floorM: null, ceilingM: 1000 },
-      { tag: 'LOW', nogo: false, fromM: 10_000, toM: 15_000, floorM: 5000, ceilingM: null },
-      { tag: 'HIGH', nogo: false, fromM: 12_000, toM: 18_000, floorM: 6000, ceilingM: null },
-      { tag: 'CTR', nogo: false, fromM: 19_000, toM: 20_000, floorM: null, ceilingM: 1000 }
-    ]);
-    expect(lines.match(/wg-as-tint/g)).toHaveLength(6);
-    expect([...tags.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]+)/g)].map(match => [match[3], Number(match[1]), Number(match[2])])).toEqual([
-      ['CTR', 3, 158], ['RESTRICTED', 143, 158], ['TMA', 13, 170], ['▲ LOW', 103, 34]
-    ]);
-    // Low tags crossing at the floor stack upward; a high airspace skipped under a lower one is tagged where it is lowest.
-    const low = routeAirspaceMarkup(scale, x, 210, [
-      { tag: 'A', nogo: false, fromM: 0, toM: 3000, floorM: 10, ceilingM: null },
-      { tag: 'B', nogo: false, fromM: 0, toM: 3000, floorM: 5, ceilingM: null },
-      { tag: 'LOW', nogo: false, fromM: 5000, toM: 8000, floorM: 5000, ceilingM: null },
-      { tag: 'HIGH', nogo: false, fromM: 5000, toM: 8000, floorM: 6000, ceilingM: null },
-      { tag: 'HIGH', nogo: false, fromM: 12_000, toM: 14_000, floorM: 6000, ceilingM: null }
-    ]).tags;
-    expect([...low.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]+)/g)].map(match => [match[3], Number(match[1]), Number(match[2])]).sort()).toEqual([
-      ['A', 3, 207.5], ['B', 3, 195.5], ['▲ HIGH', 123, 34], ['▲ LOW', 53, 34]
-    ]);
-    const svg = routeSectionSvg({ width: 360, height: 124, lengthM: 40_000, columns: [], ground: [], turnpoints: [], system: 'metric', southern: false, airspace: [{ tag: 'CTR', nogo: false, fromM: 0, toM: 5000, floorM: null, ceilingM: 1000 }] });
+      { tag: 'R', nogo: true, fromM: 20_000, toM: 21_000, floorM: null, ceilingM: 1000 }
+    ];
+    const lines = routeAirspaceMarkup(scale, (atM: number) => atM / 100, zones);
+    expect(lines.match(/wg-as-tint/g)).toHaveLength(2);
+    expect(lines).toContain('<g class="wg-as" data-nogo="">');
+    const svg = routeSectionSvg({ width: 360, height: 124, lengthM: 40_000, columns: [], ground: [], turnpoints: [], system: 'metric', southern: false, airspace: zones });
     expect(svg).toContain('wg-as-tint');
+    expect(svg).not.toContain('wg-as-tag');
+  });
+
+  it('lists the airspace over a span as callout rows: no-go first, one row each, the lowest above as ▲, the rest counted', () => {
+    const zones = [
+      { tag: 'TMA', nogo: false, fromM: 0, toM: 9000, floorM: 1500, ceilingM: 3000 },
+      { tag: 'TMA', nogo: false, fromM: 9000, toM: 12_000, floorM: 1400, ceilingM: 3000 },
+      { tag: 'CTR', nogo: false, fromM: 0, toM: 5000, floorM: null, ceilingM: 1000 },
+      { tag: 'R 99', nogo: true, fromM: 4000, toM: 4200, floorM: null, ceilingM: 1000 },
+      { tag: 'HIGH', nogo: false, fromM: 0, toM: 9000, floorM: 6000, ceilingM: null },
+      { tag: 'HIGHER', nogo: false, fromM: 0, toM: 9000, floorM: 7000, ceilingM: null },
+      { tag: 'FAR', nogo: true, fromM: 20_000, toM: 21_000, floorM: null, ceilingM: 1000 }
+    ];
+    const texts = (markup: string) => [...markup.matchAll(/<text[^>]*>([^<]+)/g)].map(match => match[1]);
+    const all = routeAirspaceRows(scale, zones, 3000, 10_000, 70, 204, 9);
+    expect(texts(all.markup)).toEqual(['R 99', 'CTR', 'TMA', '▲ HIGH']);
+    expect(all.height).toBe(4 * 14 + 2);
+    expect(all.names).toEqual(['R 99', 'CTR', 'TMA']);
+    expect(texts(routeAirspaceRows(scale, zones, 3000, 10_000, 70, 204, 0).markup)).toEqual(['R 99 +3']);
+    expect(texts(routeAirspaceRows(scale, [{ ...zones[0]!, tag: 'LTA 3 ALPES 4 BAUGES D FL125 EXTENDED' }], 0, 1000, 0, 120, 1).markup)).toEqual(['LTA 3 ALPES 4 BAU…']);
+    expect(routeAirspaceRows(scale, zones, 30_000, 31_000, 70, 204, 3)).toEqual({ markup: '', height: 0, names: [] });
   });
 });
