@@ -1,0 +1,44 @@
+# Temporary: fetch real OpenAIP airspace for the airspace PR's measurement. Removed before review.
+name: Airspace probe
+on:
+  push:
+    branches: [claude/project-thread-i23oyz]
+    paths: [.github/workflows/airspace-probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: staging
+    steps:
+      - name: Fetch OpenAIP airspaces
+        env:
+          KEY: ${{ secrets.OPENAIP_API_KEY }}
+        run: |
+          set -u
+          mkdir -p out
+          echo "key length ${#KEY}"
+          for u in https://api.core.openaip.net/api/system/specs/v1/schema.json https://api.core.openaip.net/api/openapi.json https://docs.core.openaip.net/openapi.json; do
+            curl -sS -o "out/spec-$(echo $u | md5sum | cut -c1-6).json" -w "$u %{http_code} %{size_download}\n" "$u" -H "x-openaip-api-key: $KEY" || true
+          done
+          curl -sS -o out/fr-export.geojson -w "export fr %{http_code} %{size_download}\n" https://storage.openaip.net/openaip-system-exports/fr_asp.geojson || true
+          page=1
+          while :; do
+            code=$(curl -sS -o out/page-$page.json -w '%{http_code}' --retry 3 "https://api.core.openaip.net/api/airspaces?page=$page&limit=1000" -H "x-openaip-api-key: $KEY")
+            echo "page $page http $code $(wc -c < out/page-$page.json)"
+            [ "$code" = 200 ] || { head -c 400 out/page-$page.json; break; }
+            total=$(jq .totalPages out/page-$page.json)
+            [ "$page" -ge "$total" ] && break
+            page=$((page+1))
+            sleep 1
+          done
+          jq -c '.items[]' out/page-*.json > out/airspaces.ndjson 2>/dev/null || true
+          wc -l out/airspaces.ndjson || true
+          gzip -9 out/airspaces.ndjson || true
+          rm -f out/page-[2-9]*.json out/page-[1-9][0-9]*.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: airspace-probe
+          path: out/
+          retention-days: 3
