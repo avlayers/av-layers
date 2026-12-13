@@ -10,7 +10,6 @@ jobs:
   probe:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: staging
     steps:
       - name: Fetch OpenAIP airspaces
         env:
@@ -18,7 +17,7 @@ jobs:
         run: |
           set -u
           mkdir -p out
-          echo "key length ${#KEY}"
+          echo "key length ${#KEY}"; [ -n "$KEY" ] || exit 3
           for u in https://api.core.openaip.net/api/system/specs/v1/schema.json https://api.core.openaip.net/api/openapi.json https://docs.core.openaip.net/openapi.json; do
             curl -sS -o "out/spec-$(echo $u | md5sum | cut -c1-6).json" -w "$u %{http_code} %{size_download}\n" "$u" -H "x-openaip-api-key: $KEY" || true
           done
