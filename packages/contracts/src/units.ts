@@ -24,10 +24,16 @@ export function windSpeedUnitLabel(system: WindSpeedSystem): 'km/h' | 'mph' | 'k
   return system === 'knots' ? 'kt' : system === 'imperial' ? 'mph' : 'km/h';
 }
 
-/** Map and point labels truncate the converted display speed. */
+const displaySpeed = (speedMps: number, system: WindSpeedSystem): number => speedMps * (system === 'knots' ? DISPLAY_KNOTS_PER_MPS : system === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS);
+/** Map and point labels round the converted display speed. */
 export function displayedWindSpeed(speedMps: number, system: WindSpeedSystem): number | null {
-  const speed = speedMps * (system === 'knots' ? DISPLAY_KNOTS_PER_MPS : system === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS);
-  return Number.isFinite(speed) && speed >= 0 ? Math.trunc(speed) : null;
+  const speed = displaySpeed(speedMps, system);
+  return Number.isFinite(speed) && speed >= 0 ? Math.round(speed) : null;
+}
+/** A gust rounds up, so it never reads below the gust that judged it. */
+export function displayedGustSpeed(speedMps: number, system: WindSpeedSystem): number | null {
+  const speed = displaySpeed(speedMps, system);
+  return Number.isFinite(speed) && speed >= 0 ? Math.max(0, Math.ceil(speed - 1e-6)) : null;
 }
 
 /** WMO/ICAO wind barbs quantize true knots to the nearest 5 kt, with calm below 2.5 kt. */

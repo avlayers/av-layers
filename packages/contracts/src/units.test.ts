@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring/velocity';
 import {
-  climbBandForNet, displayedWindSpeed, gustStandsOut, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb, updraftClimbBand
+  climbBandForNet, displayedGustSpeed, displayedWindSpeed, gustStandsOut, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb, updraftClimbBand
 } from './units.ts';
 
 it('rounds a shown clearance down to 50 m or 100 ft, keeping exact steps and zero', () => {
@@ -10,8 +10,9 @@ it('rounds a shown clearance down to 50 m or 100 ft, keeping exact steps and zer
   expect([-210, -40, 0, 40, 140, 304.8, -304.8].map(feet)).toEqual([-700, -200, 0, 100, 400, 1000, -1000]);
 });
 
-it.each([['metric', 3.6], ['imperial', MPH_PER_MPS]] as const)('keeps integer speed boundaries in %s', (units, factor) => {
-  expect([0, 9.999 / factor, 10.001 / factor].map(speed => displayedWindSpeed(speed, units))).toEqual([0, 9, 10]);
+it.each([['metric', 3.6], ['imperial', MPH_PER_MPS]] as const)('rounds winds and rounds gusts up in %s', (units, factor) => {
+  expect([0, 9.499 / factor, 9.501 / factor, 10 / factor].map(speed => displayedWindSpeed(speed, units))).toEqual([0, 9, 10, 10]);
+  expect([0, 9.001 / factor, 10 / factor, 10.001 / factor].map(speed => displayedGustSpeed(speed, units))).toEqual([0, 10, 10, 11]);
 });
 
 it('quantizes WMO/ICAO knot speeds with a 2.5 kt calm threshold', () => {
@@ -20,7 +21,10 @@ it('quantizes WMO/ICAO knot speeds with a 2.5 kt calm threshold', () => {
 });
 
 it('rejects invalid speeds and conversion overflow', () => {
-  for (const speed of [NaN, Infinity, -1, Number.MAX_VALUE]) expect(displayedWindSpeed(speed, 'metric')).toBeNull();
+  for (const speed of [NaN, Infinity, -1, Number.MAX_VALUE]) {
+    expect(displayedWindSpeed(speed, 'metric')).toBeNull();
+    expect(displayedGustSpeed(speed, 'metric')).toBeNull();
+  }
 });
 
 it('bands w* by the peak net climb the Windgram can draw from it', () => {

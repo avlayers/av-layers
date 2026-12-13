@@ -164,7 +164,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     if (!progress) return;
     const { payload } = progress;
     if (hours?.payload !== payload) hours = { payload, list: payload.frames.map(item => ({ id: item.id, validMs: Date.parse(item.validTime), stars: pointHourStars(item) })) };
-    const values = frame ? pointCardValues(frame) : null, list = options.getAirspace?.();
+    const values = frame ? pointCardValues(frame, progress.context.build) : null, list = options.getAirspace?.();
     const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, payload.siteTerrain), options.getLaunchM?.()) : null;
     options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, hours: hours.list, airspace });
   }

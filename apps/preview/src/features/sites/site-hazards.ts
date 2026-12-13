@@ -1,5 +1,5 @@
-import { decodeStarReason, STAR_FLAG_STORM, type ApiClient, type FrameSample, type GeoPoint, type PinnedBuild } from '@av/client';
-import { gustWindowExcessKmh, STAR_RATING_PARAMETERS } from '@av/soaring';
+import { decodeStarReason, launchGustKmh, STAR_FLAG_STORM, type ApiClient, type FrameSample, type GeoPoint, type PinnedBuild } from '@av/client';
+import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
 import { PRECIP_STORM } from '@av/contracts/wind-data';
 import type { LayerId } from '@av/contracts/layers';
@@ -40,15 +40,6 @@ export interface GustReader {
   /** `av:launches` once per wait or new hour (`hazards.since`): launches in view with wind sectors, and those whose fit is `final`. */
   report(hazards: Pick<SiteHazards, 'since' | 'demotions'>, wind: { frame: string; buildId?: string | null }, inView: (site: GeoPoint) => boolean,
     placed: readonly ((GeoPoint & { wind?: unknown }) | null)[], final: (id: number) => boolean): void;
-}
-
-/**
- * A gust of `mps` as the star rating's launch gust, in km/h: an interval-maximum gust (by the build's descriptor) spans
- * the frame's interval, whose excess comes off.
- */
-export function launchGustKmh(mps: number, build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number {
-  return mps * 3.6 - (build.manifest.descriptors.layers[GUST]?.timeSupport === 'interval-maximum'
-    ? gustWindowExcessKmh((Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000) : 0);
 }
 
 function read(frame: FrameSample | undefined, build: PinnedBuild): LaunchRead {

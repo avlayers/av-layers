@@ -1,9 +1,9 @@
-import { FieldMapSource, sampleFieldAt, type GeoPoint, type PinnedBuild } from '@av/client';
+import { FieldMapSource, launchGustKmh, sampleFieldAt, type GeoPoint, type PinnedBuild } from '@av/client';
 import { withinGeographicBounds } from '@av/contracts/geometry';
 import { viewCovers, type LiftView } from '../lift-map/lift-map-overlay';
 import { traceMark } from '../../platform/trace';
 import { spotKey } from './saved-places';
-import { launchGustKmh, type GustReader } from './site-hazards';
+import type { GustReader } from './site-hazards';
 
 /** Map reads of the launch gust for `sites` (by `spotKey`) in `view`; 'unavailable' where the hour has no gust field. */
 export type GustLoad = (build: PinnedBuild, frame: string, view: LiftView, sites: readonly GeoPoint[], signal: AbortSignal) => Promise<ReadonlyMap<string, number> | 'unavailable'>;
