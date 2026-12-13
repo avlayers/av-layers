@@ -124,6 +124,23 @@ it('calls beforeReveal before the displayed frame changes and marks pending unti
   expect(f.state().displayed?.frame).toBe(frames[0]);
 });
 
+it('holds background work while a coarse stand-in waits for the selected hour\'s detail', async () => {
+  const pending: boolean[] = [];
+  const f = fixture({ onSelectedPending: value => pending.push(value) }, true);
+  await f.start();
+  f.overlay.select(build, 'usable-lift-msl', frames[3]!);
+  const loads = f.pending.length;
+  f.coarse.findLast(item => item.request.frame === frames[3])!.resolve(mosaic(frames[3]!)); await f.settle(); await f.draw();
+  expect(f.state().quality).toBe('overview');
+  expect(pending.at(-1)).toBe(true);
+  // A new intent while the detail loads starts no horizon loads.
+  f.overlay.preferPreviewFrames([frames[4]!, frames[5]!], 2);
+  expect(f.pending.length).toBe(loads);
+  f.of(frames[3]).resolve(mosaic(frames[3]!)); await f.settle(); await f.draw();
+  expect(pending.at(-1)).toBe(false);
+  expect(f.pending.length).toBeGreaterThan(loads);
+});
+
 it('keeps a scene its own field\'s opacity until the other field draws', async () => {
   const f = fixture();
   await f.start();

@@ -629,7 +629,7 @@ export class LiftMapOverlay implements LiftSurface {
         this.replacementFailed = true; this.failure = 'frame'; this.failed.add(frame);
         // Another layer's picture must not stay on screen under this layer's legend.
         if (this.shown && this.shown.group !== family.group) this.dropOtherGroup();
-        this.emit(); return;
+        this.emit(); this.warmHorizon(); return;
       }
       this.retain(frame, result, view.key);
       // Every other select aborts this load, so `requested` is still this build and frame.
@@ -645,6 +645,7 @@ export class LiftMapOverlay implements LiftSurface {
       this.replacementFailed = true; this.failure = capacity || isTransientNumericError(error) ? 'transient' : 'frame'; this.failed.add(frame);
       if (this.shown && this.shown.group !== family.group) this.dropOtherGroup();
       this.emit();
+      if (!capacity) this.warmHorizon();
     });
   }
 
@@ -792,8 +793,8 @@ export class LiftMapOverlay implements LiftSurface {
   private warmHorizon(): void {
     const build = this.build, view = this.view, requested = this.requested, family = this.family;
     this.cancel('horizon');
-    // A coarse picture waits for its detail, whose draw starts the walk with a true size estimate.
-    if (this.disposed || this.held || !this.visible || this.drawn?.coarse || !build || !view || !requested || !family) return;
+    // The selected hour loads first; its detail draw, or its failure over a detail picture, starts the walk.
+    if (this.disposed || this.held || !this.visible || this.selectedLoad || this.drawn?.coarse || !build || !view || !requested || !family) return;
     const frames = this.intent.slice(0, this.near).filter(frame => frame !== requested.frame && mapFrames(build).includes(frame));
     this.horizonLimited = false;
     const controller = this.horizonLoad = new AbortController(), signal = controller.signal;
@@ -955,7 +956,8 @@ export class LiftMapOverlay implements LiftSurface {
       incomplete: false, replacementFailed: this.replacementFailed, limited: this.selectedLimited || this.horizonLimited,
       previewReadyFrames: previewed, detailReadyFrames: ready
     };
-    const pending = !!this.requested && !matches(this.displayed, this.requested) && !this.replacementFailed;
+    // A coarse stand-in still waits for its detail.
+    const pending = !!this.requested && !this.replacementFailed && (!matches(this.displayed, this.requested) || !!this.selectedLoad && !!this.drawn?.coarse);
     if (pending !== this.selectedPending || (pending && !matches(this.pendingSelection, this.requested))) {
       this.selectedPending = pending; this.pendingSelection = pending ? this.requested : null;
       this.options.onSelectedPending?.(pending, this.requested);

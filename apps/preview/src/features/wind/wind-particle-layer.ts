@@ -627,7 +627,9 @@ export class WindParticleLayer extends Layer<WindParticleLayerProps> {
   private destroyResources(): void {
     clearTimeout(this.state.stepTimer);
     this.state.stepTimer = undefined;
-    this.state.model?.destroy();
+    // luma's Model.destroy leaves its vertex array.
+    this.state.model?.vertexArray.destroy(); this.state.model?.destroy();
+    this.state.transform?.model.vertexArray.destroy();
     this.state.transform?.transformFeedback?.destroy();
     this.state.transform?.destroy();
     this.state.currBuffer?.destroy();
