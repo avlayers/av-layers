@@ -251,7 +251,7 @@ export function renderWindgramSvg(
     }
   }
   // At the right edge, where each line ends; a panning host pins its own copy (point-windgram.ts).
-  if (view.airspace?.length) parts.push(`<g data-wg-as-tags="">${airspaceTagsAt(view, view.hours.length - 1)}</g>`);
+  if (view.airspace?.length) parts.push(`<g data-wg-as-tags="">${airspaceTagsAt(view, stitched ? visiblePanelHourIndices(dayPanels!, view.hours).at(-1) ?? 0 : view.hours.length - 1)}</g>`);
   parts.push('</g>');
   parts.push(`<rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="none" stroke="var(--wg-edge)" stroke-width="1"/>`);
   if (stitched) {

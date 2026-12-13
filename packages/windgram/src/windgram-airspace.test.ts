@@ -49,8 +49,14 @@ describe('placeTags', () => {
     expect(near.map(tag => Math.round(tag.y * 10) / 10)).toEqual([105.5, 117.5]);
     const low = placeTags(scale, [1, 2, 3].map(i => ({ tag: `${i}`, nogo: false, floor: i, ceiling: null })));
     expect(low.map(tag => tag.y)).toEqual([184, 196, 208]);
-    const many = placeTags(scale, Array.from({ length: 20 }, (_, i) => ({ tag: `${i}`, nogo: false, floor: 100, ceiling: null })));
-    expect(many[0]!.y).toBe(34);
+    const many = placeTags(scale, [
+      { tag: 'UP', nogo: false, floor: 9000, ceiling: null },
+      ...Array.from({ length: 20 }, (_, i) => ({ tag: `${i}`, nogo: false, floor: 100 + i * 10, ceiling: null }))
+    ]);
+    expect(many.map(tag => tag.text)).toEqual(Array.from({ length: 15 }, (_, i) => `${14 - i}`));
+    expect([many[0]!.y, many.at(-1)!.y]).toEqual([40, 208]);
+    // A floor under the chart: tagged on the ceiling.
+    expect(placeTags(scale, [{ tag: 'TMA', nogo: false, floor: -500, ceiling: 2000 }])).toEqual([{ text: 'TMA', nogo: false, y: 108 }]);
   });
 });
 
@@ -70,16 +76,17 @@ describe('charts', () => {
     expect(svg).toMatch(/<g class="wg-as-tag" data-nogo="">/);
   });
 
-  it('tints each route stretch, moves only overlapping tags, keeps tags in the plot and tags one floor above it per stretch', () => {
+  it('tints each route stretch, moves only overlapping tags, keeps tags in the plot, tags each airspace once and one floor above it per stretch', () => {
     const x = (atM: number) => atM / 100;
     const { lines, tags } = routeAirspaceMarkup(scale, x, 210, [
       { tag: 'CTR', nogo: false, fromM: 0, toM: 5000, floorM: null, ceilingM: 1000 },
       { tag: 'TMA', nogo: false, fromM: 1000, toM: 9000, floorM: null, ceilingM: 1100 },
       { tag: 'RESTRICTED', nogo: true, fromM: 20_000, toM: 21_000, floorM: null, ceilingM: 1000 },
       { tag: 'LOW', nogo: false, fromM: 10_000, toM: 15_000, floorM: 5000, ceilingM: null },
-      { tag: 'HIGH', nogo: false, fromM: 12_000, toM: 18_000, floorM: 6000, ceilingM: null }
+      { tag: 'HIGH', nogo: false, fromM: 12_000, toM: 18_000, floorM: 6000, ceilingM: null },
+      { tag: 'CTR', nogo: false, fromM: 19_000, toM: 20_000, floorM: null, ceilingM: 1000 }
     ]);
-    expect(lines.match(/wg-as-tint/g)).toHaveLength(5);
+    expect(lines.match(/wg-as-tint/g)).toHaveLength(6);
     expect([...tags.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]+)/g)].map(match => [match[3], Number(match[1]), Number(match[2])])).toEqual([
       ['CTR', 3, 158], ['RESTRICTED', 143, 158], ['TMA', 13, 170], ['▲ LOW', 103, 34]
     ]);

@@ -76,11 +76,14 @@ export function placeTags(scale: WindgramScale, zones: readonly { tag: string; n
   const above = Math.min(...zones.map(zone => zone.floor !== null && zone.floor >= scale.topM ? zone.floor : Infinity));
   const top = scale.top + TAG_TOP, bottom = scale.bottom - 2;
   const placed = zones.flatMap(zone => {
-    const at = zone.floor ?? zone.ceiling;
+    // A floor under the chart reads as ground-up: the tag goes on the ceiling.
+    const at = zone.floor !== null && zone.floor > scale.floorM ? zone.floor : zone.ceiling;
     if (zone.ceiling !== null && zone.ceiling <= scale.floorM) return [];
     if (zone.floor !== null && zone.floor >= scale.topM) return zone.floor === above ? [{ text: `▲ ${zone.tag}`, nogo: zone.nogo, y: top }] : [];
     return [{ text: zone.tag, nogo: zone.nogo, y: at === null ? top : Math.min(bottom, Math.max(top, rawY(scale, at) - 2)) }];
   }).sort((a, b) => a.y - b.y);
+  // More tags than the plot holds: the top ones (the ▲ first) give way to the low ones under the pilot.
+  placed.splice(0, Math.max(0, placed.length - Math.floor((bottom - top) / TAG_GAP) - 1));
   for (let i = 1; i < placed.length; i++) placed[i] = { ...placed[i]!, y: Math.max(placed[i]!.y, placed[i - 1]!.y + TAG_GAP) };
   // A stack pushed past the floor moves up as a whole, as far as the top.
   const over = Math.min((placed.at(-1)?.y ?? 0) - bottom, (placed[0]?.y ?? 0) - top);
@@ -105,8 +108,8 @@ export function airspaceTagsAt(view: WindgramScale & { readonly left: number; re
 
 /**
  * Route stretches: a light tint between floor and ceiling over the stretch, the floor solid and the ceiling dashed, and a
- * tag at the stretch's start, kept left of `right`; tags that would overlap move down. Of floors above the chart only the
- * lowest over each stretch is tagged.
+ * tag at the first stretch of each airspace, kept left of `right`; tags that would overlap move down. Of floors above the
+ * chart only the lowest over each stretch is tagged.
  */
 export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, right: number, airspace: readonly RouteAirspace[]): { lines: string; tags: string } {
   const lines = airspace.map(zone => {
@@ -119,7 +122,7 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
   const high = (zone: RouteAirspace) => zone.floorM !== null && zone.floorM >= scale.topM;
   for (const [i, zone] of airspace.entries()) {
     const lower = (other: RouteAirspace, j: number) => j !== i && high(other) && other.fromM < zone.toM && zone.fromM < other.toM && (other.floorM! < zone.floorM! || (other.floorM === zone.floorM && j < i));
-    if (high(zone) && airspace.some(lower)) continue;
+    if ((high(zone) && airspace.some(lower)) || airspace.findIndex(other => other.tag === zone.tag) < i) continue;
     const [tag] = placeTags(scale, [{ tag: zone.tag, nogo: zone.nogo, floor: zone.floorM, ceiling: zone.ceilingM }]);
     if (!tag) continue;
     const width = tagWidth(tag.text), at = Math.min(x(zone.fromM) + 3, right - width + 1);

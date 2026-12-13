@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { build, tiles, type OpenAipAirspace } from '../../../../../scripts/airspace';
-import { airspaceSamples } from '../route/route-profile';
 import { cumulativeM } from '../route/route-model';
 import { airspaceAlong, airspaceAt } from './airspace-query';
 
@@ -43,24 +42,34 @@ describe('airspace query', () => {
     expect(await airspaceAt(40, 6.1)).toEqual([]);
   });
 
-  it('splits a route into stretches reaching halfway to the next sample, AGL limits on the stretch ground', async () => {
-    const samples = [6.05, 6.25, 6.4, 6.42, 6.6].map((lon, i) => ({ atM: i * 1000, lat: 45.9, lon, groundM: 400 + i * 100 }));
-    expect((await airspaceAlong(samples)).map(({ tag, fromM, toM, floorM, ceilingM }) => [tag, fromM, toM, floorM && Math.round(floorM), ceilingM && Math.round(ceilingM)])).toEqual([
-      ['CTR ANNECY D SFC–4000ft', 0, 500, null, 1219],
-      ['TMA ANNECY C FL65', 0, 1500, 1400, 4110],
-      ['R 99 500ft AGL', 1500, 3500, 752, 1005]
+  const along = (points: { lat: number; lon: number }[], ground: number[]) => {
+    const cumulative = cumulativeM(points), length = cumulative.at(-1)!;
+    return airspaceAlong({ points, cumulative }, { groundAt: ground.map((_, i) => length * i / (ground.length - 1)), ground: new Float32Array(ground) });
+  };
+  const rounded = (list: Awaited<ReturnType<typeof airspaceAlong>>) => list.map(({ tag, fromM, toM, floorM, ceilingM }) =>
+    [tag, Math.round(fromM / 100) / 10, Math.round(toM / 100) / 10, floorM && Math.round(floorM), ceilingM && Math.round(ceilingM)]);
+
+  it('reads a route every ~100 m into stretches, AGL limits over the ground in reach of each, open over unknown ground', async () => {
+    // 6.05 → 6.45 along 45.9: CTR (with its hole), TMA, then the R area; a 1,500 m peak stands between two ground samples in it.
+    const ground = Array.from({ length: 41 }, (_, i) => i === 36 ? 1500 : 500);
+    expect(rounded(await along([{ lat: 45.9, lon: 6.05 }, { lat: 45.9, lon: 6.45 }], ground))).toEqual([
+      ['CTR ANNECY D SFC–4000ft', 0, 2.8, null, 1219],
+      ['TMA ANNECY C FL65', 0, 18.8, 1400, 4110],
+      ['CTR ANNECY D SFC–4000ft', 4.8, 13.8, null, 1219],
+      ['R 99 500ft AGL', 24.1, 30.1, 652, 1805]
     ]);
+    const [r99] = await along([{ lat: 45.9, lon: 6.38 }, { lat: 45.9, lon: 6.42 }], [NaN, NaN]);
+    expect(r99).toMatchObject({ floorM: 152.4, ceilingM: null });
   });
 
-  it('finds a zone smaller than the route ground step, edges within the read step, and leaves an AGL ceiling over unknown ground open', async () => {
-    const points = [{ lat: 45.7, lon: 6.5 }, { lat: 45.7, lon: 6.7 }], cumulative = cumulativeM(points), groundAt = [0, 7800, 15_600];
-    const samples = airspaceSamples({ points, cumulative, groundAt, ground: new Float32Array([500, NaN, 500]) });
-    expect(samples.length).toBeGreaterThan(150);
-    const [p7] = await airspaceAlong(samples);
+  it('finds a zone smaller than the ground step, edges within a read step, and joins a route weaving along an edge', async () => {
+    const [p7, ...rest] = await along([{ lat: 45.7, lon: 6.5 }, { lat: 45.7, lon: 6.7 }], [500, 500, 500]);
+    expect(rest).toEqual([]);
     expect(p7).toMatchObject({ tag: 'P 7 SFC–3000ft', nogo: true, floorM: null, ceilingM: expect.closeTo(914.4, 3) });
     // Within a read step, plus the tile's grid (~30 m here) on each edge.
-    expect(Math.abs(p7!.toM - p7!.fromM - 600)).toBeLessThan(samples[1]!.atM + 60);
-    const [r99] = await airspaceAlong([6.38, 6.4, 6.42].map((lon, i) => ({ atM: i * 1000, lat: 45.9, lon, groundM: NaN })));
-    expect(r99).toMatchObject({ floorM: 152.4, ceilingM: null });
+    expect(Math.abs(p7!.toM - p7!.fromM - 600)).toBeLessThan(160);
+    // In and out of the R area's west edge (6.3613), under 500 m out each time: one stretch.
+    const weave = Array.from({ length: 12 }, (_, i) => ({ lat: 45.88 + i * 0.0036, lon: i % 2 ? 6.364 : 6.360 }));
+    expect((await along(weave, [500, 500])).filter(zone => zone.tag.startsWith('R 99'))).toHaveLength(1);
   });
 });

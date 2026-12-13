@@ -71,17 +71,18 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     return () => { live = false; observer.disconnect(); };
   }, []);
 
-  // Airspace along the route at the ground samples, read once per route while the switch is on.
+  // Airspace along the route, read once per route while the switch is on; a failed read tries again after 30 s.
   const [zones, setZones] = useState<{ points: RouteProfile['points']; list: readonly RouteAirspace[] } | null>(null);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!airspace) { setZones(null); return; }
-    let live = true;
-    const { points } = profile, samples = airspaceSamples(profile);
-    void import('../airspace/airspace-query').then(module => module.airspaceAlong(samples))
-      .then(list => { if (live) setZones({ points, list }); }, () => { /* Without its tiles the chart draws no airspace. */ });
-    return () => { live = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per route: points and ground samples are fixed per load
-  }, [airspace, profile.points, profile.groundAt]);
+    let live = true, timer = 0;
+    const { points } = profile;
+    void import('../airspace/airspace-query').then(module => module.airspaceAlong(profile, profile))
+      .then(list => { if (live) setZones({ points, list }); }, () => { timer = window.setTimeout(() => setRetry(n => n + 1), 30_000); });
+    return () => { live = false; clearTimeout(timer); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per route: a new hour or speed keeps its points and ground
+  }, [airspace, profile.points, retry]);
   const shownZones = zones?.points === profile.points ? zones.list : null;
 
   // The latest callback, read by effects that must not re-run when the parent passes a new closure.
@@ -209,11 +210,3 @@ export function roundShown(m: number, units: UnitSystem): number {
   return Math.round(m / step) * step;
 }
 
-/** Where the route's airspace is read: every ~100 m (at most 4,000 reads), so a small zone between ground samples shows. */
-export function airspaceSamples({ points, cumulative, groundAt, ground }: Pick<RouteProfile, 'points' | 'cumulative' | 'groundAt' | 'ground'>) {
-  const length = cumulative.at(-1) ?? 0, count = Math.ceil(length / Math.max(100, length / 4000)) + 1;
-  return Array.from({ length: count }, (_, i) => {
-    const atM = length * i / Math.max(1, count - 1);
-    return { atM, ...pointAlong(points, cumulative, atM), groundM: groundNear(groundAt, ground, atM) };
-  });
-}

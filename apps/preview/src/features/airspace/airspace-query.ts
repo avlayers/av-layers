@@ -7,6 +7,7 @@ import {
   type AirspaceLimit, type AreaProps
 } from './airspace-format';
 import { airspaceTile } from './airspace-tiles';
+import { pointAlong, type Turnpoint } from '../route/route-model';
 
 /** One part of an airspace in its z7 tile: properties, rings and their bounds, tile units. */
 interface Part {
@@ -76,33 +77,42 @@ export async function airspaceAt(lat: number, lon: number): Promise<ChartAirspac
   });
 }
 
+/** Route reads at least this often, m (at most `MAX_READS`); same-airspace stretches this close join. */
+const READ_STEP_M = 100, MAX_READS = 4000, JOIN_M = 500;
+
 /**
- * Airspace along a route sampled at `samples`, one entry per stretch an airspace covers, reaching halfway to the
- * neighbouring samples. Limits are m MSL drawn at least as thick as the airspace: flight-level floors low and ceilings
- * high, AGL floors over the stretch's lowest ground and ceilings over its highest.
+ * Airspace along a route, one entry per stretch an airspace covers, read every ~100 m so a small zone between ground
+ * samples shows; a stretch reaches halfway to the neighbouring reads, and stretches of one airspace under 500 m apart
+ * join. Limits are m MSL drawn at least as thick as the airspace: flight-level floors low and ceilings high, AGL floors
+ * over the lowest ground sample in reach of the stretch and ceilings over the highest (open where none is known).
  */
-export async function airspaceAlong(samples: readonly { readonly atM: number; readonly lat: number; readonly lon: number; readonly groundM: number }[]): Promise<RouteAirspace[]> {
-  const over = await Promise.all(samples.map(sample => airspaceOver(sample.lat, sample.lon)));
-  const open = new Map<string, { props: AreaProps; from: number; to: number; low: number; high: number }>(), stretches: RouteAirspace[] = [];
-  const edge = (i: number, side: -1 | 1) => { const near = samples[i + side]; return near ? (samples[i]!.atM + near.atM) / 2 : samples[i]!.atM; };
-  const close = (id: string) => {
-    const { props, from, to, low, high } = open.get(id)!, { floor, ceiling } = limits(props);
-    open.delete(id);
-    stretches.push({
-      tag: tagText(props.s, props.c, floor, ceiling), nogo: nogo(props), fromM: edge(from, -1), toM: edge(to, 1),
-      floorM: isSurface(floor) ? null : floor.u !== 'UNL' && floor.u !== 'FL' && floor.d === 'GND' ? limitMetres(floor) + (Number.isFinite(low) ? low : 0) : floorLowM(floor),
-      ceilingM: ceiling.u === 'UNL' || (ceiling.u !== 'FL' && ceiling.d === 'GND' && !Number.isFinite(high)) ? null : ceilingHighM(ceiling, high)
-    });
-  };
+export async function airspaceAlong(
+  route: { readonly points: readonly Turnpoint[]; readonly cumulative: readonly number[] },
+  { groundAt, ground }: { readonly groundAt: readonly number[]; readonly ground: ArrayLike<number> }
+): Promise<RouteAirspace[]> {
+  const length = route.cumulative.at(-1) ?? 0, count = Math.ceil(length / Math.max(READ_STEP_M, length / MAX_READS)) + 1;
+  const reads = Array.from({ length: count }, (_, i) => length * i / Math.max(1, count - 1));
+  const over = await Promise.all(reads.map(atM => { const { lat, lon } = pointAlong(route.points, route.cumulative, atM); return airspaceOver(lat, lon); }));
+  const half = (reads[1] ?? 0) / 2, groundStep = (groundAt[1] ?? 0) - (groundAt[0] ?? 0);
+  const runs = new Map<string, { props: AreaProps; fromM: number; toM: number }[]>();
   over.forEach((list, i) => {
-    const ids = new Set(list.map(props => props.id)), ground = samples[i]!.groundM;
-    for (const id of [...open.keys()]) if (!ids.has(id)) close(id);
     for (const props of list) {
-      const run = open.get(props.id) ?? { props, from: i, to: i, low: Infinity, high: -Infinity };
-      if (Number.isFinite(ground)) { run.low = Math.min(run.low, ground); run.high = Math.max(run.high, ground); }
-      open.set(props.id, { ...run, to: i });
+      const own = runs.get(props.id) ?? [], last = own.at(-1), fromM = Math.max(0, reads[i]! - half), toM = Math.min(length, reads[i]! + half);
+      if (last && fromM - last.toM <= JOIN_M) last.toM = toM; else own.push({ props, fromM, toM });
+      runs.set(props.id, own);
     }
   });
-  for (const id of [...open.keys()]) close(id);
-  return stretches.sort((a, b) => a.fromM - b.fromM);
+  const groundIn = (fromM: number, toM: number) => {
+    const near = Array.from(ground).filter((m, i) => Number.isFinite(m) && groundAt[i]! >= fromM - groundStep && groundAt[i]! <= toM + groundStep);
+    return { low: near.length ? Math.min(...near) : 0, high: near.length ? Math.max(...near) : null };
+  };
+  return [...runs.values()].flat().map(({ props, fromM, toM }) => {
+    const { floor, ceiling } = limits(props), { low, high } = groundIn(fromM, toM);
+    const agl = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.d === 'GND';
+    return {
+      tag: tagText(props.s, props.c, floor, ceiling), nogo: nogo(props), fromM, toM,
+      floorM: isSurface(floor) ? null : agl(floor) ? limitMetres(floor) + low : floorLowM(floor),
+      ceilingM: ceiling.u === 'UNL' || (agl(ceiling) && high === null) ? null : ceilingHighM(ceiling, high ?? 0)
+    };
+  }).sort((a, b) => a.fromM - b.fromM);
 }
