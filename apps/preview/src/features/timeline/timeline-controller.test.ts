@@ -605,7 +605,7 @@ it('adds hollow outlook buttons past the map with two-letter weekdays, named wit
   const stars = new Map<string, number | 'hazard'>(t.tail.map(frame => [frame.id, 2.6]));
   stars.set(t.tail.find(frame => frame.validTime === '2026-12-13T12:00:00.000Z')!.id, 'hazard');
   t.timeline.setStars?.({ stars, palette: { colors: ['a', 'b', 'c', 'd', 'e'], hatch: 'h' }, state: 'ready' });
-  expect(outlookChips(t.root).map(chip => chip.getAttribute('aria-label'))).toEqual(['Saturday 12, outlook, about 3 stars', 'Sunday 13, outlook, storms', 'Monday 14, outlook, about 3 stars', 'Tuesday 15, outlook, about 3 stars']);
+  expect(outlookChips(t.root).map(chip => chip.getAttribute('aria-label'))).toEqual(['Saturday 12, outlook, about 3 stars', 'Sunday 13, outlook, hazard', 'Monday 14, outlook, about 3 stars', 'Tuesday 15, outlook, about 3 stars']);
   // The outlook lane paints the tail frames' stops faint, and the storm's hatch at full ink.
   expect(byClass(outlookChips(t.root)[1]!, 'ct-lane').style.background).toContain('color-mix(in srgb, c 60%, transparent)');
   expect(named(outlookChips(t.root)[1]!, 'ct-hazard')).toHaveLength(1);

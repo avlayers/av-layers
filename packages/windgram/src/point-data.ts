@@ -26,7 +26,7 @@ interface PointData extends Calendar {
   forecast: SiteForecast;
   siteTerrainKey: string;
   bestDayKey: string | null;
-  /** Outlook days (`classifyForecastDays`) with their figure for the banner's name: `about 3 stars`, `storms` or empty. */
+  /** Outlook days (`classifyForecastDays`) with their figure for the banner's name: `about 3 stars`, `hazard` or empty. */
   outlookDays: ReadonlyMap<string, string>;
   /** Outlook days whose stars changed since `previous` (`outlookShifts`). */
   outlookChanges: ReadonlyMap<string, OutlookChange>;

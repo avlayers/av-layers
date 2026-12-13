@@ -54,7 +54,7 @@ describe('Windgram on outlook days', () => {
     expect(banners[2]).toMatchObject({ label: 'Tue 3 · outlook', name: 'Zoom to Tuesday 3, outlook, about 2 stars', title: 'Tuesday 3, outlook, about 2 stars' });
     // Sunday holds the map's last frames and a 22:00 tail frame: a map day, named as before.
     expect(banners[0]).toMatchObject({ label: 'Sun 1', name: 'Zoom to Sun 1' });
-    expect(panel(frames.find(frame => frame.validTime === '2026-11-04T18:00:00.000Z')!.id, '3d').banners[2]).toMatchObject({ label: 'Wed 4 · outlook', name: 'Zoom to Wednesday 4, outlook, storms' });
+    expect(panel(frames.find(frame => frame.validTime === '2026-11-04T18:00:00.000Z')!.id, '3d').banners[2]).toMatchObject({ label: 'Wed 4 · outlook', name: 'Zoom to Wednesday 4, outlook, hazard' });
   });
 
   it('draws the outlook pill on a phone-width panel, and in the day view', () => {
@@ -79,11 +79,11 @@ describe('Windgram on outlook days', () => {
     expect([180, 120, 80, 50, 30].map(width => outlookBannerLabel('2026-11-03', width, '5→2★'))).toEqual([
       ['Tue 3 · outlook ', '5→2★'], ['Tue · outlook ', '5→2★'], ['Tue · ', '5→2★'], ['', '5→2★'], ['Tue', '']
     ]);
-    // `★` and `→` count wider than a letter: 89 px holds `Tue 5★→storms`, 85 px only the change.
-    expect(outlookBannerLabel('2026-11-03', 85, '5★→storms')).toEqual(['', '5★→storms']);
+    // `★` and `→` count wider than a letter: 89 px holds `Tue 5★→hazard`, 85 px only the change.
+    expect(outlookBannerLabel('2026-11-03', 85, '5★→hazard')).toEqual(['', '5★→hazard']);
     // A 375 px phone's three-day pill is just under 66 px; the change renders 58 px wide.
-    expect(outlookBannerLabel('2026-11-03', 65.5, '5★→storms')).toEqual(['', '5★→storms']);
-    expect(outlookBannerLabel('2026-11-03', 90, '5★→storms')).toEqual(['Tue ', '5★→storms']);
+    expect(outlookBannerLabel('2026-11-03', 65.5, '5★→hazard')).toEqual(['', '5★→hazard']);
+    expect(outlookBannerLabel('2026-11-03', 90, '5★→hazard')).toEqual(['Tue ', '5★→hazard']);
     expect(outlookBannerLabel('2026-11-03', 120)).toEqual(['Tue 3 · outlook', '']);
   });
 
@@ -129,6 +129,11 @@ describe('Windgram on outlook days', () => {
     expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['20 mph', 'S · G25']);
     t.paint({ ...reading, ...clear, heightAglM: 50, speedKt: 1.5, surfaceWindSpeedMps: 1.5 / 1.943844, gustKt: 9, directionDeg: 200 }, '', '');
     expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['<5 km/h', 'S · G15']);
+    // Near the ground a 10 m gust under the hover height's wind is left out, never raised over it.
+    t.paint({ ...reading, ...clear, heightAglM: 100, speedKt: 30 / 1.852, surfaceWindSpeedMps: 10 / 3.6, gustKt: 20 / 1.852, directionDeg: 90 }, '', '');
+    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['30 km/h', 'E']);
+    t.paint({ ...reading, ...clear, heightAglM: 100, speedKt: 30 / 1.852, surfaceWindSpeedMps: 10 / 3.6, gustKt: 20 / 1.852, directionDeg: 90 }, '', '', { unit: 'imperial' });
+    expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['20 mph', 'E']);
     // Map hours keep their exact figures.
     t.paint({ ...reading, ...clear, heightAglM: 50, speedKt: 15.3, surfaceWindSpeedMps: 15.3 / 1.943844, gustKt: 19.4, directionDeg: 200, outlook: false }, '', '', { unit: 'imperial' });
     expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['18 mph', 'SSW · G22']);
