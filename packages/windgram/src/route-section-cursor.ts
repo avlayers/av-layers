@@ -90,7 +90,7 @@ function routeReading(column: RouteSectionColumn, heightM: number, winds: readon
   const cu: WindgramCloudLayerSummary | null = column.cloudBaseM === null || cuTopM === null || cover === null ? null : {
     kind: column.overdeveloped ? 'overdeveloped' : 'cumulus', altitudeBand: 'low', baseM: column.cloudBaseM,
     topM: cuTopM, depthM: cuTopM - column.cloudBaseM,
-    coverageCode: skyCoverageCode(cover), coverPercent: cover, maxRhPercent: null, saturated: true
+    coverageCode: skyCoverageCode(cover), coverPercent: Math.round(cover), maxRhPercent: null, saturated: true
   };
   const inCloud = column.cloudBaseM !== null && cuTopM !== null && heightM >= column.cloudBaseM && heightM <= cuTopM;
   return {
