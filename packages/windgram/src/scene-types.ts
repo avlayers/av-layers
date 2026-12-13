@@ -1,4 +1,4 @@
-import type { ChartAirspace } from './windgram-airspace.ts';
+import type { ChartAirspace } from './airspace-limit.ts';
 import type { UnitSystem } from './windgram-format.ts';
 
 export interface WindgramHour {

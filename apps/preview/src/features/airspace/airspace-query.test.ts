@@ -32,12 +32,12 @@ describe('airspace query', () => {
 
   it('lists the airspace over a point lowest first, flight levels on pressure, holes left out', async () => {
     expect(await airspaceAt(45.93, 6.1)).toEqual([
-      { tag: 'CTR ANNECY D SFC–4000ft', nogo: false, floor: null, ceiling: { m: 1219.2 } },
-      { tag: 'TMA ANNECY C FL65', nogo: false, floor: { m: expect.closeTo(1400, 0), fl: 65 }, ceiling: { m: expect.closeTo(4110, 0), fl: 115 } }
+      { tag: 'CTR ANNECY D SFC–4000ft', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: 1219.2, text: '4000' } },
+      { tag: 'TMA ANNECY C FL65', kind: 'ctl', cls: 'C', floor: { m: expect.closeTo(1400, 0), fl: 65, text: 'FL65' }, ceiling: { m: expect.closeTo(4110, 0), fl: 115, text: 'FL115' } }
     ]);
     expect((await airspaceAt(45.9, 6.1)).map(zone => zone.tag)).toEqual(['TMA ANNECY C FL65']);
     expect(await airspaceAt(45.9, 6.4)).toEqual([
-      { tag: 'R 99 500ft AGL', nogo: true, floor: { m: 152.4, agl: true }, ceiling: { m: 304.8, agl: true } }
+      { tag: 'R 99 500ft AGL', kind: 'nogo', cls: '', floor: { m: 152.4, agl: true, text: '500 AGL' }, ceiling: { m: 304.8, agl: true, text: '1000 AGL' } }
     ]);
     expect(await airspaceAt(40, 6.1)).toEqual([]);
   });

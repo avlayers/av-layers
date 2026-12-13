@@ -7,13 +7,14 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import type { AltitudeReference } from '../../layers/registry';
-import type { MapTheme } from '../../themes/registry';
+import { themeOption, type MapTheme } from '../../themes/registry';
 import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
 import { hazardItems } from './hazard-items';
 import { dayStrip, mapHours, STRIP_FIRST_HOUR, STRIP_HOURS } from './day-strip';
 import type { PointHour } from './point-session';
+import type { CardAirspace } from '@av/windgram/airspace';
 import { LAUNCH_GREEN, sectorLevel } from '../sites/launch-fit';
 import { formatWind } from '../sites/site-search';
 
@@ -37,6 +38,8 @@ interface PointCardProps {
   readonly timeZone: string;
   readonly values: PointCardValues | null;
   readonly hours: readonly PointHour[];
+  /** The airspace over the point this hour. */
+  readonly airspace: CardAirspace | null;
   /** The series failed before any value arrived. */
   readonly failed: boolean;
   readonly units: UnitSystem;
@@ -94,6 +97,25 @@ export function Verdict({ stars }: { stars: PointCardStars | null | undefined })
         </span>
       ) : null}
     </>
+  );
+}
+
+/**
+ * The airspace over the point, as a VFR chart prints it: its class (⊘ for no-go, dashed for danger), filled when the
+ * point is in it, then ceiling over floor as published and `+n` more. A tap opens the Windgram, which draws them all,
+ * unless the card's actions are off.
+ */
+function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspace; theme: MapTheme; onOpen: (() => void) | null }) {
+  const { kind, cls, inside, top, bottom, tags } = airspace, { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
+  return (
+    <button type="button" class="point-airspace" title={tags.join('\n')} aria-label={`Airspace ${top} over ${bottom}: ${tags.join(', ')}`} aria-disabled={onOpen ? undefined : 'true'}
+      style={{ '--swatch-bg': kind === 'ctl' ? airspaceControl : airspaceNoGo }} onClick={event => { event.stopPropagation(); onOpen?.(); }}>
+      <span class="point-airspace-badge" data-inside={inside ? '' : undefined} data-kind={kind}>
+        {kind === 'ctl' ? cls : <Glyph id="no-go" width={11} height={11} stroke-width="2.4" />}
+      </span>
+      <span class="point-airspace-box"><span>{top}</span><span>{bottom}</span></span>
+      {tags.length > 1 ? <span class="point-airspace-more">+{tags.length - 1}</span> : null}
+    </button>
   );
 }
 
@@ -351,7 +373,10 @@ function Card(props: PointCardProps) {
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
             </div>
             {/* The hour's text names the stars or hazard, what limits them and the flags, also for a 0★ hour that draws nothing. */}
-            <div class="point-line point-verdict" onClick={() => { if (stars?.text) props.onHint(stars.text); }}><Verdict stars={stars} /></div>
+            <div class="point-line point-verdict" onClick={() => { if (stars?.text) props.onHint(stars.text); }}>
+              <Verdict stars={stars} />
+              {props.airspace && !props.launchPending ? <AirspaceBox airspace={props.airspace} theme={props.theme} onOpen={props.actionsOff ? null : () => props.onAction('windgram')} /> : null}
+            </div>
           </div>
         )}
         <div class="point-actions">
@@ -386,6 +411,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       timeZone={forecast.timeZone}
       values={point.card ?? null}
       hours={hoursOnMap}
+      airspace={point.airspace ?? null}
       failed={point.failed ?? false}
       units={intent.units}
       reference={intent.reference}
