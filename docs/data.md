@@ -225,7 +225,8 @@ Little-endian binary chunk layouts:
   reads the native cells under each cell, as `star-rating` does: cumulus where
   half the valid cells have it (spreads out where half of those spread), else
   maybe where cumulus and maybe reach half; the base is the mean of that tier and
-  above. Sample packs and `/samples` never carry these bits.
+  above; hilltop and land as in [cloud base](science.md#cloud-base). Sample packs
+  and `/samples` never carry these bits.
 - `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
   heights (modes) are `surface`, the fixed AGL heights
   `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.
