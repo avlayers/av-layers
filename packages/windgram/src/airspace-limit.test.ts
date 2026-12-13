@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardAirspace, flightLevelM, limitHeightM, siteFineTerrainM, type ChartAirspace, type ChartLimit } from './airspace-limit.ts';
+import { cardAirspace, flightLevelM, limitsFlight, limitHeightM, siteFineTerrainM, type ChartAirspace, type ChartLimit } from './airspace-limit.ts';
 
 const level = (pressureHpa: number, heightM: number) => ({ pressureHpa, heightM }) as never;
 
@@ -78,5 +78,15 @@ describe('siteFineTerrainM', () => {
     expect(siteFineTerrainM({ status: 'outside-domain', elevationM: null } as never, frame)).toBeNull();
     expect(siteFineTerrainM(valid, { layers: { 'usable-lift-msl': { status: 'outside-domain' } } } as never)).toBeNull();
     expect(siteFineTerrainM(undefined, frame)).toBeNull();
+  });
+});
+
+describe('limitsFlight', () => {
+  it('leaves out radio zones and open-topped class F/G, keeps a capped F/G and everything else', () => {
+    expect(limitsFlight('radio', '', false)).toBe(false);
+    expect(limitsFlight('ctl', 'G', true)).toBe(false);
+    expect(limitsFlight('ctl', 'G', false)).toBe(true);
+    expect(limitsFlight('ctl', 'D', true)).toBe(true);
+    expect(limitsFlight('nogo', '', true)).toBe(true);
   });
 });

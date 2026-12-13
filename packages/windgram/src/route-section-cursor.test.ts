@@ -122,5 +122,11 @@ describe('route section cursor', () => {
     cursor.paint(cursor.near({ atM: 20_000, heightM: 1400, snap: null })!, false);
     expect(outline.getAttribute('visibility')).toBe('hidden');
     expect(rows()[0]).toBe('CTR');
+    cursor.paint(cursor.near({ atM: 20_000, heightM: 1900, snap: null })!, false);
+    const rect = outline.querySelector('rect')!;
+    expect(Number(rect.getAttribute('width'))).toBeGreaterThan(0);
+    expect(outline.hasAttribute('data-nogo')).toBe(false);
+    cursor.hide();
+    expect(outline.getAttribute('visibility')).toBe('hidden');
   });
 });

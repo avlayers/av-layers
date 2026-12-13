@@ -11,7 +11,7 @@ import { formatQuantity, mpsToKnots } from './windgram-format.ts';
 import { TOL_SNAP_PX } from './windgram-hit-test.ts';
 import type { RouteSectionColumn, RouteSectionInput, RouteSectionLayout, RouteSectionWind } from './route-section.ts';
 import { isNoGo } from './airspace-limit.ts';
-import { airspaceRows, routeBoxAt, routeZonesAt } from './windgram-airspace.ts';
+import { airspaceRows, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
 
 /** A level the cursor snaps to. */
 type RouteSnap = 'ground' | 'tol' | 'base' | 'lcl' | 'top';
@@ -174,14 +174,11 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
   // The box under the cursor, outlined over the forecast; its chip leads the rows.
   const outline = (p: RoutePick) => {
     const zone = routeBoxAt(scale, input.airspace ?? [], columns[p.index]!.atM, p.heightM);
-    if (box) {
-      box.setAttribute('visibility', zone ? 'inherit' : 'hidden');
-      if (zone) {
-        const top = zone.ceilingM === null ? scale.top : Math.max(scale.top, y(zone.ceilingM)), bottom = zone.floorM === null ? scale.bottom : Math.min(scale.bottom, y(zone.floorM));
-        box.toggleAttribute('data-nogo', isNoGo(zone));
-        const rect = box.firstElementChild!;
-        for (const [key, value] of [['x', x(zone.fromM)], ['y', top], ['width', x(zone.toM) - x(zone.fromM)], ['height', bottom - top]] as const) rect.setAttribute(key, String(value));
-      }
+    box?.setAttribute('visibility', zone ? 'inherit' : 'hidden');
+    if (box && zone) {
+      box.toggleAttribute('data-nogo', isNoGo(zone));
+      const rect = routeBoxRect(scale, x, zone);
+      for (const key of ['x', 'y', 'width', 'height'] as const) box.firstElementChild!.setAttribute(key, String(rect[key]));
     }
     return zone?.tag;
   };
@@ -209,7 +206,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     });
   };
 
-  const hide = () => { parts.group?.setAttribute('visibility', 'hidden'); parts.tolRing?.setAttribute('visibility', 'hidden'); };
+  const hide = () => { for (const node of [parts.group, parts.tolRing, box]) node?.setAttribute('visibility', 'hidden'); };
 
   const describe = (p: RoutePick) => {
     const column = columns[p.index]!, reading = routeReading(column, p.heightM, input.winds, p.index);

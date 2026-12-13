@@ -107,11 +107,13 @@ export async function airspaceAlong(
   };
   return [...runs.values()].flat().map(({ props, fromM, toM }) => {
     const { floor, ceiling } = limits(props), { low, high } = groundIn(fromM, toM), kind = props.k as ChartAirspace['kind'];
-    const agl = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.d === 'GND';
+    const agl = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.d === 'GND', unknownTop = agl(ceiling) && high === null;
     return {
-      tag: tagText(props.s, props.c, floor, ceiling), kind, boxed: limitsFlight(kind, props.c, ceiling.u === 'UNL'), fromM, toM,
+      tag: tagText(props.s, props.c, floor, ceiling), kind, fromM, toM,
       floorM: isSurface(floor) ? null : agl(floor) ? limitMetres(floor) + low : floorLowM(floor),
-      ceilingM: ceiling.u === 'UNL' || (agl(ceiling) && high === null) ? null : ceilingHighM(ceiling, high ?? 0)
+      ceilingM: unknownTop || ceiling.u === 'UNL' ? null : ceilingHighM(ceiling, high ?? 0),
+      // An AGL top over unknown ground has no height to box.
+      boxed: limitsFlight(kind, props.c, ceiling.u === 'UNL') && !unknownTop
     };
   }).sort((a, b) => a.fromM - b.fromM);
 }
