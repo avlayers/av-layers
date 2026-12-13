@@ -6,7 +6,7 @@ import type { ChannelView } from '../../channels/channel';
 
 const protocol = vi.hoisted(() => ({ handler: null as null | ((params: { url: string }, controller: AbortController) => Promise<{ data: ArrayBuffer }>) }));
 vi.mock('maplibre-gl', () => ({ addProtocol: (_scheme: string, handler: typeof protocol.handler) => { protocol.handler = handler; } }));
-vi.mock('./airspace-release', () => ({ AIRSPACE_TAG: 'airspace-2026-12-14-7' }));
+vi.mock('./airspace-release', () => ({ AIRSPACE_TAG: 'airspace-2026-12-14-7', AIRSPACE_MIN_ZOOM: 8 }));
 
 /** A style as an ordered list of layer ids, with MapLibre's insert-before semantics. */
 function fakeMap(ids: string[]) {

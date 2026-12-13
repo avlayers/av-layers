@@ -3,13 +3,13 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import { AIRSPACE_BAND_ID, airspaceBeforeId, airspaceLabelBeforeId, removeStyle } from '../sky/sky-layer-order';
 import { limitKey, TILE_ZOOM } from './airspace-format';
 import { airspaceTile } from './airspace-tiles';
-import { AIRSPACE_TAG } from './airspace-release';
+import { AIRSPACE_MIN_ZOOM, AIRSPACE_TAG } from './airspace-release';
 
 const SCHEME = 'av-airspace', SOURCE = 'av-airspace';
 const BAND = AIRSPACE_BAND_ID, BAND_QUIET = 'av-airspace-band-quiet', EDGE = 'av-airspace-edge', DASH = 'av-airspace-dash', LINE_LABEL = 'av-airspace-line-label', POINT_LABEL = 'av-airspace-point-label';
 const LAYERS = [BAND, BAND_QUIET, EDGE, DASH, LINE_LABEL, POINT_LABEL];
 /** Nothing draws below z8; labels from z10. */
-const MIN_ZOOM = 8, LABEL_ZOOM = 10;
+const MIN_ZOOM = AIRSPACE_MIN_ZOOM, LABEL_ZOOM = 10;
 /** Floors above this are subdued: a faint edge, no band, no label (plan §4.3). */
 const STRONG_FLOOR_M = 3500;
 /** Metres per CSS pixel at the equator on MapLibre's 512 px world at z0. */

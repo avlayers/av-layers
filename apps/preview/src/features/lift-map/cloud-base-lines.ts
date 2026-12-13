@@ -1,5 +1,5 @@
 import type { FieldMosaic, MosaicBox, PinnedBuild, UnitSystem } from '@av/client';
-import type { LayerId } from '@av/contracts/layers';
+import { STATUS_MASK, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import type { Grid, GridGeometry } from '@av/contracts/geometry';
 import type { Map } from 'maplibre-gl';
@@ -117,11 +117,18 @@ const SETTLE_MS = 150;
 
 /**
  * The key's note over a Cloud base picture that draws nothing between texel corners `x0, y0` and `x1, y1`: night at the
- * map centre, else no cumulus in view; empty where anything above blue draws. @internal
+ * map centre, else no cumulus in view; empty where anything above blue draws, and where no texel in view has data (`flags`),
+ * since that says nothing about cloud. @internal
  */
-export function cloudNote(planes: CloudPlanes, [x0, y0, x1, y1]: readonly [number, number, number, number], centre: { lat: number; lng: number }, validMs: number | null): string {
+export function cloudNote(planes: CloudPlanes, flags: Uint8Array, [x0, y0, x1, y1]: readonly [number, number, number, number], centre: { lat: number; lng: number }, validMs: number | null): string {
+  let known = false;
   for (let y = Math.max(0, Math.floor(y0)); y < Math.min(planes.height, Math.ceil(y1)); y++)
-    for (let x = Math.max(0, Math.floor(x0)); x < Math.min(planes.width, Math.ceil(x1)); x++) if (planes.tiers[(y * planes.width + x) * 4 + 1]! >= 128) return '';
+    for (let x = Math.max(0, Math.floor(x0)); x < Math.min(planes.width, Math.ceil(x1)); x++) {
+      const i = y * planes.width + x;
+      if (planes.tiers[i * 4 + 1]! >= 128) return '';
+      known ||= (flags[i]! & STATUS_MASK) === STATUS_VALID;
+    }
+  if (!known) return '';
   return validMs !== null && solarPosition(centre.lat, centre.lng, validMs).elevationDeg <= 0 ? 'Night: no thermals' : 'No cumulus in view';
 }
 
@@ -152,7 +159,7 @@ export class CloudBaseLinesChannel implements MapChannel {
     const { liftVisible, peeking, units, customLayer } = this.view, scene = !this.disposed && liftVisible && !peeking && customLayer === 'surface-lcl-msl' ? this.scene() : null;
     const planes = scene?.layer === 'surface-lcl-msl' ? cloudPlanesOf(scene.mosaic as FieldMosaic) : null;
     if (customLayer !== 'surface-lcl-msl') releaseCloudScratch();
-    this.setNote(planes && scene ? cloudNote(planes, this.viewTexels(scene), this.map.getCenter(), this.validMs(scene)) : '');
+    this.setNote(planes && scene ? cloudNote(planes, (scene.mosaic as FieldMosaic).flags, this.viewTexels(scene), this.map.getCenter(), this.validMs(scene)) : '');
     // A coarse stand-in gets no lines: its detail follows.
     if (!planes || !scene || scene.coarse) {
       if (scene?.coarse && planes !== this.planes) this.lastPicture = Date.now();
