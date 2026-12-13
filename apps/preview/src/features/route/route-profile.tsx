@@ -209,4 +209,3 @@ export function roundShown(m: number, units: UnitSystem): number {
   const step = units === 'imperial' ? 500 * 0.3048 : 100;
   return Math.round(m / step) * step;
 }
-

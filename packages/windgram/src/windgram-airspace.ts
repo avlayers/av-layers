@@ -108,8 +108,8 @@ export function airspaceTagsAt(view: WindgramScale & { readonly left: number; re
 
 /**
  * Route stretches: a light tint between floor and ceiling over the stretch, the floor solid and the ceiling dashed, and a
- * tag at the first stretch of each airspace, kept left of `right`; tags that would overlap move down. Of floors above the
- * chart only the lowest over each stretch is tagged.
+ * tag at the first stretch of each airspace where one fits, kept left of `right`; tags that would overlap move down, or up
+ * from the floor. Of floors above the chart only the lowest over each stretch is tagged.
  */
 export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, right: number, airspace: readonly RouteAirspace[]): { lines: string; tags: string } {
   const lines = airspace.map(zone => {
@@ -117,7 +117,7 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
     const edge = (m: number | null, dash: boolean) => m === null ? '' : `<path d="M${fmt(x0)} ${fmt(rawY(scale, m))}H${fmt(x1)}" class="wg-as-line"${dash ? ' data-ceiling=""' : ''}/>`;
     return `<g class="wg-as"${zone.nogo ? ' data-nogo=""' : ''}><rect x="${fmt(x0)}" y="${fmt(top)}" width="${fmt(Math.max(0, x1 - x0))}" height="${fmt(Math.max(0, bottom - top))}" class="wg-as-tint"/>${edge(zone.floorM, false)}${edge(zone.ceilingM, true)}</g>`;
   }).join('');
-  // Each stretch's tag, nudged only past tags it would overlap.
+  // Each airspace's tag, nudged only past tags it crosses; one that fits nowhere is left to a later stretch.
   const placed: { x: number; width: number; tag: PlacedTag }[] = [];
   const high = (zone: RouteAirspace) => zone.floorM !== null && zone.floorM >= scale.topM, tagged = new Set<string>();
   for (const [i, zone] of airspace.entries()) {
