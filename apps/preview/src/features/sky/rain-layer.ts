@@ -167,6 +167,13 @@ export class RainLayerController {
     this.syncStyleAndVisibility(styles, opacity, visible);
   }
 
+  /** The storm level of the shown rain under a point of `build`'s `frame`, and whether it was read from a coarse level; null off a storm. */
+  stormAt(build: PinnedBuild, frame: string, lat: number, lon: number): { level: number; coarse: boolean } | null {
+    const field = this.activeField, bolts = field?.key.startsWith(`${build.manifest.buildId}:${frame}:`) ? field.bolts : undefined;
+    const level = bolts?.levelAt(lat, lon) ?? 0;
+    return level ? { level, coarse: bolts!.stride > 1 } : null;
+  }
+
   /** Over a Field the fill and drops draw lighter (`skyOverField`); the rims stay. Applies on the next style sync. */
   setFill(fill: number): void {
     this.cuff.fill = fill;

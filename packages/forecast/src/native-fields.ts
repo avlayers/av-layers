@@ -142,11 +142,12 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     const field = { values: new Float32Array(size).fill(NaN), flags: new Uint8Array(size).fill(STATUS_OUTSIDE), ...(coverage ? { coverage } : {}) };
     fields[layer] = field;
     return { layer, field, binding: directSurfaceBinding(layer), supportsLiftFlags: isNativeThermalLayer(layer) };
-  }).filter(channel => !isConvergenceLayer(channel.layer) && !isStarRatingLayer(channel.layer));
+  }).filter(channel => !isConvergenceLayer(channel.layer) && !isStarRatingLayer(channel.layer) && channel.layer !== 'storm-level');
   const cloudField = fields['surface-lcl-msl'];
   const convergence = layers.some(isConvergenceLayer) ? convergencePass(frame, layers) : undefined;
-  if (layers.some(isStarRatingLayer) && !starModel) throw new Error('Star rating layers need the product star model');
-  const stars = starModel && layers.some(isStarRatingLayer) ? { pass: starRatingPass(frame, starModel, terrainReference), model: starModel } : undefined;
+  const starPass = layers.some(layer => isStarRatingLayer(layer) || layer === 'storm-level');
+  if (starPass && !starModel) throw new Error('Star rating and storm level layers need the product star model');
+  const stars = starModel && starPass ? { pass: starRatingPass(frame, starModel, terrainReference), model: starModel } : undefined;
   // The hilltop bit reads the star pass's ridge reference.
   if (cloudBits && cloudField && !stars) throw new Error('Cloud base bits need the star pass');
   const cloud = cloudBits && cloudField ? (cloudField.cloud = new Uint8Array(size)) : undefined;
@@ -194,7 +195,8 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
       if (!field || slot < 0) return;
       field.values[slot] = value; field.flags[slot] = status;
     });
-    const rating = fields['star-rating'], reason = fields['star-rating-reason'];
+    const rating = fields['star-rating'], reason = fields['star-rating-reason'], level = fields['storm-level'];
+    const rain = frame.precipitationMmPerHour, rainMissing = frame.missing.precipitation;
     stars?.pass.finish((i, result) => {
       const slot = slots![i]!;
       if (slot < 0) return;
@@ -204,7 +206,13 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
         rating.flags[slot] = result.status === 'unavailable' ? STATUS_UNAVAILABLE : result.status === 'hazard' ? STATUS_NO_LIFT : STATUS_VALID;
       }
       if (reason) { reason.values[slot] = code ?? NaN; reason.flags[slot] = code === null ? STATUS_UNAVAILABLE : STATUS_VALID; }
-    }, storm && ((i, level) => { storm[frame.activeIndices[i]!] = level; }));
+      // No bolt until `storm` names one; a cell without rain data, or rainy with no CAPE near, has no level.
+      if (level) { const known = rain !== undefined && !rainMissing?.[i] && rain[i]! >= 0; level.values[slot] = known ? 0 : NaN; level.flags[slot] = known ? STATUS_VALID : STATUS_UNAVAILABLE; }
+    }, storm || level ? (i, bolt) => {
+      if (storm && bolt > 0) storm[frame.activeIndices[i]!] = bolt;
+      const slot = slots![i]!;
+      if (level && slot >= 0) { level.values[slot] = bolt; if (Number.isNaN(bolt)) level.flags[slot] = STATUS_UNAVAILABLE; }
+    } : undefined);
   }
   return { fields, write, finish, rejections };
 }

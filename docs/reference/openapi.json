@@ -386,7 +386,8 @@
                     "bl-wind-convergence",
                     "bl-w",
                     "star-rating",
-                    "star-rating-reason"
+                    "star-rating-reason",
+                    "storm-level"
                   ],
                   "type": "string"
                 },
@@ -542,7 +543,8 @@
                         "bl-wind-convergence",
                         "bl-w",
                         "star-rating",
-                        "star-rating-reason"
+                        "star-rating-reason",
+                        "storm-level"
                       ],
                       "type": "string"
                     },
@@ -909,11 +911,12 @@
                 "bl-wind-convergence",
                 "bl-w",
                 "star-rating",
-                "star-rating-reason"
+                "star-rating-reason",
+                "storm-level"
               ],
               "type": "string"
             },
-            "maxItems": 26,
+            "maxItems": 27,
             "minItems": 1,
             "type": "array"
           },
@@ -1334,11 +1337,12 @@
                       "bl-wind-convergence",
                       "bl-w",
                       "star-rating",
-                      "star-rating-reason"
+                      "star-rating-reason",
+                      "storm-level"
                     ],
                     "type": "string"
                   },
-                  "maxItems": 26,
+                  "maxItems": 27,
                   "minItems": 1,
                   "type": "array"
                 },
@@ -2529,11 +2533,12 @@
                                       "bl-wind-convergence",
                                       "bl-w",
                                       "star-rating",
-                                      "star-rating-reason"
+                                      "star-rating-reason",
+                                      "storm-level"
                                     ],
                                     "type": "string"
                                   },
-                                  "maxItems": 26,
+                                  "maxItems": 27,
                                   "minItems": 1,
                                   "type": "array"
                                 }
@@ -5033,11 +5038,12 @@
                                 "bl-wind-convergence",
                                 "bl-w",
                                 "star-rating",
-                                "star-rating-reason"
+                                "star-rating-reason",
+                                "storm-level"
                               ],
                               "type": "string"
                             },
-                            "maxItems": 26,
+                            "maxItems": 27,
                             "minItems": 1,
                             "type": "array"
                           }
@@ -5426,11 +5432,12 @@
                                           "bl-wind-convergence",
                                           "bl-w",
                                           "star-rating",
-                                          "star-rating-reason"
+                                          "star-rating-reason",
+                                          "storm-level"
                                         ],
                                         "type": "string"
                                       },
-                                      "maxItems": 26,
+                                      "maxItems": 27,
                                       "minItems": 1,
                                       "type": "array"
                                     }

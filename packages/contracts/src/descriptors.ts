@@ -1,5 +1,5 @@
 import * as z from './zod.ts';
-import { LIFT_METHOD, LIFT_METHODS_BY_VERTICAL_COORDINATE, METHODS, terrainColumnMethodForProduct, nativeMethodForLayer } from './methods.js';
+import { LIFT_METHOD, LIFT_METHODS_BY_VERTICAL_COORDINATE, METHODS, NORMALIZED_INPUTS, terrainColumnMethodForProduct, nativeMethodForLayer } from './methods.js';
 import { weatherFieldDefinition } from './field-definitions.js';
 import { isConvergenceLayer, isStarRatingLayer, LAYERS, PALETTES, type LayerId, type LayerSpec } from './layers.js';
 import type { ProductDefinition } from './product.js';
@@ -90,6 +90,15 @@ function legacyStarMethod(raw: unknown, generation: LegacyStar): z.infer<typeof 
     parameters: Object.fromEntries(Object.entries(v5.parameters).filter(([key]) => !V4_STAR_PARAMETERS.test(key))),
     caveats: [...v5.caveats.slice(0, 2), V3_STAR_CAVEAT, ...v5.caveats.slice(-1)] };
 }
+/** The storm level reads the product's most-unstable CAPE and model lightning where its source lists them. */
+const STORM_SOURCE_INPUTS = ['capeMostUnstableJkg', 'lightningThreat'] as const;
+function stormLevelInputs(raw: unknown, product: ProductDefinition): unknown {
+  const listed = z.object({ upstream: z.object({ auxSurface: z.record(z.string(), z.unknown()) }) }).safeParse(product).data?.upstream.auxSurface ?? {};
+  const added = STORM_SOURCE_INPUTS.filter(id => Object.hasOwn(listed, id));
+  if (!added.length) return raw;
+  const method = methodDescriptorSchema.parse(raw);
+  return { ...method, requiredInputs: [...method.requiredInputs, ...added], inputs: { ...method.inputs, ...Object.fromEntries(added.map(id => [id, NORMALIZED_INPUTS[id]])) } };
+}
 function layerSpec(id: LayerId, options: DescriptorOptions): LayerSpec {
   const quantity = options.legacyConvergence && options.legacyConvergence !== 'v2' && V1_CONVERGENCE_QUANTITIES[id];
   if (quantity) return { ...LAYERS[id], quantity };
@@ -125,6 +134,8 @@ export function createProductDescriptors(product: ProductDefinition, options: De
       if (input) methods[id] = { ...method, inputs: { ...method.inputs, gust10mMps: { ...input, timeSupport: 'interval-maximum' } } };
     }
   }
+  const storm = layers.find(layer => layer.id === 'storm-level');
+  if (storm) methods[storm.methodId] = stormLevelInputs(methods[storm.methodId], product);
   if (options.legacyConvergence) {
     for (const layer of layers) {
       if (!isConvergenceLayer(layer.id)) continue;

@@ -141,12 +141,14 @@ describe('implemented method snapshots', () => {
 
 describe('native method metadata', () => {
   it.each([
-    { model: 'gfs', pressure: 'pressureLevelsHpa', otherPressure: 'pressurePa', gust: 'valid-time' },
-    { model: 'icon-eu', pressure: 'pressurePa', otherPressure: 'pressureLevelsHpa', gust: 'interval-maximum' },
-    { model: 'rrfs', pressure: 'pressureLevelsHpa', otherPressure: 'pressurePa', gust: 'valid-time' }
-  ] as const)('binds the full production $model registry to its physical inputs', ({ model, pressure, otherPressure, gust }) => {
+    { model: 'gfs', pressure: 'pressureLevelsHpa', otherPressure: 'pressurePa', gust: 'valid-time', storm: ['precipitationMmPerHour', 'capeJkg', 'capeMostUnstableJkg'] },
+    { model: 'icon-eu', pressure: 'pressurePa', otherPressure: 'pressureLevelsHpa', gust: 'interval-maximum', storm: ['precipitationMmPerHour', 'capeJkg'] },
+    { model: 'rrfs', pressure: 'pressureLevelsHpa', otherPressure: 'pressurePa', gust: 'valid-time', storm: ['precipitationMmPerHour', 'capeJkg', 'capeMostUnstableJkg', 'lightningThreat'] }
+  ] as const)('binds the full production $model registry to its physical inputs', ({ model, pressure, otherPressure, gust, storm }) => {
     const product = getProduct(model)!, descriptors = createWholeDomainDescriptors(product);
-    expect(product.layers).toHaveLength(26);
+    expect(product.layers).toHaveLength(27);
+    const level = descriptors.methods[descriptors.layers['storm-level']!.methodId]!;
+    expect([level.id, level.requiredInputs, Object.keys(level.inputs)]).toEqual(['native-storm-level-v1', storm, storm]);
     for (const layer of ['thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v', 'bl-convergence', 'bl-terrain-w', 'bl-wind-convergence', 'bl-w'] as const) {
       const method = descriptors.methods[descriptors.layers[layer]!.methodId]!;
       expect(method.requiredInputs).toContain(pressure);

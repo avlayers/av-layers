@@ -359,6 +359,19 @@ it('leads the point summary with the hour\'s stars and their reason, or the haza
   expect(summary({ 'star-rating': cell(5), 'star-rating-reason': cell(3) })).toMatch(/^5★ · /);
   expect(summary({ 'star-rating': cell(null, 'unavailable') })).toMatch(/^Stars unavailable · /);
   expect(summary({})).not.toContain('★');
+  // A bolt at the cell names the storm: it replaces a storm factor's words and the storm nearby and rain flags.
+  expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32), 'storm-level': cell(3) })).toMatch(/^Hazard: storm, model lightning · (?!storm)/);
+  expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32), 'storm-level': cell(2) })).toMatch(/^Hazard: storm · (?!storm)/);
+  expect(summary({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)), 'storm-level': cell(2) })).toMatch(/^0\.5★ \(strong wind aloft\) · storm · unstable air · (?!rain)/);
+  expect(summary({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)), 'storm-level': cell(0) })).toMatch(/^0\.5★ \(strong wind aloft\) · storm nearby · unstable air · rain · /);
+  // An unrated hour still names its storm, as the map's bolt does.
+  expect(summary({ 'star-rating': cell(null, 'unavailable'), 'storm-level': cell(3) })).toMatch(/^Stars unavailable · storm, model lightning · /);
+});
+
+it('gives the point card the storm level, null on a build without it', () => {
+  const build = fixtureBuild(), cell = (value: number | null, status = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const storm = (layers: Record<string, ReturnType<typeof cell>>) => pointCardValues({ ...build.manifest.frames[0]!, layers: { 'star-rating': cell(2), 'star-rating-reason': cell(3), ...layers } } as never).stars?.storm;
+  expect([storm({ 'storm-level': cell(3) }), storm({ 'storm-level': cell(0) }), storm({ 'storm-level': cell(null, 'unavailable') }), storm({})]).toEqual([3, 0, 0, null]);
 });
 
 

@@ -67,3 +67,19 @@ it('reads Cloud base to the hundred with its chips, and blue without a height un
   expect(cloud(1890, 0, true)).toMatch(/<span>1,900 m<\/span><span class="readout-chip">base near hilltops<\/span>$/);
   expect(readoutHtml({ ...read('surface-lcl-msl', 1000), cloudTier: 2, hills: false }, 'imperial')).toContain('3,300 ft');
 });
+
+it('names the storm under the point from the rain drawn there: its level on native texels, `≈ Storm` on coarse ones', () => {
+  const chip = (storm: NumericReadout['storm']) => readoutHtml({ ...read('cape-jkg', 1312), storm }, 'metric').replace(/<svg.*?<\/svg>/g, '');
+  expect(chip({ level: 2, coarse: false })).toMatch(/<span class="readout-chip"> Storm<\/span>$/);
+  expect(chip({ level: 3, coarse: false })).toMatch(/> Storm, model lightning<\/span>$/);
+  expect(chip({ level: 3, coarse: true })).toMatch(/> ≈ Storm<\/span>$/);
+  expect(chip(undefined)).not.toContain('Storm');
+});
+
+it('shows the storm once on a hazard cell under a bolt: the chip carries it, the badge keeps the other hazards', () => {
+  const cell = { ...read('star-rating', null, 'no-lift'), hazardCell: { key: '4,7', lat: -44, lon: 169 }, storm: { level: 3, coarse: false } };
+  const html = readoutHtml(cell, 'metric', () => ['storm', 'wind-aloft']);
+  // The Field's star, wind aloft, then the chip's bolt.
+  expect(html.match(/<svg/g)?.length).toBe(3);
+  expect(html).toContain('Storm, model lightning');
+});

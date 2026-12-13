@@ -6,6 +6,7 @@ import { STAR_FLAG_STORM, STAR_FLAG_WET, type PointCardStars, type PointCardValu
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
+import { hazardItems } from './hazard-items';
 
 const values = { windFromDeg: 270, windMps: 5, gustMps: 9 } as PointCardValues;
 
@@ -17,7 +18,7 @@ it('says the ground wind and the launch sectors, and when the sectors come from 
   expect(roseLabel(null, 'metric', 2)).toBe('Ground wind unavailable. Good wind N');
 });
 
-const stars = (over: Partial<PointCardStars>): PointCardStars => ({ status: 'valid', stars: 3.5, factor: 'climb', flags: 0, text: '3.5★ (limited by climb)', ...over });
+const stars = (over: Partial<PointCardStars>): PointCardStars => ({ status: 'valid', stars: 3.5, factor: 'climb', flags: 0, storm: null, text: '3.5★ (limited by climb)', ...over });
 const verdict = (over: Partial<PointCardStars>) => renderToString(<Verdict stars={stars(over)} />);
 
 it('shows the rating as the legend writes it, what limits it only in its title and label', () => {
@@ -225,4 +226,27 @@ it('puts Sounding and Meteogram as named icons under Windgram; a long press name
     void win.happyDOM.close();
     vi.useRealTimers();
   }
+});
+
+it('names the storm level once: a storm factor takes its word, any other hour gains it, and a build without it reads as before', () => {
+  const words = (factor: Parameters<typeof hazardItems>[0], storm: number | null, hazard = true, flags = 0) => hazardItems(factor, flags, hazard, storm).map(item => `${item.glyph}:${item.word}`);
+  const lightning = 'storm:Storm, model lightning';
+  // Level 3.
+  expect([words('storm', 3), words('storms', 3), words('storm-nearby', 3)]).toEqual([[lightning], [lightning], [lightning]]);
+  expect([words('showers', 3, true, STAR_FLAG_WET | STAR_FLAG_STORM), words('gusts', 3), words('climb', 3, false, STAR_FLAG_WET)])
+    .toEqual([['rain:Showers', lightning], ['gust:Gusts', lightning], [lightning]]);
+  // Level 2.
+  expect([words('storm', 2), words('storm-nearby', 2), words('gusts', 2, true, STAR_FLAG_STORM | STAR_FLAG_WET), words('climb', 2, false, STAR_FLAG_STORM)])
+    .toEqual([['storm:Storm'], ['storm:Storm'], ['gust:Gusts', 'storm:Storm'], ['storm:Storm']]);
+  // Level 0: the factor's own words and the storm-nearby flag, as before.
+  expect([words('storms', 0), words('storm-nearby', 0), words('gusts', 0, true, STAR_FLAG_STORM), words('climb', 0, false), words('showers', 0, true, STAR_FLAG_STORM)])
+    .toEqual([['storm:Storm'], ['storm:Storm nearby'], ['gust:Gusts', 'storm:Storm nearby'], [], ['rain:Showers']]);
+  // No layer: today's rule exactly, never the level-3 word.
+  for (const [factor, flags, hazard] of [['storm', 0, true], ['gusts', STAR_FLAG_STORM | STAR_FLAG_WET, true], ['climb', STAR_FLAG_WET, false]] as const) {
+    expect(words(factor, null, hazard, flags)).toEqual(words(factor, 0, hazard, flags));
+  }
+  expect(verdict({ status: 'hazard', stars: null, factor: 'storm', storm: 3 })).toContain('aria-label="Storm, model lightning"');
+  // An unrated hour shows only its storm, so the red ring keeps its reason.
+  expect(verdict({ status: 'unavailable', stars: null, factor: 'climb', flags: STAR_FLAG_WET, storm: 2 })).toMatch(/^<span class="point-hazard" role="img" aria-label="Storm" title="Storm">/);
+  expect(verdict({ status: 'unavailable', stars: null, storm: 0 })).toBe('');
 });
