@@ -8,6 +8,7 @@ const auxiliaryInputs = {
   mslpPa: ['mean-sea-level-pressure', 'Pa', 'cell', 'MSL'], u10mMps: ['eastward-wind', 'm/s', 'cell', '10 m model AGL'],
   v10mMps: ['northward-wind', 'm/s', 'cell', '10 m model AGL'], gust10mMps: ['wind-gust', 'm/s', 'cell', '10 m model AGL'],
   pblHeightM: ['boundary-layer-height', 'm', 'cell', 'model AGL'], capeJkg: ['convective-available-potential-energy', 'J/kg', 'cell', 'source parcel declared in provenance'],
+  capeMostUnstableJkg: ['convective-available-potential-energy', 'J/kg', 'cell', 'most-unstable parcel (GRIB 255-0 mb above ground)'],
   cloudTotalPct: ['cloud-cover-total', '%', 'cell', 'atmospheric column'],
   cloudLowPct: ['cloud-cover-low', '%', 'cell', 'source low-cloud layer'], spfhKgKg: ['specific-humidity', 'kg/kg', 'level-cell', 'native model levels'],
   rhPercent: ['relative-humidity', '%', 'level-cell', 'native model levels'], uWindMps: ['eastward-wind', 'm/s', 'level-cell', 'native model levels'],

@@ -372,21 +372,39 @@ rating's daytime storm hazard
 ([`stormBolt`](../packages/soaring/src/star-rating.ts), `STORM_BOLT_PARAMETERS`):
 rain from 0.3 mm/h (on grids up to 4.5 km apart, the wettest cell within 5 km, as
 the stars read it) with the largest CAPE within 15 km and the adjacent cells,
-times the parcel factor, from 400 J/kg on coarser grids or 600 J/kg on grids up
-to 4.5 km apart.
+from 400 J/kg on coarser grids or 600 J/kg on grids up to 4.5 km apart. Each
+cell's CAPE is the most-unstable parcel (`capeMostUnstableJkg`, GRIB
+`CAPE:255-0 mb above ground`) where the model has it (GFS, RRFS), else the
+declared parcel times its factor (ICON, ICON-EU, HRDPS, av-wrf, or a masked
+cell). The CAPE Field and the stars keep the declared parcel.
 
-The thresholds were scored against GOES-19 GLM lightning (a flash within 20 km
-and 30 minutes of the valid time) over US land east of 105° W in summer 2026,
-forecast hours 6 to 12. GFS (215 valid times, June to August): critical success
-index 0.135, bias 0.99, where own-cell CAPE from 1,200 J/kg with the same rain scores 0.072 with bias 0.34.
-RRFS (93 valid times, 13 August to 1 September): 0.133, bias 1.07, against 0.083.
-About three bolts in four have no flash nearby, and bolts find about one
-lightning area in four. Only forecast hours 6 to 12 were scored, so later bolts
-are less certain; ICON, ICON-EU, HRDPS and av-wrf are not scored, nor any other
-season or region. Grids finer than RRFS's 3 km look for CAPE over more cells
-within 15 km, so the CAPE gate is looser there. The flash window (30 minutes either side) overlaps only half
-of the trailing rain hour. Surface-based CAPE misses storms at night (GFS night
-0.084, rain alone 0.122); most-unstable CAPE would fix this and is a follow-up.
+Scored against GOES-19 GLM lightning (a flash within 20 km and 30 minutes of
+the valid time) over US land east of 105° W in summer 2026, at 8 valid hours a
+day (UTC 00+03 dusk, 06+09 night, 12+15 morning, 18+21 afternoon); critical
+success index:
+
+| Leads 6–12 h | dusk | night | morning | afternoon |
+|---|---|---|---|---|
+| GFS (344 times), surface → most-unstable | .130 → .145 | .084 → .134 | .079 → .112 | .150 → .150 |
+| GFS rain alone | .154 | .122 | .098 | .140 |
+| RRFS (150 times), surface → most-unstable | .120 → .142 | .074 → .123 | .057 → .100 | .165 → .175 |
+| RRFS rain alone | .145 | .122 | .092 | .161 |
+
+About four bolts in five have no flash nearby, and bolts find about one
+lightning area in three. Most-unstable gains are significant in every class but
+the GFS afternoon (GFS night +.050, RRFS +.049; 95 % intervals from resampled
+days [.035, .065] and [.034, .064]). RRFS bolts tie rain
+alone at dusk and night with lower bias (night 1.91 against 2.67) and beat it in
+the morning and afternoon. At leads 27–48 h (00Z runs, 15–31 August) every rule
+scores lower and most-unstable still gains at dusk, night and morning (night:
+GFS +.034, RRFS +.033), but bolts of both models then score no better than
+rain alone outside the afternoon. GFS over South American land (35° S–5° N, 14 days from
+28 November) gains at night too (.059 → .087). Most-unstable CAPE adds
+bolts at night and in the morning (bias GFS 0.81 → 1.42 and 1.27 → 1.70, RRFS
+1.32 → 1.91 and 1.86 → 2.63); morning rain alone runs at bias 3–4. Only leads 6–12 h
+and 27–48 h were scored; ICON, ICON-EU, HRDPS and av-wrf are not scored, nor any other season or region
+(the western US included). Grids finer than RRFS's 3 km look for CAPE over more cells within 15 km, so the CAPE
+gate is looser there. The flash window overlaps half of the trailing rain hour.
 
 The preview draws them on the rain layer, wettest first, one 18 px bolt per
 64 px of the map. Bolts keep three quarters of the larger of 64 px and a ground

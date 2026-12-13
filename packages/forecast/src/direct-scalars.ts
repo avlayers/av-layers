@@ -15,8 +15,8 @@ const DIRECT_SURFACE = {
 const BL_WIND_CONSUMERS = ['bl-mean-wind-u', 'bl-mean-wind-v'] as const;
 const PBL_CONSUMERS = ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', ...BL_WIND_CONSUMERS, ...CONVERGENCE_LAYER_IDS] as const;
 const PROFILE_LEVELS = ['rhPercent', 'spfhKgKg', 'uWindMps', 'vWindMps', 'omegaPaS'] as const satisfies readonly AuxLevelId[];
-/** What `rateStarColumn` reads beyond the frame's core fields: launch wind and gust, storms, low cloud, the PBL fallback, level wind and moisture. */
-const STAR_SURFACE = ['u10mMps', 'v10mMps', 'gust10mMps', 'pblHeightM', 'capeJkg', 'cloudLowPct'] as const satisfies readonly AuxSurfaceId[];
+/** What the star pass reads beyond the frame's core fields: launch wind and gust, storms (and the bolts' most-unstable CAPE), low cloud, the PBL fallback, level wind and moisture. */
+const STAR_SURFACE = ['u10mMps', 'v10mMps', 'gust10mMps', 'pblHeightM', 'capeJkg', 'capeMostUnstableJkg', 'cloudLowPct'] as const satisfies readonly AuxSurfaceId[];
 const STAR_LEVELS = ['rhPercent', 'spfhKgKg', 'uWindMps', 'vWindMps'] as const satisfies readonly AuxLevelId[];
 const SCALAR_AUX: Partial<Record<AuxSurfaceId, WeatherLayerId>> = {
   capeJkg: 'cape-jkg', cloudTotalPct: 'cloud-cover-total', cloudLowPct: 'cloud-cover-low'

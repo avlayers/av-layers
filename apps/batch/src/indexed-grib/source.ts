@@ -13,7 +13,10 @@ const field = z.tuple([z.string().min(1), z.string().min(1)]);
 const flux = z.tuple([z.string().min(1), z.string().min(1), z.union([z.literal(1), z.literal(-1)])]);
 const auxiliary = z.object({ variable: z.string().min(1), unit: z.string().min(1), scale: z.number().finite().positive().default(1) }).strict();
 const auxSurfaceSchema = z.partialRecord(z.enum(Object.keys(AUX_SURFACE_UNITS) as [keyof typeof AUX_SURFACE_UNITS, ...Array<keyof typeof AUX_SURFACE_UNITS>]),
-  auxiliary.extend({ level: z.string().min(1), product: z.string().min(1).optional(), surface: z.tuple([z.number().int(), z.number().nullable()]).optional() }));
+  auxiliary.extend({ level: z.string().min(1), product: z.string().min(1).optional(),
+    // [type, value] or a layer's [type1, value1, type2, value2]; statistic 2 is the source interval's maximum.
+    surface: z.union([z.tuple([z.number().int(), z.number().nullable()]), z.tuple([z.number().int(), z.number(), z.number().int(), z.number()])]).optional(),
+    statistic: z.literal(2).optional() }));
 const auxLevelsSchema = z.partialRecord(z.enum(Object.keys(AUX_LEVEL_UNITS) as [keyof typeof AUX_LEVEL_UNITS, ...Array<keyof typeof AUX_LEVEL_UNITS>]),
   auxiliary.extend({
     conversion: z.literal('geometric-w-to-omega').optional(),

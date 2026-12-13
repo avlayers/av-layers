@@ -32,7 +32,7 @@ export type IndexedGribInterval =
       kind: 'window';
       start: string;
       end: string;
-      process: 0 | 1;
+      process: 0 | 1 | 2;
       missingCount: number;
       ranges: readonly [IndexedGribStatRange];
     };
@@ -44,8 +44,8 @@ function refuse(message: string, details?: Record<string, unknown>): never {
 export function readIndexedGribStatisticalInterval(section4: Uint8Array, id: Identification): IndexedGribInterval {
   if (id.significanceOfReferenceTime !== 1) refuse('NOAA reference-time meaning refused');
   const product = parseProduct(section4);
-  if (product.numberOfCoordinateValues !== 0 || product.typeOfSecondFixedSurface !== undefined) {
-    refuse('NOAA coordinate/layer metadata refused');
+  if (product.numberOfCoordinateValues !== 0) {
+    refuse('NOAA coordinate metadata refused');
   }
   if (
     product.typeOfGeneratingProcess !== 2 ||
@@ -77,7 +77,7 @@ export function readIndexedGribStatisticalInterval(section4: Uint8Array, id: Ide
     increment: window.increment,
   };
   if (
-    ![0, 1].includes(range.process) ||
+    ![0, 1, 2].includes(range.process) ||
     range.incrementType !== 2 ||
     range.rangeUnit !== 1 ||
     !Number.isInteger(range.rangeLength) ||
@@ -95,7 +95,7 @@ export function readIndexedGribStatisticalInterval(section4: Uint8Array, id: Ide
     kind: 'window',
     start,
     end: end.toISOString(),
-    process: range.process as 0 | 1,
+    process: range.process as 0 | 1 | 2,
     missingCount: window.missingCount,
     ranges: [range],
   };

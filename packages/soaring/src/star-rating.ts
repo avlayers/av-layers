@@ -239,11 +239,11 @@ export function rainHazard(column: StarColumn, rainMmPerHour: number | null): St
 }
 
 /**
- * A thunderstorm at any hour: rain (`rainHazard`'s neighbourhood rain) with the largest CAPE within `capeRadiusM`,
- * times the parcel's `capeFactor`, past the grid class's threshold (`STORM_BOLT_PARAMETERS`).
+ * A thunderstorm at any hour: rain (`rainHazard`'s neighbourhood rain) with the largest bolt CAPE within `capeRadiusM`
+ * past the grid class's threshold (`STORM_BOLT_PARAMETERS`).
  */
-export const stormBolt = (rainMmPerHour: number, capeNearJkg: number, model: Pick<StarModel, 'convectionResolving' | 'capeFactor'>): boolean =>
-  rainMmPerHour >= B.rainMmPerHour && capeNearJkg * model.capeFactor >= (model.convectionResolving ? B.resolvingCapeJkg : B.parameterisedCapeJkg);
+export const stormBolt = (rainMmPerHour: number, capeNearJkg: number, model: Pick<StarModel, 'convectionResolving'>): boolean =>
+  rainMmPerHour >= B.rainMmPerHour && capeNearJkg >= (model.convectionResolving ? B.resolvingCapeJkg : B.parameterisedCapeJkg);
 
 /**
  * Completes a column with its rain (the neighbourhood maximum on convection-resolving models;

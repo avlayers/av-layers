@@ -76,10 +76,10 @@ export interface IndexedGribFieldSpec {
   level: string;
   product: string;
   forecast: string;
-  statistic: 'instant' | 'mean' | 'accumulation';
+  statistic: 'instant' | 'mean' | 'accumulation' | 'maximum';
   levelHpa?: number;
   role?: 'current' | 'companion';
-  fixedSurface?: readonly [number, number | null];
+  fixedSurface?: readonly [number, number | null] | readonly [number, number, number, number];
   auxId?: string;
   scale?: number;
   conversion?: 'geometric-w-to-omega';
