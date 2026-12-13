@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { ApiClient, PinnedBuild } from '@av/client';
 import type { SynopticField } from './synoptic-sampler';
@@ -184,5 +184,33 @@ describe('SkyComposite selection identity', () => {
     sampler.cache.set('n1:f1', field('n1', 'f1', { hasMslp: false, mslpEvaluated: false }));
     sky.select(cloudsOnly, 'f1');
     expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'unavailable' });
+  });
+});
+
+describe('SkyComposite rain warming', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('warms only the hour asked for, and stops the old hour\'s walk when the hour changes', () => {
+    vi.useFakeTimers();
+    const warm = vi.spyOn(rain, 'warmHorizon'), pause = vi.spyOn(rain, 'pauseWarming');
+    const { sky } = create({ rain: true }), b1 = build('b1');
+    rain.cached.add('b1:f0');
+    sky.select(b1, 'f0');
+    pause.mockClear();
+    sky.prepare(b1, 'f3');
+    vi.advanceTimersByTime(1_000);
+    // The shown hour's late paint or a pan re-arms its idle warm; it still leaves the prepared hour alone.
+    sky.select(b1, 'f0');
+    vi.advanceTimersByTime(1_000);
+    expect(warm).toHaveBeenCalledOnce();
+    expect(warm).toHaveBeenLastCalledWith(b1, 'f3', expect.anything(), ['f3']);
+    // Scrubbing back to the shown hour lets its walk run again.
+    sky.prepare(b1, 'f0'); sky.select(b1, 'f0');
+    vi.advanceTimersByTime(1_000);
+    expect(warm).toHaveBeenLastCalledWith(b1, 'f0', expect.anything());
+    sky.prepare(b1, 'f3');
+    expect(pause).not.toHaveBeenCalled();
+    sky.select(b1, 'f3');
+    expect(pause).toHaveBeenCalledOnce();
   });
 });

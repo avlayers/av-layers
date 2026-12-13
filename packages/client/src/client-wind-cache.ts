@@ -50,6 +50,8 @@ export interface PendingBytes {
 /** Share immutable buffers and decoded views across viewports within a strict byte limit. */
 export class WindDataCache {
   private readonly entries = new Set<CachedBytes>();
+  /** `entries` by URL. */
+  private readonly byUrl = new Map<string, CachedBytes[]>();
   private readonly unavailableBuilds = new Map<string, number>();
   private readonly layoutMissing = new Set<string>();
   private bytes = 0;
@@ -108,22 +110,23 @@ export class WindDataCache {
     const split = root.lastIndexOf('/'), prefix = root.slice(0, split + 1), frame = root.slice(split + 1);
     const expected = new Map<string, number>([['', WIND_FRAME_LIMIT]]);
     for (const resource of resources) expected.set(`/${resource.kind}/${resource.tile}`, resource.bytes);
-    const frames = new Map<string, CachedBytes[]>();
+    const frames = new Map<string, Map<string, CachedBytes>>(), now = Date.now();
+    let idle = 0;
     for (const entry of this.entries) {
-      if (!entry.url.startsWith(prefix) || entry.expiresAt <= Date.now() || entry.pending?.controller.signal.aborted) continue;
+      if (!entry.references && !entry.pending) idle += entry.bytes.length;
+      if (!entry.url.startsWith(prefix) || entry.expiresAt <= now || entry.pending?.controller.signal.aborted) continue;
       const suffix = entry.url.slice(prefix.length), slash = suffix.indexOf('/');
       const id = slash < 0 ? suffix : suffix.slice(0, slash), path = slash < 0 ? '' : suffix.slice(slash);
       if (expected.get(path) !== entry.capacity) continue;
-      const group = frames.get(id) ?? [];
-      if (!group.some(item => item.url === entry.url)) { group.push(entry); frames.set(id, group); }
+      let group = frames.get(id);
+      if (!group) frames.set(id, group = new Map());
+      if (!group.has(entry.url)) group.set(entry.url, entry);
     }
-    const kept = new Set<CachedBytes>();
     const groups = [...frames.entries()].sort(([a], [b]) => Number(b === frame) - Number(a === frame));
-    for (const [, entries] of groups.slice(0, horizon)) for (const entry of entries) kept.add(entry);
-    let backed = 0, reclaimable = 0;
-    for (const entry of this.entries) {
-      if (kept.has(entry)) backed += entry.bytes.length;
-      else if (!entry.references && !entry.pending) reclaimable += entry.bytes.length;
+    let backed = 0, reclaimable = idle;
+    for (const [, entries] of groups.slice(0, horizon)) for (const entry of entries.values()) {
+      backed += entry.bytes.length;
+      if (!entry.references && !entry.pending) reclaimable -= entry.bytes.length;
     }
     const required = horizon * [...expected.values()].reduce((sum, bytes) => sum + bytes, 0) - backed;
     const numericAvailable = this.budgetBytes - this.bytes + reclaimable;
@@ -176,6 +179,7 @@ export class WindDataCache {
   }
 
   recordFailure(url: string, now = Date.now()): void {
+    if (this.failures.size >= 256) this.failures.clear();
     this.failures.set(url, now + 30_000);
   }
 
@@ -184,8 +188,7 @@ export class WindDataCache {
   get failedResources(): number { return this.failures.size; }
 
   hasReady(url: string, limit: number, now = Date.now()): boolean {
-    for (const e of this.entries) if (e.url === url && e.used !== null && e.expiresAt > now && e.capacity === limit) return true;
-    return false;
+    return !!this.byUrl.get(url)?.some(e => e.used !== null && e.expiresAt > now && e.capacity === limit);
   }
 
   /**
@@ -208,9 +211,11 @@ export class WindDataCache {
   }
 
   take(url: string, limit: number, expiresAt: number, foreground = true, lazy = false): CachedBytes {
-    for (const e of this.entries) {
-      if (e.url !== url || e.expiresAt <= Date.now() || e.capacity !== limit) continue;
-      if (e.pending?.controller.signal.aborted) throw new WindCapacityError(undefined, 'numeric');
+    const now = Date.now();
+    for (const e of this.byUrl.get(url) ?? []) {
+      if (e.expiresAt <= now || e.capacity !== limit) continue;
+      // A cancelled fill still settling gives way to a fresh entry; its own cleanup finds it gone.
+      if (e.pending?.controller.signal.aborted) { this.remove(e); break; }
       e.references++; e.expiresAt = Math.min(e.expiresAt, expiresAt);
       this.entries.delete(e); this.entries.add(e);
       return e;
@@ -221,8 +226,8 @@ export class WindDataCache {
     }
     if ((!lazy && this.bytes + limit > this.budgetBytes) || this.entries.size >= this.entryLimit) throw new WindCapacityError(undefined, 'numeric');
     const entry: CachedBytes = { url, bytes: new Uint8Array(0), capacity: limit, used: null, references: 1, owners: new Set(), expiresAt };
-    this.entries.add(entry);
-    try { if (!lazy) this.allocate(entry, foreground); } catch (error) { this.entries.delete(entry); throw error; }
+    this.entries.add(entry); this.byUrl.set(url, [...this.byUrl.get(url) ?? [], entry]);
+    try { if (!lazy) this.allocate(entry, foreground); } catch (error) { this.remove(entry); throw error; }
     return entry;
   }
 
@@ -270,7 +275,10 @@ export class WindDataCache {
   }
 
   private remove(entry: CachedBytes): void {
-    if (this.entries.delete(entry)) { this.bytes -= entry.bytes.length; entry.lease?.release(); }
+    if (!this.entries.delete(entry)) return;
+    this.bytes -= entry.bytes.length; entry.lease?.release();
+    const same = this.byUrl.get(entry.url)!.filter(item => item !== entry);
+    if (same.length) this.byUrl.set(entry.url, same); else this.byUrl.delete(entry.url);
   }
 
   start(entries: CachedBytes[], run: (pending: PendingBytes) => Promise<WindReadResult>, responseLease?: PreparationLease): PendingBytes {
