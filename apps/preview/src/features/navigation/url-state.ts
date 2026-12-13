@@ -110,7 +110,8 @@ export function previewUrl(pathname: string, state: {
   // Written only while on, so no link switches a reader's airspace off.
   if (state.airspaceVisible) params.set('airspace', '1');
   if (state.windStyle && state.windStyle !== 'trails') params.set('wstyle', state.windStyle);
-  if (state.windHeight && state.windHeight !== 'surface') params.set('wheight', String(state.windHeight));
+  // Written for ground wind too: a reader's saved height must not move a linked ground view to 1,500 m.
+  if (state.windHeight) params.set('wheight', String(state.windHeight));
   if (state.units && state.units !== 'metric') params.set('units', state.units);
   if (state.route && state.routeAt) params.set('routeAt', state.routeAt);
   if (state.route && state.routeSpeed != null) params.set('routeSpeed', String(state.routeSpeed));

@@ -23,7 +23,7 @@ export const fixOf = (position: GeolocationPosition): Fix =>
 export const onScreen = (fix: Fix): boolean => fix.accuracy <= ON_SCREEN_M;
 
 /** Whether `inner` lies within `outer`'s accuracy circle (flat-earth metres, fine at these spans). */
-const inside = (inner: Fix, outer: Fix): boolean => METRES_PER_DEGREE * Math.hypot(
+export const inside = (inner: Fix, outer: Fix): boolean => METRES_PER_DEGREE * Math.hypot(
   ((((inner.lon - outer.lon) % 360) + 540) % 360 - 180) * Math.cos(outer.lat * Math.PI / 180), inner.lat - outer.lat) <= outer.accuracy;
 
 const valid = (fix: Partial<Record<keyof Fix, unknown>>, nowMs: number): fix is Fix =>

@@ -16,7 +16,7 @@ interface SiteSearchProps {
   /** The map's launch marks, each row showing its launch's; null without marks. */
   readonly onMarks: () => SearchMarks | null;
   /** The user's position, or null where the browser gives none. */
-  readonly onLocate: () => Promise<GeoPoint | null>;
+  readonly onLocate: (answer: (at: GeoPoint | null) => void) => void;
   readonly onOpen: (hit: SiteHit) => void;
 }
 
@@ -47,8 +47,14 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
     if (mine === 'asked') return;
     const request = ++asked.current;
     setMine('asked');
-    const got = (point: GeoPoint | null) => { if (request === asked.current) { setMine(point ?? 'none'); setActive(0); } };
-    void onLocate().then(got, () => got(null));
+    // A later answer (a fresh fix after the stored one) re-ranks the list and keeps the row under the finger.
+    let first = true;
+    onLocate(point => {
+      if (request !== asked.current) return;
+      setMine(point ?? 'none');
+      if (first) setActive(0);
+      first = false;
+    });
   };
 
   useLayoutEffect(() => {
@@ -75,11 +81,11 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
     const hit = hits[index];
     if (hit) { close(false); onOpen(hit); } else if (nearMe && index === hits.length) locate();
   };
-  // A failed index is no empty result: it says so and offers to try again.
-  const retry = !loading && failed && !hits.length;
-  const status = retry ? "Couldn't load launches"
+  // A failed index says so and offers to try again, also beside the matches loaded map tiles still give.
+  const lost = mine === 'none' && nearMe, retry = !loading && failed && !lost;
+  const status = lost ? 'Location unavailable' : retry ? "Couldn't load launches"
     : typed && !hits.length ? (loading ? 'Loading launches…' : 'No launch by that name')
-    : from && !hits.length ? (loading ? 'Loading launches…' : 'No launch near you') : mine === 'none' && nearMe ? 'Location unavailable' : '';
+    : from && !hits.length ? (loading ? 'Loading launches…' : 'No launch near you') : '';
   useEffect(() => { if (open) box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [open, chosen]);
   let row = 0;
 
