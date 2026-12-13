@@ -105,9 +105,11 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
     // A zone topped under the ground there is out of reach.
     const over = boxes.filter(zone => zone.fromM <= mid && mid < zone.toM && !(zone.ceilingM !== null && zone.ceilingM <= groundM));
     const floorOf = (zone: RouteAirspace) => surface(scale, zone, groundM) ? -Infinity : zone.floorM!;
-    over.sort((a, b) => floorOf(a) - floorOf(b) || byRank(a.kind, b.kind) || (a.ceilingM ?? Infinity) - (b.ceilingM ?? Infinity));
-    const low = over[0];
-    if (!low) return [];
+    over.sort((a, b) => floorOf(a) - floorOf(b));
+    if (!over.length) return [];
+    // Floors within JOIN_M of the lowest are one floor: rank, then the lower top, picks the zone that draws it.
+    const lowest = floorOf(over[0]!), low = over.filter(zone => floorOf(zone) <= lowest + JOIN_M)
+      .sort((a, b) => byRank(a.kind, b.kind) || (a.ceilingM ?? Infinity) - (b.ceilingM ?? Infinity))[0]!;
     const box = routeBoxRect(scale, x, low), floor = box.y + box.height, inside = surface(scale, low, groundM);
     // From the ground, a shelf whose floor is at or under the top so far keeps you in: the line is the stack's top.
     let stackM = low.ceilingM ?? Infinity, owner = low;

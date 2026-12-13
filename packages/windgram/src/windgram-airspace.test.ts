@@ -68,6 +68,11 @@ describe('charts', () => {
       expect(line).not.toMatch(/V210|\b210V/);
     });
 
+    it('draws a shared shelf floor (within a metre) in the higher rank\'s hue', () => {
+      expect(routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 1000, 3000), zone('R', 'nogo', 0, 9000, 1000.5, 2000)]).line).toContain('<g class="wg-as" data-nogo="">');
+      expect(routeAirspaceMarkup(scale, x, [zone('DNG', 'danger', 0, 9000, 999.6, 2000), zone('TMA', 'ctl', 0, 9000, 1000, 3000)]).line).toMatch(/^<g class="wg-as">/);
+    });
+
     it('treats a floor below the chart floor as the surface, its top as the line', () => {
       const { line } = routeAirspaceMarkup({ ...scale, floorM: 500 }, x, [zone('CTR', 'ctl', 0, 5000, 200, 1000)]);
       expect(line).toContain('<path d="M0 210V181.43M50 210V181.43" class="wg-as-line"/><path d="M0 181.43H50" class="wg-as-line" data-ceiling=""/>');
