@@ -73,7 +73,7 @@ barbs and upright labels). The barb atlas covers calm plus 5–280 kt in
 both hemispheres and generates on-demand icons above 280 kt. Overlays share
 MapLibre's WebGL2 context (`MapLibreOverlay`, interleaved) and re-attach on
 `style.load`. Speed labels show `km/h` or `mph` at the selected height.
-The basemap combines AWS Terrarium DEM color-relief and multidirectional
+The basemap combines Mapterhorn DEM color-relief and multidirectional
 hillshade with OpenFreeMap vector roads, borders, airfields, peaks, and place
 labels across four map themes (Stone, Slate, Chart and Classic). Each theme
 fixes its own lift palette and cloud and rain styling. It also sets the default opacity of Dry top and of Climb

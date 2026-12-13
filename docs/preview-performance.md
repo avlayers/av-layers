@@ -26,7 +26,7 @@ one, every remaining hour of the current run: fine cells, every lift and
 scalar-field level, the wind overview levels a view of the box loads at every
 height, and native wind within 0.06° of saved launches and route turnpoints.
 It also holds the basemap to zoom 13 (shallower for a box whose pyramid would
-pass 2,500 tiles), terrain to zoom 11, the launches, the point forecasts and
+pass 2,500 tiles), terrain to zoom 10 (512 px tiles), the launches, the point forecasts and
 terrain of saved and lately opened launches inside it, and the route planner's
 packs: the grid blocks along the route, or every block of the box, for the
 days not yet over, 240 a run at most.
@@ -127,9 +127,12 @@ pack holds it only near saved launches and along the saved route. Holding
 every wind overview level took RRFS to 50.6 MB; a pack holds the finest levels
 that cover it in 64 tiles.
 
-Basemap and terrain add about 3.7 KB a vector tile and 134 KB a terrain tile,
+Basemap and terrain add about 3.7 KB a vector tile and 160 KB a terrain tile,
 measured on a 60 km square; a box is capped at 250 km a side and 2,500 vector
 tiles, inside OpenFreeMap's limit for one offline download.
+Mapterhorn terrain to zoom 10 took 60 km squares from 14.9 MB to 12.3 MB (Alps)
+and 12.6 MB to 9.7 MB (Queenstown) against AWS terrain to zoom 11, at the same
+ground detail.
 
 A saved launch in the Alps (46.2°N 7.1°E) takes ICON-EU and GFS: 8.5 MB and
 7.9 MB on the wire for a whole 40 h run, 5,200 requests, and about 3 MB of

@@ -11,7 +11,7 @@ const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Italic', 'Noto Sans Bold'];
 /** Latin, Latin Extended, Greek and Cyrillic, and general punctuation: the labels of the regions with launches. */
 const GLYPH_RANGES = ['0-255', '256-511', '512-767', '768-1023', '1024-1279', '8192-8447'];
 /** Mean stored bytes of a vector and a terrain tile, measured on a 60 km square (docs/preview-performance.md). */
-const VECTOR_TILE_BYTES = 3_700, TERRAIN_TILE_BYTES = 134_000;
+const VECTOR_TILE_BYTES = 3_700, TERRAIN_TILE_BYTES = 160_000;
 
 const column = (lon: number, zoom: number): number => Math.min(2 ** zoom - 1, Math.max(0, Math.floor((lon + 180) / 360 * 2 ** zoom)));
 const row = (lat: number, zoom: number): number => {
@@ -44,7 +44,7 @@ export function vectorMaxZoom(bounds: GeographicBounds): number {
  * Terrain tiles a pack of `bounds` holds: one tile of margin at the detailed zooms, since relief and the route profile read past
  * the view's edge. A coarse tile already reaches far past it, and a margin there is most of a hemisphere.
  */
-const TERRAIN_MARGIN_ZOOM = 9;
+const TERRAIN_MARGIN_ZOOM = 8;
 const terrainTiles = (bounds: GeographicBounds) => pyramid(bounds, DEM_PACK_ZOOM, 1, TERRAIN_MARGIN_ZOOM);
 
 /** Bytes the basemap and terrain of a pack take, before download. */
