@@ -643,6 +643,15 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     preferFrames(frames) {
       if (destroyed || frames.join() === preferred.join()) return;
       preferred = [...frames];
+      // Loading hours past the selected one and the six that pump() would load next stop, so they free their requests.
+      const kept = new Set<string>();
+      let room = 7;
+      for (const frame of ordered()) {
+        if (!room) break;
+        kept.add(frame);
+        if (jobs.get(frame)?.status !== 'ready' && !failures.has(frame)) room--;
+      }
+      if (kept.size) for (const [frame, job] of [...jobs]) if (job.status === 'loading' && job !== installed && !kept.has(frame)) { jobs.delete(frame); dispose(job); }
       if (preferred.length) schedule();
     },
     get ready() {

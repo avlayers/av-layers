@@ -129,9 +129,9 @@ export class RainLayerController {
 
   /**
    * Politely warms `precip-rate` fields across the forecast horizon in pilot scrub order
-   * (`+1..+8h` and multi-day same-hour jumps first) at low priority, one frame at a time.
+   * (`+1..+8h` and multi-day same-hour jumps first) at low priority, one frame at a time; `frames` warms only those.
    */
-  warmHorizon(build: PinnedBuild, anchorFrame: string, raw: ViewportBounds): void {
+  warmHorizon(build: PinnedBuild, anchorFrame: string, raw: ViewportBounds, frames?: readonly string[]): void {
     const source = this.source;
     if (this.disposed || !source || !hasRain(build)) return;
     const crop = source.planCrop(build, raw);
@@ -139,7 +139,7 @@ export class RainLayerController {
 
     this.pauseWarming();
     const token = this.warmToken;
-    const ordered = pilotHorizonFrameOrder(build, anchorFrame);
+    const ordered = frames ?? pilotHorizonFrameOrder(build, anchorFrame);
 
     void (async () => {
       for (const frame of ordered) {

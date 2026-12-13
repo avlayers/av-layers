@@ -52,6 +52,8 @@ export class SkyComposite implements MapChannel {
   private fadeKey = '1:1';
   private moveTimer: ReturnType<typeof setTimeout> | null = null;
   private warmTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Another hour or build is warming ahead of the one shown, so the shown hour's rain walk waits. */
+  private ahead = false;
   private synopticSeq = 0;
   private rainSeq = 0;
   private disposed = false;
@@ -122,12 +124,13 @@ export class SkyComposite implements MapChannel {
     if (!this.supported || this.disposed) return;
     if (build.expiresAtMs <= Date.now()) { this.clear(); return; }
     const buildChanged = this.build !== build;
+    // The old hour's rain walk stops; it restarts once this hour paints.
+    if (buildChanged || this.frame !== frame) { this.rain.pauseWarming(); this.ahead = false; }
     this.build = build;
     this.frame = frame;
     if (buildChanged) {
       this.cancelWarmTimer();
       this.sampler.pauseWarming();
-      this.rain.pauseWarming();
     }
     this.syncActiveFrame();
   }
@@ -146,9 +149,8 @@ export class SkyComposite implements MapChannel {
     if ((wantClouds || wantIso) && !this.sampler.findCached(build, frame, raw, { needClouds: wantClouds, needMslp: wantIso })) {
       void this.sampler.load(build, frame, raw, { needClouds: wantClouds, needMslp: wantIso });
     }
-    if (wantRain && !this.rain.findCachedField(build, frame, raw)) {
-      this.rain.warmHorizon(build, frame, raw);
-    }
+    if (!channel && wantRain) this.ahead = build !== this.build || frame !== this.frame;
+    if (wantRain && !this.rain.findCachedField(build, frame, raw)) this.rain.warmHorizon(build, frame, raw, [frame]);
   }
 
   update(view: ChannelView): void {
@@ -298,8 +300,8 @@ export class SkyComposite implements MapChannel {
           needMslp: this.isobarsVisible
         });
       }
-      // Rain restarts its walk, aborting what is in flight, so it waits until the selected hour has drawn.
-      if (this.rainVisible && this.painted.rain === this.selection()) {
+      // Rain restarts its walk, aborting what is in flight, so it waits until the selected hour has drawn and no other hour is warming ahead of it.
+      if (this.rainVisible && !this.ahead && this.painted.rain === this.selection()) {
         this.rain.warmHorizon(build, frame, raw);
       }
     }, WARM_IDLE_MS);

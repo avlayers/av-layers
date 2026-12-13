@@ -2,10 +2,10 @@ import { Layer } from '@deck.gl/core';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { WindPreparedGrid } from '@av/client/wind';
 
-const runs = vi.hoisted(() => ({ count: 0 }));
+const runs = vi.hoisted(() => ({ count: 0, vertexArrays: 0 }));
 
 vi.mock('@luma.gl/engine', () => {
-  class Model { shaderInputs = { setProps() {} }; setAttributes() {} setBindings() {} setInstanceCount() {} draw() {} destroy() {} }
+  class Model { shaderInputs = { setProps() {} }; vertexArray = { destroy: () => { runs.vertexArrays++; } }; setAttributes() {} setBindings() {} setInstanceCount() {} draw() {} destroy() {} }
   return {
     Model,
     Geometry: class {},
@@ -13,7 +13,7 @@ vi.mock('@luma.gl/engine', () => {
   };
 });
 
-afterEach(() => { runs.count = 0; vi.useRealTimers(); vi.resetModules(); });
+afterEach(() => { runs.count = 0; runs.vertexArrays = 0; vi.useRealTimers(); vi.resetModules(); });
 
 async function renderer(search: string) {
   vi.stubGlobal('navigator', { webdriver: true });
@@ -134,7 +134,7 @@ it('asks for a redraw only when the next simulation step is due', async () => {
   expect(redraw).toHaveBeenCalledTimes(2);
 });
 
-it('cancels the pending redraw when its resources go', async () => {
+it('cancels the pending redraw and frees both vertex arrays when its resources go', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   const { update, layer } = await layerWith(false);
   update(grid(1, 4, 10));
@@ -144,4 +144,6 @@ it('cancels the pending redraw when its resources go', async () => {
   layer.finalizeState({} as never);
   vi.advanceTimersByTime(100);
   expect(redraw).not.toHaveBeenCalled();
+  // luma's Model.destroy leaves the vertex arrays of the draw model and the transform's model.
+  expect(runs.vertexArrays).toBe(2);
 });

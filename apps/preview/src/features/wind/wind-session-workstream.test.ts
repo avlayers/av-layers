@@ -246,6 +246,24 @@ it('bounds outstanding loads under rapid cold selections and demotes obsolete fo
   expect(wind.sources.filter(source => !source.settled).length).toBeLessThanOrEqual(8);
 });
 
+it('stops loading the hours a new frame intent no longer wants, and keeps the ones it does', async () => {
+  wind.deferred = true;
+  const f = harness(), frames = f.build.manifest.frames;
+  for (let i = 8; i < 40; i++) frames.push({ ...frames[7]!, id: `extra-${i}` });
+  f.build.manifest.mapFrameCount = frames.length;
+  f.session.update(); wind.sources[0]!.resolve!('ready');
+  await run(1_000);
+  const old = wind.sources.filter(source => !source.settled && source.frame !== f.frames[0]);
+  expect(old).toHaveLength(6);
+  f.state.selectedFrame = 'extra-30'; f.session.update();
+  const kept = old.find(source => source.frame === f.frames[1])!;
+  const near = ['extra-30', f.frames[1]!];
+  f.session.preferFrames([...near, ...frames.map(frame => frame.id).reverse().filter(id => !near.includes(id))]);
+  expect(old.filter(source => source !== kept).every(source => source.disposed > 0)).toBe(true);
+  expect(kept.disposed).toBe(0);
+  expect(wind.sources.find(source => source.frame === 'extra-30')!.disposed).toBe(0);
+});
+
 it('passes the actual camera as core before the optional pan halo', () => {
   const f = harness({ bounds: { west: 44, east: 45, south: 40, north: 41 } });
   f.session.update();
