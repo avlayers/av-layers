@@ -183,10 +183,12 @@ export default defineConfig(({ mode }) => ({
   // corner, its key row), as CI builds: lazy chunks 212,555 B to 213,146 B (+591 B, limit to 213,200 B), lazy CSS 15,585 B to 15,632 B under
   // its unchanged limit; first forecast 754,435 B to 754,427 B. Importing the map's bolt outline into the Windgram instead of copying it added 123 B to the first forecast.
   // Airspace names wrapping over lines under the inspection tile, as CI builds: lazy chunks 213,146 B to 213,388 B (+242 B, limit to 213,450 B).
+  // Storm-level read on launch marks and the route's storm flag (#387), landing beside the airspace switch (#389), as CI builds: first forecast 754,487 B to 754,582 B (+95 B).
   // The point card's airspace box (class badge, ceiling over floor), as CI builds on main 72f4f35: first forecast 754,582 B to
   // 754,889 B (+307 B, limit to 754,950 B); lazy chunks 213,404 B to 214,309 B (+905 B: the zone choice and flight levels in their own module,
   // limit to 214,400 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 754_950, lazy: 214_400, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
+  // Headroom for the audit fix batches (John, 13 Dec): first forecast limit 760,000 B (+5,111 B over 754,889 B) and lazy chunks 217,000 B (+2,691 B over 214,309 B). Each PR still states its own measured delta here.
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 760_000, lazy: 217_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
