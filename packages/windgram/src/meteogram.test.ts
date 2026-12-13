@@ -236,8 +236,10 @@ describe('Meteogram', () => {
     // Three days on a small phone: every 6 h, smaller, not one a day.
     const shift = (d: number) => base.hours.map(h => ({ ...h, validAt: new Date(Date.parse(h.validAt) + d * 86_400_000).toISOString() }));
     const hours = [...shift(0), ...shift(1), ...shift(2)], days = [0, 1, 2].map(d => localDateKey(shift(d)[12]!.validAt, timeZone));
-    const three = symbols(svg(draw({ ...base, hours }, { width: 260, axis: hours.map(h => h.validAt), days: days.map(key => ({ key, daylight: daylightForDate({ ...base, hours }, key, timeZone) })) })));
-    expect(three.length).toBeGreaterThan(days.length * 2);
+    for (let width = 230; width <= 272; width++) {
+      const three = symbols(svg(draw({ ...base, hours }, { width, axis: hours.map(h => h.validAt), days: days.map(key => ({ key, daylight: daylightForDate({ ...base, hours }, key, timeZone) })) })));
+      expect(three.length).toBeGreaterThanOrEqual(days.length * 4 - 2);
+    }
   });
 
   it('keeps the midday barb where hourly data turns 3-hourly', () => {
