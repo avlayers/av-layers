@@ -134,7 +134,7 @@ describe('Windgram on outlook days', () => {
     expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['30 km/h', 'E']);
     t.paint({ ...reading, ...clear, heightAglM: 100, speedKt: 30 / 1.852, surfaceWindSpeedMps: 10 / 3.6, gustKt: 20 / 1.852, directionDeg: 90 }, '', '', { unit: 'imperial' });
     expect(t.texts('tile-wind-speed', 'tile-wind-dir')).toEqual(['20 mph', 'E']);
-    // From 150 m a strong ground gust stays `Gnd` at its own figure.
+    // A strong ground gust is the near-ground gust at 150 m and reads `Gnd` above it, at its own figure.
     const strong = { ...reading, ...clear, speedKt: 30 / 1.852, surfaceWindSpeedMps: 10 / 3.6, gustKt: 40 / 1.852, directionDeg: 90 };
     expect([150, 151].map(heightAglM => { t.paint({ ...strong, heightAglM }, '', ''); return t.text('tile-wind-dir'); })).toEqual(['E · G40', 'E · Gnd G40']);
     // Map hours keep their exact figures.
