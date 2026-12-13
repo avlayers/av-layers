@@ -256,7 +256,8 @@ export function matchCache(cache: Cache, request: Request, metrics?: RequestMetr
       if (metrics) metrics.cacheMatchTimeouts = (metrics.cacheMatchTimeouts ?? 0) + 1;
       resolve(undefined);
     }, CACHE_MATCH_TIMEOUT_MS);
-    cache.match(request).then(hit => {
+    // A synchronous throw from match is a miss too.
+    Promise.resolve().then(() => cache.match(request)).then(hit => {
       if (settled) { void hit?.body?.cancel().catch(() => {}); return; }
       settled = true; clearTimeout(timer); resolve(hit);
     }, () => { if (!settled) { settled = true; clearTimeout(timer); resolve(undefined); } });
@@ -415,7 +416,7 @@ function wrapResponse(response: Response, lease: BodyLease, timeoutMs: number, o
           const next = await reader!.read();
           if (failure) throw failure;
           if (next.done) {
-            if (lease.exact && length !== lease.size) { onShort?.(); throw new ResourceLimitError('Outgoing body shorter than declared size'); }
+            if (lease.exact && length !== lease.size) { onShort?.(); throw new StorageUnavailableError('Cached body ended before its stored length'); }
             controller.close(); release();
           }
           else {

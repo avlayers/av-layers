@@ -25,7 +25,8 @@ import * as z from 'zod';
 
 const TERRAIN_ATTEMPTS = 3;
 // The prepare job's 200 minutes (forecast-model.yml) cover setup, this step and admission. A retry starts only while a
-// full attempt still ends by minute 185 of the step, so a cold rebuild fails with its receipt instead of being killed.
+// full attempt still ends by minute 185 of the step, so terrain that keeps failing ends the job with its failure receipt
+// instead of being killed; admission after a long retry that succeeds gets what remains.
 const TERRAIN_STEP_BUDGET_MS = 185 * 60_000;
 // `/healthz`: 12 attempts, 5 s apart (docs/operations.md).
 const HEALTH_RETRY = { retries: 11, delayMs: 5000 };

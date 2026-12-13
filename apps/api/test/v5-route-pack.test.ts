@@ -175,7 +175,7 @@ describe('route packs', () => {
       for (const [, entry] of stored) expect(entry.headers.get('x-av-cached-exact')).toBe('1');
       const [key, entry] = stored[0]!;
       entry.bytes = entry.bytes.subarray(0, 1);
-      await expect(packs()).rejects.toThrow('shorter than declared');
+      await expect(packs()).rejects.toThrow('ended before its stored length');
       await Promise.all(pending.splice(0));
       expect(cache.entries.has(key)).toBe(false);
       expect(new Uint8Array(await (await packs()).arrayBuffer())).toEqual(whole);

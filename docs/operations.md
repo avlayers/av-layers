@@ -297,7 +297,10 @@ it is replaced; otherwise the deploy stops before it starts.
 Hourly health checks the models enrolled for that environment, two at a time
 with a five-minute deadline each. Enrollment lives in `models.json`. Every available
 model is verified through its latest build, retained list, point, provenance and
-tile routes, and any serving failure there fails deployment.
+tile routes, and any serving failure there fails deployment. Numeric map data a
+new Worker cannot parse (a format change) only warns until the model's next
+build; a digest, identity or grid fault in it fails the deploy, so corrupt latest
+map data blocks deploys until a new build publishes or the model is rolled back.
 After Cloudflare Pages deploys, the job checks the revision marker and that a
 hashed `/assets/*.js` file is served with an `immutable` cache header.
 
@@ -332,8 +335,8 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   -f action=rollback -f build-id=RETAINED_BUILD_ID
 ```
 
-The target needs a map hour still ahead, checked again just before the pointer
-moves. Pointer rollback leaves retained builds readable by ID. Maintenance shares
+The target needs 10 minutes of map hours still ahead, checked again just before
+the pointer moves. Pointer rollback leaves retained builds readable by ID. Maintenance shares
 the model's forecast lock, and GitHub keeps one waiting run per lock: a forecast
 dispatched while a rollback waits behind a running build replaces the rollback,
 which then shows as cancelled. Check the rollback run finished, and run it again

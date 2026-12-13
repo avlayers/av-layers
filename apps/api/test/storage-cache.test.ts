@@ -132,9 +132,8 @@ it('reads storage when a shared cache lookup stalls, and discards the late hit',
   vi.useFakeTimers(); vi.setSystemTime(NOW);
   const owner = context(), first = createV5Fixture();
   await pointer(first.bucket, first.manifest.model, false, owner.ctx); await owner.settle();
-  let release!: () => void;
-  const original = MemoryCache.prototype.match.bind(cache);
-  cacheMatch.mockImplementationOnce(request => new Promise(resolve => { release = () => resolve(original(request)); }));
+  let release!: () => void, cancelled = false;
+  cacheMatch.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(new Response(new ReadableStream({ cancel() { cancelled = true; } }))); }));
   const fixture = createV5Fixture(), visitor = context();
   const pending = pointer(fixture.bucket, fixture.manifest.model, false, visitor.ctx);
   await vi.advanceTimersByTimeAsync(CACHE_MATCH_TIMEOUT_MS);
@@ -142,6 +141,7 @@ it('reads storage when a shared cache lookup stalls, and discards the late hit',
   expect(fixture.get).toHaveBeenCalledTimes(1);
   expect(visitor.ctx.metrics).toMatchObject({ cacheMatchTimeouts: 1 });
   release(); await vi.advanceTimersByTimeAsync(0); await visitor.settle();
+  expect(cancelled).toBe(true);
   expect(inFlightAllocationBytes()).toBe(0);
 });
 

@@ -101,7 +101,7 @@ describe('declarative workflows', () => {
     expect(names.length).toBeGreaterThan(5);
     for (const name of names) {
       const file = workflow(name), scopes = [file.env, ...Object.values(record(file.jobs)).map(job => record(job).env)];
-      for (const env of scopes) for (const [key, value] of Object.entries(env ? record(env) : {})) expect(String(value), `${name} ${key}`).not.toMatch(/secrets\./);
+      for (const env of scopes) for (const [key, value] of Object.entries(env ? record(env) : {})) expect(String(value), `${name} ${key}`).not.toMatch(/secrets\s*[.[]/);
     }
   });
 

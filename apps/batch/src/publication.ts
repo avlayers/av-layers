@@ -248,6 +248,8 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
   for (const artifact of manifest.artifacts) await verifyRemoteHash(store, artifact.tilesKey, artifact.tilesSha256, MAX_UPLOAD_ARTIFACT_BYTES, undefined, signal);
 }
 
+const ROLLBACK_MIN_AHEAD_MS = 10 * 60_000;
+
 export async function rollback(store: ObjectStorage, model: ModelId, target: string, authority: PublicationAuthority, now = Date.now(), options: { signal?: AbortSignal; onPointerOutcome?: (outcome: 'unconfirmed' | 'confirmed') => void } = {}): Promise<void> {
   const started = Date.now(), check = (): void => options.signal?.throwIfAborted();
   check();
@@ -265,7 +267,8 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
     throw new Error('Rollback manifest does not match pointer');
   }
   // The age and horizon bars of a new publication would refuse nearly every earlier run; the target needs one map hour ahead.
-  const lastHour = Math.max(...renderedFrames(manifest).map(frame => Date.parse(frame.validTime)));
+  // Clients notice a new pointer within minutes (15 s pointer cache, 5-minute catalog poll): keep 10 minutes of map ahead.
+  const lastHour = Math.max(...renderedFrames(manifest).map(frame => Date.parse(frame.validTime))) - ROLLBACK_MIN_AHEAD_MS;
   if (lastHour <= now) throw new Error('Rollback target has no forecast hour left');
   const provenance = getProvenanceReference(manifest);
   const receipt = await store.get(provenance.key, undefined, MAX_PROVENANCE_BYTES, options.signal);
