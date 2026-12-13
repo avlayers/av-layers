@@ -82,8 +82,9 @@ const GLYPHS = {
   trash: glyph('0 0 24 24', stroke('2'), path('M4 7h16M10 7V4.5h4V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5')),
   /** A phone taking the app in. */
   install: glyph('0 0 24 24', stroke('1.9'), path('M8.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V5A1.5 1.5 0 0 0 17 3.5h-1.5'), path('M12 3v9.5M9 9.5l3 3 3-3M10.5 17.5h3')),
-  /** iOS's Share: an arrow up out of a box. */
+  /** A link out: an arrow leaving a box. */
   external: glyph('0 0 24 24', stroke('2'), path('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5')),
+  /** iOS's Share: an arrow up out of a box. */
   share: glyph('0 0 24 24', stroke('1.9'), path('M12 14V3.5M8.5 7 12 3.5 15.5 7'), path('M8.5 10H6.5v10.5h11V10h-2')),
   ellipsis: glyph('0 0 24 24', stroke('2'), path('M5 12h.01M12 12h.01M19 12h.01')),
   qr: glyph('0 0 24 24', stroke('2'), path('M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2')),

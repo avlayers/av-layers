@@ -48,7 +48,7 @@ const WINDY_OVERLAYS: Partial<Record<LayerId, string>> = {
 /** Windy's pressure levels (`rootScope.levels`). */
 const WINDY_LEVELS = [975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250, 200, 150];
 
-/** windy.com at the point: model, overlay, wind level, hour (UTC), zoom and a picker. */
+/** Windy at the point: model, overlay, wind level, hour (UTC), zoom and a picker. */
 export function windyUrl(view: ElsewhereView): string {
   const overlay = view.layer && WINDY_OVERLAYS[view.layer] || 'wind';
   const tokens: (string | undefined)[] = [WINDY_PRODUCTS[view.model], overlay];
@@ -66,13 +66,11 @@ export function windyUrl(view: ElsewhereView): string {
 
 const CLOUD_FIELDS: readonly (LayerId | null)[] = ['precip-rate', 'cloud-cover-total', 'cloud-cover-low'];
 
-/** meteoblue's map at the point: wind at the nearest of its levels, or clouds and rain. */
+/** Meteoblue's map at the point: wind at the nearest of its levels, or clouds and rain; its own default where the height can't be placed. */
 export function meteoblueUrl(view: ElsewhereView): string {
-  let map: string;
-  if (CLOUD_FIELDS.includes(view.layer)) map = 'cloudsAndPrecipitation~hourly~auto~sfc~pressure2mOverlay';
-  else {
-    const msl = windMsl(view);
-    map = `windAnimation~rainbow~auto~${msl === 'ground' || msl === null || view.wind === 100 ? '10 m above gnd' : `${nearestLevel([850, 700, 500, 250], msl, view.groundM ?? -Infinity)} mb`}~none`;
-  }
-  return `https://www.meteoblue.com/en/weather/maps/${view.lat.toFixed(3)}N${view.lon.toFixed(3)}E#map=${encodeURI(map)}`;
+  const msl = windMsl(view);
+  const map = CLOUD_FIELDS.includes(view.layer) ? 'cloudsAndPrecipitation~hourly~auto~sfc~pressure2mOverlay'
+    : msl === null ? null
+      : `windAnimation~rainbow~auto~${msl === 'ground' || view.wind === 100 ? '10 m above gnd' : `${nearestLevel([850, 700, 500, 250], msl, view.groundM ?? -Infinity)} mb`}~none`;
+  return `https://www.meteoblue.com/en/weather/maps/${view.lat.toFixed(3)}N${view.lon.toFixed(3)}E${map ? `#map=${encodeURI(map)}` : ''}`;
 }

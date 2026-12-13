@@ -13,7 +13,7 @@ import { zoneClock } from './overlay-status';
 import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
 import { defaultName, sameSavedSpot, type SavedPlace } from '../features/sites/saved-places';
 import { lonNear } from '../features/map/mercator';
-import type { ElsewhereView } from '../features/point/elsewhere';
+import { meteoblueUrl, windyUrl, type ElsewhereView } from '../features/point/elsewhere';
 
 /**
  * Opacity slider writes: a drag saves and writes the URL once, on release; a tap or key step at
@@ -134,8 +134,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const text = pointCoordsText(at);
       (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('no clipboard'))).then(() => commands.hint(`Copied ${text}`), () => commands.hint("Couldn't copy"));
     },
-    async pointElsewhere() {
-      const { windyUrl, meteoblueUrl } = await import('../features/point/elsewhere');
+    pointElsewhere() {
       const at = live.point?.feature.current?.point, intent = ctx.intent(), point = ctx.store.view.point.value;
       if (!at) return null;
       const view: ElsewhereView = {
@@ -143,7 +142,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         model: ctx.build()?.manifest.model ?? intent.model, layer: intent.customLayer, wind: intent.windVisible ? intent.windHeight : null,
         groundM: point.elevationM ?? null, liftMslM: point.card?.liftMslM ?? null, isobars: intent.isobarsVisible
       };
-      return { windy: windyUrl(view), meteoblue: meteoblueUrl(view) };
+      return { Windy: windyUrl(view), Meteoblue: meteoblueUrl(view) };
     },
     selectPreviousField() {
       const previous = state.previousField;
