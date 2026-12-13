@@ -51,6 +51,8 @@ export interface RouteSectionInput {
   readonly winds?: readonly RouteSectionWind[];
   /** Where along the route the sun sets, if it sets during the flight. */
   readonly sunsetAtM?: number | null;
+  /** Where the pilot stops making progress: the chart past it is veiled, its forecast never reached. */
+  readonly unreachedAtM?: number | null;
   /** Where the ceiling comes closest to the ground, as the route's head reads it: the place, its ground (m MSL) and the room, m. */
   readonly crux?: { readonly atM: number; readonly groundM: number; readonly clearanceM: number } | null;
   readonly theme?: WindgramTheme;
@@ -162,13 +164,16 @@ function windRows(winds: readonly RouteSectionWind[], layout: RouteSectionLayout
 
 /** Positions for the time, Lift and ground rows: every turnpoint, then columns between them at label spacing. */
 function labelSlots(input: RouteSectionInput, layout: RouteSectionLayout): { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] {
+  // A turnpoint past a stall is never reached: its rows read `—`.
+  const reached = (atM: number) => input.unreachedAtM == null || atM <= input.unreachedAtM;
   const { x, left, right } = layout, kept: { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] = [];
-  const nearest = (atM: number) => input.columns.reduce<RouteSectionColumn | null>((best, column) => !best || Math.abs(column.atM - atM) < Math.abs(best.atM - atM) ? column : best, null);
+  // A reached turnpoint reads only reached columns.
+  const nearest = (atM: number) => input.columns.reduce<RouteSectionColumn | null>((best, column) => reached(column.atM) && (!best || Math.abs(column.atM - atM) < Math.abs(best.atM - atM)) ? column : best, null);
   const fits = (at: number) => kept.every(slot => Math.abs(slot.x - at) >= LABEL_SPACING);
   const clampX = (at: number) => Math.min(right - 14, Math.max(left + 14, at));
   for (const turnpoint of input.turnpoints) {
     const at = clampX(x(turnpoint.atM));
-    if (fits(at)) kept.push({ x: at, atM: turnpoint.atM, time: turnpoint.time, column: nearest(turnpoint.atM) });
+    if (fits(at)) kept.push({ x: at, atM: turnpoint.atM, time: turnpoint.time, column: reached(turnpoint.atM) ? nearest(turnpoint.atM) : null });
   }
   for (const column of input.columns) {
     const at = clampX(x(column.atM));
@@ -298,12 +303,18 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     let lastBarb = -Infinity;
     columns.forEach(column => {
       const at = Math.min(right - BARB_INSET, Math.max(left + BARB_INSET, x(column.atM)));
-      if (column.windMps === null || column.windFromDeg === null || column.pending || at - lastBarb < BARB_SPACING) return;
+      if (column.windMps === null || column.windFromDeg === null || column.pending || at - lastBarb < BARB_SPACING || (input.unreachedAtM != null && column.atM > input.unreachedAtM)) return;
       lastBarb = at;
       const floor = Number.isFinite(column.groundM) ? column.groundM : scale.floorM, top = column.liftMslM ?? floor + 600;
       const speedKt = mpsToKnots(column.windMps), geometry = barbGeometry(speedKt, column.windFromDeg, BARB_STAFF, input.southern);
       parts.push(`<g transform="translate(${fmt(at)} ${fmt(Math.min(y(floor) - 10, y((floor + Math.max(floor, top)) / 2)))})" class="wg-barb-native ${windBarbTierClass(speedKt)}">${barbShapeMarkup(geometry)}</g>`);
     });
+  }
+
+  // Past a stall the pilot never gets there: its forecast, ground and all, shows faded.
+  if (input.unreachedAtM != null && input.unreachedAtM >= 0 && input.unreachedAtM < lengthM) {
+    const at = x(input.unreachedAtM);
+    parts.push(`<rect x="${fmt(at)}" y="${scale.top}" width="${fmt(Math.max(0, right - at))}" height="${fmt(plotH)}" class="route-section-unreached"/>`);
   }
 
   // The crux, as the route's head reads it: a mark from the ground to the ceiling line over it, with the room between.
