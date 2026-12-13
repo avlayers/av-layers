@@ -51,7 +51,7 @@ export const CLOUD_BASE_LINES = 'Hidden over Cloud base';
 export const CONVERGENCE_ONLY = 'Convergence only';
 const REFERENCE_OFF = 'Lift only';
 /** Why AGL/MSL does not apply to the shown Field (`layer`, null for Lift), or null where it does. */
-export const referenceOff = (layer: LayerId | null): string | null => layer === null ? null : layer === 'surface-lcl-msl' ? 'Cloud base is always MSL' : REFERENCE_OFF;
+export const referenceOff = (layer: LayerId | null): string | null => layer === null ? null : layer === 'surface-lcl-msl' ? 'MSL only' : REFERENCE_OFF;
 
 /** What `av.fields.v1` holds: each Field's row toggles, the ⋯ switches, and the Field shown last. */
 export interface StoredFields {
