@@ -4,20 +4,21 @@ import { DEFAULT_HORIZON_DEG } from '@av/solar/parameters';
 import { ALL_HOURS_PRECIP_METHOD_ID, LIFT_METHOD_ID, LAYER_IDS, nativeLayerMethodGroup, nativeMethodId, type LayerId, type NativeMethodGroup } from './layers.js';
 import type { ProductDefinition } from './product.js';
 
+/** [quantity, units, dimensions, vertical reference, time support (default `valid-time`)]. */
 const auxiliaryInputs = {
   mslpPa: ['mean-sea-level-pressure', 'Pa', 'cell', 'MSL'], u10mMps: ['eastward-wind', 'm/s', 'cell', '10 m model AGL'],
   v10mMps: ['northward-wind', 'm/s', 'cell', '10 m model AGL'], gust10mMps: ['wind-gust', 'm/s', 'cell', '10 m model AGL'],
   pblHeightM: ['boundary-layer-height', 'm', 'cell', 'model AGL'], capeJkg: ['convective-available-potential-energy', 'J/kg', 'cell', 'source parcel declared in provenance'],
   capeMostUnstableJkg: ['convective-available-potential-energy', 'J/kg', 'cell', 'most-unstable parcel (GRIB 255-0 mb above ground)'],
-  cloudTotalPct: ['cloud-cover-total', '%', 'cell', 'atmospheric column'],
+  lightningThreat: ['lightning-threat', '1', 'cell', 'atmospheric column', 'interval-maximum'], cloudTotalPct: ['cloud-cover-total', '%', 'cell', 'atmospheric column'],
   cloudLowPct: ['cloud-cover-low', '%', 'cell', 'source low-cloud layer'], spfhKgKg: ['specific-humidity', 'kg/kg', 'level-cell', 'native model levels'],
   rhPercent: ['relative-humidity', '%', 'level-cell', 'native model levels'], uWindMps: ['eastward-wind', 'm/s', 'level-cell', 'native model levels'],
   vWindMps: ['northward-wind', 'm/s', 'level-cell', 'native model levels'], omegaPaS: ['pressure-vertical-velocity', 'Pa/s', 'level-cell', 'native model levels']
 } as const;
 type AuxiliaryInput = keyof typeof auxiliaryInputs;
-const auxiliaryDescriptors = Object.fromEntries(Object.entries(auxiliaryInputs).map(([id, [quantity, units, dimensions, verticalReference]]) =>
-  [id, { id, quantity, units, dimensions, verticalReference, timeSupport: 'valid-time', missingness: 'explicit-cell-mask' }]
-)) as { [Id in AuxiliaryInput]: { id: Id; quantity: (typeof auxiliaryInputs)[Id][0]; units: (typeof auxiliaryInputs)[Id][1]; dimensions: (typeof auxiliaryInputs)[Id][2]; verticalReference: (typeof auxiliaryInputs)[Id][3]; timeSupport: 'valid-time'; missingness: 'explicit-cell-mask' } };
+const auxiliaryDescriptors = Object.fromEntries(Object.entries(auxiliaryInputs).map(([id, [quantity, units, dimensions, verticalReference, timeSupport = 'valid-time']]) =>
+  [id, { id, quantity, units, dimensions, verticalReference, timeSupport, missingness: 'explicit-cell-mask' }]
+)) as { [Id in AuxiliaryInput]: { id: Id; quantity: (typeof auxiliaryInputs)[Id][0]; units: (typeof auxiliaryInputs)[Id][1]; dimensions: (typeof auxiliaryInputs)[Id][2]; verticalReference: (typeof auxiliaryInputs)[Id][3]; timeSupport: (typeof auxiliaryInputs)[Id] extends readonly [unknown, unknown, unknown, unknown, infer Time] ? Time : 'valid-time'; missingness: 'explicit-cell-mask' } };
 
 /** Current adapter outputs only. Isobaric pressure levels are a shared coordinate;
  * terrain-following model levels supply per-column pressures with an explicit mask.

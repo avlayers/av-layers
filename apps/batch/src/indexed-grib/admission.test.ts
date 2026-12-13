@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { getProduct } from '@av/contracts/models';
-import type { Grid, ModelDefinition } from '@av/contracts';
+import type { Grid } from '@av/contracts';
 import { parseFields, sampleFieldValuesAsync } from '@azohra/meteo.grib';
 import { INDEXED_PRODUCT } from '../../../../tests/model-fixtures.js';
 import { inspectIndexedGribField } from './admission.js';
@@ -21,12 +21,11 @@ async function fixture(name: string) {
 }
 
 const cycle = '2026-08-15T00:00:00Z';
-/** The product's star build, with the MU aux selected. */
-function starSource(modelId: string, auxSurface?: Record<string, unknown>) {
+/** The product's star build, with the MU and lightning aux selected. */
+function starSource(modelId: string) {
   const product = getProduct(modelId)!;
   expect(product.layers).toContain('star-rating');
-  const upstream = product.upstream as { auxSurface: Record<string, unknown> };
-  return indexedSource({ ...product, upstream: { ...upstream, auxSurface: auxSurface ?? upstream.auxSurface } } as ModelDefinition);
+  return indexedSource(product);
 }
 const aux = (source: ReturnType<typeof indexedSource>, id: string) => indexedGribCurrentSpecs(source, 9).find(spec => spec.auxId === id)!;
 const options = (spec: IndexedGribFieldSpec, expectedStartHour = 9) => ({ cycle, spec, expectedStartHour, expectedEndHour: 9 });
@@ -70,11 +69,7 @@ describe('most-unstable CAPE (255-0 mb above ground)', () => {
 });
 
 describe('hourly maxima (RRFS LTNG, PDT 4.8 process 2)', () => {
-  const rrfs = getProduct('rrfs')!, upstream = rrfs.upstream as { auxSurface: Record<string, unknown> };
-  // The gust slot carries LTNG until the lightning aux has its own id.
-  const source = starSource('rrfs', { ...upstream.auxSurface,
-    gust10mMps: { variable: 'LTNG', level: 'entire atmosphere', unit: 'm/s', surface: [10, 0], statistic: 2 } });
-  const spec = aux(source, 'gust10mMps');
+  const source = starSource('rrfs'), spec = aux(source, 'lightningThreat');
 
   it('labels the trailing interval maximum and admits it', async () => {
     expect(spec).toMatchObject({ forecast: '8-9 hour max fcst', statistic: 'maximum', role: 'current', fixedSurface: [10, 0] });
