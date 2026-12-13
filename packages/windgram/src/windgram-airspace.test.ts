@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flightLevelM, limitHeightM, placeTags, routeAirspaceMarkup, routeAirspaceRows } from './windgram-airspace.ts';
+import { flightLevelM, limitHeightM, placeTags, routeAirspaceMarkup, routeAirspaceRows, routeZonesAt } from './windgram-airspace.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { routeSectionSvg } from './route-section.ts';
 import { fixture } from './windgram-test-fixture.ts';
@@ -106,12 +106,16 @@ describe('charts', () => {
       { tag: 'FAR', nogo: true, fromM: 20_000, toM: 21_000, floorM: null, ceilingM: 1000 }
     ];
     const texts = (markup: string) => [...markup.matchAll(/<text[^>]*>([^<]+)/g)].map(match => match[1]);
-    const all = routeAirspaceRows(scale, zones, 3000, 10_000, 70, 204, 9);
+    const over = routeZonesAt(scale, zones, 3000, 10_000);
+    expect(over.map(zone => zone.tag)).toEqual(['R 99', 'CTR', 'TMA', 'HIGH']);
+    const all = routeAirspaceRows(over, 70, 204, 200);
     expect(texts(all.markup)).toEqual(['R 99', 'CTR', 'TMA', '▲ HIGH']);
     expect(all.height).toBe(4 * 14 + 2);
-    expect(all.names).toEqual(['R 99', 'CTR', 'TMA']);
-    expect(texts(routeAirspaceRows(scale, zones, 3000, 10_000, 70, 204, 0).markup)).toEqual(['R 99 +3']);
-    expect(texts(routeAirspaceRows(scale, [{ ...zones[0]!, tag: 'LTA 3 ALPES 4 BAUGES D FL125 EXTENDED' }], 0, 1000, 0, 120, 1).markup)).toEqual(['LTA 3 ALPES 4 BAU…']);
-    expect(routeAirspaceRows(scale, zones, 30_000, 31_000, 70, 204, 3)).toEqual({ markup: '', height: 0, names: [] });
+    expect(texts(routeAirspaceRows(over, 70, 204, 20).markup)).toEqual(['R 99 +3']);
+    // A no-go zone above the chart gives way to the airspace the pilot is in.
+    const aboveNogo = routeZonesAt(scale, [{ tag: 'R HIGH', nogo: true, fromM: 0, toM: 9000, floorM: 6000, ceilingM: null }, zones[2]!], 0, 1000);
+    expect(texts(routeAirspaceRows(aboveNogo, 0, 204, 20).markup)).toEqual(['CTR +1']);
+    expect(texts(routeAirspaceRows(routeZonesAt(scale, [{ ...zones[0]!, tag: 'LTA 3 ALPES 4 BAUGES D FL125 EXTENDED' }], 0, 1000), 0, 120, 20).markup)).toEqual(['LTA 3 ALPES 4 BAU…']);
+    expect(routeAirspaceRows(routeZonesAt(scale, zones, 30_000, 31_000), 70, 204, 50)).toEqual({ markup: '', height: 0 });
   });
 });

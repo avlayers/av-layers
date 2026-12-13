@@ -128,23 +128,29 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
 const ROW = 14;
 
 /**
- * The airspace over `fromM`–`toM` of the route as chip rows for the cursor's readout, from `top` down, at most `width` wide
- * and `rows` many (at least one): no-go first, then the lowest floor, the lowest floor above the chart as `▲`; one row per
- * airspace, the last naming how many more are left out (`+2`). Also its names under the chart's top, for screen readers.
+ * The airspace over `fromM`–`toM` of the route, one per airspace at its lowest floor, in the order the readout names
+ * them: no-go first, then the lowest floor; the lowest floor above the chart (`above`) last.
  */
-export function routeAirspaceRows(scale: WindgramScale, airspace: readonly RouteAirspace[], fromM: number, toM: number, top: number, width: number, rows: number): { markup: string; height: number; names: string[] } {
+export function routeZonesAt(scale: WindgramScale, airspace: readonly RouteAirspace[], fromM: number, toM: number) {
   const lowest = new Map<string, RouteAirspace>();
   for (const zone of airspace) {
     const seen = lowest.get(zone.tag);
     if (zone.fromM < toM && fromM < zone.toM && (!seen || (zone.floorM ?? -Infinity) < (seen.floorM ?? -Infinity))) lowest.set(zone.tag, zone);
   }
-  const list = named(scale, [...lowest.values()].map(zone => ({ tag: zone.tag, nogo: zone.nogo, floor: zone.floorM, ceiling: zone.ceilingM })))
-    .sort((a, b) => Number(b.nogo) - Number(a.nogo) || (a.floor ?? -Infinity) - (b.floor ?? -Infinity));
-  const shown = list.slice(0, Math.max(1, rows)), fits = Math.floor((width - 6) / TAG_CHAR);
+  return named(scale, [...lowest.values()].map(zone => ({ tag: zone.tag, nogo: zone.nogo, floor: zone.floorM, ceiling: zone.ceilingM })))
+    .sort((a, b) => Number(a.above) - Number(b.above) || Number(b.nogo) - Number(a.nogo) || (a.floor ?? -Infinity) - (b.floor ?? -Infinity));
+}
+
+/**
+ * `routeZonesAt` as chip rows for the cursor's readout, from `top` down, at most `width` wide and as many as fit in
+ * `room` px (at least one); the last row names how many more are left out (`+2`).
+ */
+export function routeAirspaceRows(zones: ReturnType<typeof routeZonesAt>, top: number, width: number, room: number): { markup: string; height: number } {
+  const shown = zones.slice(0, Math.max(1, Math.floor((room - 2) / ROW))), fits = Math.floor((width - 6) / TAG_CHAR);
   const markup = shown.map((zone, i) => {
-    const more = i === shown.length - 1 && list.length > shown.length ? ` +${list.length - shown.length}` : '';
-    const name = `${zone.above ? '▲ ' : ''}${zone.tag}`, room = fits - more.length;
-    return tagsMarkup([{ text: `${name.length > room ? `${name.slice(0, room - 1)}…` : name}${more}`, nogo: zone.nogo, y: top + 2 + i * ROW + TAG_SIZE }], 3, 'start');
+    const more = i === shown.length - 1 && zones.length > shown.length ? ` +${zones.length - shown.length}` : '';
+    const name = `${zone.above ? '▲ ' : ''}${zone.tag}`, space = fits - more.length;
+    return tagsMarkup([{ text: `${name.length > space ? `${name.slice(0, space - 1)}…` : name}${more}`, nogo: zone.nogo, y: top + 2 + i * ROW + TAG_SIZE }], 3, 'start');
   }).join('');
-  return { markup, height: shown.length ? shown.length * ROW + 2 : 0, names: list.filter(zone => !zone.above).map(zone => zone.tag) };
+  return { markup, height: shown.length ? shown.length * ROW + 2 : 0 };
 }

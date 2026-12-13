@@ -90,5 +90,10 @@ describe('route section cursor', () => {
     cursor.paint(cursor.near({ atM: 20_000, heightM: 1500, snap: null })!, false);
     cursor.hide();
     expect(host.querySelector('[data-windgram-cursor]')!.getAttribute('visibility')).toBe('hidden');
+    // A short strip holds one row: the rest are counted on it.
+    const more = [...airspace, { tag: 'CTR', nogo: false, fromM: 0, toM: 40_000, floorM: null, ceilingM: 1000 }];
+    const short = mountRouteSection(host, { ...input(columns), height: 100, airspace: more });
+    short.paint(short.near({ atM: 20_000, heightM: 1500, snap: null })!, false);
+    expect(rows()).toEqual(['R 99 +1']);
   });
 });

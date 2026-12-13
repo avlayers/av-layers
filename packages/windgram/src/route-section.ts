@@ -91,7 +91,7 @@ export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): 
   const layout = routeSectionLayout(input);
   host.innerHTML = routeSectionSvg(input, layout);
   const rows = host.querySelector('[data-cursor-airspace]');
-  return createRouteCursor(host.querySelector('svg'), input, layout, markup => { if (rows) rows.innerHTML = markup; });
+  return createRouteCursor(host.querySelector('svg'), input, layout, markup => { if (rows && rows.innerHTML !== markup) rows.innerHTML = markup; });
 }
 
 /** The section's vertical scale: just under the lowest ground to a little above the highest ground, crux, lift or cloud base (cumulus tops count at most `CU_TOP_REACH_M` above it), on round heights. */
