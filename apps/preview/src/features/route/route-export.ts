@@ -14,13 +14,22 @@ export type RouteFormat = 'xctsk' | 'cup' | 'gpx' | 'kml';
 /** Cylinder radius of every turnpoint, as XC planning tools use it. */
 const RADIUS_M = 400;
 
-/** Each turnpoint named after its launch (12 characters, unique) or `TP01`…, with its ground height rounded. @internal */
+/** Each turnpoint named after its launch (12 characters, unique ignoring case) or an unused `TP01`…, with its ground height rounded. @internal */
 export function waypoints(points: readonly Turnpoint[], groundM: readonly number[]): Waypoint[] {
   const used = new Set<string>();
+  // Launch names claim theirs first, so a fallback never repeats one.
+  const named = points.map(point => {
+    const name = point.name ? point.name.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 12).trim() : '';
+    if (!name || used.has(name.toLowerCase())) return '';
+    used.add(name.toLowerCase());
+    return name;
+  });
   return points.map((point, i) => {
-    let name = point.name ? point.name.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 12).trim() : '';
-    if (!name || used.has(name)) name = `TP${String(i + 1).padStart(2, '0')}`;
-    used.add(name);
+    let name = named[i]!;
+    for (let n = i + 1; !name; n++) {
+      const fallback = `TP${String(n).padStart(2, '0')}`;
+      if (!used.has(fallback.toLowerCase())) { name = fallback; used.add(fallback.toLowerCase()); }
+    }
     const alt = groundM[i];
     return { name, lat: point.lat, lon: point.lon, altM: alt !== undefined && Number.isFinite(alt) ? Math.round(alt) : null };
   });
@@ -41,7 +50,7 @@ export function qrSvg(text: string): string | null {
 /** XCTrack's planner link, which opens the route in the app on a phone. */
 export function xctrackLink(points: readonly Waypoint[]): string {
   const params = new URLSearchParams({ route: points.map(p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join(':') });
-  return `http://xctrack.org/xcplanner?${params}`;
+  return `https://xctrack.org/xcplanner?${params}`;
 }
 
 /** The route as a file in `format`; an unknown height is left out. */
