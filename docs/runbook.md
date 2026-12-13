@@ -72,8 +72,7 @@ curl -s https://API/v1/models/gfs/runs/BUILD_ID \
 ```
 
 Point the model back at one that still has at least 10 minutes of map hours
-ahead
-([roll back](operations.md#roll-back-or-clean-up)):
+ahead ([roll back](operations.md#roll-back-or-clean-up)):
 
 ```sh
 gh workflow run maintenance.yml --ref main -f environment=production -f model=gfs \
