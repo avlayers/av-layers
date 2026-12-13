@@ -12,9 +12,9 @@ const values = { windFromDeg: 270, windMps: 5, gustMps: 9 } as PointCardValues;
 
 it('says the ground wind and the launch sectors, and when the sectors come from terrain', () => {
   const sectors = 2 | 1 << 2 | 2 << 14;
-  expect(roseLabel(values, 'metric')).toBe('Wind from the west, 18 km/h, gusts 32');
-  expect(roseLabel(values, 'metric', sectors)).toBe('Wind from the west, 18 km/h, gusts 32. Good wind N, NW · possible NE');
-  expect(roseLabel(values, 'metric', sectors, true)).toBe('Wind from the west, 18 km/h, gusts 32. Good wind N, NW · possible NE (from terrain)');
+  expect(roseLabel(values, 'metric')).toBe('Wind from the west, 18 km/h, gusts 33');
+  expect(roseLabel(values, 'metric', sectors)).toBe('Wind from the west, 18 km/h, gusts 33. Good wind N, NW · possible NE');
+  expect(roseLabel(values, 'metric', sectors, true)).toBe('Wind from the west, 18 km/h, gusts 33. Good wind N, NW · possible NE (from terrain)');
   expect(roseLabel(null, 'metric', 2)).toBe('Ground wind unavailable. Good wind N');
 });
 
@@ -279,6 +279,32 @@ it('shows the airspace as a chart box that opens the Windgram, unless actions ar
     off.click();
     expect(pointAction).not.toHaveBeenCalled();
     expect(hint).not.toHaveBeenCalled();
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});
+
+it('colours the dial face by the worse of wind and gust, and as a hazard once the launch gust puts launches off', () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const store = createPreviewStore(createStartup('', null).initial);
+  const dial = (over: Partial<PointCardValues>) => {
+    store.writer.point({ open: true, card: { ...values, launchGustKmh: null, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null, ...over } });
+    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    return [host.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg'), [...host.querySelectorAll('.rose-num')].map(text => text.textContent)];
+  };
+  try {
+    const calm = dial({ windMps: 1.4, gustMps: null })[0], gusty = dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35 });
+    // 5 G35: the face takes the gust's colour, not the calm wind's; the gust rounds up.
+    expect(gusty[0]).not.toBe(calm);
+    expect(gusty[1]).toEqual(['5', 'km/h', 'G35']);
+    // From the launch mark's off gust (36 km/h, less an interval maximum's excess) the face is the hazard.
+    expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 36 })[0]).toBe('var(--av-hazard)');
+    expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 35.9 })[0]).not.toBe('var(--av-hazard)');
   } finally {
     render(null, host);
     globalThis.document = prevDoc;
