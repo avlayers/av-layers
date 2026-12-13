@@ -57,10 +57,9 @@ export interface Meteogram {
 /** An hour spans at most this far: a failed hour stays a gap. */
 const MAX_STEP_MS = 3 * 3_600_000;
 const HOUR_MS = 3_600_000;
-/** Weather symbols keep at least this far apart, px: on a phone 22 (a smaller symbol is too small to read there, so a
- * phone day steps them every 2 h rather than shrink them), elsewhere 16 (hourly on a desktop day); wind barbs keep
- * BARB_PX apart; the barb staff, px. */
-const SYMBOL_PX = [22, 16] as const, BARB_PX = 20, BARB_STAFF = 13;
+/** Weather symbols keep at least this far apart, px, so none draws under about 0.8 of full size (a phone day steps
+ * them every 2 h rather than shrink them); wind barbs keep BARB_PX apart; the barb staff, px. */
+const SYMBOL_PX = 18, BARB_PX = 20, BARB_STAFF = 13;
 const CALM_KMH = 5, RAIN_MIN_MM = 0.1, HEAVY_MM = 2.5, SNOW_C = 1, CLEAR_PERCENT = 20, CLOUDY_PERCENT = 70;
 /** A day narrower than this shows no hour labels, px. */
 const HOUR_LABEL_DAY_PX = 70;
@@ -186,16 +185,18 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     }
     return out.filter(h => x(h.ms) >= L + 6 && x(h.ms) <= W - R - 6);
   };
-  const symPx = SYMBOL_PX[compact ? 0 : 1], symStep = stepOf(symPx);
+  // Too narrow even for 6-hourly symbols at that size: 6-hourly smaller while they stay legible, else one a day.
+  const symStep = [1, 2, 3, 6].find(n => n * HOUR_MS * pxPerMs >= SYMBOL_PX) ?? (6 * HOUR_MS * pxPerMs >= 12 ? 6 : 24);
   const slotPx = symStep * HOUR_MS * pxPerMs;
   // One size for every symbol: about 21 px wide at scale 1, filling its slot up to 1.25.
   const scale = Math.min(1.25, (slotPx - 2) / 21);
-  for (const h of marks(symStep, symPx)) {
+  for (const h of marks(symStep, Math.min(SYMBOL_PX, slotPx))) {
     if (!h.hour) continue;
-    // A once-a-day symbol reads the day's daylight; the rest read their slot.
+    // A once-a-day symbol reads the day's daylight; the rest read their slot (rain is the hour ending at each time, so a
+    // slot takes the hours ending after its start, up to its end).
     const day = symStep === 24 ? dayRange.find(d => h.ms >= d.start && h.ms < d.end) : undefined;
     const half = Math.max(symStep * HOUR_MS, h.b - h.a) / 2;
-    const inSlot = ready.filter(o => day ? o.ms >= day.sun.sunrise && o.ms <= day.sun.sunset : o.ms >= h.ms - half && o.ms < h.ms + half);
+    const inSlot = ready.filter(o => day ? o.ms >= day.sun.sunrise && o.ms <= day.sun.sunset : o.ms > h.ms - half && o.ms <= h.ms + half);
     const sky = slotSky(inSlot, inSlot.some(o => o.storm));
     if (sky) parts.push(symbol(sky, isDay(h.ms), x(h.ms), symY + symH / 2, scale));
   }
