@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Map } from 'maplibre-gl';
+import { createFixStore } from './last-fix';
 import { createLocationController } from './location-controller';
 
 interface Call { success: PositionCallback; error: PositionErrorCallback; options: PositionOptions }
@@ -7,10 +8,13 @@ const fix = (longitude: number, latitude: number, accuracy = 50, timestamp = 1_0
 const failure = (code: number, message: string) => ({ code, message }) as GeolocationPositionError;
 
 /** A 400×800 map where one degree is 100 px, so the refine distance (15% of 400 px) is 0.6°. */
-function createHarness() {
+function createHarness(storage = memoryStorage(), permission: PermissionState | null = null) {
   let nowMs = 1_000_000, zoom = 6, center = { lng: 0, lat: 20 };
   const calls: Call[] = [];
-  vi.stubGlobal('navigator', { geolocation: { getCurrentPosition: (success: PositionCallback, error: PositionErrorCallback, options: PositionOptions) => calls.push({ success, error, options }) } });
+  vi.stubGlobal('navigator', {
+    geolocation: { getCurrentPosition: (success: PositionCallback, error: PositionErrorCallback, options: PositionOptions) => calls.push({ success, error, options }) },
+    ...(permission ? { permissions: { query: () => Promise.resolve({ state: permission }) } } : {})
+  });
   vi.stubGlobal('document', { createElement: () => ({ style: {}, setAttribute() {}, remove: vi.fn() }) });
   const pulses: number[] = [];
   const map = {
@@ -24,15 +28,20 @@ function createHarness() {
   const messages: string[] = [], busy: boolean[] = [];
   const controller = createLocationController({
     map, publish: { message: msg => messages.push(msg), detail: () => {}, busy: b => busy.push(b) },
-    isAborted: () => false, isMapFailed: () => false, now: () => nowMs
+    isAborted: () => false, isMapFailed: () => false, now: () => nowMs, fixes: createFixStore(storage)
   });
   const byAccuracy = (precise: boolean) => calls.filter(call => call.options.enableHighAccuracy === precise).at(-1)!;
   return {
-    controller, map, messages, busy, calls, pulses,
+    controller, map, messages, busy, calls, pulses, storage,
     coarse: () => byAccuracy(false), precise: () => byAccuracy(true),
     advance(ms: number) { nowMs += ms; vi.advanceTimersByTime(ms); },
     pan(lng: number, lat: number) { center = { lng, lat }; }
   };
+}
+
+function memoryStorage() {
+  const items = new globalThis.Map<string, string>();
+  return { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => { items.set(key, value); }, removeItem: (key: string) => { items.delete(key); } };
 }
 
 describe('location controller', () => {
@@ -43,7 +52,7 @@ describe('location controller', () => {
     const h = createHarness();
     h.controller.locate();
     expect(h.calls.map(call => call.options)).toEqual([
-      expect.objectContaining({ enableHighAccuracy: false, maximumAge: 120_000 }),
+      expect.objectContaining({ enableHighAccuracy: false, maximumAge: 0 }),
       expect.objectContaining({ enableHighAccuracy: true, maximumAge: 0 })
     ]);
     expect(h.messages.at(-1)).toBe('Locating…');
@@ -143,7 +152,7 @@ describe('location controller', () => {
     expect(both.calls).toHaveLength(4);
   });
 
-  it('reset drops the held fix, its timer and the cached fix', () => {
+  it('reset drops the held fix and its timer; the stored fix stays for the next tap', () => {
     const h = createHarness();
     h.controller.locate();
     h.coarse().success(fix(6, 45, 40_000));
@@ -152,5 +161,110 @@ describe('location controller', () => {
     expect(h.map.jumpTo).not.toHaveBeenCalled();
     h.controller.locate();
     expect(h.calls).toHaveLength(4);
+    h.advance(3_000);
+    expect(h.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
+  });
+
+  it('a tap on a later visit jumps at once to the last known fix, however old, and the precise request corrects it', () => {
+    const first = createHarness();
+    first.controller.locate();
+    first.precise().success(fix(6, 45, 30));
+    const later = createHarness(first.storage);
+    later.advance(86_400_000);
+    later.controller.locate();
+    expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
+    expect(later.calls.map(call => call.options.enableHighAccuracy)).toEqual([true]);
+    expect(later.busy).toEqual([false]);
+    later.precise().success(fix(9, 47, 30, 87_400_000));
+    expect(later.map.jumpTo).toHaveBeenLastCalledWith({ center: [9, 47], zoom: 10 });
+  });
+
+  it('a failed correction after a jump to the stored fix says the map shows the last known location', () => {
+    const first = createHarness();
+    first.controller.locate();
+    first.precise().success(fix(6, 45, 30));
+    const later = createHarness(first.storage);
+    later.controller.locate();
+    later.precise().error(failure(3, 'Timed out'));
+    expect(later.messages.at(-1)).toBe('Last known location');
+  });
+
+  it('a wide stored fix stands in as the held coarse fix', () => {
+    const first = createHarness();
+    first.controller.locate();
+    first.coarse().success(fix(6, 45, 40_000));
+    first.advance(3_000);
+    const later = createHarness(first.storage);
+    later.controller.locate();
+    expect(later.map.jumpTo).not.toHaveBeenCalled();
+    expect(later.calls).toHaveLength(2);
+    later.advance(3_000);
+    expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
+  });
+
+  it('a denial erases the stored fix, even after a warm jump', () => {
+    const first = createHarness();
+    first.controller.locate();
+    first.precise().success(fix(6, 45, 30));
+    const later = createHarness(first.storage);
+    later.controller.locate();
+    later.precise().error(failure(1, 'Denied'));
+    expect(first.storage.getItem('av.fix.v1')).toBeNull();
+  });
+
+  it('the search shares the coarse request in flight, and answers from the stored fix at once while refreshing it', async () => {
+    const h = createHarness();
+    h.controller.locate();
+    const near = h.controller.position();
+    expect(h.calls).toHaveLength(2);
+    h.coarse().success(fix(6, 45, 2_000));
+    await expect(near).resolves.toMatchObject({ lon: 6, lat: 45 });
+    await expect(h.controller.position()).resolves.toMatchObject({ lon: 6, lat: 45 });
+    expect(h.calls).toHaveLength(3);
+    h.coarse().success(fix(8, 46, 500, 1_000_500));
+    await expect(h.controller.position()).resolves.toMatchObject({ lon: 8, lat: 46 });
+  });
+
+  it('prime erases the stored fix once location is denied, and refreshes it while allowed', async () => {
+    const first = createHarness();
+    first.controller.locate();
+    first.precise().success(fix(6, 45, 30));
+    const denied = createHarness(first.storage, 'denied');
+    denied.controller.prime();
+    await vi.runAllTimersAsync();
+    expect(first.storage.getItem('av.fix.v1')).toBeNull();
+
+    const fresh = createHarness(memoryStorage(), 'granted');
+    fresh.controller.locate();
+    fresh.precise().success(fix(6, 45, 30));
+    const stale = createHarness(fresh.storage, 'granted');
+    stale.controller.prime();
+    await vi.runAllTimersAsync();
+    expect(stale.calls.map(call => call.options.enableHighAccuracy)).toEqual([false]);
+  });
+
+  it('reset lets the search stop waiting on a request the page outlived', async () => {
+    const h = createHarness();
+    const near = h.controller.position();
+    h.controller.reset();
+    await expect(near).resolves.toBeNull();
+    void h.controller.position();
+    expect(h.calls).toHaveLength(2);
+  });
+
+  it('primes the store only when location is already allowed, and a tap meanwhile joins that request', async () => {
+    const asking = createHarness(memoryStorage(), 'prompt');
+    asking.controller.prime();
+    await vi.runAllTimersAsync();
+    expect(asking.calls).toHaveLength(0);
+
+    const h = createHarness(memoryStorage(), 'granted');
+    h.controller.prime();
+    await vi.runAllTimersAsync();
+    expect(h.calls.map(call => call.options.enableHighAccuracy)).toEqual([false]);
+    h.controller.locate();
+    expect(h.calls.map(call => call.options.enableHighAccuracy)).toEqual([false, true]);
+    h.coarse().success(fix(6, 45, 2_000));
+    expect(h.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
   });
 });

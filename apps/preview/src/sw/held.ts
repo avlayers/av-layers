@@ -1,3 +1,4 @@
+import { packTileUnder } from '../features/map/dem';
 import { ASSET_CACHE, assetKey, buildCache, heldBuilds, keptUntil, MISS_HEADER, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
@@ -41,9 +42,9 @@ interface HeldResponder {
   /** Whether `respond` may answer `url`. False costs nothing: the request goes to the network untouched. */
   handles(url: URL): boolean;
   respond(request: Request, url: URL): Promise<Response>;
-  /** Whether a pack may hold the basemap, terrain or launch file `url`; false sends the request to the network untouched. */
+  /** Whether a pack may hold the basemap, terrain or launch file `url`, or holds the terrain under it; false sends the request to the network untouched. */
   holdsAsset(url: string): boolean;
-  /** A stored pack file when there is one, the network otherwise. */
+  /** A stored pack file when there is one, the network otherwise; over a held terrain tile, a 404 when the network fails. */
   asset(request: Request): Promise<Response>;
   /** Re-reads the registry after a pack changed. */
   refresh(): Promise<unknown>;
@@ -71,6 +72,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   };
   let loading: Promise<unknown> = load().catch(() => { held = { builds: new Map(), latest: new Map() }; assets = new Map(); });
 
+  const heldUnder = (url: string): boolean => { const under = packTileUnder(url); return under !== undefined && assets!.has(under); };
   const isLive = (build: PackBuild | undefined, at = now()): build is PackBuild => Boolean(build && (build.held ? keptUntil(build) : build.throughMs) > at);
   const activeBuild = (state: Awaited<ReturnType<typeof heldBuilds>>, item: Extract<Target, { buildId: string }>, at = now()): PackBuild | undefined => {
     const build = state.builds.get(item.buildId);
@@ -79,9 +81,10 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
 
   /**
    * `request` from the network within `wait`; `stored` when it fails, takes longer, answers 5xx
-   * (or any non-2xx when `okOnly`), or its host failed within the last `NETWORK_DOWN_MS`.
+   * (or any non-2xx when `okOnly`), or its host failed within the last `NETWORK_DOWN_MS`. A timeout marks the host
+   * down when `downOnTimeout`.
    */
-  async function network(request: Request, stored: () => Promise<Response>, wait = DISCOVERY_WAIT_MS, okOnly = false): Promise<Response> {
+  async function network(request: Request, stored: () => Promise<Response>, wait = DISCOVERY_WAIT_MS, okOnly = false, downOnTimeout = wait > DISCOVERY_WAIT_MS): Promise<Response> {
     const host = new URL(request.url).origin;
     if (now() < (down.get(host) ?? 0)) return stored();
     const controller = new AbortController();
@@ -94,8 +97,8 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       if (okOnly ? response.ok : response.status < 500) return response;
     } catch (error) {
       if (request.signal.aborted) throw error;
-      // The long wait is paid once: after it the stored copies answer first for a while, as after a failure.
-      if (!timedOut || wait > DISCOVERY_WAIT_MS) down.set(host, now() + NETWORK_DOWN_MS);
+      // A long wait, or a terrain stall, is paid once: after it the stored copies answer first for a while, as after a failure.
+      if (!timedOut || downOnTimeout) down.set(host, now() + NETWORK_DOWN_MS);
     } finally { clearTimeout(timer); request.signal.removeEventListener('abort', abort); }
     return stored();
   }
@@ -183,11 +186,13 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       try { return await deps.fetch(request); }
       catch (error) { if (request.signal.aborted) throw error; return notFound(); }
     },
-    holdsAsset: url => assets?.has(assetKey(url)) ?? true,
+    holdsAsset: url => !assets || assets.has(assetKey(url)) || heldUnder(url),
     async asset(request) {
       await loading;
       const stored = assets!.get(assetKey(request.url)), hit = stored ? await (await deps.caches.open(ASSET_CACHE)).match(stored, { ignoreVary: true }).catch(() => undefined) : undefined;
-      if (!hit) return deps.fetch(request);
+      // Terrain over a held tile reads as missing when the network fails or stalls, so the map climbs to the held one;
+      // a stall marks the host down, or each finer zoom pays the wait in turn.
+      if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), DISCOVERY_WAIT_MS, false, true) : deps.fetch(request);
       return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
     },
     refresh: () => loading = load().catch(() => {})

@@ -3,6 +3,8 @@ import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, 
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { publishClearances } from '../features/controls/clearances';
+import { createFixStore } from '../features/location/last-fix';
+import { safeStorage } from '../features/navigation/stored-view';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
 import { closeCredits, createMap, createMapCamera } from '../features/map/map-controller';
@@ -374,8 +376,10 @@ export function createPreviewApp(options: {
         busy: busy => writer.location({ busy })
       },
       isAborted: ctx.aborted,
-      isMapFailed: ctx.mapFailed
+      isMapFailed: ctx.mapFailed,
+      fixes: createFixStore(safeStorage())
     });
+    live.locationController.prime();
 
     const signal = ctx.lifecycle.signal;
     /** Steps the selection with `pick` (shared with the rail's own keys); false when there is nothing to step. */
