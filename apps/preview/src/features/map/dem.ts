@@ -8,7 +8,7 @@ export const isTerrain = (url: string): boolean => url.startsWith(ROOT);
 
 /** The `DEM_PACK_ZOOM` tile under terrain tile `url` when `url` is finer; undefined otherwise. */
 export function packTileUnder(url: string): string | undefined {
-  const [z = 0, x = 0, y = 0] = isTerrain(url) ? url.slice(ROOT.length).split(/[/.]/, 3).map(Number) : [];
-  const shift = z - DEM_PACK_ZOOM;
-  return shift > 0 ? `${ROOT}${DEM_PACK_ZOOM}/${x >> shift}/${y >> shift}.png` : undefined;
+  const [, z, x, y] = (isTerrain(url) && /^(\d+)\/(\d+)\/(\d+)\.png$/.exec(url.slice(ROOT.length))) || [];
+  const shift = Number(z) - DEM_PACK_ZOOM;
+  return shift > 0 ? DEM_TILES[0]!.replace('{z}', String(DEM_PACK_ZOOM)).replace('{x}', String(Number(x) >> shift)).replace('{y}', String(Number(y) >> shift)) : undefined;
 }

@@ -44,7 +44,7 @@ interface HeldResponder {
   respond(request: Request, url: URL): Promise<Response>;
   /** Whether a pack may hold the basemap, terrain or launch file `url`, or holds the terrain under it; false sends the request to the network untouched. */
   holdsAsset(url: string): boolean;
-  /** A stored pack file when there is one, the network otherwise. */
+  /** A stored pack file when there is one, the network otherwise; over a held terrain tile, a 404 when the network fails. */
   asset(request: Request): Promise<Response>;
   /** Re-reads the registry after a pack changed. */
   refresh(): Promise<unknown>;
@@ -81,9 +81,10 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
 
   /**
    * `request` from the network within `wait`; `stored` when it fails, takes longer, answers 5xx
-   * (or any non-2xx when `okOnly`), or its host failed within the last `NETWORK_DOWN_MS`.
+   * (or any non-2xx when `okOnly`), or its host failed within the last `NETWORK_DOWN_MS`. A timeout marks the host
+   * down when `downOnTimeout`.
    */
-  async function network(request: Request, stored: () => Promise<Response>, wait = DISCOVERY_WAIT_MS, okOnly = false): Promise<Response> {
+  async function network(request: Request, stored: () => Promise<Response>, wait = DISCOVERY_WAIT_MS, okOnly = false, downOnTimeout = wait > DISCOVERY_WAIT_MS): Promise<Response> {
     const host = new URL(request.url).origin;
     if (now() < (down.get(host) ?? 0)) return stored();
     const controller = new AbortController();
@@ -97,7 +98,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     } catch (error) {
       if (request.signal.aborted) throw error;
       // The long wait is paid once: after it the stored copies answer first for a while, as after a failure.
-      if (!timedOut || wait > DISCOVERY_WAIT_MS) down.set(host, now() + NETWORK_DOWN_MS);
+      if (!timedOut || downOnTimeout) down.set(host, now() + NETWORK_DOWN_MS);
     } finally { clearTimeout(timer); request.signal.removeEventListener('abort', abort); }
     return stored();
   }
@@ -189,8 +190,9 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     async asset(request) {
       await loading;
       const stored = assets!.get(assetKey(request.url)), hit = stored ? await (await deps.caches.open(ASSET_CACHE)).match(stored, { ignoreVary: true }).catch(() => undefined) : undefined;
-      // Terrain finer than a held tile reads as missing when the network fails or stalls, so the map climbs to the held one.
-      if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 })) : deps.fetch(request);
+      // Terrain over a held tile reads as missing when the network fails or stalls, so the map climbs to the held one;
+      // a stall marks the host down, or each finer zoom pays the wait in turn.
+      if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), DISCOVERY_WAIT_MS, false, true) : deps.fetch(request);
       return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
     },
     refresh: () => loading = load().catch(() => {})
