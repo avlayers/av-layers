@@ -11,6 +11,7 @@ import { effect, untracked } from '@preact/signals';
 import { shownTimeNote } from './overlay-status';
 import { traceMark } from '../platform/trace';
 import { online } from '../platform/network';
+import { AIRSPACE_MIN_ZOOM } from '../features/airspace/airspace-release';
 
 /** The operations the wiring modules call on each other, resolved at call time. */
 export interface PreviewOps {
@@ -128,8 +129,8 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
 
     updateScale() {
       if (!live.camera) return;
-      const scale = live.camera.scale(ctx.intent().units);
-      writer.notices({ scaleWidth: scale.width, scaleText: scale.text });
+      const scale = live.camera.scale(ctx.intent().units), airspaceFar = (live.map?.getZoom() ?? Infinity) < AIRSPACE_MIN_ZOOM;
+      writer.notices({ scaleWidth: scale.width, scaleText: scale.text, airspaceFar });
     },
 
     paintMapHorizon(now = Date.now()) {

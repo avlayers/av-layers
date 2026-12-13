@@ -59,17 +59,69 @@ describe('airspace query', () => {
       ['R 99 500ft AGL', 24.1, 30.1, 652, 1805]
     ]);
     const [r99] = await along([{ lat: 45.9, lon: 6.38 }, { lat: 45.9, lon: 6.42 }], [NaN, NaN]);
-    expect(r99).toMatchObject({ floorM: 152.4, ceilingM: null });
+    expect(r99).toMatchObject({ floorM: 152.4, ceilingM: null, boxed: false });
   });
 
   it('finds a zone smaller than the ground step, edges within a read step, and joins a route weaving along an edge', async () => {
     const [p7, ...rest] = await along([{ lat: 45.7, lon: 6.5 }, { lat: 45.7, lon: 6.7 }], [500, 500, 500]);
     expect(rest).toEqual([]);
-    expect(p7).toMatchObject({ tag: 'P 7 SFC–3000ft', nogo: true, floorM: null, ceilingM: expect.closeTo(914.4, 3) });
+    expect(p7).toMatchObject({ tag: 'P 7 SFC–3000ft', kind: 'nogo', boxed: true, floorM: null, ceilingM: expect.closeTo(914.4, 3) });
     // Within a read step, plus the tile's grid (~30 m here) on each edge.
     expect(Math.abs(p7!.toM - p7!.fromM - 600)).toBeLessThan(160);
     // In and out of the R area's west edge (6.3613), under 500 m out each time: one stretch.
     const weave = Array.from({ length: 12 }, (_, i) => ({ lat: 45.88 + i * 0.0036, lon: i % 2 ? 6.364 : 6.360 }));
     expect((await along(weave, [500, 500])).filter(zone => zone.tag.startsWith('R 99'))).toHaveLength(1);
+  });
+
+  it('finds a zone the route only clips between two reads', async () => {
+    // Strips of restricted airspace 70 m wide running north–south at 10° E, crossed by legs read every 99 m, none of
+    // whose reads fall inside a strip: under the old reads alone they were missed.
+    const lat = 44.9, kx = 111_195 * Math.cos(lat * Math.PI / 180), strip = (id: string, fromM: number, toM: number) => ({
+      record: record({ _id: id, type: 1, icaoClass: 8, name: `R ${id}`, country: 'IT' }),
+      geometry: { type: 'Polygon' as const, coordinates: [[[10 + fromM / kx, lat - 0.03], [10 + toM / kx, lat - 0.03], [10 + toM / kx, lat + 0.03], [10 + fromM / kx, lat + 0.03], [10 + fromM / kx, lat - 0.03]]] as [number, number][][] }
+    });
+    const thin = build([strip('s1', 115, 185), strip('s2', 1700, 1770), strip('s3', 1795, 1865)]);
+    for (const [key, bytes] of tiles(thin.areas, thin.labels)) served.set(key, bytes);
+    const leg = (toM: number) => [{ lat, lon: 10 }, { lat, lon: 10 + toM / kx }];
+    const [s1, ...rest] = await along(leg(990), [500, 500]);
+    expect(rest).toEqual([]);
+    expect(s1).toMatchObject({ tag: 'R s1 SFC–4000ft', kind: 'nogo', boxed: true, floorM: null });
+    // The span between the two reads either side of it.
+    expect([Math.round(s1!.fromM), Math.round(s1!.toM)]).toEqual([99, 198]);
+    const both = await along(leg(1980), [500, 500]);
+    expect(both.map(zone => zone.tag.slice(0, 4))).toEqual(['R s1', 'R s2', 'R s3']);
+    // A leg that ends short of the first strip finds nothing.
+    expect(await along(leg(99), [500, 500])).toEqual([]);
+  });
+
+  it('finds a zone clipped at a turnpoint or a corner between reads, and nothing for a route inside a hole', async () => {
+    // Each case in a z7 tile of its own: the query caches tiles.
+    const box = (id: string, lon: number, lat: number, km: number, hole?: number) => {
+      const outer = square(lon, lat, km).coordinates[0]!;
+      return { record: record({ _id: id, type: 1, icaoClass: 8, name: `R ${id}`, country: 'XX' }), geometry: { type: 'Polygon' as const, coordinates: hole ? [outer, [...square(lon, lat, hole).coordinates[0]!].reverse()] : [outer] } };
+    };
+    const result = build([box('h1', 20, 45, 1), box('c1', 30, 45, 1), box('o1', 40, 45, 4.1, 4)]);
+    for (const [key, bytes] of tiles(result.areas, result.labels)) served.set(key, bytes);
+    const kx = (lat: number) => 111_195 * Math.cos(lat * Math.PI / 180), east = (lon: number, lat: number, m: number) => lon + m / kx(lat);
+    // A hairpin whose turnpoint is 35 m inside the west edge of a 1 km box; whatever the read phase, it is found.
+    const edge = east(20, 45, -500);
+    for (const lead of [0, 20, 40, 60, 80]) {
+      const turn = { lat: 45.0005, lon: east(edge, 45, 35) }, start = { lat: 45, lon: east(edge, 45, -500 - lead) };
+      const found = await along([start, turn, { lat: 45.001, lon: start.lon }], [500, 500]);
+      expect(found.map(zone => zone.tag.slice(0, 4))).toEqual(['R h1']);
+    }
+    // A leg that cuts the north-east corner of a 1 km box, x + y = −30 m from the corner (a 42 m chord, 21 m deep), at several
+    // read phases.
+    const corner = { lat: 45 + 0.5 / 111.195, lon: east(30, 45, 500) }, north = (m: number) => corner.lat + m / 111_195;
+    for (const lead of [0, 20, 40, 60, 80]) {
+      const diagonal = [{ lat: north(-500 - lead), lon: east(corner.lon, 45, 470 + lead) }, { lat: north(500), lon: east(corner.lon, 45, -530) }];
+      expect((await along(diagonal, [500, 500])).map(zone => zone.tag.slice(0, 4))).toEqual(['R c1']);
+    }
+    // A ring 50 m wide around a 4 km hole: a route inside the hole finds nothing; one crossing the ring between reads
+    // finds the zone at every read phase.
+    expect(await along([{ lat: 45, lon: east(40, 45, -1000) }, { lat: 45, lon: east(40, 45, 1000) }], [500, 500])).toEqual([]);
+    for (const lead of [0, 20, 40, 60, 80]) {
+      expect((await along([{ lat: 45, lon: east(40, 45, lead) }, { lat: 45, lon: east(40, 45, 3000) }], [500, 500])).map(zone => zone.tag.slice(0, 4))).toEqual(['R o1']);
+    }
   });
 });

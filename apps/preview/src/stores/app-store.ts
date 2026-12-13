@@ -130,6 +130,8 @@ interface NoticeView {
   readonly cloudNote: string;
   readonly scaleWidth: number;
   readonly scaleText: string;
+  /** The map is zoomed out past where airspace draws. */
+  readonly airspaceFar: boolean;
 }
 
 export interface PreviewStore {

@@ -9,7 +9,7 @@ import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
 import { resetNumericDevice } from '../features/forecast/forecast-model';
 
-const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as { cpuHost?: () => Promise<{ show: unknown }> } | null, liftDevice: false }));
+const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as { cpuHost?: () => Promise<{ show: unknown }> } | null, liftDevice: false, mapError: null as Error | null }));
 
 vi.mock('@av/client', async importOriginal => {
   const actual = await importOriginal<typeof import('@av/client')>();
@@ -50,7 +50,7 @@ vi.mock('../features/lazy', () => ({
 }));
 vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => ({ show() {}, sync() {}, clear() {}, dispose() {} }) }));
 vi.mock('../features/map/map-controller', () => ({
-  createMap: () => map, closeCredits: () => {},
+  createMap: () => { if (mocks.mapError) throw mocks.mapError; return map; }, closeCredits: () => {},
   createMapCamera: () => ({ home: { lat: 40, lng: -100 }, followsPlace: () => false, sync: () => ({ center: map.getCenter(), changed: false }), offsetMinutes: () => 0, scale: () => ({ width: 1, text: '' }), focusRegion() {} }),
   maplibregl: { GPUInitializationError: class extends Error {} }
 }));
@@ -97,6 +97,7 @@ vi.mock('../features/timeline/timeline-controller', () => ({
 
 import { createPreviewApp } from './create-preview-app';
 import type { OverlayState } from '../channels/overlay-state';
+import { packsProgress } from './pack-wiring';
 
 let timelineOptions: CompactTimelineOptions;
 let cancelled: { changed: boolean; delivered: boolean } | null;
@@ -158,9 +159,11 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   mocks.estimateFacing = () => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10);
   mocks.launchHidden = false; mocks.worldLoad = null; mocks.worldLands = false;
   mocks.unnamedLaunch = false; mocks.beforePointSession = null; mocks.publishPointOpen = false;
+  const mapError = mocks.mapError; mocks.mapError = null;
   const app = createPreviewApp(options);
   started = app;
-  app.start(root);
+  mocks.mapError = mapError;
+  try { app.start(root); } finally { mocks.mapError = null; }
   map.fire('style.load');
   if (!settle) return { app, build, frames, requests, writes, location, stored, hosts };
   requests[0]!.resolve({ build, frame: frames[0] });
@@ -184,6 +187,49 @@ afterEach(() => { started?.dispose(); started = null; });
 const until = (check: () => void) => vi.waitFor(check, { interval: 1 });
 const liveBuild = (overrides: Parameters<typeof fixtureBuild>[0]) => fixtureBuild({
   mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString(), ...overrides
+});
+
+it('shows the GPU alert, disables the map controls and stops loading when the map cannot start', async () => {
+  const { maplibregl } = await import('../features/map/map-controller');
+  mocks.mapError = new maplibregl.GPUInitializationError({} as never, {} as never);
+  const { app } = await harness(false, undefined, false);
+  expect(app.store.view.forecast.value.mapFailed).toBe(true);
+  expect(app.store.view.notices.value.error).toBe('Map needs WebGL2');
+  expect(app.store.view.forecast.value.pendingModel).toBeNull();
+  // Anything else is a bug and still throws.
+  mocks.mapError = new Error('other');
+  const other = createPreviewApp();
+  expect(() => other.start({ dataset: {}, querySelector: () => ({}) } as unknown as HTMLElement)).toThrow('other');
+  mocks.mapError = null;
+  other.dispose();
+});
+
+it('reloads after a lost GPU context returns, once online and no pack download runs, at most once a minute', async () => {
+  const { app } = await harness();
+  const reload = vi.fn(), events = new EventTarget(), stored = new Map<string, string>();
+  vi.stubGlobal('location', { reload });
+  vi.stubGlobal('addEventListener', events.addEventListener.bind(events));
+  vi.stubGlobal('sessionStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+  vi.stubGlobal('navigator', { onLine: false });
+  packsProgress.value = 0.4;
+  map.fire('webglcontextrestored');
+  vi.stubGlobal('navigator', { onLine: true });
+  events.dispatchEvent(new Event('online'));
+  expect(reload).not.toHaveBeenCalled();
+  packsProgress.value = null;
+  expect(reload).toHaveBeenCalledTimes(1);
+  events.dispatchEvent(new Event('online'));
+  map.fire('webglcontextrestored');
+  expect(reload).toHaveBeenCalledTimes(1);
+  app.dispose();
+
+  const next = await harness();
+  map.fire('webglcontextrestored');
+  expect(reload).toHaveBeenCalledTimes(1);
+  stored.clear();
+  next.app.dispose();
+  map.fire('webglcontextrestored');
+  expect(reload).toHaveBeenCalledTimes(1);
 });
 
 it('keeps wind gesture URL writes on the final control commit', async () => {

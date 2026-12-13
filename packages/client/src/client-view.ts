@@ -6,7 +6,7 @@ import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_P
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
-import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, shownStars, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor } from '@av/soaring';
+import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, shownStars, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor } from '@av/soaring';
 
 /** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
 export { layerRasterMaxZoom };
@@ -192,6 +192,8 @@ export interface PointCardValues {
   readonly windFromDeg: number | null;
   readonly windMps: number | null;
   readonly gustMps: number | null;
+  /** The gust as the stars and the launch marks judge it (`launchGustKmh`); null without a build or a gust. */
+  readonly launchGustKmh: number | null;
   /** The ceiling (`pilotCeiling`, as the route reads it) above the card's ground, at least 0, and above sea level. */
   readonly liftAglM: number | null;
   readonly liftMslM: number | null;
@@ -216,8 +218,19 @@ export function pointHourStars(frame: PointFrame): PointHourStars {
   return cell?.status === 'hazard' ? 'hazard' : cell?.status === 'valid' && cell.value !== null ? shownStars(cell.value) : null;
 }
 
-export function pointCardValues(frame: PointFrame): PointCardValues {
+/**
+ * A gust of `mps` as the star rating's launch gust, in km/h: an interval-maximum gust (by the build's descriptor) spans
+ * the frame's interval, whose excess comes off.
+ */
+export function launchGustKmh(mps: number, build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number {
+  return mps * 3.6 - (build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport === 'interval-maximum'
+    ? gustWindowExcessKmh((Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000) : 0);
+}
+
+/** The point card's values for `frame`; `build` (the frame's) reads the launch gust. */
+export function pointCardValues(frame: PointFrame, build?: PinnedBuild): PointCardValues {
   const read = (layer: LayerId) => validValue(frame, layer);
+  const gustMps = read('wind-gust-10m');
   // The Windgram's surface row prefers the profile's 10 m wind too.
   const sampled = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), derived = frame.derived;
   const wind = derived?.wind10mSpeedMps != null ? { speedMps: derived.wind10mSpeedMps, directionDeg: derived.wind10mDirDeg ?? sampled.directionDeg } : sampled;
@@ -236,7 +249,7 @@ export function pointCardValues(frame: PointFrame): PointCardValues {
   // A ceiling at the ground (cloud base there) leaves no depth to climb in.
   const usable = !noLift && (liftMslM !== null || liftAglM !== null) && !(ceilingAglM !== null && ceilingAglM <= 0);
   return {
-    windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps: read('wind-gust-10m'),
+    windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps, launchGustKmh: build && gustMps !== null ? launchGustKmh(gustMps, build, frame) : null,
     liftAglM: ceilingAglM,
     liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false, climbMps: usable ? peakNetClimbMps(read('thermal-velocity')) : null,
     ...(ceiling && liftMslM !== null && Math.round(liftMslM) !== Math.round(ceiling.m) ? { dryTopMslM: liftMslM, ...(liftAglM !== null ? { dryTopAglM: liftAglM } : {}) } : {}),

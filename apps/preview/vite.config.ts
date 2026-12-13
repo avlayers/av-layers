@@ -191,7 +191,24 @@ export default defineConfig(({ mode }) => ({
   // Headroom for the audit fix batches (John, 13 Dec): first forecast limit 760,000 B (+5,111 B over 754,889 B) and lazy chunks 217,000 B (+2,691 B over 214,309 B). Each PR still states its own measured delta here.
   // Route planner audit fixes (PR #392), as CI builds on main 10d8867: first forecast +26 B (754,915 B), lazy chunks +786 B (215,095 B):
   // leg-span winds, mid-leg samples, the hour chip rule and the stand-in departure.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 760_000, lazy: 217_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
+  // Sky overlays marked when they have no data for the view (rain/cloud toggle hatch, isobars and zoomed-out airspace idle rows, the status rule), as CI builds
+  // on main aa837a9: first forecast +386 B (755,301 B), lazy chunks +44 B (215,139 B).
+  // Windgram/Sounding/Meteogram audit fixes (B2, #390), local build against main: first forecast -2 B, lazy +245 B.
+  // Ground wind in links, the near-me list re-ranked by a fresh fix and the search's index-failure Retry beside tile matches, as CI builds
+  // on main 10d8867: first forecast 754,889 B to 754,950 B (+61 B).
+  // Start-up and network resilience (no-WebGL alert, boot error Reload, deploy reload, GPU context reload, plain network errors and
+  // retry, boot bar), as CI builds on main 7c0d778 (before #393): first forecast 755,297 B to 756,203 B (+906 B), entry JS 69,379 B to 69,428 B
+  // (+49 B), entry CSS 12,550 B to 12,632 B (+82 B).
+  // Route airspace found where the line clips a zone between two reads (exact crossing test, lazy airspace-query), as CI builds on main f73e4f7:
+  // lazy chunks +742 B (215,881 B); first forecast unchanged.
+  // Stars v7 (the bolt and gust taper in the star caveat, the v6 legacy descriptor the contracts barrel carries), as CI builds on main 3b321b2: first forecast 754,889 B to 755,185 B (+296 B).
+  // The dial as a hazard from the launch mark's off tests (ground wind, launch gust) and the worse of wind and gust below them, gusts rounded up, as CI builds on
+  // main 79373dd: first forecast 756,258 B to 756,356 B (+98 B).
+  // The route's airspace as shaded boxes, one stepped limit line and the box under the cursor, as CI builds on main 79373dd:
+  // first forecast -4 B (756,254 B), lazy chunks +1,006 B (216,148 B to 217,154 B, limit to 217,200 B); lazy CSS +42 B (15,660 B, limit to 15,700 B).
+  // Headroom for the audit fix batches: entry limit 71,400 B (+1,969 B over 69,431 B on main c5a5778; #397 left it at 69,550 B) and lazy
+  // chunks 221,400 B (main df7483d 217,154 B; B9's first-visit table and About add about 2.2 KB in #402). Each PR still states its own measured delta here.
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 71_400, firstForecast: 760_000, lazy: 221_400, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_700 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

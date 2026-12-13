@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeStarReason, finishStarRating, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
+  decodeStarReason, finishStarRating, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
   STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type StarModel, type StarRatingInput
 } from './star-rating.js';
 
@@ -105,6 +105,24 @@ describe('star rating worked examples', () => {
   it('caps wind where the pilot climbs and keeps the hazard up to the thermal top', () => {
     const day = { w: 3, h: 2200, cuPot: 300 };
     expect([rate({ ...day, climb: 30 }), rate({ ...day, climb: 50 })]).toMatchObject([{ stars: rate(day).stars }, { status: 'hazard', factor: 'wind-aloft' }]);
+  });
+  it('tapers the convective gust out by the launch-off gust, so the cap never rises with the gust', () => {
+    for (const gustWindowH of [0, 1, 3]) {
+      const model = { ...PARAMETERISED, gustWindowH }, excess = gustWindowExcessKmh(gustWindowH);
+      const capped = (g10: number) => rate({ w: 3, h: 2500, cuPot: 400, wair: 5, g10: g10 + excess }, 0, model);
+      const stars = [24, 28, 30, 33, 35.9, 36, 38, 40, 43].map(gust => capped(gust).stars!);
+      for (let i = 1; i < stars.length; i++) expect(stars[i]).toBeLessThanOrEqual(stars[i - 1]!);
+      // From 36 km/h (the launch's off) the stars read the launch gust: 1★, then ½★ from 40 under the 44 km/h source hazard.
+      expect(capped(36)).toMatchObject({ stars: 1, factor: 'gusts' });
+      expect(capped(40)).toMatchObject(40 + excess < 44 ? { stars: 0.5, factor: 'gusts' } : { status: 'hazard', factor: 'gusts' });
+      expect(capped(24).stars).toBeGreaterThan(4);
+    }
+  });
+  it('makes a daytime storm bolt the storm, and leaves night as night', () => {
+    expect(finishStarRating(rateStarColumn(input({ w: 2.4, h: 1500, cuPot: -700, cape: 3000 }), PARAMETERISED), 0.3, 0, true))
+      .toMatchObject({ status: 'hazard', factor: 'storm', flags: STAR_FLAG_STORM });
+    expect(finishStarRating(rateStarColumn(input({ w: 2.4, h: 1500, cuPot: -700, cape: 3000, daylight: false }), PARAMETERISED), 0.3, 0, true))
+      .toMatchObject({ status: 'valid', factor: 'night' });
   });
   it('makes interval-maximum gusts a hazard after the window support', () => {
     const icon = { ...PARAMETERISED, gustWindowH: 1 };
