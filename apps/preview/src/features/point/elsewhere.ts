@@ -58,7 +58,7 @@ export function windyUrl(view: ElsewhereView): string {
   }
   // Windy serves past hours only to subscribers.
   if (view.validMs !== null && view.validMs > view.nowMs - 3_600_000) tokens.push(new Date(view.validMs).toISOString().slice(0, 13).replace('T', '-'));
-  // Windy's Leaflet tiles are 256 px: one zoom step past MapLibre's (Google's too).
+  // Windy's Leaflet tiles are 256 px: one zoom step past MapLibre's.
   tokens.push(view.lat.toFixed(3), view.lon.toFixed(3), String(Math.min(18, Math.round(view.zoom) + 1)), 'd:picker');
   if (view.isobars) tokens.push('i:pressure');
   return `https://www.windy.com/?${tokens.filter(Boolean).join(',')}`;
@@ -81,6 +81,6 @@ export function meteoblueUrl(view: ElsewhereView): string {
   return `https://www.meteoblue.com/en/weather/maps/${view.lat.toFixed(3)}N${view.lon.toFixed(3)}E${map ? `#map=${encodeURI(map)}` : ''}`;
 }
 
-/** Google Maps' terrain map centred on the point (its documented map action, which draws no pin); terrain stops at zoom 15. */
+/** Google Maps' terrain map centred on the point (its documented map action, which draws no pin). Its 256 px tiles sit one zoom step past MapLibre's; terrain stops at zoom 15. */
 export const googleMapsUrl = (view: ElsewhereView): string =>
   `https://www.google.com/maps/@?api=1&map_action=map&center=${view.lat.toFixed(5)}%2C${view.lon.toFixed(5)}&zoom=${Math.min(15, Math.round(view.zoom) + 1)}&basemap=terrain`;
