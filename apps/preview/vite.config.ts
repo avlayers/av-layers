@@ -103,8 +103,11 @@ function serviceWorker(): Plugin {
   };
 }
 
-/** gzip budget for the service worker script. Fixture build 9,228 B; the production API address is longer. */
-const SW_BUDGET_BYTES = 10_000;
+/**
+ * gzip budget for the service worker script. Fixture build 9,228 B; the production API address is longer. Its precache
+ * list names every hashed chunk, so the bytes move with chunk names: 10,002 B as CI builds after the route airspace readout.
+ */
+const SW_BUDGET_BYTES = 10_050;
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',
@@ -168,7 +171,8 @@ export default defineConfig(({ mode }) => ({
   // Budgets as CI builds (ci.yml env). With the airspace switch: first-forecast 747,935 B, lazy 202,767 B.
   // Airspace on the Windgram and route profile: first forecast to 748,244 B (+309 B, limit +300 B to 748,300 B); lazy
   // chunks to 209,929 B (+7,162 B: the tile decoder @mapbox/vector-tile + pbf, the query and the chart lines; limit to 210,000 B); lazy CSS to 15,595 B (limit 15,650 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 748_300, lazy: 210_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
+  // Route airspace named in the cursor readout instead of tags at rest took lazy chunks to 210,114 B (limit +150 B to 210,150 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 748_300, lazy: 210_150, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
