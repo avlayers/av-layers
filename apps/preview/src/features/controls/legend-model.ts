@@ -135,7 +135,7 @@ function labelledBandLegend(build: PinnedBuild, layer: LayerId, theme: MapTheme)
   const { bandLabels, bandUnit, veilLabel } = scalarLayer(layer)!, name = shortLayerName(layer, build.manifest.descriptors.layers[layer]);
   const { colors, hatch } = bandSwatches(layer, theme);
   return {
-    title: `${name} (${bandUnit ?? build.manifest.descriptors.layers[layer]!.units})`, unitLabel: name, reference: scalarHelp(layer, build), noLift: '', cutoff: '', banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
+    title: `${name} (${bandUnit ?? build.manifest.descriptors.layers[layer]!.units})`, unitLabel: bandUnit ? name : `${name} ${build.manifest.descriptors.layers[layer]!.units}`, reference: scalarHelp(layer, build), noLift: '', cutoff: '', banded: true, stops: colors.map((color, i) => ({ color, label: bandLabels![i]! })),
     ...hatch ? { veil: { color: hatch, label: veilLabel ?? 'not evaluated' } } : {}
   };
 }
