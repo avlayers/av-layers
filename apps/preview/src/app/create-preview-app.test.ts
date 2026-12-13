@@ -143,6 +143,8 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
   vi.stubGlobal('window', win);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('navigator', {});
+  // No network: a real request fails late on a loaded runner, and its retry can land inside a test's fake timers and stall.
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
   const root = { dataset: {}, querySelector: (selector: string) => hosts.get(selector) ?? null, querySelectorAll: () => [], toggleAttribute() {} } as unknown as HTMLElement;
   const build = liveBuild({});
   if (wind) build.manifest.mapData = { sha256: 'a'.repeat(64), bytes: 1 };
