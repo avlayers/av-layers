@@ -336,6 +336,16 @@ export class SkyComposite implements MapChannel {
     this.syncShown();
   }
 
+  /** Draws `channel` alone from a cached field of its own that covers `raw`; false where there is none with data. */
+  private paintCovered(channel: 'clouds' | 'isobars', build: PinnedBuild, frame: string, raw: ReturnType<typeof rawMapViewBounds>): boolean {
+    const cover = this.sampler.findCached(build, frame, raw, { needClouds: channel === 'clouds', needMslp: channel === 'isobars' });
+    if (channel === 'clouds' && cover?.hasClouds) this.clouds.paint(cover, this.styles, SKY_OPACITY, true);
+    else if (channel === 'isobars' && cover?.hasMslp) this.isobars.paint(cover, this.styles.isobar, true);
+    else return false;
+    this.painted[channel] = `${build.manifest.buildId}:${frame}`; this.pending[channel] = null;
+    return true;
+  }
+
   private syncActiveFrame(): void {
     const build = this.build, frame = this.frame;
     if (!build || !frame) return;
@@ -392,13 +402,14 @@ export class SkyComposite implements MapChannel {
   private recomputeStyles(): void {
     this.styles = themeOption(this.theme);
     const raw = rawMapViewBounds(this.map);
-    const current = this.build && this.frame
-      ? (this.sampler.findCached(this.build, this.frame, raw, { needClouds: this.wanted('clouds'), needMslp: this.wanted('isobars') }) ?? this.sampler.current)
-      : null;
+    const covering = this.build && this.frame ? this.sampler.findCached(this.build, this.frame, raw, { needClouds: this.wanted('clouds'), needMslp: this.wanted('isobars') }) : null;
+    const current = this.build && this.frame ? covering ?? this.sampler.current : null;
     if (current && this.build && current.buildId === this.build.manifest.buildId && current.frame === this.frame) {
       // A restyle of the picture on screen changes no channel's state.
       const pending = { ...this.pending };
       this.paintSynopticField(current);
+      // A channel a failed load left drawing from its own cached field keeps that field, not the last loaded view's.
+      if (!covering) for (const channel of ['clouds', 'isobars'] as const) if (this.wanted(channel)) this.paintCovered(channel, this.build, this.frame, raw);
       Object.assign(this.pending, pending);
     } else {
       this.syncShown();
@@ -426,12 +437,7 @@ export class SkyComposite implements MapChannel {
       // A channel a cached field still covers draws from it (pressure stays when newly shown clouds fail); the rest fail.
       const raw = rawMapViewBounds(this.map);
       for (const channel of ['clouds', 'isobars'] as const) {
-        if (!this.wanted(channel)) continue;
-        const cover = this.sampler.findCached(build, frame, raw, { needClouds: channel === 'clouds', needMslp: channel === 'isobars' });
-        if (channel === 'clouds' && cover?.hasClouds) this.clouds.paint(cover, this.styles, SKY_OPACITY, true);
-        else if (channel === 'isobars' && cover?.hasMslp) this.isobars.paint(cover, this.styles.isobar, true);
-        else { this.failChannel(channel, selected); continue; }
-        this.painted[channel] = selected; this.pending[channel] = null;
+        if (this.wanted(channel) && !this.paintCovered(channel, build, frame, raw)) this.failChannel(channel, selected);
       }
     }
     this.settleChannel('clouds', selected);
