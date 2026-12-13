@@ -235,6 +235,25 @@ describe('SkyComposite selection identity', () => {
     sampler.current = null;
   });
 
+  it('keeps clouds drawn from their own cached field through a restyle when the last loaded view had none', async () => {
+    const { sky, statuses } = create();
+    sky.select(b1, 'f0');
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0', { hasClouds: false } as never));
+    await flush();
+    sampler.current = field('b1', 'f0', { hasClouds: false } as never) as never;
+    sampler.cache.set('b1:f0', field('b1', 'f0', { id: 'clouds-only', hasMslp: false, mslpEvaluated: false } as never));
+    sky.select(b1, 'f0');
+    sampler.loads.get('b1:f0')!.resolve(null);
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'unavailable' });
+    sky.setTheme('slate' as never);
+    expect(clouds.visible).toBe(true);
+    expect(clouds.ids.at(-1)).toBe('clouds-only');
+    sky.setVisibility({ peeking: true }); sky.setVisibility({ peeking: false });
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'unavailable' });
+    sampler.current = null;
+  });
+
   it('restyles clouds drawn from their own cached field after a failed hour change', async () => {
     const { sky } = create();
     sky.select(b1, 'f0');
