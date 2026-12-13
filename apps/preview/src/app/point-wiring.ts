@@ -125,6 +125,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
    * Reads the site at the open point and reports a change of the linked site. A launch opened from a link or the map
    * has no elevation until the search index loads; the Windgram then redraws with its launch tick.
    */
+  /** Once the store shows the point open (or closed), so the clock's repaint reads the point it follows. */
+  const pinClock = (): void => { if (coords !== clockAt) { clockAt = coords; options.pointMoved(coords); } };
   const syncSite = (): void => {
     const resolved = coords ? options.siteAt(coords, session) : { site: null, saved: false };
     spot = resolved.site;
@@ -143,7 +145,6 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       const timer = setTimeout(settled, ALTITUDE_WAIT_MS);
       void options.loadSites().then(settled, settled).finally(() => clearTimeout(timer));
     }
-    if (coords !== clockAt) { clockAt = coords; options.pointMoved(coords); }
     const next = spot ? { lat: spot.lat, lon: spot.lon } : null;
     if (next === linked || samePoint(next, linked)) return;
     linked = next;
@@ -227,7 +228,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const forget = (): void => {
     stopComparing(); wanted = null; held = null; keepHeight(null);
     ease = null; coords = null; elevation = { metres: null, reference: null }; session++;
-    syncSite();
+    syncSite(); pinClock();
     options.timeline()?.setHighlightedDays?.(null);
     marker.clear(); anchor.clear();
   };
@@ -270,6 +271,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (!again) wanted = null;
         held = null;
         writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView() });
+        pinClock();
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },

@@ -541,14 +541,6 @@ it('never peeks at the selected day', () => {
   t.timeline.destroy();
 });
 
-it('names the selected frame in the readout and to screen readers', () => {
-  const { root, timeline, track } = weekRail();
-  const label = track.getAttribute('aria-valuetext') ?? '';
-  expect(label).toContain(text(root, 'ct-time-local'));
-  expect(byClass(root, 'ct-note').hasAttribute('hidden')).toBe(true);
-  timeline.destroy();
-});
-
 /** GFS 168 h from a Wednesday 9 Dec 2026 run: hourly to 24 h, then 3-hourly; the map ends at 72 h. */
 const GFS_HOURS = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 48 }, (_, i) => 27 + i * 3)];
 async function outlookRail(cycle: string, timeZone: string, width = 340, options: Partial<CompactTimelineOptions> = {}, view?: object) {

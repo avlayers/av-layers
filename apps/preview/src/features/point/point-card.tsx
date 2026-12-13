@@ -110,7 +110,7 @@ function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly
   };
   const step = (event: KeyboardEvent) => {
     const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    // A step with no hour that way falls through to the map's own hour keys.
+    // A step with no hour that way leaves the key unhandled.
     for (let i = strip.from + by; by && i >= 0 && i < STRIP_HOURS; i += by) {
       const id = strip.cells[i]?.id;
       if (id) { event.preventDefault(); event.stopPropagation(); onHour(id, 'replace'); return; }
