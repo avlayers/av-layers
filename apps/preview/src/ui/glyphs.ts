@@ -49,6 +49,8 @@ const GLYPHS = {
   // Wind against the ground under it: hugging hatched ground, or high over a ridge.
   'wind-low': row(path('M3 8.5h11.2a2.4 2.4 0 1 0-2.1-3.5M3 13.5h15'), path('M2.5 17.5h19M6.5 17.5 5 20.5M11.5 17.5 10 20.5M16.5 17.5 15 20.5')),
   'wind-aloft': row(path('M3 6h11.2a2.4 2.4 0 1 0-2.1-3.5M3 10.5h15'), path('M2.5 21 8 15.5l3.5 3 3.5-4 6.5 6.5')),
+  // A volume of airspace: a cylinder, as a CTR is drawn.
+  airspace: row(path('M4 7.5c0-1.9 3.6-3.4 8-3.4s8 1.5 8 3.4-3.6 3.4-8 3.4-8-1.5-8-3.4Z'), path('M4 7.5v9c0 1.9 3.6 3.4 8 3.4s8-1.5 8-3.4v-9')),
   isobars: row(
     path('M2.6 13.8C3.5 7 8.4 3.2 16 3.4c2.3.1 4.1.7 5.4 1.8'),
     path('M5.2 19C6.2 11.8 10.4 8.2 17.2 8.4c1.6.1 2.9.5 4 1.3', { 'stroke-width': '1.65' }),

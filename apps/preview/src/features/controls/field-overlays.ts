@@ -19,6 +19,7 @@ export interface MoreSet {
   /** Convergence draws terrain flow and wave in. */
   readonly terrainWave: boolean;
   readonly ascentOnly: boolean;
+  readonly airspace: boolean;
 }
 
 /** Each Field's row toggles until the pilot changes them. Stars rate clouds and rain already, so they start off there. */
@@ -29,7 +30,7 @@ export const DEFAULT_OVERLAYS: Readonly<Record<RowField, OverlaySet>> = {
   'star-rating': { wind: true, clouds: false, rain: false }
 };
 
-export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true };
+export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, airspace: false };
 
 export const FIELDS_STORAGE_KEY = 'av.fields.v1';
 
@@ -94,5 +95,5 @@ export const overlaysOf = (intent: Pick<PreviewIntent, 'windVisible' | 'cloudsVi
 /** Row toggles and ⋯ switches as the intent fields they set; wind goes through the wind wiring instead. */
 export const overlayIntent = (overlays: Pick<OverlaySet, 'clouds' | 'rain'>): Pick<PreviewIntent, 'cloudsVisible' | 'rainVisible'> =>
   ({ cloudsVisible: overlays.clouds, rainVisible: overlays.rain });
-export const moreIntent = (more: MoreSet): Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly'> =>
-  ({ isobarsVisible: more.isobars, convergenceLinesVisible: more.convergenceLines, terrainWave: more.terrainWave, ascentOnly: more.ascentOnly });
+export const moreIntent = (more: MoreSet): Pick<PreviewIntent, 'isobarsVisible' | 'convergenceLinesVisible' | 'terrainWave' | 'ascentOnly' | 'airspaceVisible'> =>
+  ({ isobarsVisible: more.isobars, convergenceLinesVisible: more.convergenceLines, terrainWave: more.terrainWave, ascentOnly: more.ascentOnly, airspaceVisible: more.airspace });

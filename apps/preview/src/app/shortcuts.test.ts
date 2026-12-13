@@ -3,6 +3,9 @@ import { installShortcuts } from './shortcuts';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 
+const release = vi.hoisted(() => ({ tag: '' }));
+vi.mock('../features/airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return release.tag; } }));
+
 
 it('opens the point forecast at the map center with F or the button, and Escape on the card returns focus', () => {
   class Element extends EventTarget {
@@ -74,10 +77,10 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   vi.stubGlobal('Node', Element);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('window', new EventTarget());
-  const intent = { customLayer: null as string | null, requestedLayer: null as string | null, reference: 'agl', units: 'metric', opacity: 0.5, ascentOnly: false, peeking: false, theme: 'stone' };
+  const intent = { customLayer: null as string | null, requestedLayer: null as string | null, reference: 'agl', units: 'metric', opacity: 0.5, ascentOnly: false, airspaceVisible: false, peeking: false, theme: 'stone' };
   const layers = [{ id: 'lift' }, { id: 'thermal-velocity' }];
   const commands = {
-    selectLayer: vi.fn(), toggleWeatherLayer: vi.fn(), selectReference: vi.fn(), setAscentOnly: vi.fn(), setUnits: vi.fn(), setOpacity: vi.fn(), setPeeking: vi.fn(), setTheme: vi.fn()
+    selectLayer: vi.fn(), toggleWeatherLayer: vi.fn(), selectReference: vi.fn(), setAscentOnly: vi.fn(), setAirspace: vi.fn(), setUnits: vi.fn(), setOpacity: vi.fn(), setPeeking: vi.fn(), setTheme: vi.fn()
   };
   const hint = vi.fn(), zoomIn = vi.fn(), zoomOut = vi.fn();
   let singleKeys = true;
@@ -106,6 +109,12 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   expect(key('+', { target: canvas }).defaultPrevented).toBe(false);
   expect(zoomIn).toHaveBeenCalledTimes(2);
 
+  // Z works where this build has an airspace release.
+  release.tag = '';
+  expect(key('z').defaultPrevented).toBe(false);
+  release.tag = 'airspace-2026-12-14-1';
+  expect(key('z').defaultPrevented).toBe(true);
+  expect(commands.setAirspace.mock.calls).toEqual([[true]]);
   key('l'); key('T', { target: button });
   expect(commands.selectLayer.mock.calls).toEqual([['lift'], ['thermal-velocity']]);
   // The model in view has no Convergence: the key still chooses it, for wherever the map goes next.

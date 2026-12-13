@@ -27,7 +27,11 @@
         "textColor": "#0f172a",
         "highColor": "#0c4a6e",
         "lowColor": "#581c87"
-      }
+      },
+      "airspace": [
+        "#2f5fd0",
+        "#c4267d"
+      ]
     },
     "liftStops": [
       {
@@ -180,7 +184,11 @@
         "textColor": "#e2e8f0",
         "highColor": "#7dd3fc",
         "lowColor": "#d8b4fe"
-      }
+      },
+      "airspace": [
+        "#7aa2ff",
+        "#f06bb5"
+      ]
     },
     "liftStops": [
       {
@@ -333,7 +341,11 @@
         "textColor": "#0b3844",
         "highColor": "#0c4a6e",
         "lowColor": "#581c87"
-      }
+      },
+      "airspace": [
+        "#2f5fd0",
+        "#c4267d"
+      ]
     },
     "liftStops": [
       {
@@ -479,7 +491,11 @@
         "textColor": "#0f172a",
         "highColor": "#0c4a6e",
         "lowColor": "#581c87"
-      }
+      },
+      "airspace": [
+        "#2f5fd0",
+        "#c4267d"
+      ]
     },
     "liftStops": [
       {

@@ -3,7 +3,8 @@
 //   export dir: <cc>.geojson files written by `pnpm airspace:fetch`
 //   previous out dir: the last published build; the build fails when the data shrinks past `shrinkGuard`
 //   --accept-shrink: publish a shrink a person has checked
-// Writes <out dir>/tiles/7/<x>/<y>.pbf (layers `area` and `label`, contract in features/airspace/airspace-format.ts),
+// Writes <out dir>/tiles/7/<x>/<y>.pbf (layers `area` and `label`, contract in features/airspace/airspace-format.ts)
+// with tiles/tiles.json (the tiles that exist, x * 128 + y), format (`TILE_FORMAT`),
 // counts.json (kept airspaces per country), index.json (the next build's diff base), report.json (rejected and
 // dropped records) and diff.md (rejected records, then added, removed and changed airspaces by name).
 import { createHash } from 'node:crypto';
@@ -22,7 +23,7 @@ import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js';
 import IndexedPointInAreaLocator from 'jsts/org/locationtech/jts/algorithm/locate/IndexedPointInAreaLocator.js';
 import MaximumInscribedCircle from 'jsts/org/locationtech/jts/algorithm/construct/MaximumInscribedCircle.js';
 import {
-  airspaceKind, airspaceLimit, floorLowM, FREE_FLIGHT_ACTIVITY, floorText, icaoClass, isSurface, labelPriority, limitKey, limitMetres, shortName,
+  airspaceKind, airspaceLimit, floorLowM, FREE_FLIGHT_ACTIVITY, floorText, TILE_FORMAT, tileKey, icaoClass, isSurface, labelPriority, limitKey, limitMetres, shortName,
   TILE_EXTENT, TILE_ZOOM, type AirspaceLimit, type AreaProps, type LabelProps
 } from '../apps/preview/src/features/airspace/airspace-format';
 import { SiteCatalog } from '../apps/preview/src/features/sites/site-catalog';
@@ -280,11 +281,17 @@ async function main(dir: string, out: string, previous: string | undefined, acce
     changes = diff(JSON.parse(await readFile(join(previous, 'index.json'), 'utf8')) as AirspaceIndex, index);
   }
   const rejected = result.rejected.map(r => `! ${r.country} ${r.name}: ${r.reason}`).join('\n');
+  const keys: number[] = [];
   for (const [key, bytes] of tiles(result.areas, result.labels)) {
     const path = join(out, 'tiles', String(TILE_ZOOM), `${key}.pbf`);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, bytes);
+    const [x, y] = key.split('/').map(Number) as [number, number];
+    keys.push(tileKey(x, y));
   }
+  // The app's index of tiles that exist (`airspace-layer.ts`).
+  await writeFile(join(out, 'tiles', 'tiles.json'), JSON.stringify(keys.sort((a, b) => a - b)));
+  await writeFile(join(out, 'format'), `${TILE_FORMAT}\n`);
   await writeFile(join(out, 'counts.json'), `${JSON.stringify(result.counts)}\n`);
   await writeFile(join(out, 'index.json'), `${JSON.stringify(index)}\n`);
   await writeFile(join(out, 'report.json'), `${JSON.stringify({ rejected: result.rejected, dropped: result.dropped }, null, 1)}\n`);

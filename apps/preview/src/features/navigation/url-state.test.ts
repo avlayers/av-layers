@@ -96,6 +96,13 @@ describe('previewUrl', () => {
     expect(again.units).toBe(parsed.units);
   });
 
+  it('writes airspace only while it is on', () => {
+    const base = { model: 'gfs', reference: 'agl', layer: null, opacity: 1, lat: 1, lon: 2, zoom: 4, units: 'metric' } as const;
+    expect(previewUrl('/', { ...base, airspaceVisible: true })).toContain('airspace=1');
+    expect(previewUrl('/', { ...base, airspaceVisible: false })).not.toContain('airspace');
+    expect([previewQuery('?airspace=1', false).airspaceVisible, previewQuery('?airspace=0', false).airspaceVisible]).toEqual([true, null]);
+  });
+
   it('round-trips a custom layer drawn from its scalar field', () => {
     const url = previewUrl('/', { model: 'gfs', reference: 'agl', layer: 'thermal-velocity', opacity: 1, lat: 1, lon: 2, zoom: 4, units: 'metric' });
     expect(url).toContain('layer=thermal-velocity');

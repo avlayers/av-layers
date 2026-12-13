@@ -30,9 +30,10 @@ jobs:
       - run: pnpm tools:pmtiles
       - name: Verify foundation
         run: pnpm verify:ci
-        # Builds against production's API address, so budgets and the preconnect check what deploy ships.
+        # Builds against production's API address and with an airspace release, so budgets and the preconnect check what deploy ships.
         env:
           AV_API_BASE: https://windy-av-api-production.jdorrance.workers.dev
+          VITE_AIRSPACE: airspace-2026-12-14-1
   # The smokes build their own fixture stack, so they run beside verify.
   smoke:
     # Fork and Dependabot pull requests run untrusted code; keep them off the AWS runners.
