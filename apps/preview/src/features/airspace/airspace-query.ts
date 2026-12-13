@@ -7,7 +7,7 @@ import {
   type AirspaceLimit, type AreaProps
 } from './airspace-format';
 import { airspaceTile } from './airspace-tiles';
-import { pointAlong, type Turnpoint } from '../route/route-model';
+import { pathBetween, pointAlong, type Turnpoint } from '../route/route-model';
 
 /** One part of an airspace in its z7 tile: properties, rings and their bounds, tile units. */
 interface Part {
@@ -19,10 +19,15 @@ interface Part {
 const TILES = 2 ** TILE_ZOOM, CACHED = 16;
 const parts = new Map<number, Promise<readonly Part[]>>();
 
+/** `lat`/`lon` in tiles at `TILE_ZOOM`, unclamped. */
+function world(lat: number, lon: number) {
+  const sin = Math.sin(lat * Math.PI / 180);
+  return { fx: (lon + 180) / 360 * TILES, fy: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * TILES };
+}
+
 /** The tile under `lat`/`lon` and the point's place in it, tile units. */
 function inTile(lat: number, lon: number) {
-  const fx = (lon + 180) / 360 * TILES, sin = Math.sin(lat * Math.PI / 180);
-  const fy = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * TILES;
+  const { fx, fy } = world(lat, lon);
   const x = Math.min(TILES - 1, Math.floor(fx)), y = Math.min(TILES - 1, Math.max(0, Math.floor(fy)));
   return { x, y, px: (fx - x) * TILE_EXTENT, py: (fy - y) * TILE_EXTENT };
 }
@@ -57,10 +62,77 @@ function contains({ rings, box }: Part, px: number, py: number): boolean {
   return inside;
 }
 
+/** Rows of a part's ring edges for `crosses`, built on first use: a route step only tests the edges in its rows. */
+const BAND = 128;
+const edgeBands = new WeakMap<Part, Map<number, number[]>>();
+function bandsOf(part: Part): Map<number, number[]> {
+  let bands = edgeBands.get(part);
+  if (bands) return bands;
+  bands = new Map();
+  for (const ring of part.rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i]!, b = ring[j]!;
+      for (let band = Math.floor(Math.min(a.y, b.y) / BAND); band <= Math.floor(Math.max(a.y, b.y) / BAND); band++) {
+        const row = bands.get(band) ?? [];
+        row.push(a.x, a.y, b.x, b.y);
+        bands.set(band, row);
+      }
+    }
+  }
+  edgeBands.set(part, bands);
+  return bands;
+}
+
+/** Whether segment p–q meets any ring edge of `part` (tile units). */
+function crosses(part: Part, px: number, py: number, qx: number, qy: number): boolean {
+  const { box } = part, loX = Math.min(px, qx), hiX = Math.max(px, qx), loY = Math.min(py, qy), hiY = Math.max(py, qy);
+  if (hiX < box[0] || hiY < box[1] || loX > box[2] || loY > box[3]) return false;
+  const side = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+  const bands = bandsOf(part);
+  for (let band = Math.floor(loY / BAND); band <= Math.floor(hiY / BAND); band++) {
+    const row = bands.get(band);
+    if (!row) continue;
+    for (let k = 0; k < row.length; k += 4) {
+      const ax = row[k]!, ay = row[k + 1]!, bx = row[k + 2]!, by = row[k + 3]!;
+      if (Math.max(ax, bx) < loX || Math.min(ax, bx) > hiX || Math.max(ay, by) < loY || Math.min(ay, by) > hiY) continue;
+      if (side(px, py, qx, qy, ax, ay) !== side(px, py, qx, qy, bx, by) && side(ax, ay, bx, by, px, py) !== side(ax, ay, bx, by, qx, qy)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Airspace the route's line between two reads (`line`, turnpoints included) passes through without either read inside it
+ * (`skipA`, `skipB`): a corner or a narrow strip between reads. The line is placed in the first read's tile (`tile`, with
+ * its `parts`), whose buffer holds parts reaching a read step past it.
+ */
+function airspaceBetween(tile: { x: number; y: number }, parts: readonly Part[], line: readonly { lat: number; lon: number }[], skipA: readonly AreaProps[], skipB: readonly AreaProps[]): AreaProps[] {
+  const found: AreaProps[] = [];
+  for (let k = 1; k < line.length; k++) {
+    const a = line[k - 1]!, b = line[k]!;
+    if (Math.abs(b.lon - a.lon) > 180) continue;
+    const p = world(a.lat, a.lon), q = world(b.lat, b.lon);
+    const px = (p.fx - tile.x) * TILE_EXTENT, py = (p.fy - tile.y) * TILE_EXTENT, qx = (q.fx - tile.x) * TILE_EXTENT, qy = (q.fy - tile.y) * TILE_EXTENT;
+    const loX = Math.min(px, qx), hiX = Math.max(px, qx), loY = Math.min(py, qy), hiY = Math.max(py, qy);
+    for (const part of parts) {
+      const { box, props } = part, id = props.id;
+      if (hiX < box[0] || hiY < box[1] || loX > box[2] || loY > box[3]) continue;
+      if (!skipA.some(other => other.id === id) && !skipB.some(other => other.id === id) && !found.some(other => other.id === id) && crosses(part, px, py, qx, qy)) found.push(props);
+    }
+  }
+  return found;
+}
+
+/** Airspace of a tile's `parts` over tile position `px`, `py`, one per openAIP airspace. */
+function overIn(parts: readonly Part[], px: number, py: number): AreaProps[] {
+  const seen = new Set<string>();
+  return parts.filter(part => contains(part, px, py) && !seen.has(part.props.id) && seen.add(part.props.id)).map(part => part.props);
+}
+
 /** Airspace over `point`, one per openAIP airspace. */
 async function airspaceOver(lat: number, lon: number): Promise<AreaProps[]> {
-  const { x, y, px, py } = inTile(lat, lon), seen = new Set<string>();
-  return (await partsIn(x, y)).filter(part => contains(part, px, py) && !seen.has(part.props.id) && seen.add(part.props.id)).map(part => part.props);
+  const { x, y, px, py } = inTile(lat, lon);
+  return overIn(await partsIn(x, y), px, py);
 }
 
 const limits = (props: AreaProps) => ({ floor: parseLimitKey(props.f), ceiling: parseLimitKey(props.t) });
@@ -81,8 +153,9 @@ const READ_STEP_M = 100, MAX_READS = 4000, JOIN_M = 500;
 
 /**
  * Airspace along a route, one entry per stretch an airspace covers, read every ~100 m so a small zone between ground
- * samples shows; a stretch reaches halfway to the neighbouring reads, and stretches of one airspace under 500 m apart
- * join. Limits are m MSL drawn at least as thick as the airspace: flight-level floors low and ceilings high, AGL floors
+ * samples shows; a stretch reaches halfway to the neighbouring reads, a zone the line only clips between two reads covers
+ * the span between them, and stretches of one airspace under 500 m apart join.
+ * Limits are m MSL drawn at least as thick as the airspace: flight-level floors low and ceilings high, AGL floors
  * over the lowest ground sample in reach of the stretch and ceilings over the highest (open where none is known).
  */
 export async function airspaceAlong(
@@ -91,15 +164,29 @@ export async function airspaceAlong(
 ): Promise<RouteAirspace[]> {
   const length = route.cumulative.at(-1) ?? 0, count = Math.ceil(length / Math.max(READ_STEP_M, length / MAX_READS)) + 1;
   const reads = Array.from({ length: count }, (_, i) => length * i / Math.max(1, count - 1));
-  const over = await Promise.all(reads.map(atM => { const { lat, lon } = pointAlong(route.points, route.cumulative, atM); return airspaceOver(lat, lon); }));
+  const at = reads.map(atM => pointAlong(route.points, route.cumulative, atM)), cells = at.map(({ lat, lon }) => inTile(lat, lon));
+  // Each tile the route crosses, loaded once before any read, so a long route can't push its first tiles out of the cache.
+  const keys = [...new Set(cells.map(cell => tileKey(cell.x, cell.y)))];
+  const loaded = await Promise.all(keys.map(key => partsIn(Math.floor(key / TILES), key % TILES)));
+  const tileParts = new Map(keys.map((key, i) => [key, loaded[i]!]));
+  const partsAt = (i: number) => tileParts.get(tileKey(cells[i]!.x, cells[i]!.y))!;
+  const over = cells.map((cell, i) => overIn(partsAt(i), cell.px, cell.py));
+  // Airspace the line crosses between two reads with neither inside covers the span between them; the line follows any
+  // turnpoint between the two.
+  const turns = route.cumulative.slice(1, -1);
+  const between = at.slice(1).map((next, i) => airspaceBetween(cells[i]!, partsAt(i),
+    turns.some(m => m > reads[i]! && m < reads[i + 1]!) ? pathBetween(route.points, route.cumulative, reads[i]!, reads[i + 1]!).map(([lon, lat]) => ({ lat, lon })) : [at[i]!, next],
+    over[i]!, over[i + 1]!));
   const half = (reads[1] ?? 0) / 2, groundStep = (groundAt[1] ?? 0) - (groundAt[0] ?? 0);
   const runs = new Map<string, { props: AreaProps; fromM: number; toM: number }[]>();
+  const add = (props: AreaProps, fromM: number, toM: number) => {
+    const own = runs.get(props.id) ?? [], last = own.at(-1);
+    if (last && fromM - last.toM <= JOIN_M) last.toM = Math.max(last.toM, toM); else own.push({ props, fromM, toM });
+    runs.set(props.id, own);
+  };
   over.forEach((list, i) => {
-    for (const props of list) {
-      const own = runs.get(props.id) ?? [], last = own.at(-1), fromM = Math.max(0, reads[i]! - half), toM = Math.min(length, reads[i]! + half);
-      if (last && fromM - last.toM <= JOIN_M) last.toM = toM; else own.push({ props, fromM, toM });
-      runs.set(props.id, own);
-    }
+    for (const props of list) add(props, Math.max(0, reads[i]! - half), Math.min(length, reads[i]! + half));
+    for (const props of between[i] ?? []) add(props, reads[i]!, reads[i + 1]!);
   });
   const groundIn = (fromM: number, toM: number) => {
     const near = Array.from(ground).filter((m, i) => Number.isFinite(m) && groundAt[i]! >= fromM - groundStep && groundAt[i]! <= toM + groundStep);
