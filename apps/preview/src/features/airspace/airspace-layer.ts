@@ -5,8 +5,8 @@ import { TILE_ZOOM } from './airspace-format';
 import { AIRSPACE_TAG } from './airspace-release';
 
 const SCHEME = 'av-airspace', SOURCE = 'av-airspace';
-const BAND = AIRSPACE_BAND_ID, EDGE = 'av-airspace-edge', DASH = 'av-airspace-dash', LINE_LABEL = 'av-airspace-line-label', POINT_LABEL = 'av-airspace-point-label';
-const LAYERS = [BAND, EDGE, DASH, LINE_LABEL, POINT_LABEL];
+const BAND = AIRSPACE_BAND_ID, BAND_QUIET = 'av-airspace-band-quiet', EDGE = 'av-airspace-edge', DASH = 'av-airspace-dash', LINE_LABEL = 'av-airspace-line-label', POINT_LABEL = 'av-airspace-point-label';
+const LAYERS = [BAND, BAND_QUIET, EDGE, DASH, LINE_LABEL, POINT_LABEL];
 /** Nothing draws below z8; the tint band shows on every strong area from z10, with the labels. */
 const MIN_ZOOM = 8, LABEL_ZOOM = 10;
 /** Floors above this are subdued: a faint edge, no band, no label (plan §4.3). */
@@ -74,7 +74,7 @@ export class AirspaceLayer {
     this.theme = theme;
     if (!this.map.getLayer(EDGE)) return;
     const { hue, halo } = colours(theme);
-    for (const id of [BAND, EDGE, DASH]) this.map.setPaintProperty(id, 'line-color', hue);
+    for (const id of [BAND, BAND_QUIET, EDGE, DASH]) this.map.setPaintProperty(id, 'line-color', hue);
     for (const id of [LINE_LABEL, POINT_LABEL]) { this.map.setPaintProperty(id, 'text-color', hue); this.map.setPaintProperty(id, 'text-halo-color', halo); }
   }
 
@@ -99,13 +99,16 @@ export class AirspaceLayer {
     const edgeWidth = ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, width(['case', loud, 1.2, 0.9]), 12, width(1.6)] as ExpressionSpecification;
     const edgeOpacity = ['case', strong, ['match', kind, 'notice', 0.7, 1], 0.35] as ExpressionSpecification;
     // Inside the edge: MVT rings wind clockwise on screen, so a positive offset is inward for outer rings and holes alike.
+    // No-go, caution and ground-up areas carry it from z8; the rest from z10, with the labels.
+    const banded = ['any', loud, fromGround] as ExpressionSpecification;
+    const bandPaint = { 'line-color': hue, 'line-width': band(1), 'line-offset': band(0.5), 'line-opacity': 0.22 };
     map.addLayer({
-      id: BAND, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['all', strong, ['!=', kind, 'notice']]),
-      layout: { visibility, 'line-join': 'round' },
-      paint: {
-        'line-color': hue, 'line-width': band(1), 'line-offset': band(0.5),
-        'line-opacity': ['interpolate', ['linear'], ['zoom'], LABEL_ZOOM - 0.5, ['case', ['any', loud, fromGround], 0.22, 0], LABEL_ZOOM, 0.22]
-      }
+      id: BAND, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['all', strong, banded]),
+      layout: { visibility, 'line-join': 'round' }, paint: bandPaint
+    }, before);
+    map.addLayer({
+      id: BAND_QUIET, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: LABEL_ZOOM, filter: area(['all', strong, ['!', banded], ['!=', kind, 'notice']]),
+      layout: { visibility, 'line-join': 'round' }, paint: bandPaint
     }, before);
     map.addLayer({
       id: EDGE, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['match', kind, ['ctl', 'nogo'], true, false]),

@@ -363,9 +363,10 @@ of a build change, into a draft GitHub release `airspace-<date>-<run>`. Its note
 rejected airspaces. A person publishes each draft after reading them; from 2027-01-13 the workflow publishes its own.
 The repository secret `OPENAIP_API_KEY` checks each country export against the API's count. A run the shrink guard
 stopped can be rerun from `main` with `accept-shrink` once its diff is checked. Publishing a release starts the
-[deploy](../.github/workflows/deploy.yml), which serves the newest published one at `/airspace/<tag>/` with a
-`tiles.json` index and builds the app with `VITE_AIRSPACE=<tag>`; with none published the ⋯ Airspace switch is absent,
-and a release over 21 days old warns. Rules and commands:
+[deploy](../.github/workflows/deploy.yml), which serves the two newest published ones in the app's `TILE_FORMAT` at
+`/airspace/<tag>/` (the older for pages opened before the deploy; about 5,600 files each against Pages' 20,000) and builds
+the app with `VITE_AIRSPACE=<newest>`. With none published the ⋯ Airspace switch is absent; a release over 21 days old
+warns. A `TILE_FORMAT` change ships airspace once a release built in that format is published. Rules and commands:
 [airspace README](../apps/preview/src/features/airspace/README.md).
 
 ## Check a failure

@@ -32,7 +32,7 @@ function fakeMap(ids: string[]) {
 const view = (overrides: Partial<ChannelView> = {}) => ({ theme: 'stone', peeking: false, airspaceVisible: true, ...overrides }) as ChannelView;
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 const BASEMAP = ['background', 'roads', 'aero-strip', 'peak-minor', 'place-city'];
-const AIRSPACE = ['av-airspace-band', 'av-airspace-edge', 'av-airspace-dash', 'av-airspace-line-label'];
+const AIRSPACE = ['av-airspace-band', 'av-airspace-band-quiet', 'av-airspace-edge', 'av-airspace-dash', 'av-airspace-line-label'];
 
 async function shown(ids = BASEMAP) {
   const map = fakeMap(ids), channel = new AirspaceChannel(map as unknown as Map);
@@ -71,6 +71,11 @@ describe('AirspaceChannel', () => {
     // Weather contours installed later still go under airspace.
     expect(weatherContourBeforeId(map as unknown as Map)).toBe('av-airspace-band');
     expect(map.sources['av-airspace']).toMatchObject({ minzoom: 7, maxzoom: 7, attribution: expect.stringContaining('(CC BY-NC 4.0), 2026-12-14') });
+  });
+
+  it('draws over weather contours installed before it', async () => {
+    const { map } = await shown(['background', 'roads', 'av-cloud-contour', 'aero-strip', 'place-city']);
+    expect(map.order).toEqual(['background', 'roads', 'av-cloud-contour', ...AIRSPACE, 'aero-strip', 'place-city', 'av-airspace-point-label']);
   });
 
   it('puts point labels under wind, the route and the coverage seam, and reinstalls after a style load', async () => {

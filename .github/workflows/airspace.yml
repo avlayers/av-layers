@@ -63,13 +63,14 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft) | select(.tag_name | startswith("airspace-")) | .tag_name' |
             while read -r old; do gh release delete "$old" --yes; done
           cd output/airspace/next
-          tar -czf ../tiles.tgz tiles
+          format=$(cat format)
+          tar -czf "../tiles-v$format.tgz" tiles
           tar -czf ../meta.tgz counts.json index.json report.json diff.md
           cut=; [ "$(wc -c < diff.md)" -le 100000 ] || cut=' (first 100 kB; meta.tgz has all of diff.md)'
           { echo "openAIP airspace, $(date -u +%F). Data © openAIP, CC BY-NC 4.0."; echo; echo "Rejected, then changes$cut:"; echo '```'; head -c 100000 diff.md; echo '```'; } > ../notes.md
           draft=--draft
           [ "$(date -u +%F)" \< "$AUTO_PUBLISH_FROM" ] || draft=
-          gh release create "$tag" ../tiles.tgz ../meta.tgz --target "$GITHUB_SHA" --title "$tag" --notes-file ../notes.md --latest=false $draft
+          gh release create "$tag" "../tiles-v$format.tgz" ../meta.tgz --target "$GITHUB_SHA" --title "$tag" --notes-file ../notes.md --latest=false $draft
           { echo "## $tag ${draft:+(draft)}"; echo; echo '```'; head -n 300 diff.md; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           # A release this token publishes starts no workflow, so it starts the deploy itself.
           [ -n "$draft" ] || gh workflow run deploy.yml --ref main

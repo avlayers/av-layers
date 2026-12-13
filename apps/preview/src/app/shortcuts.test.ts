@@ -3,6 +3,9 @@ import { installShortcuts } from './shortcuts';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 
+const release = vi.hoisted(() => ({ tag: '' }));
+vi.mock('../features/airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return release.tag; } }));
+
 
 it('opens the point forecast at the map center with F or the button, and Escape on the card returns focus', () => {
   class Element extends EventTarget {
@@ -106,9 +109,12 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   expect(key('+', { target: canvas }).defaultPrevented).toBe(false);
   expect(zoomIn).toHaveBeenCalledTimes(2);
 
-  // Z works where this build has an airspace release (CI builds with one).
-  expect(key('z').defaultPrevented).toBe(Boolean(import.meta.env.VITE_AIRSPACE));
-  expect(commands.setAirspace.mock.calls).toEqual(import.meta.env.VITE_AIRSPACE ? [[true]] : []);
+  // Z works where this build has an airspace release.
+  release.tag = '';
+  expect(key('z').defaultPrevented).toBe(false);
+  release.tag = 'airspace-2026-12-14-1';
+  expect(key('z').defaultPrevented).toBe(true);
+  expect(commands.setAirspace.mock.calls).toEqual([[true]]);
   key('l'); key('T', { target: button });
   expect(commands.selectLayer.mock.calls).toEqual([['lift'], ['thermal-velocity']]);
   // The model in view has no Convergence: the key still chooses it, for wherever the map goes next.

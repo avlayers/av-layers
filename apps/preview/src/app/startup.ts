@@ -75,7 +75,7 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
     wind: query.windVisible ?? base.wind, clouds: query.cloudsVisible ?? base.clouds, rain: query.rainVisible ?? base.rain,
     isobars: query.isobarsVisible ?? base.isobars, convergenceLines: query.convergenceLinesVisible ?? base.convergenceLines,
     ascentOnly: query.ascentOnly ?? base.ascentOnly,
-    // A link turns airspace on, never off; it is not one of the flags an old link lacks.
+    // A link can only turn airspace on; old links lack the flag.
     airspace: query.airspaceVisible ?? fields.more.airspace,
     terrainWave: rowField(query.layer) === 'bl-convergence' ? query.layer !== 'bl-convergence' : fields.more.terrainWave
   };

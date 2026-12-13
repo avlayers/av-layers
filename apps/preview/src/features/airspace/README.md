@@ -17,7 +17,6 @@ pnpm airspace:build output/airspace/raw output/airspace/next [previous build dir
   `tiles.json` as empty. It draws from z8: edges (dashed for radio, caution and notice zones), a tint band inside strong
   areas (floor at most 3,500 m; at z8–z9 only no-go, caution and ground-up ones), and floor labels from z10. Higher
   floors keep a faint edge. Layer order: `sky-layer-order.ts`.
-- Local runs: lay out a build's tiles under `apps/preview/public/airspace/<tag>/` as the deploy's Fetch airspace step
-  does, and start the app with `VITE_AIRSPACE=<tag>`.
-- Offline packs hold the deployed tag's tiles; the sync that follows the next online start replaces them.
+- Local runs: copy a build's `tiles/` to `apps/preview/public/airspace/<tag>/` and start the app with `VITE_AIRSPACE=<tag>`.
+- Offline packs hold the deployed tag's tiles; their next sync (automatic online, except on Save-Data or 2G) replaces them.
 - Publishing: [operations](../../../../../docs/operations.md#airspace-data).
