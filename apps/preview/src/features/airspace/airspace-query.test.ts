@@ -100,7 +100,7 @@ describe('airspace query', () => {
       const outer = square(lon, lat, km).coordinates[0]!;
       return { record: record({ _id: id, type: 1, icaoClass: 8, name: `R ${id}`, country: 'XX' }), geometry: { type: 'Polygon' as const, coordinates: hole ? [outer, [...square(lon, lat, hole).coordinates[0]!].reverse()] : [outer] } };
     };
-    const result = build([box('h1', 20, 45, 1), box('c1', 30, 45, 1), box('o1', 40, 45, 20, 4)]);
+    const result = build([box('h1', 20, 45, 1), box('c1', 30, 45, 1), box('o1', 40, 45, 4.1, 4)]);
     for (const [key, bytes] of tiles(result.areas, result.labels)) served.set(key, bytes);
     const kx = (lat: number) => 111_195 * Math.cos(lat * Math.PI / 180), east = (lon: number, lat: number, m: number) => lon + m / kx(lat);
     // A hairpin whose turnpoint is 35 m inside the west edge of a 1 km box; whatever the read phase, it is found.
@@ -110,12 +110,18 @@ describe('airspace query', () => {
       const found = await along([start, turn, { lat: 45.001, lon: start.lon }], [500, 500]);
       expect(found.map(zone => zone.tag.slice(0, 4))).toEqual(['R h1']);
     }
-    // A leg that cuts the north-east corner of a 1 km box, x + y = −30 m from the corner: about 40 m of it inside.
+    // A leg that cuts the north-east corner of a 1 km box, x + y = −30 m from the corner (about 40 m inside), at several
+    // read phases.
     const corner = { lat: 45 + 0.5 / 111.195, lon: east(30, 45, 500) }, north = (m: number) => corner.lat + m / 111_195;
-    const diagonal = [{ lat: north(-500), lon: east(corner.lon, 45, 470) }, { lat: north(500), lon: east(corner.lon, 45, -530) }];
-    expect((await along(diagonal, [500, 500])).map(zone => zone.tag.slice(0, 4))).toEqual(['R c1']);
-    // Inside a 4 km hole: nothing; leaving it between reads still finds the zone.
+    for (const lead of [0, 20, 40, 60, 80]) {
+      const diagonal = [{ lat: north(-500 - lead), lon: east(corner.lon, 45, 470 + lead) }, { lat: north(500), lon: east(corner.lon, 45, -530) }];
+      expect((await along(diagonal, [500, 500])).map(zone => zone.tag.slice(0, 4))).toEqual(['R c1']);
+    }
+    // A ring 50 m wide around a 4 km hole: a route inside the hole finds nothing; one crossing the ring between reads
+    // finds the zone at every read phase.
     expect(await along([{ lat: 45, lon: east(40, 45, -1000) }, { lat: 45, lon: east(40, 45, 1000) }], [500, 500])).toEqual([]);
-    expect((await along([{ lat: 45, lon: 40 }, { lat: 45, lon: east(40, 45, 3000) }], [500, 500])).map(zone => zone.tag.slice(0, 4))).toEqual(['R o1']);
+    for (const lead of [0, 20, 40, 60, 80]) {
+      expect((await along([{ lat: 45, lon: east(40, 45, lead) }, { lat: 45, lon: east(40, 45, 3000) }], [500, 500])).map(zone => zone.tag.slice(0, 4))).toEqual(['R o1']);
+    }
   });
 });

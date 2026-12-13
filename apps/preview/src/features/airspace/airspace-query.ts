@@ -154,7 +154,8 @@ const READ_STEP_M = 100, MAX_READS = 4000, JOIN_M = 500;
 /**
  * Airspace along a route, one entry per stretch an airspace covers, read every ~100 m so a small zone between ground
  * samples shows; a stretch reaches halfway to the neighbouring reads, a zone the line only clips between two reads covers
- * the span between them, and stretches of one airspace under 500 m apart join. Limits are m MSL drawn at least as thick as the airspace: flight-level floors low and ceilings high, AGL floors
+ * the span between them, and stretches of one airspace under 500 m apart join.
+ * Limits are m MSL drawn at least as thick as the airspace: flight-level floors low and ceilings high, AGL floors
  * over the lowest ground sample in reach of the stretch and ceilings over the highest (open where none is known).
  */
 export async function airspaceAlong(
