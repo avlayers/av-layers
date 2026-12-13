@@ -174,9 +174,10 @@ export default defineConfig(({ mode }) => ({
   // Route airspace named in the cursor readout instead of tags at rest took lazy chunks to 210,114 B (limit +150 B to 210,150 B).
   // Storm bolts on the rain layer and the CAPE Field in ⋯: first forecast 748,244 B to 750,561 B (+2,317 B, limit to 750,660 B); lazy chunks unchanged. Loading the bolt layer lazily saved 457 B there but added 1,309 B of lazy chunks.
   // The Cloud base Field in ⋯ (record, glyph, tier planes and their shader branch, readout chips, key marks, MSL-only switch) and its lazily loaded labelled lines and night note, as CI builds: entry to 69,511 B (+48 B, limit to 69,550 B), first forecast 750,561 B to 753,624 B (+3,063 B, limit to 753,700 B), lazy chunks 210,114 B to 212,615 B (+2,501 B, limit to 212,700 B). Left in, the lines added 1,370 B to the first forecast.
+  // Model lightning as a yellow diamond and its key chip (RRFS): first forecast 753,624 B to 754,080 B (+456 B, limit to 754,160 B).
   // Route profile past a stalled leg (the still-air forecast under a veil, `Not reached` in the cursor) took lazy chunks to 212,788 B as CI builds (+173 B, limit +150 B to 212,850 B).
-  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast, as CI builds, from 753,628 B to 753,988 B (+360 B, limit to 754,050 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 754_050, lazy: 212_850, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 754_050, lazy: 15_650 } }), {
+  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast, as CI builds, from 754,080 B to 754,463 B (+383 B, limit to 754,500 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 754_500, lazy: 212_850, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 754_500, lazy: 15_650 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

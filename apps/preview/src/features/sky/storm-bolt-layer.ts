@@ -1,21 +1,22 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PrecipField } from './precip-field';
-import { BOLT_FILL, BOLT_POINTS, BOLT_RIM } from './bolt-shape';
+import { PRECIP_LIGHTNING } from '@av/contracts/wind-data';
+import { BOLT_FILL, BOLT_POINTS, BOLT_RIM, LIGHTNING_BOLT_PX, LIGHTNING_DIAMOND_PX, LIGHTNING_RIM_PX } from './bolt-shape';
 import { BOLT_ZOOMED_M, type StormBolts, type StormCandidate } from './storm-bolts';
 import { removeStyle, stormBoltBeforeId } from './sky-layer-order';
 
-const SOURCE_ID = 'av-storm-bolts', LAYER_ID = 'av-storm-bolts', IMAGE_ID = 'av-storm-bolt';
+const SOURCE_ID = 'av-storm-bolts', LAYER_ID = 'av-storm-bolts', IMAGE_ID = 'av-storm-bolt', LIGHTNING_IMAGE_ID = 'av-storm-lightning';
 const BOLT_PX = 18, PIXEL_RATIO = 4, BOLT_CELL_PX = 64, BOLT_MIN_ZOOM = 3, BOLT_MAX_ZOOM = 12, BOLT_FILL_ZOOM = 9, EARTH_M = 40_075_016;
 
 /**
- * Bolts as GeoJSON points, each with the zoom it first shows at. From zoom 3 to 12 the rain-ranked candidates (then by
- * node id) take one 512-px-world cell of `BOLT_CELL_PX` each and keep three quarters of that cell, or of the ground floor
+ * Bolts as GeoJSON points, each with its storm level and the zoom it first shows at. From zoom 3 to 12 the candidates,
+ * ranked by level, then rain, then node id, take one 512-px-world cell of `BOLT_CELL_PX` each and keep three quarters of that cell, or of the ground floor
  * at their latitude when larger, from every bolt already placed; a bolt once placed stays at higher zooms. The floor is
  * `floorM` below `BOLT_FILL_ZOOM`, then `BOLT_ZOOMED_M` or `floorM` when smaller, so a zoomed-in phone screen over a coarse
  * model's storm finds a bolt.
  */
-export function boltFeatures(bolts: StormBolts): GeoJSON.Feature<GeoJSON.Point, { minZoom: number }>[] {
-  const order = [...bolts.candidates].sort((a, b) => b.rate - a.rate || a.id - b.id), shown = new Map<StormCandidate, number>();
+export function boltFeatures(bolts: StormBolts): GeoJSON.Feature<GeoJSON.Point, { minZoom: number; level: number }>[] {
+  const order = [...bolts.candidates].sort((a, b) => b.level - a.level || b.rate - a.rate || a.id - b.id), shown = new Map<StormCandidate, number>();
   const at = order.map(c => {
     const lat = Math.max(-85, Math.min(85, c.lat)) * Math.PI / 180, s = Math.sin(lat);
     // Mercator x, y and world units per ground metre.
@@ -47,21 +48,45 @@ export function boltFeatures(bolts: StormBolts): GeoJSON.Feature<GeoJSON.Point, 
     order.forEach((c, i) => { if (shown.has(c)) place(i); });
     order.forEach((c, i) => { if (!shown.has(c) && free(i)) { place(i); shown.set(c, zoom); } });
   }
-  return [...shown].map(([c, minZoom]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { minZoom } }));
+  return [...shown].map(([c, minZoom]) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] }, properties: { minZoom, level: c.level } }));
 }
 
-/** An 18 px yellow bolt with a dark rim, drawn at 4×. */
-function boltImage(): ImageData {
-  const size = BOLT_PX * PIXEL_RATIO, inset = 3, span = size - 2 * inset;
+type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+/** A `px` square canvas at 4×, drawn by `draw` with its device size. */
+function image(px: number, draw: (context: Context, size: number) => void): ImageData {
+  const size = px * PIXEL_RATIO;
   const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size });
-  const context = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-  context.beginPath();
-  BOLT_POINTS.forEach(([x, y], i) => context[i ? 'lineTo' : 'moveTo'](inset + x * span, inset + y * span));
-  context.closePath();
-  context.lineJoin = 'round'; context.lineWidth = 7; context.strokeStyle = BOLT_RIM; context.stroke();
-  context.fillStyle = BOLT_FILL; context.fill();
+  const context = canvas.getContext('2d') as Context;
+  draw(context, size);
   return context.getImageData(0, 0, size, size);
 }
+
+/** Traces a closed polygon of unit-square `points` into the square at (`x`, `y`) of side `span`. */
+function trace(context: Context, points: readonly (readonly [number, number])[], x: number, y: number, span: number): void {
+  context.beginPath();
+  points.forEach(([px, py], i) => context[i ? 'lineTo' : 'moveTo'](x + px * span, y + py * span));
+  context.closePath();
+}
+
+/** An 18 px yellow bolt with a dark rim. */
+const boltImage = () => image(BOLT_PX, (context, size) => {
+  trace(context, BOLT_POINTS, 3, 3, size - 6);
+  context.lineJoin = 'round'; context.lineWidth = 7; context.strokeStyle = BOLT_RIM; context.stroke();
+  context.fillStyle = BOLT_FILL; context.fill();
+});
+
+/** The level-3 storm: a yellow diamond with a dark rim and a dark bolt inside. */
+const lightningImage = () => image(LIGHTNING_DIAMOND_PX, (context, size) => {
+  // The rim's width across an edge puts the inner tips √2 times as far in.
+  const rim = LIGHTNING_RIM_PX * Math.SQRT2 / LIGHTNING_DIAMOND_PX, bolt = LIGHTNING_BOLT_PX / LIGHTNING_DIAMOND_PX * size;
+  for (const [inset, colour] of [[0, BOLT_RIM], [rim, BOLT_FILL]] as const) {
+    trace(context, [[0.5, inset], [1 - inset, 0.5], [0.5, 1 - inset], [inset, 0.5]], 0, 0, size);
+    context.fillStyle = colour; context.fill();
+  }
+  trace(context, BOLT_POINTS, (size - bolt) / 2, (size - bolt) / 2, bolt);
+  context.fillStyle = BOLT_RIM; context.fill();
+});
 
 /** Owns the `av-storm-bolts` symbols: a rain field's storms (`PrecipField.bolts`), above the rain lines and below the sites. */
 export class StormBoltLayer {
@@ -78,10 +103,11 @@ export class StormBoltLayer {
     if (source) { if (this.shown !== field) source.setData(data); }
     else {
       if (!this.map.hasImage(IMAGE_ID)) this.map.addImage(IMAGE_ID, boltImage(), { pixelRatio: PIXEL_RATIO });
+      if (!this.map.hasImage(LIGHTNING_IMAGE_ID)) this.map.addImage(LIGHTNING_IMAGE_ID, lightningImage(), { pixelRatio: PIXEL_RATIO });
       this.map.addSource(SOURCE_ID, { type: 'geojson', data, maxzoom: 14 });
       this.map.addLayer({
         id: LAYER_ID, type: 'symbol', source: SOURCE_ID, filter: ['>=', ['zoom'], ['get', 'minZoom']],
-        layout: { 'icon-image': IMAGE_ID, 'icon-allow-overlap': true, 'icon-ignore-placement': true, visibility: visible ? 'visible' : 'none' }
+        layout: { 'icon-image': ['match', ['get', 'level'], PRECIP_LIGHTNING, LIGHTNING_IMAGE_ID, IMAGE_ID], 'icon-allow-overlap': true, 'icon-ignore-placement': true, visibility: visible ? 'visible' : 'none' }
       }, stormBoltBeforeId(this.map));
     }
     this.shown = field;

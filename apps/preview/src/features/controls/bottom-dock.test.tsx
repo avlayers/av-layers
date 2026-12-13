@@ -80,4 +80,15 @@ describe('BottomDock capsule view', () => {
     expect(dock(build, 'bl-convergence', { ...shown, convergenceLinesVisible: true, peeking: true })).not.toContain('Lines ');
     expect(dock(build, 'bl-convergence', { ...shown, convergenceLinesVisible: true })).toMatch(/Lines 0\.\d+ \/ bold/);
   });
+
+  it('keys model lightning beside Storm, both larger, only where the model can mark it', () => {
+    const rrfs = fixtureBuild(), gfs = fixtureBuild();
+    rrfs.manifest.model = 'rrfs';
+    gfs.manifest.model = 'gfs';
+    const key = dock(rrfs, 'usable-lift-agl', { rainVisible: true });
+    expect(key).toContain('Storm, model lightning');
+    expect(key.match(/class="mini-chip" data-lightning/g)).toHaveLength(2);
+    expect(dock(gfs, 'usable-lift-agl', { rainVisible: true })).not.toMatch(/model lightning|data-lightning/);
+    expect(dock(rrfs, 'usable-lift-agl', { rainVisible: false })).not.toContain('Storm');
+  });
 });

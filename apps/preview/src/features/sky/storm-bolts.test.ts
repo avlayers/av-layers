@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { prepareGridGeometry } from '@av/contracts/geometry';
-import { PRECIP_STORM, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
+import { PRECIP_LIGHTNING, PRECIP_STORM, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
 import type { FieldMosaic } from '@av/client';
 import { stormCandidates, type StormCandidate } from './storm-bolts';
 import { boltFeatures } from './storm-bolt-layer';
@@ -22,10 +22,10 @@ describe('stormCandidates', () => {
   it('takes each storm texel at its node centre with its rain, 0 where the rate is unavailable', () => {
     const bolts = stormCandidates(mosaic(1, 100, 10, { 3: [250, STORM], 12: [80, STORM | 2], 7: [10, STORM], 5: [400, 0] }), grid, geometry, everywhere);
     // A native cell with no rain of its own (unavailable, or under 0.15 mm/h) gets no bolt.
-    expect(bolts.candidates).toEqual([{ lon: -180 + 103 / 4, lat: -90 + 400 / 4, rate: 2.5, id: 400 * 1440 + 103 }]);
-    // Level 3 (model lightning) is a storm; level 1 (risk) is not.
-    const lightning = stormCandidates(mosaic(1, 100, 10, { 3: [250, 3 << PRECIP_STORM_SHIFT], 4: [250, 1 << PRECIP_STORM_SHIFT] }), grid, geometry, everywhere);
-    expect(lightning.candidates.map(c => c.id)).toEqual([400 * 1440 + 103]);
+    expect(bolts.candidates).toEqual([{ lon: -180 + 103 / 4, lat: -90 + 400 / 4, rate: 2.5, id: 400 * 1440 + 103, level: PRECIP_STORM }]);
+    // Level 3 (model lightning) is a storm and keeps its level; level 1 (risk) is not.
+    const lightning = stormCandidates(mosaic(1, 100, 10, { 3: [250, PRECIP_LIGHTNING << PRECIP_STORM_SHIFT], 4: [250, 1 << PRECIP_STORM_SHIFT] }), grid, geometry, everywhere);
+    expect(lightning.candidates.map(c => [c.id, c.level])).toEqual([[400 * 1440 + 103, PRECIP_LIGHTNING]]);
     const coarse = stormCandidates(mosaic(2, 50, 10, { 12: [0, STORM | 2] }, 200), grid, geometry, everywhere);
     expect(coarse.candidates.map(c => c.rate)).toEqual([0]);
     // Two grid lengths of 28 km exceed the 12 km floor.
@@ -44,7 +44,7 @@ describe('stormCandidates', () => {
 
 describe('boltFeatures', () => {
   // A dense storm line: candidates every 0.1° along 20° of latitude 30, rain rising eastward.
-  const line: StormCandidate[] = Array.from({ length: 200 }, (_, i) => ({ lon: 140 + i / 10, lat: -30, rate: 1 + i / 100, id: i }));
+  const line: StormCandidate[] = Array.from({ length: 200 }, (_, i) => ({ lon: 140 + i / 10, lat: -30, rate: 1 + i / 100, id: i, level: PRECIP_STORM }));
   const bolts = { candidates: line, floorM: 12_000 };
   const world = (lon: number) => (lon + 180) / 360;
 
@@ -64,6 +64,14 @@ describe('boltFeatures', () => {
     expect(features.find(f => f.properties.minZoom === 3)!.geometry.coordinates[0]).toBeCloseTo(140 + 199 / 10);
   });
 
+  it('ranks model lightning above wetter storms, so a level-3 bolt wins its bucket', () => {
+    // Two storms 1 km apart: the drier one has model lightning.
+    const wet = { lon: 10, lat: 45, rate: 9, id: 1, level: PRECIP_STORM } as const, lit = { lon: 10.01, lat: 45, rate: 0.5, id: 2, level: PRECIP_LIGHTNING } as const;
+    for (const candidates of [[wet, lit], [lit, wet]]) {
+      expect(boltFeatures({ candidates, floorM: 12_000 }).map(f => [f.geometry.coordinates[0], f.properties])).toEqual([[10.01, { minZoom: 3, level: PRECIP_LIGHTNING }]]);
+    }
+  });
+
   it('keeps bolts two grid lengths apart on the ground at any latitude, then 12 km, so a zoomed-in phone screen over a storm finds one', () => {
     const groundKm = (a: number[], b: number[]) => {
       const rad = Math.PI / 180, lat = (a[1]! + b[1]!) / 2 * rad;
@@ -72,7 +80,7 @@ describe('boltFeatures', () => {
     const mercator = ([lon, lat]: number[]) => { const s = Math.sin(lat! * Math.PI / 180); return [(lon! + 180) / 360, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)]; };
     for (const lat of [0, 45, 52]) {
       // A 30 × 30 block of 0.25° (28 km) storm cells, all raining alike.
-      const block: StormCandidate[] = Array.from({ length: 900 }, (_, i) => ({ lon: 10 + (i % 30) / 4, lat: lat + Math.floor(i / 30) / 4, rate: 1, id: i }));
+      const block: StormCandidate[] = Array.from({ length: 900 }, (_, i) => ({ lon: 10 + (i % 30) / 4, lat: lat + Math.floor(i / 30) / 4, rate: 1, id: i, level: PRECIP_STORM }));
       const features = boltFeatures({ candidates: block, floorM: 56_000 });
       const at = (zoom: number) => features.filter(f => f.properties.minZoom <= zoom).map(f => f.geometry.coordinates);
       const closest = (points: number[][]) => points.reduce((least, a, i) => points.slice(i + 1).reduce((m, b) => Math.min(m, groundKm(a, b)), least), Infinity);
@@ -88,7 +96,7 @@ describe('boltFeatures', () => {
 
   it('keeps a 3 km model to its 12 km floor at every zoom, never wallpaper', () => {
     // A 60 × 60 lattice of 3 km cells at 52°N, all storming alike.
-    const step = 3 / 111.2, block: StormCandidate[] = Array.from({ length: 3600 }, (_, i) => ({ lon: 10 + (i % 60) * step / Math.cos(52 * Math.PI / 180), lat: 52 + Math.floor(i / 60) * step, rate: 1, id: i }));
+    const step = 3 / 111.2, block: StormCandidate[] = Array.from({ length: 3600 }, (_, i) => ({ lon: 10 + (i % 60) * step / Math.cos(52 * Math.PI / 180), lat: 52 + Math.floor(i / 60) * step, rate: 1, id: i, level: PRECIP_STORM }));
     const points = boltFeatures({ candidates: block, floorM: 12_000 }).map(f => f.geometry.coordinates);
     const km = (a: number[], b: number[]) => Math.hypot((a[0]! - b[0]!) * Math.cos(52 * Math.PI / 180), a[1]! - b[1]!) * 111.2;
     const closest = points.reduce((least, a, i) => points.slice(i + 1).reduce((m, b) => Math.min(m, km(a, b)), least), Infinity);
