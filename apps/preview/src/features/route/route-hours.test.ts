@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hourConditions, hourLegSpeeds, hourSamples, profileStart, sameClock, startFrame, startHours } from './route-hours';
+import { departure, hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, startFrame, startHours } from './route-hours';
 
 const HOUR = 3_600_000;
 // Two days of hourly frames from midnight UTC; the map's clock is UTC.
@@ -64,13 +64,26 @@ describe('route start hours', () => {
     expect(hourConditions([[0, 1, 2, 3, 4]], values, [0, 0, 0, 0, 0], [], [0, 1000, 2000, 3000, 100_000])).toEqual([{ condition: 'good', hazard: false }]);
   });
 
-  it('moves a start the run lacks by whole days into it, keeping the clock time', () => {
-    // Frames from 00:00 day 0 to 23:00 day 1; a start at 13:00 three days before reads 13:00 on day 0.
-    expect(sameClock(frames, 13 * HOUR - 3 * 24 * HOUR)).toBe('f13');
-    expect(sameClock(frames, 13 * HOUR + 5 * 24 * HOUR)).toBe('f37');
-    // Inside the run, past half an hour from a frame: the nearest frame.
-    expect(sameClock([{ id: 'a', validMs: 0 }, { id: 'b', validMs: 3 * HOUR }], 2 * HOUR)).toBe('b');
-    expect(sameClock([], 0)).toBeNull();
+  it('flies the asked start where the run has it, else the same clock time moved by whole days into the run', () => {
+    // Frames from 00:00 day 0 to 23:00 day 1.
+    expect(departure(frames, 13 * HOUR + 20 * 60_000)).toEqual({ frame: 'f13', ms: 13 * HOUR + 20 * 60_000 });
+    expect(departure(frames, 13 * HOUR - 3 * 24 * HOUR)).toEqual({ frame: 'f13', ms: 13 * HOUR });
+    expect(departure(frames, 13 * HOUR + 5 * 24 * HOUR)).toEqual({ frame: 'f37', ms: 37 * HOUR });
+    // A gap in the run (a three-hourly tail): the nearest frame, past half an hour.
+    expect(departure([{ id: 'a', validMs: 0 }, { id: 'b', validMs: 3 * HOUR }], 2 * HOUR)).toEqual({ frame: 'b', ms: 3 * HOUR });
+    expect(departure([], 0)).toBeNull();
+  });
+
+  it('gives the profile\'s own start the head\'s word', () => {
+    const good = { condition: 'good' as const, hazard: false }, low = { condition: 'low' as const, hazard: false };
+    expect(ownHour(good, { kind: 'low', clearanceM: 300 }, false)).toEqual(low);
+    expect(ownHour(good, { kind: 'hazard', factor: 'storm' }, false)).toEqual({ condition: 'hazard', hazard: true });
+    expect(ownHour(good, { kind: 'headwind', leg: 0, mps: -9 }, true)).toEqual(low);
+    expect(ownHour(good, { kind: 'weak' }, false)).toEqual({ condition: 'weak', hazard: false });
+    // A head that names nothing keeps the hour row's colour, never worse than weak.
+    expect(ownHour(good, { kind: 'ceiling', m: 1800, cloudBase: false }, false)).toEqual(good);
+    expect(ownHour({ condition: 'nolift', hazard: false }, { kind: 'ceiling', m: 1800, cloudBase: false }, false)).toEqual({ condition: 'weak', hazard: false });
+    expect(ownHour(low, { kind: 'headwind', leg: 0, mps: -6 }, false)).toEqual({ condition: 'weak', hazard: false });
   });
 
   it('gives a start that stalls on a leg at least the low ceiling\'s warning, keeping a worse condition and the hazard mark', () => {

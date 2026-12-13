@@ -113,7 +113,8 @@ describe('route reading', () => {
     const time = (points: typeof whole) => {
       const samples = planSamples(points, { startMs: 0, speedMps, minSpacingM: 30_000, perFrame: 32, frames: [{ id: 'f', validMs: 0 }] }).map(item => ({ ...item, frame: 'f' }));
       const along = cumulativeM(points);
-      return flightMs(along, along.at(-1)!, speedMps, legSpeeds(points, samples, samples.map(() => value({ windFromDeg: 0, windMps: 3 })), speedMps));
+      // A northerly that strengthens northward, so each stretch's weight on each leg counts.
+      return flightMs(along, along.at(-1)!, speedMps, legSpeeds(points, samples, samples.map(item => value({ windFromDeg: 0, windMps: 1 + 3 * item.lat })), speedMps));
     };
     expect(time(split)).toBeCloseTo(time(whole), 0);
   });

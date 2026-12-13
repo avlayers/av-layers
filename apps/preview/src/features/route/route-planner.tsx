@@ -12,8 +12,8 @@ import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl } from '../../app/services';
 import { groundAlong, releaseGround } from './route-ground';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, ROUTE_KEY, unwrapped, type RouteSample, type Turnpoint } from './route-model';
-import { hourConditions, hourLegSpeeds, hourSamples, profileStart, sameClock, startFrame, startHours, worseOf } from './route-hours';
-import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, arrivalLegs, legSpeed, legWinds, retimed, verdict as routeVerdict, type Condition, type Verdict } from './route-reading';
+import { hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
+import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, arrivalLegs, legSpeed, legWinds, retimed, verdict as routeVerdict, type Condition } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
 import { loadSection, type RouteProfile } from './route-profile';
@@ -86,12 +86,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const startMs = signal(briefing.routeAt ? Date.parse(briefing.routeAt) : msOf(frame.peek()));
   // A start the run has no frame for (an old link, another model's hours) flies the same clock time on the nearest day
   // the run holds; the asked time stays, so switching back to a model that has it restores it.
-  const start = computed(() => startMs.value === null ? null : startFrame(runFrames.value, startMs.value) ?? sameClock(runFrames.value, startMs.value));
-  /** The departure the profile flies: the asked time where the run has it, else its stand-in frame's. */
-  const departureMs = computed(() => {
-    const asked = startMs.value, id = start.value;
-    return asked === null || id === null ? null : startFrame(runFrames.value, asked) === id ? asked : runFrames.value.find(item => item.id === id)?.validMs ?? null;
-  });
+  const flown = computed(() => startMs.value === null ? null : departure(runFrames.value, startMs.value));
+  const start = computed(() => flown.value?.frame ?? null), departureMs = computed(() => flown.value?.ms ?? null);
   // A linked departure stays fixed until the pilot selects another start.
   let followedMs: number | null = null, shownMs = msOf(frame.peek()), shownBuild = build.peek()?.manifest.buildId, shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
   // Daylight at the start: a whole degree of the route moves sunset by minutes, so it reads once per start point.
@@ -295,9 +291,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     read(still.samples).then(async stillValues => {
       const own = profileStart(frames, starts, p.startMs), speeds = hourLegSpeeds(p.points, still, stillValues, p.speedMps).map((legs, s) => s === own ? p.legSpeedMps : legs);
       const { samples, byStart } = hourSamples(p.points, starts, frames, p.speedMps, speeds), values = await read(samples);
-      const conditions = hourConditions(byStart, values, ground, speeds.map(legs => legs.includes(null)), still.along), shown = verdict.peek();
-      // The profile's own start agrees with the head on what the head names.
-      if (own >= 0 && shown && profile.peek() === p) conditions[own] = ownHour(conditions[own]!, shown, p.legSpeedMps.includes(null));
+      const conditions = hourConditions(byStart, values, ground, speeds.map(legs => legs.includes(null)), still.along);
+      // The profile's own start says what the head says.
+      if (own >= 0) conditions[own] = ownHour(conditions[own]!, routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values)), p.legSpeedMps.includes(null));
       hourScores.value = { frames: key, run, conditions };
       mark('av:route-hours');
     }).catch(() => { if (hourController === controller) hourRun = ''; /* this run failed: the next one reads again */ });
@@ -386,7 +382,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     points: () => points.value,
     briefing: () => {
       // A start before the run never comes back: the link carries the departure flown instead.
-      const asked = startMs.value, first = runFrames.value[0]?.validMs, at = asked !== null && first !== undefined && asked < first - 1_800_000 ? departureMs.value : asked;
+      const asked = startMs.peek(), first = runFrames.peek()[0]?.validMs, at = asked !== null && first !== undefined && asked < first - 1_800_000 ? departureMs.peek() : asked;
       return { routeAt: at === null ? null : new Date(at).toISOString(), routeSpeed: speedKmh.value };
     },
     restoreBriefing(briefing) {
@@ -428,17 +424,6 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       releaseGround();
     }
   };
-}
-
-/**
- * The chip of the start a profile flies, from the hour row's `computed` one and the head's `shown` verdict: a hazard,
- * no lift, a low ceiling or a stall (as low) the head names, else the computed chip, never better than weak under a
- * weak head.
- */
-function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, stalled: boolean): { condition: Condition; hazard: boolean } {
-  const named: Condition | null = shown.kind === 'hazard' || shown.kind === 'nolift' || shown.kind === 'low' ? shown.kind
-    : (shown.kind === 'headwind' || shown.kind === 'crosswind') && stalled ? 'low' : shown.kind === 'weak' ? 'weak' : shown.kind === 'none' ? 'none' : null;
-  return { condition: named === null ? computed.condition : named === 'none' ? named : worseOf(computed.condition, named), hazard: computed.hazard || shown.kind === 'hazard' };
 }
 
 /** The opening route: across the map left free by the top bar and the strip, a fifth of its width each side of its centre. */

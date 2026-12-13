@@ -86,7 +86,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
   function arm(now: number): void {
     clearTimeout(expiry);
     const next = Math.min(...rows.flatMap(row => row.state === 'ready' && row.build.expiresAtMs > now ? [row.build.expiresAtMs] : []));
-    if (Number.isFinite(next)) expiry = setTimeout(() => render(true), Math.min(next - now + 1000, 2 ** 31 - 1));
+    if (Number.isFinite(next)) expiry = setTimeout(() => { render(true); arm(options.now?.() ?? Date.now()); }, Math.min(next - now + 1000, 2 ** 31 - 1));
   }
 
   function render(force = false): void {

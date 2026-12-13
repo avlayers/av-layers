@@ -1,6 +1,6 @@
 import { timeZoneOffsetMinutesAt, type RouteSampleValues } from '@av/client';
 import { cumulativeM, flightMs, nearestFrame, sampleAt, type RouteSample, type Turnpoint } from './route-model';
-import { condition, CONDITIONS, legSpeeds, type Condition } from './route-reading';
+import { condition, CONDITIONS, legSpeeds, type Condition, type Verdict } from './route-reading';
 
 interface Frame { readonly id: string; readonly validMs: number }
 /** Points read per start hour: turnpoints and leg middles, thinned to this many. */
@@ -14,12 +14,18 @@ export function startFrame(frames: readonly Frame[], ms: number): string | null 
   return at && Math.abs(at.validMs - ms) <= 1_800_000 ? id : null;
 }
 
-/** The frame nearest `ms` moved by whole days into the run's hours, or null without frames. */
-export function sameClock(frames: readonly Frame[], ms: number): string | null {
-  const first = frames[0]?.validMs, last = frames.at(-1)?.validMs;
+/**
+ * The departure a profile flies for the asked start `askedMs`: the asked time where a frame lies within half an hour of
+ * it, else the frame nearest the same clock time moved by whole days into the run (an old link, another model's
+ * hours); null without frames.
+ */
+export function departure(frames: readonly Frame[], askedMs: number): { frame: string; ms: number } | null {
+  const first = frames[0]?.validMs, last = frames.at(-1)?.validMs, matched = startFrame(frames, askedMs);
+  if (matched) return { frame: matched, ms: askedMs };
   if (first === undefined || last === undefined) return null;
-  const day = 86_400_000, at = ms < first ? ms + Math.ceil((first - ms) / day) * day : ms > last ? ms - Math.ceil((ms - last) / day) * day : ms;
-  return frames.reduce((best, frame) => Math.abs(frame.validMs - at) < Math.abs(best.validMs - at) ? frame : best).id;
+  const day = 86_400_000, at = askedMs < first ? askedMs + Math.ceil((first - askedMs) / day) * day : askedMs > last ? askedMs - Math.ceil((askedMs - last) / day) * day : askedMs;
+  const near = frames.reduce((best, frame) => Math.abs(frame.validMs - at) < Math.abs(best.validMs - at) ? frame : best);
+  return { frame: near.id, ms: near.validMs };
 }
 
 /** The days of the run and the start times of the selected frame's day with the sun up (`daylight`), on the clock of `timeZone`. */
@@ -105,5 +111,19 @@ export function hourConditions(byStart: readonly number[][], values: readonly (R
   });
 }
 
+/**
+ * The chip of the start a profile flies, from the hour row's `computed` one and the head's `shown` verdict, so it says
+ * what the head says: the hazard, no lift, low ceiling or stall (as low) the head names, unknown with the head's, weak
+ * under a weak head, else the computed chip at worst weak.
+ */
+export function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, stalled: boolean): { condition: Condition; hazard: boolean } {
+  const named: Condition | null = shown.kind === 'hazard' || shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind
+    : (shown.kind === 'headwind' || shown.kind === 'crosswind') && stalled ? 'low' : null;
+  return { condition: named ?? (computed.condition === 'none' ? 'none' : better(computed.condition, 'weak')), hazard: shown.kind === 'hazard' };
+}
+
+/** The better of two conditions, in `CONDITIONS` order. */
+const better = (a: Condition, b: Condition): Condition => CONDITIONS.indexOf(a) >= CONDITIONS.indexOf(b) ? a : b;
+
 /** The worse of two conditions, in `CONDITIONS` order. */
-export const worseOf = (a: Condition, b: Condition): Condition => CONDITIONS.indexOf(a) <= CONDITIONS.indexOf(b) ? a : b;
+const worseOf = (a: Condition, b: Condition): Condition => CONDITIONS.indexOf(a) <= CONDITIONS.indexOf(b) ? a : b;
