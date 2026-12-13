@@ -221,6 +221,27 @@ describe('Meteogram', () => {
     }
   });
 
+  it('keeps weather symbols readable: a phone day every 2 h in line with its barbs, hourly when wide, never one a day on a small phone', () => {
+    const at = (g: Element) => /translate\(([\d.]+) [\d.]+\)(?: scale\(([\d.]+)\))?/.exec(g.getAttribute('transform')!)!;
+    const symbols = (drawn: Element) => [...drawn.querySelectorAll('.wg-mg-symbol')].map(g => ({ x: Number(at(g)[1]), scale: Number(at(g)[2]) }));
+    const phone = svg(draw(base, { width: 340 })), sym = symbols(phone);
+    expect(sym.length).toBeGreaterThanOrEqual(8);
+    for (const s of sym) expect(s.scale).toBeGreaterThanOrEqual(0.76);
+    for (let i = 1; i < sym.length; i++) expect(sym[i]!.x - sym[i - 1]!.x).toBeGreaterThanOrEqual(18);
+    const barbs = [...phone.querySelectorAll('.wg-mg-barb')].map(g => Number(at(g)[1]));
+    // A barb sits within half its staff of its hour.
+    expect(sym.every(s => barbs.some(b => Math.abs(b - s.x) <= 6.6))).toBe(true);
+    expect(barbs.length).toBe(sym.length);
+    expect(symbols(svg(draw(base, { width: 1200 }))).length).toBeGreaterThanOrEqual(20);
+    // Three days on a small phone: every 6 h, smaller, not one a day.
+    const shift = (d: number) => base.hours.map(h => ({ ...h, validAt: new Date(Date.parse(h.validAt) + d * 86_400_000).toISOString() }));
+    const hours = [...shift(0), ...shift(1), ...shift(2)], days = [0, 1, 2].map(d => localDateKey(shift(d)[12]!.validAt, timeZone));
+    for (let width = 230; width <= 272; width++) {
+      const three = symbols(svg(draw({ ...base, hours }, { width, axis: hours.map(h => h.validAt), days: days.map(key => ({ key, daylight: daylightForDate({ ...base, hours }, key, timeZone) })) })));
+      expect(three.length).toBeGreaterThanOrEqual(days.length * 4 - 2);
+    }
+  });
+
   it('keeps the midday barb where hourly data turns 3-hourly', () => {
     const handover = base.hours.filter((_, h) => h <= 11 || (h - 11) % 3 === 0);
     const drawn = draw({ ...base, hours: handover.map(hour => ({ ...hour, surface: { ...hour.surface, windSpeedMps: 5, windDirectionDeg: 270 } })) }, { axis: handover.map(hour => hour.validAt), width: 170 });
