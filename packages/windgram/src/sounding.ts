@@ -3,6 +3,7 @@
 
 import { formatNumber } from '@av/client';
 import { KNOTS_PER_MPS } from '@av/contracts/units';
+import { PRECIP_STORM } from '@av/contracts/wind-data';
 import { windFromComponents } from '@av/soaring';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { DRY_LAPSE, parcelTrace, STEP_M, saturatedLapseKPerM, soundingColumn, triggerTemperatureC, type SoundingColumn } from './sounding-physics.ts';
@@ -10,7 +11,7 @@ import { barbGeometry } from './wind-barb.ts';
 import { effectiveHourUsableLiftTopM, isHourNativeLiftFallback } from './windgram-climb.ts';
 import { classifyConvectiveCloudRegime, convectiveCloudBaseM, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
 import { compass16, convertQuantity, elevationTickMeters, formatQuantity, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
-import { barbShapeMarkup, CLOUD_PATH } from './windgram-glyphs.ts';
+import { barbShapeMarkup, boltPath, CLOUD_PATH } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, svgText as text, tolPathMarkup } from './windgram-markup.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
@@ -73,8 +74,10 @@ export function renderSounding(input: SoundingInput): Sounding {
   const columns = input.hours.map(hour => ({ hour, column: soundingColumn(hour) }));
   const drawable = columns.filter((c): c is { hour: PublishedForecastHour; column: SoundingColumn } => c.column !== null);
   const selected = columns[input.index]?.column ?? null;
+  // The map's bolt at the point (`storm-level` 2 or 3), as the Windgram draws it.
+  const storm = (input.hours[input.index]?.stormLevel ?? 0) >= PRECIP_STORM;
   const frame = (body: string) =>
-    `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-sounding" data-wg-theme="${input.theme}" role="img" aria-label="${escape(`Sounding, ${input.label}`)}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect class="wg-sounding-frame" width="${width}" height="${height}" rx="6"/>${body}</svg>`;
+    `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-sounding" data-wg-theme="${input.theme}" role="img" aria-label="${escape(`Sounding, ${input.label}${storm ? ', storm' : ''}`)}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect class="wg-sounding-frame" width="${width}" height="${height}" rx="6"/>${body}</svg>`;
   const empty = { svg: frame(`<rect class="wg-sounding-plot" x="${MARGIN.left}" y="${MARGIN.top}" width="${Math.max(0, width - MARGIN.left - MARGIN.right)}" height="${Math.max(0, height - MARGIN.top - MARGIN.bottom)}"/>`), readAt: () => null, restY: null };
   if (!drawable.length || !selected) return empty;
 
@@ -214,6 +217,7 @@ export function renderSounding(input: SoundingInput): Sounding {
     const cx = at ? x(at.t, at.z) : right - 24;
     parts.push(`<g class="wg-cloud-symbol" transform="translate(${fmt(cx)} ${fmt(y(shown.baseM))}) scale(0.5)"><title>${escape(`Cloud base ${roundedElevationLabel(shown.baseM, system)} ${unitLabel('elevation', system)}`)}</title><path d="${CLOUD_PATH}" class="${classifyConvectiveCloudRegime(shown.hour) === 'od' ? 'wg-cloud-od' : 'wg-cloud-cu'}"/></g>`);
   }
+  if (storm) parts.push(`<path d="${boltPath(left + 8, top + 3, 12)}" class="wg-storm-bolt"><title>Storm</title></path>`);
   if (shown?.triggerC != null) {
     const tx = x(shown.triggerC, col.floorM), ty = y(col.floorM);
     parts.push(`<g class="wg-sounding-trigger"><title>Trigger temperature</title><path d="M${fmt(tx)} ${fmt(ty)}v-7"/><g transform="translate(${fmt(tx)} ${fmt(ty - 12)}) scale(0.32)"><path d="${CLOUD_PATH}" class="wg-cloud-cu"/></g>${text(tx - 4, ty - 9, `${formatNumber(Math.round(convertQuantity(shown.triggerC, 'temperature', system)!))}°`, 'text-anchor="end" class="wg-sounding-label"')}</g>`);
@@ -275,7 +279,7 @@ function interpolate(nodes: readonly { z: number; v: number }[], z: number): num
 }
 
 /** The Sounding's key: one swatch per mark. */
-export function soundingKeyMarkup(): string {
+export function soundingKeyMarkup(storms = false): string {
   const row = (swatch: string, label: string) =>
     `<li><svg viewBox="0 0 22 10" width="22" height="10" aria-hidden="true" class="windgram">${swatch}</svg>${label}</li>`;
   return `<ul class="wg-sounding-key">${[
@@ -283,7 +287,8 @@ export function soundingKeyMarkup(): string {
     row('<path class="wg-sounding-dew" d="M1 5H21"/>', 'Dew point'),
     row('<path class="wg-sounding-parcel" d="M1 5H21"/>', 'Thermal'),
     row('<rect class="wg-sounding-thermal" x="1" y="1" width="20" height="8"/>', 'Lift'),
-    row('<rect class="wg-sounding-storm" x="1" y="1" width="20" height="8"/>', 'Storm'),
+    row('<rect class="wg-sounding-storm" x="1" y="1" width="20" height="8"/>', 'Storm CAPE'),
+    ...storms ? [row(`<path d="${boltPath(11, 0.5, 9)}" class="wg-storm-bolt"/>`, 'Storm')] : [],
     row(tolPathMarkup('M1 5H21', 2.2), 'Top of lift'),
     row(`<g transform="translate(11 6) scale(0.4)"><path d="${CLOUD_PATH}" class="wg-cloud-cu"/></g>`, 'Cloud base · trigger'),
   ].join('')}</ul>`;

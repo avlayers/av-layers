@@ -112,13 +112,25 @@ describe('Sounding scene', () => {
     expect(cu).toBeGreaterThan(-1);
     const withCape = (cape: number) => hours.map(hour => ({ ...hour, surface: { ...hour.surface, capeJkg: cape } }));
     expect(draw(withCape(0), cu).svg).not.toContain('wg-sounding-storm');
+    expect(draw(withCape(0).map(hour => ({ ...hour, stormLevel: 3 })), cu).svg).not.toContain('wg-sounding-storm');
     const south = renderSounding({ hours, index: 14, width: 360, height: 300, system: 'metric', southern: true, theme: 'navy', daylight: null, label: '' });
     const barbs = (svg: string) => svg.match(/class="wg-barb-(?:ok|mod|caution|danger|pennant)">.*?<\/g>/g) ?? [];
     expect(barbs(south.svg).length).toBeGreaterThan(0);
     expect(barbs(south.svg)).not.toEqual(barbs(draw(hours, 14).svg));
   });
 
+  it('draws the map\'s bolt at a storm hour, lift or not', () => {
+    // A raining hour: no thermal, so no parcel, cumulus base or shading.
+    const hours = scenario(SCENARIOS[0]!.id).hours.map(hour => ({ ...hour, thermalVelocityMps: 0 }));
+    const at = (level: number | null) => draw(hours.map(hour => ({ ...hour, stormLevel: level })), 14).svg;
+    expect([0, 2, 3, null].map(level => /class="wg-storm-bolt"><title>Storm<\/title>/.test(at(level)))).toEqual([false, true, true, false]);
+    expect([0, 2, 3, null].map(level => at(level).includes('aria-label="Sounding, Sat 2p, storm"'))).toEqual([false, true, true, false]);
+    expect(at(2)).not.toContain('wg-sounding-storm');
+  });
+
   it('keys every mark', () => {
-    expect(soundingKeyMarkup()).toMatch(/Air.*Dew point.*Thermal.*Lift.*Storm.*Top of lift.*Cloud base/);
+    expect(soundingKeyMarkup()).toMatch(/Air.*Dew point.*Thermal.*Lift.*Storm CAPE.*Top of lift.*Cloud base/);
+    expect(soundingKeyMarkup()).not.toContain('wg-storm-bolt');
+    expect(soundingKeyMarkup(true)).toMatch(/Storm CAPE.*wg-storm-bolt.*Storm<\/li>/);
   });
 });
