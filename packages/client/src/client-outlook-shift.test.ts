@@ -34,8 +34,8 @@ describe('outlookShifts', () => {
   const johannesburg = () => outlookShifts({ build: build('2026-12-10T12:00:00Z'), stars: stars(75, NOW) },
     { build: build('2026-12-10T06:00:00Z'), stars: stars(75, WAS) }, 'Africa/Johannesburg');
 
-  it('marks the live pair: Sun is a map day, Mon storms both, Tue 1★ under the threshold, Wed storms to 4★, Thu partial', () => {
-    expect([...johannesburg()]).toEqual([['2026-12-16', { now: 4, was: 'storms' }]]);
+  it('marks the live pair: Sun is a map day, Mon hazard both, Tue 1★ under the threshold, Wed hazard to 4★, Thu partial', () => {
+    expect([...johannesburg()]).toEqual([['2026-12-16', { now: 4, was: 'hazard' }]]);
   });
 
   it('never marks a day the new run maps, though the previous run had it as an outlook day', () => {
@@ -47,7 +47,7 @@ describe('outlookShifts', () => {
   const day = (best: string, rest = '0') => [rest, rest, best, rest, rest, rest, rest, rest].join(' ');
   it.each([
     ['3.5', '1.5', { now: 4, was: 2 }], ['3.5', '2', null], ['4', '3.5', null], ['2', '0', { now: 2, was: 0 }],
-    ['H', '1', { now: 'storms', was: 1 }], ['1', 'H', { now: 1, was: 'storms' }], ['H', '0.5', null], ['0.5', 'H', null], ['H', 'H', null],
+    ['H', '1', { now: 'hazard', was: 1 }], ['1', 'H', { now: 1, was: 'hazard' }], ['H', '0.5', null], ['0.5', 'H', null], ['H', 'H', null],
     // Intentional (mark-rate.md): half-star maxima decide, so 2½/1 (shown 3/1) and a ½★ flip (shown "about 1") stay unmarked.
     ['2.5', '1', null]
   ] as const)('marks %s against %s as %o', (now, was, shift) => {
@@ -167,8 +167,8 @@ describe('previousRun', () => {
 describe('shift words', () => {
   it.each([
     [{ now: 2, was: 4 }, false, '4→2★', '4★ → 2★ since 06Z', 'was 4 stars at 06Z'],
-    [{ now: 4, was: 'storms' }, true, 'storms→4★', 'storms → 4★ since 06Z', 'was storms at 06Z'],
-    [{ now: 'storms', was: 1 }, false, '1★→storms', '1★ → storms since 06Z', 'was 1 star at 06Z'],
+    [{ now: 4, was: 'hazard' }, true, 'hazard→4★', 'hazard → 4★ since 06Z', 'was hazard at 06Z'],
+    [{ now: 'hazard', was: 1 }, false, '1★→hazard', '1★ → hazard since 06Z', 'was 1 star at 06Z'],
     [{ now: 2, was: 0 }, true, '0→2★', '0★ → 2★ since 06Z', 'was 0 stars at 06Z']
   ] as const)('%o: up %s, %s, %s, %s', (shift, up, figures, title, was) => {
     expect([shiftUp(shift), shiftFigures(shift), shiftTitle(shift, '06Z'), shiftWas(shift, '06Z')]).toEqual([up, figures, title, was]);

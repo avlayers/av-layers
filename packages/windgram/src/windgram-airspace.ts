@@ -1,21 +1,11 @@
 // Airspace over the point (Windgram) and along the route (route section): floors solid, ceilings dashed; the route
 // also shades each stretch. Both charts name the airspace only in their cursor's readout.
 
+import { isNoGo, limitHeightM, type ChartAirspace, type ChartLimit } from './airspace-limit.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { svgText as text } from './windgram-markup.ts';
 import { svgNumber as fmt } from './windgram-format.ts';
 import type { WindgramScale } from './windgram-vertical.ts';
-
-/** A limit, m: above sea level, or above the chart's ground (`agl`); a flight level (`fl`) at its standard pressure in each hour's profile, else at `m`. */
-interface ChartLimit { readonly m: number; readonly agl?: boolean; readonly fl?: number }
-
-/** One airspace over the point: its tag (`CTR ANNECY D SFC–4000ft`), hue, and limits; a null floor is the surface, a null ceiling unlimited. */
-export interface ChartAirspace {
-  readonly tag: string;
-  readonly nogo: boolean;
-  readonly floor: ChartLimit | null;
-  readonly ceiling: ChartLimit | null;
-}
 
 /** One airspace over a stretch of the route, `fromM`–`toM` along it, with its limits already in m MSL. */
 export interface RouteAirspace {
@@ -30,29 +20,6 @@ export interface RouteAirspace {
 /** Tag type size and capital width, px. */
 const TAG_SIZE = 9.5, TAG_CHAR = 6.2;
 const tagWidth = (text: string) => text.length * TAG_CHAR + 6;
-const ISA_T0 = 288.15, ISA_LAPSE = 0.0065, ISA_EXPONENT = 5.25588, FOOT_M = 0.3048;
-
-/** Height (m MSL) of flight level `fl`'s standard pressure in the hour's levels, or null where no two levels bracket it. */
-export function flightLevelM(levels: PublishedForecastHour['levels'], fl: number): number | null {
-  const pressure = 1013.25 * (1 - ISA_LAPSE * fl * 100 * FOOT_M / ISA_T0) ** ISA_EXPONENT;
-  const known = levels.filter(level => level.pressureHpa != null && level.heightM != null)
-    .map(level => ({ p: level.pressureHpa!, z: level.heightM! })).sort((a, b) => b.p - a.p);
-  for (let i = 1; i < known.length; i++) {
-    const below = known[i - 1]!, above = known[i]!;
-    if (below.p >= pressure && pressure >= above.p && below.p > above.p) {
-      return below.z + (above.z - below.z) * Math.log(below.p / pressure) / Math.log(below.p / above.p);
-    }
-  }
-  return null;
-}
-
-/** A limit's height in `hour`, m MSL. */
-export function limitHeightM(limit: ChartLimit, hour: PublishedForecastHour | undefined): number {
-  if (limit.fl !== undefined && hour) return flightLevelM(hour.levels, limit.fl) ?? limit.m;
-  if (limit.agl) return limit.m + (hour?.fineTerrainM ?? hour?.modelTerrainM ?? 0);
-  return limit.m;
-}
-
 /** y of `m` on `scale`, unclamped: the plot clip cuts what falls outside. */
 const rawY = (scale: WindgramScale, m: number) => scale.bottom - (m - scale.floorM) / (scale.topM - scale.floorM) * (scale.bottom - scale.top);
 
@@ -62,7 +29,7 @@ export function airspaceLinesMarkup(scale: WindgramScale, airspace: readonly Cha
     const line = (limit: ChartLimit | null, dash: boolean) => limit
       ? `<path d="${runs.map(run => run.map(({ x, hour }, i) => `${i ? 'L' : 'M'}${fmt(x)} ${fmt(rawY(scale, limitHeightM(limit, hour)))}`).join('')).join('')}" class="wg-as-line"${dash ? ' data-ceiling=""' : ''}/>`
       : '';
-    return `<g class="wg-as"${zone.nogo ? ' data-nogo=""' : ''}>${line(zone.floor, false)}${line(zone.ceiling, true)}</g>`;
+    return `<g class="wg-as"${isNoGo(zone) ? ' data-nogo=""' : ''}>${line(zone.floor, false)}${line(zone.ceiling, true)}</g>`;
   }).join('');
 }
 
@@ -126,7 +93,7 @@ export function routeZonesAt(scale: WindgramScale, airspace: readonly RouteAirsp
 /** The airspace over the point in `hour` (flight levels at its pressure), in readout order. */
 export function pointZonesAt(scale: WindgramScale, airspace: readonly ChartAirspace[], hour: PublishedForecastHour | undefined) {
   const height = (limit: ChartLimit | null) => limit && limitHeightM(limit, hour);
-  return ordered(scale, airspace.map(zone => ({ tag: zone.tag, nogo: zone.nogo, floor: height(zone.floor), ceiling: height(zone.ceiling) })));
+  return ordered(scale, airspace.map(zone => ({ tag: zone.tag, nogo: isNoGo(zone), floor: height(zone.floor), ceiling: height(zone.ceiling) })));
 }
 
 /**

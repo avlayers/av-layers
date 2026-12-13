@@ -393,11 +393,11 @@ export function createPreviewApp(options: {
       },
       loadSites: () => catalog?.loadWorld() ?? Promise.resolve(),
       siteChanged: () => {
-        ops.syncTimeZone(live.point?.site() ?? undefined);
         ops.writeUrl('push');
         const at = live.point?.site(), site = at && catalog?.launchAt(at);
         if (site?.name) startup.preferences.setRecentSites(withSite(startup.preferences.recentSites(), site).slice(0, RECENT_SITES));
       },
+      pointMoved: at => ops.syncTimeZone(at ?? undefined),
       destroyed: () => state.destroyed
     });
 
@@ -416,7 +416,7 @@ export function createPreviewApp(options: {
 
     const signal = ctx.lifecycle.signal;
     /** Steps the selection with `pick` (shared with the rail's own keys); false when there is nothing to step. */
-    const stepWith = (pick: typeof stepFrameIndex, step: number) => {
+    const stepWith = (pick: (frames: ReturnType<typeof renderedFrames>, index: number, step: number) => number, step: number) => {
       const current = ctx.build();
       if (!current || !ctx.forecastSession.ensureLive()) return false;
       const frames = renderedFrames(current.manifest), next = pick(frames, frames.findIndex(frame => frame.id === ctx.selectedFrame()), step);
@@ -431,7 +431,7 @@ export function createPreviewApp(options: {
       point: { isOpen: point.isOpen, back: () => point.back(), isFull: () => view.point.value.full ?? false },
       zoom: { in: () => map.zoomIn(), out: () => map.zoomOut(), owns: target => map.getCanvasContainer().contains(target) },
       stepFrame: step => stepWith(stepFrameIndex, step),
-      stepDay: step => stepWith(stepDayIndex, step),
+      stepDay: step => stepWith((frames, index, by) => stepDayIndex(frames, index, by, ctx.forecast().timeZone), step),
       hint: commands.hint,
       singleKeys: singleKeysEnabled,
       route: { escape: () => (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false },

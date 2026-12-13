@@ -1,7 +1,8 @@
 import {
   type GeoPoint, type PinnedBuild, type PointHorizon, type PointSeriesContext, type PointSeriesController, type UnitSystem
 } from '@av/client';
-import type { ChartAirspace, PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
+import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
+import type { ChartAirspace } from '@av/windgram/airspace';
 import { displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { PointCardState, PointSession, PointSessionOptions } from './point-session';
 
