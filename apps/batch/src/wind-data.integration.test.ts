@@ -407,7 +407,7 @@ describe('lift pyramid', () => {
     expect(at(6, 2, 0)).toEqual({ stored: 40, flags: STATUS_VALID });
   });
 
-  it('aggregates Cloud base tiers from native cells and keeps a lone hilltop to stride 8 with its land', async () => {
+  it('aggregates Cloud base tiers from native cells and keeps a lone hilltop to stride 4 with its land', async () => {
     const tier = (t: number) => t << CLOUD_TIER_SHIFT;
     const { view } = await writeMockedField('surface-lcl-msl', FIELD_ENCODINGS['surface-lcl-msl']!, (lcl, coverage) => {
       lcl.values.fill(3000);

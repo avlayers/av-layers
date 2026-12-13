@@ -3,7 +3,7 @@ import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_HILLS_FLOOR_CELLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, renderedFrames, sameGrid, sameJsonValue, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
@@ -287,8 +287,8 @@ function encodeFieldBase(native: WholeDomainGrid['native'], coverage: SparseCove
   return bytes;
 }
 
-/** Levels whose cells span at most this many native cells keep any hazard visible as at least one fifteenth. */
-const STAR_HAZARD_FLOOR_CELLS = 64;
+/** Levels whose cells span at most this many native cells keep a lone star hazard (as one fifteenth) and a lone Cloud base hilltop. */
+const FLOOR_CELLS = 64;
 
 /**
  * One star rating tile at `stride` (1 is native), from the native cells under each cell: outside when
@@ -316,7 +316,7 @@ function encodeStarTile(native: WholeDomainGrid['native'], coverage: SparseCover
     if (valid + hazard === 0) { writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE); continue; }
     const share = hazard / (valid + hazard);
     let fifteenths = Math.round(share * 15);
-    if (share > 0 && fifteenths === 0 && stride * stride <= STAR_HAZARD_FLOOR_CELLS) fifteenths = 1;
+    if (share > 0 && fifteenths === 0 && stride * stride <= FLOOR_CELLS) fifteenths = 1;
     const value = second >= 0 ? second : Math.max(0, best);
     writeFieldCell(view, pos, Math.round(value * encoding.scale) + encoding.offset, (share >= 0.5 ? STATUS_NO_LIFT : STATUS_VALID) | (fifteenths << STAR_HAZARD_SHIFT));
   }
@@ -327,7 +327,7 @@ function encodeStarTile(native: WholeDomainGrid['native'], coverage: SparseCover
  * One Cloud base (surface-LCL) tile at `stride` (1 is native), from the native cells under each cell and their `cloud` bits:
  * outside when outside cells outnumber covered ones, unavailable when unavailable cells outnumber valid ones. Tier: cumulus when at least half the
  * valid cells have it (spreads out when half of those spread), else maybe when cumulus and maybe reach half, else blue.
- * Hilltops: any cell while a cell spans at most `CLOUD_HILLS_FLOOR_CELLS` native cells, then a quarter of the valid cells.
+ * Hilltops: any cell while a cell spans at most `FLOOR_CELLS` native cells, then a quarter of the valid cells.
  * Land: half the valid cells, or wherever the hilltop bit is kept, so a coastal range keeps its hatch. The base is the mean of
  * the cells of the chosen tier and above (all valid cells for blue).
  */
@@ -359,7 +359,7 @@ export function encodeCloudTile(native: WholeDomainGrid['native'], coverage: Spa
     const tier = drawn * 2 >= valid ? (count[CLOUD_SPREADS]! * 2 >= drawn ? CLOUD_SPREADS : CLOUD_CUMULUS) : (drawn + maybe) * 2 >= valid ? CLOUD_MAYBE : 0;
     let n = 0, total = 0;
     for (let t = tier === CLOUD_SPREADS ? CLOUD_CUMULUS : tier; t < 4; t++) { n += count[t]!; total += sum[t]!; }
-    const keepHills = stride * stride <= CLOUD_HILLS_FLOOR_CELLS ? hills > 0 : hills * 4 >= valid;
+    const keepHills = stride * stride <= FLOOR_CELLS ? hills > 0 : hills * 4 >= valid;
     const flags = STATUS_VALID | (tier << CLOUD_TIER_SHIFT) | (keepHills ? CLOUD_HILLS : 0) | (keepHills || land * 2 >= valid ? CLOUD_LAND : 0);
     const stored = Math.round(total / n * encoding.scale) + encoding.offset;
     if (!Number.isFinite(stored) || stored < 0 || stored > 0xffff) writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE);

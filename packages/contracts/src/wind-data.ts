@@ -73,8 +73,6 @@ export const PRECIP_STORM_SHIFT = 2, PRECIP_STORM_MASK = 3 << PRECIP_STORM_SHIFT
 export const CLOUD_TIER_SHIFT = 2, CLOUD_TIER_MASK = 3 << CLOUD_TIER_SHIFT, CLOUD_HILLS = 1 << 4, CLOUD_LAND = 1 << 5;
 export const CLOUD_BLUE = 0, CLOUD_MAYBE = 1, CLOUD_CUMULUS = 2, CLOUD_SPREADS = 3;
 export const CLOUD_MAYBE_M = 200, CLOUD_HILLS_MARGIN_M = 400, CLOUD_HILLS_RELIEF_M = 300, CLOUD_LAND_MIN_M = 1;
-/** Coarse cells spanning at most this many native cells keep a hilltop mark from any one cell; coarser ones need a quarter. */
-export const CLOUD_HILLS_FLOOR_CELLS = 64;
 
 /** Layers map-data publishes as scalar fields, in descriptor order. The batch writes and the preview draws from these entries. */
 export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> = {

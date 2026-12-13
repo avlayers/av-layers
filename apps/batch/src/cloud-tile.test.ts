@@ -33,12 +33,12 @@ describe('encodeCloudTile', () => {
     expect(at(1, 0, 0)).toEqual({ stored: 4000, flags: STATUS_VALID | CLOUD_LAND });
   });
 
-  it.each([[0.4, 0], [0.5, CLOUD_CUMULUS], [0.6, CLOUD_CUMULUS]])('draws cumulus from half the cells: a %s share gives tier %s at every stride', (share, expected) => {
-    // Rows alternate in blocks so every coarse cell holds the same share: cell (x, y) is cumulus when (x + y·k) mod 10 < share·10.
+  it.each([[3, 0], [4, CLOUD_CUMULUS], [5, CLOUD_CUMULUS]])('draws cumulus from half the cells: %s in 8 gives tier %s in every coarse cell', (k, expected) => {
+    // Cell (x, y) is cumulus when (x + 3y) mod 8 < k, so every 8 × 8 block holds exactly k / 8.
     const at = grid(set => {
-      for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) if ((x + y * 3) % 10 < share * 10) set(x, y, 1500, tier(CLOUD_CUMULUS) | CLOUD_LAND);
+      for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) if ((x + y * 3) % 8 < k) set(x, y, 1500, tier(CLOUD_CUMULUS) | CLOUD_LAND);
     });
-    for (const stride of [8, 16, 32]) expect((at(stride).flags >> CLOUD_TIER_SHIFT) & 3).toBe(expected);
+    for (const stride of [8, 16, 32]) for (let c = 0; c < SIZE / stride; c++) expect((at(stride, c, c).flags >> CLOUD_TIER_SHIFT) & 3).toBe(expected);
   });
 
   it('gives maybe when cumulus and maybe reach half, with the base of the maybe and cumulus cells', () => {

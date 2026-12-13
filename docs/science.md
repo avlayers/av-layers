@@ -400,12 +400,11 @@ tier reads the same column diagnostics:
   base sits above the thermals.
 
 A hilltop bit marks a daylight land cell (model terrain above 1 m) with
-thermals whose base is below the star pass's ridge reference plus 400 m, where
-that ridge stands at least 300 m above the model ground. The ridge is the 90th
-percentile of fine terrain within about 10 km (or the 3×3 model-terrain maximum
-without a fine reference), so summits above it are not counted. Coarser cells keep the mark from any one cell up to
-64 native cells, then from a quarter of them, and count as land wherever they
-keep it.
+thermals whose base is below the [ridge reference](#star-rating) plus 400 m,
+where that ridge stands at least 300 m above the model ground; summits above
+the ridge reference are not counted. Coarser cells keep the mark from any one
+cell up to 64 native cells, then from a quarter of them, and count as land
+wherever they keep it.
 
 Checked against 220 random US airports (NOAA ISD, July 2025, GFS 12Z runs valid
 18Z and 21Z, dry reports, lowest layer FEW or SCT below 12,000 ft): on cumulus
@@ -417,8 +416,7 @@ above ground were not checked. The cause is the model's 2 m air, 1.7 °C too dry
 Cloud was seen in 33% of blue, 50% of maybe, 57% of cumulus and 73% of
 spreads-out reports: cumulus may not form where the tier says it can. Skill is
 worst in the dry West (probability of detection 0.24). One model, one month, one
-country; other models and seasons are not checked. Method and data:
-`reviews/cloud-base/` in the project files.
+country; other models and seasons are not checked.
 
 ## Algorithm sources
 
