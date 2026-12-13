@@ -107,6 +107,8 @@ describe('charts', () => {
       // A CTR topped under the terrain hands the line to the shelf you are in from launch.
       expect(routeAirspaceMarkup(scale, x, [zone('CTR', 'ctl', 0, 9000, null, 1000), zone('TMA', 'ctl', 0, 9000, 1100, 3000)], () => 1200).line)
         .toContain('<path d="M0 60H90" class="wg-as-line" data-ceiling=""/>');
+      expect(routeAirspaceMarkup(scale, x, [zone('R', 'nogo', 0, 9000, null, 1000), zone('TMA', 'ctl', 0, 9000, 1500, 3000)], () => 1200).line)
+        .toContain('<g class="wg-as"><path d="M0 135V60M90 135V60" class="wg-as-line"/><path d="M0 135H90" class="wg-as-line"/></g>');
     });
 
     it('finds the box under the cursor: no-go first, then the lowest floor; none below every floor', () => {

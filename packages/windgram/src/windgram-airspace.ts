@@ -101,8 +101,10 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
   const cuts: number[] = [];
   for (const m of boxes.flatMap(zone => [zone.fromM, zone.toM]).sort((a, b) => a - b)) if (!cuts.length || m - cuts.at(-1)! > JOIN_M) cuts.push(m);
   const runs = cuts.slice(1).flatMap((to, i) => {
-    const from = cuts[i]!, mid = (from + to) / 2, over = boxes.filter(zone => zone.fromM <= mid && mid < zone.toM);
-    const groundM = lowestGround(from, to), floorOf = (zone: RouteAirspace) => surface(scale, zone, groundM) ? -Infinity : zone.floorM!;
+    const from = cuts[i]!, mid = (from + to) / 2, groundM = lowestGround(from, to);
+    // A zone topped under the ground there is out of reach.
+    const over = boxes.filter(zone => zone.fromM <= mid && mid < zone.toM && !(zone.ceilingM !== null && zone.ceilingM <= groundM));
+    const floorOf = (zone: RouteAirspace) => surface(scale, zone, groundM) ? -Infinity : zone.floorM!;
     over.sort((a, b) => floorOf(a) - floorOf(b) || byRank(a.kind, b.kind) || (a.ceilingM ?? Infinity) - (b.ceilingM ?? Infinity));
     const low = over[0];
     if (!low) return [];
