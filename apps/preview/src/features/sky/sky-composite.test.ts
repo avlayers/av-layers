@@ -12,7 +12,12 @@ const deferred = <T,>(): Deferred<T> => {
 const sampler = {
   cache: new Map<string, SynopticField>(),
   loads: new Map<string, Deferred<SynopticField | null | undefined>>(),
-  findCached: (build: PinnedBuild, frame: string) => sampler.cache.get(`${build.manifest.buildId}:${frame}`) ?? null,
+  findCached(build: PinnedBuild, frame: string, _raw: unknown, need: { needClouds: boolean; needMslp: boolean }) {
+    // As the sampler: a channel the build doesn't publish isn't needed, and a field serves the channels it evaluated.
+    const hit = sampler.cache.get(`${build.manifest.buildId}:${frame}`), layers = build.manifest.layers;
+    const clouds = need.needClouds && layers.includes('cloud-cover-total'), mslp = need.needMslp && layers.includes('mslp-hpa');
+    return hit && (clouds || mslp) && (!clouds || hit.hasClouds || hit.cloudsEvaluated) && (!mslp || hit.hasMslp || hit.mslpEvaluated) ? hit : null;
+  },
   load(build: PinnedBuild, frame: string) {
     const d = deferred<SynopticField | null | undefined>();
     sampler.loads.set(`${build.manifest.buildId}:${frame}`, d);
@@ -150,6 +155,64 @@ describe('SkyComposite selection identity', () => {
     sky.select(b1, 'f0');
     expect(clouds.visible).toBe(true);
     expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+  });
+
+  it('reports rain unavailable when a pan at the same hour fails, keeps the old picture, and ready again once a pan lands', async () => {
+    const { sky, statuses } = create({ clouds: false, isobars: false, rain: true });
+    rain.cached.add('b1:f0');
+    sky.select(b1, 'f0');
+    expect(statuses.at(-1)).toEqual({ rain: 'ready' });
+    rain.cached.clear();
+    sky.select(b1, 'f0');
+    rain.refreshes[0]!.resolve(false);
+    await flush();
+    expect(statuses.at(-1)).toEqual({ rain: 'unavailable' });
+    expect(rain.visible).toBe(true);
+    // A theme change restyles the picture without calling it ready.
+    sky.setTheme('slate' as never);
+    sky.setVisibility({ peeking: true }); sky.setVisibility({ peeking: false });
+    rain.refreshes.at(-1)!.resolve(true);
+    await flush();
+    expect(statuses.at(-1)).toEqual({ rain: 'ready' });
+  });
+
+  it('ignores a failed pan load once a later view painted from the cache', async () => {
+    const { sky, statuses } = create({ clouds: false, isobars: false, rain: true });
+    rain.cached.add('b1:f0');
+    sky.select(b1, 'f0');
+    rain.cached.clear();
+    sky.select(b1, 'f0');
+    rain.cached.add('b1:f0');
+    sky.select(b1, 'f0');
+    rain.refreshes[0]!.resolve(false);
+    await flush();
+    expect(statuses.at(-1)).toEqual({ rain: 'ready' });
+  });
+
+  it('reports clouds unavailable when a pan fails, but not pressure that already covers the view', async () => {
+    const { sky, statuses } = create();
+    sky.select(b1, 'f0');
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await flush();
+    sky.select(b1, 'f0');
+    sampler.loads.get('b1:f0')!.resolve(null);
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'unavailable', isobars: 'unavailable' });
+    expect(clouds.visible).toBe(true);
+    sampler.cache.set('b1:f0', field('b1', 'f0'));
+    sky.select(b1, 'f0');
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+  });
+
+  it('keeps pressure ready when clouds switched on fail to load over a view pressure already covers', async () => {
+    const { sky, statuses } = create({ clouds: false, isobars: true });
+    sampler.cache.set('b1:f0', field('b1', 'f0', { hasClouds: false, cloudsEvaluated: false }));
+    sky.select(b1, 'f0');
+    expect(statuses.at(-1)).toEqual({ isobars: 'ready' });
+    sky.setVisibility({ cloudsVisible: true });
+    sampler.loads.get('b1:f0')!.resolve(null);
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'unavailable', isobars: 'ready' });
   });
 
   it('reuses a ready hour when a channel is hidden and shown again', () => {
