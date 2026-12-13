@@ -1,9 +1,10 @@
 /**
  * Star rating over one native frame: each column's rain-independent rating (`rateStarColumn`), then the
- * neighbourhood work: rain as the maximum within `rainRadiusM` on convection-resolving grids, storm and
- * showers hazards dilated to `stormDilationRadiusM` and ringed to `stormRingRadiusM` plus adjacent cells,
- * and `finishStarRating`; then storm bolts (`stormBolt`) at any hour from the same rain and most-unstable CAPE (the declared
- * parcel × `capeFactor` where a cell has none), level 3 with model lightning nearby. Used by `prepareNativeFields`.
+ * neighbourhood work: rain as the maximum within `rainRadiusM` on convection-resolving grids; storm bolts (`stormBolt`)
+ * from the same rain and most-unstable CAPE (the declared parcel × `capeFactor` where a cell has none); storm and
+ * showers hazards dilated to `stormDilationRadiusM` and ringed to `stormRingRadiusM` plus adjacent cells; and
+ * `finishStarRating`, where a bolt by day is the cell's storm. The storm level marks the bolts at any hour, level 3 with
+ * model lightning nearby. Used by `prepareNativeFields`.
  */
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { acceptDirectScalar, gridSpacingM, sourceIntervalHours, weatherFieldDefinition, type ProductDefinition } from '@av/contracts';

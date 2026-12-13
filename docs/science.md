@@ -332,7 +332,8 @@ Caps can only lower quality, and the lowest names the reason:
   sources (ICON-EU and ICON `VMAX_10M`, the maximum over the interval ending at
   the valid time) and less up to 8 km/h of convective gust, an allowance that
   tapers out between 24 and 36 km/h. From 36 km/h, where a launch mark turns
-  off, the stars read the launch's own gust: 1 star, ½ star from 40 km/h.
+  off, the stars read the launch's own gust: 1 star at 36 km/h, falling to ½
+  star at 40.
 - Storms: CAPE scaled by cumulus depth; mixed-layer CAPE counts 1.5 times.
 - Spreading: cumulus depth with humidity at the thermal top.
 - Low cloud: low-cloud cover and the first near-saturated layer, weighted to
@@ -351,9 +352,10 @@ storms (deep cumulus, CAPE and rain, or a storm bolt at the cell, see
 [Storm bolts](#storm-bolts)), showers, a source gust from 44 km/h, wind
 in the low or near bands from 45 km/h (36 km/h at full relief), clear wind up
 to the thermal or cloud top from 45 km/h (40 km/h at full relief), or 38 km/h
-both in the low band and above it. Each storm (other than a bolt alone) or showers cell makes every
-cell within 15 km a `storm-nearby` hazard and caps cells within 30 km and
-the adjacent ones at 1 star.
+both in the low band and above it. Each storm or showers cell from the rules
+above (a bolt alone seeds nothing) makes every cell within 15 km a
+`storm-nearby` hazard and caps cells within 30 km and the adjacent ones at
+1 star.
 
 By day, hazards come from whatever inputs exist, so a daylight hour without
 thermal or wind inputs is still a hazard on known rain, gust or wind and
