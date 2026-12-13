@@ -210,7 +210,7 @@ describe('scrub, layer-switch & pan/zoom performance invariants', () => {
       point: { open: false, location: '', busy: false, status: '', wind: '' },
       location: { message: '', detail: '', busy: false },
       notices: {
-        error: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, cloudNote: '', scaleWidth: 64, scaleText: '10 km'
+        error: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, cloudNote: '', scaleWidth: 64, scaleText: '10 km', airspaceFar: false
       }
     });
     const noticesBefore = store.view.notices.value;
