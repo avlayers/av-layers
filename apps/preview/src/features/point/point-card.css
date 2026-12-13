@@ -160,6 +160,25 @@
     color: var(--av-hazard); line-height: 20px;
   }
   .point-hazard[data-hazard] { background: var(--av-hazard); box-shadow: none; color: var(--av-text-inverse); }
+  /* The box stands taller than the line it ends. */
+  .point-verdict { overflow: clip visible; }
+  /* The airspace over the point at the line's end, as a VFR chart's box: the map's hue, badge filled when inside, dashed for danger. */
+  .point-airspace {
+    display: inline-flex; flex: none; align-items: center; gap: 4px; height: 28px; margin: -4px 0 -4px auto; white-space: nowrap; padding: 0 2px; border: 0; border-radius: 6px;
+    background: none; color: var(--swatch-bg); font: inherit; font-weight: 750; cursor: pointer;
+  }
+  .point-airspace[aria-disabled="true"] { cursor: default; }
+  .point-airspace:not([aria-disabled="true"]):hover { background: var(--av-surface-track); }
+  .point-airspace-badge {
+    display: inline-grid; place-items: center; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
+    box-shadow: inset 0 0 0 1.4px var(--swatch-bg); font-size: 10.5px; font-weight: 800; line-height: 1;
+  }
+  .point-airspace-badge[data-inside] { background: var(--swatch-bg); color: var(--av-surface); }
+  .point-airspace-badge[data-kind="danger"] { box-shadow: none; outline: 1.4px dashed var(--swatch-bg); outline-offset: -1.4px; }
+  .point-airspace-badge[data-kind="danger"][data-inside] { outline-color: var(--av-surface); outline-offset: -3px; }
+  .point-airspace-box { display: inline-grid; justify-items: center; font-size: 10.5px; line-height: 12px; }
+  .point-airspace-box > :first-child { border-bottom: 1.2px solid currentcolor; }
+  .point-airspace-more { color: var(--av-text-muted); font-size: 12px; }
   /* The day strip: 16 hour cells under a bracket per window, hour labels below; drags select the hour. */
   .point-day { position: relative; flex: none; height: 32px; margin-top: 4px; touch-action: none; cursor: pointer; }
   .point-day-cells { position: absolute; inset: 5px 0 auto; display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; height: 14px; }
