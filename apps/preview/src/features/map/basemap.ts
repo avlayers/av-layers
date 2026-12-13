@@ -3,10 +3,13 @@ import { WEATHER_CEILING_ID } from '@av/client';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 import type { BasemapTokens } from '../../themes/theme';
 import type { ChannelView, MapChannel } from '../../channels/channel';
-import { DEM_TILES } from './dem';
+import { DEM_TILE_SIZE, DEM_TILES } from './dem';
 
-/** The map's finest terrain, 19 m pixels at the equator: zooms past it only resample the source. Offline the map climbs to `DEM_PACK_ZOOM` (sw/held.ts). */
-const DEM_MAX_ZOOM = 13;
+/**
+ * The map's finest terrain, 1.7 m pixels at 45°, where Mapterhorn holds laser-scan data; elsewhere its tiles stop at zoom 12
+ * and its 404 sends the map to the parent tile. Offline the map climbs to `DEM_PACK_ZOOM` (sw/held.ts).
+ */
+const DEM_MAX_ZOOM = 15;
 const VECTOR_SOURCE_ID = 'openmaptiles';
 export const VECTOR_TILEJSON_URL = 'https://tiles.openfreemap.org/planet';
 export const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
@@ -490,10 +493,10 @@ export function compositeBasemapStyle(theme: MapTheme = DEFAULT_THEME, terrainHi
       [TERRAIN_SOURCE_ID]: {
         type: 'raster-dem',
         tiles: DEM_TILES,
-        tileSize: 256,
+        tileSize: DEM_TILE_SIZE,
         maxzoom: DEM_MAX_ZOOM,
         encoding: 'terrarium',
-        attribution: '© <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen / AWS Terrain</a>'
+        attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a>'
       },
       [VECTOR_SOURCE_ID]: {
         type: 'vector',

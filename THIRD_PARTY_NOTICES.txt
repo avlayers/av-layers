@@ -225,9 +225,10 @@ Vector tiles, sprites, and font glyphs for the preview map are served by
 OpenFreeMap (https://openfreemap.org/) using the OpenMapTiles schema
 (https://openmaptiles.org/, CC-BY 4.0) derived from OpenStreetMap data
 (© OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright).
-Preview DEM hillshade and color-relief tiles use the Mapzen / AWS Terrain Tiles
-Terrarium dataset (https://registry.opendata.aws/terrain-tiles/), which
-aggregates 3DEP (USGS), SRTM (NASA/NGA), GMTED (USGS/NGA), and ETOPO1 (NOAA).
+Preview DEM hillshade and color-relief tiles are Mapterhorn Terrarium tiles
+(https://mapterhorn.com/), built from Copernicus DEM GLO-30 (notice above) and national
+elevation models under their own licences; the map's attribution links the
+per-source list (https://mapterhorn.com/attribution).
 
 Flying-site launches (apps/preview/public/sites/)
 Each tile file holds launch names and coordinates in one section per source.
