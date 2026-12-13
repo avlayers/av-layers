@@ -17,11 +17,12 @@ jobs:
         run: |
           set -u
           mkdir -p out
-          echo "key length ${#KEY}"; [ -n "$KEY" ] || exit 3
+          echo "key length ${#KEY}"
           for u in https://api.core.openaip.net/api/system/specs/v1/schema.json https://api.core.openaip.net/api/openapi.json https://docs.core.openaip.net/openapi.json; do
             curl -sS -o "out/spec-$(echo $u | md5sum | cut -c1-6).json" -w "$u %{http_code} %{size_download}\n" "$u" -H "x-openaip-api-key: $KEY" || true
           done
-          curl -sS -o out/fr-export.geojson -w "export fr %{http_code} %{size_download}\n" https://storage.openaip.net/openaip-system-exports/fr_asp.geojson || true
+          for c in fr ch gb; do curl -sS -o out/$c-export.geojson -w "export $c %{http_code} %{size_download}\n" https://storage.openaip.net/openaip-system-exports/${c}_asp.geojson || true; done
+          [ -n "$KEY" ] || { echo no key; exit 0; }
           page=1
           while :; do
             code=$(curl -sS -o out/page-$page.json -w '%{http_code}' --retry 3 "https://api.core.openaip.net/api/airspaces?page=$page&limit=1000" -H "x-openaip-api-key: $KEY")
