@@ -1,7 +1,7 @@
 // Airspace over the point (Windgram: floors solid, ceilings dashed) and along the route (route section: shaded boxes
 // under the forecast and one stepped line for the limit). Both charts name the airspace only in their cursor's readout.
 
-import { byRank, isNoGo, limitHeightM, type ChartAirspace, type ChartLimit } from './airspace-limit.ts';
+import { isNoGo, limitHeightM, type ChartAirspace, type ChartLimit } from './airspace-limit.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { svgText as text } from './windgram-markup.ts';
 import { svgNumber as fmt } from './windgram-format.ts';
@@ -73,27 +73,39 @@ const JOIN_M = 1;
 /** The boxed stretches the chart can show: some of each box between its floor and top. */
 const shown = (scale: WindgramScale, airspace: readonly RouteAirspace[]) =>
   airspace.filter(zone => zone.boxed && zone.toM > zone.fromM && (zone.floorM ?? -Infinity) < scale.topM && (zone.ceilingM ?? Infinity) > scale.floorM);
+/** From the chart's floor up: you are in it wherever the chart shows the ground. */
+const surface = (scale: WindgramScale, zone: RouteAirspace) => zone.floorM === null || zone.floorM <= scale.floorM;
+/** No-go and danger first, as the readout names them. */
+const nogoFirst = (a: RouteAirspace, b: RouteAirspace) => Number(isNoGo(b)) - Number(isNoGo(a));
+
+/** A box on the chart, its limits clamped to the plot. */
+export function routeBoxRect(scale: WindgramScale, x: (atM: number) => number, zone: RouteAirspace) {
+  const top = zone.ceilingM === null ? scale.top : Math.max(scale.top, rawY(scale, zone.ceilingM));
+  const bottom = zone.floorM === null ? scale.bottom : Math.min(scale.bottom, rawY(scale, zone.floorM));
+  return { x: x(zone.fromM), y: top, width: x(zone.toM) - x(zone.fromM), height: bottom - top };
+}
 
 /**
  * The route's airspace in two layers: `shade`, a box per stretch to draw under the forecast (stronger for no-go, stacked
  * shelves darker), and `line`, the limit along the route as steps to draw over it: over each interval the lowest box's
- * floor, or its top, dashed, where it starts at the surface (you are in it). Steps meet with a vertical; a free end closes
+ * floor, or its top, dashed, where it starts at the chart's floor (you are in it; no-go and danger first). Steps meet with a vertical; a free end closes
  * its box from floor to top.
  */
 export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, airspace: readonly RouteAirspace[]): { shade: string; line: string } {
-  const boxes = shown(scale, airspace), y = (m: number | null, open: number) => m === null ? open : Math.max(scale.top, Math.min(scale.bottom, rawY(scale, m)));
-  const hue = (zone: RouteAirspace) => isNoGo(zone) ? ' data-nogo=""' : '';
+  const boxes = shown(scale, airspace), hue = (zone: RouteAirspace) => isNoGo(zone) ? ' data-nogo=""' : '';
   const shade = boxes.map(zone => {
-    const top = y(zone.ceilingM, scale.top), bottom = y(zone.floorM, scale.bottom);
-    return `<rect x="${fmt(x(zone.fromM))}" y="${fmt(top)}" width="${fmt(x(zone.toM) - x(zone.fromM))}" height="${fmt(bottom - top)}" class="wg-as wg-as-shade"${hue(zone)}/>`;
+    const box = routeBoxRect(scale, x, zone);
+    return `<rect x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.width)}" height="${fmt(box.height)}" class="wg-as wg-as-shade"${hue(zone)}/>`;
   }).join('');
-  const cuts = [...new Set(boxes.flatMap(zone => [zone.fromM, zone.toM]))].sort((a, b) => a - b).filter((m, i, all) => !i || m - all[i - 1]! > JOIN_M);
+  const cuts: number[] = [];
+  for (const m of boxes.flatMap(zone => [zone.fromM, zone.toM]).sort((a, b) => a - b)) if (!cuts.length || m - cuts.at(-1)! > JOIN_M) cuts.push(m);
   const runs = cuts.slice(1).flatMap((to, i) => {
     const from = cuts[i]!, mid = (from + to) / 2, over = boxes.filter(zone => zone.fromM <= mid && mid < zone.toM);
-    const low = over.sort((a, b) => (a.floorM ?? -Infinity) - (b.floorM ?? -Infinity) || byRank(a.kind, b.kind) || (a.ceilingM ?? Infinity) - (b.ceilingM ?? Infinity))[0];
+    const floorOf = (zone: RouteAirspace) => surface(scale, zone) ? -Infinity : zone.floorM!;
+    const low = over.sort((a, b) => floorOf(a) - floorOf(b) || nogoFirst(a, b) || (a.ceilingM ?? Infinity) - (b.ceilingM ?? Infinity))[0];
     if (!low) return [];
-    const floor = y(low.floorM, scale.bottom), top = y(low.ceilingM, scale.top);
-    return [{ from, to, zone: low, floor, top, at: low.floorM === null ? top : floor }];
+    const box = routeBoxRect(scale, x, low), top = box.y, floor = box.y + box.height, inside = surface(scale, low);
+    return [{ from, to, zone: low, floor, top, inside, at: inside ? top : floor }];
   });
   const line = runs.map((run, i) => {
     const prev = runs[i - 1], next = runs[i + 1], x0 = x(run.from), x1 = x(run.to);
@@ -101,7 +113,7 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
     const sides = `${joined ? (prev.at !== run.at ? `M${fmt(x0)} ${fmt(prev.at)}V${fmt(run.at)}` : '') : `M${fmt(x0)} ${fmt(run.floor)}V${fmt(run.top)}`}`
       + `${next && Math.abs(next.from - run.to) <= JOIN_M ? '' : `M${fmt(x1)} ${fmt(run.floor)}V${fmt(run.top)}`}`;
     const flat = run.at > scale.top && run.at < scale.bottom
-      ? `<path d="M${fmt(x0)} ${fmt(run.at)}H${fmt(x1)}" class="wg-as-line"${run.zone.floorM === null ? ' data-ceiling=""' : ''}/>` : '';
+      ? `<path d="M${fmt(x0)} ${fmt(run.at)}H${fmt(x1)}" class="wg-as-line"${run.inside ? ' data-ceiling=""' : ''}/>` : '';
     return `<g class="wg-as"${hue(run.zone)}>${sides ? `<path d="${sides}" class="wg-as-line"/>` : ''}${flat}</g>`;
   }).join('');
   return { shade, line };
@@ -110,7 +122,7 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
 /** The box holding the cursor at `atM`, `heightM` m MSL, in readout order (no-go first, then the lowest floor), if any. */
 export function routeBoxAt(scale: WindgramScale, airspace: readonly RouteAirspace[], atM: number, heightM: number): RouteAirspace | undefined {
   return shown(scale, airspace).filter(zone => zone.fromM <= atM && atM <= zone.toM && (zone.floorM ?? -Infinity) <= heightM && heightM < (zone.ceilingM ?? Infinity))
-    .sort((a, b) => Number(isNoGo(b)) - Number(isNoGo(a)) || (a.floorM ?? -Infinity) - (b.floorM ?? -Infinity))[0];
+    .sort((a, b) => nogoFirst(a, b) || (a.floorM ?? -Infinity) - (b.floorM ?? -Infinity))[0];
 }
 
 /** Callout rows, px apart. */
@@ -140,8 +152,8 @@ export function pointZonesAt(scale: WindgramScale, airspace: readonly ChartAirsp
 /**
  * Readout zones as chips for the cursor's readout, from `top` down, at most `width` wide, a long name wrapped over
  * lines, as many lines as fit in `room` px (at least one); the last line names how many more are left out (`+2`). The
- * `hot` zone (the route box under the cursor) goes first with a heavier chip; the height stays the list's own, so the
- * tile doesn't jump as the cursor moves in and out of a box.
+ * `hot` zone (the route box under the cursor) goes first with a heavier chip; the height is at least the list's own, so
+ * the tile doesn't shrink as the cursor moves into a box.
  */
 export function airspaceRows(zones: ReturnType<typeof ordered>, top: number, width: number, room: number, hot?: string): { markup: string; height: number } {
   const fits = Math.max(4, Math.floor((width - 6) / TAG_CHAR)), lines = Math.max(1, Math.floor((room - 2) / ROW));

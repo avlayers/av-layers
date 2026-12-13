@@ -279,7 +279,8 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
       + `<line x1="${fmt(at)}" x2="${fmt(at)}" y1="${scale.top}" y2="${scale.bottom}" class="route-section-sunset"/>`);
   }
 
-  if (airspace) parts.push(airspace.line);
+  // The cursor's box sits here too, so the ground hides what reaches into it.
+  if (airspace) parts.push(airspace.line, '<g class="wg-as" data-cursor-box="" visibility="hidden" aria-hidden="true"><rect class="wg-as-box"/></g>');
   // The ground, solid, over everything that belongs to the sky: nothing reads below it.
   const ground = input.ground.filter(point => Number.isFinite(point.m));
   if (ground.length) {
@@ -370,7 +371,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   parts.push(`<rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}" fill="none" stroke="var(--wg-edge)" stroke-width="1"/>`);
   // The Windgram's cursor: crosshair, top-of-lift ring, point and its tile.
   parts.push('<g class="wg-inspector" data-windgram-cursor="" visibility="hidden" aria-hidden="true">'
-    + '<g class="wg-as" data-cursor-box="" visibility="hidden"><rect class="wg-as-box"/></g><line data-cursor-vertical-halo=""/><line data-cursor-horizontal-halo=""/><line data-cursor-vertical=""/><line data-cursor-horizontal=""/>'
+    + '<line data-cursor-vertical-halo=""/><line data-cursor-horizontal-halo=""/><line data-cursor-vertical=""/><line data-cursor-horizontal=""/>'
     + '<circle data-cursor-tol-ring="" r="6.5" visibility="hidden"/><circle data-cursor-point-halo="" r="7"/><circle data-cursor-point="" r="7"/>'
     + `<g data-cursor-readout="" data-callout-variant="tile-2x2">${tile2x2Renderer.renderSvg()}<g data-cursor-airspace=""></g></g></g>`, '</svg>');
   return parts.join('');

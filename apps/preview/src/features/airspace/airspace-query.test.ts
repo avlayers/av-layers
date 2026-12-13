@@ -59,7 +59,8 @@ describe('airspace query', () => {
       ['R 99 500ft AGL', 24.1, 30.1, 652, 1805]
     ]);
     const [r99] = await along([{ lat: 45.9, lon: 6.38 }, { lat: 45.9, lon: 6.42 }], [NaN, NaN]);
-    expect(r99).toMatchObject({ floorM: 152.4, ceilingM: null });
+    // No known top over unknown ground: listed, never drawn as a box.
+    expect(r99).toMatchObject({ floorM: 152.4, ceilingM: null, boxed: false });
   });
 
   it('finds a zone smaller than the ground step, edges within a read step, and joins a route weaving along an edge', async () => {

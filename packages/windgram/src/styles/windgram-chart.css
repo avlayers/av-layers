@@ -34,7 +34,7 @@
   .windgram .wg-as-line[data-ceiling] { stroke-dasharray: 5 3; }
   .windgram .wg-as-shade { fill: var(--wg-as); fill-opacity: 0.1; }
   .windgram .wg-as-shade[data-nogo] { fill-opacity: 0.18; }
-  .windgram .wg-as-box { fill: var(--wg-as); fill-opacity: 0.12; stroke: var(--wg-as); stroke-width: 2.6; }
+  .windgram .wg-as-box { fill: var(--wg-as); fill-opacity: 0.08; stroke: var(--wg-as); stroke-width: 2.6; }
   .windgram .wg-as-tag rect { fill: var(--wg-plot); fill-opacity: 0.85; stroke: var(--wg-as); stroke-width: 0.6; }
   .windgram .wg-as-tag[data-hot] rect { stroke-width: 1.6; }
   .windgram .wg-as-tag text { fill: var(--wg-as); stroke: none; font-size: 9.5px; font-weight: 600; }

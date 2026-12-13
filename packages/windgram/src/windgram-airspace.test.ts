@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { airspaceRows, pointZonesAt, routeAirspaceMarkup, routeBoxAt, routeZonesAt } from './windgram-airspace.ts';
+import { airspaceRows, pointZonesAt, routeAirspaceMarkup, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
 import { flightLevelM } from './airspace-limit.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { routeSectionSvg } from './route-section.ts';
@@ -65,7 +65,17 @@ describe('charts', () => {
       const { line } = routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 1500, 3000)]);
       expect(line).toContain('M0 135V60');
       expect(line).toContain('M90 135V60');
-      expect(line).not.toContain('210');
+      expect(line).not.toMatch(/V210|\b210V/);
+    });
+
+    it('treats a floor below the chart floor as the surface, its top as the line', () => {
+      const { line } = routeAirspaceMarkup({ ...scale, floorM: 500 }, x, [zone('CTR', 'ctl', 0, 5000, 200, 1000)]);
+      expect(line).toContain('<path d="M0 210V181.43M50 210V181.43" class="wg-as-line"/><path d="M0 181.43H50" class="wg-as-line" data-ceiling=""/>');
+    });
+
+    it('clamps the cursor box to the plot', () => {
+      expect(routeBoxRect(scale, x, zone('TMA', 'ctl', 0, 9000, 1500, null))).toEqual({ x: 0, y: 10, width: 90, height: 125 });
+      expect(routeBoxRect(scale, x, ctr)).toEqual({ x: 0, y: 160, width: 50, height: 50 });
     });
 
     it('draws nothing for radio or open-topped zones, nor for boxes off the chart', () => {
@@ -73,9 +83,9 @@ describe('charts', () => {
       expect(routeAirspaceMarkup(scale, x, off)).toEqual({ shade: '', line: '' });
     });
 
-    it('traces the controlled zone\'s top, in its hue, where a danger area shares the surface', () => {
-      const { line } = routeAirspaceMarkup(scale, x, [zone('DNG', 'danger', 0, 5000, null, 800), ctr]);
-      expect(line).toContain('<g class="wg-as"><path d="M0 210V160M50 210V160" class="wg-as-line"/><path d="M0 160H50" class="wg-as-line" data-ceiling=""/></g>');
+    it('traces the danger area\'s top, in the no-go hue, where it shares the surface with a controlled zone', () => {
+      const { line } = routeAirspaceMarkup(scale, x, [ctr, zone('DNG', 'danger', 0, 5000, null, 800)]);
+      expect(line).toContain('<g class="wg-as" data-nogo=""><path d="M0 210V170M50 210V170" class="wg-as-line"/><path d="M0 170H50" class="wg-as-line" data-ceiling=""/></g>');
     });
 
     it('finds the box under the cursor: no-go first, then the lowest floor; none below every floor', () => {
@@ -115,6 +125,7 @@ describe('charts', () => {
     expect(texts(hot.markup)).toEqual(['TMA', 'R 99', 'CTR', '▲ HIGH']);
     expect(hot.markup.match(/data-hot/g)).toHaveLength(1);
     expect(hot.height).toBe(all.height);
+    expect(airspaceRows(over, 70, 60, 200, 'TMA').height).toBeGreaterThanOrEqual(airspaceRows(over, 70, 60, 200).height);
     expect(texts(airspaceRows(over, 70, 204, 20).markup)).toEqual(['R 99 +3']);
     // A no-go zone above the chart gives way to the airspace the pilot is in.
     const aboveNogo = routeZonesAt(scale, [{ tag: 'R HIGH', kind: 'nogo' as const, boxed: true, fromM: 0, toM: 9000, floorM: 6000, ceilingM: null }, zones[2]!], 0, 1000);
