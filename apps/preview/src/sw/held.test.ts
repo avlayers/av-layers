@@ -4,6 +4,7 @@ import { ApiClient } from '@av/client/api';
 import { fixturePointSample } from '../../../../tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '../../../../tests/forecast-fixture';
 import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
+import { DEM_TILES } from '../features/map/dem';
 import { createHeldResponder } from './held';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
@@ -250,6 +251,33 @@ it('answers basemap files from the device while a pack is held, and revalidates 
   const none = responder(online, caches);
   await none.asset(new Request(tile));
   expect(none.holdsAsset(tile)).toBe(false);
+});
+
+it('answers terrain finer than a held tile as missing offline, so the map climbs to it', async () => {
+  const dem = (z: number, x = 4, y = 8) => DEM_TILES[0]!.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
+  const caches = cacheStorage({ 'av-assets-v1': { [dem(11, 1, 2)]: 'stored tile' } }), held = responder(offline, caches);
+  expect(await (await held.asset(new Request(dem(11, 1, 2)))).text()).toBe('stored tile');
+  for (const url of [dem(12, 2, 4), dem(13)]) {
+    expect(held.holdsAsset(url)).toBe(true);
+    expect((await held.asset(new Request(url))).status).toBe(404);
+  }
+  // A tile at a held zoom, or over no held tile, is the network's: a download or the route profile never reads a failure as no ground.
+  for (const url of [dem(11, 1, 3), dem(13, 0, 0), `${dem(13)}?v=1`]) expect(held.holdsAsset(url)).toBe(false);
+  expect(await (await responder(async () => new Response('net'), caches).asset(new Request(dem(13)))).text()).toBe('net');
+  expect((await responder(async () => new Response('', { status: 503 }), caches).asset(new Request(dem(13)))).status).toBe(404);
+});
+
+it('answers terrain over a held tile from the device at once after one stall', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const dem = (z: number, x: number, y: number) => DEM_TILES[0]!.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
+  const stall = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
+  const held = responder(stall, cacheStorage({ 'av-assets-v1': { [dem(11, 1, 2)]: 'stored tile' } }));
+  await held.refresh();
+  const first = held.asset(new Request(dem(13, 4, 8)));
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect((await first).status).toBe(404);
+  expect((await held.asset(new Request(dem(12, 2, 4)))).status).toBe(404);
+  expect(stall).toHaveBeenCalledTimes(1);
 });
 
 it('does not take a slow answer for a dead network', async () => {
