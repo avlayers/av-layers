@@ -70,7 +70,7 @@ describe('resolveDisplay', () => {
     expect(['en-US', 'es-US', 'en', 'en-GB', 'de', 'bogus!'].map(tag => localeUnits(tag, 'America/Denver'))).toEqual(['imperial', 'imperial', 'metric', 'metric', 'metric', 'metric']);
     // Phones report the device language: an en-US phone in the Alps opens metric.
     expect(localeUnits('en-US', 'Europe/Zurich')).toBe('metric');
-    expect(localeUnits('en-US', 'America/Indiana/Indianapolis')).toBe('imperial');
+    for (const zone of ['America/Indiana/Indianapolis', 'America/Indianapolis', 'America/Adak', 'America/Sitka', 'Pacific/Honolulu', 'US/Mountain']) expect(localeUnits('en-US', zone), zone).toBe('imperial');
   });
 
   it('prefers the URL, then the stored preference, then the default', () => {
