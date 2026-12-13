@@ -114,6 +114,8 @@
   .row-toggle[aria-disabled="true"], .row-toggle:disabled { opacity: var(--av-disabled); cursor: not-allowed; }
   @keyframes row-loading { from { opacity: 0.35; } to { opacity: 1; } }
   .more-menu { position: relative; }
+  /* An open menu lies over the model chip and its shadow. */
+  .field-row:has(> [open]) { z-index: var(--av-z-open); }
   .more-menu[open] > .row-more { border-color: var(--av-accent); color: var(--av-text-strong); }
   .field-row-card { top: calc(100% + 6px); }
   /* A download that stopped short marks ⋯ until it is retried. */
@@ -121,8 +123,11 @@
   .packs-row-state { color: var(--av-accent); font-size: 12px; font-variant-numeric: tabular-nums; }
   [data-tone] > .packs-row-state { color: var(--av-text-warn); }
 
-  /* ⋯ drops down from its right edge toward the map; on a phone it opens upward from the row. */
-  .more-pop { top: calc(100% + 6px); right: 0; width: 264px; max-height: calc(100dvh - 70px); padding: 4px 10px; }
+  /* ⋯ drops down from its right edge toward the map, stopping above the dock; on a phone it opens upward from the row. */
+  .more-pop {
+    top: calc(100% + 6px); right: 0; width: 264px; padding: 4px 10px;
+    max-height: calc(100dvh - var(--topbar-clearance, 58px) - var(--dock-clearance, 0px) - 12px);
+  }
   .more-row {
     display: flex; align-items: center; gap: 9px; width: 100%; min-height: 42px; padding: 0;
     border: 0; border-bottom: 1px solid var(--av-border-subtle); background: none;
@@ -168,6 +173,10 @@
     .field-row-card { top: auto; bottom: calc(100% + 6px); }
     /* On its side the right column runs down past the row: the row stops short of it, as the dock does. */
     @media (max-height: 560px) and (orientation: landscape) { .field-row { right: var(--rail-inset); } }
+  }
+  /* Narrow enough to reach under the model chip: it stops below the chip. */
+  @media (max-width: 520px) {
+    .more-pop { max-height: calc(100dvh - var(--row-clearance) - 8px - var(--topbar-clearance, 58px)); }
   }
   @media (max-width: 400px) {
     .field-row .row-toggle { width: 36px; }

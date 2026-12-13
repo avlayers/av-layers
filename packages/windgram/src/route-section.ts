@@ -90,7 +90,9 @@ export interface RouteSectionLayout {
 export function mountRouteSection(host: HTMLElement, input: RouteSectionInput): RouteCursor {
   const layout = routeSectionLayout(input);
   host.innerHTML = routeSectionSvg(input, layout);
-  return createRouteCursor(host.querySelector('svg'), input, layout);
+  const rows = host.querySelector('[data-cursor-airspace]');
+  let shown = '';
+  return createRouteCursor(host.querySelector('svg'), input, layout, markup => { if (rows && markup !== shown) rows.innerHTML = shown = markup; });
 }
 
 /** The section's vertical scale: just under the lowest ground to a little above the highest ground, crux, lift or cloud base (cumulus tops count at most `CU_TOP_REACH_M` above it), on round heights. */
@@ -275,8 +277,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     parts.push(`<path d="M${fmt(x(ground[0]!.atM))} ${scale.bottom}${ground.map(point => `L${fmt(x(point.atM))} ${fmt(y(point.m))}`).join('')}L${fmt(x(ground.at(-1)!.atM))} ${scale.bottom}Z" class="route-section-ground"/>`);
   }
 
-  const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, x(input.lengthM), input.airspace) : null;
-  if (airspace) parts.push(airspace.lines);
+  if (input.airspace?.length) parts.push(routeAirspaceMarkup(scale, x, input.airspace));
   for (const span of skyCover(input, layout)) parts.push(skyCoverSpanSvg(span, scale));
 
   // Cumulus and overdevelopment on their base, thinned to glyph spacing.
@@ -325,7 +326,6 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
         + cruxLabel(at + 6 + wide > right ? at - 6 - wide : at + 6, (y0 + y1) / 2, label) + '</g>');
     }
   }
-  if (airspace) parts.push(airspace.tags);
   parts.push('</g>');
 
   // Heights left, as the compact Windgram labels them.
@@ -364,6 +364,6 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   parts.push('<g class="wg-inspector" data-windgram-cursor="" visibility="hidden" aria-hidden="true">'
     + '<line data-cursor-vertical-halo=""/><line data-cursor-horizontal-halo=""/><line data-cursor-vertical=""/><line data-cursor-horizontal=""/>'
     + '<circle data-cursor-tol-ring="" r="6.5" visibility="hidden"/><circle data-cursor-point-halo="" r="7"/><circle data-cursor-point="" r="7"/>'
-    + `<g data-cursor-readout="" data-callout-variant="tile-2x2">${tile2x2Renderer.renderSvg()}</g></g>`, '</svg>');
+    + `<g data-cursor-readout="" data-callout-variant="tile-2x2">${tile2x2Renderer.renderSvg()}<g data-cursor-airspace=""></g></g></g>`, '</svg>');
   return parts.join('');
 }

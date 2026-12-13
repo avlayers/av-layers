@@ -109,7 +109,7 @@
   @media not ((max-height: 560px) and (orientation: landscape)) {
     .point-card-full { display: grid; }
     .point-card-save { right: 66px; }
-    .point-card .point-settings.point-info-tip { right: 104px; }
+    .point-card .point-settings.point-info-tip { --tip-right: 104px; }
     /* Full screen: everything above the dock, whose days and key still drive the Windgram. Its ✕ row stays on screen. */
     .point-card[data-wg-fit] {
       --full-top: max(18px, env(safe-area-inset-top));
@@ -234,7 +234,8 @@
     position: absolute;
     z-index: 5;
     top: -10px;
-    right: 66px;
+    right: var(--tip-right);
+    --tip-right: 66px;
   }
   .point-info-trigger {
     display: inline-flex;
@@ -291,7 +292,7 @@
     .point-more-body { top: auto; bottom: calc(100% + 4px); }
     .point-card-full { right: 34px; }
     .point-card .point-card-save { right: 72px; }
-    .point-card .point-settings.point-info-tip { right: 110px; }
+    .point-card .point-settings.point-info-tip { --tip-right: 110px; }
     /* A phone is narrower than the chart's shape at full height: the chart keeps it and pans sideways. */
     .point-card[data-wg-fit] {
       --av-wg-chart-max-width: none;
@@ -302,7 +303,11 @@
   }
   @media (max-width: 760px) {
     /* The card's height; the toasts sit just above it (app-layout.css). */
-    .app { --summary-height: 152px; }
+    .app {
+      --summary-height: 152px;
+      --card-room: calc(100dvh - var(--row-clearance) - var(--rail-clearance, 0px) - 44px);
+      --card-beside: clamp(0px, (300px - var(--card-room)) * 1000, 10000px);
+    }
     .point-summary {
       left: max(8px, env(safe-area-inset-left));
       /* In from the right edge where its top would reach the right column. */
@@ -317,11 +322,9 @@
     .point-summary .point-summary-tail { display: none; }
     /*
      * The card and its ✕ stay clear of the right column: under it while that leaves 300 px, else beside it at full height.
-     * `--card-beside` is 0 under the column and large beside it.
+     * `--card-beside` (on `.app` above, for the toasts too) is 0 under the column and large beside it.
      */
     .point-card {
-      --card-room: calc(100dvh - var(--row-clearance) - var(--rail-clearance, 0px) - 44px);
-      --card-beside: clamp(0px, (300px - var(--card-room)) * 1000, 10000px);
       --card-height: min(56dvh, 100dvh - var(--row-clearance) - 64px, max(var(--card-room), var(--card-beside)));
       --av-wg-chart-max-height: min(390px, max(130px, var(--card-height) - 52px));
       top: auto;
@@ -334,7 +337,9 @@
     /* ✕, ★ and ⓘ keep inside the screen's edge. */
     .point-card-close { right: -4px; }
     .point-card-save { right: 34px; }
-    .point-settings.point-info-tip { right: 72px; }
+    .point-settings.point-info-tip { --tip-right: 72px; }
+    /* Its details open from the card's right edge, which leaves them room on the narrowest screen. */
+    .point-settings-body { right: calc(4px - var(--tip-right)); width: min(252px, 100vw - 92px); }
     /* ⓘ keeps to its glyph, clear of the toasts beside it. */
     .point-info-trigger {
       width: 26px;

@@ -6,7 +6,8 @@
   --av-surface-sunken: #dfd9ce;
   --av-surface-inverse: #0f172ae8;
   --av-surface-glass: #fffffff2;
-  --av-surface-popover: #fffffff7;
+  --av-surface-popover: #ffffff;
+  --av-scroll-shade: #0b1b2840;
   --av-surface-subtle: #f4f7faf2;
   --av-surface-hover: #eef3f8;
   --av-surface-track: #d6dfe8;
@@ -119,7 +120,8 @@
   --av-surface: #111b27;
   --av-surface-sunken: #141c26;
   --av-surface-glass: #111b27eb;
-  --av-surface-popover: #111b27f2;
+  --av-surface-popover: #111b27;
+  --av-scroll-shade: #000000b3;
   --av-surface-subtle: #182535;
   --av-surface-hover: #1e2e42;
   --av-surface-track: #29384c;

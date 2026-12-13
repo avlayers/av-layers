@@ -47,8 +47,10 @@
   /* Phone: under the model chip, clear of the right column and of the reticle at the map's centre. */
   @media (max-width: 760px) {
     .toasts { left: max(12px, env(safe-area-inset-left)); transform: none; width: calc(100% - max(12px, env(safe-area-inset-left)) - 4px - var(--rail-inset)); align-items: flex-start; }
-    /* Clear of the open Windgram's ✕ and ⓘ, wherever its top lands. */
-    .app:has(.point-card:not([hidden], [data-collapsed])) .toasts { width: calc(100% - 12px - var(--rail-inset) - 80px); }
+    /* Clear of the open Windgram's ✕ and ⓘ, wherever its top lands: under the right column or beside it. */
+    .app:has(.point-card:not([hidden], [data-collapsed])) .toasts {
+      width: calc(100% - max(12px, env(safe-area-inset-left)) - 150px - min(var(--card-beside), var(--rail-inset) + 8px));
+    }
     /* A hint alone sits just above an open point card, by the finger that tapped it; other notices stay up top. */
     .app:has(.point-summary:not([hidden])) .toasts:has(> [id="shortcut-hint"]:not([hidden])):not(:has(> .toast:not([hidden], [id="shortcut-hint"]))) { top: auto; bottom: calc(var(--row-clearance) + var(--summary-height) + 12px); }
   }
