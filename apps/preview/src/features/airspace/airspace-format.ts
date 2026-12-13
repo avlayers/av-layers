@@ -1,8 +1,10 @@
 // Airspace rules and the tile contract shared by the data build (`scripts/airspace.ts`) and the map and charts.
 // Source: openAIP airspace records (https://www.openaip.net, CC BY-NC 4.0). Codes are the OpenAIP API's enums.
 
+import type { ChartAirspace } from '@av/windgram/airspace';
+
 /** How an airspace draws: hard controlled (`ctl`, solid blue; `radio`, dashed blue), hard no-go (`nogo`, solid magenta), caution (`danger`, dashed magenta), `notice` (thin dashed, no tint or label). */
-type AirspaceKind = 'ctl' | 'radio' | 'nogo' | 'danger' | 'notice';
+type AirspaceKind = ChartAirspace['kind'] | 'notice';
 
 /** `classed`: controlled unless ICAO class E, F or G. `other`: by class, caution when unclassified. */
 type Rule = AirspaceKind | 'drop' | 'classed' | 'other';
@@ -134,6 +136,9 @@ export function limitText(limit: AirspaceLimit): string {
   if (isSurface(limit)) return 'SFC';
   return `${Math.round(limit.v)}${limit.u}${limit.d === 'GND' ? ' AGL' : ''}`;
 }
+
+/** A limit as a chart's box prints it: feet bare, `FL125`, `1500 AGL`, `600m`, `SFC`, `UNL`. */
+export const boxText = (limit: AirspaceLimit) => limitText(limit).replace(/^(\d+)ft/, '$1');
 
 /** What a map label shows: the floor, or `SFC–<ceiling>` for airspace from the ground. */
 export function floorText(floor: AirspaceLimit, ceiling: AirspaceLimit): string {

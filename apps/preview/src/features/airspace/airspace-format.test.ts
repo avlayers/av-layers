@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   tileKey,
-  airspaceKind, airspaceLimit, ceilingHighM, floorLowM, floorText, icaoClass, labelPriority, limitKey, limitText, parseLimitKey, shortName, tagText
+  airspaceKind, airspaceLimit, boxText, ceilingHighM, floorLowM, floorText, icaoClass, labelPriority, limitKey, limitText, parseLimitKey, shortName, tagText
 } from './airspace-format';
 
 /** Height of a pressure level in a column with surface pressure `p0` hPa and ISA + `dt` °C at every level (hypsometric, layer by layer). */
@@ -106,6 +106,14 @@ describe('text', () => {
     expect(limitText({ v: 1000, u: 'ft', d: 'GND' })).toBe('1000ft AGL');
     expect(limitText({ v: 95, u: 'FL', d: 'STD' })).toBe('FL95');
     expect(limitText({ u: 'UNL' })).toBe('UNL');
+  });
+
+  it('writes a chart box\'s limits with feet bare', () => {
+    expect(boxText({ v: 4000, u: 'ft', d: 'MSL' })).toBe('4000');
+    expect(boxText({ v: 1000, u: 'ft', d: 'GND' })).toBe('1000 AGL');
+    expect(boxText({ v: 600, u: 'm', d: 'MSL' })).toBe('600m');
+    expect(boxText({ v: 125, u: 'FL', d: 'STD' })).toBe('FL125');
+    expect(boxText({ v: 0, u: 'ft', d: 'GND' })).toBe('SFC');
   });
 
   it('labels the floor, or SFC–ceiling from the ground', () => {
