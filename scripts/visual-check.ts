@@ -155,7 +155,7 @@ async function capture(browser: Browser, baseUrl: string, cases: readonly Case[]
   const worker = async () => {
     for (let c = queue.shift(); c; c = queue.shift()) {
       const { width, height, touch = false } = c.viewport;
-      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-US' });
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch, reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-GB' });
       // Date stays at `now` while timers run, so relative ages cannot drift between runs.
       await context.clock.setFixedTime(now);
       const page = await context.newPage();

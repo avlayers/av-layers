@@ -192,6 +192,7 @@ export default defineConfig(({ mode }) => ({
   // leg-span winds, mid-leg samples, the hour chip rule and the stand-in departure.
   // Sky overlays marked when they have no data for the view (rain/cloud toggle hatch, isobars and zoomed-out airspace idle rows, the status rule), as CI builds
   // on main aa837a9: first forecast +386 B (755,301 B), lazy chunks +44 B (215,139 B).
+  // API, ops and security audit fixes (PR #394: Auto's shared catalog request, 429 as a transient wind read), as built locally on main f73e4f7: entry +10 B, first forecast +30 B (754,840 B), lazy chunks +13 B (212,688 B).
   // Windgram/Sounding/Meteogram audit fixes (B2, #390), local build against main: first forecast -2 B, lazy +245 B.
   // Ground wind in links, the near-me list re-ranked by a fresh fix and the search's index-failure Retry beside tile matches, as CI builds
   // on main 10d8867: first forecast 754,889 B to 754,950 B (+61 B).
@@ -207,8 +208,10 @@ export default defineConfig(({ mode }) => ({
   // first forecast -4 B (756,254 B), lazy chunks +1,006 B (216,148 B to 217,154 B, limit to 217,200 B); lazy CSS +42 B (15,660 B, limit to 15,700 B).
   // Headroom for the audit fix batches: entry limit 71,400 B (+1,969 B over 69,431 B on main c5a5778; #397 left it at 69,550 B) and lazy
   // chunks 221,400 B (main df7483d 217,154 B; B9's first-visit table and About add about 2.2 KB in #402). Each PR still states its own measured delta here.
-  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast, as CI builds, from 756,656 B to 757,061 B (+405 B, limit to 757,100 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 71_400, firstForecast: 757_100, lazy: 221_400, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 757_100, lazy: 15_700 } }), {
+  // Launch polish B9 (#402: first visit by zone and hour, About in ⋯, model credits, locale units), as CI builds on main a9efda7: entry 69,428 B to 69,497 B (+69 B);
+  // first forecast 756,656 B to 757,852 B (+1,196 B); lazy chunks 217,165 B to 219,325 B (+2,160 B: the first-visit table and About load only when used); entry CSS +174 B.
+  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast, as CI builds, from 757,858 B to 758,249 B (+391 B, limit to 758,300 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 71_400, firstForecast: 758_300, lazy: 221_400, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 758_300, lazy: 15_700 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

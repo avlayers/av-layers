@@ -50,7 +50,7 @@ vi.mock('../features/lazy', () => ({
 }));
 vi.mock('../features/point/point-marker', () => ({ createPointMarker: () => ({ show() {}, sync() {}, clear() {}, dispose() {} }) }));
 vi.mock('../features/map/map-controller', () => ({
-  createMap: () => { if (mocks.mapError) throw mocks.mapError; return map; }, closeCredits: () => {},
+  createMap: () => { if (mocks.mapError) throw mocks.mapError; return map; }, closeCredits: () => {}, setModelCredit: () => {},
   createMapCamera: () => ({ home: { lat: 40, lng: -100 }, followsPlace: () => false, sync: () => ({ center: map.getCenter(), changed: false }), offsetMinutes: () => 0, scale: () => ({ width: 1, text: '' }), focusRegion() {} }),
   maplibregl: { GPUInitializationError: class extends Error {} }
 }));

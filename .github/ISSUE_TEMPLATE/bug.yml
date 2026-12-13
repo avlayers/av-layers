@@ -1,0 +1,25 @@
+name: Bug
+description: Something in the app is broken or looks wrong.
+labels: [bug]
+body:
+  - type: input
+    id: link
+    attributes:
+      label: App link
+      description: The view where it happens (About → Report bug fills this in).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: Pixel 7, Chrome 131 / iPhone 15, Safari, home screen app
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Filled in by the app.

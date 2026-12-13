@@ -1,0 +1,59 @@
+import { MODEL_OPTIONS } from '@av/contracts/model-options';
+import { formatModelResolutionKm, modelRegionSubtitle } from './topbar-model';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
+
+const REPO = 'https://github.com/avlayers/av-layers';
+/** The deployed commit; empty in a dev server. */
+const revision = (): string => document.querySelector<HTMLMetaElement>('meta[name="build-deployment"]')?.content.replace(/^%.*/, '') ?? '';
+
+/** What a report pins so it reopens exactly: the model on screen, its run and hour; null fields stay as the URL has them. */
+interface ReportView { readonly model: string | null; readonly run: string | null; readonly time: string | null }
+
+/** A GitHub issue form filled with the view on screen, read at the press so it is the view the pilot reports. */
+function reportUrl(template: string, view: ReportView): string {
+  const link = new URL(location.href);
+  for (const [key, value] of [['model', view.model], ['run', view.run], ['t', view.time]] as const) if (value) link.searchParams.set(key, value);
+  return `${REPO}/issues/new?${new URLSearchParams({ template, link: link.href, version: revision() })}`;
+}
+
+const link = (href: string, text: string) => <a href={href} target="_blank" rel="noopener">{text}</a>;
+
+/** The About rows inside ⋯: models and their grids, sources, privacy, reports and source code. Loaded on first open. */
+export function About({ view }: { view: () => ReportView }) {
+  // Set on every way a link opens (click, middle click, long press), so each carries the view.
+  const report = (template: string) => (event: Event) => { (event.currentTarget as HTMLAnchorElement).href = reportUrl(template, view()); };
+  const reportLink = (template: string, text: string) =>
+    <a href={REPO} target="_blank" rel="noopener" onPointerDown={report(template)} onFocus={report(template)} onClick={report(template)}>{text}</a>;
+  return (
+    <div class="about">
+      {/* D1: John's decision on a one-line notice; it goes here if he wants one. */}
+      <table class="about-models">
+        <tbody>
+          {MODEL_OPTIONS.map(option => (
+            <tr key={option.modelId}>
+              <th scope="row">{option.label}</th>
+              <td>{modelRegionSubtitle(option.modelId)}</td>
+              <td>{formatModelResolutionKm(option.modelId)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <dl class="about-sources">
+        <dt>Forecast</dt>
+        <dd>{link('https://www.noaa.gov/', 'NOAA')} · {link('https://opendata.dwd.de/', 'DWD')} · {link('https://eccc-msc.github.io/open-data/', 'ECCC')} · {link('https://www2.mmm.ucar.edu/wrf/users/', 'WRF')}</dd>
+        <dt>Map</dt>
+        <dd>{link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')} · {link('https://openfreemap.org/', 'OpenFreeMap')} · {link('https://mapterhorn.com/attribution', 'Mapterhorn')}</dd>
+        <dt>Sites</dt>
+        <dd>{link('https://www.paragliding.earth/', 'ParaglidingEarth')}</dd>
+        {AIRSPACE_TAG ? <><dt>Airspace</dt><dd>{link('https://www.openaip.net/', 'openAIP')}</dd></> : null}
+        <dt>Privacy</dt>
+        <dd>No cookies · No tracking</dd>
+      </dl>
+      <p class="about-links">
+        {reportLink('forecast.yml', 'Report forecast')}
+        {reportLink('bug.yml', 'Report bug')}
+        {link(REPO, 'Source')}
+      </p>
+    </div>
+  );
+}

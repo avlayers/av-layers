@@ -224,7 +224,7 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
     }
     return url.href;
   })();
-  const context = await browser.newContext({ viewport: { width: 1200, height: viewportHeight(1200) } });
+  const context = await browser.newContext({ viewport: { width: 1200, height: viewportHeight(1200) }, locale: 'en-GB' });
   const page = await context.newPage();
   page.on('request', request => { if (numericRequest(request.url())) numericRequests.push(request.url()); });
   page.on('pageerror', error => pageErrors.push(error.message));

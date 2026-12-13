@@ -570,7 +570,7 @@
       "id": "av-wrf-soaring",
       "coverageDir": "coverage/av-wrf-pilot-land-v1",
       "source": {"modelFamily": "wrf", "configurationId": "av-wrf-pilot-v1", "domainId": "pilot"},
-      "label": "av-wrf",
+      "label": "WRF Caucasus",
       "attribution": "av-wrf · WRF-ARW / ICON-EU · Aviation Forecast Layers",
       "layers": [
         "usable-lift-msl",

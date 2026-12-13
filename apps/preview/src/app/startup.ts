@@ -19,11 +19,17 @@ import { visibleCustomLayer } from '../features/forecast/forecast-model';
 import { opacityKey, parseOpacityChoices, type OpacityChoices } from '../stores/layer-opacity';
 import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../stores/app-store';
 import { initialModel, offlineFixture } from './services';
+import type { FirstVisitArea } from './first-visit';
+import { prefersReducedMotion } from '../platform/layout';
+import { firstVisitTime } from '../features/timeline/arrival-hour';
 import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, fieldOf, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
 
 
 interface Preferences {
+  /** The units the pilot picked; null until a pick. */
   units(): UnitSystem | null;
+  /** The units before a pick: the browser locale's. */
+  defaultUnits(): UnitSystem;
   opacityChoices(): OpacityChoices;
   theme(): MapTheme | null;
   windgramTheme(): WindgramTheme | null;
@@ -85,11 +91,11 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
  * Display settings in their one precedence: URL value, then stored preference, then default.
  * Startup and history restore both read it; history restore keeps the ⋯ settings the view has.
  */
-export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>): ResolvedDisplay {
+export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'defaultUnits' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>): ResolvedDisplay {
   const storedWind = preferences.wind(), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();
   const overlays = resolveOverlays(query, preferences);
   return {
-    units: query.units ?? preferences.units() ?? 'metric',
+    units: query.units ?? preferences.units() ?? preferences.defaultUnits(),
     // A linked opacity holds for the linked theme (a link leaves out the default one) and field; every other view
     // keeps the pilot's choice or its default.
     opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer))]: query.opacity },
@@ -105,15 +111,40 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
 
 interface StartupSnapshot {
   readonly query: PreviewQuery;
-  /** The camera the map opens on: the link's, or on a bare open the stored view's. `query.camera` alone marks a view link. */
+  /** The camera the map opens on: the link's, on a bare open the stored view's, else a first visit's area. `query.camera` alone marks a view link. */
   readonly camera: PreviewQuery['camera'];
   readonly preferences: Preferences;
   readonly initial: PreviewInitialState;
   readonly browserZone: string;
 }
 
+const UNITS_KEY = 'av.units';
+/** The 50 states' zones: a US language tag (phones report the device language) opens in miles and feet only in one of these. */
+const US_ZONE = /^(America\/(New_York|Detroit|Chicago|Denver|Phoenix|Boise|Los_Angeles|Anchorage|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak|Indiana|Kentucky|Louisville|Menominee|North_Dakota)|Pacific\/Honolulu|US\/)/;
+
+/** Miles and feet for a locale tagged US (`en-US`, `es-US`) in a US zone, else metric. */
+export function localeUnits(language: string, zone: string): UnitSystem {
+  try { return new Intl.Locale(language).region === 'US' && US_ZONE.test(zone) ? 'imperial' : 'metric'; } catch { return 'metric'; }
+}
+
+/** A first visit's zoom: its area's launches, whose dots draw from z6. */
+const FIRST_VISIT_ZOOM = 7;
+
+/** What startup reads from the browser beyond the URL and storage; tests pass their own. */
+interface StartupEnv {
+  /** Where a bare open without a stored view starts (`first-visit.ts`). */
+  readonly first?: FirstVisitArea | null;
+  readonly now?: number;
+  readonly reducedMotion?: boolean;
+  /** The browser's language tag (`navigator.language`): a US one defaults to miles and feet; none to metric. */
+  readonly language?: string;
+  /** The browser's IANA zone. */
+  readonly zone?: string;
+}
+
 /** URL, stored preferences and defaults in their established precedence. */
-export function createStartup(search: string, storage: StorageLike | null, offline = offlineFixture): StartupSnapshot {
+export function createStartup(search: string, storage: StorageLike | null, offline = offlineFixture, env: StartupEnv = {}): StartupSnapshot {
+  const { first = null, now = Date.now(), reducedMotion = prefersReducedMotion(), language = '', zone = browserTimeZone() } = env;
   const read = (key: string): string | null => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key: string, value: string): void => { try { storage?.setItem(key, value); } catch { /* ignore */ } };
   const storedSites = (key: string): Site[] => {
@@ -124,7 +155,12 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     } catch { return []; }
   };
   const preferences: Preferences = {
-    units() { const value = read('preview-units'); return value === 'imperial' ? 'imperial' : value === 'metric' ? 'metric' : null; },
+    units() {
+      // `av.units` holds picks only. Before it, every start wrote `preview-units`, so only its imperial was a pick.
+      const value = read(UNITS_KEY) ?? (read('preview-units') === 'imperial' ? 'imperial' : null);
+      return value === 'imperial' || value === 'metric' ? value : null;
+    },
+    defaultUnits: () => localeUnits(language, zone),
     opacityChoices() { return parseOpacityChoices(read('preview-layer-opacity')); },
     theme() { const value = read('preview-theme'); return parseMapTheme(value); },
     windgramTheme() { return parseChartTheme(read('preview-windgram-theme')); },
@@ -132,7 +168,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     wind() { return parseWindPreferences(read(WIND_STORAGE_KEY)); },
     fields() { return parseStoredFields(read(FIELDS_STORAGE_KEY)); },
     recentSites: () => storedSites('preview-recent-sites'),
-    setUnits(units) { write('preview-units', units); },
+    setUnits(units) { write(UNITS_KEY, units); },
     setOpacityChoices(choices) { write('preview-layer-opacity', JSON.stringify(choices)); },
     setTheme(theme) { write('preview-theme', theme); },
     setWindgramTheme(theme) { write('preview-windgram-theme', theme); },
@@ -143,17 +179,19 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     setView(params, auto) { storeView(storage, params, auto); }
   };
   const query = previewQuery(search, offline);
-  const camera = query.camera ?? (bareOpen(new URLSearchParams(search), offline) ? readStoredView(storage)?.camera ?? null : null);
+  const bare = bareOpen(new URLSearchParams(search), offline), stored = bare ? readStoredView(storage)?.camera ?? null : null;
+  const area = bare && !stored && !offline ? first : null;
+  const camera = query.camera ?? stored ?? (area && { center: [area.lon, area.lat] as [number, number], zoom: FIRST_VISIT_ZOOM });
   const storedWind = preferences.wind(), display = resolveDisplay(query, preferences);
   const model = initialModel(query.model, offline);
   const initialPointViewMode: PointViewMode = preferences.pointViewMode() ?? '3d';
   const initialFixedHeight = typeof display.windHeight === 'number' ? display.windHeight : storedWind?.fixedHeight ?? WIND_STOPS[0];
-  const browserZone = browserTimeZone();
+  const browserZone = zone;
   const initial: PreviewInitialState = {
     intent: {
       model, reference: query.reference, customLayer: visibleCustomLayer(startLayer(query, preferences)), ...display, peeking: false,
-      windPaused: false, fixedWindHeight: initialFixedHeight,
-      pointHorizon: initialPointViewMode === '3d' ? 'forecast' : 'day', pointViewMode: initialPointViewMode, requestedTime: query.validTime, requestedRun: query.run
+      windPaused: reducedMotion, fixedWindHeight: initialFixedHeight,
+      pointHorizon: initialPointViewMode === '3d' ? 'forecast' : 'day', pointViewMode: initialPointViewMode, requestedTime: query.validTime ?? (area && firstVisitTime(area.lat, area.lon, area.zone, now)), requestedRun: query.run
     },
     forecast: {
       build: null, selectedFrame: null, pendingModel: null, resolving: false, expired: false, mapReady: false, mapFailed: false, layers: [],

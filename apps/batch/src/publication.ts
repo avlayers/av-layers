@@ -248,6 +248,8 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
   for (const artifact of manifest.artifacts) await verifyRemoteHash(store, artifact.tilesKey, artifact.tilesSha256, MAX_UPLOAD_ARTIFACT_BYTES, undefined, signal);
 }
 
+const ROLLBACK_MIN_AHEAD_MS = 10 * 60_000;
+
 export async function rollback(store: ObjectStorage, model: ModelId, target: string, authority: PublicationAuthority, now = Date.now(), options: { signal?: AbortSignal; onPointerOutcome?: (outcome: 'unconfirmed' | 'confirmed') => void } = {}): Promise<void> {
   const started = Date.now(), check = (): void => options.signal?.throwIfAborted();
   check();
@@ -264,8 +266,10 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   if (manifest.buildId !== target || manifest.model !== model || manifest.cycle !== retained.cycle || manifest.expiresAt !== retained.expiresAt) {
     throw new Error('Rollback manifest does not match pointer');
   }
-  // The age and horizon bars of a new publication would refuse nearly every earlier run; the target needs one map hour ahead.
-  if (Math.max(...renderedFrames(manifest).map(frame => Date.parse(frame.validTime))) <= now) throw new Error('Rollback target has no forecast hour left');
+  // The age and horizon bars of a new publication would refuse nearly every earlier run. The target needs 10 minutes of
+  // map ahead: clients notice a new pointer within minutes (15 s pointer cache, 5-minute catalog poll).
+  const lastUsable = Math.max(...renderedFrames(manifest).map(frame => Date.parse(frame.validTime))) - ROLLBACK_MIN_AHEAD_MS;
+  if (lastUsable <= now) throw new Error('Rollback target has under 10 minutes of map hours left');
   const provenance = getProvenanceReference(manifest);
   const receipt = await store.get(provenance.key, undefined, MAX_PROVENANCE_BYTES, options.signal);
   check();
@@ -282,7 +286,10 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   if (manifest.mapData && (!retained.mapData || retained.mapData.sha256 !== manifest.mapData.sha256 || retained.mapData.bytes !== manifest.mapData.bytes)) throw new Error('Rollback wind identity mismatch');
   const windRef = retained.mapData ?? manifest.mapData;
   if (windRef) await verifyRemoteWind(store, manifest, windRef, options.signal);
-  if (Date.parse(retained.expiresAt) <= now + (Date.now() - started)) throw new Error('Rollback target expired during verification');
+  // Verification can take minutes: recheck both bars at the time of the pointer write.
+  const elapsed = Date.now() - started;
+  if (Date.parse(retained.expiresAt) <= now + elapsed) throw new Error('Rollback target expired during verification');
+  if (lastUsable <= now + elapsed) throw new Error('Rollback target fell under 10 minutes of map hours during verification');
   check();
   options.onPointerOutcome?.('unconfirmed'); // Persist intent before a request whose response may be lost.
   try { await casPointer(store, model, { ...pointer, latestBuildId: target }, captured.etag); }

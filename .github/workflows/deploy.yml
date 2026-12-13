@@ -32,8 +32,6 @@ jobs:
       TARGET_ENV: ${{ inputs.environment || 'production' }}
       API_BASE_URL: ${{ vars.API_BASE_URL }}
       PAGES_PROJECT_NAME: ${{ vars.PAGES_PROJECT_NAME }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: runs-on/action@4a3bfc79f21a9b97e972e2ba75a2b0b1e9688670 # v2.7.1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -61,4 +59,7 @@ jobs:
           echo "VITE_AIRSPACE=$tag" >> "$GITHUB_ENV"
           echo "Airspace: $(tr '\n' ' ' <<< "$tags")" >> "$GITHUB_STEP_SUMMARY"
       - name: Run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm operations deploy

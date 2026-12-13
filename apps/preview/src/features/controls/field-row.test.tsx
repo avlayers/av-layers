@@ -26,6 +26,18 @@ it('keys Convergence on a build from before the all-motion layer', () => {
   expect(ramp(row({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence', 'bl-w'] }, false))).toBe(true);
 });
 
+it('shows Terrain and wave and Ascent only only while Convergence is the Field', () => {
+  const html = (layer: 'bl-convergence' | null) => {
+    const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'bl-convergence', 'bl-w'] });
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    store.writer.forecast({ build, layers: layerOptions(build), selectedFrame: build.manifest.frames[0]!.id! });
+    store.writer.intent({ requestedLayer: layer, customLayer: layer });
+    return renderToString(<FieldRow store={store} commands={{} as PreviewCommands} />);
+  };
+  expect(['toggle-all-motion', 'toggle-ascent'].map(id => html('bl-convergence').includes(id))).toEqual([true, true]);
+  expect(['toggle-all-motion', 'toggle-ascent'].map(id => html(null).includes(id))).toEqual([false, false]);
+});
+
 describe('a tap on the Field row', () => {
   let win: Window, host: HTMLElement, prevDoc: Document;
   beforeEach(() => {

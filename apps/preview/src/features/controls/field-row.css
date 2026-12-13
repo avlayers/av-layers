@@ -134,6 +134,8 @@
     color: var(--av-text-strong); font-size: 13px; font-weight: 650; text-align: left; cursor: pointer;
   }
   .more-row:last-child { border-bottom: 0; }
+  .more-about > summary { list-style: none; }
+  .more-about > summary::-webkit-details-marker { display: none; }
   div.more-row { cursor: default; }
   .more-row-label { flex: 1; white-space: nowrap; }
   /* An expert Field: a Field segment inside ⋯, pressed with the accent fill, above a divider. */
@@ -190,4 +192,17 @@
   @media (max-width: 400px) {
     .field-row .row-toggle { width: 36px; }
   }
+  /* About, inside ⋯ (about.tsx). */
+  .about { padding: 6px 0 8px; font-size: 12px; color: var(--av-text); }
+  .about p { margin: 0; }
+  .about-models { width: 100%; margin: 6px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .about-models th, .about-models td { padding: 1px 0; text-align: left; font-weight: 400; }
+  .about-models th { padding-right: 8px; font-weight: 650; white-space: nowrap; }
+  .about-models td:last-child { padding-left: 6px; text-align: right; white-space: nowrap; }
+  .about-sources { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 0 0 8px; }
+  .about-sources dt { color: var(--av-text-muted); }
+  .about-sources dd { margin: 0; }
+  .about a { color: inherit; }
+  .about-links { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+  .about-links a { display: inline-flex; align-items: center; min-height: 32px; font-weight: 650; }
 }
