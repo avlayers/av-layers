@@ -112,6 +112,7 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
     destroyed: () => false, selectModel: model => { void commands.selectModel(model); },
     siteAt: at => ({ site: site && Math.abs(at.lat - SITE.lat) < 1e-6 ? { name: 'Site', ...SITE } : null, saved: false }),
     siteChanged: () => ops.writeUrl('push'),
+    pointMoved: () => {},
     onWindgramExit: () => state.outlook?.exit?.()
   });
   /** Settles every point load asked for so far, and those they start, until none is pending. */
