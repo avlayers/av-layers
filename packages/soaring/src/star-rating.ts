@@ -92,6 +92,8 @@ export interface StarRating {
 }
 
 const KMH = 3.6;
+/** The gust anchors' first km/h and the one where launches turn off (`launchFit`). */
+const [[GUST_FIRST_KMH], , [GUST_OFF_KMH]] = A.gust;
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 const finite = (x: number | null | undefined): x is number => typeof x === 'number' && Number.isFinite(x);
 const factorIndex = (factor: StarFactor): number => STAR_FACTORS.indexOf(factor);
@@ -178,9 +180,11 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
     weight * lerpAnchors(x, lenient) + (1 - weight) * lerpAnchors(x, A.wind);
   const capLow = windCap(wlow, A.lowWindLenient, s * (1 - m));
   const capAloft = Math.min(windCap(wridge, A.climbWindLenient, s * (1 - m)), windCap(wclear, A.climbWindLenient, s * (1 - m * k / 2)));
-  // Launch gust, less the source window's excess and part of the convective gust.
+  // Launch gust, less the source window's excess and part of the convective gust; that allowance tapers out between
+  // the first gust anchor and the one where launches turn off, so from there the stars read the launch's gust.
   const gs = gust === null ? null : gust - gustWindowExcessKmh(model.gustWindowH);
-  const capB = gs === null ? 5 : lerpAnchors(Math.max(wind10mMps * KMH, gs - Math.min(P.convectiveGustKmhPerMps * Math.max(0, w), P.maximumConvectiveGustKmh)), A.gust);
+  const taper = gs === null ? 0 : clamp01((GUST_OFF_KMH - gs) / (GUST_OFF_KMH - GUST_FIRST_KMH));
+  const capB = gs === null ? 5 : lerpAnchors(Math.max(wind10mMps * KMH, gs - taper * Math.min(P.convectiveGustKmhPerMps * Math.max(0, w), P.maximumConvectiveGustKmh)), A.gust);
 
   // Cumulus spreading into broken or overcast cloud.
   const d = odPot === null ? 0 : clamp01((odPot + P.spreadingOffsetM) / P.spreadingRampM);
@@ -247,14 +251,15 @@ export const stormBolt = (rainMmPerHour: number, capeNearJkg: number, model: Pic
 
 /**
  * Completes a column with its rain (the neighbourhood maximum on convection-resolving models;
- * null when missing) and storms around it: `near` 2 within the dilation radius, 1 within the ring.
+ * null when missing), storms around it (`near` 2 within the dilation radius, 1 within the ring) and whether the cell
+ * holds a storm bolt (`stormBolt`), which by day is its storm.
  */
-export function finishStarRating(column: StarColumn, rainMmPerHour: number | null, near: 0 | 1 | 2): StarRating {
+export function finishStarRating(column: StarColumn, rainMmPerHour: number | null, near: 0 | 1 | 2, bolt = false): StarRating {
   const kind = column.bits & 3;
   if (kind === KIND_NIGHT) return { status: 'valid', stars: 0, factor: 'night', flags: 0 };
   if (!(column.bits & DAY)) return { status: 'unavailable', stars: null, factor: null, flags: 0 };
   const capE = rainMmPerHour === null ? 5 : rainCap(rainMmPerHour, (column.bits & RESOLVING) !== 0);
-  const hazard = rainHazard(column, rainMmPerHour);
+  const hazard = bolt ? 'storm' : rainHazard(column, rainMmPerHour);
   const flags = (hazard === 'storm' || hazard === 'showers' || near > 0 ? STAR_FLAG_STORM : 0)
     | (column.bits & UNSTABLE ? STAR_FLAG_UNSTABLE : 0) | (hazard === 'rain' || capE <= P.wetStars ? STAR_FLAG_WET : 0);
   const windHazard = column.windHazard >= 0 ? STAR_FACTORS[column.windHazard]! : null;
