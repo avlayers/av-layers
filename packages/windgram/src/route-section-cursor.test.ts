@@ -47,6 +47,13 @@ describe('route section cursor', () => {
     expect(text).toContain('Climb');
   });
 
+  it('says a column past a stall is not reached', () => {
+    const data = { ...input([column(0), column(20_000, { time: undefined }), column(40_000, { time: undefined })]), unreachedAtM: 10_000 };
+    const cursor = createRouteCursor(null, data, routeSectionLayout(data));
+    expect(cursor.describe(cursor.near({ atM: 40_000, heightM: 1100, snap: null })!)).toMatch(/^Not reached, /);
+    expect(cursor.describe(cursor.near({ atM: 0, heightM: 1100, snap: null })!)).toMatch(/^13:00, /);
+  });
+
   it('reads no made-up temperature, dew point or cloud cover, and no wind above what was read', () => {
     const columns = [column(0), column(20_000, { cloudBaseM: 1900, thermalTopM: 2600 }), column(40_000, { groundM: 900 })];
     const host = document.createElement('div'), cursor = mountRouteSection(host, input(columns));

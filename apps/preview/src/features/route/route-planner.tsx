@@ -309,7 +309,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       const stillValues = await forecast.read(build, still, signal, 'foreground', part);
       const stillLegs = legWinds(p, still, stillValues);
       const samples = planSamples(p, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) }), values = await forecast.read(build, samples, signal);
-      return retimed(p, plan, arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), samples, values, moved => forecast.read(build, moved, signal));
+      return retimed(p, plan, arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), samples, values, moved => forecast.read(build, moved, signal), { samples: still, values: stillValues });
     };
     let ground: Float32Array | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
     // A route with nothing on screen yet shows its ground at once and fills in as each pack lands.
