@@ -55,6 +55,12 @@ describe('placeTags', () => {
     ]);
     expect(many.map(tag => tag.text)).toEqual(Array.from({ length: 15 }, (_, i) => `${14 - i}`));
     expect([many[0]!.y, many.at(-1)!.y]).toEqual([40, 208]);
+    // A ▲ pinned at the top and a stack under the pilot: the low tags still fit above the bottom.
+    const pinned = placeTags(scale, [
+      { tag: 'UP', nogo: false, floor: 9000, ceiling: null }, { tag: 'R', nogo: true, floor: null, ceiling: 160 },
+      { tag: 'TMA', nogo: false, floor: 150, ceiling: 3000 }, { tag: 'CTR', nogo: false, floor: null, ceiling: 120 }
+    ]);
+    expect(pinned.map(tag => [tag.text, tag.y])).toEqual([['▲ UP', 34], ['R', 184], ['TMA', 196], ['CTR', 208]]);
     // A floor under the chart: tagged on the ceiling.
     expect(placeTags(scale, [{ tag: 'TMA', nogo: false, floor: -500, ceiling: 2000 }])).toEqual([{ text: 'TMA', nogo: false, y: 108 }]);
   });
@@ -89,6 +95,17 @@ describe('charts', () => {
     expect(lines.match(/wg-as-tint/g)).toHaveLength(6);
     expect([...tags.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]+)/g)].map(match => [match[3], Number(match[1]), Number(match[2])])).toEqual([
       ['CTR', 3, 158], ['RESTRICTED', 143, 158], ['TMA', 13, 170], ['▲ LOW', 103, 34]
+    ]);
+    // Low tags crossing at the floor stack upward; a high airspace skipped under a lower one is tagged where it is lowest.
+    const low = routeAirspaceMarkup(scale, x, 210, [
+      { tag: 'A', nogo: false, fromM: 0, toM: 3000, floorM: 10, ceilingM: null },
+      { tag: 'B', nogo: false, fromM: 0, toM: 3000, floorM: 5, ceilingM: null },
+      { tag: 'LOW', nogo: false, fromM: 5000, toM: 8000, floorM: 5000, ceilingM: null },
+      { tag: 'HIGH', nogo: false, fromM: 5000, toM: 8000, floorM: 6000, ceilingM: null },
+      { tag: 'HIGH', nogo: false, fromM: 12_000, toM: 14_000, floorM: 6000, ceilingM: null }
+    ]).tags;
+    expect([...low.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]+)/g)].map(match => [match[3], Number(match[1]), Number(match[2])]).sort()).toEqual([
+      ['A', 3, 207.5], ['B', 3, 195.5], ['▲ HIGH', 123, 34], ['▲ LOW', 53, 34]
     ]);
     const svg = routeSectionSvg({ width: 360, height: 124, lengthM: 40_000, columns: [], ground: [], turnpoints: [], system: 'metric', southern: false, airspace: [{ tag: 'CTR', nogo: false, fromM: 0, toM: 5000, floorM: null, ceilingM: 1000 }] });
     expect(svg).toContain('wg-as-tint');

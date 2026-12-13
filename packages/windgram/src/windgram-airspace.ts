@@ -85,9 +85,9 @@ export function placeTags(scale: WindgramScale, zones: readonly { tag: string; n
   // More tags than the plot holds: the top ones (the ▲ first) give way to the low ones under the pilot.
   placed.splice(0, Math.max(0, placed.length - Math.floor((bottom - top) / TAG_GAP) - 1));
   for (let i = 1; i < placed.length; i++) placed[i] = { ...placed[i]!, y: Math.max(placed[i]!.y, placed[i - 1]!.y + TAG_GAP) };
-  // A stack pushed past the floor moves up as a whole, as far as the top.
-  const over = Math.min((placed.at(-1)?.y ?? 0) - bottom, (placed[0]?.y ?? 0) - top);
-  return over > 0 ? placed.map(tag => ({ ...tag, y: tag.y - over })) : placed;
+  // Pushed past the floor, the stack moves back up from the bottom; the count above leaves it room.
+  for (let i = placed.length - 1; i >= 0; i--) placed[i] = { ...placed[i]!, y: Math.min(placed[i]!.y, i === placed.length - 1 ? bottom : placed[i + 1]!.y - TAG_GAP) };
+  return placed;
 }
 
 /** Tags as SVG, text anchored at `x` (`end`: right-aligned), on a chip so they read over the chart. */
@@ -119,18 +119,24 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
   }).join('');
   // Each stretch's tag, nudged only past tags it would overlap.
   const placed: { x: number; width: number; tag: PlacedTag }[] = [];
-  const high = (zone: RouteAirspace) => zone.floorM !== null && zone.floorM >= scale.topM;
+  const high = (zone: RouteAirspace) => zone.floorM !== null && zone.floorM >= scale.topM, tagged = new Set<string>();
   for (const [i, zone] of airspace.entries()) {
     const lower = (other: RouteAirspace, j: number) => j !== i && high(other) && other.fromM < zone.toM && zone.fromM < other.toM && (other.floorM! < zone.floorM! || (other.floorM === zone.floorM && j < i));
-    if ((high(zone) && airspace.some(lower)) || airspace.findIndex(other => other.tag === zone.tag) < i) continue;
+    if ((high(zone) && airspace.some(lower)) || tagged.has(zone.tag)) continue;
     const [tag] = placeTags(scale, [{ tag: zone.tag, nogo: zone.nogo, floor: zone.floorM, ceiling: zone.ceilingM }]);
     if (!tag) continue;
     const width = tagWidth(tag.text), at = Math.min(x(zone.fromM) + 3, right - width + 1);
+    const crossing = (other: { x: number; width: number }) => at < other.x + other.width && other.x < at + width;
     let y = tag.y;
-    for (const other of placed.sort((a, b) => a.tag.y - b.tag.y)) {
-      if (at < other.x + other.width && other.x < at + width && Math.abs(other.tag.y - y) < TAG_GAP) y = other.tag.y + TAG_GAP;
+    for (const other of placed.sort((a, b) => a.tag.y - b.tag.y)) if (crossing(other) && Math.abs(other.tag.y - y) < TAG_GAP) y = other.tag.y + TAG_GAP;
+    // Pushed past the floor: above the tags it crosses instead, or left out where none fits.
+    if (y > scale.bottom - 2) {
+      y = tag.y;
+      for (const other of placed.sort((a, b) => b.tag.y - a.tag.y)) if (crossing(other) && Math.abs(other.tag.y - y) < TAG_GAP) y = other.tag.y - TAG_GAP;
     }
-    placed.push({ x: at, width, tag: { ...tag, y: Math.min(y, scale.bottom - 2) } });
+    if (y < scale.top + TAG_TOP) continue;
+    tagged.add(zone.tag);
+    placed.push({ x: at, width, tag: { ...tag, y } });
   }
   return { lines, tags: placed.map(({ x: at, tag }) => tagsMarkup([tag], at, 'start')).join('') };
 }
