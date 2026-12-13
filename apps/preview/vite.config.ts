@@ -169,6 +169,7 @@ export default defineConfig(({ mode }) => ({
   // Map terrain to zoom 13, with the pack zoom and terrain URL test the service worker shares (features/map/dem.ts), moved DEM constants into the first-forecast chunk: first forecast from 746,889 B to 747,097 B (+208 B, limit +200 B to 747,150 B) while lazy chunks fell by 200 B.
   // The CAPE map field and the rain field's storm bits (contracts' FIELD_ENCODINGS and precip storm constants) took first forecast to 747,387 B (limit +60 B to 747,420 B).
   // Budgets as CI builds (ci.yml env). With the airspace switch: first-forecast 747,935 B, lazy 202,767 B.
+  // Offline-download audit fixes (B6): with CI's env, first forecast 754,582 → 754,946 B (+364 B: late-run chip, discovery answer, offline route), entry 69,536 B (+~190 B), lazy +307 B.
   // Airspace on the Windgram and route profile: first forecast to 748,244 B (+309 B, limit +300 B to 748,300 B); lazy
   // chunks to 209,929 B (+7,162 B: the tile decoder @mapbox/vector-tile + pbf, the query and the chart lines; limit to 210,000 B); lazy CSS to 15,595 B (limit 15,650 B).
   // Route airspace named in the cursor readout instead of tags at rest took lazy chunks to 210,114 B (limit +150 B to 210,150 B).

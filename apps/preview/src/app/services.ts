@@ -1,6 +1,7 @@
 import { ApiClient, AUTO_MODEL_ID, createForecastRequestScheduler, createPreparationBudget, PointSeriesController } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { WindDataCache } from '@av/client/wind';
+import { noteDiscovery } from '../platform/discovery';
 import { GUST_CACHE_BYTES, GUST_CACHE_ENTRIES, MAP_CACHE_CAPACITY_BYTES, NUMERIC_CACHE_ENTRIES, preparationBudgetBytes, WIND_CACHE_CAPACITY_BYTES } from './memory-budget';
 
 export const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
@@ -20,6 +21,8 @@ export function createServices() {
   if (![16, 24, 32].includes(maxActive)) throw new Error('Invalid forecast request profile');
   const requestLimits = { maxActive, maxPrefetchActive: maxActive - 4 };
   const forecastScheduler = createForecastRequestScheduler({
+    // Each discovery answer says whether the API or the device's stored copy gave it: the model chip shows which.
+    fetchImpl: (input, init) => fetch(input, init).then(response => { noteDiscovery(String(input), response); return response; }),
     budget: preparationBudget, maxActive, maxBackgroundActive: requestLimits.maxPrefetchActive,
     maxInFlightBytes: maxActive * 1024 * 1024, maxBackgroundBytes: requestLimits.maxPrefetchActive * 1024 * 1024
   });

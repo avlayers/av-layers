@@ -10,7 +10,8 @@ export const MODEL_OPTIONS = [
       -55,
       180,
       65
-    ]
+    ],
+    "lateAfterHours": 18
   },
   {
     "modelId": "icon-eu",
@@ -21,7 +22,8 @@ export const MODEL_OPTIONS = [
       29.5,
       62.5,
       70.5
-    ]
+    ],
+    "lateAfterHours": 18
   },
   {
     "modelId": "icon",
@@ -32,7 +34,8 @@ export const MODEL_OPTIONS = [
       -48,
       179,
       -34
-    ]
+    ],
+    "lateAfterHours": 30
   },
   {
     "modelId": "rrfs",
@@ -43,7 +46,8 @@ export const MODEL_OPTIONS = [
       21.122192,
       -60.891244,
       52.628704
-    ]
+    ],
+    "lateAfterHours": 12
   },
   {
     "modelId": "av-wrf",
@@ -54,7 +58,8 @@ export const MODEL_OPTIONS = [
       37.812119,
       48.21302,
       42.534384
-    ]
+    ],
+    "lateAfterHours": 36
   },
   {
     "modelId": "wrf-va-1km",
@@ -65,7 +70,8 @@ export const MODEL_OPTIONS = [
       38.183827,
       -77.594466,
       39.212755
-    ]
+    ],
+    "lateAfterHours": 30
   },
   {
     "modelId": "wrf-nz-alps-1p5km",
@@ -76,7 +82,8 @@ export const MODEL_OPTIONS = [
       -45.726658,
       171.759675,
       -42.946277
-    ]
+    ],
+    "lateAfterHours": 42
   },
   {
     "modelId": "hrdps",
@@ -87,7 +94,8 @@ export const MODEL_OPTIONS = [
       27,
       -52,
       65
-    ]
+    ],
+    "lateAfterHours": 12
   }
 ] as const;
 /** Models whose map-data storms can reach `PRECIP_LIGHTNING` (a `lightningThreat` source). */

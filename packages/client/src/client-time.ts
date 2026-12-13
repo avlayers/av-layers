@@ -1,4 +1,5 @@
 import { normalizeLon } from '@av/contracts/geometry';
+import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 
 export interface FrameLike {
@@ -152,6 +153,12 @@ export function formatRunAge(cycle: string, now = Date.now()): string {
   const minutes = Math.max(0, Math.round((now - cycleMs) / 60_000));
   const age = minutes < 60 ? `${minutes} min` : minutes < 2880 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} d`;
   return `${new Date(cycleMs).toISOString().slice(11, 13)}Z run · ${age} old`;
+}
+
+/** Whether `model`'s run of `cycle` is past the cycle age its monitoring alerts on; false without a cycle. */
+export function lateRun(model: string, cycle: string | undefined, now = Date.now()): boolean {
+  const hours = MODEL_OPTIONS.find(option => option.modelId === model)?.lateAfterHours, cycleMs = Date.parse(cycle ?? '');
+  return hours !== undefined && Number.isFinite(cycleMs) && now - cycleMs > hours * 3_600_000;
 }
 
 export function watchBuildExpiry(expiresAtMs: number, expire: () => void, targets: EventTarget[]): () => void {

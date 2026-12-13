@@ -35,8 +35,10 @@ export async function removeWorker(): Promise<void> {
   await caches.delete(SHELL_CACHE);
 }
 
+/** How long the switch may take to answer; past it, as on any failure, packs stay on. */
+const SWITCH_MS = 10_000;
 /** Whether `/sw-off.json` switches packs off; the worker checks the same switch on every page load. */
-export const switchedOff = (): Promise<boolean> => fetch('/sw-off.json', { cache: 'no-store' }).then(response => response.json()).then((body: { off?: unknown }) => body.off === true, () => false);
+export const switchedOff = (): Promise<boolean> => fetch('/sw-off.json', { cache: 'no-store', signal: AbortSignal.timeout(SWITCH_MS) }).then(response => response.json()).then((body: { off?: unknown }) => body.off === true, () => false);
 
 /** Registers the worker, or removes it while packs are switched off. A first download's worker claims the page, so what downloads is served without a reload. */
 export async function ensureWorker(): Promise<void> {

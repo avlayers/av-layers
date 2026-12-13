@@ -7,11 +7,12 @@ import type { Map } from 'maplibre-gl';
 import { barbImage, RouteEditor, windMarkPlacement } from './route-editor';
 import { PER_FRAME, RouteForecast } from './route-forecast';
 import { RouteWinds } from './route-winds';
-import { packStates, ROUTE_PACK, routeOffline, routeOfflineEnabled, routePackBounds, setRouteOffline } from '../../app/pack-wiring';
+import { offlineAfter, offlineRoute, packStates, ROUTE_PACK, routeOffline, routeOfflineEnabled, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
 import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl } from '../../app/services';
 import { groundAlong, releaseGround } from './route-ground';
-import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, ROUTE_KEY, unwrapped, type RouteSample, type Turnpoint } from './route-model';
+import { ROUTE_KEY } from './route-key';
+import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, unwrapped, type RouteSample, type Turnpoint } from './route-model';
 import { hourConditions, hourLegSpeeds, hourSamples, profileStart, startFrame, startHours } from './route-hours';
 import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, arrivalLegs, legSpeed, legWinds, retimed, verdict as routeVerdict, type Condition } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
@@ -124,13 +125,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   /** The sheet height add mode stepped down from; null once the pilot sets a height. */
   let stepped: Sheet | null = null;
 
-  function commit(next: readonly Turnpoint[]): void {
+  function commit(next: readonly Turnpoint[], edited = true): void {
     if (next.length < 2) return;
     const kept = next.slice(0, MAX_TURNPOINTS);
     if ((cumulativeM(kept).at(-1) ?? 0) > MAX_ROUTE_M) { host.hint('Routes stop at 500 km'); editor.setPoints(points.value); return; }
     undo.push(points.value); if (undo.length > STEPS) undo.shift(); canUndo.value = true;
     points.value = kept;
-    host.changed();
+    host.changed(edited);
   }
 
   let scrubAt: number | null = null, scrubFrame = 0;
@@ -152,9 +153,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     },
     closeLoop() { const p = points.value; if (p.length >= 2) commit([...p, p[0]!]); },
     reverse() { commit([...points.value].reverse()); },
-    clear() { editor.cancel(); commit(host.fresh()); },
+    clear() { editor.cancel(); commit(host.fresh(), false); },
     recent: host.recent,
-    openRecent(route: readonly Turnpoint[]) { commit(route); fitRoute(host.map, route); },
+    openRecent(route: readonly Turnpoint[]) { commit(route, false); fitRoute(host.map, route); },
     fit() { fitRoute(host.map, points.value); },
     sheet(next: Sheet) {
       sheet.value = next; stepped = null;
@@ -476,13 +477,12 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
   function open(given: readonly Turnpoint[] | null, fit: boolean, orDefault = false, briefing: RouteBriefing = {}): void {
     const map = ctx.live.map, host = deps.root.querySelector<HTMLElement>('#route-host');
     if (!map || !host || planner || ctx.aborted() || (!given && !orDefault)) return;
-    routeOffline.value = routeOfflineEnabled();
     const points = given ?? defaultLine(map);
     planner = createRoutePlanner({
       map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, hint: deps.hint,
       winds: new RouteWinds(apiBaseUrl, ctx.services.windCache, ctx.services.forecastScheduler.fetch),
       fresh: () => { const line = defaultLine(map); return atLaunch(map, line, deps.launch) ?? line; },
-      changed: () => { settling(); remember(planner?.points() ?? points); ops.writeUrl('replace'); },
+      changed: (edited = true) => { settling(); remember(planner?.points() ?? points, edited); ops.writeUrl('replace'); },
       selectFrame: deps.selectFrame, openPoint: deps.openPoint, closePoint: deps.closePoint,
       recent: () => readRecent().flatMap(item => {
         const [encoded = '', ms] = item.split(' '), route = decodeRoute(encoded);
@@ -491,8 +491,9 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
         return [{ points: route, name: deps.launch(route[0]!, RECENT_NAME_M)?.name ?? null, savedMs: Number.isFinite(savedMs) && ms ? savedMs : null }];
       }),
       setOffline: on => {
-        if (on && !routePackBounds(planner?.points() ?? points)) return;
-        setRouteOffline(on); deps.routeOffline?.(on);
+        const shown = planner?.points() ?? points;
+        if (on && !routePackBounds(shown)) return;
+        setOfflineRoute(on ? encodeRoute(shown) : null); routeOffline.value = on; deps.routeOffline?.(on);
       },
       retryOffline: () => deps.retryPacks?.(),
       closed: () => { close(true); ops.writeUrl('push'); deps.root.querySelector<HTMLElement>('#route-button')?.focus(); }
@@ -516,15 +517,18 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     else if (fit) settling = fitSettled(map, points, host);
   }
 
-  /** The route on screen is the one the URL carries and the Route button reopens. */
-  function remember(points: readonly Turnpoint[]): void {
-    const prev = readStored(SAVED_KEY);
+  /** The route on screen is the one the URL carries and the Route button reopens; the route kept offline follows `offlineAfter`. */
+  function remember(points: readonly Turnpoint[], edited = false): void {
+    const prev = readStored(SAVED_KEY), kept = offlineRoute();
     encodedNow = encodeRoute(points);
     writeStored(SAVED_KEY, encodedNow);
-    if (!routeOfflineEnabled()) return;
-    // Past one pack the route is not kept: the switch goes off and the pack goes with it.
-    if (!routePackBounds(points)) { setRouteOffline(false); deps.routeOffline?.(false); return; }
-    if (encodedNow !== prev) scheduleRouteSync();
+    const next = offlineAfter(kept, prev, encodedNow, edited, routePackBounds(points) !== null);
+    if (next !== kept) {
+      setOfflineRoute(next);
+      // The pack goes with a route past one pack, and follows one edited within it.
+      if (next === null) deps.routeOffline?.(false); else scheduleRouteSync();
+    }
+    routeOffline.value = next === encodedNow;
   }
 
   function close(unpin = false): void {

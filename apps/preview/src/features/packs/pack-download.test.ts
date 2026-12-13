@@ -11,6 +11,7 @@ import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../t
 import { createHeldResponder } from '../../sw/held';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
+import { packAssetUrls } from './pack-assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, readTiles, type PackStore } from './pack-store';
 
@@ -229,6 +230,14 @@ it('drops a refresh that stopped when a newer run begins beside the whole one', 
   }
 });
 
+it('asks the basemap host for the area it syncs, and leaves another area\'s tiles to that area\'s turn', async () => {
+  const net = network({ buildId: A }), env = deps(net.fetchImpl), tiles = (urls: readonly string[]) => urls.filter(url => url.startsWith('https://tiles.test/'));
+  await createPack(db, { id: 'far', name: 'Far', bounds: [9, 45, 10, 46] }, NOW);
+  const near = await createPack(db, { id: 'near', name: 'Near', bounds: BOUNDS }, NOW);
+  await syncPack(env, near.id, live);
+  expect(tiles(net.seen).sort()).toEqual(tiles(packAssetUrls(BOUNDS, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', 'https://app.test')).sort());
+});
+
 it('frees the map of a deleted area at once, and keeps what the other area shares', async () => {
   const env = deps(network({ buildId: A }).fetchImpl), assets = () => [...env.caches.stores.get(ASSET_CACHE)!.keys()];
   const near = await createPack(db, { id: 'near', name: 'Near', bounds: BOUNDS }, NOW);
@@ -297,6 +306,15 @@ it('fetches a span the API lacks chunk by chunk, and holds the run without the a
   expect((await syncPack(env, pack.id, live)).builds[0]).toMatchObject({ held: true });
   expect(await readTiles(db, A, frame, absent.kind, absent.tile, absent.tile)).toBeNull();
   for (const tile of tiles) if (tile !== absent) expect((await readTiles(db, A, frame, tile.kind, tile.tile, tile.tile))?.length).toBe(tile.bytes);
+});
+
+it('never holds a run the API answers wholly absent, and asks for it again next time', async () => {
+  const gone = network({ buildId: A, status: url => /\/data\/[^/]+\/(?:[a-z0-9-]+\/\d|pack\?)/.test(url) || url.includes('/series') ? 404 : undefined });
+  const env = deps(gone.fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  await expect(syncPack(env, pack.id, live)).rejects.toThrow('No chunk');
+  expect((await db.get('packs', pack.id))!.builds).toMatchObject([{ buildId: A, held: false }]);
+  expect(await db.count('tiles')).toBe(0);
+  expect(await syncPack({ ...env, fetch: network({ buildId: A }).fetchImpl }, pack.id, live)).toMatchObject({ whole: true, builds: [{ buildId: A, held: true }] });
 });
 
 it('leaves a pack deleted mid-download deleted', async () => {
@@ -734,6 +752,20 @@ it('keeps the held run of a model the catalog lists as unavailable', async () =>
   await syncPack({ ...env, fetch: down.fetchImpl }, pack.id, live);
   expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
   expect(await db.count('tiles')).toBeGreaterThan(0);
+});
+
+it('keeps a moved pack moved, on its old box, while the run it holds is of a model the catalog lists as unavailable', async () => {
+  const env = deps(network({ buildId: A }).fetchImpl), pack = await createPack(db, { id: 'route', name: 'Route', bounds: BOUNDS }, NOW);
+  await syncPack(env, pack.id, live);
+  await db.put('packs', { ...(await db.get('packs', pack.id))!, bounds: [12, 45, 13, 46], moved: true, whole: false, covered: BOUNDS });
+  const down = network({ buildId: A, catalog: [{ model: 'gfs', available: false, bounds: [-180, -55, 180, 65] }] });
+  const after = await syncPack({ ...env, fetch: down.fetchImpl }, pack.id, live);
+  expect(after).toMatchObject({ moved: true, whole: false, covered: BOUNDS, builds: [{ buildId: A, held: true }] });
+  expect(packWhole(after, NOW)).toBe(false);
+  // Back in the catalog: the run is planned for the new area and the move completes.
+  const back = await syncPack({ ...env, fetch: network({ buildId: A }).fetchImpl }, pack.id, live);
+  expect(back).toMatchObject({ moved: false, whole: true });
+  expect(back.covered).toBeUndefined();
 });
 
 it('keeps a pack retry behind Retry-After and cancels its wait', async () => {

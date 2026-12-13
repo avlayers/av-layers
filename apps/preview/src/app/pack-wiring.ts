@@ -2,7 +2,8 @@ import { signal } from '@preact/signals';
 import type { maplibregl } from '../features/map/map-controller';
 import { hasPacks } from '../features/packs/pack-flag';
 import { launchPack, ROUTE_PACK, routePackBounds } from '../features/packs/pack-ids';
-import { constrainedNetwork, online } from '../platform/network';
+import { meteredNetwork, online } from '../platform/network';
+import { ROUTE_KEY } from '../features/route/route-key';
 import { readStored, writeStored } from '../platform/storage';
 import { whenPresented } from '../platform/trace';
 
@@ -16,14 +17,31 @@ export interface PackState { readonly status: PackStatus; readonly percent?: num
 export const packsOpen = signal(false), packsProgress = signal<number | null>(null), packsFailed = signal(false), packsHeld = signal(false);
 export const packStates = signal<ReadonlyMap<string, PackState>>(new Map());
 
-/** Stored flag for keeping the saved route offline. */
+/**
+ * The route kept offline, encoded as the planner stores routes: its pack follows this route, not the one on screen.
+ * `1` (an older app's, here or in another tab) meant the planner's stored route: it becomes that route when read, which
+ * the planner does before it stores another.
+ */
 const ROUTE_OFFLINE_KEY = 'av.route.offline';
-export const routeOfflineEnabled = (): boolean => readStored(ROUTE_OFFLINE_KEY) === '1';
-export const routeOffline = signal(routeOfflineEnabled());
-export function setRouteOffline(on: boolean): void {
-  writeStored(ROUTE_OFFLINE_KEY, on ? '1' : null);
-  routeOffline.value = on;
+export function offlineRoute(): string | null {
+  const kept = readStored(ROUTE_OFFLINE_KEY);
+  if (kept !== '1') return kept;
+  const route = readStored(ROUTE_KEY);
+  writeStored(ROUTE_OFFLINE_KEY, route);
+  return route;
 }
+export const routeOfflineEnabled = (): boolean => offlineRoute() !== null;
+export const setOfflineRoute = (route: string | null): void => { writeStored(ROUTE_OFFLINE_KEY, route); };
+/**
+ * The route kept offline after the route on screen went from `before` to `after`: it follows the pilot's `edited` changes of
+ * that route, and goes when one leaves it past one pack. A link, Back, Clear or a recent route leave it where it is.
+ */
+export function offlineAfter(kept: string | null, before: string | null, after: string, edited: boolean, packable: boolean): string | null {
+  if (!edited || kept === null || kept !== before || after === kept) return kept;
+  return packable ? after : null;
+}
+/** Whether the route on screen is the one kept offline: the planner's switch. */
+export const routeOffline = signal(false);
 
 function sameStates(a: ReadonlyMap<string, PackState>, b: ReadonlyMap<string, PackState>): boolean {
   if (a.size !== b.size) return false;
@@ -92,9 +110,9 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
       if (!sameStates(packStates.peek(), states)) packStates.value = states;
     }
   }), (error: unknown) => { loading = null; throw error; });
-  // New runs download on their own, except where the browser asks for less data; explicit actions still run there.
+  // New runs download on their own, except on a constrained or cellular link; explicit actions still run there.
   const tracked = () => hasPacks() || deps.launches().saved.length > 0 || routeOfflineEnabled();
-  const follows = () => tracked() && !constrainedNetwork();
+  const follows = () => tracked() && !meteredNetwork();
   // How many syncs this wiring started and has not finished. A check from the timer or the network leaves a running one alone:
   // calling sync again would abort it, and the replacement would not keep the screen lock the first one took.
   let passes = 0;
@@ -128,8 +146,13 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   return {
     toggle: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
     escape: () => session?.escape() ?? false,
-    saved: () => { if (session || hasPacks() || deps.launches().saved.length > 0) runSync(deps.launches().saved.length > 0); },
-    retitle: () => { if (session || follows()) void ready().then(packs => packs.retitle(), () => {}); },
+    // On a metered link a star only lists its pack, and an unstar drops one: the download waits for the next automatic check.
+    saved: () => {
+      if (!session && !hasPacks() && !deps.launches().saved.length) return;
+      if (meteredNetwork()) void ready().then(packs => packs.retitle(), () => {});
+      else runSync(deps.launches().saved.length > 0);
+    },
+    retitle: () => { if (session || tracked()) void ready().then(packs => packs.retitle(), () => {}); },
     route: (awake = false) => { if (session || hasPacks() || routeOfflineEnabled()) runSync(awake); },
     retry: () => { begin(packs => packs.retry()); }
   };

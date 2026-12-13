@@ -3,7 +3,7 @@ import type { LayerId } from '@av/contracts/layers';
 import { DEFAULT_MODEL, MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry } from '@av/contracts/publication';
 import type { ApiClient } from './client-api.js';
-import { selectHostFrame, type FrameLike } from './client-time.js';
+import { lateRun, selectHostFrame, type FrameLike } from './client-time.js';
 import type { GeoPoint, PinnedBuild } from './client-types.js';
 
 export const AUTO_MODEL_ID = 'auto';
@@ -33,6 +33,8 @@ interface RankedCandidate {
   readonly spacing: number;
   readonly cycle: number;
   readonly tier: number;
+  /** Past its model's cycle age limit (`lateRun`): ranks behind fresh runs of its tier. */
+  readonly late: boolean;
 }
 
 function finitePoint(lat: number | undefined, lon: number | undefined): GeoPoint | null {
@@ -83,12 +85,13 @@ function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validT
       (latest !== undefined && !(validTimeMs <= Date.parse(latest))))) return [];
     if (validTimeMs === undefined && model.freshness?.horizonExhausted) return [];
     const tier = match[0] ? 0 : match[1] ? 1 : 2;
-    return [{ model, spacing, cycle: Date.parse(model.cycle ?? '') || 0, tier }];
+    // Late only by the network's catalog (it carries `freshness`): the device's answers name the runs it holds, whatever their age.
+    return [{ model, spacing, cycle: Date.parse(model.cycle ?? '') || 0, tier, late: model.freshness !== undefined && lateRun(model.model, model.cycle, nowMs) }];
   });
   candidates.sort((a, b) => {
     const preferGfs = ((globe && a.tier < 2 && b.tier < 2) || (point === null && !hasViewport)) && (a.model.model === DEFAULT_MODEL) !== (b.model.model === DEFAULT_MODEL);
     if (preferGfs) return a.model.model === DEFAULT_MODEL ? -1 : 1;
-    return a.tier - b.tier || a.spacing - b.spacing || b.cycle - a.cycle || (a.model.model < b.model.model ? -1 : Number(a.model.model > b.model.model));
+    return a.tier - b.tier || Number(a.late) - Number(b.late) || a.spacing - b.spacing || b.cycle - a.cycle || (a.model.model < b.model.model ? -1 : Number(a.model.model > b.model.model));
   });
   return candidates;
 }
