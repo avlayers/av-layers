@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mapClockTimeZone } from '@av/client/timezone';
-import { closeCredits, createMap, createMapCamera, maplibregl } from './map-controller';
+import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from './map-controller';
 
 vi.mock('maplibre-gl', () => ({
   setWorkerUrl: vi.fn(),
@@ -8,7 +8,9 @@ vi.mock('maplibre-gl', () => ({
     // Compact once the style has brought an attribution.
     _container = { classList: Object.assign(new Set<string>(), { contains(this: Set<string>, name: string) { return this.has(name); } }) };
     _updateCompactMinimize = vi.fn();
-    constructor(readonly options: object) {}
+    _updateAttributions = vi.fn();
+    _compactButton = { clicks: [] as (() => void)[], addEventListener(_type: string, listener: () => void) { this.clicks.push(listener); } };
+    constructor(public options: object) {}
   },
   Map: vi.fn(function () {
     const once = new Map<string, Set<() => void>>(), on = new Map<string, Set<() => void>>(), controls: unknown[] = [];
@@ -23,7 +25,14 @@ vi.mock('maplibre-gl', () => ({
 }));
 
 describe('map credits', () => {
-  type Control = { options: object; _container: { classList: Set<string> }; _updateCompactMinimize: ReturnType<typeof vi.fn> };
+  type Control = { options: object; _container: { classList: Set<string> }; _updateCompactMinimize: ReturnType<typeof vi.fn>; _updateAttributions: ReturnType<typeof vi.fn>;
+    _compactButton: { clicks: (() => void)[] } };
+  /** A press on ⓘ: MapLibre toggles the shown class first, then the app's listener runs. */
+  const press = (control: Control) => {
+    const { classList } = control._container;
+    if (classList.has('maplibregl-compact-show')) classList.delete('maplibregl-compact-show'); else classList.add('maplibregl-compact-show');
+    for (const listener of control._compactButton.clicks) listener();
+  };
   const credits = (compact = true) => {
     const map = createMap({ container: {} as HTMLElement, offlineFixture: true, camera: null }) as unknown as { controls: Control[]; fire(type: string): void };
     const control = map.controls[0]!;
@@ -49,6 +58,35 @@ describe('map credits', () => {
     vi.advanceTimersByTime(10_000);
     expect(control._updateCompactMinimize).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
+  });
+  it('stays as the pilot leaves it once ⓘ is pressed in the first 5 s', () => {
+    vi.useFakeTimers();
+    const { map, control } = credits();
+    control._container.classList.add('maplibregl-compact-show');
+    press(control);
+    press(control);
+    map.fire('touchstart');
+    vi.advanceTimersByTime(10_000);
+    expect(control._updateCompactMinimize).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+  it('closes reopened credits when a card or the route opens', () => {
+    vi.useFakeTimers();
+    const { map, control } = credits();
+    vi.advanceTimersByTime(5_000);
+    press(control);
+    closeCredits(map as never);
+    expect(control._updateCompactMinimize).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+  it('credits the shown model\'s data and its licence', () => {
+    const { map, control } = credits();
+    setModelCredit(map as never, 'icon-eu');
+    expect(JSON.stringify(control.options)).toContain('DWD');
+    expect(JSON.stringify(control.options)).toContain('CC BY 4.0');
+    setModelCredit(map as never, null);
+    expect(JSON.stringify(control.options)).not.toContain('DWD');
+    expect(control._updateAttributions).toHaveBeenCalledTimes(2);
   });
   it('closes when a point card or the route opens', () => {
     vi.useFakeTimers();

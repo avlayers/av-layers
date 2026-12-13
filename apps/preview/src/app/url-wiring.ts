@@ -62,7 +62,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         windVisible: cur.windVisible,
         // A search pick sets arriving: the camera replace leaves site= out so siteChanged can push it and Back closes it.
         // A shared link's pendingSite (arriving false) stays in every replace until the point opens.
-        windStyle: cur.windStyle, windHeight: cur.windHeight, units: ctx.startup.preferences.units() === null ? undefined : cur.units, site: live.point?.site() ?? (state.arriving ? null : state.pendingSite),
+        windStyle: cur.windStyle, windHeight: cur.windHeight, units: ctx.startup.preferences.units() !== null || cur.units !== ctx.startup.preferences.defaultUnits() ? cur.units : undefined, site: live.point?.site() ?? (state.arriving ? null : state.pendingSite),
         route: live.route?.encoded() ?? null, ...live.route?.briefing()
       }, outlook ? 'replace' : mode, true);
       ctx.startup.preferences.setView(new URLSearchParams(window.location.search), cur.model === AUTO_MODEL_ID ? current?.manifest.model ?? null : null);

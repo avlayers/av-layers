@@ -217,7 +217,11 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
             </button>
           ) : null}
           <details class="more-about" onToggle={event => {
-            if ((event.currentTarget as HTMLDetailsElement).open && !About) void import('./about').then(module => setAbout(() => module.About), () => {});
+            const details = event.currentTarget as HTMLDetailsElement;
+            if (!details.open) return;
+            // Its rows grow below the scrolled ⋯ body: bring them into view once drawn.
+            const reveal = () => requestAnimationFrame(() => details.scrollIntoView({ block: 'nearest' }));
+            if (About) reveal(); else void import('./about').then(module => { setAbout(() => module.About); reveal(); }, () => {});
           }}>
             <summary class="more-row"><Glyph id="info" width={18} height={18} /><span class="more-row-label">About</span></summary>
             {About ? <About view={() => {

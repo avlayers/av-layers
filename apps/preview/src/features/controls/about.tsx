@@ -25,7 +25,7 @@ export function About({ view }: { view: () => ReportView }) {
   const reportLink = (template: string, text: string) =>
     <a href={REPO} target="_blank" rel="noopener" onPointerDown={report(template)} onFocus={report(template)} onClick={report(template)}>{text}</a>;
   return (
-    <div class="about" ref={el => el?.scrollIntoView({ block: 'nearest' })}>
+    <div class="about">
       {/* D1: John's decision on a one-line notice; it goes here if he wants one. */}
       <table class="about-models">
         <tbody>

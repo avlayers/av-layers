@@ -24,12 +24,13 @@ const areas = (): FirstVisitArea[] => AREAS.split('|').map(row => {
 const ALIASES = `Asia/Calcutta>Asia/Kolkata|Asia/Katmandu>Asia/Kathmandu|America/Buenos_Aires>America/Argentina/Buenos_Aires
 |America/Cordoba>America/Argentina/Buenos_Aires|America/Argentina/Cordoba>America/Argentina/Buenos_Aires
 |America/Toronto>America/New_York|America/Detroit>America/New_York|America/Montreal>America/New_York
-|America/Indiana/Indianapolis>America/New_York|America/Kentucky/Louisville>America/New_York|America/Boise>America/Denver
+|America/Indiana/Indianapolis>America/New_York|America/Indianapolis>America/New_York
+|America/Kentucky/Louisville>America/New_York|America/Louisville>America/New_York|America/Boise>America/Denver
 |America/Tijuana>America/Los_Angeles|Australia/Canberra>Australia/Sydney|Australia/ACT>Australia/Sydney
 |Europe/Amsterdam>Europe/Paris|Europe/Brussels>Europe/Paris|Europe/Luxembourg>Europe/Paris|Europe/Monaco>Europe/Paris
 |Europe/Vaduz>Europe/Zurich|Europe/Busingen>Europe/Zurich|Europe/Copenhagen>Europe/Berlin|Europe/Prague>Europe/Vienna
 |Europe/Bratislava>Europe/Vienna|Europe/Budapest>Europe/Vienna|Europe/Zagreb>Europe/Ljubljana|Europe/Andorra>Europe/Madrid
-|Atlantic/Canary>Europe/Madrid|Europe/Kiev>Europe/Bucharest|Europe/Kyiv>Europe/Bucharest|Europe/Chisinau>Europe/Bucharest`;
+|Europe/Kiev>Europe/Bucharest|Europe/Kyiv>Europe/Bucharest|Europe/Chisinau>Europe/Bucharest`;
 
 /** The flying area a visitor in `zone` opens on, or null to keep the world view. */
 export function firstVisitArea(zone: string): FirstVisitArea | null {

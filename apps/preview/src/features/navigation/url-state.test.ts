@@ -111,8 +111,10 @@ describe('previewUrl', () => {
 
   it('omits default options but ground wind, and keeps two-decimal precision', () => {
     expect(previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 4 })).toBe('/?model=gfs&ref=agl&lat=1.0000&lon=2.0000&z=4');
-    const url = previewUrl('/', { model: 'gfs', reference: 'agl', opacity: 0.5, lat: 1.23456, lon: 2.34567, zoom: 4.678, units: 'metric', windStyle: 'trails', windHeight: 'surface' });
+    const url = previewUrl('/', { model: 'gfs', reference: 'agl', opacity: 0.5, lat: 1.23456, lon: 2.34567, zoom: 4.678, windStyle: 'trails', windHeight: 'surface' });
     expect(url).toBe('/?model=gfs&ref=agl&opacity=0.5&lat=1.2346&lon=2.3457&z=4.68&wheight=surface');
+    // Units the caller passes are the sender's pick, metric included.
+    expect(previewUrl('/', { model: 'gfs', reference: 'agl', lat: 1, lon: 2, zoom: 4, units: 'metric' })).toContain('&units=metric');
   });
 
   it('writes ground wind, so a reader with a saved height opens the linked ground view', () => {
