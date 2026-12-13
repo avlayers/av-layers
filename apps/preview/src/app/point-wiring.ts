@@ -9,7 +9,8 @@ import { createPointFeature, type PointFeature, type PointWind } from '../featur
 import type { PointSessionOptions } from '../features/point/point-session';
 import { createPointMarker, type PointMarker } from '../features/point/point-marker';
 import { createPointAnchor } from '../features/point/point-anchor';
-import type { ChartAirspace, PointCompareView, PointViewMode } from '@av/windgram';
+import type { PointCompareView, PointViewMode } from '@av/windgram';
+import type { ChartAirspace } from '@av/windgram/airspace';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import type { Site } from '../features/sites/site-catalog';
 import type { PreviewStore } from '../stores/app-store';
@@ -275,8 +276,8 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], elevationM: null }); pinClock(); },
-      card: ({ values, validMs, failed, hours }) => writer.point({ card: values, validMs, failed, hours }),
+      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); },
+      card: ({ values, validMs, failed, hours, airspace }) => writer.point({ card: values, validMs, failed, hours, airspace }),
       status: text => writer.point({ status: text }),
       busy: busy => {
         writer.point({ busy });
@@ -401,7 +402,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       const refocus = focusIn('#point-body');
       stopComparing(); feature.suspend();
       if (refocus) pointBody()?.focus();
-      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false, hours: [] });
+      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false, hours: [], airspace: null });
     },
     buildChanged(build) {
       const at = held;
