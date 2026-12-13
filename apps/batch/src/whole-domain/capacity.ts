@@ -199,7 +199,7 @@ function planCapacity(input: WholeDomainCapacityInput) {
     convergence: input.product.layers.some(layer => isConvergenceLayer(layer) || isStarRatingLayer(layer)) ? convergenceWorkingBytes(nativeCells, nativeActive) : 0,
     starRating: stars ? starRatingWorkingBytes(nativeActive) : 0,
     // deriveFrame's storm level beside the dense precip-rate field.
-    stormLevels: stars && input.product.layers.includes('precip-rate') ? nativeCells : 0,
+    stormLevels: mapFrames && stars ? nativeCells : 0,
     // Map frames' Cloud base bits beside the packed surface-LCL field, counted per active cell as the packed fields are.
     cloudBits: stars && mapFrames && input.product.layers.includes('surface-lcl-msl') ? nativeActive : 0,
     diagnostics: mapFrames ? nativeCells * 9 : 0,

@@ -363,6 +363,21 @@ describe('lift pyramid', () => {
     await expectReadBack(root, writer, plan);
   });
 
+  it('keeps the rain mean and lifts the strongest storm level through covered cells only', async () => {
+    const { view } = await writeMockedField('precip-rate', FIELD_ENCODINGS['precip-rate']!, (rain, coverage) => {
+      const field = rain as typeof rain & { storm: Uint8Array }, at = (x: number, y: number) => sparseCoverageLookup(coverage, x, y)!.offset;
+      rain.values.fill(1); field.storm = new Uint8Array(rain.values.length);
+      field.storm[at(5, 3)] = PRECIP_STORM;
+      // Native (8, 2) and (9, 2) are unavailable and (8, 3) carries a level: their stride-2 parent is unavailable but keeps it.
+      for (const [x, y] of [[8, 2], [9, 2], [9, 3]] as const) rain.flags[at(x, y)] = STATUS_UNAVAILABLE;
+      field.storm[at(8, 3)] = PRECIP_STORM;
+    });
+    const at = (chunk: number, x: number, y: number) => fieldAt(view)(chunk, x, y), storm = STATUS_VALID | PRECIP_STORM << 2;
+    expect([at(0, 5, 3), at(4, 2, 1), at(6, 1, 0)]).toEqual([{ stored: 100, status: storm }, { stored: 100, status: storm }, { stored: 100, status: storm }]);
+    expect(at(4, 4, 1)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE | PRECIP_STORM << 2 });
+    expect(at(4, 0, 0)).toEqual({ stored: 100, status: STATUS_VALID });
+  });
+
   it('keeps a single ascent cell at every coarser level of a max-aggregated field, even beside a stronger sink', async () => {
     const { descriptor, view } = await writeMockedField('thermal-velocity', { scale: 100, offset: 1000, aggregate: 'max' }, (climb, coverage) => {
       climb.values.fill(0.5);
