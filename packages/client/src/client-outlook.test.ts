@@ -57,11 +57,11 @@ it('is inert when every frame is a map frame', () => {
   expect(days.flatMap(day => day.map)).toEqual(frames.map((_, index) => index));
 });
 
-it('names an outlook day by its best daylight hour, or storms', () => {
+it('names an outlook day by its best daylight hour, or hazard', () => {
   const at = (hour: number) => Date.parse(`2026-12-12T${String(hour).padStart(2, '0')}:00:00Z`);
   expect(outlookDayFigure([{ validMs: at(3), stars: 5 }, { validMs: at(12), stars: 2.5 }, { validMs: at(15), stars: 1 }], 'UTC')).toBe('about 3 stars');
   expect(outlookDayFigure([{ validMs: at(12), stars: 1.4 }], 'UTC')).toBe('about 1 star');
-  expect(outlookDayFigure([{ validMs: at(9), stars: 4 }, { validMs: at(15), stars: 'hazard' }], 'UTC')).toBe('storms');
+  expect(outlookDayFigure([{ validMs: at(9), stars: 4 }, { validMs: at(15), stars: 'hazard' }], 'UTC')).toBe('hazard');
   expect(outlookDayFigure([{ validMs: at(22), stars: 'hazard' }, { validMs: at(12), stars: null }], 'UTC')).toBe('');
 });
 

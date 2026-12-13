@@ -26,14 +26,11 @@ export interface CompactTimeline {
   update(frames: readonly TimelineFrame[], selectedFrame: string | null, disabled?: boolean, tail?: readonly TimelineFrame[], link?: boolean): void;
   cancelGesture(): { changed: boolean; delivered: boolean } | null;
   setTimeZone(timeZone: string): void;
-  setRequestedTime?(validTime: string | null): void;
   setMapCenter(latitude: number, longitude: number): void;
   setReadiness?(ready: number, total: number, loading?: boolean): void;
   setHighlightedDays?(days: readonly string[] | null): void;
   /** Visible note while the map still shows another hour (see `shownTimeNote`); empty clears it. */
   setShowing?(text: string): void;
-  /** Dims the selected time while the requested hour lies outside the frames shown. */
-  setStale?(stale: boolean): void;
   /** Each frame's stars by frame id, painted on the hours and the day chips; null leaves them plain. */
   setStars?(stars: StarPaint | null): void;
   /** Re-ranks the frames to warm and redraws an open preview: call when the layer, the theme or the camera changes. */
@@ -327,7 +324,7 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[key];
     const day = win.selectedGroup()?.indices ?? [];
     const next = step !== undefined ? stepFrameIndex(win.frames, win.selectedIndex, step)
-      : key === 'PageUp' || key === 'PageDown' ? stepDayIndex(win.frames, win.selectedIndex, key === 'PageDown' ? 1 : -1)
+      : key === 'PageUp' || key === 'PageDown' ? stepDayIndex(win.frames, win.selectedIndex, key === 'PageDown' ? 1 : -1, win.timeZone)
         : key === 'Home' ? day[0] ?? -1 : key === 'End' ? day.at(-1) ?? -1 : null;
     if (next === null) return;
     event.preventDefault();
@@ -378,12 +375,6 @@ export function createCompactTimeline(host: HTMLElement, options: CompactTimelin
     },
     setShowing(text) {
       if (!destroyed) view.setShowing(text);
-    },
-    setRequestedTime(validTime) {
-      if (!destroyed) { view.setRequestedTime(validTime); render(); }
-    },
-    setStale(stale) {
-      if (!destroyed) view.root.toggleAttribute('data-stale', stale);
     },
     setStars(stars) {
       if (!destroyed) { view.setStars(stars); render(); }

@@ -1,12 +1,21 @@
 import { decodeStarReason, STAR_FLAG_STORM, type ApiClient, type FrameSample, type GeoPoint, type PinnedBuild } from '@av/client';
 import { gustWindowExcessKmh, STAR_RATING_PARAMETERS } from '@av/soaring';
 import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
+import { PRECIP_STORM } from '@av/contracts/wind-data';
+import type { LayerId } from '@av/contracts/layers';
 import type { LiftView } from '../lift-map/lift-map-overlay';
 import { spotKey } from './saved-places';
 
 export type LaunchHazard = 'clear' | 'hazard' | 'unknown';
 const GUST = 'wind-gust-10m';
 const LAYERS = ['star-rating', 'star-rating-reason', GUST, 'precip-rate', 'cape-jkg'] as const;
+/**
+ * Where the build publishes the storm level, it stands in for CAPE, so five layers keep the batch at its size: the map's
+ * bolt at the launch is a hazard, and the level is unknown where rain could make a bolt with no CAPE within reach.
+ * Missing CAPE under the bolt's rain reads as the stars read it (`hazard-data-missing` only where its cap binds).
+ */
+const STORM_LAYERS = ['star-rating', 'star-rating-reason', GUST, 'precip-rate', 'storm-level'] as const;
+const layersOf = (build: PinnedBuild) => build.manifest.layers.includes('storm-level') ? STORM_LAYERS : LAYERS;
 const SETTLE_MS = 600, RETRY_COOLDOWN_MS = 5_000, MAX_CACHED_SITES = 512;
 /**
  * The map gust loads `GUST_SETTLE_MS` after a new hour or view (at once for an hour stepped to after a pause). Launches wait for it `GUST_WAIT_MS` from the hour's wind
@@ -44,17 +53,18 @@ export function launchGustKmh(mps: number, build: PinnedBuild, frame: { interval
 
 function read(frame: FrameSample | undefined, build: PinnedBuild): LaunchRead {
   const gust = frame?.layers[GUST];
-  return [hazard(frame), gust?.status === 'valid' && gust.value !== null ? launchGustKmh(gust.value, build, frame!) : undefined];
+  return [hazard(frame, layersOf(build)), gust?.status === 'valid' && gust.value !== null ? launchGustKmh(gust.value, build, frame!) : undefined];
 }
 
-function hazard(frame: FrameSample | undefined): LaunchHazard {
+function hazard(frame: FrameSample | undefined, layers: readonly LayerId[]): LaunchHazard {
   const stars = frame?.layers['star-rating'], reason = frame?.layers['star-rating-reason'];
   const decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
-  const gust = frame?.layers[GUST], rain = frame?.layers['precip-rate'];
+  const gust = frame?.layers[GUST], rain = frame?.layers['precip-rate'], storm = frame?.layers['storm-level'];
   if (gust?.status === 'valid' && gust.value !== null && gust.value * 3.6 >= STAR_RATING_PARAMETERS.gustHazardKmh
-    || rain?.status === 'valid' && rain.value !== null && rain.value >= STAR_RATING_PARAMETERS.rainHazardMmPerHour) return 'hazard';
+    || rain?.status === 'valid' && rain.value !== null && rain.value >= STAR_RATING_PARAMETERS.rainHazardMmPerHour
+    || storm?.status === 'valid' && storm.value !== null && storm.value >= PRECIP_STORM) return 'hazard';
   if (stars?.status === 'hazard' || decoded && (decoded.flags & STAR_FLAG_STORM)) return 'hazard';
-  if (decoded?.factor === 'hazard-data-missing' || !LAYERS.every(layer => {
+  if (decoded?.factor === 'hazard-data-missing' || !layers.every(layer => {
     const value = frame?.layers[layer];
     return value?.status === 'valid' && value.value !== null;
   })) return 'unknown';
@@ -123,10 +133,11 @@ export class SiteHazards {
       this.cancel(); this.key = key; this.values.clear(); this.failed = ''; this.failedUntil = 0;
       this.reader?.clear(); this.lone = this.now() - this.since > GUST_SETTLE_MS; this.since = this.now();
     }
-    this.readable = !!build && !!frame && LAYERS.every(layer => build.manifest.layers.includes(layer));
+    this.readable = !!build && !!frame && layersOf(build).every(layer => build.manifest.layers.includes(layer));
     if (!build || !frame || !this.readable) { this.stopGust(); return; }
     this.readGust(build, frame, reader);
-    const limit = Math.min(MAX_SAMPLE_POINTS, Math.floor(build.manifest.descriptors.maxSampleValues / LAYERS.length));
+    const layers = layersOf(build);
+    const limit = Math.min(MAX_SAMPLE_POINTS, Math.floor(build.manifest.descriptors.maxSampleValues / layers.length));
     const target = sites.slice(0, limit);
     const points = target.filter(point => !this.values.has(spotKey(point)));
     const wanted = points.map(spotKey).join('|');
@@ -136,7 +147,7 @@ export class SiteHazards {
     this.timer = setTimeout(() => {
       this.timer = null;
       const request = this.request = new AbortController();
-      void this.api.samples(build, { points, frames: [frame], layers: LAYERS, priority: 'background', signal: request.signal }).then(response => {
+      void this.api.samples(build, { points, frames: [frame], layers, priority: 'background', signal: request.signal }).then(response => {
         if (request.signal.aborted || this.key !== key) return;
         for (const point of target) {
           const id = spotKey(point), existing = this.values.get(id);

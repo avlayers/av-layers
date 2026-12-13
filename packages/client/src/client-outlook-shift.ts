@@ -3,8 +3,8 @@ import { classifyForecastDays, dayStars, daytime, wholeStars, type DayStars } fr
 import type { PinnedBuild } from './client-types.ts';
 import type { PointHourStars } from './client-view.ts';
 
-/** A day's figure as the chip shows it: whole stars, or `storms`. Not a `DayStars`, which is in half stars. */
-type ShiftStars = number | 'storms';
+/** A day's figure as the chip shows it: whole stars, or `hazard`. Not a `DayStars`, which is in half stars. */
+type ShiftStars = number | 'hazard';
 
 /** An outlook day whose stars changed since the previous run: both runs' figures over the same hours. */
 export interface OutlookShift { readonly now: ShiftStars; readonly was: ShiftStars }
@@ -50,14 +50,14 @@ export function comparableRuns(a: PinnedBuild, b: PinnedBuild): boolean {
   return !!left && !!right && sameValue(left, right);
 }
 
-const whole = (stars: DayStars): ShiftStars => stars === 'storms' ? stars : wholeStars(stars);
+const whole = (stars: DayStars): ShiftStars => stars === 'hazard' ? stars : wholeStars(stars);
 const span = (frame: ManifestV5['frames'][number]) => `${Date.parse(frame.intervalStart)}/${Date.parse(frame.intervalEnd)}`;
 
 /**
  * The outlook days of `now` (in `timeZone`) whose stars changed since `was`, by local date. A day is compared only when
  * both runs rate every one of its 06:00-21:00 tail frames, over the same interval, and the chip's own figure (with any
  * map frame) equals the figure over those frames. It changed when the half-star maxima differ by 2 or more, or when it
- * turns to or from storms against a day of 1 star or more. Empty for runs rated differently (`comparableRuns`).
+ * turns to or from a hazard against a day of 1 star or more. Empty for runs rated differently (`comparableRuns`).
  */
 export function outlookShifts(now: RunStars, was: RunStars, timeZone: string): Map<string, OutlookShift> {
   const shifts = new Map<string, OutlookShift>();
@@ -76,15 +76,15 @@ export function outlookShifts(now: RunStars, was: RunStars, timeZone: string): M
     const current = dayStars(hours, timeZone)!, before = dayStars(hours.map(({ validMs, prior }) => ({ validMs, stars: prior })), timeZone)!;
     if (whole(dayStars([...day.map, ...day.tail].map(hour), timeZone)!) !== whole(current)) continue;
     const changed = typeof current === 'number' && typeof before === 'number' ? Math.abs(current - before) >= 2
-      : Math.max(current === 'storms' ? 0 : current, before === 'storms' ? 0 : before) >= 1;
+      : Math.max(current === 'hazard' ? 0 : current, before === 'hazard' ? 0 : before) >= 1;
     if (changed) shifts.set(day.day, { now: whole(current), was: whole(before) });
   }
   return shifts;
 }
 
-const figure = (stars: ShiftStars): string => stars === 'storms' ? stars : `${stars}★`;
-/** Storms rank below a 0-star day. */
-const rank = (stars: ShiftStars): number => stars === 'storms' ? -1 : stars;
+const figure = (stars: ShiftStars): string => stars === 'hazard' ? stars : `${stars}★`;
+/** A hazard ranks below a 0-star day. */
+const rank = (stars: ShiftStars): number => stars === 'hazard' ? -1 : stars;
 
 /** Whether the day got better since the previous run. */
 export const shiftUp = ({ now, was }: OutlookShift): boolean => rank(now) > rank(was);
@@ -98,16 +98,16 @@ export function cycleLabel(build: PinnedBuild, now: PinnedBuild): string {
   return `${iso.slice(0, 10) === new Date(now.manifest.cycle).toISOString().slice(0, 10) ? '' : `${at.toUTCString().slice(0, 3)} `}${iso.slice(11, 13)}Z`;
 }
 
-/** `4→2★`, `storms→4★` or `4★→storms`: the Windgram banner's compact figures. */
+/** `4→2★`, `hazard→4★` or `4★→hazard`: the Windgram banner's compact figures. */
 export const shiftFigures = ({ now, was }: OutlookShift): string =>
   typeof now === 'number' && typeof was === 'number' ? `${was}→${now}★` : `${figure(was)}→${figure(now)}`;
 
 /** `4★ → 2★ since 06Z`: the rail chip's tooltip, after its `Outlook: less certain`. */
 export const shiftTitle = ({ now, was }: OutlookShift, cycle: string): string => `${figure(was)} → ${figure(now)} since ${cycle}`;
 
-/** `was 4 stars at 06Z` or `was storms at 06Z`: the clause an accessible name ends with. */
+/** `was 4 stars at 06Z` or `was hazard at 06Z`: the clause an accessible name ends with. */
 export const shiftWas = ({ was }: OutlookShift, cycle: string): string =>
-  `was ${was === 'storms' ? was : `${was} star${was === 1 ? '' : 's'}`} at ${cycle}`;
+  `was ${was === 'hazard' ? was : `${was} star${was === 1 ? '' : 's'}`} at ${cycle}`;
 
 /**
  * The comparison and its words as one value. The previous run's reader hands it on with the stars it read

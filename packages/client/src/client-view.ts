@@ -200,7 +200,7 @@ export interface PointCardValues {
   readonly dryTopAglM?: number;
   /** Cloud base sets the ceiling. */
   readonly cloudBase: boolean;
-  /** Peak net climb (`peakNetClimbMps`); null at or below zero. */
+  /** Peak net climb (`peakNetClimbMps`); null at or below zero, or with no depth under the ceiling. */
   readonly climbMps: number | null;
   /** The model finds no usable lift here: a forecast, not missing data. */
   readonly noLift: boolean;
@@ -232,10 +232,12 @@ export function pointCardValues(frame: PointFrame): PointCardValues {
   const liftMslM = read('usable-lift-msl'), liftAglM = read('usable-lift-agl');
   const ceiling = pilotCeiling(liftMslM, cloudBaseM(read('surface-lcl-msl'), liftSupport(frame.layers['thermal-velocity'])));
   const noLift = frame.layers['usable-lift-agl']?.status === 'no-usable-lift' || frame.layers['usable-lift-msl']?.status === 'no-usable-lift';
-  const usable = !noLift && (liftMslM !== null || liftAglM !== null);
+  const ceilingAglM = ceiling && liftAglM !== null ? Math.max(0, liftAglM - (liftMslM! - ceiling.m)) : liftAglM;
+  // A ceiling at the ground (cloud base there) leaves no depth to climb in.
+  const usable = !noLift && (liftMslM !== null || liftAglM !== null) && !(ceilingAglM !== null && ceilingAglM <= 0);
   return {
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps: read('wind-gust-10m'),
-    liftAglM: ceiling && liftAglM !== null ? Math.max(0, liftAglM - (liftMslM! - ceiling.m)) : liftAglM,
+    liftAglM: ceilingAglM,
     liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false, climbMps: usable ? peakNetClimbMps(read('thermal-velocity')) : null,
     ...(ceiling && liftMslM !== null && Math.round(liftMslM) !== Math.round(ceiling.m) ? { dryTopMslM: liftMslM, ...(liftAglM !== null ? { dryTopAglM: liftAglM } : {}) } : {}),
     noLift, stars
