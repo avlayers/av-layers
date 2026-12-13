@@ -111,7 +111,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     taken.controller.abort(); return null;
   }
   /** The catalog request in flight (handed off or fetched): shared by every Auto attempt, cached whoever is waiting. */
-  let sharedCatalog: Promise<CatalogModelEntry[]> | null = null;
+  let sharedCatalog: Promise<CatalogModelEntry[]> | null = null, catalogAbort: AbortController | null = null;
   /** The handed build of the restored view's Auto model, the same way: shared while in flight, then cached. */
   let handedLatest = options.handoff?.latest ?? null;
   if (handedLatest) {
@@ -130,9 +130,12 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       if (cachedCatalog && cachedCatalog.expiresAtMs > now) return cachedCatalog.models;
       if (!sharedCatalog) {
         // Scrubbing aborts each Auto attempt; the next one joins the request still in flight instead of starting another.
-        const source = (takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null) ?? api.catalog({ priority: reqOptions?.priority });
+        // A stalled request holds the attempts until its own timeout and retry.
+        catalogAbort = new AbortController();
+        const source = (takeHandoff(AUTO_MODEL_ID) as Promise<CatalogModelEntry[]> | null) ?? api.catalog({ signal: catalogAbort.signal });
         const pending: Promise<CatalogModelEntry[]> = source.then(models => {
-          cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
+          // A request dropped by suspend, expiry or a run update caches nothing.
+          if (sharedCatalog === pending && !destroyed && !expired) cachedCatalog = { models: catalog = models, expiresAtMs: options.now() + AUTO_METADATA_CACHE_TTL_MS };
           return models;
         }).finally(() => { if (sharedCatalog === pending) sharedCatalog = null; });
         pending.catch(() => undefined);
@@ -189,7 +192,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   function expire(): void {
     if (expired || destroyed) return;
     expired = true;
-    cachedCatalog = null; handedLatest = null;
+    cachedCatalog = null; sharedCatalog = null; handedLatest = null;
     cachedBuilds.clear();
     writer.forecast({ expired: true });
     hooks.stopTimer(); loadAbort?.abort(); disposeExpiry();
@@ -356,7 +359,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     updating = true;
     writer.intent({ requestedRun: null });
     writer.notices({ newRunState: 'loading' });
-    cachedCatalog = null; handedLatest = null; cachedBuilds.clear();
+    cachedCatalog = null; sharedCatalog = null; handedLatest = null; cachedBuilds.clear();
     const model = intent().model;
     let settled = false;
     try { settled = model === AUTO_MODEL_ID ? await loadAuto(true) : await loadLatest(model, shown); }
@@ -371,16 +374,16 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     load, loadAuto, cancelAuto() { autoAbort?.abort(); }, checkNewRun, outlook: model => !!catalog?.find(entry => entry.model === model)?.outlookFrames, updateRun, commitFrame, ensureLive, expire,
     suspend() {
       resumeModel = resumeModelFor(pendingModel, intent().model);
-      cachedCatalog = null; cachedBuilds.clear();
-      loadAbort?.abort(); autoAbort?.abort(); hooks.stopTimer();
+      cachedCatalog = null; sharedCatalog = null; cachedBuilds.clear();
+      loadAbort?.abort(); autoAbort?.abort(); catalogAbort?.abort(); hooks.stopTimer();
       return resumeModel;
     },
     resume(model) { resumeModel = null; void load(model); },
     dispose() {
       options.handoff?.controller.abort(); handoff = null;
       if (destroyed) return;
-      destroyed = true;
-      loadAbort?.abort(); autoAbort?.abort(); disposeExpiry(); hooks.stopTimer();
+      destroyed = true; sharedCatalog = null;
+      loadAbort?.abort(); autoAbort?.abort(); catalogAbort?.abort(); disposeExpiry(); hooks.stopTimer();
     },
     get build() { return build; },
     get selectedFrame() { return selectedFrame; },

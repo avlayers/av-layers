@@ -1032,14 +1032,14 @@ it('caches 409 builds with a bounded TTL, isolates single-span 404/400 fallbacks
 });
 
 
-it('retries transient numeric responses and cools an exhausted immutable resource', async () => {
+it.each([503, 429])('retries transient numeric responses (%s) and cools an exhausted immutable resource', async status => {
   const pinned = build(), frame = pinned.manifest.frames[0].id, cache = new WindDataCache();
   let windAttempts = 0, fail = false;
   const fetcher = fakeFetch(async target => {
     if (target.endsWith(`/data/${frame}`)) return jsonResponse(descriptor(frame));
     if (target.includes('/wind/')) {
       windAttempts++;
-      if (fail || windAttempts === 1) return new Response(null, { status: 503 });
+      if (fail || windAttempts === 1) return new Response(null, { status });
     }
     return reply(target.includes('/wind/') ? wind : fine);
   });
@@ -1051,7 +1051,7 @@ it('retries transient numeric responses and cools an exhausted immutable resourc
   windAttempts = 0; fail = true;
   const failingCache = new WindDataCache();
   const failing = src({ fetchImpl: fetcher, cache: failingCache, retries: 2, retryMinTimeoutMs: 1 });
-  await expect(failing.load({ build: pinned, frame, bounds })).rejects.toThrow('Transient numeric response 503');
+  await expect(failing.load({ build: pinned, frame, bounds })).rejects.toThrow(`Transient numeric response ${status}`);
   expect(fetcher.mock.calls.filter(call => String(call[0]).includes('/wind/'))).toHaveLength(5);
   failing.dispose();
 

@@ -239,12 +239,12 @@ it('checks API destinations and account identity before invoking Cloudflare', ()
   expect(() => validateCiEnvironment({ ...base, API_BASE_URL: 'https://windy-av-api-staging.account.workers.dev' }, config)).not.toThrow();
 });
 
-it('allows 10,000 sample requests per second in every Wrangler environment', () => {
+it('caps each address at 3,000 point and 20,000 numeric requests per 10 s in every Wrangler environment', () => {
   const wrangler = JSON.parse(readFileSync(new URL('../apps/api/wrangler.json', import.meta.url), 'utf8'));
   for (const environment of [wrangler, wrangler.env.staging, wrangler.env.production]) {
     expect(environment.ratelimits).toEqual([
-      { name: 'SAMPLE_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 1000, period: 10 } },
-      { name: 'NUMERIC_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 10000, period: 10 } }
+      { name: 'SAMPLE_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 3000, period: 10 } },
+      { name: 'NUMERIC_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 20000, period: 10 } }
     ]);
   }
   const ids = [wrangler, wrangler.env.staging, wrangler.env.production].flatMap(environment => environment.ratelimits.map((limiter: { namespace_id: string }) => limiter.namespace_id));
