@@ -173,7 +173,8 @@ export default defineConfig(({ mode }) => ({
   // chunks to 209,929 B (+7,162 B: the tile decoder @mapbox/vector-tile + pbf, the query and the chart lines; limit to 210,000 B); lazy CSS to 15,595 B (limit 15,650 B).
   // Route airspace named in the cursor readout instead of tags at rest took lazy chunks to 210,114 B (limit +150 B to 210,150 B).
   // Storm bolts on the rain layer and the CAPE Field in ⋯: first forecast 748,244 B to 750,561 B (+2,317 B, limit to 750,660 B); lazy chunks unchanged. Loading the bolt layer lazily saved 457 B there but added 1,309 B of lazy chunks.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 750_660, lazy: 210_150, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
+  // The Cloud base Field in ⋯ (record, glyph, tier planes and their shader branch, readout chips, key marks, MSL-only switch) and its lazily loaded labelled lines and night note: first forecast 750,104 B to 753,177 B (+3,073 B, limit to 753,250 B), lazy chunks 207,638 B to 210,156 B (+2,518 B, limit to 210,250 B). Left in, the lines added 1,370 B to the first forecast.
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 753_250, lazy: 210_250, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

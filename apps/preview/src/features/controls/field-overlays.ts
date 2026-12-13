@@ -5,7 +5,7 @@ import type { PreviewIntent } from '../../stores/app-store';
 export const ROW_FIELDS = ['lift', 'thermal-velocity', 'bl-convergence', 'star-rating'] as const satisfies readonly ('lift' | LayerId)[];
 type RowField = (typeof ROW_FIELDS)[number];
 /** Every Field: the row's, then the expert Fields of ⋯. */
-export const FIELDS = [...ROW_FIELDS, 'cape-jkg'] as const satisfies readonly ('lift' | LayerId)[];
+export const FIELDS = [...ROW_FIELDS, 'cape-jkg', 'surface-lcl-msl'] as const satisfies readonly ('lift' | LayerId)[];
 export type Field = (typeof FIELDS)[number];
 
 /** The row toggles a Field remembers. */
@@ -25,13 +25,14 @@ export interface MoreSet {
   readonly airspace: boolean;
 }
 
-/** Each Field's row toggles until the pilot changes them. Stars rate clouds and rain already, so they start off there; CAPE shows the storms. */
+/** Each Field's row toggles until the pilot changes them. Stars rate clouds and rain already, so they start off there; CAPE and Cloud base keep the rain layer for its storm bolts. */
 export const DEFAULT_OVERLAYS: Readonly<Record<Field, OverlaySet>> = {
   lift: { wind: true, clouds: true, rain: true },
   'thermal-velocity': { wind: true, clouds: false, rain: false },
   'bl-convergence': { wind: true, clouds: false, rain: false },
   'star-rating': { wind: true, clouds: false, rain: false },
-  'cape-jkg': { wind: true, clouds: false, rain: true }
+  'cape-jkg': { wind: true, clouds: false, rain: true },
+  'surface-lcl-msl': { wind: true, clouds: false, rain: true }
 };
 
 export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, airspace: false };
@@ -44,9 +45,13 @@ export const NO_WIND = 'No wind in this model';
 export const ALL_MOTION_LAYER = 'bl-w' satisfies LayerId;
 export const NO_ALL_MOTION = 'Not in this run';
 export const NO_LINES = 'No lines on this model';
+/** Why Convergence lines draw nothing over Cloud base, which draws its own. */
+export const CLOUD_BASE_LINES = 'Hidden over Cloud base';
 /** Why Terrain and wave and Ascent only draw nothing over another Field. */
 export const CONVERGENCE_ONLY = 'Convergence only';
-export const REFERENCE_OFF = 'Lift only';
+const REFERENCE_OFF = 'Lift only';
+/** Why AGL/MSL does not apply to the shown Field (`layer`, null for Lift), or null where it does. */
+export const referenceOff = (layer: LayerId | null): string | null => layer === null ? null : layer === 'surface-lcl-msl' ? 'Cloud base is always MSL' : REFERENCE_OFF;
 
 /** What `av.fields.v1` holds: each Field's row toggles, the ⋯ switches, and the Field shown last. */
 export interface StoredFields {

@@ -422,12 +422,19 @@ Checked against 220 random US airports (NOAA ISD, July 2025, GFS 12Z runs valid
 cells the GFS base runs high, median bias +242 m and median miss 378 m, with 39%
 off by more than 500 m. The error grows with the base height above ground: about
 −120 m below 1 km, +220 m at 1–2 km and +730 m at 2–3 km, where part of the
-error is the ceilometer missing bases above 12,000 ft. Bases more than 3.65 km
+error is the ceilometer missing bases above 12,000 ft. Pooled, 27% of bases
+below 2 km AGL (n = 1,192) and 74% at 2–3.65 km (n = 386) are off by more than
+500 m, the figures the GFS key line rounds to 1 in 4 and 3 in 4. Bases more than 3.65 km
 above ground were not checked. The cause is the model's 2 m air, 1.7 °C too dry.
 Cloud was seen in 33% of blue, 50% of maybe, 57% of cumulus and 73% of
 spreads-out reports: cumulus may not form where the tier says it can. Skill is
 worst in the dry West (probability of detection 0.24). One model, one month, one
 country; other models and seasons are not checked.
+
+The preview's Cloud base Field (in ⋯) draws cumulus in five bands of base
+height, maybe at a lighter alpha, spreads out as a sparse stipple and the
+hilltop bit as a grey hatch, with lines every 500 m (1,500 ft) on cumulus only
+([`prepareCloudPlanes`](../apps/preview/src/features/lift-map/cloud-base-prep.ts)).
 
 ## Algorithm sources
 

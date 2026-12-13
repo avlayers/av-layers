@@ -63,8 +63,13 @@ export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldM
   /** Frames seen without each build's layer, until two say the build lacks it. */
   private readonly missing = new Map<string, Set<string>>();
 
-  /** `onFieldMissing` runs once per build and layer when two frames carry fields but not that layer (published before it). */
-  constructor(private readonly fieldOptions: NumericMosaicOptions & { onFieldMissing?: (buildId: string, layer: string) => void }) { super(fieldOptions); }
+  /**
+   * `onFieldMissing` runs once per build and layer whose frames carry fields but not that layer (published before it);
+   * `derivedTexelBytes` is what the caller keeps per texel of a layer's mosaic, charged to its lease.
+   */
+  constructor(private readonly fieldOptions: NumericMosaicOptions & { onFieldMissing?: (buildId: string, layer: string) => void; derivedTexelBytes?: (layer: string) => number }) { super(fieldOptions); }
+
+  protected override derivedTexelBytes(request: FieldViewRequest): number { return this.fieldOptions.derivedTexelBytes?.(request.layer) ?? 0; }
 
   protected gridFor(build: PinnedBuild): Grid | undefined {
     return build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;

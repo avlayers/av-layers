@@ -50,6 +50,10 @@ export interface ScalarLayerRecord {
   readonly veilLabel?: string;
   /** No-lift draws as a hatch, coarse texels carry a hazard share (`STAR_HAZARD_SHIFT`) drawn as its lines over the band, and values blend over rated cells only. */
   readonly hazardShare?: true;
+  /** Draws the Cloud base tiers and hilltop hatch from the field's cloud bits (`prepareCloudPlanes`), with its own labelled lines. */
+  readonly cloudTiers?: true;
+  /** Legend labels round to this many display units, with digit grouping. */
+  readonly labelStep?: number;
 }
 
 interface Band { readonly from: number; readonly color: string; readonly alpha: number }
@@ -134,6 +138,12 @@ const CAPE_BANDS: readonly Band[] = [
   { from: 3000, color: '#5A2AA6', alpha: 235 }, { from: 4000, color: '#3E1580', alpha: 245 }
 ];
 const CAPE_RANGE = [0, 5000] as const, CAPE = bandStops(CAPE_BANDS, CAPE_RANGE);
+/** Cloud base (m MSL) in five bands, sand to indigo with lightness falling evenly; the tier sets the alpha (lift-map-layer.ts). */
+const CLOUD_BASE_BANDS: readonly Band[] = [
+  { from: -Infinity, color: '#E7DA8B', alpha: 255 }, { from: 1000, color: '#71BF70', alpha: 255 }, { from: 2000, color: '#00988D', alpha: 255 },
+  { from: 3000, color: '#005E90', alpha: 255 }, { from: 4000, color: '#21265F', alpha: 255 }
+];
+const CLOUD_BASE_RANGE = [0, 5000] as const, CLOUD_BASE = bandStops(CLOUD_BASE_BANDS, CLOUD_BASE_RANGE);
 const CAPE_PARCEL: Readonly<Record<string, string>> = { 'surface-based': 'surface parcel', 'mixed-layer': 'mixed-layer', 'most-unstable': 'most-unstable' };
 
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
@@ -153,7 +163,10 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'pbl-height-agl': {},
   'sensible-heat-flux': {},
   'latent-heat-flux': {},
-  'surface-lcl-msl': {},
+  'surface-lcl-msl': { shortName: 'Cloud base', scalar: {
+    range: CLOUD_BASE_RANGE, stops: { stone: CLOUD_BASE, chart: CLOUD_BASE, classic: CLOUD_BASE, slate: CLOUD_BASE }, bands: CLOUD_BASE_BANDS,
+    cloudTiers: true, labelStep: 100, help: 'Cumulus base above sea level'
+  }, sky: { cloud: 0.5, rainFill: 0 } },
   'cape-jkg': { shortName: 'CAPE', scalar: {
     range: CAPE_RANGE, stops: { stone: CAPE, chart: CAPE, classic: CAPE, slate: CAPE }, bands: CAPE_BANDS,
     bandLabels: ['250', '500', '1k', '1.5k', '2k', '3k', '4k'], help: 'Convective energy'

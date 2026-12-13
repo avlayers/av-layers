@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { asRowField, convergenceLayer, DEFAULT_MORE, DEFAULT_OVERLAYS, fieldOf, parseStoredFields } from './field-overlays';
+import { asRowField, convergenceLayer, DEFAULT_MORE, DEFAULT_OVERLAYS, fieldOf, parseStoredFields, referenceOff } from './field-overlays';
 
 it('reads stored row toggles and ⋯ switches flag by flag over the defaults, and drops anything malformed', () => {
   expect(parseStoredFields(JSON.stringify({ sets: { lift: { wind: false, ascentOnly: true }, 'thermal-velocity': {}, bogus: {} }, more: { terrainWave: false, isobars: 'yes' }, last: 'star-rating' }))).toEqual({
@@ -27,4 +27,12 @@ it('names the Field of a drawn layer, and the layer Convergence draws', () => {
   expect([fieldOf(null), fieldOf('bl-convergence'), fieldOf('bl-w'), fieldOf('cape-jkg'), fieldOf('usable-lift-agl'), fieldOf('precip-rate')]).toEqual(['lift', 'bl-convergence', 'bl-convergence', 'cape-jkg', null, null]);
   expect([asRowField('star-rating'), asRowField('cape-jkg'), asRowField(null)]).toEqual(['star-rating', null, null]);
   expect([convergenceLayer(true), convergenceLayer(false)]).toEqual(['bl-w', 'bl-convergence']);
+});
+
+it('dims AGL/MSL off Lift, and says Cloud base is always MSL', () => {
+  expect(referenceOff(null)).toBeNull();
+  expect(referenceOff('star-rating')).toBe('Lift only');
+  expect(referenceOff('surface-lcl-msl')).toBe('Cloud base is always MSL');
+  expect(fieldOf('surface-lcl-msl')).toBe('surface-lcl-msl');
+  expect(asRowField(fieldOf('surface-lcl-msl'))).toBeNull();
 });

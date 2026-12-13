@@ -31,7 +31,7 @@ export interface MosaicBox {
   readonly originY: number;
   readonly width: number;
   readonly height: number;
-  /** Bytes of the mosaic's arrays. */
+  /** Bytes the mosaic's lease charges: its arrays, and what the caller derives from them (`derivedTexelBytes`). */
   readonly bytes: number;
   /** Releases the preparation lease that pays for the arrays. Idempotent. */
   release(): void;
@@ -280,8 +280,11 @@ export abstract class NumericMosaicSource<Request extends MosaicViewRequest, Mos
     return bySlot;
   }
 
+  /** Bytes a texel of `request`'s mosaic costs the caller beyond its arrays (data it derives and keeps per mosaic). */
+  protected derivedTexelBytes(_request: Request): number { return 0; }
+
   private mosaic(plan: MosaicPlan, request: Request, chunks: Map<number, DataView>): Mosaic {
-    const bytes = this.texelBytes(plan.box.width * plan.box.height);
+    const texels = plan.box.width * plan.box.height, bytes = this.texelBytes(texels) + texels * this.derivedTexelBytes(request);
     let lease: PreparationLease | null | undefined;
     if (this.budget) {
       lease = this.budget.reserve(this.leaseName, bytes, request.priority);

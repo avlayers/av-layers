@@ -43,7 +43,8 @@ const FIELD_GLYPHS: Partial<Record<LayerId, GlyphId>> = {
   'bl-convergence': 'convergence',
   'bl-w': 'convergence',
   'star-rating': 'star-outline',
-  'cape-jkg': 'parcel'
+  'cape-jkg': 'parcel',
+  'surface-lcl-msl': 'cloud-base'
 };
 
 /** Field buttons with a key, in picker order: Lift, Climb, Convergence, Stars. */

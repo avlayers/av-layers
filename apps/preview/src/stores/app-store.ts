@@ -123,6 +123,8 @@ interface NoticeView {
   readonly newRunState: 'offered' | 'loading' | 'retry';
   /** Sky channels not drawing the selected hour, shown on their layer buttons. */
   readonly skyStatus: SkyStatus;
+  /** Why the Cloud base Field draws nothing in view ("Night: no thermals"), or empty. */
+  readonly cloudNote: string;
   readonly scaleWidth: number;
   readonly scaleText: string;
 }
