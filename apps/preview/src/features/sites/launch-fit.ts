@@ -30,7 +30,7 @@ const CALM_MPS = 6 / 3.6, TAIL_MPS = 10 / 3.6, STRONG_MPS = 28 / 3.6, ROUGH_MPS 
 export const ALOFT_M = 750;
 const LEE_MPS = 20 / 3.6;
 const ALL_GOOD = 0xaaaa;
-/** A launch gust (km/h, less an interval maximum's excess) from the star rating's middle `gust` anchor is at best cross, from its last off. */
+/** A launch gust (km/h, less an interval maximum's excess) from the star rating's second `gust` anchor is at best cross, from its third off. */
 const [, [GUST_CROSS_KMH], [GUST_OFF_KMH]] = STAR_GUST_ANCHORS;
 
 /** Sector `index` (0 N, clockwise by 45°) of `sectors` (`Site.wind`): 2 good, 1 possible, 0 neither. */

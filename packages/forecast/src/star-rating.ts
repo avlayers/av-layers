@@ -40,7 +40,7 @@ export function starRatingModel(product: Pick<ProductDefinition, 'modelId' | 'gr
 
 const READY = 1;
 /** Bytes `starRatingPass` keeps per acquired cell. */
-export const starRatingWorkingBytes = (active: number): number => active * (6 * 4 + 6);
+export const starRatingWorkingBytes = (active: number): number => active * (6 * 4 + 7);
 
 /** One cell's terrain for the star rating: the ridge reference (m MSL, never below model terrain) and relief (m). */
 export interface StarTerrain { ridgeM: number; reliefM: number }
@@ -116,6 +116,23 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       }
     }
     const rainAt = (i: number): number | null => Number.isNaN(rainN[i]!) ? null : rainN[i]!;
+    // Bolts first: a bolt by day is the cell's own storm hazard (`finishStarRating`). `bolt` holds 1 for a bolt, 2
+    // where rain could make one but no CAPE is within reach, else 0.
+    const surface = frame.auxSurface?.capeJkg, unstable = frame.auxSurface?.capeMostUnstableJkg;
+    const accept = (field: AuxField | undefined, j: number): number =>
+      !field || field.missing[j] ? NaN : acceptDirectScalar('cape-jkg', field.values[j]!).value ?? NaN;
+    const cape = new Float32Array(n);
+    for (let j = 0; j < n; j++) {
+      const mu = accept(unstable, j);
+      cape[j] = Number.isNaN(mu) ? accept(surface, j) * model.capeFactor : mu;
+    }
+    const bolt = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      if (state[i] !== READY || !(rainN[i]! >= B.rainMmPerHour)) continue;
+      let most = -Infinity;
+      around(i, B.capeRadiusM, true, j => { if (cape[j]! > most) most = cape[j]!; });
+      bolt[i] = most === -Infinity ? 2 : stormBolt(rainN[i]!, most, model) ? 1 : 0;
+    }
     // Storm and showers cells, then their dilation (2) and ring (1). A source whose four neighbours are all sources
     // adds nothing its edge does not.
     const isSource = new Uint8Array(n), near = new Uint8Array(n);
@@ -134,25 +151,15 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     }
     for (let i = 0; i < n; i++) {
       if (state[i] !== READY) continue;
-      write(i, finishStarRating(load(i), rainAt(i), isSource[i] ? 0 : near[i] as 0 | 1 | 2));
+      write(i, finishStarRating(load(i), rainAt(i), isSource[i] ? 0 : near[i] as 0 | 1 | 2, bolt[i] === 1));
     }
     if (!storm) return;
-    const surface = frame.auxSurface?.capeJkg, unstable = frame.auxSurface?.capeMostUnstableJkg;
-    const accept = (field: AuxField | undefined, j: number): number =>
-      !field || field.missing[j] ? NaN : acceptDirectScalar('cape-jkg', field.values[j]!).value ?? NaN;
-    const cape = new Float32Array(n);
-    for (let j = 0; j < n; j++) {
-      const mu = accept(unstable, j);
-      cape[j] = Number.isNaN(mu) ? accept(surface, j) * model.capeFactor : mu;
-    }
     const lightning = frame.auxSurface?.lightningThreat;
     for (let i = 0; i < n; i++) {
-      if (state[i] !== READY || !(rainN[i]! >= B.rainMmPerHour)) continue;
-      let most = -Infinity, flash = false;
-      around(i, B.capeRadiusM, true, j => { if (cape[j]! > most) most = cape[j]!; });
       // Rain enough for a bolt but no CAPE within reach: the level is unknown.
-      if (most === -Infinity) { storm(i, NaN); continue; }
-      if (!stormBolt(rainN[i]!, most, model)) continue;
+      if (bolt[i] === 2) { storm(i, NaN); continue; }
+      if (bolt[i] !== 1) continue;
+      let flash = false;
       if (lightning) around(i, B.lightningRadiusM, true, j => { if (!lightning.missing[j] && lightning.values[j]! >= B.ltngMinimum) flash = true; });
       storm(i, flash ? PRECIP_LIGHTNING : PRECIP_STORM);
     }
