@@ -73,6 +73,29 @@ describe('star rating pass', () => {
     expect(storm({ ...resolving, capeFactor: 1.5 }).storm![0]).toBe(PRECIP_STORM);
   });
 
+  it('takes most-unstable CAPE where present and the declared parcel × its factor elsewhere', () => {
+    const resolving = { ...PARAMETERISED, convectionResolving: true }, mixedLayer = { ...PARAMETERISED, capeFactor: 1.5 };
+    /** Storm level at a wet cell 0 with surface and most-unstable CAPE there: null is masked, undefined is an absent field. */
+    const bolt = (model: StarModel, surface: number | null | undefined, unstable: number | null | undefined) => {
+      const { frame, storm } = row(3);
+      frame.precipitationMmPerHour![0] = 1;
+      const field = (value: number | null | undefined): AuxField | undefined => {
+        if (value === undefined) return undefined;
+        const values = new Float32Array(6), missing = new Uint8Array(6);
+        if (value === null) missing[0] = 1; else values[0] = value;
+        return { values, missing };
+      };
+      const { capeJkg: _surface, ...rest } = frame.auxSurface!;
+      frame.auxSurface = { ...rest, ...(surface === undefined ? {} : { capeJkg: field(surface) }), ...(unstable === undefined ? {} : { capeMostUnstableJkg: field(unstable) }) };
+      return storm(model).storm![0];
+    };
+    expect(bolt(PARAMETERISED, 0, 500)).toBe(PRECIP_STORM);
+    expect([bolt(resolving, 0, 550), bolt(resolving, 0, 650), bolt(resolving, 650, 550)]).toEqual([0, PRECIP_STORM, 0]);
+    expect([bolt(PARAMETERISED, 500, null), bolt(PARAMETERISED, null, null), bolt(PARAMETERISED, undefined, 500)]).toEqual([PRECIP_STORM, 0, PRECIP_STORM]);
+    // The factor applies once, to the declared parcel only.
+    expect([bolt(mixedLayer, 300, undefined), bolt(mixedLayer, 250, undefined), bolt(mixedLayer, 1000, 300)]).toEqual([PRECIP_STORM, 0, 0]);
+  });
+
   it('rates the same wind harder under a high ridge reference than over flat terrain', () => {
     const { frame, derive } = row();
     for (const level of frame.auxLevels!.uWindMps!) level!.values.fill(8);

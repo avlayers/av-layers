@@ -1,0 +1,49 @@
+{
+  "source": {
+    "url": "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20260815/00/atmos/gfs.t00z.pgrb2.0p25.f009",
+    "idxLine": "725:536275817:d=2026081500:CAPE:255-0 mb above ground:9 hour fcst:",
+    "size": 583120,
+    "sha256": "a1f1e3baaa9571f33de3630805d2a95e33a02321cdf2d3f075f5ab4047015152"
+  },
+  "construction": "Original GRIB sections 0-4 kept byte for byte (full grid, original product definition including fixed surfaces and statistical processing). Synthetic simple packing (5.0, original decimal scale) and bitmap store only these original decoded values; other cells are missing.",
+  "points": [
+    {
+      "index": 0,
+      "latitude": 90.0,
+      "longitude": 0.0,
+      "value": 0.0
+    },
+    {
+      "index": 17962,
+      "latitude": 87.0,
+      "longitude": 170.5,
+      "value": 1.0
+    },
+    {
+      "index": 407222,
+      "latitude": 19.5,
+      "longitude": -74.5,
+      "value": 4194.0
+    },
+    {
+      "index": 540461,
+      "latitude": -3.75,
+      "longitude": 115.25,
+      "value": 75.0
+    }
+  ],
+  "fixtureSha256": "eafb48f7afb56bcc9bed3f2a2956adf95197418a0dd4d46c4f21bb9c2de1fcae",
+  "metadataSha256": "14503ef051183c2c3779f9f312c3fa81126735e49fd594b8a66e62f699ec5732",
+  "grid": {
+    "kind": "regular-latlon",
+    "width": 1440,
+    "height": 721,
+    "earthRadiusM": 6371229,
+    "lon0": -180,
+    "lat0": 90,
+    "dx": 0.25,
+    "dy": -0.25,
+    "wrapLongitude": true
+  },
+  "gridSource": "packages/contracts/config/models.json gfs.grid (= INDEXED_PRODUCT.grid)"
+}

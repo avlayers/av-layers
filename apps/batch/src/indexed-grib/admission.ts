@@ -154,19 +154,26 @@ export function inspectIndexedGribField(source: IndexedSource, bytes: Uint8Array
   ) {
     throw new IndexedGribError('source-conflict', `Wrong Indexed GRIB parameter identity for ${spec.key}`);
   }
-  const [expectedSurface, expectedSurfaceValue] = spec.fixedSurface ?? indexedGribFirstFixedSurface(spec.level);
+  const [expectedSurface, expectedSurfaceValue, expectedSecond, expectedSecondValue] = spec.fixedSurface ?? indexedGribFirstFixedSurface(spec.level);
   const actualSurfaceValue = scalarLevel(product);
+  const second = product.scaledValueOfSecondFixedSurface === undefined || product.scaleFactorOfSecondFixedSurface === undefined ? undefined
+    : product.scaledValueOfSecondFixedSurface * 10 ** -product.scaleFactorOfSecondFixedSurface;
   if (
     product.typeOfFirstFixedSurface !== expectedSurface ||
     (actualSurfaceValue !== null && !Number.isFinite(actualSurfaceValue)) ||
     actualSurfaceValue !== expectedSurfaceValue ||
-    product.typeOfSecondFixedSurface !== undefined
+    product.typeOfSecondFixedSurface !== expectedSecond ||
+    (expectedSecond !== undefined && second !== expectedSecondValue)
   ) {
     throw new IndexedGribError('source-conflict', `Wrong Indexed GRIB fixed surface/level for ${spec.key}`, {
       expectedSurface,
       expectedSurfaceValue,
       actualSurface: product.typeOfFirstFixedSurface,
       actualSurfaceValue,
+      expectedSecond,
+      expectedSecondValue,
+      actualSecond: product.typeOfSecondFixedSurface,
+      actualSecondValue: second,
     });
   }
   const interval = readIndexedGribStatisticalInterval(field.section4, id);
@@ -181,7 +188,7 @@ export function inspectIndexedGribField(source: IndexedSource, bytes: Uint8Array
     if (spec.statistic === 'instant') {
       throw new IndexedGribError('source-conflict', `Expected instantaneous field for ${spec.key}`);
     }
-    const expectedProcess = spec.statistic === 'accumulation' ? 1 : 0;
+    const expectedProcess = spec.statistic === 'accumulation' ? 1 : spec.statistic === 'maximum' ? 2 : 0;
     if (interval.process !== expectedProcess) {
       throw new IndexedGribError('source-conflict', `Wrong Indexed GRIB statistical process for ${spec.key}`);
     }

@@ -213,7 +213,7 @@ async function acquireFrame(context: AcquisitionContext, hour: number, target?: 
     specs,
     spec => estimateDecodeWorkingBytes(source, indexedGribRecordWorkingBytes(indexes.get(spec.product)!, spec), activeIndices.length),
     async spec => {
-      const loaded = await load(spec, hour, hour, gridKey);
+      const loaded = await load(spec, spec.statistic === 'maximum' ? hour - intervalHours : hour, hour, gridKey);
       const index = source.pressureLevels.indexOf(spec.levelHpa!);
       const auxiliary = spec.kind === 'aux-surface' ? auxSurface[spec.auxId as AuxSurfaceId]
         : spec.kind === 'aux-level' ? auxLevels[spec.auxId as AuxLevelId]?.[index] : undefined;

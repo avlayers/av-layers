@@ -158,6 +158,7 @@
           "gust10mMps": {"variable": "GUST", "level": "surface", "unit": "m/s"},
           "pblHeightM": {"variable": "HPBL", "level": "surface", "unit": "m"},
           "capeJkg": {"variable": "CAPE", "level": "surface", "unit": "J/kg"},
+          "capeMostUnstableJkg": {"variable": "CAPE", "level": "255-0 mb above ground", "unit": "J/kg", "surface": [108, 25500, 108, 0]},
           "cloudTotalPct": {"variable": "TCDC", "level": "entire atmosphere", "unit": "%", "surface": [10, 0]},
           "cloudLowPct": {"variable": "LCDC", "level": "low cloud layer", "unit": "%", "surface": [214, 0]}
         },
@@ -523,7 +524,8 @@
           "CAPE": [7, 6, "J/kg"],
           "TCDC": [6, 1, "%"],
           "LCDC": [6, 3, "%"],
-          "DZDT": [2, 9, "m/s"]
+          "DZDT": [2, 9, "m/s"],
+          "LTNG": [17, 192, "1"]
         },
         "fields": {
           "terrain": ["HGT", "surface"],
@@ -543,6 +545,7 @@
           "gust10mMps": {"variable": "GUST", "level": "surface", "unit": "m/s"},
           "pblHeightM": {"variable": "HPBL", "level": "surface", "unit": "m"},
           "capeJkg": {"variable": "CAPE", "level": "surface", "unit": "J/kg"},
+          "capeMostUnstableJkg": {"variable": "CAPE", "level": "255-0 mb above ground", "unit": "J/kg", "surface": [108, 25500, 108, 0]},
           "cloudTotalPct": {
             "variable": "TCDC",
             "level": "entire atmosphere (considered as a single layer)",
