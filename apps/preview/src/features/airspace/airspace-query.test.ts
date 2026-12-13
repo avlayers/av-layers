@@ -72,4 +72,25 @@ describe('airspace query', () => {
     const weave = Array.from({ length: 12 }, (_, i) => ({ lat: 45.88 + i * 0.0036, lon: i % 2 ? 6.364 : 6.360 }));
     expect((await along(weave, [500, 500])).filter(zone => zone.tag.startsWith('R 99'))).toHaveLength(1);
   });
+
+  it('finds a zone the route only clips between two reads', async () => {
+    // Strips of restricted airspace 70 m wide running north–south at 10° E, crossed by legs read every 99 m, none of
+    // whose reads fall inside a strip: under the old reads alone they were missed.
+    const lat = 44.9, kx = 111_195 * Math.cos(lat * Math.PI / 180), strip = (id: string, fromM: number, toM: number) => ({
+      record: record({ _id: id, type: 1, icaoClass: 8, name: `R ${id}`, country: 'IT' }),
+      geometry: { type: 'Polygon' as const, coordinates: [[[10 + fromM / kx, lat - 0.03], [10 + toM / kx, lat - 0.03], [10 + toM / kx, lat + 0.03], [10 + fromM / kx, lat + 0.03], [10 + fromM / kx, lat - 0.03]]] as [number, number][][] }
+    });
+    const thin = build([strip('s1', 115, 185), strip('s2', 1700, 1770), strip('s3', 1795, 1865)]);
+    for (const [key, bytes] of tiles(thin.areas, thin.labels)) served.set(key, bytes);
+    const leg = (toM: number) => [{ lat, lon: 10 }, { lat, lon: 10 + toM / kx }];
+    const [s1, ...rest] = await along(leg(990), [500, 500]);
+    expect(rest).toEqual([]);
+    expect(s1).toMatchObject({ tag: 'R s1 SFC–4000ft', nogo: true, floorM: null });
+    // The span between the two reads either side of it.
+    expect([Math.round(s1!.fromM), Math.round(s1!.toM)]).toEqual([99, 198]);
+    const both = await along(leg(1980), [500, 500]);
+    expect(both.map(zone => zone.tag.slice(0, 4))).toEqual(['R s1', 'R s2', 'R s3']);
+    // A leg that ends short of the first strip finds nothing.
+    expect(await along(leg(99), [500, 500])).toEqual([]);
+  });
 });
