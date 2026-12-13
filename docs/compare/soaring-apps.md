@@ -68,14 +68,14 @@ Sources: [about](https://airmass.app/about),
 ## Meteo-Parapente
 
 Free-flight forecast centred on Europe, with ICON global elsewhere: a
-well-known windgram and sounding, a
-multi-model compare (ICON-CH1, ICON-CH2, ICON-D2, AROME and its own model), an
-XC planner scored for XContest with XCTrack export, ParaglidingEarth launches
-and openAIP airspace. Members get every day ([cost](README.md#cost)).
+well-known windgram and sounding, a multi-model compare (ICON-CH1, ICON-CH2,
+ICON-D2, AROME and its own model), an XC planner scored for XContest with
+XCTrack export, ParaglidingEarth launches and openAIP airspace. Members get
+every day ([cost](README.md#cost)).
 
-**Choose AV Layers** in North America and New Zealand for 1.5–3 km models,
-and anywhere for stars through the day, launch wind fit and a route profile
-with arrival times.
+**Choose AV Layers** in the US, Canada and New Zealand's Southern Alps for
+1–3 km models, and anywhere for stars through the day, launch wind fit and a
+route profile with arrival times.
 
 **Choose Meteo-Parapente** in the Alps and Europe for 1–2.5 km models and a
 second model on the same screen.

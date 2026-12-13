@@ -28,7 +28,7 @@ OpenFreeMap.
 | Local PG/HG, Alps and Europe | Meteo-Parapente, Soaringmeteo, Burnair | Meteo-Parapente and Soaringmeteo: 1–2.5 km Alpine models. Burnair: 5,000+ launches, valley winds. AV Layers runs ICON-EU 7 km here; use it for stars, routes and offline |
 | XC, next 3 days | AV Layers; Airmass, SkySight | AV Layers: star map, route profile with arrival times. Airmass Pro: XC speed from your polar. SkySight: XC speed and flight distance. In the Alps, Meteo-Parapente's XC planner |
 | XC, next week | Windy, meteoblue | Windy free maps to 6 days; meteoblue point forecast to 14. AV Layers: GFS point outlook to 7 days |
-| Hike & fly, no signal | AV Layers | Saved points and routes work offline, free. Airmass keeps one day with a free account |
+| Hike & fly, no signal | AV Layers | Saved points, routes and map areas work offline, free. Airmass keeps one day with a free account |
 | Sailplane task, flight computer | SkySight, Airmass, TopMeteo | Instrument overlays (SkySight, TopMeteo), task files for LXNAV, FLARM and XCSoar (Airmass), wave (SkySight, Airmass) |
 | Ridge, coast or wave | SkySight, Airmass | 100 m ridge model (SkySight), ridge and lee-wave layers (Airmass Pro). AV Layers has neither |
 | Travelling | AV Layers, Soaringmeteo | Both free. AV Layers: 55°S–65°N, leaving out Russia, China and most of Africa ([coverage](../../README.md)). Soaringmeteo: worldwide at 25 km |
@@ -95,7 +95,6 @@ on WRF-NOVA; GFS points run 7. Steps are hourly for 24 h (48 h on ICON), then
 | Airspace | ● | ◐ web | – | ● $ | – | ● | ● |
 | Offline | ● | – | ◐ app | ◐ $ | – | ● | ? |
 | Store app | – | ● | ● | – | – | – | ◐ |
-| Languages | 1 | ? | ? | ? | ? | 13 | ? |
 
 ## Cost
 
