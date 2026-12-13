@@ -409,8 +409,8 @@ gate is looser there. The flash window overlaps half of the trailing rain hour.
 On RRFS a bolt is level 3 where the model's lightning threat (`lightningThreat`,
 `LTNG`, UPP LTG3, the hourly maximum) reaches 0.005 within 5 km and the adjacent
 cells: any value the model reports, since it packs LTNG in steps of 0.01. Other
-models read no lightning field and stop at level 2. A bare bolt never means no
-lightning; level 3 marks the bolts more likely to have it. Hit rate (a flash
+models read no lightning field and stop at level 2. Level 3 marks the bolts
+more likely to have lightning. Hit rate (a flash
 within 20 km and 30 minutes) over the same RRFS times:
 
 | Leads | level 3 | other bolts | gain [95 %] | level-3 share of bolts | lightning areas caught |
@@ -425,8 +425,12 @@ afternoon (+.03 [−.01, .06]). Only 13 August to 1 September at those two lead
 ranges was scored. UPP labels LTG3 dimensionless,
 and the smallest positive value seen in the scored hours is 0.02.
 
-The preview draws them on the rain layer, wettest first, one 18 px bolt per
-64 px of the map. Bolts keep three quarters of the larger of 64 px and a ground
+The preview draws them on the rain layer, level 3 first, then wettest, one per
+64 px of the map: an 18 px yellow bolt, or at level 3 a 24 px yellow diamond with
+a dark bolt inside (key: Storm, model lightning; RRFS only). A bolt marks
+storm-capable rain, so lightning is possible at any bolt and a bare bolt never
+means no lightning; a diamond marks where the model's lightning field also
+fires. Bolts keep three quarters of the larger of 64 px and a ground
 floor apart: two grid lengths (12 km at least) out to zoom 8, then 14 km (or the
 zoomed-out floor when smaller). Zooming in only adds bolts. A bolt marks a
 storm-flagged model cell, not a strike, so a screen smaller than the floor
