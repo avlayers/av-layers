@@ -19,7 +19,7 @@ import { createPointForecast } from './from-av-profile.ts';
 import { localDateKey } from './internal-meteo.ts';
 import './styles/windgram-panel.css';
 import {
-  countDaylightDays,
+  daylightDayKeys,
   groupFrames,
   navigableDayHours,
   pickRepresentativeFrameInDay,
@@ -43,7 +43,7 @@ import { formatHourReadout } from './windgram-readout.ts';
 import { buildStitchedWindgramView } from './windgram-stitched.ts';
 import { naturalWidthForHeight } from './windgram-presentation.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
-import { daylightForDate, formatWindgramHourLabel } from './windgram-time-axis.ts';
+import { daylightForDate, formatWindgramClock } from './windgram-time-axis.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { elementFactory } from './panel-dom.ts';
 import type { Meteogram } from './meteogram.ts';
@@ -78,10 +78,10 @@ function formatSplitClocks(
   return `Point: ${pointStamp} · Map: ${mapStamp}`;
 }
 
-/** The Sounding's hour, such as `Sat 2p`, in the site's time zone. */
+/** The Sounding's hour, such as `Sat 14:00`, in the site's time zone. */
 function soundingHourLabel(validAt: string, timeZone: string): string {
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(new Date(validAt));
-  return `${weekday} ${formatWindgramHourLabel(validAt, new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }))}`;
+  return `${weekday} ${formatWindgramClock(validAt, new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }))}`;
 }
 
 /** The Models view: the host page fills `host` with a comparison of the given local days at the point. */
@@ -157,7 +157,8 @@ function createPointWindgram(
   const initialProbeForecast = toForecast([], new Map(), input.siteTerrain);
   const initialProbeSite = initialProbeForecast.site;
   const manifestCalendar = groupFrames(build.manifest.frames, initialProbeSite.timeZone);
-  const countDays = (cal: Calendar): number => countDaylightDays(cal, initialProbeForecast, initialProbeSite.timeZone);
+  const daylightKeys = (cal: Calendar) => daylightDayKeys(cal, initialProbeForecast, initialProbeSite.timeZone);
+  const countDays = (cal: Calendar): number => daylightKeys(cal).length;
   const supportsMultiDay = countDays(manifestCalendar) > 1;
 
   const derive = createPointDataSource(build, toForecast, lift, countDays);
@@ -505,9 +506,13 @@ function createPointWindgram(
 
     let view: WindgramView;
     if (effectiveMode === '3d') {
-      const win = resolveStitchedDayWindow(data.dayKeys, {
+      // The window spans forecast days (daylightDayKeys): a run's night or early-morning tail adds no near-empty panel.
+      // The Meteogram shows the same days, so it leaves that tail out too, matching the timeline's highlight.
+      // An anchor on a dropped day moves to the next day kept.
+      const lit = new Set(daylightKeys(data)), keys = data.dayKeys.filter(key => lit.has(key) || key === targetDayKey);
+      const win = resolveStitchedDayWindow(keys, {
         focusDayKey: targetDayKey,
-        anchorStartKey: windowAnchorKey,
+        anchorStartKey: windowAnchorKey === null ? null : keys.find(key => key >= windowAnchorKey!) ?? windowAnchorKey,
         keepAnchor: keepWindowAnchor,
       });
       if (!keepWindowAnchor || (windowAnchorKey !== null && data.dayKeys.includes(windowAnchorKey))) {

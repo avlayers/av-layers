@@ -297,6 +297,17 @@ describe('Meteogram', () => {
     expect(svg(draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, surfacePressureHpa: null })) })).querySelector('.wg-mg-pressure')).toBeNull();
   });
 
+  it('names the pressure line on a rainy day whatever its height, moving its label clear of the rain scale', () => {
+    // The line's end runs top to bottom of the panel as the trend steepens; the label always draws, never over a rain label.
+    for (const [index, width] of [380, 412, 720].entries()) for (let end = -12; end <= 12; end += 1.5) {
+      const fc = forecast(h => ({ temperatureC: 12, precipitationMmHr: h === 9 ? 3 : 0 }));
+      const doc = svg(draw({ ...fc, hours: fc.hours.map((hour, h) => ({ ...hour, modelTerrainM: 500, surfacePressureHpa: 950 + end * h / 23 })) }, { width }));
+      const label = doc.querySelector('.wg-mg-pressure-label'), rain = [...doc.querySelectorAll('.wg-mg-rain-label')];
+      expect(label, `${index} ${end}`).not.toBeNull();
+      for (const r of rain) expect(Math.abs(Number(r.getAttribute('y')) - Number(label!.getAttribute('y'))), `${width} ${end}`).toBeGreaterThanOrEqual(10);
+    }
+  });
+
   it('reads sea-level pressure through the standard atmosphere, so the day\'s heating doesn\'t swing it', () => {
     const fc = forecast(h => ({ temperatureC: 5 + h }));
     const doc = svg(draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, modelTerrainM: 1500, surfacePressureHpa: 850 })) }));
@@ -483,9 +494,9 @@ describe('Meteogram', () => {
   it('pills the cursor hour and reads temperature, rain, cloud, wind and gusts', () => {
     const drawn = draw(forecast(() => ({ temperatureC: 21, dewPointC: 9, precipitationMmHr: 0.4, cloudCoverTotalPercent: 60, windSpeedMps: 5, windGustMps: 9, windDirectionDeg: 315 })));
     const layer = parse(drawn.cursor(at(13)));
-    expect(layer.querySelector('.wg-mg-pill-label')!.textContent).toMatch(/^\w{3} 1p$/);
+    expect(layer.querySelector('.wg-mg-pill-label')!.textContent).toMatch(/^\w{3} 13:00$/);
     expect([...layer.querySelectorAll('.wg-mg-val')].map(t => t.textContent)).toEqual(['21°', '0.4 mm/h', 'NW 18 G32']);
-    expect(drawn.readout(at(13))).toMatch(/^\w{3} 1p, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, freezing level [\d,]+ m, QNH \d{3,4} hPa, wind NW 18 km\/h, gusts 32 km\/h$/);
+    expect(drawn.readout(at(13))).toMatch(/^\w{3} 13:00, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, freezing level [\d,]+ m, QNH \d{3,4} hPa, wind NW 18 km\/h, gusts 32 km\/h$/);
   });
 
   it('spans several days: narrow days shorten their names and keep one symbol each', () => {

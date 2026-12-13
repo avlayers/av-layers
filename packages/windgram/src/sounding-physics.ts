@@ -3,7 +3,7 @@
 // one donor column the browser holds.
 
 import {
-  dewPointFromMixingRatioC, mixingRatioFromDewPointKgKg, saturationMixingRatioGPerKg, saturationVaporPressureHpa,
+  boltonLclHeightMetersAgl, dewPointFromMixingRatioC, mixingRatioFromDewPointKgKg, saturationMixingRatioGPerKg, saturationVaporPressureHpa,
   THERMODYNAMIC_CONSTANTS as C, virtualTemperatureK,
 } from '@av/thermodynamics';
 import type { PublishedForecastHour } from './internal-meteo.ts';
@@ -98,6 +98,10 @@ export function soundingColumn(hour: PublishedForecastHour): SoundingColumn | nu
   }
   return { modelGroundM: h0, floorM, topM: levels.at(-1)!.z, air: z => air(z), pressure, parcel };
 }
+
+/** Where the floor parcel saturates (its LCL, as `@av/soaring` native.ts reads a surface parcel), m MSL; null without a parcel. */
+export const parcelLclM = (column: SoundingColumn): number | null =>
+  column.parcel ? column.floorM + boltonLclHeightMetersAgl(column.parcel.t, column.parcel.td) : null;
 
 /** The parcel's temperature by height from the floor to `topM`: dry up to `moistFromM` (null: dry throughout), saturated above. */
 export function parcelTrace(column: SoundingColumn, moistFromM: number | null, topM: number): { z: number; t: number }[] {
