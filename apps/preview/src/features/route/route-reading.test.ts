@@ -87,6 +87,37 @@ describe('route reading', () => {
     expect(legWinds([{ lat: 0, lon: 0 }, { lat: 0, lon: 1 }], [sample(0), sample(111_195)], [3, 6].map(windMps => value({ windFromDeg: 0, windMps })))[0]!.cross).toBeCloseTo(Math.sqrt(22.5), 3);
   });
 
+  it('gives a leg no sample lands on the wind of the samples whose spans cross it', () => {
+    // Three legs along the equator, samples only at the ends: the middle leg takes both halves' headwind.
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.03 }, { lat: 0, lon: 0.05 }, { lat: 0, lon: 0.16 }], along = cumulativeM(points);
+    const ends = [sample(0, 0), { ...sample(along[3]!, 2), lon: 0.16 }], east = [value({ windFromDeg: 90, windMps: 2 }), value({ windFromDeg: 90, windMps: 2 })];
+    const legs = legWinds(points, ends, east);
+    expect(legs.map(leg => leg.along)).toEqual([expect.closeTo(-2, 6), expect.closeTo(-2, 6), expect.closeTo(-2, 6)]);
+    expect(legSpeeds(points, ends, east, 20 / 3.6).every(speed => Math.abs(speed! - (20 / 3.6 - 2)) < 1e-6)).toBe(true);
+  });
+
+  it('names a low ceiling without a figure when only a stretch\'s own ceiling comes close, not the drawn crux', () => {
+    // The audit's case: the 8 km sample's 1,800 m ceiling over its 4-12 km stretch meets 1,740 m ground at 4 km, where the drawn line stands 810 m up.
+    const samples = [sample(0), sample(8000), sample(16_000)], values = [3300, 1800, 2500].map(liftMslM => value({ liftMslM }));
+    const line: GroundLine = { groundAt: [0, 4000, 8000, 12_000, 16_000], ground: [1000, 1740, 1100, 1000, 1000], cumulative: [0, 16_000], turnpointGround: [1000, 1000] };
+    const ground = clearedGround(line, samples.map(item => item.atM));
+    expect(verdict(samples, values, ground, [], 16_000, 10, line)).toEqual({ kind: 'low', clearanceM: null });
+    // A crux under 500 m keeps its figure.
+    const lower = [3300, 1800, 1000].map(liftMslM => value({ liftMslM }));
+    expect(verdict(samples, lower, clearedGround(line, samples.map(item => item.atM)), [], 16_000, 10, line)).toEqual({ kind: 'low', clearanceM: expect.closeTo(400, 6) });
+  });
+
+  it('flies a straight leg in the same time when a turnpoint splits it', () => {
+    // A meridian, so the split keeps the course exactly; uniform northerly wind.
+    const whole = [{ lat: 0, lon: 0 }, { lat: 1, lon: 0 }], split = [{ lat: 0, lon: 0 }, { lat: 0.37, lon: 0 }, { lat: 1, lon: 0 }], speedMps = 20 / 3.6;
+    const time = (points: typeof whole) => {
+      const samples = planSamples(points, { startMs: 0, speedMps, minSpacingM: 30_000, perFrame: 32, frames: [{ id: 'f', validMs: 0 }] }).map(item => ({ ...item, frame: 'f' }));
+      const along = cumulativeM(points);
+      return flightMs(along, along.at(-1)!, speedMps, legSpeeds(points, samples, samples.map(() => value({ windFromDeg: 0, windMps: 3 })), speedMps));
+    };
+    expect(time(split)).toBeCloseTo(time(whole), 0);
+  });
+
   it('flies a leg whose crosswind changes sides at each stretch\'s own ground speed', () => {
     // 20 km/h from the left on the first half and from the right on the second, at 25 km/h: 15 km/h on both halves,
     // where a mean cross part (0) would read the full 25 km/h.

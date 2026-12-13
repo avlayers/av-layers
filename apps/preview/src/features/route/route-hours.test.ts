@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hourConditions, hourLegSpeeds, hourSamples, profileStart, startFrame, startHours } from './route-hours';
+import { hourConditions, hourLegSpeeds, hourSamples, profileStart, sameClock, startFrame, startHours } from './route-hours';
 
 const HOUR = 3_600_000;
 // Two days of hourly frames from midnight UTC; the map's clock is UTC.
@@ -53,6 +53,24 @@ describe('route start hours', () => {
     expect(hourConditions([[0, 1]], [{ ...value, hazard: 'hazard-data-missing' }, value], [0, 0])).toEqual([{ condition: 'none', hazard: false }]);
     // Unknown ground under a point leaves it unknown.
     expect(hourConditions([[0, 1, 2]], values, [NaN, NaN, null])).toEqual([{ condition: 'none', hazard: false }]);
+  });
+
+  it('rates a start by the share of route at a condition or worse, each point weighted by its stretch', () => {
+    const good = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
+    const values = [{ ...good, noLift: true, liftMslM: null }, { ...good, liftMslM: 400 }, { ...good, climbMps: 0.5 }, good, good];
+    // No lift, low, weak, good, good: no class alone reaches a quarter, but low or worse is two fifths.
+    expect(hourConditions([[0, 1, 2, 3, 4]], values, [0, 0, 0, 0, 0])).toEqual([{ condition: 'low', hazard: false }]);
+    // The same points, the bad ones on a short stretch at the start of a long route: good.
+    expect(hourConditions([[0, 1, 2, 3, 4]], values, [0, 0, 0, 0, 0], [], [0, 1000, 2000, 3000, 100_000])).toEqual([{ condition: 'good', hazard: false }]);
+  });
+
+  it('moves a start the run lacks by whole days into it, keeping the clock time', () => {
+    // Frames from 00:00 day 0 to 23:00 day 1; a start at 13:00 three days before reads 13:00 on day 0.
+    expect(sameClock(frames, 13 * HOUR - 3 * 24 * HOUR)).toBe('f13');
+    expect(sameClock(frames, 13 * HOUR + 5 * 24 * HOUR)).toBe('f37');
+    // Inside the run, past half an hour from a frame: the nearest frame.
+    expect(sameClock([{ id: 'a', validMs: 0 }, { id: 'b', validMs: 3 * HOUR }], 2 * HOUR)).toBe('b');
+    expect(sameClock([], 0)).toBeNull();
   });
 
   it('gives a start that stalls on a leg at least the low ceiling\'s warning, keeping a worse condition and the hazard mark', () => {

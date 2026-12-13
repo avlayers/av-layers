@@ -23,6 +23,11 @@ describe('route waypoints', () => {
   });
 });
 
+it('gives an unnamed turnpoint a fallback name no other turnpoint carries', () => {
+  const named = waypoints([{ lat: 0, lon: 0, name: 'TP02' }, { lat: 0, lon: 1 }, { lat: 0, lon: 2, name: 'tp03' }, { lat: 0, lon: 3, name: 'TP02' }], [0, 0, 0, 0]);
+  expect(named.map(point => point.name)).toEqual(['TP02', 'TP04', 'tp03', 'TP05']);
+});
+
 describe('XCTrack', () => {
   it('carries the task in a QR as plain signed integers', () => {
     const text = xctrackQrText(route)!;
@@ -35,7 +40,7 @@ describe('XCTrack', () => {
   });
 
   it('links to the planner with five decimals', () => {
-    expect(xctrackLink(route)).toBe('http://xctrack.org/xcplanner?route=-44.78412%2C168.25301%3A-45.00000%2C168.60000%3A-44.90000%2C168.10000');
+    expect(xctrackLink(route)).toBe('https://xctrack.org/xcplanner?route=-44.78412%2C168.25301%3A-45.00000%2C168.60000%3A-44.90000%2C168.10000');
   });
 
   it('writes a version 1 task file', () => {

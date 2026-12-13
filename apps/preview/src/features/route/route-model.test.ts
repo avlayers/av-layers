@@ -45,6 +45,8 @@ describe('route geometry', () => {
   it('keeps the corners of a drawn stroke', () => {
     const stroke = [[0, 0], [5, 1], [10, 0], [10, 5], [10, 10]] as const;
     expect(simplify(stroke, 2)).toEqual([[0, 0], [10, 0], [10, 10]]);
+    // An out-and-return keeps its far end: 0 → 300 → 50 px is no 50 px one-way line.
+    expect(simplify([[0, 0], [100, 0], [200, 0], [300, 0], [200, 0], [100, 0], [50, 0]], 15)).toEqual([[0, 0], [300, 0], [50, 0]]);
   });
 
   it('signs the wind along the course: a tailwind is positive', () => {
@@ -70,6 +72,17 @@ describe('route samples', () => {
   it('spaces samples no closer than the grid allows', () => {
     const samples = planSamples(points, { startMs: 0, speedMps: 100, minSpacingM: 20_000, perFrame: 32, frames });
     expect(samples).toHaveLength(6);
+  });
+
+  it('reads the middle of a leg the spacing steps over, in order along the route', () => {
+    // A closed triangle of about 100 km on a 55 km spacing: the even samples fall on the start twice.
+    const triangle = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3 }, { lat: 0.26, lon: 0.15 }, { lat: 0, lon: 0 }], along = cumulativeM(triangle);
+    const samples = planSamples(triangle, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 55_000, perFrame: 32, frames });
+    expect(samples.map(s => s.atM)).toEqual([0, along[1]! / 2, (along[1]! + along[2]!) / 2, (along[2]! + along[3]!) / 2, along[3]!]);
+    expect(samples.map(s => s.leg)).toEqual([0, 0, 1, 2, 2]);
+    // A leg shorter than half the spacing adds nothing; a fine spacing adds nothing either.
+    expect(planSamples([{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3 }, { lat: 0, lon: 0.31 }], { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 55_000, perFrame: 32, frames })).toHaveLength(3);
+    expect(planSamples(triangle, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 5_000, perFrame: 32, frames })).toHaveLength(Math.floor(along[3]! / 5_000) + 1);
   });
 });
 

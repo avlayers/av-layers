@@ -14,6 +14,14 @@ export function startFrame(frames: readonly Frame[], ms: number): string | null 
   return at && Math.abs(at.validMs - ms) <= 1_800_000 ? id : null;
 }
 
+/** The frame nearest `ms` moved by whole days into the run's hours, or null without frames. */
+export function sameClock(frames: readonly Frame[], ms: number): string | null {
+  const first = frames[0]?.validMs, last = frames.at(-1)?.validMs;
+  if (first === undefined || last === undefined) return null;
+  const day = 86_400_000, at = ms < first ? ms + Math.ceil((first - ms) / day) * day : ms > last ? ms - Math.ceil((ms - last) / day) * day : ms;
+  return frames.reduce((best, frame) => Math.abs(frame.validMs - at) < Math.abs(best.validMs - at) ? frame : best).id;
+}
+
 /** The days of the run and the start times of the selected frame's day with the sun up (`daylight`), on the clock of `timeZone`. */
 export function startHours(frames: readonly Frame[], selected: string, timeZone: string, daylight: (ms: number) => boolean): {
   day: string | null; days: { key: string; weekday: number; frame: string }[]; hours: { frame: string; hour: number; minute: number }[];
@@ -78,20 +86,24 @@ export function hourLegSpeeds(points: readonly Turnpoint[], still: { samples: re
 }
 
 /**
- * Each start's condition: the worst one over at least a quarter of its points with data; missing points keep a favourable hour unknown
- * (a point past the run has none); at least a low ceiling's warning for a start that `stalled`
- * on a leg; and whether any point meets a hazard. `ground` is what each point's ceiling must clear (`clearedGround`).
+ * Each start's condition: the worst one that it, or worse, meets over at least a quarter of its points with data, each
+ * point weighted by the distance it stands for (halfway to its neighbours along `along`, m; equal without it); missing
+ * points keep a favourable hour unknown (a point past the run has none); at least a low ceiling's warning for a start
+ * that `stalled` on a leg; and whether any point meets a hazard. `ground` is what each point's ceiling must clear (`clearedGround`).
  */
-export function hourConditions(byStart: readonly number[][], values: readonly (RouteSampleValues | null)[], ground: readonly (number | null)[], stalled: readonly boolean[] = []): { condition: Condition; hazard: boolean }[] {
+export function hourConditions(byStart: readonly number[][], values: readonly (RouteSampleValues | null)[], ground: readonly (number | null)[], stalled: readonly boolean[] = [], along?: readonly number[]): { condition: Condition; hazard: boolean }[] {
+  const weight = (k: number) => along ? ((along[k + 1] ?? along[k]!) - (along[k - 1] ?? along[k]!)) / 2 : 1;
   return byStart.map((indices, s) => {
     const met = indices.map((i, k) => i < 0 ? 'none' : condition(values[i], ground[k] === undefined ? NaN : ground[k]!));
-    const known = met.filter(item => item !== 'none');
-    const share = (kind: Condition) => known.filter(item => item === kind).length / (known.length || 1);
-    const rated = known.length ? CONDITIONS.find(kind => share(kind) >= HOUR_SHARE) ?? 'good' : 'none';
-    const found = known.length === met.length || rated === 'hazard' || rated === 'nolift' || rated === 'low' ? rated : 'none';
-    return { condition: stalled[s] ? worse(found, 'low') : found, hazard: met.includes('hazard') };
+    let known = 0;
+    const at = new Map<Condition, number>();
+    met.forEach((kind, k) => { if (kind !== 'none') { known += weight(k); at.set(kind, (at.get(kind) ?? 0) + weight(k)); } });
+    let worse = 0;
+    const rated = known > 0 ? CONDITIONS.find(kind => (worse += at.get(kind) ?? 0) >= HOUR_SHARE * known) ?? 'good' : 'none';
+    const found = known > 0 && met.every(item => item !== 'none') || rated === 'hazard' || rated === 'nolift' || rated === 'low' ? rated : 'none';
+    return { condition: stalled[s] ? worseOf(found, 'low') : found, hazard: met.includes('hazard') };
   });
 }
 
 /** The worse of two conditions, in `CONDITIONS` order. */
-const worse = (a: Condition, b: Condition): Condition => CONDITIONS.indexOf(a) <= CONDITIONS.indexOf(b) ? a : b;
+export const worseOf = (a: Condition, b: Condition): Condition => CONDITIONS.indexOf(a) <= CONDITIONS.indexOf(b) ? a : b;

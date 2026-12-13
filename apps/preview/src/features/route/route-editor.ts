@@ -223,7 +223,10 @@ export class RouteEditor implements MapChannel {
       down.delete(event.pointerId);
       if (event.pointerId !== active) return;
       active = null;
-      const kept = simplify(stroke, DRAW_TOLERANCE_PX).slice(0, MAX_TURNPOINTS);
+      // A long scribble simplifies harder until it fits, keeping both ends.
+      let tolerance = DRAW_TOLERANCE_PX, kept = simplify(stroke, tolerance);
+      for (let tries = 0; kept.length > MAX_TURNPOINTS && tries < 20; tries++) kept = simplify(stroke, tolerance *= 1.5);
+      kept = kept.length > MAX_TURNPOINTS ? [...kept.slice(0, MAX_TURNPOINTS - 1), kept.at(-1)!] : kept;
       const extent = stroke.length ? Math.hypot(stroke.at(-1)![0] - stroke[0]![0], stroke.at(-1)![1] - stroke[0]![1]) : 0;
       path.removeAttribute('d');
       // A tap or a short scribble keeps the mode; a stroke draws the route and ends it.

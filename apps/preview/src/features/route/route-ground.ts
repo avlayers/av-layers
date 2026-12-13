@@ -50,7 +50,8 @@ function tile(key: string, signal: AbortSignal): Promise<Int16Array | null> {
   const url = DEM_TILES[0]!.replace('{z}', z!).replace('{x}', x!).replace('{y}', y!);
   // A shared tile outlives the edit that asked for it, so it is not tied to that edit's signal.
   const load = fetch(url, { mode: 'cors', priority: 'low' } as RequestInit).then(async response => {
-    // A missing tile is open sea; any other failure is read again on the next edit.
+    // A missing tile is open sea: the host covers all land to zoom 12, and the service worker answers 404 only finer
+    // than a pack's zoom, which this never reads. Any other failure is read again on the next edit.
     if (response.status === 404) return SEA;
     if (!response.ok) { tiles.delete(key); return null; }
     const bitmap = await createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
