@@ -112,7 +112,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   }
   /** The catalog request in flight (handed off or fetched): shared by every Auto attempt, cached whoever is waiting. */
   let sharedCatalog: Promise<CatalogModelEntry[]> | null = null, catalogAbort: AbortController | null = null;
-  /** Forgets the shared catalog request, so a late answer caches nothing; the next request cancels it. */
+  /** Forgets the shared catalog request, so a late answer caches nothing; the next fetch cancels a fetched one. */
   function dropCatalog(): void { cachedCatalog = null; sharedCatalog = null; }
   /** The handed build of the restored view's Auto model, the same way: shared while in flight, then cached. */
   let handedLatest = options.handoff?.latest ?? null;
