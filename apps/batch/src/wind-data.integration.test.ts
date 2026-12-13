@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5, type RegularLatLonGrid, type SparseCoverage } from '@av/contracts';
 import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, liftOverviewLayout, liftOverviewStrides,
+<<<<<<< HEAD
   WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, PRECIP_STORM, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
+=======
+  WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, PRECIP_STORM, windOverviewLayout } from '@av/contracts/wind-data';
+>>>>>>> origin/main
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
@@ -361,6 +365,21 @@ describe('lift pyramid', () => {
     // Three valid inputs outvote one unavailable.
     expect(thermal(1, 0, 0)).toEqual({ stored: 950, status: STATUS_VALID });
     await expectReadBack(root, writer, plan);
+  });
+
+  it('keeps the rain mean and lifts the strongest storm level through covered cells only', async () => {
+    const { view } = await writeMockedField('precip-rate', FIELD_ENCODINGS['precip-rate']!, (rain, coverage) => {
+      const field = rain as typeof rain & { storm: Uint8Array }, at = (x: number, y: number) => sparseCoverageLookup(coverage, x, y)!.offset;
+      rain.values.fill(1); field.storm = new Uint8Array(rain.values.length);
+      field.storm[at(5, 3)] = PRECIP_STORM;
+      // Native (8, 2) and (9, 2) are unavailable and (8, 3) carries a level: their stride-2 parent is unavailable but keeps it.
+      for (const [x, y] of [[8, 2], [9, 2], [9, 3]] as const) rain.flags[at(x, y)] = STATUS_UNAVAILABLE;
+      field.storm[at(8, 3)] = PRECIP_STORM;
+    });
+    const at = (chunk: number, x: number, y: number) => fieldAt(view)(chunk, x, y), storm = STATUS_VALID | PRECIP_STORM << 2;
+    expect([at(0, 5, 3), at(4, 2, 1), at(6, 1, 0)]).toEqual([{ stored: 100, status: storm }, { stored: 100, status: storm }, { stored: 100, status: storm }]);
+    expect(at(4, 4, 1)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE | PRECIP_STORM << 2 });
+    expect(at(4, 0, 0)).toEqual({ stored: 100, status: STATUS_VALID });
   });
 
   it('keeps a single ascent cell at every coarser level of a max-aggregated field, even beside a stronger sink', async () => {

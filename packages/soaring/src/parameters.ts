@@ -152,7 +152,7 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
  * Storm bolts on the rain field (map-data only, outside the star method): rain at the cell (the `rainRadiusM`
  * neighbourhood maximum on convection-resolving grids) with CAPE × the parcel factor somewhere within `capeRadiusM`.
  * Scored against GOES GLM lightning over the US, summer 2026: CSI 0.135 on GFS and 0.133 on RRFS, about twice
- * the star rule's storm cells (docs/science.md).
+ * an own-cell 1,200 J/kg rule (docs/science.md).
  */
 export const STORM_BOLT_PARAMETERS = /* @__PURE__ */ Object.freeze({
   rainMmPerHour: 0.3,

@@ -65,6 +65,8 @@ export interface DeriveFrameOptions {
   readonly starModel?: StarModel;
   /** Fine-terrain reference for the star rating; without it stars use the 3×3 model terrain. */
   readonly terrainReference?: TerrainReference;
+  /** Write precip-rate's storm levels (`GridField.storm`) from the star pass: map frames only, since only map-data carries them. */
+  readonly stormLevels?: boolean;
   /** Finite output cells rejected by a physical bound, keyed by layer. */
   readonly scalarRejections?: Partial<Record<LayerId, number>>;
 }
@@ -163,13 +165,21 @@ export function deriveFrame(
   const liftAgl = activeLayers.includes('usable-lift-agl') ? field(mask) : undefined;
   const precipitation = requiresPrecip ? field(mask) : undefined;
   // Storm bolts come from the star pass's neighbourhood rain.
+<<<<<<< HEAD
   if (precipitation && options?.starModel && activeLayers.some(isStarRatingLayer)) precipitation.storm = new Uint8Array(precipitation.flags.length);
+=======
+  if (precipitation && options?.stormLevels && options.starModel && activeLayers.some(isStarRatingLayer)) precipitation.storm = new Uint8Array(precipitation.flags.length);
+>>>>>>> origin/main
   const result: Partial<Record<LayerId, GridField>> = {};
   if (liftMsl) result['usable-lift-msl'] = liftMsl;
   if (liftAgl) result['usable-lift-agl'] = liftAgl;
   if (precipitation) result['precip-rate'] = precipitation;
   const nativeLayers = activeLayers.filter(layer => !DENSE_FRAME_LAYERS.includes(layer));
+<<<<<<< HEAD
   const native = nativeLayers.length ? prepareNativeFields(frame, mask, nativeLayers, options?.nativeCoverage, options?.starModel, options?.terrainReference, precipitation?.storm, options?.cloudBits) : undefined;
+=======
+  const native = nativeLayers.length ? prepareNativeFields(frame, mask, nativeLayers, options?.nativeCoverage, options?.starModel, options?.terrainReference, precipitation?.storm) : undefined;
+>>>>>>> origin/main
   if (native) Object.assign(result, native.fields);
 
   const read = (values: Float32Array, missing: Uint8Array, i: number): number =>

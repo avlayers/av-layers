@@ -10,11 +10,16 @@ export { planSample, publishedReduction, QUAD_OFFSETS, sampleCells, type Cell, t
 import { getBit, isCovered, type CoverageMask } from '@av/contracts/coverage-query';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 
+<<<<<<< HEAD
 /**
  * `storm`: deriveFrame's precip-rate storm level per grid cell (`PRECIP_STORM`); `cloud`: the surface-LCL field's cloud
  * tier, hilltop and land bits per stored cell, already shifted (`CLOUD_TIER_SHIFT`). Only map-data publishes either.
  */
 export interface GridField { values: Float32Array; flags: Uint8Array; storm?: Uint8Array; cloud?: Uint8Array }
+=======
+/** `storm`: deriveFrame's precip-rate storm level per grid cell (`PRECIP_STORM`), which only map-data publishes. */
+export interface GridField { values: Float32Array; flags: Uint8Array; storm?: Uint8Array }
+>>>>>>> origin/main
 export interface PackedGridField extends GridField { coverage: SparseCoverage }
 export interface SparseSamplingMask { grid: Grid; bounds?: GeographicBounds; tiles: Uint8Array; maxZoom: number; coverage: SparseCoverage }
 export type SamplingMask = CoverageMask | SparseSamplingMask;

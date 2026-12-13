@@ -9,9 +9,13 @@ import {
   type NativeColumnDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel, type StarModel, type StarRatingInput
 } from '@av/soaring';
 import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
+<<<<<<< HEAD
 import {
   CLOUD_BLUE, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_HILLS_MARGIN_M, CLOUD_HILLS_RELIEF_M, CLOUD_LAND, CLOUD_LAND_MIN_M, CLOUD_MAYBE, CLOUD_MAYBE_M, CLOUD_SPREADS, CLOUD_TIER_SHIFT, PRECIP_STORM
 } from '@av/contracts/wind-data';
+=======
+import { PRECIP_STORM } from '@av/contracts/wind-data';
+>>>>>>> origin/main
 import { directSurfaceBinding } from './direct-scalars.js';
 import type { AuxField, AuxSurfaceId, NormalizedFrame } from './inputs.js';
 import type { GridField } from './sampler.js';
@@ -119,6 +123,7 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
   };
 }
 
+<<<<<<< HEAD
 /**
  * The Cloud base Field's bits for one column (`CLOUD_TIER_SHIFT`): the tier from the column's cloud diagnostics, the land bit
  * from the model terrain, and the hilltop bit where a daylight land column with thermals has its base below the ridge
@@ -135,6 +140,10 @@ export function cloudBaseBits(diagnostic: Pick<NativeColumnDiagnostics, 'cumulus
 
 /** `storm`, by grid index, receives the star pass's storm bolts. With `cloudBits` the surface-LCL field gets its Cloud base bits, which need the star pass. */
 export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage, starModel?: StarModel, terrainReference?: TerrainReference, storm?: Uint8Array, cloudBits = false) {
+=======
+/** `storm`, by grid index, receives the star pass's storm bolts. */
+export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage, starModel?: StarModel, terrainReference?: TerrainReference, storm?: Uint8Array) {
+>>>>>>> origin/main
   const size = coverage ? coverage.offsets[coverage.offsets.length - 1]! : mask.grid.width * mask.grid.height;
   const fields: Partial<Record<LayerId, GridField>> = {};
   const rejections: Partial<Record<LayerId, number>> = {};

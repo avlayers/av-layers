@@ -28,7 +28,11 @@ function row(hour = 12) {
     }], []);
   };
   const storm = (model: StarModel = PARAMETERISED) =>
+<<<<<<< HEAD
     deriveFrame(frame, mask, { layers: ['precip-rate', 'star-rating'], nativeCoverage: coverage, starModel: model })['precip-rate']!;
+=======
+    deriveFrame(frame, mask, { layers: ['precip-rate', 'star-rating'], nativeCoverage: coverage, starModel: model, stormLevels: true })['precip-rate']!;
+>>>>>>> origin/main
   return { frame, derive, storm };
 }
 

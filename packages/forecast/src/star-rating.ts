@@ -38,7 +38,7 @@ export function starRatingModel(product: Pick<ProductDefinition, 'modelId' | 'gr
 
 const READY = 1;
 /** Bytes `starRatingPass` keeps per acquired cell. */
-export const starRatingWorkingBytes = (active: number): number => active * (5 * 4 + 6);
+export const starRatingWorkingBytes = (active: number): number => active * (6 * 4 + 6);
 
 /** One cell's terrain for the star rating: the ridge reference (m MSL, never below model terrain) and relief (m). */
 export interface StarTerrain { ridgeM: number; reliefM: number }
@@ -134,6 +134,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       if (state[i] !== READY) continue;
       write(i, finishStarRating(load(i), rainAt(i), isSource[i] ? 0 : near[i] as 0 | 1 | 2));
     }
+<<<<<<< HEAD
     const cape = frame.auxSurface?.capeJkg;
     if (!storm || !cape) return;
     for (let i = 0; i < n; i++) {
@@ -143,6 +144,15 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
         const value = cape.missing[j] ? null : acceptDirectScalar('cape-jkg', cape.values[j]!).value;
         if (value !== null && value > most) most = value;
       });
+=======
+    const capeField = frame.auxSurface?.capeJkg;
+    if (!storm || !capeField) return;
+    const cape = Float32Array.from(capeField.values, (value, j) => capeField.missing[j] ? NaN : acceptDirectScalar('cape-jkg', value).value ?? NaN);
+    for (let i = 0; i < n; i++) {
+      if (state[i] !== READY || !(rainN[i]! >= B.rainMmPerHour)) continue;
+      let most = -Infinity;
+      around(i, B.capeRadiusM, true, j => { if (cape[j]! > most) most = cape[j]!; });
+>>>>>>> origin/main
       if (stormBolt(rainN[i]!, most, model)) storm(i);
     }
   }

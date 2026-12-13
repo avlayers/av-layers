@@ -128,10 +128,13 @@ describe('model configuration', () => {
     for (const product of PRODUCTS) expect(product.layers).toEqual(expect.arrayContaining(['star-rating', 'precip-rate', 'cape-jkg']));
   });
 
+<<<<<<< HEAD
   it('requires star rating beside the surface LCL, whose Cloud base hilltop bit reads the star ridge', () => {
     expect(() => defineProduct({ ...configured, layers: configured.layers.filter(layer => !isStarRatingLayer(layer)) })).toThrow('surface-lcl-msl requires star rating');
   });
 
+=======
+>>>>>>> origin/main
   it('requires a positive expected run count', () => {
     const { expectedRunsPerDay: _runs, ...forecast } = configured.forecast;
     expect(() => defineProduct({ ...configured, forecast })).toThrow();

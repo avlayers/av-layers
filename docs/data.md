@@ -20,7 +20,8 @@ and point queries evaluate the same grids and interpolation rules.
   0.0001. The stored sample keeps the original number. A value farther outside
   that range is unavailable.
 - `cape-jkg`: CAPE in J/kg. Zero and every larger finite value are valid. A
-  negative value beyond the same boundary tolerance is unavailable.
+  value from -1.5 up to 0 reads as 0 (HRDPS writes -1 where no parcel is
+  buoyant); a lower value is unavailable.
 
 Missing cells stay unavailable and the sample value is null. An unavailable
 cloud field leaves precipitation and CAPE on their own statuses. These four
@@ -37,7 +38,7 @@ that change list `precip-rate` with the `rain` palette, and the API serves their
 tiles until those builds expire.
 
 GFS, RRFS and HRDPS use surface CAPE and valid-time 10 m gusts (`GUST` or
-`GUST_AGL-10m`); HRDPS masks `CAPE_Sfc` sentinels (`-1`, `-999`) as unavailable. ICON-EU and ICON use
+`GUST_AGL-10m`); HRDPS masks the `CAPE_Sfc` sentinel `-999` as unavailable; its `-1` (no buoyant parcel), like any negative CAPE, reads as 0. ICON-EU and ICON use
 mixed-layer `CAPE_ML` and the 10 m interval maximum `VMAX_10M`. RRFS mean
 sea-level pressure uses the Eta reduction (`MSLET`). See the
 [model registry](../packages/contracts/config/models.json) for the source fields
@@ -202,8 +203,13 @@ Little-endian binary chunk layouts:
 - `field-{layer}` (version 5): a native-grid scalar layer the batch publishes as
   values, one per [`FIELD_ENCODINGS`](../packages/contracts/src/wind-data.ts) entry
   (today `precip-rate`, `thermal-velocity`, `bl-convergence`, `bl-w`,
+<<<<<<< HEAD
   `star-rating`, `wind-gust-10m`, `cape-jkg` and `surface-lcl-msl`; launch marks
   read the gust, nothing draws it, CAPE or the surface LCL yet). The descriptor's `fields`
+=======
+  `star-rating`, `wind-gust-10m` and `cape-jkg`; launch marks read the gust,
+  nothing draws it or CAPE yet). The descriptor's `fields`
+>>>>>>> origin/main
   entry gives `layer`, `scale`, `offset`, its pyramid `levels` (strides doubling
   from 1, each with an optional `mask`) and one `shards` list for the whole
   pyramid: chunk ids run level after level, finest first, so stride `s` starts
@@ -218,6 +224,7 @@ Little-endian binary chunk layouts:
   `precip-rate` cells carry a storm level in flag bits 2–3 (`PRECIP_STORM_MASK`):
   0 none, 2 a thunderstorm ([storm bolts](science.md#storm-bolts)); 1 and 3 are
   reserved. Coarser cells keep the mean rate and take the strongest level of
+<<<<<<< HEAD
   their covered cells. Sample packs and `/samples` never carry the level.
   `surface-lcl-msl` cells (1 m, offset 1,000) carry the [cloud base](science.md#cloud-base)
   tier in bits 2–3 (`CLOUD_TIER_MASK`: 0 blue, 1 maybe, 2 cumulus, 3 spreads out),
@@ -227,6 +234,11 @@ Little-endian binary chunk layouts:
   maybe where cumulus and maybe reach half; the base is the mean of that tier and
   above; hilltop and land as in [cloud base](science.md#cloud-base). Sample packs
   and `/samples` never carry these bits.
+=======
+  their covered cells, so a coarse cell that is unavailable can still carry a
+  level: read it from the flags, not the value. Sample packs and `/samples` never
+  carry the level.
+>>>>>>> origin/main
 - `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
   heights (modes) are `surface`, the fixed AGL heights
   `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.
