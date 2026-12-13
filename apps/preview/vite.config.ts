@@ -188,6 +188,8 @@ export default defineConfig(({ mode }) => ({
   // 754,889 B (+307 B, limit to 754,950 B); lazy chunks 213,404 B to 214,309 B (+905 B: the zone choice and flight levels in their own module,
   // limit to 214,400 B).
   // Headroom for the audit fix batches (John, 13 Dec): first forecast limit 760,000 B (+5,111 B over 754,889 B) and lazy chunks 217,000 B (+2,691 B over 214,309 B). Each PR still states its own measured delta here.
+  // Route planner audit fixes (PR #392), as CI builds on main 10d8867: first forecast +26 B (754,915 B), lazy chunks +786 B (215,095 B):
+  // leg-span winds, mid-leg samples, the hour chip rule and the stand-in departure.
   plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 760_000, lazy: 217_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
     name: 'emit-notices',
     apply: 'build',

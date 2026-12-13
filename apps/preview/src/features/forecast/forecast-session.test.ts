@@ -396,6 +396,23 @@ it('restores an exact run and keeps an unavailable run empty until the pilot cho
   expect(test.latest).toHaveBeenCalledTimes(1);
 });
 
+it('opens the latest run in place of a linked run that has gone, directly or through discovery', async () => {
+  const { ExpiredBuildError } = await import('@av/client');
+  const test = harness(), id = test.builds[0]!.manifest.buildId;
+  test.setRun(id);
+  test.run.mockRejectedValueOnce(new ExpiredBuildError('2026-12-01T00:00:00Z'));
+  await test.session.load('gfs');
+  await vi.waitFor(() => expect(test.session.build).toBe(test.builds[0]));
+  expect(test.current().requestedRun).toBeNull();
+  expect(test.latest).toHaveBeenCalledTimes(1);
+  expect(test.calls.some(call => call.startsWith('cleared:'))).toBe(false);
+  const handed = harness({ model: 'gfs', run: 'gone', result: Promise.reject(new ExpiredBuildError('2026-12-01T00:00:00Z')), controller: new AbortController() });
+  handed.setRun('gone');
+  await handed.session.load('gfs');
+  await vi.waitFor(() => expect(handed.session.build).toBe(handed.builds[0]));
+  expect(handed.current().requestedRun).toBeNull();
+});
+
 it('consumes discovery only when its exact run matches the briefing', async () => {
   const pinned = build(), controller = new AbortController();
   const same = harness({ model: 'gfs', run: pinned.manifest.buildId, result: Promise.resolve(pinned), controller });
