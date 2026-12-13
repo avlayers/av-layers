@@ -188,14 +188,21 @@ describe('route reading', () => {
     expect(stalled.legSpeedMps).toEqual([8, null, 15]);
     expect(arrivalLegs([wind(-3), wind(2)], [wind(-2), none], 10).legSpeedMps).toEqual([8, 12]);
     // The columns are timed at those speeds too, so the goal's hour is the head's landing time, and past a stall only
-    // the second read finds, no column keeps a time or a forecast.
+    // the second read finds, no column keeps a time or a forecast; the chart keeps the one it was read at, veiled.
     const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }, { lat: 0, lon: 0.2 }], cumulative = cumulativeM(points);
     const plan = { startMs: 0, speedMps: 10, minSpacingM: 2000, perFrame: 20, frames: Array.from({ length: 9 }, (_, h) => ({ id: `h${h}`, validMs: h * 3_600_000 })) };
-    const still = planSamples(points, plan), read = still.map(() => value()), again = async (moved: readonly unknown[]) => moved.map(() => value());
+    const marked = (i: number) => ({ ...value(), climbMps: 10 + i });
+    const still = planSamples(points, plan), read = still.map((_, i) => marked(i)), again = async (moved: readonly unknown[]) => moved.map(() => marked(-1));
     expect((await retimed(points, plan, { legSpeedMps: [5, 10] }, still, read, again)).samples.at(-1)!.etaMs).toBe(flightMs(cumulative, cumulative[2]!, 10, [5, 10]));
     const cut = await retimed(points, plan, crossed, still, read, again);
     expect(cut.values.map(item => condition(item, 0))).toEqual(cut.samples.map(item => item.atM < cumulative[1]! ? 'good' : 'none'));
     expect(cut.samples.map(item => item.etaMs)).toContain(Infinity);
+    expect(cut.unreached.map(item => item?.climbMps ?? null)).toEqual(cut.samples.map((item, i) => item.etaMs === Infinity ? 10 + i : null));
+    // A stall the still-air read finds stops the second read too: the chart's columns past it come from the still-air read.
+    const blocked = { legSpeedMps: [null, null] }, unread = planSamples(points, { ...plan, legSpeedMps: blocked.legSpeedMps });
+    const held = await retimed(points, plan, blocked, unread, unread.map(() => marked(-2)), again, { samples: still, values: read });
+    expect(held.values.slice(1).every(item => item === null)).toBe(true);
+    expect(held.unreached.map(item => item?.climbMps ?? null)).toEqual(held.samples.map((_, i) => i ? 10 + i : null));
   });
 
   it('shows each column the forecast of the hour it names', async () => {

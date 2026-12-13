@@ -22,6 +22,8 @@ export interface RouteProfile {
   readonly legs: readonly LegWind[];
   readonly samples: readonly RouteSample[];
   readonly values: readonly (RouteSampleValues | null)[];
+  /** Past a leg with no progress, each column's forecast as read before the stall: the chart shows it veiled. */
+  readonly unreached?: readonly (RouteSampleValues | null)[];
   /** Ground (m MSL, NaN unknown) at `groundAt` metres along the route. */
   readonly groundAt: readonly number[];
   readonly ground: Float32Array;
@@ -103,11 +105,12 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     const made = mounted.current = section.mountRouteSection(chart.current, {
       width, height, lengthM: length, system: units, southern: (profile.points[0]?.lat ?? 0) < 0,
       columns: samples.map((sample, i) => ({
-        ...values[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM),
+        ...values[i] ?? profile.unreached?.[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM),
         ...Number.isFinite(sample.etaMs) ? { time: cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
       })),
       ...(profile.winds ? { winds: profile.winds } : {}),
       sunsetAtM: sunsetAlong(profile),
+      unreachedAtM: stallAlong(profile),
       crux: least?.drawn ? least : null,
       theme,
       ...(shownZones?.length ? { airspace: shownZones } : {}),
@@ -202,6 +205,12 @@ function sunsetAlong({ samples, points, cumulative }: RouteProfile): number | nu
   let lo = 0, hi = length;
   while (hi - lo > length / 200) { const mid = (lo + hi) / 2; if (lit(mid)) lo = mid; else hi = mid; }
   return hi;
+}
+
+/** Where the first leg with no progress starts, or null. */
+function stallAlong({ legSpeedMps, cumulative }: RouteProfile): number | null {
+  const leg = legSpeedMps.indexOf(null);
+  return leg < 0 ? null : cumulative[leg] ?? null;
 }
 
 /** `m` rounded to 100 m or 500 ft as shown, so axis labels read as round figures. */

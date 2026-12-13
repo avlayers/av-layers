@@ -11,7 +11,7 @@ import { getBit, isCovered, type CoverageMask } from '@av/contracts/coverage-que
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 
 /**
- * `storm`: deriveFrame's precip-rate storm level per grid cell (`PRECIP_STORM`); `cloud`: the surface-LCL field's cloud
+ * `storm`: deriveFrame's precip-rate storm level per grid cell (`PRECIP_STORM`, `PRECIP_LIGHTNING`); `cloud`: the surface-LCL field's cloud
  * tier, hilltop and land bits per stored cell, already shifted (`CLOUD_TIER_SHIFT`). Only map-data publishes either.
  */
 export interface GridField { values: Float32Array; flags: Uint8Array; storm?: Uint8Array; cloud?: Uint8Array }

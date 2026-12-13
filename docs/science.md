@@ -406,6 +406,25 @@ and 27–48 h were scored; ICON, ICON-EU, HRDPS and av-wrf are not scored, nor a
 (the western US included). Grids finer than RRFS's 3 km look for CAPE over more cells within 15 km, so the CAPE
 gate is looser there. The flash window overlaps half of the trailing rain hour.
 
+On RRFS a bolt is level 3 where the model's lightning threat (`lightningThreat`,
+`LTNG`, UPP LTG3, the hourly maximum) reaches 0.005 within 5 km and the adjacent
+cells: any value the model reports, since it packs LTNG in steps of 0.01. Other
+models read no lightning field and stop at level 2. A bare bolt never means no
+lightning; level 3 marks the bolts more likely to have it. Hit rate (a flash
+within 20 km and 30 minutes) over the same RRFS times:
+
+| Leads | level 3 | other bolts | gain [95 %] | level-3 share of bolts | lightning areas caught |
+|---|---|---|---|---|---|
+| 6–12 h | .34 | .16 | +.18 [.16, .21] | 26 % | 14 % |
+| 27–48 h | .23 | .13 | +.10 [.08, .13] | 23 % | 8 % |
+
+At 6–12 h level 3 gains most at night (.38 against .10) and least in the
+afternoon (+.09); the base rate is .037. At 27–48 h it still gains at dusk, night
+and morning (night +.18 [.09, .25], morning +.07 [.01, .13]) but not in the
+afternoon (+.03 [−.01, .06]). Only 13 August to 1 September at those two lead
+ranges was scored. UPP labels LTG3 dimensionless,
+and the smallest positive value seen in the scored hours is 0.02.
+
 The preview draws them on the rain layer, wettest first, one 18 px bolt per
 64 px of the map. Bolts keep three quarters of the larger of 64 px and a ground
 floor apart: two grid lengths (12 km at least) out to zoom 8, then 14 km (or the

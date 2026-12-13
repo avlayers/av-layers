@@ -40,8 +40,9 @@ tiles until those builds expire.
 GFS, RRFS and HRDPS use surface CAPE and valid-time 10 m gusts (`GUST` or
 `GUST_AGL-10m`); HRDPS masks the `CAPE_Sfc` sentinel `-999` as unavailable; its `-1` (no buoyant parcel), like any negative CAPE, reads as 0. ICON-EU and ICON use
 mixed-layer `CAPE_ML` and the 10 m interval maximum `VMAX_10M`. GFS and RRFS
-star builds also read most-unstable CAPE (`CAPE:255-0 mb above ground`) for
-[storm bolts](science.md#storm-bolts) only. RRFS mean
+star builds also read most-unstable CAPE (`CAPE:255-0 mb above ground`), and RRFS
+star builds the hourly maximum lightning threat (`LTNG:entire atmosphere`, UPP
+LTG3), for [storm bolts](science.md#storm-bolts) only. RRFS mean
 sea-level pressure uses the Eta reduction (`MSLET`). See the
 [model registry](../packages/contracts/config/models.json) for the source fields
 and levels behind each layer.
@@ -219,9 +220,9 @@ Little-endian binary chunk layouts:
   does, and its value by the entry's `aggregate`: the mean of the valid cells, or
   `max`, the most positive valid cell, so a thin ascent line beside a sink survives.
   `precip-rate` cells carry a storm level in flag bits 2–3 (`PRECIP_STORM_MASK`):
-  0 none, 2 a thunderstorm ([storm bolts](science.md#storm-bolts)); 1 and 3 are
-  reserved. Coarser cells keep the mean rate and take the strongest level of
-  their covered cells, so a coarse cell that is unavailable can still carry a
+  0 none, 2 a thunderstorm, 3 a thunderstorm with model lightning (RRFS)
+  ([storm bolts](science.md#storm-bolts)); 1 is reserved. Coarser cells keep the
+  mean rate and take the strongest level of their covered cells, so a coarse cell that is unavailable can still carry a
   level: read it from the flags, not the value. Sample packs and `/samples` never
   carry the level.
   `surface-lcl-msl` cells (1 m, offset 1,000) carry the [cloud base](science.md#cloud-base)

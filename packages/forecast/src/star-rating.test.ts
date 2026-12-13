@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_VALID } from '@av/contracts';
-import { PRECIP_STORM } from '@av/contracts/wind-data';
+import { PRODUCTS } from '@av/contracts/models';
+import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
 import { decodeStarReason, STAR_FLAG_STORM, type StarModel } from '@av/soaring';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
@@ -11,9 +12,9 @@ import type { AuxField } from './inputs.js';
 
 const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
 
-/** One row of six cells 0.1° (about 11 km) apart near the equator, at noon or night. */
-function row(hour = 12) {
-  const grid = latlon({ width: 6, lat0: 0.05, dx: 0.1, dy: -0.1 });
+/** One row of six cells `dx`° (0.1°, about 11 km) apart near the equator, at noon or night. */
+function row(hour = 12, dx = 0.1) {
+  const grid = latlon({ width: 6, lat0: 0.05, dx, dy: -dx });
   const active = Uint32Array.of(0, 1, 2, 3, 4, 5), frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', hour, 1);
   const aux = (value: number): AuxField => ({ values: new Float32Array(active.length).fill(value), missing: new Uint8Array(active.length) });
   const mask = cellMask(grid);
@@ -94,6 +95,26 @@ describe('star rating pass', () => {
     expect([bolt(PARAMETERISED, 500, null), bolt(PARAMETERISED, null, null), bolt(PARAMETERISED, undefined, 500)]).toEqual([PRECIP_STORM, 0, PRECIP_STORM]);
     // The factor applies once, to the declared parcel only.
     expect([bolt(mixedLayer, 300, undefined), bolt(mixedLayer, 250, undefined), bolt(mixedLayer, 1000, 300)]).toEqual([PRECIP_STORM, 0, 0]);
+  });
+
+  it('raises a bolt to level 3 with model lightning within 5 km', () => {
+    const resolving = { ...PARAMETERISED, convectionResolving: true };
+    /** Storm level at cell 0 of a row 0.03° (3.3 km) apart, raining `rain` there, with LTNG `threat` at cell `at`. */
+    const level = (threat: number, at = 0, rain = 1, masked = false) => {
+      const { frame, storm } = row(3, 0.03);
+      frame.precipitationMmPerHour![0] = rain;
+      const values = new Float32Array(6);
+      values[at] = threat;
+      const missing = new Uint8Array(6);
+      missing[at] = masked ? 1 : 0;
+      frame.auxSurface!.lightningThreat = { values, missing };
+      return storm(resolving).storm![0];
+    };
+    expect([level(Math.fround(0.01)), level(0.02), level(0.004), level(0)]).toEqual([PRECIP_LIGHTNING, PRECIP_LIGHTNING, PRECIP_STORM, PRECIP_STORM]);
+    expect([level(0.02, 1), level(0.02, 2), level(0.02, 0, 0), level(0.02, 0, 1, true)]).toEqual([PRECIP_LIGHTNING, PRECIP_STORM, 0, PRECIP_STORM]);
+    // Only RRFS carries a lightning source, so GFS and every other product stop at level 2.
+    const sources = PRODUCTS.filter(product => Object.hasOwn((product.upstream as { auxSurface?: object } | undefined)?.auxSurface ?? {}, 'lightningThreat'));
+    expect(sources.map(product => product.modelId)).toEqual(['rrfs']);
   });
 
   it('rates the same wind harder under a high ridge reference than over flat terrain', () => {

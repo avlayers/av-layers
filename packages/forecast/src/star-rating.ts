@@ -3,8 +3,9 @@
  * neighbourhood work: rain as the maximum within `rainRadiusM` on convection-resolving grids, storm and
  * showers hazards dilated to `stormDilationRadiusM` and ringed to `stormRingRadiusM` plus adjacent cells,
  * and `finishStarRating`; then storm bolts (`stormBolt`) at any hour from the same rain and most-unstable CAPE (the declared
- * parcel × `capeFactor` where a cell has none). Used by `prepareNativeFields`.
+ * parcel × `capeFactor` where a cell has none), level 3 with model lightning nearby. Used by `prepareNativeFields`.
  */
+import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { acceptDirectScalar, gridSpacingM, sourceIntervalHours, weatherFieldDefinition, type ProductDefinition } from '@av/contracts';
 import { finishStarRating, rainHazard, stormBolt, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
 import { neighbourhood } from './convergence.js';
@@ -99,8 +100,8 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     }
   }
 
-  /** Writes every rated cell through `write`, then names each storm bolt cell through `storm`. */
-  function finish(write: (i: number, rating: StarRating) => void, storm?: (i: number) => void): void {
+  /** Writes every rated cell through `write`, then names each storm bolt cell and its level (`PRECIP_STORM`, `PRECIP_LIGHTNING`) through `storm`. */
+  function finish(write: (i: number, rating: StarRating) => void, storm?: (i: number, level: number) => void): void {
     const source = frame.precipitationMmPerHour, missing = frame.missing.precipitation;
     for (let i = 0; i < n; i++) if (source && missing && !missing[i] && source[i]! >= 0) rain[i] = source[i]!;
     // Convection-resolving grids: the wettest cell within the radius, where the cell has rain data.
@@ -144,11 +145,14 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       const mu = accept(unstable, j);
       cape[j] = Number.isNaN(mu) ? accept(surface, j) * model.capeFactor : mu;
     }
+    const lightning = frame.auxSurface?.lightningThreat;
     for (let i = 0; i < n; i++) {
       if (state[i] !== READY || !(rainN[i]! >= B.rainMmPerHour)) continue;
-      let most = -Infinity;
+      let most = -Infinity, flash = false;
       around(i, B.capeRadiusM, true, j => { if (cape[j]! > most) most = cape[j]!; });
-      if (stormBolt(rainN[i]!, most, model)) storm(i);
+      if (!stormBolt(rainN[i]!, most, model)) continue;
+      if (lightning) around(i, B.lightningRadiusM, true, j => { if (!lightning.missing[j] && lightning.values[j]! >= B.ltngMinimum) flash = true; });
+      storm(i, flash ? PRECIP_LIGHTNING : PRECIP_STORM);
     }
   }
 

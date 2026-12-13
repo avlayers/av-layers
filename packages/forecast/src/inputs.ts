@@ -9,7 +9,7 @@ import {
   type VerticalCoordinateKind
 } from '@av/contracts';
 
-export const AUX_SURFACE_IDS = ['mslpPa', 'u10mMps', 'v10mMps', 'gust10mMps', 'pblHeightM', 'capeJkg', 'capeMostUnstableJkg', 'cloudTotalPct', 'cloudLowPct'] as const;
+export const AUX_SURFACE_IDS = ['mslpPa', 'u10mMps', 'v10mMps', 'gust10mMps', 'pblHeightM', 'capeJkg', 'capeMostUnstableJkg', 'lightningThreat', 'cloudTotalPct', 'cloudLowPct'] as const;
 export const AUX_LEVEL_IDS = ['spfhKgKg', 'rhPercent', 'uWindMps', 'vWindMps', 'omegaPaS'] as const;
 export type AuxSurfaceId = typeof AUX_SURFACE_IDS[number];
 export type AuxLevelId = typeof AUX_LEVEL_IDS[number];

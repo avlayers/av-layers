@@ -197,13 +197,17 @@ export function arrivalLegs(still: readonly LegWind[], read: readonly LegWind[],
  * The shown legs with the samples timed again at their speeds, so the columns, the scrub and the head share one set
  * of times. A sample whose frame moved from the one it was `read` at is read `again` (its pack is in memory), so a
  * column shows the forecast of the hour it names; a sample with no frame then (past a leg with no progress, or the
- * run) has no values.
+ * run) has no values. Past a stall, `unreached` keeps each column's `still`-air forecast (one hour per column, as if
+ * the air were calm), for the chart to show under a veil: never a time, a verdict or a line colour.
  */
-export async function retimed<T extends { legSpeedMps: (number | null)[] }>(points: readonly Turnpoint[], plan: Parameters<typeof planSamples>[1], legs: T, read: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], again: (samples: RouteSample[]) => Promise<readonly (RouteSampleValues | null)[]>) {
+export async function retimed<T extends { legSpeedMps: (number | null)[] }>(points: readonly Turnpoint[], plan: Parameters<typeof planSamples>[1], legs: T, read: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], again: (samples: RouteSample[]) => Promise<readonly (RouteSampleValues | null)[]>, still: { readonly samples: readonly RouteSample[]; readonly values: readonly (RouteSampleValues | null)[] } = { samples: read, values }) {
   const samples = planSamples(points, { ...plan, legSpeedMps: legs.legSpeedMps }), moved = samples.filter((sample, i) => sample.frame && sample.frame !== read[i]!.frame);
   const fresh = moved.length ? await again(moved) : [];
   let k = 0;
-  return { ...legs, samples, values: samples.map((sample, i) => !sample.frame ? null : sample.frame === read[i]!.frame ? values[i]! : fresh[k++] ?? null) };
+  return {
+    ...legs, samples, values: samples.map((sample, i) => !sample.frame ? null : sample.frame === read[i]!.frame ? values[i]! : fresh[k++] ?? null),
+    unreached: samples.map((sample, i) => sample.etaMs === Infinity && still.samples[i]?.frame ? still.values[i] ?? null : null)
+  };
 }
 
 /** Each leg's ground speed at airspeed `speedMps` in the samples' wind; null where it makes no progress. */

@@ -13,6 +13,7 @@ describe('implemented method snapshots', () => {
     expect([gust.timeSupport, maximum.methods[gust.methodId]!.inputs.gust10mMps!.timeSupport, instant.layers['wind-gust-10m']!.timeSupport,
       instant.methods[gust.methodId]!.inputs.gust10mMps!.timeSupport, NORMALIZED_INPUTS.gust10mMps.timeSupport])
       .toEqual(['interval-maximum', 'interval-maximum', 'valid-time', 'valid-time', 'valid-time']);
+    expect(NORMALIZED_INPUTS.lightningThreat).toMatchObject({ units: '1', timeSupport: 'interval-maximum' });
   });
 
   it.each([INDEXED_PRODUCT, SPLIT_PRODUCT])('publishes $modelId whole-domain layers with their actual methods and ground references', product => {
