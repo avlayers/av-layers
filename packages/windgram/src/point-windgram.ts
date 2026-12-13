@@ -49,6 +49,7 @@ import { elementFactory } from './panel-dom.ts';
 import type { Meteogram } from './meteogram.ts';
 import type { SoundingReading } from './sounding.ts';
 import { airspaceTagsAt, type ChartAirspace } from './windgram-airspace.ts';
+import { panelContainingHour, panelShowsX } from './windgram-panels.ts';
 
 /** Point and map valid-time label shown when the chart hour differs from the map hour. */
 function formatSplitClocks(
@@ -700,11 +701,6 @@ function createPointWindgram(
   });
 
   /**
-   * A chart wider than its host pans sideways: a copy of its altitude axis stays pinned at the left edge, fading out over
-   * half an hour or a label's width so a label cut by its edge can't be misread. An hour newly selected off the chart, or
-   * the drawn hour nearest it, scrolls into view.
-   */
-  /**
    * Airspace tags on a panning chart: a strip pinned at the host's right edge, laid out for the hour under it, so each tag
    * stays on its line where flight levels move hour by hour. The chart's own tags hide (windgram-panel.css).
    */
@@ -716,13 +712,20 @@ function createPointWindgram(
     let shown = -1;
     pinnedTags = () => {
       const edge = (chartHost.scrollLeft + chartHost.clientWidth) / scale - 4;
-      const index = Math.max(0, view.hours.findLastIndex(hour => hour.x <= edge));
+      // The last hour drawn left of the edge: a stitched chart hides hours past each day's panel.
+      const drawn = (x: number, i: number) => { const panel = panelContainingHour(view.dayPanels, i); return !view.dayPanels?.length || (!!panel && panelShowsX(panel, x)); };
+      const index = Math.max(0, view.hours.findLastIndex((hour, i) => hour.x <= edge && drawn(hour.x, i)));
       if (index !== shown) { shown = index; tags.innerHTML = airspaceTagsAt(view, index); }
     };
     pinnedTags();
   };
   let scrolledFor: string | null = null;
   let scrolledChart = '';
+  /**
+   * A chart wider than its host pans sideways: a copy of its altitude axis stays pinned at the left edge, fading out over
+   * half an hour or a label's width so a label cut by its edge can't be misread. An hour newly selected off the chart, or
+   * the drawn hour nearest it, scrolls into view.
+   */
   const pinAxis = (svg: SVGSVGElement, view: WindgramView, scale: number, selectedValidAt: string | null) => {
     chartHost.querySelector('.wg-axis-pin')?.remove();
     chartHost.querySelector('.wg-as-pin')?.remove();

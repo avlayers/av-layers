@@ -8,8 +8,12 @@ import {
 } from './airspace-format';
 import { airspaceTile } from './airspace-tiles';
 
-/** One part of an airspace in its z7 tile: properties and rings in tile units. */
-interface Part { readonly props: AreaProps; readonly rings: readonly (readonly { x: number; y: number }[])[] }
+/** One part of an airspace in its z7 tile: properties, rings and their bounds, tile units. */
+interface Part {
+  readonly props: AreaProps;
+  readonly rings: readonly (readonly { x: number; y: number }[])[];
+  readonly box: readonly [number, number, number, number];
+}
 
 const TILES = 2 ** TILE_ZOOM, CACHED = 16;
 const parts = new Map<number, Promise<readonly Part[]>>();
@@ -30,8 +34,8 @@ function partsIn(x: number, y: number): Promise<readonly Part[]> {
     const layer = bytes && new VectorTile(new PbfReader(bytes)).layers.area;
     if (!layer) return [];
     return Array.from({ length: layer.length }, (_, i) => layer.feature(i))
-      .map(feature => ({ props: feature.properties as unknown as AreaProps, rings: feature.loadGeometry() }))
-      .filter(part => part.props.k !== 'notice');
+      .filter(feature => feature.properties.k !== 'notice')
+      .map(feature => ({ props: feature.properties as unknown as AreaProps, rings: feature.loadGeometry(), box: feature.bbox() as [number, number, number, number] }));
   });
   loading.catch(() => parts.delete(key));
   parts.set(key, loading);
@@ -40,7 +44,8 @@ function partsIn(x: number, y: number): Promise<readonly Part[]> {
 }
 
 /** Even-odd over every ring, so holes and multi-part features count right. */
-function contains(rings: Part['rings'], px: number, py: number): boolean {
+function contains({ rings, box }: Part, px: number, py: number): boolean {
+  if (px < box[0] || py < box[1] || px > box[2] || py > box[3]) return false;
   let inside = false;
   for (const ring of rings) {
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -54,7 +59,7 @@ function contains(rings: Part['rings'], px: number, py: number): boolean {
 /** Airspace over `point`, one per openAIP airspace. */
 async function airspaceOver(lat: number, lon: number): Promise<AreaProps[]> {
   const { x, y, px, py } = inTile(lat, lon), seen = new Set<string>();
-  return (await partsIn(x, y)).filter(part => contains(part.rings, px, py) && !seen.has(part.props.id) && seen.add(part.props.id)).map(part => part.props);
+  return (await partsIn(x, y)).filter(part => contains(part, px, py) && !seen.has(part.props.id) && seen.add(part.props.id)).map(part => part.props);
 }
 
 const limits = (props: AreaProps) => ({ floor: parseLimitKey(props.f), ceiling: parseLimitKey(props.t) });
@@ -86,7 +91,7 @@ export async function airspaceAlong(samples: readonly { readonly atM: number; re
     stretches.push({
       tag: tagText(props.s, props.c, floor, ceiling), nogo: nogo(props), fromM: edge(from, -1), toM: edge(to, 1),
       floorM: isSurface(floor) ? null : floor.u !== 'UNL' && floor.u !== 'FL' && floor.d === 'GND' ? limitMetres(floor) + (Number.isFinite(low) ? low : 0) : floorLowM(floor),
-      ceilingM: ceiling.u === 'UNL' ? null : ceilingHighM(ceiling, Number.isFinite(high) ? high : 0)
+      ceilingM: ceiling.u === 'UNL' || (ceiling.u !== 'FL' && ceiling.d === 'GND' && !Number.isFinite(high)) ? null : ceilingHighM(ceiling, high)
     });
   };
   over.forEach((list, i) => {

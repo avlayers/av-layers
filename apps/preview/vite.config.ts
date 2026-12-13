@@ -166,7 +166,9 @@ export default defineConfig(({ mode }) => ({
   // Map terrain to zoom 13, with the pack zoom and terrain URL test the service worker shares (features/map/dem.ts), moved DEM constants into the first-forecast chunk: first forecast from 746,889 B to 747,097 B (+208 B, limit +200 B to 747,150 B) while lazy chunks fell by 200 B.
   // The CAPE map field and the rain field's storm bits (contracts' FIELD_ENCODINGS and precip storm constants) took first forecast to 747,387 B (limit +60 B to 747,420 B).
   // Budgets as CI builds (ci.yml env). With the airspace switch: first-forecast 747,935 B, lazy 202,767 B.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 748_000, lazy: 202_900, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_500 } }), {
+  // Airspace on the Windgram and route profile: first forecast to 748,240 B (+305 B, limit +300 B to 748,300 B); lazy
+  // chunks to 209,729 B (+6,962 B: the tile decoder @mapbox/vector-tile + pbf, the query and the chart lines; limit to 209,800 B); lazy CSS to 15,595 B (limit 15,650 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 748_300, lazy: 209_800, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

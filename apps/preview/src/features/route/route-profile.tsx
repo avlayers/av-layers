@@ -76,8 +76,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
   useEffect(() => {
     if (!airspace) { setZones(null); return; }
     let live = true;
-    const { points, cumulative, groundAt, ground } = profile;
-    const samples = groundAt.map((atM, i) => ({ atM, ...pointAlong(points, cumulative, atM), groundM: ground[i] ?? NaN }));
+    const { points } = profile, samples = airspaceSamples(profile);
     void import('../airspace/airspace-query').then(module => module.airspaceAlong(samples))
       .then(list => { if (live) setZones({ points, list }); }, () => { /* Without its tiles the chart draws no airspace. */ });
     return () => { live = false; };
@@ -208,4 +207,13 @@ function sunsetAlong({ samples, points, cumulative }: RouteProfile): number | nu
 export function roundShown(m: number, units: UnitSystem): number {
   const step = units === 'imperial' ? 500 * 0.3048 : 100;
   return Math.round(m / step) * step;
+}
+
+/** Where the route's airspace is read: every ~100 m (at most 4,000 reads), so a small zone between ground samples shows. */
+export function airspaceSamples({ points, cumulative, groundAt, ground }: Pick<RouteProfile, 'points' | 'cumulative' | 'groundAt' | 'ground'>) {
+  const length = cumulative.at(-1) ?? 0, count = Math.ceil(length / Math.max(100, length / 4000)) + 1;
+  return Array.from({ length: count }, (_, i) => {
+    const atM = length * i / Math.max(1, count - 1);
+    return { atM, ...pointAlong(points, cumulative, atM), groundM: groundNear(groundAt, ground, atM) };
+  });
 }

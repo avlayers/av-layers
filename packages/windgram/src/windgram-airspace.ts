@@ -1,7 +1,7 @@
 // Airspace over the point (Windgram) and along the route (route section): floors solid, ceilings dashed, one tag each.
 
 import type { PublishedForecastHour } from './internal-meteo.ts';
-import { escapeMarkup as escape, svgText as text } from './windgram-markup.ts';
+import { svgText as text } from './windgram-markup.ts';
 import { svgNumber as fmt } from './windgram-format.ts';
 import type { WindgramScale } from './windgram-vertical.ts';
 
@@ -26,8 +26,9 @@ export interface RouteAirspace {
   readonly ceilingM: number | null;
 }
 
-/** Tags at least this far apart, px, and their type size. */
-const TAG_GAP = 12, TAG_SIZE = 9.5, TAG_CHAR = 5.4;
+/** Tags at least this far apart, px, their type size and capital width; the top tag's baseline clears the sky strip. */
+const TAG_GAP = 12, TAG_SIZE = 9.5, TAG_CHAR = 6.2, TAG_TOP = 24;
+const tagWidth = (text: string) => text.length * TAG_CHAR + 6;
 const ISA_T0 = 288.15, ISA_LAPSE = 0.0065, ISA_EXPONENT = 5.25588, FOOT_M = 0.3048;
 
 /** Height (m MSL) of flight level `fl`'s standard pressure in the hour's levels, or null where no two levels bracket it. */
@@ -68,40 +69,44 @@ interface PlacedTag { readonly text: string; readonly nogo: boolean; readonly y:
 
 /**
  * Tags laid out down the chart: each on its floor line (a ground-up zone on its ceiling, or the top edge when that is
- * above the chart), a floor above the chart as `▲` on the top edge; nudged apart, lines staying where they are. Heights are m MSL where the tags stand.
+ * above the chart); of the floors above the chart only the lowest, as `▲` on the top edge. Nudged apart, kept inside the
+ * plot, lines staying where they are. Heights are m MSL where the tags stand.
  */
 export function placeTags(scale: WindgramScale, zones: readonly { tag: string; nogo: boolean; floor: number | null; ceiling: number | null }[]): PlacedTag[] {
+  const above = Math.min(...zones.map(zone => zone.floor !== null && zone.floor >= scale.topM ? zone.floor : Infinity));
+  const top = scale.top + TAG_TOP, bottom = scale.bottom - 2;
   const placed = zones.flatMap(zone => {
     const at = zone.floor ?? zone.ceiling;
     if (zone.ceiling !== null && zone.ceiling <= scale.floorM) return [];
-    if (at === null || at >= scale.topM) return [{ text: zone.floor !== null && zone.floor >= scale.topM ? `▲ ${zone.tag}` : zone.tag, nogo: zone.nogo, y: scale.top + TAG_GAP }];
-    return [{ text: zone.tag, nogo: zone.nogo, y: Math.max(scale.top + TAG_GAP, rawY(scale, at) - 2) }];
+    if (zone.floor !== null && zone.floor >= scale.topM) return zone.floor === above ? [{ text: `▲ ${zone.tag}`, nogo: zone.nogo, y: top }] : [];
+    return [{ text: zone.tag, nogo: zone.nogo, y: at === null ? top : Math.min(bottom, Math.max(top, rawY(scale, at) - 2)) }];
   }).sort((a, b) => a.y - b.y);
   for (let i = 1; i < placed.length; i++) placed[i] = { ...placed[i]!, y: Math.max(placed[i]!.y, placed[i - 1]!.y + TAG_GAP) };
-  // A stack pushed past the floor moves up as a whole.
-  const over = (placed.at(-1)?.y ?? 0) - (scale.bottom - 2);
+  // A stack pushed past the floor moves up as a whole, as far as the top.
+  const over = Math.min((placed.at(-1)?.y ?? 0) - bottom, (placed[0]?.y ?? 0) - top);
   return over > 0 ? placed.map(tag => ({ ...tag, y: tag.y - over })) : placed;
 }
 
 /** Tags as SVG, text anchored at `x` (`end`: right-aligned), on a chip so they read over the chart. */
 function tagsMarkup(tags: readonly PlacedTag[], x: number, anchor: 'start' | 'end'): string {
   return tags.map(({ text: value, nogo, y }) => {
-    const width = value.length * TAG_CHAR + 6, left = anchor === 'end' ? x - width + 3 : x - 3;
+    const width = tagWidth(value), left = anchor === 'end' ? x - width + 3 : x - 3;
     return `<g class="wg-as-tag"${nogo ? ' data-nogo=""' : ''}><rect x="${fmt(left)}" y="${fmt(y - TAG_SIZE)}" width="${fmt(width)}" height="${fmt(TAG_SIZE + 3)}" rx="2"/>`
-      + `${text(x, y, value, `text-anchor="${anchor}"`)}<title>${escape(value)}</title></g>`;
+      + `${text(x, y, value, `text-anchor="${anchor}"`)}</g>`;
   }).join('');
 }
 
 /** The tags of `view.airspace` laid out for the hour at `hourIndex`, right-aligned on the plot's right edge, as SVG. */
-export function airspaceTagsAt(view: WindgramScale & { readonly left: number; readonly plotWidth: number; readonly airspace?: readonly ChartAirspace[]; readonly hours: readonly { validAt: string }[]; readonly sourceHours: readonly PublishedForecastHour[] }, hourIndex: number, x = view.left + view.plotWidth - 4): string {
+export function airspaceTagsAt(view: WindgramScale & { readonly left: number; readonly plotWidth: number; readonly airspace?: readonly ChartAirspace[]; readonly hours: readonly { validAt: string }[]; readonly sourceHours: readonly PublishedForecastHour[] }, hourIndex: number): string {
   const validAt = view.hours[hourIndex]?.validAt, hour = view.sourceHours.find(item => item.validAt === validAt);
   const height = (limit: ChartLimit | null) => limit && limitHeightM(limit, hour);
-  return tagsMarkup(placeTags(view, (view.airspace ?? []).map(zone => ({ tag: zone.tag, nogo: zone.nogo, floor: height(zone.floor), ceiling: height(zone.ceiling) }))), x, 'end');
+  return tagsMarkup(placeTags(view, (view.airspace ?? []).map(zone => ({ tag: zone.tag, nogo: zone.nogo, floor: height(zone.floor), ceiling: height(zone.ceiling) }))), view.left + view.plotWidth - 4, 'end');
 }
 
 /**
  * Route stretches: a light tint between floor and ceiling over the stretch, the floor solid and the ceiling dashed, and a
- * tag at the stretch's start, kept left of `right`; tags that would overlap move down.
+ * tag at the stretch's start, kept left of `right`; tags that would overlap move down. Of floors above the chart only the
+ * lowest over each stretch is tagged.
  */
 export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, right: number, airspace: readonly RouteAirspace[]): { lines: string; tags: string } {
   const lines = airspace.map(zone => {
@@ -111,15 +116,18 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
   }).join('');
   // Each stretch's tag, nudged only past tags it would overlap.
   const placed: { x: number; width: number; tag: PlacedTag }[] = [];
-  for (const zone of airspace) {
+  const high = (zone: RouteAirspace) => zone.floorM !== null && zone.floorM >= scale.topM;
+  for (const [i, zone] of airspace.entries()) {
+    const lower = (other: RouteAirspace, j: number) => j !== i && high(other) && other.fromM < zone.toM && zone.fromM < other.toM && (other.floorM! < zone.floorM! || (other.floorM === zone.floorM && j < i));
+    if (high(zone) && airspace.some(lower)) continue;
     const [tag] = placeTags(scale, [{ tag: zone.tag, nogo: zone.nogo, floor: zone.floorM, ceiling: zone.ceilingM }]);
     if (!tag) continue;
-    const width = tag.text.length * TAG_CHAR + 6, at = Math.min(x(zone.fromM) + 3, right - width + 3);
+    const width = tagWidth(tag.text), at = Math.min(x(zone.fromM) + 3, right - width + 1);
     let y = tag.y;
     for (const other of placed.sort((a, b) => a.tag.y - b.tag.y)) {
       if (at < other.x + other.width && other.x < at + width && Math.abs(other.tag.y - y) < TAG_GAP) y = other.tag.y + TAG_GAP;
     }
-    placed.push({ x: at, width, tag: { ...tag, y } });
+    placed.push({ x: at, width, tag: { ...tag, y: Math.min(y, scale.bottom - 2) } });
   }
   return { lines, tags: placed.map(({ x: at, tag }) => tagsMarkup([tag], at, 'start')).join('') };
 }

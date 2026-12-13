@@ -27,28 +27,30 @@ describe('flight levels', () => {
 });
 
 describe('placeTags', () => {
-  it('puts each tag on its floor, a ground-up zone on its ceiling, and one above the chart on the top edge', () => {
+  it('puts each tag on its floor, a ground-up zone on its ceiling, and only the lowest floor above the chart on the top edge', () => {
     const tags = placeTags(scale, [
       { tag: 'CTR', nogo: false, floor: null, ceiling: 1000 },
       { tag: 'TMA', nogo: false, floor: 2000, ceiling: 5000 },
       { tag: 'HIGH', nogo: false, floor: 6000, ceiling: 7000 },
+      { tag: 'HIGHER', nogo: false, floor: 6500, ceiling: 7000 },
       { tag: 'UNDER', nogo: false, floor: null, ceiling: -10 },
       { tag: 'OVER', nogo: true, floor: null, ceiling: 9000 }
     ]);
     expect(tags).toEqual([
-      { text: '▲ HIGH', nogo: false, y: 22 },
-      { text: 'OVER', nogo: true, y: 34 },
+      { text: '▲ HIGH', nogo: false, y: 34 },
+      { text: 'OVER', nogo: true, y: 46 },
       { text: 'TMA', nogo: false, y: 108 },
       { text: 'CTR', nogo: false, y: 158 }
     ]);
   });
 
-  it('nudges close tags apart and lifts a stack that runs off the bottom', () => {
+  it('nudges close tags apart and lifts a stack that runs off the bottom, never past the top', () => {
     const near = placeTags(scale, [{ tag: 'A', nogo: false, floor: 2000, ceiling: null }, { tag: 'B', nogo: true, floor: 2050, ceiling: null }]);
     expect(near.map(tag => Math.round(tag.y * 10) / 10)).toEqual([105.5, 117.5]);
     const low = placeTags(scale, [1, 2, 3].map(i => ({ tag: `${i}`, nogo: false, floor: i, ceiling: null })));
-    expect(low.at(-1)!.y).toBe(208);
     expect(low.map(tag => tag.y)).toEqual([184, 196, 208]);
+    const many = placeTags(scale, Array.from({ length: 20 }, (_, i) => ({ tag: `${i}`, nogo: false, floor: 100, ceiling: null })));
+    expect(many[0]!.y).toBe(34);
   });
 });
 
@@ -56,6 +58,7 @@ describe('charts', () => {
   it('draws floor and dashed ceiling lines and the tags on the Windgram, nothing without airspace', () => {
     const fix = fixture([12, 13, 14]);
     const plain = renderWindgramSvg(dayView(fix.forecast(merged(fix)), { heightRange: 'soaring', widthPx: 620 }));
+    expect(renderWindgramSvg(dayView(fix.forecast(merged(fix)), { heightRange: 'soaring', widthPx: 620, airspace: [] }))).toBe(plain);
     expect(plain).not.toContain('wg-as');
     const svg = renderWindgramSvg(dayView(fix.forecast(merged(fix)), {
       heightRange: 'soaring', widthPx: 620,
@@ -63,19 +66,23 @@ describe('charts', () => {
     }));
     expect(svg.match(/class="wg-as-line"\//g)).toHaveLength(1);
     expect(svg.match(/class="wg-as-line" data-ceiling=""/g)).toHaveLength(2);
-    expect(svg).toContain('<title>CTR ANNECY D SFC–4000ft</title>');
+    expect(svg).toContain('>CTR ANNECY D SFC–4000ft</text>');
     expect(svg).toMatch(/<g class="wg-as-tag" data-nogo="">/);
   });
 
-  it('tints each route stretch and moves only overlapping tags', () => {
+  it('tints each route stretch, moves only overlapping tags, keeps tags in the plot and tags one floor above it per stretch', () => {
     const x = (atM: number) => atM / 100;
     const { lines, tags } = routeAirspaceMarkup(scale, x, 210, [
       { tag: 'CTR', nogo: false, fromM: 0, toM: 5000, floorM: null, ceilingM: 1000 },
       { tag: 'TMA', nogo: false, fromM: 1000, toM: 9000, floorM: null, ceilingM: 1100 },
-      { tag: 'RESTRICTED', nogo: true, fromM: 20_000, toM: 21_000, floorM: null, ceilingM: 1000 }
+      { tag: 'RESTRICTED', nogo: true, fromM: 20_000, toM: 21_000, floorM: null, ceilingM: 1000 },
+      { tag: 'LOW', nogo: false, fromM: 10_000, toM: 15_000, floorM: 5000, ceilingM: null },
+      { tag: 'HIGH', nogo: false, fromM: 12_000, toM: 18_000, floorM: 6000, ceilingM: null }
     ]);
-    expect(lines.match(/wg-as-tint/g)).toHaveLength(3);
-    expect([...tags.matchAll(/<text x="([^"]+)" y="([^"]+)"/g)].map(match => [Number(match[1]), Number(match[2])])).toEqual([[3, 158], [13, 170], [153, 158]]);
+    expect(lines.match(/wg-as-tint/g)).toHaveLength(5);
+    expect([...tags.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]+)/g)].map(match => [match[3], Number(match[1]), Number(match[2])])).toEqual([
+      ['CTR', 3, 158], ['RESTRICTED', 143, 158], ['TMA', 13, 170], ['▲ LOW', 103, 34]
+    ]);
     const svg = routeSectionSvg({ width: 360, height: 124, lengthM: 40_000, columns: [], ground: [], turnpoints: [], system: 'metric', southern: false, airspace: [{ tag: 'CTR', nogo: false, fromM: 0, toM: 5000, floorM: null, ceilingM: 1000 }] });
     expect(svg).toContain('wg-as-tint');
   });
