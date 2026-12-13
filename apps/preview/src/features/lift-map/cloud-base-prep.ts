@@ -3,7 +3,7 @@ import { CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLO
 
 /**
  * The Cloud base Field's texels as the map draws them (docs/science.md#cloud-base), 8 bytes a texel. `tiers` holds per
- * texel, in 255ths, the drawn (cumulus), drawn-or-maybe, spreads-out and hilltop planes, each the larger of the raw bit
+ * texel, in 255ths, the drawn (cumulus), drawn-or-maybe, spreads-out and hilltop-under-cloud planes, each the larger of the raw bit
  * and its 3×3 binomial smooth, so a lone cell still draws at its centre while clusters get round edges; hilltops are
  * zeroed off land, and every plane on texels without data. `bases` holds the base in whole metres blended over drawn
  * texels, then over drawn-or-maybe texels, so a blue cell never bends a band.
@@ -45,7 +45,7 @@ export function prepareCloudPlanes(values: Uint16Array, flags: Uint8Array, width
     if ((flag & STATUS_MASK) !== STATUS_VALID) { base[i] = 0; continue; }
     const tier = (flag & CLOUD_TIER_MASK) >> CLOUD_TIER_SHIFT, o = i * 5;
     bits[o] = tier >= CLOUD_CUMULUS ? 1 : 0; bits[o + 1] = tier >= CLOUD_MAYBE ? 1 : 0; bits[o + 2] = tier === CLOUD_SPREADS ? 1 : 0;
-    bits[o + 3] = flag & CLOUD_HILLS ? 1 : 0; bits[o + 4] = flag & CLOUD_LAND ? 1 : 0;
+    bits[o + 3] = flag & CLOUD_HILLS && tier >= CLOUD_MAYBE ? 1 : 0; bits[o + 4] = flag & CLOUD_LAND ? 1 : 0;
     base[i] = (values[i]! - offset) / scale;
   }
   // 3×3 binomial sums (×16) as two 1-2-1 passes, edge texels repeated: of the five bits, then of base × drawn and base ×

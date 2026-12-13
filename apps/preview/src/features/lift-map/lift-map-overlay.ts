@@ -75,7 +75,7 @@ export interface NumericReadout {
   readonly hazardNearby?: true;
   /** On a hatched star cell: the native cell under the point, its key and centre, to look its hazards up by. */
   readonly hazardCell?: { readonly key: string; readonly lat: number; readonly lon: number };
-  /** Cloud base: the tier drawn under the point (`CLOUD_TIER_SHIFT` values) and the hilltop mark; `value` is the base, null on blue without the mark. */
+  /** Cloud base: the tier drawn under the point (`CLOUD_TIER_SHIFT` values) and the hilltop mark; `value` is the base, null on blue. */
   readonly cloudTier?: number;
   readonly hills?: boolean;
   /** The storm level of the rain drawn under the point (`PRECIP_STORM`, `PRECIP_LIGHTNING`), read from a coarse level when `coarse`. */
@@ -577,9 +577,9 @@ export class LiftMapOverlay implements LiftSurface {
     const picture = kind.picture(mosaic, layer, grid, this.theme, this.ascentOnly), sample = this.sample;
     if (!sampleTexel(picture, x, y, sample)) return { ...base, value: null, status: sample.status === STATUS_UNAVAILABLE ? 'unavailable' : 'outside' };
     if (picture.cloud) {
-      // As the map draws it; a blue cell's own base shows only under the hilltop mark.
+      // As the map draws it: blue has no base.
       const { tier, hills, base: metres } = sampleCloud(picture.cloud, x, y, this.cloudSample);
-      return { ...base, status: 'valid', value: tier ? metres : hills ? sample.value / picture.scale : null, cloudTier: tier, hills };
+      return { ...base, status: 'valid', value: tier ? metres : null, cloudTier: tier, hills };
     }
     // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
     // Sink an up/down layer hides is still a reading, not an unevaluated cell.
