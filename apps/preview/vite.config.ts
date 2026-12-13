@@ -195,8 +195,11 @@ export default defineConfig(({ mode }) => ({
   // Windgram/Sounding/Meteogram audit fixes (B2, #390), local build against main: first forecast -2 B, lazy +245 B.
   // Ground wind in links, the near-me list re-ranked by a fresh fix and the search's index-failure Retry beside tile matches, as CI builds
   // on main 10d8867: first forecast 754,889 B to 754,950 B (+61 B).
-  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast, as CI builds, from 755,380 B to 755,758 B (+378 B, limit to 755,800 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 755_800, lazy: 217_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 755_800, lazy: 15_650 } }), {
+  // Start-up and network resilience (no-WebGL alert, boot error Reload, deploy reload, GPU context reload, plain network errors and
+  // retry, boot bar), as CI builds on main 7c0d778 (before #393): first forecast 755,297 B to 756,203 B (+906 B), entry JS 69,379 B to 69,428 B
+  // (+49 B), entry CSS 12,550 B to 12,632 B (+82 B).
+  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast, as CI builds, from 756,252 B to 756,657 B (+405 B, limit to 756,700 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 756_700, lazy: 217_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 756_700, lazy: 15_650 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
