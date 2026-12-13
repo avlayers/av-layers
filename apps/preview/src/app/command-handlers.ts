@@ -294,13 +294,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const marks = live.sitesLayer?.marksFor();
       return marks && Number.isFinite(marks.validMs) ? { hour: zoneClock(marks.validMs, ctx.forecast().timeZone, true), mark: marks.mark, hazard: marks.hazard } : null;
     },
-    locateForSearch: () => new Promise(resolve => {
-      if (!navigator.geolocation) { resolve(null); return; }
-      navigator.geolocation.getCurrentPosition(
-        position => resolve({ lat: position.coords.latitude, lon: position.coords.longitude }), () => resolve(null),
-        { maximumAge: 600_000, timeout: 10_000 }
-      );
-    }),
+    async locateForSearch() {
+      const fix = navigator.geolocation ? await live.locationController?.position() : null;
+      return fix ? { lat: fix.lat, lon: fix.lon } : null;
+    },
     toggleSaved() {
       const point = live.point, at = point?.at();
       if (!point || !at) return;
