@@ -63,7 +63,7 @@ jobs:
           tar -czf ../tiles.tgz tiles
           tar -czf ../meta.tgz counts.json index.json report.json diff.md
           cut=; [ "$(wc -c < diff.md)" -le 100000 ] || cut=' (first 100 kB; meta.tgz has all of diff.md)'
-          { echo "openAIP airspace, $(date -u +%F). Data © openAIP, CC BY-NC 4.0."; echo; echo "Changes$cut:"; echo '```'; head -c 100000 diff.md; echo '```'; } > ../notes.md
+          { echo "openAIP airspace, $(date -u +%F). Data © openAIP, CC BY-NC 4.0."; echo; echo "Rejected, then changes$cut:"; echo '```'; head -c 100000 diff.md; echo '```'; } > ../notes.md
           draft=--draft
           [ "$(date -u +%F)" \< "$AUTO_PUBLISH_FROM" ] || draft=
           gh release create "$tag" ../tiles.tgz ../meta.tgz --target "$GITHUB_SHA" --title "$tag" --notes-file ../notes.md --latest=false $draft

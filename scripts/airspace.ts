@@ -5,7 +5,7 @@
 //   --accept-shrink: publish a shrink a person has checked
 // Writes <out dir>/tiles/7/<x>/<y>.pbf (layers `area` and `label`, contract in features/airspace/airspace-format.ts),
 // counts.json (kept airspaces per country), index.json (the next build's diff base), report.json (rejected and
-// dropped records) and diff.md (added, removed and changed airspaces by name, then rejected records).
+// dropped records) and diff.md (rejected records, then added, removed and changed airspaces by name).
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
