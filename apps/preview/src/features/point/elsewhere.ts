@@ -80,3 +80,7 @@ export function meteoblueUrl(view: ElsewhereView): string {
     : msl === null ? null : `windAnimation~rainbow~auto~${meteoblueLevel(msl, view.groundM)}~none`;
   return `https://www.meteoblue.com/en/weather/maps/${view.lat.toFixed(3)}N${view.lon.toFixed(3)}E${map ? `#map=${encodeURI(map)}` : ''}`;
 }
+
+/** Google Maps with a pin on the point (its documented search action; terrain is the pilot's own layer choice there). */
+export const googleMapsUrl = (view: ElsewhereView): string =>
+  `https://www.google.com/maps/search/?api=1&query=${view.lat.toFixed(5)}%2C${view.lon.toFixed(5)}`;

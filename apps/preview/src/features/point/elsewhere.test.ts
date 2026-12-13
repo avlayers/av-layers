@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { meteoblueUrl, windyUrl, type ElsewhereView } from './elsewhere';
+import { googleMapsUrl, meteoblueUrl, windyUrl, type ElsewhereView } from './elsewhere';
 
 const NOW = Date.UTC(2026, 11, 13, 6);
 const view = (over: Partial<ElsewhereView> = {}): ElsewhereView => ({
@@ -48,5 +48,11 @@ describe('meteoblueUrl', () => {
   });
   it('opens clouds and rain for a cloud or rain Field', () => {
     expect(meteoblueUrl(view({ layer: 'precip-rate' }))).toContain('#map=cloudsAndPrecipitation~hourly~auto~sfc~pressure2mOverlay');
+  });
+});
+
+describe('googleMapsUrl', () => {
+  it('pins the point', () => {
+    expect(googleMapsUrl(view({ lat: -45.031214, lon: 168.662699 }))).toBe('https://www.google.com/maps/search/?api=1&query=-45.03121%2C168.66270');
   });
 });

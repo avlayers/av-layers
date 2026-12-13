@@ -13,7 +13,7 @@ import { zoneClock } from './overlay-status';
 import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
 import { defaultName, sameSavedSpot, type SavedPlace } from '../features/sites/saved-places';
 import { lonNear } from '../features/map/mercator';
-import { meteoblueUrl, windyUrl, type ElsewhereView } from '../features/point/elsewhere';
+import { googleMapsUrl, meteoblueUrl, windyUrl, type ElsewhereView } from '../features/point/elsewhere';
 
 /**
  * Opacity slider writes: a drag saves and writes the URL once, on release; a tap or key step at
@@ -142,7 +142,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         model: ctx.build()?.manifest.model ?? intent.model, layer: intent.customLayer, wind: intent.windVisible ? intent.windHeight : null,
         groundM: point.elevationM ?? null, liftMslM: point.card?.liftMslM ?? null, isobars: intent.isobarsVisible
       };
-      return { Windy: windyUrl(view), Meteoblue: meteoblueUrl(view) };
+      return { Windy: windyUrl(view), Meteoblue: meteoblueUrl(view), 'Google Maps': googleMapsUrl(view) };
     },
     selectPreviousField() {
       const previous = state.previousField;
