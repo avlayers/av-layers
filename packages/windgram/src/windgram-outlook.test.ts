@@ -44,6 +44,23 @@ function panel(frameId: string, viewMode: '1d' | '3d', width = 1000, changed = f
   return { banners, html };
 }
 
+describe('Windgram multi-day window', () => {
+  it('leaves out a night-only day at either end of a short run, so a phone\'s three days show no empty panel', () => {
+    // 54 h from 30 Oct 00Z in New York: an evening on Thu 29, Fri 30 and Sat 31 whole, then only Sunday's first hours.
+    const data = fixture(Array.from({ length: 54 }, (_, i) => i + 1), 54), frames = merged({ sample: data.sample, profile: data.profile }) as PointFrame[];
+    const other = new Window();
+    vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px' }) as never);
+    const container = other.document.createElement('div') as unknown as HTMLElement;
+    const frameId = frames.find(frame => frame.validTime === '2026-10-31T18:00:00.000Z')!.id;
+    const render = () => renderPointWindgram(container, { frames }, data.build, { point, frameId, unitSystem: 'metric', viewMode: '3d', totalFrames: frames.length, onFrame: vi.fn() });
+    render();
+    Object.defineProperty(container.querySelector<HTMLElement>('.av-windgram-host')!, 'clientWidth', { configurable: true, value: 390 });
+    render();
+    expect([...container.querySelectorAll('.wg-day-banner')].map(node => node.getAttribute('data-windgram-day'))).toEqual(['2026-10-30', '2026-10-31']);
+    disposePointWindgram(container);
+  });
+});
+
 describe('Windgram on outlook days', () => {
   it('marks outlook banners hollow with the word and names them with their figure; map days stay as they were', () => {
     const { frames } = outlook();

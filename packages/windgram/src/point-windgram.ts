@@ -19,7 +19,7 @@ import { createPointForecast } from './from-av-profile.ts';
 import { localDateKey } from './internal-meteo.ts';
 import './styles/windgram-panel.css';
 import {
-  countDaylightDays,
+  daylightDayKeys,
   groupFrames,
   navigableDayHours,
   pickRepresentativeFrameInDay,
@@ -157,7 +157,8 @@ function createPointWindgram(
   const initialProbeForecast = toForecast([], new Map(), input.siteTerrain);
   const initialProbeSite = initialProbeForecast.site;
   const manifestCalendar = groupFrames(build.manifest.frames, initialProbeSite.timeZone);
-  const countDays = (cal: Calendar): number => countDaylightDays(cal, initialProbeForecast, initialProbeSite.timeZone);
+  const daylightKeys = (cal: Calendar) => daylightDayKeys(cal, initialProbeForecast, initialProbeSite.timeZone);
+  const countDays = (cal: Calendar): number => daylightKeys(cal).length;
   const supportsMultiDay = countDays(manifestCalendar) > 1;
 
   const derive = createPointDataSource(build, toForecast, lift, countDays);
@@ -505,9 +506,12 @@ function createPointWindgram(
 
     let view: WindgramView;
     if (effectiveMode === '3d') {
-      const win = resolveStitchedDayWindow(data.dayKeys, {
+      // The window spans days with daylight frames: a run ending after midnight adds no empty night-only day.
+      // An anchor on a dropped day moves to the next day kept.
+      const lit = new Set(daylightKeys(data)), keys = data.dayKeys.filter(key => lit.has(key) || key === targetDayKey);
+      const win = resolveStitchedDayWindow(keys, {
         focusDayKey: targetDayKey,
-        anchorStartKey: windowAnchorKey,
+        anchorStartKey: windowAnchorKey === null ? null : keys.find(key => key >= windowAnchorKey!) ?? windowAnchorKey,
         keepAnchor: keepWindowAnchor,
       });
       if (!keepWindowAnchor || (windowAnchorKey !== null && data.dayKeys.includes(windowAnchorKey))) {

@@ -58,19 +58,16 @@ export function pickRepresentativeFrameInDay(
 }
 
 /** Days whose frames overlap local daylight; a day without a sunrise/sunset still counts. */
-export function countDaylightDays(cal: Calendar, forecast: SiteForecast, timeZone: string): number {
-  let count = 0;
-  for (const dayKey of cal.dayKeys) {
+export function daylightDayKeys(cal: Calendar, forecast: SiteForecast, timeZone: string): string[] {
+  return cal.dayKeys.filter(dayKey => {
     const hours = cal.days.get(dayKey);
-    if (!hours?.length) continue;
+    if (!hours?.length) return false;
     const daylight = daylightForDate(forecast, dayKey, timeZone);
-    if (!daylight) { count++; continue; }
-    const firstMs = Date.parse(hours[0]!.validAt);
-    const lastMs = Date.parse(hours.at(-1)!.validAt);
-    if (firstMs <= daylight.sunset && lastMs >= daylight.sunrise) count++;
-  }
-  return count;
+    if (!daylight) return true;
+    return Date.parse(hours[0]!.validAt) <= daylight.sunset && Date.parse(hours.at(-1)!.validAt) >= daylight.sunrise;
+  });
 }
+
 
 /** Hours that hour stepping visits: daylight hours per day when at least two exist, else every frame. */
 export function navigableDayHours(cal: Calendar, forecast: SiteForecast, timeZone: string): readonly DayHour[] {
