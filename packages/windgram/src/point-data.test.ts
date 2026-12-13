@@ -55,7 +55,7 @@ it('never ranks an outlook stub, even when its night map frame rates highest', (
   const data = createPointDataSource(build, toForecast, pointLiftExpectation(build), () => 2)({ frames: loaded, siteTerrain: undefined }, { totalFrames: frames.length });
   expect(data.bestDayKey).not.toBe('2026-11-02');
   expect(['2026-10-30', '2026-10-31', '2026-11-01']).toContain(data.bestDayKey);
-  expect(data.outlookDays.get('2026-11-03')).toBe('storms');
+  expect(data.outlookDays.get('2026-11-03')).toBe('hazard');
 });
 
 it('ranks a map day on its afternoon tail frames when the map ends at local midday (Auckland, 00Z)', () => {

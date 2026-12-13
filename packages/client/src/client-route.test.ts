@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { SUPPORT_CUMULUS } from '@av/contracts';
-import { LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring';
+import { LENSCHOW_F_MAX, SINK_RATE_MPS, STAR_FLAG_STORM, STAR_FLAG_WET } from '@av/soaring';
 import { fixtureBuild } from '../../../tests/forecast-fixture';
 import { outlookPointBuild } from '../../../tests/client-point-fixture';
 import { renderedFrames } from '@av/contracts/publication';
@@ -25,6 +25,11 @@ it('reads a route sample: lift, net climb, cloud base only under cumulus, BL win
   expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(0, 0, 'hazard'), 'star-rating-reason': cell(12) })).toMatchObject({ covered: true, hazard: 'hazard-data-missing' });
   expect(sample({ 'usable-lift-msl': cell(2500), 'thermal-velocity': cell(4), 'star-rating': cell(4.5), 'star-rating-reason': cell(12) })).toMatchObject({ hazard: 'hazard-data-missing' });
   expect(sample({ 'star-rating': cell(4.5) })).toMatchObject({ hazard: 'hazard-data-missing' });
+  // A rated hour in a storm's ring (storm flag above the reason) is a hazard, as on the launch marks.
+  expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(1), 'star-rating-reason': cell(13 + (STAR_FLAG_STORM << 5)) })).toMatchObject({ hazard: 'storm-nearby' });
+  expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(2), 'star-rating-reason': cell(3 + (STAR_FLAG_WET << 5)) })).toMatchObject({ hazard: null });
+  // A known storm outranks a missing input.
+  expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(1), 'star-rating-reason': cell(12 + (STAR_FLAG_STORM << 5)) })).toMatchObject({ hazard: 'storm-nearby' });
   // A hazard holds where the lift top is missing: the profile shows it red, not as no data.
   expect(sample({ 'star-rating': cell(0, 0, 'hazard') })).toMatchObject({ covered: false, hazard: 'unknown' });
 });

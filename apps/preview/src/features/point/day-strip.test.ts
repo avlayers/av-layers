@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { dayStrip } from './day-strip';
+import type { PinnedBuild } from '@av/client';
+import { dayStrip, mapHours } from './day-strip';
 
 // Zurich in summer is UTC+2: 04:00Z is 06:00 local, the strip's first cell.
 const at = (iso: string) => Date.parse(iso);
@@ -26,6 +27,16 @@ it('lays the selected local day out from 06 to 21, brackets runs of 3★ or more
 it('marks no cell for an hour off the strip, and leaves hours without a frame empty', () => {
   const strip = dayStrip([hour('2026-07-12T21:00:00Z', null)], at('2026-07-12T21:00:00Z'), 'Europe/Zurich');
   expect(strip.selected).toBe(-1);
+  // 23:00: a key step starts past the last cell, so Left lands on 21.
+  expect(strip.from).toBe(16);
+  expect(dayStrip([], at('2026-07-12T02:00:00Z'), 'Europe/Zurich').from).toBe(-1);
   expect(strip.cells.every(cell => cell.id === null)).toBe(true);
   expect(strip.windows).toEqual([]);
+});
+
+it('keeps only the hours the map can select', () => {
+  const hours = [hour('2026-07-12T10:00:00Z', 3), hour('2026-07-12T13:00:00Z', 4)];
+  const build = { manifest: { frames: [{ id: '2026-07-12T10:00:00Z' }, { id: '2026-07-12T13:00:00Z' }], mapFrameCount: 1 } } as unknown as PinnedBuild;
+  expect(mapHours(hours, build).map(item => item.id)).toEqual(['2026-07-12T10:00:00Z']);
+  expect(mapHours(hours, null)).toBe(hours);
 });

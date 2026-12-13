@@ -1,6 +1,6 @@
 import { sampleStatusName, STAR_RATING_LAYER_IDS, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { cloudBaseM, peakNetClimbMps, pilotCeiling } from '@av/contracts/units';
-import { decodeStarReason, windFromComponents, type StarFactor } from '@av/soaring';
+import { decodeStarReason, STAR_FLAG_STORM, windFromComponents, type StarFactor } from '@av/soaring';
 import { nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
 import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
 import { renderedFrames } from '@av/contracts/publication';
@@ -30,7 +30,7 @@ export interface RouteSampleValues {
   /** Boundary-layer mean wind. */
   readonly windFromDeg: number | null;
   readonly windMps: number | null;
-  /** The star rating's hazard at this hour (`unknown` when its reason is unreadable), or null. */
+  /** The star rating's hazard at this hour (`storm-nearby` for a rated hour with the storm flag, `unknown` when its reason is unreadable), or null. */
   readonly hazard: StarFactor | 'unknown' | null;
   /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
   readonly surfaceTempC: number | null;
@@ -47,8 +47,10 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>): RouteSamp
   const noLift = msl?.status === 'no-usable-lift' || frame.layers['usable-lift-agl']?.status === 'no-usable-lift';
   const wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
   const star = frame.layers['star-rating'], reason = frame.layers['star-rating-reason'];
-  const factor = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value).factor : null;
-  const hazard = factor === 'hazard-data-missing' ? factor : star?.status === 'hazard' ? factor ?? 'unknown'
+  const decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null, factor = decoded?.factor ?? null;
+  // A rated hour inside a storm's ring carries the storm flag: a hazard, as the launch marks read it.
+  const hazard = star?.status === 'valid' && decoded && decoded.flags & STAR_FLAG_STORM ? 'storm-nearby'
+    : factor === 'hazard-data-missing' ? factor : star?.status === 'hazard' ? factor ?? 'unknown'
     : star?.status === 'valid' && factor !== null ? null : 'hazard-data-missing';
   return {
     covered: msl?.status === 'valid' || noLift, noLift,

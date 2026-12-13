@@ -1,4 +1,5 @@
-import { zoneDateKey, type PointHourStars } from '@av/client';
+import { zoneDateKey, type PinnedBuild, type PointHourStars } from '@av/client';
+import { renderedFrames } from '@av/contracts/publication';
 import { localTimeFromMs } from '../timeline/day-scale';
 import type { PointHour } from './point-session';
 
@@ -12,6 +13,8 @@ interface DayStrip {
   readonly cells: readonly StripCell[];
   /** The selected hour's cell, or -1 outside the strip. */
   readonly selected: number;
+  /** Where a key step starts: the selected cell, or just before the first or after the last cell at night. */
+  readonly from: number;
   /** Runs of cells at `WINDOW_STARS` or more, as [first, last] cell indices. */
   readonly windows: readonly (readonly [number, number])[];
 }
@@ -30,5 +33,13 @@ export function dayStrip(hours: readonly PointHour[], selectedMs: number, timeZo
     const last = windows.at(-1);
     if (last && last[1] === i - 1) last[1] = i; else windows.push([i, i]);
   });
-  return { cells, selected: at >= 0 && at < STRIP_HOURS ? at : -1, windows };
+  const selected = at >= 0 && at < STRIP_HOURS ? at : -1;
+  return { cells, selected, from: selected >= 0 ? selected : at >= STRIP_HOURS ? STRIP_HOURS : -1, windows };
+}
+
+/** The hours the map can select: a point's outlook hours past the map's last frame leave the strip. */
+export function mapHours(hours: readonly PointHour[], build: PinnedBuild | null): readonly PointHour[] {
+  if (!build) return hours;
+  const ids = new Set(renderedFrames(build.manifest).map(frame => frame.id));
+  return hours.every(hour => ids.has(hour.id)) ? hours : hours.filter(hour => ids.has(hour.id));
 }
