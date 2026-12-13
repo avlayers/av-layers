@@ -118,4 +118,7 @@ export class MemoryCache {
     const until = seconds === undefined ? Infinity : Date.parse(response.headers.get('date') ?? new Date().toUTCString()) + Number(seconds) * 1000;
     (isInternal(request) ? this.internal : this.entries).set(request.url, { bytes, status: response.status, headers: new Headers(response.headers), until });
   }
+  async delete(request: Request): Promise<boolean> {
+    return (isInternal(request) ? this.internal : this.entries).delete(request.url);
+  }
 }

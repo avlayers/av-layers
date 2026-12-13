@@ -2,7 +2,7 @@ import type { Context } from 'hono';
 import fresh from 'fresh';
 import { CoverageError } from './coverage';
 import { sha256Hex } from '@av/contracts';
-import { countCacheHit, reserveAllocation, boundCachedResponse, createBoundedResponse, forkResponseForCache, transferBodyLease, estimateJsonBytes, ObjectSizeError, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
+import { countCacheHit, reserveAllocation, boundCachedResponse, createBoundedResponse, forkResponseForCache, matchCache, transferBodyLease, estimateJsonBytes, ObjectSizeError, ResourceLimitError, StorageUnavailableError, waitFor, type WaitContext } from './resources';
 import { Problem, fail } from './problem';
 
 const IMMUTABLE_TTL = 86400;
@@ -52,7 +52,7 @@ export function response(body: Uint8Array | ArrayBuffer, type: string, expiresAt
     'content-length': String(body.byteLength)
   });
   if (etag) headers.set('etag', `"${etag}"`);
-  return createBoundedResponse(body.byteLength, () => new Response(body, { headers }));
+  return createBoundedResponse(body.byteLength, () => new Response(body, { headers }), undefined, true);
 }
 
 /**
@@ -138,11 +138,12 @@ export async function cached(request: Request, expiresAt: string | undefined, ct
   const cacheUrl = new URL(request.url);
   if (representation) cacheUrl.searchParams.set('__representation', representation);
   const key = new Request(cacheUrl, { method: 'GET' });
-  // A failed Cache API read is a miss.
-  let hit = cache ? await waitFor(cache.match(key).catch(() => undefined), request.signal, value => { void value?.body?.cancel().catch(() => {}); }) : undefined;
+  // A failed or stalled Cache API read is a miss.
+  let hit = cache ? await waitFor(matchCache(cache, key, ctx.metrics), request.signal, value => { void value?.body?.cancel().catch(() => {}); }) : undefined;
   if (hit && edgeUntil !== undefined && !fresh()) { void hit.body?.cancel().catch(() => {}); hit = undefined; }
   if (ctx.metrics) ctx.metrics.responseCache = hit ? 'hit' : 'miss';
-  if (hit) { countCacheHit(ctx); return finish(request, boundCachedResponse(hit), expiresAt, edgeUntil); }
+  // A hit that ends short of its stored length errors; dropping it lets the next request rebuild.
+  if (hit) { countCacheHit(ctx); return finish(request, boundCachedResponse(hit, undefined, () => ctx.waitUntil(cache!.delete(key).catch(() => false))), expiresAt, edgeUntil); }
   let result = await build();
   if (expiresAt || edgeUntil !== undefined) result.headers.set('cache-control', cacheControl(expiresAt, edgeUntil));
   if (edgeUntil !== undefined) result.headers.set('date', new Date().toUTCString());

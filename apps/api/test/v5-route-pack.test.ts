@@ -6,6 +6,7 @@ import { routePackReads, routePackValues, routeSampleValues, type PinnedBuild, t
 import { serveSamples } from '../src/sample';
 import { serveRoutePack, serveRoutePacks } from '../src/route-pack';
 import { NOW, createV5Fixture } from './v5-fixture';
+import { MemoryCache } from './api-env';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
 afterEach(() => { vi.useRealTimers(); });
@@ -156,6 +157,29 @@ describe('route packs', () => {
     const day = async (blocks: string) => { const url = new URL(`https://api.test/v1/models/gfs/runs/${long.buildId}/route-packs?blocks=${blocks}&day=1&version=2`); return serveRoutePacks(new Request(url), long.bucket, ctx, long.manifest, url); };
     expect(splitRoutePacks(new Uint8Array(await (await day('0,0;1,0')).arrayBuffer()), 2).map(part => decodeRoutePack(part).frames.length)).toEqual([24, 24]);
     await expect(day('0,0;1,0;2,0')).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('refuses a grouped answer built from a cached pack that ends short, and drops that entry', async () => {
+    const f = fixture(), cache = new MemoryCache(), pending: Promise<unknown>[] = [];
+    vi.stubGlobal('caches', { default: cache });
+    try {
+      const cachedCtx = { waitUntil(promise: Promise<unknown>) { pending.push(promise); } };
+      const packs = () => {
+        const url = new URL(`https://api.test/v1/models/gfs/runs/${f.buildId}/route-packs?blocks=0,0;1,0&day=0&version=2`);
+        return serveRoutePacks(new Request(url), f.bucket, cachedCtx, f.manifest, url);
+      };
+      const whole = new Uint8Array(await (await packs()).arrayBuffer());
+      await Promise.all(pending.splice(0));
+      const stored = [...cache.entries].filter(([url]) => url.includes('/route-pack?'));
+      expect(stored).toHaveLength(2);
+      for (const [, entry] of stored) expect(entry.headers.get('x-av-cached-exact')).toBe('1');
+      const [key, entry] = stored[0]!;
+      entry.bytes = entry.bytes.subarray(0, 1);
+      await expect(packs()).rejects.toThrow('shorter than declared');
+      await Promise.all(pending.splice(0));
+      expect(cache.entries.has(key)).toBe(false);
+      expect(new Uint8Array(await (await packs()).arrayBuffer())).toEqual(whole);
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('coalesces fine and native shard reads in one pass and scales wide star-reason codes safely', async () => {

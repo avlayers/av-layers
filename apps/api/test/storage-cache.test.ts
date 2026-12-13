@@ -3,7 +3,7 @@ import { Compression, TileType } from 'pmtiles';
 import { admit, manifest, pointer, pointerCacheState } from '../src/publication';
 import { readTile } from '../src/pmtiles';
 import { matchStorageBytes, storeStorageBytes } from '../src/storage-cache';
-import { inFlightAllocationBytes, reserveAllocation, type WaitContext } from '../src/resources';
+import { CACHE_MATCH_TIMEOUT_MS, inFlightAllocationBytes, reserveAllocation, type WaitContext } from '../src/resources';
 import { MemoryCache, narrowBounds, requestMetrics, sha256Hex } from './api-env';
 import { NOW, createV5Fixture } from './v5-fixture';
 
@@ -128,21 +128,34 @@ it('honors cancellation and absolute expiry while consuming shared cache bytes',
   expect(inFlightAllocationBytes()).toBe(0);
 });
 
-it('stops a late cache miss at the pointer deadline before reading or caching an unavailable publication', async () => {
+it('reads storage when a shared cache lookup stalls, and discards the late hit', async () => {
   vi.useFakeTimers(); vi.setSystemTime(NOW);
+  const owner = context(), first = createV5Fixture();
+  await pointer(first.bucket, first.manifest.model, false, owner.ctx); await owner.settle();
   let release!: () => void;
-  cacheMatch.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(undefined); }));
-  const fixture = createV5Fixture(), owner = context();
-  const get = fixture.get.getMockImplementation()!;
-  fixture.get.mockResolvedValue(null);
-  const pending = expect(pointer(fixture.bucket, fixture.manifest.model, false, owner.ctx)).rejects.toThrow('Object read deadline exceeded');
-  await vi.advanceTimersByTimeAsync(15_000);
-  await pending;
-  release(); await owner.settle();
-  expect(fixture.get).not.toHaveBeenCalled();
-  fixture.get.mockImplementation(get);
-  expect((await pointer(fixture.bucket, fixture.manifest.model, false, owner.ctx)).latestBuildId).toBe(fixture.buildId);
-  await owner.settle(); expect(fixture.get).toHaveBeenCalledTimes(1);
+  const original = MemoryCache.prototype.match.bind(cache);
+  cacheMatch.mockImplementationOnce(request => new Promise(resolve => { release = () => resolve(original(request)); }));
+  const fixture = createV5Fixture(), visitor = context();
+  const pending = pointer(fixture.bucket, fixture.manifest.model, false, visitor.ctx);
+  await vi.advanceTimersByTimeAsync(CACHE_MATCH_TIMEOUT_MS);
+  expect((await pending).latestBuildId).toBe(fixture.buildId);
+  expect(fixture.get).toHaveBeenCalledTimes(1);
+  expect(visitor.ctx.metrics).toMatchObject({ cacheMatchTimeouts: 1 });
+  release(); await vi.advanceTimersByTimeAsync(0); await visitor.settle();
+  expect(inFlightAllocationBytes()).toBe(0);
+});
+
+it('skips optional cache fills once pending fills hold their share, keeping the rest for reads', async () => {
+  const owner = context(), stalled: (() => void)[] = [];
+  cachePut.mockImplementation(() => new Promise<void>(resolve => { stalled.push(resolve); }));
+  const bytes = new Uint8Array(512 * 1024);
+  const fills = Array.from({ length: 32 }, (_, i) => storeStorageBytes(`fill-${i}`, { bytes, until: NOW + 60_000 }, owner.ctx));
+  await vi.waitFor(() => expect(stalled).toHaveLength(8));
+  expect(inFlightAllocationBytes()).toBe(8 * 1024 * 1024);
+  const release = reserveAllocation(24 * 1024 * 1024);
+  release();
+  for (const resolve of stalled) resolve();
+  await Promise.all(fills);
   expect(inFlightAllocationBytes()).toBe(0);
 });
 
