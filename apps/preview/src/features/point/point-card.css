@@ -134,7 +134,7 @@
   .point-close:hover, .point-action:hover { background: var(--av-surface-track); }
   .point-summary-body { display: flex; flex: 1; gap: 10px; align-items: center; min-height: 0; }
   .point-rose { flex: none; overflow: visible; }
-  /* The worse of wind and gust (or the hazard) on the face, the gust's on the ring: the same swatches as the Windgram's pills. */
+  /* The worse of wind and gust, or the hazard, across the dial: the same swatches as the Windgram's pills. */
   .rose-ring, .rose-face { fill: var(--swatch-bg, var(--av-surface-subtle)); stroke: var(--av-text-faint); }
   .rose-ring[data-hazard] { stroke: var(--av-hazard); stroke-width: 2.5; }
   .rose-wedge, .rose-north, .rose-num { fill: var(--swatch-ink, var(--av-text)); }

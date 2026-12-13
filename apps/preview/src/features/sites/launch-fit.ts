@@ -25,7 +25,8 @@ export interface LaunchWind {
 }
 
 /** Below `CALM` no verdict; a tailwind below `TAIL` is valley flow, no verdict; ground wind from `STRONG` or wind aloft from `ROUGH` is off. */
-const CALM_MPS = 6 / 3.6, TAIL_MPS = 10 / 3.6, STRONG_MPS = 28 / 3.6, ROUGH_MPS = 35 / 3.6;
+const CALM_MPS = 6 / 3.6, TAIL_MPS = 10 / 3.6, ROUGH_MPS = 35 / 3.6;
+export const STRONG_MPS = 28 / 3.6;
 /** Wind over the crest from behind the launch at this speed puts it in the lee. */
 export const ALOFT_M = 750;
 const LEE_MPS = 20 / 3.6;

@@ -7,6 +7,7 @@ import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
 import { hazardItems } from './hazard-items';
+import { windSwatch } from './tier-colours';
 
 const values = { windFromDeg: 270, windMps: 5, gustMps: 9 } as PointCardValues;
 
@@ -298,10 +299,16 @@ it('colours the dial face by the worse of wind and gust, and as a hazard once th
     return [host.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg'), [...host.querySelectorAll('.rose-num')].map(text => text.textContent)];
   };
   try {
-    const calm = dial({ windMps: 1.4, gustMps: null })[0], gusty = dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35 });
+    const gusty = dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35 });
     // 5 G35: the face takes the gust's colour, not the calm wind's; the gust rounds up.
-    expect(gusty[0]).not.toBe(calm);
+    expect(gusty[0]).toBe(windSwatch(9.7)!.bg);
+    expect(gusty[0]).not.toBe(windSwatch(1.4)!.bg);
     expect(gusty[1]).toEqual(['5', 'km/h', 'G35']);
+    // A gust under the wind (an interval mean above an instant read) leaves the wind's colour.
+    expect(dial({ windMps: 6, gustMps: 1, launchGustKmh: 3.6 })[0]).toBe(windSwatch(6)!.bg);
+    // The launch mark's strong ground wind (28 km/h) is off too, whatever the gust.
+    expect(dial({ windMps: 28 / 3.6, gustMps: null })[0]).toBe('var(--av-hazard)');
+    expect(dial({ windMps: 27.9 / 3.6, gustMps: null })[0]).toBe(windSwatch(27.9 / 3.6)!.bg);
     // From the launch mark's off gust (36 km/h, less an interval maximum's excess) the face is the hazard.
     expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 36 })[0]).toBe('var(--av-hazard)');
     expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 35.9 })[0]).not.toBe('var(--av-hazard)');

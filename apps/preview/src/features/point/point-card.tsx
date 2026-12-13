@@ -1,5 +1,5 @@
 import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
-import { compassPoint, displayedGustSpeed, displayedWindSpeed, gustStandsOut, KNOTS_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
+import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { PRECIP_STORM } from '@av/contracts/wind-data';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
@@ -15,7 +15,7 @@ import { hazardItems } from './hazard-items';
 import { dayStrip, mapHours, STRIP_FIRST_HOUR, STRIP_HOURS } from './day-strip';
 import type { PointHour } from './point-session';
 import type { CardAirspace } from '@av/windgram/airspace';
-import { GUST_OFF_KMH, LAUNCH_GREEN, sectorLevel } from '../sites/launch-fit';
+import { GUST_OFF_KMH, LAUNCH_GREEN, sectorLevel, STRONG_MPS } from '../sites/launch-fit';
 import { formatWind } from '../sites/site-search';
 
 interface PointCardProps {
@@ -181,17 +181,16 @@ export function roseLabel(values: PointCardValues | null, units: UnitSystem, sec
 }
 
 /**
- * The ground-wind dial: the face takes the worse of the wind's and the gust's barb colours, and the hazard's once the
- * launch gust puts launches off (the launch mark's own test); the ring takes the gust's colour where it stands out, red
- * on a hazard hour. The speed, its unit and the gust sit in the middle, the wedge sits on the rim the
+ * The ground-wind dial: the dial takes the worse of the wind's and the gust's barb colours, and the hazard's once the
+ * ground wind or the launch gust puts launches off (the launch mark's own tests); its rim is red on a hazard hour. The
+ * speed, its unit and the gust sit in the middle, the wedge sits on the rim the
  * wind comes from and a tick marks north. The launch's sectors ring the outside.
  */
 function WindRose({ values, units, sectors, sectorsEstimated, hazard }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
   const label = roseLabel(values, units, sectors, sectorsEstimated);
-  // The ring takes the gust's colour only where the gust stands out from the ground wind.
-  const off = values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH;
-  const face = off ? HAZARD_SWATCH : windSwatch(mps === null || gust === null ? mps : Math.max(mps, gust)), ring = gustStandsOut(mps && mps * KNOTS_PER_MPS, gust && gust * KNOTS_PER_MPS) ? windSwatch(gust) : face;
+  const off = mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH;
+  const face = off ? HAZARD_SWATCH : windSwatch(mps === null || gust === null ? mps : Math.max(mps, gust));
   return (
     <svg class="point-rose" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>
       <defs>
@@ -201,7 +200,7 @@ function WindRose({ values, units, sectors, sectorsEstimated, hazard }: { values
         const level = sectorLevel(sectors, i);
         return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? LAUNCH_GREEN : 'url(#point-rose-hatch)'} stroke-width="4.5" /> : null;
       }) : null}
-      <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard ? '' : undefined} style={ring ? { '--swatch-bg': ring.bg } : undefined} />
+      <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard ? '' : undefined} style={face ? { '--swatch-bg': face.bg } : undefined} />
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
       <path class="rose-north" d="M32 8.5v4" stroke-width="1.6" />
       {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 15L28.2 8.8H35.8Z" stroke-width="0.8" />}

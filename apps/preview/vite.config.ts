@@ -200,8 +200,8 @@ export default defineConfig(({ mode }) => ({
   // (+49 B), entry CSS 12,550 B to 12,632 B (+82 B).
   // Route airspace found where the line clips a zone between two reads (exact crossing test, lazy airspace-query), as CI builds on main f73e4f7:
   // lazy chunks +742 B (215,881 B); first forecast unchanged.
-  // The dial face as a hazard from the launch gust (the launch mark's test) and the worse of wind and gust below it, gusts rounded up, as CI builds on
-  // main c5a5778: first forecast 756,258 B to 756,385 B (+127 B).
+  // The dial as a hazard from the launch mark's off tests (ground wind, launch gust) and the worse of wind and gust below them, gusts rounded up, as CI builds on
+  // main 79373dd: first forecast 756,258 B to 756,356 B (+98 B).
   plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 760_000, lazy: 217_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
     name: 'emit-notices',
     apply: 'build',
