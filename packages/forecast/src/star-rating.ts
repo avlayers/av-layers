@@ -2,10 +2,10 @@
  * Star rating over one native frame: each column's rain-independent rating (`rateStarColumn`), then the
  * neighbourhood work: rain as the maximum within `rainRadiusM` on convection-resolving grids, storm and
  * showers hazards dilated to `stormDilationRadiusM` and ringed to `stormRingRadiusM` plus adjacent cells,
- * and `finishStarRating`. Used by `prepareNativeFields`.
+ * and `finishStarRating`; then storm bolts (`stormBolt`) at any hour from the same rain. Used by `prepareNativeFields`.
  */
-import { gridSpacingM, sourceIntervalHours, weatherFieldDefinition, type ProductDefinition } from '@av/contracts';
-import { finishStarRating, rainHazard, STAR_RATING_PARAMETERS as P, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
+import { acceptDirectScalar, gridSpacingM, sourceIntervalHours, weatherFieldDefinition, type ProductDefinition } from '@av/contracts';
+import { finishStarRating, rainHazard, stormBolt, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
 import { neighbourhood } from './convergence.js';
 import type { TerrainReference } from './terrain-reference.js';
 import type { NormalizedFrame } from './inputs.js';
@@ -38,7 +38,7 @@ export function starRatingModel(product: Pick<ProductDefinition, 'modelId' | 'gr
 
 const READY = 1;
 /** Bytes `starRatingPass` keeps per acquired cell. */
-export const starRatingWorkingBytes = (active: number): number => active * (5 * 4 + 6);
+export const starRatingWorkingBytes = (active: number): number => active * (6 * 4 + 6);
 
 /** One cell's terrain for the star rating: the ridge reference (m MSL, never below model terrain) and relief (m). */
 export interface StarTerrain { ridgeM: number; reliefM: number }
@@ -98,7 +98,8 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     }
   }
 
-  function finish(write: (i: number, rating: StarRating) => void): void {
+  /** Writes every rated cell through `write`, then names each storm bolt cell through `storm`. */
+  function finish(write: (i: number, rating: StarRating) => void, storm?: (i: number) => void): void {
     const source = frame.precipitationMmPerHour, missing = frame.missing.precipitation;
     for (let i = 0; i < n; i++) if (source && missing && !missing[i] && source[i]! >= 0) rain[i] = source[i]!;
     // Convection-resolving grids: the wettest cell within the radius, where the cell has rain data.
@@ -132,6 +133,15 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     for (let i = 0; i < n; i++) {
       if (state[i] !== READY) continue;
       write(i, finishStarRating(load(i), rainAt(i), isSource[i] ? 0 : near[i] as 0 | 1 | 2));
+    }
+    const capeField = frame.auxSurface?.capeJkg;
+    if (!storm || !capeField) return;
+    const cape = Float32Array.from(capeField.values, (value, j) => capeField.missing[j] ? NaN : acceptDirectScalar('cape-jkg', value).value ?? NaN);
+    for (let i = 0; i < n; i++) {
+      if (state[i] !== READY || !(rainN[i]! >= B.rainMmPerHour)) continue;
+      let most = -Infinity;
+      around(i, B.capeRadiusM, true, j => { if (cape[j]! > most) most = cape[j]!; });
+      if (stormBolt(rainN[i]!, most, model)) storm(i);
     }
   }
 

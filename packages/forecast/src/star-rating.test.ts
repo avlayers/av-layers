@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_NO_LIFT, STATUS_VALID } from '@av/contracts';
+import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_VALID } from '@av/contracts';
+import { PRECIP_STORM } from '@av/contracts/wind-data';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
 import { decodeStarReason, STAR_FLAG_STORM, type StarModel } from '@av/soaring';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
@@ -26,7 +27,9 @@ function row(hour = 12) {
       status: fields['star-rating']!.flags[slot]!, stars: fields['star-rating']!.values[slot]!, reason: decodeStarReason(fields['star-rating-reason']!.values[slot]!)
     }], []);
   };
-  return { frame, derive };
+  const storm = (model: StarModel = PARAMETERISED) =>
+    deriveFrame(frame, mask, { layers: ['precip-rate', 'star-rating'], nativeCoverage: coverage, starModel: model, stormLevels: true })['precip-rate']!;
+  return { frame, derive, storm };
 }
 
 describe('star rating pass', () => {
@@ -54,6 +57,20 @@ describe('star rating pass', () => {
     frame.auxSurface!.capeJkg!.values.fill(0);
     expect(derive()[0]!.reason.factor).not.toBe('rain');
     expect(derive({ ...PARAMETERISED, convectionResolving: true })[0]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'rain' } });
+  });
+
+  it('marks storm bolts at night from rain and the largest CAPE within 15 km, outside the rain flags', () => {
+    const { frame, storm } = row(3), cape = frame.auxSurface!.capeJkg!.values;
+    frame.precipitationMmPerHour!.set([0.3, 0, 0, 0.29, 0, 2]);
+    cape.fill(0); cape[1] = 400; cape[4] = 1000;
+    const precip = storm();
+    // Cell 0 reaches the CAPE 11 km away; cell 3 is too dry, cell 5 is 11 km from cell 4 and cell 2 has no rain.
+    expect(Array.from(precip.storm!)).toEqual([PRECIP_STORM, 0, 0, 0, 0, PRECIP_STORM]);
+    expect(precip.flags.every(flags => (flags & ~STATUS_MASK) === 0)).toBe(true);
+    // Resolving grids need 600 J/kg, which mixed-layer CAPE reaches as 400 × 1.5.
+    const resolving = { ...PARAMETERISED, convectionResolving: true };
+    expect(storm(resolving).storm![0]).toBe(0);
+    expect(storm({ ...resolving, capeFactor: 1.5 }).storm![0]).toBe(PRECIP_STORM);
   });
 
   it('rates the same wind harder under a high ridge reference than over flat terrain', () => {

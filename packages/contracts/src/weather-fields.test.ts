@@ -37,12 +37,12 @@ describe('weather field definitions', () => {
     expect(weatherFieldDefinition('wrf-va-1km', 'cloud-cover-low')).toEqual(wrfLow);
   });
 
-  it('accepts cloud and CAPE at the physical bounds and rejects values beyond the tolerance', () => {
+  it('accepts cloud at the physical bounds, rejects values beyond the tolerance and reads negative CAPE as none', () => {
     const B = DIRECT_SCALAR_BOUNDARY, rejected = { value: null, invalid: true };
     expect(([['cloud-cover-total', 0], ['cloud-cover-low', 100], ['cloud-cover-total', 100.1], ['cloud-cover-low', -1], ['cloud-cover-total', null],
-      ['cape-jkg', 0], ['cape-jkg', -1]] as const).map(([layer, value]) => acceptDirectScalar(layer, value)))
+      ['cape-jkg', 0], ['cape-jkg', -1], ['cape-jkg', -2]] as const).map(([layer, value]) => acceptDirectScalar(layer, value)))
       .toEqual([{ value: 0, invalid: false }, { value: 100, invalid: false }, rejected, rejected, { value: null, invalid: false },
-        { value: 0, invalid: false }, rejected]);
+        { value: 0, invalid: false }, { value: 0, invalid: false }, rejected]);
     expect(([['cloud-cover-total', 100 + B], ['cloud-cover-total', Number.NaN], ['cape-jkg', 1e7], ['cape-jkg', -B], ['mslp-hpa', 1013]] as const)
       .map(([layer, value]) => acceptDirectScalar(layer, value).invalid)).toEqual([false, false, false, false, false]);
     expect(acceptDirectScalar('cloud-cover-total', -B).value).toBe(-B);
