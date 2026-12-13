@@ -112,8 +112,12 @@ combined work across all grids selected by a request.
   share a 128-entry, 4 MiB cache in
   [wind-data.ts](../apps/api/src/wind-data.ts). Cold metadata and chunk reads use
   the existing binary-read queue and allocation pools, bounded per IP by
-  `NUMERIC_RATE_LIMITER` at 200,000 requests / 10 s (`SAMPLE_RATE_LIMITER` bounds
-  point queries at 100,000 requests / 10 s). The
+  `NUMERIC_RATE_LIMITER` at 10,000 requests / 10 s (`SAMPLE_RATE_LIMITER` bounds
+  point queries at 1,000 requests / 10 s). A cold first visit makes about 180
+  numeric and 25 point requests in 15 s; an offline-pack download runs up to 19
+  numeric requests at once, a few thousand per 10 s on a fast link. The limits
+  sit above both, with room for a few devices behind one address, and cap one
+  scripted address at about 8.6 M point requests a day (was 864 M). The
   [wind contract](../packages/contracts/src/wind-data.ts) bounds descriptors,
   pages and chunks; serving hashes the selected range against its verified index.
   Batch admission counts the lift pyramid in the 32 KiB frame descriptor: the
