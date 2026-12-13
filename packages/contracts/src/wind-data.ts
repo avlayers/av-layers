@@ -53,8 +53,9 @@ export const fieldKind = (layer: string): string => `field-${layer}`;
  * `stars` reads the native cells under each coarser cell: the second-best valid value, and the
  * hazard (no-lift) share of rated cells in flag bits 2–5 as fifteenths (`STAR_HAZARD_SHIFT`).
  * `rain` is `mean` with the strongest storm level of the covered children in bits 2–3 (`PRECIP_STORM_MASK`).
+ * `cloud-base` reads the native cells under each coarser cell, as `stars` does, for the cloud tier, hilltop and land bits (`CLOUD_TIER_SHIFT`).
  */
-export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'stars' | 'rain' }
+export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'stars' | 'rain' | 'cloud-base' }
 /** Star rating field cells carry their hazard share, 0–15 fifteenths, at this bit; no-lift when it reaches half. */
 export const STAR_HAZARD_SHIFT = 2;
 /**
@@ -62,6 +63,18 @@ export const STAR_HAZARD_SHIFT = 2;
  * nearby, `STORM_BOLT_PARAMETERS`); 1 (risk) and 3 (lightning) are reserved. Map-data only: sample packs never carry it.
  */
 export const PRECIP_STORM_SHIFT = 2, PRECIP_STORM_MASK = 3 << PRECIP_STORM_SHIFT, PRECIP_STORM = 2;
+/**
+ * Surface-LCL field cells (the Cloud base Field) carry, in map-data only:
+ * bits 2–3 the cloud tier (`CLOUD_BLUE` thermals more than `CLOUD_MAYBE_M` short of the base, `CLOUD_MAYBE` within it,
+ * `CLOUD_CUMULUS` the column's cumulus, `CLOUD_SPREADS` cumulus that overdevelops), bit 4 `CLOUD_HILLS` (a daylight land cell
+ * with thermals whose base is below its ridge reference plus `CLOUD_HILLS_MARGIN_M`, the ridge at least `CLOUD_HILLS_RELIEF_M`
+ * above the model ground) and bit 5 `CLOUD_LAND` (model terrain above `CLOUD_LAND_MIN_M`). Sample packs never carry them.
+ */
+export const CLOUD_TIER_SHIFT = 2, CLOUD_TIER_MASK = 3 << CLOUD_TIER_SHIFT, CLOUD_HILLS = 1 << 4, CLOUD_LAND = 1 << 5;
+export const CLOUD_BLUE = 0, CLOUD_MAYBE = 1, CLOUD_CUMULUS = 2, CLOUD_SPREADS = 3;
+export const CLOUD_MAYBE_M = 200, CLOUD_HILLS_MARGIN_M = 400, CLOUD_HILLS_RELIEF_M = 300, CLOUD_LAND_MIN_M = 1;
+/** Coarse cells spanning at most this many native cells keep a hilltop mark from any one cell; coarser ones need a quarter. */
+export const CLOUD_HILLS_FLOOR_CELLS = 64;
 
 /** Layers map-data publishes as scalar fields, in descriptor order. The batch writes and the preview draws from these entries. */
 export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> = {
@@ -78,7 +91,9 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   // (launch marks then wait for /samples). Launch marks read it; nothing draws it.
   'wind-gust-10m': { scale: 100, offset: 0, aggregate: 'max' },
   // 25 J/kg, 0 … 1.6 MJ/kg as the model's own parcel (surface-based, mixed-layer or most-unstable).
-  'cape-jkg': { scale: 0.04, offset: 0, aggregate: 'mean' }
+  'cape-jkg': { scale: 0.04, offset: 0, aggregate: 'mean' },
+  // 1 m, −1,000 … 64,535 m MSL: the surface LCL, with the cloud tier and hilltop bits (`CLOUD_TIER_SHIFT`). The Cloud base Field draws it.
+  'surface-lcl-msl': { scale: 1, offset: 1000, aggregate: 'cloud-base' }
 };
 
 /** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */

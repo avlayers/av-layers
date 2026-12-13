@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5, type RegularLatLonGrid, type SparseCoverage } from '@av/contracts';
 import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, liftOverviewLayout, liftOverviewStrides,
-  WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, PRECIP_STORM, windOverviewLayout } from '@av/contracts/wind-data';
+  WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, PRECIP_STORM, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
@@ -271,7 +271,7 @@ describe('lift pyramid', () => {
     return { stored: view.getUint16(pos, true), status: view.getUint8(pos + 2) };
   };
   /** Writes one frame whose only scalar field is `layer`, through a writer whose FIELD_ENCODINGS hold just `encoding`. */
-  async function writeMockedField(layer: string, encoding: object, edit: (field: { values: Float32Array; flags: Uint8Array }, coverage: SparseCoverage) => void) {
+  async function writeMockedField(layer: string, encoding: object, edit: (field: { values: Float32Array; flags: Uint8Array; cloud?: Uint8Array }, coverage: SparseCoverage) => void) {
     vi.resetModules();
     vi.doMock('@av/contracts/wind-data', async (importOriginal: () => Promise<object>) => ({ ...await importOriginal(), FIELD_ENCODINGS: { [layer]: encoding } }));
     try {
@@ -405,6 +405,31 @@ describe('lift pyramid', () => {
     // Stride 4 (chunk 6) spans 16 cells: one hazard rounds to 1/15 and the second-best is 4 under 5; a lone 4.5 gives way to 2.
     expect(at(6, 1, 0)).toEqual({ stored: 80, flags: STATUS_VALID | (1 << 2) });
     expect(at(6, 2, 0)).toEqual({ stored: 40, flags: STATUS_VALID });
+  });
+
+  it('aggregates Cloud base tiers from native cells and keeps a lone hilltop to stride 8 with its land', async () => {
+    const tier = (t: number) => t << CLOUD_TIER_SHIFT;
+    const { view } = await writeMockedField('surface-lcl-msl', FIELD_ENCODINGS['surface-lcl-msl']!, (lcl, coverage) => {
+      lcl.values.fill(3000);
+      const cloud = lcl.cloud = new Uint8Array(lcl.values.length).fill(CLOUD_LAND);
+      const set = (x: number, y: number, value: number, bits: number) => { const o = sparseCoverageLookup(coverage, x, y)!.offset; lcl.values[o] = value; cloud[o] = bits; };
+      // Stride 2 cell (0,0): three cumulus at 1,000 m, one blue at 3,000 m. Cell (1,0): two maybe, two blue.
+      set(0, 0, 1000, tier(CLOUD_CUMULUS) | CLOUD_LAND); set(1, 0, 1000, tier(CLOUD_SPREADS) | CLOUD_LAND); set(0, 1, 1000, tier(CLOUD_SPREADS) | CLOUD_LAND);
+      set(2, 0, 2000, tier(CLOUD_MAYBE) | CLOUD_LAND); set(3, 1, 2400, tier(CLOUD_MAYBE) | CLOUD_LAND);
+      // A lone hilltop cell at sea-level land share: (9, 3) in a sea block x 8–15.
+      for (let y = 0; y < 4; y++) for (let x = 8; x < 16; x++) set(x, y, 3000, 0);
+      set(9, 3, 900, CLOUD_HILLS | CLOUD_LAND);
+    });
+    const at = (chunk: number, x: number, y: number) => fieldAt(view)(chunk, x, y);
+    // Native keeps each cell's bits, the base at 1 m + 1,000.
+    expect(at(0, 1, 0)).toEqual({ stored: 2000, status: STATUS_VALID | tier(CLOUD_SPREADS) | CLOUD_LAND });
+    // Stride 2: cumulus wins at 3 of 4, spreads out at 2 of 3, base the mean of the cumulus; maybe and blue tie to maybe.
+    expect(at(4, 0, 0)).toEqual({ stored: 2000, status: STATUS_VALID | tier(CLOUD_SPREADS) | CLOUD_LAND });
+    expect(at(4, 1, 0)).toEqual({ stored: 3200, status: STATUS_VALID | tier(CLOUD_MAYBE) | CLOUD_LAND });
+    // The lone hilltop survives at stride 2 and 4 (≤ 64 cells) with land, though 15 of 16 cells are sea.
+    expect(at(4, 4, 1).status & (CLOUD_HILLS | CLOUD_LAND)).toBe(CLOUD_HILLS | CLOUD_LAND);
+    expect(at(6, 2, 0)).toEqual({ stored: Math.round((15 * 3000 + 900) / 16) + 1000, status: STATUS_VALID | CLOUD_HILLS | CLOUD_LAND });
+    expect(at(4, 5, 0).status).toBe(STATUS_VALID);
   });
 
   it('treats halo cells as outside, keeps odd edge rows covered and aggregates each lift layer on its own', async () => {

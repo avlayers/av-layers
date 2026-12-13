@@ -127,6 +127,10 @@ describe('model configuration', () => {
     for (const product of PRODUCTS) expect(product.layers).toEqual(expect.arrayContaining(['star-rating', 'precip-rate', 'cape-jkg']));
   });
 
+  it('gives every product the surface LCL and the stars whose ridge reference the Cloud base hilltop bit reads', () => {
+    for (const product of PRODUCTS) expect(product.layers).toEqual(expect.arrayContaining(['surface-lcl-msl', 'star-rating']));
+  });
+
   it('requires a positive expected run count', () => {
     const { expectedRunsPerDay: _runs, ...forecast } = configured.forecast;
     expect(() => defineProduct({ ...configured, forecast })).toThrow();

@@ -202,8 +202,8 @@ Little-endian binary chunk layouts:
 - `field-{layer}` (version 5): a native-grid scalar layer the batch publishes as
   values, one per [`FIELD_ENCODINGS`](../packages/contracts/src/wind-data.ts) entry
   (today `precip-rate`, `thermal-velocity`, `bl-convergence`, `bl-w`,
-  `star-rating`, `wind-gust-10m` and `cape-jkg`; launch marks read the gust,
-  nothing draws it or CAPE yet). The descriptor's `fields`
+  `star-rating`, `wind-gust-10m`, `cape-jkg` and `surface-lcl-msl`; launch marks
+  read the gust, nothing draws it, CAPE or the surface LCL yet). The descriptor's `fields`
   entry gives `layer`, `scale`, `offset`, its pyramid `levels` (strides doubling
   from 1, each with an optional `mask`) and one `shards` list for the whole
   pyramid: chunk ids run level after level, finest first, so stride `s` starts
@@ -219,6 +219,13 @@ Little-endian binary chunk layouts:
   0 none, 2 a thunderstorm ([storm bolts](science.md#storm-bolts)); 1 and 3 are
   reserved. Coarser cells keep the mean rate and take the strongest level of
   their covered cells. Sample packs and `/samples` never carry the level.
+  `surface-lcl-msl` cells (1 m, offset 1,000) carry the [cloud base](science.md#cloud-base)
+  tier in bits 2–3 (`CLOUD_TIER_MASK`: 0 blue, 1 maybe, 2 cumulus, 3 spreads out),
+  a hilltop bit 4 (`CLOUD_HILLS`) and a land bit 5 (`CLOUD_LAND`). Every level
+  reads the native cells under each cell, as `star-rating` does: cumulus where
+  half the valid cells have it (spreads out where half of those spread), else
+  maybe where cumulus and maybe reach half; the base is the mean of that tier and
+  above. Sample packs and `/samples` never carry these bits.
 - `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
   heights (modes) are `surface`, the fixed AGL heights
   `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.

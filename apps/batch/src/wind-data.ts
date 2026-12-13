@@ -3,7 +3,7 @@ import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_HILLS_FLOOR_CELLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, renderedFrames, sameGrid, sameJsonValue, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
@@ -324,6 +324,50 @@ function encodeStarTile(native: WholeDomainGrid['native'], coverage: SparseCover
 }
 
 /**
+ * One Cloud base (surface-LCL) tile at `stride` (1 is native), from the native cells under each cell and their `cloud` bits:
+ * outside when outside cells outnumber covered ones, unavailable with no valid cell. Tier: cumulus when at least half the
+ * valid cells have it (spreads out when half of those spread), else maybe when cumulus and maybe reach half, else blue.
+ * Hilltops: any cell while a cell spans at most `CLOUD_HILLS_FLOOR_CELLS` native cells, then a quarter of the valid cells.
+ * Land: half the valid cells, or wherever the hilltop bit is kept, so a coastal range keeps its hatch. The base is the mean of
+ * the cells of the chosen tier and above (all valid cells for blue).
+ */
+function encodeCloudTile(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage }, encoding: FieldEncoding, stride: number, tx: number, ty: number): Uint8Array {
+  if (!field.coverage || field.coverage !== coverage) throw new Error('The Cloud base field must be packed on the native output coverage');
+  const cloud = field.cloud;
+  if (!cloud) throw new Error('The Cloud base field needs its cloud bits (the star pass)');
+  const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
+  const count = new Int32Array(4), sum = new Float64Array(4);
+  for (let i = 0; i < size * size; i++) {
+    const x0 = (tx * size + i % size) * stride, y0 = (ty * size + Math.floor(i / size)) * stride, pos = i * FIELD_CELL_BYTES;
+    let valid = 0, unavailable = 0, outside = 0, hills = 0, land = 0;
+    count.fill(0); sum.fill(0);
+    for (let y = y0; y < y0 + stride; y++) for (let x = x0; x < x0 + stride; x++) {
+      const cell = x < native.width && y < native.height ? sparseCoverageLookup(coverage, x, y) : undefined;
+      if (!cell?.output) { outside++; continue; }
+      const status = field.flags[cell.offset]! & STATUS_MASK, value = field.values[cell.offset]!;
+      if (status !== STATUS_VALID || !Number.isFinite(value)) { unavailable++; continue; }
+      const bits = cloud[cell.offset]!, tier = (bits & CLOUD_TIER_MASK) >> CLOUD_TIER_SHIFT;
+      valid++; count[tier]!++; sum[tier]! += value;
+      if (bits & CLOUD_HILLS) hills++;
+      if (bits & CLOUD_LAND) land++;
+    }
+    const covered = valid + unavailable;
+    if (covered === 0 || covered < outside) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
+    if (valid === 0) { writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE); continue; }
+    const drawn = count[CLOUD_CUMULUS]! + count[CLOUD_SPREADS]!, maybe = count[CLOUD_MAYBE]!;
+    const tier = drawn * 2 >= valid ? (count[CLOUD_SPREADS]! * 2 >= drawn ? CLOUD_SPREADS : CLOUD_CUMULUS) : (drawn + maybe) * 2 >= valid ? CLOUD_MAYBE : 0;
+    let n = 0, total = 0;
+    for (let t = tier === CLOUD_SPREADS ? CLOUD_CUMULUS : tier; t < 4; t++) { n += count[t]!; total += sum[t]!; }
+    const keepHills = stride * stride <= CLOUD_HILLS_FLOOR_CELLS ? hills > 0 : hills * 4 >= valid;
+    const flags = STATUS_VALID | (tier << CLOUD_TIER_SHIFT) | (keepHills ? CLOUD_HILLS : 0) | (keepHills || land * 2 >= valid ? CLOUD_LAND : 0);
+    const stored = Math.round(total / n * encoding.scale) + encoding.offset;
+    if (!Number.isFinite(stored) || stored < 0 || stored > 0xffff) writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE);
+    else writeFieldCell(view, pos, stored, flags);
+  }
+  return bytes;
+}
+
+/**
  * Aggregates up to four stored field cells by `encoding.aggregate`. Status and support follow
  * `aggregateLift`; `max` then keeps the largest valid stored value, which is the most positive value;
  * `rain` keeps the mean and gives a covered cell the strongest storm level of its covered children.
@@ -631,6 +675,7 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
         const stride = fieldStrideList[index]!, sel = fieldSels[index]!, slot = chunk - fieldOffsets[index]!;
         const columns = fieldLayout(plan.native, stride).columns, tile = sel.tiles ? sel.tiles[slot]! : slot, tx = tile % columns, ty = Math.floor(tile / columns);
         const cells = encoding.aggregate === 'stars' ? encodeStarTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
+          : encoding.aggregate === 'cloud-base' ? encodeCloudTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
           : stride === 1 ? encodeFieldBase(plan.native, prepared.native.mask.coverage, field, encoding, tx, ty)
           : await encodeFieldLevel(plan.native, encoding, stride, tx, ty, async child => {
             const childSlot = slotOf(fieldSels[index - 1]!, child);
