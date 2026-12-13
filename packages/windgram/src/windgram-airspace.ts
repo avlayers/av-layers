@@ -78,9 +78,22 @@ function named<T extends { readonly floor: number | null; readonly ceiling: numb
   });
 }
 
-/** A tag as SVG on a chip so it reads over the chart, its text starting at x 3 with its baseline at `y`. */
-function chip(value: string, nogo: boolean, y: number): string {
-  return `<g class="wg-as-tag"${nogo ? ' data-nogo=""' : ''}><rect x="0" y="${fmt(y - TAG_SIZE)}" width="${fmt(tagWidth(value))}" height="${fmt(TAG_SIZE + 3)}" rx="2"/>${text(3, y, value, 'text-anchor="start"')}</g>`;
+/** A tag as SVG on a chip so it reads over the chart: its lines from x 3, the first baseline at `y`, `ROW` apart. */
+function chip(lines: readonly string[], nogo: boolean, y: number): string {
+  const width = Math.max(...lines.map(tagWidth)), height = TAG_SIZE + 3 + (lines.length - 1) * ROW;
+  return `<g class="wg-as-tag"${nogo ? ' data-nogo=""' : ''}><rect x="0" y="${fmt(y - TAG_SIZE)}" width="${fmt(width)}" height="${fmt(height)}" rx="2"/>`
+    + `${lines.map((line, i) => text(3, y + i * ROW, line, 'text-anchor="start"')).join('')}</g>`;
+}
+
+/** `value` in lines of at most `fits` characters, broken at spaces (a longer word is cut). */
+function wrap(value: string, fits: number): string[] {
+  const lines: string[] = [];
+  for (const word of value.split(' ')) {
+    const last = lines.at(-1);
+    if (last !== undefined && last.length + 1 + word.length <= fits) lines[lines.length - 1] = `${last} ${word}`;
+    else for (let rest = word; rest || !lines.length; rest = rest.slice(fits)) { lines.push(rest.slice(0, fits)); if (!rest) break; }
+  }
+  return lines;
 }
 
 /** Route stretches: a light tint between floor and ceiling over the stretch (stronger for no-go), the floor solid and the ceiling dashed. */
@@ -117,15 +130,30 @@ export function pointZonesAt(scale: WindgramScale, airspace: readonly ChartAirsp
 }
 
 /**
- * Readout zones as chip rows for the cursor's readout, from `top` down, at most `width` wide and as many as fit in
- * `room` px (at least one); the last row names how many more are left out (`+2`).
+ * Readout zones as chips for the cursor's readout, from `top` down, at most `width` wide, a long name wrapped over
+ * lines, as many lines as fit in `room` px (at least one); the last line names how many more are left out (`+2`).
  */
 export function airspaceRows(zones: ReturnType<typeof ordered>, top: number, width: number, room: number): { markup: string; height: number } {
-  const shown = zones.slice(0, Math.max(1, Math.floor((room - 2) / ROW))), fits = Math.floor((width - 6) / TAG_CHAR);
-  const markup = shown.map((zone, i) => {
-    const more = i === shown.length - 1 && zones.length > shown.length ? ` +${zones.length - shown.length}` : '';
-    const name = `${zone.above ? '▲ ' : ''}${zone.tag}`, space = fits - more.length;
-    return chip(`${name.length > space ? `${name.slice(0, space - 1)}…` : name}${more}`, zone.nogo, top + 2 + i * ROW + TAG_SIZE);
-  }).join('');
-  return { markup, height: shown.length ? shown.length * ROW + 2 : 0 };
+  const fits = Math.max(4, Math.floor((width - 6) / TAG_CHAR)), lines = Math.max(1, Math.floor((room - 2) / ROW));
+  const chips: { lines: string[]; nogo: boolean }[] = [];
+  let used = 0;
+  for (const zone of zones) {
+    const wrapped = wrap(`${zone.above ? '▲ ' : ''}${zone.tag}`, fits);
+    if (chips.length && used + wrapped.length > lines) break;
+    const kept = wrapped.slice(0, lines - used);
+    // Out of room inside the first name: its last line kept ends in an ellipsis.
+    if (kept.length < wrapped.length) kept[kept.length - 1] = `${kept.at(-1)!.slice(0, fits - 1)}…`;
+    chips.push({ lines: kept, nogo: zone.nogo });
+    used += Math.min(wrapped.length, lines - used);
+  }
+  const last = chips.at(-1), more = zones.length - chips.length;
+  if (last && more) {
+    const line = last.lines.at(-1)!, tail = ` +${more}`;
+    if (line.length + tail.length <= fits) last.lines[last.lines.length - 1] = `${line}${tail}`;
+    else if (used < lines) last.lines.push(tail.trim());
+    else last.lines[last.lines.length - 1] = `${line.slice(0, Math.max(0, fits - tail.length - 1))}…${tail}`;
+  }
+  let row = 0;
+  const markup = chips.map(item => { const at = row; row += item.lines.length; return chip(item.lines, item.nogo, top + 2 + at * ROW + TAG_SIZE); }).join('');
+  return { markup, height: row ? row * ROW + 2 : 0 };
 }
