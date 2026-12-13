@@ -178,8 +178,11 @@ export default defineConfig(({ mode }) => ({
   // Route profile past a stalled leg (the still-air forecast under a veil, `Not reached` in the cursor) took lazy chunks to 212,788 B as CI builds (+173 B, limit +150 B to 212,850 B).
   // Storm levels in the point card, its hour text, the hazard readout and the storm chip on the map readout, as CI builds: entry 69,536 B to 69,347 B; first forecast
   // 754,080 B to 754,432 B (+352 B, limit to 754,500 B); the Meteogram's storm rule takes lazy chunks 212,797 B to 212,873 B (+76 B, limit to 212,950 B).
-  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast, as CI builds, from 754,435 B to 754,852 B (+417 B, limit to 754,900 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 754_900, lazy: 212_950, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 754_900, lazy: 15_650 } }), {
+  // Storm hours in the Windgram (a bolt in the sky strip, its key entry, the OVC badge moving aside) and the Sounding (the same bolt in its
+  // corner, its key row), as CI builds: lazy chunks 212,555 B to 213,146 B (+591 B, limit to 213,200 B), lazy CSS 15,585 B to 15,632 B under
+  // its unchanged limit; first forecast 754,435 B to 754,427 B. Importing the map's bolt outline into the Windgram instead of copying it added 123 B to the first forecast.
+  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast, as CI builds, from 754,427 B to 754,857 B (+430 B, limit to 754,900 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 754_900, lazy: 213_200, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 754_900, lazy: 15_650 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

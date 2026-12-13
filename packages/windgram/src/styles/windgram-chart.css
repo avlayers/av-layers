@@ -81,6 +81,8 @@
   .windgram .wg-sky-high-edge { stroke: #e2e8f0; stroke-opacity: 0.62; stroke-width: 0.85; stroke-dasharray: 4 3; }
   .windgram .wg-sky-label-back { fill: #1e293b; fill-opacity: 0.86; stroke: #cbd5e1; stroke-opacity: 0.42; stroke-width: 0.55; }
   .windgram .wg-sky-label { fill: #f8fafc; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; font-size: 7.4px; font-weight: 750; letter-spacing: 0.06em; stroke: none; }
+  /* The map's storm bolt (bolt-shape.ts) on a storm hour, over the sky strip. */
+  .windgram .wg-storm-bolt { fill: #ffd400; stroke: #262034; stroke-width: 1.1; stroke-linejoin: round; paint-order: stroke; }
 
   .windgram .wg-inversion-weak { fill: #2c355d; fill-opacity: 0.56; }
   .windgram .wg-inversion-strong { fill: #171c36; fill-opacity: 0.74; }

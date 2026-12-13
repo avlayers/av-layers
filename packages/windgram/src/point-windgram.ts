@@ -147,6 +147,7 @@ function createPointWindgram(
   const { layers: liftLayers, frames: mapFrames } = lift;
   const manifestFrameById = new Map(build.manifest.frames.map(frame => [frame.id, frame]));
   const usesDsm = build.manifest.surfaces.some(surface => surface.kind === 'fine' && surface.terrain?.surface === 'DSM');
+  const storms = build.manifest.layers.includes('storm-level');
   const toForecast = createPointForecast(build, options.point, {
     timeZone: options.timeZone,
     siteTerrain: input.siteTerrain,
@@ -459,7 +460,7 @@ function createPointWindgram(
     const nextKeySig = `${units}|${southernHemisphere ? 'S' : 'N'}|${showSounding ? 'sounding' : showMeteogram ? 'meteogram' : 'windgram'}`;
     if (keySignature !== nextKeySig && !showSounding && !showMeteogram) {
       const moreOpen = keyCard.querySelector('details')?.open === true;
-      keyCard.innerHTML = renderWindgramKey(units, usesDsm, southernHemisphere);
+      keyCard.innerHTML = renderWindgramKey(units, usesDsm, southernHemisphere, storms);
       if (moreOpen) keyCard.querySelector('details')!.open = true;
       keySummary.ariaLabel = 'Windgram key';
       keySignature = nextKeySig;
@@ -606,7 +607,7 @@ function createPointWindgram(
       soundingWidth = soundingDom.host.clientWidth;
       showSoundingReading(soundingRest);
       if (keySignature !== keySig) {
-        keyCard.innerHTML = module.soundingKeyMarkup();
+        keyCard.innerHTML = module.soundingKeyMarkup(storms);
         keySummary.ariaLabel = 'Sounding key';
         keySignature = keySig;
       }

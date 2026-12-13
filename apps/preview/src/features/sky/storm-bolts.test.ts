@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { PRECIP_LIGHTNING, PRECIP_STORM, PRECIP_STORM_SHIFT } from '@av/contracts/wind-data';
 import type { FieldMosaic } from '@av/client';
+import { BOLT_POINTS as WINDGRAM_BOLT } from '@av/windgram/glyphs';
+import { BOLT_POINTS } from './bolt-shape';
 import { stormCandidates, type StormCandidate } from './storm-bolts';
 import { boltFeatures } from './storm-bolt-layer';
 
@@ -123,4 +125,8 @@ describe('boltFeatures', () => {
     // 180 km square: no more bolts than 12 km cells of three quarters spacing allow.
     expect(points.length).toBeLessThanOrEqual(Math.ceil((180 / 9) ** 2));
   });
+});
+
+it('draws the Windgram\'s storm bolt with the map\'s outline', () => {
+  expect(WINDGRAM_BOLT).toEqual(BOLT_POINTS);
 });

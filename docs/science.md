@@ -450,6 +450,10 @@ rain enough for a bolt has no CAPE within reach. GFS frames from 75 h are
   place of a storm factor's word, or else after the hazard, standing for the
   storm-nearby and rain flags;
 - the Meteogram draws its storm symbol for either level or a storm factor;
+- the Windgram draws a small bolt in its top sky strip on each daylight hour
+  with either level, and the Sounding draws it in its plot's top-left corner;
+  the Sounding's storm CAPE shading keeps its cumulus rule, since the column at
+  a storm hour is often already rain-cooled;
 - the map readout names the rain texel under the pointer, `≈ Storm` on a coarse
   level, whose texel holds its block's strongest storm.
 

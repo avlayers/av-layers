@@ -30,4 +30,5 @@
   .windgram .wg-sounding-cursor { stroke: currentColor; stroke-opacity: 0.35; stroke-width: 1; stroke-dasharray: 1 2; }
   .wg-sounding-key { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
   .wg-sounding-key li { display: flex; align-items: center; gap: 6px; }
+  .wg-sounding-key svg { width: 22px; height: 10px; flex: none; }
 }
