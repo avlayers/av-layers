@@ -1,7 +1,6 @@
 name: Forecast report
 description: The forecast and the day disagreed at a place and time.
 title: "Forecast: "
-labels: [forecast-report]
 body:
   - type: input
     id: link
@@ -30,3 +29,8 @@ body:
       description: Climbs, top of lift, wind, cloud and storms as you found them. A flight log link (XContest, IGC) helps.
     validations:
       required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Filled in by the app.

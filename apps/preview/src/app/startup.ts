@@ -132,13 +132,13 @@ interface StartupEnv {
   readonly first?: FirstVisitArea | null;
   readonly now?: number;
   readonly reducedMotion?: boolean;
-  /** The browser's language tag: a US one defaults to miles and feet. */
+  /** The browser's language tag (`navigator.language`): a US one defaults to miles and feet; none to metric. */
   readonly language?: string;
 }
 
 /** URL, stored preferences and defaults in their established precedence. */
 export function createStartup(search: string, storage: StorageLike | null, offline = offlineFixture, env: StartupEnv = {}): StartupSnapshot {
-  const { first = null, now = Date.now(), reducedMotion = prefersReducedMotion(), language = globalThis.navigator?.language ?? '' } = env;
+  const { first = null, now = Date.now(), reducedMotion = prefersReducedMotion(), language = '' } = env;
   const read = (key: string): string | null => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key: string, value: string): void => { try { storage?.setItem(key, value); } catch { /* ignore */ } };
   const storedSites = (key: string): Site[] => {

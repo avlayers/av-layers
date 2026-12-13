@@ -54,31 +54,30 @@ export function createMap(options: MapOptions): maplibregl.Map {
   const credits = new maplibregl.AttributionControl({ compact: true, customAttribution: MAPLIBRE_CREDIT });
   map.addControl(credits, 'bottom-right');
   controls.set(map, credits);
-  // Reopened credits sit on the dismiss stack, so a press anywhere else closes them, as every popover does.
-  let unregister = (): void => {};
-  const minimize = () => { unregister(); credits._updateCompactMinimize(); };
-  const track = () => {
-    unregister();
-    unregister = credits._container?.classList.contains('maplibregl-compact-show') ? register(credits._container, minimize) : () => {};
-  };
-  credits._compactButton?.addEventListener('click', track);
   const inputs = ['mousedown', 'touchstart', 'wheel'] as const;
   // The control opens itself once the style brings its first attribution; until then a close waits for that.
   const settle = () => {
     credits._updateCompactMinimize();
     if (credits._container?.classList.contains('maplibregl-compact')) map.off('styledata', settle);
   };
+  // The first-open window: the timer, the first map input or `closeCredits` ends it with a close.
+  let firstOpen = true;
+  const endWindow = () => { firstOpen = false; clearTimeout(timer); for (const type of inputs) map.off(type, firstClose); };
+  // Reopened credits sit on the dismiss stack, so a press anywhere else closes them, as every popover does.
+  let unregister = (): void => {};
+  const shown = () => credits._container?.classList.contains('maplibregl-compact-show') ?? false;
   const close = () => {
-    unregister();
-    clearTimeout(timer);
-    closers.delete(map);
-    for (const type of inputs) map.off(type, close);
-    map.on('styledata', settle);
-    settle();
+    unregister(); unregister = () => {};
+    if (firstOpen) { endWindow(); map.on('styledata', settle); settle(); } else if (shown()) credits._updateCompactMinimize();
   };
+  const firstClose = () => close();
+  credits._compactButton?.addEventListener('click', () => {
+    if (firstOpen) endWindow();
+    unregister(); unregister = shown() ? register(credits._container, close) : () => {};
+  });
   const timer = setTimeout(close, CREDITS_OPEN_MS);
   closers.set(map, close);
-  for (const type of inputs) map.once(type, close);
+  for (const type of inputs) map.once(type, firstClose);
   map.once('remove', () => { clearTimeout(timer); map.off('styledata', settle); });
   return map;
 }

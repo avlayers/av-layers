@@ -1,4 +1,4 @@
-import { effect, untracked } from '@preact/signals';
+import { computed, effect, untracked } from '@preact/signals';
 import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint, type PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
@@ -522,7 +522,8 @@ export function createPreviewApp(options: {
     // A point card or the route takes the corner the credits cover.
     const stopCredits = effect(() => { if (store.view.point.value.open || routeOpen.value) closeCredits(map); });
     signal.addEventListener('abort', stopCredits, { once: true });
-    const stopModelCredit = effect(() => setModelCredit(map, store.view.forecast.value.build?.manifest.model ?? null));
+    const creditModel = computed(() => store.view.forecast.value.build?.manifest.model ?? null);
+    const stopModelCredit = effect(() => setModelCredit(map, creditModel.value));
     signal.addEventListener('abort', stopModelCredit, { once: true });
     /** The map between the top bar and the dock; on a phone also above the Field row and an open card. */
     const visibleBounds = () => {

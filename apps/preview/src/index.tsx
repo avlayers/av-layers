@@ -53,7 +53,7 @@ try {
   const handoff = startDiscovery(services, model, autoHint, queryRun(params));
   // A first visit's area comes beside the app's chunks, so it costs no wait and no bytes on later opens.
   const [{ createPreviewApp }, { App }, firstVisit] = await Promise.all([import('./app/create-preview-app'), import('./app'),
-    bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone(), Date.now()), () => null) : null]);
+    bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone())).catch(() => null) : null]);
   const app = createPreviewApp({
     services, handoff, firstVisit,
     // The early import serves the first load only, so a failed one retries on the next press.

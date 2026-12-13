@@ -3,24 +3,35 @@ import { formatModelResolutionKm, modelRegionSubtitle } from './topbar-model';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 
 const REPO = 'https://github.com/avlayers/av-layers';
-/** The deployed commit, short; empty in a dev server. */
-const revision = (): string => document.querySelector<HTMLMetaElement>('meta[name="build-deployment"]')?.content.slice(0, 7).replace(/^%.*/, '') ?? '';
-/** A GitHub issue form with the view on screen filled in, read at the press so it is the view the pilot reports. */
-const reportUrl = (template: string): string => `${REPO}/issues/new?${new URLSearchParams({ template, link: location.href })}`;
+/** The deployed commit; empty in a dev server. */
+const revision = (): string => document.querySelector<HTMLMetaElement>('meta[name="build-deployment"]')?.content.replace(/^%.*/, '') ?? '';
+
+/** What a report pins so it reopens exactly: the model on screen, its run and hour; null fields stay as the URL has them. */
+interface ReportView { readonly model: string | null; readonly run: string | null; readonly time: string | null }
+
+/** A GitHub issue form filled with the view on screen, read at the press so it is the view the pilot reports. */
+function reportUrl(template: string, view: ReportView): string {
+  const link = new URL(location.href);
+  for (const [key, value] of [['model', view.model], ['run', view.run], ['t', view.time]] as const) if (value) link.searchParams.set(key, value);
+  return `${REPO}/issues/new?${new URLSearchParams({ template, link: link.href, version: revision() })}`;
+}
 
 const link = (href: string, text: string) => <a href={href} target="_blank" rel="noopener">{text}</a>;
 
 /** The About rows inside ⋯: models and their grids, sources, privacy, reports and source code. Loaded on first open. */
-export function About() {
+export function About({ view }: { view: () => ReportView }) {
+  // Set on every way a link opens (click, middle click, long press), so each carries the view.
+  const report = (template: string) => (event: Event) => { (event.currentTarget as HTMLAnchorElement).href = reportUrl(template, view()); };
+  const reportLink = (template: string, text: string) =>
+    <a href={REPO} target="_blank" rel="noopener" onPointerDown={report(template)} onFocus={report(template)} onClick={report(template)}>{text}</a>;
   return (
-    <div class="about">
-      <p class="about-head"><strong>AV Layers</strong> <span class="about-rev">{revision()}</span></p>
+    <div class="about" ref={el => el?.scrollIntoView({ block: 'nearest' })}>
       {/* D1: John's decision on a one-line notice; it goes here if he wants one. */}
       <table class="about-models">
         <tbody>
           {MODEL_OPTIONS.map(option => (
             <tr key={option.modelId}>
-              <th scope="row">{option.modelId === 'av-wrf' ? 'WRF' : option.label}</th>
+              <th scope="row">{option.label}</th>
               <td>{modelRegionSubtitle(option.modelId)}</td>
               <td>{formatModelResolutionKm(option.modelId)}</td>
             </tr>
@@ -39,8 +50,8 @@ export function About() {
         <dd>No cookies · No tracking</dd>
       </dl>
       <p class="about-links">
-        <a href={REPO} target="_blank" rel="noopener" onClick={event => { event.currentTarget.href = reportUrl('forecast.yml'); }}>Report forecast</a>
-        <a href={REPO} target="_blank" rel="noopener" onClick={event => { event.currentTarget.href = reportUrl('bug.yml'); }}>Report bug</a>
+        {reportLink('forecast.yml', 'Report forecast')}
+        {reportLink('bug.yml', 'Report bug')}
         {link(REPO, 'Source')}
       </p>
     </div>

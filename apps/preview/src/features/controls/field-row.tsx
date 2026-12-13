@@ -37,7 +37,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   // The Field the pilot chose stays chosen where this view's model lacks it.
   const chosen: Choice = intent.requestedLayer ?? 'lift';
   const [inspected, setInspected] = useState<Choice | null>(null);
-  const [About, setAbout] = useState<(() => preact.JSX.Element) | null>(null);
+  const [About, setAbout] = useState<typeof import('./about').About | null>(null);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; field: Choice; shown: boolean } | null>(null);
   const leave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearLeave = () => { if (leave.current !== null) clearTimeout(leave.current); leave.current = null; };
@@ -220,7 +220,10 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
             if ((event.currentTarget as HTMLDetailsElement).open && !About) void import('./about').then(module => setAbout(() => module.About), () => {});
           }}>
             <summary class="more-row"><Glyph id="info" width={18} height={18} /><span class="more-row-label">About</span></summary>
-            {About ? <About /> : null}
+            {About ? <About view={() => {
+              const { build, selectedFrame } = store.view.forecast.value;
+              return { model: build?.manifest.model ?? null, run: build?.manifest.buildId ?? null, time: build?.manifest.frames.find(frame => frame.id === selectedFrame)?.validTime ?? null };
+            }} /> : null}
           </details>
         </div>
       </details>

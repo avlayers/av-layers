@@ -129,3 +129,8 @@ describe('first visit', () => {
     expect(createStartup('', memoryStorage({}), true, { first, now: morning }).camera).toBeNull();
   });
 });
+
+it('starts with wind trails paused under reduced motion', () => {
+  expect(createStartup('', memoryStorage({}), true, { reducedMotion: true }).initial.intent.windPaused).toBe(true);
+  expect(createStartup('', memoryStorage({}), true, { reducedMotion: false }).initial.intent.windPaused).toBe(false);
+});

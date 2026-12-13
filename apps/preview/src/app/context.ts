@@ -59,7 +59,7 @@ interface LiveParts {
  */
 export function createPreviewContext(given?: Services, first: FirstVisitArea | null = null) {
   const storage = safeStorage();
-  const startup = createStartup(window.location.search, storage, undefined, { first });
+  const startup = createStartup(window.location.search, storage, undefined, { first, language: navigator.language });
   const savedPlaces = createSavedPlaces(storage);
   const store = createPreviewStore(startup.initial);
   const { view } = store;
