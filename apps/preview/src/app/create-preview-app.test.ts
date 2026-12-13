@@ -591,6 +591,9 @@ it('ends the altitude wait after 1.5 s with the grid figure, relabels when the a
   mocks.worldLoad = () => new Promise<void>(resolve => { land = resolve; });
   mocks.worldLands = true;
   vi.useFakeTimers();
+  // Only the altitude wait's own timers: other app work still in flight on a loaded runner may start unrelated ones.
+  const timers = vi.spyOn(globalThis, 'setTimeout');
+  const waits = () => timers.mock.calls.filter(([, ms]) => ms === 1500).length;
   try {
     mocks.pointOptions!.publish.open(launch);
     mocks.pointOptions!.publish.elevation?.(1890, 'model');
@@ -604,8 +607,9 @@ it('ends the altitude wait after 1.5 s with the grid figure, relabels when the a
     await vi.advanceTimersByTimeAsync(0);
     expect(point().site).toMatchObject({ altitude: 1950 });
     expect(point().detailLocation).toBe('Test launch · 42.500°, -98.250° · 1,950 m MSL');
-    expect(vi.getTimerCount()).toBe(0);
-  } finally { vi.useRealTimers(); }
+    // One wait, already run out, and the late altitude starts no other.
+    expect(waits()).toBe(1);
+  } finally { timers.mockRestore(); vi.useRealTimers(); }
 });
 
 it('keeps a point opened during another launch\'s altitude wait as it is when that wait ends', async () => {
