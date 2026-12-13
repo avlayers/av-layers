@@ -17,13 +17,16 @@ const EQUATOR_M_PER_PX = 40_075_016.7 / 512;
 const kind = ['get', 'k'] as ExpressionSpecification;
 const strong = ['<=', ['get', 'lo'], STRONG_FLOOR_M] as ExpressionSpecification;
 const loud = ['match', kind, ['nogo', 'danger'], true, false] as ExpressionSpecification;
-/** Floors at zero: `limitKey` of a ground or sea-level floor. */
+/** Floors at zero (`isSurface`), read from the floor's `limitKey`. */
 const fromGround = ['==', ['slice', ['get', 'f'], 0, 2], '0 '] as ExpressionSpecification;
 const area = (filter: FilterSpecification) => ['all', ['==', ['geometry-type'], 'Polygon'], filter] as FilterSpecification;
 
-/** `px` at each zoom, capped at half the area's inscribed radius so the band never crosses the area (the equator's scale under-reads, so it errs small). */
-function capped(px: (zoom: number) => number): ExpressionSpecification {
-  const stops = [8, 9, 10, 11, 12, 13, 14].flatMap(zoom => [zoom, ['min', px(zoom), ['*', ['get', 'r'], 2 ** zoom / EQUATOR_M_PER_PX / 2]]]);
+/**
+ * `scale` times the band width at each zoom, the width capped at half the area's inscribed radius so the band stays inside
+ * small areas. The equator's scale under-reads, so the cap errs small.
+ */
+function band(scale: number): ExpressionSpecification {
+  const stops = [8, 9, 10, 11, 12, 13, 14].flatMap(zoom => [zoom, ['*', scale, ['min', bandPx(zoom), ['*', ['get', 'r'], 2 ** zoom / EQUATOR_M_PER_PX / 2]]]]);
   return ['interpolate', ['exponential', 2], ['zoom'], ...stops] as ExpressionSpecification;
 }
 const bandPx = (zoom: number) => Math.min(9, 3 + 1.5 * (zoom - MIN_ZOOM));
@@ -34,11 +37,11 @@ function colours(theme: MapTheme) {
 }
 
 let presence: Promise<ReadonlySet<number>> | null = null;
-/** Tiles the release holds (`tiles.json`, x * 128 + y); a missing one is empty sea, not an error. */
+/** Tiles the release holds (`tiles.json`, x * 128 + y); a tile it lacks is empty sea. A failed read is retried after 30 s. */
 const held = () => presence ??= fetch(`/airspace/${AIRSPACE_TAG}/tiles.json`).then(response => {
   if (!response.ok) throw new Error(`airspace tiles.json ${response.status}`);
   return response.json() as Promise<number[]>;
-}).then(keys => new Set(keys), error => { presence = null; throw error; });
+}).then(keys => new Set(keys), error => { setTimeout(() => { presence = null; }, 30_000); throw error; });
 
 addProtocol(SCHEME, async ({ url }, controller) => {
   const [x, y] = url.slice(SCHEME.length + 3).split('/').slice(1).map(Number) as [number, number];
@@ -50,7 +53,7 @@ addProtocol(SCHEME, async ({ url }, controller) => {
 
 /**
  * Airspace from the deployed openAIP release (see README): edges from z8, a tint band inside strong areas, and floor labels
- * from z10. Installed on the first show and after each style load; hidden, not removed, while off or peeking.
+ * from z10. Installed on the first show and after each style load; hidden while off or peeking, when MapLibre loads none of its tiles.
  */
 export class AirspaceLayer {
   private shown = false;
@@ -82,23 +85,25 @@ export class AirspaceLayer {
 
   private readonly install = (): void => {
     const map = this.map;
-    // Before the style has loaded this throws; `style.load` installs then.
-    try { if (map.getSource(SOURCE)) return; } catch { return; }
+    if (map.getSource(SOURCE)) return;
     const { hue, halo } = colours(this.theme), visibility = this.shown ? 'visible' : 'none', before = airspaceBeforeId(map);
-    map.addSource(SOURCE, {
-      type: 'vector', tiles: [`${SCHEME}://{z}/{x}/{y}`], minzoom: TILE_ZOOM, maxzoom: TILE_ZOOM,
-      attribution: `© <a href="https://www.openaip.net" target="_blank">openAIP</a> (CC BY-NC 4.0) ${AIRSPACE_TAG.slice('airspace-'.length, 'airspace-'.length + 10)}`
-    });
-    const width = (strongPx: ExpressionSpecification | number) => ['case', strong, strongPx, 0.8] as ExpressionSpecification;
+    // Before the style has loaded this throws; `style.load` installs then.
+    try {
+      map.addSource(SOURCE, {
+        type: 'vector', tiles: [`${SCHEME}://{z}/{x}/{y}`], minzoom: TILE_ZOOM, maxzoom: TILE_ZOOM,
+        attribution: `© <a href="https://www.openaip.net" target="_blank">openAIP</a> (CC BY-NC 4.0), ${AIRSPACE_TAG.slice('airspace-'.length, 'airspace-'.length + 10)}`
+      });
+    } catch { return; }
+    // MATZ (notice) and high floors: a thin edge.
+    const width = (strongPx: ExpressionSpecification | number) => ['case', ['all', strong, ['!=', kind, 'notice']], strongPx, 0.8] as ExpressionSpecification;
     const edgeWidth = ['interpolate', ['linear'], ['zoom'], MIN_ZOOM, width(['case', loud, 1.2, 0.9]), 12, width(1.6)] as ExpressionSpecification;
     const edgeOpacity = ['case', strong, ['match', kind, 'notice', 0.7, 1], 0.35] as ExpressionSpecification;
-    const band = capped(bandPx), offset = capped(zoom => bandPx(zoom) / 2);
     // Inside the edge: MVT rings wind clockwise on screen, so a positive offset is inward for outer rings and holes alike.
     map.addLayer({
       id: BAND, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['all', strong, ['!=', kind, 'notice']]),
       layout: { visibility, 'line-join': 'round' },
       paint: {
-        'line-color': hue, 'line-width': band, 'line-offset': offset,
+        'line-color': hue, 'line-width': band(1), 'line-offset': band(0.5),
         'line-opacity': ['interpolate', ['linear'], ['zoom'], LABEL_ZOOM - 0.5, ['case', ['any', loud, fromGround], 0.22, 0], LABEL_ZOOM, 0.22]
       }
     }, before);
@@ -126,7 +131,8 @@ export class AirspaceLayer {
       filter: ['all', ['==', ['geometry-type'], 'Point'], strong],
       layout: {
         ...text, 'text-anchor': ['case', ['has', 'up'], 'bottom', 'center'],
-        'text-offset': ['case', ['has', 'up'], ['literal', [0, -1.4]], ['literal', [0, 0]]]
+        // Clears the launch disc and hazard ring, which grow with zoom (`sites-layer.ts`).
+        'text-offset': ['interpolate', ['linear'], ['zoom'], LABEL_ZOOM, ['case', ['has', 'up'], ['literal', [0, -1.3]], ['literal', [0, 0]]], 13, ['case', ['has', 'up'], ['literal', [0, -2.1]], ['literal', [0, 0]]]]
       }, paint
     }, airspaceLabelBeforeId(map));
   };

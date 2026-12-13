@@ -45,7 +45,7 @@ jobs:
         run: pnpm airspace:fetch output/airspace/raw
       - name: Read the last published build
         run: |
-          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft | not) | select(.tag_name | startswith("airspace-"))][0].tag_name // ""')
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft | not) | select(.tag_name | startswith("airspace-"))] | sort_by(.published_at) | last | .tag_name // ""')
           if [ -n "$tag" ]; then
             mkdir -p output/airspace/previous
             gh release download "$tag" --pattern meta.tgz --dir output/airspace

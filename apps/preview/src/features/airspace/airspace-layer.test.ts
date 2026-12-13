@@ -17,8 +17,8 @@ function fakeMap(ids: string[]) {
     off: vi.fn((_event: string, handler: () => void) => { handlers.splice(handlers.indexOf(handler), 1); }),
     reload: (next: string[]) => { order.splice(0, order.length, ...next); for (const id in sources) delete sources[id]; handlers.forEach(handler => handler()); },
     getLayer: (id: string) => order.includes(id) ? { id } : undefined, getLayersOrder: () => [...order],
-    getSource: (id: string) => { if (!map.styled) throw new Error('Style is not done loading'); return sources[id]; },
-    addSource: (id: string, spec: Record<string, unknown>) => { sources[id] = spec; },
+    getSource: (id: string) => sources[id],
+    addSource: (id: string, spec: Record<string, unknown>) => { if (!map.styled) throw new Error('Style is not done loading.'); sources[id] = spec; },
     addLayer: (spec: Record<string, unknown> & { id: string }, before?: string) => {
       specs[spec.id] = spec;
       order.splice(before ? order.indexOf(before) : order.length, 0, spec.id);
@@ -52,12 +52,25 @@ describe('AirspaceChannel', () => {
     expect(map.order).toEqual(BASEMAP);
   });
 
+  it('installs once the style loads when the module arrives first', async () => {
+    const map = fakeMap([]), channel = new AirspaceChannel(map as unknown as Map);
+    map.styled = false;
+    channel.update(view());
+    await vi.waitFor(() => expect(map.on).toHaveBeenCalled());
+    expect(map.order).toEqual([]);
+    map.styled = true;
+    map.reload(BASEMAP);
+    expect(map.order).toContain('av-airspace-point-label');
+    channel.update(view({ airspaceVisible: false }));
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('av-airspace-edge', 'visibility', 'none');
+  });
+
   it('draws under airfield names and over weather lines, with point labels over basemap labels', async () => {
     const { map } = await shown();
     expect(map.order).toEqual(['background', 'roads', ...AIRSPACE, 'aero-strip', 'peak-minor', 'place-city', 'av-airspace-point-label']);
     // Weather contours installed later still go under airspace.
     expect(weatherContourBeforeId(map as unknown as Map)).toBe('av-airspace-band');
-    expect(map.sources['av-airspace']).toMatchObject({ minzoom: 7, maxzoom: 7, attribution: expect.stringContaining('(CC BY-NC 4.0) 2026-12-14') });
+    expect(map.sources['av-airspace']).toMatchObject({ minzoom: 7, maxzoom: 7, attribution: expect.stringContaining('(CC BY-NC 4.0), 2026-12-14') });
   });
 
   it('puts point labels under wind, the route and the coverage seam, and reinstalls after a style load', async () => {

@@ -107,6 +107,7 @@ export function previewUrl(pathname: string, state: {
   // Every overlay flag is written, so a link shows the sender's overlays whatever the reader's own Field sets are.
   const flags = [['clouds', state.cloudsVisible], ['rain', state.rainVisible], ['isobars', state.isobarsVisible], ['convlines', state.convergenceLinesVisible], ['ascent', state.ascentOnly], ['wind', state.windVisible]] as const;
   for (const [name, value] of flags) if (value !== undefined) params.set(name, value ? '1' : '0');
+  // Written only while on, so no link switches a reader's airspace off.
   if (state.airspaceVisible) params.set('airspace', '1');
   if (state.windStyle && state.windStyle !== 'trails') params.set('wstyle', state.windStyle);
   if (state.windHeight && state.windHeight !== 'surface') params.set('wheight', String(state.windHeight));

@@ -74,10 +74,10 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   vi.stubGlobal('Node', Element);
   vi.stubGlobal('document', doc);
   vi.stubGlobal('window', new EventTarget());
-  const intent = { customLayer: null as string | null, requestedLayer: null as string | null, reference: 'agl', units: 'metric', opacity: 0.5, ascentOnly: false, peeking: false, theme: 'stone' };
+  const intent = { customLayer: null as string | null, requestedLayer: null as string | null, reference: 'agl', units: 'metric', opacity: 0.5, ascentOnly: false, airspaceVisible: false, peeking: false, theme: 'stone' };
   const layers = [{ id: 'lift' }, { id: 'thermal-velocity' }];
   const commands = {
-    selectLayer: vi.fn(), toggleWeatherLayer: vi.fn(), selectReference: vi.fn(), setAscentOnly: vi.fn(), setUnits: vi.fn(), setOpacity: vi.fn(), setPeeking: vi.fn(), setTheme: vi.fn()
+    selectLayer: vi.fn(), toggleWeatherLayer: vi.fn(), selectReference: vi.fn(), setAscentOnly: vi.fn(), setAirspace: vi.fn(), setUnits: vi.fn(), setOpacity: vi.fn(), setPeeking: vi.fn(), setTheme: vi.fn()
   };
   const hint = vi.fn(), zoomIn = vi.fn(), zoomOut = vi.fn();
   let singleKeys = true;
@@ -106,6 +106,9 @@ it('toggles fields, layers and settings by key, also from a focused button, and 
   expect(key('+', { target: canvas }).defaultPrevented).toBe(false);
   expect(zoomIn).toHaveBeenCalledTimes(2);
 
+  // Z works where this build has an airspace release (CI builds with one).
+  expect(key('z').defaultPrevented).toBe(Boolean(import.meta.env.VITE_AIRSPACE));
+  expect(commands.setAirspace.mock.calls).toEqual(import.meta.env.VITE_AIRSPACE ? [[true]] : []);
   key('l'); key('T', { target: button });
   expect(commands.selectLayer.mock.calls).toEqual([['lift'], ['thermal-velocity']]);
   // The model in view has no Convergence: the key still chooses it, for wherever the map goes next.

@@ -44,14 +44,16 @@ jobs:
       # The newest published `airspace-*` release goes out with the site at /airspace/<tag>/ (docs/operations.md).
       - name: Fetch airspace
         run: |
-          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft | not) | select(.tag_name | startswith("airspace-"))][0].tag_name // ""')
+          set -o pipefail
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft | not) | select(.tag_name | startswith("airspace-"))] | sort_by(.published_at) | last | .tag_name // ""')
           if [ -z "$tag" ]; then echo "::warning::No published airspace release: the site deploys without airspace"; exit 0; fi
           days=$(( ($(date -u +%s) - $(date -u -d "${tag:9:10}" +%s)) / 86400 ))
           [ "$days" -le 21 ] || echo "::warning::Airspace $tag is $days days old"
           dest="apps/preview/public/airspace/$tag"
           mkdir -p "$dest"
-          gh release download "$tag" --pattern tiles.tgz --output - | tar -xz -C "$dest" --strip-components=1
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern tiles.tgz --output - | tar -xz -C "$dest" --strip-components=1
           (cd "$dest" && find 7 -name '*.pbf' | awk -F/ '{ sub(/\.pbf$/, "", $3); print $2 * 128 + $3 }' | sort -n | paste -sd, - | sed 's/.*/[&]/') > "$dest/tiles.json"
+          [ "$(jq length "$dest/tiles.json")" -gt 0 ] || { echo "::error::Airspace $tag holds no tiles"; exit 1; }
           echo "VITE_AIRSPACE=$tag" >> "$GITHUB_ENV"
           echo "Airspace: $tag ($(jq length "$dest/tiles.json") tiles)" >> "$GITHUB_STEP_SUMMARY"
       - name: Run deploy
