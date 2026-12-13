@@ -15,6 +15,7 @@ import { layerOpacity, type OpacityChoices } from '../../stores/layer-opacity';
 import { mapDeck } from '../map/map-deck';
 import { onSettle } from '../map/settle';
 import { matches, sameOverlayState, type OverlayState, type PreviewDraw, type RasterSelection } from '../../channels/overlay-state';
+import { sampleCloud, type CloudSample } from './cloud-base-prep';
 import { colourMosaic, pooledPeak, sampleTexel, type TexelSample } from './lift-colour';
 import { LiftMapLayer, type LiftMapLayerProps } from './lift-map-layer';
 import type { NumericMapKind } from './numeric-kinds';
@@ -74,6 +75,9 @@ export interface NumericReadout {
   readonly hazardNearby?: true;
   /** On a hatched star cell: the native cell under the point, its key and centre, to look its hazards up by. */
   readonly hazardCell?: { readonly key: string; readonly lat: number; readonly lon: number };
+  /** Cloud base: the tier drawn under the point (`CLOUD_TIER_SHIFT` values) and the hilltop mark; `value` is the base, null on blue without the mark. */
+  readonly cloudTier?: number;
+  readonly hills?: boolean;
 }
 
 
@@ -262,6 +266,7 @@ export class LiftMapOverlay implements LiftSurface {
   private ascentOnly = false;
   private readonly geometries = new WeakMap<Grid, GridGeometry>();
   private readonly sample: TexelSample = { value: 0, noLiftWeight: 0, status: 0, share: 0, hazardNearby: false };
+  private readonly cloudSample: CloudSample = { tier: 0, hills: false, base: 0 };
   private disposed = false;
   private host: LiftLayerHost;
   private readonly trace = new SelectionTrace();
@@ -537,9 +542,9 @@ export class LiftMapOverlay implements LiftSurface {
   }
 
   /** The mosaic on screen, its layer, hour, whether it is a coarse preview, its grid and grid geometry, or null. */
-  scene(): { mosaic: MosaicBox; layer: LayerId; frame: string; coarse: boolean; grid: Grid; geometry: GridGeometry } | null {
+  scene(): { mosaic: MosaicBox; layer: LayerId; build: PinnedBuild; frame: string; coarse: boolean; grid: Grid; geometry: GridGeometry } | null {
     const drawn = this.drawn, layer = drawn?.selection.layer, grid = layer && this.kindFor(layer)?.grid(drawn.selection.build);
-    return drawn && layer && grid ? { mosaic: drawn.mosaic, layer, frame: drawn.selection.frame, coarse: drawn.coarse, grid, geometry: this.geometryOf(grid) } : null;
+    return drawn && layer && grid ? { mosaic: drawn.mosaic, layer, build: drawn.selection.build, frame: drawn.selection.frame, coarse: drawn.coarse, grid, geometry: this.geometryOf(grid) } : null;
   }
 
   /**
@@ -569,6 +574,11 @@ export class LiftMapOverlay implements LiftSurface {
     if (!(x >= 0 && y >= 0 && x <= mosaic.width && y <= mosaic.height)) return outside;
     const picture = kind.picture(mosaic, layer, grid, this.theme, this.ascentOnly), sample = this.sample;
     if (!sampleTexel(picture, x, y, sample)) return { ...base, value: null, status: sample.status === STATUS_UNAVAILABLE ? 'unavailable' : 'outside' };
+    if (picture.cloud) {
+      // As the map draws it; a blue cell's own base shows only under the hilltop mark.
+      const { tier, hills, base: metres } = sampleCloud(picture.cloud, x, y, this.cloudSample);
+      return { ...base, status: 'valid', value: tier ? metres : hills ? sample.value / picture.scale : null, cloudTier: tier, hills };
+    }
     // As the shader: mostly no-lift texels draw as no lift, and hidden non-positive values draw nothing.
     // Sink an up/down layer hides is still a reading, not an unevaluated cell.
     if (sample.noLiftWeight > 0.5 || (picture.hideNonPositive && sample.value <= 0 && !canHideSink(layer))) {

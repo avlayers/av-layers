@@ -81,7 +81,7 @@
               ],
               "type": "object"
             },
-            "maxItems": 8,
+            "maxItems": 12,
             "type": "array"
           },
           "fine": {
@@ -1806,7 +1806,7 @@
               ],
               "type": "object"
             },
-            "maxItems": 8,
+            "maxItems": 12,
             "type": "array"
           },
           "fine": {

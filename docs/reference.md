@@ -1516,6 +1516,7 @@ Caveats:
 ### Normalized input vocabulary
 
 - `capeJkg`: `convective-available-potential-energy`; units `J/kg`; dimensions `cell`; vertical reference `source parcel declared in provenance`; time support `valid-time`; missingness `explicit-cell-mask`.
+- `capeMostUnstableJkg`: `convective-available-potential-energy`; units `J/kg`; dimensions `cell`; vertical reference `most-unstable parcel (GRIB 255-0 mb above ground)`; time support `valid-time`; missingness `explicit-cell-mask`.
 - `cloudLowPct`: `cloud-cover-low`; units `%`; dimensions `cell`; vertical reference `source low-cloud layer`; time support `valid-time`; missingness `explicit-cell-mask`.
 - `cloudTotalPct`: `cloud-cover-total`; units `%`; dimensions `cell`; vertical reference `atmospheric column`; time support `valid-time`; missingness `explicit-cell-mask`.
 - `gust10mMps`: `wind-gust`; units `m/s`; dimensions `cell`; vertical reference `10 m model AGL`; time support `valid-time`; missingness `explicit-cell-mask`.

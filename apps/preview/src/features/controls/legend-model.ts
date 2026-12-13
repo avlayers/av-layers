@@ -9,6 +9,7 @@ import type { PreviewIntent } from '../../stores/app-store';
 import { fieldOf, NO_LINES } from './field-overlays';
 import { formatModelResolutionKm, modelLabel } from './topbar-model';
 import { canHideSink, CLIMB_DRAWN_MPS, layerRecord, scalarHelp, scalarLayer, scalarScale, type ScalarLayerRecord } from '../../layers/registry';
+import { CLOUD_ALPHA, CLOUD_DOT_DARK, CLOUD_HILLS_LINE } from '../lift-map/lift-colour';
 import { stopLegendColors, themeLiftLegendColors } from '../../themes/palette';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 import type { RasterSelection } from '../../channels/overlay-state';
@@ -27,6 +28,8 @@ export interface LegendModel {
   readonly veil?: { readonly color: string; readonly label: string };
   /** Each label names its swatch's band (stars), so the last one sits at its band's start, not the scale's end. */
   readonly banded?: boolean;
+  /** Marks drawn over the bands (Cloud base tiers and hatch): CSS background and word. */
+  readonly marks?: readonly { readonly color: string; readonly label: string }[];
 }
 
 const timeNote = (descriptor: { timeSupport: string }): string => descriptor.timeSupport.startsWith('interval') ? 'Mean to this time' : '';
@@ -80,6 +83,7 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
 function displayUnit(unit: string, units: UnitSystem): { unit: string; factor: number; digits: number } {
   if (units === 'imperial' && unit === 'm/s') return { unit: 'ft/min', factor: 1 / 0.00508, digits: -1 };
   if (units === 'imperial' && unit === 'm') return { unit: 'ft', factor: 1 / 0.3048, digits: -1 };
+  if (unit === 'm MSL') return units === 'imperial' ? { unit: 'ft MSL', factor: 1 / 0.3048, digits: -1 } : { unit, factor: 1, digits: 0 };
   return { unit, factor: 1, digits: 1 };
 }
 
@@ -161,6 +165,7 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
   const gap = Math.min(...all.slice(2).map((band, i) => band.from - all[i + 1]!.from)) * scale * shown.factor, step = gap >= 20 ? 10 : gap >= 10 ? 5 : 1;
   const text = (value: number) => {
     const converted = value * scale * shown.factor;
+    if (record?.labelStep) return formatNumber(Math.round(converted / record.labelStep) * record.labelStep);
     return shown.digits > 0 ? converted.toFixed(2) : String(Math.round(converted / step) * step);
   };
   const spacingM = grid ? gridSpacingM(grid) : null, km = spacingM ? Math.round(spacingM / 100) / 10 : null;
@@ -170,13 +175,25 @@ function bandLegend(build: PinnedBuild, layer: LayerId, all: NonNullable<ScalarL
     title: `${name} (${shown.unit})`,
     unitLabel: `${name} ${shown.unit}`,
     stops: bands.map((band, i) => ({ color: band.color, label: i === 0 ? `< ${text(bands[1]!.from)}` : i === bands.length - 1 ? `> ${text(band.from)}` : text(band.from) })),
-    reference: scalarHelp(layer, build),
+    // Cloud base's title already says MSL; its key carries only the marks.
+    reference: layer === 'surface-lcl-msl' ? '' : scalarHelp(layer, build),
     noLift: lines,
     cutoff: km ? `${km} km grid` : '',
     ...hidesSink ? { ascentOnly } : {},
+    ...record?.cloudTiers ? { marks: CLOUD_MARKS } : {},
     ...veil ? { veil: { color: rgba(veil), label: record?.veilLabel ?? 'not evaluated' } } : {}
   };
 }
+
+/** Cloud base's marks as the map draws them (`colourCloud`), over a 1–2 km band. */
+const CLOUD_MARKS = (() => {
+  const { color } = scalarLayer('surface-lcl-msl')!.bands![1]!, band = (alpha: number) => rgba([parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16), parseInt(color.slice(5, 7), 16), alpha]);
+  return [
+    { color: band(CLOUD_ALPHA[1]), label: 'maybe' },
+    { color: `radial-gradient(circle, ${rgba(CLOUD_DOT_DARK)} 0.9px, transparent 1.2px) 0 0 / 5px 5px, ${band(CLOUD_ALPHA[0])}`, label: 'spreads out' },
+    { color: `repeating-linear-gradient(45deg, ${rgba(CLOUD_HILLS_LINE)} 0 1px, transparent 1px 5px)`, label: 'base near hilltops' }
+  ];
+})();
 
 /** What the Field row and the key say about the chosen Field and convergence on this build. */
 interface FieldNotes {
@@ -206,6 +223,6 @@ export function fieldNotes(intent: PreviewIntent, build: PinnedBuild | null, fix
 
 /** What convergence lines over the `displayed` Field show, or why they cannot draw; null without lines. */
 export function linesNote(intent: PreviewIntent, notes: FieldNotes, displayed: RasterSelection | null): string | null {
-  if (!intent.convergenceLinesVisible || intent.peeking || !displayed || displayed.layer === 'bl-convergence') return null;
+  if (!intent.convergenceLinesVisible || intent.peeking || !displayed || displayed.layer === 'bl-convergence' || displayed.layer === 'surface-lcl-msl') return null;
   return !notes.convergence ? NO_LINES : notes.linesBlocked ?? convergenceLinesNote(displayed.build, intent.units);
 }

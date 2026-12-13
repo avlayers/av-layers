@@ -4,6 +4,7 @@ import { LAYERS, type LayerId } from '@av/contracts/layers';
 import { canHideSink, isLiftLayer, scalarLayer, scalarScale } from '../../layers/registry';
 import { sampleStops } from '../../themes/palette';
 import type { MapTheme } from '../../themes/registry';
+import { cloudPlanesOf } from './cloud-base-prep';
 import { liftPicture, liftRamp, sampledRamp, type NumericPicture } from './lift-colour';
 
 /**
@@ -42,12 +43,14 @@ export function fieldKind(source: FieldMapSource): NumericMapKind {
     picture(box, layer, grid, theme, ascentOnly = false) {
       const mosaic = box as FieldMosaic, record = scalarLayer(layer)!, field = record.field ?? (value => value), spec = LAYERS[layer];
       const units = mosaic.scale * scalarScale(layer, grid), low = field(record.range[0]), high = field(record.range[1]);
+      const cloud = record.cloudTiers ? cloudPlanesOf(mosaic) : undefined;
       return {
         values: mosaic.values, flags: mosaic.flags, width: mosaic.width, height: mosaic.height,
         offset: mosaic.offset, scale: mosaic.scale, rampLow: low * units, rampSpan: (high - low) * units,
         zeroNoLift: spec.zeroOnNoLiftInterpolation || !!record.veil,
         hideNonPositive: spec.hideNonPositiveValues || (canHideSink(layer) && (ascentOnly || mosaic.stride > 1)), noLift: record.veil?.[theme] ?? CLEAR, hazardShare: !!record.hazardShare,
-        nearestStatus: !!record.veil && mosaic.stride === 1
+        nearestStatus: !!record.veil && mosaic.stride === 1,
+        ...cloud ? { cloud, rampLow: low, rampSpan: high - low } : {}
       };
     },
     ramp(layer, theme) {

@@ -39,7 +39,9 @@ tiles until those builds expire.
 
 GFS, RRFS and HRDPS use surface CAPE and valid-time 10 m gusts (`GUST` or
 `GUST_AGL-10m`); HRDPS masks the `CAPE_Sfc` sentinel `-999` as unavailable; its `-1` (no buoyant parcel), like any negative CAPE, reads as 0. ICON-EU and ICON use
-mixed-layer `CAPE_ML` and the 10 m interval maximum `VMAX_10M`. RRFS mean
+mixed-layer `CAPE_ML` and the 10 m interval maximum `VMAX_10M`. GFS and RRFS
+star builds also read most-unstable CAPE (`CAPE:255-0 mb above ground`) for
+[storm bolts](science.md#storm-bolts) only. RRFS mean
 sea-level pressure uses the Eta reduction (`MSLET`). See the
 [model registry](../packages/contracts/config/models.json) for the source fields
 and levels behind each layer.

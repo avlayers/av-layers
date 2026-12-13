@@ -2,7 +2,7 @@ import { stepTheme } from '../themes/registry';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
-import { NO_WIND, REFERENCE_OFF } from '../features/controls/field-overlays';
+import { NO_WIND, referenceOff } from '../features/controls/field-overlays';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 
 /** Focus inside these takes every key itself. */
@@ -100,9 +100,11 @@ export function installShortcuts(options: ShortcutOptions): void {
       case 'V': commands.selectPreviousField(); return true;
       case 'X': commands.toggleRoute(); return true;
       case 'N': commands.toggleWeatherLayer('convergenceLines'); return true;
-      case 'A':
-        if (cur.customLayer === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(REFERENCE_OFF);
+      case 'A': {
+        const off = referenceOff(cur.customLayer);
+        if (off === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(off);
         return true;
+      }
       case 'S': commands.setAscentOnly(!cur.ascentOnly); return true;
       case 'Z': if (AIRSPACE_TAG) commands.setAirspace(!cur.airspaceVisible); return Boolean(AIRSPACE_TAG);
       case 'U': commands.setUnits(cur.units === 'metric' ? 'imperial' : 'metric'); return true;

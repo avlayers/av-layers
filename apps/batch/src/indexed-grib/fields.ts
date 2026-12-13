@@ -66,7 +66,7 @@ function window(
   product: IndexedGribFieldSpec['product'],
   startHour: number,
   endHour: number,
-  statistic: 'mean' | 'accumulation',
+  statistic: 'mean' | 'accumulation' | 'maximum',
   role: 'current' | 'companion',
 ): IndexedGribFieldSpec {
   return {
@@ -75,7 +75,7 @@ function window(
     variable,
     level,
     product,
-    forecast: `${startHour}-${endHour} hour ${statistic === 'mean' ? 'ave' : 'acc'} fcst`,
+    forecast: `${startHour}-${endHour} hour ${statistic === 'mean' ? 'ave' : statistic === 'maximum' ? 'max' : 'acc'} fcst`,
     statistic,
     role,
   };
@@ -107,7 +107,10 @@ export function indexedGribPressureSpecs(source: IndexedSource, hour: number): I
 export function indexedGribCurrentSpecs(source: IndexedSource, hour: number): IndexedGribFieldSpec[] {
   return [...indexedGribSurfaceSpecs(source, hour), ...indexedGribPressureSpecs(source, hour),
     ...Object.entries(source.upstream.auxSurface ?? {}).map(([id, spec]) => ({
-      ...instant(`auxSurface.${id}`, 'aux-surface', spec.variable, spec.level, spec.product ?? source.upstream.surfaceProduct, hour),
+      ...(spec.statistic === 2
+        ? window(`auxSurface.${id}`, 'aux-surface', spec.variable, spec.level, spec.product ?? source.upstream.surfaceProduct,
+          hour - sourceIntervalHours(source.model.forecast, hour), hour, 'maximum', 'current')
+        : instant(`auxSurface.${id}`, 'aux-surface', spec.variable, spec.level, spec.product ?? source.upstream.surfaceProduct, hour)),
       auxId: id, scale: spec.scale, outputUnit: spec.unit, ...(spec.surface ? { fixedSurface: spec.surface } : {})
     })),
     ...Object.entries(source.upstream.auxLevels ?? {}).flatMap(([id, spec]) => source.pressureLevels

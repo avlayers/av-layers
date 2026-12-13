@@ -12,8 +12,10 @@ pnpm test apps/batch/src/indexed-grib
 URLs, parameter identities, field roles, pressure routing, cycles and windows.
 [source.ts](source.ts) validates each configured instance;
 [provider.ts](provider.ts) exposes the shared provider boundary.
-Optional `auxSurface` and `auxLevels` descriptors select instantaneous diagnostics
-in canonical [normalized units](../../../../packages/contracts/src/methods.ts).
+Optional `auxLevels` and `auxSurface` descriptors select instantaneous diagnostics
+in canonical [normalized units](../../../../packages/contracts/src/methods.ts); an `auxSurface` entry may also
+name a two-surface layer (`surface` 4-tuple) or take the trailing source
+interval's maximum (`statistic: 2`).
 Wind components are paired and rotated to Earth coordinates.
 `geometric-w-to-omega` uses hydrostatic density from same-level temperature and
 specific humidity. Cells without usable humidity use dry density.

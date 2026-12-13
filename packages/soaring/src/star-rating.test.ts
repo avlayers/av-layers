@@ -236,9 +236,9 @@ describe('strong thermals beneath a low deck', () => {
 });
 
 describe('storm bolts', () => {
-  const model = { convectionResolving: false, capeFactor: 1 };
-  it('needs the rain floor and the grid class CAPE, scaled by the parcel', () => {
-    expect([stormBolt(0.3, 400, model), stormBolt(0.29, 4000, model), stormBolt(0.3, 399, model)]).toEqual([true, false, false]);
-    expect([stormBolt(5, 599, { ...model, convectionResolving: true }), stormBolt(5, 400, { convectionResolving: true, capeFactor: 1.5 })]).toEqual([false, true]);
+  it('needs the rain floor and the grid class CAPE', () => {
+    const parameterised = { convectionResolving: false }, resolving = { convectionResolving: true };
+    expect([stormBolt(0.3, 400, parameterised), stormBolt(0.29, 4000, parameterised), stormBolt(0.3, 399, parameterised)]).toEqual([true, false, false]);
+    expect([stormBolt(5, 599, resolving), stormBolt(5, 600, resolving)]).toEqual([false, true]);
   });
 });

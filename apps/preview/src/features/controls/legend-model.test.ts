@@ -140,3 +140,12 @@ it('keys Lift from the inputs the map paints: ground colours only for MSL on a t
   expect(free.stops.map(stop => stop.color)).toEqual([...PALETTES.lift.colors]);
   expect(free).toMatchObject({ title: 'Dry top (m MSL)', unitLabel: 'Dry top m', noLift: 'No lift: ground colours' });
 });
+
+it('keys Cloud base in m MSL or ft MSL to the hundred, with its marks and no help line', () => {
+  const key = (model: 'gfs' | 'icon-eu', units: 'metric' | 'imperial') => legendModel(fixtureBuild({ model, layers: ['usable-lift-msl', 'usable-lift-agl', 'surface-lcl-msl', 'star-rating'] }), 'surface-lcl-msl', units)!;
+  expect(key('gfs', 'metric')).toMatchObject({ title: 'Cloud base (m MSL)', stops: [{ label: '< 1,000' }, { label: '1,000' }, { label: '2,000' }, { label: '3,000' }, { label: '> 4,000' }] });
+  expect(key('gfs', 'imperial').stops.map(stop => stop.label)).toEqual(['< 3,300', '3,300', '6,600', '9,800', '> 13,100']);
+  expect(key('gfs', 'metric').reference).toBe('');
+  expect(key('gfs', 'metric').marks?.map(mark => mark.label)).toEqual(['maybe', 'spreads out', 'base near hilltops']);
+  expect(key('gfs', 'metric').noLift).toBe('');
+});

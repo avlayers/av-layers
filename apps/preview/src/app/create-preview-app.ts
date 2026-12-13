@@ -11,6 +11,10 @@ import { closeCredits, createMap, createMapCamera } from '../features/map/map-co
 import { installNorthCompass } from '../features/map/north-compass';
 import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
+import type { ChannelView, MapChannel } from '../channels/channel';
+import type { CloudBaseLinesChannel } from '../features/lift-map/cloud-base-lines';
+import { CLOUD_PLANE_BYTES } from '../features/lift-map/cloud-base-prep';
+import { scalarLayer } from '../layers/registry';
 import { LiftMapOverlay } from '../features/lift-map/lift-map-overlay';
 import { fieldKind, liftKind } from '../features/lift-map/numeric-kinds';
 import { registerWorkerWhenPresented } from '../features/packs/worker-registration';
@@ -152,12 +156,30 @@ export function createPreviewApp(options: {
       });
     };
     // A field published after the build (CAPE on an older run) stops being offered there the same way.
-    const fieldSource = { ...numericSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markFieldless(buildId)), onFieldMissing: (buildId: string, layer: string) => dropFields(buildId, () => markFieldMissing(buildId, layer)) };
+    const fieldSource = { ...numericSource, derivedTexelBytes: (layer: string) => scalarLayer(layer as LayerId)?.cloudTiers ? CLOUD_PLANE_BYTES : 0, onUnsupported: (buildId: string) => dropFields(buildId, () => markFieldless(buildId)), onFieldMissing: (buildId: string, layer: string) => dropFields(buildId, () => markFieldMissing(buildId, layer)) };
     // Map-data this client cannot read for lift: a build without lift tiles stops offering Lift.
     const liftSource = { ...numericSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markLiftUnsupported(buildId)) };
     // Bound once the router exists: lines over a convergence Field trace the Field's own picture.
     let fieldScene: () => ReturnType<LiftRouter['scene']> = () => null;
     const convergence = new ConvergenceLinesChannel(map, new FieldMapSource(fieldSource), () => fieldScene(), ctx.intent());
+    // Cloud base lines and note load with the Field's first pick.
+    let cloudBase: CloudBaseLinesChannel | 'loading' | null = null;
+    const cloudLines = {
+      follow: () => { if (typeof cloudBase === 'object') cloudBase?.follow(); },
+      update(next: ChannelView) {
+        if (cloudBase === null && next.customLayer === 'surface-lcl-msl') {
+          cloudBase = 'loading';
+          void import('../features/lift-map/cloud-base-lines').then(({ CloudBaseLinesChannel }) => {
+            if (state.destroyed) return;
+            cloudBase = new CloudBaseLinesChannel(map, () => fieldScene(), ctx.intent(), cloudNote => writer.notices({ cloudNote }));
+            // The Field's picture may already be on screen.
+            cloudBase.follow();
+          }, () => { cloudBase = null; });
+        } else if (typeof cloudBase === 'object') cloudBase?.update(next);
+      },
+      clear: () => { if (typeof cloudBase === 'object') cloudBase?.clear(); },
+      destroy: () => { if (typeof cloudBase === 'object') cloudBase?.destroy(); }
+    } satisfies MapChannel & { follow(): void };
     const clock: PresentationClock = live.clock = new PresentationClock({
       selected: () => { const build = ctx.build(), frame = ctx.selectedFrame(); return build && frame ? { build, frame } : null; },
       fieldLeads: () => ctx.intent().liftVisible
@@ -174,6 +196,7 @@ export function createPreviewApp(options: {
       onState: next => {
         if (next.displayed) revealTerrain();
         if (ctx.intent().liftVisible) convergence.follow(next.displayed);
+        cloudLines.follow();
         // The picture under a still pointer may have changed.
         readout?.refresh(); reticle?.refresh();
         if (!overlayUiChanged(view.overlay.value, next)) return;
@@ -244,7 +267,7 @@ export function createPreviewApp(options: {
       const displayed = live.clock?.displayed;
       return !ctx.forecast().pendingModel && !ctx.forecast().expired && displayed?.build === ctx.build() ? displayed : null;
     }, gust: () => import('../features/sites/launch-gust').then(({ launchGust }) => launchGust({ ...numericSource, cache: services.gustCache })) });
-    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(AIRSPACE_TAG ? [new AirspaceChannel(map)] : [])];
+    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, cloudLines, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(AIRSPACE_TAG ? [new AirspaceChannel(map)] : [])];
     ops.syncChannels();
 
     /** The build, layer and frame day card `index` shows: the requested lift layer on the pinned build, or null for a plain date. */
