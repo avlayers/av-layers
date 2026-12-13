@@ -86,7 +86,7 @@ describe('route section cursor', () => {
   it('names the airspace over the cursor column under its tile, a zone between columns too, and hides it with the cursor', () => {
     const host = document.createElement('div');
     const columns = [column(0), column(20_000), column(40_000)];
-    const airspace = [{ tag: 'R 99', nogo: true, fromM: 13_000, toM: 14_000, floorM: null, ceilingM: 2000 }];
+    const airspace = [{ tag: 'R 99', kind: 'nogo' as const, boxed: true, fromM: 13_000, toM: 14_000, floorM: null, ceilingM: 2000 }];
     const cursor = mountRouteSection(host, { ...input(columns), airspace });
     const rows = () => [...host.querySelectorAll('[data-cursor-airspace] text')].map(node => node.textContent);
     cursor.paint(cursor.near({ atM: 20_000, heightM: 1500, snap: null })!, false);
@@ -102,9 +102,35 @@ describe('route section cursor', () => {
     cursor.hide();
     expect(host.querySelector('[data-windgram-cursor]')!.getAttribute('visibility')).toBe('hidden');
     // A short strip holds one row: the rest are counted on it.
-    const more = [...airspace, { tag: 'CTR', nogo: false, fromM: 0, toM: 40_000, floorM: null, ceilingM: 1000 }];
+    const more = [...airspace, { tag: 'CTR', kind: 'ctl' as const, boxed: true, fromM: 0, toM: 40_000, floorM: null, ceilingM: 1000 }];
     const short = mountRouteSection(host, { ...input(columns), height: 100, airspace: more });
     short.paint(short.near({ atM: 20_000, heightM: 1500, snap: null })!, false);
     expect(rows()).toEqual(['R 99 +1']);
+  });
+
+  it('outlines the box at the cursor and leads its chip, hiding the outline below every floor', () => {
+    const host = document.createElement('div');
+    const columns = [column(0), column(20_000), column(40_000)];
+    const airspace = [{ tag: 'TMA', kind: 'ctl' as const, boxed: true, fromM: 0, toM: 40_000, floorM: 1800, ceilingM: null },
+      { tag: 'CTR', kind: 'ctl' as const, boxed: true, fromM: 0, toM: 30_000, floorM: null, ceilingM: 1000 }];
+    const cursor = mountRouteSection(host, { ...input(columns), airspace });
+    const outline = host.querySelector('[data-cursor-box]')!, rows = () => [...host.querySelectorAll('[data-cursor-airspace] text')].map(node => node.textContent);
+    cursor.paint(cursor.near({ atM: 20_000, heightM: 1900, snap: null })!, false);
+    expect(outline.getAttribute('visibility')).toBe('inherit');
+    expect(rows()[0]).toBe('TMA');
+    expect(host.querySelectorAll('[data-cursor-airspace] [data-hot]')).toHaveLength(1);
+    expect(cursor.describe(cursor.near({ atM: 20_000, heightM: 1900, snap: null })!)).toMatch(/, TMA, CTR$/);
+    cursor.paint(cursor.near({ atM: 20_000, heightM: 1400, snap: null })!, false);
+    expect(outline.getAttribute('visibility')).toBe('hidden');
+    expect(rows()[0]).toBe('CTR');
+    cursor.paint(cursor.near({ atM: 20_000, heightM: 1900, snap: null })!, false);
+    const rect = outline.querySelector('rect')!;
+    expect(Number(rect.getAttribute('width'))).toBeGreaterThan(0);
+    expect(outline.hasAttribute('data-nogo')).toBe(false);
+    cursor.hide();
+    expect(outline.getAttribute('visibility')).toBe('hidden');
+    const nogo = mountRouteSection(host, { ...input(columns), airspace: [{ ...airspace[1]!, tag: 'R 1', kind: 'nogo' as const }] });
+    nogo.paint(nogo.near({ atM: 20_000, heightM: 600, snap: null })!, false);
+    expect(host.querySelector('[data-cursor-box]')!.hasAttribute('data-nogo')).toBe(true);
   });
 });

@@ -74,12 +74,17 @@ export interface CardAirspace {
 }
 
 const RANK = { nogo: 0, ctl: 1, danger: 2, radio: 3 } as const;
+/** Which kind wins where airspace overlaps: no-go, then controlled, then danger. */
+export const byRank = (a: ChartAirspace['kind'], b: ChartAirspace['kind']) => RANK[a] - RANK[b];
 
 /**
- * Whether an airspace shows on the card: no-go, controlled and danger ones. RMZ and TMZ only ask for a radio, and an
- * uncontrolled (F, G) one counts only with a ceiling, as an ATZ: open-topped ones are advisory areas.
+ * Whether an airspace limits flight (the card's box, the route's boxes): no-go, controlled and danger ones. RMZ and TMZ
+ * only ask for a radio, and an uncontrolled (F, G) one counts only with a published ceiling, as an ATZ: open-topped ones
+ * are advisory areas.
  */
-const counts = (zone: ChartAirspace) => zone.kind !== 'radio' && !(zone.kind === 'ctl' && (zone.cls === 'F' || zone.cls === 'G') && !zone.ceiling);
+export const limitsFlight = (kind: ChartAirspace['kind'], cls: string, unlimited: boolean) =>
+  kind !== 'radio' && !(kind === 'ctl' && (cls === 'F' || cls === 'G') && unlimited);
+const counts = (zone: ChartAirspace) => limitsFlight(zone.kind, zone.cls, !zone.ceiling);
 
 /**
  * The airspace over a point in `hour`, standing on a launch at `launchM` or on the ground: the one you are in (no-go,
@@ -93,8 +98,8 @@ export function cardAirspace(airspace: readonly ChartAirspace[], hour: LimitHour
   const zones = airspace.filter(counts).map(zone => ({
     zone, floor: zone.floor ? limitHeightM(zone.floor, hour) : -Infinity, ceiling: zone.ceiling ? limitHeightM(zone.ceiling, hour) : Infinity
   })).filter(item => item.ceiling > standM);
-  const inside = zones.filter(item => item.floor <= standM).sort((a, b) => RANK[a.zone.kind] - RANK[b.zone.kind] || a.ceiling - b.ceiling)[0];
-  const shown = inside ?? zones.toSorted((a, b) => a.floor - b.floor || RANK[a.zone.kind] - RANK[b.zone.kind])[0];
+  const inside = zones.filter(item => item.floor <= standM).sort((a, b) => byRank(a.zone.kind, b.zone.kind) || a.ceiling - b.ceiling)[0];
+  const shown = inside ?? zones.toSorted((a, b) => a.floor - b.floor || byRank(a.zone.kind, b.zone.kind))[0];
   if (!shown) return null;
   const { kind, cls, floor, ceiling, tag } = shown.zone;
   return {
