@@ -92,7 +92,16 @@ describe('charts', () => {
     // A no-go zone above the chart gives way to the airspace the pilot is in.
     const aboveNogo = routeZonesAt(scale, [{ tag: 'R HIGH', nogo: true, fromM: 0, toM: 9000, floorM: 6000, ceilingM: null }, zones[2]!], 0, 1000);
     expect(texts(airspaceRows(aboveNogo, 0, 204, 20).markup)).toEqual(['CTR +1']);
-    expect(texts(airspaceRows(routeZonesAt(scale, [{ ...zones[0]!, tag: 'LTA 3 ALPES 4 BAUGES D FL125 EXTENDED' }], 0, 1000), 0, 120, 20).markup)).toEqual(['LTA 3 ALPES 4 BAU…']);
+    // A long name wraps at spaces over as many lines as fit; the last line shown is cut only when it runs out of room.
+    const long = routeZonesAt(scale, [{ ...zones[0]!, tag: 'CTR NZA756, QUEENSTOWN, C D SFC–7500ft' }, zones[2]!], 0, 1000);
+    const wrapped = airspaceRows(long, 0, 140, 200);
+    expect(texts(wrapped.markup)).toEqual(['CTR', 'CTR NZA756,', 'QUEENSTOWN, C D', 'SFC–7500ft']);
+    expect(wrapped.height).toBe(4 * 14 + 2);
+    expect(wrapped.markup.match(/<rect/g)).toHaveLength(2);
+    expect(texts(airspaceRows(long, 0, 140, 30).markup)).toEqual(['CTR +1']);
+    // No width yet: still a few characters a line, never a hang.
+    expect(texts(airspaceRows(long, 0, 0, 30).markup)).toEqual(['CTR', '+1']);
+    expect(texts(airspaceRows(long.slice(1), 0, 140, 30).markup)).toEqual(['CTR NZA756,', 'QUEENSTOWN, C D…']);
     expect(airspaceRows(routeZonesAt(scale, zones, 30_000, 31_000), 70, 204, 50)).toEqual({ markup: '', height: 0 });
   });
 });
