@@ -8,38 +8,38 @@ function storage(initial?: string) {
 const at = (atMs: number, accuracy = 30, lon = 6, lat = 45): Fix => ({ lon, lat, accuracy, atMs });
 
 describe('last fix', () => {
-  it('keeps a fix across visits for 10 minutes, then erases it', () => {
-    let nowMs = 0;
+  it('keeps the last known fix across visits, rounded to ~11 m, until forgotten', () => {
     const kept = storage();
-    createFixStore(kept, () => nowMs).remember(at(0, 30, 6.123456789, 45.987654321));
-    const later = createFixStore(kept, () => nowMs);
-    nowMs = 599_000;
-    expect(later.recent()).toEqual(at(0, 30, 6.1235, 45.9877));
-    nowMs = 600_000;
-    expect(later.recent()).toBeNull();
+    createFixStore(kept).remember(at(0, 30, 6.123456789, 45.987654321));
+    const later = createFixStore(kept);
+    expect(later.last()).toEqual(at(0, 30, 6.1235, 45.9877));
+    later.forget();
     expect(kept.items.size).toBe(0);
   });
 
-  it('ignores malformed or future entries', () => {
+  it('ignores malformed entries and ones stamped ahead of the clock', () => {
     for (const raw of ['nope', '{"lon":6,"lat":95,"accuracy":1,"atMs":0}', '{"lon":"6","lat":45,"accuracy":1,"atMs":0}', '{"lon":6,"lat":45,"accuracy":1,"atMs":120000}']) {
-      expect(createFixStore(storage(raw), () => 0).recent()).toBeNull();
+      expect(createFixStore(storage(raw), () => 0).last()).toBeNull();
     }
   });
 
-  it('keeps whichever fix places the pilot tighter now', () => {
-    let nowMs = 0;
-    const store = createFixStore(storage(), () => nowMs);
-    store.remember(at(0, 20));
-    store.remember(at(0, 40_000, 7));
-    expect(store.recent()?.lon).toBe(6);
-    nowMs = 240_000;
-    store.remember(at(240_000, 100, 8));
-    expect(store.recent()?.lon).toBe(8);
+  it('keeps a newer fix, unless it is wide where the held one is on screen', () => {
+    const store = createFixStore(storage(), () => 10_000);
+    store.remember(at(1_000, 20));
+    store.remember(at(0, 10, 7));
+    expect(store.last()?.lon).toBe(6);
+    store.remember(at(2_000, 40_000, 6.1));
+    expect(store.last()?.lon).toBe(6);
+    // A wide fix 300 km away means the pilot moved.
+    store.remember(at(2_500, 40_000, 10));
+    expect(store.last()?.lon).toBe(10);
+    store.remember(at(3_000, 500, 8));
+    expect(store.last()?.lon).toBe(8);
   });
 
   it('keeps working in memory when storage throws', () => {
-    const store = createFixStore({ getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('full'); } }, () => 0);
+    const store = createFixStore({ getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('full'); } });
     store.remember(at(0));
-    expect(store.recent()).toEqual(at(0));
+    expect(store.last()).toEqual(at(0));
   });
 });
