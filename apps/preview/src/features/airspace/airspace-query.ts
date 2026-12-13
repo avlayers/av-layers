@@ -1,6 +1,6 @@
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
-import { isNoGo, type ChartAirspace } from '@av/windgram/airspace';
+import { limitsFlight, type ChartAirspace } from '@av/windgram/airspace';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import {
   boxText, ceilingHighM, floorLowM, isSurface, limitMetres, parseLimitKey, tagText, tileKey, TILE_EXTENT, TILE_ZOOM,
@@ -106,10 +106,10 @@ export async function airspaceAlong(
     return { low: near.length ? Math.min(...near) : 0, high: near.length ? Math.max(...near) : null };
   };
   return [...runs.values()].flat().map(({ props, fromM, toM }) => {
-    const { floor, ceiling } = limits(props), { low, high } = groundIn(fromM, toM);
+    const { floor, ceiling } = limits(props), { low, high } = groundIn(fromM, toM), kind = props.k as ChartAirspace['kind'];
     const agl = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.d === 'GND';
     return {
-      tag: tagText(props.s, props.c, floor, ceiling), nogo: isNoGo({ kind: props.k as ChartAirspace['kind'] }), fromM, toM,
+      tag: tagText(props.s, props.c, floor, ceiling), kind, boxed: limitsFlight(kind, props.c, ceiling.u === 'UNL'), fromM, toM,
       floorM: isSurface(floor) ? null : agl(floor) ? limitMetres(floor) + low : floorLowM(floor),
       ceilingM: ceiling.u === 'UNL' || (agl(ceiling) && high === null) ? null : ceilingHighM(ceiling, high ?? 0)
     };
