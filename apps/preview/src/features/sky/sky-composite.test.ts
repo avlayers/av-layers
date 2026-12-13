@@ -235,6 +235,22 @@ describe('SkyComposite selection identity', () => {
     sampler.current = null;
   });
 
+  it('restyles clouds drawn from their own cached field after a failed hour change', async () => {
+    const { sky } = create();
+    sky.select(b1, 'f0');
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await flush();
+    sampler.current = field('b1', 'f0') as never;
+    sampler.cache.set('b1:f1', field('b1', 'f1', { id: 'f1-clouds', hasMslp: false, mslpEvaluated: false } as never));
+    sky.select(b1, 'f1');
+    sampler.loads.get('b1:f1')!.resolve(null);
+    await flush();
+    const before = clouds.ids.length;
+    sky.setTheme('slate' as never);
+    expect(clouds.ids.slice(before)).toEqual(['f1-clouds']);
+    sampler.current = null;
+  });
+
   it('keeps clouds and pressure unavailable after a failed pan through a theme change and a peek', async () => {
     const { sky, statuses } = create();
     sky.select(b1, 'f0');

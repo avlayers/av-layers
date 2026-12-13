@@ -408,12 +408,17 @@ export class SkyComposite implements MapChannel {
       // A restyle of the picture on screen changes no channel's state.
       const pending = { ...this.pending };
       this.paintSynopticField(current);
-      // A channel a failed load left drawing from its own cached field keeps that field, not the last loaded view's.
-      if (!covering) for (const channel of ['clouds', 'isobars'] as const) if (this.wanted(channel)) this.paintCovered(channel, this.build, this.frame, raw);
       Object.assign(this.pending, pending);
-    } else {
-      this.syncShown();
     }
+    // A channel a failed load left drawing from its own cached field keeps that field, not the last loaded view's.
+    if (!covering && this.build && this.frame) {
+      const pending = { ...this.pending }, selected = this.selection();
+      for (const channel of ['clouds', 'isobars'] as const) {
+        if (this.wanted(channel) && this.painted[channel] === selected) this.paintCovered(channel, this.build, this.frame, raw);
+      }
+      Object.assign(this.pending, pending);
+    }
+    this.syncShown();
     this.rain.repaintCurrent(this.styles, SKY_OPACITY, this.shown('rain'));
   }
 
