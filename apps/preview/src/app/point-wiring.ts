@@ -121,12 +121,12 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   let spot: Site | null = null, elevationAsked: Coords | null = null, session = 0, clockAt: Coords | null = null;
   /** The point whose launch altitude is asked for and neither settled nor past `ALTITUDE_WAIT_MS`. */
   let asking: Coords | null = null;
+  /** Once the store shows the point open (or closed), so the clock's repaint reads the point it follows. */
+  const pinClock = (): void => { if (coords !== clockAt) { clockAt = coords; options.pointMoved(coords); } };
   /**
    * Reads the site at the open point and reports a change of the linked site. A launch opened from a link or the map
    * has no elevation until the search index loads; the Windgram then redraws with its launch tick.
    */
-  /** Once the store shows the point open (or closed), so the clock's repaint reads the point it follows. */
-  const pinClock = (): void => { if (coords !== clockAt) { clockAt = coords; options.pointMoved(coords); } };
   const syncSite = (): void => {
     const resolved = coords ? options.siteAt(coords, session) : { site: null, saved: false };
     spot = resolved.site;
@@ -228,7 +228,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const forget = (): void => {
     stopComparing(); wanted = null; held = null; keepHeight(null);
     ease = null; coords = null; elevation = { metres: null, reference: null }; session++;
-    syncSite(); pinClock();
+    syncSite();
     options.timeline()?.setHighlightedDays?.(null);
     marker.clear(); anchor.clear();
   };
@@ -275,7 +275,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], elevationM: null }); },
+      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], elevationM: null }); pinClock(); },
       card: ({ values, validMs, failed, hours }) => writer.point({ card: values, validMs, failed, hours }),
       status: text => writer.point({ status: text }),
       busy: busy => {

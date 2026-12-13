@@ -105,7 +105,7 @@ describe('openDay from an outlook chip', () => {
     t.wiring.back();
     expect(t.store.view.point.value.open).toBe(false);
     expect(t.pointMoved.mock.lastCall).toEqual([null]);
-    expect(t.opened[0]).toBe(true);
+    expect(t.opened).toEqual([true, false]);
   });
 
   it('opens a marked chip where the rail read its change, past a place near the centre, and draws that change', async () => {
