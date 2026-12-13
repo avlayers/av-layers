@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { vi } from 'vitest';
 import type { createApp } from '../src/index';
+import type { RequestMetrics } from '../src/resources';
 
 type App = ReturnType<typeof createApp>;
 type Limit = (options: { key: string }) => Promise<{ success: boolean }>;
@@ -40,7 +41,7 @@ export const narrowBounds = <P extends { bounds: readonly [number, number, numbe
   ({ ...product, bounds: [product.bounds[0], product.bounds[1], product.bounds[2] - 1, product.bounds[3]] });
 
 /** Zeroed per-request cost counters. */
-export const requestMetrics = () => ({ r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 });
+export const requestMetrics = (): RequestMetrics => ({ r2Reads: 0, r2Bytes: 0, cacheHits: 0, coalesced: 0 });
 
 /** A rate limiter spy that answers every call with `success`. */
 export const limiter = (success = true) => ({ limit: vi.fn<Limit>(async () => ({ success })) });
