@@ -22,7 +22,7 @@ import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js';
 import IndexedPointInAreaLocator from 'jsts/org/locationtech/jts/algorithm/locate/IndexedPointInAreaLocator.js';
 import MaximumInscribedCircle from 'jsts/org/locationtech/jts/algorithm/construct/MaximumInscribedCircle.js';
 import {
-  airspaceKind, airspaceLimit, floorLowM, floorText, icaoClass, isSurface, labelPriority, limitKey, limitMetres, shortName,
+  airspaceKind, airspaceLimit, floorLowM, FREE_FLIGHT_ACTIVITY, floorText, icaoClass, isSurface, labelPriority, limitKey, limitMetres, shortName,
   TILE_EXTENT, TILE_ZOOM, type AirspaceLimit, type AreaProps, type LabelProps
 } from '../apps/preview/src/features/airspace/airspace-format';
 import { SiteCatalog } from '../apps/preview/src/features/sites/site-catalog';
@@ -96,12 +96,12 @@ export function normalise(record: OpenAipAirspace, geometry: PolygonGeometry, la
   } catch (error) {
     return { rejected: (error as Error).message };
   }
-  if (kind === 'drop') return { dropped: `type ${record.type} class ${cls || '-'}${record.activity === 5 ? ' free flight' : ''}` };
+  if (kind === 'drop') return { dropped: `type ${record.type} class ${cls || '-'}${record.activity === FREE_FLIGHT_ACTIVITY ? ' free flight' : ''}` };
   if (floor.u === 'UNL') return { rejected: 'floor UNL' };
   // A zero ceiling over a surface floor is an unfilled top (NOTAM areas): draw it unlimited.
   if (isSurface(floor) && ceiling.u !== 'UNL' && ceiling.u !== 'FL' && ceiling.v === 0) ceiling = { u: 'UNL' };
   // Only like datums compare; FL against feet MSL differs by the day's pressure.
-  if ((ceiling.u === 'UNL' || floor.d === ceiling.d || isSurface(floor)) && limitMetres(floor) >= limitMetres(ceiling)) {
+  if ((ceiling.u !== 'UNL' && floor.d === ceiling.d || isSurface(floor)) && limitMetres(floor) >= limitMetres(ceiling)) {
     return { rejected: `floor ${limitKey(floor)} at or above ceiling ${limitKey(ceiling)}` };
   }
   const polygons = (geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates).map(unwrap);
@@ -288,7 +288,7 @@ async function main(dir: string, out: string, previous: string | undefined, acce
   await writeFile(join(out, 'counts.json'), `${JSON.stringify(result.counts)}\n`);
   await writeFile(join(out, 'index.json'), `${JSON.stringify(index)}\n`);
   await writeFile(join(out, 'report.json'), `${JSON.stringify({ rejected: result.rejected, dropped: result.dropped }, null, 1)}\n`);
-  await writeFile(join(out, 'diff.md'), `${changes}\n${rejected ? `\nRejected:\n${rejected}\n` : ''}`);
+  await writeFile(join(out, 'diff.md'), `${result.rejected.length} rejected\n${rejected ? `${rejected}\n` : ''}\n${changes}\n`);
   console.log(`${result.areas.length} parts from ${Object.values(result.counts).reduce((a, b) => a + b, 0)} airspaces, ${result.labels.length} labels, ${result.rejected.length} rejected`);
 }
 

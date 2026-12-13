@@ -1,6 +1,6 @@
 name: Airspace
-# Weekly OpenAIP refresh: builds tiles (scripts/airspace.ts) into a draft release `airspace-<date>` with the named
-# diff as its notes. Publishing the release (John, until auto-publish starts) redeploys the site with it.
+# Weekly openAIP refresh: builds tiles (scripts/airspace.ts) into a draft release `airspace-<date>-<run>` with the
+# named diff as its notes. A person publishes each draft until AUTO_PUBLISH_FROM.
 on:
   schedule:
     - cron: '23 4 * * 1'
@@ -14,20 +14,17 @@ on:
   push:
     branches: [main]
     paths: [scripts/airspace*.ts, apps/preview/src/features/airspace/airspace-format.ts, apps/preview/public/sites/**, .github/workflows/airspace.yml]
-  release:
-    types: [published]
 permissions: {}
 env:
   # From this date the refresh publishes its release itself; before it, a person publishes each draft.
   AUTO_PUBLISH_FROM: '2027-01-13'
 jobs:
   refresh:
-    if: github.event_name != 'release' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: write
-      actions: write
     concurrency:
       group: airspace-refresh
       cancel-in-progress: false
@@ -61,24 +58,13 @@ jobs:
           tag="airspace-$(date -u +%F)-$GITHUB_RUN_NUMBER"
           # A newer draft replaces older unpublished ones.
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft) | select(.tag_name | startswith("airspace-")) | .tag_name' |
-            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
+            while read -r old; do gh release delete "$old" --yes; done
           cd output/airspace/next
           tar -czf ../tiles.tgz tiles
           tar -czf ../meta.tgz counts.json index.json report.json diff.md
-          { echo "OpenAIP airspace, $(date -u +%F). Data © openAIP, CC BY-NC 4.0."; echo; echo '```'; head -c 100000 diff.md; echo '```'; } > ../notes.md
+          cut=; [ "$(wc -c < diff.md)" -le 100000 ] || cut=' (first 100 kB; meta.tgz has all of diff.md)'
+          { echo "openAIP airspace, $(date -u +%F). Data © openAIP, CC BY-NC 4.0."; echo; echo "Changes$cut:"; echo '```'; head -c 100000 diff.md; echo '```'; } > ../notes.md
           draft=--draft
           [ "$(date -u +%F)" \< "$AUTO_PUBLISH_FROM" ] || draft=
           gh release create "$tag" ../tiles.tgz ../meta.tgz --target "$GITHUB_SHA" --title "$tag" --notes-file ../notes.md --latest=false $draft
           { echo "## $tag ${draft:+(draft: publish it to deploy)}"; echo; echo '```'; head -n 300 diff.md; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          if [ -z "$draft" ]; then gh workflow run deploy.yml --ref main -f environment=production; fi
-  deploy:
-    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'airspace-')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - name: Redeploy with the published airspace
-        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f environment=production

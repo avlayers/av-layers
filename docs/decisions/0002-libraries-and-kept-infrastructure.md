@@ -22,7 +22,7 @@ Adopted:
 | Screenshot parity | `pixelmatch`, `pngjs` | `scripts/visual-check.ts` |
 | Filled bands on the windgram's uneven time axis | `d3-contour` | `packages/windgram/src/windgram-isobands.ts` |
 | Airspace geometry: validity, inset label lines, largest inscribed circle | `jsts` 2 | `scripts/airspace.ts` (build only) |
-| Airspace vector tiles: clip, simplify, encode | `geojson-vt`, `vt-pbf` | `scripts/airspace.ts` (build only); tests decode with `@mapbox/vector-tile` and `pbf`, which MapLibre already ships |
+| Airspace vector tiles: clip, simplify, encode | `@maplibre/geojson-vt`, `@maplibre/vt-pbf` (MapLibre's own) | `scripts/airspace.ts` (build only); tests decode with `@mapbox/vector-tile` and `pbf`, which MapLibre already ships |
 
 Kept, with the gap that blocks the library:
 

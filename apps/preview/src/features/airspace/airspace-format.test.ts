@@ -26,11 +26,11 @@ describe('airspaceKind', () => {
     [4, 'E', 'ctl'], [4, '', 'ctl'], [13, 'G', 'ctl'], [36, '', 'ctl'],
     [7, 'D', 'ctl'], [7, 'E', 'drop'], [7, 'G', 'drop'], [7, '', 'ctl'], [0, 'C', 'ctl'], [0, 'E', 'drop'], [0, '', 'danger'], [26, 'C', 'ctl'], [15, 'A', 'ctl'], [34, 'B', 'ctl'],
     [5, '', 'radio'], [6, 'E', 'radio'], [20, '', 'radio'], [23, '', 'radio'], [24, '', 'radio'],
-    [1, '', 'nogo'], [3, '', 'nogo'], [31, '', 'nogo'], [8, '', 'nogo'], [9, '', 'nogo'], [19, '', 'nogo'], [29, '', 'nogo'], [31, '', 'nogo'],
+    [1, '', 'nogo'], [3, '', 'nogo'], [31, '', 'nogo'], [8, '', 'nogo'], [9, '', 'nogo'], [19, '', 'nogo'], [29, '', 'nogo'],
     [2, '', 'danger'], [17, '', 'danger'], [18, '', 'danger'], [25, '', 'danger'], [28, '', 'danger'],
     [14, '', 'notice'],
     [10, '', 'drop'], [11, '', 'drop'], [12, '', 'drop'], [16, '', 'drop'], [21, '', 'drop'], [22, '', 'drop'],
-    [27, '', 'drop'], [30, '', 'drop'], [32, '', 'drop'], [33, '', 'drop']
+    [27, '', 'drop'], [30, '', 'danger'], [32, '', 'drop'], [33, '', 'drop']
   ] as const)('type %i class %j → %s', (type, cls, kind) => {
     expect(airspaceKind(type, cls)).toBe(kind);
   });
@@ -87,6 +87,7 @@ describe('conservative heights', () => {
 describe('text', () => {
   it('writes limits as published', () => {
     expect(limitText({ v: 0, u: 'ft', d: 'GND' })).toBe('SFC');
+    expect(limitText({ v: 0, u: 'ft', d: 'MSL' })).toBe('SFC');
     expect(limitText({ v: 3000, u: 'ft', d: 'MSL' })).toBe('3000ft');
     expect(limitText({ v: 1000, u: 'ft', d: 'GND' })).toBe('1000ft AGL');
     expect(limitText({ v: 95, u: 'FL', d: 'STD' })).toBe('FL95');

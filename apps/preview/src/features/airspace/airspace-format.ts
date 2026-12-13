@@ -39,7 +39,7 @@ const AIRSPACE_TYPES: Readonly<Record<number, readonly [code: string, word: stri
   27: ['ACC', 'ACC', 'drop'],
   28: ['', '', 'danger'], // aerial sporting or recreational activity
   29: ['', '', 'nogo'], // low altitude overflight restriction
-  30: ['MRT', 'MRT', 'drop'], // military route
+  30: ['MRT', 'MRT', 'danger'], // military route, often low level (Poland)
   31: ['', '', 'nogo'], // TSA/TRA feeding route
   32: ['', '', 'drop'], // VFR sector
   33: ['FIS', 'FIS', 'drop'],
@@ -51,7 +51,7 @@ const AIRSPACE_TYPES: Readonly<Record<number, readonly [code: string, word: stri
 /** OpenAIP `icaoClass`: 0–6 are A–G, 8 is unclassified. */
 const ICAO_CLASS: Readonly<Record<number, string>> = { 0: 'A', 1: 'B', 2: 'C', 3: 'D', 4: 'E', 5: 'F', 6: 'G', 8: '' };
 /** OpenAIP `activity` reserved for hang gliding and paragliding: our pilots' own areas. */
-const FREE_FLIGHT_ACTIVITY = 5;
+export const FREE_FLIGHT_ACTIVITY = 5;
 
 export function icaoClass(code: number): string {
   const letter = ICAO_CLASS[code];
@@ -105,8 +105,8 @@ export function limitMetres(limit: AirspaceLimit): number {
   return limit.u === 'FL' ? limit.v * 100 * FOOT_M : limit.u === 'ft' ? limit.v * FOOT_M : limit.v;
 }
 
-/** True for a limit at the surface. */
-export const isSurface = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.d === 'GND' && limit.v === 0;
+/** True for a limit at the surface: zero above ground, or zero above sea level. */
+export const isSurface = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.v === 0;
 
 /**
  * Conservative floor in metres above sea level: never above the limit's true height. An AGL limit counts as if the
@@ -159,7 +159,7 @@ export function shortName(type: number, name: string): string {
   return clean ? `${code} ${clean}` : code;
 }
 
-/** Tile zoom (overzoomed by the map) and extent: 8192 units hold about 19 m at the equator. */
+/** Tile zoom (overzoomed by the map) and extent: one unit is about 38 m at the equator. */
 export const TILE_ZOOM = 7, TILE_EXTENT = 8192;
 
 /** Properties of a feature in a tile's `area` layer. Limits are `limitKey` strings, read back as published. */
