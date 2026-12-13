@@ -106,7 +106,7 @@ it('shows the verdict line\'s words as a hint on a tap anywhere along it', () =>
   const store = createPreviewStore(createStartup('', null).initial), hint = vi.fn();
   const show = (over: Partial<PointCardStars> | null) => {
     store.writer.point({ open: true, card: { ...values, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: over && stars(over) } });
-    render(<PointCard store={store} commands={{ hint } as never} />, host);
+    render(<PointCard store={store} commands={{ hint, pointElsewhere: () => null } as never} />, host);
     const line = host.querySelector<HTMLElement>('.point-verdict')!;
     line.click();
     return [...line.querySelectorAll<HTMLElement>('[title]')].map(item => item.title);
@@ -139,8 +139,10 @@ it('heads a named launch with catalogue MSL and keeps three lines, the clearance
   const store = createPreviewStore(createStartup('', null).initial);
   store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { lat: 45.85, lon: 6.22, altitude: 960 },
     card: { ...values, liftMslM: 983, liftAglM: 116, dryTopMslM: 1210, dryTopAglM: 343, cloudBase: true, noLift: false, stars: null, climbMps: 1 } });
-  const card = () => renderToString(<PointCard store={store} commands={{} as never} />);
+  const card = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />);
   const states: string[] = [card()];
+  expect(renderToString(<PointCard store={store} commands={{ pointElsewhere: () => ({ Windy: 'https://w.test/?a,b' }) } as never} />))
+    .toContain('href="https://w.test/?a,b" target="_blank" rel="noopener" data-dismiss');
   expect(card()).toContain('960 m');
   expect(card()).toContain('>23 m <span class="point-ref">↑ Launch</span>');
   expect(card()).toContain('title="Cloud base, dry top 250 m above launch"');
@@ -171,7 +173,7 @@ it('waits with – for a launch altitude still being read, then shows the height
   const store = createPreviewStore(createStartup('', null).initial), site = { lat: 45.85, lon: 6.22 };
   store.writer.point({ open: true, location: 'Planfait', elevationM: 867, site: { ...site, altitudePending: true },
     card: { ...values, liftMslM: 983, liftAglM: 116, cloudBase: false, noLift: false, stars: null, climbMps: 1 } });
-  const figure = () => renderToString(<PointCard store={store} commands={{} as never} />).match(/▲ TOL<\/span><span>(.*?)<\/span><\/span>/)![1];
+  const figure = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />).match(/▲ TOL<\/span><span>(.*?)<\/span><\/span>/)![1];
   expect(figure()).toBe('– <span class="point-ref">↑ Launch');
   store.writer.point({ site: { ...site, altitude: 960 } });
   expect(figure()).toBe('23 m <span class="point-ref">↑ Launch');
@@ -180,9 +182,9 @@ it('waits with – for a launch altitude still being read, then shows the height
   expect(figure()).toBe('116 m <span class="point-ref">AGL');
   // While it waits the cloud's title names no dry top: the grid's AGL one would sit beside the –.
   store.writer.point({ site: { ...site, altitudePending: true }, card: { ...store.view.point.value.card!, cloudBase: true, dryTopMslM: 1210, dryTopAglM: 343 } });
-  expect(renderToString(<PointCard store={store} commands={{} as never} />)).toContain('title="Cloud base"');
+  expect(renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />)).toContain('title="Cloud base"');
   store.writer.point({ site });
-  expect(renderToString(<PointCard store={store} commands={{} as never} />)).toContain('title="Cloud base, dry top 343 m AGL"');
+  expect(renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />)).toContain('title="Cloud base, dry top 343 m AGL"');
   store.writer.point({ card: { ...store.view.point.value.card!, cloudBase: false } });
   // MSL never waits.
   store.writer.point({ site: { ...site, altitudePending: true } });
@@ -199,7 +201,7 @@ it('puts Sounding and Meteogram as named icons under Windgram; a long press name
   const store = createPreviewStore(createStartup('', null).initial), hint = vi.fn(), pointAction = vi.fn();
   store.writer.point({ open: true, card: { ...values, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
   try {
-    render(<PointCard store={store} commands={{ hint, pointAction } as never} />, host);
+    render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
     const actions = host.querySelector('.point-actions')!;
     expect([...actions.children].map(child => child.className)).toEqual(['point-action', 'point-action-icons']);
     const icons = [...actions.querySelectorAll<HTMLButtonElement>('.point-action-icons > button')];
@@ -214,7 +216,7 @@ it('puts Sounding and Meteogram as named icons under Windgram; a long press name
     expect(pointAction).toHaveBeenLastCalledWith('meteogram');
     // Off, an icon keeps its name.
     store.writer.forecast({ expired: true });
-    render(<PointCard store={store} commands={{ hint, pointAction } as never} />, host);
+    render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
     expect([icons[0]!.title, icons[0]!.getAttribute('aria-label')]).toEqual(['Sounding: This run has expired', 'Sounding: This run has expired']);
   } finally {
     render(null, host);
