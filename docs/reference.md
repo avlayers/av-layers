@@ -1522,6 +1522,7 @@ Caveats:
 - `gust10mMps`: `wind-gust`; units `m/s`; dimensions `cell`; vertical reference `10 m model AGL`; time support `valid-time`; missingness `explicit-cell-mask`.
 - `hgtM`: `geopotential-height`; units `m`; dimensions `level-cell`; vertical reference `MSL at profile levels (isobaric or model levels)`; time support `valid-time`; missingness `explicit-cell-mask`.
 - `latentHeatFluxWm2`: `upward-latent-heat-flux`; units `W/m2`; dimensions `cell`; vertical reference `surface`; time support `interval-mean`; missingness `explicit-cell-mask`.
+- `lightningThreat`: `lightning-threat`; units `1`; dimensions `cell`; vertical reference `atmospheric column`; time support `interval-maximum`; missingness `explicit-cell-mask`.
 - `mslpPa`: `mean-sea-level-pressure`; units `Pa`; dimensions `cell`; vertical reference `MSL`; time support `valid-time`; missingness `explicit-cell-mask`.
 - `omegaPaS`: `pressure-vertical-velocity`; units `Pa/s`; dimensions `level-cell`; vertical reference `native model levels`; time support `valid-time`; missingness `explicit-cell-mask`.
 - `pblHeightM`: `boundary-layer-height`; units `m`; dimensions `cell`; vertical reference `model AGL`; time support `valid-time`; missingness `explicit-cell-mask`.

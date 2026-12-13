@@ -78,7 +78,7 @@ it('gates native thermals on darkness whichever other layers are requested', () 
 
 it('asks the source for everything the star rating reads, and requires rain for it and convergence', () => {
   const stars = requiredAuxiliaryFields(['star-rating', 'star-rating-reason']);
-  expect(stars.surface).toEqual(['u10mMps', 'v10mMps', 'gust10mMps', 'pblHeightM', 'capeJkg', 'capeMostUnstableJkg', 'cloudLowPct']);
+  expect(stars.surface).toEqual(['u10mMps', 'v10mMps', 'gust10mMps', 'pblHeightM', 'capeJkg', 'capeMostUnstableJkg', 'lightningThreat', 'cloudLowPct']);
   expect(stars.levels).toEqual(expect.arrayContaining(['spfhKgKg', 'rhPercent', 'uWindMps', 'vWindMps']));
   for (const layers of [['star-rating'], ['bl-convergence']] as LayerId[][]) {
     const { frame } = fixture();

@@ -10,7 +10,7 @@ import {
 } from '@av/soaring';
 import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
 import {
-  CLOUD_BLUE, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_HILLS_MARGIN_M, CLOUD_HILLS_RELIEF_M, CLOUD_LAND, CLOUD_LAND_MIN_M, CLOUD_MAYBE, CLOUD_MAYBE_M, CLOUD_SPREADS, CLOUD_TIER_SHIFT, PRECIP_STORM
+  CLOUD_BLUE, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_HILLS_MARGIN_M, CLOUD_HILLS_RELIEF_M, CLOUD_LAND, CLOUD_LAND_MIN_M, CLOUD_MAYBE, CLOUD_MAYBE_M, CLOUD_SPREADS, CLOUD_TIER_SHIFT
 } from '@av/contracts/wind-data';
 import { directSurfaceBinding } from './direct-scalars.js';
 import type { AuxField, AuxSurfaceId, NormalizedFrame } from './inputs.js';
@@ -133,7 +133,7 @@ export function cloudBaseBits(diagnostic: Pick<NativeColumnDiagnostics, 'cumulus
   return (tier << CLOUD_TIER_SHIFT) | (hills ? CLOUD_HILLS : 0) | (land ? CLOUD_LAND : 0);
 }
 
-/** `storm`, by grid index, receives the star pass's storm bolts. With `cloudBits` the surface-LCL field gets its Cloud base bits, which need the star pass. */
+/** `storm`, by grid index, receives the star pass's storm bolt levels. With `cloudBits` the surface-LCL field gets its Cloud base bits, which need the star pass. */
 export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage, starModel?: StarModel, terrainReference?: TerrainReference, storm?: Uint8Array, cloudBits = false) {
   const size = coverage ? coverage.offsets[coverage.offsets.length - 1]! : mask.grid.width * mask.grid.height;
   const fields: Partial<Record<LayerId, GridField>> = {};
@@ -204,7 +204,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
         rating.flags[slot] = result.status === 'unavailable' ? STATUS_UNAVAILABLE : result.status === 'hazard' ? STATUS_NO_LIFT : STATUS_VALID;
       }
       if (reason) { reason.values[slot] = code ?? NaN; reason.flags[slot] = code === null ? STATUS_UNAVAILABLE : STATUS_VALID; }
-    }, storm && (i => { storm[frame.activeIndices[i]!] = PRECIP_STORM; }));
+    }, storm && ((i, level) => { storm[frame.activeIndices[i]!] = level; }));
   }
   return { fields, write, finish, rejections };
 }

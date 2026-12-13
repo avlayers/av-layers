@@ -60,9 +60,10 @@ export interface FieldEncoding { readonly scale: number; readonly offset: number
 export const STAR_HAZARD_SHIFT = 2;
 /**
  * Precip-rate field cells carry a storm level in bits 2–3: 0 none, `PRECIP_STORM` a thunderstorm (rain with CAPE
- * nearby, `STORM_BOLT_PARAMETERS`); 1 (risk) and 3 (lightning) are reserved. Map-data only: sample packs never carry it.
+ * nearby, `STORM_BOLT_PARAMETERS`), `PRECIP_LIGHTNING` a thunderstorm with model lightning nearby (RRFS); 1 (risk) is
+ * reserved. Map-data only: sample packs never carry it.
  */
-export const PRECIP_STORM_SHIFT = 2, PRECIP_STORM_MASK = 3 << PRECIP_STORM_SHIFT, PRECIP_STORM = 2;
+export const PRECIP_STORM_SHIFT = 2, PRECIP_STORM_MASK = 3 << PRECIP_STORM_SHIFT, PRECIP_STORM = 2, PRECIP_LIGHTNING = 3;
 /**
  * Surface-LCL field cells (the Cloud base Field) carry, in map-data only:
  * bits 2–3 the cloud tier (`CLOUD_BLUE` thermals more than `CLOUD_MAYBE_M` short of the base, `CLOUD_MAYBE` within it,

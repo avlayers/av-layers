@@ -546,6 +546,7 @@
           "pblHeightM": {"variable": "HPBL", "level": "surface", "unit": "m"},
           "capeJkg": {"variable": "CAPE", "level": "surface", "unit": "J/kg"},
           "capeMostUnstableJkg": {"variable": "CAPE", "level": "255-0 mb above ground", "unit": "J/kg", "surface": [108, 25500, 108, 0]},
+          "lightningThreat": {"variable": "LTNG", "level": "entire atmosphere", "unit": "1", "surface": [10, 0], "statistic": 2},
           "cloudTotalPct": {
             "variable": "TCDC",
             "level": "entire atmosphere (considered as a single layer)",
