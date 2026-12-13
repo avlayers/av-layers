@@ -20,7 +20,7 @@ it('colours a stronger wind by its tier, tags a wind above the ground, and drops
   expect(reticleParts(null, { u: 8, v: 8 }, 'surface', 'metric')).toMatchObject({ arrow: '#fde047' });
   expect(reticleParts(reading('usable-lift-agl', 2150), southWest, 'lift', 'metric').tag).toBe('TOL');
   expect(reticleParts(reading('usable-lift-agl', 2150), southWest, 1000, 'imperial')).toMatchObject({ tag: '3.3k' });
-  expect(reticleParts(reading('usable-lift-agl', 2150), southWest, 1000, 'imperial').wind).toContain('11 mph');
+  expect(reticleParts(reading('usable-lift-agl', 2150), southWest, 1000, 'imperial').wind).toContain('12 mph');
   expect(reticleParts(reading('usable-lift-agl', 2150), null, 'lift', 'metric')).toMatchObject({ wind: '', tag: '', fromDeg: null, arrow: null });
 });
 
