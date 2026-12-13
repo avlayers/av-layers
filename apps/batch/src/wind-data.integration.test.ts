@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5, type RegularLatLonGrid, type SparseCoverage } from '@av/contracts';
 import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, liftOverviewLayout, liftOverviewStrides,
-  WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, windOverviewLayout } from '@av/contracts/wind-data';
+  WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, PRECIP_STORM, windOverviewLayout } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
@@ -329,16 +329,17 @@ describe('lift pyramid', () => {
     const coverage = dense(fine.width, fine.height, (x, y) => x < 128 && y < 64), nativeCoverage = dense(native.width, native.height, x => x < 40);
     const nativeStored = nativeCoverage.offsets[nativeCoverage.offsets.length - 1]!, activeIndices = indices(32 * 16, i => Math.floor(i / 32) * native.width + (i % 32));
     // As deriveFrame writes them: precip-rate dense on the whole native grid (y + 1 mm/h), climb packed on the coverage.
-    const rain = { values: Float32Array.from({ length: native.width * native.height }, (_, i) => Math.floor(i / native.width) + 1), flags: new Uint8Array(native.width * native.height) };
+    const rain = { values: Float32Array.from({ length: native.width * native.height }, (_, i) => Math.floor(i / native.width) + 1), flags: new Uint8Array(native.width * native.height), storm: new Uint8Array(native.width * native.height) };
+    rain.storm[2 * native.width + 5] = PRECIP_STORM;
     const climb = { ...lift(nativeStored, -0.5), coverage: nativeCoverage };
     climb.flags[0] = STATUS_UNAVAILABLE;
     climb.values[sparseCoverageLookup(nativeCoverage, 3, 2)!.offset] = 1;
     const writer = writerAt(root, plan, { activeIndices, fineCoverage: coverage }), msl = lift(stored(coverage), 1500);
     await writer.writeFrame(frameOf(activeIndices), 'f1', { msl, agl: msl }, prepare(plan, coverage, nativeCoverage), terrainOf(fine.width * fine.height), undefined,
-      { 'precip-rate': rain, 'thermal-velocity': climb, 'cape-jkg': rain });
+      { 'precip-rate': rain, 'thermal-velocity': climb, 'cape-jkg': { values: rain.values.map(v => v * 100), flags: rain.flags }, 'bl-mean-wind-u': rain });
     const descriptor = await descriptorAt(root);
     // Only the layers map-data publishes; stride 1 stores native tile 0 of 2 × 1, stride 2 is one tile.
-    expect(descriptor.fields.map((field: { layer: string }) => field.layer)).toEqual(['precip-rate', 'thermal-velocity']);
+    expect(descriptor.fields.map((field: { layer: string }) => field.layer)).toEqual(['precip-rate', 'thermal-velocity', 'cape-jkg']);
     expect(descriptor.fields[0]).toMatchObject({ scale: 100, offset: 0, levels: [{ stride: 1, mask: expect.any(String) }, { stride: 2 }] });
     expect(descriptor.fields[0].shards[0].count).toBe(2);
     const precip = fieldAt(await fieldShard(root, 'precip-rate')), thermal = fieldAt(await fieldShard(root, 'thermal-velocity'));
@@ -349,6 +350,11 @@ describe('lift pyramid', () => {
     // Stride 2 (chunk 1): cell 19 covers native x 38–39, cell 20 covers 40–41; rows 0–1 average 1.5 mm/h.
     expect(precip(1, 19, 0)).toEqual({ stored: 150, status: STATUS_VALID });
     expect(precip(1, 20, 0).status).toBe(STATUS_OUTSIDE);
+    // The storm level rides on the rain's flags; coarser cells keep the mean rate and the strongest level.
+    expect([precip(0, 5, 2), precip(0, 4, 2).status]).toEqual([{ stored: 300, status: STATUS_VALID | PRECIP_STORM << 2 }, STATUS_VALID]);
+    expect(precip(1, 2, 1)).toEqual({ stored: 350, status: STATUS_VALID | PRECIP_STORM << 2 });
+    // CAPE at 25 J/kg: 100 J/kg per row.
+    expect(fieldAt(await fieldShard(root, 'cape-jkg'))(0, 0, 3)).toEqual({ stored: 16, status: STATUS_VALID });
     expect(thermal(0, 1, 0)).toEqual({ stored: 950, status: STATUS_VALID });
     expect(thermal(0, 3, 2)).toEqual({ stored: 1100, status: STATUS_VALID });
     expect(thermal(0, 0, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });

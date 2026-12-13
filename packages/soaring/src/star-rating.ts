@@ -7,7 +7,7 @@
  * `finishStarRating` adds the rain at the cell (or its neighbourhood maximum) and nearby storms.
  * The method is documented in docs/science.md "Star rating".
  */
-import { STAR_GUST_SUPPORT_ANCHORS, STAR_RATING_ANCHORS as A, STAR_RATING_PARAMETERS as P } from './parameters.js';
+import { STAR_GUST_SUPPORT_ANCHORS, STAR_RATING_ANCHORS as A, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B } from './parameters.js';
 import { usableLiftTopM, type SoaringViewInput } from './views.js';
 
 /** Reason codes in publication order; append only. */
@@ -237,6 +237,13 @@ export function rainHazard(column: StarColumn, rainMmPerHour: number | null): St
   if ((column.bits & SHOWERS_READY) && rainMmPerHour >= P.showersRainMmPerHour) return 'showers';
   return rainMmPerHour >= P.rainHazardMmPerHour ? 'rain' : null;
 }
+
+/**
+ * A thunderstorm at any hour: rain (`rainHazard`'s neighbourhood rain) with the largest CAPE within `capeRadiusM`,
+ * times the parcel's `capeFactor`, past the grid class's threshold (`STORM_BOLT_PARAMETERS`).
+ */
+export const stormBolt = (rainMmPerHour: number, capeNearJkg: number, model: Pick<StarModel, 'convectionResolving' | 'capeFactor'>): boolean =>
+  rainMmPerHour >= B.rainMmPerHour && capeNearJkg * model.capeFactor >= (model.convectionResolving ? B.resolvingCapeJkg : B.parameterisedCapeJkg);
 
 /**
  * Completes a column with its rain (the neighbourhood maximum on convection-resolving models;

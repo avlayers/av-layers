@@ -202,8 +202,8 @@ Little-endian binary chunk layouts:
 - `field-{layer}` (version 5): a native-grid scalar layer the batch publishes as
   values, one per [`FIELD_ENCODINGS`](../packages/contracts/src/wind-data.ts) entry
   (today `precip-rate`, `thermal-velocity`, `bl-convergence`, `bl-w`,
-  `star-rating` and `wind-gust-10m`; launch marks read the gust, nothing draws
-  it). The descriptor's `fields`
+  `star-rating`, `wind-gust-10m` and `cape-jkg`; launch marks read the gust,
+  nothing draws it or CAPE yet). The descriptor's `fields`
   entry gives `layer`, `scale`, `offset`, its pyramid `levels` (strides doubling
   from 1, each with an optional `mask`) and one `shards` list for the whole
   pyramid: chunk ids run level after level, finest first, so stride `s` starts
@@ -215,6 +215,10 @@ Little-endian binary chunk layouts:
   outside. Each coarser cell takes its status from 2 × 2 cells as the lift pyramid
   does, and its value by the entry's `aggregate`: the mean of the valid cells, or
   `max`, the most positive valid cell, so a thin ascent line beside a sink survives.
+  `precip-rate` cells carry a storm level in flag bits 2–3 (`PRECIP_STORM_MASK`):
+  0 none, 2 a thunderstorm ([storm bolts](science.md#storm-bolts)); 1 and 3 are
+  reserved. Coarser cells keep the mean rate and take the strongest level of
+  their covered cells. Sample packs and `/samples` never carry the level.
 - `overview-{stride}`: one chunk per `32 × 32` tile and wind height. The `12`
   heights (modes) are `surface`, the fixed AGL heights
   `20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000 m`, and top of lift.

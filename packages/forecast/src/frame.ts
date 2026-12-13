@@ -1,5 +1,6 @@
 import {
   getBit,
+  isStarRatingLayer,
   STATUS_NO_LIFT,
   STATUS_OUTSIDE,
   STATUS_UNAVAILABLE,
@@ -159,12 +160,14 @@ export function deriveFrame(
   const liftMsl = activeLayers.includes('usable-lift-msl') ? field(mask) : undefined;
   const liftAgl = activeLayers.includes('usable-lift-agl') ? field(mask) : undefined;
   const precipitation = requiresPrecip ? field(mask) : undefined;
+  // Storm bolts come from the star pass's neighbourhood rain.
+  if (precipitation && options?.starModel && activeLayers.some(isStarRatingLayer)) precipitation.storm = new Uint8Array(precipitation.flags.length);
   const result: Partial<Record<LayerId, GridField>> = {};
   if (liftMsl) result['usable-lift-msl'] = liftMsl;
   if (liftAgl) result['usable-lift-agl'] = liftAgl;
   if (precipitation) result['precip-rate'] = precipitation;
   const nativeLayers = activeLayers.filter(layer => !DENSE_FRAME_LAYERS.includes(layer));
-  const native = nativeLayers.length ? prepareNativeFields(frame, mask, nativeLayers, options?.nativeCoverage, options?.starModel, options?.terrainReference) : undefined;
+  const native = nativeLayers.length ? prepareNativeFields(frame, mask, nativeLayers, options?.nativeCoverage, options?.starModel, options?.terrainReference, precipitation?.storm) : undefined;
   if (native) Object.assign(result, native.fields);
 
   const read = (values: Float32Array, missing: Uint8Array, i: number): number =>
