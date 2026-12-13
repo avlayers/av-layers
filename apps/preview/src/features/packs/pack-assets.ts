@@ -2,6 +2,8 @@ import type { GeographicBounds } from '@av/contracts/geometry';
 import { GLYPHS_URL, SPRITE_URL } from '../map/basemap';
 import { DEM_PACK_ZOOM, DEM_TILES } from '../map/dem';
 import { SITE_TILES } from '../sites/site-tiles';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
+import { TILE_ZOOM as AIRSPACE_ZOOM } from '../airspace/airspace-format';
 
 /** Basemap vector tiles stop here in a pack; the map overzooms them. Zoom 14 would triple the tile count. */
 const PACK_VECTOR_MAX_ZOOM = 13;
@@ -11,7 +13,7 @@ const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Italic', 'Noto Sans Bold'];
 /** Latin, Latin Extended, Greek and Cyrillic, and general punctuation: the labels of the regions with launches. */
 const GLYPH_RANGES = ['0-255', '256-511', '512-767', '768-1023', '1024-1279', '8192-8447'];
 /** Mean stored bytes of a vector and a terrain tile, measured on a 60 km square (docs/preview-performance.md). */
-const VECTOR_TILE_BYTES = 3_700, TERRAIN_TILE_BYTES = 134_000;
+const VECTOR_TILE_BYTES = 3_700, TERRAIN_TILE_BYTES = 165_000;
 
 const column = (lon: number, zoom: number): number => Math.min(2 ** zoom - 1, Math.max(0, Math.floor((lon + 180) / 360 * 2 ** zoom)));
 const row = (lat: number, zoom: number): number => {
@@ -52,7 +54,7 @@ export const estimateAssetBytes = (bounds: GeographicBounds): number => vectorTi
 
 /**
  * Every static URL a pack of `bounds` needs beside forecasts: basemap tiles from the TileJSON's
- * `vectorTemplate`, terrain, launches, and the fonts, sprite and search index every pack shares.
+ * `vectorTemplate`, terrain, launches, airspace, and the fonts, sprite and search index every pack shares.
  */
 export function packAssetUrls(bounds: GeographicBounds, vectorTemplate: string, origin: string): string[] {
   const sites = tilesIn(bounds, 6).map(([, x, y]) => x * 64 + y).filter(key => (SITE_TILES.keys as readonly number[]).includes(key));
@@ -60,6 +62,8 @@ export function packAssetUrls(bounds: GeographicBounds, vectorTemplate: string, 
     ...vectorTiles(bounds).map(tile => fill(vectorTemplate, tile)),
     ...terrainTiles(bounds).map(tile => fill(DEM_TILES[0]!, tile)),
     ...sites.map(key => `${origin}/sites/${SITE_TILES.version}/${key}.json`), `${origin}/sites/${SITE_TILES.version}/index.json`,
+    // Open sea has no airspace tile: the site answers 404, which the download skips.
+    ...AIRSPACE_TAG ? [...tilesIn(bounds, AIRSPACE_ZOOM).map(([z, x, y]) => `${origin}/airspace/${AIRSPACE_TAG}/${z}/${x}/${y}.pbf`), `${origin}/airspace/${AIRSPACE_TAG}/tiles.json`] : [],
     ...FONT_STACKS.flatMap(stack => GLYPH_RANGES.map(range => GLYPHS_URL.replace('{fontstack}', encodeURIComponent(stack)).replace('{range}', range))),
     ...['.json', '.png', '@2x.json', '@2x.png'].map(suffix => `${SPRITE_URL}${suffix}`)
   ];

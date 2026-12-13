@@ -165,7 +165,7 @@ describe('SkyComposite selection identity', () => {
 
   it('draws clouds and rain lighter over a drawn Field, without rain fill over Convergence, and as usual while peeking', () => {
     const { sky } = create();
-    const view = { theme: 'stone', opacity: 0.7, opacityChoices: {}, units: 'metric', peeking: false, customLayer: null, reference: 'agl', liftVisible: true, cloudsVisible: true, rainVisible: true, isobarsVisible: false, convergenceLinesVisible: false, ascentOnly: false, windVisible: false, windStyle: 'trails', windPaused: false } as const;
+    const view = { theme: 'stone', opacity: 0.7, opacityChoices: {}, units: 'metric', peeking: false, customLayer: null, reference: 'agl', liftVisible: true, cloudsVisible: true, rainVisible: true, isobarsVisible: false, convergenceLinesVisible: false, ascentOnly: false, airspaceVisible: false, windVisible: false, windStyle: 'trails', windPaused: false } as const;
     sky.update(view);
     expect([clouds.fade, rain.fill]).toEqual([0.5, 0.3]);
     sky.update({ ...view, customLayer: 'bl-convergence' });

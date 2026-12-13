@@ -6,7 +6,8 @@ import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-pro
 import { requiredAuxiliaryFields } from './direct-scalars.js';
 import { deriveFrame } from './frame.js';
 import { validateNormalizedFrame } from './inputs.js';
-import { prepareNativeProfiles } from './native-fields.js';
+import { cloudBaseBits, prepareNativeProfiles } from './native-fields.js';
+import { CLOUD_BLUE, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
 import { readProfileRecord } from './profile-pack.js';
 import type { AuxField } from './inputs.js';
 import type { TerrainReference } from './terrain-reference.js';
@@ -222,4 +223,40 @@ it('keeps zero, missing, and out-of-range weather scalars independent of precipi
   const rain = fields['precip-rate']!;
   expect([rain.values[0], rain.flags[0], rain.flags[frame.activeIndices[2]!]! & STATUS_MASK, rain.flags[frame.activeIndices[3]!]! & STATUS_MASK])
     .toEqual([3, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_UNAVAILABLE]);
+});
+
+it('tiers each column for the Cloud base Field: cumulus, spreads out, maybe within 200 m, blue', () => {
+  const column = (over: Partial<Parameters<typeof cloudBaseBits>[0]> = {}) => ({ cumulus: false, overdeveloped: false, thermalVelocityMps: 1.5, thermalTopM: 1500, surfaceLclM: 2000, ...over });
+  const tier = (over: Partial<Parameters<typeof cloudBaseBits>[0]> = {}, daylight = true) => cloudBaseBits(column(over), daylight, 0, 0) >> CLOUD_TIER_SHIFT & 3;
+  expect(tier({ cumulus: true, thermalTopM: 2100 })).toBe(CLOUD_CUMULUS);
+  expect(tier({ cumulus: true, overdeveloped: true, thermalTopM: 2100 })).toBe(CLOUD_SPREADS);
+  // Overdeveloped without cumulus has its base above the thermals: blue.
+  expect(tier({ overdeveloped: true })).toBe(CLOUD_BLUE);
+  // Maybe is thermals 0–200 m short of the base, with thermals and daylight.
+  expect([tier({ thermalTopM: 1800 }), tier({ thermalTopM: 1999 }), tier({ thermalTopM: 1799 }), tier({ thermalTopM: 2000 })]).toEqual([CLOUD_MAYBE, CLOUD_MAYBE, CLOUD_BLUE, CLOUD_BLUE]);
+  expect([tier({ thermalTopM: 1900, thermalVelocityMps: 0 }), tier({ thermalTopM: 1900 }, false), tier({ thermalTopM: null })]).toEqual([CLOUD_BLUE, CLOUD_BLUE, CLOUD_BLUE]);
+});
+
+it('marks a base near the hilltops on any tier, only on land with relief, and marks land', () => {
+  const column = { cumulus: false, overdeveloped: false, thermalVelocityMps: 1, thermalTopM: 1500, surfaceLclM: 2300 };
+  const bits = (terrainM: number, ridgeM: number, over: Partial<typeof column> = {}, daylight = true) => cloudBaseBits({ ...column, ...over }, daylight, terrainM, ridgeM) & (CLOUD_HILLS | CLOUD_LAND);
+  // Base 2,300 m, ridge 2,000 m: within the 400 m margin, ridge 800 m above the ground.
+  expect(bits(1200, 2000)).toBe(CLOUD_HILLS | CLOUD_LAND);
+  expect(bits(1200, 1900)).toBe(CLOUD_LAND);
+  // Relief below 300 m, the sea (terrain at or below 1 m), no thermals, or night: no hatch.
+  expect([bits(1800, 2000), bits(0, 2000), bits(1200, 2000, { thermalVelocityMps: 0 }), bits(1200, 2000, {}, false)]).toEqual([CLOUD_LAND, 0, CLOUD_LAND, CLOUD_LAND]);
+  expect(bits(1200, 2000, { cumulus: true, thermalTopM: 2400 })).toBe(CLOUD_HILLS | CLOUD_LAND);
+});
+
+it('gives the surface-LCL field cloud bits on map frames only, and leaves its flags to the status', () => {
+  const { frame, mask, coverage } = fixture(12), slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
+  const withStars = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL, cloudBits: true });
+  const lcl = withStars['surface-lcl-msl']!;
+  expect(lcl.cloud).toHaveLength(lcl.values.length);
+  expect(lcl.cloud![slot]! & CLOUD_LAND).toBe(CLOUD_LAND);
+  // Samples read the flags: status only, never the cloud bits.
+  expect(lcl.flags[slot]).toBe(STATUS_VALID);
+  // Sample-only frames skip the bits; asking for them without the star pass is an error.
+  expect(deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL })['surface-lcl-msl']!.cloud).toBeUndefined();
+  expect(() => deriveFrame(frame, mask, { layers: ['surface-lcl-msl'], nativeCoverage: coverage, cloudBits: true })).toThrow('need the star pass');
 });

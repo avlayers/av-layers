@@ -9,6 +9,7 @@ import { resolveDisplay } from './startup';
 import { opacityKey } from '../stores/layer-opacity';
 import { convergenceLayer, rowField } from '../features/controls/field-overlays';
 import { packsOpen } from './pack-wiring';
+import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 
 /** Writes the view into the URL and restores it on back/forward, with the same precedence as startup for all but the ⋯ settings. */
 export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<PreviewOps, 'writeUrl' | 'applyHistory' | 'openPendingSite'> {
@@ -57,7 +58,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         // A link carries the chosen Field, and its opacity only while that Field draws.
         model: run && !outlook ? current?.manifest.model ?? model : model, run, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
-        liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly,
+        liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly, airspaceVisible: cur.airspaceVisible && AIRSPACE_TAG !== '',
         windVisible: cur.windVisible,
         // A search pick sets arriving: the camera replace leaves site= out so siteChanged can push it and Back closes it.
         // A shared link's pendingSite (arriving false) stays in every replace until the point opens.

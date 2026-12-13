@@ -71,6 +71,9 @@ export interface BasemapTokens {
   readonly poiText: string;
   /** Flying-site dots and wing icons; reads over the lift palette. */
   readonly siteMarker: string;
+  /** Airspace edges and labels: controlled and radio zones, and no-go and caution zones (`features/airspace`). */
+  readonly airspaceControl: string;
+  readonly airspaceNoGo: string;
   readonly textHalo: string;
 }
 

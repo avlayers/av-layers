@@ -17,3 +17,6 @@ __pycache__/
 apps/api/apps/
 
 .playwright-mcp/
+
+# Airspace tiles for local runs; the deploy puts the release into dist (docs/operations.md).
+apps/preview/public/airspace/

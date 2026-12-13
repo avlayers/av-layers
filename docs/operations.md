@@ -356,6 +356,20 @@ Catalog selection binds terrain preparation and cache validation; workers use
 the frozen plan. Changes to source data, grid, coverage or preparation method
 select a new terrain cache. Missing or corrupt assets fail the terrain step.
 
+## Airspace data
+
+The [Airspace workflow](../.github/workflows/airspace.yml) rebuilds openAIP airspace every Monday, and at the merge
+of a build change, into a draft GitHub release `airspace-<date>-<run>`. Its notes list added, removed, changed and
+rejected airspaces. A person publishes each draft after reading them; from 2027-01-13 the workflow publishes its own.
+The repository secret `OPENAIP_API_KEY` checks each country export against the API's count. A run the shrink guard
+stopped can be rerun from `main` with `accept-shrink` once its diff is checked. Publishing a release starts the
+[deploy](../.github/workflows/deploy.yml), which serves the two newest published ones in the app's `TILE_FORMAT` at
+`/airspace/<tag>/` (the older for pages opened before the deploy; about 5,600 files each against Pages' 20,000) and builds
+the app with `VITE_AIRSPACE=<newest>`. With none published the ⋯ Airspace switch is absent; a release over 21 days old
+warns. A `TILE_FORMAT` change ships airspace once a release built in that format is published. A page open across two
+publishes, or across a `TILE_FORMAT` change, draws no airspace until it reloads. Rules and commands:
+[airspace README](../apps/preview/src/features/airspace/README.md).
+
 ## Check a failure
 
 ```sh

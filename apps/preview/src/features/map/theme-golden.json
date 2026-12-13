@@ -1,7 +1,7 @@
 {
   "stone": {
     "darkChrome": false,
-    "basemap": "15a49eefef94e5e7e79ca5831587274c6b7e18c540a2e2ccc7081e5e63845033",
+    "basemap": "c0434cb610f48b829d0f5d0734a250f7474f18ca34362ae8d47a06becef7bc50",
     "channels": {
       "cloudContours": {
         "brokenColor": "rgba(51, 65, 85, 0.50)",
@@ -27,7 +27,11 @@
         "textColor": "#0f172a",
         "highColor": "#0c4a6e",
         "lowColor": "#581c87"
-      }
+      },
+      "airspace": [
+        "#2f5fd0",
+        "#c4267d"
+      ]
     },
     "liftStops": [
       {
@@ -154,7 +158,7 @@
   },
   "slate": {
     "darkChrome": true,
-    "basemap": "0a7fffca5df05b87ed6c3e3b5ee675009b3f9e7a7c0b0e3fa08228b344b0a232",
+    "basemap": "dbf27985dd7e2b74e41a163b65d9fef2b0bccda9215f228a68967277670a6f98",
     "channels": {
       "cloudContours": {
         "brokenColor": "rgba(186, 214, 242, 0.56)",
@@ -180,7 +184,11 @@
         "textColor": "#e2e8f0",
         "highColor": "#7dd3fc",
         "lowColor": "#d8b4fe"
-      }
+      },
+      "airspace": [
+        "#7aa2ff",
+        "#f06bb5"
+      ]
     },
     "liftStops": [
       {
@@ -307,7 +315,7 @@
   },
   "chart": {
     "darkChrome": false,
-    "basemap": "d74ec17e7058f2164abcb8c8b124f74eea5ff991af957a9357896284e60521cd",
+    "basemap": "8d4eb73ff39bace0dd4355be2284317a8c38ad4b54367559be75e269428a4dfb",
     "channels": {
       "cloudContours": {
         "brokenColor": "rgba(51, 65, 85, 0.50)",
@@ -333,7 +341,11 @@
         "textColor": "#0b3844",
         "highColor": "#0c4a6e",
         "lowColor": "#581c87"
-      }
+      },
+      "airspace": [
+        "#2f5fd0",
+        "#c4267d"
+      ]
     },
     "liftStops": [
       {
@@ -453,7 +465,7 @@
   },
   "classic": {
     "darkChrome": false,
-    "basemap": "750e04ecfaf1f27a5f9334ddc5444096528799dd1ff550db301307cbc176fe1a",
+    "basemap": "bacb2cba9dc8c49cb84d5b34efdfcb2718a67040fda2f2801598ea86c2164bf8",
     "channels": {
       "cloudContours": {
         "brokenColor": "rgba(51, 65, 85, 0.50)",
@@ -479,7 +491,11 @@
         "textColor": "#0f172a",
         "highColor": "#0c4a6e",
         "lowColor": "#581c87"
-      }
+      },
+      "airspace": [
+        "#2f5fd0",
+        "#c4267d"
+      ]
     },
     "liftStops": [
       {

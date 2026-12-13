@@ -39,7 +39,7 @@ function fingerprint(theme: MapTheme): unknown {
   return {
     darkChrome: option.darkChrome,
     basemap: createHash('sha256').update(JSON.stringify(compositeBasemapStyle(theme))).digest('hex'),
-    channels: { cloudContours: option.cloudContours, rainEdge: option.rainEdge, isobar: option.isobar },
+    channels: { cloudContours: option.cloudContours, rainEdge: option.rainEdge, isobar: option.isobar, airspace: [option.basemap.airspaceControl, option.basemap.airspaceNoGo] },
     liftStops: themeOption(theme).liftStops,
     legends: { lift: themeLiftLegendColors(theme), rain: themeOption(theme).rainLegend, cloud: themeOption(theme).cloudLegend },
     remap: { lift: remapHash(theme) }

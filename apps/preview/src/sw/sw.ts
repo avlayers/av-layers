@@ -73,8 +73,8 @@ self.addEventListener('fetch', event => {
     if (request.cache !== 'no-store' && held.handles(url)) event.respondWith(held.respond(request, url));
     return;
   }
-  // Basemap, terrain and font hosts, and the app's own launch files: stored copies while a pack is held.
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/sites/')) {
+  // Basemap, terrain and font hosts, and the app's own launch and airspace files: stored copies while a pack is held.
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/sites/') || url.pathname.startsWith('/airspace/')) {
     if (request.mode !== 'navigate' && held.holdsAsset(request.url)) event.respondWith(held.asset(request));
     return;
   }

@@ -388,6 +388,38 @@ within 15 km, so the CAPE gate is looser there. The flash window (30 minutes eit
 of the trailing rain hour. Surface-based CAPE misses storms at night (GFS night
 0.084, rain alone 0.122); most-unstable CAPE would fix this and is a follow-up.
 
+## Cloud base
+
+Map-data's surface-LCL field carries a cloud tier for the Cloud base Field
+([`cloudBaseBits`](../packages/forecast/src/native-fields.ts), constants beside
+`CLOUD_TIER_SHIFT` in the [wind contract](../packages/contracts/src/wind-data.ts)).
+The base is the surface LCL the point card, Windgram and route already use; the
+tier reads the same column diagnostics:
+
+- cumulus: the column's cumulus bit; spreads out: cumulus that overdevelops;
+- maybe: no cumulus, but daylight thermals within 200 m of the base;
+- blue: everything else, including overdeveloped columns without cumulus, whose
+  base sits above the thermals.
+
+A hilltop bit marks a daylight land cell (model terrain above 1 m) with
+thermals whose base is below the [ridge reference](#star-rating) plus 400 m,
+where that ridge stands at least 300 m above the model ground; summits above
+the ridge reference are not counted. Coarser cells keep the mark from any one
+cell up to 64 native cells, then from a quarter of them, and count as land
+wherever they keep it.
+
+Checked against 220 random US airports (NOAA ISD, July 2025, GFS 12Z runs valid
+18Z and 21Z, dry reports, lowest layer FEW or SCT below 12,000 ft): on cumulus
+cells the GFS base runs high, median bias +242 m and median miss 378 m, with 39%
+off by more than 500 m. The error grows with the base height above ground: about
+−120 m below 1 km, +220 m at 1–2 km and +730 m at 2–3 km, where part of the
+error is the ceilometer missing bases above 12,000 ft. Bases more than 3.65 km
+above ground were not checked. The cause is the model's 2 m air, 1.7 °C too dry.
+Cloud was seen in 33% of blue, 50% of maybe, 57% of cumulus and 73% of
+spreads-out reports: cumulus may not form where the tier says it can. Skill is
+worst in the dry West (probability of detection 0.24). One model, one month, one
+country; other models and seasons are not checked.
+
 ## Algorithm sources
 
 The solar, thermodynamic, and dry-lift equations are adapted from Windgrams

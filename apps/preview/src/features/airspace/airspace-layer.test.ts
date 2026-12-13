@@ -1,0 +1,117 @@
+import type { Map } from 'maplibre-gl';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { weatherContourBeforeId } from '../sky/sky-layer-order';
+import { AirspaceChannel } from './airspace-channel';
+import type { ChannelView } from '../../channels/channel';
+
+const protocol = vi.hoisted(() => ({ handler: null as null | ((params: { url: string }, controller: AbortController) => Promise<{ data: ArrayBuffer }>) }));
+vi.mock('maplibre-gl', () => ({ addProtocol: (_scheme: string, handler: typeof protocol.handler) => { protocol.handler = handler; } }));
+vi.mock('./airspace-release', () => ({ AIRSPACE_TAG: 'airspace-2026-12-14-7' }));
+
+/** A style as an ordered list of layer ids, with MapLibre's insert-before semantics. */
+function fakeMap(ids: string[]) {
+  const order = [...ids], sources: Record<string, Record<string, unknown>> = {}, specs: Record<string, Record<string, unknown>> = {}, handlers: (() => void)[] = [];
+  const map = {
+    order, sources, specs, styled: true,
+    on: vi.fn((_event: string, handler: () => void) => { handlers.push(handler); }),
+    off: vi.fn((_event: string, handler: () => void) => { handlers.splice(handlers.indexOf(handler), 1); }),
+    reload: (next: string[]) => { order.splice(0, order.length, ...next); for (const id in sources) delete sources[id]; handlers.forEach(handler => handler()); },
+    getLayer: (id: string) => order.includes(id) ? { id } : undefined, getLayersOrder: () => [...order],
+    getSource: (id: string) => sources[id],
+    addSource: (id: string, spec: Record<string, unknown>) => { if (!map.styled) throw new Error('Style is not done loading.'); sources[id] = spec; },
+    addLayer: (spec: Record<string, unknown> & { id: string }, before?: string) => {
+      specs[spec.id] = spec;
+      order.splice(before ? order.indexOf(before) : order.length, 0, spec.id);
+    },
+    removeLayer: (id: string) => { order.splice(order.indexOf(id), 1); }, removeSource: (id: string) => { delete sources[id]; },
+    setLayoutProperty: vi.fn(), setPaintProperty: vi.fn()
+  };
+  return map;
+}
+
+const view = (overrides: Partial<ChannelView> = {}) => ({ theme: 'stone', peeking: false, airspaceVisible: true, ...overrides }) as ChannelView;
+const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+const BASEMAP = ['background', 'roads', 'aero-strip', 'peak-minor', 'place-city'];
+const AIRSPACE = ['av-airspace-band', 'av-airspace-band-quiet', 'av-airspace-edge', 'av-airspace-dash', 'av-airspace-line-label'];
+
+async function shown(ids = BASEMAP) {
+  const map = fakeMap(ids), channel = new AirspaceChannel(map as unknown as Map);
+  channel.update(view());
+  await vi.waitFor(() => expect(map.order).toContain('av-airspace-point-label'));
+  return { map, channel };
+}
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('AirspaceChannel', () => {
+  it('loads nothing until the switch is on', async () => {
+    const map = fakeMap(BASEMAP), channel = new AirspaceChannel(map as unknown as Map);
+    channel.update(view({ airspaceVisible: false }));
+    channel.update(view({ peeking: true }));
+    await settle();
+    expect(map.order).toEqual(BASEMAP);
+  });
+
+  it('installs once the style loads when the module arrives first', async () => {
+    const map = fakeMap([]), channel = new AirspaceChannel(map as unknown as Map);
+    map.styled = false;
+    channel.update(view());
+    await vi.waitFor(() => expect(map.on).toHaveBeenCalled());
+    expect(map.order).toEqual([]);
+    map.styled = true;
+    map.reload(BASEMAP);
+    expect(map.order).toContain('av-airspace-point-label');
+    channel.update(view({ airspaceVisible: false }));
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('av-airspace-edge', 'visibility', 'none');
+  });
+
+  it('draws under airfield names and over weather lines, with point labels over basemap labels', async () => {
+    const { map } = await shown();
+    expect(map.order).toEqual(['background', 'roads', ...AIRSPACE, 'aero-strip', 'peak-minor', 'place-city', 'av-airspace-point-label']);
+    // Weather contours installed later still go under airspace.
+    expect(weatherContourBeforeId(map as unknown as Map)).toBe('av-airspace-band');
+    expect(map.sources['av-airspace']).toMatchObject({ minzoom: 7, maxzoom: 7, attribution: expect.stringContaining('(CC BY-NC 4.0), 2026-12-14') });
+  });
+
+  it('tints no MATZ, and areas other than no-go, caution and ground-up only from z10', async () => {
+    const { map } = await shown(), notice = JSON.stringify(['!=', ['get', 'k'], 'notice']);
+    for (const id of ['av-airspace-band', 'av-airspace-band-quiet']) expect(JSON.stringify(map.specs[id]!.filter)).toContain(notice);
+    expect([map.specs['av-airspace-band']!.minzoom, map.specs['av-airspace-band-quiet']!.minzoom]).toEqual([8, 10]);
+  });
+
+  it('draws over weather contours installed before it', async () => {
+    const { map } = await shown(['background', 'roads', 'av-cloud-contour', 'aero-strip', 'place-city']);
+    expect(map.order).toEqual(['background', 'roads', 'av-cloud-contour', ...AIRSPACE, 'aero-strip', 'place-city', 'av-airspace-point-label']);
+  });
+
+  it('puts point labels under wind, the route and the coverage seam, and reinstalls after a style load', async () => {
+    const { map } = await shown([...BASEMAP, 'deck-maplibre-layer-group-before:av-seam-halo', 'av-seam-halo', 'av-route-line']);
+    expect(map.order.indexOf('av-airspace-point-label')).toBe(map.order.indexOf('deck-maplibre-layer-group-before:av-seam-halo') - 1);
+    map.reload([...BASEMAP, 'av-route-casing', 'av-route-line']);
+    expect(map.order).toEqual(['background', 'roads', ...AIRSPACE, 'aero-strip', 'peak-minor', 'place-city', 'av-airspace-point-label', 'av-route-casing', 'av-route-line']);
+  });
+
+  it('hides while off or peeking and repaints with the theme', async () => {
+    const { map, channel } = await shown();
+    channel.update(view({ peeking: true }));
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('av-airspace-edge', 'visibility', 'none');
+    map.setLayoutProperty.mockClear();
+    channel.update(view({ peeking: true, airspaceVisible: false }));
+    expect(map.setLayoutProperty).not.toHaveBeenCalled();
+    channel.update(view({ theme: 'slate' }));
+    expect(map.setLayoutProperty).toHaveBeenCalledWith('av-airspace-point-label', 'visibility', 'visible');
+    expect(map.setPaintProperty).toHaveBeenCalledWith('av-airspace-edge', 'line-color', ['match', ['get', 'k'], ['nogo', 'danger'], '#f06bb5', '#7aa2ff']);
+    channel.destroy();
+    expect(map.order).toEqual(BASEMAP);
+  });
+
+  it('answers a tile the release lacks as empty, without asking for it', async () => {
+    await shown();
+    const fetch = vi.fn(async (url: string) => new Response(url.endsWith('tiles.json') ? JSON.stringify([66 * 128 + 45]) : new Uint8Array([1, 2, 3])));
+    vi.stubGlobal('fetch', fetch);
+    const tile = (x: number, y: number) => protocol.handler!({ url: `av-airspace://7/${x}/${y}` }, new AbortController());
+    expect((await tile(0, 0)).data.byteLength).toBe(0);
+    expect((await tile(66, 45)).data.byteLength).toBe(3);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/airspace/airspace-2026-12-14-7/tiles.json', '/airspace/airspace-2026-12-14-7/7/66/45.pbf']);
+  });
+});

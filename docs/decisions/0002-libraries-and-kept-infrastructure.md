@@ -1,6 +1,6 @@
 # 0002. Libraries for generic infrastructure, and what stays in the repository
 
-**Status:** accepted, 2026-11-24; updated 2026-12-06
+**Status:** accepted, 2026-11-24; updated 2026-12-13
 
 ## Context
 
@@ -21,6 +21,8 @@ Adopted:
 | Unused files, exports and dependencies | `knip` | `pnpm knip`, part of `pnpm verify` |
 | Screenshot parity | `pixelmatch`, `pngjs` | `scripts/visual-check.ts` |
 | Filled bands on the windgram's uneven time axis | `d3-contour` | `packages/windgram/src/windgram-isobands.ts` |
+| Airspace geometry: validity, inset label lines, largest inscribed circle | `jsts` 2 | `scripts/airspace.ts` (build only) |
+| Airspace vector tiles: clip, simplify, encode | `@maplibre/geojson-vt`, `@maplibre/vt-pbf` (MapLibre's own) | `scripts/airspace.ts` (build only); tests decode with `@mapbox/vector-tile` and `pbf`, which MapLibre already ships |
 
 Kept, with the gap that blocks the library:
 

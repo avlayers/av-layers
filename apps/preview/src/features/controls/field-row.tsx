@@ -18,6 +18,7 @@ import { fieldNotes, legendModel } from './legend-model';
 import { ALL_MOTION_LAYER, CONVERGENCE_ONLY, convergenceLayer, NO_ALL_MOTION, NO_LINES, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
 
 type Field = 'lift' | LayerId;
 /** A press this long on a Field, or a tap on the chosen one, shows what it is instead of choosing it. */
@@ -129,6 +130,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
           {failed && progress === null ? <span class="packs-badge" /> : null}
         </summary>
         <div class="more-pop pop-body" role="group" aria-label="More overlays and settings">
+          {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, null, () => commands.setAirspace(!intent.airspaceVisible)) : null}
           {switchRow('toggle-isobars', WEATHER_CHANNELS.isobars.shortLabel, WEATHER_CHANNELS.isobars.glyph, intent.isobarsVisible, null, () => commands.toggleWeatherLayer('isobars'))}
           {switchRow('toggle-convergence-lines', WEATHER_CHANNELS.convergenceLines.shortLabel, WEATHER_CHANNELS.convergenceLines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'))}
           {switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', intent.terrainWave, convergenceIdle ?? (available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION), () => commands.setTerrainWave(!intent.terrainWave))}

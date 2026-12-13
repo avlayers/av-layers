@@ -9,7 +9,9 @@ import {
   type NativeColumnDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel, type StarModel, type StarRatingInput
 } from '@av/soaring';
 import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
-import { PRECIP_STORM } from '@av/contracts/wind-data';
+import {
+  CLOUD_BLUE, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_HILLS_MARGIN_M, CLOUD_HILLS_RELIEF_M, CLOUD_LAND, CLOUD_LAND_MIN_M, CLOUD_MAYBE, CLOUD_MAYBE_M, CLOUD_SPREADS, CLOUD_TIER_SHIFT, PRECIP_STORM
+} from '@av/contracts/wind-data';
 import { directSurfaceBinding } from './direct-scalars.js';
 import type { AuxField, AuxSurfaceId, NormalizedFrame } from './inputs.js';
 import type { GridField } from './sampler.js';
@@ -117,8 +119,22 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
   };
 }
 
-/** `storm`, by grid index, receives the star pass's storm bolts. */
-export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage, starModel?: StarModel, terrainReference?: TerrainReference, storm?: Uint8Array) {
+/**
+ * The Cloud base Field's bits for one column (`CLOUD_TIER_SHIFT`): the tier from the column's cloud diagnostics, the land bit
+ * from the model terrain, and the hilltop bit where a daylight land column with thermals has its base below the ridge
+ * reference plus a margin and real relief around it. Overdeveloped without cumulus is blue: its base is above the thermals.
+ */
+export function cloudBaseBits(diagnostic: Pick<NativeColumnDiagnostics, 'cumulus' | 'overdeveloped' | 'thermalVelocityMps' | 'thermalTopM' | 'surfaceLclM'>, daylight: boolean, terrainM: number, ridgeM: number): number {
+  const { cumulus, overdeveloped, thermalVelocityMps: w, thermalTopM: top, surfaceLclM: lcl } = diagnostic;
+  const thermals = daylight && w !== null && w > 0, short = top !== null && lcl !== null ? top - lcl : NaN;
+  const tier = cumulus ? (overdeveloped ? CLOUD_SPREADS : CLOUD_CUMULUS) : thermals && short >= -CLOUD_MAYBE_M && short < 0 ? CLOUD_MAYBE : CLOUD_BLUE;
+  const land = terrainM > CLOUD_LAND_MIN_M;
+  const hills = land && thermals && lcl !== null && lcl < ridgeM + CLOUD_HILLS_MARGIN_M && ridgeM - terrainM >= CLOUD_HILLS_RELIEF_M;
+  return (tier << CLOUD_TIER_SHIFT) | (hills ? CLOUD_HILLS : 0) | (land ? CLOUD_LAND : 0);
+}
+
+/** `storm`, by grid index, receives the star pass's storm bolts. With `cloudBits` the surface-LCL field gets its Cloud base bits, which need the star pass. */
+export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage, starModel?: StarModel, terrainReference?: TerrainReference, storm?: Uint8Array, cloudBits = false) {
   const size = coverage ? coverage.offsets[coverage.offsets.length - 1]! : mask.grid.width * mask.grid.height;
   const fields: Partial<Record<LayerId, GridField>> = {};
   const rejections: Partial<Record<LayerId, number>> = {};
@@ -127,9 +143,13 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     fields[layer] = field;
     return { layer, field, binding: directSurfaceBinding(layer), supportsLiftFlags: isNativeThermalLayer(layer) };
   }).filter(channel => !isConvergenceLayer(channel.layer) && !isStarRatingLayer(channel.layer));
+  const cloudField = fields['surface-lcl-msl'];
   const convergence = layers.some(isConvergenceLayer) ? convergencePass(frame, layers) : undefined;
   if (layers.some(isStarRatingLayer) && !starModel) throw new Error('Star rating layers need the product star model');
   const stars = starModel && layers.some(isStarRatingLayer) ? { pass: starRatingPass(frame, starModel, terrainReference), model: starModel } : undefined;
+  // The hilltop bit reads the star pass's ridge reference.
+  if (cloudBits && cloudField && !stars) throw new Error('Cloud base bits need the star pass');
+  const cloud = cloudBits && cloudField ? (cloudField.cloud = new Uint8Array(size)) : undefined;
   // Each column's output slot, kept for the neighbourhood layers written after every column is read.
   const slots = convergence || stars ? new Int32Array(frame.activeIndices.length).fill(-1) : undefined;
   const wantsColumn = !!stars || layers.some(layer => ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'].includes(layer));
@@ -147,7 +167,9 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     input.daylight = daylight;
     const diagnostic = wantsColumn ? deriveNativeColumnDiagnostics(input, count) : undefined;
     convergence?.column(i, input, count);
-    if (stars && diagnostic) stars.pass.record(i, rateStarColumn(starInput(frame, i, input, count, diagnostic, stars.pass.terrain(i), daylight), stars.model));
+    const terrain = stars ? stars.pass.terrain(i) : undefined;
+    if (cloud && diagnostic) cloud[slot] = cloudBaseBits(diagnostic, daylight, input.terrainM, terrain!.ridgeM);
+    if (stars && diagnostic) stars.pass.record(i, rateStarColumn(starInput(frame, i, input, count, diagnostic, terrain!, daylight), stars.model));
     const support = diagnostic ? (diagnostic.cumulus ? SUPPORT_CUMULUS : 0) | (diagnostic.overdeveloped ? SUPPORT_OVERDEVELOPED : 0) | (diagnostic.cloudCapped ? SUPPORT_CLOUD_CAPPED : 0) : 0;
     values['sfc-temp-c'] = number(input.surfaceTemperatureC); values['sfc-dewpoint-c'] = input.surfaceDewPointC ?? null;
     values['sensible-heat-flux'] = input.sensibleHeatFluxWm2 ?? null; values['latent-heat-flux'] = input.latentHeatFluxWm2 ?? null;

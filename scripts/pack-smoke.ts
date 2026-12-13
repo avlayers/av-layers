@@ -8,8 +8,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type BrowserContext, type Page } from 'playwright';
-import { PNG } from 'pngjs';
-import { DEM_TILES } from '../apps/preview/src/features/map/dem.js';
+import { DEM_PACK_ZOOM, DEM_TILES, isTerrain } from '../apps/preview/src/features/map/dem.js';
 import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 
@@ -23,19 +22,16 @@ const controlled = (page: Page) => page.waitForFunction(() => navigator.serviceW
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 /** Ground height of every terrain tile served here, m. */
 const GROUND_M = 1500;
-/** A Terrarium tile at `GROUND_M` everywhere. */
-const TERRAIN = (() => {
-  const tile = new PNG({ width: 256, height: 256 }), encoded = GROUND_M + 32768;
-  for (let i = 0; i < tile.data.length; i += 4) tile.data.set([encoded >> 8, encoded & 255, 0, 255], i);
-  return PNG.sync.write(tile);
-})();
+/** A lossless WebP Terrarium tile at `GROUND_M` (1500 m) everywhere, as the terrain host sends. */
+const TERRAIN = Buffer.from('UklGRi4AAABXRUJQVlA4TCEAAAAv/8F/AAdQ7hZG/wMCgWR/7xmK6H/Gf/7zn//85z//+T8A', 'base64');
 /** Stands in for the basemap, font and terrain hosts. */
 async function stubHosts(context: BrowserContext, own: readonly string[]): Promise<void> {
   await context.route(url => !own.some(origin => url.href.startsWith(origin)), route => {
     const url = new URL(route.request().url()), headers = { 'access-control-allow-origin': '*' };
+    if (isTerrain(url.href)) return route.fulfill({ headers, contentType: 'image/webp', body: TERRAIN });
     if (url.pathname === '/planet') return route.fulfill({ headers, json: { tilejson: '3.0.0', tiles: [`${url.origin}/planet/20260101_000000_pt/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14, vector_layers: [] } });
     if (url.pathname.endsWith('.json')) return route.fulfill({ headers, json: {} });
-    if (url.pathname.endsWith('.png')) return route.fulfill({ headers, contentType: 'image/png', body: url.pathname.includes('/terrarium/') ? TERRAIN : DOT });
+    if (url.pathname.endsWith('.png')) return route.fulfill({ headers, contentType: 'image/png', body: DOT });
     return route.fulfill({ headers, contentType: 'application/x-protobuf', body: Buffer.alloc(0) });
   });
 }
@@ -123,7 +119,7 @@ try {
   if (process.env.SMOKE_DEBUG) console.log('packs:', JSON.stringify(await packs()), await page.evaluate(() => caches.keys()));
   check('a framed area downloads', stored, `estimate ${size}`);
   const assets = await page.evaluate(async () => (await (await caches.open('av-assets-v1')).keys()).map(request => request.url));
-  check('the basemap downloads with it', assets.some(url => url.endsWith('/planet')) && assets.some(url => /\/13\/\d+\/\d+\.pbf$/.test(url)) && assets.some(url => /\/terrarium\/\d+\//.test(url))
+  check('the basemap downloads with it', assets.some(url => url.endsWith('/planet')) && assets.some(url => /\/13\/\d+\/\d+\.pbf$/.test(url)) && assets.some(isTerrain)
     && await page.locator('#packs-button[data-tone="warn"]').count() === 0, `${assets.length} files`);
   check('the closed map marks the area held', await page.locator('#packs-button[data-held]').waitFor({ state: 'attached', timeout: 30_000 }).then(() => true, () => false) && await page.evaluate(() => !document.querySelector('.packs-sheet')));
   if (process.env.SMOKE_SHOTS) await page.screenshot({ path: join(process.env.SMOKE_SHOTS, 'packs-closed.png') });
@@ -169,13 +165,13 @@ try {
   check('shell loads offline', await page.locator('#app canvas').first().waitFor({ timeout: 30_000 }).then(() => true, () => false));
   check('the held forecast draws offline', stored && await presented(page).then(() => true, () => false));
   // Terrain finer than the area holds reads as missing, so the map climbs to the held tile under it; elsewhere the failure stands.
-  const terrarium = /\/terrarium\//;
-  await context.route(terrarium, route => route.abort('internetdisconnected'));
+  const terrainUrl = (url: URL) => isTerrain(url.href);
+  await context.route(terrainUrl, route => route.abort('internetdisconnected'));
   const terrain = await page.evaluate(async ({ template, points }) => Promise.all(points.map(async ([z, lat, lon]) => {
     const n = 2 ** z, x = Math.floor((lon + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n);
     return (await fetch(template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y))).catch(() => null))?.status ?? 0;
-  })), { template: DEM_TILES[0]!, points: [[11, LAUNCH.lat, LAUNCH.lon], [13, LAUNCH.lat, LAUNCH.lon], [11, 0, 0], [13, 0, 0]] });
-  await context.unroute(terrarium);
+  })), { template: DEM_TILES[0]!, points: [[DEM_PACK_ZOOM, LAUNCH.lat, LAUNCH.lon], [DEM_PACK_ZOOM + 2, LAUNCH.lat, LAUNCH.lon], [DEM_PACK_ZOOM, 0, 0], [DEM_PACK_ZOOM + 2, 0, 0]] });
+  await context.unroute(terrainUrl);
   check('terrain past the held zoom reads as missing offline', JSON.stringify(terrain) === '[200,404,0,0]', JSON.stringify(terrain));
   // The saved launch's point card and Windgram, from the device.
   await page.goto(`${stack.baseUrl}/?${VIEW}&site=${LAUNCH.lat.toFixed(5)},${LAUNCH.lon.toFixed(5)}`);

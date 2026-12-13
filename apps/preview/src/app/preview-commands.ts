@@ -44,6 +44,7 @@ export interface PreviewCommands {
   toggleWeatherLayer(channel: WeatherChannel): void;
   setPeeking(peeking: boolean): void;
   setAscentOnly(ascentOnly: boolean): void;
+  setAirspace(airspace: boolean): void;
   /** Convergence draws terrain flow and wave in; held for every Field. */
   setTerrainWave(terrainWave: boolean): void;
   setOpacity(value: number): void;

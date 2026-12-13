@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import configuration from '../config/models.json' with { type: 'json' };
 import { geographicToGrid, gridToGeographic } from './geometry.js';
+import { isStarRatingLayer } from './layers.js';
 import { DEFAULT_MODEL, DEFAULT_PRODUCT, MAX_MODEL_WORKERS, PRODUCTS, defineProduct, getProduct, mapFrameCount, sourceIntervalHours } from './products.js';
 
 // It keeps the configured type: spreading the union of every model literal into a new object
@@ -125,6 +126,10 @@ describe('model configuration', () => {
 
   it('gives every product the stars and CAPE that storm bolts and the CAPE field read', () => {
     for (const product of PRODUCTS) expect(product.layers).toEqual(expect.arrayContaining(['star-rating', 'precip-rate', 'cape-jkg']));
+  });
+
+  it('requires star rating beside the surface LCL, whose Cloud base hilltop bit reads the star ridge', () => {
+    expect(() => defineProduct({ ...configured, layers: configured.layers.filter(layer => !isStarRatingLayer(layer)) })).toThrow('surface-lcl-msl requires star rating');
   });
 
   it('requires a positive expected run count', () => {
