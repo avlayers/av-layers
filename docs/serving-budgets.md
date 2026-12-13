@@ -112,8 +112,18 @@ combined work across all grids selected by a request.
   share a 128-entry, 4 MiB cache in
   [wind-data.ts](../apps/api/src/wind-data.ts). Cold metadata and chunk reads use
   the existing binary-read queue and allocation pools, bounded per IP by
-  `NUMERIC_RATE_LIMITER` at 200,000 requests / 10 s (`SAMPLE_RATE_LIMITER` bounds
-  point queries at 100,000 requests / 10 s). The
+  `NUMERIC_RATE_LIMITER` at 20,000 requests / 10 s (`SAMPLE_RATE_LIMITER` bounds
+  point, profile and route-pack queries and the lift-fallback report at 3,000
+  requests / 10 s). Both count
+  Worker cache hits. One device peaks at about 100–300 point requests per 10 s
+  (a cold visit makes about 25; an offline pack's launch and route pages run up
+  to 16 and 3 lanes) and about 5,400 numeric requests per 10 s on the
+  one-chunk-at-a-time fallback (frame and series packs make far fewer). The
+  limits leave room for several devices behind one address (a club Wi-Fi after
+  a new run, a carrier NAT) and still cap a scripted address at about 26 M point
+  requests a day (was 864 M). Cloudflare counts per location and eventually, so
+  the effective limit is somewhat looser. A limited client retries once after
+  `Retry-After` (API) or backs off and cools down (numeric wind). The
   [wind contract](../packages/contracts/src/wind-data.ts) bounds descriptors,
   pages and chunks; serving hashes the selected range against its verified index.
   Batch admission counts the lift pyramid in the 32 KiB frame descriptor: the

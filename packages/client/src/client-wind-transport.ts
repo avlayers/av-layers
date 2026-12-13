@@ -32,7 +32,7 @@ class WindTransientError extends Error {
   constructor(message: string) { super(message); this.name = 'WindTransientError'; }
 }
 
-/** Whether a numeric load failed on the network (offline, 502/503/504, timeout, cooldown) and may succeed later. */
+/** Whether a numeric load failed on the network (offline, 429/502/503/504, timeout, cooldown) and may succeed later. */
 export function isTransientNumericError(error: unknown): boolean {
   return error instanceof WindTransientError || (error instanceof DOMException && error.name === 'TimeoutError');
 }
@@ -282,7 +282,8 @@ export class WindTransport implements WindOwner {
       if (targets.length > 1 && res.status === 404) { await res.body?.cancel(); return 'retry-single'; }
       if (res.status === 409) { await res.body?.cancel(); return 'product-unavailable'; }
       if (res.status === 404) { await res.body?.cancel(); return null; }
-      if (isTransientStatus(res.status)) { await res.body?.cancel(); throw new WindTransientError(`Transient numeric response ${res.status}`); }
+      // A rate-limited read (429) backs off and cools down like a gateway failure instead of reading as corrupt data.
+      if (res.status === 429 || isTransientStatus(res.status)) { await res.body?.cancel(); throw new WindTransientError(`Transient numeric response ${res.status}`); }
       if (!res.ok || res.headers.get('content-type')?.split(';')[0] !== type) { await res.body?.cancel(); throw new Error('Invalid numeric response'); }
       const declared = res.headers.get('content-length'), identity = (res.headers.get('content-encoding') ?? 'identity') === 'identity';
       if (declared !== null && identity && (!/^\d+$/.test(declared) || Number(declared) > limit)) { await res.body?.cancel(); throw new Error('Numeric response exceeds budget'); }

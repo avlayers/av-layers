@@ -50,6 +50,8 @@ export interface RequestMetrics {
   admitR2Bytes?: number;
   r2WaitMs?: number;
   responseCache?: 'hit' | 'miss' | 'bypass';
+  /** Cache API lookups that outlasted `CACHE_MATCH_TIMEOUT_MS` and were read as misses. */
+  cacheMatchTimeouts?: number;
   route?: string;
   model?: string;
   buildId?: string;
@@ -229,6 +231,39 @@ export function reserveAllocation(bytes: number): () => void {
   return () => { if (!released) { released = true; reservedReadBytes -= bytes; } };
 }
 
+// Optional cache fills hold their permit until the Cache API settles, which a stalled cache can delay indefinitely;
+// they may hold a quarter of the pool, so foreground reads always keep the rest.
+const MAX_OPTIONAL_FILL_BYTES = MAX_IN_FLIGHT_READ_BYTES / 4;
+let optionalFillBytes = 0;
+/** A permit from the shared pool for an optional cache fill, or undefined (skip the fill) when fills hold their share or the pool is full. */
+export function reserveOptionalAllocation(bytes: number): (() => void) | undefined {
+  if (!Number.isSafeInteger(bytes) || bytes <= 0 || optionalFillBytes + bytes > MAX_OPTIONAL_FILL_BYTES) return;
+  let release: () => void;
+  try { release = reserveAllocation(bytes); } catch { return; }
+  optionalFillBytes += bytes;
+  let released = false;
+  return () => { if (!released) { released = true; optionalFillBytes -= bytes; release(); } };
+}
+
+/** A Cache API lookup slower than this is a miss: a stalled cache must not hold a request past the client's timeout. */
+export const CACHE_MATCH_TIMEOUT_MS = 1000;
+/** `cache.match(request)`, as undefined when it rejects or outlasts `CACHE_MATCH_TIMEOUT_MS`; a late hit's body is discarded. */
+export function matchCache(cache: Cache, request: Request, metrics?: RequestMetrics): Promise<Response | undefined> {
+  return new Promise(resolve => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      if (metrics) metrics.cacheMatchTimeouts = (metrics.cacheMatchTimeouts ?? 0) + 1;
+      resolve(undefined);
+    }, CACHE_MATCH_TIMEOUT_MS);
+    // A synchronous throw from match is a miss too.
+    Promise.resolve().then(() => cache.match(request)).then(hit => {
+      if (settled) { void hit?.body?.cancel().catch(() => {}); return; }
+      settled = true; clearTimeout(timer); resolve(hit);
+    }, () => { if (!settled) { settled = true; clearTimeout(timer); resolve(undefined); } });
+  });
+}
+
 export async function readBoundedStream(stream: ReadableStream<Uint8Array>, limit: number, ctx?: WaitContext, options: { signal?: AbortSignal; timeoutMs?: number; reserved?: boolean; exactLength?: boolean } = {}): Promise<Uint8Array> {
   let release: () => void;
   try {
@@ -348,7 +383,10 @@ export function estimateJsonBytes(value: unknown): number {
 let responseBytes = 0;
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const CACHED_RESPONSE_BYTES = 'x-av-cached-bytes';
-interface BodyLease { size: number; retain(): void; release(): void }
+/** Marks a cached body whose `x-av-cached-bytes` is its exact length, not an upper bound. */
+const CACHED_RESPONSE_EXACT = 'x-av-cached-exact';
+/** `exact`: the body is `size` bytes, so ending sooner is a fault; otherwise `size` is an upper bound. */
+interface BodyLease { size: number; exact: boolean; retain(): void; release(): void }
 const bodyLeases = new WeakMap<ReadableStream<Uint8Array>, BodyLease>();
 export function transferBodyLease(from: ReadableStream<Uint8Array> | null, to: ReadableStream<Uint8Array> | null): void {
   if (!from || !to || from === to) return;
@@ -357,14 +395,14 @@ export function transferBodyLease(from: ReadableStream<Uint8Array> | null, to: R
     bodyLeases.set(to, lease);
   }
 }
-function reserveResponse(size: number): BodyLease {
+function reserveResponse(size: number, exact: boolean): BodyLease {
   const reserved = Math.max(1, size) * 4;
   if (!Number.isSafeInteger(size) || size < 0 || size > MAX_PROVENANCE_BYTES || responseBytes + reserved > MAX_RESPONSE_BYTES) throw new ResourceLimitError('Outgoing response byte budget exceeded');
   responseBytes += reserved;
   let refs = 1;
-  return { size, retain() { refs++; }, release() { if (--refs === 0) responseBytes -= reserved; } };
+  return { size, exact, retain() { refs++; }, release() { if (--refs === 0) responseBytes -= reserved; } };
 }
-function wrapResponse(response: Response, lease: BodyLease, timeoutMs: number): Response {
+function wrapResponse(response: Response, lease: BodyLease, timeoutMs: number, onShort?: () => void): Response {
   if (!response.body) { lease.release(); return response; }
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined, released = false, length = 0, failure: unknown;
@@ -377,7 +415,10 @@ function wrapResponse(response: Response, lease: BodyLease, timeoutMs: number): 
         try {
           const next = await reader!.read();
           if (failure) throw failure;
-          if (next.done) { controller.close(); release(); }
+          if (next.done) {
+            if (lease.exact && length !== lease.size) { onShort?.(); throw new StorageUnavailableError('Cached body ended before its stored length'); }
+            controller.close(); release();
+          }
           else {
             length += next.value.byteLength;
             if (length > lease.size) { void reader!.cancel().catch(() => {}); throw new ResourceLimitError('Outgoing body exceeds declared size'); }
@@ -391,12 +432,15 @@ function wrapResponse(response: Response, lease: BodyLease, timeoutMs: number): 
     return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
   } catch (error) { release(); throw error; }
 }
-/** The callback cannot allocate a payload until the outgoing byte permit exists. */
-export function createBoundedResponse(size: number, create: () => Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Response {
-  const lease = reserveResponse(size);
+/**
+ * The callback cannot allocate a payload until the outgoing byte permit exists. With `exact`, `size` is the body's
+ * length and a body that ends sooner errors (calling `onShort`) instead of completing; otherwise it is an upper bound.
+ */
+export function createBoundedResponse(size: number, create: () => Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, exact = false, onShort?: () => void): Response {
+  const lease = reserveResponse(size, exact);
   let response: Response;
   try { response = create(); } catch (error) { lease.release(); throw error; }
-  return wrapResponse(response, lease, timeoutMs);
+  return wrapResponse(response, lease, timeoutMs, onShort);
 }
 /** Wrap a streaming cache hit before reading it; API-created bodies already have a lease. */
 export function boundResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Response {
@@ -405,15 +449,18 @@ export function boundResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TI
   try { return createBoundedResponse(size, () => response, timeoutMs); }
   catch (error) { void response.body.cancel().catch(() => {}); throw error; }
 }
-/** Cache API streams can lose Content-Length; cache-owned metadata retains the reservation. */
-export function boundCachedResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Response {
+/**
+ * Cache API streams can lose Content-Length; cache-owned metadata retains the reservation. A hit stored with its exact
+ * length errors if it ends short, and calls `onShort` so the caller can drop the entry.
+ */
+export function boundCachedResponse(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, onShort?: () => void): Response {
   const value = response.headers.get(CACHED_RESPONSE_BYTES);
   if (value === null) return boundResponse(response, timeoutMs);
   try {
     if (!/^(?:0|[1-9]\d{0,6})$/.test(value)) throw new ResourceLimitError('Invalid cached response size');
-    const headers = new Headers(response.headers);
-    headers.delete(CACHED_RESPONSE_BYTES);
-    return createBoundedResponse(Number(value), () => new Response(response.body, { status: response.status, statusText: response.statusText, headers }), timeoutMs);
+    const headers = new Headers(response.headers), exact = headers.get(CACHED_RESPONSE_EXACT) === '1';
+    headers.delete(CACHED_RESPONSE_BYTES); headers.delete(CACHED_RESPONSE_EXACT);
+    return createBoundedResponse(Number(value), () => new Response(response.body, { status: response.status, statusText: response.statusText, headers }), timeoutMs, exact, onShort);
   } catch (error) { void response.body?.cancel().catch(() => {}); throw error; }
 }
 export function forkResponseForCache(response: Response, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): { client: Response; cache: Response } {
@@ -432,6 +479,7 @@ export function forkResponseForCache(response: Response, timeoutMs = DEFAULT_REQ
   lease.retain(); lease.retain();
   const cache = wrapResponse(copy, lease, timeoutMs);
   cache.headers.set(CACHED_RESPONSE_BYTES, String(lease.size));
+  if (lease.exact) cache.headers.set(CACHED_RESPONSE_EXACT, '1');
   return { client: wrapResponse(bounded, lease, timeoutMs), cache };
 }
 

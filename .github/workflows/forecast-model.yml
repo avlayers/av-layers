@@ -61,9 +61,6 @@ jobs:
         ${{ inputs['terrain-catalog-ref'] || vars.TERRAIN_CATALOG_REF ||
         (inputs.environment == 'production' && '{"key":"terrain/catalogs/ea3deca482167f825fd6e05d24c120d56c7c0511d2dd52b13f220e77f011137a.json","sha256":"ea3deca482167f825fd6e05d24c120d56c7c0511d2dd52b13f220e77f011137a","bytes":12531165}') || '' }}
       API_BASE_URL: ${{ vars.API_BASE_URL }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -71,10 +68,17 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Prepare reusable terrain in R2
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: pnpm operations forecast-terrain
       - name: Admit cycle and plan forecast from cached terrain
         id: plan
         env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           FORECAST_SHARD_CREDENTIAL_KEY: ${{ secrets.FORECAST_SHARD_CREDENTIAL_KEY }}
         run: pnpm operations forecast-plan
@@ -118,7 +122,6 @@ jobs:
         shard: ${{ fromJSON(needs.prepare.outputs.shards) }}
     env:
       SHARD_ID: ${{ matrix.shard.id }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -131,6 +134,7 @@ jobs:
           path: output
       - name: Build forecast shard
         env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           FORECAST_SHARD_CREDENTIAL_KEY: ${{ secrets.FORECAST_SHARD_CREDENTIAL_KEY }}
         run: pnpm operations forecast-shard
       - name: Upload full shard payload on request
@@ -166,9 +170,6 @@ jobs:
       # Resume downloads the source run's artifact and checks current main.
       GH_TOKEN: ${{ github.token }}
       API_BASE_URL: ${{ vars.API_BASE_URL }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -186,6 +187,9 @@ jobs:
           path: output
       - name: Publish forecast
         env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           FORECAST_ARTIFACT_DOWNLOAD_STARTED_AT: ${{ steps.downloads.outputs.started }}
         run: pnpm operations forecast
       - name: Record published build

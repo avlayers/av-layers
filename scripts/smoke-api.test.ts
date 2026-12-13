@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, estimateProfileResponseBytes, layerSurface, MAX_POINT_RESPONSE_BYTES, type ManifestV5, type ProfileResponse } from '@av/contracts';
@@ -286,6 +287,37 @@ describe('deployment publication readiness', () => {
   it.each([206, 503, 200])('rejects a partial, failing or corrupt cached tile: HTTP %s', async status => {
     await expect(verifyCachedTiles(response => new Response(status === 200 ? 'invalid'.repeat(5) : response.body, { status, headers: response.headers }), 2000))
       .rejects.toThrow('Tile edge cache returned an invalid tile');
+  });
+
+  it('names map-data details the API still sends for an unparseable descriptor', async () => {
+    const source = await readFile(new URL('../apps/api/src/wind-data.ts', import.meta.url), 'utf8');
+    for (const detail of ['Invalid wind descriptor', 'Invalid wind frame descriptor']) expect(source).toContain(`'publication-invalid', '${detail}'`);
+  });
+
+  it.each([
+    ['Invalid wind frame descriptor', 'resolves'],
+    ['Invalid wind descriptor', 'resolves'],
+    ['Wind data digest mismatch', 'rejects'],
+    ['Wind descriptor identity mismatch', 'rejects'],
+    ['Wind grid missing', 'rejects']
+  ] as const)('a deploy meeting map data the Worker answers "%s" %s', async (detail, outcome) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { options } = fixture(catalog().map(entry => ({ model: entry.model, available: entry.model === scheduledModel })));
+    // The probe reads only `mapData` here; the schema's wind-surface rule is not under test.
+    vi.spyOn(ApiClient.prototype, 'latest').mockImplementation(async model => {
+      const build = fixtureBuild({ model, layers: ['usable-lift-msl'] });
+      return { ...build, manifest: { ...build.manifest, mapData: { sha256: 'c'.repeat(64), bytes: 1024 } } };
+    });
+    const original = options.fetchImpl.getMockImplementation()!;
+    options.fetchImpl.mockImplementation(async (input, init) => new URL(String(input)).pathname.includes('/data/')
+      ? Response.json({ title: 'publication-invalid', status: 503, detail }, { status: 503 })
+      : original(input, init));
+    if (outcome === 'resolves') {
+      await expect(verifyApiDeployment(options)).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('map data this Worker cannot read'));
+    } else {
+      await expect(verifyApiDeployment(options)).rejects.toThrow('503');
+    }
   });
 
   it.each(['publication-invalid', 'publication-incomplete', undefined])('warns and skips an event-driven model with publication error %s', async error => {

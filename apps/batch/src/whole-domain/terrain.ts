@@ -4,7 +4,8 @@ import { MAX_SPARSE_TERRAIN_BYTES, prepareSparseTerrain, type SparseTerrainOptio
 import { loadTerrainCatalog, stageSparsePreparedTerrain } from '../terrain/staging.js';
 import { openTerrainSourceCache } from '../terrain/source-cache.js';
 
-const TERRAIN_PREPARATION_MS = 90 * 60_000;
+/** One terrain preparation attempt's limit. */
+export const TERRAIN_PREPARATION_MS = 90 * 60_000;
 const SOURCE_CACHE_BYTES = 2 * 1024 ** 3;
 
 export interface WholeDomainTerrainOptions { catalogRef: TerrainAsset; storage: TerrainStorage; cacheOnly?: boolean; sourceCacheDir?: string; reuseFrom?: SparseTerrainOptions['reuseFrom'] }
