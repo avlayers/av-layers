@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { latestV5Schema } from '@av/contracts/publication';
-import { ApiClient, ExpiredBuildError, ForecastCapacityError, InvalidApiResponseError, isGoneRun } from './index';
+import { ApiClient, ExpiredBuildError, failureKind, ForecastCapacityError, InvalidApiResponseError, isGoneRun } from './index';
 
 type LatestPayload = ReturnType<typeof latestV5Schema.parse>;
 import { FIXTURE_BUILD_ID, fixtureManifestV5, fixtureLatest } from '../../../tests/forecast-fixture';
@@ -477,4 +477,17 @@ it.each([0.1, 0.9])('keeps jitter above the server recovery minimum (%s)', async
     await result;
     expect(fetched[1]! - fetched[0]!).toBe(10_000 + 1000 * random);
   } finally { vi.useRealTimers(); }
+});
+
+it.each([
+  [404, 'missing'], [410, 'missing'], [408, 'unreachable'], [429, 'unreachable'], [500, 'unreachable'], [503, 'unreachable'], [400, null]
+] as const)('reads HTTP %i as %s', async (status, kind) => {
+  const client = apiWith(async () => new Response(null, { status }), { retryDelayMs: 0 });
+  expect(failureKind(await client.latest('gfs').catch((error: unknown) => error))).toBe(kind);
+});
+
+it('reads a network failure as unreachable and an expired build as expired', () => {
+  expect(failureKind(new TypeError('Failed to fetch'))).toBe('unreachable');
+  expect(failureKind(new ExpiredBuildError('2026-01-01T00:00:00Z'))).toBe('expired');
+  expect(failureKind(new Error('bad payload'))).toBeNull();
 });
