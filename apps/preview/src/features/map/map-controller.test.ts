@@ -30,6 +30,7 @@ describe('map credits', () => {
   /** A press on ⓘ: MapLibre toggles the shown class first, then the app's listener runs. */
   const press = (control: Control) => {
     const { classList } = control._container;
+    if (!classList.has('maplibregl-compact')) return;
     if (classList.has('maplibregl-compact-show')) classList.delete('maplibregl-compact-show'); else classList.add('maplibregl-compact-show');
     for (const listener of control._compactButton.clicks) listener();
   };

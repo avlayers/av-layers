@@ -118,9 +118,13 @@ interface StartupSnapshot {
   readonly browserZone: string;
 }
 
-/** Miles and feet for a locale tagged US (`en-US`, `es-US`), else metric. */
-export function localeUnits(language: string): UnitSystem {
-  try { return new Intl.Locale(language).region === 'US' ? 'imperial' : 'metric'; } catch { return 'metric'; }
+const UNITS_KEY = 'av.units';
+/** US zones: a US language tag (phones report the device language) opens in miles and feet only in one of these. */
+const US_ZONE = /^(America\/(New_York|Detroit|Chicago|Denver|Phoenix|Boise|Los_Angeles|Anchorage|Juneau|Indiana|Indianapolis|Kentucky|Louisville|Menominee|North_Dakota|Puerto_Rico)|Pacific\/Honolulu)/;
+
+/** Miles and feet for a locale tagged US (`en-US`, `es-US`) in a US zone, else metric. */
+export function localeUnits(language: string, zone: string): UnitSystem {
+  try { return new Intl.Locale(language).region === 'US' && US_ZONE.test(zone) ? 'imperial' : 'metric'; } catch { return 'metric'; }
 }
 
 /** A first visit's zoom: its area's launches, whose dots draw from z6. */
@@ -134,11 +138,13 @@ interface StartupEnv {
   readonly reducedMotion?: boolean;
   /** The browser's language tag (`navigator.language`): a US one defaults to miles and feet; none to metric. */
   readonly language?: string;
+  /** The browser's IANA zone. */
+  readonly zone?: string;
 }
 
 /** URL, stored preferences and defaults in their established precedence. */
 export function createStartup(search: string, storage: StorageLike | null, offline = offlineFixture, env: StartupEnv = {}): StartupSnapshot {
-  const { first = null, now = Date.now(), reducedMotion = prefersReducedMotion(), language = '' } = env;
+  const { first = null, now = Date.now(), reducedMotion = prefersReducedMotion(), language = '', zone = browserTimeZone() } = env;
   const read = (key: string): string | null => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key: string, value: string): void => { try { storage?.setItem(key, value); } catch { /* ignore */ } };
   const storedSites = (key: string): Site[] => {
@@ -149,8 +155,12 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     } catch { return []; }
   };
   const preferences: Preferences = {
-    units() { const value = read('preview-units'); return value === 'imperial' ? 'imperial' : value === 'metric' ? 'metric' : null; },
-    defaultUnits: () => localeUnits(language),
+    units() {
+      // `av.units` holds picks only. Before it, every start wrote `preview-units`, so only its imperial was a pick.
+      const value = read(UNITS_KEY) ?? (read('preview-units') === 'imperial' ? 'imperial' : null);
+      return value === 'imperial' || value === 'metric' ? value : null;
+    },
+    defaultUnits: () => localeUnits(language, zone),
     opacityChoices() { return parseOpacityChoices(read('preview-layer-opacity')); },
     theme() { const value = read('preview-theme'); return parseMapTheme(value); },
     windgramTheme() { return parseChartTheme(read('preview-windgram-theme')); },
@@ -158,7 +168,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     wind() { return parseWindPreferences(read(WIND_STORAGE_KEY)); },
     fields() { return parseStoredFields(read(FIELDS_STORAGE_KEY)); },
     recentSites: () => storedSites('preview-recent-sites'),
-    setUnits(units) { write('preview-units', units); },
+    setUnits(units) { write(UNITS_KEY, units); },
     setOpacityChoices(choices) { write('preview-layer-opacity', JSON.stringify(choices)); },
     setTheme(theme) { write('preview-theme', theme); },
     setWindgramTheme(theme) { write('preview-windgram-theme', theme); },
@@ -176,7 +186,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const model = initialModel(query.model, offline);
   const initialPointViewMode: PointViewMode = preferences.pointViewMode() ?? '3d';
   const initialFixedHeight = typeof display.windHeight === 'number' ? display.windHeight : storedWind?.fixedHeight ?? WIND_STOPS[0];
-  const browserZone = browserTimeZone();
+  const browserZone = zone;
   const initial: PreviewInitialState = {
     intent: {
       model, reference: query.reference, customLayer: visibleCustomLayer(startLayer(query, preferences)), ...display, peeking: false,

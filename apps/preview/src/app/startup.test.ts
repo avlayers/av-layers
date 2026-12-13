@@ -10,7 +10,7 @@ function memoryStorage(entries: Record<string, string>) {
 }
 
 const stored = memoryStorage({
-  'preview-units': 'imperial',
+  'av.units': 'imperial',
   'preview-lift-opacity': '0.4',
   'preview-layer-opacity': JSON.stringify({ 'slate:lift': 0.4, 'slate:nope': 0.2, 'chart:lift': 3 }),
   'preview-theme': 'slate',
@@ -67,7 +67,10 @@ describe('resolveDisplay', () => {
   });
 
   it('defaults to miles and feet only in a US locale', () => {
-    expect(['en-US', 'es-US', 'en', 'en-GB', 'de', 'bogus!'].map(localeUnits)).toEqual(['imperial', 'imperial', 'metric', 'metric', 'metric', 'metric']);
+    expect(['en-US', 'es-US', 'en', 'en-GB', 'de', 'bogus!'].map(tag => localeUnits(tag, 'America/Denver'))).toEqual(['imperial', 'imperial', 'metric', 'metric', 'metric', 'metric']);
+    // Phones report the device language: an en-US phone in the Alps opens metric.
+    expect(localeUnits('en-US', 'Europe/Zurich')).toBe('metric');
+    expect(localeUnits('en-US', 'America/Indiana/Indianapolis')).toBe('imperial');
   });
 
   it('prefers the URL, then the stored preference, then the default', () => {
@@ -75,6 +78,8 @@ describe('resolveDisplay', () => {
     expect(resolveDisplay(previewQuery('?units=metric&wstyle=hybrid', true), preferences)).toMatchObject({ units: 'metric', windStyle: 'hybrid' });
     expect(resolveDisplay(previewQuery('', true), preferences)).toMatchObject({ units: 'imperial', opacityChoices: { 'slate:lift': 0.4 }, theme: 'slate', windStyle: 'barbs', windVisible: false });
     const { preferences: empty } = createStartup('', memoryStorage({}), true, { language: 'de-CH' });
+    expect(createStartup('', memoryStorage({ 'preview-units': 'metric' }), true).preferences.units()).toBeNull();
+    expect(createStartup('', memoryStorage({ 'preview-units': 'imperial' }), true).preferences.units()).toBe('imperial');
     expect(resolveDisplay(previewQuery('', true), empty)).toMatchObject({ units: 'metric', opacityChoices: {}, windStyle: 'trails', windVisible: true, windHeight: 'surface' });
   });
 
