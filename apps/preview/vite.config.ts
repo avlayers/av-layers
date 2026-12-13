@@ -195,6 +195,9 @@ export default defineConfig(({ mode }) => ({
   // Windgram/Sounding/Meteogram audit fixes (B2, #390), local build against main: first forecast -2 B, lazy +245 B.
   // Ground wind in links, the near-me list re-ranked by a fresh fix and the search's index-failure Retry beside tile matches, as CI builds
   // on main 10d8867: first forecast 754,889 B to 754,950 B (+61 B).
+  // Start-up and network resilience (no-WebGL alert, boot error Reload, deploy reload, GPU context reload, plain network errors and
+  // retry, boot bar), as CI builds on main 7c0d778 (before #393): first forecast 755,297 B to 756,203 B (+906 B), entry JS 69,379 B to 69,428 B
+  // (+49 B), entry CSS 12,550 B to 12,632 B (+82 B).
   // Route airspace found where the line clips a zone between two reads (exact crossing test, lazy airspace-query), as CI builds on main f73e4f7:
   // lazy chunks +742 B (215,881 B); first forecast unchanged.
   plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 760_000, lazy: 217_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {

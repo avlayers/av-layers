@@ -40,7 +40,7 @@ interface MultiPointSampleRequest extends Omit<SampleRequest, 'lat' | 'lon'> {
   points: readonly GeoPoint[];
 }
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
