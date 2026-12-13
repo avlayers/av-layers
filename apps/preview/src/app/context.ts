@@ -59,7 +59,7 @@ interface LiveParts {
  */
 export function createPreviewContext(given?: Services, first: FirstVisitArea | null = null) {
   const storage = safeStorage();
-  const startup = createStartup(window.location.search, storage, undefined, first);
+  const startup = createStartup(window.location.search, storage, undefined, { first });
   const savedPlaces = createSavedPlaces(storage);
   const store = createPreviewStore(startup.initial);
   const { view } = store;
@@ -71,7 +71,6 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
     replace: url => { try { window.history.replaceState(null, '', url); } catch { /* rate-limited */ } }
   }, offlineFixture);
   const services = given ?? createServices();
-  startup.preferences.setUnits(view.intent.value.units);
   const live: LiveParts = {
     map: null, camera: null, overlay: null, clock: null, sky: null, sites: null, sitesLayer: null,
     wind: null, point: null, timeline: null, locationController: null, route: null, packs: null, channels: []

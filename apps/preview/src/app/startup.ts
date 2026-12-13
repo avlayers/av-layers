@@ -26,7 +26,10 @@ import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, ove
 
 
 interface Preferences {
+  /** The units the pilot picked; null until a pick. */
   units(): UnitSystem | null;
+  /** The units before a pick: the browser locale's. */
+  defaultUnits(): UnitSystem;
   opacityChoices(): OpacityChoices;
   theme(): MapTheme | null;
   windgramTheme(): WindgramTheme | null;
@@ -88,11 +91,11 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
  * Display settings in their one precedence: URL value, then stored preference, then default.
  * Startup and history restore both read it; history restore keeps the ⋯ settings the view has.
  */
-export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>): ResolvedDisplay {
+export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preferences, 'units' | 'defaultUnits' | 'opacityChoices' | 'theme' | 'windgramTheme' | 'wind' | 'fields'>): ResolvedDisplay {
   const storedWind = preferences.wind(), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();
   const overlays = resolveOverlays(query, preferences);
   return {
-    units: query.units ?? preferences.units() ?? 'metric',
+    units: query.units ?? preferences.units() ?? preferences.defaultUnits(),
     // A linked opacity holds for the linked theme (a link leaves out the default one) and field; every other view
     // keeps the pilot's choice or its default.
     opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer))]: query.opacity },
@@ -115,12 +118,27 @@ interface StartupSnapshot {
   readonly browserZone: string;
 }
 
+/** Miles and feet for a locale tagged US (`en-US`, `es-US`), else metric. */
+export function localeUnits(language: string): UnitSystem {
+  try { return new Intl.Locale(language).region === 'US' ? 'imperial' : 'metric'; } catch { return 'metric'; }
+}
+
 /** A first visit's zoom: its area's launches, whose dots draw from z6. */
 const FIRST_VISIT_ZOOM = 7;
 
-/** URL, stored preferences and defaults in their established precedence; `first` is where a bare open without a stored view starts. */
-export function createStartup(search: string, storage: StorageLike | null, offline = offlineFixture, first: FirstVisitArea | null = null, now = Date.now(),
-  reducedMotion = prefersReducedMotion()): StartupSnapshot {
+/** What startup reads from the browser beyond the URL and storage; tests pass their own. */
+interface StartupEnv {
+  /** Where a bare open without a stored view starts (`first-visit.ts`). */
+  readonly first?: FirstVisitArea | null;
+  readonly now?: number;
+  readonly reducedMotion?: boolean;
+  /** The browser's language tag: a US one defaults to miles and feet. */
+  readonly language?: string;
+}
+
+/** URL, stored preferences and defaults in their established precedence. */
+export function createStartup(search: string, storage: StorageLike | null, offline = offlineFixture, env: StartupEnv = {}): StartupSnapshot {
+  const { first = null, now = Date.now(), reducedMotion = prefersReducedMotion(), language = globalThis.navigator?.language ?? '' } = env;
   const read = (key: string): string | null => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key: string, value: string): void => { try { storage?.setItem(key, value); } catch { /* ignore */ } };
   const storedSites = (key: string): Site[] => {
@@ -132,6 +150,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   };
   const preferences: Preferences = {
     units() { const value = read('preview-units'); return value === 'imperial' ? 'imperial' : value === 'metric' ? 'metric' : null; },
+    defaultUnits: () => localeUnits(language),
     opacityChoices() { return parseOpacityChoices(read('preview-layer-opacity')); },
     theme() { const value = read('preview-theme'); return parseMapTheme(value); },
     windgramTheme() { return parseChartTheme(read('preview-windgram-theme')); },

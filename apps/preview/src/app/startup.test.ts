@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { previewQuery } from '../features/navigation/url-state';
 import { WIND_STORAGE_KEY } from '../features/wind/wind-model';
 import { FIELDS_STORAGE_KEY } from '../features/controls/field-overlays';
-import { createStartup, resolveDisplay } from './startup';
+import { createStartup, localeUnits, resolveDisplay } from './startup';
 
 function memoryStorage(entries: Record<string, string>) {
   const map = new Map(Object.entries(entries));
@@ -66,11 +66,15 @@ describe('resolveDisplay', () => {
     expect(createStartup('?theme=slate', memoryStorage({ 'preview-windgram-theme': 'navy' }), true).initial.intent.windgramTheme).toBe('navy');
   });
 
+  it('defaults to miles and feet only in a US locale', () => {
+    expect(['en-US', 'es-US', 'en', 'en-GB', 'de', 'bogus!'].map(localeUnits)).toEqual(['imperial', 'imperial', 'metric', 'metric', 'metric', 'metric']);
+  });
+
   it('prefers the URL, then the stored preference, then the default', () => {
     const { preferences } = createStartup('', stored, true);
     expect(resolveDisplay(previewQuery('?units=metric&wstyle=hybrid', true), preferences)).toMatchObject({ units: 'metric', windStyle: 'hybrid' });
     expect(resolveDisplay(previewQuery('', true), preferences)).toMatchObject({ units: 'imperial', opacityChoices: { 'slate:lift': 0.4 }, theme: 'slate', windStyle: 'barbs', windVisible: false });
-    const { preferences: empty } = createStartup('', memoryStorage({}), true);
+    const { preferences: empty } = createStartup('', memoryStorage({}), true, { language: 'de-CH' });
     expect(resolveDisplay(previewQuery('', true), empty)).toMatchObject({ units: 'metric', opacityChoices: {}, windStyle: 'trails', windVisible: true, windHeight: 'surface' });
   });
 
@@ -110,7 +114,7 @@ describe('createStartup camera', () => {
 
 describe('first visit', () => {
   const first = { zone: 'Europe/Zurich', lat: 46.69, lon: 7.86 }, morning = Date.parse('2026-12-13T09:00:00Z');
-  const open = (search: string, entries: Record<string, string> = {}) => createStartup(search, memoryStorage(entries), false, first, morning);
+  const open = (search: string, entries: Record<string, string> = {}) => createStartup(search, memoryStorage(entries), false, { first, now: morning });
   it('opens a bare open without a stored view on its area and hour', () => {
     const { camera, initial } = open('');
     expect(camera).toEqual({ center: [7.86, 46.69], zoom: 7 });
@@ -122,6 +126,6 @@ describe('first visit', () => {
     expect(view.initial.intent.requestedTime).toBeNull();
     expect(open('?model=gfs').camera).toBeNull();
     expect(open('?site=Mystic').initial.intent.requestedTime).toBeNull();
-    expect(createStartup('', memoryStorage({}), true, first, morning).camera).toBeNull();
+    expect(createStartup('', memoryStorage({}), true, { first, now: morning }).camera).toBeNull();
   });
 });
