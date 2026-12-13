@@ -11,32 +11,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Fetch OpenAIP airspaces
-        env:
-          KEY: ${{ secrets.OPENAIP_API_KEY }}
+      - name: Fetch every OpenAIP country export
         run: |
-          set -u
-          mkdir -p out
-          echo "key length ${#KEY}"
-          for u in https://api.core.openaip.net/api/system/specs/v1/schema.json https://api.core.openaip.net/api/openapi.json https://docs.core.openaip.net/openapi.json; do
-            curl -sS -o "out/spec-$(echo $u | md5sum | cut -c1-6).json" -w "$u %{http_code} %{size_download}\n" "$u" -H "x-openaip-api-key: $KEY" || true
+          mkdir -p out/raw
+          for c in ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug um us uy uz va vc ve vg vi vn vu wf ws xk ye yt za zm zw; do
+            code=$(curl -sS --retry 3 -o out/raw/$c.geojson -w '%{http_code}' https://storage.openaip.net/openaip-system-exports/${c}_asp.geojson || echo 000)
+            [ "$code" = 200 ] || rm -f out/raw/$c.geojson
+            echo "$c $code"
           done
-          for c in fr ch gb; do curl -sS -o out/$c-export.geojson -w "export $c %{http_code} %{size_download}\n" https://storage.openaip.net/openaip-system-exports/${c}_asp.geojson || true; done
-          [ -n "$KEY" ] || { echo no key; exit 0; }
-          page=1
-          while :; do
-            code=$(curl -sS -o out/page-$page.json -w '%{http_code}' --retry 3 "https://api.core.openaip.net/api/airspaces?page=$page&limit=1000" -H "x-openaip-api-key: $KEY")
-            echo "page $page http $code $(wc -c < out/page-$page.json)"
-            [ "$code" = 200 ] || { head -c 400 out/page-$page.json; break; }
-            total=$(jq .totalPages out/page-$page.json)
-            [ "$page" -ge "$total" ] && break
-            page=$((page+1))
-            sleep 1
-          done
-          jq -c '.items[]' out/page-*.json > out/airspaces.ndjson 2>/dev/null || true
-          wc -l out/airspaces.ndjson || true
-          gzip -9 out/airspaces.ndjson || true
-          rm -f out/page-[2-9]*.json out/page-[1-9][0-9]*.json
+          ls out/raw | wc -l
+          du -sh out/raw
+          tar -C out -czf out/raw.tgz raw && rm -rf out/raw
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: airspace-probe
