@@ -86,4 +86,8 @@
     /* The route panel holds the top-left corner; toasts sit beside it. */
     [data-route] .toasts { top: 12px; left: calc(env(safe-area-inset-left, 0px) + 400px); transform: none; align-items: flex-start; width: calc(100% - env(safe-area-inset-left, 0px) - 408px - var(--rail-inset)); }
   }
+
+  /* Until the app's first render (a cold load on a slow link), a slim bar along the top says it is loading. */
+  .app:empty::before { content: ""; position: fixed; top: env(safe-area-inset-top, 0px); left: 0; width: 35%; height: 3px; background: var(--av-accent); animation: boot-progress 1.1s ease-in-out infinite; }
+  @keyframes boot-progress { from { translate: -100% 0; } to { translate: 290% 0; } }
 }

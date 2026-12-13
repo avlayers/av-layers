@@ -16,7 +16,7 @@ import { barbShapeMarkup } from './windgram-glyphs.ts';
 import { escapeMarkup as escape } from './windgram-markup.ts';
 import { hourSampling } from './windgram-sampling.ts';
 import type { WindgramTheme } from './windgram-theme.ts';
-import { formatWindgramHourLabel } from './windgram-time-axis.ts';
+import { formatWindgramClock, formatWindgramHourLabel } from './windgram-time-axis.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-meteogram.css';
@@ -267,9 +267,11 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   extremes((a, b) => a < b, 11, 'wg-mg-low');
   // The last pressure, named in the right-hand gutter at the line's end (its unit in the key), clear of the rain scale.
   if (pValues.length) {
-    const lastP = [...ready].reverse().find(h => seaLevelHpa(h.hour) !== null)!, y = py(seaLevelHpa(lastP.hour)!) + 3;
+    // A rain scale label in the way moves it up or down a line, so the line is never left unnamed.
+    const lastP = [...ready].reverse().find(h => seaLevelHpa(h.hour) !== null)!, at = py(seaLevelHpa(lastP.hour)!) + 3;
     const rainYs = rainMax >= RAIN_MIN_MM ? [ry(rainTop) + 3, tempY[1] - 1] : [];
-    if (!rainYs.some(ry0 => Math.abs(ry0 - y) < 10)) parts.push(label(W - R + 3, y, pressureText(seaLevelHpa(lastP.hour)!, system), 'start', 'wg-mg-pressure-label'));
+    const y = [at, at - 10, at + 10, at - 20, at + 20].find(c => c >= tempY[0] + 8 && c <= tempY[1] && !rainYs.some(ry0 => Math.abs(ry0 - c) < 10));
+    if (y !== undefined) parts.push(label(W - R + 3, y, pressureText(seaLevelHpa(lastP.hour)!, system), 'start', 'wg-mg-pressure-label'));
   }
 
   // Clouds at their heights, hour by hour, as the profile's moist layers shade them, softened so the hours run together.
@@ -439,7 +441,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   parts.push('<g data-mg-cursor></g>');
 
   // The cursor layer: hour ticks, the cursor, its pill and its values.
-  const hourFormat = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' });
+  const hourFormat = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
   const hourLabel = (ms: number) => formatWindgramHourLabel(ms, hourFormat);
   const tickEvery = plotW / ((t1 - t0) / HOUR_MS) * 6 >= 26 ? 6 : 12;
   const byValidAt = new Map(hours.map(h => [h.validAt, h]));
@@ -448,7 +450,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const cursor = (validAt: string | null, hollow = false): string => {
     const c = validAt === null ? undefined : byValidAt.get(validAt);
     const cx = c ? x(c.ms) : null, out: string[] = [];
-    const pill = c ? `${weekday.format(c.ms)} ${hourLabel(c.ms)}` : null, pillW = pill ? pill.length * 5.6 + 10 : 0;
+    const pill = c ? `${weekday.format(c.ms)} ${formatWindgramClock(c.ms, hourFormat)}` : null, pillW = pill ? pill.length * 5.6 + 10 : 0;
     const pillX = cx === null ? 0 : Math.min(Math.max(cx - pillW / 2, L - 8), W - R + 8 - pillW);
     for (const d of dayRange) {
       if (d.px < HOUR_LABEL_DAY_PX) continue;
@@ -495,7 +497,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const readout = (validAt: string): string => {
     const c = byValidAt.get(validAt);
     if (!c) return '';
-    const said = [`${weekday.format(c.ms)} ${hourLabel(c.ms)}`];
+    const said = [`${weekday.format(c.ms)} ${formatWindgramClock(c.ms, hourFormat)}`];
     if (!c.hour) return [...said, 'loading'].join(', ');
     const s = c.hour.surface, wUnit = unitLabel('wind', system), tUnit = unitLabel('temperature', system);
     const speed = (mps: number) => `${formatNumber(Math.round(wind(mps)!))} ${wUnit}`;

@@ -212,17 +212,63 @@ describe('location controller', () => {
     expect(first.storage.getItem('av.fix.v1')).toBeNull();
   });
 
-  it('the search shares the coarse request in flight, and answers from the stored fix at once while refreshing it', async () => {
+  it('the search shares the coarse request in flight, answers from the stored fix at once, and again once a fresh fix moves it', () => {
     const h = createHarness();
     h.controller.locate();
-    const near = h.controller.position();
+    const near = vi.fn();
+    h.controller.position(near);
     expect(h.calls).toHaveLength(2);
     h.coarse().success(fix(6, 45, 2_000));
-    await expect(near).resolves.toMatchObject({ lon: 6, lat: 45 });
-    await expect(h.controller.position()).resolves.toMatchObject({ lon: 6, lat: 45 });
+    expect(near.mock.calls).toEqual([[expect.objectContaining({ lon: 6, lat: 45 })]]);
+    const later = vi.fn();
+    h.controller.position(later);
+    expect(later.mock.calls).toEqual([[expect.objectContaining({ lon: 6, lat: 45 })]]);
     expect(h.calls).toHaveLength(3);
-    h.coarse().success(fix(8, 46, 500, 1_000_500));
-    await expect(h.controller.position()).resolves.toMatchObject({ lon: 8, lat: 46 });
+    // Overlapping the stored fix: no re-rank. A day later, 300 km away: the list follows.
+    h.coarse().success(fix(6.01, 45, 500, 1_000_500));
+    expect(later).toHaveBeenCalledTimes(1);
+    const travelled = vi.fn();
+    h.controller.position(travelled);
+    h.coarse().success(fix(9.5, 46, 500, 1_000_500 + 86_400_000));
+    expect(travelled.mock.calls.map(([at]) => at && [at.lon, at.lat])).toEqual([[6.01, 45], [9.5, 46]]);
+  });
+
+  it('keeps a precise stored answer when the coarse fix overlaps it, and answers at once while a request is in flight', () => {
+    const h = createHarness();
+    h.controller.locate();
+    h.precise().success(fix(6.001, 45, 30));
+    h.controller.locate();
+    const steady = vi.fn();
+    h.controller.position(steady);
+    expect(steady).toHaveBeenCalledTimes(1);
+    h.coarse().success(fix(6.01, 45, 1_500, 1_000_200));
+    expect(steady.mock.calls.map(([at]) => at.lon)).toEqual([6.001]);
+  });
+
+  it('a timeout with nothing answered gives the precise fix stored meanwhile', () => {
+    const h = createHarness();
+    h.controller.locate();
+    const late = vi.fn();
+    h.controller.position(late);
+    expect(late).not.toHaveBeenCalled();
+    h.precise().success(fix(6, 45, 30));
+    h.coarse().error(failure(3, 'Timeout'));
+    expect(late.mock.calls).toEqual([[expect.objectContaining({ lon: 6, lat: 45 })]]);
+  });
+
+  it('a denial takes back the stored answer; a timeout leaves it', () => {
+    const h = createHarness();
+    h.controller.locate();
+    h.precise().success(fix(6, 45, 30));
+    const slow = vi.fn();
+    h.controller.position(slow);
+    h.coarse().error(failure(3, 'Timeout'));
+    expect(slow.mock.calls).toEqual([[expect.objectContaining({ lon: 6, lat: 45 })]]);
+    const denied = vi.fn();
+    h.controller.position(denied);
+    h.coarse().error(failure(1, 'Denied'));
+    expect(denied.mock.calls.at(-1)).toEqual([null]);
+    expect(h.storage.getItem('av.fix.v1')).toBeNull();
   });
 
   it('prime erases the stored fix once location is denied, and refreshes it while allowed', async () => {
@@ -243,12 +289,13 @@ describe('location controller', () => {
     expect(stale.calls.map(call => call.options.enableHighAccuracy)).toEqual([false]);
   });
 
-  it('reset lets the search stop waiting on a request the page outlived', async () => {
+  it('reset lets the search stop waiting on a request the page outlived', () => {
     const h = createHarness();
-    const near = h.controller.position();
+    const near = vi.fn();
+    h.controller.position(near);
     h.controller.reset();
-    await expect(near).resolves.toBeNull();
-    void h.controller.position();
+    expect(near.mock.calls).toEqual([[null]]);
+    h.controller.position(() => {});
     expect(h.calls).toHaveLength(2);
   });
 
