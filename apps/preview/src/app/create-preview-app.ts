@@ -7,7 +7,7 @@ import { createFixStore } from '../features/location/last-fix';
 import { safeStorage } from '../features/navigation/stored-view';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
-import { closeCredits, createMap, createMapCamera } from '../features/map/map-controller';
+import { closeCredits, createMap, createMapCamera, maplibregl } from '../features/map/map-controller';
 import { installNorthCompass } from '../features/map/north-compass';
 import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
@@ -27,6 +27,7 @@ import { createCompactTimeline } from '../features/timeline/timeline-controller'
 import { stepDayIndex, stepFrameIndex } from '../features/timeline/steps';
 import { bandSwatches } from '../features/controls/legend-model';
 import { createRailStars } from './rail-stars';
+import { reloadOnDeploy } from '../platform/deploy-reload';
 import { constrainedNetwork, online } from '../platform/network';
 import { whenPresented } from '../platform/trace';
 import type { PreviewStore } from '../stores/app-store';
@@ -40,7 +41,7 @@ import { LiftRouter, type FallbackScope } from './lift-router';
 import { PresentationClock, type ShownHour } from './presentation-clock';
 import { installMapWiring } from './map-wiring';
 import { installExclusivePanels } from './exclusive-panels';
-import { packsOpen, createPackWiring } from './pack-wiring';
+import { packsOpen, packsProgress, createPackWiring } from './pack-wiring';
 import { createDismissStack } from './dismiss-stack';
 import { overlayUiChanged, sameSelection } from './overlay-status';
 import { createPageLifecycle } from './page-lifecycle';
@@ -93,6 +94,7 @@ export function createPreviewApp(options: {
   function start(root: HTMLElement): void {
     if (live.map || state.destroyed) return;
     registerWorkerWhenPresented();
+    reloadOnDeploy(ctx.lifecycle.signal, () => packsProgress.peek() !== null);
     const installHost = root.querySelector<HTMLElement>('#install-host');
     if (installHost) {
       void whenPresented(ctx.lifecycle.signal).then(async () => {
@@ -104,7 +106,14 @@ export function createPreviewApp(options: {
     const container = root.querySelector<HTMLElement>('#map');
     if (!container) throw new Error('Missing element #map');
     for (const id of ['#wind-controls', '#compact-timeline']) if (!root.querySelector(id)) throw new Error(`Missing element ${id}`);
-    const map = live.map = createMap({ container, offlineFixture, camera: startup.camera, theme: ctx.intent().theme, terrainHidden: true });
+    let map: maplibregl.Map;
+    try { map = live.map = createMap({ container, offlineFixture, camera: startup.camera, theme: ctx.intent().theme, terrainHidden: true }); }
+    catch (error) {
+      // No WebGL2: the same alert and disabled controls as a GPU failure after start, and no session left loading.
+      if (!(error instanceof maplibregl.GPUInitializationError)) throw error;
+      page.showMapFailure(error);
+      return;
+    }
     // Absent from the app's test doubles, which stub only the hosts above.
     const compass = root.querySelector<HTMLElement>('#north-compass');
     if (compass) installNorthCompass(map, compass, ctx.lifecycle.signal);
@@ -544,7 +553,10 @@ export function createPreviewApp(options: {
     // MapLibre fires move once per rendered frame.
     map.on('move', () => railStars.moved());
     map.on('moveend', () => railStars.settled());
-    document.addEventListener('visibilitychange', () => ops.updateFreshness(), { signal });
+    // A load that could not reach the server tries again once the network is back or the page is shown again.
+    const retry = (): void => { if (document.visibilityState === 'visible' && navigator.onLine !== false) ctx.forecastSession.retry(); };
+    document.addEventListener('visibilitychange', () => { ops.updateFreshness(); retry(); }, { signal });
+    window.addEventListener('online', retry, { signal });
     window.addEventListener('focus', () => ops.updateFreshness(), { signal });
     window.addEventListener('pagehide', page.pageHide, { signal });
     window.addEventListener('pageshow', page.pageShow, { signal });

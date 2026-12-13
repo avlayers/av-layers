@@ -117,6 +117,71 @@ describe('forecast session', () => {
     expect(overdue).toBeDefined();
   });
 
+  it('loads the latest run when the build shown expires, and keeps a pinned run expired', async () => {
+    const test = harness();
+    await test.session.load('gfs');
+    test.latest.mockClear();
+    test.session.expire();
+    await vi.waitFor(() => expect(test.session.build).toBe(test.builds[0]));
+    expect(test.latest).toHaveBeenCalledWith('gfs', expect.anything());
+    expect(test.session.expired).toBe(false);
+
+    const pinned = harness();
+    pinned.setRun(pinned.builds[0]!.manifest.buildId);
+    await pinned.session.load('gfs');
+    pinned.run.mockClear(); pinned.latest.mockClear();
+    pinned.session.expire();
+    await Promise.resolve();
+    expect([pinned.run.mock.calls.length, pinned.latest.mock.calls.length, pinned.session.expired]).toEqual([0, 0, true]);
+  });
+
+  it('names an unreachable server plainly and loads again on retry, only after such a failure', async () => {
+    const test = harness();
+    test.latest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await test.session.load('gfs');
+    expect(test.calls).toContain("cleared:Can't reach the forecast server");
+    test.session.retry();
+    await vi.waitFor(() => expect(test.session.build).toBe(test.builds[0]));
+    test.latest.mockClear();
+    test.session.retry();
+    expect(test.latest).not.toHaveBeenCalled();
+
+    const broken = harness();
+    broken.latest.mockRejectedValueOnce(new Error('bad payload'));
+    await broken.session.load('gfs');
+    expect(broken.calls).toContain('cleared:bad payload');
+    broken.latest.mockClear();
+    broken.session.retry();
+    expect(broken.latest).not.toHaveBeenCalled();
+  });
+
+  it('keeps the message of a fault in the app after the server answered, and does not retry it', async () => {
+    const test = harness();
+    test.latest.mockImplementationOnce(async () => { const fetched = test.builds[0]!; Object.defineProperty(fetched, 'expiresAtMs', { get() { throw new TypeError('bug'); }, configurable: true }); return fetched; });
+    await test.session.load('gfs');
+    expect(test.calls).toContain('cleared:bug');
+    test.latest.mockClear();
+    test.session.retry();
+    expect(test.latest).not.toHaveBeenCalled();
+  });
+
+  it('tells Auto with no answer from any run apart from no coverage, and retries it', async () => {
+    const test = harness();
+    test.latest.mockRejectedValue(new TypeError('Failed to fetch'));
+    mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: Pick<ApiClient, 'latest'>) => api.latest('gfs').then(() => null, () => null));
+    await test.session.load('auto');
+    expect(test.calls).toContain("cleared:Can't reach the forecast server");
+
+    test.latest.mockResolvedValue(test.builds[0]!);
+    test.calls.length = 0;
+    test.session.retry();
+    await vi.waitFor(() => expect(test.calls).toContain('cleared:No forecast available'));
+    test.calls.length = 0;
+    test.session.retry();
+    await Promise.resolve();
+    expect(test.calls).toEqual([]);
+  });
+
   it('passes a globe view through and omits a non-finite center', async () => {
     const test = harness();
     mocks.resolveAutoBuild.mockReset().mockResolvedValue(null);

@@ -1,5 +1,5 @@
 import {
-  ApiClient, assertNotExpired, AUTO_MODEL_ID, isGoneRun, normalizePoint, resolveAutoBuild,
+  ApiClient, assertNotExpired, AUTO_MODEL_ID, failureKind, isGoneRun, normalizePoint, resolveAutoBuild,
   type AutoForecastSelection, type GeoPoint, type PinnedBuild
 } from '@av/client';
 import type { GeographicBounds } from '@av/contracts/geometry';
@@ -61,6 +61,8 @@ interface ForecastSession {
   commitFrame(frameId: string, requestedTime: string): void;
   ensureLive(): boolean;
   expire(): void;
+  /** Loads again when the last load could not reach the server and left no forecast; otherwise nothing. */
+  retry(): void;
   suspend(): ModelId | null;
   resume(model: ModelId): void;
   dispose(): void;
@@ -69,6 +71,17 @@ interface ForecastSession {
   readonly pendingModel: ModelId | null;
   readonly expired: boolean;
 }
+
+const UNREACHABLE = "Can't reach the forecast server";
+
+/** A request's failure in plain words; `fetched` false means the error came from the app's own code, which keeps its message. */
+function failureText(error: unknown, fetched = true): string {
+  const kind = fetched ? failureKind(error) : null;
+  if (kind) return { unreachable: UNREACHABLE, missing: 'Run unavailable', expired: 'Forecast expired' }[kind];
+  return error instanceof Error ? error.message : String(error);
+}
+
+function unreachable(error: unknown): boolean { return failureKind(error) === 'unreachable'; }
 
 /**
  * `New` for a later cycle than `shown`, `Updated` for a later build of its cycle (build ids lead with their
@@ -100,6 +113,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   let offered: string | null = null, updating = false;
   let loadAbort: AbortController | null = null, autoAbort: AbortController | null = null, resumeModel: ModelId | null = null;
   let disposeExpiry = (): void => {}, destroyed = false;
+  /** The last load could not reach the server and left no forecast; `retry` loads again. */
+  let failed = false;
   let cachedCatalog: { models: CatalogModelEntry[]; expiresAtMs: number } | null = null, catalog: CatalogModelEntry[] | null = null;
   const cachedBuilds = new Map<string, { build: PinnedBuild; cacheExpiresAtMs: number }>();
   let handoff = options.handoff ?? null;
@@ -166,7 +181,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
 
   function setPending(pending: ModelId | null): void { pendingModel = pending; writer.forecast({ pendingModel: pending }); }
   function commitBuild(next: PinnedBuild, frame: string | null, fromAuto: boolean): void {
-    build = next; selectedFrame = frame; expired = false; buildFromAuto = fromAuto;
+    build = next; selectedFrame = frame; expired = false; buildFromAuto = fromAuto; failed = false;
     const now = options.now();
     if (next.expiresAtMs > now) {
       cachedBuilds.set(next.manifest.model, { build: next, cacheExpiresAtMs: now + AUTO_METADATA_CACHE_TTL_MS });
@@ -200,7 +215,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     writer.forecast({ expired: true });
     hooks.stopTimer(); loadAbort?.abort(); disposeExpiry();
     hooks.onExpired();
-    if (intent().model === AUTO_MODEL_ID && !intent().requestedRun) void loadAuto();
+    // The latest run replaces an expired one; a pinned run (`run=`) stays expired.
+    if (!intent().requestedRun) void (intent().model === AUTO_MODEL_ID ? loadAuto() : load(intent().model));
   }
 
   /** `fresh` resolves without the pinned build, for an explicit update to a later run; resolves true once settled, false when cancelled. */
@@ -214,9 +230,18 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     const time = Date.parse(intent().requestedTime ?? '');
     const layers = intent().reference === 'agl' ? [...LIFT_LAYERS] : [...LIFT_LAYERS].reverse();
     if (!build) { writer.notices({ freshness: 'Finding a forecast for this location…' }); writer.forecast({ resolving: true }); }
+    // No run answered and one failed in transit: that reads as no network, not as no coverage here.
+    let reached = false, lost = false, requestError: unknown;
+    const failedRequest = (error: unknown): never => { requestError = error; throw error; };
+    const tracked: typeof autoApi = {
+      ...autoApi,
+      catalog: reqOptions => autoApi.catalog(reqOptions).catch(failedRequest),
+      latest: (model, reqOptions) => (fresh ? api : autoApi).latest(model, reqOptions)
+        .then(next => { reached = true; return next; }, (error: unknown) => { lost ||= unreachable(error); return failedRequest(error); })
+    };
     try {
       // A fresh resolution skips the pinned build and asks every model's latest pointer directly.
-      const next = await resolveAutoBuild(fresh ? { ...autoApi, latest: (model, reqOptions) => api.latest(model, reqOptions) } : autoApi, {
+      const next = await resolveAutoBuild(tracked, {
         ...(located ? normalizePoint(raw.lat, raw.lon) : {}),
         ...(viewBounds ? { bounds: viewBounds } : {}),
         ...(!expired && build && !fresh ? { currentBuild: build } : {}),
@@ -247,12 +272,15 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         return true;
       }
       hooks.stopTimer(); disposeExpiry(); clearBuild();
-      hooks.onCleared('No forecast available');
+      failed = lost && !reached;
+      hooks.onCleared(failed ? UNREACHABLE : 'No forecast available');
       hooks.onUrl('replace');
       return true;
     } catch (error) {
       if (request.signal.aborted) return false;
-      writer.notices({ error: error instanceof Error ? error.message : String(error) });
+      const fetched = error === requestError;
+      failed = fetched && !build && unreachable(error);
+      writer.notices({ error: failureText(error, fetched) });
       return true;
     } finally { if (autoAbort === request) { autoAbort = null; writer.forecast({ resolving: false }); } }
   }
@@ -291,6 +319,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       return;
     }
     const request = new AbortController(); loadAbort = request;
+    let answered = false;
     writer.intent({ model });
     setPending(model); clearBuild(); writer.forecast({ expired: false });
     hooks.onLoading(model);
@@ -300,6 +329,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       // The handed request belongs to this load alone; cancelling the load cancels it.
       if (handed) request.signal.addEventListener('abort', () => options.handoff?.controller.abort(), { once: true });
       const next = await (handed ? untilAborted(handed, request.signal) : run ? api.run(model, run, { signal: request.signal }) : api.latest(model, { signal: request.signal }));
+      answered = true;
       if (destroyed || request.signal.aborted || loadAbort !== request) return;
       const requested = intent().requestedTime, committed = committedFrame(next, requested, options.now());
       commitBuild(next, committed.id, false);
@@ -313,7 +343,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       if (request.signal.aborted || loadAbort !== request || (error instanceof DOMException && error.name === 'AbortError')) return;
       // A linked run that has gone opens the model's latest; the link's route and hour stay.
       if (intent().requestedRun && isGoneRun(error)) { writer.intent({ requestedRun: null }); void load(model); return; }
-      clearBuild(); hooks.onCleared(error instanceof Error ? error.message : String(error));
+      failed = !answered && unreachable(error);
+      clearBuild(); hooks.onCleared(failureText(error, !answered));
     } finally {
       if (loadAbort === request) { loadAbort = null; setPending(null); }
     }
@@ -353,7 +384,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       return true;
     } catch (error) {
       if (request.signal.aborted) return false;
-      writer.notices({ error: error instanceof Error ? error.message : String(error) });
+      writer.notices({ error: failureText(error) });
       return true;
     } finally { if (loadAbort === request) loadAbort = null; }
   }
@@ -377,6 +408,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
 
   return {
     load, loadAuto, cancelAuto() { autoAbort?.abort(); }, checkNewRun, outlook: model => !!catalog?.find(entry => entry.model === model)?.outlookFrames, updateRun, commitFrame, ensureLive, expire,
+    retry() {
+      if (!failed || destroyed || build || pendingModel !== null || autoAbort) return;
+      void (intent().model === AUTO_MODEL_ID ? loadAuto() : load(intent().model));
+    },
     suspend() {
       resumeModel = resumeModelFor(pendingModel, intent().model);
       cachedCatalog = null; cachedBuilds.clear();

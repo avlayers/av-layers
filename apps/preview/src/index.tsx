@@ -23,12 +23,17 @@ if (!root) throw new Error('Missing element #app');
 
 let activeApp: PreviewApp | null = null;
 
+/** A start that failed (most often a chunk lost to a weak signal) says so with a way out; the cause goes to the console. */
 function showError(error: unknown): void {
-  const box = document.createElement('p');
+  console.error(error);
+  const box = document.createElement('p'), reload = document.createElement('button');
   box.className = 'toast glass';
   box.dataset.tone = 'error';
   box.setAttribute('role', 'alert');
-  box.textContent = error instanceof Error ? error.message : String(error);
+  reload.type = 'button';
+  reload.textContent = 'Reload';
+  reload.addEventListener('click', () => location.reload());
+  box.append("Couldn't load", reload);
   root!.append(box);
 }
 

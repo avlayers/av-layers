@@ -1,4 +1,5 @@
-import { packsOpen } from './pack-wiring';
+import { effect } from '@preact/signals';
+import { packsOpen, packsProgress } from './pack-wiring';
 import { routeOpen } from './route-wiring';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint } from '@av/client';
 import { maplibregl } from '../features/map/map-controller';
@@ -15,6 +16,17 @@ const SETTLE_MS = 150;
  * Follows the map camera into the clock, timeline, URL and point card. Every map tap goes through one
  * handler: it opens the point at `snap`'s launch, moves an open card there, or takes the Windgram back to the card.
  */
+const GPU_RELOAD_KEY = 'av.gpu-reload', GPU_RELOAD_GAP_MS = 60_000;
+
+/** Reads, or with `value` writes, a session entry; blocked storage reads as nothing. */
+function sessionValue(key: string, value?: string): string | null {
+  try {
+    if (value === undefined) return sessionStorage.getItem(key);
+    sessionStorage.setItem(key, value);
+  } catch { /* blocked storage */ }
+  return null;
+}
+
 export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: maplibregl.Map, point: PointWiring,
   showMapFailure: (error: unknown) => void, snap: (at: GeoPoint, zoom: number) => GeoPoint | null,
   reticlePick: (point: { x: number; y: number }) => GeoPoint | null): void {
@@ -77,6 +89,27 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     // The camera replaces its entry: Back steps through choices (Field, model, time, site, route), not pans.
     if (state.urlReady && !history.restoring()) ops.writeUrl('replace');
     ops.refreshSeam();
+  });
+  // A lost GPU context takes the forecast's GPU state with it (deck layers, the numeric device); MapLibre restores only its own
+  // layers, and wind restores itself while the reload waits. A reload rebuilds everything and the URL brings the view back. It
+  // waits for the network, so the forecast on screen is never traded for an empty one, and for a running pack download. A loss
+  // within a minute of the last such reload keeps the map as it is, so a device short of GPU memory cannot loop.
+  let reloading = false;
+  map.on('webglcontextrestored', () => {
+    if (ctx.aborted() || reloading || Date.now() - Number(sessionValue(GPU_RELOAD_KEY) ?? 0) < GPU_RELOAD_GAP_MS) return;
+    reloading = true;
+    if (state.urlReady && !history.restoring()) ops.writeUrl('replace');
+    let done = false;
+    const go = (): void => {
+      if (done || ctx.aborted() || !navigator.onLine || packsProgress.peek() !== null) return;
+      done = true;
+      // Storage that cannot hold the mark cannot space the reloads either, so the map stays as it is.
+      const mark = String(Date.now());
+      sessionValue(GPU_RELOAD_KEY, mark);
+      if (sessionValue(GPU_RELOAD_KEY) === mark) location.reload();
+    };
+    addEventListener('online', go, { signal: ctx.lifecycle.signal });
+    ctx.lifecycle.signal.addEventListener('abort', effect(() => { void packsProgress.value; go(); }), { once: true });
   });
   map.on('error', (event: { error?: unknown }) => {
     if (ctx.mapFailed() || !(event.error instanceof maplibregl.GPUInitializationError)) return;
