@@ -1,7 +1,7 @@
 import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
 import { compassPoint, displayedWindSpeed, gustStandsOut, KNOTS_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
 import { PRECIP_STORM } from '@av/contracts/wind-data';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
@@ -12,7 +12,7 @@ import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
 import { hazardItems } from './hazard-items';
-import { dayStrip, STRIP_FIRST_HOUR, STRIP_HOURS } from './day-strip';
+import { dayStrip, mapHours, STRIP_FIRST_HOUR, STRIP_HOURS } from './day-strip';
 import type { PointHour } from './point-session';
 import { LAUNCH_GREEN, sectorLevel } from '../sites/launch-fit';
 import { formatWind } from '../sites/site-search';
@@ -110,11 +110,10 @@ function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly
   };
   const step = (event: KeyboardEvent) => {
     const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (!by) return;
-    event.preventDefault(); event.stopPropagation();
-    for (let i = strip.selected + by; i >= 0 && i < STRIP_HOURS; i += by) {
+    // A step with no hour that way falls through to the map's own hour keys.
+    for (let i = strip.from + by; by && i >= 0 && i < STRIP_HOURS; i += by) {
       const id = strip.cells[i]?.id;
-      if (id) { onHour(id, 'replace'); return; }
+      if (id) { event.preventDefault(); event.stopPropagation(); onHour(id, 'replace'); return; }
     }
   };
   const fill = (stars: PointHour['stars']) => starSwatch(stars, swatches);
@@ -371,6 +370,7 @@ function Card(props: PointCardProps) {
 export function PointCard({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
   const pack = point.saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
+  const hoursOnMap = useMemo(() => mapHours(point.hours ?? [], forecast.build), [point.hours, forecast.build]);
   return (
     <Card
       open={point.open && !point.expanded}
@@ -385,7 +385,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       validMs={point.validMs ?? null}
       timeZone={forecast.timeZone}
       values={point.card ?? null}
-      hours={point.hours ?? []}
+      hours={hoursOnMap}
       failed={point.failed ?? false}
       units={intent.units}
       reference={intent.reference}

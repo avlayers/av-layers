@@ -51,6 +51,8 @@ interface PointWiringOptions {
   readonly loadSites?: () => Promise<void>;
   /** The open point became, or stopped being, a linked launch or saved place. */
   readonly siteChanged: () => void;
+  /** The open point moved, opened or closed (null): the map clock follows its zone. */
+  readonly pointMoved: (at: Coords | null) => void;
   /** The previous run's stars the rail reads (`createRailStars`), for the Windgram's outlook marks. */
   readonly previous?: PointSessionOptions['previous'];
   /** The Windgram collapsed to its card, or the point closed: a temporary GFS view ends here. */
@@ -87,6 +89,8 @@ export interface PointWiring {
   close(): void;
   /** The open point when it is a launch or saved place, or null. */
   site(): Coords | null;
+  /** The point the map clock follows: the open point, launch or not. */
+  clockPoint(): Coords | null;
   /** The open point and its name, or null. */
   at(): (Coords & { readonly name?: string }) | null;
   /** Monotonic id for the currently open point; increments on close or opening another point. */
@@ -114,7 +118,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   let ease: { point: Coords; settled: boolean } | null = null;
   let coords: Coords | null = null;
   let site: string | null = null, linked: Coords | null = null, saved = false;
-  let spot: Site | null = null, elevationAsked: Coords | null = null, session = 0;
+  let spot: Site | null = null, elevationAsked: Coords | null = null, session = 0, clockAt: Coords | null = null;
   /** The point whose launch altitude is asked for and neither settled nor past `ALTITUDE_WAIT_MS`. */
   let asking: Coords | null = null;
   /**
@@ -139,6 +143,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       const timer = setTimeout(settled, ALTITUDE_WAIT_MS);
       void options.loadSites().then(settled, settled).finally(() => clearTimeout(timer));
     }
+    if (coords !== clockAt) { clockAt = coords; options.pointMoved(coords); }
     const next = spot ? { lat: spot.lat, lon: spot.lon } : null;
     if (next === linked || samePoint(next, linked)) return;
     linked = next;
@@ -352,7 +357,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   }
 
   const wiring: PointWiring = {
-    feature, marker, relabel, syncAirspace, site: () => linked, openSession: () => session, expand, collapse,
+    feature, marker, relabel, syncAirspace, site: () => linked, clockPoint: () => clockAt, openSession: () => session, expand, collapse,
     at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,

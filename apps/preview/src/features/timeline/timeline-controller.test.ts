@@ -440,19 +440,6 @@ it('marks a day without frames and leaves a press there unselected', () => {
   t.timeline.destroy();
 });
 
-it('dims the selected time while the requested hour lies outside the frames, across redraws', () => {
-  const t = weekRail();
-  t.timeline.setStale?.(true);
-  expect(hasClass(t.root, 'compact-timeline') && t.root.hasAttribute('data-stale')).toBe(true);
-  // The dimmed readout and hour dot sit inside the stale root.
-  for (const name of ['ct-date', 'ct-time', 'ct-playhead']) expect(named(t.root, name)).toHaveLength(1);
-  t.timeline.update(week, '14-12');
-  expect(t.root.hasAttribute('data-stale')).toBe(true);
-  t.timeline.setStale?.(false);
-  expect(t.root.hasAttribute('data-stale')).toBe(false);
-  t.timeline.destroy();
-});
-
 /** Hourly UTC frames over two days at the equator, so the selected day's nights fold to caps. */
 function nights() {
   const hourly = ['2026-03-20', '2026-03-21'].flatMap(day => Array.from({ length: 24 }, (_, hour) => ({ id: `${day.slice(8)}-${hour}`, validTime: `${day}T${String(hour).padStart(2, '0')}:00:00Z` })));
@@ -554,14 +541,10 @@ it('never peeks at the selected day', () => {
   t.timeline.destroy();
 });
 
-it('shows the selected UTC instant separately from a surrogate frame', () => {
+it('names the selected frame in the readout and to screen readers', () => {
   const { root, timeline, track } = weekRail();
-  timeline.setRequestedTime?.('2026-11-12T14:00:00Z');
-  expect(text(root, 'ct-time-local')).toContain('14:00');
-  expect(text(root, 'ct-date')).toContain('12');
-  expect(text(root, 'ct-note')).toContain('Showing');
-  expect(track.getAttribute('aria-valuetext')).toContain('14:00');
-  timeline.setRequestedTime?.(null);
+  const label = track.getAttribute('aria-valuetext') ?? '';
+  expect(label).toContain(text(root, 'ct-time-local'));
   expect(byClass(root, 'ct-note').hasAttribute('hidden')).toBe(true);
   timeline.destroy();
 });

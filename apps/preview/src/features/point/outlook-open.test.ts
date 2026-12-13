@@ -61,7 +61,7 @@ function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint;
     root, map: {} as never, store, series, build: () => build, selectedFrame: () => MAP_FRAME, mapOffsetMinutes: () => 0, displayedFrame: () => MAP_FRAME,
     wind: () => null, ensureLive: () => true, timeline: () => null, selectFrameById: vi.fn(), setViewMode: () => {},
     setHorizon: async horizon => { store.writer.intent({ pointHorizon: horizon }); await wiring.feature.loadRange(); },
-    destroyed: () => false, selectModel: () => {}, siteAt: () => ({ site: null, saved: false }), siteChanged: () => {}, previous
+    destroyed: () => false, selectModel: () => {}, siteAt: () => ({ site: null, saved: false }), siteChanged: () => {}, pointMoved: () => {}, previous
   });
   const near = (at: GeoPoint | undefined) => (point: GeoPoint, radius: number) => at && Math.hypot(at.lat - point.lat, at.lon - point.lon) * 111_000 <= radius ? { name: 'x', ...at } : null;
   const ctx = {
