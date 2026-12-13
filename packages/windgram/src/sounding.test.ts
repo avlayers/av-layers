@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ReconstructedProfileWorkspace } from '@av/soaring';
-import { THERMODYNAMIC_CONSTANTS as C } from '@av/thermodynamics';
+import { dewPointFromMixingRatioC, mixingRatioFromDewPointKgKg, THERMODYNAMIC_CONSTANTS as C } from '@av/thermodynamics';
 import { TERRAIN_COLUMN_PARAMETERS } from '../../contracts/src/methods.ts';
 import { SCENARIOS } from './fixtures/scenarios.ts';
 import { scenarioForecast } from './fixtures/sounding.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { renderSounding, soundingKeyMarkup } from './sounding.ts';
-import { MAX_BELOW_GROUND_M, parcelTrace, saturatedLapseKPerM, soundingColumn, triggerTemperatureC } from './sounding-physics.ts';
+import { MAX_BELOW_GROUND_M, parcelLclM, parcelTrace, saturatedLapseKPerM, soundingColumn, triggerTemperatureC } from './sounding-physics.ts';
 import { effectiveHourUsableLiftTopM } from './windgram-climb.ts';
 import { convectiveCloudBaseM } from './windgram-clouds.ts';
 
@@ -49,6 +49,14 @@ describe('Sounding physics', () => {
     expect(at(base) - at(base + 1000)).toBeGreaterThan(3);
     expect(at(base) - at(base + 1000)).toBeLessThan(9);
     expect(parcelTrace(column, null, column.floorM + 500).at(-1)!.t).toBeCloseTo(column.parcel!.t - 4.9, 6);
+  });
+
+  it('finds the parcel\'s own LCL where its dry ascent saturates', () => {
+    const column = soundingColumn(afternoon(SCENARIOS[0]!.id))!, lcl = parcelLclM(column)!;
+    const r = mixingRatioFromDewPointKgKg(column.parcel!.td, column.pressure(column.floorM));
+    const at = parcelTrace(column, null, lcl).at(-1)!;
+    expect(dewPointFromMixingRatioC(r, column.pressure(lcl))).toBeCloseTo(at.t, 0);
+    expect(parcelLclM({ ...column, parcel: null })).toBeNull();
   });
 
   it('puts the trigger temperature above the morning surface temperature', () => {
@@ -117,6 +125,24 @@ describe('Sounding scene', () => {
     const barbs = (svg: string) => svg.match(/class="wg-barb-(?:ok|mod|caution|danger|pennant)">.*?<\/g>/g) ?? [];
     expect(barbs(south.svg).length).toBeGreaterThan(0);
     expect(barbs(south.svg)).not.toEqual(barbs(draw(hours, 14).svg));
+  });
+
+  it('bends a blue hour\'s parcel at its own LCL, and a cumulus hour\'s at the drawn cloud base', () => {
+    const hours = scenario(SCENARIOS[0]!.id).hours;
+    const cu = hours.findIndex(hour => convectiveCloudBaseM(hour) !== null && (hour.thermalVelocityMps ?? 0) > 0);
+    // The whole parcel line's x step per 25 m (to the top of lift and faded above it): constant while dry, shrinking once saturated.
+    const steps = (svg: string) => {
+      const d = [...svg.matchAll(/class="wg-sounding-parcel[^"]*" d="([^"]+)"/g)].map(m => m[1]).join('');
+      const pts = [...new Map([...d.matchAll(/[ML]([\d.-]+) ([\d.-]+)/g)].map(m => [m[0].slice(1), [+m[1]!, +m[2]!] as const])).values()];
+      return pts.slice(1).map((p, i) => (p[0] - pts[i]![0]) / (pts[i]![1] - p[1]));
+    };
+    const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    const bends = (svg: string) => { const s = steps(svg), q = Math.floor(s.length / 4); return mean(s.slice(-q)) - mean(s.slice(0, q)) > 0.1; };
+    const blue = hours.map(hour => ({ ...hour, effectiveCloudLimitM: null, surfaceLclM: null, mixedLayerLclM: null, cloudCapped: false, overdeveloped: false }));
+    expect(convectiveCloudBaseM(blue[cu]!)).toBeNull();
+    expect(parcelLclM(soundingColumn(blue[cu]!)!)!).toBeLessThan(soundingColumn(blue[cu]!)!.topM);
+    expect(bends(draw(blue, cu).svg)).toBe(true);
+    expect(bends(draw(hours, cu).svg)).toBe(true);
   });
 
   it('draws the map\'s bolt at a storm hour, lift or not', () => {
