@@ -200,9 +200,9 @@ export default defineConfig(({ mode }) => ({
   // (+49 B), entry CSS 12,550 B to 12,632 B (+82 B).
   // Route airspace found where the line clips a zone between two reads (exact crossing test, lazy airspace-query), as CI builds on main f73e4f7:
   // lazy chunks +742 B (215,881 B); first forecast unchanged.
-  // The route's airspace as shaded boxes, one stepped limit line and the box under the cursor, as CI builds on main f73e4f7:
-  // first forecast +2 B (755,303 B), lazy chunks +926 B (216,065 B) under their limits; lazy CSS +42 B (15,660 B), limit to 15,700 B.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 760_000, lazy: 217_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_700 } }), {
+  // The route's airspace as shaded boxes, one stepped limit line and the box under the cursor, as CI builds on main 79373dd:
+  // first forecast -6 B (756,252 B), lazy chunks +953 B (216,148 B to 217,101 B, limit to 217,150 B); lazy CSS +42 B (15,660 B, limit to 15,700 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 760_000, lazy: 217_150, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_700 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

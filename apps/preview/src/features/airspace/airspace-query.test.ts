@@ -85,7 +85,7 @@ describe('airspace query', () => {
     const leg = (toM: number) => [{ lat, lon: 10 }, { lat, lon: 10 + toM / kx }];
     const [s1, ...rest] = await along(leg(990), [500, 500]);
     expect(rest).toEqual([]);
-    expect(s1).toMatchObject({ tag: 'R s1 SFC–4000ft', nogo: true, floorM: null });
+    expect(s1).toMatchObject({ tag: 'R s1 SFC–4000ft', kind: 'nogo', boxed: true, floorM: null });
     // The span between the two reads either side of it.
     expect([Math.round(s1!.fromM), Math.round(s1!.toM)]).toEqual([99, 198]);
     const both = await along(leg(1980), [500, 500]);
