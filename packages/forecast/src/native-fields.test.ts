@@ -215,8 +215,10 @@ it('keeps zero, missing, and out-of-range weather scalars independent of precipi
     status('cloud-cover-total', 2), status('cloud-cover-total', 3), status('cloud-cover-low', 0), value('cloud-cover-low', 1), status('cloud-cover-low', 2),
     value('cape-jkg', 0), value('cape-jkg', 1), status('cape-jkg', 1), status('cape-jkg', 2)])
     .toEqual([0, STATUS_VALID, 100, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_UNAVAILABLE, STATUS_VALID, expect.closeTo(-1e-4, 8), STATUS_UNAVAILABLE,
-      0, 1e7, STATUS_VALID, STATUS_UNAVAILABLE]);
-  expect(scalarRejections).toEqual({ 'cloud-cover-total': 1, 'cloud-cover-low': 1, 'cape-jkg': 1, 'precip-rate': 1 });
+      0, 1e7, STATUS_VALID, STATUS_VALID]);
+  // Negative CAPE (HRDPS's -1 where no parcel is buoyant) reads as none.
+  expect(value('cape-jkg', 2)).toBe(0);
+  expect(scalarRejections).toEqual({ 'cloud-cover-total': 1, 'cloud-cover-low': 1, 'precip-rate': 1 });
   const rain = fields['precip-rate']!;
   expect([rain.values[0], rain.flags[0], rain.flags[frame.activeIndices[2]!]! & STATUS_MASK, rain.flags[frame.activeIndices[3]!]! & STATUS_MASK])
     .toEqual([3, STATUS_VALID, STATUS_UNAVAILABLE, STATUS_UNAVAILABLE]);

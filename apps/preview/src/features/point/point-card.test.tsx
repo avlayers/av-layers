@@ -164,6 +164,7 @@ it('heads a named launch with catalogue MSL and keeps three lines, the clearance
   expect(card()).toContain('title="Cloud base, dry top 343 m AGL"');
   store.writer.point({ card: { ...store.view.point.value.card!, cloudBase: false, noLift: true } });
   states.push(card());
+  expect(card()).toContain('<span class="tol-badge" title="Top of usable lift">▲ TOL</span><span title="No usable lift">0<span class="sr-only">, no usable lift</span></span>');
   store.writer.point({ card: null });
   states.push(card());
   expect(states.map(lines)).toEqual([3, 3, 3, 3, 3, 3]);

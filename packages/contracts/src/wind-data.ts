@@ -52,15 +52,21 @@ export const fieldKind = (layer: string): string => `field-${layer}`;
  * valid child, so a thin line of ascent survives zooming out and a sink beside it cannot hide it.
  * `stars` reads the native cells under each coarser cell: the second-best valid value, and the
  * hazard (no-lift) share of rated cells in flag bits 2–5 as fifteenths (`STAR_HAZARD_SHIFT`).
+ * `rain` is `mean` with the strongest storm level of the covered children in bits 2–3 (`PRECIP_STORM_MASK`).
  */
-export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'stars' }
+export interface FieldEncoding { readonly scale: number; readonly offset: number; readonly aggregate: 'mean' | 'max' | 'stars' | 'rain' }
 /** Star rating field cells carry their hazard share, 0–15 fifteenths, at this bit; no-lift when it reaches half. */
 export const STAR_HAZARD_SHIFT = 2;
+/**
+ * Precip-rate field cells carry a storm level in bits 2–3: 0 none, `PRECIP_STORM` a thunderstorm (rain with CAPE
+ * nearby, `STORM_BOLT_PARAMETERS`); 1 (risk) and 3 (lightning) are reserved. Map-data only: sample packs never carry it.
+ */
+export const PRECIP_STORM_SHIFT = 2, PRECIP_STORM_MASK = 3 << PRECIP_STORM_SHIFT, PRECIP_STORM = 2;
 
 /** Layers map-data publishes as scalar fields, in descriptor order. The batch writes and the preview draws from these entries. */
 export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> = {
   // 0.01 mm/h, 0 … 655.35 mm/h.
-  'precip-rate': { scale: 100, offset: 0, aggregate: 'mean' },
+  'precip-rate': { scale: 100, offset: 0, aggregate: 'rain' },
   // 0.01 m/s, −10 … 645.35 m/s.
   'thermal-velocity': { scale: 100, offset: 1000, aggregate: 'mean' },
   // 1 mm/s, ±32.768 m/s; `max` keeps a thin line of ascent when zoomed out.
@@ -70,7 +76,9 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   'star-rating': { scale: 20, offset: 0, aggregate: 'stars' },
   // 0.01 m/s, 0 … 655.35 m/s: the published gust, before any interval maximum's excess comes off; a negative gust is unavailable here
   // (launch marks then wait for /samples). Launch marks read it; nothing draws it.
-  'wind-gust-10m': { scale: 100, offset: 0, aggregate: 'max' }
+  'wind-gust-10m': { scale: 100, offset: 0, aggregate: 'max' },
+  // 25 J/kg, 0 … 1.6 MJ/kg as the model's own parcel (surface-based, mixed-layer or most-unstable).
+  'cape-jkg': { scale: 0.04, offset: 0, aggregate: 'mean' }
 };
 
 /** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */

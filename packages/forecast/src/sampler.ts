@@ -10,7 +10,8 @@ export { planSample, publishedReduction, QUAD_OFFSETS, sampleCells, type Cell, t
 import { getBit, isCovered, type CoverageMask } from '@av/contracts/coverage-query';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 
-export interface GridField { values: Float32Array; flags: Uint8Array }
+/** `storm`: deriveFrame's precip-rate storm level per grid cell (`PRECIP_STORM`), which only map-data publishes. */
+export interface GridField { values: Float32Array; flags: Uint8Array; storm?: Uint8Array }
 export interface PackedGridField extends GridField { coverage: SparseCoverage }
 export interface SparseSamplingMask { grid: Grid; bounds?: GeographicBounds; tiles: Uint8Array; maxZoom: number; coverage: SparseCoverage }
 export type SamplingMask = CoverageMask | SparseSamplingMask;

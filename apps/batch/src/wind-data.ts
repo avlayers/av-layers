@@ -3,7 +3,7 @@ import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, renderedFrames, sameGrid, sameJsonValue, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
@@ -266,7 +266,8 @@ const writeFieldCell = (view: DataView, pos: number, stored: number, flags: numb
 /**
  * One native field tile; cells outside the output coverage are outside, and values the encoding
  * cannot hold are unavailable. A field packed on the coverage (it carries `coverage`) is read at
- * the cell's packed offset; a dense field (`deriveFrame`'s precip-rate) at y × width + x.
+ * the cell's packed offset; a dense field (`deriveFrame`'s precip-rate) at y × width + x. A valid cell
+ * carries the field's `storm` level in its flags.
  */
 function encodeFieldBase(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage }, encoding: FieldEncoding, tx: number, ty: number): Uint8Array {
   if (field.coverage && field.coverage !== coverage) throw new Error('A packed native field must use the native output coverage');
@@ -281,7 +282,7 @@ function encodeFieldBase(native: WholeDomainGrid['native'], coverage: SparseCove
     if (status >= STATUS_UNAVAILABLE) { writeFieldCell(view, pos, 0, flags & (STATUS_MASK | SUPPORT_MASK)); continue; }
     const stored = Math.round(field.values[at]! * encoding.scale) + encoding.offset;
     if (!Number.isFinite(stored) || stored < 0 || stored > 0xffff) writeFieldCell(view, pos, 0, (flags & SUPPORT_MASK) | STATUS_UNAVAILABLE);
-    else writeFieldCell(view, pos, stored, flags & (STATUS_MASK | SUPPORT_MASK));
+    else writeFieldCell(view, pos, stored, (flags & (STATUS_MASK | SUPPORT_MASK)) | ((field.storm?.[at] ?? 0) << PRECIP_STORM_SHIFT));
   }
   return bytes;
 }
@@ -324,10 +325,18 @@ function encodeStarTile(native: WholeDomainGrid['native'], coverage: SparseCover
 
 /**
  * Aggregates up to four stored field cells by `encoding.aggregate`. Status and support follow
- * `aggregateLift`; `max` then keeps the largest valid stored value, which is the most positive value.
+ * `aggregateLift`; `max` then keeps the largest valid stored value, which is the most positive value;
+ * `rain` keeps the mean and gives a covered cell the strongest storm level of its covered children.
  */
 function aggregateField(inputs: readonly LiftCell[], encoding: FieldEncoding, count = inputs.length): LiftCell {
   const cell = aggregateLift(inputs, count);
+  if (encoding.aggregate === 'rain') {
+    if ((cell.flags & STATUS_MASK) === STATUS_OUTSIDE) return cell;
+    let level = 0;
+    for (let i = 0; i < count; i++) if ((inputs[i]!.flags & STATUS_MASK) !== STATUS_OUTSIDE) level = Math.max(level, inputs[i]!.flags & PRECIP_STORM_MASK);
+    cell.flags = (cell.flags & ~PRECIP_STORM_MASK) | level;
+    return cell;
+  }
   if (encoding.aggregate === 'mean' || (cell.flags & STATUS_MASK) !== STATUS_VALID) return cell;
   let max = -1;
   for (let i = 0; i < count; i++) {

@@ -164,8 +164,9 @@ export default defineConfig(({ mode }) => ({
   // left the rows dead until its chunk loaded.
   // Google Maps (a pin on the point) beside them took first forecast to 746,889 B (+50 B, limit +50 B to 746,950 B).
   // Map terrain to zoom 13, with the pack zoom and terrain URL test the service worker shares (features/map/dem.ts), moved DEM constants into the first-forecast chunk: first forecast from 746,889 B to 747,097 B (+208 B, limit +200 B to 747,150 B) while lazy chunks fell by 200 B.
-  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast from 747,341 B to 747,720 B (+379 B, limit +399 B to 747,760 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 747_760, lazy: 200_900, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_500 } }), {
+  // The CAPE map field and the rain field's storm bits (contracts' FIELD_ENCODINGS and precip storm constants) took first forecast to 747,387 B (limit +60 B to 747,420 B).
+  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast from 747,369 B to 747,739 B (+370 B, limit +401 B to 747,770 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 747_770, lazy: 200_900, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_500 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
