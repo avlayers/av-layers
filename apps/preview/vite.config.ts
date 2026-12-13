@@ -157,7 +157,10 @@ export default defineConfig(({ mode }) => ({
   // Merged with the brighter Meteogram (#351, lazy chunks 195,348 B to 196,182 B): first forecast 745,032 B under its limit, lazy chunks 198,996 B (limit 199,100 B).
   // The Meteogram's dew point, sea-level pressure and freezing level took lazy chunks from 198,996 B to 199,625 B (+629 B, limit +750 B to 199,750 B) and lazy CSS from 15,299 B to 15,409 B (limit 15,400 B to 15,500 B).
   // Its clouds capped at the model's cover and drawn as ribbons joining hour to hour took lazy chunks from 199,625 B to 200,843 B (+1,218 B, limit to 200,900 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 745_050, lazy: 200_900, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_500 } }), {
+  // Windy and Meteoblue links on the point card's ⋯ (rows, glyph and command eager; the URL builder lazy, loaded as ⋯ opens)
+  // took first forecast from 745,030 B to 745,396 B (+366 B, limit +400 B to 745,450 B) and lazy chunks from 200,843 B to
+  // 201,843 B (+1,000 B, limit +1,000 B to 201,900 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_500, firstForecast: 745_450, lazy: 201_900, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_500 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

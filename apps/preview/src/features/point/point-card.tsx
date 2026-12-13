@@ -52,6 +52,8 @@ interface PointCardProps {
   readonly onAction: (id: PointActionId) => void;
   /** Copies the point's coordinates. */
   readonly onCopy: () => void;
+  /** The point's view on other forecast sites, read when ⋯ opens. */
+  readonly elsewhere: PreviewCommands['pointElsewhere'];
   /** Selects the hour `id` from the day strip. */
   readonly onHour: (id: string, history: 'push' | 'replace') => void;
   /** Shows the verdict line's words, for a tap. */
@@ -271,6 +273,7 @@ function Card(props: PointCardProps) {
   const elevation = props.launchM ?? props.elevationM;
   const stars = values?.stars, ringHazard = stars ? stars.status === 'hazard' || (stars.flags & STAR_FLAG_STORM) !== 0 : false;
   // A long press on an icon action names it; the click after it is dropped.
+  const [links, setLinks] = useState<Awaited<ReturnType<PointCardProps['elsewhere']>>>(null);
   const press = useRef<{ id: PointActionId; timer: ReturnType<typeof setTimeout>; shown: boolean } | null>(null);
   const actionButton = (action: (typeof POINT_ACTIONS)[number]) => (
     <button key={action.id} type="button" class="point-action" data-point-action={action.id}
@@ -310,11 +313,15 @@ function Card(props: PointCardProps) {
         <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, props.timeZone)}</span> {cardHour(validMs, props.timeZone)}</>}</span>
         <span class="point-head-tools">
           <SaveStar id="point-save" saved={props.saved} pack={props.pack} onToggle={props.onToggleSaved} onRetry={props.onRetryPack} />
-          <details class="pop point-more">
+          <details class="pop point-more" onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open) void props.elsewhere().then(setLinks); }}>
             <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>
             <div class="point-more-body pop-body">
               {POINT_ACTIONS.filter(action => action.inMenu).map(actionButton)}
               <button type="button" id="point-copy" class="point-action" data-dismiss onClick={props.onCopy}><Glyph id="copy" width={13} height={13} />Copy</button>
+              {/* Links are read as ⋯ opens; the rows hold their place meanwhile. */}
+              {(['Windy', 'Meteoblue'] as const).map(name => (
+                <a key={name} class="point-action" href={links?.[name === 'Windy' ? 'windy' : 'meteoblue']} target="_blank" rel="noopener" data-dismiss><Glyph id="external" width={13} height={13} />{name}</a>
+              ))}
               {props.saved && props.pack?.status === 'stopped' ? (
                 <button type="button" id="point-unsave" class="point-action" data-dismiss onClick={props.onToggleSaved}><Glyph id="star-outline" width={13} height={13} />Unsave</button>
               ) : null}
@@ -389,6 +396,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       onRename={commands.renameSaved}
       onAction={commands.pointAction}
       onCopy={commands.copyPointCoords}
+      elsewhere={commands.pointElsewhere}
       onHour={commands.selectFrameId}
       onHint={commands.hint}
     />

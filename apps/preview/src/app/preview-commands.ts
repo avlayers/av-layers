@@ -32,6 +32,8 @@ export interface PreviewCommands {
   hint(text: string): void;
   /** Copies the open point's coordinates as `lat, lon` decimal degrees, which other map apps paste. */
   copyPointCoords(): void;
+  /** Links that open the open point's view on Windy and meteoblue, or null without a point. Loads its builder on first use. */
+  pointElsewhere(): Promise<{ readonly windy: string; readonly meteoblue: string } | null>;
   /** Back to the Field shown before this one. */
   selectPreviousField(): void;
   prepareLayer(layer: 'lift' | LayerId): void;
