@@ -86,13 +86,23 @@ describe('charts', () => {
     it('ranks a controlled zone over a danger area sharing the surface, and dashes the top of all it reaches into', () => {
       expect(routeAirspaceMarkup(scale, x, [zone('DNG', 'danger', 0, 5000, null, 800), ctr]).line)
         .toContain('<g class="wg-as"><path d="M0 210V160M50 210V160" class="wg-as-line"/><path d="M0 160H50" class="wg-as-line" data-ceiling=""/></g>');
+      // The danger area reaches higher: its top is the limit, in the no-go hue.
       expect(routeAirspaceMarkup(scale, x, [zone('DNG', 'danger', 0, 5000, null, 3000), ctr]).line)
-        .toContain('<g class="wg-as"><path d="M0 210V60M50 210V60" class="wg-as-line"/><path d="M0 60H50" class="wg-as-line" data-ceiling=""/></g>');
+        .toContain('<g class="wg-as" data-nogo=""><path d="M0 210V60M50 210V60" class="wg-as-line"/><path d="M0 60H50" class="wg-as-line" data-ceiling=""/></g>');
+      // A no-go shelf on a CTR's top: no-go to its top; a stack reaching off the chart draws no top.
+      expect(routeAirspaceMarkup(scale, x, [ctr, zone('R', 'nogo', 0, 5000, 1000.4, 2000)]).line).toContain('<g class="wg-as" data-nogo=""><path d="M0 210V110M50 210V110"');
+      expect(routeAirspaceMarkup(scale, x, [ctr, zone('TMA', 'ctl', 0, 5000, 1000, null)]).line).toBe('<g class="wg-as"><path d="M0 210V10M50 210V10" class="wg-as-line"/></g>');
       // A shelf from 800 m over the whole route, a CTR to 1,000 m under part of it: in from the ground to the shelf's top there.
       const { line, shade } = routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 800, 3000), zone('CTR', 'ctl', 3000, 6000, null, 1000)]);
       expect(line).toContain('<path d="M30 60H60" class="wg-as-line" data-ceiling=""/>');
       expect(line).toContain('<path d="M0 170H30" class="wg-as-line"/>');
       expect(shade.match(/data-surface/g)).toHaveLength(1);
+    });
+
+    it('counts a floor under the lowest ground of a stretch as the ground', () => {
+      const { line, shade } = routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 800, 3000)], () => 900);
+      expect(line).toContain('<path d="M0 60H90" class="wg-as-line" data-ceiling=""/>');
+      expect(shade).toContain('data-surface');
     });
 
     it('finds the box under the cursor: no-go first, then the lowest floor; none below every floor', () => {

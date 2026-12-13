@@ -239,7 +239,9 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   for (const heightM of ticks) parts.push(`<line x1="${left}" x2="${fmt(right)}" y1="${fmt(y(heightM))}" y2="${fmt(y(heightM))}" class="wg-grid"/>`);
   for (const turnpoint of input.turnpoints) parts.push(`<line x1="${fmt(x(turnpoint.atM))}" x2="${fmt(x(turnpoint.atM))}" y1="${scale.top}" y2="${scale.bottom}" class="wg-hourline"/>`);
   // Airspace: boxes under the forecast, their limit line over it (below the ground, which hides what reaches into it).
-  const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace) : null;
+  const lowestGround = (fromM: number, toM: number) => Math.min(layout.groundAt(fromM), layout.groundAt(toM),
+    ...input.ground.filter(point => point.atM > fromM && point.atM < toM && Number.isFinite(point.m)).map(point => point.m));
+  const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround) : null;
   if (airspace) parts.push(airspace.shade);
 
   // The climb dome, in the Windgram's bands.

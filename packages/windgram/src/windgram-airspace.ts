@@ -73,8 +73,9 @@ const JOIN_M = 1;
 /** The boxed stretches the chart can show: some of each box between its floor and top. */
 const shown = (scale: WindgramScale, airspace: readonly RouteAirspace[]) =>
   airspace.filter(zone => zone.boxed && zone.toM > zone.fromM && (zone.floorM ?? -Infinity) < scale.topM && (zone.ceilingM ?? Infinity) > scale.floorM);
-/** From the chart's floor up: you are in it wherever the chart shows the ground. */
-const surface = (scale: WindgramScale, zone: RouteAirspace) => zone.floorM === null || zone.floorM <= scale.floorM;
+/** From the ground up over a stretch whose lowest ground is `groundM` (m MSL, NaN unknown): you are in it from launch. */
+const surface = (scale: WindgramScale, zone: RouteAirspace, groundM: number) =>
+  zone.floorM === null || zone.floorM <= (Number.isFinite(groundM) ? Math.max(scale.floorM, groundM) : scale.floorM);
 
 /** A box on the chart, its limits clamped to the plot. */
 export function routeBoxRect(scale: WindgramScale, x: (atM: number) => number, zone: RouteAirspace) {
@@ -84,31 +85,32 @@ export function routeBoxRect(scale: WindgramScale, x: (atM: number) => number, z
 }
 
 /**
- * The route's airspace in two layers: `shade`, a box per stretch to draw under the forecast (stronger from the surface
+ * The route's airspace in two layers: `shade`, a box per stretch to draw under the forecast (stronger from the ground
  * and for no-go), and `line`, the limit along the route as steps: the lowest box's floor, or, where you are in it from
- * the surface, the top of it and every shelf it reaches into, dashed. Steps meet with a vertical; a free end closes its
- * box from floor to top.
+ * the ground, the top of it and every shelf it reaches into, dashed, in the hue of the zone it tops. Steps meet with a
+ * vertical; a free end closes its box from floor to top. `lowestGround` is the lowest ground over a stretch, m MSL.
  */
-export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, airspace: readonly RouteAirspace[]): { shade: string; line: string } {
+export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, airspace: readonly RouteAirspace[],
+  lowestGround: (fromM: number, toM: number) => number = () => NaN): { shade: string; line: string } {
   const boxes = shown(scale, airspace), hue = (zone: RouteAirspace) => isNoGo(zone) ? ' data-nogo=""' : '';
   const shade = boxes.map(zone => {
     const box = routeBoxRect(scale, x, zone);
-    return `<rect x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.width)}" height="${fmt(box.height)}" class="wg-as wg-as-shade"${hue(zone)}${surface(scale, zone) ? ' data-surface=""' : ''}/>`;
+    return `<rect x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.width)}" height="${fmt(box.height)}" class="wg-as wg-as-shade"${hue(zone)}${surface(scale, zone, lowestGround(zone.fromM, zone.toM)) ? ' data-surface=""' : ''}/>`;
   }).join('');
   const cuts: number[] = [];
   for (const m of boxes.flatMap(zone => [zone.fromM, zone.toM]).sort((a, b) => a - b)) if (!cuts.length || m - cuts.at(-1)! > JOIN_M) cuts.push(m);
   const runs = cuts.slice(1).flatMap((to, i) => {
     const from = cuts[i]!, mid = (from + to) / 2, over = boxes.filter(zone => zone.fromM <= mid && mid < zone.toM);
-    const floorOf = (zone: RouteAirspace) => surface(scale, zone) ? -Infinity : zone.floorM!;
+    const groundM = lowestGround(from, to), floorOf = (zone: RouteAirspace) => surface(scale, zone, groundM) ? -Infinity : zone.floorM!;
     over.sort((a, b) => floorOf(a) - floorOf(b) || byRank(a.kind, b.kind) || (a.ceilingM ?? Infinity) - (b.ceilingM ?? Infinity));
     const low = over[0];
     if (!low) return [];
-    const box = routeBoxRect(scale, x, low), floor = box.y + box.height, inside = surface(scale, low);
-    // From the surface, a shelf whose floor is at or under the top so far keeps you in: the line is the stack's top.
-    let stackM = low.ceilingM ?? Infinity;
-    if (inside) for (const zone of over) if ((zone.floorM ?? -Infinity) <= stackM) stackM = Math.max(stackM, zone.ceilingM ?? Infinity);
+    const box = routeBoxRect(scale, x, low), floor = box.y + box.height, inside = surface(scale, low, groundM);
+    // From the ground, a shelf whose floor is at or under the top so far keeps you in: the line is the stack's top.
+    let stackM = low.ceilingM ?? Infinity, owner = low;
+    if (inside) for (const zone of over) if ((zone.floorM ?? -Infinity) <= stackM + JOIN_M && (zone.ceilingM ?? Infinity) > stackM) [stackM, owner] = [zone.ceilingM ?? Infinity, zone];
     const top = stackM === Infinity ? scale.top : Math.max(scale.top, rawY(scale, stackM));
-    return [{ from, to, zone: low, floor, top: inside ? top : box.y, inside, at: inside ? top : floor }];
+    return [{ from, to, nogo: isNoGo(inside ? owner : low), floor, top: inside ? top : box.y, inside, at: inside ? top : floor }];
   });
   const line = runs.map((run, i) => {
     const prev = runs[i - 1], next = runs[i + 1], x0 = x(run.from), x1 = x(run.to);
@@ -117,7 +119,7 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
       + `${next && Math.abs(next.from - run.to) <= JOIN_M ? '' : `M${fmt(x1)} ${fmt(run.floor)}V${fmt(run.top)}`}`;
     const flat = run.at > scale.top && run.at < scale.bottom
       ? `<path d="M${fmt(x0)} ${fmt(run.at)}H${fmt(x1)}" class="wg-as-line"${run.inside ? ' data-ceiling=""' : ''}/>` : '';
-    return `<g class="wg-as"${hue(run.zone)}>${sides ? `<path d="${sides}" class="wg-as-line"/>` : ''}${flat}</g>`;
+    return `<g class="wg-as"${run.nogo ? ' data-nogo=""' : ''}>${sides ? `<path d="${sides}" class="wg-as-line"/>` : ''}${flat}</g>`;
   }).join('');
   return { shade, line };
 }

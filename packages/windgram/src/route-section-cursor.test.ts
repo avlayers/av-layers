@@ -129,5 +129,8 @@ describe('route section cursor', () => {
     expect(outline.hasAttribute('data-nogo')).toBe(false);
     cursor.hide();
     expect(outline.getAttribute('visibility')).toBe('hidden');
+    const nogo = mountRouteSection(host, { ...input(columns), airspace: [{ ...airspace[1]!, tag: 'R 1', kind: 'nogo' as const }] });
+    nogo.paint(nogo.near({ atM: 20_000, heightM: 600, snap: null })!, false);
+    expect(host.querySelector('[data-cursor-box]')!.hasAttribute('data-nogo')).toBe(true);
   });
 });
