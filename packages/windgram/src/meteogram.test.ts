@@ -221,6 +221,17 @@ describe('Meteogram', () => {
     }
   });
 
+  it('keeps weather symbols readable on a phone, stepping them every 2 h, and hourly on a wide chart', () => {
+    const symbols = (width: number) => [...svg(draw(base, { width })).querySelectorAll('.wg-mg-symbol')].map(g => ({
+      x: Number(/translate\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]), scale: Number(/scale\(([\d.]+)/.exec(g.getAttribute('transform')!)![1]),
+    }));
+    const phone = symbols(340), wide = symbols(1200);
+    for (const s of phone) expect(s.scale).toBeGreaterThanOrEqual(0.95);
+    for (let i = 1; i < phone.length; i++) expect(phone[i]!.x - phone[i - 1]!.x).toBeGreaterThanOrEqual(22);
+    expect(phone.length).toBeGreaterThanOrEqual(8);
+    expect(wide.length).toBeGreaterThanOrEqual(20);
+  });
+
   it('keeps the midday barb where hourly data turns 3-hourly', () => {
     const handover = base.hours.filter((_, h) => h <= 11 || (h - 11) % 3 === 0);
     const drawn = draw({ ...base, hours: handover.map(hour => ({ ...hour, surface: { ...hour.surface, windSpeedMps: 5, windDirectionDeg: 270 } })) }, { axis: handover.map(hour => hour.validAt), width: 170 });

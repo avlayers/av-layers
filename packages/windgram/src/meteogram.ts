@@ -57,8 +57,10 @@ export interface Meteogram {
 /** An hour spans at most this far: a failed hour stays a gap. */
 const MAX_STEP_MS = 3 * 3_600_000;
 const HOUR_MS = 3_600_000;
-/** Weather symbols and wind barbs keep at least this far apart, px; the barb staff, px. */
-const SYMBOL_PX = 11, BARB_PX = 20, BARB_STAFF = 13;
+/** Weather symbols keep at least this far apart, px: on a phone 22 (a smaller symbol is too small to read there, so a
+ * phone day steps them every 2 h rather than shrink them), elsewhere 16 (hourly on a desktop day); wind barbs keep
+ * BARB_PX apart; the barb staff, px. */
+const SYMBOL_PX = [22, 16] as const, BARB_PX = 20, BARB_STAFF = 13;
 const CALM_KMH = 5, RAIN_MIN_MM = 0.1, HEAVY_MM = 2.5, SNOW_C = 1, CLEAR_PERCENT = 20, CLOUDY_PERCENT = 70;
 /** A day narrower than this shows no hour labels, px. */
 const HOUR_LABEL_DAY_PX = 70;
@@ -128,7 +130,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
 
   // Bands: the day names, the weather symbols, temperature with precipitation, clouds by height, wind with its barbs,
   // hours. The top margin clears the card's buttons, which float over the top right.
-  const top = 14, dayH = 14, symH = 26, gap = 4, barbH = 30, axisH = 16;
+  const top = 14, dayH = 14, symH = compact ? 30 : 26, gap = 4, barbH = 30, axisH = 16;
   const flex = Math.max(120, H - top - dayH - symH - gap * 2 - barbH - axisH);
   const tempH = Math.round(flex * 0.44), cloudH = Math.round(flex * 0.28), windH = flex - tempH - cloudH;
   const dayY = top, symY = dayY + dayH, tempY = [symY + symH, symY + symH + tempH] as const;
@@ -184,11 +186,11 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     }
     return out.filter(h => x(h.ms) >= L + 6 && x(h.ms) <= W - R - 6);
   };
-  const symStep = stepOf(SYMBOL_PX);
+  const symPx = SYMBOL_PX[compact ? 0 : 1], symStep = stepOf(symPx);
   const slotPx = symStep * HOUR_MS * pxPerMs;
-  // One size for every symbol: about 21 px wide at scale 1, shrinking to fit the slot (never under half).
-  const scale = Math.max(0.5, Math.min(compact ? 1 : 1.15, (slotPx - 2) / 21));
-  for (const h of marks(symStep, SYMBOL_PX)) {
+  // One size for every symbol: about 21 px wide at scale 1, filling its slot up to 1.25.
+  const scale = Math.min(1.25, (slotPx - 2) / 21);
+  for (const h of marks(symStep, symPx)) {
     if (!h.hour) continue;
     // A once-a-day symbol reads the day's daylight; the rest read their slot.
     const day = symStep === 24 ? dayRange.find(d => h.ms >= d.start && h.ms < d.end) : undefined;
