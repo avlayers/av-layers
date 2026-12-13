@@ -90,6 +90,34 @@ describe('build', () => {
     expect(result.counts).toEqual({ CH: 1, FR: 1 });
   });
 
+  it('keeps a controlled area whose dropped or rejected twin sorts first, in either id order', () => {
+    for (const [g, d] of [['a0', 'a1'], ['a1', 'a0']]) {
+      const classG = { record: record({ _id: g, type: 26, icaoClass: 6 }), geometry: square(6.1, 45.9, 20) };
+      const classD = { record: record({ _id: d, type: 26 }), geometry: square(6.1, 45.9, 20) };
+      const result = build([classG, classD]);
+      expect(result.areas.map(area => [area.properties.id, area.properties.c])).toEqual([[d, 'D']]);
+      // Once the controlled copy is kept, a later twin is a copy and isn't counted.
+      expect(result.dropped).toEqual(g === 'a0' ? { 'type 26 class G': 1 } : {});
+    }
+    const freeFlight = { record: record({ _id: 'a0', type: 1, icaoClass: 8, activity: 5, name: 'R1' }), geometry: square(6.4, 45.9, 2) };
+    const restricted = { record: record({ _id: 'a1', type: 1, icaoClass: 8, name: 'R1' }), geometry: square(6.4, 45.9, 2) };
+    expect(build([freeFlight, restricted]).areas.map(area => area.properties.id)).toEqual(['a1']);
+    // A twin with a class the build can't read is no loss once the other copy is kept, and is reported once otherwise.
+    const bad = (id: string) => ({ record: record({ _id: id, icaoClass: 42 }), geometry: square(6.1, 45.9, 20) });
+    expect(build([bad('a0'), { ...ctr }]).rejected).toEqual([]);
+    expect(build([bad('a0'), bad('a2')]).rejected.map(item => item.id)).toEqual(['a0']);
+  });
+
+  it('drops a FIR or UIR filed as other airspace, but not a name that only contains FIR', () => {
+    const other = (name: string) => ({ record: record({ type: 0, icaoClass: 0, name, country: 'LK' }), geometry: square(80.7, 7.9, 20) });
+    const result = build([other('COLOMBO FIR')]);
+    expect(result.areas).toEqual([]);
+    expect(result.dropped).toEqual({ 'type 0 FIR/UIR': 1 });
+    expect(build([other('BRINDISI UIR')]).areas).toEqual([]);
+    expect(build([other('FIRENZE')]).areas).toHaveLength(1);
+    expect(build([other('X FIR CTA')]).areas).toHaveLength(1);
+  });
+
   it('writes the same output for the same input in any order', () => {
     const other = { record: record({ _id: 'c3', name: 'GENEVA CTR' }), geometry: square(6.2, 46.2, 20) };
     expect(JSON.stringify(build([other, ctr]))).toBe(JSON.stringify(build([ctr, other])));
@@ -108,6 +136,11 @@ describe('shrinkGuard', () => {
 
   it('lets a small country lose airspace', () => {
     expect(shrinkGuard({ FR: 1000, LI: 2 }, { FR: 1000 })).toEqual([]);
+  });
+
+  it('fails when a country export the previous build read is gone, however small', () => {
+    expect(shrinkGuard({ FR: 1000, LK: 19 }, { FR: 1000 }, { before: ['fr', 'lk'], now: ['fr'] })).toEqual(['lk export missing']);
+    expect(shrinkGuard({ FR: 1000, LK: 19 }, { FR: 1000, LK: 18 }, { before: ['fr', 'lk'], now: ['fr', 'lk', 'mv'] })).toEqual([]);
   });
 });
 

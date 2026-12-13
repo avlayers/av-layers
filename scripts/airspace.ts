@@ -61,6 +61,8 @@ const LABEL_M_PER_PX = 156_543.034 / 2 ** 10;
 const LAUNCH_REACH_PX = 19, LABEL_HALF_HEIGHT_PX = 7, LABEL_CHAR_PX = 6.6;
 /** Countries with fewer airspaces than this are exempt from the per-country shrink rule. */
 const SHRINK_MIN_COUNTRY = 20;
+/** openAIP type 0 ("other"), and the name of a flight information region filed under it. */
+const OTHER_TYPE = 0, FIR_NAME = /\b[FU]IR$/i;
 
 const factory = new GeometryFactory();
 const reader = new GeoJSONReader(factory);
@@ -98,6 +100,8 @@ export function normalise(record: OpenAipAirspace, geometry: PolygonGeometry, la
     return { rejected: (error as Error).message };
   }
   if (kind === 'drop') return { dropped: `type ${record.type} class ${cls || '-'}${record.activity === FREE_FLIGHT_ACTIVITY ? ' free flight' : ''}` };
+  // A FIR or UIR filed as "other" with a class (COLOMBO FIR, class A SFC–FL460) would draw as one country-wide CTR.
+  if (record.type === OTHER_TYPE && FIR_NAME.test(record.name)) return { dropped: 'type 0 FIR/UIR' };
   if (floor.u === 'UNL') return { rejected: 'floor UNL' };
   // A zero ceiling over a surface floor is an unfilled top (NOTAM areas): draw it unlimited.
   if (isSurface(floor) && ceiling.u !== 'UNL' && ceiling.u !== 'FL' && ceiling.v === 0) ceiling = { u: 'UNL' };
@@ -170,9 +174,13 @@ function pointLabel(at: [number, number], props: LabelProps, launches: readonly 
 /** Kept airspaces per country. */
 type Counts = Record<string, number>;
 
-/** Fails when the total drops more than 5%, or a country with `SHRINK_MIN_COUNTRY` or more airspaces drops more than 20%. */
-export function shrinkGuard(previous: Counts, next: Counts): string[] {
+/**
+ * Fails when the total drops more than 5%, a country with `SHRINK_MIN_COUNTRY` or more airspaces drops more than 20%, or
+ * a country export the previous build read is gone (openAIP answers 404, which the fetch skips), however small.
+ */
+export function shrinkGuard(previous: Counts, next: Counts, exports?: { before: readonly string[]; now: readonly string[] }): string[] {
   const problems: string[] = [];
+  for (const country of exports?.before ?? []) if (!exports!.now.includes(country)) problems.push(`${country} export missing`);
   const total = (counts: Counts) => Object.values(counts).reduce((sum, n) => sum + n, 0);
   if (total(next) < 0.95 * total(previous)) problems.push(`total ${total(previous)} → ${total(next)}`);
   for (const [country, before] of Object.entries(previous)) {
@@ -191,15 +199,31 @@ export function build(records: readonly { record: OpenAipAirspace; geometry: Pol
   const counts: Counts = {};
   const rejected: Rejected[] = [];
   const dropped: Record<string, number> = {};
-  const seen = new Set<string>();
+  // Ids and copies kept, and copies already counted as dropped or rejected.
+  const seen = new Set<string>(), reported = new Map<string, Rejected | null>();
   for (const { record, geometry } of [...records].sort((a, b) => a.record._id.localeCompare(b.record._id))) {
-    // Border records come in both countries' exports, sometimes as copies under a new id.
+    // Border records come in both countries' exports, sometimes as copies under a new id. Only a kept record claims its
+    // copy, so a dropped or rejected twin (class G, free flight) that sorts first can't hide a controlled one.
     const copy = `${record.type}|${JSON.stringify([record.lowerLimit, record.upperLimit])}|${JSON.stringify(geometry.coordinates)}`;
     if (seen.has(record._id) || seen.has(copy)) continue;
-    seen.add(record._id).add(copy);
+    seen.add(record._id);
     const outcome = normalise(record, geometry, launches);
-    if ('dropped' in outcome) { dropped[outcome.dropped] = (dropped[outcome.dropped] ?? 0) + 1; continue; }
-    if ('rejected' in outcome) { rejected.push({ id: record._id, country: record.country, name: record.name, reason: outcome.rejected }); continue; }
+    if ('dropped' in outcome) {
+      if (!reported.has(copy)) dropped[outcome.dropped] = (dropped[outcome.dropped] ?? 0) + 1;
+      reported.set(copy, reported.get(copy) ?? null);
+      continue;
+    }
+    if ('rejected' in outcome) {
+      if (reported.has(copy)) continue;
+      const entry = { id: record._id, country: record.country, name: record.name, reason: outcome.rejected };
+      reported.set(copy, entry);
+      rejected.push(entry);
+      continue;
+    }
+    seen.add(copy);
+    // A copy rejected before this one was kept isn't a loss.
+    const twin = reported.get(copy);
+    if (twin) rejected.splice(rejected.indexOf(twin), 1);
     areas.push(...outcome.kept);
     labels.push(...outcome.labels);
     counts[record.country] = (counts[record.country] ?? 0) + 1;
@@ -268,15 +292,19 @@ async function readLaunches(): Promise<Launch[]> {
 
 async function main(dir: string, out: string, previous: string | undefined, acceptShrink: boolean) {
   const records: { record: OpenAipAirspace; geometry: PolygonGeometry }[] = [];
-  for (const file of (await readdir(dir)).filter(name => name.endsWith('.geojson')).sort()) {
+  const files = (await readdir(dir)).filter(name => name.endsWith('.geojson')).sort();
+  for (const file of files) {
     const collection = JSON.parse(await readFile(join(dir, file), 'utf8')) as { features: { properties: OpenAipAirspace; geometry: PolygonGeometry }[] };
     for (const feature of collection.features) records.push({ record: feature.properties, geometry: feature.geometry });
   }
   const result = build(records, await readLaunches());
   const index = airspaceIndex(result.areas);
   let changes = 'First build';
+  const exported = files.map(file => file.slice(0, -'.geojson'.length));
   if (previous) {
-    const problems = shrinkGuard(JSON.parse(await readFile(join(previous, 'counts.json'), 'utf8')) as Counts, result.counts);
+    // Builds before exports.json have none: the export check starts from the next build.
+    const before = await readFile(join(previous, 'exports.json'), 'utf8').then(text => JSON.parse(text) as string[], () => undefined);
+    const problems = shrinkGuard(JSON.parse(await readFile(join(previous, 'counts.json'), 'utf8')) as Counts, result.counts, before && { before, now: exported });
     if (problems.length && !acceptShrink) throw new Error(`airspace shrank: ${problems.join(', ')}`);
     changes = diff(JSON.parse(await readFile(join(previous, 'index.json'), 'utf8')) as AirspaceIndex, index);
   }
@@ -293,6 +321,7 @@ async function main(dir: string, out: string, previous: string | undefined, acce
   await writeFile(join(out, 'tiles', 'tiles.json'), JSON.stringify(keys.sort((a, b) => a - b)));
   await writeFile(join(out, 'format'), `${TILE_FORMAT}\n`);
   await writeFile(join(out, 'counts.json'), `${JSON.stringify(result.counts)}\n`);
+  await writeFile(join(out, 'exports.json'), `${JSON.stringify(exported)}\n`);
   await writeFile(join(out, 'index.json'), `${JSON.stringify(index)}\n`);
   await writeFile(join(out, 'report.json'), `${JSON.stringify({ rejected: result.rejected, dropped: result.dropped }, null, 1)}\n`);
   await writeFile(join(out, 'diff.md'), `${result.rejected.length} rejected\n${rejected ? `${rejected}\n` : ''}\n${changes}\n`);
