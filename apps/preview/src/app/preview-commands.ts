@@ -65,7 +65,6 @@ export interface PreviewCommands {
   findSites(query: string, from?: GeoPoint): readonly SiteResultGroup[];
   /** The map's launch marks for the search results, or null without marks. */
   searchMarks(): SearchMarks | null;
-  /** The user's position for search, or null where the browser gives none. */
   /** Answers with the pilot's position at once and again if a fresh fix moves it; null when unknown or denied. */
   locateForSearch(answer: (at: GeoPoint | null) => void): void;
   /** Moves the map to `site` and opens its forecast. */

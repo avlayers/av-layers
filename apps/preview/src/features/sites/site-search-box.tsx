@@ -15,7 +15,7 @@ interface SiteSearchProps {
   readonly onFind: (query: string, from?: GeoPoint) => readonly SiteResultGroup[];
   /** The map's launch marks, each row showing its launch's; null without marks. */
   readonly onMarks: () => SearchMarks | null;
-  /** The user's position, or null where the browser gives none. */
+  /** Answers with the user's position, and again when a fresh fix moves it; null where the browser gives none. */
   readonly onLocate: (answer: (at: GeoPoint | null) => void) => void;
   readonly onOpen: (hit: SiteHit) => void;
 }

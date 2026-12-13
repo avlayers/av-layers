@@ -22,9 +22,13 @@ export const fixOf = (position: GeolocationPosition): Fix =>
 
 export const onScreen = (fix: Fix): boolean => fix.accuracy <= ON_SCREEN_M;
 
-/** Whether `inner` lies within `outer`'s accuracy circle (flat-earth metres, fine at these spans). */
-export const inside = (inner: Fix, outer: Fix): boolean => METRES_PER_DEGREE * Math.hypot(
-  ((((inner.lon - outer.lon) % 360) + 540) % 360 - 180) * Math.cos(outer.lat * Math.PI / 180), inner.lat - outer.lat) <= outer.accuracy;
+/** Flat-earth metres between two fixes, fine at these spans. */
+const metres = (a: Fix, b: Fix): number => METRES_PER_DEGREE * Math.hypot(
+  ((((a.lon - b.lon) % 360) + 540) % 360 - 180) * Math.cos(b.lat * Math.PI / 180), a.lat - b.lat);
+/** Whether `inner` lies within `outer`'s accuracy circle. */
+const inside = (inner: Fix, outer: Fix): boolean => metres(inner, outer) <= outer.accuracy;
+/** Whether two fixes' accuracy circles do not overlap: the pilot has moved. */
+export const apart = (a: Fix, b: Fix): boolean => metres(a, b) > a.accuracy + b.accuracy;
 
 const valid = (fix: Partial<Record<keyof Fix, unknown>>, nowMs: number): fix is Fix =>
   typeof fix.lon === 'number' && typeof fix.lat === 'number' && typeof fix.accuracy === 'number' && typeof fix.atMs === 'number'

@@ -224,13 +224,25 @@ describe('location controller', () => {
     h.controller.position(later);
     expect(later.mock.calls).toEqual([[expect.objectContaining({ lon: 6, lat: 45 })]]);
     expect(h.calls).toHaveLength(3);
-    // Inside the stored fix's accuracy: no re-rank. A day later, 300 km away: the list follows.
+    // Overlapping the stored fix: no re-rank. A day later, 300 km away: the list follows.
     h.coarse().success(fix(6.01, 45, 500, 1_000_500));
     expect(later).toHaveBeenCalledTimes(1);
     const travelled = vi.fn();
     h.controller.position(travelled);
     h.coarse().success(fix(9.5, 46, 500, 1_000_500 + 86_400_000));
     expect(travelled.mock.calls.map(([at]) => at && [at.lon, at.lat])).toEqual([[6.01, 45], [9.5, 46]]);
+  });
+
+  it('keeps a precise stored answer when the coarse fix overlaps it, and answers at once while a request is in flight', () => {
+    const h = createHarness();
+    h.controller.locate();
+    h.precise().success(fix(6.001, 45, 30));
+    h.controller.locate();
+    const steady = vi.fn();
+    h.controller.position(steady);
+    expect(steady).toHaveBeenCalledTimes(1);
+    h.coarse().success(fix(6.01, 45, 1_500, 1_000_200));
+    expect(steady.mock.calls.map(([at]) => at.lon)).toEqual([6.001]);
   });
 
   it('a denial takes back the stored answer; a timeout leaves it', () => {
