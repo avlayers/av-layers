@@ -1,0 +1,70 @@
+name: Airspace
+# Weekly openAIP refresh: builds tiles (scripts/airspace.ts) into a draft release `airspace-<date>-<run>` with the
+# named diff as its notes. A person publishes each draft until AUTO_PUBLISH_FROM.
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      accept-shrink:
+        description: Publish a shrink the guard stopped, after checking the run's diff
+        type: boolean
+        default: false
+  # A change to the build makes a new draft at merge.
+  push:
+    branches: [main]
+    paths: [scripts/airspace*.ts, apps/preview/src/features/airspace/airspace-format.ts, apps/preview/public/sites/**, .github/workflows/airspace.yml]
+permissions: {}
+env:
+  # From this date the refresh publishes its release itself; before it, a person publishes each draft.
+  AUTO_PUBLISH_FROM: '2027-01-13'
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    concurrency:
+      group: airspace-refresh
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Fetch OpenAIP exports
+        env:
+          OPENAIP_API_KEY: ${{ secrets.OPENAIP_API_KEY }}
+        run: pnpm airspace:fetch output/airspace/raw
+      - name: Read the last published build
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft | not) | select(.tag_name | startswith("airspace-"))][0].tag_name // ""')
+          if [ -n "$tag" ]; then
+            mkdir -p output/airspace/previous
+            gh release download "$tag" --pattern meta.tgz --dir output/airspace
+            tar -xzf output/airspace/meta.tgz -C output/airspace/previous
+            echo "PREVIOUS=output/airspace/previous" >> "$GITHUB_ENV"
+          fi
+      - name: Build tiles
+        env:
+          ACCEPT_SHRINK: ${{ inputs.accept-shrink && '--accept-shrink' || '' }}
+        run: pnpm airspace:build output/airspace/raw output/airspace/next $PREVIOUS $ACCEPT_SHRINK
+      - name: Release
+        run: |
+          tag="airspace-$(date -u +%F)-$GITHUB_RUN_NUMBER"
+          # A newer draft replaces older unpublished ones.
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft) | select(.tag_name | startswith("airspace-")) | .tag_name' |
+            while read -r old; do gh release delete "$old" --yes; done
+          cd output/airspace/next
+          tar -czf ../tiles.tgz tiles
+          tar -czf ../meta.tgz counts.json index.json report.json diff.md
+          cut=; [ "$(wc -c < diff.md)" -le 100000 ] || cut=' (first 100 kB; meta.tgz has all of diff.md)'
+          { echo "openAIP airspace, $(date -u +%F). Data © openAIP, CC BY-NC 4.0."; echo; echo "Rejected, then changes$cut:"; echo '```'; head -c 100000 diff.md; echo '```'; } > ../notes.md
+          draft=--draft
+          [ "$(date -u +%F)" \< "$AUTO_PUBLISH_FROM" ] || draft=
+          gh release create "$tag" ../tiles.tgz ../meta.tgz --target "$GITHUB_SHA" --title "$tag" --notes-file ../notes.md --latest=false $draft
+          { echo "## $tag ${draft:+(draft)}"; echo; echo '```'; head -n 300 diff.md; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

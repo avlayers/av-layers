@@ -27,6 +27,8 @@ the maintainer the right to relicense them.
 - Runtime dependencies are MIT, ISC, BSD, BlueOak-1.0.0 or Apache-2.0, all compatible.
   Forecast data licences (DWD CC BY 4.0, Copernicus, OpenStreetMap ODbL) apply
   to data and stay as attribution in `THIRD_PARTY_NOTICES.txt`.
+- openAIP airspace (since 2026-12-13) is CC BY-NC 4.0: a commercial licence of
+  the app needs an agreement with openAIP first, or the airspace layer removed.
 
 ## Revisit when
 
