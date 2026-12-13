@@ -24,8 +24,8 @@ it('colours a stronger wind by its tier, tags a wind above the ground, and drops
   expect(reticleParts(reading('usable-lift-agl', 2150), null, 'lift', 'metric')).toMatchObject({ wind: '', tag: '', fromDeg: null, arrow: null });
 });
 
-it('says no lift plainly, gives stars as a star and number, puts climb on its colour, and hides the arrow in calm air', () => {
-  expect(reticleParts(reading('usable-lift-agl', null, 'no-lift'), null, 'surface', 'metric').field).toContain('No lift');
+it('reads no lift as a zero dry top, gives stars as a star and number, puts climb on its colour, and hides the arrow in calm air', () => {
+  expect(reticleParts(reading('usable-lift-agl', null, 'no-lift'), null, 'surface', 'metric').field).toBe('<span class="tol-badge">▲ Dry top</span>0');
   expect(reticleParts(reading('star-rating', 3.4), null, 'surface', 'metric').field).toMatch(/<svg .*<\/svg><span>3<\/span>$/);
   // w* 1.5 m/s peaks near 1.9 m/s net climb, as the Windgram and point card show it, in its Moderate band; w* 0.5 m/s never beats glider sink.
   expect(reticleParts(reading('thermal-velocity', 1.5), null, 'surface', 'metric').field).toContain('<span class="tier-pill" style="--swatch-bg:#f2c12e;--swatch-ink:#0f172a">1.9 m/s</span>');

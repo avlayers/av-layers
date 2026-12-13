@@ -342,7 +342,7 @@ function Card(props: PointCardProps) {
               {values?.cloudBase
                 ? <span class="point-line-lead" title={base}><Glyph id="clouds" width={15} height={15} /><span class="sr-only">{base}</span></span>
                 : <span class="tol-badge" title="Top of usable lift">▲ TOL</span>}
-              {values?.noLift ? <span class="point-muted">No lift</span>
+              {values?.noLift ? <span title="No usable lift">0<span class="sr-only">, no usable lift</span></span>
                 : <span data-below-launch={clearance !== null && clearance < 0 ? '' : undefined} title={overLaunch ?? undefined}>{signed(lift, units)} <span class="point-ref">{fromLaunch ? '↑ Launch' : props.reference.toUpperCase()}</span>{overLaunch ? <span class="sr-only">, {overLaunch}</span> : null}</span>}
             </div>
             <div class="point-line">
