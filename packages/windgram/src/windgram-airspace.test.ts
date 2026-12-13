@@ -83,9 +83,16 @@ describe('charts', () => {
       expect(routeAirspaceMarkup(scale, x, off)).toEqual({ shade: '', line: '' });
     });
 
-    it('traces the danger area\'s top, in the no-go hue, where it shares the surface with a controlled zone', () => {
-      const { line } = routeAirspaceMarkup(scale, x, [ctr, zone('DNG', 'danger', 0, 5000, null, 800)]);
-      expect(line).toContain('<g class="wg-as" data-nogo=""><path d="M0 210V170M50 210V170" class="wg-as-line"/><path d="M0 170H50" class="wg-as-line" data-ceiling=""/></g>');
+    it('ranks a controlled zone over a danger area sharing the surface, and dashes the top of all it reaches into', () => {
+      expect(routeAirspaceMarkup(scale, x, [zone('DNG', 'danger', 0, 5000, null, 800), ctr]).line)
+        .toContain('<g class="wg-as"><path d="M0 210V160M50 210V160" class="wg-as-line"/><path d="M0 160H50" class="wg-as-line" data-ceiling=""/></g>');
+      expect(routeAirspaceMarkup(scale, x, [zone('DNG', 'danger', 0, 5000, null, 3000), ctr]).line)
+        .toContain('<g class="wg-as"><path d="M0 210V60M50 210V60" class="wg-as-line"/><path d="M0 60H50" class="wg-as-line" data-ceiling=""/></g>');
+      // A shelf from 800 m over the whole route, a CTR to 1,000 m under part of it: in from the ground to the shelf's top there.
+      const { line, shade } = routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 800, 3000), zone('CTR', 'ctl', 3000, 6000, null, 1000)]);
+      expect(line).toContain('<path d="M30 60H60" class="wg-as-line" data-ceiling=""/>');
+      expect(line).toContain('<path d="M0 170H30" class="wg-as-line"/>');
+      expect(shade.match(/data-surface/g)).toHaveLength(1);
     });
 
     it('finds the box under the cursor: no-go first, then the lowest floor; none below every floor', () => {
@@ -125,7 +132,10 @@ describe('charts', () => {
     expect(texts(hot.markup)).toEqual(['TMA', 'R 99', 'CTR', '▲ HIGH']);
     expect(hot.markup.match(/data-hot/g)).toHaveLength(1);
     expect(hot.height).toBe(all.height);
-    expect(airspaceRows(over, 70, 60, 200, 'TMA').height).toBeGreaterThanOrEqual(airspaceRows(over, 70, 60, 200).height);
+    // A hot name that wraps further still fits the list's own lines.
+    const narrow = airspaceRows(over, 70, 60, 200), narrowHot = airspaceRows(over, 70, 60, 200, 'HIGH');
+    expect(narrowHot.height).toBe(narrow.height);
+    expect(texts(narrowHot.markup)[0]).toBe('▲ HIGH');
     expect(texts(airspaceRows(over, 70, 204, 20).markup)).toEqual(['R 99 +3']);
     // A no-go zone above the chart gives way to the airspace the pilot is in.
     const aboveNogo = routeZonesAt(scale, [{ tag: 'R HIGH', kind: 'nogo' as const, boxed: true, fromM: 0, toM: 9000, floorM: 6000, ceilingM: null }, zones[2]!], 0, 1000);

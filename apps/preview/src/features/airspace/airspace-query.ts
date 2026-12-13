@@ -112,7 +112,6 @@ export async function airspaceAlong(
       tag: tagText(props.s, props.c, floor, ceiling), kind, fromM, toM,
       floorM: isSurface(floor) ? null : agl(floor) ? limitMetres(floor) + low : floorLowM(floor),
       ceilingM: unknownTop || ceiling.u === 'UNL' ? null : ceilingHighM(ceiling, high ?? 0),
-      // An AGL top over unknown ground has no height to box.
       boxed: limitsFlight(kind, props.c, ceiling.u === 'UNL') && !unknownTop
     };
   }).sort((a, b) => a.fromM - b.fromM);

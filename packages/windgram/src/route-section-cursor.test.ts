@@ -118,6 +118,7 @@ describe('route section cursor', () => {
     cursor.paint(cursor.near({ atM: 20_000, heightM: 1900, snap: null })!, false);
     expect(outline.getAttribute('visibility')).toBe('inherit');
     expect(rows()[0]).toBe('TMA');
+    expect(host.querySelectorAll('[data-cursor-airspace] [data-hot]')).toHaveLength(1);
     expect(cursor.describe(cursor.near({ atM: 20_000, heightM: 1900, snap: null })!)).toMatch(/, TMA, CTR$/);
     cursor.paint(cursor.near({ atM: 20_000, heightM: 1400, snap: null })!, false);
     expect(outline.getAttribute('visibility')).toBe('hidden');

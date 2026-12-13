@@ -280,7 +280,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   }
 
   // The cursor's box sits here too, so the ground hides what reaches into it.
-  if (airspace) parts.push(airspace.line, '<g class="wg-as" data-cursor-box="" visibility="hidden" aria-hidden="true"><rect class="wg-as-box"/></g>');
+  if (airspace) parts.push('<g class="wg-as" data-cursor-box="" visibility="hidden" aria-hidden="true"><rect class="wg-as-box"/></g>', airspace.line);
   // The ground, solid, over everything that belongs to the sky: nothing reads below it.
   const ground = input.ground.filter(point => Number.isFinite(point.m));
   if (ground.length) {

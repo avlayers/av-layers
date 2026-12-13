@@ -74,7 +74,8 @@ export interface CardAirspace {
 }
 
 const RANK = { nogo: 0, ctl: 1, danger: 2, radio: 3 } as const;
-const byRank = (a: ChartAirspace['kind'], b: ChartAirspace['kind']) => RANK[a] - RANK[b];
+/** Which kind wins where airspace overlaps: no-go, then controlled, then danger. */
+export const byRank = (a: ChartAirspace['kind'], b: ChartAirspace['kind']) => RANK[a] - RANK[b];
 
 /**
  * Whether an airspace limits flight (the card's box, the route's boxes): no-go, controlled and danger ones. RMZ and TMZ
