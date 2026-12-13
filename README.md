@@ -60,6 +60,7 @@ against `origin/main` pixel for pixel.
 
 ## More information
 
+- [Compare](docs/compare/README.md): AV Layers beside Windy, meteoblue, SkySight and other soaring forecasts.
 - [Data guide](docs/data.md): units, coverage, forecast times, and missing values.
 - [Science](docs/science.md): how lift and precipitation are calculated.
 - [Development](docs/development.md): working on the code.

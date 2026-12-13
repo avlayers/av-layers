@@ -241,3 +241,13 @@ filling missing altitudes and directions from Copernicus DEM GLO-30 (above).
 The search index beside the tiles also holds region names and nearby towns
 from Natural Earth 1:10m admin-1 and populated-places data (public domain,
 https://www.naturalearthdata.com/), in tables of their own.
+
+Comparison screenshots (docs/compare/img/)
+windy-*.webp are captures of windy.com, used under Windy's published permission
+for screen captures with the Windy logo visible and the source credited
+(https://community.windy.com/topic/11/can-we-use-pictures-animations-or-videos-from-windy-in-our-tv-webpage-newspaper-project).
+meteoblue-*.webp are unmodified meteoblue diagrams (© meteoblue AG) under
+meteoblue's CC BY-ND image terms
+(https://content.meteoblue.com/en/about-us/legal/commercial-non-commercial-use).
+Neither is covered by this repository's AGPL-3.0-only license. av-*.webp show
+AV Layers over a basemap © OpenStreetMap contributors and OpenFreeMap (above).
