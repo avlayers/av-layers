@@ -67,4 +67,4 @@ jobs:
           draft=--draft
           [ "$(date -u +%F)" \< "$AUTO_PUBLISH_FROM" ] || draft=
           gh release create "$tag" ../tiles.tgz ../meta.tgz --target "$GITHUB_SHA" --title "$tag" --notes-file ../notes.md --latest=false $draft
-          { echo "## $tag ${draft:+(draft: publish it to deploy)}"; echo; echo '```'; head -n 300 diff.md; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "## $tag ${draft:+(draft)}"; echo; echo '```'; head -n 300 diff.md; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
