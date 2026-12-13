@@ -1,5 +1,6 @@
 import { outlookDayName } from '@av/client';
 import { displayedWindSpeed } from '@av/contracts/units';
+import { PRECIP_STORM } from '@av/contracts/wind-data';
 import { cloudGlyph, skyCoverSpanSvg, thinDisplayedClouds } from './windgram-cloud-svg.ts';
 import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
 import {
@@ -16,7 +17,7 @@ import {
   type UnitSystem,
 } from './windgram-format.ts';
 import { airspaceLinesMarkup } from './windgram-airspace.ts';
-import { barbShapeMarkup, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
+import { barbShapeMarkup, boltPath, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
 import { displayedBarbs, layoutWindgramMarks, type PlacedTemperatureLabel } from './windgram-label-layout.ts';
 import { escapeMarkup as escape, heightAxisHeader, liftChipMarkup, missingDataPattern, SVG_NS, svgText as text, tolPathMarkup } from './windgram-markup.ts';
 import { panelContainingHour, panelShowsX, visiblePanelHourIndices } from './windgram-panels.ts';
@@ -48,6 +49,14 @@ function elevationTicks(view: WindgramView, system: UnitSystem): { y: number; la
     .map(heightM => ({ y: heightToY(view, heightM), label: roundedElevationLabel(heightM, system) }))
     .filter(tick => tick.label !== '' && tick.y > view.top + 18 && tick.y < view.bottom - 6);
 }
+
+/** The storm bolt's height in the sky strip, chart units. */
+const STORM_BOLT = 10;
+
+/** The x of each shown hour where the map draws a bolt at the point (`storm-level` 2 or 3, alike). */
+const stormHourXs = (view: WindgramView) =>
+  [...(view.dayPanels?.length ? visiblePanelHourIndices(view.dayPanels, view.hours) : view.hours.keys())]
+    .filter(i => (view.sourceHours[i]?.stormLevel ?? 0) >= PRECIP_STORM).map(i => view.hours[i]!.x);
 
 const majorTick = (label: string) => Number(label.replace(/[^\d.-]/g, '')) % 1000 === 0;
 
@@ -236,7 +245,9 @@ export function renderWindgramSvg(
     );
   }
   for (const cloud of clouds) parts.push(cloudGlyph(cloud, cloudScale, system));
-  for (const span of view.skyCoverSpans ?? []) parts.push(skyCoverSpanSvg(span, view));
+  const storms = stormHourXs(view);
+  for (const span of view.skyCoverSpans ?? []) parts.push(skyCoverSpanSvg(span, view, storms));
+  for (const x of storms) parts.push(`<path d="${boltPath(x, view.top, STORM_BOLT)}" class="wg-storm-bolt"><title>Storm</title></path>`);
   if (stitched) {
     for (const panel of dayPanels!) {
       if (panel.seamX !== null && panel.seamWidth > 0) {
@@ -334,6 +345,6 @@ export function renderWindgramSvg(
   const first = view.timeAxis[0], last = view.timeAxis.at(-1)!;
   const dayDesc = stitched ? ` (${dayPanels!.map(p => p.label).join(', ')})` : '';
   const coverage = uncovered.length && firstData && lastData ? ` Forecast available ${firstData.label}–${lastData.label}; hatched hours unavailable.` : !view.hours.length ? ' Daylight forecast unavailable in this run.' : '';
-  const description = `Windgram${dayDesc}${first ? ` ${first.label}–${last.label}` : ''}.${coverage} Height ${unitLabel('elevation', system)} MSL. Wind feathers kt (${unitLabel('wind', system)} readout). Temperature ${unitLabel('temperature', system)}. Lift ${unitLabel('lift', system)}. Dashed moisture bands mark inferred RH ${CLOUD_SCT_RH_PERCENT}–<${CLOUD_RH_THRESHOLD_PERCENT}%; solid frosted bands mark RH ≥ ${CLOUD_RH_THRESHOLD_PERCENT}%; cloud icons mark cumulus and overdevelopment base; top strip marks model sky-cover shade. Dark hatching marks unavailable hours or vertical heights. The haloed curve shows map usable lift.${view.airspace?.length ? ' Lines mark airspace floors (solid) and ceilings (dashed).' : ''}`;
+  const description = `Windgram${dayDesc}${first ? ` ${first.label}–${last.label}` : ''}.${coverage} Height ${unitLabel('elevation', system)} MSL. Wind feathers kt (${unitLabel('wind', system)} readout). Temperature ${unitLabel('temperature', system)}. Lift ${unitLabel('lift', system)}. Dashed moisture bands mark inferred RH ${CLOUD_SCT_RH_PERCENT}–<${CLOUD_RH_THRESHOLD_PERCENT}%; solid frosted bands mark RH ≥ ${CLOUD_RH_THRESHOLD_PERCENT}%; cloud icons mark cumulus and overdevelopment base; top strip marks model sky-cover shade${storms.length ? ' and storm hours with a bolt' : ''}. Dark hatching marks unavailable hours or vertical heights. The haloed curve shows map usable lift.${view.airspace?.length ? ' Lines mark airspace floors (solid) and ceilings (dashed).' : ''}`;
   return `<svg xmlns="${SVG_NS}" width="${fmt(view.width)}" height="${fmt(view.height)}" viewBox="0 0 ${fmt(view.width)} ${fmt(view.height)}" role="img" aria-label="Wind, temperature and clouds by hour and altitude" aria-describedby="${id}-description" class="windgram${stitched ? ' windgram-stitched' : ''}" data-wg-theme="${theme}"><desc id="${id}-description">${escape(description)}</desc>${parts.join('\n')}</svg>`;
 }

@@ -11,7 +11,8 @@ import { elevationTickMeters, roundedElevationLabel } from './windgram-format.ts
 import { hourSampling, sampleHeight } from './windgram-sampling.ts';
 import { heightToY } from './windgram-vertical.ts';
 import { fixture, point } from './windgram-test-fixture.ts';
-import { dayView, merged } from '../../../tests/windgram-harness.ts';
+import { add, dayView, merged, stitchedView } from '../../../tests/windgram-harness.ts';
+import { skyCoverSpanSvg } from './windgram-cloud-svg.ts';
 
 it('uses one temperature datum when a native level coincides with the 2 m observation', () => {
   const { forecast, profile, sample } = fixture([1]);
@@ -210,4 +211,42 @@ describe('Windgram scene', () => {
     expect(convert(frames.slice(0, 24), loaded).hours[0]).toBe(after[0]);
     expect(convert(frames, loaded).hours[48]).toBe(after[48]);
   });
+});
+
+it('draws the map\'s storm bolt in the sky strip on storm hours, both levels alike, and nothing without the layer', () => {
+  const fix = fixture([14, 15, 16, 17]), frames = merged(fix);
+  for (const [i, level] of [[0, 0], [1, 2], [2, 3]] as const) add(frames[i], { 'storm-level': level });
+  const site = fix.forecast(frames);
+  expect(site.hours.map(hour => hour.stormLevel)).toEqual([0, 2, 3, null]);
+  const view = dayView(site), svg = renderWindgramSvg(view);
+  // Each bolt's first point sits 0.08 of its 10 units right of its hour, at the plot top.
+  const bolts = [...svg.matchAll(/<path d="M([^ ]+) ([^L]+)L[^"]*" class="wg-storm-bolt"><title>Storm<\/title>/g)].map(m => [Number(m[1]), Number(m[2])]);
+  expect(bolts).toEqual([1, 2].map(i => [expect.closeTo(view.hours[i]!.x + 0.8, 1), expect.closeTo(view.top + 0.2, 1)]));
+  expect(svg).toContain('storm hours with a bolt');
+  const plain = renderWindgramSvg(dayView(fix.forecast(merged(fix))));
+  expect(plain).not.toContain('wg-storm-bolt');
+  expect(plain).not.toContain('storm hours');
+  // The key names the bolt on a build that publishes storm levels.
+  expect(renderWindgramKey('metric', false, false, true)).toContain('<strong>Storm</strong>');
+  expect(renderWindgramKey('metric')).not.toContain('<strong>Storm</strong>');
+});
+
+it('draws storm bolts only on a stitched chart\'s shown hours', () => {
+  const fix = fixture([14, 16, 18, 20, 38, 40, 42, 44], 8), frames = merged(fix);
+  for (const frame of frames) add(frame, { 'storm-level': 2 });
+  const site = fix.forecast(frames), days = [...new Set(site.hours.map(h => h.validAt.slice(0, 10)))];
+  const view = stitchedView(site, { heightRange: 'soaring', dateKeys: days.slice(0, 2), selectedDateKey: days[0] });
+  const shown = view.hours.filter((hour, i) => view.dayPanels!.some(p => i >= p.startHourIndex && i <= p.endHourIndex && hour.x >= p.left && hour.x <= p.left + p.width));
+  expect(shown.length).toBeGreaterThan(0);
+  expect(renderWindgramSvg(view).match(/class="wg-storm-bolt"/g)).toHaveLength(shown.length);
+});
+
+it('moves the sky strip\'s OVC badge to the widest stretch clear of storm bolts, and drops it only when none fits', () => {
+  const span = { x: 100, width: 60, tier: 'ovc' as const, coverPercent: 100 };
+  const badge = (bolts: number[]) => skyCoverSpanSvg(span, { top: 0 }, bolts).match(/<text x="([\d.]+)"[^>]*>OVC</)?.[1] ?? null;
+  expect(badge([])).toBe('130');
+  expect(badge([158])).toBe('130');
+  // A bolt at the centre and one at the edge: the badge takes the left stretch.
+  expect(badge([130, 160])).toBe('112.5');
+  expect(badge([116, 145])).toBeNull();
 });

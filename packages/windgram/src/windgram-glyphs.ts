@@ -48,6 +48,14 @@ const cloudCurves: readonly (readonly [Point, Point, Point, Point])[] = [
 ];
 export const CLOUD_PATH = `M${cloudCurves[0][0].join(' ')}${cloudCurves.map(curve => `C${curve.slice(1).flat().join(' ')}`).join('')}Z`;
 export const SNOWFLAKE_PATH = 'M-4 0H4M-2-3.46L2 3.46M-2 3.46L2-3.46';
+/**
+ * @internal The map's storm bolt in a unit square: `BOLT_POINTS` in the preview's `features/sky/bolt-shape.ts`, copied
+ * because importing it from here costs the first forecast 123 B gzip; the preview's `storm-bolts.test.ts` keeps them equal.
+ */
+export const BOLT_POINTS = [[0.58, 0.02], [0.18, 0.56], [0.46, 0.56], [0.34, 0.98], [0.82, 0.4], [0.54, 0.4], [0.7, 0.02]] as const;
+/** `BOLT_POINTS` as a path `size` tall, its top centre at (x, y). */
+export const boltPath = (x: number, y: number, size: number) =>
+  `M${BOLT_POINTS.map(([px, py]) => `${+(x + (px - 0.5) * size).toFixed(2)} ${+(y + py * size).toFixed(2)}`).join('L')}Z`;
 
 /** Sample each cubic's endpoints and interior extrema. */
 function cubicExtrema(curve: readonly [Point, Point, Point, Point]): Point[] {
