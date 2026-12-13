@@ -123,7 +123,7 @@ colours, the ceiling behind `▲ TOL`, or behind the cloud where cloud base sets
 Windgram band, as the route, Models and the Climb Field show it), the hour's stars or its hazard glyphs, and
 Windgram and Sounding (Skew-T). The head holds the catalogue launch height (MSL), or the point's ground height, the day and hour, a star
 that saves the point (a saved point's name renames in place; the star shows an
-offline download), and `⋯` for Route, Models and Copy (`lat, lon`). The same star sits
+offline download), and `⋯` for Route, Models, Copy (`lat, lon`), Windy and Meteoblue (the point's view, in a new tab). The same star sits
 beside full screen and close on the Windgram. In AGL a named launch shows the ceiling over its catalogue height (`–` while that height loads, for at most 1.5 s, then the grid's height above ground); a ceiling below launch draws red in both references. The cloud's title holds the dry top. Under it a strip lays out the
 hour's local day, 06 to 21, in
 the map's star colours, hazard hours hatched and runs of 3★ or more bracketed;

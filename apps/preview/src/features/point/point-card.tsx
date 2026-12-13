@@ -52,6 +52,8 @@ interface PointCardProps {
   readonly onAction: (id: PointActionId) => void;
   /** Copies the point's coordinates. */
   readonly onCopy: () => void;
+  /** The point's view on other forecast sites, by site name. */
+  readonly elsewhere: PreviewCommands['pointElsewhere'];
   /** Selects the hour `id` from the day strip. */
   readonly onHour: (id: string, history: 'push' | 'replace') => void;
   /** Shows the verdict line's words, for a tap. */
@@ -270,6 +272,8 @@ function Card(props: PointCardProps) {
   const overLaunch = agl || clearance === null ? null : over(clearance);
   const elevation = props.launchM ?? props.elevationM;
   const stars = values?.stars, ringHazard = stars ? stars.status === 'hazard' || (stars.flags & STAR_FLAG_STORM) !== 0 : false;
+  // Rebuilt with each render, so the links follow the hour, model and wind height.
+  const links = props.open ? props.elsewhere() : null;
   // A long press on an icon action names it; the click after it is dropped.
   const press = useRef<{ id: PointActionId; timer: ReturnType<typeof setTimeout>; shown: boolean } | null>(null);
   const actionButton = (action: (typeof POINT_ACTIONS)[number]) => (
@@ -315,6 +319,9 @@ function Card(props: PointCardProps) {
             <div class="point-more-body pop-body">
               {POINT_ACTIONS.filter(action => action.inMenu).map(actionButton)}
               <button type="button" id="point-copy" class="point-action" data-dismiss onClick={props.onCopy}><Glyph id="copy" width={13} height={13} />Copy</button>
+              {links ? Object.entries(links).map(([name, href]) => (
+                <a key={name} class="point-action" href={href} target="_blank" rel="noopener" data-dismiss><Glyph id="external" width={13} height={13} />{name}</a>
+              )) : null}
               {props.saved && props.pack?.status === 'stopped' ? (
                 <button type="button" id="point-unsave" class="point-action" data-dismiss onClick={props.onToggleSaved}><Glyph id="star-outline" width={13} height={13} />Unsave</button>
               ) : null}
@@ -389,6 +396,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       onRename={commands.renameSaved}
       onAction={commands.pointAction}
       onCopy={commands.copyPointCoords}
+      elsewhere={commands.pointElsewhere}
       onHour={commands.selectFrameId}
       onHint={commands.hint}
     />
