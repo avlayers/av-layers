@@ -84,6 +84,10 @@ describe('route section cursor', () => {
     const rows = () => [...host.querySelectorAll('[data-cursor-airspace] text')].map(node => node.textContent);
     cursor.paint(cursor.near({ atM: 20_000, heightM: 1500, snap: null })!, false);
     expect(rows()).toEqual(['R 99']);
+    // Moving within the column keeps the rows as drawn.
+    const chip = host.querySelector('[data-cursor-airspace] > g');
+    cursor.paint(cursor.near({ atM: 20_000, heightM: 1800, snap: null })!, false);
+    expect(host.querySelector('[data-cursor-airspace] > g')).toBe(chip);
     expect(cursor.describe(cursor.near({ atM: 20_000, heightM: 1500, snap: null })!)).toMatch(/, R 99$/);
     cursor.paint(cursor.near({ atM: 40_000, heightM: 1500, snap: null })!, false);
     expect(rows()).toEqual([]);
