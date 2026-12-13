@@ -1,5 +1,6 @@
 import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
 import { compassPoint, displayedWindSpeed, gustStandsOut, KNOTS_PER_MPS, windSpeedUnitLabel } from '@av/contracts/units';
+import { PRECIP_STORM } from '@av/contracts/wind-data';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
@@ -80,8 +81,9 @@ const signed = (metres: number | null, units: UnitSystem): string => formatAltit
 
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
 export function Verdict({ stars }: { stars: PointCardStars | null | undefined }) {
-  if (!stars || stars.status === 'unavailable') return null;
-  const hazard = stars.status === 'hazard', items = hazardItems(stars.factor, stars.flags, hazard), words = items.map(item => item.word).join(' · ');
+  if (!stars) return null;
+  // Unrated hours keep only the cell's storm, so a red ring always has its reason.
+  const hazard = stars.status === 'hazard', items = stars.status === 'unavailable' ? hazardItems(null, 0, false, stars.storm) : hazardItems(stars.factor, stars.flags, hazard, stars.storm), words = items.map(item => item.word).join(' · ');
   return (
     <>
       {/* What limits the stars, in words, in the title and the label; a tap on the line hints the hour's text. */}
@@ -271,7 +273,7 @@ function Card(props: PointCardProps) {
   // In MSL the ceiling's height over the launch is its colour and its title.
   const overLaunch = agl || clearance === null ? null : over(clearance);
   const elevation = props.launchM ?? props.elevationM;
-  const stars = values?.stars, ringHazard = stars ? stars.status === 'hazard' || (stars.flags & STAR_FLAG_STORM) !== 0 : false;
+  const stars = values?.stars, ringHazard = stars ? stars.status === 'hazard' || (stars.flags & STAR_FLAG_STORM) !== 0 || (stars.storm ?? 0) >= PRECIP_STORM : false;
   // Rebuilt with each render, so the links follow the hour, model and wind height.
   const links = props.open ? props.elsewhere() : null;
   // A long press on an icon action names it; the click after it is dropped.

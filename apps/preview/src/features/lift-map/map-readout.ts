@@ -1,4 +1,4 @@
-import { formatAltitude, formatClimbRate, formatNumber, type ApiClient, type UnitSystem } from '@av/client';
+import { formatAltitude, formatClimbRate, formatNumber, stormWord, type ApiClient, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import { peakNetClimbMps } from '@av/contracts/units';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
@@ -53,6 +53,7 @@ export function lazyHazardLookup(api: Pick<ApiClient, 'samples'>, repaint: () =>
     return null;
   };
 }
+const stormless = (glyphs: readonly GlyphId[] | null, storm: NumericReadout['storm']) => storm && glyphs ? glyphs.filter(id => id !== 'storm') : glyphs;
 /** A star rating to the half star below it. */
 const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
 
@@ -61,11 +62,22 @@ const halfStars = (value: number): number => Math.floor(value * 2 + 1e-6) / 2;
  * climb colour, and each other Field behind its row glyph instead of its name. Markup for the reticle and the readout.
  */
 export function readoutHtml(readout: NumericReadout, units: UnitSystem, hazards?: HazardLookup): string {
+  return fieldHtml(readout, units, hazards) + (readout.storm ? stormChip(readout.storm) : '');
+}
+
+/** The storm under the point, in the key's words: a coarse level's maximum names no cell, so it reads `≈ Storm`. */
+function stormChip({ level, coarse }: NonNullable<NumericReadout['storm']>): string {
+  const word = coarse ? '≈ Storm' : stormWord(level) ?? 'Storm';
+  return `<span class="readout-chip">${glyphHtml('storm', { width: 11, height: 11 })} ${word}</span>`;
+}
+
+function fieldHtml(readout: NumericReadout, units: UnitSystem, hazards?: HazardLookup): string {
   if (isLiftLayer(readout.layer)) return `<span class="tol-badge">▲ Dry top</span>${readout.status === 'no-lift' ? '0' : formatReadout(readout, units)}`;
   if (readout.layer === 'star-rating' && readout.status === 'valid' && readout.value !== null) {
     return `${STAR}<span>${(readout.coarse ? '≈' : '') + halfStars(readout.value)}</span>${readout.hazardNearby ? hazardBadge(null) : ''}`;
   }
-  if (readout.hazardCell) return glyphHtml('star-outline', READOUT_GLYPH) + hazardBadge(hazards?.(readout) ?? null);
+  // The storm chip carries the storm on a hazard cell, so the badge drops its own.
+  if (readout.hazardCell) return glyphHtml('star-outline', READOUT_GLYPH) + hazardBadge(stormless(hazards?.(readout) ?? null, readout.storm));
   if (readout.cloudTier !== undefined) return glyphHtml('cloud-base', READOUT_GLYPH) + cloudReadout(readout, units);
   const glyph = fieldButton(readout.layer).glyph;
   const lead = glyph ? glyphHtml(glyph, READOUT_GLYPH) : '';

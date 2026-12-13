@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { createWholeDomainDescriptors, type LegacyConvergence, type LegacyStar } from './descriptors.js';
 import { CONVERGENCE_LAYER_IDS } from './layers.js';
-import { PRODUCTS } from './products.js';
+import { methodDescriptorSchema } from './method-schemas.js';
+import { getProduct, PRODUCTS } from './products.js';
 
 // The convergence layers and method of every earlier generation, as the code that published them described them.
 const published: Record<string, unknown> = JSON.parse(readFileSync(new URL('./fixtures/convergence-legacy-descriptors.json', import.meta.url), 'utf8'));
@@ -47,9 +48,29 @@ it('lists bl-w as a convergence output only for a build that carries it', () => 
   expect(outputs(product.layers.filter(layer => layer !== 'bl-w'))).toEqual(['bl-convergence', 'bl-terrain-w', 'bl-wind-convergence']);
 });
 
-it('lists bl-w last in every product, where a client from before the layer can drop it', () => {
+it('lists bl-w then storm-level last in every product, where a client from before those layers can drop them', () => {
   // `projectClientManifest` drops unknown layers only as a suffix of a manifest's and a surface's layers; elsewhere it rejects the build and the catalog.
-  const carrying = PRODUCTS.filter(product => product.layers.includes('bl-w'));
-  expect(carrying.map(product => [product.id, product.layers.at(-1)])).toEqual(carrying.map(product => [product.id, 'bl-w']));
-  expect(carrying.length).toBeGreaterThan(0);
+  const added = ['bl-w', 'storm-level'];
+  const carried = (layers: readonly string[]) => added.filter(layer => layers.includes(layer));
+  expect(PRODUCTS.map(product => [product.id, product.layers.slice(-carried(product.layers).length)]))
+    .toEqual(PRODUCTS.map(product => [product.id, carried(product.layers)]));
+  expect(PRODUCTS.every(product => product.layers.at(-1) === 'storm-level')).toBe(true);
+});
+
+it('gives the storm level the most-unstable CAPE and lightning inputs each product lists', () => {
+  const inputs = (model: string) => {
+    const descriptors = createWholeDomainDescriptors(getProduct(model)!), method = descriptors.methods[descriptors.layers['storm-level']!.methodId]!;
+    expect(methodDescriptorSchema.safeParse(method).success).toBe(true);
+    return Object.fromEntries(Object.entries(method.inputs).map(([id, input]) => [id, input.timeSupport]));
+  };
+  expect(inputs('gfs')).toEqual({ precipitationMmPerHour: 'interval-mean', capeJkg: 'valid-time', capeMostUnstableJkg: 'valid-time' });
+  expect(inputs('rrfs')).toEqual({ precipitationMmPerHour: 'interval-mean', capeJkg: 'valid-time', capeMostUnstableJkg: 'valid-time', lightningThreat: 'interval-maximum' });
+  for (const model of ['icon', 'icon-eu', 'hrdps', 'av-wrf', 'wrf-va-1km', 'wrf-nz-alps-1p5km']) expect(Object.keys(inputs(model))).toEqual(['precipitationMmPerHour', 'capeJkg']);
+});
+
+it('admits a build published before the storm level against today\'s descriptors', () => {
+  const rrfs = getProduct('rrfs')!, before = { ...rrfs, layers: rrfs.layers.filter(layer => layer !== 'storm-level') };
+  const descriptors = createWholeDomainDescriptors(before);
+  expect(Object.keys(descriptors.layers)).not.toContain('storm-level');
+  expect(Object.keys(descriptors.methods).some(id => id.includes('storm-level'))).toBe(false);
 });

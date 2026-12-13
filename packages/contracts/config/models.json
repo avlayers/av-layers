@@ -30,7 +30,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level"
       ],
       "capabilities": {"verticalCoordinate": "isobaric", "maxVerticalLevels": 21, "daylightFrames": "all-hours"},
       "grid": {
@@ -201,7 +201,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level"
       ],
       "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 30, "daylightFrames": "all-hours"},
       "grid": {
@@ -337,7 +337,7 @@
         "bl-mean-wind-v",
         "bl-convergence",
         "bl-terrain-w",
-        "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w"
+        "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level"
       ],
       "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 30, "daylightFrames": "all-hours"},
       "grid": {"kind": "regular-latlon", "width": 105, "height": 113, "earthRadiusM": 6371229, "lon0": 166, "lat0": -34, "dx": 0.125, "dy": -0.125, "wrapLongitude": false},
@@ -444,7 +444,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level"
       ],
       "capabilities": {"verticalCoordinate": "isobaric", "maxVerticalLevels": 25, "daylightFrames": "all-hours"},
       "grid": {
@@ -593,7 +593,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level"
       ],
       "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 40, "daylightFrames": "all-hours"},
       "grid": {
@@ -671,7 +671,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level"
       ],
       "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 40, "daylightFrames": "all-hours"},
       "grid": {
@@ -750,7 +750,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level"
       ],
       "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 40, "daylightFrames": "all-hours"},
       "grid": {
@@ -830,7 +830,7 @@
         "wind-10m-v",
         "wind-gust-10m",
         "bl-mean-wind-u",
-        "bl-mean-wind-v", "star-rating", "star-rating-reason"
+        "bl-mean-wind-v", "star-rating", "star-rating-reason", "storm-level"
       ],
       "capabilities": {"verticalCoordinate": "isobaric", "maxVerticalLevels": 18, "daylightFrames": "all-hours"},
       "grid": {

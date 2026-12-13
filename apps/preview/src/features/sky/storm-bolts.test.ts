@@ -42,6 +42,25 @@ describe('stormCandidates', () => {
   });
 });
 
+describe('StormBolts.levelAt', () => {
+  const geometry = prepareGridGeometry(grid), everywhere = { west: -180, east: 180, south: -85, north: 85 };
+  it('reads the storm level of the loaded texel under a point, dry or not, and the level it came from', () => {
+    // Native texel 7 storms with model lightning but no rain of its own: no bolt, yet the point reads its level.
+    const native = stormCandidates(mosaic(1, 100, 10, { 3: [250, STORM], 7: [10, PRECIP_LIGHTNING << PRECIP_STORM_SHIFT] }), grid, geometry, everywhere);
+    const at = (x: number, y: number) => native.levelAt(-90 + y / 4, -180 + x / 4);
+    expect([at(103, 400), at(107.4, 400.4), at(104, 400), native.stride, native.texels]).toEqual([PRECIP_STORM, PRECIP_LIGHTNING, 0, 1, 2]);
+    // A coarse texel covers its block, across the antimeridian too.
+    const coarse = stormCandidates(mosaic(4, 359, 1, { 0: [300, STORM] }, 100), grid, geometry, everywhere);
+    expect([coarse.levelAt(-90 + 401.5 / 4, 179.5), coarse.levelAt(-90 + 401.5 / 4, 179.5 - 360), coarse.levelAt(-90 + 405 / 4, 179.5), coarse.stride]).toEqual([PRECIP_STORM, PRECIP_STORM, 0, 4]);
+  });
+
+  it('reads nothing past a non-wrapping grid\'s edge, not the next row\'s far end', () => {
+    const regional = { ...grid, width: 10, height: 10, lon0: 0, lat0: 0, dx: 1, dy: 1, wrapLongitude: false } as const;
+    const bolts = stormCandidates(mosaic(1, 0, 10, { 9: [300, STORM], 10: [300, STORM] }, 0), regional, prepareGridGeometry(regional), everywhere);
+    expect([bolts.levelAt(0, 9), bolts.levelAt(1, -1), bolts.levelAt(0, 10), bolts.levelAt(-1, 9)]).toEqual([PRECIP_STORM, 0, 0, 0]);
+  });
+});
+
 describe('boltFeatures', () => {
   // A dense storm line: candidates every 0.1° along 20° of latitude 30, rain rising eastward.
   const line: StormCandidate[] = Array.from({ length: 200 }, (_, i) => ({ lon: 140 + i / 10, lat: -30, rate: 1 + i / 100, id: i, level: PRECIP_STORM }));

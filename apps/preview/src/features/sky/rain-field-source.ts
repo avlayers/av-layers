@@ -79,11 +79,11 @@ function cropBounds(crop: RasterCrop): PrecipBounds {
   return { west, south: Math.max(-MAX_LAT, south), east: east > west ? east : east + 360, north: Math.min(MAX_LAT, north) };
 }
 
-/** A storm candidate and the GeoJSON bolt the map layer keeps for it. */
-const BOLT_BYTES = 256;
+/** A storm candidate and the GeoJSON bolt the map layer keeps for it; a storm texel's level for the readout. */
+const BOLT_BYTES = 256, STORM_TEXEL_BYTES = 64;
 
 function fieldBytes(field: PrecipField): number {
-  return field.mmh.byteLength + (field.cellWeights?.byteLength ?? 0) + field.wetIndices.byteLength + field.wetCdf.byteLength + (field.bolts?.candidates.length ?? 0) * BOLT_BYTES;
+  return field.mmh.byteLength + (field.cellWeights?.byteLength ?? 0) + field.wetIndices.byteLength + field.wetCdf.byteLength + (field.bolts?.candidates.length ?? 0) * BOLT_BYTES + (field.bolts?.texels ?? 0) * STORM_TEXEL_BYTES;
 }
 
 /**
@@ -173,7 +173,7 @@ export class RainFieldSource {
       const rates = ratesFromMosaic(mosaic, grid, geometry, bounds, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE);
       if (!rates) return null;
       const bolts = stormCandidates(mosaic, grid, geometry, bounds);
-      const field = { ...precipFieldFromRates(rates, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE, bounds, cacheKey), ...bolts.candidates.length && { bolts } };
+      const field = { ...precipFieldFromRates(rates, RAIN_FIELD_SIZE, RAIN_FIELD_SIZE, bounds, cacheKey), ...bolts.texels && { bolts } };
       this.retain(cacheKey, field, priority);
       return field;
     } finally { mosaic.release(); }

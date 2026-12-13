@@ -149,7 +149,7 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
 } as const);
 
 /**
- * Storm bolts on the rain field (map-data only, outside the star method): rain at the cell (the `rainRadiusM`
+ * Storm bolts on the rain field and the `storm-level` layer (outside the star method): rain at the cell (the `rainRadiusM`
  * neighbourhood maximum on convection-resolving grids) with most-unstable CAPE where the model has it (else the
  * declared parcel × its factor) somewhere within `capeRadiusM`. A bolt with model lightning (RRFS LTNG) at least
  * `ltngMinimum` within `lightningRadiusM` is level 3: half LTNG's 0.01 packing step, so Float32 0.01 passes and zero fails.

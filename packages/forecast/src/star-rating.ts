@@ -100,7 +100,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     }
   }
 
-  /** Writes every rated cell through `write`, then names each storm bolt cell and its level (`PRECIP_STORM`, `PRECIP_LIGHTNING`) through `storm`. */
+  /** Writes every rated cell through `write`, then names each storm bolt cell and its level (`PRECIP_STORM`, `PRECIP_LIGHTNING`) through `storm`, or NaN where rain could make a bolt but no CAPE is within reach. */
   function finish(write: (i: number, rating: StarRating) => void, storm?: (i: number, level: number) => void): void {
     const source = frame.precipitationMmPerHour, missing = frame.missing.precipitation;
     for (let i = 0; i < n; i++) if (source && missing && !missing[i] && source[i]! >= 0) rain[i] = source[i]!;
@@ -136,8 +136,8 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       if (state[i] !== READY) continue;
       write(i, finishStarRating(load(i), rainAt(i), isSource[i] ? 0 : near[i] as 0 | 1 | 2));
     }
+    if (!storm) return;
     const surface = frame.auxSurface?.capeJkg, unstable = frame.auxSurface?.capeMostUnstableJkg;
-    if (!storm || (!surface && !unstable)) return;
     const accept = (field: AuxField | undefined, j: number): number =>
       !field || field.missing[j] ? NaN : acceptDirectScalar('cape-jkg', field.values[j]!).value ?? NaN;
     const cape = new Float32Array(n);
@@ -150,6 +150,8 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       if (state[i] !== READY || !(rainN[i]! >= B.rainMmPerHour)) continue;
       let most = -Infinity, flash = false;
       around(i, B.capeRadiusM, true, j => { if (cape[j]! > most) most = cape[j]!; });
+      // Rain enough for a bolt but no CAPE within reach: the level is unknown.
+      if (most === -Infinity) { storm(i, NaN); continue; }
       if (!stormBolt(rainN[i]!, most, model)) continue;
       if (lightning) around(i, B.lightningRadiusM, true, j => { if (!lightning.missing[j] && lightning.values[j]! >= B.ltngMinimum) flash = true; });
       storm(i, flash ? PRECIP_LIGHTNING : PRECIP_STORM);

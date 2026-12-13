@@ -37,6 +37,20 @@ it('asks once the pointer rests on a cell, then answers from the cache', async (
   expect(hazards.glyphs({ build, frame: 'f003' })).toBeNull();
 });
 
+it('asks for the storm level where the build publishes it', async () => {
+  vi.useFakeTimers();
+  const samples = vi.fn(async () => ({ points: [{ index: 0, sample: { frames: [{ id: 'f003', layers: {
+    'star-rating': { status: 'hazard', value: null }, 'star-rating-reason': { status: 'valid', value: 6 + (STAR_FLAG_STORM << 5) }, 'storm-level': { status: 'valid', value: 3 }
+  } }] } }] }));
+  const hazards = new StarHazards({ samples } as never, () => undefined, new AbortController().signal);
+  const build = { manifest: { buildId: 'b2', layers: ['star-rating', 'star-rating-reason', 'storm-level'] } } as unknown as PinnedBuild;
+  const cell = { build, frame: 'f003', hazardCell: { key: '1,1', lat: 28, lon: -81 } };
+  hazards.glyphs(cell);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(samples).toHaveBeenCalledWith(build, expect.objectContaining({ layers: ['star-rating', 'star-rating-reason', 'storm-level'] }));
+  expect(hazards.glyphs(cell)).toEqual(['wind-aloft', 'storm']);
+});
+
 it('drops the wait when the pointer leaves the hatch, asks again after a failure and stops on abort', async () => {
   vi.useFakeTimers();
   const samples = vi.fn(async () => { throw new Error('offline'); });

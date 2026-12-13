@@ -144,7 +144,8 @@ describe('version-5 batch samples', () => {
     const timeline = `&frame=${packed.manifest.frames.slice(0, 23).map(frame => frame.id).join(',')}&layers=${layers.join(',')}`;
     expect(await body(await batch(packed, point, timeline))).toEqual(await body(await batch(hourly, point, timeline)));
     expect(numericReads(packed).length).toBeLessThanOrEqual(MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST);
-    expect(rangeBytes(packed)).toBeLessThan(12_500);
+    // 12,620 B with GFS's 25 native layers.
+    expect(rangeBytes(packed)).toBeLessThan(12_700);
     expectDrained(packed);
   });
 
@@ -157,7 +158,8 @@ describe('version-5 batch samples', () => {
     const coordinates = coords(points);
     const selection = '&frame=h001,h024&layers=wind-10m-u';
     expect(await body(await batch(packed, coordinates, selection))).toEqual(await body(await batch(hourly, coordinates, selection)));
-    expect(rangeBytes(packed)).toBeLessThan(12_500);
+    // 12,620 B with GFS's 25 native layers.
+    expect(rangeBytes(packed)).toBeLessThan(12_700);
     expectDrained(packed);
   });
 

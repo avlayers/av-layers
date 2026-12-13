@@ -15,7 +15,7 @@ const BOLT_PX = 18, PIXEL_RATIO = 4, BOLT_CELL_PX = 64, BOLT_MIN_ZOOM = 3, BOLT_
  * `floorM` below `BOLT_FILL_ZOOM`, then `BOLT_ZOOMED_M` or `floorM` when smaller, so a zoomed-in phone screen over a coarse
  * model's storm finds a bolt.
  */
-export function boltFeatures(bolts: StormBolts): GeoJSON.Feature<GeoJSON.Point, { minZoom: number; level: number }>[] {
+export function boltFeatures(bolts: Pick<StormBolts, 'candidates' | 'floorM'>): GeoJSON.Feature<GeoJSON.Point, { minZoom: number; level: number }>[] {
   const order = [...bolts.candidates].sort((a, b) => b.level - a.level || b.rate - a.rate || a.id - b.id), shown = new Map<StormCandidate, number>();
   const at = order.map(c => {
     const lat = Math.max(-85, Math.min(85, c.lat)) * Math.PI / 180, s = Math.sin(lat);

@@ -19,7 +19,7 @@ type SpecMarks = Pick<ReductionSpec, 'noLiftUnknown' | 'nearest'>;
 
 const LAYER_MARKS: Partial<Record<LayerId, SpecMarks>> = Object.fromEntries([
   ...CONVERGENCE_LAYER_IDS.map(id => [id, { noLiftUnknown: true }]),
-  ...STAR_RATING_LAYER_IDS.map(id => [id, { nearest: true }])
+  ...[...STAR_RATING_LAYER_IDS, 'storm-level'].map(id => [id, { nearest: true }])
 ]);
 const MARKED_SPECS: Partial<Record<LayerId, ReductionSpec>> = Object.fromEntries(
   Object.entries(LAYER_MARKS).map(([id, marks]) => [id, { ...LAYERS[id as LayerId], ...marks }])
@@ -30,7 +30,7 @@ export const reductionSpec = (layer: LayerId | ReductionSpec): ReductionSpec =>
 const marked = new WeakMap<ReductionSpec, ReductionSpec>();
 /**
  * How to sample `layer` under the `spec` a build published for it (`sampleCells`): convergence layers sample no-lift
- * as not evaluated and star rating layers take the nearest cell.
+ * as not evaluated, and star rating and storm level layers take the nearest cell.
  */
 export function publishedReduction(layer: LayerId, spec: ReductionSpec): ReductionSpec {
   const marks = LAYER_MARKS[layer];

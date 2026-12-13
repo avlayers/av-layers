@@ -1,4 +1,4 @@
-import { decodeStarReason, type ApiClient, type PinnedBuild } from '@av/client';
+import { decodeStarReason, stormLevel, type ApiClient, type PinnedBuild } from '@av/client';
 import type { GlyphId } from '../../ui/glyphs';
 import { hazardGlyphs } from './hazard-items';
 import type { NumericReadout } from '../lift-map/lift-map-overlay';
@@ -7,7 +7,7 @@ import { lruSet } from '../../platform/lru';
 /** How long the pointer rests on a cell before its hazard is asked for, so a sweep across a storm sends nothing. */
 const DWELL_MS = 120;
 const CACHE_SIZE = 256;
-const LAYERS = ['star-rating', 'star-rating-reason'] as const;
+const LAYERS = ['star-rating', 'star-rating-reason'] as const, STORM_LAYERS = [...LAYERS, 'storm-level'] as const;
 
 /**
  * Which hazards a hatched star cell holds. The map's star field carries only the hazard share, so the reason comes
@@ -50,12 +50,13 @@ export class StarHazards {
 
   private fetch(key: string, build: PinnedBuild, frame: string, cell: { lat: number; lon: number }): void {
     this.inFlight.add(key);
-    this.api.samples(build, { points: [{ lat: cell.lat, lon: cell.lon }], frames: [frame], layers: LAYERS, priority: 'background', signal: this.signal })
+    const layers = build.manifest.layers.includes('storm-level') ? STORM_LAYERS : LAYERS;
+    this.api.samples(build, { points: [{ lat: cell.lat, lon: cell.lon }], frames: [frame], layers, priority: 'background', signal: this.signal })
       .then(response => {
         const hour = response.points[0]?.sample.frames.find(item => item.id === frame);
         const reason = hour?.layers['star-rating-reason'];
         const decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
-        lruSet(this.cache, key, hazardGlyphs(decoded?.factor ?? null, decoded?.flags ?? 0, hour?.layers['star-rating']?.status === 'hazard'), CACHE_SIZE);
+        lruSet(this.cache, key, hazardGlyphs(decoded?.factor ?? null, decoded?.flags ?? 0, hour?.layers['star-rating']?.status === 'hazard', hour ? stormLevel(hour) : null), CACHE_SIZE);
         if (!this.signal.aborted) this.onChange();
       })
       // A failed ask stays uncached, so the next rest on the cell asks again.

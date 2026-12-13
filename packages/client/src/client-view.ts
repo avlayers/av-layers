@@ -1,4 +1,5 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
+import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { cloudBaseM, KNOTS_PER_MPS, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, pilotCeiling, windSpeedUnitLabel, type WindSpeedSystem } from '@av/contracts/units';
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
@@ -134,17 +135,35 @@ const STAR_WHY: Readonly<Record<StarFactor, string>> = {
   'storm-nearby': 'storm nearby', storm: 'storm', showers: 'showers', 'wind-low': 'strong wind near the ground'
 };
 
+/** A storm factor the cell's storm level, at 2 or more, names more exactly. */
+export const STORM_FACTORS: ReadonlySet<StarFactor | null> = new Set(['storm', 'storms', 'storm-nearby']);
+
+/** A storm level in the map key's words: "Storm", "Storm, model lightning" at level 3, or null below a bolt. */
+export const stormWord = (level: number | null): string | null =>
+  (level ?? 0) < PRECIP_STORM ? null : level! >= PRECIP_LIGHTNING ? 'Storm, model lightning' : 'Storm';
+
+/**
+ * The cell's storm level (`storm-level`, `PRECIP_STORM` or `PRECIP_LIGHTNING` for the map's bolt, else 0); null on a
+ * build without the layer.
+ */
+export function stormLevel(frame: FrameSample): number | null {
+  return frame.layers['storm-level'] ? validValue(frame, 'storm-level') ?? 0 : null;
+}
+
 /** The hour's stars and what limits them, or the hazard, then storm, unstable and rain warnings; null when not published. */
 function starText(frame: FrameSample): string | null {
   const cell = frame.layers['star-rating'];
   if (!cell || cell.status === 'outside-domain') return null;
   const reason = frame.layers['star-rating-reason'], decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
-  const factor = decoded?.factor ?? null, flags = decoded?.flags ?? 0, why = factor ? STAR_WHY[factor] : null;
+  const factor = decoded?.factor ?? null, flags = decoded?.flags ?? 0, level = stormLevel(frame);
+  // A bolt at the cell names the storm: its words replace a storm factor's, and otherwise stand for the storm nearby and its rain.
+  const bolt = stormWord(level)?.toLowerCase() ?? null, named = bolt !== null && STORM_FACTORS.has(factor);
+  const why = named ? bolt : factor ? STAR_WHY[factor] : null;
   const stormy = factor === 'storm' || factor === 'storms' || factor === 'storm-nearby' || factor === 'showers';
-  const warnings = [...(flags & STAR_FLAG_STORM && !stormy ? ['storm nearby'] : []), ...(flags & STAR_FLAG_UNSTABLE ? ['unstable air'] : []),
-    ...(flags & STAR_FLAG_WET && factor !== 'rain' ? ['rain'] : [])].map(text => ` · ${text}`).join('');
+  const warnings = [...(bolt && !named ? [bolt] : flags & STAR_FLAG_STORM && !stormy ? ['storm nearby'] : []), ...(flags & STAR_FLAG_UNSTABLE ? ['unstable air'] : []),
+    ...(flags & STAR_FLAG_WET && factor !== 'rain' && !bolt ? ['rain'] : [])].map(text => ` · ${text}`).join('');
   if (cell.status === 'hazard') return `Hazard${why ? `: ${why}` : ''}${warnings}`;
-  if (cell.status !== 'valid' || cell.value === null) return 'Stars unavailable';
+  if (cell.status !== 'valid' || cell.value === null) return `Stars unavailable${bolt ? ` · ${bolt}` : ''}`;
   // Nothing limits a 5 star hour.
   const stars = shownStars(cell.value);
   return `${stars}★${why && stars < 5 ? ` (${why})` : ''}${warnings}`;
@@ -161,6 +180,8 @@ export interface PointCardStars {
   readonly factor: StarFactor | null;
   /** `STAR_FLAG_*` bits. */
   readonly flags: number;
+  /** The cell's storm level (`stormLevel`): 0, 2 or 3; null on a build without it. */
+  readonly storm: number | null;
   /** The same in words, for a label or tooltip. */
   readonly text: string;
 }
@@ -206,7 +227,7 @@ export function pointCardValues(frame: PointFrame): PointCardValues {
     const reason = frame.layers['star-rating-reason'], decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
     const status = cell.status === 'hazard' ? 'hazard' : cell.status === 'valid' && cell.value !== null ? 'valid' : 'unavailable';
     const shown = status === 'valid' ? shownStars(cell.value!) : null;
-    stars = { status, stars: shown, factor: shown === 5 ? null : decoded?.factor ?? null, flags: decoded?.flags ?? 0, text };
+    stars = { status, stars: shown, factor: shown === 5 ? null : decoded?.factor ?? null, flags: decoded?.flags ?? 0, storm: stormLevel(frame), text };
   }
   const liftMslM = read('usable-lift-msl'), liftAglM = read('usable-lift-agl');
   const ceiling = pilotCeiling(liftMslM, cloudBaseM(read('surface-lcl-msl'), liftSupport(frame.layers['thermal-velocity'])));

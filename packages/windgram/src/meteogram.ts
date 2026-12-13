@@ -2,7 +2,8 @@
 // hour (or every few, as width allows); below, the temperature curve over precipitation bars, cloud drawn at its heights,
 // and the wind and gust curves with wind barbs. Nights are shaded; hours not loaded yet are hatched.
 
-import { decodeStarReason, formatNumber, type PointFrame } from '@av/client';
+import { decodeStarReason, formatNumber, stormLevel, type PointFrame } from '@av/client';
+import { PRECIP_STORM } from '@av/contracts/wind-data';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localInstantMs } from './internal-meteo.ts';
 import { KNOTS_PER_MPS } from '@av/contracts/units';
@@ -112,10 +113,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (ms < t0 || ms >= t1) return [];
     const back = step(i) !== null && !gapBefore[i] ? step(i) : null, fwd = step(i + 1) !== null && !gapBefore[i + 1] ? step(i + 1) : null;
     const own = Math.min(back ?? fwd ?? HOUR_MS, fwd ?? back ?? HOUR_MS);
-    const hour = loaded.get(validAt) ?? null, reason = hour ? input.frame(validAt)?.layers['star-rating-reason'] : undefined;
+    const hour = loaded.get(validAt) ?? null, point = hour ? input.frame(validAt) : undefined, reason = point?.layers['star-rating-reason'];
     return [{
       validAt, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), hour,
-      storm: hour ? thundery(hour, reason?.status === 'valid' ? reason.value : null) : false,
+      storm: hour ? thundery(hour, reason?.status === 'valid' ? reason.value : null, point ? stormLevel(point) : null) : false,
       ...(hour ? cloudRowsOf(hour) : { clouds: [null, null, null] as const, layers: [] }),
     }];
   });
@@ -567,10 +568,15 @@ function label(x: number, y: number, text: string, anchor: 'start' | 'middle' | 
   return `<text x="${fmt(x)}" y="${fmt(y)}" text-anchor="${anchor}" class="${className.includes('wg-mg-label') ? className : `wg-mg-label ${className}`}">${escape(text)}</text>`;
 }
 
-/** A thunderstorm: the star rating's storm, or (where the rating has no say) high CAPE with rain. */
-function thundery(hour: PublishedForecastHour, reason: number | null): boolean {
+/**
+ * A thunderstorm: the star rating's storm or the map's bolt at the point (`level`, both levels alike); on a build without
+ * the storm level, where the rating has no say, high CAPE with rain.
+ */
+function thundery(hour: PublishedForecastHour, reason: number | null, level: number | null): boolean {
   const factor = reason === null ? null : decodeStarReason(reason).factor;
   if (factor === 'storm' || factor === 'storms') return true;
+  if (level !== null) return level >= PRECIP_STORM;
+  // Delete from here once builds without `storm-level` have expired (2 days after its first publish on both environments).
   if (factor !== null && factor !== 'night') return false;
   return (hour.surface.capeJkg ?? 0) >= HIGH_INSTABILITY_CAPE_JKG && (hour.surface.precipitationMmHr ?? 0) >= 1;
 }
