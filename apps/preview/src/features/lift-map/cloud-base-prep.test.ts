@@ -34,11 +34,12 @@ describe('Cloud base planes', () => {
     expect(at(planes, 5.5, 5.5).tier).toBe(CLOUD_SPREADS);
   });
 
-  it('marks hilltops on any tier, but not past the coastline', () => {
-    const sea = 0;
-    const planes = mosaic(5, [[2, 2, 0, 1200, CLOUD_HILLS | CLOUD_LAND], [0, 0, 0, 1200, CLOUD_HILLS], [1, 0, 0, 1200, sea], [0, 1, 0, 1200, sea], [1, 1, 0, 1200, sea]]);
-    expect(at(planes, 2.5, 2.5).hills).toBe(true);
-    expect(at(planes, 2.5, 2.5).tier).toBe(0);
+  it('marks hilltops under drawn cloud only, and not past the coastline', () => {
+    const sea = 0, hills = CLOUD_HILLS | CLOUD_LAND;
+    const planes = mosaic(7, [[2, 2, CLOUD_MAYBE, 1200, hills], [3, 2, 0, 1200, hills], [0, 0, CLOUD_MAYBE, 1200, CLOUD_HILLS], [1, 0, 0, 1200, sea], [0, 1, 0, 1200, sea], [1, 1, 0, 1200, sea]]);
+    expect(at(planes, 2.5, 2.5)).toMatchObject({ tier: CLOUD_MAYBE, hills: true });
+    expect(at(planes, 3.5, 2.5)).toMatchObject({ tier: 0, hills: false });
+    expect(at(planes, 3.0, 2.5).hills).toBe(at(planes, 3.0, 2.5).tier > 0);
     expect(at(planes, 0.5, 0.5).hills).toBe(false);
   });
 

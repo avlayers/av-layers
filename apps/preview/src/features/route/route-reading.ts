@@ -198,7 +198,7 @@ export function arrivalLegs(still: readonly LegWind[], read: readonly LegWind[],
  * of times. A sample whose frame moved from the one it was `read` at is read `again` (its pack is in memory), so a
  * column shows the forecast of the hour it names; a sample with no frame then (past a leg with no progress, or the
  * run) has no values. Past a stall, `unreached` keeps each column's `still`-air forecast (one hour per column, as if
- * the air were calm), for the chart to show under a veil: never a time, a verdict or a line colour.
+ * the air were calm), for the chart to show as it is: never a time, a verdict or a line colour.
  */
 export async function retimed<T extends { legSpeedMps: (number | null)[] }>(points: readonly Turnpoint[], plan: Parameters<typeof planSamples>[1], legs: T, read: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], again: (samples: RouteSample[]) => Promise<readonly (RouteSampleValues | null)[]>, still: { readonly samples: readonly RouteSample[]; readonly values: readonly (RouteSampleValues | null)[] } = { samples: read, values }) {
   const samples = planSamples(points, { ...plan, legSpeedMps: legs.legSpeedMps }), moved = samples.filter((sample, i) => sample.frame && sample.frame !== read[i]!.frame);

@@ -162,8 +162,8 @@ vec4 cloudColour() {
   }
   bool cumulus = t.x >= 0.5, maybe = !cumulus && t.y >= 0.5;
   ivec2 q = ivec2(floor(gl_FragCoord.xy / liftMap.pixelRatio));
-  if (t.w >= 0.5 && (q.x + q.y) % 5 < 1) return rgba(vec4(${CLOUD_HILLS_LINE.join(', ')}));
   if (!cumulus && !maybe) return vec4(0.0);
+  if (t.w >= 0.5 && (q.x + q.y) % 5 < 1) return rgba(vec4(${CLOUD_HILLS_LINE.join(', ')}));
   float base = cumulus ? b.x : b.y;
   if (cumulus && t.z >= 0.5 * t.x && ((q.x / 11 + q.y / 11) & 1) == 0 && q.x % 11 < 2 && q.y % 11 < 2)
     return rgba(base >= ${CLOUD_STIPPLE_LIGHT_M.toFixed(1)} ? vec4(${CLOUD_DOT_LIGHT.join(', ')}) : vec4(${CLOUD_DOT_DARK.join(', ')}));

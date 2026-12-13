@@ -19,10 +19,8 @@ describe('routeSectionSvg', () => {
     expect(svg).not.toContain('Boundary-layer mean wind');
     expect(svg).toContain('route-section-sunset');
     expect(routeSectionSvg(input([column(0, { covered: false, pending: true })]))).toContain('route-section-pending');
-    // Past a stall the chart fades from where the pilot stops; a route flown through has no fade.
-    expect(routeSectionSvg(input([column(0), column(40_000)], { unreachedAtM: 20_000 }))).toMatch(/<rect x="[\d.]+" y="[\d.]+" width="[\d.]+" height="[\d.]+" class="route-section-unreached"\/>/);
-    expect(routeSectionSvg(input([column(0), column(40_000)]))).not.toContain('route-section-unreached');
-    // No boundary-layer barb stands past it.
+    // Past a stall no boundary-layer barb stands and nothing fades the chart (a fade read as whited out).
+    expect(routeSectionSvg(input([column(0), column(40_000)], { unreachedAtM: 0 }))).not.toContain('unreached');
     const barbs = (over: Partial<RouteSectionInput>) => routeSectionSvg(input([0, 10_000, 20_000, 30_000, 40_000].map(atM => column(atM)), { width: 720, ...over })).match(/wg-barb-native/g)?.length ?? 0;
     expect(barbs({ unreachedAtM: 20_000 })).toBeLessThan(barbs({}));
     const stalled = input([0, 10_000, 20_000, 30_000, 40_000].map(atM => column(atM)), { width: 720, unreachedAtM: 20_000 }), edge = routeSectionLayout(stalled).x(20_000);

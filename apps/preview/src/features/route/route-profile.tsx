@@ -22,7 +22,7 @@ export interface RouteProfile {
   readonly legs: readonly LegWind[];
   readonly samples: readonly RouteSample[];
   readonly values: readonly (RouteSampleValues | null)[];
-  /** Past a leg with no progress, each column's forecast as read before the stall: the chart shows it veiled. */
+  /** Past a leg with no progress, each column's forecast as read before the stall: the chart shows it; the head names the stall. */
   readonly unreached?: readonly (RouteSampleValues | null)[];
   /** Ground (m MSL, NaN unknown) at `groundAt` metres along the route. */
   readonly groundAt: readonly number[];

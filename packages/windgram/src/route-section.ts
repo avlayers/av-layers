@@ -51,7 +51,7 @@ export interface RouteSectionInput {
   readonly winds?: readonly RouteSectionWind[];
   /** Where along the route the sun sets, if it sets during the flight. */
   readonly sunsetAtM?: number | null;
-  /** Where the pilot stops making progress: the chart past it is veiled, its forecast never reached. */
+  /** Where the pilot stops making progress: turnpoints past it read `—` and its boundary-layer barbs stop there. */
   readonly unreachedAtM?: number | null;
   /** Where the ceiling comes closest to the ground, as the route's head reads it: the place, its ground (m MSL) and the room, m. */
   readonly crux?: { readonly atM: number; readonly groundM: number; readonly clearanceM: number } | null;
@@ -309,12 +309,6 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
       const speedKt = mpsToKnots(column.windMps), geometry = barbGeometry(speedKt, column.windFromDeg, BARB_STAFF, input.southern);
       parts.push(`<g transform="translate(${fmt(at)} ${fmt(Math.min(y(floor) - 10, y((floor + Math.max(floor, top)) / 2)))})" class="wg-barb-native ${windBarbTierClass(speedKt)}">${barbShapeMarkup(geometry)}</g>`);
     });
-  }
-
-  // Past a stall the pilot never gets there: its forecast, ground and all, shows faded.
-  if (input.unreachedAtM != null && input.unreachedAtM >= 0 && input.unreachedAtM < lengthM) {
-    const at = x(input.unreachedAtM);
-    parts.push(`<rect x="${fmt(at)}" y="${scale.top}" width="${fmt(Math.max(0, right - at))}" height="${fmt(plotH)}" class="route-section-unreached"/>`);
   }
 
   // The crux, as the route's head reads it: a mark from the ground to the ceiling line over it, with the room between.
