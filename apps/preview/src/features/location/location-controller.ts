@@ -1,11 +1,12 @@
 import type { Map } from 'maplibre-gl';
 import { lonNear } from '../map/mercator';
-import { FIX_TTL_MS, fixOf, spreadM, type Fix, type FixStore } from './last-fix';
+import { fixOf, onScreen, type Fix, type FixStore } from './last-fix';
 
-const COARSE: PositionOptions = { enableHighAccuracy: false, maximumAge: FIX_TTL_MS, timeout: 5_000 };
+/** A fresh network fix: it refreshes the stored last known fix, which answers a tap at once. */
+const COARSE: PositionOptions = { enableHighAccuracy: false, maximumAge: 0, timeout: 5_000 };
 const PRECISE: PositionOptions = { enableHighAccuracy: true, maximumAge: 0, timeout: 10_000 };
-/** A fix whose `spreadM` is within this lands on screen at the jump zoom; a wider one (a desktop IP fix, a stale one) waits up to `COARSE_WAIT_MS` for the precise one. */
-const COARSE_ACCURACY_M = 10_000, COARSE_WAIT_MS = 3_000;
+/** A fix wider than `onScreen` allows (a desktop IP fix) waits up to this for the precise one. */
+const COARSE_WAIT_MS = 3_000;
 /** A precise fix moves the camera again only beyond this share of the map's shorter side. */
 const REFINE_SHARE = 0.15;
 const JUMP_ZOOM = 10, PULSE_MS = 2_000;
@@ -21,9 +22,9 @@ interface LocationControllerOptions {
 
 interface LocationController {
   locate(): void;
-  /** Where the pilot is, for listing nearby launches: a tight stored fix at once, else one coarse request; null when none comes. */
+  /** Where the pilot is, for listing nearby launches: the last known fix at once, refreshed by one coarse request; null when neither has one. */
   position(): Promise<Fix | null>;
-  /** Fills the fix store in the background when location is already allowed, so the first tap jumps at once. */
+  /** Refreshes the last known fix in the background when location is already allowed, so the first tap jumps at once. */
   prime(): void;
   reset(): void;
   dispose(): void;
@@ -36,9 +37,11 @@ interface Attempt {
   readonly startedAt: number;
   pending: number;
   timer: ReturnType<typeof setTimeout> | null;
-  /** The best fix too wide or stale to jump to at once. */
+  /** The best fix too wide to jump to at once. */
   held: Fix | null;
   jumped: boolean;
+  /** Jumped to the stored fix before the device answered. */
+  fromStore: boolean;
   precise: boolean;
   error: GeolocationPositionError | null;
 }
@@ -117,7 +120,6 @@ export function createLocationController(options: LocationControllerOptions): Lo
   };
   const live = (a: Attempt): boolean => attempt === a && !options.isAborted();
 
-  const tight = (fix: Fix): boolean => spreadM(fix, now()) <= COARSE_ACCURACY_M;
   const pointOf = (fix: Fix): Point => [fix.lon, fix.lat];
   /** Asks the device once and stores what it answers; a denial also erases the stored fix. */
   function ask(precise: boolean, success: PositionCallback, failure: PositionErrorCallback): void {
@@ -151,8 +153,8 @@ export function createLocationController(options: LocationControllerOptions): Lo
           if (moveCamera) present(at); else pulse(at);
         }
       } else if (!a.precise && !a.jumped) {
-        if (tight(fix) || now() - a.startedAt >= COARSE_WAIT_MS) jump(a, at);
-        else if (!a.held || spreadM(fix, now()) < spreadM(a.held, now())) a.held = fix;
+        if (onScreen(fix) || now() - a.startedAt >= COARSE_WAIT_MS) jump(a, at);
+        else if (!a.held || fix.accuracy < a.held.accuracy) a.held = fix;
       }
       done();
     };
@@ -163,6 +165,8 @@ export function createLocationController(options: LocationControllerOptions): Lo
         if (!a.jumped) { publish.busy(false); show(LOCATE_MESSAGES(error), error.message); }
         return;
       }
+      // The stored fix stays on screen uncorrected: say so.
+      if (precise && a.fromStore) show('Last known location', error.message);
       a.error = precise || !a.error ? error : a.error;
       if (precise && !a.jumped && a.held) jump(a, pointOf(a.held));
       done();
@@ -183,14 +187,15 @@ export function createLocationController(options: LocationControllerOptions): Lo
       else if (running.held) jump(running, pointOf(running.held));
       return;
     }
-    const a: Attempt = { startedAt: now(), pending: 0, timer: null, held: null, jumped: false, precise: false, error: null };
+    const a: Attempt = { startedAt: now(), pending: 0, timer: null, held: null, jumped: false, fromStore: false, precise: false, error: null };
     attempt = a;
-    const stored = fixes.recent();
-    if (stored && tight(stored)) {
+    const stored = fixes.last();
+    if (stored && onScreen(stored)) {
       jump(a, pointOf(stored));
+      a.fromStore = true;
       request(a, true);
     } else {
-      // A stored fix too stale or wide to trust at once stands in as the coarse answer until a better one comes.
+      // A wide stored fix stands in as the coarse answer until a better one comes.
       a.held = stored;
       publish.busy(true); show('Locating…');
       a.timer = setTimeout(() => {
@@ -215,10 +220,11 @@ export function createLocationController(options: LocationControllerOptions): Lo
   return {
     locate,
     position() {
-      const stored = fixes.recent();
-      if (stored && tight(stored)) return Promise.resolve(stored);
+      const stored = fixes.last();
       return new Promise(resolve => {
-        try { askCoarse(position => resolve(fixOf(position)), () => resolve(null)); } catch { resolve(null); }
+        // Unless a fresher answer is already on its way, the stored fix answers at once; the request still runs, to refresh it.
+        if (!coarseWaiting && stored && onScreen(stored)) resolve(stored);
+        try { askCoarse(position => resolve(fixOf(position)), () => resolve(stored)); } catch { resolve(stored); }
       });
     },
     prime() {
@@ -226,8 +232,7 @@ export function createLocationController(options: LocationControllerOptions): Lo
       navigator.permissions.query({ name: 'geolocation' }).then(status => {
         // Once location is no longer allowed, the stored fix goes too: no jump before the browser asks.
         if (status.state !== 'granted') fixes.forget();
-        const stored = fixes.recent();
-        if (status.state !== 'granted' || (stored && tight(stored)) || coarseWaiting || options.isAborted()) return;
+        if (status.state !== 'granted' || coarseWaiting || options.isAborted()) return;
         askCoarse(() => {}, () => {});
       }).catch(() => { /* no permission state: the first tap asks */ });
     },
