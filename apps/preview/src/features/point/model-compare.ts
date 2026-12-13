@@ -45,8 +45,10 @@ const pad = (hour: number) => String(hour).padStart(2, '0');
  */
 export function createModelComparison(options: ModelComparisonOptions): ModelComparison {
   let controller: AbortController | null = null;
-  let request: { key: string; days: readonly string[]; timeZone: string } | null = null;
+  let request: { key: string; days: readonly string[]; timeZone: string; atMs: number } | null = null;
   let rows: readonly ModelDaysRow[] = [];
+  /** Redraws when the first shown run expires, so it stops counting. */
+  let expiry: ReturnType<typeof setTimeout> | undefined;
   let host: HTMLElement | null = null, status: HTMLElement | null = null, body: HTMLElement | null = null;
   // What the table last drew, so an unchanged redraw keeps focus on its buttons.
   let drawn = '', drawnRows: readonly ModelDaysRow[] | null = null;
@@ -77,6 +79,16 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     return td;
   };
 
+  /** The rows with each run that expired by `now` shown as unavailable. */
+  const live = (now: number): readonly ModelDaysRow[] => rows.map(row => row.state === 'ready' && !(row.build.expiresAtMs > now) ? { model: row.model, label: row.label, spacingM: row.spacingM, state: 'unavailable' } : row);
+
+  /** Redraws at the earliest future expiry of a shown run. */
+  function arm(now: number): void {
+    clearTimeout(expiry);
+    const next = Math.min(...rows.flatMap(row => row.state === 'ready' && row.build.expiresAtMs > now ? [row.build.expiresAtMs] : []));
+    if (Number.isFinite(next)) expiry = setTimeout(() => { render(true); arm(options.now?.() ?? Date.now()); }, Math.min(next - now + 1000, 2 ** 31 - 1));
+  }
+
   function render(force = false): void {
     if (!host || !status || !body || !request) return;
     if (host.firstChild !== status) host.replaceChildren(status, body);
@@ -84,15 +96,17 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     const signature = `${request.key}|${units}|${current}|${Math.floor(now / 60_000)}`;
     if (!force && drawnRows === rows && drawn === signature) return;
     drawn = signature; drawnRows = rows;
+    // A run that expired while shown has no data to compare.
+    const shown = live(now);
     const table = element('table', undefined, 'model-compare-table');
     const head = element('tr');
     head.append(element('th', 'Model'), ...days.map(day => element('th', formatShortDayLabel(day))));
     table.createTHead().append(head);
     const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     // The strongest climb is marked only where at least two models give one.
-    const climbs = (day: string) => rows.filter(row => row.state === 'ready' && row.days[day]?.climbMps != null).length;
-    const tbody = table.createTBody(), best = days.map(day => climbs(day) > 1 ? strongestClimb(rows, day) : null);
-    for (const row of rows) {
+    const climbs = (day: string) => shown.filter(row => row.state === 'ready' && row.days[day]?.climbMps != null).length;
+    const tbody = table.createTBody(), best = days.map(day => climbs(day) > 1 ? strongestClimb(shown, day) : null);
+    for (const row of shown) {
       if (row.state === 'outside') continue;
       const tr = element('tr');
       tr.dataset.model = row.model; tr.dataset.state = row.state;
@@ -117,13 +131,13 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     }
     const note = element('p', undefined, 'model-compare-note');
     // The heights' word as the cells write it: top, base, or both.
-    const heights = new Set(rows.flatMap(row => row.state === 'ready' ? days.flatMap(day => {
+    const heights = new Set(shown.flatMap(row => row.state === 'ready' ? days.flatMap(day => {
       const peak = row.days[day];
       return peak && !peak.noLift && peak.liftTopMslM !== null ? [peak.cloudBase ? 'base' : 'top'] : [];
     }) : []));
     note.textContent = `Peak climb ${pad(COMPARE_DAY_HOURS.first)}–${pad(COMPARE_DAY_HOURS.last)}h · ${heights.size === 1 ? [...heights][0] : 'top/base'} MSL`;
     body.replaceChildren(table, note);
-    const loading = rows.filter(row => row.state === 'loading').length, ready = rows.filter(row => row.state === 'ready').length;
+    const loading = shown.filter(row => row.state === 'loading').length, ready = shown.filter(row => row.state === 'ready').length;
     body.setAttribute('aria-busy', String(loading > 0));
     const text = loading ? `Loading ${loading} model${loading === 1 ? '' : 's'}…` : `${ready} model${ready === 1 ? '' : 's'} with data at this point.`;
     if (status.textContent !== text) status.textContent = text;
@@ -140,6 +154,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
         drawnRows = null;
       }
       const point = options.point();
+      clearTimeout(expiry);
       if (!point || !days.length) {
         controller?.abort(); controller = null; request = null; rows = [];
         body!.replaceChildren(element('p', 'Pick a point', 'model-compare-note'));
@@ -147,23 +162,27 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       }
       const current = options.builds();
       const key = `${point.lat},${point.lon}|${days.join(',')}|${timeZone}|${current.map(build => build.manifest.buildId).join(',')}`;
-      if (request?.key === key) { render(); return; }
+      const now = options.now?.() ?? Date.now(), started = request?.key === key ? request.atMs : null;
+      // The same view refetches only for a run that expired since it loaded; its live rows stay until replaced.
+      const stale = started !== null && rows.some(row => row.state === 'ready' && row.build.expiresAtMs > started && !(row.build.expiresAtMs > now));
+      if (started !== null && !stale) { arm(now); render(); return; }
       controller?.abort();
-      const active = controller = new AbortController();
-      request = { key, days, timeZone }; rows = [];
-      const now = options.now?.() ?? Date.now();
+      const active = controller = new AbortController(), kept = stale ? live(now).filter(row => row.state === 'ready') : [];
+      request = { key, days, timeZone, atMs: now }; rows = stale ? rows : [];
       for (const [model, build] of loaded) if (!(build.expiresAtMs > now)) loaded.delete(model);
       compareModelDays(options.api, {
         point, days, timeZone, signal: active.signal, pinned: current, builds: [...loaded.values()], now: options.now,
         onRows: next => {
           if (controller !== active) return;
-          rows = next;
+          rows = next.map(row => row.state === 'loading' ? kept.find(old => old.model === row.model) ?? row : row);
+          arm(options.now?.() ?? Date.now());
           for (const row of next) if (row.state === 'ready') loaded.set(row.model, row.build);
           render();
         }
       }).catch(() => { /* Cancelled: a newer request or a close owns the view. */ });
     },
     close() {
+      clearTimeout(expiry);
       controller?.abort();
       controller = null; request = null; rows = [];
       host?.replaceChildren();

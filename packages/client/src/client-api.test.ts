@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { latestV5Schema } from '@av/contracts/publication';
-import { ApiClient, ExpiredBuildError, ForecastCapacityError, InvalidApiResponseError } from './index';
+import { ApiClient, ExpiredBuildError, ForecastCapacityError, InvalidApiResponseError, isGoneRun } from './index';
 
 type LatestPayload = ReturnType<typeof latestV5Schema.parse>;
 import { FIXTURE_BUILD_ID, fixtureManifestV5, fixtureLatest } from '../../../tests/forecast-fixture';
@@ -453,6 +453,14 @@ describe('ApiClient.run', () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => Response.json({ title: 'not-found', detail: 'Run unavailable' }, { status: 404 }));
     await expect(apiWith(fetchImpl).run('gfs', m.buildId)).rejects.toThrow('Run unavailable');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells a gone run from a device without it', async () => {
+    const m = manifest(), gone = (body: object) => apiWith(async () => Response.json(body, { status: 404 })).run('gfs', m.buildId).catch(isGoneRun);
+    expect(await apiWith(async () => jsonResponse(m), { now: () => Date.parse(m.expiresAt) }).run('gfs', m.buildId).catch(isGoneRun)).toBe(true);
+    expect(await gone({ type: 'urn:windy-av:not-retained', title: 'not-retained', detail: 'Build is expired or not retained', status: 404 })).toBe(true);
+    // The service worker's offline answer keeps the link's run.
+    expect(await gone({ type: 'urn:windy-av:unknown-resource', title: 'unknown-resource', detail: 'Not held on this device', status: 404 })).toBe(false);
   });
 });
 

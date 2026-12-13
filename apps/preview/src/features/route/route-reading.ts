@@ -116,7 +116,7 @@ export function crux(line: GroundLine, samples: readonly RouteSample[], values: 
 }
 
 /**
- * One leg's boundary-layer wind, each sample weighted by the distance it stands for on the leg: the mean along-track
+ * One leg's boundary-layer wind, each sample weighted by the distance its span covers on the leg: the mean along-track
  * part (positive tailwind), the root-mean-square cross-track part (unsigned, so winds from either side do not cancel),
  * the mean vector (the map's arrow), or nulls without data. `parts` holds each sample's along and cross parts and its
  * distance (m); without them the leg's wind is taken as uniform at `along` and `cross`.
@@ -134,11 +134,10 @@ export function legWinds(points: readonly Turnpoint[], samples: readonly RouteSa
   return points.slice(1).map((to, leg) => {
     const course = bearingDeg(points[leg]!, to), parts: [number, number, number][] = [];
     let along = 0, cross = 0, total = 0, u = 0, v = 0;
-    samples.forEach((sample, i) => {
-      const value = values[i];
-      if (sample.leg !== leg || value?.windMps == null || value.windFromDeg == null) return;
-      // The sample's span on this leg; at least a metre, so a sample on a turnpoint still counts.
-      const [start, end] = spans[i]!, m = Math.max(1, Math.min(end, cumulative[leg + 1]!) - Math.max(start, cumulative[leg]!));
+    samples.forEach((_, i) => {
+      // Each sample stands for its span on every leg the span crosses, so a leg between two samples takes their wind.
+      const value = values[i], [start, end] = spans[i]!, m = Math.min(end, cumulative[leg + 1]!) - Math.max(start, cumulative[leg]!);
+      if (m <= 0 || value?.windMps == null || value.windFromDeg == null) return;
       const a = alongTrackMps(value.windMps, value.windFromDeg, course), c = -value.windMps * Math.sin((value.windFromDeg - course) * RAD);
       parts.push([a, c, m]); along += a * m; cross += c * c * m; total += m;
       u -= m * value.windMps * Math.sin(value.windFromDeg * RAD); v -= m * value.windMps * Math.cos(value.windFromDeg * RAD);
@@ -231,8 +230,11 @@ export type Verdict =
    */
   | { readonly kind: 'crosswind'; readonly leg: number; readonly mps: number }
   | { readonly kind: 'nolift' | 'weak' | 'none' }
-  /** The least room between ceiling and ground, m; negative where the ground stands above the ceiling. */
-  | { readonly kind: 'low'; readonly clearanceM: number }
+  /**
+   * The least room between ceiling and ground, m (negative where the ground stands above the ceiling), as the chart's
+   * crux shows it; null where the crux keeps the usual room and only a stretch's own ceiling comes close.
+   */
+  | { readonly kind: 'low'; readonly clearanceM: number | null }
   /** The forecast and ground cover only `coveredM` of the route. */
   | { readonly kind: 'partial'; readonly coveredM: number }
   /** The lowest ceiling; `cloudBase` when cloud base sets it. */
@@ -255,7 +257,7 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   for (const [start, end, kind] of conditionRuns(samples, values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!)), lengthM)) span[kind] += end - start;
   const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM);
   if (span.nolift >= named) return { kind: 'nolift' };
-  if (span.low > 0 && least) return { kind: 'low', clearanceM: least.clearanceM };
+  if (span.low > 0 && least) return { kind: 'low', clearanceM: least.clearanceM < LOW_CLEARANCE_M ? least.clearanceM : null };
   // The slowest leg with wind, a leg with no progress first, named when its wind costs enough.
   let worst = -1, worstMps = Infinity;
   legs.forEach((leg, i) => {
