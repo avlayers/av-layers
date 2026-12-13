@@ -238,6 +238,11 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   const ticks = elevationTickMeters(scale.floorM, scale.topM, system, plotH);
   for (const heightM of ticks) parts.push(`<line x1="${left}" x2="${fmt(right)}" y1="${fmt(y(heightM))}" y2="${fmt(y(heightM))}" class="wg-grid"/>`);
   for (const turnpoint of input.turnpoints) parts.push(`<line x1="${fmt(x(turnpoint.atM))}" x2="${fmt(x(turnpoint.atM))}" y1="${scale.top}" y2="${scale.bottom}" class="wg-hourline"/>`);
+  // Airspace: boxes under the forecast, their limit line over it (below the ground, which hides what reaches into it).
+  const lowestGround = (fromM: number, toM: number) => Math.min(layout.groundAt(fromM), layout.groundAt(toM),
+    ...input.ground.filter(point => point.atM > fromM && point.atM < toM && Number.isFinite(point.m)).map(point => point.m));
+  const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround) : null;
+  if (airspace) parts.push(airspace.shade);
 
   // The climb dome, in the Windgram's bands.
   const envelopes = columns.map(column => Number.isFinite(column.groundM)
@@ -276,13 +281,14 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
       + `<line x1="${fmt(at)}" x2="${fmt(at)}" y1="${scale.top}" y2="${scale.bottom}" class="route-section-sunset"/>`);
   }
 
+  // The cursor's box sits here too, so the ground hides what reaches into it.
+  if (airspace) parts.push('<g class="wg-as" data-cursor-box="" visibility="hidden" aria-hidden="true"><rect class="wg-as-box"/></g>', airspace.line);
   // The ground, solid, over everything that belongs to the sky: nothing reads below it.
   const ground = input.ground.filter(point => Number.isFinite(point.m));
   if (ground.length) {
     parts.push(`<path d="M${fmt(x(ground[0]!.atM))} ${scale.bottom}${ground.map(point => `L${fmt(x(point.atM))} ${fmt(y(point.m))}`).join('')}L${fmt(x(ground.at(-1)!.atM))} ${scale.bottom}Z" class="route-section-ground"/>`);
   }
 
-  if (input.airspace?.length) parts.push(routeAirspaceMarkup(scale, x, input.airspace));
   for (const span of skyCover(input, layout)) parts.push(skyCoverSpanSvg(span, scale));
 
   // Cumulus and overdevelopment on their base, thinned to glyph spacing.
