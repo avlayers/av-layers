@@ -10,7 +10,8 @@ import { skyCoverageCode } from './windgram-clouds.ts';
 import { formatQuantity, mpsToKnots } from './windgram-format.ts';
 import { TOL_SNAP_PX } from './windgram-hit-test.ts';
 import type { RouteSectionColumn, RouteSectionInput, RouteSectionLayout, RouteSectionWind } from './route-section.ts';
-import { airspaceRows, routeZonesAt } from './windgram-airspace.ts';
+import { isNoGo } from './airspace-limit.ts';
+import { airspaceRows, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
 
 /** A level the cursor snaps to. */
 type RouteSnap = 'ground' | 'tol' | 'base' | 'lcl' | 'top';
@@ -89,7 +90,7 @@ function routeReading(column: RouteSectionColumn, heightM: number, winds: readon
   const cu: WindgramCloudLayerSummary | null = column.cloudBaseM === null || cuTopM === null || cover === null ? null : {
     kind: column.overdeveloped ? 'overdeveloped' : 'cumulus', altitudeBand: 'low', baseM: column.cloudBaseM,
     topM: cuTopM, depthM: cuTopM - column.cloudBaseM,
-    coverageCode: skyCoverageCode(cover), coverPercent: cover, maxRhPercent: null, saturated: true
+    coverageCode: skyCoverageCode(cover), coverPercent: Math.round(cover), maxRhPercent: null, saturated: true
   };
   const inCloud = column.cloudBaseM !== null && cuTopM !== null && heightM >= column.cloudBaseM && heightM <= cuTopM;
   return {
@@ -112,6 +113,7 @@ function routeReading(column: RouteSectionColumn, heightM: number, winds: readon
 export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSectionInput, layout: RouteSectionLayout, showRows?: (markup: string) => void): RouteCursor {
   const { columns, system } = input, { x, y, scale } = layout;
   const parts = cursorParts(svg), tile = tile2x2Renderer.bind(svg), temp = svg?.querySelector('[data-tile-temp]') ?? null;
+  const box = svg?.querySelector<SVGGElement>('[data-cursor-box]') ?? null;
   // The airspace over each column's span, found once per column; its rows go under the tile.
   const zones = new Map<number, ReturnType<typeof routeZonesAt>>();
   const zonesAt = (index: number) => {
@@ -169,9 +171,22 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     return p.snap === 'ground' ? SNAP_LABEL.ground : p.snap && p.snap !== 'tol' ? `${SNAP_LABEL[p.snap]} ${height}` : height;
   };
 
+  // The box under the cursor, outlined over the forecast; its chip leads the rows.
+  const outline = (p: RoutePick) => {
+    const zone = routeBoxAt(scale, input.airspace ?? [], columns[p.index]!.atM, p.heightM);
+    box?.setAttribute('visibility', zone ? 'inherit' : 'hidden');
+    if (box && zone) {
+      box.toggleAttribute('data-nogo', isNoGo(zone));
+      const rect = routeBoxRect(scale, x, zone);
+      for (const key of ['x', 'y', 'width', 'height'] as const) box.firstElementChild!.setAttribute(key, String(rect[key]));
+    }
+    return zone?.tag;
+  };
+
   const paint = (p: RoutePick, touch: boolean) => {
     const column = columns[p.index];
     if (!column || !svg) return;
+    const hot = outline(p);
     side = paintCursor(parts, {
       x: x(column.atM), y: y(p.heightM), top: scale.top, bottom: scale.bottom, left: layout.left, right: layout.right,
       tolY: p.snap !== 'tol' && column.liftMslM !== null && !column.pending ? y(column.liftMslM) : null,
@@ -183,7 +198,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
         });
         // The route reads no air temperature aloft: its cell stays empty, where the Windgram writes a dash.
         if (temp) temp.textContent = '';
-        const rows = airspaceRows(zonesAt(p.index), size.height, size.width, maxHeight - size.height);
+        const rows = airspaceRows(zonesAt(p.index), size.height, size.width, maxHeight - size.height, hot);
         showRows?.(rows.markup);
         return { width: size.width, height: size.height + rows.height };
       },
@@ -191,12 +206,13 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     });
   };
 
-  const hide = () => { parts.group?.setAttribute('visibility', 'hidden'); parts.tolRing?.setAttribute('visibility', 'hidden'); };
+  const hide = () => { for (const node of [parts.group, parts.tolRing, box]) node?.setAttribute('visibility', 'hidden'); };
 
   const describe = (p: RoutePick) => {
     const column = columns[p.index]!, reading = routeReading(column, p.heightM, input.winds, p.index);
     const climb = reading.estimatedClimbMps;
-    const airspace = zonesAt(p.index).filter(zone => !zone.above).map(zone => zone.tag);
+    const hot = routeBoxAt(scale, input.airspace ?? [], column.atM, p.heightM)?.tag;
+    const airspace = zonesAt(p.index).filter(zone => !zone.above).map(zone => zone.tag).sort((a, b) => Number(b === hot) - Number(a === hot));
     const unreached = input.unreachedAtM != null && column.atM > input.unreachedAtM;
     return [unreached ? 'Not reached' : column.time, p.snap === 'tol' && !(column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) ? `Top of lift ${header(p)}` : header(p), `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
       climb ? `Climb ${formatQuantity(climb, 'lift', 1, system)}` : null, ...airspace].filter(Boolean).join(', ');

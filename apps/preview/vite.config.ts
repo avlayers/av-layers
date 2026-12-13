@@ -203,7 +203,9 @@ export default defineConfig(({ mode }) => ({
   // Stars v7 (the bolt and gust taper in the star caveat, the v6 legacy descriptor the contracts barrel carries), as CI builds on main 3b321b2: first forecast 754,889 B to 755,185 B (+296 B).
   // The dial as a hazard from the launch mark's off tests (ground wind, launch gust) and the worse of wind and gust below them, gusts rounded up, as CI builds on
   // main 79373dd: first forecast 756,258 B to 756,356 B (+98 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 760_000, lazy: 217_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
+  // The route's airspace as shaded boxes, one stepped limit line and the box under the cursor, as CI builds on main 79373dd:
+  // first forecast -4 B (756,254 B), lazy chunks +1,006 B (216,148 B to 217,154 B, limit to 217,200 B); lazy CSS +42 B (15,660 B, limit to 15,700 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 760_000, lazy: 217_200, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_700 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

@@ -59,13 +59,13 @@ describe('airspace query', () => {
       ['R 99 500ft AGL', 24.1, 30.1, 652, 1805]
     ]);
     const [r99] = await along([{ lat: 45.9, lon: 6.38 }, { lat: 45.9, lon: 6.42 }], [NaN, NaN]);
-    expect(r99).toMatchObject({ floorM: 152.4, ceilingM: null });
+    expect(r99).toMatchObject({ floorM: 152.4, ceilingM: null, boxed: false });
   });
 
   it('finds a zone smaller than the ground step, edges within a read step, and joins a route weaving along an edge', async () => {
     const [p7, ...rest] = await along([{ lat: 45.7, lon: 6.5 }, { lat: 45.7, lon: 6.7 }], [500, 500, 500]);
     expect(rest).toEqual([]);
-    expect(p7).toMatchObject({ tag: 'P 7 SFC–3000ft', nogo: true, floorM: null, ceilingM: expect.closeTo(914.4, 3) });
+    expect(p7).toMatchObject({ tag: 'P 7 SFC–3000ft', kind: 'nogo', boxed: true, floorM: null, ceilingM: expect.closeTo(914.4, 3) });
     // Within a read step, plus the tile's grid (~30 m here) on each edge.
     expect(Math.abs(p7!.toM - p7!.fromM - 600)).toBeLessThan(160);
     // In and out of the R area's west edge (6.3613), under 500 m out each time: one stretch.
@@ -85,7 +85,7 @@ describe('airspace query', () => {
     const leg = (toM: number) => [{ lat, lon: 10 }, { lat, lon: 10 + toM / kx }];
     const [s1, ...rest] = await along(leg(990), [500, 500]);
     expect(rest).toEqual([]);
-    expect(s1).toMatchObject({ tag: 'R s1 SFC–4000ft', nogo: true, floorM: null });
+    expect(s1).toMatchObject({ tag: 'R s1 SFC–4000ft', kind: 'nogo', boxed: true, floorM: null });
     // The span between the two reads either side of it.
     expect([Math.round(s1!.fromM), Math.round(s1!.toM)]).toEqual([99, 198]);
     const both = await along(leg(1980), [500, 500]);
