@@ -267,9 +267,11 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   extremes((a, b) => a < b, 11, 'wg-mg-low');
   // The last pressure, named in the right-hand gutter at the line's end (its unit in the key), clear of the rain scale.
   if (pValues.length) {
-    const lastP = [...ready].reverse().find(h => seaLevelHpa(h.hour) !== null)!, y = py(seaLevelHpa(lastP.hour)!) + 3;
+    // A rain scale label in the way moves it up or down a line, so the line is never left unnamed.
+    const lastP = [...ready].reverse().find(h => seaLevelHpa(h.hour) !== null)!, at = py(seaLevelHpa(lastP.hour)!) + 3;
     const rainYs = rainMax >= RAIN_MIN_MM ? [ry(rainTop) + 3, tempY[1] - 1] : [];
-    if (!rainYs.some(ry0 => Math.abs(ry0 - y) < 10)) parts.push(label(W - R + 3, y, pressureText(seaLevelHpa(lastP.hour)!, system), 'start', 'wg-mg-pressure-label'));
+    const y = [at, at - 10, at + 10, at - 20, at + 20].find(c => c >= tempY[0] + 8 && c <= tempY[1] && !rainYs.some(ry0 => Math.abs(ry0 - c) < 10));
+    if (y !== undefined) parts.push(label(W - R + 3, y, pressureText(seaLevelHpa(lastP.hour)!, system), 'start', 'wg-mg-pressure-label'));
   }
 
   // Clouds at their heights, hour by hour, as the profile's moist layers shade them, softened so the hours run together.

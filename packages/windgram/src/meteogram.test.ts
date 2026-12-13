@@ -297,6 +297,17 @@ describe('Meteogram', () => {
     expect(svg(draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, surfacePressureHpa: null })) })).querySelector('.wg-mg-pressure')).toBeNull();
   });
 
+  it('names the pressure line on a rainy day whatever its height, moving its label clear of the rain scale', () => {
+    // The line's end runs top to bottom of the panel as the trend steepens; the label always draws, never over a rain label.
+    for (const [index, width] of [380, 412, 720].entries()) for (let end = -12; end <= 12; end += 1.5) {
+      const fc = forecast(h => ({ temperatureC: 12, precipitationMmHr: h === 9 ? 3 : 0 }));
+      const doc = svg(draw({ ...fc, hours: fc.hours.map((hour, h) => ({ ...hour, modelTerrainM: 500, surfacePressureHpa: 950 + end * h / 23 })) }, { width }));
+      const label = doc.querySelector('.wg-mg-pressure-label'), rain = [...doc.querySelectorAll('.wg-mg-rain-label')];
+      expect(label, `${index} ${end}`).not.toBeNull();
+      for (const r of rain) expect(Math.abs(Number(r.getAttribute('y')) - Number(label!.getAttribute('y'))), `${width} ${end}`).toBeGreaterThanOrEqual(7);
+    }
+  });
+
   it('reads sea-level pressure through the standard atmosphere, so the day\'s heating doesn\'t swing it', () => {
     const fc = forecast(h => ({ temperatureC: 5 + h }));
     const doc = svg(draw({ ...fc, hours: fc.hours.map(hour => ({ ...hour, modelTerrainM: 1500, surfacePressureHpa: 850 })) }));
