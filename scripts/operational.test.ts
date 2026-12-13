@@ -1,5 +1,5 @@
 // Workflow invariants actionlint cannot see: ordering, locks, credential isolation, the resume path and the env each operation reads.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
@@ -81,19 +81,28 @@ describe('declarative workflows', () => {
     expect(record(workflow('forecast-model.yml').env).AV_NUMERIC_WIND).toBe("${{ inputs['wind-data'] }}");
   });
 
-  it('scopes publication credentials to the selected environment', () => {
+  it('scopes publication credentials to the selected environment and to the steps that use them', () => {
     const jobs = record(workflow('forecast-model.yml').jobs);
-    for (const name of ['prepare', 'build-publish']) {
-      const job = record(jobs[name]);
-      expect(job.environment).toBe('${{ inputs.environment }}');
-      expect(record(job.env).R2_SECRET_ACCESS_KEY).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
+    const stepSecret = (job: unknown, run: string) => record(steps(job).find(step => step.run === run)!.env).R2_SECRET_ACCESS_KEY;
+    for (const [name, run] of [['prepare', 'pnpm operations forecast-terrain'], ['prepare', 'pnpm operations forecast-plan'], ['build-publish', 'pnpm operations forecast']]) {
+      expect(record(jobs[name]).environment).toBe('${{ inputs.environment }}');
+      expect(stepSecret(jobs[name], run)).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
     }
     const series = record(record(workflow('forecast-series.yml').jobs).series);
     expect(series.environment).toBe('${{ matrix.environment }}');
-    expect(record(series.env).R2_SECRET_ACCESS_KEY).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
+    expect(stepSecret(series, 'pnpm operations forecast-series')).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
     const maintenance = record(record(workflow('maintenance.yml').jobs).maintain);
     expect(maintenance.environment).toBe("${{ inputs.environment || 'production' }}");
-    expect(record(maintenance.env).R2_SECRET_ACCESS_KEY).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
+    expect(stepSecret(maintenance, 'pnpm operations maintenance')).toBe('${{ secrets.R2_SECRET_ACCESS_KEY }}');
+  });
+
+  it('keeps secrets out of workflow and job env, so checkout and dependency installation never see them', () => {
+    const names = readdirSync(fileURLToPath(new URL('../.github/workflows/', import.meta.url))).filter(name => name.endsWith('.yml'));
+    expect(names.length).toBeGreaterThan(5);
+    for (const name of names) {
+      const file = workflow(name), scopes = [file.env, ...Object.values(record(file.jobs)).map(job => record(job).env)];
+      for (const env of scopes) for (const [key, value] of Object.entries(env ? record(env) : {})) expect(String(value), `${name} ${key}`).not.toMatch(/secrets\./);
+    }
   });
 
   it('copies a committed build from its own workflow, off the forecast lock', () => {
@@ -131,8 +140,11 @@ describe('declarative workflows', () => {
     expect(shard.needs).toBe('prepare');
     expect(shard.permissions).toEqual({ contents: 'read' });
     const selected = '${{ secrets.FORECAST_SHARD_CREDENTIAL_KEY }}';
-    expect(record(steps(shard).find(step => step.run === 'pnpm operations forecast-shard')!.env)).toEqual({ FORECAST_SHARD_CREDENTIAL_KEY: selected });
-    expect(record(steps(prepare).find(step => step.run === 'pnpm operations forecast-plan')!.env)).toEqual({ CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', FORECAST_SHARD_CREDENTIAL_KEY: selected });
+    const account = '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}';
+    expect(record(steps(shard).find(step => step.run === 'pnpm operations forecast-shard')!.env)).toEqual({ CLOUDFLARE_ACCOUNT_ID: account, FORECAST_SHARD_CREDENTIAL_KEY: selected });
+    expect(record(steps(prepare).find(step => step.run === 'pnpm operations forecast-plan')!.env)).toEqual({ CLOUDFLARE_ACCOUNT_ID: account,
+      R2_ACCESS_KEY_ID: '${{ secrets.R2_ACCESS_KEY_ID }}', R2_SECRET_ACCESS_KEY: '${{ secrets.R2_SECRET_ACCESS_KEY }}',
+      CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', FORECAST_SHARD_CREDENTIAL_KEY: selected });
     for (const env of [record(forecast.env), record(shard.env)]) {
       for (const key of ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_SHARD_ACCESS_KEY_ID', 'R2_SHARD_SECRET_ACCESS_KEY', 'FORECAST_SHARD_CREDENTIAL_KEY']) expect(env[key]).toBeUndefined();
     }

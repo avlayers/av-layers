@@ -173,6 +173,9 @@ function requestReading(path: string, response: Response, startedAt: number): [M
     ...(!reusedTile && Object.keys(serverTimingMs).length ? { serverTimingMs } : {}) }];
 }
 
+/** The API's `publication-invalid` details for map-data whose digest checks out but whose format this Worker cannot parse (apps/api/src/wind-data.ts). */
+const UNREADABLE_MAP_DATA = new Set(['Invalid wind descriptor', 'Invalid wind frame descriptor']);
+
 /** One live serving check for deployment and monitoring, pinned to a single immutable build. */
 export async function probeApi(options: {
   baseUrl: string; model: string; expectedDeploymentId?: string; requireLive?: boolean;
@@ -229,8 +232,9 @@ export async function probeApi(options: {
     const dataBase = `/v1/models/${options.model}/runs/${manifest.buildId}/data/${frame}`;
     const reply = await fetchImpl(`${baseUrl}${dataBase}`, { headers: { accept: 'application/json' }, cache: 'no-store', signal: probeSignal(options.signal) });
     if (options.allowSupersededMapData && reply.status === 503) {
-      const problem = await reply.json().catch(() => null) as { title?: string } | null;
-      if (problem?.title === 'publication-invalid') {
+      const problem = await reply.json().catch(() => null) as { title?: string; detail?: string } | null;
+      // Only a descriptor this Worker cannot parse is an older or newer format; digest, identity and grid faults fail the gate.
+      if (problem?.title === 'publication-invalid' && UNREADABLE_MAP_DATA.has(problem.detail ?? '')) {
         console.warn(`Deployment warning: ${options.model} build ${manifest.buildId} has map data this Worker cannot read; numeric wind and the lift map wait for its next build`);
         return manifest;
       }

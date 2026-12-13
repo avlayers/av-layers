@@ -142,8 +142,8 @@ the 7-day `N` / `N-1` retention policy in
 
 ## Numeric wind map data
 
-av-clock (`repository_dispatch`) forecast builds (and local builds with
-`AV_NUMERIC_WIND=true`) publish verified binary wind fields
+Hosted forecast builds (dispatched by av-clock or av-wrf) and local builds with
+`AV_NUMERIC_WIND=true` publish verified binary wind fields
 alongside map rasters (`mapData` on the manifest and retained pointer). Non-numeric
 builds omit `mapData` and return HTTP `409 product-unavailable` on `/data/...`.
 [wind-data.ts](../packages/contracts/src/wind-data.ts) owns the wire contract:

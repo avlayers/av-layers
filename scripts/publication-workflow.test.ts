@@ -28,7 +28,7 @@ vi.mock('../apps/batch/src/local-file.js', async importOriginal => ({ ...await i
 vi.mock('../apps/batch/src/identity.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/identity.js')>(), buildIdentity: fake.identity }));
 vi.mock('../apps/batch/src/storage.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/storage.js')>(), r2Storage: fake.storage }));
 vi.mock('../apps/batch/src/whole-domain/coverage.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/whole-domain/coverage.js')>(), loadBundledFineCoverage: fake.fineCoverage }));
-vi.mock('../apps/batch/src/whole-domain/terrain.js', () => ({ ensureWholeDomainTerrain: fake.terrain }));
+vi.mock('../apps/batch/src/whole-domain/terrain.js', () => ({ ensureWholeDomainTerrain: fake.terrain, TERRAIN_PREPARATION_MS: 90 * 60_000 }));
 vi.mock('node:child_process', async () => {
   const { promisify } = await import('node:util');
   return { execFile: Object.assign(vi.fn(), { [promisify.custom]: fake.gh }) };
@@ -262,6 +262,19 @@ it('bounds terrain preparation at three attempts and preserves the final failure
   expect(events.filter(event => event.phase === 'terrain-retry')).toHaveLength(2);
   expect(events.at(-1)).toMatchObject({ event: 'forecast-failure', phase: 'terrain', model: 'gfs', runId: '123', publication: 'not-attempted', cancelled: false });
   wrote(F, last.message);
+});
+it('starts another terrain attempt only while a full one fits the prepare job', async () => {
+  const deadline = () => new Error('Terrain preparation deadline exceeded');
+  let now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  try {
+    fake.terrain.mockImplementation(async () => { now += 90 * 60_000; throw deadline(); });
+    const log = quiet('error');
+    await expect(prepareForecastTerrain()).rejects.toThrow('deadline exceeded');
+    expect(fake.terrain).toHaveBeenCalledTimes(2);
+    expect(log.mock.calls.map(([entry]) => JSON.parse(entry)).filter(event => event.phase === 'terrain-retry')).toEqual([
+      expect.not.objectContaining({ skipped: expect.anything() }), expect.objectContaining({ attempt: 2, skipped: 'no time for another attempt' })]);
+  } finally { clock.mockRestore(); fake.terrain.mockReset(); fake.terrain.mockResolvedValue({ key: 'terrain/prepared/fixture/manifest.json' }); }
 });
 it.each(['timeout', 'deadline'] as const)('honors outer cancellation before retrying a terrain %s', async kind => {
   fake.terrain.mockImplementationOnce(async () => {

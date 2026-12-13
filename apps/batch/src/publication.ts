@@ -265,7 +265,8 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
     throw new Error('Rollback manifest does not match pointer');
   }
   // The age and horizon bars of a new publication would refuse nearly every earlier run; the target needs one map hour ahead.
-  if (Math.max(...renderedFrames(manifest).map(frame => Date.parse(frame.validTime))) <= now) throw new Error('Rollback target has no forecast hour left');
+  const lastHour = Math.max(...renderedFrames(manifest).map(frame => Date.parse(frame.validTime)));
+  if (lastHour <= now) throw new Error('Rollback target has no forecast hour left');
   const provenance = getProvenanceReference(manifest);
   const receipt = await store.get(provenance.key, undefined, MAX_PROVENANCE_BYTES, options.signal);
   check();
@@ -282,7 +283,10 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   if (manifest.mapData && (!retained.mapData || retained.mapData.sha256 !== manifest.mapData.sha256 || retained.mapData.bytes !== manifest.mapData.bytes)) throw new Error('Rollback wind identity mismatch');
   const windRef = retained.mapData ?? manifest.mapData;
   if (windRef) await verifyRemoteWind(store, manifest, windRef, options.signal);
-  if (Date.parse(retained.expiresAt) <= now + (Date.now() - started)) throw new Error('Rollback target expired during verification');
+  // Verification can take minutes: recheck both bars at the time of the pointer write.
+  const elapsed = Date.now() - started;
+  if (Date.parse(retained.expiresAt) <= now + elapsed) throw new Error('Rollback target expired during verification');
+  if (lastHour <= now + elapsed) throw new Error('Rollback target ran out of forecast hours during verification');
   check();
   options.onPointerOutcome?.('unconfirmed'); // Persist intent before a request whose response may be lost.
   try { await casPointer(store, model, { ...pointer, latestBuildId: target }, captured.etag); }

@@ -24,6 +24,9 @@ import pRetry from 'p-retry';
 import * as z from 'zod';
 
 const TERRAIN_ATTEMPTS = 3;
+// The prepare job's 200 minutes (forecast-model.yml) cover setup, this step and admission. A retry starts only while a
+// full attempt still ends by minute 185 of the step, so a cold rebuild fails with its receipt instead of being killed.
+const TERRAIN_STEP_BUDGET_MS = 185 * 60_000;
 // `/healthz`: 12 attempts, 5 s apart (docs/operations.md).
 const HEALTH_RETRY = { retries: 11, delayMs: 5000 };
 
@@ -213,7 +216,8 @@ export async function prepareForecastTerrain(store?: ObjectStorage): Promise<voi
     const product = getProduct(model);
     if (!product) throw new Error(`No forecast product for ${model}`);
     const wholeDomain = configuredWholeDomain(model, process.env, store);
-    const [{ wholeDomainPlan, loadBundledFineCoverage }, { ensureWholeDomainTerrain }] = await Promise.all([
+    const started = Date.now();
+    const [{ wholeDomainPlan, loadBundledFineCoverage }, { ensureWholeDomainTerrain, TERRAIN_PREPARATION_MS }] = await Promise.all([
       import('../apps/batch/src/whole-domain/coverage.js'), import('../apps/batch/src/whole-domain/terrain.js')
     ]);
     const plan = wholeDomainPlan(product);
@@ -221,11 +225,12 @@ export async function prepareForecastTerrain(store?: ObjectStorage): Promise<voi
     const fine = await loadBundledFineCoverage(product, plan);
     const reuseFrom = (reuseSignal?: AbortSignal) => publishedTerrainRef(store, model, reuseSignal);
     const retryable = (error: Error) => error.message === 'Terrain preparation deadline exceeded' || isTransientStorageError(error);
+    const fits = () => Date.now() - started + TERRAIN_PREPARATION_MS <= TERRAIN_STEP_BUDGET_MS;
     const ref = await pRetry(() => ensureWholeDomainTerrain({ ...wholeDomain, sourceCacheDir: join('.cache', 'terrain-source', model), grid: plan.fine,
       coverage: fine.mask.coverage, coverageDescriptor: fine.bytes, signal, reuseFrom }), {
-      retries: TERRAIN_ATTEMPTS - 1, minTimeout: 0, signal, shouldRetry: ({ error }) => retryable(error),
+      retries: TERRAIN_ATTEMPTS - 1, minTimeout: 0, signal, shouldRetry: ({ error }) => retryable(error) && fits(),
       onFailedAttempt: ({ error, attemptNumber, retriesLeft }) => {
-        if (retriesLeft && retryable(error)) console.error(JSON.stringify({ phase: 'terrain-retry', model, attempt: attemptNumber, error: String(error) }));
+        if (retriesLeft && retryable(error)) console.error(JSON.stringify({ phase: 'terrain-retry', model, attempt: attemptNumber, error: String(error), ...(fits() ? {} : { skipped: 'no time for another attempt' }) }));
       }
     });
     console.log(JSON.stringify({ phase: 'terrain-ready', model, ...ref }));

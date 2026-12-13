@@ -617,7 +617,17 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     const last = Math.max(...manifest.frames.slice(0, manifest.mapFrameCount ?? manifest.frames.length).map(frame => Date.parse(frame.validTime)));
     expect(last).toBeLessThan(Date.parse(manifest.expiresAt));
     await expect(rollback(store, 'gfs', id, authority, last)).rejects.toThrow('no forecast hour left');
-    await expect(rollback(store, 'gfs', id, authority, last - 1)).resolves.toBeUndefined();
+    await expect(rollback(store, 'gfs', id, authority, last - 60_000)).resolves.toBeUndefined();
+  });
+  it('refuses a rollback whose last map hour passes while it verifies', async () => {
+    const { manifest, store } = await published();
+    const last = Math.max(...manifest.frames.slice(0, manifest.mapFrameCount ?? manifest.frames.length).map(frame => Date.parse(frame.validTime)));
+    const before = store.objects.get(POINTER)!.bytes;
+    const clock = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(10);
+    try {
+      await expect(rollback(store, 'gfs', id, authority, last - 5)).rejects.toThrow('ran out of forecast hours during verification');
+    } finally { clock.mockRestore(); }
+    expect(store.objects.get(POINTER)!.bytes).toEqual(before);
   });
   it('rolls back a complete build with mandatory external provenance', async () => {
     const { store } = await published();
