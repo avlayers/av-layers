@@ -30,7 +30,7 @@ function snapshotFluxInputs(raw: unknown): unknown {
   return { ...method, inputs: Object.fromEntries(Object.entries(method.inputs).map(([key, input]) => [key, FLUX_INPUTS.includes(key) ? { ...input, timeSupport: 'valid-time' } : input])) };
 }
 export type LegacyConvergence = 'pre-upfit' | 'v1' | 'v2';
-export type LegacyStar = 'v5' | 'v3';
+export type LegacyStar = 'v6' | 'v5' | 'v3';
 interface DescriptorOptions {
   /**
    * An earlier convergence method as retained builds describe it: `v2` filtered every field at 6 km before removing
@@ -40,7 +40,8 @@ interface DescriptorOptions {
    */
   readonly legacyConvergence?: LegacyConvergence;
   /**
-   * An earlier star rating as retained builds describe it: `v5` (and v4, the same content) rated height above model
+   * An earlier star rating as retained builds describe it: `v6` rated the gust with a full convective allowance and a
+   * 1.5★ floor and did not read the storm bolt, `v5` (and v4, the same content) rated height above model
    * terrain, and `v3` (and v2) also judged wind through the climb, before the wind bands and terrain reference.
    * Delete each with the API's legacy acceptance once those builds have expired.
    */
@@ -75,7 +76,9 @@ function legacyConvergenceMethod(raw: unknown, generation: LegacyConvergence): u
     // Version 2's last caveat describes its removal; the one before it is version 1's method text.
     caveats: [...method.caveats.slice(0, preUpfit ? -2 : -1), ...(preUpfit ? [LEGACY_CONVERGENCE_CAVEAT] : [])] };
 }
-// Each star generation undone, newest first: version 6's height reference, then version 4's wind bands.
+// Each star generation undone, newest first: version 7's bolt and gust, version 6's height reference, then version 4's wind bands.
+const V6_STAR_NEIGHBOURHOOD_CAVEAT = 'Rain on convection-resolving grids (spacing up to 4.5 km) is the maximum within rainRadiusM. A storm or showers hazard makes cells within stormDilationRadiusM a hazard and caps cells within stormRingRadiusM, and its adjacent cells, at stormRingStars.';
+const V7_STAR_PARAMETERS = /^gust3(X|Score)$/;
 const V5_STAR_CAVEAT = 'Paraglider thermal stars from w* (climb) and usable height above model terrain, then the minimum of continuous caps for wind in three bands (low, near the terrain, clear of it to the usable top), launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.';
 const V4_STAR_PARAMETERS = /^(clearGaleKmh|mountainClearGaleReductionKmh|ridgeClearanceM|ridgeClearFullM|windLeniency(Start|Ramp)Mps|terrainReference\w+|columnGaleKmh|(strongThermalFlat|lowWindLenient|climbWindLenient)\d+(X|Score))$/;
 const V3_STAR_CAVEAT = 'Paraglider thermal stars from w* (climb) and usable height above model terrain, then the minimum of continuous caps for wind through the climb, launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.';
@@ -83,18 +86,22 @@ const legacyStarMethodId = (id: string, generation: LegacyStar): string => id.re
 /** Today's star rating method descriptor rewritten as an earlier generation published it. */
 function legacyStarMethod(raw: unknown, generation: LegacyStar): z.infer<typeof methodDescriptorSchema> {
   const method = methodDescriptorSchema.parse(raw);
-  const { heightReferenceRidgeShare: _share, ...parameters } = method.parameters;
-  const v5 = { ...method, id: legacyStarMethodId(method.id, 'v5'), parameters, caveats: method.caveats.map((caveat, i) => i === 2 ? V5_STAR_CAVEAT : caveat) };
+  const v6 = { ...method, id: legacyStarMethodId(method.id, 'v6'),
+    parameters: { ...Object.fromEntries(Object.entries(method.parameters).filter(([key]) => !V7_STAR_PARAMETERS.test(key))), gust2Score: 1.5 } as Record<string, number>,
+    caveats: [...method.caveats.slice(0, -1), V6_STAR_NEIGHBOURHOOD_CAVEAT] };
+  if (generation === 'v6') return v6;
+  const { heightReferenceRidgeShare: _share, ...parameters } = v6.parameters;
+  const v5 = { ...v6, id: legacyStarMethodId(method.id, 'v5'), parameters, caveats: v6.caveats.map((caveat, i) => i === 2 ? V5_STAR_CAVEAT : caveat) };
   if (generation === 'v5') return v5;
   return { ...v5, id: legacyStarMethodId(method.id, 'v3'),
     parameters: Object.fromEntries(Object.entries(v5.parameters).filter(([key]) => !V4_STAR_PARAMETERS.test(key))),
     caveats: [...v5.caveats.slice(0, 2), V3_STAR_CAVEAT, ...v5.caveats.slice(-1)] };
 }
-/** The storm level reads the product's most-unstable CAPE and model lightning where its source lists them. */
+/** The storm level reads the product's most-unstable CAPE and model lightning where its source lists them; the stars' bolt reads the CAPE. */
 const STORM_SOURCE_INPUTS = ['capeMostUnstableJkg', 'lightningThreat'] as const;
-function stormLevelInputs(raw: unknown, product: ProductDefinition): unknown {
+function stormLevelInputs(raw: unknown, product: ProductDefinition, inputs: readonly (typeof STORM_SOURCE_INPUTS)[number][] = STORM_SOURCE_INPUTS): unknown {
   const listed = z.object({ upstream: z.object({ auxSurface: z.record(z.string(), z.unknown()) }) }).safeParse(product).data?.upstream.auxSurface ?? {};
-  const added = STORM_SOURCE_INPUTS.filter(id => Object.hasOwn(listed, id));
+  const added = inputs.filter(id => Object.hasOwn(listed, id));
   if (!added.length) return raw;
   const method = methodDescriptorSchema.parse(raw);
   return { ...method, requiredInputs: [...method.requiredInputs, ...added], inputs: { ...method.inputs, ...Object.fromEntries(added.map(id => [id, NORMALIZED_INPUTS[id]])) } };
@@ -110,6 +117,10 @@ export function createProductDescriptors(product: ProductDefinition, options: De
     return { ...layerSpec(id, options), methodId: methodForLayer(product, id).id, ...(definition ? { definition } : {}) };
   });
   const methods: Record<string, unknown> = Object.fromEntries(layers.map(layer => [layer.methodId, METHODS[layer.methodId as keyof typeof METHODS]]));
+  if (!options.legacyStar) {
+    const star = layers.find(layer => isStarRatingLayer(layer.id));
+    if (star) methods[star.methodId] = stormLevelInputs(methods[star.methodId], product, ['capeMostUnstableJkg']);
+  }
   if (options.legacyStar) {
     for (const layer of layers) {
       if (!isStarRatingLayer(layer.id)) continue;

@@ -200,6 +200,7 @@ export default defineConfig(({ mode }) => ({
   // (+49 B), entry CSS 12,550 B to 12,632 B (+82 B).
   // Route airspace found where the line clips a zone between two reads (exact crossing test, lazy airspace-query), as CI builds on main f73e4f7:
   // lazy chunks +742 B (215,881 B); first forecast unchanged.
+  // Stars v7 (the bolt and gust taper in the star caveat, the v6 legacy descriptor the contracts barrel carries), as CI builds on main 3b321b2: first forecast 754,889 B to 755,185 B (+296 B).
   // Headroom for the audit fix batches, as CI builds on main c5a5778: entry limit 71,400 B (+1,969 B over 69,431 B; #397 left it
   // at 69,550 B) and lazy chunks 219,600 B (+4,207 B over 215,393 B; B9's first-visit table and About take #402 to 217,569 B). Each PR still states its own measured delta here.
   plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 71_400, firstForecast: 760_000, lazy: 219_600, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
