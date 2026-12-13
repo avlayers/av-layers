@@ -168,8 +168,7 @@ describe('SkyComposite selection identity', () => {
     await flush();
     expect(statuses.at(-1)).toEqual({ rain: 'unavailable' });
     expect(rain.visible).toBe(true);
-    // A theme change restyles the picture without calling it ready.
-    sky.setTheme('slate' as never);
+    // A peek and a pan that lands make it ready.
     sky.setVisibility({ peeking: true }); sky.setVisibility({ peeking: false });
     rain.refreshes.at(-1)!.resolve(true);
     await flush();
@@ -213,6 +212,24 @@ describe('SkyComposite selection identity', () => {
     sampler.loads.get('b1:f0')!.resolve(null);
     await flush();
     expect(statuses.at(-1)).toEqual({ clouds: 'unavailable', isobars: 'ready' });
+    expect(isobars.painted.at(-1)).toBe('f0');
+  });
+
+  it('keeps clouds and pressure unavailable after a failed pan through a theme change and a peek', async () => {
+    const { sky, statuses } = create();
+    sky.select(b1, 'f0');
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await flush();
+    sampler.current = field('b1', 'f0') as never;
+    sky.select(b1, 'f0');
+    sampler.loads.get('b1:f0')!.resolve(null);
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'unavailable', isobars: 'unavailable' });
+    sky.setTheme('slate' as never);
+    sky.setVisibility({ peeking: true });
+    sky.setVisibility({ peeking: false });
+    expect(statuses.at(-1)).toEqual({ clouds: 'unavailable', isobars: 'unavailable' });
+    sampler.current = null;
   });
 
   it('reuses a ready hour when a channel is hidden and shown again', () => {

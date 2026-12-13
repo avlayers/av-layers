@@ -423,11 +423,15 @@ export class SkyComposite implements MapChannel {
     if (field === undefined) { void this.refreshSynoptic(build, frame, rawMapViewBounds(this.map)); return; }
     if (field) this.paintSynopticField(field);
     else {
-      // Only a channel left without a picture of the view fails: pressure that already covers it stays ready when clouds fail.
+      // A channel a cached field still covers draws from it (pressure stays when newly shown clouds fail); the rest fail.
       const raw = rawMapViewBounds(this.map);
       for (const channel of ['clouds', 'isobars'] as const) {
-        const covered = this.painted[channel] === selected && this.sampler.findCached(build, frame, raw, { needClouds: channel === 'clouds', needMslp: channel === 'isobars' });
-        if (!covered) this.failChannel(channel, selected);
+        if (!this.wanted(channel)) continue;
+        const cover = this.sampler.findCached(build, frame, raw, { needClouds: channel === 'clouds', needMslp: channel === 'isobars' });
+        if (channel === 'clouds' && cover?.hasClouds) this.clouds.paint(cover, this.styles, SKY_OPACITY, true);
+        else if (channel === 'isobars' && cover?.hasMslp) this.isobars.paint(cover, this.styles.isobar, true);
+        else { this.failChannel(channel, selected); continue; }
+        this.painted[channel] = selected; this.pending[channel] = null;
       }
     }
     this.settleChannel('clouds', selected);

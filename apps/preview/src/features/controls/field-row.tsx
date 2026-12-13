@@ -160,7 +160,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
           })}
           <div class="more-divider" role="separator" />
           {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, store.view.notices.value.airspaceFar ? 'Zoom in to see airspace' : null, () => commands.setAirspace(!intent.airspaceVisible)) : null}
-          {switchRow('toggle-isobars', WEATHER_CHANNELS.isobars.shortLabel, WEATHER_CHANNELS.isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && channelStatus.isobars === 'unavailable' ? 'Not available here' : null, () => commands.toggleWeatherLayer('isobars'))}
+          {switchRow('toggle-isobars', WEATHER_CHANNELS.isobars.shortLabel, WEATHER_CHANNELS.isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && channelStatus.isobars === 'unavailable' ? `${WEATHER_CHANNELS.isobars.shortLabel} unavailable here` : null, () => commands.toggleWeatherLayer('isobars'))}
           {switchRow('toggle-convergence-lines', WEATHER_CHANNELS.convergenceLines.shortLabel, WEATHER_CHANNELS.convergenceLines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'))}
           {switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', intent.terrainWave, convergenceIdle ?? (available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION), () => commands.setTerrainWave(!intent.terrainWave))}
           {switchRow('toggle-ascent', 'Ascent only', 'ascent', intent.ascentOnly, convergenceIdle, () => commands.setAscentOnly(!intent.ascentOnly))}
