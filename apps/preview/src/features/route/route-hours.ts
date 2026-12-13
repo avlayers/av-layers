@@ -114,7 +114,8 @@ export function hourConditions(byStart: readonly number[][], values: readonly (R
 /**
  * The chip of the start a profile flies, from the hour row's `computed` one and the head's `shown` verdict, so it says
  * what the head says: the hazard, no lift, low ceiling or stall (as low) the head names, unknown with the head's, weak
- * under a weak head, else the computed chip at worst weak.
+ * under a weak head, else the computed chip at worst weak. The head reads every sample at the departure flown, so its
+ * hazard mark is the only one.
  */
 export function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, stalled: boolean): { condition: Condition; hazard: boolean } {
   const named: Condition | null = shown.kind === 'hazard' || shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind

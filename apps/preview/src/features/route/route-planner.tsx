@@ -383,7 +383,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     briefing: () => {
       // A start before the run never comes back: the link carries the departure flown instead.
       const asked = startMs.peek(), first = runFrames.peek()[0]?.validMs, at = asked !== null && first !== undefined && asked < first - 1_800_000 ? departureMs.peek() : asked;
-      return { routeAt: at === null ? null : new Date(at).toISOString(), routeSpeed: speedKmh.value };
+      return { routeAt: at === null ? null : new Date(at).toISOString(), routeSpeed: speedKmh.peek() };
     },
     restoreBriefing(briefing) {
       shownMs = msOf(frame.peek()); shownBuild = build.peek()?.manifest.buildId; shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;

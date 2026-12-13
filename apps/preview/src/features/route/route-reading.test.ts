@@ -108,7 +108,7 @@ describe('route reading', () => {
   });
 
   it('flies a straight leg in the same time when a turnpoint splits it', () => {
-    // A meridian, so the split keeps the course exactly; uniform northerly wind.
+    // A meridian, so the split keeps the course exactly.
     const whole = [{ lat: 0, lon: 0 }, { lat: 1, lon: 0 }], split = [{ lat: 0, lon: 0 }, { lat: 0.37, lon: 0 }, { lat: 1, lon: 0 }], speedMps = 20 / 3.6;
     const time = (points: typeof whole) => {
       const samples = planSamples(points, { startMs: 0, speedMps, minSpacingM: 30_000, perFrame: 32, frames: [{ id: 'f', validMs: 0 }] }).map(item => ({ ...item, frame: 'f' }));
