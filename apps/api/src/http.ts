@@ -183,7 +183,7 @@ const RETRY_AFTER: Record<string, string> = { 'rate-limit-exceeded': '10', 'reso
 export function asProblem(error: unknown): Problem {
   if (error instanceof Problem) return error;
   if (error instanceof StorageUnavailableError) {
-    console.error('Storage read failed', error.cause);
+    console.error('Storage read failed', error.cause ?? error.message);
     return new Problem(503, 'publication-unavailable', 'Publication or archive unavailable');
   }
   if (error instanceof CoverageError) return new Problem(503, 'coverage-unavailable', error.message);

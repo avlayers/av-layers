@@ -266,10 +266,10 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   if (manifest.buildId !== target || manifest.model !== model || manifest.cycle !== retained.cycle || manifest.expiresAt !== retained.expiresAt) {
     throw new Error('Rollback manifest does not match pointer');
   }
-  // The age and horizon bars of a new publication would refuse nearly every earlier run; the target needs one map hour ahead.
-  // Clients notice a new pointer within minutes (15 s pointer cache, 5-minute catalog poll): keep 10 minutes of map ahead.
-  const lastHour = Math.max(...renderedFrames(manifest).map(frame => Date.parse(frame.validTime))) - ROLLBACK_MIN_AHEAD_MS;
-  if (lastHour <= now) throw new Error('Rollback target has no forecast hour left');
+  // The age and horizon bars of a new publication would refuse nearly every earlier run. The target needs 10 minutes of
+  // map ahead: clients notice a new pointer within minutes (15 s pointer cache, 5-minute catalog poll).
+  const lastUsable = Math.max(...renderedFrames(manifest).map(frame => Date.parse(frame.validTime))) - ROLLBACK_MIN_AHEAD_MS;
+  if (lastUsable <= now) throw new Error('Rollback target has under 10 minutes of map hours left');
   const provenance = getProvenanceReference(manifest);
   const receipt = await store.get(provenance.key, undefined, MAX_PROVENANCE_BYTES, options.signal);
   check();
@@ -289,7 +289,7 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   // Verification can take minutes: recheck both bars at the time of the pointer write.
   const elapsed = Date.now() - started;
   if (Date.parse(retained.expiresAt) <= now + elapsed) throw new Error('Rollback target expired during verification');
-  if (lastHour <= now + elapsed) throw new Error('Rollback target ran out of forecast hours during verification');
+  if (lastUsable <= now + elapsed) throw new Error('Rollback target fell under 10 minutes of map hours during verification');
   check();
   options.onPointerOutcome?.('unconfirmed'); // Persist intent before a request whose response may be lost.
   try { await casPointer(store, model, { ...pointer, latestBuildId: target }, captured.etag); }

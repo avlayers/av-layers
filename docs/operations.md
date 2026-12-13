@@ -299,7 +299,7 @@ with a five-minute deadline each. Enrollment lives in `models.json`. Every avail
 model is verified through its latest build, retained list, point, provenance and
 tile routes, and any serving failure there fails deployment. Numeric map data a
 new Worker cannot parse (a format change) only warns until the model's next
-build; a digest, identity or grid fault in it fails the deploy, so corrupt latest
+build; a digest, identity or missing-grid fault in it fails the deploy, so corrupt latest
 map data blocks deploys until a new build publishes or the model is rolled back.
 After Cloudflare Pages deploys, the job checks the revision marker and that a
 hashed `/assets/*.js` file is served with an `immutable` cache header.
