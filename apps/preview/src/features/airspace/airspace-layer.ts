@@ -1,13 +1,13 @@
 import { addProtocol, type ExpressionSpecification, type FilterSpecification, type Map as MapLibreMap, type SymbolLayerSpecification } from 'maplibre-gl';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { AIRSPACE_BAND_ID, airspaceBeforeId, airspaceLabelBeforeId, removeStyle } from '../sky/sky-layer-order';
-import { tileKey, TILE_ZOOM } from './airspace-format';
+import { limitKey, tileKey, TILE_ZOOM } from './airspace-format';
 import { AIRSPACE_TAG } from './airspace-release';
 
 const SCHEME = 'av-airspace', SOURCE = 'av-airspace';
 const BAND = AIRSPACE_BAND_ID, BAND_QUIET = 'av-airspace-band-quiet', EDGE = 'av-airspace-edge', DASH = 'av-airspace-dash', LINE_LABEL = 'av-airspace-line-label', POINT_LABEL = 'av-airspace-point-label';
 const LAYERS = [BAND, BAND_QUIET, EDGE, DASH, LINE_LABEL, POINT_LABEL];
-/** Nothing draws below z8; the tint band shows on every strong area from z10, with the labels. */
+/** Nothing draws below z8; labels from z10. */
 const MIN_ZOOM = 8, LABEL_ZOOM = 10;
 /** Floors above this are subdued: a faint edge, no band, no label (plan §4.3). */
 const STRONG_FLOOR_M = 3500;
@@ -18,7 +18,8 @@ const kind = ['get', 'k'] as ExpressionSpecification;
 const strong = ['<=', ['get', 'lo'], STRONG_FLOOR_M] as ExpressionSpecification;
 const loud = ['match', kind, ['nogo', 'danger'], true, false] as ExpressionSpecification;
 /** Floors at the surface (`isSurface`), as the floor's `limitKey`. */
-const fromGround = ['in', ['get', 'f'], ['literal', ['0 ft GND', '0 ft MSL', '0 m GND', '0 m MSL']]] as ExpressionSpecification;
+const surfaces = (['ft', 'm'] as const).flatMap(u => (['GND', 'MSL'] as const).map(d => limitKey({ v: 0, u, d })));
+const fromGround = ['in', ['get', 'f'], ['literal', surfaces]] as ExpressionSpecification;
 const area = (filter: FilterSpecification) => ['all', ['==', ['geometry-type'], 'Polygon'], filter] as FilterSpecification;
 
 /**
