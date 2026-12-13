@@ -112,3 +112,13 @@ it('finds the nearest texel of a point on every level', async () => {
   const level2 = { ...level1, stride: 2, originX: 0, width: 64, height: 32 };
   expect(mosaicTexelAt(level2, native, geometry, 4, 9)).toBe(2 * 64 + 4);
 });
+
+it('charges what the caller derives per texel to the mosaic lease, at the same level', async () => {
+  const fixture = mapData(), bounds = [1, 1, 100, 30] as const;
+  const plain = await new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl }).load(view(fixture, 'precip-rate', bounds, 50_000));
+  const derived = await new FieldMapSource({ baseUrl: 'https://api.test', cache: new WindDataCache(), fetchImpl: fixture.fetchImpl, derivedTexelBytes: layer => layer === 'precip-rate' ? 8 : 0 }).load(view(fixture, 'precip-rate', bounds, 50_000));
+  if (plain === 'unavailable' || derived === 'unavailable') throw new Error('unavailable');
+  expect(derived.stride).toBe(plain.stride);
+  expect(derived.bytes).toBe(plain.bytes + 8 * plain.width * plain.height);
+  plain.release(); derived.release();
+});

@@ -41,8 +41,8 @@ export const FIELD_TILE_SIZE = 64;
 /** uint16 stored value, uint8 flags (status bits 0–1, support bits 2–7). */
 export const FIELD_CELL_BYTES = 3;
 export const FIELD_CHUNK_BYTES = FIELD_TILE_SIZE ** 2 * FIELD_CELL_BYTES;
-/** Most scalar fields one frame descriptor carries. */
-const MAX_FRAME_FIELDS = 8;
+/** Most scalar fields one frame descriptor carries: room past the eight published, so clients already installed read a build that adds one. */
+const MAX_FRAME_FIELDS = 12;
 /** Chunk kind of scalar field `layer`. Its chunks hold every pyramid level, finest first (see `fieldLevelOffsets`). */
 export const fieldKind = (layer: string): string => `field-${layer}`;
 

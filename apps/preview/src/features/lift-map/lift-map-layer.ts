@@ -4,9 +4,12 @@ import { Geometry, Model, type ModelProps } from '@luma.gl/engine';
 import type { MosaicBox } from '@av/client';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import { STAR_HAZARD_SHIFT } from '@av/contracts/wind-data';
-import { HATCH_WASH, type NumericPicture } from './lift-colour';
+import { CLOUD_ALPHA, CLOUD_DOT_DARK, CLOUD_DOT_LIGHT, CLOUD_HILLS_LINE, CLOUD_STIPPLE_LIGHT_M, HATCH_WASH, type NumericPicture } from './lift-colour';
+import type { CloudPlanes } from './cloud-base-prep';
 import { lonNear, MAX_LAT } from '../map/mercator';
 import { STOP_RAMP_SIZE } from './palette-ramp';
+
+const NO_CLOUD: CloudPlanes = { width: 1, height: 1, tiers: new Uint8Array(4), bases: new Uint16Array(2) };
 
 type MosaicPlacement = Pick<MosaicBox, 'stride' | 'originX' | 'originY' | 'width' | 'height'>;
 
@@ -81,7 +84,7 @@ export function liftGeometry(mosaic: MosaicPlacement, grid: Grid): LiftGeometry 
 const geometryKey = (mosaic: MosaicPlacement): string => `${mosaic.stride}:${mosaic.originX}:${mosaic.originY}:${mosaic.width}:${mosaic.height}`;
 
 type LumaModule = NonNullable<ModelProps['modules']>[number];
-type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; clearNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number; hazardShare: number; nearestStatus: number; pixelRatio: number };
+type LiftUniforms = { noLift: [number, number, number, number]; zeroNoLift: number; clearNoLift: number; hideNonPositive: number; valueOffset: number; rampLow: number; rampSpan: number; opacity: number; hazardShare: number; nearestStatus: number; pixelRatio: number; cloudTiers: number };
 
 /** `NumericPicture` as uniforms. */
 const liftMapModule: LumaModule = {
@@ -99,9 +102,10 @@ layout(std140) uniform liftMapUniforms {
   float hazardShare;
   float nearestStatus;
   float pixelRatio;
+  float cloudTiers;
 } liftMap;
 `,
-  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', clearNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32', hazardShare: 'f32', nearestStatus: 'f32', pixelRatio: 'f32' },
+  uniformTypes: { noLift: 'vec4<f32>', zeroNoLift: 'f32', clearNoLift: 'f32', hideNonPositive: 'f32', valueOffset: 'f32', rampLow: 'f32', rampSpan: 'f32', opacity: 'f32', hazardShare: 'f32', nearestStatus: 'f32', pixelRatio: 'f32', cloudTiers: 'f32' },
   getUniforms: (props?: Partial<LiftUniforms>) => props ?? {}
 };
 
@@ -133,8 +137,40 @@ precision highp usampler2D;
 uniform usampler2D u_values;
 uniform usampler2D u_flags;
 uniform sampler2D u_ramp;
+uniform highp sampler2D u_cloudTiers;
+uniform usampler2D u_cloudBases;
 in vec2 v_tex;
 out vec4 fragColor;
+
+vec4 rgba(vec4 c) { return c / 255.0; }
+
+// colourCloud (lift-colour.ts): sampleCloud's blend of the prepared planes, then the tier, stipple and hatch.
+vec4 cloudColour() {
+  ivec2 size = textureSize(u_cloudTiers, 0);
+  vec2 p = v_tex - 0.5;
+  ivec2 i0 = ivec2(floor(p));
+  vec2 f = fract(p);
+  vec4 t = vec4(0.0);
+  vec2 b = vec2(0.0);
+  for (int corner = 0; corner < 4; corner++) {
+    ivec2 d = ivec2(corner & 1, corner >> 1);
+    float w = (d.x == 1 ? f.x : 1.0 - f.x) * (d.y == 1 ? f.y : 1.0 - f.y);
+    if (w == 0.0) continue;
+    ivec2 at = clamp(i0 + d, ivec2(0), size - 1);
+    t += w * texelFetch(u_cloudTiers, at, 0);
+    b += w * vec2(texelFetch(u_cloudBases, at, 0).rg);
+  }
+  bool cumulus = t.x >= 0.5, maybe = !cumulus && t.y >= 0.5;
+  ivec2 q = ivec2(floor(gl_FragCoord.xy / liftMap.pixelRatio));
+  if (t.w >= 0.5 && (q.x + q.y) % 5 < 1) return rgba(vec4(${CLOUD_HILLS_LINE.join(', ')}));
+  if (!cumulus && !maybe) return vec4(0.0);
+  float base = cumulus ? b.x : b.y;
+  if (cumulus && t.z >= 0.5 * t.x && ((q.x / 11 + q.y / 11) & 1) == 0 && q.x % 11 < 2 && q.y % 11 < 2)
+    return rgba(base >= ${CLOUD_STIPPLE_LIGHT_M.toFixed(1)} ? vec4(${CLOUD_DOT_LIGHT.join(', ')}) : vec4(${CLOUD_DOT_DARK.join(', ')}));
+  float r = clamp((base - liftMap.rampLow) / liftMap.rampSpan, 0.0, 1.0);
+  vec3 c = texture(u_ramp, vec2(r * ${(STOP_RAMP_SIZE - 1).toFixed(1)} / ${STOP_RAMP_SIZE.toFixed(1)} + 0.5 / ${STOP_RAMP_SIZE.toFixed(1)}, 0.5)).rgb;
+  return vec4(c, (cumulus ? ${CLOUD_ALPHA[0].toFixed(1)} : ${CLOUD_ALPHA[1].toFixed(1)}) / 255.0);
+}
 
 // hatchLine (lift-colour.ts) at this fragment's CSS pixel.
 bool hatchLine() {
@@ -149,6 +185,12 @@ float texelLines(uint flag) {
 }
 
 void main(void) {
+  if (liftMap.cloudTiers > 0.5) {
+    vec4 cloud = cloudColour();
+    if (cloud.a <= 0.0) discard;
+    fragColor = vec4(cloud.rgb, cloud.a * liftMap.opacity);
+    return;
+  }
   ivec2 size = textureSize(u_values, 0);
   bool zeroNoLift = liftMap.zeroNoLift > 0.5;
   vec2 p = v_tex - 0.5;
@@ -215,12 +257,14 @@ interface LiftMapState {
   values?: Texture;
   flags?: Texture;
   ramp?: Texture;
+  cloudTiers?: Texture;
+  cloudBases?: Texture;
   uploaded?: { serial: number; values: Uint16Array };
   rampSerial?: number;
   drawnSerial?: number;
   failed?: boolean;
   uniforms: LiftUniforms;
-  bindings?: { u_values: Texture; u_flags: Texture; u_ramp: Texture };
+  bindings?: { u_values: Texture; u_flags: Texture; u_ramp: Texture; u_cloudTiers: Texture; u_cloudBases: Texture };
 }
 
 /**
@@ -256,7 +300,7 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
   }
 
   override initializeState(): void {
-    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, clearNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1, hazardShare: 0, nearestStatus: 0, pixelRatio: 1 } };
+    this.state = { uniforms: { noLift: [0, 0, 0, 0], zeroNoLift: 0, clearNoLift: 0, hideNonPositive: 0, valueOffset: 0, rampLow: 0, rampSpan: 1, opacity: 1, hazardShare: 0, nearestStatus: 0, pixelRatio: 1, cloudTiers: 0 } };
   }
 
   override updateState(params: UpdateParameters<Layer<LiftMapLayerProps>>): void {
@@ -276,16 +320,16 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
   }
 
   override draw(): void {
-    const { model, values, flags, ramp, uploaded } = this.state, picture = this.props.picture;
-    if (!model || !values || !flags || !ramp || !uploaded || !picture) return;
+    const { model, values, flags, ramp, cloudTiers, cloudBases, uploaded } = this.state, picture = this.props.picture;
+    if (!model || !values || !flags || !ramp || !cloudTiers || !cloudBases || !uploaded || !picture) return;
     const [r, g, b, a] = picture.noLift, uniforms = this.state.uniforms;
     uniforms.noLift[0] = r / 255; uniforms.noLift[1] = g / 255; uniforms.noLift[2] = b / 255; uniforms.noLift[3] = a / 255;
     uniforms.zeroNoLift = picture.zeroNoLift ? 1 : 0; uniforms.clearNoLift = picture.clearNoLift ? 1 : 0; uniforms.hideNonPositive = picture.hideNonPositive ? 1 : 0;
     uniforms.valueOffset = picture.offset; uniforms.rampLow = picture.rampLow; uniforms.rampSpan = picture.rampSpan; uniforms.opacity = this.props.opacity;
-    uniforms.hazardShare = picture.hazardShare ? 1 : 0; uniforms.nearestStatus = picture.nearestStatus ? 1 : 0;
+    uniforms.hazardShare = picture.hazardShare ? 1 : 0; uniforms.nearestStatus = picture.nearestStatus ? 1 : 0; uniforms.cloudTiers = picture.cloud ? 1 : 0;
     const canvas = this.context.device.getDefaultCanvasContext();
     uniforms.pixelRatio = Math.max(1, canvas.getDrawingBufferSize()[0] / Math.max(1, canvas.getCSSSize()[0]));
-    model.setBindings(this.state.bindings ??= { u_values: values, u_flags: flags, u_ramp: ramp });
+    model.setBindings(this.state.bindings ??= { u_values: values, u_flags: flags, u_ramp: ramp, u_cloudTiers: cloudTiers, u_cloudBases: cloudBases });
     model.shaderInputs.setProps({ liftMap: uniforms });
     // A pipeline that failed to link, or is still compiling, draws nothing: report only real draws.
     if (!model.draw(this.context.renderPass)) {
@@ -318,8 +362,8 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
     this.state.geometryKey = geometry.key; this.state.grid = grid;
   }
 
-  private texture(current: Texture | undefined, format: 'r16uint' | 'r8uint', width: number, height: number, data: Uint16Array | Uint8Array): Texture {
-    if (current && current.width === width && current.height === height) { current.copyImageData({ data, width, height }); return current; }
+  private texture(current: Texture | undefined, format: 'r16uint' | 'r8uint' | 'rgba8unorm' | 'rg16uint', width: number, height: number, data: Uint16Array | Uint8Array): Texture {
+    if (current && current.format === format && current.width === width && current.height === height) { current.copyImageData({ data, width, height }); return current; }
     current?.destroy();
     const texture = this.context.device.createTexture({ format, width, height, mipLevels: 1,
       sampler: { magFilter: 'nearest', minFilter: 'nearest', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' } });
@@ -331,6 +375,10 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
     this.state.bindings = undefined;
     this.state.values = this.texture(this.state.values, 'r16uint', picture.width, picture.height, picture.values);
     this.state.flags = this.texture(this.state.flags, 'r8uint', picture.width, picture.height, picture.flags);
+    // Other pictures bind a texel of each, which the shader never reads.
+    const cloud = picture.cloud ?? NO_CLOUD;
+    this.state.cloudTiers = this.texture(this.state.cloudTiers, 'rgba8unorm', cloud.width, cloud.height, cloud.tiers);
+    this.state.cloudBases = this.texture(this.state.cloudBases, 'rg16uint', cloud.width, cloud.height, cloud.bases);
     if (this.state.uploaded?.serial !== serial) this.state.drawnSerial = undefined;
     this.state.uploaded = { serial, values: picture.values };
   }
@@ -346,8 +394,8 @@ export class LiftMapLayer extends Layer<LiftMapLayerProps> {
   private destroyResources(): void {
     // luma's Model.destroy leaves its vertex array.
     this.state.model?.vertexArray.destroy(); this.state.model?.destroy();
-    this.state.values?.destroy(); this.state.flags?.destroy(); this.state.ramp?.destroy();
-    this.state.model = undefined; this.state.values = undefined; this.state.flags = undefined; this.state.ramp = undefined;
+    this.state.values?.destroy(); this.state.flags?.destroy(); this.state.ramp?.destroy(); this.state.cloudTiers?.destroy(); this.state.cloudBases?.destroy();
+    this.state.model = undefined; this.state.values = undefined; this.state.flags = undefined; this.state.ramp = undefined; this.state.cloudTiers = undefined; this.state.cloudBases = undefined;
     this.state.geometryKey = undefined; this.state.grid = undefined; this.state.uploaded = undefined; this.state.rampSerial = undefined; this.state.bindings = undefined;
   }
 }

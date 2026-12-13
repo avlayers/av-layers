@@ -15,7 +15,7 @@ import type { PreviewStore } from '../../stores/app-store';
 import { compactWindHeight, windStopLabel, type WindHeight, type WindStatus } from '../wind/wind-model';
 import { spectrumGradientCss } from './bottom-dock-model';
 import { fieldNotes, legendModel } from './legend-model';
-import { ALL_MOTION_LAYER, CONVERGENCE_ONLY, convergenceLayer, fieldOf, FIELDS, NO_ALL_MOTION, NO_LINES, NO_WIND, ROW_FIELDS } from './field-overlays';
+import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, CONVERGENCE_ONLY, convergenceLayer, fieldOf, FIELDS, NO_ALL_MOTION, NO_LINES, NO_WIND, ROW_FIELDS } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
@@ -51,7 +51,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   const card = inspected ? fieldButton(inspected) : null;
   const detail = inspected && fieldButton(drawsAs(inspected)).detail(forecast.build);
   const shownField = fieldOf(chosen === 'lift' ? null : chosen), convergenceIdle = shownField === 'bl-convergence' ? null : CONVERGENCE_ONLY;
-  const linesHere = !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
+  const linesHere = shownField === 'surface-lcl-msl' ? CLOUD_BASE_LINES : !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
   const ramp = (field: LayerId) => {
     const legend = available(field) && forecast.build ? legendModel(forecast.build, field, intent.units, intent.theme) : null;
     return legend ? spectrumGradientCss(legend.stops) : null;

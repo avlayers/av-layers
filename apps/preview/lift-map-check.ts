@@ -1,5 +1,5 @@
 /**
- * Browser check for the numeric map layer: draws synthetic lift, climb and star mosaics that cover
+ * Browser check for the numeric map layer: draws synthetic lift, climb, star, convergence and cloud base mosaics that cover
  * every status branch and compares the read-back pixels with the CPU colouriser. Run by
  * scripts/lift-map-smoke.ts; not part of the app bundle.
  */
@@ -7,7 +7,7 @@ import { Deck, MapView } from '@deck.gl/core';
 import type { FieldMapSource, FieldMosaic, LiftLayer, LiftMosaic } from '@av/client';
 import type { Grid } from '@av/contracts/geometry';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { FIELD_ENCODINGS, STAR_HAZARD_SHIFT, encodeLift } from '@av/contracts/wind-data';
+import { CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT, FIELD_ENCODINGS, STAR_HAZARD_SHIFT, encodeLift } from '@av/contracts/wind-data';
 import { colourTexel, liftPicture, liftRamp, type NumericPicture, type Rgba } from './src/features/lift-map/lift-colour';
 import { LiftMapLayer } from './src/features/lift-map/lift-map-layer';
 import { fieldKind } from './src/features/lift-map/numeric-kinds';
@@ -65,6 +65,20 @@ function syntheticConvergence(stride: number): FieldMosaic {
   return { buildId: 'check', frame: 'f', layer: 'bl-convergence', stride, originX: 40, originY: 20, width: SIZE, height: SIZE, scale, offset, values, flags, bytes: n * 3, release() {} };
 }
 
+/** Cloud base: blue, maybe, cumulus and spreads-out cells in irregular patches with bases 500–4,500 m, lone maybe cells, hilltops on a coast, sea, unavailable and outside blocks. */
+function syntheticCloud(): FieldMosaic {
+  const n = SIZE * SIZE, { scale, offset } = FIELD_ENCODINGS['surface-lcl-msl']!, values = new Uint16Array(n), flags = new Uint8Array(n);
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const i = y * SIZE + x, block = ((y >> 3) * 8 + (x >> 3)) % 7;
+    // Block 1 holds lone maybe cells in blue; block 6 hilltops, with a strip of sea along its west edge.
+    const tier = block === 1 ? (x % 4 === 1 && y % 4 === 1 ? CLOUD_MAYBE : 0) : Math.min((x * 3 + y * 5 + ((x * y) >> 4)) % 9 >> 1, CLOUD_SPREADS);
+    const land = block === 3 || (block === 6 && x % 8 < 2) ? 0 : CLOUD_LAND;
+    flags[i] = block === 5 ? STATUS_OUTSIDE : block === 4 ? STATUS_UNAVAILABLE : (tier << CLOUD_TIER_SHIFT) | land | (block === 6 && (x + y) % 3 ? CLOUD_HILLS : 0);
+    values[i] = block === 5 || block === 4 ? 0 : Math.round((500 + x * 50 + y * 15) * scale) + offset;
+  }
+  return { buildId: 'check', frame: 'f', layer: 'surface-lcl-msl', stride: 1, originX: 40, originY: 20, width: SIZE, height: SIZE, scale, offset, values, flags, bytes: n * 3, release() {} };
+}
+
 export interface LiftMapCheck { layer: string; compared: number; mismatched: number; maxDiff: number; drawn: number; sample?: { expected: number[]; actual: number[]; tex: [number, number] } }
 
 /** A lift layer in a map theme, with a visible no-lift colour where the layer zeroes no-lift texels. */
@@ -89,6 +103,12 @@ function convergenceCheck(nearestStatus: boolean) {
   const mosaic = syntheticConvergence(1), kind = fieldKind({} as FieldMapSource), picture = kind.picture(mosaic, 'bl-convergence', null, 'stone');
   const coarse = { ...kind.picture(syntheticConvergence(2), 'bl-convergence', null, 'stone'), values: mosaic.values, flags: mosaic.flags };
   return check(nearestStatus ? mosaic.layer : `${mosaic.layer} coarse`, mosaic, nearestStatus ? picture : coarse, kind.ramp('bl-convergence', 'stone'));
+}
+
+/** Cloud base from its prepared planes. */
+function cloudCheck(): Promise<LiftMapCheck> {
+  const mosaic = syntheticCloud(), kind = fieldKind({} as FieldMapSource);
+  return check(mosaic.layer, mosaic, kind.picture(mosaic, 'surface-lcl-msl', null, 'stone'), kind.ramp('surface-lcl-msl', 'stone'));
 }
 
 /** Texel offsets around a sample that find an edge within about a pixel. */
@@ -137,4 +157,4 @@ async function check(layer: string, mosaic: LiftMosaic | FieldMosaic, picture: N
   return { layer, compared, mismatched, maxDiff, drawn, sample };
 }
 
-(window as unknown as { liftMapCheck: () => Promise<LiftMapCheck[]> }).liftMapCheck = async () => [await liftCheck('usable-lift-msl'), await liftCheck('usable-lift-msl', 'classic'), await liftCheck('usable-lift-agl'), await fieldCheck(), await starCheck(true), await starCheck(false), await convergenceCheck(true), await convergenceCheck(false)];
+(window as unknown as { liftMapCheck: () => Promise<LiftMapCheck[]> }).liftMapCheck = async () => [await liftCheck('usable-lift-msl'), await liftCheck('usable-lift-msl', 'classic'), await liftCheck('usable-lift-agl'), await fieldCheck(), await starCheck(true), await starCheck(false), await convergenceCheck(true), await convergenceCheck(false), await cloudCheck()];

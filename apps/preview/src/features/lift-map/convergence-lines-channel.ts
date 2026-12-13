@@ -11,7 +11,7 @@ import { SelectionTrace, traceMark } from '../../platform/trace';
 import { onSettle } from '../map/settle';
 import { constrainedNetwork } from '../../platform/network';
 
-const LAYER = 'bl-convergence';
+const LAYER = 'bl-convergence', CLOUD_BASE = 'surface-lcl-msl';
 /** A frame change this soon after the last one is a scrub: tracing waits until the hour holds this long. */
 const SETTLE_MS = 150;
 /** Scrub neighbours whose convergence chunks are fetched ahead, so their hour only traces. */
@@ -93,7 +93,8 @@ export class ConvergenceLinesChannel implements MapChannel {
   preferFrames(frames: readonly string[]): void { this.intent = frames; }
 
   update(view: ChannelView): void {
-    const visible = view.convergenceLinesVisible && !view.peeking;
+    // Cloud base draws its own labelled lines.
+    const visible = view.convergenceLinesVisible && !view.peeking && view.customLayer !== CLOUD_BASE;
     if (visible === this.visible) return;
     this.visible = visible;
     this.sync(false);

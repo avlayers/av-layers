@@ -40,7 +40,7 @@ function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint;
     wind: { status: 'unavailable', overview: false, displayed: false, supported: false },
     point: { open: false, location: '', busy: false, status: '', wind: '' },
     location: { message: '', detail: '', busy: false },
-    notices: { error: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, scaleWidth: 1, scaleText: '' }
+    notices: { error: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, cloudNote: '', scaleWidth: 1, scaleText: '' }
   });
   // Each load waits for `settle`, so the tap's steps run against a deferred open.
   const loads: Array<{ horizon: PointHorizon; frameId: string | null; settle(): void }> = [];

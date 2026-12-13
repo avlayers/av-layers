@@ -447,6 +447,11 @@ spreads-out reports: cumulus may not form where the tier says it can. Skill is
 worst in the dry West (probability of detection 0.24). One model, one month, one
 country; other models and seasons are not checked.
 
+The preview's Cloud base Field (in ⋯) draws cumulus in five bands of base
+height, maybe at a lighter alpha, spreads out as a sparse stipple and the
+hilltop bit as a grey hatch, with lines every 500 m (1,500 ft) on cumulus only
+([`prepareCloudPlanes`](../apps/preview/src/features/lift-map/cloud-base-prep.ts)).
+
 ## Algorithm sources
 
 The solar, thermodynamic, and dry-lift equations are adapted from Windgrams

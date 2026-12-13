@@ -12,7 +12,7 @@ import type { PreviewStore } from '../../stores/app-store';
 import { controlsDisabled } from '../forecast/forecast-model';
 import { legendRangeSummary, spectrumGradientCss } from './bottom-dock-model';
 import { overlayStatus } from './notices-model';
-import { fieldOf, REFERENCE_OFF } from './field-overlays';
+import { fieldOf, referenceOff } from './field-overlays';
 import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-model';
 
 interface DockProps {
@@ -27,8 +27,10 @@ interface DockProps {
   readonly linesNote: string | null;
   /** Switches the Field to Convergence; offered when lines cannot draw here but the fill can. */
   readonly onShowConvergence?: () => void;
-  /** Why the pilot's chosen field is not drawn on this build, or empty. */
+  /** Why the pilot's chosen field is not drawn on this build, or why Cloud base draws nothing in view; empty otherwise. */
   readonly fieldNote: string;
+  /** The Field draws nothing in view for a reason the note gives: the strip and key swatch mute. */
+  readonly drawsNothing?: boolean;
   readonly ascentOnly: boolean;
   /** Convergence lines draw: the Convergence key lists their levels. */
   readonly linesVisible: boolean;
@@ -97,6 +99,9 @@ function ScaleStops(props: { model: LegendModel }) {
       </div>
       {props.model.veil ? (
         <p class="ribbon-veil"><span class="mini-chip"><i style={{ '--swatch-bg': props.model.veil.color }} />{props.model.veil.label}</span></p>
+      ) : null}
+      {props.model.marks ? (
+        <p class="ribbon-veil">{props.model.marks.map(mark => <span key={mark.label} class="mini-chip"><i style={{ '--swatch-bg': mark.color }} />{mark.label}</span>)}</p>
       ) : null}
     </div>
   );
@@ -212,13 +217,13 @@ function CapsuleLegendChrome(props: ResolvedDockProps) {
     <aside id="legend" class="capsule-legend" hidden={!model}>
       <div
         class="capsule-spectrum-lip"
-        data-muted={props.liftVisible ? undefined : ''}
+        data-muted={props.liftVisible && !props.drawsNothing ? undefined : ''}
         style={{ '--swatch-bg': gradient }}
         aria-hidden="true"
       />
       <div class="capsule-inline-controls">
         <details id="legend-key" class="pop ribbon-key capsule-key">
-          <summary id="legend-key-toggle" class="capsule-key-trigger" title="Layer key and opacity" aria-label={`Layer key${rangeText ? ` ${rangeText}` : ''}, opacity ${opacityPct}`}>
+          <summary id="legend-key-toggle" class="capsule-key-trigger" title={props.drawsNothing ? props.fieldNote : 'Layer key and opacity'} aria-label={`Layer key${rangeText ? ` ${rangeText}` : ''}${props.drawsNothing ? `, ${props.fieldNote}` : ''}, opacity ${opacityPct}`}>
             {/* The layer's own colour ramp is the icon; the label lives in aria-label and the tooltip. */}
             <span class="capsule-key-swatch" style={{ '--swatch-bg': gradient }} aria-hidden="true" />
           </summary>
@@ -308,15 +313,15 @@ function DayViewSwitch(props: { mode: PointViewMode; hidden: boolean; onMode?: (
 export function BottomDock({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const intent = store.view.intent.value, forecast = store.view.forecast.value, overlay = store.view.overlay.value;
   const notices = store.view.notices.value, displayed = overlay.displayed;
-  const notes = fieldNotes(intent, forecast.build, fixture);
+  const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
   const props: DockProps = {
     build: displayed?.build ?? null, layer: displayed?.layer ?? null, theme: intent.theme,
     liftVisible: intent.liftVisible, cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
     linesNote: linesNote(intent, notes, displayed),
     // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.
     onShowConvergence: notes.linesBlocked && fieldOf(intent.requestedLayer) !== 'bl-convergence' ? () => commands.selectLayer('bl-convergence') : undefined,
-    fieldNote: notes.field, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units, reference: intent.reference,
-    referenceOff: intent.customLayer !== null ? REFERENCE_OFF : null,
+    fieldNote: notes.field || cloudNote, drawsNothing: !notes.field && !!cloudNote, ascentOnly: intent.ascentOnly, linesVisible: intent.convergenceLinesVisible && !intent.peeking, units: intent.units, reference: intent.customLayer === 'surface-lcl-msl' ? 'msl' : intent.reference,
+    referenceOff: referenceOff(intent.customLayer),
     onHint: commands.hint, disabled: controlsDisabled(forecast), opacity: intent.opacity,
     scaleWidth: notices.scaleWidth, scaleText: notices.scaleText, frameStatus: overlayStatus(store.view).frameStatus, quality: overlay.quality ?? 'none',
     onReference: commands.selectReference, onPrepareLayer: commands.prepareLayer, onOpacity: commands.setOpacity,
