@@ -182,7 +182,9 @@ export default defineConfig(({ mode }) => ({
   // corner, its key row), as CI builds: lazy chunks 212,555 B to 213,146 B (+591 B, limit to 213,200 B), lazy CSS 15,585 B to 15,632 B under
   // its unchanged limit; first forecast 754,435 B to 754,427 B. Importing the map's bolt outline into the Windgram instead of copying it added 123 B to the first forecast.
   // Airspace names wrapping over lines under the inspection tile, as CI builds: lazy chunks 213,146 B to 213,388 B (+242 B, limit to 213,450 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 754_500, lazy: 213_450, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
+  // Sky overlays marked when they have no data for the view (rain/cloud toggle hatch, isobars and zoomed-out airspace idle rows, the status rule), as CI builds:
+  // first forecast 754,487 B to 754,792 B (+305 B, limit +305 B to 754,805 B); lazy chunks unchanged.
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 754_805, lazy: 213_450, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
