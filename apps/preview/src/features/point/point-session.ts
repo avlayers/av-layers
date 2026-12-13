@@ -3,7 +3,7 @@ import {
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
-import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
+import type { ChartAirspace, PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
 import { renderBuildDetails } from './build-details';
 import type { PreviousStarsSource } from '../../app/previous-stars';
 
@@ -40,6 +40,8 @@ export interface PointSessionOptions {
   readonly getDisplayedFrame: () => string | null;
   /** The open launch's catalog elevation (m MSL); none for a point that is no launch or a launch without one. */
   readonly getLaunchM?: () => number | undefined;
+  /** Airspace over the point, while the map's switch is on. */
+  readonly getAirspace?: () => readonly ChartAirspace[] | undefined;
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
@@ -187,6 +189,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       theme: options.getTheme?.(),
       timeZone: activeTimeZone,
       launchM: options.getLaunchM?.(),
+      airspace: options.getAirspace?.(),
       totalFrames,
       previous: shownPrevious,
       loading,

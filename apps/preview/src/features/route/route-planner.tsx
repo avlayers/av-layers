@@ -21,6 +21,7 @@ import type { RouteBriefing, RouteHost, RoutePlanner, RoutePlannerModule } from 
 import './route.css';
 import { readStored, writeStored } from '../../platform/storage';
 import { distanceM } from '../map/mercator';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
 
 /** Wind rows: read every 250 m, up to 1 km above the highest lift. */
 const WIND_STEP_M = 250, WIND_ABOVE_M = 1000;
@@ -73,6 +74,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const timeZone = computed(() => view.forecast.value.timeZone);
   const unitSystem = computed(() => view.intent.value.units as UnitSystem);
   const chartTheme = computed(() => view.intent.value.windgramTheme);
+  const airspaceShown = computed(() => AIRSPACE_TAG !== '' && view.intent.value.airspaceVisible);
   const runFrames = computed(() => {
     const pinned = build.value;
     return pinned ? renderedFrames(pinned.manifest).flatMap(item => item.id ? [{ id: item.id, validMs: Date.parse(item.validTime) }] : []) : [];
@@ -358,7 +360,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     return (
       <RouteStrip
         points={points.value} profile={profile.value} verdict={verdict.value} current={current.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
-        units={unitSystem.value} theme={chartTheme.value} timeZone={timeZone.value}
+        units={unitSystem.value} theme={chartTheme.value} airspace={airspaceShown.value} timeZone={timeZone.value}
         drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
         hours={hours.value} selectedFrame={start.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
         hoursStale={!current.value || (!!hourScores.value && hourScores.value.run !== hourWanted.value)}

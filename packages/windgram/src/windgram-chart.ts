@@ -15,6 +15,7 @@ import {
   unitLabel,
   type UnitSystem,
 } from './windgram-format.ts';
+import { airspaceLinesMarkup, airspaceTagsAt } from './windgram-airspace.ts';
 import { barbShapeMarkup, SNOWFLAKE_PATH, windBarbGlyph, windgramCloudScale } from './windgram-glyphs.ts';
 import { displayedBarbs, layoutWindgramMarks, type PlacedTemperatureLabel } from './windgram-label-layout.ts';
 import { escapeMarkup as escape, heightAxisHeader, liftChipMarkup, missingDataPattern, SVG_NS, svgText as text, tolPathMarkup } from './windgram-markup.ts';
@@ -154,6 +155,18 @@ export function renderWindgramSvg(
   for (const tick of elevationTicks(view, system)) {
     parts.push(`<line x1="${view.left}" x2="${fmt(right)}" y1="${fmt(tick.y)}" y2="${fmt(tick.y)}" class="wg-grid"/>`);
   }
+  if (view.airspace?.length && view.hours.length) {
+    const source = new Map(view.sourceHours.map(hour => [hour.validAt, hour]));
+    const at = (i: number, x = view.hours[i]!.x) => ({ x, hour: source.get(view.hours[i]!.validAt) });
+    // A stitched chart runs one line per day panel, through its shown hours and flat out to its edges.
+    const runs = stitched
+      ? dayPanels!.map(panel => {
+        const shown = view.hours.flatMap((hour, i) => i >= panel.startHourIndex && i <= panel.endHourIndex && panelShowsX(panel, hour.x) ? [i] : []);
+        return shown.length ? [at(shown[0]!, panel.left), ...shown.map(i => at(i)), at(shown.at(-1)!, panel.left + panel.width)] : [];
+      }).filter(run => run.length)
+      : [[at(0, view.left), ...view.hours.map((_, i) => at(i)), at(view.hours.length - 1, right)]];
+    parts.push(airspaceLinesMarkup(view, view.airspace, runs));
+  }
   for (const series of view.series) {
     if (series.path) {
       if (series.key === 'usableLiftTopM') {
@@ -237,6 +250,8 @@ export function renderWindgramSvg(
       }
     }
   }
+  // At the right edge, where each line ends; a panning host pins its own copy (point-windgram.ts).
+  if (view.airspace?.length) parts.push(`<g data-wg-as-tags="">${airspaceTagsAt(view, stitched ? visiblePanelHourIndices(dayPanels!, view.hours).at(-1) ?? 0 : view.hours.length - 1)}</g>`);
   parts.push('</g>');
   parts.push(`<rect x="${view.left}" y="${view.top}" width="${fmt(view.plotWidth)}" height="${fmt(view.plotHeight)}" fill="none" stroke="var(--wg-edge)" stroke-width="1"/>`);
   if (stitched) {

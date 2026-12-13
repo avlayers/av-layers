@@ -195,6 +195,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     setAirspace(airspace) {
       writer.intent({ airspaceVisible: airspace, peeking: false });
       ops.syncChannels();
+      live.point?.syncAirspace();
       ops.writeUrl('replace');
       saveMore({ airspace });
     },
