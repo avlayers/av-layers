@@ -330,7 +330,10 @@ Caps can only lower quality, and the lowest names the reason:
   ridge.
 - Gusts: the 10 m gust, less the source window's excess on interval-maximum
   sources (ICON-EU and ICON `VMAX_10M`, the maximum over the interval ending at
-  the valid time) and less up to 8 km/h of convective gust.
+  the valid time) and less up to 8 km/h of convective gust, an allowance that
+  tapers out between 24 and 36 km/h. From 36 km/h, where a launch mark turns
+  off, the stars read the launch's own gust: 1 star at 36 km/h, falling to ½
+  star at 40.
 - Storms: CAPE scaled by cumulus depth; mixed-layer CAPE counts 1.5 times.
 - Spreading: cumulus depth with humidity at the thermal top.
 - Low cloud: low-cloud cover and the first near-saturated layer, weighted to
@@ -345,12 +348,14 @@ Caps can only lower quality, and the lowest names the reason:
 - Missing CAPE, gust or rain caps at 3 stars.
 
 A hazard makes the hour `hazard` with no stars: rain from 1 mm/h,
-storms (deep cumulus, CAPE and rain), showers, a source gust from 44 km/h, wind
+storms (deep cumulus, CAPE and rain, or a storm bolt at the cell, see
+[Storm bolts](#storm-bolts)), showers, a source gust from 44 km/h, wind
 in the low or near bands from 45 km/h (36 km/h at full relief), clear wind up
 to the thermal or cloud top from 45 km/h (40 km/h at full relief), or 38 km/h
-both in the low band and above it. Each storm or showers cell makes every
-cell within 15 km a `storm-nearby` hazard and caps cells within 30 km and
-the adjacent ones at 1 star.
+both in the low band and above it. Each storm or showers cell from the rules
+above (a bolt alone seeds nothing) makes every cell within 15 km a
+`storm-nearby` hazard and caps cells within 30 km and the adjacent ones at
+1 star.
 
 By day, hazards come from whatever inputs exist, so a daylight hour without
 thermal or wind inputs is still a hazard on known rain, gust or wind and
@@ -459,8 +464,10 @@ rain enough for a bolt has no CAPE within reach. GFS frames from 75 h are
   level, whose texel holds its block's strongest storm.
 
 A point is its own cell, while the map thins bolts, so a point can read Storm
-with no bolt drawn on it. The star rating keeps its own storm rule, so a storm
-factor can stand where no bolt is.
+with no bolt drawn on it. By day a bolt is the cell's star `storm` hazard; the
+star rating's own storm rule can also stand where no bolt is. Bolts do not seed
+the 15 and 30 km storm rings: the bolt rule is unscored on ICON, HRDPS and
+av-wrf and in winter, and over-forecasts mornings.
 
 ## Cloud base
 
