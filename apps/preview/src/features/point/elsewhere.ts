@@ -66,11 +66,17 @@ export function windyUrl(view: ElsewhereView): string {
 
 const CLOUD_FIELDS: readonly (LayerId | null)[] = ['precip-rate', 'cloud-cover-total', 'cloud-cover-low'];
 
+/** Meteoblue's wind level nearest `msl`: its 10 m wind, or a pressure level not below the ground. */
+function meteoblueLevel(msl: number | 'ground', groundM: number | null): string {
+  if (msl === 'ground') return '10 m above gnd';
+  const hPa = nearestLevel([850, 700, 500, 250], msl, groundM ?? -Infinity);
+  return groundM !== null && msl - groundM - 10 < Math.abs(isaM(hPa) - msl) ? '10 m above gnd' : `${hPa} mb`;
+}
+
 /** Meteoblue's map at the point: wind at the nearest of its levels, or clouds and rain; its own default where the height can't be placed. */
 export function meteoblueUrl(view: ElsewhereView): string {
   const msl = windMsl(view);
   const map = CLOUD_FIELDS.includes(view.layer) ? 'cloudsAndPrecipitation~hourly~auto~sfc~pressure2mOverlay'
-    : msl === null ? null
-      : `windAnimation~rainbow~auto~${msl === 'ground' || view.wind === 100 ? '10 m above gnd' : `${nearestLevel([850, 700, 500, 250], msl, view.groundM ?? -Infinity)} mb`}~none`;
+    : msl === null ? null : `windAnimation~rainbow~auto~${meteoblueLevel(msl, view.groundM)}~none`;
   return `https://www.meteoblue.com/en/weather/maps/${view.lat.toFixed(3)}N${view.lon.toFixed(3)}E${map ? `#map=${encodeURI(map)}` : ''}`;
 }

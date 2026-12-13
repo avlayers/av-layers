@@ -39,6 +39,10 @@ describe('meteoblueUrl', () => {
       .toBe('https://www.meteoblue.com/en/weather/maps/-45.031N168.663E#map=windAnimation~rainbow~auto~700%20mb~none');
     expect(meteoblueUrl(view({ lat: 37.462, lon: -121.861, wind: 100 }))).toContain('37.462N-121.861E#map=windAnimation~rainbow~auto~10%20m%20above%20gnd~none');
   });
+  it('keeps a low height over low ground on the 10 m wind', () => {
+    expect(meteoblueUrl(view({ wind: 500 }))).toContain('~10%20m%20above%20gnd~');
+    expect(meteoblueUrl(view({ wind: 1000 }))).toContain('~850%20mb~');
+  });
   it('opens its default map where the height cannot be placed', () => {
     expect(meteoblueUrl(view({ wind: 'lift', liftMslM: null }))).toBe('https://www.meteoblue.com/en/weather/maps/46.600N8.000E');
   });
