@@ -6,7 +6,7 @@ import { KNOTS_PER_MPS } from '@av/contracts/units';
 import { PRECIP_STORM } from '@av/contracts/wind-data';
 import { windFromComponents } from '@av/soaring';
 import type { PublishedForecastHour } from './internal-meteo.ts';
-import { DRY_LAPSE, parcelTrace, STEP_M, saturatedLapseKPerM, soundingColumn, triggerTemperatureC, type SoundingColumn } from './sounding-physics.ts';
+import { DRY_LAPSE, parcelLclM, parcelTrace, STEP_M, saturatedLapseKPerM, soundingColumn, triggerTemperatureC, type SoundingColumn } from './sounding-physics.ts';
 import { barbGeometry } from './wind-barb.ts';
 import { effectiveHourUsableLiftTopM, isHourNativeLiftFallback } from './windgram-climb.ts';
 import { classifyConvectiveCloudRegime, convectiveCloudBaseM, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
@@ -30,7 +30,7 @@ interface SoundingInput {
   readonly theme: WindgramTheme;
   /** Sun up, ms; the trigger temperature shows only by day. */
   readonly daylight: { readonly sunrise: number; readonly sunset: number } | null;
-  /** The hour, e.g. `Sat 2p`. */
+  /** The hour, e.g. `Sat 14:00`. */
   readonly label: string;
 }
 
@@ -97,7 +97,8 @@ export function renderSounding(input: SoundingInput): Sounding {
     const triggerC = regime === 'none' && day ? triggerTemperatureC(column, topM) : null;
     return {
       hour, column, tolM, fallback, baseM, stormy: regime !== 'none' && (hour.surface.capeJkg ?? 0) >= HIGH_INSTABILITY_CAPE_JKG,
-      trace: lift ? parcelTrace(column, baseM, topM) : [],
+      // Saturated from the drawn cloud base, so the bend meets the cloud mark; a blue hour's parcel saturates at its own LCL.
+      trace: lift ? parcelTrace(column, baseM ?? parcelLclM(column), topM) : [],
       triggerC: triggerC !== null && column.parcel && triggerC > column.parcel.t ? triggerC : null,
     };
   });

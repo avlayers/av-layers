@@ -19,11 +19,19 @@ import type { WindgramCloud, WindgramView } from './windgram-view.ts';
 
 import type { WindgramReading } from './scene-types.ts';
 
+/** Shortest layer a wind shear rate is measured over, m. */
+const MIN_SHEAR_DEPTH_M = 100;
+
 function windShearAtHeight(sample: WindgramView['sampling'][number] | undefined, heightM: number): WindgramReading['windShear'] {
   if (!sample || sample.windU.length < 2 || heightM < sample.windU[0].altitudeM || heightM > sample.windU.at(-1)!.altitudeM) return null;
   const upper = sample.windU.findIndex(node => node.altitudeM > heightM);
   const index = upper < 0 ? sample.windU.length - 2 : upper - 1;
-  const a = sample.windU[index], b = sample.windU[index + 1], av = sample.windV[index], bv = sample.windV[index + 1];
+  // Over at least `MIN_SHEAR_DEPTH_M`: a thin layer by the ground (10 m wind to a first level 30 m up) turns the ordinary
+  // surface wind gradient into a huge rate per km. It never reaches across a level with no wind.
+  let top = index + 1;
+  while (top < sample.windU.length - 1 && sample.windU[top]!.altitudeM - sample.windU[index]!.altitudeM < MIN_SHEAR_DEPTH_M &&
+    Number.isFinite(sample.windU[top + 1]!.value) && Number.isFinite(sample.windV[top + 1]!.value)) top++;
+  const a = sample.windU[index], b = sample.windU[top], av = sample.windV[index], bv = sample.windV[top];
   if (!a || !b || !av || !bv || b.altitudeM <= a.altitudeM || ![a.value, b.value, av.value, bv.value].every(Number.isFinite)) return null;
   const vectorChangeMps = Math.hypot(b.value - a.value, bv.value - av.value);
   return { lowerM: a.altitudeM, upperM: b.altitudeM, vectorChangeMps, perKmMps: vectorChangeMps * 1000 / (b.altitudeM - a.altitudeM) };
