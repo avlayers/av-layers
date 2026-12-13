@@ -78,6 +78,8 @@ export interface NumericReadout {
   /** Cloud base: the tier drawn under the point (`CLOUD_TIER_SHIFT` values) and the hilltop mark; `value` is the base, null on blue without the mark. */
   readonly cloudTier?: number;
   readonly hills?: boolean;
+  /** The storm level of the rain drawn under the point (`PRECIP_STORM`, `PRECIP_LIGHTNING`), read from a coarse level when `coarse`. */
+  readonly storm?: { readonly level: number; readonly coarse: boolean };
 }
 
 

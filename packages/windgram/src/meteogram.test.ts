@@ -95,6 +95,17 @@ describe('Meteogram', () => {
     expect(skies(h => ({ precipitationMmHr: h < 3 ? 2 : 0, capeJkg: 1500 }))[0]).toBe('storm');
   });
 
+  it('draws the map\'s bolt at the point as a storm, both levels alike, where the build publishes storm levels', () => {
+    const sky = (h: number, frames: (h: number) => Record<string, Cell>, surface: Surface = { precipitationMmHr: 1, capeJkg: 0 }) =>
+      [...svg(draw(forecast(() => surface), { frames })).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'))[h];
+    const level = (value: number, extra: Record<string, Cell> = {}) => (h: number): Record<string, Cell> => ({ 'storm-level': valid(h === 2 ? value : 0), ...extra });
+    // A night storm from level 2 or 3 at hour 2; the old CAPE rule no longer adds one at level 0.
+    expect([sky(1, level(2)), sky(1, level(3)), sky(1, level(0), { precipitationMmHr: 2, capeJkg: 1500 })]).toEqual(['storm', 'storm', 'rain']);
+    // A storm factor keeps its mark at level 0; a hazard that is no storm draws the bolt's storm.
+    expect([sky(12, h => ({ 'storm-level': valid(0), 'star-rating-reason': valid(h === 13 ? 14 : 0) })), sky(12, h => ({ 'storm-level': valid(h === 13 ? 2 : 0), 'star-rating-reason': valid(h === 13 ? 6 : 0) }))])
+      .toEqual(['storm', 'storm']);
+  });
+
   it('shows the moon at night and the sun by day', () => {
     const drawn = svg(draw(forecast(() => ({ cloudCoverTotalPercent: 0, precipitationMmHr: 0 }))));
     expect(drawn.querySelector('.wg-mg-symbol .wg-mg-moon')).not.toBeNull();

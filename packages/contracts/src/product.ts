@@ -137,7 +137,8 @@ const productConfigSchema = z.strictObject({
     z.maxLength(LAYER_IDS.length),
     z.refine(layers => new Set(layers).size === layers.length, 'Product requires unique scalar layers'),
     z.refine(layers => layers.includes('precip-rate') || !layers.some(layer => isConvergenceLayer(layer) || isStarRatingLayer(layer)), 'Convergence and star rating read rain, so the product requires precip-rate'),
-    z.refine(layers => !layers.includes('surface-lcl-msl') || layers.some(isStarRatingLayer), 'The Cloud base hilltop bit reads the star rating\'s ridge, so surface-lcl-msl requires star rating')
+    z.refine(layers => !layers.includes('surface-lcl-msl') || layers.some(isStarRatingLayer), 'The Cloud base hilltop bit reads the star rating\'s ridge, so surface-lcl-msl requires star rating'),
+    z.refine(layers => !layers.includes('storm-level') || layers.some(isStarRatingLayer), 'The storm level comes from the star rating\'s rain pass, so storm-level requires star rating')
   )),
   capabilities: capabilitiesSchema,
   execution: z.extend(modelExecutionSchema, {

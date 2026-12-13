@@ -404,7 +404,9 @@ bolts at night and in the morning (bias GFS 0.81 → 1.42 and 1.27 → 1.70, RRF
 1.32 → 1.91 and 1.86 → 2.63); morning rain alone runs at bias 3–4. Only leads 6–12 h
 and 27–48 h were scored; ICON, ICON-EU, HRDPS and av-wrf are not scored, nor any other season or region
 (the western US included). Grids finer than RRFS's 3 km look for CAPE over more cells within 15 km, so the CAPE
-gate is looser there. The flash window overlaps half of the trailing rain hour.
+gate is looser there. The flash window overlaps half of the trailing rain hour. The RRFS threshold is a bias
+choice: 400 J/kg scores .003–.005 higher outside the afternoon at both lead ranges, and 600 J/kg draws about 9 %
+fewer bolts (all-hours bias 1.50 against 1.64).
 
 On RRFS a bolt is level 3 where the model's lightning threat (`lightningThreat`,
 `LTNG`, UPP LTG3, the hourly maximum) reaches 0.005 within 5 km and the adjacent
@@ -437,6 +439,23 @@ storm-flagged model cell, not a strike, so a screen smaller than the floor
 (from about zoom 11) may show none. A native cell needs 0.15 mm/h of its own. The CAPE Field (in ⋯) is the published
 CAPE in J/kg: surface CAPE falls at night, and high CAPE under a cap does not
 storm.
+
+The samples layer `storm-level` (method `native-storm-level-v1`, sampled at the
+nearest cell) publishes the same level for every cell at every forecast hour,
+past the map frames too: 0, 2 or 3, unavailable where rain is missing or where
+rain enough for a bolt has no CAPE within reach. GFS frames from 75 h are
+3-hourly means, at leads nobody scored. The point views read it:
+
+- the point card says "Storm", or "Storm, model lightning" at level 3, once: in
+  place of a storm factor's word, or else after the hazard, standing for the
+  storm-nearby and rain flags;
+- the Meteogram draws its storm symbol for either level or a storm factor;
+- the map readout names the rain texel under the pointer, `≈ Storm` on a coarse
+  level, whose texel holds its block's strongest storm.
+
+A point is its own cell, while the map thins bolts, so a point can read Storm
+with no bolt drawn on it. The star rating keeps its own storm rule, so a storm
+factor can stand where no bolt is.
 
 ## Cloud base
 

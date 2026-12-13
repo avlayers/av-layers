@@ -50,7 +50,7 @@ function fakeMap(ids: string[]) {
 }
 const field = (key: string, storms: number): PrecipField => ({
   ...precipFieldFromRates(new Float32Array(16), 4, 4, { west: 0, south: 0, east: 1, north: 1 }, key),
-  ...storms ? { bolts: { candidates: Array.from({ length: storms }, (_, i) => ({ lon: i * 3, lat: 0, rate: 1, id: i, level: i ? PRECIP_STORM : PRECIP_LIGHTNING })), floorM: 12_000 } } : {}
+  ...storms ? { bolts: { candidates: Array.from({ length: storms }, (_, i) => ({ lon: i * 3, lat: 0, rate: 1, id: i, level: i ? PRECIP_STORM : PRECIP_LIGHTNING })), floorM: 12_000, texels: storms, stride: 1, levelAt: () => 0 } } : {}
 });
 
 it('draws bolts above rain lines and below flying sites, whichever arrives first', () => {

@@ -23,7 +23,7 @@ export function fieldSeriesPages(frameIds: readonly string[], fieldCount: number
 }
 // Chart scalars and the inputs to /profile cloud and wind diagnostics; `bl-w` is the sum of two convergence layers already here.
 const profileFields: readonly LayerId[] = [...diagnostics, ...CONVERGENCE_LAYER_IDS.filter(layer => layer !== 'bl-w'), 'pbl-height-agl', 'wind-gust-10m',
-  'sfc-temp-c', 'sfc-dewpoint-c', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low', ...STAR_RATING_LAYER_IDS];
+  'sfc-temp-c', 'sfc-dewpoint-c', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low', ...STAR_RATING_LAYER_IDS, 'storm-level'];
 
 /** Published map-lift layers and the frames where those layers can be sampled. */
 export function pointLiftExpectation(build: PinnedBuild): { layers: readonly LayerId[]; frames: ReadonlySet<string> } {

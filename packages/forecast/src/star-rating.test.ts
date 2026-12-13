@@ -30,7 +30,12 @@ function row(hour = 12, dx = 0.1) {
   };
   const storm = (model: StarModel = PARAMETERISED) =>
     deriveFrame(frame, mask, { layers: ['precip-rate', 'star-rating'], nativeCoverage: coverage, starModel: model, stormLevels: true })['precip-rate']!;
-  return { frame, derive, storm };
+  /** The `storm-level` layer by cell, as samples carry it: value, or null where unavailable. */
+  const levels = (model: StarModel = PARAMETERISED) => {
+    const field = deriveFrame(frame, mask, { layers: ['precip-rate', 'star-rating', 'storm-level'], nativeCoverage: coverage, starModel: model })['storm-level']!;
+    return Array.from(active, index => { const slot = sparseCoverageLookup(coverage, index, 0)!.offset; return (field.flags[slot]! & STATUS_MASK) === STATUS_VALID ? field.values[slot]! : null; });
+  };
+  return { frame, derive, storm, levels };
 }
 
 describe('star rating pass', () => {
@@ -115,6 +120,22 @@ describe('star rating pass', () => {
     // Only RRFS carries a lightning source, so GFS and every other product stop at level 2.
     const sources = PRODUCTS.filter(product => Object.hasOwn((product.upstream as { auxSurface?: object } | undefined)?.auxSurface ?? {}, 'lightningThreat'));
     expect(sources.map(product => product.modelId)).toEqual(['rrfs']);
+  });
+
+  it('publishes each cell\'s storm level on frames without map-data, unavailable where rain is missing', () => {
+    const { frame, levels } = row(3, 0.03), resolving = { ...PARAMETERISED, convectionResolving: true };
+    frame.precipitationMmPerHour!.set([1, 0, 0, 0, 0, 0.5]);
+    frame.missing.precipitation![3] = 1;
+    frame.auxSurface!.lightningThreat = { values: Float32Array.of(0.02, 0, 0, 0, 0, 0), missing: new Uint8Array(6) };
+    // Cell 1 takes cell 0's rain and lightning within 5 km, cell 4 cell 5's rain; cell 2 is 6.6 km from cell 0.
+    expect(levels(resolving)).toEqual([PRECIP_LIGHTNING, PRECIP_LIGHTNING, 0, null, PRECIP_STORM, PRECIP_STORM]);
+    frame.auxSurface!.capeJkg!.values.fill(0);
+    expect(levels(resolving)).toEqual([0, 0, 0, null, 0, 0]);
+    // Rain enough for a bolt with no CAPE within reach, or none in the frame, is unknown, as the stars' "No storm data".
+    frame.auxSurface!.capeJkg!.missing.fill(1);
+    expect(levels(resolving)).toEqual([null, null, 0, null, null, null]);
+    delete frame.auxSurface!.capeJkg;
+    expect(levels(resolving)).toEqual([null, null, 0, null, null, null]);
   });
 
   it('rates the same wind harder under a high ridge reference than over flat terrain', () => {

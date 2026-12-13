@@ -241,7 +241,13 @@ export function createPreviewApp(options: {
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.
     // A hatched star cell's hazards are the one reading that asks, once the pointer rests on it.
     // The last model's picture, held while the next one loads, reads nothing: its coverage is not the model shown.
-    const readShown = (lat: number, lon: number) => { const reading = overlay.readAt(lat, lon); return reading?.build === ctx.build() ? reading : null; };
+    // The rain's storm level joins the reading, from the rain drawn under the point.
+    const readShown = (lat: number, lon: number) => {
+      const reading = overlay.readAt(lat, lon);
+      if (reading?.build !== ctx.build()) return null;
+      const storm = live.sky?.stormAt(reading.build, reading.frame, lat, lon);
+      return storm ? { ...reading, storm } : reading;
+    };
     const hazards = offlineFixture ? undefined : lazyHazardLookup(services.api, () => { readout?.refresh(); reticle?.refresh(); }, ctx.lifecycle.signal);
     readout = installMapReadout(map, { read: readShown, units: () => ctx.intent().units, enabled: () => !ctx.mapFailed() && !packsOpen.peek() && !ctx.intent().peeking, hazards });
     const catalog = live.sites = offlineFixture ? null : new SiteCatalog(url => fetch(url, { signal: ctx.lifecycle.signal, priority: 'low' }).then(response => {

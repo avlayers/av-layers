@@ -1,5 +1,5 @@
-// Airspace over the point (Windgram) and along the route (route section): floors solid, ceilings dashed. The Windgram
-// tags each airspace; the route names them only in its cursor's readout.
+// Airspace over the point (Windgram) and along the route (route section): floors solid, ceilings dashed; the route
+// also shades each stretch. Both charts name the airspace only in their cursor's readout.
 
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { svgText as text } from './windgram-markup.ts';
@@ -27,8 +27,8 @@ export interface RouteAirspace {
   readonly ceilingM: number | null;
 }
 
-/** Tags at least this far apart, px, their type size and capital width; the top tag's baseline clears the sky strip. */
-const TAG_GAP = 12, TAG_SIZE = 9.5, TAG_CHAR = 6.2, TAG_TOP = 24;
+/** Tag type size and capital width, px. */
+const TAG_SIZE = 9.5, TAG_CHAR = 6.2;
 const tagWidth = (text: string) => text.length * TAG_CHAR + 6;
 const ISA_T0 = 288.15, ISA_LAPSE = 0.0065, ISA_EXPONENT = 5.25588, FOOT_M = 0.3048;
 
@@ -66,7 +66,7 @@ export function airspaceLinesMarkup(scale: WindgramScale, airspace: readonly Cha
   }).join('');
 }
 
-interface PlacedTag { readonly text: string; readonly nogo: boolean; readonly y: number }
+interface Zone { readonly tag: string; readonly nogo: boolean; readonly floor: number | null; readonly ceiling: number | null }
 
 /** The zones a chart names: none under its floor, and of the floors above its top only the lowest (`above`). */
 function named<T extends { readonly floor: number | null; readonly ceiling: number | null }>(scale: WindgramScale, zones: readonly T[]): (T & { above: boolean })[] {
@@ -78,41 +78,9 @@ function named<T extends { readonly floor: number | null; readonly ceiling: numb
   });
 }
 
-/**
- * Tags laid out down the chart: each on its floor line (a ground-up zone on its ceiling, or the top edge when that is
- * above the chart); of the floors above the chart only the lowest, as `▲` on the top edge. Nudged apart, kept inside the
- * plot, lines staying where they are. Heights are m MSL where the tags stand.
- */
-export function placeTags(scale: WindgramScale, zones: readonly { tag: string; nogo: boolean; floor: number | null; ceiling: number | null }[]): PlacedTag[] {
-  const top = scale.top + TAG_TOP, bottom = scale.bottom - 2;
-  const placed = named(scale, zones).map(zone => {
-    if (zone.above) return { text: `▲ ${zone.tag}`, nogo: zone.nogo, y: top };
-    // A floor under the chart reads as ground-up: the tag goes on the ceiling.
-    const at = zone.floor !== null && zone.floor > scale.floorM ? zone.floor : zone.ceiling;
-    return { text: zone.tag, nogo: zone.nogo, y: at === null ? top : Math.min(bottom, Math.max(top, rawY(scale, at) - 2)) };
-  }).sort((a, b) => a.y - b.y);
-  // More tags than the plot holds: the top ones (the ▲ first) give way to the low ones under the pilot.
-  placed.splice(0, Math.max(0, placed.length - Math.floor((bottom - top) / TAG_GAP) - 1));
-  for (let i = 1; i < placed.length; i++) placed[i] = { ...placed[i]!, y: Math.max(placed[i]!.y, placed[i - 1]!.y + TAG_GAP) };
-  // Pushed past the floor, the stack moves back up from the bottom; the count above leaves it room.
-  for (let i = placed.length - 1; i >= 0; i--) placed[i] = { ...placed[i]!, y: Math.min(placed[i]!.y, i === placed.length - 1 ? bottom : placed[i + 1]!.y - TAG_GAP) };
-  return placed;
-}
-
-/** Tags as SVG, text anchored at `x` (`end`: right-aligned), on a chip so they read over the chart. */
-function tagsMarkup(tags: readonly PlacedTag[], x: number, anchor: 'start' | 'end'): string {
-  return tags.map(({ text: value, nogo, y }) => {
-    const width = tagWidth(value), left = anchor === 'end' ? x - width + 3 : x - 3;
-    return `<g class="wg-as-tag"${nogo ? ' data-nogo=""' : ''}><rect x="${fmt(left)}" y="${fmt(y - TAG_SIZE)}" width="${fmt(width)}" height="${fmt(TAG_SIZE + 3)}" rx="2"/>`
-      + `${text(x, y, value, `text-anchor="${anchor}"`)}</g>`;
-  }).join('');
-}
-
-/** The tags of `view.airspace` laid out for the hour at `hourIndex`, right-aligned on the plot's right edge, as SVG. */
-export function airspaceTagsAt(view: WindgramScale & { readonly left: number; readonly plotWidth: number; readonly airspace?: readonly ChartAirspace[]; readonly hours: readonly { validAt: string }[]; readonly sourceHours: readonly PublishedForecastHour[] }, hourIndex: number): string {
-  const validAt = view.hours[hourIndex]?.validAt, hour = view.sourceHours.find(item => item.validAt === validAt);
-  const height = (limit: ChartLimit | null) => limit && limitHeightM(limit, hour);
-  return tagsMarkup(placeTags(view, (view.airspace ?? []).map(zone => ({ tag: zone.tag, nogo: zone.nogo, floor: height(zone.floor), ceiling: height(zone.ceiling) }))), view.left + view.plotWidth - 4, 'end');
+/** A tag as SVG on a chip so it reads over the chart, its text starting at x 3 with its baseline at `y`. */
+function chip(value: string, nogo: boolean, y: number): string {
+  return `<g class="wg-as-tag"${nogo ? ' data-nogo=""' : ''}><rect x="0" y="${fmt(y - TAG_SIZE)}" width="${fmt(tagWidth(value))}" height="${fmt(TAG_SIZE + 3)}" rx="2"/>${text(3, y, value, 'text-anchor="start"')}</g>`;
 }
 
 /** Route stretches: a light tint between floor and ceiling over the stretch (stronger for no-go), the floor solid and the ceiling dashed. */
@@ -127,30 +95,37 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
 /** Callout rows, px apart. */
 const ROW = 14;
 
-/**
- * The airspace over `fromM`–`toM` of the route, one per airspace at its lowest floor, in the order the readout names
- * them: no-go first, then the lowest floor; the lowest floor above the chart (`above`) last.
- */
+/** Zones in the order a readout names them: no-go first, then the lowest floor; the lowest floor above the chart (`above`) last. */
+function ordered(scale: WindgramScale, zones: readonly Zone[]) {
+  return named(scale, zones).sort((a, b) => Number(a.above) - Number(b.above) || Number(b.nogo) - Number(a.nogo) || (a.floor ?? -Infinity) - (b.floor ?? -Infinity));
+}
+
+/** The airspace over `fromM`–`toM` of the route, one per airspace at its lowest floor, in readout order. */
 export function routeZonesAt(scale: WindgramScale, airspace: readonly RouteAirspace[], fromM: number, toM: number) {
   const lowest = new Map<string, RouteAirspace>();
   for (const zone of airspace) {
     const seen = lowest.get(zone.tag);
     if (zone.fromM < toM && fromM < zone.toM && (!seen || (zone.floorM ?? -Infinity) < (seen.floorM ?? -Infinity))) lowest.set(zone.tag, zone);
   }
-  return named(scale, [...lowest.values()].map(zone => ({ tag: zone.tag, nogo: zone.nogo, floor: zone.floorM, ceiling: zone.ceilingM })))
-    .sort((a, b) => Number(a.above) - Number(b.above) || Number(b.nogo) - Number(a.nogo) || (a.floor ?? -Infinity) - (b.floor ?? -Infinity));
+  return ordered(scale, [...lowest.values()].map(zone => ({ tag: zone.tag, nogo: zone.nogo, floor: zone.floorM, ceiling: zone.ceilingM })));
+}
+
+/** The airspace over the point in `hour` (flight levels at its pressure), in readout order. */
+export function pointZonesAt(scale: WindgramScale, airspace: readonly ChartAirspace[], hour: PublishedForecastHour | undefined) {
+  const height = (limit: ChartLimit | null) => limit && limitHeightM(limit, hour);
+  return ordered(scale, airspace.map(zone => ({ tag: zone.tag, nogo: zone.nogo, floor: height(zone.floor), ceiling: height(zone.ceiling) })));
 }
 
 /**
- * `routeZonesAt` as chip rows for the cursor's readout, from `top` down, at most `width` wide and as many as fit in
+ * Readout zones as chip rows for the cursor's readout, from `top` down, at most `width` wide and as many as fit in
  * `room` px (at least one); the last row names how many more are left out (`+2`).
  */
-export function routeAirspaceRows(zones: ReturnType<typeof routeZonesAt>, top: number, width: number, room: number): { markup: string; height: number } {
+export function airspaceRows(zones: ReturnType<typeof ordered>, top: number, width: number, room: number): { markup: string; height: number } {
   const shown = zones.slice(0, Math.max(1, Math.floor((room - 2) / ROW))), fits = Math.floor((width - 6) / TAG_CHAR);
   const markup = shown.map((zone, i) => {
     const more = i === shown.length - 1 && zones.length > shown.length ? ` +${zones.length - shown.length}` : '';
     const name = `${zone.above ? '▲ ' : ''}${zone.tag}`, space = fits - more.length;
-    return tagsMarkup([{ text: `${name.length > space ? `${name.slice(0, space - 1)}…` : name}${more}`, nogo: zone.nogo, y: top + 2 + i * ROW + TAG_SIZE }], 3, 'start');
+    return chip(`${name.length > space ? `${name.slice(0, space - 1)}…` : name}${more}`, zone.nogo, top + 2 + i * ROW + TAG_SIZE);
   }).join('');
   return { markup, height: shown.length ? shown.length * ROW + 2 : 0 };
 }
