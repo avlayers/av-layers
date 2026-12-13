@@ -18,7 +18,8 @@ Every AV Layers point card opens the same point in meteoblue from its ⋯ menu.
 
 **Governador Valadares launch, from Sun 13 Dec.** Free on both.
 
-AV Layers · GFS 28 km · Windgram: climb colours, top, cloud and wind by hour.
+AV Layers · GFS 28 km · Windgram: climb colours, top, cloud and wind through
+each day.
 
 ![AV Layers Windgram, Governador Valadares, three days](img/av-gv-windgram.webp)
 
@@ -37,13 +38,13 @@ launches ParaglidingEarth.
 
 | | AV Layers | meteoblue, free | meteoblue, point+ |
 |---|---|---|---|
-| Soaring maps | 2–3½ days | Current hour | 7 days |
+| Soaring maps | 1–3½ days by model | Current hour | 7 days |
 | Thermal diagram | Windgram, 3 days | – | 3 days, with a conditions band |
 | Sounding | Each forecast hour, 7 days on GFS | Sample | About 6 days |
 | Models | GFS plus regional models | MultiModel, about 24 | MultiModel options |
 | Launches | Wind sectors against the forecast wind | – | – |
 | Route | Profile, arrival times, XCTrack | – | Cross-section along a track |
-| Offline | Saved points and routes | App keeps recent places | Same |
+| Offline | Saved points, routes and areas | App keeps recent places | Same |
 | Price | Free | Free, with ads | [Paid](README.md#cost) |
 
 ## Sources

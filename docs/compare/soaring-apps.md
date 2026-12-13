@@ -11,7 +11,7 @@ Japan, Argentina and Brazil. Built around sailplanes; it also offers hang
 glider and paraglider settings. Paid only ([cost](README.md#cost)).
 
 **Choose AV Layers** for a free second opinion with no account, `.cup` task
-export, and regions SkySight leaves out, such as South Africa, Chile and India.
+export, and regions SkySight leaves out, such as India, Nepal and Colombia.
 
 **Choose SkySight** for ridge lift, wave cross-sections and 3D wave, task speed
 and best start time, potential flight distance, and LXNAV, Oudie and SeeYou
@@ -52,7 +52,7 @@ AROME, HRRR, HRDPS, GFS and ICON over listed regions. Pro unlocks more days
 and the ridge, wave, convergence and XC layers ([cost](README.md#cost)).
 
 **Choose AV Layers** for multi-day stars, convergence and the route profile
-free with no account, and launch wind fit.
+free with no account.
 
 **Choose Airmass** for ridge and wave, XC speed from your polar, ECMWF and
 ICON-CH1, live traffic, and flight-computer task files.
@@ -67,13 +67,15 @@ Sources: [about](https://airmass.app/about),
 
 ## Meteo-Parapente
 
-Free-flight forecast for Europe with a well-known windgram and sounding, a
+Free-flight forecast centred on Europe, with ICON global elsewhere: a
+well-known windgram and sounding, a
 multi-model compare (ICON-CH1, ICON-CH2, ICON-D2, AROME and its own model), an
 XC planner scored for XContest with XCTrack export, ParaglidingEarth launches
 and openAIP airspace. Members get every day ([cost](README.md#cost)).
 
-**Choose AV Layers** outside Europe, for stars through the day, launch wind fit
-and a route profile with arrival times.
+**Choose AV Layers** in North America and New Zealand for 1.5–3 km models,
+and anywhere for stars through the day, launch wind fit and a route profile
+with arrival times.
 
 **Choose Meteo-Parapente** in the Alps and Europe for 1–2.5 km models and a
 second model on the same screen.

@@ -50,17 +50,19 @@ Governador Valadares, Brazil, Sun 13 Dec, GFS 28 km.
 - **Any point.** Windgram, Sounding, Meteogram, and Models side by side.
 - **Routes.** Ground, ceiling, cloud base and leg wind along the line; arrival
   times from the wind triangle; XCTrack QR, `.xctsk`, `.cup`, `.gpx`, `.kml`.
-- **Offline.** Saved points and routes, with no signal. On iPhone, add the
-  app to the Home Screen first.
-- **More layers.** Climb, convergence, cloud base, CAPE with storm marks, airspace.
+- **Offline.** Saved points, routes and map areas, with no signal. On iPhone,
+  add the app to the Home Screen first.
+- **More layers.** Climb, convergence, cloud base, CAPE with storm marks,
+  airspace.
 - **Units.** m, km/h and m/s, or ft, mph and ft/min.
 
 Models: GFS 28 km for 55°S–65°N, ICON-EU 7 km for Europe, RRFS 3 km for the
 US, HRDPS 2.5 km for Canada, ICON 13 km for New Zealand, and WRF at 1.5 km
 (central Southern Alps), 1 km (northern Virginia) and 3 km (Caucasus)
-([all models](../reference.md#configured-models)). Maps run 2–3½ days by
-model; GFS points run 7. Steps are hourly for at least 24 h; GFS, ICON-EU and
-HRDPS then step 3-hourly.
+([all models](../reference.md#configured-models)). Maps run 3 days on GFS,
+ICON-EU, ICON and the Caucasus WRF, 3½ on RRFS, 2 on HRDPS and WRF-NZ, and 1
+on WRF-NOVA; GFS points run 7. Steps are hourly for 24 h (48 h on ICON), then
+3-hourly on GFS, ICON-EU, ICON and HRDPS; RRFS and WRF stay hourly.
 
 ## Feature by feature
 
@@ -78,9 +80,9 @@ HRDPS then step 3-hourly.
 | Ridge lift | – | – | – | ● $ | – | ● $ | – |
 | Wave | – | – | – | ● $ | – | ● $ | – |
 | Storms | ● | ● | ● | ● $ | ● | ● | ? |
-| Time-height chart | ● | ● | ● | ● $ | ● | ● | ● |
-| Sounding | ● | ● | ● $ | ● $ | ● | ● | ● |
-| Radiosondes | – | ● | ? | ? | ● | ? | ? |
+| Time-height chart | ● | ● | ● | ● $ | ● $ | ● | ● |
+| Sounding | ● | ● | ● $ | ● $ | ● $ | ● | ● |
+| Radiosondes | – | ● | ? | ? | ● $ | ? | ? |
 | Models at a point | ● | ● | ● | ◐ $ | ● | ● | ● |
 
 **Planning and use**
@@ -88,33 +90,34 @@ HRDPS then step 3-hourly.
 | | AV Layers | Windy | meteoblue | SkySight | XC Skies | Airmass | Meteo-Parapente |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Launch sites | ● wind fit | ● | – | ● $ suitability | – | ● | ● |
-| Route forecast | ● | ◐ $ VFR | ◐ $ section | ● $ | ● | ● | ◐ scoring |
+| Route forecast | ● | ◐ $ VFR | ◐ $ section | ● $ | ● $ | ● | ◐ scoring |
 | XCTrack export | ● | – | – | ? | – | ● | ● |
 | Airspace | ● | ◐ web | – | ● $ | – | ● | ● |
 | Offline | ● | – | ◐ app | ◐ $ | – | ● | ? |
 | Store app | – | ● | ● | – | – | – | ◐ |
-| Languages | 1 | many | many | ? | ? | 13 | ? |
+| Languages | 1 | ? | ? | ? | ? | 13 | ? |
 
 ## Cost
 
 | | Free | Paid | Account |
 |---|---|---|---|
 | AV Layers | Everything | – | None |
-| Windy | Thermals, cloud base, CAPE, sounding, Airgram; 3-hourly, about 6 days | Premium from US$24.99 (US App Store): hourly, 15 days, sharper maps, route planner | Premium |
+| Windy | Thermals, cloud base, CAPE, sounding, Airgram; 3-hourly, about 6 days | Premium (US App Store: US$2.99, US$24.99 or US$29.99 plans): hourly, 15 days, sharper maps, route planner | Premium |
 | meteoblue | 14-day forecast, MultiModel, 3-day AIR meteogram; soaring maps for the current hour; ads | point+, €50 for 12 months or €10 for one, no renewal: soaring maps, thermal meteogram, sounding | point+ |
 | SkySight | 7-day trial | US$89/yr (US price) | Yes |
 | XC Skies | Map without an account; 30-day trial | US$39.95/yr | Trial and subscription |
 | Airmass | Today, ICON, no account; every model about 24 h ahead with a free account | Pro: more days, ridge, wave, convergence, XC speed; 7-day trial | Free account for models |
 | Meteo-Parapente | Most days; some days for members | €36/yr | Members |
 
-Windy has held a majority of meteoblue since June 2024; the two sell separate plans.
+Windy has held a majority of meteoblue since June 2024; the two sell separate
+plans.
 
 ## Where AV Layers falls short
 
 - **Europe** tops out at ICON-EU 7 km. Alpine tools run 1–2.5 km.
 - **No ECMWF**, no ridge lift, no wave forecast, no glider polar; stars rate
   for a paraglider.
-- **Maps run 2–3½ days**; days 4–7 are GFS point outlooks.
+- **Maps run 1–3½ days**; days 4–7 are GFS point outlooks.
 - **No verification** against flights or stations published yet.
 - **No radiosondes** or live stations.
 - **Web app only**, English only.

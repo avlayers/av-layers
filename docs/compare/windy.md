@@ -1,10 +1,12 @@
 # AV Layers and Windy
 
 Windy maps the weather of the whole world, with a free thermal-top layer and
-soundings. AV Layers maps soaring: climb, thermal tops, stars and launch fit. Checked 2026-12-13; back to [all tools](README.md).
+soundings. AV Layers maps soaring: climb, thermal tops, stars and launch fit.
+Checked 2026-12-13; back to [all tools](README.md).
 
 **Choose AV Layers** for climb strength, a star rating through the day, your
-launch's wind fit, a route profile with XCTrack export, and forecasts that work offline.
+launch's wind fit, a route profile with XCTrack export, and forecasts that work
+offline.
 
 **Choose Windy** for ECMWF and Alpine 1–2 km models, radiosondes beside the
 sounding, webcams, radar and satellite, a store app, and maps to 6 days free.
@@ -52,12 +54,12 @@ and [Windy](https://www.windy.com/-18.887/-41.915/airgram?-18.887,-41.915,9).
 | | AV Layers | Windy |
 |---|---|---|
 | Thermals | Climb (m/s), top MSL or above ground, stars | Top height with cloud icons |
-| Steps, free | Hourly for 24 h or more, then 3-hourly on GFS, ICON-EU, HRDPS | 3-hourly; hourly with Premium |
-| Horizon | Maps 2–3½ days; GFS points 7 | Maps about 6 days free, 15 with Premium |
+| Steps, free | Hourly for 24–48 h, then 3-hourly; hourly throughout on RRFS and WRF | 3-hourly; hourly with Premium |
+| Horizon | Maps 1–3½ days by model; GFS points 7 | Maps about 6 days free, 15 with Premium |
 | Launches | Wind sectors against the forecast wind | 12,100+ paragliding spots |
 | Route | Profile, arrival times, XCTrack, `.cup`, `.gpx`, `.kml` | VFR route planner, Premium |
 | Airspace | Map switch | Web plugin; absent from the apps |
-| Offline | Saved points and routes | None |
+| Offline | Saved points, routes and areas | None |
 | Apps | Web app, Home Screen install | iOS, Android, web |
 
 ## Sources
