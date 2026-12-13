@@ -3,10 +3,10 @@ import { WEATHER_CEILING_ID } from '@av/client';
 import { DEFAULT_THEME, themeOption, type MapTheme } from '../../themes/registry';
 import type { BasemapTokens } from '../../themes/theme';
 import type { ChannelView, MapChannel } from '../../channels/channel';
+import { DEM_TILES } from './dem';
 
-/** Terrarium elevation tiles: the basemap's relief, and the route profile's ground. */
-export const DEM_TILES = ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'];
-export const DEM_MAX_ZOOM = 11;
+/** The map's finest terrain, 19 m pixels at the equator: zooms past it only resample the source. Offline the map climbs to `DEM_PACK_ZOOM` (sw/held.ts). */
+const DEM_MAX_ZOOM = 13;
 const VECTOR_SOURCE_ID = 'openmaptiles';
 export const VECTOR_TILEJSON_URL = 'https://tiles.openfreemap.org/planet';
 export const GLYPHS_URL = 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';

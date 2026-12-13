@@ -10,7 +10,7 @@ import { fixturePointSample, outlookPointBuild } from '../../../../../tests/clie
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture';
 import { createHeldResponder } from '../../sw/held';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
-import { isTerrain } from './pack-assets';
+import { isTerrain } from '../map/dem';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, readTiles, type PackStore } from './pack-store';
 
