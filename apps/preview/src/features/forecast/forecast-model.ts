@@ -5,14 +5,16 @@ import { renderedFrames } from '@av/contracts/publication';
 import type { ModelId } from '@av/contracts/publication';
 import type { AltitudeReference } from '../../layers/registry';
 import { frameIndexFor } from '../timeline/timeline-model';
+import { fieldOf } from '../controls/field-overlays';
 import { isLiftLayer, layerRecord, liftLayerFor, scalarLayer } from '../../layers/registry';
 
 export const LIFT_LAYERS: readonly LayerId[] = [liftLayerFor('agl'), liftLayerFor('msl')];
 
 export interface LayerOption { readonly id: 'lift' | LayerId; readonly label: string }
 
+/** A linked layer the pilot can choose as a Field, or null (Lift). */
 export const visibleCustomLayer = (layer: LayerId | null): LayerId | null =>
-  layer && !layerRecord(layer).hidden ? layer : null;
+  layer && fieldOf(layer) ? layer : null;
 
 export const restoredCustomLayer = (build: PinnedBuild | null, requested: LayerId | null, changingModel: boolean): LayerId | null =>
   changingModel ? requested : validatedCustomLayer(build, requested);
@@ -32,6 +34,15 @@ const fieldless = new Set<string>();
 export function markFieldless(buildId: string): boolean {
   if (fieldless.has(buildId)) return false;
   fieldless.add(buildId);
+  return true;
+}
+
+const fieldMissing = new Set<string>();
+/** Records that a build's map-data carries fields but not `layer` (published before it). True the first time. */
+export function markFieldMissing(buildId: string, layer: string): boolean {
+  const key = `${buildId}|${layer}`;
+  if (fieldMissing.has(key)) return false;
+  fieldMissing.add(key);
   return true;
 }
 
@@ -64,7 +75,7 @@ const liftDrawable = (build: PinnedBuild, layer: LayerId): boolean =>
 
 /** Whether the map can draw `layer` of `build`: from raster tiles, from lift in map-data, or from its scalar field in map-data. */
 export const drawable = (build: PinnedBuild, layer: LayerId): boolean =>
-  liftDrawable(build, layer) || (numericDevice && !!scalarLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !fieldless.has(build.manifest.buildId));
+  liftDrawable(build, layer) || (numericDevice && !!scalarLayer(layer) && !!build.manifest.mapData && build.manifest.layers.includes(layer) && !fieldless.has(build.manifest.buildId) && !fieldMissing.has(`${build.manifest.buildId}|${layer}`));
 
 /** Whether forecast controls wait: no build, an expired run, a failed map or a model loading. */
 export const controlsDisabled = (forecast: { readonly build: PinnedBuild | null; readonly expired: boolean; readonly mapFailed: boolean; readonly pendingModel: string | null }): boolean =>

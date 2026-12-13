@@ -909,6 +909,25 @@ it('keeps a Field the model in view lacks chosen: Lift draws, the link and the o
   expect(intent()).toMatchObject({ customLayer: null, requestedLayer: null, cloudsVisible: true });
 });
 
+it('chooses CAPE from ⋯ with its own overlays, leaves it by V or a row Field, and never reopens on it', async () => {
+  const test = await harness(true);
+  const intent = () => test.app.store.view.intent.value, stored = () => JSON.parse(window.localStorage.getItem('av.fields.v1') ?? '{}');
+  test.app.commands.selectLayer('star-rating');
+  test.app.commands.selectLayer('cape-jkg');
+  expect(intent()).toMatchObject({ requestedLayer: 'cape-jkg', cloudsVisible: false, rainVisible: true });
+  expect(test.location.search).toContain('layer=cape-jkg');
+  // A cold open returns to the last row Field.
+  expect(stored().last).toBe('star-rating');
+  test.app.commands.toggleWeatherLayer('rain');
+  expect(stored()).toMatchObject({ last: 'star-rating', sets: { 'cape-jkg': { rain: false } } });
+  test.app.commands.selectPreviousField();
+  expect(intent().requestedLayer).toBe('star-rating');
+  test.app.commands.selectPreviousField();
+  expect(intent()).toMatchObject({ requestedLayer: 'cape-jkg', rainVisible: false });
+  test.app.commands.selectLayer('lift');
+  expect(stored().last).toBe('lift');
+});
+
 it('keeps the ⋯ switches for every Field, through Back, and draws Convergence as Terrain and wave says', async () => {
   const test = await harness(true, '?model=auto&wind=0&clouds=1&rain=1&isobars=0&convlines=1&ascent=1&lat=40&lon=-100&z=6');
   const intent = () => test.app.store.view.intent.value, more = () => JSON.parse(window.localStorage.getItem('av.fields.v1') ?? '{}').more;

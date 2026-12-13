@@ -2,7 +2,7 @@ import type { Grid, GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers';
 import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, decodeTileMask, fieldKind, fieldLayout, fieldLevelOffsets, interleaveBytePlanesInPlace, type FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
-import { NumericMosaicSource, type MosaicBox, type MosaicLevel, type MosaicPlan, type MosaicViewRequest } from './client-numeric-mosaic.ts';
+import { NumericMosaicSource, type MosaicBox, type NumericMosaicOptions, type MosaicLevel, type MosaicPlan, type MosaicViewRequest } from './client-numeric-mosaic.ts';
 
 /** One scalar-field mosaic: stored values and flag bytes for a box of level nodes, with the field's encoding. */
 export interface FieldMosaic extends MosaicBox {
@@ -60,6 +60,11 @@ function validateFieldChunk(bytes: Uint8Array): DataView {
  */
 export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldMosaic> {
   protected readonly leaseName = 'field-mosaic';
+  /** Frames seen without each build's layer, until two say the build lacks it. */
+  private readonly missing = new Map<string, Set<string>>();
+
+  /** `onFieldMissing` runs once per build and layer when two frames carry fields but not that layer (published before it). */
+  constructor(private readonly fieldOptions: NumericMosaicOptions & { onFieldMissing?: (buildId: string, layer: string) => void }) { super(fieldOptions); }
 
   protected gridFor(build: PinnedBuild): Grid | undefined {
     return build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;
@@ -69,7 +74,14 @@ export class FieldMapSource extends NumericMosaicSource<FieldViewRequest, FieldM
 
   protected levelsFor(descriptor: FrameLayout, request: FieldViewRequest, grid: Grid): MosaicLevel[] {
     const field = descriptor.fields?.find(item => item.layer === request.layer);
-    if (!field) return [];
+    if (!field) {
+      const key = `${request.build.manifest.buildId}|${request.layer}`, frames = this.missing.get(key) ?? new Set<string>();
+      if (descriptor.fields && frames.size < 2 && !frames.has(request.frame)) {
+        this.missing.set(key, frames.add(request.frame));
+        if (frames.size === 2) this.fieldOptions.onFieldMissing?.(request.build.manifest.buildId, request.layer);
+      }
+      return [];
+    }
     const offsets = fieldLevelOffsets(grid, field.levels);
     return field.levels.map((level, index) => {
       const mask = decodeTileMask(level.mask, fieldLayout(grid, level.stride).total) ?? undefined;

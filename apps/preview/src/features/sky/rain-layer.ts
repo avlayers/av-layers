@@ -4,6 +4,7 @@ import type { PrecipField } from './precip-field';
 import { RainAnimator } from './rain-animator';
 import { RainContourLayer } from './rain-contour-layer';
 import { RainCuffLayer } from './rain-cuff-layer';
+import { StormBoltLayer } from './storm-bolt-layer';
 import { hasRain, RainFieldSource, type CancellableLoad } from './rain-field-source';
 import { pilotHorizonFrameOrder, type ViewportBounds } from './synoptic-sampler';
 import type { ChannelStyles } from '../../themes/theme';
@@ -24,6 +25,7 @@ export class RainLayerController {
   private readonly source: RainFieldSource | null;
   private readonly cuff: RainCuffLayer;
   private readonly contours: RainContourLayer;
+  private readonly bolts: StormBoltLayer;
   private activeField: PrecipField | null = null;
   private activeFgHandles: CancellableLoad[] = [];
   private activeWarmHandles: CancellableLoad[] = [];
@@ -48,6 +50,7 @@ export class RainLayerController {
     this.source = supported ? new RainFieldSource(map, { fields: options.fields, budget: options.budget }) : null;
     this.cuff = new RainCuffLayer(map);
     this.contours = new RainContourLayer(map);
+    this.bolts = new StormBoltLayer(map);
   }
 
   findCachedField(build: PinnedBuild, frame: string, raw: ViewportBounds): PrecipField | null {
@@ -159,6 +162,7 @@ export class RainLayerController {
     if (this.activeField && visible) {
       this.cuff.paint(this.activeField, styles, opacity, visible);
       this.contours.paint(this.activeField, styles, visible);
+      this.bolts.paint(this.activeField, visible);
     }
     this.syncStyleAndVisibility(styles, opacity, visible);
   }
@@ -175,6 +179,7 @@ export class RainLayerController {
     this.animator?.setVisible(visible);
     this.cuff.syncStyle(opacity, visible);
     this.contours.syncStyle(styles, opacity, visible);
+    this.bolts.setVisible(visible);
   }
 
   /** Hides rain; `release` also drops the retained decoded fields (page suspension). */
@@ -185,6 +190,7 @@ export class RainLayerController {
     this.activeField = null;
     this.animator?.setField(null);
     this.contours.clear();
+    this.bolts.clear();
     this.cuff.clear();
     if (release) this.source?.release();
   }
@@ -206,6 +212,7 @@ export class RainLayerController {
     this.animator?.setField(field);
     this.cuff.paint(field, styles, opacity, visible);
     this.contours.paint(field, styles, visible);
+    this.bolts.paint(field, visible);
     this.syncStyleAndVisibility(styles, opacity, visible);
   }
 }

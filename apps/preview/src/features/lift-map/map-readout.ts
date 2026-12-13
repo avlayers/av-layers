@@ -1,4 +1,4 @@
-import { formatAltitude, formatClimbRate, type ApiClient, type UnitSystem } from '@av/client';
+import { formatAltitude, formatClimbRate, formatNumber, type ApiClient, type UnitSystem } from '@av/client';
 import { LAYERS } from '@av/contracts/layers';
 import { peakNetClimbMps } from '@av/contracts/units';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
@@ -72,9 +72,10 @@ export function readoutHtml(readout: NumericReadout, units: UnitSystem, hazards?
   return lead + (readout.layer === 'thermal-velocity' && readout.status === 'valid' ? swatchHtml(text, climbSwatch(peakNetClimbMps(readout.value))) : `<span>${text}</span>`);
 }
 
-/** A lift height (descriptor unit `m …`), star rating (to the half star below) or climb rate (`m/s`), converted for imperial display. */
+/** A lift height (descriptor unit `m …`), star rating (to the half star below), CAPE (to its 25 J/kg step) or climb rate (`m/s`), converted for imperial display. */
 function formatValue(value: number, unit: string, units: UnitSystem, digits: number): string {
   if (unit === 'stars') return `${halfStars(value)}★`;
+  if (unit === 'J/kg') return `${formatNumber(Math.round(value / 25) * 25)} J/kg`;
   return unit.split(' ')[0] === 'm' ? formatAltitude(value, units) : formatClimbRate(value, units, digits);
 }
 

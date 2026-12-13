@@ -1,4 +1,4 @@
-import type { RowField } from '../features/controls/field-overlays';
+import type { Field } from '../features/controls/field-overlays';
 import type { GeoPoint, PinnedBuild } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import type { MapChannel } from '../channels/channel';
@@ -88,7 +88,7 @@ export function createPreviewContext(given?: Services) {
     /** The run pin came from a shared route link, so closing the route returns to the live run. */
     routeRun: Boolean(startup.query.route && startup.query.run),
     /** The Field shown before this one, for V. */
-    previousField: null as RowField | null,
+    previousField: null as Field | null,
     /** Sign of the last selection step on the frame axis; orders `frameIntent`. */
     scrubDirection: 1 as -1 | 1,
     outlook: null as OutlookView | null

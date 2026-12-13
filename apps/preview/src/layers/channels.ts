@@ -24,7 +24,7 @@ export const WEATHER_CHANNELS: Readonly<Record<Exclude<WeatherChannelKey, 'lift'
   convergenceLines: { id: 'toggle-convergence-lines', shortLabel: 'Convergence lines', shortcut: 'N', glyph: 'convergence-lines' },
   wind: { id: 'toggle-wind', shortLabel: 'Wind', title: 'Wind', shortcut: 'W', glyph: 'wind', styleGlyphs: { barbs: 'wind-barbs', hybrid: 'wind-hybrid' } },
   clouds: { id: 'toggle-clouds', shortLabel: 'Clouds', title: 'Cloud Cover', shortcut: 'O', glyph: 'clouds' },
-  rain: { id: 'toggle-rain', shortLabel: 'Rain', title: 'Precipitation', shortcut: 'R', glyph: 'rain' },
+  rain: { id: 'toggle-rain', shortLabel: 'Rain', title: 'Rain and storms', shortcut: 'R', glyph: 'rain' },
   isobars: { id: 'toggle-isobars', shortLabel: 'Isobars', shortcut: 'I', glyph: 'isobars' }
 };
 
@@ -42,7 +42,8 @@ const FIELD_GLYPHS: Partial<Record<LayerId, GlyphId>> = {
   'thermal-velocity': 'climb',
   'bl-convergence': 'convergence',
   'bl-w': 'convergence',
-  'star-rating': 'star-outline'
+  'star-rating': 'star-outline',
+  'cape-jkg': 'parcel'
 };
 
 /** Field buttons with a key, in picker order: Lift, Climb, Convergence, Stars. */

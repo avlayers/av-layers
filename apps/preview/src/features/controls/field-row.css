@@ -136,6 +136,15 @@
   .more-row:last-child { border-bottom: 0; }
   div.more-row { cursor: default; }
   .more-row-label { flex: 1; white-space: nowrap; }
+  /* An expert Field: a Field segment inside ⋯, pressed with the accent fill, above a divider. */
+  .more-field { width: calc(100% + 12px); margin: 4px -6px 0; padding: 0 6px; border-bottom: 0; border-radius: 7px; }
+  .more-field[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
+  .more-field[data-elsewhere]:not([aria-pressed="true"]) { opacity: 0.5; }
+  .more-field[data-elsewhere][aria-pressed="true"], .row-more[data-elsewhere] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
+  .more-field-ramp { width: 56px; height: 6px; border-radius: var(--av-radius-pill); background: var(--swatch-bg); box-shadow: 0 0 0 1px var(--av-ramp-edge); }
+  .more-divider { height: 1px; margin: 4px 0 0; background: var(--av-border); }
+  .row-more { position: relative; }
+  .row-more .field-ramp { left: 9px; right: 9px; bottom: 5px; opacity: 1; }
   /* Kept as set, dimmed where it draws nothing in this view; the row never changes size. */
   .more-row[data-idle] { color: var(--av-text-muted); }
   .more-choices { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--av-surface-subtle); }

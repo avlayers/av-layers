@@ -31,7 +31,7 @@ import { createPreviewContext } from './context';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
 import { frameIntent } from './frame-intent';
 import { createForecastWiring } from './forecast-wiring';
-import { markFieldless, markLiftUnsupported, markNumericUnavailable } from '../features/forecast/forecast-model';
+import { markFieldless, markFieldMissing, markLiftUnsupported, markNumericUnavailable } from '../features/forecast/forecast-model';
 import { LiftRouter, type FallbackScope } from './lift-router';
 import { PresentationClock, type ShownHour } from './presentation-clock';
 import { installMapWiring } from './map-wiring';
@@ -151,7 +151,8 @@ export function createPreviewApp(options: {
         else if (ctx.layer() !== drawn) ops.updateOverlay();
       });
     };
-    const fieldSource = { ...numericSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markFieldless(buildId)) };
+    // A field published after the build (CAPE on an older run) stops being offered there the same way.
+    const fieldSource = { ...numericSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markFieldless(buildId)), onFieldMissing: (buildId: string, layer: string) => dropFields(buildId, () => markFieldMissing(buildId, layer)) };
     // Map-data this client cannot read for lift: a build without lift tiles stops offering Lift.
     const liftSource = { ...numericSource, onUnsupported: (buildId: string) => dropFields(buildId, () => markLiftUnsupported(buildId)) };
     // Bound once the router exists: lines over a convergence Field trace the Field's own picture.
@@ -210,7 +211,8 @@ export function createPreviewApp(options: {
     live.sky = new SkyComposite(map, services.api, {
       theme: cur.theme, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible,
       budget: preparationBudget,
-      fields: new FieldMapSource(fieldSource),
+      // Rain and clouds are channels, not Fields: a rainless hour is no missing Field.
+      fields: new FieldMapSource({ ...fieldSource, onFieldMissing: undefined }),
       onStatus: skyStatus => writer.notices({ skyStatus })
     });
     // The value under a hovering pointer comes from the mosaic on screen, so it costs no request.

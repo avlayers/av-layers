@@ -36,6 +36,8 @@ const GLYPHS = {
   ascent: row(path('M12 20V4M5 11l7-7 7 7')),
   // Wave over a ridge: the Terrain and wave switch.
   'terrain-wave': row(path('M2 17c3-8 5-8 8 0s5-8 7-8 3 4 5 8')),
+  // A parcel rising from the ground between cloud flanks: CAPE.
+  parcel: row(circle('12', '19', '1.9'), path('M12 16.5V4.5M8.6 7.9 12 4.5l3.4 3.4'), path('M5.5 20.5c1.6-1.4 2.4-3.4 2.4-6.2M18.5 20.5c-1.6-1.4-2.4-3.4-2.4-6.2')),
   'star-outline': row(path('M12 3.8l2.5 5.1 5.6.8-4 4 .9 5.6L12 16.6l-5 2.7.9-5.6-4-4 5.6-.8z')),
   star: glyph('0 0 24 24', {}, { tag: 'polygon', attrs: { points: STAR_POINTS, fill: '#ffc83d', stroke: '#e0a106', 'stroke-width': '2.2', 'stroke-linejoin': 'round' } }),
   wind: row(path('M3 7.2h12.2a2.4 2.4 0 1 0-2.1-3.5M3 12h15.2a2.4 2.4 0 1 1-2.1 3.5M3 16.8h8.8')),
