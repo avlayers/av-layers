@@ -5,5 +5,12 @@
 .pop-body {
   position: absolute; z-index: var(--av-z-pop); overflow-y: auto; overscroll-behavior: contain;
   border: 1px solid var(--av-border); border-radius: 10px;
-  background: var(--av-surface-popover); box-shadow: var(--av-shadow-popover); color: var(--av-text);
+  box-shadow: var(--av-shadow-popover); color: var(--av-text);
+  /* A shade at an edge with more to scroll to: the covers scroll with the rows and hide it at either end. */
+  background:
+    linear-gradient(var(--av-surface-popover) 40%, transparent) top / 100% 36px no-repeat local,
+    linear-gradient(transparent, var(--av-surface-popover) 60%) bottom / 100% 36px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, var(--av-scroll-shade), transparent) top / 100% 12px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, var(--av-scroll-shade), transparent) bottom / 100% 12px no-repeat scroll,
+    var(--av-surface-popover);
 }
