@@ -366,7 +366,8 @@ stopped can be rerun from `main` with `accept-shrink` once its diff is checked. 
 [deploy](../.github/workflows/deploy.yml), which serves the two newest published ones in the app's `TILE_FORMAT` at
 `/airspace/<tag>/` (the older for pages opened before the deploy; about 5,600 files each against Pages' 20,000) and builds
 the app with `VITE_AIRSPACE=<newest>`. With none published the ⋯ Airspace switch is absent; a release over 21 days old
-warns. A `TILE_FORMAT` change ships airspace once a release built in that format is published. Rules and commands:
+warns. A `TILE_FORMAT` change ships airspace once a release built in that format is published. A page open across two
+publishes, or across a `TILE_FORMAT` change, draws no airspace until it reloads. Rules and commands:
 [airspace README](../apps/preview/src/features/airspace/README.md).
 
 ## Check a failure

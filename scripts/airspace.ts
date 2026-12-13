@@ -23,7 +23,7 @@ import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js';
 import IndexedPointInAreaLocator from 'jsts/org/locationtech/jts/algorithm/locate/IndexedPointInAreaLocator.js';
 import MaximumInscribedCircle from 'jsts/org/locationtech/jts/algorithm/construct/MaximumInscribedCircle.js';
 import {
-  airspaceKind, airspaceLimit, floorLowM, FREE_FLIGHT_ACTIVITY, floorText, TILE_FORMAT, icaoClass, isSurface, labelPriority, limitKey, limitMetres, shortName,
+  airspaceKind, airspaceLimit, floorLowM, FREE_FLIGHT_ACTIVITY, floorText, TILE_FORMAT, tileKey, icaoClass, isSurface, labelPriority, limitKey, limitMetres, shortName,
   TILE_EXTENT, TILE_ZOOM, type AirspaceLimit, type AreaProps, type LabelProps
 } from '../apps/preview/src/features/airspace/airspace-format';
 import { SiteCatalog } from '../apps/preview/src/features/sites/site-catalog';
@@ -287,7 +287,7 @@ async function main(dir: string, out: string, previous: string | undefined, acce
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, bytes);
     const [x, y] = key.split('/').map(Number) as [number, number];
-    keys.push(x * 2 ** TILE_ZOOM + y);
+    keys.push(tileKey(x, y));
   }
   // The app's index of tiles that exist (`airspace-layer.ts`).
   await writeFile(join(out, 'tiles', 'tiles.json'), JSON.stringify(keys.sort((a, b) => a - b)));

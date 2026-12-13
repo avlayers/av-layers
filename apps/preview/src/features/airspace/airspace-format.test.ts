@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  tileKey,
   airspaceKind, airspaceLimit, floorLowM, floorText, icaoClass, labelPriority, limitText, shortName
 } from './airspace-format';
 
@@ -123,4 +124,8 @@ describe('text', () => {
   ] as const)('short name of type %i %j is %j', (type, name, short) => {
     expect(shortName(type, name)).toBe(short);
   });
+});
+
+it('numbers tiles for tiles.json by column, then row', () => {
+  expect([tileKey(0, 0), tileKey(66, 45), tileKey(127, 127)]).toEqual([0, 66 * 128 + 45, 128 * 128 - 1]);
 });

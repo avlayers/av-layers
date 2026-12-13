@@ -163,6 +163,8 @@ export function shortName(type: number, name: string): string {
 export const TILE_ZOOM = 7, TILE_EXTENT = 8192;
 /** Version of this tile contract. Raise it with any change the app reads differently: a release names it in its `tiles-v<n>.tgz`, and the deploy serves only releases of the app's version. */
 export const TILE_FORMAT = 1;
+/** A tile's number in `tiles.json`, the index of tiles a release holds. */
+export const tileKey = (x: number, y: number) => x * 2 ** TILE_ZOOM + y;
 
 /** Properties of a feature in a tile's `area` layer. Limits are `limitKey` strings, read back as published. */
 export interface AreaProps {

@@ -1,7 +1,7 @@
 import { addProtocol, type ExpressionSpecification, type FilterSpecification, type Map as MapLibreMap, type SymbolLayerSpecification } from 'maplibre-gl';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { AIRSPACE_BAND_ID, airspaceBeforeId, airspaceLabelBeforeId, removeStyle } from '../sky/sky-layer-order';
-import { TILE_ZOOM } from './airspace-format';
+import { tileKey, TILE_ZOOM } from './airspace-format';
 import { AIRSPACE_TAG } from './airspace-release';
 
 const SCHEME = 'av-airspace', SOURCE = 'av-airspace';
@@ -17,8 +17,8 @@ const EQUATOR_M_PER_PX = 40_075_016.7 / 512;
 const kind = ['get', 'k'] as ExpressionSpecification;
 const strong = ['<=', ['get', 'lo'], STRONG_FLOOR_M] as ExpressionSpecification;
 const loud = ['match', kind, ['nogo', 'danger'], true, false] as ExpressionSpecification;
-/** Floors at zero (`isSurface`), read from the floor's `limitKey`. */
-const fromGround = ['==', ['slice', ['get', 'f'], 0, 2], '0 '] as ExpressionSpecification;
+/** Floors at the surface (`isSurface`), as the floor's `limitKey`. */
+const fromGround = ['in', ['get', 'f'], ['literal', ['0 ft GND', '0 ft MSL', '0 m GND', '0 m MSL']]] as ExpressionSpecification;
 const area = (filter: FilterSpecification) => ['all', ['==', ['geometry-type'], 'Polygon'], filter] as FilterSpecification;
 
 /**
@@ -45,7 +45,7 @@ const held = () => presence ??= fetch(`/airspace/${AIRSPACE_TAG}/tiles.json`).th
 
 addProtocol(SCHEME, async ({ url }, controller) => {
   const [x, y] = url.slice(SCHEME.length + 3).split('/').slice(1).map(Number) as [number, number];
-  if (!(await held()).has(x * 2 ** TILE_ZOOM + y)) return { data: new ArrayBuffer(0) };
+  if (!(await held()).has(tileKey(x, y))) return { data: new ArrayBuffer(0) };
   const response = await fetch(`/airspace/${AIRSPACE_TAG}/${TILE_ZOOM}/${x}/${y}.pbf`, { signal: controller.signal });
   if (!response.ok) throw new Error(`airspace tile ${response.status}`);
   return { data: await response.arrayBuffer() };
@@ -100,14 +100,15 @@ export class AirspaceLayer {
     const edgeOpacity = ['case', strong, ['match', kind, 'notice', 0.7, 1], 0.35] as ExpressionSpecification;
     // Inside the edge: MVT rings wind clockwise on screen, so a positive offset is inward for outer rings and holes alike.
     // No-go, caution and ground-up areas carry it from z8; the rest from z10, with the labels.
-    const banded = ['any', loud, fromGround] as ExpressionSpecification;
+    // MATZ (notice) carries none.
+    const banded = ['any', loud, fromGround] as ExpressionSpecification, tinted = ['all', strong, ['!=', kind, 'notice']] as ExpressionSpecification;
     const bandPaint = { 'line-color': hue, 'line-width': band(1), 'line-offset': band(0.5), 'line-opacity': 0.22 };
     map.addLayer({
-      id: BAND, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['all', strong, banded]),
+      id: BAND, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: MIN_ZOOM, filter: area(['all', tinted, banded]),
       layout: { visibility, 'line-join': 'round' }, paint: bandPaint
     }, before);
     map.addLayer({
-      id: BAND_QUIET, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: LABEL_ZOOM, filter: area(['all', strong, ['!', banded], ['!=', kind, 'notice']]),
+      id: BAND_QUIET, type: 'line', source: SOURCE, 'source-layer': 'area', minzoom: LABEL_ZOOM, filter: area(['all', tinted, ['!', banded]]),
       layout: { visibility, 'line-join': 'round' }, paint: bandPaint
     }, before);
     map.addLayer({

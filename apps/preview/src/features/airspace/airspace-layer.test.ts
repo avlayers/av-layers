@@ -73,6 +73,12 @@ describe('AirspaceChannel', () => {
     expect(map.sources['av-airspace']).toMatchObject({ minzoom: 7, maxzoom: 7, attribution: expect.stringContaining('(CC BY-NC 4.0), 2026-12-14') });
   });
 
+  it('tints no MATZ, and areas other than no-go, caution and ground-up only from z10', async () => {
+    const { map } = await shown(), notice = JSON.stringify(['!=', ['get', 'k'], 'notice']);
+    for (const id of ['av-airspace-band', 'av-airspace-band-quiet']) expect(JSON.stringify(map.specs[id]!.filter)).toContain(notice);
+    expect([map.specs['av-airspace-band']!.minzoom, map.specs['av-airspace-band-quiet']!.minzoom]).toEqual([8, 10]);
+  });
+
   it('draws over weather contours installed before it', async () => {
     const { map } = await shown(['background', 'roads', 'av-cloud-contour', 'aero-strip', 'place-city']);
     expect(map.order).toEqual(['background', 'roads', 'av-cloud-contour', ...AIRSPACE, 'aero-strip', 'place-city', 'av-airspace-point-label']);

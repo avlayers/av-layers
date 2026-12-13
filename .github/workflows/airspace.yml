@@ -72,8 +72,8 @@ jobs:
           [ "$(date -u +%F)" \< "$AUTO_PUBLISH_FROM" ] || draft=
           gh release create "$tag" "../tiles-v$format.tgz" ../meta.tgz --target "$GITHUB_SHA" --title "$tag" --notes-file ../notes.md --latest=false $draft
           { echo "## $tag ${draft:+(draft)}"; echo; echo '```'; head -n 300 diff.md; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          # A release this token publishes starts no workflow, so it starts the deploy itself.
-          [ -n "$draft" ] || gh workflow run deploy.yml --ref main
+          # A release this token publishes starts no workflow, so it starts the deploy itself (hence `actions: write`).
+          [ -n "$draft" ] || gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
   # A person published a draft: the site deploys with it.
   deploy:
     if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'airspace-')
