@@ -1,6 +1,6 @@
 import type { Map } from 'maplibre-gl';
 import { lonNear } from '../map/mercator';
-import { fixOf, onScreen, type Fix, type FixStore } from './last-fix';
+import { apart, fixOf, onScreen, type Fix, type FixStore } from './last-fix';
 
 /** A fresh network fix: it refreshes the stored last known fix, which answers a tap at once. */
 const COARSE: PositionOptions = { enableHighAccuracy: false, maximumAge: 0, timeout: 5_000 };
@@ -22,8 +22,11 @@ interface LocationControllerOptions {
 
 interface LocationController {
   locate(): void;
-  /** Where the pilot is, for listing nearby launches: the last known fix at once, refreshed by one coarse request; null when neither has one. */
-  position(): Promise<Fix | null>;
+  /**
+   * Where the pilot is, for listing nearby launches: the last known fix at once, then the coarse request's fix when
+   * their accuracy circles do not overlap; null when neither has one or location is denied.
+   */
+  position(answer: (fix: Fix | null) => void): void;
   /** Refreshes the last known fix in the background when location is already allowed, so the first tap jumps at once. */
   prime(): void;
   reset(): void;
@@ -219,13 +222,15 @@ export function createLocationController(options: LocationControllerOptions): Lo
   };
   return {
     locate,
-    position() {
+    position(answer) {
       const stored = fixes.last();
-      return new Promise(resolve => {
-        // Unless a fresher answer is already on its way, the stored fix answers at once; the request still runs, to refresh it.
-        if (!coarseWaiting && stored && onScreen(stored)) resolve(stored);
-        try { askCoarse(position => resolve(fixOf(position)), () => resolve(stored)); } catch { resolve(stored); }
-      });
+      // The stored fix answers at once; the request still runs, to refresh it.
+      let given = stored && onScreen(stored) ? stored : null;
+      if (given) answer(given);
+      const fresh = (fix: Fix): void => { if (!given || apart(fix, given)) { given = fix; answer(fix); } };
+      // A denial takes back what was given; a timeout leaves it, or else answers the fix stored by then.
+      const failed = (error: GeolocationPositionError): void => { if (error.code === 1) answer(null); else if (!given) answer(fixes.last()); };
+      try { askCoarse(position => fresh(fixOf(position)), failed); } catch { if (!given) answer(fixes.last()); }
     },
     prime() {
       if (!navigator.geolocation || !navigator.permissions) return;
