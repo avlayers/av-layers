@@ -12,7 +12,7 @@ import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl } from '../../app/services';
 import { groundAlong, releaseGround } from './route-ground';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, ROUTE_KEY, unwrapped, type RouteSample, type Turnpoint } from './route-model';
-import { hourConditions, hourLegSpeeds, hourSamples, profileStart, startFrame, startHours } from './route-hours';
+import { hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
 import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, arrivalLegs, legSpeed, legWinds, retimed, verdict as routeVerdict, type Condition } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
@@ -84,7 +84,10 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   // follows a scrub along the profile; a time picked elsewhere inside the flight moves the cursor there, and one
   // outside it starts the route then.
   const startMs = signal(briefing.routeAt ? Date.parse(briefing.routeAt) : msOf(frame.peek()));
-  const start = computed(() => startMs.value === null ? null : startFrame(runFrames.value, startMs.value));
+  // A start the run has no frame for (an old link, another model's hours) flies the same clock time on the nearest day
+  // the run holds; the asked time stays, so switching back to a model that has it restores it.
+  const flown = computed(() => startMs.value === null ? null : departure(runFrames.value, startMs.value));
+  const start = computed(() => flown.value?.frame ?? null), departureMs = computed(() => flown.value?.ms ?? null);
   // A linked departure stays fixed until the pilot selects another start.
   let followedMs: number | null = null, shownMs = msOf(frame.peek()), shownBuild = build.peek()?.manifest.buildId, shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
   // Daylight at the start: a whole degree of the route moves sunset by minutes, so it reads once per start point.
@@ -104,7 +107,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   });
   // The profile answers the route, start, speed and build on screen; until a new read lands the head clears.
   const current = computed(() => {
-    const p = profile.value, startAt = startMs.value, pinned = build.value;
+    const p = profile.value, startAt = departureMs.value, pinned = build.value;
     return !!p && startAt !== null && !!pinned && answers(p, { points: points.value, startMs: startAt, speedMps: speedKmh.value / 3.6, buildId: pinned.manifest.buildId });
   });
   // Send must work on a weak connection: the export code loads with the planner.
@@ -150,7 +153,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       drawing.value = true;
       editor.draw(true, () => { drawing.value = false; });
     },
-    closeLoop() { const p = points.value; if (p.length >= 2) commit([...p, p[0]!]); },
+    closeLoop() { const p = points.value; if (p.length >= MAX_TURNPOINTS) full(); else if (p.length >= 2) commit([...p, p[0]!]); },
     reverse() { commit([...points.value].reverse()); },
     clear() { editor.cancel(); commit(host.fresh()); },
     recent: host.recent,
@@ -171,7 +174,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       if (scrubFrame) return;
       scrubFrame = requestAnimationFrame(() => {
         scrubFrame = 0;
-        const p = points.value, ready = profile.value?.points === p ? profile.value : null;
+        const p = points.value, ready = profile.value?.points === p && !profile.value.pending ? profile.value : null;
         editor.setCursor(scrubAt === null || p.length < 2 ? null : pointAlong(p, ready?.cumulative ?? cumulativeM(p), scrubAt));
         // The app's time follows the pilot along the route.
         const eta = scrubAt === null || !ready ? null : etaAt(ready.samples, scrubAt), at = eta === null ? null : nearestFrame(runFrames.peek(), eta);
@@ -253,14 +256,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     // A new run's id for the same hour moves nothing.
     if (validMs === null || validMs === shownMs) return;
     shownMs = validMs;
-    if (validMs === followedMs || validMs === startMs.peek()) return;
+    if (validMs === followedMs || validMs === departureMs.peek()) return;
     followedMs = null;
     const p = profile.peek(), along = p && p.points === points.peek() ? distanceAt(p.samples, validMs) : null;
     if (along === null || startMs.peek() === null) { startMs.value = validMs; host.changed(); return; }
     editor.setCursor(pointAlong(p!.points, p!.cumulative, along));
   });
   const stopProfile = effect(() => {
-    const p = points.value, speed = speedKmh.value, pinned = build.value, at = start.value, departure = startMs.value, slowed = speed !== speedFor;
+    const p = points.value, speed = speedKmh.value, pinned = build.value, at = start.value, departure = departureMs.value, slowed = speed !== speedFor;
     speedFor = speed;
     clearTimeout(timer);
     controller?.abort();
@@ -288,7 +291,10 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     read(still.samples).then(async stillValues => {
       const own = profileStart(frames, starts, p.startMs), speeds = hourLegSpeeds(p.points, still, stillValues, p.speedMps).map((legs, s) => s === own ? p.legSpeedMps : legs);
       const { samples, byStart } = hourSamples(p.points, starts, frames, p.speedMps, speeds), values = await read(samples);
-      hourScores.value = { frames: key, run, conditions: hourConditions(byStart, values, ground, speeds.map(legs => legs.includes(null))) };
+      const conditions = hourConditions(byStart, values, ground, speeds.map(legs => legs.includes(null)), still.along);
+      // The profile's own start says what the head says.
+      if (own >= 0) conditions[own] = ownHour(conditions[own]!, routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values)), p.legSpeedMps.includes(null));
+      hourScores.value = { frames: key, run, conditions };
       mark('av:route-hours');
     }).catch(() => { if (hourController === controller) hourRun = ''; /* this run failed: the next one reads again */ });
   });
@@ -374,7 +380,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
 
   return {
     points: () => points.value,
-    briefing: () => ({ routeAt: startMs.value === null ? null : new Date(startMs.value).toISOString(), routeSpeed: speedKmh.value }),
+    briefing: () => {
+      // A start before the run never comes back: the link carries the departure flown instead.
+      const asked = startMs.peek(), first = runFrames.peek()[0]?.validMs, at = asked !== null && first !== undefined && asked < first - 1_800_000 ? departureMs.peek() : asked;
+      return { routeAt: at === null ? null : new Date(at).toISOString(), routeSpeed: speedKmh.peek() };
+    },
     restoreBriefing(briefing) {
       shownMs = msOf(frame.peek()); shownBuild = build.peek()?.manifest.buildId; shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
       if (briefing.routeAt) startMs.value = Date.parse(briefing.routeAt);

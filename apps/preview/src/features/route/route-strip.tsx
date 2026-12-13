@@ -114,6 +114,7 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
     }
     case 'nolift': return { glyph: 'climb', figure: '0', tone: 'muted', label: 'No lift' };
     case 'low': {
+      if (verdict.clearanceM === null) return { glyph: 'ground', figure: null, tone: 'warn', label: 'Low ceiling' };
       const shown = shownClearanceM(verdict.clearanceM, units), figure = formatAltitude(shown, units).replace('-', '−');
       return shown < 0 ? { glyph: 'ground', figure, tone: 'below', label: `Ceiling ${formatAltitude(-shown, units)} below ground` }
         : { glyph: 'ground', figure, tone: 'warn', label: `Ceiling ${figure} above ground` };
@@ -140,7 +141,8 @@ export function RouteStrip(props: StripProps) {
   const fresh = props.current && profile && profile.points === props.points ? profile : null;
   // Geometry follows edits immediately; times and verdict wait for the current request.
   const length = props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null;
-  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone, fresh.startMs)] : ['', ''];
+  // The arrival waits for the ground-speed read: until then it would be a still-air guess.
+  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone, fresh.startMs)] : ['', ''];
   const badge = fresh && props.verdict ? verdictBadge(props.verdict, units) : null;
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
@@ -164,10 +166,10 @@ export function RouteStrip(props: StripProps) {
       </div>
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
-          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${end}` : ''}${badge ? `, ${badge.label}` : ''}`}
+          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : end}` : ''}${badge ? `, ${badge.label}` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
-          {start ? <span class="route-times"><span class="route-start">{`${start} → `}</span>{end}</span> : null}
+          {start ? <span class="route-times" title="Start → arrival"><span class="route-start">{`${start} → `}</span>{end}</span> : null}
           {/* The badge carries no words at rest: a mouse reads them in its title, and a tap shows them as a hint
               instead of toggling the sheet (the rest of the head still does, and keys reach the head's label). */}
           {badge ? <span class="route-verdict" data-tone={badge.tone} title={badge.label} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}
@@ -446,9 +448,9 @@ const SPEED_PRESETS: Readonly<Record<UnitSystem, readonly number[]>> = { metric:
 function Speed({ kmh, units, onSpeed }: { kmh: number; units: UnitSystem; onSpeed(kmh: number): void }) {
   const unit = units === 'imperial' ? MPH : 1, shown = Math.round(kmh / unit);
   return (
-    <div class="route-speed" role="group" aria-label="Cruise speed">
+    <div class="route-speed" role="group" aria-label="Still-air average speed">
       <div class="route-speed-head">
-        <span class="route-pop-label">Speed</span>
+        <span class="route-pop-label">Still-air avg</span>
         <button type="button" aria-label="Slower" onClick={() => onSpeed((shown - 1) * unit)}>−</button>
         <output>{speedText(kmh, units)}</output>
         <button type="button" aria-label="Faster" onClick={() => onSpeed((shown + 1) * unit)}>+</button>

@@ -96,7 +96,7 @@ view; lifting selects it, sliding scrubs, sliding up cancels. Each hour is
 coloured by its XC star rating at the open point card, or at the map centre when
 no card is open. On GFS the days past the map are hollow outlook chips that open the day's
 Windgram. A muted ↑ or ↓ in a chip's corner marks a day whose best stars moved a lot,
-or to or from storms, since the previous run; the chip's title and name and the
+or to or from a hazard, since the previous run; the chip's title and name and the
 Windgram banner (`Tue · 4→2★`) give the figures, and a marked chip opens its Windgram
 where the rail read it. The previous run is read at background priority once the
 rail's stars are in, and only on GFS ([previous-stars.ts](src/app/previous-stars.ts),
@@ -152,7 +152,8 @@ strip shows the distance and arrival times at the chosen speed from the selected
 hour, and a profile along the route: ground, the lift top coloured by net climb,
 dashed cloud base, the leg wind along the course, and a bar marking hazards (red)
 and no data (grey). The least room between ceiling and ground shows on the head and on
-the profile, rounded down to 50 m or 100 ft; where the ground stands above the ceiling both read negative, in red. Each sample is read at its arrival hour at ground speed
+the profile, rounded down to 50 m or 100 ft; where the ground stands above the ceiling both read negative, in red. Where only a
+stretch's own ceiling comes within 500 m of its highest ground, the head warns without a figure. Each sample is read at its arrival hour at ground speed
 (the wind triangle: cruise speed less what crabbing into the crosswind costs, plus the wind along the leg,
 worked out for each sample's stretch, so a crosswind that changes sides along a leg still slows it); past a leg with no progress, times
 and forecast stay unknown. A leg the wind slows a lot is named on the head from the stretch that loses it the most time: a headwind as the wind along it
