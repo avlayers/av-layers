@@ -172,11 +172,11 @@ const hillsLine = (x: number, y: number): boolean => (x + y) % 5 < 1;
 const cloudScratch: CloudSample = { tier: 0, hills: false, base: 0 };
 const put = (out: Uint8ClampedArray | Uint8Array, offset: number, [r, g, b, a]: Rgba) => { out[offset] = r; out[offset + 1] = g; out[offset + 2] = b; out[offset + 3] = a; };
 
-/** `colourTexel` for a Cloud base picture: the band colour at the tier's alpha, the spreads-out stipple, then the hilltop hatch over any tier. */
+/** `colourTexel` for a Cloud base picture: the band colour at the tier's alpha, the spreads-out stipple, then the hilltop hatch over any drawn tier. */
 function colourCloud(picture: NumericPicture, cloud: CloudPlanes, x: number, y: number, ramp: Uint8Array, out: Uint8ClampedArray | Uint8Array, offset: number, px: number, py: number): void {
   const { tier, hills, base } = sampleCloud(cloud, x, y, cloudScratch);
-  if (hills && hillsLine(px, py)) { put(out, offset, CLOUD_HILLS_LINE); return; }
   if (!tier) { out.fill(0, offset, offset + 4); return; }
+  if (hills && hillsLine(px, py)) { put(out, offset, CLOUD_HILLS_LINE); return; }
   if (tier === CLOUD_SPREADS && stippleDot(px, py)) { put(out, offset, base >= CLOUD_STIPPLE_LIGHT_M ? CLOUD_DOT_LIGHT : CLOUD_DOT_DARK); return; }
   const position = Math.min(1, Math.max(0, (base - picture.rampLow) / picture.rampSpan)) * (STOP_RAMP_SIZE - 1), low = Math.floor(position), high = Math.min(STOP_RAMP_SIZE - 1, low + 1), t = position - low;
   for (let channel = 0; channel < 3; channel++) out[offset + channel] = Math.round(ramp[low * 4 + channel]! + (ramp[high * 4 + channel]! - ramp[low * 4 + channel]!) * t);

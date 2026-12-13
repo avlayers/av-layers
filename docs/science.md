@@ -468,7 +468,7 @@ country; other models and seasons are not checked.
 
 The preview's Cloud base Field (in ⋯) draws cumulus in five bands of base
 height, maybe at a lighter alpha, spreads out as a sparse stipple and the
-hilltop bit as a grey hatch, with lines every 500 m (1,500 ft) on cumulus only
+hilltop bit as a grey hatch over drawn cloud only (on blue no base caps the climb), with lines every 500 m (1,500 ft) on cumulus only
 ([`prepareCloudPlanes`](../apps/preview/src/features/lift-map/cloud-base-prep.ts)).
 
 ## Algorithm sources
