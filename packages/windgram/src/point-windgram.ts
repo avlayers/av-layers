@@ -43,7 +43,7 @@ import { formatHourReadout } from './windgram-readout.ts';
 import { buildStitchedWindgramView } from './windgram-stitched.ts';
 import { naturalWidthForHeight } from './windgram-presentation.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
-import { daylightForDate, formatWindgramHourLabel } from './windgram-time-axis.ts';
+import { daylightForDate, formatWindgramClock } from './windgram-time-axis.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { elementFactory } from './panel-dom.ts';
 import type { Meteogram } from './meteogram.ts';
@@ -78,10 +78,10 @@ function formatSplitClocks(
   return `Point: ${pointStamp} · Map: ${mapStamp}`;
 }
 
-/** The Sounding's hour, such as `Sat 2p`, in the site's time zone. */
+/** The Sounding's hour, such as `Sat 14:00`, in the site's time zone. */
 function soundingHourLabel(validAt: string, timeZone: string): string {
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(new Date(validAt));
-  return `${weekday} ${formatWindgramHourLabel(validAt, new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }))}`;
+  return `${weekday} ${formatWindgramClock(validAt, new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }))}`;
 }
 
 /** The Models view: the host page fills `host` with a comparison of the given local days at the point. */

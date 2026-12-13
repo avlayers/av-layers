@@ -483,9 +483,9 @@ describe('Meteogram', () => {
   it('pills the cursor hour and reads temperature, rain, cloud, wind and gusts', () => {
     const drawn = draw(forecast(() => ({ temperatureC: 21, dewPointC: 9, precipitationMmHr: 0.4, cloudCoverTotalPercent: 60, windSpeedMps: 5, windGustMps: 9, windDirectionDeg: 315 })));
     const layer = parse(drawn.cursor(at(13)));
-    expect(layer.querySelector('.wg-mg-pill-label')!.textContent).toMatch(/^\w{3} 1p$/);
+    expect(layer.querySelector('.wg-mg-pill-label')!.textContent).toMatch(/^\w{3} 13:00$/);
     expect([...layer.querySelectorAll('.wg-mg-val')].map(t => t.textContent)).toEqual(['21°', '0.4 mm/h', 'NW 18 G32']);
-    expect(drawn.readout(at(13))).toMatch(/^\w{3} 1p, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, freezing level [\d,]+ m, QNH \d{3,4} hPa, wind NW 18 km\/h, gusts 32 km\/h$/);
+    expect(drawn.readout(at(13))).toMatch(/^\w{3} 13:00, temperature 21 °C, dew point 9 °C, precipitation 0.4 mm\/h, cloud 60%, freezing level [\d,]+ m, QNH \d{3,4} hPa, wind NW 18 km\/h, gusts 32 km\/h$/);
   });
 
   it('spans several days: narrow days shorten their names and keep one symbol each', () => {

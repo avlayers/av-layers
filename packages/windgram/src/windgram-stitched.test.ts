@@ -160,14 +160,14 @@ describe('Stitched windgram', () => {
       const scene = stitchedView(site, { widthPx: 420, heightPx: 280, dateKeys: ['2026-11-23', '2026-11-24', '2026-11-25'] });
       return scene.dayPanels![0].visibleAxisIndices.map(i => scene.timeAxis[i].label);
     };
-    expect(runTicks('2026-11-24T06:00:00.000Z', [2, 5, 8, 11, 14, 17])).toEqual(['9a', '12p', '3p']); // aligned to 08Z
+    expect(runTicks('2026-11-24T06:00:00.000Z', [2, 5, 8, 11, 14, 17])).toEqual(['9', '12', '15']); // aligned to 08Z
     const ticksBAfterA = runTicks('2026-11-24T12:00:00.000Z', [1, 4, 7, 10, 13, 16]);
-    expect(ticksBAfterA).toEqual(['8a', '11a', '2p']); // aligned to 13Z
+    expect(ticksBAfterA).toEqual(['8', '11', '14']); // aligned to 13Z
     expect(ticksBAfterA).toEqual(runTicks('2026-11-24T12:00:00.000Z', [1, 4, 7, 10, 13, 16], { lat: 38.0001, lon: -81.5 }));
   });
 
   it('keeps 1-Day cropped to solar daylight on nocturnal frameIds, anchors chart floor at site ground without sub-model hatching, and omits vertical tower bars', () => {
-    // Armenia (Asia/Yerevan, UTC+4) across 01Z..19Z (5a..11p local).
+    // Armenia (Asia/Yerevan, UTC+4) across 01Z..19Z (05..23 local).
     const armPoint = { lat: 40.0096, lon: 44.6283 };
     const hours = Array.from({ length: 19 }, (_, i) => i + 1);
     const fix = fixture(hours, hours.length);

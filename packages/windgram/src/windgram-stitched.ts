@@ -74,7 +74,7 @@ export function buildStitchedWindgramView(
     timeZone,
     hour: 'numeric',
     minute: '2-digit',
-    hour12: true,
+    hourCycle: 'h23',
   });
 
   const viewHours: WindgramHour[] = [];

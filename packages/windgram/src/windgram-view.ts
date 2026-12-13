@@ -381,7 +381,7 @@ export function buildWindgramView(profile: SiteForecast, options: WindgramOption
 
   const sampling = hours.map(hourSampling);
   const cloudAnalyses = hours.map((h, i) => analyzeHourCloudLayers(h, sampling[i], topM));
-  const labelTime = new Intl.DateTimeFormat('en-US', { timeZone: options.timeZone, hour: 'numeric', minute: '2-digit', hour12: true });
+  const labelTime = new Intl.DateTimeFormat('en-US', { timeZone: options.timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
   const { isUtcFallback, offsetMinutes } = resolveSceneTimeZoneMeta(profile, options.timeZone, hours[0]);
   const view: WindgramView = {
     unitSystem: system,

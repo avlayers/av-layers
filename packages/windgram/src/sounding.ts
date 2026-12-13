@@ -30,7 +30,7 @@ interface SoundingInput {
   readonly theme: WindgramTheme;
   /** Sun up, ms; the trigger temperature shows only by day. */
   readonly daylight: { readonly sunrise: number; readonly sunset: number } | null;
-  /** The hour, e.g. `Sat 2p`. */
+  /** The hour, e.g. `Sat 14:00`. */
   readonly label: string;
 }
 
