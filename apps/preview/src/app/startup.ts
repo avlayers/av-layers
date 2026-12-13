@@ -20,6 +20,7 @@ import { opacityKey, parseOpacityChoices, type OpacityChoices } from '../stores/
 import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../stores/app-store';
 import { initialModel, offlineFixture } from './services';
 import type { FirstVisitArea } from './first-visit';
+import { prefersReducedMotion } from '../platform/layout';
 import { firstVisitTime } from '../features/timeline/arrival-hour';
 import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, fieldOf, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
 
@@ -118,7 +119,8 @@ interface StartupSnapshot {
 const FIRST_VISIT_ZOOM = 7;
 
 /** URL, stored preferences and defaults in their established precedence; `first` is where a bare open without a stored view starts. */
-export function createStartup(search: string, storage: StorageLike | null, offline = offlineFixture, first: FirstVisitArea | null = null, now = Date.now()): StartupSnapshot {
+export function createStartup(search: string, storage: StorageLike | null, offline = offlineFixture, first: FirstVisitArea | null = null, now = Date.now(),
+  reducedMotion = prefersReducedMotion()): StartupSnapshot {
   const read = (key: string): string | null => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key: string, value: string): void => { try { storage?.setItem(key, value); } catch { /* ignore */ } };
   const storedSites = (key: string): Site[] => {
@@ -159,7 +161,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const initial: PreviewInitialState = {
     intent: {
       model, reference: query.reference, customLayer: visibleCustomLayer(startLayer(query, preferences)), ...display, peeking: false,
-      windPaused: false, fixedWindHeight: initialFixedHeight,
+      windPaused: reducedMotion, fixedWindHeight: initialFixedHeight,
       pointHorizon: initialPointViewMode === '3d' ? 'forecast' : 'day', pointViewMode: initialPointViewMode, requestedTime: query.validTime ?? (area && firstVisitTime(area.lat, area.lon, area.zone, now)), requestedRun: query.run
     },
     forecast: {

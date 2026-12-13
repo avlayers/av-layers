@@ -7,7 +7,7 @@ import { createFixStore } from '../features/location/last-fix';
 import { safeStorage } from '../features/navigation/stored-view';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
-import { closeCredits, createMap, createMapCamera, maplibregl } from '../features/map/map-controller';
+import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from '../features/map/map-controller';
 import { installNorthCompass } from '../features/map/north-compass';
 import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
@@ -522,6 +522,8 @@ export function createPreviewApp(options: {
     // A point card or the route takes the corner the credits cover.
     const stopCredits = effect(() => { if (store.view.point.value.open || routeOpen.value) closeCredits(map); });
     signal.addEventListener('abort', stopCredits, { once: true });
+    const stopModelCredit = effect(() => setModelCredit(map, store.view.forecast.value.build?.manifest.model ?? null));
+    signal.addEventListener('abort', stopModelCredit, { once: true });
     /** The map between the top bar and the dock; on a phone also above the Field row and an open card. */
     const visibleBounds = () => {
       const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();

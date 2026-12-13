@@ -131,6 +131,11 @@
       margin-inline: auto;
     }
   }
+  /* The desktop card has the height for a long launch name on two lines. */
+  @media (min-width: 761px) {
+    .point-summary-head { height: auto; min-height: 26px; }
+    .point-summary-place { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  }
   .point-close:hover, .point-action:hover { background: var(--av-surface-track); }
   .point-summary-body { display: flex; flex: 1; gap: 10px; align-items: center; min-height: 0; }
   .point-rose { flex: none; overflow: visible; }
