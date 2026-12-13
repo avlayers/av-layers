@@ -30,11 +30,11 @@ function target(url: URL): Target | null {
   return last < first ? null : { type: 'tiles', model, buildId, frame: decodeURIComponent(tiles[1]!), kind: tiles[2]!, first, last };
 }
 
+/** A response the device made, marked with `header` so the page knows the API did not give it: a stored discovery copy by default. */
+const fromDevice = (body: unknown, header = DEVICE_HEADER, status = 200): Response =>
+  Response.json(body, { status, headers: { 'cache-control': 'no-store', [header]: '1', 'access-control-expose-headers': header } });
 /** The API's answer for a resource it does not have; the app's loaders already handle it. */
-const notFound = (): Response => new Response(JSON.stringify({ type: 'urn:windy-av:unknown-resource', title: 'unknown-resource', status: 404, detail: 'Not held on this device' }),
-  { status: 404, headers: { 'content-type': 'application/problem+json', 'cache-control': 'no-store', [MISS_HEADER]: '1', 'access-control-expose-headers': MISS_HEADER } });
-/** The device's stored copy of a discovery response, marked so the page knows the API did not answer. */
-const fromDevice = (body: unknown): Response => Response.json(body, { headers: { [DEVICE_HEADER]: '1', 'access-control-expose-headers': DEVICE_HEADER } });
+const notFound = (): Response => fromDevice({ type: 'urn:windy-av:unknown-resource', title: 'unknown-resource', status: 404, detail: 'Not held on this device' }, MISS_HEADER, 404);
 
 /** How long discovery waits for the network before the stored copy answers, and how long one failure of a host answers for. */
 const DISCOVERY_WAIT_MS = 3_000, NETWORK_DOWN_MS = 30_000;

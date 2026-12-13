@@ -63,8 +63,8 @@ export interface RouteSample {
 }
 
 /**
- * Samples evenly along the route, at least `minSpacingM` apart and at most `perFrame` read at one hour, each
- * read at its still-air ETA (start plus distance over speed) from the frame nearest that time.
+ * Samples evenly along the route, at least `minSpacingM` apart and at most `perFrame` read at one hour, plus the
+ * middle of any leg at least half that spacing long with no sample inside it; each read at its still-air ETA (start plus distance over speed) from the frame nearest that time.
  */
 export function planSamples(points: readonly Turnpoint[], options: {
   readonly startMs: number; readonly speedMps: number; readonly minSpacingM: number; readonly perFrame: number;
@@ -76,8 +76,14 @@ export function planSamples(points: readonly Turnpoint[], options: {
   if (points.length < 2 || length <= 0 || !options.frames.length) return [];
   const hours = Math.max(1, Math.ceil(length / options.speedMps / 3600));
   const count = Math.max(2, Math.min(Math.floor(length / options.minSpacingM) + 1, options.perFrame * hours));
-  return Array.from({ length: count }, (_, i) => {
-    const atM = (length * i) / (count - 1), etaMs = options.startMs + flightMs(cumulative, atM, options.speedMps, options.legSpeedMps);
+  const along = Array.from({ length: count }, (_, i) => (length * i) / (count - 1));
+  // A leg the even spacing steps over (a coarse grid's triangle) is read at its middle.
+  const middles = cumulative.slice(1).flatMap((end, leg) => {
+    const begin = cumulative[leg]!;
+    return end - begin >= options.minSpacingM / 2 && !along.some(atM => atM > begin && atM < end) ? [(begin + end) / 2] : [];
+  });
+  return [...along, ...middles].sort((a, b) => a - b).map(atM => {
+    const etaMs = options.startMs + flightMs(cumulative, atM, options.speedMps, options.legSpeedMps);
     return sampleAt(points, cumulative, atM, etaMs, nearestFrame(options.frames, etaMs));
   });
 }
@@ -211,7 +217,9 @@ export function simplify(points: readonly (readonly [number, number])[], toleran
     let worst = -1, worstAt = 0;
     for (let i = first + 1; i < last; i++) {
       const [px, py] = points[i]!;
-      const d = len === 0 ? Math.hypot(px - ax, py - ay) : Math.abs(dy * px - dx * py + bx * ay - by * ax) / len;
+      // Distance to the segment, so a stroke that doubles back (an out-and-return) keeps its far end.
+      const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (len * len)));
+      const d = Math.hypot(px - ax - t * dx, py - ay - t * dy);
       if (d > worst) { worst = d; worstAt = i; }
     }
     if (worst > tolerance) { keep[worstAt] = 1; stack.push([first, worstAt], [worstAt, last]); }

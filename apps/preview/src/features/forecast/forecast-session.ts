@@ -1,5 +1,5 @@
 import {
-  ApiClient, assertNotExpired, AUTO_MODEL_ID, normalizePoint, resolveAutoBuild,
+  ApiClient, assertNotExpired, AUTO_MODEL_ID, isGoneRun, normalizePoint, resolveAutoBuild,
   type AutoForecastSelection, type GeoPoint, type PinnedBuild
 } from '@av/client';
 import type { GeographicBounds } from '@av/contracts/geometry';
@@ -311,6 +311,8 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       hooks.onUrl(chosen ? 'push' : 'replace');
     } catch (error) {
       if (request.signal.aborted || loadAbort !== request || (error instanceof DOMException && error.name === 'AbortError')) return;
+      // A linked run that has gone opens the model's latest; the link's route and hour stay.
+      if (intent().requestedRun && isGoneRun(error)) { writer.intent({ requestedRun: null }); void load(model); return; }
       clearBuild(); hooks.onCleared(error instanceof Error ? error.message : String(error));
     } finally {
       if (loadAbort === request) { loadAbort = null; setPending(null); }

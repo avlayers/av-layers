@@ -32,6 +32,22 @@ it('removes stale times, verdict and hour scores from visible and accessible sum
   expect(stale).not.toContain('data-condition="good"');
 });
 
+it('holds the arrival back while the profile still reads its ground speeds', () => {
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const profile: RouteProfile = {
+    points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: [], pending: new Set([0])
+  };
+  const html = renderToString(<RouteStrip
+    points={points} profile={profile} verdict={null} current taskBlocked={false} loading speedKmh={36} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={null} hoursStale actions={{} as RouteActions}
+  />);
+  expect(html).toContain('→ </span>…');
+  expect(html).toContain('13:00 to loading');
+  expect(html).not.toContain('13:16');
+});
+
 it('shows the least clearance rounded down, red and signed where the ground stands above the ceiling', () => {
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
   const profile: RouteProfile = {
@@ -56,6 +72,13 @@ it('shows the least clearance rounded down, red and signed where the ground stan
   expect(badge(40, 'imperial')).toEqual(['warn', '100 ft', 'Ceiling 100 ft above ground']);
   expect(badge(-210, 'imperial')).toEqual(['below', '−700 ft', 'Ceiling 700 ft below ground']);
   expect(badge(140, 'imperial')).toEqual(['warn', '400 ft', 'Ceiling 400 ft above ground']);
+  // Only a stretch's own ceiling came close: the warning shows without a figure the chart's crux would contradict.
+  const html = renderToString(<RouteStrip
+    points={points} profile={profile} verdict={{ kind: 'low', clearanceM: null }} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={null} hoursStale={false} actions={{} as RouteActions}
+  />);
+  expect(html).toMatch(/class="route-verdict" data-tone="warn" title="Low ceiling"[^>]*>.*?<\/svg><\/span>/);
 });
 
 it('draws a crosswind as the wind and its speed, and a headwind with a minus', () => {

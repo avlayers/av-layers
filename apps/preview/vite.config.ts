@@ -170,7 +170,7 @@ export default defineConfig(({ mode }) => ({
   // Map terrain to zoom 13, with the pack zoom and terrain URL test the service worker shares (features/map/dem.ts), moved DEM constants into the first-forecast chunk: first forecast from 746,889 B to 747,097 B (+208 B, limit +200 B to 747,150 B) while lazy chunks fell by 200 B.
   // The CAPE map field and the rain field's storm bits (contracts' FIELD_ENCODINGS and precip storm constants) took first forecast to 747,387 B (limit +60 B to 747,420 B).
   // Budgets as CI builds (ci.yml env). With the airspace switch: first-forecast 747,935 B, lazy 202,767 B.
-  // Offline-download audit fixes (B6), as CI builds on main 10d8867: first forecast 754,889 B to 755,258 B (+369 B: late-run chip, discovery answer, offline route), entry 69,533 B, lazy 214,309 B to 214,660 B (+351 B). Within #397's limits.
+  // Offline-download audit fixes (B6), as CI builds on main aa837a9: entry 69,377 B to 69,548 B (+171 B: discovery fetch, installed-app worker), first forecast 754,915 B to 755,348 B (+433 B: late-run chip, offline route), lazy 215,095 B to 215,428 B (+333 B), worker 10,039 B to 10,094 B (+55 B). Within the limits.
   // Airspace on the Windgram and route profile: first forecast to 748,244 B (+309 B, limit +300 B to 748,300 B); lazy
   // chunks to 209,929 B (+7,162 B: the tile decoder @mapbox/vector-tile + pbf, the query and the chart lines; limit to 210,000 B); lazy CSS to 15,595 B (limit 15,650 B).
   // Route airspace named in the cursor readout instead of tags at rest took lazy chunks to 210,114 B (limit +150 B to 210,150 B).
@@ -184,10 +184,14 @@ export default defineConfig(({ mode }) => ({
   // corner, its key row), as CI builds: lazy chunks 212,555 B to 213,146 B (+591 B, limit to 213,200 B), lazy CSS 15,585 B to 15,632 B under
   // its unchanged limit; first forecast 754,435 B to 754,427 B. Importing the map's bolt outline into the Windgram instead of copying it added 123 B to the first forecast.
   // Airspace names wrapping over lines under the inspection tile, as CI builds: lazy chunks 213,146 B to 213,388 B (+242 B, limit to 213,450 B).
+  // Storm-level read on launch marks and the route's storm flag (#387), landing beside the airspace switch (#389), as CI builds: first forecast 754,487 B to 754,582 B (+95 B).
   // The point card's airspace box (class badge, ceiling over floor), as CI builds on main 72f4f35: first forecast 754,582 B to
   // 754,889 B (+307 B, limit to 754,950 B); lazy chunks 213,404 B to 214,309 B (+905 B: the zone choice and flight levels in their own module,
   // limit to 214,400 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 754_950, lazy: 214_400, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
+  // Headroom for the audit fix batches (John, 13 Dec): first forecast limit 760,000 B (+5,111 B over 754,889 B) and lazy chunks 217,000 B (+2,691 B over 214,309 B). Each PR still states its own measured delta here.
+  // Route planner audit fixes (PR #392), as CI builds on main 10d8867: first forecast +26 B (754,915 B), lazy chunks +786 B (215,095 B):
+  // leg-span winds, mid-leg samples, the hour chip rule and the stand-in departure.
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 760_000, lazy: 217_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

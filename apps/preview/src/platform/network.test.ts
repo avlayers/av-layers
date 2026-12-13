@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { deviceAnswered, DEVICE_HEADER, noteDiscovery } from './discovery';
+import { expect, it, vi } from 'vitest';
+import { deviceAnswered, DEVICE_HEADER, discoveryFetch } from './discovery';
 import { meteredNetwork } from './network';
 
 const nav = (connection: object) => ({ connection }) as unknown as Navigator;
@@ -11,12 +11,15 @@ it('waits for the pilot on a constrained or cellular link only', () => {
   expect(meteredNetwork(nav({}))).toBe(false);
 });
 
-it('notes whether the API or the device answered forecast discovery, and nothing else', () => {
-  const device = new Response('{}', { headers: { [DEVICE_HEADER]: '1' } });
-  noteDiscovery('https://api.test/v1/models/gfs/latest?expand=manifest', device);
+it('notes whether the API or the device answered forecast discovery, and nothing else', async () => {
+  const answer = (device: boolean) => vi.stubGlobal('fetch', async () => new Response('{}', { headers: device ? { [DEVICE_HEADER]: '1' } : {} }));
+  answer(true);
+  await discoveryFetch('https://api.test/v1/models/gfs/latest?expand=manifest');
   expect(deviceAnswered).toBe(true);
-  noteDiscovery('https://api.test/v1/models/gfs/runs/b/data/f/fine/1', new Response('x'));
+  answer(false);
+  await discoveryFetch('https://api.test/v1/models/gfs/runs/b/data/f/fine/1');
   expect(deviceAnswered).toBe(true);
-  noteDiscovery('https://api.test/v1/catalog', new Response('{}'));
+  await discoveryFetch('https://api.test/v1/catalog');
   expect(deviceAnswered).toBe(false);
+  vi.unstubAllGlobals();
 });

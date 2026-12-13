@@ -61,6 +61,10 @@ export class ExpiredBuildError extends Error {
 
 export { InvalidApiResponseError };
 
+/** Whether `error` says a requested run is gone (expired or no longer retained), as `run()` reports it. */
+export const isGoneRun = (error: unknown): boolean =>
+  error instanceof ExpiredBuildError || (error instanceof ApiError && error.status === 404 && error.code === 'not-retained');
+
 interface ApiClientOptions {
   baseUrl: string;
   fetchImpl?: typeof fetch;
