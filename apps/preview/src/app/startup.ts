@@ -19,6 +19,8 @@ import { visibleCustomLayer } from '../features/forecast/forecast-model';
 import { opacityKey, parseOpacityChoices, type OpacityChoices } from '../stores/layer-opacity';
 import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../stores/app-store';
 import { initialModel, offlineFixture } from './services';
+import type { FirstVisitArea } from './first-visit';
+import { firstVisitTime } from '../features/timeline/arrival-hour';
 import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, fieldOf, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
 
 
@@ -105,15 +107,18 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
 
 interface StartupSnapshot {
   readonly query: PreviewQuery;
-  /** The camera the map opens on: the link's, or on a bare open the stored view's. `query.camera` alone marks a view link. */
+  /** The camera the map opens on: the link's, on a bare open the stored view's, else a first visit's area. `query.camera` alone marks a view link. */
   readonly camera: PreviewQuery['camera'];
   readonly preferences: Preferences;
   readonly initial: PreviewInitialState;
   readonly browserZone: string;
 }
 
-/** URL, stored preferences and defaults in their established precedence. */
-export function createStartup(search: string, storage: StorageLike | null, offline = offlineFixture): StartupSnapshot {
+/** A first visit's zoom: its area's launches, whose dots draw from z6. */
+const FIRST_VISIT_ZOOM = 7;
+
+/** URL, stored preferences and defaults in their established precedence; `first` is where a bare open without a stored view starts. */
+export function createStartup(search: string, storage: StorageLike | null, offline = offlineFixture, first: FirstVisitArea | null = null, now = Date.now()): StartupSnapshot {
   const read = (key: string): string | null => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key: string, value: string): void => { try { storage?.setItem(key, value); } catch { /* ignore */ } };
   const storedSites = (key: string): Site[] => {
@@ -143,7 +148,9 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     setView(params, auto) { storeView(storage, params, auto); }
   };
   const query = previewQuery(search, offline);
-  const camera = query.camera ?? (bareOpen(new URLSearchParams(search), offline) ? readStoredView(storage)?.camera ?? null : null);
+  const bare = bareOpen(new URLSearchParams(search), offline), stored = bare ? readStoredView(storage)?.camera ?? null : null;
+  const area = bare && !stored && !offline ? first : null;
+  const camera = query.camera ?? stored ?? (area && { center: [area.lon, area.lat] as [number, number], zoom: FIRST_VISIT_ZOOM });
   const storedWind = preferences.wind(), display = resolveDisplay(query, preferences);
   const model = initialModel(query.model, offline);
   const initialPointViewMode: PointViewMode = preferences.pointViewMode() ?? '3d';
@@ -153,7 +160,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     intent: {
       model, reference: query.reference, customLayer: visibleCustomLayer(startLayer(query, preferences)), ...display, peeking: false,
       windPaused: false, fixedWindHeight: initialFixedHeight,
-      pointHorizon: initialPointViewMode === '3d' ? 'forecast' : 'day', pointViewMode: initialPointViewMode, requestedTime: query.validTime, requestedRun: query.run
+      pointHorizon: initialPointViewMode === '3d' ? 'forecast' : 'day', pointViewMode: initialPointViewMode, requestedTime: query.validTime ?? (area && firstVisitTime(area.lat, area.lon, area.zone, now)), requestedRun: query.run
     },
     forecast: {
       build: null, selectedFrame: null, pendingModel: null, resolving: false, expired: false, mapReady: false, mapFailed: false, layers: [],

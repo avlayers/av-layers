@@ -22,6 +22,7 @@ import { createSavedPlaces } from '../features/sites/saved-places';
 import { createServices, offlineFixture, type Services } from './services';
 import type { WindWiring } from './wind-wiring';
 import type { RouteWiring } from '../features/route/route-types';
+import type { FirstVisitArea } from './first-visit';
 
 /** The model whose point frames past its map make the 7-day outlook: the regional rail's link opens it. */
 export const OUTLOOK_MODEL: ModelId = 'gfs';
@@ -56,9 +57,9 @@ interface LiveParts {
  * Shared state of one preview app. The wiring modules in this folder each take the context and
  * the shared `ops` table, and call each other only through `ops`, so none of them owns another.
  */
-export function createPreviewContext(given?: Services) {
+export function createPreviewContext(given?: Services, first: FirstVisitArea | null = null) {
   const storage = safeStorage();
-  const startup = createStartup(window.location.search, storage);
+  const startup = createStartup(window.location.search, storage, undefined, first);
   const savedPlaces = createSavedPlaces(storage);
   const store = createPreviewStore(startup.initial);
   const { view } = store;

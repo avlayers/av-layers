@@ -33,6 +33,7 @@ import { whenPresented } from '../platform/trace';
 import type { PreviewStore } from '../stores/app-store';
 import { createCommands, RECENT_SITES, withSite } from './command-handlers';
 import { createPreviewContext } from './context';
+import type { FirstVisitArea } from './first-visit';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
 import { frameIntent } from './frame-intent';
 import { createForecastWiring } from './forecast-wiring';
@@ -82,8 +83,10 @@ export function createPreviewApp(options: {
   services?: Services; handoff?: DiscoveryHandoff;
   /** The route planner chunk; without it the planner stays closed. */
   routePlanner?: () => Promise<RoutePlannerModule>;
+  /** Where a bare first visit opens (`first-visit.ts`). */
+  firstVisit?: FirstVisitArea | null;
 } = {}): PreviewApp {
-  const ctx = createPreviewContext(options.services);
+  const ctx = createPreviewContext(options.services, options.firstVisit);
   const { store, live, state, services, startup } = ctx, { writer, view } = store;
   const ops = {} as PreviewOps;
   Object.assign(ops, createDisplayOps(ctx, ops), createUrlWiring(ctx, ops));

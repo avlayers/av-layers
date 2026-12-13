@@ -107,3 +107,21 @@ describe('createStartup camera', () => {
     expect(createStartup('', memoryStorage({}), false).camera).toBeNull();
   });
 });
+
+describe('first visit', () => {
+  const first = { zone: 'Europe/Zurich', lat: 46.69, lon: 7.86 }, morning = Date.parse('2026-12-13T09:00:00Z');
+  const open = (search: string, entries: Record<string, string> = {}) => createStartup(search, memoryStorage(entries), false, first, morning);
+  it('opens a bare open without a stored view on its area and hour', () => {
+    const { camera, initial } = open('');
+    expect(camera).toEqual({ center: [7.86, 46.69], zoom: 7 });
+    expect(initial.intent.requestedTime).toBe('2026-12-13T12:00:00Z');
+  });
+  it('keeps a stored view, a link and the offline fixture as they were', () => {
+    const view = open('', { 'av.view.v1': JSON.stringify({ lat: '-45', lon: '168.75', z: '9' }) });
+    expect(view.camera?.zoom).toBe(9);
+    expect(view.initial.intent.requestedTime).toBeNull();
+    expect(open('?model=gfs').camera).toBeNull();
+    expect(open('?site=Mystic').initial.intent.requestedTime).toBeNull();
+    expect(createStartup('', memoryStorage({}), true, first, morning).camera).toBeNull();
+  });
+});
