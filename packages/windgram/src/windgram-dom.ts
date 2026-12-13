@@ -180,6 +180,8 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
   };
   const bindInspector = () => {
     clearInspector?.();
+    const rows = host.querySelector('svg.windgram [data-cursor-airspace]');
+    let shown = '';
     clearInspector = mountWindgramInspector(host, options.readout ?? null, view, validAt => {
       offChartReadout = null;
       select(validAt, null);
@@ -190,6 +192,7 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
       onZoomMode: options.onZoomMode,
       onCanSnapToTol: options.onCanSnapToTol,
       fallbackReadout: () => offChartReadout,
+      showRows: markup => { if (rows && markup !== shown) rows.innerHTML = shown = markup; },
     });
     select(selectedValidAt, offChartReadout);
   };

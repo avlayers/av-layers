@@ -103,6 +103,27 @@ describe('Windgram interaction', () => {
     chart.dispose();
   });
 
+  it('names the airspace only under the inspected tile, no-go first, and in the readout', () => {
+    const fix = fixture([12, 13, 14]);
+    const scene = dayView(fix.forecast(merged(fix)), {
+      heightRange: 'soaring', widthPx: 620,
+      airspace: [{ tag: 'CTR ANNECY D SFC–4000ft', nogo: false, floor: null, ceiling: { m: 4000 } }, { tag: 'R 99', nogo: true, floor: null, ceiling: { m: 2000, agl: true } }]
+    });
+    const { host, pointer, ...n } = svgHost(scene);
+    const readout = document.createElement('p');
+    const chart = mountWindgram(host, { view: scene, idPrefix: 'airspace-card', selectedValidAt: scene.hours[0].validAt, readout });
+    const rows = () => [...host.querySelectorAll('[data-cursor-airspace] text')].map(node => node.textContent);
+    expect(rows()).toEqual([]);
+    pointer('pointermove', scene.hours[1].x, heightToY(scene, 1500));
+    expect(n.attr('windgram-cursor', 'visibility')).toBe('visible');
+    expect(rows()).toEqual(['R 99', 'CTR ANNECY D SFC–4000ft']);
+    const chip = host.querySelector('[data-cursor-airspace] g');
+    pointer('pointermove', scene.hours[1].x, heightToY(scene, 1600));
+    expect(host.querySelector('[data-cursor-airspace] g')).toBe(chip);
+    expect(readout.textContent).toContain('R 99 · CTR ANNECY D SFC–4000ft');
+    chart.dispose();
+  });
+
   it('marks the hour a click would pick on the time track, and points over the rows', () => {
     const { sample, view } = fixture([12, 13, 14]);
     const scene = view(sample.frames);

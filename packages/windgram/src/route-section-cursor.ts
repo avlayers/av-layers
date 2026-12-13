@@ -10,7 +10,7 @@ import { skyCoverageCode } from './windgram-clouds.ts';
 import { formatQuantity, mpsToKnots } from './windgram-format.ts';
 import { TOL_SNAP_PX } from './windgram-hit-test.ts';
 import type { RouteSectionColumn, RouteSectionInput, RouteSectionLayout, RouteSectionWind } from './route-section.ts';
-import { routeAirspaceRows, routeZonesAt } from './windgram-airspace.ts';
+import { airspaceRows, routeZonesAt } from './windgram-airspace.ts';
 
 /** A level the cursor snaps to. */
 type RouteSnap = 'ground' | 'tol' | 'base' | 'lcl' | 'top';
@@ -183,7 +183,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
         });
         // The route reads no air temperature aloft: its cell stays empty, where the Windgram writes a dash.
         if (temp) temp.textContent = '';
-        const rows = routeAirspaceRows(zonesAt(p.index), size.height, size.width, maxHeight - size.height);
+        const rows = airspaceRows(zonesAt(p.index), size.height, size.width, maxHeight - size.height);
         showRows?.(rows.markup);
         return { width: size.width, height: size.height + rows.height };
       },

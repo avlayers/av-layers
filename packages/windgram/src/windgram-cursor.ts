@@ -7,6 +7,7 @@ import type { WindgramReading } from './scene-types.ts';
 import { heightToY } from './windgram-vertical.ts';
 import type { ScreenGeometry } from './windgram-screen-geometry.ts';
 import type { WindgramView } from './windgram-view.ts';
+import { airspaceRows, pointZonesAt } from './windgram-airspace.ts';
 
 interface CursorPaint {
   readonly hourIndex: number;
@@ -22,9 +23,17 @@ interface CursorPaint {
   readonly readGeometry: () => ScreenGeometry | null;
 }
 
-export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramView) {
+/** `showRows` puts the airspace rows' markup under the tile (windgram-dom.ts owns that HTML sink). */
+export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramView, showRows?: (markup: string) => void) {
   const parts = cursorParts(svg);
   const boundCallout = tile2x2Renderer.bind(svg);
+  const zones = new Map<number, ReturnType<typeof pointZonesAt>>();
+  /** The airspace the readout names in the hour at `hourIndex`. */
+  const zonesAt = (hourIndex: number) => {
+    let found = zones.get(hourIndex);
+    if (!found) zones.set(hourIndex, found = view.airspace?.length ? pointZonesAt(view, view.airspace, view.sourceHours[hourIndex]) : []);
+    return found;
+  };
 
   // Precompute convective dome ceiling Y samples once per scene for O(1) anti-clobber callout placement.
   const ceilingSamples = view.hours.map((h, i) => {
@@ -61,11 +70,16 @@ export function createCursorPainter(svg: SVGSVGElement | null, view: WindgramVie
       x, y: heightToY(view, heightM), top: view.top, bottom: view.bottom,
       left: panel ? panel.left : view.left, right: panel ? panel.left + panel.width : view.left + view.plotWidth,
       tolY: !useTol && tolM !== null ? heightToY(view, tolM) : null,
-      paintCallout: () => boundCallout.paint({ aglText, mslText, useTol, telemetry: { compactTime }, reading, unitSystem: view.unitSystem }),
+      paintCallout: maxHeight => {
+        const size = boundCallout.paint({ aglText, mslText, useTol, telemetry: { compactTime }, reading, unitSystem: view.unitSystem });
+        const rows = airspaceRows(zonesAt(hourIndex), size.height, size.width, maxHeight - size.height);
+        showRows?.(rows.markup);
+        return { width: size.width, height: size.height + rows.height };
+      },
       bounds: { left: visibleLeft, top: visibleTop, right: visibleRight, bottom: visibleBottom },
       ceilingSamples, preferredSide, touchMode: touchActive,
     });
   };
 
-  return { hide: hideFloatingCursor, paint };
+  return { hide: hideFloatingCursor, paint, zonesAt };
 }
