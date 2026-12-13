@@ -81,6 +81,6 @@ export function meteoblueUrl(view: ElsewhereView): string {
   return `https://www.meteoblue.com/en/weather/maps/${view.lat.toFixed(3)}N${view.lon.toFixed(3)}E${map ? `#map=${encodeURI(map)}` : ''}`;
 }
 
-/** Google Maps' terrain map centred on the point (its documented map action, which draws no pin). Its 256 px tiles sit one zoom step past MapLibre's; terrain stops at zoom 15. */
+/** Google Maps with a pin on the point (its documented search action; terrain is the pilot's own layer choice there). */
 export const googleMapsUrl = (view: ElsewhereView): string =>
-  `https://www.google.com/maps/@?api=1&map_action=map&center=${view.lat.toFixed(5)}%2C${view.lon.toFixed(5)}&zoom=${Math.min(15, Math.round(view.zoom) + 1)}&basemap=terrain`;
+  `https://www.google.com/maps/search/?api=1&query=${view.lat.toFixed(5)}%2C${view.lon.toFixed(5)}`;

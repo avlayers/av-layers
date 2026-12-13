@@ -52,9 +52,7 @@ describe('meteoblueUrl', () => {
 });
 
 describe('googleMapsUrl', () => {
-  it('opens terrain centred on the point a zoom step closer, up to terrain\'s zoom 15', () => {
-    expect(googleMapsUrl(view({ lat: -45.031214, lon: 168.662699 })))
-      .toBe('https://www.google.com/maps/@?api=1&map_action=map&center=-45.03121%2C168.66270&zoom=10&basemap=terrain');
-    expect(googleMapsUrl(view({ zoom: 16 }))).toContain('&zoom=15&');
+  it('pins the point', () => {
+    expect(googleMapsUrl(view({ lat: -45.031214, lon: 168.662699 }))).toBe('https://www.google.com/maps/search/?api=1&query=-45.03121%2C168.66270');
   });
 });

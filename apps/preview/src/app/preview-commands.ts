@@ -32,7 +32,7 @@ export interface PreviewCommands {
   hint(text: string): void;
   /** Copies the open point's coordinates as `lat, lon` decimal degrees, which other map apps paste. */
   copyPointCoords(): void;
-  /** Links that open the open point's view on Windy, Meteoblue and Google Maps (terrain), or null without a point. */
+  /** Links that open the open point's view on Windy, Meteoblue and Google Maps, or null without a point. */
   pointElsewhere(): { readonly Windy: string; readonly Meteoblue: string; readonly 'Google Maps': string } | null;
   /** Back to the Field shown before this one. */
   selectPreviousField(): void;
