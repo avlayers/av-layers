@@ -1,4 +1,4 @@
-import { DEM_MAX_ZOOM, DEM_TILES } from '../map/basemap';
+import { DEM_PACK_ZOOM, DEM_TILES } from '../map/dem';
 import { lruSet } from '../../platform/lru';
 
 /** Decoded tiles kept between edits; each is 256 KB. Dropped with `releaseGround`. */
@@ -6,7 +6,7 @@ const MAX_TILES = 16;
 const tiles = new Map<string, Promise<Float32Array | null>>();
 
 /**
- * Ground height (m MSL, NaN where unknown) at each point, from the basemap's Terrarium tiles at the finest zoom
+ * Ground height (m MSL, NaN where unknown) at each point, from Terrarium tiles at the finest zoom a pack holds
  * that needs at most `MAX_TILES` tiles.
  */
 export async function groundAlong(points: readonly { lat: number; lon: number }[], signal: AbortSignal): Promise<Float32Array> {
@@ -20,7 +20,7 @@ export async function groundAlong(points: readonly { lat: number; lon: number }[
 
 /** Each point's terrain pixel, at the finest zoom whose pixels fall in at most `MAX_TILES` tiles. */
 export function groundPixels(points: readonly { lat: number; lon: number }[]): { key: string; x: number; y: number }[] {
-  let zoom = DEM_MAX_ZOOM;
+  let zoom = DEM_PACK_ZOOM;
   let pixels = points.map(point => pixelAt(point, zoom));
   while (zoom > 0 && new Set(pixels.map(p => p.key)).size > MAX_TILES) {
     zoom -= 1;

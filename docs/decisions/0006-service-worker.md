@@ -37,11 +37,16 @@ repository's patched `minimatch` override.
   intercepted request.
 - The worker answers API requests only for runs held on the device
   ([held.ts](../../apps/preview/src/sw/held.ts)), and basemap, terrain, font
-  and launch requests only for URLs a pack stored. `/v1/catalog` and a model's
-  `latest` come from the network, and from the device when it fails or takes
-  longer than 3 s. Only a failed request marks its host down, for 30 s. What a
-  held run lacks goes to the network untimed, and reads as the API's 404 when
-  the network fails. Downloads read past the worker.
+  and launch requests only for URLs a pack stored. Terrain over a stored tile
+  reads as a 404 when the network fails, answers 5xx or sends no headers
+  within 3 s, so the map draws the stored tile. On a slow link inside a pack
+  the map then shows stored terrain for 30 s, and keeps it on tiles already
+  shown until the view moves on. `/v1/catalog` and a model's `latest` come
+  from the network, and from the device when it fails or takes longer than
+  3 s. A failed request, or a stall on the 10 s wait or on terrain, marks its
+  host down for 30 s. What a held run lacks goes to the network untimed, and
+  reads as the API's 404 when the network fails. Downloads read past the
+  worker.
 - The device serves, of each model, the newest run every pack of the model
   holds, or the run most hold when they share none. A pack keeps that run
   beside its newest.

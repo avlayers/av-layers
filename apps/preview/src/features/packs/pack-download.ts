@@ -9,7 +9,8 @@ import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
-import { isTerrain, packAssetUrls, vectorMaxZoom } from './pack-assets';
+import { isTerrain } from '../map/dem';
+import { packAssetUrls, vectorMaxZoom } from './pack-assets';
 import { ASSET_CACHE, assetKey, buildCache, fromApi, keptUntil, PACK_CHANNEL, PackQuotaError, releaseCovered, REVALIDATE_HEADER, servedBuilds, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
 import { lonNear } from '../map/mercator';
 

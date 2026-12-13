@@ -1,7 +1,7 @@
 // Service worker smoke check against a production build of the preview on the synthetic fixture.
 // Usage: node --import tsx scripts/pack-smoke.ts [--chrome /path/to/chrome]
 // Checks: the route planner opens; a visit without packs runs no worker; a framed area downloads, basemap included, and draws with the network cut;
-// offline, a saved launch inside it opens its point card and Windgram, and a route inside it downloads as .xctsk with the held ground heights; and
+// offline, terrain finer than it holds reads as missing, a saved launch inside it opens its point card and Windgram, and a route inside it downloads as .xctsk with the held ground heights; and
 // `/sw-off.json` deletes what is stored and stops a saved launch from downloading. The basemap, font and terrain hosts are
 // answered here, so a run asks nothing of them; terrain reads `GROUND_M` everywhere. Warm reload times with and without a pack are printed, not judged.
 import { readFile, writeFile } from 'node:fs/promises';
@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import { PNG } from 'pngjs';
+import { DEM_TILES } from '../apps/preview/src/features/map/dem.js';
 import { encodeRoute } from '../apps/preview/src/features/route/route-model.js';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
 
@@ -167,6 +168,15 @@ try {
   await page.reload();
   check('shell loads offline', await page.locator('#app canvas').first().waitFor({ timeout: 30_000 }).then(() => true, () => false));
   check('the held forecast draws offline', stored && await presented(page).then(() => true, () => false));
+  // Terrain finer than the area holds reads as missing, so the map climbs to the held tile under it; elsewhere the failure stands.
+  const terrarium = /\/terrarium\//;
+  await context.route(terrarium, route => route.abort('internetdisconnected'));
+  const terrain = await page.evaluate(async ({ template, points }) => Promise.all(points.map(async ([z, lat, lon]) => {
+    const n = 2 ** z, x = Math.floor((lon + 180) / 360 * n), y = Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n);
+    return (await fetch(template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y))).catch(() => null))?.status ?? 0;
+  })), { template: DEM_TILES[0]!, points: [[11, LAUNCH.lat, LAUNCH.lon], [13, LAUNCH.lat, LAUNCH.lon], [11, 0, 0], [13, 0, 0]] });
+  await context.unroute(terrarium);
+  check('terrain past the held zoom reads as missing offline', JSON.stringify(terrain) === '[200,404,0,0]', JSON.stringify(terrain));
   // The saved launch's point card and Windgram, from the device.
   await page.goto(`${stack.baseUrl}/?${VIEW}&site=${LAUNCH.lat.toFixed(5)},${LAUNCH.lon.toFixed(5)}`);
   await presented(page);

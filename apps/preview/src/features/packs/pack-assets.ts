@@ -1,5 +1,6 @@
 import type { GeographicBounds } from '@av/contracts/geometry';
-import { DEM_MAX_ZOOM, DEM_TILES, GLYPHS_URL, SPRITE_URL } from '../map/basemap';
+import { GLYPHS_URL, SPRITE_URL } from '../map/basemap';
+import { DEM_PACK_ZOOM, DEM_TILES } from '../map/dem';
 import { SITE_TILES } from '../sites/site-tiles';
 
 /** Basemap vector tiles stop here in a pack; the map overzooms them. Zoom 14 would triple the tile count. */
@@ -44,10 +45,7 @@ export function vectorMaxZoom(bounds: GeographicBounds): number {
  * the view's edge. A coarse tile already reaches far past it, and a margin there is most of a hemisphere.
  */
 const TERRAIN_MARGIN_ZOOM = 9;
-const terrainTiles = (bounds: GeographicBounds) => pyramid(bounds, DEM_MAX_ZOOM, 1, TERRAIN_MARGIN_ZOOM);
-
-/** Whether `url` is a terrain tile: each is some forty times a basemap tile, and together they are most of a pack's map. */
-export const isTerrain = (url: string): boolean => url.startsWith(DEM_TILES[0]!.split('{')[0]!);
+const terrainTiles = (bounds: GeographicBounds) => pyramid(bounds, DEM_PACK_ZOOM, 1, TERRAIN_MARGIN_ZOOM);
 
 /** Bytes the basemap and terrain of a pack take, before download. */
 export const estimateAssetBytes = (bounds: GeographicBounds): number => vectorTiles(bounds).length * VECTOR_TILE_BYTES + terrainTiles(bounds).length * TERRAIN_TILE_BYTES;
