@@ -10,8 +10,9 @@ export type LaunchHazard = 'clear' | 'hazard' | 'unknown';
 const GUST = 'wind-gust-10m';
 const LAYERS = ['star-rating', 'star-rating-reason', GUST, 'precip-rate', 'cape-jkg'] as const;
 /**
- * Where the build publishes the storm level, it stands in for CAPE: the map's bolt at the launch is a hazard, and the
- * level is unknown where CAPE could not settle it. Five layers keep the batch at its size.
+ * Where the build publishes the storm level, it stands in for CAPE, so five layers keep the batch at its size: the map's
+ * bolt at the launch is a hazard, and the level is unknown where rain could make a bolt with no CAPE within reach.
+ * Missing CAPE under the bolt's rain reads as the stars read it (`hazard-data-missing` only where its cap binds).
  */
 const STORM_LAYERS = ['star-rating', 'star-rating-reason', GUST, 'precip-rate', 'storm-level'] as const;
 const layersOf = (build: PinnedBuild) => build.manifest.layers.includes('storm-level') ? STORM_LAYERS : LAYERS;
@@ -132,7 +133,7 @@ export class SiteHazards {
       this.cancel(); this.key = key; this.values.clear(); this.failed = ''; this.failedUntil = 0;
       this.reader?.clear(); this.lone = this.now() - this.since > GUST_SETTLE_MS; this.since = this.now();
     }
-    this.readable = !!build && !!frame && LAYERS.every(layer => build.manifest.layers.includes(layer));
+    this.readable = !!build && !!frame && layersOf(build).every(layer => build.manifest.layers.includes(layer));
     if (!build || !frame || !this.readable) { this.stopGust(); return; }
     this.readGust(build, frame, reader);
     const layers = layersOf(build);
