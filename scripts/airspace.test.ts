@@ -106,6 +106,11 @@ describe('build', () => {
     const bad = (id: string) => ({ record: record({ _id: id, icaoClass: 42 }), geometry: square(6.1, 45.9, 20) });
     expect(build([bad('a0'), { ...ctr }]).rejected).toEqual([]);
     expect(build([bad('a0'), bad('a2')]).rejected.map(item => item.id)).toEqual(['a0']);
+    // A rejected twin is reported whether or not a dropped twin sorts first.
+    const classG = (id: string) => ({ record: record({ _id: id, type: 26, icaoClass: 6 }), geometry: square(6.1, 45.9, 20) });
+    const badCta = (id: string) => ({ record: record({ _id: id, type: 26, icaoClass: 42 }), geometry: square(6.1, 45.9, 20) });
+    expect(build([classG('a0'), badCta('a1')]).rejected.map(item => item.id)).toEqual(['a1']);
+    expect(build([badCta('a0'), classG('a1')]).rejected.map(item => item.id)).toEqual(['a0']);
   });
 
   it('drops a FIR or UIR filed as other airspace, but not a name that only contains FIR', () => {
@@ -114,6 +119,7 @@ describe('build', () => {
     expect(result.areas).toEqual([]);
     expect(result.dropped).toEqual({ 'type 0 FIR/UIR': 1 });
     expect(build([other('BRINDISI UIR')]).areas).toEqual([]);
+    expect(build([other('COLOMBO FIR ')]).areas).toEqual([]);
     expect(build([other('FIRENZE')]).areas).toHaveLength(1);
     expect(build([other('X FIR CTA')]).areas).toHaveLength(1);
   });

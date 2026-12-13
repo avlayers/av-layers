@@ -62,7 +62,7 @@ const LAUNCH_REACH_PX = 19, LABEL_HALF_HEIGHT_PX = 7, LABEL_CHAR_PX = 6.6;
 /** Countries with fewer airspaces than this are exempt from the per-country shrink rule. */
 const SHRINK_MIN_COUNTRY = 20;
 /** openAIP type 0 ("other"), and the name of a flight information region filed under it. */
-const OTHER_TYPE = 0, FIR_NAME = /\b[FU]IR$/i;
+const OTHER_TYPE = 0, FIR_NAME = /\b[FU]IR\s*$/i;
 
 const factory = new GeometryFactory();
 const reader = new GeoJSONReader(factory);
@@ -199,7 +199,7 @@ export function build(records: readonly { record: OpenAipAirspace; geometry: Pol
   const counts: Counts = {};
   const rejected: Rejected[] = [];
   const dropped: Record<string, number> = {};
-  // Ids and copies kept, and copies already counted as dropped or rejected.
+  // Every id visited and every copy kept; copies already counted as dropped (null) or rejected.
   const seen = new Set<string>(), reported = new Map<string, Rejected | null>();
   for (const { record, geometry } of [...records].sort((a, b) => a.record._id.localeCompare(b.record._id))) {
     // Border records come in both countries' exports, sometimes as copies under a new id. Only a kept record claims its
@@ -214,7 +214,7 @@ export function build(records: readonly { record: OpenAipAirspace; geometry: Pol
       continue;
     }
     if ('rejected' in outcome) {
-      if (reported.has(copy)) continue;
+      if (reported.get(copy)) continue;
       const entry = { id: record._id, country: record.country, name: record.name, reason: outcome.rejected };
       reported.set(copy, entry);
       rejected.push(entry);
