@@ -46,7 +46,7 @@ Source: [model settings](../packages/contracts/config/models.json). See [deploym
 
 Forecast trigger budget: 84 shard jobs; default workers 3.
 
-### av-wrf (av-wrf-soaring)
+### WRF Caucasus (av-wrf-soaring)
 
 - Public model ID: `av-wrf`; model family: `wrf`; source configuration: `av-wrf-pilot-v1`; domain: `pilot`.
 - Attribution: av-wrf · WRF-ARW / ICON-EU · Aviation Forecast Layers.

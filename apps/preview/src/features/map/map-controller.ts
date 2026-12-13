@@ -6,6 +6,7 @@ import { compositeBasemapStyle } from './basemap';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { lonNear, metresPerPixel } from './mercator';
 import { RASTER_PAN_TILES } from '../../app/memory-budget';
+import { register } from '../../app/dismiss-stack';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -21,6 +22,24 @@ interface MapOptions {
 /** How long the map credits stay open after the map is made, unless the map is touched first. */
 const CREDITS_OPEN_MS = 5_000;
 const closers = new WeakMap<maplibregl.Map, () => void>();
+const controls = new WeakMap<maplibregl.Map, maplibregl.AttributionControl>();
+const MAPLIBRE_CREDIT = '<a href="https://maplibre.org/" target="_blank">MapLibre</a>';
+const CC_BY = '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank">CC BY 4.0</a>, modified';
+const NOAA = 'NOAA', DWD = `DWD (${CC_BY})`;
+/** The forecast data credit each model's licence asks for. */
+const MODEL_CREDITS: Readonly<Record<string, string>> = {
+  gfs: NOAA, rrfs: NOAA, 'icon-eu': DWD, icon: DWD,
+  hrdps: 'ECCC (<a href="https://open.canada.ca/en/open-government-licence-canada" target="_blank">OGL-Canada</a>)',
+  'av-wrf': `WRF · ${DWD}`, 'wrf-va-1km': `WRF · ${NOAA}`, 'wrf-nz-alps-1p5km': `WRF · ${DWD}`
+};
+
+/** Credits `model`'s forecast data in the map credits; null drops it. */
+export function setModelCredit(map: maplibregl.Map, model: string | null): void {
+  const credits = controls.get(map), credit = model ? MODEL_CREDITS[model] : undefined;
+  if (!credits) return;
+  credits.options.customAttribution = credit ? [credit, MAPLIBRE_CREDIT] : MAPLIBRE_CREDIT;
+  credits._updateAttributions();
+}
 
 /** Closes `map`'s credits now: a point card or the route planner takes the corner they cover. */
 export const closeCredits = (map: maplibregl.Map): void => closers.get(map)?.();
@@ -28,28 +47,37 @@ export const closeCredits = (map: maplibregl.Map): void => closers.get(map)?.();
 /**
  * Owns the single MapLibre instance for one preview app lifetime. The credits are MapLibre's compact ⓘ control: open
  * at first, closed 5 s after the map is made, at the first touch, wheel or click on the map, or by `closeCredits`,
- * whichever comes first.
+ * whichever comes first. Reopened with ⓘ, they close at the next press outside them.
  */
 export function createMap(options: MapOptions): maplibregl.Map {
   const map = createMapInstance(options);
-  const credits = new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://maplibre.org/" target="_blank">MapLibre</a>' });
+  const credits = new maplibregl.AttributionControl({ compact: true, customAttribution: MAPLIBRE_CREDIT });
   map.addControl(credits, 'bottom-right');
+  controls.set(map, credits);
   const inputs = ['mousedown', 'touchstart', 'wheel'] as const;
   // The control opens itself once the style brings its first attribution; until then a close waits for that.
   const settle = () => {
     credits._updateCompactMinimize();
     if (credits._container?.classList.contains('maplibregl-compact')) map.off('styledata', settle);
   };
+  // The first-open window: the timer, the first map input or `closeCredits` ends it with a close.
+  let firstOpen = true;
+  const endWindow = () => { firstOpen = false; clearTimeout(timer); for (const type of inputs) map.off(type, firstClose); };
+  // Reopened credits sit on the dismiss stack, so a press anywhere else closes them, as every popover does.
+  let unregister = (): void => {};
+  const shown = () => credits._container?.classList.contains('maplibregl-compact-show') ?? false;
   const close = () => {
-    clearTimeout(timer);
-    closers.delete(map);
-    for (const type of inputs) map.off(type, close);
-    map.on('styledata', settle);
-    settle();
+    unregister(); unregister = () => {};
+    if (firstOpen) { endWindow(); map.on('styledata', settle); settle(); } else if (shown()) credits._updateCompactMinimize();
   };
+  const firstClose = () => close();
+  credits._compactButton?.addEventListener('click', () => {
+    if (firstOpen) endWindow();
+    unregister(); unregister = shown() ? register(credits._container, close) : () => {};
+  });
   const timer = setTimeout(close, CREDITS_OPEN_MS);
   closers.set(map, close);
-  for (const type of inputs) map.once(type, close);
+  for (const type of inputs) map.once(type, firstClose);
   map.once('remove', () => { clearTimeout(timer); map.off('styledata', settle); });
   return map;
 }

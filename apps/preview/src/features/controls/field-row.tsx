@@ -15,7 +15,7 @@ import type { PreviewStore } from '../../stores/app-store';
 import { compactWindHeight, windStopLabel, type WindHeight, type WindStatus } from '../wind/wind-model';
 import { spectrumGradientCss } from './bottom-dock-model';
 import { fieldNotes, legendModel } from './legend-model';
-import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, CONVERGENCE_ONLY, convergenceLayer, fieldOf, FIELDS, NO_ALL_MOTION, NO_LINES, NO_WIND, ROW_FIELDS } from './field-overlays';
+import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, convergenceLayer, fieldOf, FIELDS, NO_ALL_MOTION, NO_LINES, NO_WIND, ROW_FIELDS } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
@@ -37,6 +37,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   // The Field the pilot chose stays chosen where this view's model lacks it.
   const chosen: Choice = intent.requestedLayer ?? 'lift';
   const [inspected, setInspected] = useState<Choice | null>(null);
+  const [About, setAbout] = useState<typeof import('./about').About | null>(null);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; field: Choice; shown: boolean } | null>(null);
   const leave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearLeave = () => { if (leave.current !== null) clearTimeout(leave.current); leave.current = null; };
@@ -50,7 +51,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   const drawsAs = (field: Choice): Choice => field !== 'lift' && fieldOf(field) === 'bl-convergence' ? validatedCustomLayer(forecast.build, convergenceLayer(intent.terrainWave)) ?? field : field;
   const card = inspected ? fieldButton(inspected) : null;
   const detail = inspected && fieldButton(drawsAs(inspected)).detail(forecast.build);
-  const shownField = fieldOf(chosen === 'lift' ? null : chosen), convergenceIdle = shownField === 'bl-convergence' ? null : CONVERGENCE_ONLY;
+  const shownField = fieldOf(chosen === 'lift' ? null : chosen);
   const linesHere = shownField === 'surface-lcl-msl' ? CLOUD_BASE_LINES : !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
   const ramp = (field: LayerId) => {
     const legend = available(field) && forecast.build ? legendModel(forecast.build, field, intent.units, intent.theme) : null;
@@ -162,8 +163,9 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
           {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, store.view.notices.value.airspaceFar ? 'Zoom in to see airspace' : null, () => commands.setAirspace(!intent.airspaceVisible)) : null}
           {switchRow('toggle-isobars', WEATHER_CHANNELS.isobars.shortLabel, WEATHER_CHANNELS.isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && channelStatus.isobars === 'unavailable' ? `${WEATHER_CHANNELS.isobars.shortLabel} unavailable here` : null, () => commands.toggleWeatherLayer('isobars'))}
           {switchRow('toggle-convergence-lines', WEATHER_CHANNELS.convergenceLines.shortLabel, WEATHER_CHANNELS.convergenceLines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'))}
-          {switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', intent.terrainWave, convergenceIdle ?? (available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION), () => commands.setTerrainWave(!intent.terrainWave))}
-          {switchRow('toggle-ascent', 'Ascent only', 'ascent', intent.ascentOnly, convergenceIdle, () => commands.setAscentOnly(!intent.ascentOnly))}
+          {/* Convergence's own switches show only with it. */}
+          {shownField === 'bl-convergence' ? switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', intent.terrainWave, available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION, () => commands.setTerrainWave(!intent.terrainWave)) : null}
+          {shownField === 'bl-convergence' ? switchRow('toggle-ascent', 'Ascent only', 'ascent', intent.ascentOnly, null, () => commands.setAscentOnly(!intent.ascentOnly)) : null}
           <div class="more-row" role="group" aria-label="Wind style">
             <span class="more-row-label">Wind</span>
             <span class="more-choices">
@@ -214,6 +216,19 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
                 : held ? <span class="packs-row-state"><Glyph id="check" width={16} height={16} /></span> : null}
             </button>
           ) : null}
+          <details class="more-about" onToggle={event => {
+            const details = event.currentTarget as HTMLDetailsElement;
+            if (!details.open) return;
+            // Its rows grow below the scrolled ⋯ body: bring them into view once drawn.
+            const reveal = () => requestAnimationFrame(() => details.scrollIntoView({ block: 'nearest' }));
+            if (About) reveal(); else void import('./about').then(module => { setAbout(() => module.About); reveal(); }, () => {});
+          }}>
+            <summary class="more-row"><Glyph id="info" width={18} height={18} /><span class="more-row-label">About</span></summary>
+            {About ? <About view={() => {
+              const { build, selectedFrame } = store.view.forecast.value;
+              return { model: build?.manifest.model ?? null, run: build?.manifest.buildId ?? null, time: build?.manifest.frames.find(frame => frame.id === selectedFrame)?.validTime ?? null };
+            }} /> : null}
+          </details>
         </div>
       </details>
       {card && inspected ? (

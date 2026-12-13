@@ -58,7 +58,8 @@ const LOUPE_HALF_PX = 44;
 const HALF_STEP_MS = 90 * 60_000;
 /** The afternoon link needs this much empty track; twice this shows its long label. */
 const MORE_PX = 64;
-const LABEL_PX = 16;
+/** A two-digit hour label's width with a gap: below it, labels thin out. */
+const LABEL_PX = 22;
 /** A chip this wide shows `Mon 7`; below that, `Mo` (`Mo 14` from 40 px, else `14`, when the weekday repeats). */
 const CHIP_DAY_PX = 52;
 const CHIP_REPEAT_PX = 40;

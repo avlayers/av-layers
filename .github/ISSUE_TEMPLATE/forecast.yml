@@ -1,0 +1,36 @@
+name: Forecast report
+description: The forecast and the day disagreed at a place and time.
+title: "Forecast: "
+body:
+  - type: input
+    id: link
+    attributes:
+      label: App link
+      description: The view from the app (About → Report forecast fills this in). It shows the place, time and model.
+    validations:
+      required: true
+  - type: input
+    id: when
+    attributes:
+      label: Date and local time flown or observed
+    validations:
+      required: true
+  - type: textarea
+    id: forecast
+    attributes:
+      label: What the app showed
+      description: Stars, climb, top of lift, wind, cloud base or storm, whichever mattered.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened
+      description: Climbs, top of lift, wind, cloud and storms as you found them. A flight log link (XContest, IGC) helps.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Filled in by the app.

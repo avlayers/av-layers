@@ -1,4 +1,6 @@
+import { sunriseSunsetInRange } from '@av/solar';
 import { localTimeFromMs, nearestFrameIndexForDay } from './day-scale';
+import { localMs, nextDay } from './hour-scale';
 import type { TimelineFrame } from './timeline-model';
 
 /** The hour a site pick moves to: 13:00 local, when thermals usually peak. */
@@ -18,4 +20,19 @@ export function arrivalFrameIndex(frames: readonly TimelineFrame[], selected: nu
     return indices.find(index => Date.parse(frames[index]!.validTime) >= nowMs) ?? indices.at(-1)!;
   }
   return nearestFrameIndexForDay(frames, indices, timeZone, ARRIVAL_HOUR, 0);
+}
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * The hour a first visit opens on at a place (`lat`, `lon`, its `timeZone`): 13:00 today before then, 13:00 tomorrow
+ * once under 2.5 h of daylight is left, else null (now). Rounded to the whole UTC hour, so a half-hour zone meets an hourly frame.
+ */
+export function firstVisitTime(lat: number, lon: number, timeZone: string, nowMs: number): string | null {
+  const today = localTimeFromMs(nowMs, timeZone)?.day;
+  if (!today) return null;
+  const tomorrow = nextDay(today), arrival = (day: string) => localMs(day, ARRIVAL_HOUR * 60, timeZone);
+  const sun = sunriseSunsetInRange(lat, lon, localMs(today, 0, timeZone), localMs(tomorrow, 0, timeZone));
+  const target = sun && nowMs > sun.sunset - 2.5 * HOUR_MS ? arrival(tomorrow) : nowMs < arrival(today) ? arrival(today) : null;
+  return target === null ? null : new Date(Math.round(target / HOUR_MS) * HOUR_MS).toISOString().replace('.000Z', 'Z');
 }

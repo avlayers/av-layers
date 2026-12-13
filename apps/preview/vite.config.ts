@@ -208,6 +208,8 @@ export default defineConfig(({ mode }) => ({
   // first forecast -4 B (756,254 B), lazy chunks +1,006 B (216,148 B to 217,154 B, limit to 217,200 B); lazy CSS +42 B (15,660 B, limit to 15,700 B).
   // Headroom for the audit fix batches: entry limit 71,400 B (+1,969 B over 69,431 B on main c5a5778; #397 left it at 69,550 B) and lazy
   // chunks 221,400 B (main df7483d 217,154 B; B9's first-visit table and About add about 2.2 KB in #402). Each PR still states its own measured delta here.
+  // Launch polish B9 (#402: first visit by zone and hour, About in ⋯, model credits, locale units), as CI builds on main a9efda7: entry 69,428 B to 69,497 B (+69 B);
+  // first forecast 756,656 B to 757,852 B (+1,196 B); lazy chunks 217,165 B to 219,325 B (+2,160 B: the first-visit table and About load only when used); entry CSS +174 B.
   plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 71_400, firstForecast: 760_000, lazy: 221_400, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_700 } }), {
     name: 'emit-notices',
     apply: 'build',

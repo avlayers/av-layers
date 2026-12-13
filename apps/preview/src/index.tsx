@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID } from '@av/client';
+import { AUTO_MODEL_ID, browserTimeZone } from '@av/client';
 import { render } from 'preact';
 import type { PreviewApp } from './app/create-preview-app';
 import { startDiscovery } from './app/discovery-handoff';
@@ -48,11 +48,14 @@ try {
   const services = createServices();
   const model = initialModel(queryModel(params, offlineFixture));
   // A bare open under Auto asks for the model Auto showed at the stored view beside the catalog.
-  const autoHint = model === AUTO_MODEL_ID && bareOpen(params, offlineFixture) ? readStoredView(safeStorage())?.auto ?? null : null;
+  const bare = bareOpen(params, offlineFixture), stored = bare ? readStoredView(safeStorage()) : null;
+  const autoHint = model === AUTO_MODEL_ID ? stored?.auto ?? null : null;
   const handoff = startDiscovery(services, model, autoHint, queryRun(params));
-  const [{ createPreviewApp }, { App }] = await Promise.all([import('./app/create-preview-app'), import('./app')]);
+  // A first visit's area comes beside the app's chunks, so it costs no wait and no bytes on later opens.
+  const [{ createPreviewApp }, { App }, firstVisit] = await Promise.all([import('./app/create-preview-app'), import('./app'),
+    bare && !stored && !offlineFixture ? import('./app/first-visit').then(module => module.firstVisitArea(browserTimeZone())).catch(() => null) : null]);
   const app = createPreviewApp({
-    services, handoff,
+    services, handoff, firstVisit,
     // The early import serves the first load only, so a failed one retries on the next press.
     routePlanner: () => { const early = routePlanner; routePlanner = null; return early ?? loadRoutePlanner(); }
   });

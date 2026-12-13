@@ -112,7 +112,8 @@ export function previewUrl(pathname: string, state: {
   if (state.windStyle && state.windStyle !== 'trails') params.set('wstyle', state.windStyle);
   // Written for ground wind too: a reader's saved height must not move a linked ground view to 1,500 m.
   if (state.windHeight) params.set('wheight', String(state.windHeight));
-  if (state.units && state.units !== 'metric') params.set('units', state.units);
+  // The caller leaves units out unless the sender picked them or they differ from the sender's locale default.
+  if (state.units) params.set('units', state.units);
   if (state.route && state.routeAt) params.set('routeAt', state.routeAt);
   if (state.route && state.routeSpeed != null) params.set('routeSpeed', String(state.routeSpeed));
   const site = state.site ? `&site=${state.site.lat.toFixed(5)},${state.site.lon.toFixed(5)}` : '';

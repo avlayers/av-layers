@@ -76,7 +76,7 @@ export class SlotPool {
     const id = `av-overlay-${++this.generation}`;
     this.slots.push({ ...sel, id, transport, lease, successful: false, pending: new Set(), failed: new Set(), sourceFailed: false });
     if (!interactive) this.watch(sel);
-    const source = previewRasterSource(sel.build.templates[sel.layer], sel.frame, layerRasterMaxZoom(sel.build.manifest, sel.layer), sel.build.manifest.descriptors.attribution);
+    const source = previewRasterSource(sel.build.templates[sel.layer], sel.frame, layerRasterMaxZoom(sel.build.manifest, sel.layer), '');
     const suffix = canRemapTiles() ? `#${theme}` : '';
     source.tiles = source.tiles.map(url => `${transport.url(url)}${suffix}`);
     this.map.addSource(id, source);

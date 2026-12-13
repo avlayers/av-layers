@@ -47,8 +47,6 @@ export const NO_ALL_MOTION = 'Not in this run';
 export const NO_LINES = 'No lines on this model';
 /** Why Convergence lines draw nothing over Cloud base, which draws its own. */
 export const CLOUD_BASE_LINES = 'Hidden over Cloud base';
-/** Why Terrain and wave and Ascent only draw nothing over another Field. */
-export const CONVERGENCE_ONLY = 'Convergence only';
 const REFERENCE_OFF = 'Lift only';
 /** Why AGL/MSL does not apply to the shown Field (`layer`, null for Lift), or null where it does. */
 export const referenceOff = (layer: LayerId | null): string | null => layer === null ? null : layer === 'surface-lcl-msl' ? 'MSL only' : REFERENCE_OFF;

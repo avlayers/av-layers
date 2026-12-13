@@ -1,4 +1,4 @@
-import { effect, untracked } from '@preact/signals';
+import { computed, effect, untracked } from '@preact/signals';
 import { AUTO_MODEL_ID, FieldMapSource, LiftMapSource, timeZoneOffsetMinutesAt, type ForecastRequestSpec, type GeoPoint, type PinnedBuild } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
@@ -7,7 +7,7 @@ import { createFixStore } from '../features/location/last-fix';
 import { safeStorage } from '../features/navigation/stored-view';
 import { createLocationController } from '../features/location/location-controller';
 import { BasemapChannel, showTerrain } from '../features/map/basemap';
-import { closeCredits, createMap, createMapCamera, maplibregl } from '../features/map/map-controller';
+import { closeCredits, createMap, createMapCamera, maplibregl, setModelCredit } from '../features/map/map-controller';
 import { installNorthCompass } from '../features/map/north-compass';
 import { createPreviewGeography } from '../features/map/preview-geography';
 import { ConvergenceLinesChannel } from '../features/lift-map/convergence-lines-channel';
@@ -33,6 +33,7 @@ import { whenPresented } from '../platform/trace';
 import type { PreviewStore } from '../stores/app-store';
 import { createCommands, RECENT_SITES, withSite } from './command-handlers';
 import { createPreviewContext } from './context';
+import type { FirstVisitArea } from './first-visit';
 import { createDisplayOps, installDerivedViews, type PreviewOps } from './display-ops';
 import { frameIntent } from './frame-intent';
 import { createForecastWiring } from './forecast-wiring';
@@ -82,8 +83,10 @@ export function createPreviewApp(options: {
   services?: Services; handoff?: DiscoveryHandoff;
   /** The route planner chunk; without it the planner stays closed. */
   routePlanner?: () => Promise<RoutePlannerModule>;
+  /** Where a bare first visit opens (`first-visit.ts`). */
+  firstVisit?: FirstVisitArea | null;
 } = {}): PreviewApp {
-  const ctx = createPreviewContext(options.services);
+  const ctx = createPreviewContext(options.services, options.firstVisit);
   const { store, live, state, services, startup } = ctx, { writer, view } = store;
   const ops = {} as PreviewOps;
   Object.assign(ops, createDisplayOps(ctx, ops), createUrlWiring(ctx, ops));
@@ -519,6 +522,9 @@ export function createPreviewApp(options: {
     // A point card or the route takes the corner the credits cover.
     const stopCredits = effect(() => { if (store.view.point.value.open || routeOpen.value) closeCredits(map); });
     signal.addEventListener('abort', stopCredits, { once: true });
+    const creditModel = computed(() => store.view.forecast.value.build?.manifest.model ?? null);
+    const stopModelCredit = effect(() => setModelCredit(map, creditModel.value));
+    signal.addEventListener('abort', stopModelCredit, { once: true });
     /** The map between the top bar and the dock; on a phone also above the Field row and an open card. */
     const visibleBounds = () => {
       const box = map.getContainer().getBoundingClientRect(), edge = (selector: string) => root.querySelector<HTMLElement>(selector)?.getBoundingClientRect();

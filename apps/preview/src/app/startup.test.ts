@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { previewQuery } from '../features/navigation/url-state';
 import { WIND_STORAGE_KEY } from '../features/wind/wind-model';
 import { FIELDS_STORAGE_KEY } from '../features/controls/field-overlays';
-import { createStartup, resolveDisplay } from './startup';
+import { createStartup, localeUnits, resolveDisplay } from './startup';
 
 function memoryStorage(entries: Record<string, string>) {
   const map = new Map(Object.entries(entries));
@@ -10,7 +10,7 @@ function memoryStorage(entries: Record<string, string>) {
 }
 
 const stored = memoryStorage({
-  'preview-units': 'imperial',
+  'av.units': 'imperial',
   'preview-lift-opacity': '0.4',
   'preview-layer-opacity': JSON.stringify({ 'slate:lift': 0.4, 'slate:nope': 0.2, 'chart:lift': 3 }),
   'preview-theme': 'slate',
@@ -66,11 +66,20 @@ describe('resolveDisplay', () => {
     expect(createStartup('?theme=slate', memoryStorage({ 'preview-windgram-theme': 'navy' }), true).initial.intent.windgramTheme).toBe('navy');
   });
 
+  it('defaults to miles and feet only in a US locale', () => {
+    expect(['en-US', 'es-US', 'en', 'en-GB', 'de', 'bogus!'].map(tag => localeUnits(tag, 'America/Denver'))).toEqual(['imperial', 'imperial', 'metric', 'metric', 'metric', 'metric']);
+    // Phones report the device language: an en-US phone in the Alps opens metric.
+    expect(localeUnits('en-US', 'Europe/Zurich')).toBe('metric');
+    for (const zone of ['America/Indiana/Indianapolis', 'America/Indianapolis', 'America/Adak', 'America/Sitka', 'Pacific/Honolulu', 'US/Mountain']) expect(localeUnits('en-US', zone), zone).toBe('imperial');
+  });
+
   it('prefers the URL, then the stored preference, then the default', () => {
     const { preferences } = createStartup('', stored, true);
     expect(resolveDisplay(previewQuery('?units=metric&wstyle=hybrid', true), preferences)).toMatchObject({ units: 'metric', windStyle: 'hybrid' });
     expect(resolveDisplay(previewQuery('', true), preferences)).toMatchObject({ units: 'imperial', opacityChoices: { 'slate:lift': 0.4 }, theme: 'slate', windStyle: 'barbs', windVisible: false });
-    const { preferences: empty } = createStartup('', memoryStorage({}), true);
+    const { preferences: empty } = createStartup('', memoryStorage({}), true, { language: 'de-CH' });
+    expect(createStartup('', memoryStorage({ 'preview-units': 'metric' }), true).preferences.units()).toBeNull();
+    expect(createStartup('', memoryStorage({ 'preview-units': 'imperial' }), true).preferences.units()).toBe('imperial');
     expect(resolveDisplay(previewQuery('', true), empty)).toMatchObject({ units: 'metric', opacityChoices: {}, windStyle: 'trails', windVisible: true, windHeight: 'surface' });
   });
 
@@ -106,4 +115,27 @@ describe('createStartup camera', () => {
     for (const search of ['?model=gfs', '?site=45.8,6.2', '?route=abcd']) expect(createStartup(search, view, false).camera).toBeNull();
     expect(createStartup('', memoryStorage({}), false).camera).toBeNull();
   });
+});
+
+describe('first visit', () => {
+  const first = { zone: 'Europe/Zurich', lat: 46.69, lon: 7.86 }, morning = Date.parse('2026-12-13T09:00:00Z');
+  const open = (search: string, entries: Record<string, string> = {}) => createStartup(search, memoryStorage(entries), false, { first, now: morning });
+  it('opens a bare open without a stored view on its area and hour', () => {
+    const { camera, initial } = open('');
+    expect(camera).toEqual({ center: [7.86, 46.69], zoom: 7 });
+    expect(initial.intent.requestedTime).toBe('2026-12-13T12:00:00Z');
+  });
+  it('keeps a stored view, a link and the offline fixture as they were', () => {
+    const view = open('', { 'av.view.v1': JSON.stringify({ lat: '-45', lon: '168.75', z: '9' }) });
+    expect(view.camera?.zoom).toBe(9);
+    expect(view.initial.intent.requestedTime).toBeNull();
+    expect(open('?model=gfs').camera).toBeNull();
+    expect(open('?site=Mystic').initial.intent.requestedTime).toBeNull();
+    expect(createStartup('', memoryStorage({}), true, { first, now: morning }).camera).toBeNull();
+  });
+});
+
+it('starts with wind trails paused under reduced motion', () => {
+  expect(createStartup('', memoryStorage({}), true, { reducedMotion: true }).initial.intent.windPaused).toBe(true);
+  expect(createStartup('', memoryStorage({}), true, { reducedMotion: false }).initial.intent.windPaused).toBe(false);
 });

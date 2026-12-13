@@ -47,7 +47,7 @@ export const MODEL_OPTIONS = [
   },
   {
     "modelId": "av-wrf",
-    "label": "av-wrf",
+    "label": "WRF Caucasus",
     "nominalDxMeters": 3001,
     "bounds": [
       40.78698,
