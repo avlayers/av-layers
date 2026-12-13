@@ -250,4 +250,4 @@ meteoblue-*.webp are unmodified meteoblue diagrams (© meteoblue AG) under
 meteoblue's CC BY-ND image terms
 (https://content.meteoblue.com/en/about-us/legal/commercial-non-commercial-use).
 Neither is covered by this repository's AGPL-3.0-only license. av-*.webp show
-AV Layers over a basemap © OpenStreetMap contributors and OpenFreeMap (above).
+AV Layers over the basemap, terrain and flying-site data credited above.

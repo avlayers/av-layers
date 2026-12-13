@@ -8,10 +8,10 @@ Four soaring forecasts, each beside AV Layers. Checked 2026-12-13; back to
 Paid soaring forecast from its own 1–2 km model, with a 100 m ridge and sink
 model since September 2026. Europe, the US, Canada, Australia, New Zealand,
 Japan, Argentina and Brazil. Built around sailplanes; it also offers hang
-glider and paraglider settings. US$89/yr (US price), 7-day trial.
+glider and paraglider settings. Paid only ([cost](README.md#cost)).
 
-**Choose AV Layers** for a free map with no account, a rating for every hour,
-launch wind fit, XCTrack export, and regions SkySight leaves out.
+**Choose AV Layers** for a free second opinion with no account, `.cup` task
+export, and regions SkySight leaves out, such as South Africa, Chile and India.
 
 **Choose SkySight** for ridge lift, wave cross-sections and 3D wave, task speed
 and best start time, potential flight distance, and LXNAV, Oudie and SeeYou
@@ -27,13 +27,13 @@ Paid web map for soaring pilots since 2005: top of usable lift, thermal
 strength, cloud base, a three-colour XC Potential layer, PointCast time-height
 charts, Skew-T with radiosondes, a model compare table and route
 cross-sections. GFS, ICON, ICON-EU, ICON-D2, AROME, RAP, HRRR and RRFS.
-US$39.95/yr, 30-day trial; the map opens without an account.
+The map opens without an account ([cost](README.md#cost)).
 
-**Choose AV Layers** for a free forecast with launch wind fit, stars for every
-hour, convergence, airspace, XCTrack export and offline use.
+**Choose AV Layers** for a free forecast with launch wind fit, stars through
+the day, convergence, airspace, XCTrack export and offline use.
 
-**Choose XC Skies** for hourly HRRR in the US, ICON-D2 and AROME in Europe,
-radiosondes, and earlier runs overlaid on PointCast.
+**Choose XC Skies** for HRRR updated every hour in the US, ICON-D2 and AROME
+in Europe, radiosondes, and earlier runs overlaid on PointCast.
 
 Open Owens Valley in [AV Layers](https://windy-av-preview.pages.dev/?lat=37.36&lon=-118.39&z=9)
 and [XC Skies](https://xcskies.com/map#-118.39/37.36/9/hrrr/xclift225/10m).
@@ -48,9 +48,8 @@ Soaring and general-aviation web app, public since October 2026: ridge lift on
 100 m terrain, its own lee-wave model, convergence, XC speed and distance for
 your glider, a 3D thermal view, live glider traffic, airspace, and task exports
 to SeeYou, XCSoar, XCTrack, LXNAV and FLARM. ECMWF 9 km, ICON-CH1 1 km, ICON-D2,
-AROME, HRRR, HRDPS, GFS and ICON over listed regions. Today on ICON without an
-account; every model about 24 h ahead with a free account; Pro for more days
-and the ridge, wave, convergence and XC layers.
+AROME, HRRR, HRDPS, GFS and ICON over listed regions. Pro unlocks more days
+and the ridge, wave, convergence and XC layers ([cost](README.md#cost)).
 
 **Choose AV Layers** for multi-day stars, convergence and the route profile
 free with no account, and launch wind fit.
@@ -71,10 +70,10 @@ Sources: [about](https://airmass.app/about),
 Free-flight forecast for Europe with a well-known windgram and sounding, a
 multi-model compare (ICON-CH1, ICON-CH2, ICON-D2, AROME and its own model), an
 XC planner scored for XContest with XCTrack export, ParaglidingEarth launches
-and openAIP airspace. €36/yr; free users lose some days each week.
+and openAIP airspace. Members get every day ([cost](README.md#cost)).
 
-**Choose AV Layers** outside Europe, for stars for every hour, launch wind fit,
-convergence, a route profile with arrival times, and offline use.
+**Choose AV Layers** outside Europe, for stars through the day, launch wind fit
+and a route profile with arrival times.
 
 **Choose Meteo-Parapente** in the Alps and Europe for 1–2.5 km models and a
 second model on the same screen.
