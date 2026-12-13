@@ -17,7 +17,7 @@ it('removes stale times, verdict and hour scores from visible and accessible sum
   };
   const draw = (current: boolean) => renderToString(<RouteStrip
     points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current={current}
-    taskBlocked={false} loading={!current} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!}
+    taskBlocked={false} loading={!current} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f13"
     hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
     hourConditions={[{ condition: 'good', hazard: false }]} hoursStale={!current} actions={{} as RouteActions}
@@ -42,7 +42,7 @@ it('shows the least clearance rounded down, red and signed where the ground stan
     const verdict: Verdict = { kind: 'low', clearanceM };
     const html = renderToString(<RouteStrip
       points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={36} units={units}
-      theme={createStartup('', null, false).initial.intent.windgramTheme!} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
       selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
     />);
     const [, tone, figure] = html.match(/class="route-verdict" data-tone="(\w+)"[^>]*>.*?<\/svg>([^<]*)</)!;
@@ -67,7 +67,7 @@ it('draws a crosswind as the wind and its speed, and a headwind with a minus', (
   const badge = (verdict: Verdict) => {
     const html = renderToString(<RouteStrip
       points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
-      theme={createStartup('', null, false).initial.intent.windgramTheme!} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
       selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
     />);
     const [, figure] = html.match(/class="route-verdict" data-tone="warn"[^>]*>.*?<\/svg>([^<]*)</)!;
@@ -78,7 +78,7 @@ it('draws a crosswind as the wind and its speed, and a headwind with a minus', (
   // A mouse reads the words in the badge's title.
   expect(renderToString(<RouteStrip
     points={points} profile={profile} verdict={{ kind: 'crosswind', leg: 0, mps: 25 / 3.6 }} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
-    theme={createStartup('', null, false).initial.intent.windgramTheme!} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
     selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
   />)).toMatch(/class="route-verdict" data-tone="warn" title="Crosswind 25 km\/h on leg 1"/);
 });
@@ -97,7 +97,7 @@ it('shows the verdict\'s words as a hint on a tap of its badge, without toggling
   try {
     render(<RouteStrip
       points={points} profile={profile} verdict={{ kind: 'headwind', leg: 1, mps: -20 / 3.6 }} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
-      theme={createStartup('', null, false).initial.intent.windgramTheme!} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
       selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'good', hazard: false }]} hoursStale={false} actions={actions}
     />, host);
     host.querySelector<HTMLElement>('.route-verdict')!.click();
@@ -128,7 +128,7 @@ it('prints the same least clearance in the head and on the chart, at the gap the
   for (const units of ['metric', 'imperial'] as const) {
     const html = renderToString(<RouteStrip
       points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={36} units={units}
-      theme={createStartup('', null, false).initial.intent.windgramTheme!} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
       selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }} hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
     />);
     const svg = routeSectionSvg({

@@ -9,7 +9,8 @@ import { createPointFeature, type PointFeature, type PointWind } from '../featur
 import type { PointSessionOptions } from '../features/point/point-session';
 import { createPointMarker, type PointMarker } from '../features/point/point-marker';
 import { createPointAnchor } from '../features/point/point-anchor';
-import type { PointCompareView, PointViewMode } from '@av/windgram';
+import type { ChartAirspace, PointCompareView, PointViewMode } from '@av/windgram';
+import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import type { Site } from '../features/sites/site-catalog';
 import type { PreviewStore } from '../stores/app-store';
 
@@ -92,6 +93,8 @@ export interface PointWiring {
   openSession(): number;
   /** Re-renders the location labels in `units`, naming a site whose tile has arrived since the point opened. */
   relabel(units: UnitSystem): void;
+  /** Follows the map's airspace switch: the Windgram draws the airspace over the point while it is on. */
+  syncAirspace(): void;
   /** Stops a pending ease when the user moves the map. */
   cancelEase(): void;
   /** Leaves the Models view for the Windgram, if it is open. */
@@ -148,6 +151,18 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   /** The last reopen of a held point on a new build. */
   let reopening = Promise.resolve();
 
+  /** Airspace over the open point while the switch is on; the Windgram redraws when it lands. */
+  let airspace: { readonly at: Coords; readonly list: readonly ChartAirspace[] } | null = null;
+  const syncAirspace = (): void => {
+    const at = coords;
+    if (!at || !AIRSPACE_TAG || !view.intent.value.airspaceVisible) { if (airspace) { airspace = null; feature.syncViewMode?.(); } return; }
+    if (airspace && samePoint(airspace.at, at)) return;
+    void import('../features/airspace/airspace-query').then(module => module.airspaceAt(at.lat, at.lon)).then(list => {
+      if (coords !== at || !view.intent.value.airspaceVisible || options.destroyed()) return;
+      airspace = { at, list };
+      feature.syncViewMode?.();
+    }, () => { /* Without its tile the Windgram draws no airspace. */ });
+  };
   const relabel = (units: UnitSystem): void => {
     comparison?.refresh();
     syncSite();
@@ -227,6 +242,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
     getMapOffset: options.mapOffsetMinutes,
     getDisplayedFrame: options.displayedFrame,
     getLaunchM: () => spot?.altitude,
+    getAirspace: () => airspace && samePoint(airspace.at, coords) ? airspace.list : undefined,
     getWind: options.wind,
     ensureLive: options.ensureLive,
     selectFrameById: options.selectFrameById,
@@ -250,6 +266,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         held = null;
         writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView() });
         if (ease) easeAfterLayout(ease);
+        syncAirspace();
       },
       close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], elevationM: null }); },
       card: ({ values, validMs, failed, hours }) => writer.point({ card: values, validMs, failed, hours }),
@@ -335,7 +352,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   }
 
   const wiring: PointWiring = {
-    feature, marker, relabel, site: () => linked, openSession: () => session, expand, collapse,
+    feature, marker, relabel, syncAirspace, site: () => linked, openSession: () => session, expand, collapse,
     at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,

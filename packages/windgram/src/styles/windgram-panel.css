@@ -29,6 +29,8 @@
   .av-windgram-host:has(> .wg-axis-pin) { border-radius: 6px; }
   :root:has(.av-windgram-host > .wg-axis-pin) { overscroll-behavior-x: none; } /* a swipe past the start stays out of history */
   .av-windgram-host:not([data-wg-panned]) > .wg-axis-pin { pointer-events: none; }
+  .av-windgram-host > .wg-as-pin { position: sticky; display: block; pointer-events: none; }
+  .av-windgram-host:has(> .wg-as-pin) > svg.windgram:not(.wg-as-pin) [data-wg-as-tags] { display: none; }
   .av-windgram-host[data-wg-panned] > .wg-axis-pin { background: var(--wg-pin-fade); }
   .av-windgram-host:has(> .wg-axis-pin) .wg-footer { display: none; }
   [data-wg-fit] .av-windgram-compare { position: absolute; inset: 0; z-index: 1; background: var(--av-wg-surface, Canvas); }

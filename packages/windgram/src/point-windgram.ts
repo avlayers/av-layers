@@ -48,6 +48,7 @@ import type { PublishedForecastHour } from './internal-meteo.ts';
 import { elementFactory } from './panel-dom.ts';
 import type { Meteogram } from './meteogram.ts';
 import type { SoundingReading } from './sounding.ts';
+import { airspaceTagsAt, type ChartAirspace } from './windgram-airspace.ts';
 
 /** Point and map valid-time label shown when the chart hour differs from the map hour. */
 function formatSplitClocks(
@@ -102,6 +103,8 @@ interface PointWindgramOptions {
   readonly timeZone?: string;
   /** The launch's catalog elevation, m MSL, when the point is a launch. */
   readonly launchM?: number | null;
+  /** Airspace over the point: floor and ceiling lines with tags. */
+  readonly airspace?: readonly ChartAirspace[];
   readonly totalFrames?: number;
   /** The previous run's stars at the point: outlook banners show what changed. */
   readonly previous?: PreviousRunStars | null;
@@ -129,6 +132,8 @@ interface PointWindgramState {
   dispose(): void;
 }
 
+/** The pinned tag strip's width in chart units: room for the longest tag. */
+const TAG_STRIP = 240;
 const states = new WeakMap<HTMLElement, PointWindgramState>();
 let nextPanelId = 0;
 
@@ -193,6 +198,7 @@ function createPointWindgram(
   let onVisibleDaysChange = options.onVisibleDaysChange;
   let compare = options.compare;
   let launchM = options.launchM;
+  let airspace = options.airspace, airspaceKey = JSON.stringify(airspace ?? []);
   // The Models view stands in for the chart over the same days the 3-Day view would show.
   let comparing = compare?.isOpen() ?? false;
   // The Sounding or Meteogram stands in for the chart like Models; a new panel opens on the chart.
@@ -217,7 +223,9 @@ function createPointWindgram(
 
   snapTolBtn.addEventListener('click', () => mounted?.snapToTol());
   // The pinned axis fades over the chart only once something has scrolled under it.
-  chartHost.addEventListener('scroll', () => chartHost.toggleAttribute('data-wg-panned', chartHost.scrollLeft > 0), { passive: true });
+  chartHost.addEventListener('scroll', () => { chartHost.toggleAttribute('data-wg-panned', chartHost.scrollLeft > 0); pinnedTags?.(); }, { passive: true });
+  /** Redraws the pinned airspace tags for the hour at the visible right edge, while a panning chart has them. */
+  let pinnedTags: (() => void) | null = null;
 
   const publishVisibleDays = (days: readonly string[] | null) => {
     const key = days ? days.join(',') : '';
@@ -328,10 +336,10 @@ function createPointWindgram(
 
   const dayViews = (dayKey: string, hours: readonly DayHour[], widthPx: number, heightPx: number | undefined) => {
     const frames = hours.map(hour => data.loaded.get(hour.id));
-    const key = `${dayKey}|${units}|${widthPx}|${heightPx}|${hours.length}|${data.siteTerrainKey}|${launchM}`;
+    const key = `${dayKey}|${units}|${widthPx}|${heightPx}|${hours.length}|${data.siteTerrainKey}|${launchM}|${airspaceKey}`;
     if (singleDayCache?.key !== key || singleDayCache.frames.some((frame, i) => frame !== frames[i])) {
       const timeZone = data.forecast.site.timeZone;
-      const options = { unitSystem: units, timeZone, widthPx, heightPx, heightRange: 'soaring', launchM } as const;
+      const options = { unitSystem: units, timeZone, widthPx, heightPx, heightRange: 'soaring', launchM, airspace } as const;
       const daylight = buildWindgramView(data.forecast, { ...options, hours: { timeZone, dateKey: dayKey } });
       let full: WindgramView | undefined;
       singleDayCache = { key, frames, daylight, full: () => full ??= buildWindgramView(data.forecast, { ...options, hours }) };
@@ -347,7 +355,7 @@ function createPointWindgram(
     heightPx: number | undefined,
   ): WindgramView => {
     const frames = windowDays.flatMap(d => (data.days.get(d) ?? []).map(h => data.loaded.get(h.id)));
-    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${windowDays.map(day => `${data.outlookDays.get(day) ?? '-'}${data.outlookChanges.get(day)?.was ?? ''}`).join(',')}|${units}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}|${launchM}`;
+    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${windowDays.map(day => `${data.outlookDays.get(day) ?? '-'}${data.outlookChanges.get(day)?.was ?? ''}`).join(',')}|${units}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}|${launchM}|${airspaceKey}`;
     if (stitchedCache?.key !== key || stitchedCache.frames.some((frame, i) => frame !== frames[i])) {
       const view = buildStitchedWindgramView(data.forecast, {
         unitSystem: units,
@@ -356,6 +364,7 @@ function createPointWindgram(
         heightPx,
         heightRange: 'soaring',
         launchM,
+        airspace,
         dateKeys: windowDays,
         selectedDateKey: selectedDayKey ?? null,
         bestDateKey: bestDayKey,
@@ -695,10 +704,29 @@ function createPointWindgram(
    * half an hour or a label's width so a label cut by its edge can't be misread. An hour newly selected off the chart, or
    * the drawn hour nearest it, scrolls into view.
    */
+  /**
+   * Airspace tags on a panning chart: a strip pinned at the host's right edge, laid out for the hour under it, so each tag
+   * stays on its line where flight levels move hour by hour. The chart's own tags hide (windgram-panel.css).
+   */
+  const pinTags = (after: Element, view: WindgramView, scale: number, height: number) => {
+    if (!view.airspace?.length) return;
+    const right = view.left + view.plotWidth, strip = Math.min(TAG_STRIP, view.plotWidth), width = Math.ceil(strip * scale);
+    after.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-as-pin" data-wg-theme="${after.getAttribute('data-wg-theme') ?? theme}" aria-hidden="true" viewBox="${right - strip} 0 ${strip} ${view.height}" preserveAspectRatio="xMaxYMin meet" style="width:${width}px;height:${height}px;margin-top:-${height}px;left:calc(100% - ${width}px)"><g data-wg-as-tags=""></g></svg>`);
+    const tags = after.nextElementSibling!.firstElementChild!;
+    let shown = -1;
+    pinnedTags = () => {
+      const edge = (chartHost.scrollLeft + chartHost.clientWidth) / scale - 4;
+      const index = Math.max(0, view.hours.findLastIndex(hour => hour.x <= edge));
+      if (index !== shown) { shown = index; tags.innerHTML = airspaceTagsAt(view, index); }
+    };
+    pinnedTags();
+  };
   let scrolledFor: string | null = null;
   let scrolledChart = '';
   const pinAxis = (svg: SVGSVGElement, view: WindgramView, scale: number, selectedValidAt: string | null) => {
     chartHost.querySelector('.wg-axis-pin')?.remove();
+    chartHost.querySelector('.wg-as-pin')?.remove();
+    pinnedTags = null;
     const axis = svg.querySelector('[data-wg-axis]');
     if (!scale || !axis) { scrolledChart = ''; return; }
     const width = Math.ceil(view.left * scale), height = Math.floor(view.height * scale);
@@ -706,6 +734,7 @@ function createPointWindgram(
     const pinTheme = svg.getAttribute('data-wg-theme') ?? theme;
     svg.insertAdjacentHTML('afterend', `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-axis-pin" data-wg-theme="${pinTheme}" aria-hidden="true" viewBox="0 0 ${view.left} ${view.height}" preserveAspectRatio="xMinYMin meet" style="width:${width + fade}px;height:${height}px;margin-top:-${height}px;--wg-pin-fade:linear-gradient(90deg,transparent ${width}px,var(--wg-pin, var(--wg-frame)) ${width}px ${width + fade / 2}px,transparent)"></svg>`);
     const pinned = svg.nextElementSibling!.appendChild(axis.cloneNode(true) as Element);
+    pinTags(svg.nextElementSibling!, view, scale, height);
     // Square, one unit past the axis, so the fade meets it flush; the host's radius rounds the left corners.
     pinned.firstElementChild?.setAttribute('width', String(view.left + 1));
     pinned.firstElementChild?.setAttribute('rx', '0');
@@ -730,6 +759,7 @@ function createPointWindgram(
     onVisibleDaysChange = nextOptions.onVisibleDaysChange;
     compare = nextOptions.compare;
     launchM = nextOptions.launchM;
+    airspace = nextOptions.airspace; airspaceKey = JSON.stringify(airspace ?? []);
     // The host closed the view, for example for a day view picked elsewhere.
     if (!compare?.isOpen()) comparing = false;
     if (nextOptions.viewMode !== undefined && supportsMultiDay) {

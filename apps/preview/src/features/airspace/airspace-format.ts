@@ -117,6 +117,16 @@ export function floorLowM(limit: AirspaceLimit): number {
   return limitMetres(limit);
 }
 
+/**
+ * Conservative ceiling in metres above sea level: never below the limit's true height. An AGL limit sits on `groundM`,
+ * the highest ground it applies over; a flight level at 1040 hPa and ISA +20 °C, (FL × 30.48 + 300) × 1.08.
+ */
+export function ceilingHighM(limit: AirspaceLimit, groundM: number): number {
+  if (limit.u === 'UNL') return Infinity;
+  if (limit.u === 'FL') return (limitMetres(limit) + 300) * 1.08;
+  return limitMetres(limit) + (limit.d === 'GND' ? groundM : 0);
+}
+
 /** A limit as published: `3000ft`, `FL95`, `300m AGL`, `SFC`, `UNL`. */
 export function limitText(limit: AirspaceLimit): string {
   if (limit.u === 'UNL') return 'UNL';
@@ -132,6 +142,15 @@ export function floorText(floor: AirspaceLimit, ceiling: AirspaceLimit): string 
 
 /** A limit as a tile string, `<v> <unit> <datum>` or `UNL`. */
 export const limitKey = (limit: AirspaceLimit) => limit.u === 'UNL' ? 'UNL' : `${limit.v} ${limit.u} ${limit.d}`;
+/** A tile string back as its limit. */
+export function parseLimitKey(key: string): AirspaceLimit {
+  if (key === 'UNL') return { u: 'UNL' };
+  const [v, u, d] = key.split(' ');
+  return { v: Number(v), u, d } as AirspaceLimit;
+}
+
+/** The one tag format of the charts: short name, class, and the floor (`floorText`): `CTR ANNECY D SFC–4000ft`. */
+export const tagText = (short: string, cls: string, floor: AirspaceLimit, ceiling: AirspaceLimit) => [short, cls, floorText(floor, ceiling)].filter(Boolean).join(' ');
 
 /** Map priority: no-go and caution before controlled, then the lower floor. Lower sorts first. */
 export function labelPriority(kind: AirspaceKind, lowM: number): number {
