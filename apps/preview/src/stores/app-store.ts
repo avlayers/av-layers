@@ -9,6 +9,7 @@ import { DEFAULT_CHART_THEME } from '../themes/windgram';
 import type { WindHeight, WindStatus, WindStyle } from '../features/wind/wind-model';
 import type { SkyStatus } from '../features/sky/sky-composite';
 import type { PointHour } from '../features/point/point-session';
+import type { CardAirspace } from '@av/windgram/airspace';
 import type { LayerOption } from '../features/forecast/forecast-model';
 import { layerOpacity, type OpacityChoices } from './layer-opacity';
 import type { OverlayState } from '../channels/overlay-state';
@@ -99,6 +100,8 @@ interface PointView {
   readonly failed?: boolean;
   /** Every loaded hour's stars, for the card's day strip. */
   readonly hours?: readonly PointHour[];
+  /** See `PointCardState.airspace`. */
+  readonly airspace?: CardAirspace | null;
   /** Ground elevation at the point, metres. */
   readonly elevationM?: number | null;
 }
@@ -127,6 +130,8 @@ interface NoticeView {
   readonly cloudNote: string;
   readonly scaleWidth: number;
   readonly scaleText: string;
+  /** The map is zoomed out past where airspace draws. */
+  readonly airspaceFar: boolean;
 }
 
 export interface PreviewStore {

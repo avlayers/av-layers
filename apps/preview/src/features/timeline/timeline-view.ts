@@ -20,7 +20,6 @@ interface TimelineView {
   painted(): boolean;
   /** Visible note that the map still shows another hour; empty clears it. */
   setShowing(text: string): void;
-  setRequestedTime(validTime: string | null): void;
   /** Each frame's stars by frame id, with the palette to paint them; `state` clears them while another place loads. */
   setStars(stars: StarPaint | null): void;
   /** `Tue 8 · 14:00` for frame `index`. */
@@ -147,7 +146,6 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   root.append(readout, rail, dayLoupe);
   host.append(root);
 
-  let requestedMs = Number.NaN;
   let highlighted: readonly string[] = [], starPaint: StarPaint | null = null, starRevision = 0;
   let paintedWidth = -1, layoutKey = '', destroyed = false, showing = '';
   let lastScale: HourScale | null = null;
@@ -368,16 +366,13 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   }
 
   function paintNote(): void {
-    const actual = win.framesMs[win.selectedIndex], surrogate = Number.isFinite(requestedMs) && actual !== undefined && actual !== requestedMs;
-    const text = showing || (surrogate ? `Showing ${formatZoneTime(actual, win.timeZone, 'stamp')}` : '');
-    note.textContent = text;
-    if (text) note.removeAttribute('hidden'); else note.setAttribute('hidden', '');
+    note.textContent = showing;
+    if (showing) note.removeAttribute('hidden'); else note.setAttribute('hidden', '');
   }
 
   function paintTime({ scale, width, loupeX }: ViewPaint): void {
     const frame = win.selectedIndex >= 0 ? win.frames[win.selectedIndex] : undefined;
-    const actual = frame ? win.framesMs[win.selectedIndex]! : Number.NaN;
-    const ms = Number.isFinite(requestedMs) ? requestedMs : actual;
+    const ms = frame ? win.framesMs[win.selectedIndex]! : Number.NaN;
     paintNote();
     const local = frame ? localTimeFromMs(ms, win.timeZone) : null;
     if (!frame || !local) {
@@ -393,7 +388,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     dateLabel.textContent = readoutDate(local.day);
     utcLabel.textContent = split < 0 ? '' : clock.slice(split);
     timeLabel.setAttribute('dateTime', new Date(ms).toISOString());
-    const stars = ms === actual ? starsText(starPaint?.stars.get(frame.id)) : '';
+    const stars = starsText(starPaint?.stars.get(frame.id));
     track.setAttribute('aria-valuetext', `${formatZoneTime(ms, win.timeZone, 'stamp')}${stars ? `, ${stars.replace('★', ' stars')}` : ''}`);
     if (loupeX !== null) {
       loupeText.textContent = `${shortDay(local.day)} · ${localClock}`;
@@ -437,7 +432,6 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   return {
     root, days, track, render, trackWidth, loupeCanvas,
     painted: () => paintedWidth >= 0,
-    setRequestedTime(validTime) { requestedMs = Date.parse(validTime ?? ''); },
     setShowing(text) {
       if (text === showing) return;
       showing = text;

@@ -250,3 +250,38 @@ it('names the storm level once: a storm factor takes its word, any other hour ga
   expect(verdict({ status: 'unavailable', stars: null, factor: 'climb', flags: STAR_FLAG_WET, storm: 2 })).toMatch(/^<span class="point-hazard" role="img" aria-label="Storm" title="Storm">/);
   expect(verdict({ status: 'unavailable', stars: null, storm: 0 })).toBe('');
 });
+
+it('shows the airspace as a chart box that opens the Windgram, unless actions are off', () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const store = createPreviewStore(createStartup('', null).initial), hint = vi.fn(), pointAction = vi.fn();
+  const airspace = { kind: 'nogo', cls: '', inside: true, top: 'FL100', bottom: 'SFC', tags: ['R 16 SFC–FL100', 'TMA C FL10'] } as const;
+  const box = (over: object = {}) => {
+    store.writer.point({ open: true, airspace, card: { ...values, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: stars({ text: '3.5★' }) }, ...over });
+    render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
+    return host.querySelector<HTMLElement>('.point-airspace');
+  };
+  try {
+    const shown = box()!;
+    expect(shown.textContent).toBe('FL100SFC+1');
+    expect(shown.querySelector('[data-inside][data-kind="nogo"]')).not.toBeNull();
+    shown.click();
+    expect(pointAction).toHaveBeenCalledWith('windgram');
+    expect(hint).not.toHaveBeenCalled();
+    pointAction.mockClear();
+    expect(box({ airspace: { ...airspace, kind: 'ctl', cls: 'D', inside: false, tags: ['CTR'] } })!.textContent).toBe('DFL100SFC');
+    // An expired run: the box stays, the tap does nothing.
+    store.writer.forecast({ expired: true });
+    const off = box({ airspace })!;
+    expect(off.getAttribute('aria-disabled')).toBe('true');
+    off.click();
+    expect(pointAction).not.toHaveBeenCalled();
+    expect(hint).not.toHaveBeenCalled();
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});

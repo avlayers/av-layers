@@ -104,7 +104,8 @@ const ZONE_LOOKUP_STEP_DEG = 0.05;
 export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions): MapCamera {
   let follows = options.followsPlace, zone = options.browserTimeZone;
   let lookup: ((lat: number, lng: number) => string) | null = null, lookedUp: { lat: number; lng: number } | null = null;
-  const zoneReady = options.loadZoneLookup?.().then(fn => { lookup = fn; }, () => {}) ?? Promise.resolve();
+  let ready = !options.loadZoneLookup;
+  const zoneReady = options.loadZoneLookup?.().then(fn => { lookup = fn; }, () => {}).finally(() => { ready = true; }) ?? Promise.resolve();
   return {
     home: options.home,
     zoneReady,
@@ -121,7 +122,8 @@ export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions):
       if (!follows) next = options.browserTimeZone;
       else if (Number.isFinite(at.lat) && Number.isFinite(at.lng)) {
         const stale = settled || !lookedUp || Math.abs(at.lat - lookedUp.lat) >= ZONE_LOOKUP_STEP_DEG || Math.abs(at.lng - lookedUp.lng) >= ZONE_LOOKUP_STEP_DEG;
-        if (stale) {
+        // Until the lookup has loaded or failed, the clock keeps its zone; `zoneReady` then resolves it.
+        if (stale && ready) {
           try { next = lookup?.(at.lat, at.lng) || 'UTC'; } catch { next = 'UTC'; }
           lookedUp = { lat: at.lat, lng: at.lng };
         }

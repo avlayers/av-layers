@@ -62,12 +62,16 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   const toggle = (key: 'wind' | 'clouds' | 'rain', on: boolean) => {
     const channel = WEATHER_CHANNELS[key], blocked = key === 'wind' && !wind.supported ? NO_WIND : null;
     const shown = on && !intent.peeking && !blocked && !disabled, state = shown ? channelStatus[key] : undefined;
+    // Clouds or rain chosen without data for this hour or view: hatched like a Field the model lacks, so an empty map
+    // doesn't read as clear sky. Wind starts unavailable until its layer loads, and says so on its own.
+    const away = key !== 'wind' && state === 'unavailable' ? `${channel.title} unavailable here` : null;
     return (
       <button
         key={key} id={channel.id} type="button"
-        class="row-toggle glass"
+        class="row-toggle glass" data-elsewhere={away ? '' : undefined}
         aria-pressed={shown} aria-disabled={blocked ? 'true' : undefined} aria-busy={state === 'loading' || undefined}
-        aria-label={`${channel.title}${blocked ? `: ${blocked}` : ''}`} title={blocked ?? `${channel.title} (${channel.shortcut})`}
+        aria-label={`${channel.title}${blocked ? `: ${blocked}` : ''}`} aria-description={away ?? undefined}
+        title={blocked ?? (away ? `${away} (${channel.shortcut})` : `${channel.title} (${channel.shortcut})`)}
         aria-keyshortcuts={channel.shortcut} disabled={disabled}
         onPointerEnter={event => { if (event.pointerType !== 'touch' && !on) commands.prepareWeatherChannel(key); }}
         onClick={() => { if (blocked) commands.hint(blocked); else commands.toggleWeatherLayer(key); }}
@@ -155,8 +159,8 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
             );
           })}
           <div class="more-divider" role="separator" />
-          {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, null, () => commands.setAirspace(!intent.airspaceVisible)) : null}
-          {switchRow('toggle-isobars', WEATHER_CHANNELS.isobars.shortLabel, WEATHER_CHANNELS.isobars.glyph, intent.isobarsVisible, null, () => commands.toggleWeatherLayer('isobars'))}
+          {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, store.view.notices.value.airspaceFar ? 'Zoom in to see airspace' : null, () => commands.setAirspace(!intent.airspaceVisible)) : null}
+          {switchRow('toggle-isobars', WEATHER_CHANNELS.isobars.shortLabel, WEATHER_CHANNELS.isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && channelStatus.isobars === 'unavailable' ? `${WEATHER_CHANNELS.isobars.shortLabel} unavailable here` : null, () => commands.toggleWeatherLayer('isobars'))}
           {switchRow('toggle-convergence-lines', WEATHER_CHANNELS.convergenceLines.shortLabel, WEATHER_CHANNELS.convergenceLines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'))}
           {switchRow('toggle-all-motion', 'Terrain and wave', 'terrain-wave', intent.terrainWave, convergenceIdle ?? (available(ALL_MOTION_LAYER) ? null : NO_ALL_MOTION), () => commands.setTerrainWave(!intent.terrainWave))}
           {switchRow('toggle-ascent', 'Ascent only', 'ascent', intent.ascentOnly, convergenceIdle, () => commands.setAscentOnly(!intent.ascentOnly))}

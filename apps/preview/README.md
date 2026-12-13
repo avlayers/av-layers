@@ -96,13 +96,13 @@ view; lifting selects it, sliding scrubs, sliding up cancels. Each hour is
 coloured by its XC star rating at the open point card, or at the map centre when
 no card is open. On GFS the days past the map are hollow outlook chips that open the day's
 Windgram. A muted ↑ or ↓ in a chip's corner marks a day whose best stars moved a lot,
-or to or from storms, since the previous run; the chip's title and name and the
+or to or from a hazard, since the previous run; the chip's title and name and the
 Windgram banner (`Tue · 4→2★`) give the figures, and a marked chip opens its Windgram
 where the rail read it. The previous run is read at background priority once the
 rail's stars are in, and only on GFS ([previous-stars.ts](src/app/previous-stars.ts),
-[`outlookShifts`](../../packages/client/src/client-outlook-shift.ts)). Arrow keys step frames, PageUp/PageDown step a day and Home/End
+[`outlookShifts`](../../packages/client/src/client-outlook-shift.ts)). Arrow keys step frames, PageUp/PageDown step a calendar day at the same local hour and Home/End
 jump to the ends of the day. One history entry is made per gesture. While the
-selected hour loads the readout notes the hour still on screen. The readout keeps the requested UTC instant across models; a surrogate frame is named beside it and dims the selected hour. Map
+selected hour loads the readout notes the hour still on screen. The readout names the selected frame; the requested UTC instant is kept across models. Map
 credits sit behind the ⓘ button. Previews need the lift layer to be visible.
 There is no playback.
 After the camera rests, every map frame of the active layer and the wind field
@@ -152,7 +152,8 @@ strip shows the distance and arrival times at the chosen speed from the selected
 hour, and a profile along the route: ground, the lift top coloured by net climb,
 dashed cloud base, the leg wind along the course, and a bar marking hazards (red)
 and no data (grey). The least room between ceiling and ground shows on the head and on
-the profile, rounded down to 50 m or 100 ft; where the ground stands above the ceiling both read negative, in red. Each sample is read at its arrival hour at ground speed
+the profile, rounded down to 50 m or 100 ft; where the ground stands above the ceiling both read negative, in red. Where only a
+stretch's own ceiling comes within 500 m of its highest ground, the head warns without a figure. Each sample is read at its arrival hour at ground speed
 (the wind triangle: cruise speed less what crabbing into the crosswind costs, plus the wind along the leg,
 worked out for each sample's stretch, so a crosswind that changes sides along a leg still slows it); past a leg with no progress, times
 and forecast stay unknown. A leg the wind slows a lot is named on the head from the stretch that loses it the most time: a headwind as the wind along it
@@ -189,7 +190,7 @@ scalar chart covers builds that publish no native profiles.
 - [src/features/wind/wind-session.ts](src/features/wind/wind-session.ts): wind session and controls.
 - [src/features/wind/wind-deck.ts](src/features/wind/wind-deck.ts): deck.gl particles (`WindParticleLayer`), map-plane barbs and labels.
 - [src/features/wind/wind-barbs-atlas.ts](src/features/wind/wind-barbs-atlas.ts): 0–280 kt hemisphere atlas plus dynamic icons.
-- [src/features/map/map-controller.ts](src/features/map/map-controller.ts) `MapCamera.timeZone()`: the map clock is the selected launch's or map centre's civil IANA zone (`tz-lookup`, loaded after startup; the nautical longitude zone offshore), or the browser zone until the camera follows a place. Each named launch and settled camera move resolves the zone; a failed lookup uses UTC. The timeline, status line and horizon notice take each instant's own offset, so DST days group correctly.
+- [src/features/map/map-controller.ts](src/features/map/map-controller.ts) `MapCamera.timeZone()`: the map clock is the open point's or map centre's civil IANA zone (`tz-lookup`, loaded after startup; the nautical longitude zone offshore), or the browser zone until the camera follows a place. Each opened point and settled camera move resolves the zone; a failed lookup uses UTC. The timeline, status line and horizon notice take each instant's own offset, so DST days group correctly.
 - [src/features/timeline/timeline-controller.ts](src/features/timeline/timeline-controller.ts): routes timeline input; the view, folded-night [hour scale](src/features/timeline/hour-scale.ts), gesture and frame window each have their own module beside it.
 - [src/features/point/point-session.ts](src/features/point/point-session.ts): progressive point series, the card's values, and the Windgram rendered at idle. [point-card.tsx](src/features/point/point-card.tsx) draws the card; [point-anchor.ts](src/features/point/point-anchor.ts) keeps it beside the point on desktop.
 - [src/features/controls/field-row.tsx](src/features/controls/field-row.tsx): the Field row, ⋯, peek and the wind chip; [field-overlays.ts](src/features/controls/field-overlays.ts) holds each Field's row toggles and the shared ⋯ switches. [src/app/dismiss-stack.ts](src/app/dismiss-stack.ts): one stack for every popover and hover layer, closed by Escape or a press outside.

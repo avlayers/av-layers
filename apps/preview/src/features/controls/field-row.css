@@ -140,7 +140,7 @@
   .more-field { width: calc(100% + 12px); margin: 4px -6px 0; padding: 0 6px; border-bottom: 0; border-radius: 7px; }
   .more-field[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
   .more-field[data-elsewhere]:not([aria-pressed="true"]) { opacity: 0.5; }
-  .more-field[data-elsewhere][aria-pressed="true"], .row-more[data-elsewhere] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
+  .more-field[data-elsewhere][aria-pressed="true"], .row-more[data-elsewhere], .row-toggle[data-elsewhere] { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--av-elsewhere) 4px 6px); }
   .more-field-ramp { width: 56px; height: 6px; border-radius: var(--av-radius-pill); background: var(--swatch-bg); box-shadow: 0 0 0 1px var(--av-ramp-edge); }
   .more-divider { height: 1px; margin: 4px 0 0; background: var(--av-border); }
   .row-more { position: relative; }

@@ -15,7 +15,7 @@ function link(model: string, lat: number, { outlook = true, point = null as { la
   const update = vi.fn();
   const ctx = {
     store: { writer: {}, view: {} }, state: {},
-    live: { timeline: { update, setRequestedTime() {}, setStale() {} }, map: { getCenter: () => ({ lat, lng: 8 }) }, point: point && { at: () => point } },
+    live: { timeline: { update }, map: { getCenter: () => ({ lat, lng: 8 }) }, point: point && { at: () => point } },
     build: () => build, selectedFrame: () => null, forecast: () => ({ expired: false, mapFailed: false }), intent: () => ({ requestedTime: null, requestedRun: run }),
     forecastSession: { outlook: (id: string) => outlook && id === DEFAULT_MODEL }
   } as unknown as PreviewContext;

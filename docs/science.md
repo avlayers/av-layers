@@ -454,6 +454,7 @@ rain enough for a bolt has no CAPE within reach. GFS frames from 75 h are
   with either level, and the Sounding draws it in its plot's top-left corner;
   the Sounding's storm CAPE shading keeps its cumulus rule, since the column at
   a storm hour is often already rain-cooled;
+- launch marks ring red at either level, where the build publishes it;
 - the map readout names the rain texel under the pointer, `≈ Storm` on a coarse
   level, whose texel holds its block's strongest storm.
 

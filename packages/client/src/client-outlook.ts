@@ -42,8 +42,8 @@ export function classifyForecastDays(frames: readonly { readonly validTime: stri
   }));
 }
 
-/** A day's figure: its best hour's stars in half stars, or `storms` when any hour is a hazard. */
-export type DayStars = number | 'storms';
+/** A day's figure: its best hour's stars in half stars, or `hazard` when any hour is one. */
+export type DayStars = number | 'hazard';
 
 /** Whether `ms` is in local 06:00-21:00, the hours an outlook day's figure is taken over. */
 export const daytime = (ms: number, timeZone: string): boolean => {
@@ -51,12 +51,12 @@ export const daytime = (ms: number, timeZone: string): boolean => {
   return minute >= DAY_FROM && minute <= DAY_TO;
 };
 
-/** The best stars of `hours` in local 06:00-21:00 (half stars), `storms` on any hazard, or null with nothing rated. */
+/** The best stars of `hours` in local 06:00-21:00 (half stars), `hazard` on any hazard, or null with nothing rated. */
 export function dayStars(hours: Iterable<{ readonly validMs: number; readonly stars: PointHourStars | undefined }>, timeZone: string): DayStars | null {
   let best: number | null = null;
   for (const { validMs, stars } of hours) {
     if (!daytime(validMs, timeZone)) continue;
-    if (stars === 'hazard') return 'storms';
+    if (stars === 'hazard') return 'hazard';
     if (typeof stars === 'number' && (best === null || stars > best)) best = stars;
   }
   return best;
@@ -66,12 +66,12 @@ export function dayStars(hours: Iterable<{ readonly validMs: number; readonly st
 export const wholeStars = (stars: number): number => Math.floor(stars + 0.5);
 
 /**
- * An outlook day's figure from its hours' stars (`dayStars`): `storms`, `about N stars` for the best rounded to whole
+ * An outlook day's figure from its hours' stars (`dayStars`): `hazard`, `about N stars` for the best rounded to whole
  * stars, or empty (nothing rated). The rail chip and the Windgram banner name it.
  */
 export function outlookDayFigure(hours: Iterable<{ readonly validMs: number; readonly stars: PointHourStars | undefined }>, timeZone: string): string {
   const best = dayStars(hours, timeZone);
-  if (best === null || best === 'storms') return best ?? '';
+  if (best === null || best === 'hazard') return best ?? '';
   const whole = wholeStars(best);
   return `about ${whole} star${whole === 1 ? '' : 's'}`;
 }

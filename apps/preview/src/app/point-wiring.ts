@@ -9,7 +9,8 @@ import { createPointFeature, type PointFeature, type PointWind } from '../featur
 import type { PointSessionOptions } from '../features/point/point-session';
 import { createPointMarker, type PointMarker } from '../features/point/point-marker';
 import { createPointAnchor } from '../features/point/point-anchor';
-import type { ChartAirspace, PointCompareView, PointViewMode } from '@av/windgram';
+import type { PointCompareView, PointViewMode } from '@av/windgram';
+import type { ChartAirspace } from '@av/windgram/airspace';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 import type { Site } from '../features/sites/site-catalog';
 import type { PreviewStore } from '../stores/app-store';
@@ -51,6 +52,8 @@ interface PointWiringOptions {
   readonly loadSites?: () => Promise<void>;
   /** The open point became, or stopped being, a linked launch or saved place. */
   readonly siteChanged: () => void;
+  /** The open point moved, opened or closed (null): the map clock follows its zone. */
+  readonly pointMoved: (at: Coords | null) => void;
   /** The previous run's stars the rail reads (`createRailStars`), for the Windgram's outlook marks. */
   readonly previous?: PointSessionOptions['previous'];
   /** The Windgram collapsed to its card, or the point closed: a temporary GFS view ends here. */
@@ -87,6 +90,8 @@ export interface PointWiring {
   close(): void;
   /** The open point when it is a launch or saved place, or null. */
   site(): Coords | null;
+  /** The point the map clock follows: the open point, launch or not. */
+  clockPoint(): Coords | null;
   /** The open point and its name, or null. */
   at(): (Coords & { readonly name?: string }) | null;
   /** Monotonic id for the currently open point; increments on close or opening another point. */
@@ -114,9 +119,11 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   let ease: { point: Coords; settled: boolean } | null = null;
   let coords: Coords | null = null;
   let site: string | null = null, linked: Coords | null = null, saved = false;
-  let spot: Site | null = null, elevationAsked: Coords | null = null, session = 0;
+  let spot: Site | null = null, elevationAsked: Coords | null = null, session = 0, clockAt: Coords | null = null;
   /** The point whose launch altitude is asked for and neither settled nor past `ALTITUDE_WAIT_MS`. */
   let asking: Coords | null = null;
+  /** Once the store shows the point open (or closed), so the clock's repaint reads the point it follows. */
+  const pinClock = (): void => { if (coords !== clockAt) { clockAt = coords; options.pointMoved(coords); } };
   /**
    * Reads the site at the open point and reports a change of the linked site. A launch opened from a link or the map
    * has no elevation until the search index loads; the Windgram then redraws with its launch tick.
@@ -265,11 +272,12 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
         if (!again) wanted = null;
         held = null;
         writer.point({ open: true, location: site ?? coordsLabel(point), detailLocation: detailLabel(point, site, elevation, view.intent.value.units, spot?.altitude), saved, site: siteView() });
+        pinClock();
         if (ease) easeAfterLayout(ease);
         syncAirspace();
       },
-      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], elevationM: null }); },
-      card: ({ values, validMs, failed, hours }) => writer.point({ card: values, validMs, failed, hours }),
+      close: () => { forget(); direct = false; writer.point({ open: false, expanded: false, full: false, status: '', wind: '', saved: false, site: null, card: null, validMs: null, failed: false, hours: [], airspace: null, elevationM: null }); pinClock(); },
+      card: ({ values, validMs, failed, hours, airspace }) => writer.point({ card: values, validMs, failed, hours, airspace }),
       status: text => writer.point({ status: text }),
       busy: busy => {
         writer.point({ busy });
@@ -352,7 +360,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   }
 
   const wiring: PointWiring = {
-    feature, marker, relabel, syncAirspace, site: () => linked, openSession: () => session, expand, collapse,
+    feature, marker, relabel, syncAirspace, site: () => linked, clockPoint: () => clockAt, openSession: () => session, expand, collapse,
     at: () => coords && view.point.value.open ? { ...coords, ...(site ? { name: site } : {}) } : null,
     syncPosition() { marker.sync(); anchor.sync(); },
     open, shownAs,
@@ -394,7 +402,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
       const refocus = focusIn('#point-body');
       stopComparing(); feature.suspend();
       if (refocus) pointBody()?.focus();
-      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false, hours: [] });
+      writer.point({ busy: true, status: 'Loading forecast…', wind: '', card: null, validMs: null, failed: false, hours: [], airspace: null });
     },
     buildChanged(build) {
       const at = held;
