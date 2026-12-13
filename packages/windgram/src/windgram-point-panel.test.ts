@@ -400,7 +400,8 @@ describe('Point windgram Models view', () => {
 
 describe('Point windgram Sounding view', () => {
   function panel(compare?: PointCompareView, viewMode: '1d' | '3d' = '1d') {
-    const fix = fixture([14, 16, 18, 20, 38, 40], 6);
+    // The second day runs to 14:00: a run's last day needs 3 h of daylight to make a forecast day.
+    const fix = fixture([14, 16, 18, 20, 38, 40, 42], 7);
     const frames = merged(fix);
     vi.spyOn(window, 'getComputedStyle').mockReturnValue({ maxHeight: '300px' } as CSSStyleDeclaration);
     const root = document.createElement('div'), onFrame = vi.fn();
@@ -422,7 +423,7 @@ describe('Point windgram Sounding view', () => {
     view.button('sounding').click();
     await vi.dynamicImportSettled();
     expect([view.chart.hidden, view.chart.inert, view.sounding.hidden, view.button('sounding').ariaPressed]).toEqual([true, true, false, 'true']);
-    expect(view.sounding.querySelector('svg.wg-sounding')?.getAttribute('aria-label')).toMatch(/^Sounding, \w{3} \d+(a|p)$/);
+    expect(view.sounding.querySelector('svg.wg-sounding')?.getAttribute('aria-label')).toMatch(/^Sounding, \w{3} \d{2}:00$/);
     expect(view.key.ariaLabel).toBe('Sounding key');
     // A redraw (a new chunk, a theme) keeps it open; the steps move the hour.
     view.render();
@@ -442,7 +443,7 @@ describe('Point windgram Sounding view', () => {
       .toEqual([true, false, 'true', 'false', 'Meteogram key']);
     expect(meteogram.querySelector('svg.wg-meteogram')).not.toBeNull();
     expect(meteogram.querySelector('[data-mg-cursor] .wg-mg-cursor')).not.toBeNull();
-    expect(view.root.querySelector('.windgram-readout')?.textContent).toMatch(/^\w{3} \d+(a|p), (temperature|precipitation|cloud|wind)/);
+    expect(view.root.querySelector('.windgram-readout')?.textContent).toMatch(/^\w{3} \d{2}:00, (temperature|precipitation|cloud|wind)/);
     meteogram.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[2].id);
     meteogram.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
@@ -459,7 +460,7 @@ describe('Point windgram Sounding view', () => {
     await vi.dynamicImportSettled();
     expect([meteogram.hidden, view.chart.hidden]).toEqual([false, true]);
     meteogram.dispatchEvent(new MouseEvent('click', { clientX: width - 40, bubbles: true }));
-    expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[5].id);
+    expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[6].id);
     view.button('sounding').click();
     expect([meteogram.hidden, view.sounding.hidden]).toEqual([true, false]);
   });
