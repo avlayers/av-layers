@@ -1,11 +1,13 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { seamInsertBefore, WEATHER_CEILING_ID, windInsertBefore } from '@av/client';
+import { SEAM_HALO_ID, seamInsertBefore, WEATHER_CEILING_ID, windInsertBefore } from '@av/client';
 
 export const RAIN_CUFF_LAYER_ID = 'av-rain-cuff';
 const FIRST_VECTOR_LINE_ID = 'waterway';
 const FIRST_VECTOR_SYMBOL_ID = 'aero-strip';
 const FALLBACK_SYMBOL_ID = 'place-village';
 const FIRST_PEAK_LABEL_ID = 'peak-minor';
+/** The lowest airspace layer (`features/airspace/airspace-layer.ts`). */
+export const AIRSPACE_BAND_ID = 'av-airspace-band';
 
 /** Removes `layers`, then `sources`, where the style has them. */
 export function removeStyle(map: MapLibreMap, layers: readonly string[], sources: readonly string[]): void {
@@ -13,11 +15,21 @@ export function removeStyle(map: MapLibreMap, layers: readonly string[], sources
   for (const id of sources) if (map.getSource(id)) map.removeSource(id);
 }
 
-/** Inserts vector weather lines above roads, borders, and weather rasters, and below airport, peak, and place labels. */
-export function weatherContourBeforeId(map: MapLibreMap): string | undefined {
+/** Inserts airspace edges and line labels above roads, borders and weather lines, and below airport, peak, and place labels. */
+export function airspaceBeforeId(map: MapLibreMap): string | undefined {
   if (map.getLayer(FIRST_VECTOR_SYMBOL_ID)) return FIRST_VECTOR_SYMBOL_ID;
   if (map.getLayer(FALLBACK_SYMBOL_ID)) return FALLBACK_SYMBOL_ID;
   return windInsertBefore(map);
+}
+
+/** Inserts airspace point labels above every basemap label, and below wind, the route, and the coverage seam. */
+export function airspaceLabelBeforeId(map: Pick<MapLibreMap, 'getLayersOrder'>): string | undefined {
+  return map.getLayersOrder().find(id => id.startsWith('av-route-') || id === SEAM_HALO_ID || id === 'deck-maplibre-layer-group-last' || id === `deck-maplibre-layer-group-before:${SEAM_HALO_ID}`);
+}
+
+/** Inserts vector weather lines above roads, borders, and weather rasters, and below airspace, airport, peak, and place labels. */
+export function weatherContourBeforeId(map: MapLibreMap): string | undefined {
+  return map.getLayer(AIRSPACE_BAND_ID) ? AIRSPACE_BAND_ID : airspaceBeforeId(map);
 }
 
 /** Inserts the raster storm cuff (`av-rain-cuff`) above thermal lift and cloud decks, and below vector waterways, roads, borders, and labels. */
@@ -26,10 +38,10 @@ export function rainCuffBeforeId(map: MapLibreMap): string | undefined {
   return weatherContourBeforeId(map);
 }
 
-/** Inserts flying-site dots and names above weather contours and airfield labels, and below peak and place labels. */
+/** Inserts flying-site dots and names above weather contours, airspace and airfield labels, and below peak and place labels. */
 export function sitesBeforeId(map: MapLibreMap): string | undefined {
   if (map.getLayer(FIRST_PEAK_LABEL_ID)) return FIRST_PEAK_LABEL_ID;
-  return weatherContourBeforeId(map);
+  return airspaceBeforeId(map);
 }
 
 /** Inserts raster cloud cover (`av-sky-clouds`) after `av-hillshade-top` and before `av-rain-cuff`, vector lines, and labels. */

@@ -55,6 +55,8 @@ import { createWindWiring } from './wind-wiring';
 import { packsSupported } from '../features/packs/pack-flag';
 import { createRouteWiring, routeOpen } from './route-wiring';
 import type { RoutePlannerModule } from '../features/route/route-types';
+import { AirspaceChannel } from '../features/airspace/airspace-channel';
+import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 
 /** Longest wait for the first forecast picture before DEM terrain loads anyway. */
 const TERRAIN_WAIT_MS = 3000;
@@ -240,7 +242,7 @@ export function createPreviewApp(options: {
       const displayed = live.clock?.displayed;
       return !ctx.forecast().pendingModel && !ctx.forecast().expired && displayed?.build === ctx.build() ? displayed : null;
     }, gust: () => import('../features/sites/launch-gust').then(({ launchGust }) => launchGust({ ...numericSource, cache: services.gustCache })) });
-    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : [])];
+    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(AIRSPACE_TAG ? [new AirspaceChannel(map)] : [])];
     ops.syncChannels();
 
     /** The build, layer and frame day card `index` shows: the requested lift layer on the pinned build, or null for a plain date. */

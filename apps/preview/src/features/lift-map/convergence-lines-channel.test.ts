@@ -8,7 +8,7 @@ import { ConvergenceLinesChannel, convergenceLinesTraceable, type FieldScene } f
 
 const view: ChannelView = {
   theme: 'stone', opacity: 0.7, opacityChoices: {}, units: 'metric', peeking: false, customLayer: null, reference: 'agl', liftVisible: true, cloudsVisible: false, rainVisible: false, isobarsVisible: false,
-  convergenceLinesVisible: false, ascentOnly: false, windVisible: false, windStyle: 'trails', windPaused: false
+  convergenceLinesVisible: false, ascentOnly: false, airspaceVisible: false, windVisible: false, windStyle: 'trails', windPaused: false
 };
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(Date.parse('2026-10-30T00:00:00Z')); });

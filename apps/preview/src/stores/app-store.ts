@@ -34,6 +34,8 @@ export interface PreviewIntent {
   readonly ascentOnly: boolean;
   /** Convergence draws terrain flow and wave in (`bl-w`). */
   readonly terrainWave: boolean;
+  /** Airspace draws on the map (`features/airspace`). */
+  readonly airspaceVisible: boolean;
   readonly peeking: boolean;
   readonly windStyle: WindStyle;
   readonly windVisible: boolean;
@@ -49,7 +51,7 @@ export interface PreviewIntent {
   readonly requestedRun?: string | null;
 }
 
-type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
+type CompositeIntentDefaults = Pick<PreviewIntent, 'theme' | 'liftVisible' | 'cloudsVisible' | 'rainVisible' | 'isobarsVisible' | 'convergenceLinesVisible' | 'ascentOnly' | 'terrainWave' | 'airspaceVisible' | 'peeking' | 'pointViewMode' | 'windgramTheme'>;
 type PreviewInitialIntent = Omit<PreviewIntent, keyof CompositeIntentDefaults | 'opacity' | 'requestedLayer'> & Partial<CompositeIntentDefaults & Pick<PreviewIntent, 'requestedLayer'>>;
 
 interface ForecastView {
@@ -203,6 +205,7 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     convergenceLinesVisible: true,
     ascentOnly: true,
     terrainWave: true,
+    airspaceVisible: false,
     peeking: false,
     pointViewMode: '3d' as const,
     windgramTheme: DEFAULT_CHART_THEME,

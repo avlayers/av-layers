@@ -57,7 +57,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         // A link carries the chosen Field, and its opacity only while that Field draws.
         model: run && !outlook ? current?.manifest.model ?? model : model, run, reference: cur.reference, layer: cur.requestedLayer, opacity: opacityKey(cur.theme, cur.requestedLayer) === opacityKey(cur.theme, cur.customLayer) ? cur.opacityChoices[opacityKey(cur.theme, cur.customLayer)] : undefined,
         lat: center.lat, lon: center.lng, zoom: map.getZoom(), validTime, theme: cur.theme,
-        liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly,
+        liftVisible: cur.liftVisible, cloudsVisible: cur.cloudsVisible, rainVisible: cur.rainVisible, isobarsVisible: cur.isobarsVisible, convergenceLinesVisible: cur.convergenceLinesVisible, ascentOnly: cur.ascentOnly, airspaceVisible: cur.airspaceVisible,
         windVisible: cur.windVisible,
         // A search pick sets arriving: the camera replace leaves site= out so siteChanged can push it and Back closes it.
         // A shared link's pendingSite (arriving false) stays in every replace until the point opens.

@@ -1,4 +1,5 @@
 import { readStored, writeStored } from '../../platform/storage';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
 /**
  * Every keyboard shortcut, as the `?` list shows it. `app/shortcuts.ts` acts on them; Field and
  * Layers buttons show their own key from `layers/channels.ts`, which uses the same letters.
@@ -12,6 +13,7 @@ export const SHORTCUT_LIST: readonly { readonly keys: string; readonly action: s
   { keys: 'W / O / R / I', action: 'Wind / clouds / rain / isobars', character: true },
   { keys: 'A', action: 'Lift above ground or sea level', character: true },
   { keys: 'S', action: 'Ascent only', character: true },
+  ...AIRSPACE_TAG ? [{ keys: 'Z', action: 'Airspace', character: true }] : [],
   { keys: ', / .', action: 'Field opacity down / up', character: true },
   { keys: 'U', action: 'Metric or imperial units', character: true },
   { keys: 'M', action: 'Choose the forecast model', character: true },

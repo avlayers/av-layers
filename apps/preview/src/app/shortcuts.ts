@@ -3,6 +3,7 @@ import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
 import { NO_WIND, REFERENCE_OFF } from '../features/controls/field-overlays';
+import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 
 /** Focus inside these takes every key itself. */
 const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[role="slider"]';
@@ -103,6 +104,7 @@ export function installShortcuts(options: ShortcutOptions): void {
         if (cur.customLayer === null) commands.selectReference(cur.reference === 'agl' ? 'msl' : 'agl'); else hint(REFERENCE_OFF);
         return true;
       case 'S': commands.setAscentOnly(!cur.ascentOnly); return true;
+      case 'Z': if (AIRSPACE_TAG) commands.setAirspace(!cur.airspaceVisible); return Boolean(AIRSPACE_TAG);
       case 'U': commands.setUnits(cur.units === 'metric' ? 'imperial' : 'metric'); return true;
       case 'M': togglePopover('#model-picker'); return true;
       default: return false;

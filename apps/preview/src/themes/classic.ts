@@ -46,6 +46,6 @@ export const classic: ThemeRecord<'classic'> = {
     borderMajor: 'hsl(0, 0%, 40%)', borderMinor: 'hsl(0, 0%, 50%)',
     aeroText: 'hsl(209, 100%, 36%)', peakText: 'hsl(115, 100%, 20%)',
     waterText: '#2280dd', waterHalo: '#ffffff',
-    placeText: '#000000', poiText: '#666666', siteMarker: '#c2410c', textHalo: '#ffffff'
+    placeText: '#000000', poiText: '#666666', siteMarker: '#c2410c', airspaceControl: '#2f5fd0', airspaceNoGo: '#c4267d', textHalo: '#ffffff'
   }
 };

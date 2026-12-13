@@ -48,6 +48,14 @@ describe('resolveDisplay', () => {
     expect(overlays('?lat=-45&lon=168.75&z=10&layer=bl-convergence', memoryStorage({})).at(-1)).toBe(false);
   });
 
+  it('turns airspace on from a link, and otherwise keeps the stored switch', () => {
+    const airspace = (search: string, on?: boolean) => resolveDisplay(previewQuery(search, true),
+      createStartup('', memoryStorage(on === undefined ? {} : { [FIELDS_STORAGE_KEY]: JSON.stringify({ sets: {}, more: { airspace: on }, last: null }) }), true).preferences).airspaceVisible;
+    expect([airspace(''), airspace('', true), airspace('?airspace=1')]).toEqual([false, true, true]);
+    // Links never switch it off: old ones lack the flag, and none writes `airspace=0`.
+    expect([airspace('?lat=-45&lon=168.75&z=10', true), airspace('?lat=-45&lon=168.75&z=10&airspace=0', true)]).toEqual([true, true]);
+  });
+
   it('keeps the chart on paper unless the browser stored another', () => {
     expect(createStartup('', memoryStorage({}), true).initial.intent.windgramTheme).toBe('paper');
     expect(createStartup('', memoryStorage({ 'preview-windgram-theme': 'window' }), true).initial.intent.windgramTheme).toBe('window');

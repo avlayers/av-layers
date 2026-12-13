@@ -192,6 +192,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       ops.writeUrl('replace');
       saveMore({ ascentOnly });
     },
+    setAirspace(airspace) {
+      writer.intent({ airspaceVisible: airspace, peeking: false });
+      ops.syncChannels();
+      ops.writeUrl('replace');
+      saveMore({ airspace });
+    },
     setTerrainWave(terrainWave) {
       writer.intent({ terrainWave });
       saveMore({ terrainWave });

@@ -1,6 +1,6 @@
 name: Airspace
 # Weekly openAIP refresh: builds tiles (scripts/airspace.ts) into a draft release `airspace-<date>-<run>` with the
-# named diff as its notes. A person publishes each draft until AUTO_PUBLISH_FROM.
+# named diff as its notes. A person publishes each draft until AUTO_PUBLISH_FROM; each publish redeploys the site.
 on:
   schedule:
     - cron: '23 4 * * 1'
@@ -14,6 +14,8 @@ on:
   push:
     branches: [main]
     paths: [scripts/airspace*.ts, apps/preview/src/features/airspace/airspace-format.ts, apps/preview/public/sites/**, .github/workflows/airspace.yml]
+  release:
+    types: [published]
 permissions: {}
 env:
   # From this date the refresh publishes its release itself; before it, a person publishes each draft.
@@ -25,6 +27,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
+      actions: write
     concurrency:
       group: airspace-refresh
       cancel-in-progress: false
@@ -68,3 +71,16 @@ jobs:
           [ "$(date -u +%F)" \< "$AUTO_PUBLISH_FROM" ] || draft=
           gh release create "$tag" ../tiles.tgz ../meta.tgz --target "$GITHUB_SHA" --title "$tag" --notes-file ../notes.md --latest=false $draft
           { echo "## $tag ${draft:+(draft)}"; echo; echo '```'; head -n 300 diff.md; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # A release this token publishes starts no workflow, so it starts the deploy itself.
+          [ -n "$draft" ] || gh workflow run deploy.yml --ref main
+  # A person published a draft: the site deploys with it.
+  deploy:
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'airspace-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
