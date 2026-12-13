@@ -183,7 +183,8 @@ export default defineConfig(({ mode }) => ({
   // its unchanged limit; first forecast 754,435 B to 754,427 B. Importing the map's bolt outline into the Windgram instead of copying it added 123 B to the first forecast.
   // Airspace names wrapping over lines under the inspection tile, as CI builds: lazy chunks 213,146 B to 213,388 B (+242 B, limit to 213,450 B).
   // Storm-level read on launch marks and the route's storm flag (#387), landing beside the airspace switch (#389), as CI builds: first forecast 754,487 B to 754,582 B (+95 B, limit to 754,620 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 754_620, lazy: 213_450, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
+  // Stars v7 (the bolt and gust taper in the star caveat, the v6 legacy descriptor the contracts barrel carries), as CI builds: first forecast 754,582 B to 754,883 B (+301 B, limit to 754,920 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 69_550, firstForecast: 754_920, lazy: 213_450, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_650 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
