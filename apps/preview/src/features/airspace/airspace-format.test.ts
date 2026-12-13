@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AIRSPACE_TYPES, airspaceKind, airspaceLimit, floorLowM, floorText, icaoClass, labelPriority, limitText, shortName
+} from './airspace-format';
+
+/** Height of a pressure level in a column with surface pressure `p0` hPa and ISA + `dt` °C at every level (hypsometric, layer by layer). */
+function trueHeightM(fl: number, p0: number, dt: number): number {
+  const isaT = (z: number) => 288.15 - 0.0065 * Math.min(z, 11_000) + dt;
+  const target = 1013.25 * (1 - 0.0065 * fl * 30.48 / 288.15) ** 5.25588;
+  let z = 0;
+  let p = p0;
+  while (p > target) {
+    const next = Math.max(target, p - 1);
+    z += 287.053 * isaT(z) / 9.80665 * Math.log(p / next);
+    p = next;
+  }
+  return z;
+}
+
+describe('airspaceKind', () => {
+  it('lists every OpenAIP type 0–36', () => {
+    expect(Object.keys(AIRSPACE_TYPES).map(Number)).toEqual([...Array(37).keys()]);
+  });
+
+  it.each([
+    [4, 'E', 'ctl'], [4, '', 'ctl'], [13, 'G', 'ctl'], [36, '', 'ctl'],
+    [7, 'D', 'ctl'], [7, 'E', 'drop'], [7, '', 'drop'], [26, 'C', 'ctl'], [15, 'A', 'ctl'], [34, 'B', 'ctl'],
+    [5, '', 'radio'], [6, 'E', 'radio'], [20, '', 'radio'], [23, '', 'radio'], [24, '', 'radio'],
+    [1, '', 'nogo'], [3, '', 'nogo'], [8, '', 'nogo'], [9, '', 'nogo'], [19, '', 'nogo'], [29, '', 'nogo'], [31, '', 'nogo'],
+    [0, '', 'danger'], [2, '', 'danger'], [17, '', 'danger'], [18, '', 'danger'], [25, '', 'danger'], [28, '', 'danger'],
+    [14, '', 'notice'],
+    [10, '', 'drop'], [11, '', 'drop'], [12, '', 'drop'], [16, '', 'drop'], [21, '', 'drop'], [22, '', 'drop'],
+    [27, '', 'drop'], [30, '', 'drop'], [32, '', 'drop'], [33, '', 'drop']
+  ] as const)('type %i class %j → %s', (type, cls, kind) => {
+    expect(airspaceKind(type, cls)).toBe(kind);
+  });
+
+  it('fails on codes it does not know', () => {
+    expect(() => airspaceKind(37, '')).toThrow(/type 37/);
+    expect(() => icaoClass(7)).toThrow(/icaoClass 7/);
+    expect(icaoClass(3)).toBe('D');
+    expect(icaoClass(8)).toBe('');
+  });
+});
+
+describe('airspaceLimit', () => {
+  it('normalises each unit and datum', () => {
+    expect(airspaceLimit({ value: 0, unit: 1, referenceDatum: 0 })).toEqual({ v: 0, u: 'ft', d: 'GND' });
+    expect(airspaceLimit({ value: 4000, unit: 1, referenceDatum: 1 })).toEqual({ v: 4000, u: 'ft', d: 'MSL' });
+    expect(airspaceLimit({ value: 300, unit: 0, referenceDatum: 0 })).toEqual({ v: 300, u: 'm', d: 'GND' });
+    expect(airspaceLimit({ value: 95, unit: 6, referenceDatum: 2 })).toEqual({ v: 95, u: 'FL', d: 'STD' });
+    expect(airspaceLimit({ value: 999, unit: 6, referenceDatum: 2 })).toEqual({ u: 'UNL' });
+  });
+
+  it('rejects contradictions and unknown codes', () => {
+    expect(() => airspaceLimit({ value: 95, unit: 6, referenceDatum: 0 })).toThrow(/go together/);
+    expect(() => airspaceLimit({ value: 950, unit: 1, referenceDatum: 2 })).toThrow(/go together/);
+    expect(() => airspaceLimit({ value: 1, unit: 3, referenceDatum: 1 })).toThrow(/unit 3/);
+    expect(() => airspaceLimit({ value: 1, unit: 1, referenceDatum: 5 })).toThrow(/datum 5/);
+    expect(() => airspaceLimit({ value: -1, unit: 1, referenceDatum: 1 })).toThrow(/bad limit/);
+  });
+});
+
+describe('conservative heights', () => {
+  it('keeps FL30–FL245 floors at or below their height at 960 hPa, ISA −20 °C', () => {
+    for (let fl = 30; fl <= 245; fl += 5) {
+      expect(floorLowM({ v: fl, u: 'FL', d: 'STD' })).toBeLessThanOrEqual(trueHeightM(fl, 960, -20));
+    }
+    expect(Math.round(floorLowM({ v: 115, u: 'FL', d: 'STD' }))).toBe(2802);
+    expect(Math.round(floorLowM({ v: 140, u: 'FL', d: 'STD' }))).toBe(3503);
+  });
+
+  it('counts AGL floors from sea level', () => {
+    expect(floorLowM({ v: 1000, u: 'ft', d: 'GND' })).toBeCloseTo(304.8);
+    expect(floorLowM({ u: 'UNL' })).toBe(Infinity);
+  });
+});
+
+describe('text', () => {
+  it('writes limits as published', () => {
+    expect(limitText({ v: 0, u: 'ft', d: 'GND' })).toBe('SFC');
+    expect(limitText({ v: 3000, u: 'ft', d: 'MSL' })).toBe('3000ft');
+    expect(limitText({ v: 1000, u: 'ft', d: 'GND' })).toBe('1000ft AGL');
+    expect(limitText({ v: 95, u: 'FL', d: 'STD' })).toBe('FL95');
+    expect(limitText({ u: 'UNL' })).toBe('UNL');
+  });
+
+  it('labels the floor, or SFC–ceiling from the ground', () => {
+    expect(floorText({ v: 0, u: 'ft', d: 'GND' }, { v: 4000, u: 'ft', d: 'MSL' })).toBe('SFC–4000ft');
+    expect(floorText({ v: 0, u: 'm', d: 'GND' }, { v: 300, u: 'm', d: 'GND' })).toBe('SFC–300m AGL');
+    expect(floorText({ v: 95, u: 'FL', d: 'STD' }, { v: 195, u: 'FL', d: 'STD' })).toBe('FL95');
+  });
+
+  it('puts no-go and caution labels first, then the lower floor', () => {
+    expect(labelPriority('danger', 3000)).toBeLessThan(labelPriority('ctl', 0));
+    expect(labelPriority('ctl', 900)).toBeLessThan(labelPriority('ctl', 1500));
+  });
+
+  it.each([
+    [4, 'ANNECY CTR', 'CTR ANNECY'],
+    [7, 'GENEVA TMA 2', 'TMA GENEVA 2'],
+    [7, 'TMA GENEVE 2', 'TMA GENEVE 2'],
+    [4, 'Annecy', 'CTR Annecy'],
+    [1, 'LF-R 45 A', 'LF-R 45 A'],
+    [1, 'R185', 'R185'],
+    [2, 'EGD 064', 'D EGD 064'],
+    [2, 'D 064  BRAUNTON', 'D 064 BRAUNTON'],
+    [13, 'CTR', 'ATZ CTR'],
+    [4, 'CTR', 'CTR'],
+    [28, 'PARC DES ECRINS', 'PARC DES ECRINS'],
+    [17, 'ALERT A-211', 'A A-211']
+  ] as const)('short name of type %i %j is %j', (type, name, short) => {
+    expect(shortName(type, name)).toBe(short);
+  });
+});

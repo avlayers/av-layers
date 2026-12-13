@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { VectorTile } from '@mapbox/vector-tile';
+import { PbfReader } from 'pbf';
+import { airspaceIndex, build, diff, normalise, shrinkGuard, tiles, type OpenAipAirspace } from './airspace';
+
+const FT = (value: number, datum = 1) => ({ value, unit: 1, referenceDatum: datum });
+const FL = (value: number) => ({ value, unit: 6, referenceDatum: 2 });
+
+function record(overrides: Partial<OpenAipAirspace> = {}): OpenAipAirspace {
+  return { _id: 'a1', name: 'ANNECY CTR', country: 'FR', type: 4, icaoClass: 3, lowerLimit: FT(0, 0), upperLimit: FT(4000), ...overrides };
+}
+
+/** A square `km` on a side centred on (lon, lat). */
+function square(lon: number, lat: number, km: number) {
+  const dy = km / 2 / 111.195, dx = dy / Math.cos(lat * Math.PI / 180);
+  return { type: 'Polygon' as const, coordinates: [[[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy], [lon - dx, lat - dy]] as [number, number][]] };
+}
+
+describe('normalise', () => {
+  it('keeps a CTR with its tile properties and an inset label line', () => {
+    const outcome = normalise(record(), square(6.1, 45.9, 20));
+    if (!('kept' in outcome)) throw new Error(JSON.stringify(outcome));
+    expect(outcome.kept).toHaveLength(1);
+    expect(outcome.kept[0]!.properties).toEqual({ id: 'a1', k: 'ctl', c: 'D', s: 'CTR ANNECY', n: 'ANNECY CTR', f: '0 ft GND', t: '4000 ft MSL', lo: 0, r: 10_000 });
+    expect(outcome.labels).toHaveLength(1);
+    expect(outcome.labels[0]!.geometry).toMatchObject({ type: 'LineString' });
+    expect(outcome.labels[0]!.properties).toEqual({ k: 'ctl', lab: 'SFC–4000ft', lo: 0, pri: 100_000 });
+  });
+
+  it('labels a small area at its centre', () => {
+    const outcome = normalise(record({ type: 1, name: 'R185', icaoClass: 8, upperLimit: FT(6000) }), square(6.4, 45.9, 1));
+    if (!('kept' in outcome)) throw new Error(JSON.stringify(outcome));
+    expect(outcome.labels).toEqual([{ type: 'Feature', geometry: { type: 'Point', coordinates: [6.4, 45.9] }, properties: { k: 'nogo', lab: 'SFC–6000ft', lo: 0, pri: 0 } }]);
+  });
+
+  it('moves a point label onto a launch under it, text above the icon', () => {
+    const outcome = normalise(record({ type: 1, name: 'R185', icaoClass: 8, upperLimit: FT(6000) }), square(6.4, 45.9, 1), [{ lon: 6.401, lat: 45.9005 }]);
+    if (!('kept' in outcome)) throw new Error(JSON.stringify(outcome));
+    expect(outcome.labels[0]).toMatchObject({ geometry: { coordinates: [6.401, 45.9005] }, properties: { up: 1 } });
+  });
+
+  it('keeps a record whose whole area is tiny, but drops slivers beside a larger part', () => {
+    expect(normalise(record({ type: 1, icaoClass: 8 }), square(6.4, 45.9, 0.05))).toHaveProperty('kept');
+    const two = { type: 'MultiPolygon' as const, coordinates: [square(6.1, 45.9, 20).coordinates, square(7, 45.9, 0.05).coordinates] };
+    const outcome = normalise(record(), two);
+    expect('kept' in outcome && outcome.kept).toHaveLength(1);
+  });
+
+  it('drops by rule and rejects bad data with a reason', () => {
+    expect(normalise(record({ type: 7, icaoClass: 4 }), square(6, 46, 20))).toEqual({ dropped: 'type 7 class E' });
+    expect(normalise(record({ type: 10, icaoClass: 8 }), square(6, 46, 20))).toEqual({ dropped: 'type 10 class -' });
+    expect(normalise(record({ type: 99 }), square(6, 46, 20))).toEqual({ rejected: 'unknown OpenAIP airspace type 99' });
+    expect(normalise(record({ lowerLimit: FT(5000), upperLimit: FT(4000) }), square(6, 46, 20))).toEqual({ rejected: 'floor 5000 ft MSL at or above ceiling 4000 ft MSL' });
+    expect(normalise(record({ lowerLimit: FL(999) }), square(6, 46, 20))).toEqual({ rejected: 'floor UNL' });
+    const bowTie = { type: 'Polygon' as const, coordinates: [[[6, 46], [6.2, 46.2], [6.2, 46], [6, 46.2], [6, 46]]] as [number, number][][] };
+    expect(normalise(record(), bowTie)).toEqual({ rejected: 'invalid geometry' });
+  });
+
+  it('keeps an FL floor over a feet ceiling, which only the day can order', () => {
+    expect(normalise(record({ type: 7, lowerLimit: FL(65), upperLimit: FT(6500) }), square(6, 46, 20))).toHaveProperty('kept');
+  });
+
+  it('unwraps a ring across the antimeridian', () => {
+    const ring: [number, number][] = [[179.9, -17], [-179.9, -17], [-179.9, -16.9], [179.9, -16.9], [179.9, -17]];
+    const outcome = normalise(record(), { type: 'Polygon', coordinates: [ring] });
+    if (!('kept' in outcome)) throw new Error(JSON.stringify(outcome));
+    const lons = outcome.kept[0]!.geometry.coordinates[0]!.map(point => point[0]);
+    expect(Math.max(...lons) - Math.min(...lons)).toBeCloseTo(0.2, 3);
+  });
+});
+
+describe('build', () => {
+  const ctr = { record: record(), geometry: square(6.1, 45.9, 20) };
+
+  it('dedupes border copies by id and by content, and counts per country', () => {
+    const copy = { record: record({ _id: 'b2', country: 'CH' }), geometry: square(6.1, 45.9, 20) };
+    const other = { record: record({ _id: 'c3', country: 'CH', name: 'GENEVA CTR' }), geometry: square(6.2, 46.2, 20) };
+    const result = build([ctr, ctr, copy, other]);
+    expect(result.areas.map(area => area.properties.id)).toEqual(['a1', 'c3']);
+    expect(result.counts).toEqual({ CH: 1, FR: 1 });
+  });
+
+  it('writes the same output for the same input in any order', () => {
+    const other = { record: record({ _id: 'c3', name: 'GENEVA CTR' }), geometry: square(6.2, 46.2, 20) };
+    expect(JSON.stringify(build([other, ctr]))).toBe(JSON.stringify(build([ctr, other])));
+  });
+});
+
+describe('shrinkGuard', () => {
+  it('passes growth and small changes', () => {
+    expect(shrinkGuard({ FR: 100, CH: 50 }, { FR: 97, CH: 50, GB: 10 })).toEqual([]);
+  });
+
+  it('fails a large total drop, a country drop and a country gone', () => {
+    expect(shrinkGuard({ FR: 100, CH: 50 }, { FR: 100, CH: 39 })).toEqual(['total 150 → 139', 'CH 50 → 39']);
+    expect(shrinkGuard({ FR: 1000, LI: 2 }, { FR: 1000 })).toEqual(['LI 2 → 0']);
+  });
+});
+
+describe('tiles', () => {
+  it('writes both layers into the z7 tile and keeps a tiny R area', () => {
+    const result = build([
+      { record: record(), geometry: square(6.1, 45.9, 20) },
+      { record: record({ _id: 'r1', type: 1, icaoClass: 8, name: 'R TINY' }), geometry: square(6.3, 45.95, 0.02) }
+    ]);
+    const out = tiles(result.areas, result.labels);
+    expect([...out.keys()]).toEqual(['66/45']);
+    const tile = new VectorTile(new PbfReader(out.get('66/45')!));
+    expect(tile.layers.area!.length).toBe(2);
+    expect(tile.layers.area!.extent).toBe(8192);
+    expect(tile.layers.label!.length).toBe(2);
+    expect(tile.layers.area!.feature(0).properties).toMatchObject({ id: 'a1', k: 'ctl', s: 'CTR ANNECY', f: '0 ft GND', lo: 0 });
+  });
+});
+
+describe('diff', () => {
+  it('names added, changed and removed airspaces', () => {
+    const before = airspaceIndex(build([{ record: record(), geometry: square(6.1, 45.9, 20) }, { record: record({ _id: 'b2', name: 'OLD CTR' }), geometry: square(7, 46, 20) }]).areas);
+    const after = airspaceIndex(build([{ record: record({ upperLimit: FT(4500) }), geometry: square(6.1, 45.9, 20) }, { record: record({ _id: 'c3', name: 'NEW CTR' }), geometry: square(8, 46, 20) }]).areas);
+    expect(diff(before, after).split('\n')).toEqual([
+      '~ ctl | CTR ANNECY | 0 ft GND – 4000 ft MSL → ctl | CTR ANNECY | 0 ft GND – 4500 ft MSL',
+      '+ ctl | CTR NEW | 0 ft GND – 4000 ft MSL',
+      '- ctl | CTR OLD | 0 ft GND – 4000 ft MSL'
+    ]);
+    expect(diff(after, after)).toBe('No changes');
+  });
+});

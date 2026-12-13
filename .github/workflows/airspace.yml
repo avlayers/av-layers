@@ -1,0 +1,72 @@
+name: Airspace
+# Weekly OpenAIP refresh: builds tiles (scripts/airspace.ts) into a draft release `airspace-<date>` with the named
+# diff as its notes. Publishing the release (John, until auto-publish starts) redeploys the site with it.
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+  # A change to the build makes a new draft at merge.
+  push:
+    branches: [main]
+    paths: [scripts/airspace*.ts, apps/preview/src/features/airspace/airspace-format.ts, .github/workflows/airspace.yml]
+  release:
+    types: [published]
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: airspace
+  cancel-in-progress: false
+env:
+  # From this date the refresh publishes its release itself; before it, a person publishes each draft.
+  AUTO_PUBLISH_FROM: '2027-01-13'
+jobs:
+  refresh:
+    if: github.event_name != 'release' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: production
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Fetch OpenAIP exports
+        env:
+          OPENAIP_API_KEY: ${{ secrets.OPENAIP_API_KEY }}
+        run: pnpm airspace:fetch output/airspace/raw
+      - name: Read the last published build
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft | not) | select(.tag_name | startswith("airspace-"))][0].tag_name // ""')
+          if [ -n "$tag" ]; then
+            mkdir -p output/airspace/previous
+            gh release download "$tag" --pattern meta.tgz --dir output/airspace
+            tar -xzf output/airspace/meta.tgz -C output/airspace/previous
+            echo "PREVIOUS=output/airspace/previous" >> "$GITHUB_ENV"
+          fi
+      - name: Build tiles
+        run: NODE_OPTIONS=--max-old-space-size=6000 pnpm airspace:build output/airspace/raw output/airspace/next $PREVIOUS
+      - name: Release
+        run: |
+          tag="airspace-$(date -u +%F)"
+          cd output/airspace/next
+          tar -czf ../tiles.tgz tiles
+          tar -czf ../meta.tgz counts.json index.json report.json diff.md
+          { echo "OpenAIP airspace, $(date -u +%F). Data © openAIP, CC BY-NC 4.0."; echo; echo '```'; head -c 100000 diff.md; echo '```'; } > ../notes.md
+          draft=--draft
+          [ "$(date -u +%F)" \< "$AUTO_PUBLISH_FROM" ] || draft=
+          gh release create "$tag" ../tiles.tgz ../meta.tgz --target "$GITHUB_SHA" --title "$tag" --notes-file ../notes.md --latest=false $draft
+          { echo "## $tag ${draft:+(draft: publish it to deploy)}"; echo; echo '```'; head -n 300 diff.md; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$draft" ]; then gh workflow run deploy.yml --ref main -f environment=production; fi
+  deploy:
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'airspace-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Redeploy with the published airspace
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f environment=production
