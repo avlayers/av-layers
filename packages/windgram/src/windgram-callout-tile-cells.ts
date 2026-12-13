@@ -149,9 +149,11 @@ export function paintWindCell(
   // An outlook hour shows wind and gusts on 5 km/h (mph) from one of 8 points.
   const step = reading.outlook ? 5 : 1, roundWind = (mps: number | null) => Math.round((convertQuantity(mps, 'wind', unitSystem) ?? 0) / step) * step;
   const dir = reading.directionDeg, cardinal = dir === null ? '—' : reading.outlook ? compassPoint(dir, 8) : compass16(dir);
-  // On an outlook hour a gust that stands out reads at least one step over the rounded wind, never `20 mph · G20`.
-  const gustRounded = gustKt !== null ? Math.max(roundWind(knotsToMps(gustKt)), reading.outlook && hasNearSurfaceGust ? roundWind(speedMps) + step : 0) : 0;
-  const gustTag = hasNearSurfaceGust
+  // On an outlook hour a gust over the hover height's wind reads at least one step over the rounded wind, never
+  // `20 mph · G20`; near the ground one at or under that wind is left out.
+  const over = reading.outlook && gustKt !== null && (reading.speedKt === null || gustKt > reading.speedKt);
+  const gustRounded = gustKt !== null ? Math.max(roundWind(knotsToMps(gustKt)), over && hasNearSurfaceGust ? roundWind(speedMps) + step : 0) : 0;
+  const gustTag = hasNearSurfaceGust && (over || !reading.outlook)
     ? ` · G${gustRounded}`
     : (!nearSurface && hasSurfaceGustExcess && gustKt !== null && gustKt >= WIND_SPEED_KNOT_THRESHOLDS.whiteMaxKt)
       ? ` · Gnd G${gustRounded}`

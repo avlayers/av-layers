@@ -440,19 +440,6 @@ it('marks a day without frames and leaves a press there unselected', () => {
   t.timeline.destroy();
 });
 
-it('dims the selected time while the requested hour lies outside the frames, across redraws', () => {
-  const t = weekRail();
-  t.timeline.setStale?.(true);
-  expect(hasClass(t.root, 'compact-timeline') && t.root.hasAttribute('data-stale')).toBe(true);
-  // The dimmed readout and hour dot sit inside the stale root.
-  for (const name of ['ct-date', 'ct-time', 'ct-playhead']) expect(named(t.root, name)).toHaveLength(1);
-  t.timeline.update(week, '14-12');
-  expect(t.root.hasAttribute('data-stale')).toBe(true);
-  t.timeline.setStale?.(false);
-  expect(t.root.hasAttribute('data-stale')).toBe(false);
-  t.timeline.destroy();
-});
-
 /** Hourly UTC frames over two days at the equator, so the selected day's nights fold to caps. */
 function nights() {
   const hourly = ['2026-03-20', '2026-03-21'].flatMap(day => Array.from({ length: 24 }, (_, hour) => ({ id: `${day.slice(8)}-${hour}`, validTime: `${day}T${String(hour).padStart(2, '0')}:00:00Z` })));
@@ -554,18 +541,6 @@ it('never peeks at the selected day', () => {
   t.timeline.destroy();
 });
 
-it('shows the selected UTC instant separately from a surrogate frame', () => {
-  const { root, timeline, track } = weekRail();
-  timeline.setRequestedTime?.('2026-11-12T14:00:00Z');
-  expect(text(root, 'ct-time-local')).toContain('14:00');
-  expect(text(root, 'ct-date')).toContain('12');
-  expect(text(root, 'ct-note')).toContain('Showing');
-  expect(track.getAttribute('aria-valuetext')).toContain('14:00');
-  timeline.setRequestedTime?.(null);
-  expect(byClass(root, 'ct-note').hasAttribute('hidden')).toBe(true);
-  timeline.destroy();
-});
-
 /** GFS 168 h from a Wednesday 9 Dec 2026 run: hourly to 24 h, then 3-hourly; the map ends at 72 h. */
 const GFS_HOURS = [...Array.from({ length: 24 }, (_, i) => i + 1), ...Array.from({ length: 48 }, (_, i) => 27 + i * 3)];
 async function outlookRail(cycle: string, timeZone: string, width = 340, options: Partial<CompactTimelineOptions> = {}, view?: object) {
@@ -605,7 +580,7 @@ it('adds hollow outlook buttons past the map with two-letter weekdays, named wit
   const stars = new Map<string, number | 'hazard'>(t.tail.map(frame => [frame.id, 2.6]));
   stars.set(t.tail.find(frame => frame.validTime === '2026-12-13T12:00:00.000Z')!.id, 'hazard');
   t.timeline.setStars?.({ stars, palette: { colors: ['a', 'b', 'c', 'd', 'e'], hatch: 'h' }, state: 'ready' });
-  expect(outlookChips(t.root).map(chip => chip.getAttribute('aria-label'))).toEqual(['Saturday 12, outlook, about 3 stars', 'Sunday 13, outlook, storms', 'Monday 14, outlook, about 3 stars', 'Tuesday 15, outlook, about 3 stars']);
+  expect(outlookChips(t.root).map(chip => chip.getAttribute('aria-label'))).toEqual(['Saturday 12, outlook, about 3 stars', 'Sunday 13, outlook, hazard', 'Monday 14, outlook, about 3 stars', 'Tuesday 15, outlook, about 3 stars']);
   // The outlook lane paints the tail frames' stops faint, and the storm's hatch at full ink.
   expect(byClass(outlookChips(t.root)[1]!, 'ct-lane').style.background).toContain('color-mix(in srgb, c 60%, transparent)');
   expect(named(outlookChips(t.root)[1]!, 'ct-hazard')).toHaveLength(1);

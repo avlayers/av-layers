@@ -2,7 +2,6 @@ import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapF
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '../features/forecast/forecast-model';
-import { outsideFrames } from '../features/timeline/timeline-model';
 import { modelInView, regionBounds } from '../features/controls/topbar-model';
 import { DEFAULT_OVERLAYS, overlayIntent, type Field } from '../features/controls/field-overlays';
 import { preparedAxisReadiness } from '../stores/app-store';
@@ -162,9 +161,6 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const lat = live.point?.at()?.lat ?? live.map?.getCenter().lat ?? NaN, [, south, , north] = MODEL_OPTIONS.find(option => option.modelId === OUTLOOK_MODEL)!.bounds;
       const link = !!current && current.manifest.model !== OUTLOOK_MODEL && !ctx.intent().requestedRun && online.peek() && lat >= south! && lat <= north! && ctx.forecastSession.outlook(OUTLOOK_MODEL);
       live.timeline?.update(frames, ctx.selectedFrame(), !current || ctx.forecast().expired || ctx.forecast().mapFailed, current?.manifest.frames.slice(frames.length), link);
-      const requested = ctx.intent().requestedTime;
-      live.timeline?.setRequestedTime?.(requested);
-      live.timeline?.setStale?.(outsideFrames(frames, requested) || requested !== null && Date.parse(requested) !== Date.parse(frames.find(frame => frame.id === ctx.selectedFrame())?.validTime ?? ''));
     },
 
     updateWind() { live.wind?.session.update(); live.point?.feature.syncWind(); },

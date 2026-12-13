@@ -107,7 +107,7 @@ describe('Windgram interaction', () => {
     const fix = fixture([12, 13, 14]);
     const scene = dayView(fix.forecast(merged(fix)), {
       heightRange: 'soaring', widthPx: 620,
-      airspace: [{ tag: 'CTR ANNECY D SFC–4000ft', nogo: false, floor: null, ceiling: { m: 4000 } }, { tag: 'R 99', nogo: true, floor: null, ceiling: { m: 2000, agl: true } }]
+      airspace: [{ tag: 'CTR ANNECY D SFC–4000ft', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: 4000, text: '' } }, { tag: 'R 99', kind: 'nogo', cls: '', floor: null, ceiling: { m: 2000, agl: true, text: '' } }]
     });
     const { host, pointer, ...n } = svgHost(scene);
     const readout = document.createElement('p');

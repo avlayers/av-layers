@@ -382,4 +382,7 @@ it('keeps point dry top and paired no-lift status separate from the pilot ceilin
   expect(pointCardValues({ ...build.manifest.frames[0]!, layers: { ...layers, 'usable-lift-msl': cell(null, 'no-usable-lift'), 'usable-lift-agl': cell(null, 'no-usable-lift') } }))
     .toMatchObject({ noLift: true, liftMslM: null, liftAglM: null, climbMps: null });
   expect(pointCardValues({ ...build.manifest.frames[0]!, layers: { 'thermal-velocity': cell(3) } }).climbMps).toBeNull();
+  // Cloud base at the ground leaves no depth to climb in, as the stars read it (`cloud-too-low`).
+  expect(pointCardValues({ ...build.manifest.frames[0]!, layers: { ...layers, 'surface-lcl-msl': cell(1000) } })).toMatchObject({ liftAglM: 0, cloudBase: true, climbMps: null, noLift: false });
+  expect(pointCardValues({ ...build.manifest.frames[0]!, layers: { ...layers, 'surface-lcl-msl': cell(1100) } }).climbMps).toBeGreaterThan(0);
 });

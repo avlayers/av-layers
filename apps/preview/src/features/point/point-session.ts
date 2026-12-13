@@ -3,7 +3,8 @@ import {
 } from '@av/client';
 import { formatSitePlaceTime, resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
-import type { ChartAirspace, PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
+import type { PointCompareView, PointViewMode, WindgramTheme } from '@av/windgram';
+import { cardAirspace, frameLimitHour, type CardAirspace, type ChartAirspace } from '@av/windgram/airspace';
 import { renderBuildDetails } from './build-details';
 import type { PreviousStarsSource } from '../../app/previous-stars';
 
@@ -17,9 +18,11 @@ export interface PointCardState {
   readonly failed: boolean;
   /** Every loaded hour's stars, for the card's day strip. */
   readonly hours: readonly PointHour[];
+  /** The airspace over the point this hour, while the Airspace switch is on; null otherwise. */
+  readonly airspace: CardAirspace | null;
 }
 export interface PointHour { readonly id: string; readonly validMs: number; readonly stars: PointHourStars }
-const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, hours: [] };
+const NO_CARD: PointCardState = { values: null, validMs: null, failed: false, hours: [], airspace: null };
 
 export interface PointSessionOptions {
   readonly series: PointSeriesController;
@@ -161,7 +164,9 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     if (!progress) return;
     const { payload } = progress;
     if (hours?.payload !== payload) hours = { payload, list: payload.frames.map(item => ({ id: item.id, validMs: Date.parse(item.validTime), stars: pointHourStars(item) })) };
-    options.publish.card({ values: frame ? pointCardValues(frame) : null, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, hours: hours.list });
+    const values = frame ? pointCardValues(frame) : null, list = options.getAirspace?.();
+    const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, payload.siteTerrain), options.getLaunchM?.()) : null;
+    options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, hours: hours.list, airspace });
   }
 
   /** Loads the Windgram chunk once; a failed import lets a later call retry. */
@@ -297,7 +302,9 @@ export function createPointSession(options: PointSessionOptions): PointSession {
     await loadRange();
   }
 
+  /** Redraws the card and the Windgram after a view input (airspace, launch height, comparison) changed. */
   function syncViewMode(): void {
+    publishCard();
     if (!lastRendered || !series.current || lastRendered.context !== series.current) return;
     renderWindgram();
   }

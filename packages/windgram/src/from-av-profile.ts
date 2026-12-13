@@ -15,6 +15,7 @@ import {
   usableLiftTopM,
   windFromComponents,
 } from '@av/soaring';
+import { siteFineTerrainM } from './airspace-limit.ts';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 
 /**
@@ -218,20 +219,11 @@ export function createPointForecast(build: PinnedBuild, point: GeoPoint, options
     siteTerrain?: PointTerrain | null,
   ): SiteForecast => {
     if (siteTerrain !== undefined) pinnedSiteTerrain = siteTerrain;
-    const staticSiteElevationM =
-      pinnedSiteTerrain?.status === 'valid' &&
-      pinnedSiteTerrain.elevationM !== null &&
-      Number.isFinite(pinnedSiteTerrain.elevationM)
-        ? pinnedSiteTerrain.elevationM
-        : null;
     return {
       ...metadata,
       hours: frames.map(({ id, validTime }) => {
         const frame = loaded.get(id);
-        const outsideDomain =
-          pinnedSiteTerrain?.status === 'outside-domain' ||
-          frame?.layers['usable-lift-msl']?.status === 'outside-domain';
-        const effectiveFineTerrainM = frame && !outsideDomain ? staticSiteElevationM : null;
+        const effectiveFineTerrainM = frame ? siteFineTerrainM(pinnedSiteTerrain, frame) : null;
         const cached = cache.get(id);
         if (
           cached &&

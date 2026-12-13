@@ -48,7 +48,7 @@ import type { PublishedForecastHour } from './internal-meteo.ts';
 import { elementFactory } from './panel-dom.ts';
 import type { Meteogram } from './meteogram.ts';
 import type { SoundingReading } from './sounding.ts';
-import type { ChartAirspace } from './windgram-airspace.ts';
+import type { ChartAirspace } from './airspace-limit.ts';
 
 /** Point and map valid-time label shown when the chart hour differs from the map hour. */
 function formatSplitClocks(

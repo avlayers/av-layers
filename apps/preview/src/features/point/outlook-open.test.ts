@@ -55,13 +55,14 @@ function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint;
     dispose() {}
   });
   const series = new PointSeriesController({ pointSeries: loader });
+  const pointMoved = vi.fn(() => { opened.push(store.view.point.value.open); }), opened: boolean[] = [];
   const body = { replaceChildren() {}, tabIndex: 0, focus() {} };
   const root = { ownerDocument: {}, querySelector: (selector: string) => selector === '#point-body' ? body : null, querySelectorAll: () => [] } as unknown as HTMLElement;
   const wiring = createPointWiring({
     root, map: {} as never, store, series, build: () => build, selectedFrame: () => MAP_FRAME, mapOffsetMinutes: () => 0, displayedFrame: () => MAP_FRAME,
     wind: () => null, ensureLive: () => true, timeline: () => null, selectFrameById: vi.fn(), setViewMode: () => {},
     setHorizon: async horizon => { store.writer.intent({ pointHorizon: horizon }); await wiring.feature.loadRange(); },
-    destroyed: () => false, selectModel: () => {}, siteAt: () => ({ site: null, saved: false }), siteChanged: () => {}, previous
+    destroyed: () => false, selectModel: () => {}, siteAt: () => ({ site: null, saved: false }), siteChanged: () => {}, pointMoved, previous
   });
   const near = (at: GeoPoint | undefined) => (point: GeoPoint, radius: number) => at && Math.hypot(at.lat - point.lat, at.lon - point.lon) * 111_000 <= radius ? { name: 'x', ...at } : null;
   const ctx = {
@@ -72,7 +73,7 @@ function setup(places: { saved?: GeoPoint; launch?: GeoPoint; recent?: GeoPoint;
   const commands = { openWindgramAt: (at: GeoPoint, opened?: () => void) => wiring.open(at, 'windgram', opened), hint } as unknown as PreviewCommands;
   /** Settles every load asked for so far, and those they start, until none is pending. */
   const settleAll = async () => { for (let i = 0; i < 20; i++) { await new Promise(resolve => setTimeout(resolve, 0)); const pending = loads.splice(0); if (!pending.length) return; pending.forEach(load => load.settle()); } };
-  return { store, series, wiring, ctx, commands, hint, loads, settleAll };
+  return { store, series, wiring, ctx, commands, hint, loads, settleAll, pointMoved, opened };
 }
 
 describe('openDay from an outlook chip', () => {
@@ -98,9 +99,13 @@ describe('openDay from an outlook chip', () => {
     expect(t.store.view.intent.value.pointHorizon).toBe('forecast');
     expect(windgram.frames.at(-1)).toBe(TARGET);
     expect(t.store.view.point.value.expanded).toBe(true);
-    // Direct: Back closes the point.
+    // The map clock follows the point once the store shows it open.
+    expect(t.pointMoved.mock.calls).toEqual([[t.wiring.at()]]);
+    // Direct: Back closes the point, and the clock goes back to the map.
     t.wiring.back();
     expect(t.store.view.point.value.open).toBe(false);
+    expect(t.pointMoved.mock.lastCall).toEqual([null]);
+    expect(t.opened).toEqual([true, false]);
   });
 
   it('opens a marked chip where the rail read its change, past a place near the centre, and draws that change', async () => {
