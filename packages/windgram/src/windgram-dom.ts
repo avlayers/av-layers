@@ -77,7 +77,7 @@ export function mountWindgram(host: HTMLElement, options: WindgramMountOptions &
     const pillW = Math.max(28, caption.length * 7.2 + 12);
     for (const label of svg.querySelectorAll<SVGTextElement>('.wg-hour:not(.wg-hour-top)')) {
       if (label === target) continue;
-      // Hide neighbours the pill would cover: wide half-hour labels ("12:30p") reach further than whole hours.
+      // Hide neighbours the pill would cover: wide half-hour labels ("12:30") reach further than whole hours.
       if (Math.abs(Number(label.getAttribute('x')) - anchor) < Math.max(26, pillW / 2 + (label.textContent?.length ?? 0) * 3.3 + 2)) {
         label.setAttribute('visibility', 'hidden');
         label.setAttribute('data-pill-hidden', '');

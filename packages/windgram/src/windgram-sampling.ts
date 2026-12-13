@@ -143,11 +143,17 @@ export function hourSampling(hour: ProfileHour): HourSampling {
     return u === null || v === null ? { uMps: NaN, vMps: NaN } : { uMps: u, vMps: v };
   };
   const surface = hour.surface;
+  // ICON's lowest native level sits at the 10 m wind's height: the 10 m wind is read there, or the level when it has none
+  // (the map's wind keeps the level; the two differ by about 0.1 m/s at most).
+  const wind10 = floorM === null ? null : { altitudeM: floorM + 10, ...wind(surface.windU, surface.windV) };
+  const nativeWinds = levels.map((l) => ({ altitudeM: finiteScalar(l.heightM)!, ...wind(l.uWindMps, l.vWindMps) }));
+  const at10 = (node: { altitudeM: number }) => node.altitudeM === wind10?.altitudeM;
+  const known10 = wind10 !== null && Number.isFinite(wind10.uMps);
   const winds = withHeightGaps([
-    ...(floorM === null ? [] : [{ altitudeM: floorM + 10, ...wind(surface.windU, surface.windV) }]),
-    ...levels.map((l) => ({ altitudeM: finiteScalar(l.heightM)!, ...wind(l.uWindMps, l.vWindMps) })),
+    ...(wind10 && (known10 || !nativeWinds.some(at10)) ? [wind10] : []),
+    ...(known10 ? nativeWinds.filter(node => !at10(node)) : nativeWinds),
   ].sort((a, b) => a.altitudeM - b.altitudeM), gaps, altitudeM => ({ altitudeM, uMps: NaN, vMps: NaN }));
-  // Duplicate source heights leave the surrounding interpolation unavailable.
+  // A guard (/profile rejects repeated heights): levels at one height leave the surrounding interpolation unavailable.
   for (let i = 0; i < winds.length; i++) {
     if ((i > 0 && winds[i - 1].altitudeM === winds[i].altitudeM) || winds[i + 1]?.altitudeM === winds[i].altitudeM) {
       winds[i].uMps = NaN;
