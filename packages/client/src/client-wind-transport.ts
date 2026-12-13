@@ -32,7 +32,7 @@ class WindTransientError extends Error {
   constructor(message: string) { super(message); this.name = 'WindTransientError'; }
 }
 
-/** Whether a numeric load failed on the network (offline, 502/503/504, timeout, cooldown) and may succeed later. */
+/** Whether a numeric load failed on the network (offline, 429/502/503/504, timeout, cooldown) and may succeed later. */
 export function isTransientNumericError(error: unknown): boolean {
   return error instanceof WindTransientError || (error instanceof DOMException && error.name === 'TimeoutError');
 }

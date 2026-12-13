@@ -63,8 +63,9 @@ push to `main`. Every device stops the worker, **deletes its offline packs**
 
 ## A bad forecast was published
 
-Find a retained build (`curl https://API/v1/models/gfs/runs`) and point the
-model back at one that still has at least 10 minutes of map hours ahead
+Find a retained build (`curl https://API/v1/models/gfs/runs` lists them; a
+build's manifest gives its last map hour) and point the model back at one that
+still has at least 10 minutes of map hours ahead
 ([roll back](operations.md#roll-back-or-clean-up)):
 
 ```sh

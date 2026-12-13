@@ -394,6 +394,25 @@ describe('discovery handoff cancellation', () => {
     expect(failing.catalog).toHaveBeenCalledTimes(2);
   });
 
+  it('caches the catalog read after an expiry, and nothing from a request expiry dropped', async () => {
+    const test = harness();
+    const resolvers: ((models: never[]) => void)[] = [];
+    test.catalog.mockImplementation(() => new Promise<never[]>(done => { resolvers.push(done); }));
+    type AutoApi = { catalog(options?: { signal?: AbortSignal }): Promise<unknown> };
+    const apis: AutoApi[] = [];
+    mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: AutoApi) => { apis.push(api); return null; });
+    await test.session.load('auto');
+    const dropped = apis[0]!.catalog({});
+    test.session.expire();
+    const reloaded = apis[0]!.catalog({});
+    resolvers[1]!([]);
+    expect(await reloaded).toEqual([]);
+    (resolvers[0] as (models: unknown) => void)([{ model: 'gfs', available: true }]);
+    await dropped;
+    expect(await apis[0]!.catalog({})).toEqual([]);
+    expect(test.catalog).toHaveBeenCalledTimes(2);
+  });
+
   it('shares a handed latest build with every Auto attempt and keeps it once it lands', async () => {
     let resolve!: (fetched: ReturnType<typeof build>) => void;
     const handed = build();
