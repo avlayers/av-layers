@@ -74,9 +74,7 @@ function resolveHourClockMeta(view: WindgramView, hourIndex: number, validAt: st
     const shifted = new Date(validMs + frameOffsetMinutes * 60_000);
     const h24 = shifted.getUTCHours();
     const mins = shifted.getUTCMinutes();
-    const suffix = h24 >= 12 ? 'p' : 'a';
-    const h12 = h24 % 12 || 12;
-    const hm = mins === 0 ? `${h12}${suffix}` : `${h12}:${String(mins).padStart(2, '0')}${suffix}`;
+    const hm = `${String(h24).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
     const tagged = zoneTag ? `${hm} ${zoneTag}` : hm;
     compactTime = view.dayPanels?.length ? `${SHORT_WEEKDAYS_UTC[shifted.getUTCDay()]!} ${tagged}` : tagged;
   }
@@ -90,7 +88,7 @@ export function formatWindgramHourStamp(view: WindgramView, hourIndex: number, v
   return resolveHourClockMeta(view, hourIndex, validAt).accessibleStamp;
 }
 
-/** The tile's short hour label, such as `3p`, `1a EDT` or `Sat 3p` on a stitched chart. */
+/** The tile's short hour label, such as `15:00`, `01:00 EDT` or `Sat 15:00` on a stitched chart. */
 export function formatWindgramHourTag(view: WindgramView, hourIndex: number, validAt: string): string {
   return resolveHourClockMeta(view, hourIndex, validAt).compactTime;
 }

@@ -225,7 +225,7 @@ describe('Windgram interaction', () => {
 
 describe('Windgram selected-hour pill', () => {
   it('hides the half-hour labels the pill would cover', async () => {
-    const day = REAL_DAYS.find(d => d.id === 'alice-springs')!; // UTC+9:30: labels like 12:30p
+    const day = REAL_DAYS.find(d => d.id === 'alice-springs')!; // UTC+9:30: labels like 12:30
     const forecast = await loadRealDay(day);
     const timeZone = forecast.site.timeZone;
     const scene = buildWindgramView(forecast, { unitSystem: 'metric', timeZone, widthPx: 440, hours: { timeZone, dateKey: day.date } });

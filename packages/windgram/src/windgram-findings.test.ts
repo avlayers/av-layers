@@ -276,14 +276,14 @@ describe('Windgram review findings', () => {
     const nySite = createPointForecast(build, { lat: 40.7128, lon: -74.006 })(dstFrames, new Map(mappedFrames.map(f => [f.id, f])));
     const nyFullDay = dayView(nySite, { hours: nySite.hours.slice(0, 3) });
     const tag = (view: typeof nyFullDay, hour: number) => formatWindgramHourTag(view, hour, view.hours[hour]!.validAt);
-    expect([tag(nyFullDay, 0), tag(nyFullDay, 1)]).toEqual(['1a EDT', '1a EST']);
+    expect([tag(nyFullDay, 0), tag(nyFullDay, 1)]).toEqual(['01:00 EDT', '01:00 EST']);
 
     // Offshore (30°N, 40°W) labeled UTC fallback in both 1-day and stitched views
     const offshoreSite = createPointForecast(build, { lat: 30.0, lon: -40.0 })(dstFrames, new Map(mappedFrames.map(f => [f.id, f])));
     expect(offshoreSite.site.isUtcFallback).toBe(true);
     const offshoreDay = dayView(offshoreSite, { hours: offshoreSite.hours.slice(2, 3) });
     const offshoreStitched = stitchedView(offshoreSite, { dateKeys: ['2026-11-01', '2026-11-02'] });
-    expect(tag(offshoreDay, 0)).toBe('3p UTC');
+    expect(tag(offshoreDay, 0)).toBe('15:00 UTC');
     for (const view of [offshoreDay, offshoreStitched]) expect(renderWindgramSvg(view)).toContain(' · UTC</text>');
   });
 
