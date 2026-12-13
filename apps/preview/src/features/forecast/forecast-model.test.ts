@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { renderedFrames } from '@av/contracts/publication';
 import type { LayerId } from '@av/contracts/layers';
 import { fixtureBuild, rasterFreeBuild } from '../../../../../tests/forecast-fixture';
-import { activeLayer, committedFrame, drawable, layerOptions, markFieldless, markLiftUnsupported, markNumericUnavailable, resumeModelFor, restoredCustomLayer, validatedCustomLayer } from './forecast-model';
+import { activeLayer, committedFrame, drawable, layerOptions, markFieldless, markFieldMissing, markLiftUnsupported, markNumericUnavailable, resumeModelFor, restoredCustomLayer, validatedCustomLayer } from './forecast-model';
 
 describe('committedFrame', () => {
   it('selects the nearest frame and commits its valid time', () => {
@@ -68,11 +68,11 @@ describe('numeric layers', () => {
   it('offers a samples-only layer the build can draw from its scalar field', () => {
     const build = climbBuild(true);
     expect(build.templates['thermal-velocity']).toBeUndefined();
-    expect(layerOptions(build)).toEqual([{ id: 'lift', label: 'Lift' }, { id: 'thermal-velocity', label: 'Climb' }]);
+    expect(layerOptions(build)).toEqual([{ id: 'lift', label: 'Lift' }, { id: 'thermal-velocity', label: 'Climb' }, { id: 'cape-jkg', label: 'CAPE' }]);
     expect(validatedCustomLayer(build, 'thermal-velocity')).toBe('thermal-velocity');
     expect(activeLayer(build, 'agl', 'thermal-velocity')).toBe('thermal-velocity');
     // A published layer without a scalar record or field encoding stays off the map.
-    expect(validatedCustomLayer(build, 'cape-jkg')).toBeNull();
+    expect(validatedCustomLayer(build, 'sfc-temp-c')).toBeNull();
   });
 
   it('needs map-data and the published layer', () => {
@@ -90,6 +90,15 @@ describe('numeric layers', () => {
     expect(markFieldless('fieldless-build')).toBe(false);
     expect(layerOptions(build).map(option => option.id)).toEqual(['lift']);
     expect(validatedCustomLayer(build, 'thermal-velocity')).toBeNull();
+  });
+
+  it('stops offering one field on a build whose map-data fields lack it', () => {
+    const build = climbBuild(true);
+    build.manifest.buildId = 'before-cape';
+    expect(markFieldMissing('before-cape', 'cape-jkg')).toBe(true);
+    expect(markFieldMissing('before-cape', 'cape-jkg')).toBe(false);
+    expect(layerOptions(build).map(option => option.id)).toEqual(['lift', 'thermal-velocity']);
+    expect(validatedCustomLayer(build, 'cape-jkg')).toBeNull();
   });
 });
 

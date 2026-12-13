@@ -8,6 +8,8 @@ const FALLBACK_SYMBOL_ID = 'place-village';
 const FIRST_PEAK_LABEL_ID = 'peak-minor';
 /** The lowest airspace layer (`features/airspace/airspace-layer.ts`). */
 export const AIRSPACE_BAND_ID = 'av-airspace-band';
+/** The flying sites' lowest layer (`sites-layer.ts`). */
+export const SITE_DOT_LAYER_ID = 'av-sites-dot';
 
 /** Removes `layers`, then `sources`, where the style has them. */
 export function removeStyle(map: MapLibreMap, layers: readonly string[], sources: readonly string[]): void {
@@ -42,6 +44,11 @@ export function rainCuffBeforeId(map: MapLibreMap): string | undefined {
 export function sitesBeforeId(map: MapLibreMap): string | undefined {
   if (map.getLayer(FIRST_PEAK_LABEL_ID)) return FIRST_PEAK_LABEL_ID;
   return airspaceBeforeId(map);
+}
+
+/** Inserts storm bolts above weather contours and airfield labels, and below flying sites (`av-sites-dot`), peak and place labels. */
+export function stormBoltBeforeId(map: MapLibreMap): string | undefined {
+  return map.getLayer(SITE_DOT_LAYER_ID) ? SITE_DOT_LAYER_ID : sitesBeforeId(map);
 }
 
 /** Inserts raster cloud cover (`av-sky-clouds`) after `av-hillshade-top` and before `av-rain-cuff`, vector lines, and labels. */

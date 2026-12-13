@@ -388,6 +388,15 @@ within 15 km, so the CAPE gate is looser there. The flash window (30 minutes eit
 of the trailing rain hour. Surface-based CAPE misses storms at night (GFS night
 0.084, rain alone 0.122); most-unstable CAPE would fix this and is a follow-up.
 
+The preview draws them on the rain layer, wettest first, one 18 px bolt per
+64 px of the map. Bolts keep three quarters of the larger of 64 px and a ground
+floor apart: two grid lengths (12 km at least) out to zoom 8, then 14 km (or the
+zoomed-out floor when smaller). Zooming in only adds bolts. A bolt marks a
+storm-flagged model cell, not a strike, so a screen smaller than the floor
+(from about zoom 11) may show none. A native cell needs 0.15 mm/h of its own. The CAPE Field (in ⋯) is the published
+CAPE in J/kg: surface CAPE falls at night, and high CAPE under a cap does not
+storm.
+
 ## Cloud base
 
 Map-data's surface-LCL field carries a cloud tier for the Cloud base Field

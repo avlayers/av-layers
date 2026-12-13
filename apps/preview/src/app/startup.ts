@@ -19,7 +19,7 @@ import { visibleCustomLayer } from '../features/forecast/forecast-model';
 import { opacityKey, parseOpacityChoices, type OpacityChoices } from '../stores/layer-opacity';
 import { emptyOverlay, type PreviewInitialState, type PreviewIntent } from '../stores/app-store';
 import { initialModel, offlineFixture } from './services';
-import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, rowField, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
+import { convergenceLayer, DEFAULT_OVERLAYS, FIELDS_STORAGE_KEY, moreIntent, overlayIntent, parseStoredFields, fieldOf, type MoreSet, type OverlaySet, type StoredFields } from '../features/controls/field-overlays';
 
 
 interface Preferences {
@@ -62,7 +62,7 @@ function startLayer(query: PreviewQuery, preferences: Pick<Preferences, 'fields'
  * A link to Convergence says whether terrain and wave draw.
  */
 function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wind' | 'fields'>): OverlaySet & MoreSet {
-  const field = rowField(startLayer(query, preferences)) ?? 'lift';
+  const field = fieldOf(startLayer(query, preferences)) ?? 'lift';
   const flags = [query.cloudsVisible, query.rainVisible, query.isobarsVisible, query.convergenceLinesVisible, query.ascentOnly, query.windVisible];
   // Links write every flag; one from before wrote only those off their defaults, so a missing flag means that default.
   const oldLink = query.camera !== null && flags.some(flag => flag === null);
@@ -77,7 +77,7 @@ function resolveOverlays(query: PreviewQuery, preferences: Pick<Preferences, 'wi
     ascentOnly: query.ascentOnly ?? base.ascentOnly,
     // A link can only turn airspace on; old links lack the flag.
     airspace: query.airspaceVisible ?? fields.more.airspace,
-    terrainWave: rowField(query.layer) === 'bl-convergence' ? query.layer !== 'bl-convergence' : fields.more.terrainWave
+    terrainWave: fieldOf(query.layer) === 'bl-convergence' ? query.layer !== 'bl-convergence' : fields.more.terrainWave
   };
 }
 

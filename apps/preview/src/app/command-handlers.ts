@@ -1,5 +1,5 @@
 import { packsOpen } from './pack-wiring';
-import { convergenceLayer, overlaysOf, rowField, type MoreSet } from '../features/controls/field-overlays';
+import { asRowField, convergenceLayer, fieldOf, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { renderedFrames } from '@av/contracts/publication';
@@ -75,10 +75,10 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
 
   /** Stores the shown row toggles as the chosen Field's set. */
   const saveOverlays = (): void => {
-    const field = rowField(chosen());
+    const field = fieldOf(chosen());
     if (!field) return;
     const stored = preferences.fields();
-    preferences.setFields({ ...stored, sets: { ...stored.sets, [field]: overlaysOf(ctx.intent()) }, last: field });
+    preferences.setFields({ ...stored, sets: { ...stored.sets, [field]: overlaysOf(ctx.intent()) }, last: asRowField(field) ?? stored.last });
   };
   /** Stores one ⋯ switch for every Field; the others keep their stored state, whatever a link shows now. */
   const saveMore = (patch: Partial<MoreSet>): void => { const stored = preferences.fields(); preferences.setFields({ ...stored, more: { ...stored.more, ...patch } }); };
@@ -114,14 +114,16 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     selectReference(reference) { showLayer({ reference }); },
     selectLayer(selected) {
       // Convergence draws as the Terrain and wave switch says, whichever of its layers was asked for.
-      const layer = selected === 'lift' ? null : rowField(selected) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : selected;
-      const from = rowField(chosen()), to = rowField(layer);
+      const layer = selected === 'lift' ? null : fieldOf(selected) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : selected;
+      const from = fieldOf(chosen()), to = fieldOf(layer);
       if (to !== from) { state.previousField = from; saveOverlays(); }
       // A Field the model in view lacks stays chosen: Lift draws until a model with it comes into view.
       showLayer({ customLayer: validatedCustomLayer(ctx.build(), layer), requestedLayer: layer });
       // Each Field brings back the overlays it had when the pilot last left it.
       if (to !== from) ops.showFieldOverlays(to);
-      if (to) preferences.setFields({ ...preferences.fields(), last: to });
+      // A cold open returns to the row's Fields only.
+      const last = asRowField(to);
+      if (last) preferences.setFields({ ...preferences.fields(), last });
     },
     hint(text) {
       writer.notices({ hint: text });
@@ -150,7 +152,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     },
     prepareLayer(target) {
       const current = ctx.build(), frame = ctx.selectedFrame();
-      const id = validatedCustomLayer(current, target === 'lift' ? liftLayerFor(ctx.intent().reference) : rowField(target) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : target);
+      const id = validatedCustomLayer(current, target === 'lift' ? liftLayerFor(ctx.intent().reference) : fieldOf(target) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : target);
       if (current && frame && id) live.overlay?.prepare(id, frame);
     },
     prepareWeatherChannel(channel) {
@@ -202,7 +204,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
     setTerrainWave(terrainWave) {
       writer.intent({ terrainWave });
       saveMore({ terrainWave });
-      if (rowField(chosen()) !== 'bl-convergence') return;
+      if (fieldOf(chosen()) !== 'bl-convergence') return;
       const layer = convergenceLayer(terrainWave);
       showLayer({ customLayer: validatedCustomLayer(ctx.build(), layer), requestedLayer: layer }, 'replace');
     },

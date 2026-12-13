@@ -44,6 +44,8 @@ export interface ScalarLayerRecord {
   readonly lines?: readonly number[];
   /** Legend labels of `bands` after the first, in place of their edge values. */
   readonly bandLabels?: readonly string[];
+  /** Unit the key's title names for labelled bands; the descriptor's when absent. */
+  readonly bandUnit?: string;
   /** Word for veiled cells in the legend and readout; 'not evaluated' when absent. */
   readonly veilLabel?: string;
   /** No-lift draws as a hatch, coarse texels carry a hazard share (`STAR_HAZARD_SHIFT`) drawn as its lines over the band, and values blend over rated cells only. */
@@ -125,6 +127,15 @@ const STAR_RANGE = [0, 5] as const, STARS = bandStops(STAR_BANDS, STAR_RANGE), S
 const HAZARD_LIGHT = [122, 31, 43, 170] as const, HAZARD_DARK = [240, 160, 168, 150] as const;
 const CONVERGENCE_VEIL = [120, 130, 145, 30] as const;
 
+/** CAPE (J/kg) in stepped purples, clear below 250 and darkest from 4,000; no hue the other Fields or rain use. */
+const CAPE_BANDS: readonly Band[] = [
+  { from: -Infinity, color: '#000000', alpha: 0 }, { from: 250, color: '#EFE8F8', alpha: 120 }, { from: 500, color: '#E0D0F2', alpha: 160 },
+  { from: 1000, color: '#C3A6E8', alpha: 185 }, { from: 1500, color: '#A77BD8', alpha: 205 }, { from: 2000, color: '#7A45C0', alpha: 220 },
+  { from: 3000, color: '#5A2AA6', alpha: 235 }, { from: 4000, color: '#3E1580', alpha: 245 }
+];
+const CAPE_RANGE = [0, 5000] as const, CAPE = bandStops(CAPE_BANDS, CAPE_RANGE);
+const CAPE_PARCEL: Readonly<Record<string, string>> = { 'surface-based': 'surface parcel', 'mixed-layer': 'mixed-layer', 'most-unstable': 'most-unstable' };
+
 const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'usable-lift-msl': { lift: {
     reference: 'msl', legendTitle: unit => `Dry top (${unit} MSL)`, publishedGroundColors: true,
@@ -143,7 +154,10 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   'sensible-heat-flux': {},
   'latent-heat-flux': {},
   'surface-lcl-msl': {},
-  'cape-jkg': {},
+  'cape-jkg': { shortName: 'CAPE', scalar: {
+    range: CAPE_RANGE, stops: { stone: CAPE, chart: CAPE, classic: CAPE, slate: CAPE }, bands: CAPE_BANDS,
+    bandLabels: ['250', '500', '1k', '1.5k', '2k', '3k', '4k'], help: 'Convective energy'
+  }, sky: { cloud: 0.5, rainFill: 0 } },
   'cloud-cover-total': { shortName: 'Cloud' },
   'cloud-cover-low': { shortName: 'Cloud' },
   'sfc-temp-c': {},
@@ -170,7 +184,7 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
   }, sky: { cloud: 0.5, rainFill: 0 } },
   'star-rating': { shortName: 'Stars', scalar: {
     range: STAR_RANGE, stops: { stone: STARS, chart: STARS, classic: STARS, slate: STARS_DARK }, bands: STAR_BANDS,
-    bandLabels: ['½', '1½', '2½', '3½', '4½'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', hazardShare: true, help: 'Thermal rating, ½–5★'
+    bandLabels: ['½', '1½', '2½', '3½', '4½'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', hazardShare: true, bandUnit: '★', help: 'Thermal rating, ½–5★'
   } },
   'star-rating-reason': { hidden: true }
 };
@@ -204,7 +218,9 @@ const WHOLE_MOTION_CONVERGENCE_HELP = 'Rising and sinking air, upper boundary la
  * `legacyConvergence: 'v1'`), and a grid coarser than the method's `maximumAloftRemovalSpacingM` removes terrain flow only.
  */
 export function scalarHelp(layer: LayerId, build: PinnedBuild | null): string {
-  const help = scalarLayer(layer)?.help ?? '', methodId = build?.manifest.descriptors.layers[layer]?.methodId;
+  const help = scalarLayer(layer)?.help ?? '', descriptor = build?.manifest.descriptors.layers[layer], methodId = descriptor?.methodId;
+  // CAPE names the model's parcel, which decides how it reads at night.
+  if (layer === 'cape-jkg') { const parcel = CAPE_PARCEL[String(descriptor?.definition?.parcel)]; return parcel ? `${help}, ${parcel}` : help; }
   if (layer !== 'bl-convergence' || !build || !methodId) return help;
   if (isWholeMotionConvergence(methodId)) return WHOLE_MOTION_CONVERGENCE_HELP;
   const grid = build.manifest.surfaces.find(surface => surface.kind === 'native')?.grid;

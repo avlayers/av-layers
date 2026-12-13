@@ -86,6 +86,14 @@ it('keys stars by band, strongest at 5, with the hazard hatch apart from the sca
   }
 });
 
+it('keys CAPE by band in J/kg and names the model\'s parcel', () => {
+  const key = (model: 'gfs' | 'icon-eu') => legendModel(fixtureBuild({ model, layers: ['usable-lift-msl', 'usable-lift-agl', 'cape-jkg'] }), 'cape-jkg', 'imperial')!;
+  expect(key('gfs')).toMatchObject({ title: 'CAPE (J/kg)', reference: 'Convective energy, surface parcel', banded: true });
+  expect(key('gfs').stops.map(stop => stop.label)).toEqual(['250', '500', '1k', '1.5k', '2k', '3k', '4k']);
+  expect(key('gfs').veil).toBeUndefined();
+  expect(key('icon-eu').reference).toBe('Convective energy, mixed-layer');
+});
+
 it('notes a chosen Field the build lacks and convergence lines too coarse to trace', () => {
   const lift = fixtureBuild(), intent = { ...createPreviewStore(createStartup('', null, false).initial).view.intent.value };
   expect(fieldNotes({ ...intent, requestedLayer: 'bl-convergence' }, lift, null)).toMatchObject({ convergence: false, field: 'Not in GFS; showing Dry top' });

@@ -1,4 +1,5 @@
 import { mercY } from '../map/mercator';
+import type { StormBolts } from './storm-bolts';
 
 export const MIN_RAIN_MMH = 0.15;
 /** The rate the shower outline traces. */
@@ -32,6 +33,8 @@ export interface PrecipField {
   readonly wetFraction: number;
   readonly wetIndices: Uint32Array;
   readonly wetCdf: Float32Array;
+  /** Storm texels of the crop, where the build marks any. */
+  readonly bolts?: StormBolts;
 }
 
 let pow092Lut: Float32Array | null = null;

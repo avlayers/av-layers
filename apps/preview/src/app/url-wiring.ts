@@ -7,7 +7,7 @@ import type { PreviewContext } from './context';
 import type { PreviewOps } from './display-ops';
 import { resolveDisplay } from './startup';
 import { opacityKey } from '../stores/layer-opacity';
-import { convergenceLayer, rowField } from '../features/controls/field-overlays';
+import { convergenceLayer, fieldOf } from '../features/controls/field-overlays';
 import { packsOpen } from './pack-wiring';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
 
@@ -85,7 +85,7 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         const changingBuild = !sameLiveRoute && Boolean(urlState.model && (urlState.model !== cur.model || changedRun));
         // The ⋯ settings (switches, wind style, theme, units) hold for the session; an entry brings back its Field, drawn as they say.
         const linked = visibleCustomLayer(urlState.layer);
-        const requestedLayer = rowField(linked) === 'bl-convergence' ? convergenceLayer(cur.terrainWave) : linked;
+        const requestedLayer = fieldOf(linked) === 'bl-convergence' ? convergenceLayer(cur.terrainWave) : linked;
         writer.intent({
           reference: urlState.reference, requestedLayer,
           customLayer: restoredCustomLayer(current, requestedLayer, !sameLiveRoute && Boolean(urlState.model && urlState.model !== cur.model)),

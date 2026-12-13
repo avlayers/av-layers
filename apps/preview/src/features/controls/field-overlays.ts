@@ -3,7 +3,10 @@ import type { PreviewIntent } from '../../stores/app-store';
 
 /** The Fields of the Field row, in order; only one draws at a time. */
 export const ROW_FIELDS = ['lift', 'thermal-velocity', 'bl-convergence', 'star-rating'] as const satisfies readonly ('lift' | LayerId)[];
-export type RowField = (typeof ROW_FIELDS)[number];
+type RowField = (typeof ROW_FIELDS)[number];
+/** Every Field: the row's, then the expert Fields of ⋯. */
+export const FIELDS = [...ROW_FIELDS, 'cape-jkg'] as const satisfies readonly ('lift' | LayerId)[];
+export type Field = (typeof FIELDS)[number];
 
 /** The row toggles a Field remembers. */
 export interface OverlaySet {
@@ -22,12 +25,13 @@ export interface MoreSet {
   readonly airspace: boolean;
 }
 
-/** Each Field's row toggles until the pilot changes them. Stars rate clouds and rain already, so they start off there. */
-export const DEFAULT_OVERLAYS: Readonly<Record<RowField, OverlaySet>> = {
+/** Each Field's row toggles until the pilot changes them. Stars rate clouds and rain already, so they start off there; CAPE shows the storms. */
+export const DEFAULT_OVERLAYS: Readonly<Record<Field, OverlaySet>> = {
   lift: { wind: true, clouds: true, rain: true },
   'thermal-velocity': { wind: true, clouds: false, rain: false },
   'bl-convergence': { wind: true, clouds: false, rain: false },
-  'star-rating': { wind: true, clouds: false, rain: false }
+  'star-rating': { wind: true, clouds: false, rain: false },
+  'cape-jkg': { wind: true, clouds: false, rain: true }
 };
 
 export const DEFAULT_MORE: MoreSet = { isobars: false, convergenceLines: true, terrainWave: true, ascentOnly: true, airspace: false };
@@ -46,14 +50,17 @@ export const REFERENCE_OFF = 'Lift only';
 
 /** What `av.fields.v1` holds: each Field's row toggles, the ⋯ switches, and the Field shown last. */
 export interface StoredFields {
-  readonly sets: Partial<Record<RowField, OverlaySet>>;
+  readonly sets: Partial<Record<Field, OverlaySet>>;
   readonly more: MoreSet;
   readonly last: RowField | null;
 }
 
 const isRowField = (value: unknown): value is RowField => typeof value === 'string' && (ROW_FIELDS as readonly string[]).includes(value);
-/** The row's Field for a drawn field: Lift for null, Convergence for either of its layers, or the layer itself. */
-export const rowField = (layer: LayerId | null): RowField | null => layer === null ? 'lift' : layer === ALL_MOTION_LAYER ? 'bl-convergence' : isRowField(layer) ? layer : null;
+const isField = (value: unknown): value is Field => typeof value === 'string' && (FIELDS as readonly string[]).includes(value);
+/** The Field of a drawn layer: Lift for null, Convergence for either of its layers, the layer itself, or null for no Field. */
+export const fieldOf = (layer: LayerId | null): Field | null => layer === null ? 'lift' : layer === ALL_MOTION_LAYER ? 'bl-convergence' : isField(layer) ? layer : null;
+/** A Field the row shows, which a cold open may return to; null for an expert Field. */
+export const asRowField = (field: Field | null): RowField | null => isRowField(field) ? field : null;
 
 /** The layer the Convergence Field draws with `terrainWave` on or off. */
 export const convergenceLayer = (terrainWave: boolean): LayerId => terrainWave ? ALL_MOTION_LAYER : 'bl-convergence';
@@ -78,8 +85,8 @@ export function parseStoredFields(text: string | null): StoredFields {
     const raw: unknown = JSON.parse(text ?? 'null');
     if (!raw || typeof raw !== 'object') return empty;
     const { sets, more, last } = raw as { sets?: unknown; more?: unknown; last?: unknown };
-    const parsed: Partial<Record<RowField, OverlaySet>> = {};
-    for (const field of ROW_FIELDS) {
+    const parsed: Partial<Record<Field, OverlaySet>> = {};
+    for (const field of FIELDS) {
       const value = sets && typeof sets === 'object' ? (sets as Record<string, unknown>)[field] : undefined;
       if (value && typeof value === 'object') parsed[field] = flags(value, DEFAULT_OVERLAYS[field]);
     }

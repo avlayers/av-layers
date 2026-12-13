@@ -15,12 +15,14 @@ import type { PreviewStore } from '../../stores/app-store';
 import { compactWindHeight, windStopLabel, type WindHeight, type WindStatus } from '../wind/wind-model';
 import { spectrumGradientCss } from './bottom-dock-model';
 import { fieldNotes, legendModel } from './legend-model';
-import { ALL_MOTION_LAYER, CONVERGENCE_ONLY, convergenceLayer, NO_ALL_MOTION, NO_LINES, NO_WIND, ROW_FIELDS, rowField } from './field-overlays';
+import { ALL_MOTION_LAYER, CONVERGENCE_ONLY, convergenceLayer, fieldOf, FIELDS, NO_ALL_MOTION, NO_LINES, NO_WIND, ROW_FIELDS } from './field-overlays';
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 
-type Field = 'lift' | LayerId;
+type Choice = 'lift' | LayerId;
+/** The expert Fields, chosen from ⋯. */
+const EXPERT_FIELDS = FIELDS.filter(field => !(ROW_FIELDS as readonly string[]).includes(field)) as LayerId[];
 /** A press this long on a Field, or a tap on the chosen one, shows what it is instead of choosing it. */
 const PRESS_MS = 400;
 
@@ -33,9 +35,9 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   const channelStatus: Partial<Record<WeatherChannelKey, WindStatus>> = { ...store.view.notices.value.skyStatus, wind: wind.status };
   const notes = fieldNotes(intent, forecast.build, fixture), disabled = controlsDisabled(forecast);
   // The Field the pilot chose stays chosen where this view's model lacks it.
-  const chosen: Field = intent.requestedLayer ?? 'lift';
-  const [inspected, setInspected] = useState<Field | null>(null);
-  const press = useRef<{ timer: ReturnType<typeof setTimeout>; field: Field; shown: boolean } | null>(null);
+  const chosen: Choice = intent.requestedLayer ?? 'lift';
+  const [inspected, setInspected] = useState<Choice | null>(null);
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; field: Choice; shown: boolean } | null>(null);
   const leave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearLeave = () => { if (leave.current !== null) clearTimeout(leave.current); leave.current = null; };
   useEffect(() => () => { clearLeave(); if (press.current) clearTimeout(press.current.timer); }, []);
@@ -43,13 +45,19 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
   // On the stack, Escape closes the card first and a press outside the Fields closes it.
   useEffect(() => inspected === null || !picker.current ? undefined : register(picker.current, () => setInspected(null)), [inspected]);
 
-  const available = (field: Field) => forecast.layers.some(option => option.id === field);
+  const available = (field: Choice) => forecast.layers.some(option => option.id === field);
   // Convergence draws as the Terrain and wave switch says, where the build has that layer: its button shows the drawn layer's key and help.
-  const drawsAs = (field: Field): Field => field !== 'lift' && rowField(field) === 'bl-convergence' ? validatedCustomLayer(forecast.build, convergenceLayer(intent.terrainWave)) ?? field : field;
+  const drawsAs = (field: Choice): Choice => field !== 'lift' && fieldOf(field) === 'bl-convergence' ? validatedCustomLayer(forecast.build, convergenceLayer(intent.terrainWave)) ?? field : field;
   const card = inspected ? fieldButton(inspected) : null;
   const detail = inspected && fieldButton(drawsAs(inspected)).detail(forecast.build);
-  const shownField = rowField(chosen === 'lift' ? null : chosen), convergenceIdle = shownField === 'bl-convergence' ? null : CONVERGENCE_ONLY;
+  const shownField = fieldOf(chosen === 'lift' ? null : chosen), convergenceIdle = shownField === 'bl-convergence' ? null : CONVERGENCE_ONLY;
   const linesHere = !notes.convergence ? NO_LINES : notes.linesBlocked ?? null;
+  const ramp = (field: LayerId) => {
+    const legend = available(field) && forecast.build ? legendModel(forecast.build, field, intent.units, intent.theme) : null;
+    return legend ? spectrumGradientCss(legend.stops) : null;
+  };
+  // An expert Field, chosen from ⋯: no row Field is pressed, and ⋯ carries its ramp.
+  const expert = EXPERT_FIELDS.find(field => field === shownField) ?? null, expertRamp = expert && ramp(expert);
 
   const toggle = (key: 'wind' | 'clouds' | 'rain', on: boolean) => {
     const channel = WEATHER_CHANNELS[key], blocked = key === 'wind' && !wind.supported ? NO_WIND : null;
@@ -125,11 +133,28 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
       {toggle('clouds', intent.cloudsVisible)}
       {toggle('rain', intent.rainVisible)}
       <details id="more-menu" class="more-menu pop">
-        <summary class="row-toggle glass row-more" aria-label="More overlays and settings" title="More">
+        <summary class="row-toggle glass row-more" aria-label={expert ? `More · ${fieldButton(expert).title}` : 'More overlays and settings'} title="More"
+          data-elsewhere={expert && !available(expert) ? '' : undefined}>
           <Glyph id="more" width={18} height={4} />
+          {expert ? <span class="field-ramp" style={expertRamp ? { '--swatch-bg': expertRamp } : undefined} aria-hidden="true" /> : null}
           {failed && progress === null ? <span class="packs-badge" /> : null}
         </summary>
         <div class="more-pop pop-body" role="group" aria-label="More overlays and settings">
+          {EXPERT_FIELDS.map(field => {
+            const has = available(field), selected = field === shownField, record = fieldButton(field), fill = ramp(field);
+            return (
+              <button key={field} type="button" class="more-row more-field" data-field={field} aria-pressed={selected}
+                data-elsewhere={has ? undefined : ''} aria-description={selected && !has ? notes.field : undefined}
+                title={record.detail(forecast.build)} disabled={disabled}
+                onPointerEnter={event => { if (event.pointerType !== 'touch' && has) commands.prepareLayer(field); }}
+                onPointerDown={event => { if (event.pointerType === 'touch' && has) commands.prepareLayer(field); }}
+                onClick={event => { (event.currentTarget.closest('details') as HTMLDetailsElement).open = false; if (!selected) commands.selectLayer(field); }}>
+                <Glyph id={record.glyph!} width={18} height={18} /><span class="more-row-label">{record.title}</span>
+                {fill ? <span class="more-field-ramp" style={{ '--swatch-bg': fill }} aria-hidden="true" /> : null}
+              </button>
+            );
+          })}
+          <div class="more-divider" role="separator" />
           {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, null, () => commands.setAirspace(!intent.airspaceVisible)) : null}
           {switchRow('toggle-isobars', WEATHER_CHANNELS.isobars.shortLabel, WEATHER_CHANNELS.isobars.glyph, intent.isobarsVisible, null, () => commands.toggleWeatherLayer('isobars'))}
           {switchRow('toggle-convergence-lines', WEATHER_CHANNELS.convergenceLines.shortLabel, WEATHER_CHANNELS.convergenceLines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'))}

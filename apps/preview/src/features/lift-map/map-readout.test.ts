@@ -27,6 +27,9 @@ it('gives only the value in display units', () => {
   expect(formatReadout(read('star-rating', 3.45), 'metric')).toBe('3★');
   expect(formatReadout(read('star-rating', 3.5, 'valid', true), 'imperial')).toBe('≈3.5★');
   expect(formatReadout(read('star-rating', null, 'no-lift'), 'metric')).toBe('hazard');
+  // CAPE reads its 25 J/kg step in either unit system, behind the parcel glyph.
+  expect([formatReadout(read('cape-jkg', 1312), 'imperial'), formatReadout(read('cape-jkg', 1320, 'valid', true), 'metric')]).toEqual(['1,300 J/kg', '≈1,325 J/kg']);
+  expect(readoutHtml(read('cape-jkg', 0), 'metric')).toMatch(/<svg.*<span>0 J\/kg<\/span>$/);
 });
 
 it('says why there is no value', () => {
