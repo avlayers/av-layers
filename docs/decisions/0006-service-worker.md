@@ -29,12 +29,17 @@ repository's patched `minimatch` override.
   home-screen app that is resumed for weeks stays current. On activation a
   worker claims open pages, so the page that registered it is served without a
   reload.
-- Only a device that holds a pack runs the worker.
+- Only a device that holds a pack, or the installed app, runs the worker.
   [worker-control.ts](../../apps/preview/src/features/packs/worker-control.ts)
   registers it on the first download (or the first saved launch), on later
   visits after the first forecast is drawn, and removes it with the last
-  pack. A visit without packs has no worker, no precache download and no
-  intercepted request.
+  pack outside the installed app. The installed app keeps it, so it starts
+  offline without a pack; it pays an update check at each return to the
+  front and the changed shell files of each deploy, on cellular too. A
+  device with neither has no worker, no precache download and no intercepted
+  request.
+- A waiting worker takes over only once every other window of the app is
+  hidden: an old window in front keeps its shell's lazy files.
 - The worker answers API requests only for runs held on the device
   ([held.ts](../../apps/preview/src/sw/held.ts)), and basemap, terrain, font
   and launch requests only for URLs a pack stored. Terrain over a stored tile

@@ -115,7 +115,8 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
   for (const [path, operations] of entries(api.paths)) for (const method of Object.keys(operations).sort()) {
     if (['get', 'head', 'post', 'put', 'patch', 'delete', 'options'].includes(method)) lines.push(`- ${code(`${method.toUpperCase()} ${path}`)}.`);
   }
-  const modelOptions = PRODUCTS.map(({ modelId, label, nominalDxMeters, bounds }) => ({ modelId, label, nominalDxMeters, bounds }));
+  // `lateAfterHours`: past this cycle age a run is late (the chip warns, Auto ranks it behind fresh ones), the threshold monitoring alerts on.
+  const modelOptions = PRODUCTS.map(({ modelId, label, nominalDxMeters, bounds, monitoring }) => ({ modelId, label, nominalDxMeters, bounds, lateAfterHours: monitoring.maxCycleAgeHours }));
   const lightningModels = PRODUCTS.filter(({ upstream }) => Object.hasOwn(Object(upstream.auxSurface), 'lightningThreat')).map(({ modelId }) => modelId);
   return {
     'docs/reference.md': `${lines.join('\n')}\n`,

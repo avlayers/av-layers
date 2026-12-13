@@ -6,10 +6,10 @@ import { openPackStore, packAge, type PackBuild } from './pack-store';
 afterEach(async () => { await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 
 /** A device whose API is unreachable: packs are recorded, nothing downloads. */
-function device(off = false) {
-  const worker = vi.fn(async () => {});
+function device(off = false, keepWorker?: () => boolean) {
+  const worker = vi.fn(async (_wanted: boolean) => {});
   const caches = { open: async () => ({ keys: async () => [], match: async () => undefined }), keys: async () => [], delete: async () => true } as unknown as CacheStorage;
-  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, worker, off: async () => off, fetch: async () => { throw new TypeError('Failed to fetch'); } });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, worker, keepWorker, off: async () => off, fetch: async () => { throw new TypeError('Failed to fetch'); } });
   return { packs, worker };
 }
 const launch = { lat: 46.2, lon: 7.1, name: 'Verbier' }, other = { lat: 45.9, lon: 6.9, name: 'Planpraz' };
@@ -55,6 +55,20 @@ it('keeps the packs and reports the failure when the worker cannot register', as
   expect(logged).toHaveBeenCalledWith('Service worker registration failed', expect.any(DOMException));
   logged.mockRestore();
   packs.dispose();
+});
+
+it('keeps the installed app\'s worker when its last pack goes, and removes it when packs are switched off', async () => {
+  const { packs, worker } = device(false, () => true);
+  await packs.sync({ launches: [launch], recent: [], route: null });
+  await packs.sync({ launches: [], recent: [], route: null });
+  const id = (await packs.add({ name: 'Area', bounds: [6, 45, 7, 46] }), packs.state.value.packs[0]!.id);
+  await packs.remove(id);
+  expect(worker.mock.calls.map(([wanted]) => wanted)).not.toContain(false);
+  packs.dispose();
+  const off = device(true, () => true);
+  await off.packs.sync();
+  expect(off.worker).toHaveBeenLastCalledWith(false);
+  off.packs.dispose();
 });
 
 it('leaves a pack the pilot framed alone, and gives it the launches inside it', async () => {

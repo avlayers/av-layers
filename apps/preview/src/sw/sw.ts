@@ -23,7 +23,13 @@ self.addEventListener('activate', event => {
 });
 
 // The page asks a waiting worker to take over while it is hidden (worker-control.ts), then reloads into the new shell.
-self.addEventListener('message', event => { if (event.data === 'skip-waiting') void self.skipWaiting(); });
+// Only once no other window is in front: the old shell's lazy files go with the old worker.
+self.addEventListener('message', event => {
+  if (event.data !== 'skip-waiting') return;
+  const sender = (event.source as Client | null)?.id;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    .then(windows => windows.every(client => client.id === sender || client.visibilityState === 'hidden') ? self.skipWaiting() : undefined));
+});
 
 /** Set once `/sw-off.json` switched the worker off: it answers nothing from then on. */
 let off = false;

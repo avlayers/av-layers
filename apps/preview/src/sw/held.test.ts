@@ -6,6 +6,7 @@ import { fixtureBuild, fixtureLatest } from '../../../../tests/forecast-fixture'
 import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
 import { DEM_TILES } from '../features/map/dem';
 import { createHeldResponder } from './held';
+import { DEVICE_HEADER } from '../platform/discovery';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
 const EXPIRES = Date.now() + 3_600_000;
@@ -86,9 +87,13 @@ it('answers latest and the catalog from the network, and from the device when it
   const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(stored(served)) } });
   const heldLatest = stored(new Date(EXPIRES + 3_600_000).toISOString());
   await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: false, latestBuildId: 'newer', cycle: 'later' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
-  expect(await (await get(responder(async () => new Response('{"live":true}'), caches), latestUrl)).json()).toEqual({ live: true });
+  const live = await get(responder(async () => new Response('{"live":true}'), caches), latestUrl);
+  expect(await live.json()).toEqual({ live: true });
+  expect(live.headers.has(DEVICE_HEADER)).toBe(false);
   for (const failing of [offline, (async () => new Response('down', { status: 503 })) as typeof fetch]) {
     const held = responder(failing, caches);
+    // The device's answers say so, for the model chip.
+    for (const url of [latestUrl, `${API}/v1/catalog`]) expect((await get(held, url)).headers.get(DEVICE_HEADER)).toBe('1');
     expect(await (await get(held, latestUrl)).json()).toEqual(heldLatest);
     expect(await (await get(held, `${API}/v1/catalog`)).json()).toEqual({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS', available: true, latestBuildId: 'build-a', cycle: build().cycle, expiresAt: new Date(build().throughMs + 3_600_000).toISOString() }] });
   }

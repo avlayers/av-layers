@@ -2,20 +2,19 @@ import { computed, effect, signal, type Signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { render } from 'preact';
 import type { GeographicBounds } from '@av/contracts/geometry';
-import { routeOfflineEnabled, type PackPanelModule, type PackSessionDeps, type PackState, type PackStatus } from '../../app/pack-wiring';
+import { offlineRoute, type PackPanelModule, type PackSessionDeps, type PackState, type PackStatus } from '../../app/pack-wiring';
 import { apiBaseUrl } from '../../app/services';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import { homeScreenBrowser } from '../install/install-offer';
 import { packAge, packCoverage, packMap, packWhole, servedBuilds, type Pack } from './pack-store';
 import { coverage, covers, uncovered } from './pack-cover';
-import { hasPacks } from './pack-flag';
+import { hasPacks, installedApp } from './pack-flag';
 import { ensureWorker, removeWorker, switchedOff } from './worker-control';
 import { createPacks, followsSaved, type Packs, type SavedPlaces } from './packs';
-import { decodeRoute, ROUTE_KEY } from '../route/route-model';
-import { constrainedNetwork, online } from '../../platform/network';
+import { decodeRoute } from '../route/route-model';
+import { constrainedNetwork, meteredNetwork, online } from '../../platform/network';
 import './packs.css';
-import { readStored } from '../../platform/storage';
 import { lonNear, METRES_PER_DEGREE } from '../map/mercator';
 
 /** The longest side of a pack; past it the frame goes quiet and Download is off. */
@@ -89,10 +88,10 @@ const ready = (pack: Pack, packs: readonly Pack[], now = Date.now()): boolean =>
 const shell = signal(false);
 /**
  * In an iOS browser tab (`tab`) Safari deletes stored packs after 7 days without a visit, whatever `persisted()` says;
- * a home-screen app keeps its own storage. One line says so, over the sheet while the device holds packs, and as a
+ * a home-screen app keeps its own storage and starts without the tab's packs. One line says where to download, over the sheet while the device holds packs, and as a
  * toast after the download that gives the device its first pack.
  */
-export const KEEP_TEXT = 'Add to Home Screen to keep downloads';
+export const KEEP_TEXT = 'Add to Home Screen, download there';
 /** Whether the line shows over the sheet, the frame's bottom edge rising above it. */
 export const keepNoted = (tab: boolean, held: number): boolean => tab && held > 0;
 /** Whether a press of Download is followed by the line as a toast: only the first pack, as the note says it after. */
@@ -218,9 +217,9 @@ function Panel({ packs, tab, bounds, bytes, stale, kept, listOpen, picked, onFra
             ) : null}
           </div>
         </details>
-        <span class="packs-size" aria-label={bounds.value && bytes.value && !status ? `Map ${megabytes(bytes.value.map)}, weather ${megabytes(bytes.value.weather)}` : undefined} data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null && !status ? (
+        <span class="packs-size" role={bounds.value ? undefined : 'status'} aria-label={bounds.value && bytes.value && !status ? `Map ${megabytes(bytes.value.map)}, weather ${megabytes(bytes.value.weather)}` : undefined} data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null && !status ? (
           <><Glyph id="terrain" width={14} height={14} />{megabytes(bytes.value.map)}<Glyph id="wind" width={14} height={14} />{megabytes(bytes.value.weather)}</>
-        ) : null}</span>
+        ) : bounds.value ? null : `Zoom in · ${MAX_SIDE_KM} km max`}</span>
         {stopped && status !== 'stopped' ? (
           <button type="button" class="packs-tool" data-tone="warn" aria-label="Retry downloads" onClick={onRetry}><Glyph id="retry" width={20} height={20} /></button>
         ) : null}
@@ -238,24 +237,36 @@ function Panel({ packs, tab, bounds, bytes, stale, kept, listOpen, picked, onFra
   );
 }
 
+/** Registrations and removals so far: a worker that activates late sets `shell` only if no other change came after it. */
+let generation = 0;
+/** Sets `shell` from the registration as it now is, after a registration, a failed one, or a removal. */
+async function followWorker(): Promise<void> {
+  const turn = ++generation, registration = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+  if (turn !== generation) return;
+  shell.value = Boolean(registration?.active);
+  const pending = registration?.active ? null : registration?.installing ?? registration?.waiting;
+  pending?.addEventListener('statechange', () => { if (turn === generation && pending.state === 'activated') shell.value = true; });
+}
+
 export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const { map } = deps, host = deps.root.querySelector<HTMLElement>('#packs-host')!;
   // Resolves once a worker is active for this scope: at once on a device that has one, after the install on a first download.
   // A worker already controlling the page is active, so the first progress report does not flash a warning.
   if ('serviceWorker' in navigator) {
     if (navigator.serviceWorker.controller) shell.value = true;
-    void navigator.serviceWorker.ready.then(() => { shell.value = true; });
+    void navigator.serviceWorker.ready.then(() => { if (!generation) shell.value = true; });
   }
   const packs = createPacks({
     api: apiBaseUrl.replace(/\/+$/, ''), origin: window.location.origin, fetch: (input, init) => fetch(input, { priority: 'low', ...init } as RequestInit), caches, locks: navigator.locks, storage: navigator.storage,
-    worker: wanted => wanted ? ensureWorker() : removeWorker(), off: switchedOff,
+    worker: async wanted => { try { await (wanted ? ensureWorker() : removeWorker()); } finally { void followWorker(); } }, keepWorker: installedApp, off: switchedOff,
     awake: async () => { const lock = await navigator.wakeLock.request('screen'); return () => { void lock.release().catch(() => {}); }; }
   });
   const bounds = signal<GeographicBounds | null>(null), bytes = signal<Size | null>(null), stale = signal(false), kept = signal<Kept | null>(null), listOpen = signal(false), picked = signal<string | null>(null);
   const deleted = new Set<string>(), pending = signal<Pack | null>(null);
   // An iOS browser tab, where Add to Home Screen is the way to keep storage.
   const tab = homeScreenBrowser(navigator.userAgent, navigator.maxTouchPoints) && typeof matchMedia === 'function' && matchMedia('(display-mode: browser)').matches;
-  let open = false, asked = false, iosHinted = false, estimating: AbortController | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+  // `started`: the pilot started a download that has not run to its end, so a cellular link may resume it.
+  let open = false, asked = false, started = false, iosHinted = false, estimating: AbortController | null = null, timer: ReturnType<typeof setTimeout> | undefined;
   const stopProgress = effect(() => {
     const state = packs.state.value, { packs: held, busy, failed, active } = state, fraction = packs.progress(), served = shell.value;
     // Whole percents: the rail and per-pack controls redraw at most a hundred times a download.
@@ -278,22 +289,26 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
   const stopFull = effect(() => { const now = packs.state.value.failed === 'full'; if (now && !full && asked) deps.hint('Storage full'); full = now; });
   const saved = (): SavedPlaces => {
     const { saved: launches, recent } = deps.launches();
-    const kept = routeOfflineEnabled() ? readStored(ROUTE_KEY) : null;
+    const kept = offlineRoute();
     return { launches, recent, route: kept ? decodeRoute(kept) : null };
   };
+  /** Whether a download may start without a press: never on a constrained link, and on cellular only to finish what the pilot started. */
+  const unasked = () => !constrainedNetwork() && (started || !meteredNetwork());
   /** Picks up a download that stopped short. A full device waits for the pilot. Coming back to the app uses this; it leaves whole packs. */
   const resume = () => {
     const { packs: held, busy, failed } = packs.state.value;
-    if (!busy && failed !== 'full' && !constrainedNetwork() && (failed !== null || held.some(pack => !ready(pack, held)))) void packs.sync(saved());
+    if (!busy && failed !== 'full' && unasked() && (failed !== null || held.some(pack => !ready(pack, held)))) void packs.sync(saved());
   };
   // A start while offline skipped the check for new runs. The network returning is when it runs, including when every pack is whole.
   const catchUp = () => {
     const { packs: held, busy, failed } = packs.state.value;
-    if (!busy && failed !== 'full' && !constrainedNetwork() && (failed !== null || held.length > 0)) void packs.sync(saved());
+    if (!busy && failed !== 'full' && unasked() && (failed !== null || held.length > 0)) void packs.sync(saved());
   };
   window.addEventListener('online', catchUp);
 
-  const retry = (): Promise<void> => { asked = true; return packs.sync(saved(), true); };
+  /** The pilot's own pass: run to its end, whole or not, it ends what was started; one cut short leaves it to resume. */
+  const own = (pass: Promise<void>): Promise<void> => pass.then(() => { if (packs.state.value.failed === null) started = false; });
+  const retry = (): Promise<void> => { asked = started = true; return own(packs.sync(saved(), true)); };
   // Each area's state sits at its corner on the map.
   const marks = Object.assign(document.createElement('div'), { className: 'packs-marks' });
   map.getContainer().append(marks);
@@ -353,7 +368,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     estimating?.abort(); clearTimeout(timer);
     const frame = host.querySelector<HTMLElement>('.packs-frame'), next = frame ? frameBounds(map, frame) : null;
     if (next?.join() !== bounds.value?.join()) bounds.value = next;
-    if (!next) { bytes.value = null; return; }
+    if (!next) { bytes.value = null; stale.value = false; return; }
     // The last size stays, dimmed, until the new one is in.
     stale.value = true;
     const controller = estimating = new AbortController();
@@ -375,13 +390,13 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
         onDownload={() => {
           const area = bounds.value, id = crypto.randomUUID();
           if (!area) return;
-          kept.value = { frame: area.join(), id }; asked = true;
+          kept.value = { frame: area.join(), id }; asked = started = true;
           // Switched off, or refused by the browser: the button offers Download again.
           const dropped = () => { if (pending.value?.id === id) pending.value = null; if (packs.state.value.packs.some(pack => pack.id === id) || deleted.delete(id)) return; if (kept.value?.id === id) kept.value = null; deps.hint('Not downloaded'); };
           const name = placeName(area, deps.launch), toast = keepToasted(tab, packs.state.value.packs.length);
           // Outlined and marked from the press: the worker and the first requests can take seconds on a weak connection.
           pending.value = { id, name, bounds: area, detail: [], createdAt: Date.now(), builds: [] };
-          void packs.add({ id, name, bounds: area }, saved()).then(dropped, dropped);
+          void own(packs.add({ id, name, bounds: area }, saved())).then(dropped, dropped);
           // The map comes back with the area outlined and its percent at the corner: the download needs no watching.
           show(false);
           if (toast) deps.hint(KEEP_TEXT);

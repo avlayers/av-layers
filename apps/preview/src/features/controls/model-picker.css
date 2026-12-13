@@ -57,6 +57,7 @@
     font-variant-numeric: tabular-nums;
   }
   .model-run-text { opacity: 0.82; }
+  .model-run-text[data-late] { color: var(--av-text-warn); opacity: 1; }
   .model-offline { flex: none; display: inline-flex; color: var(--av-warn); }
   .model-res-badge {
     padding: 1.5px 4px;

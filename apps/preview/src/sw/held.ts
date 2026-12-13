@@ -1,5 +1,6 @@
 import { packTileUnder } from '../features/map/dem';
-import { ASSET_CACHE, assetKey, buildCache, heldBuilds, keptUntil, MISS_HEADER, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
+import { DEVICE_HEADER, MISS_HEADER } from '../platform/discovery';
+import { ASSET_CACHE, assetKey, buildCache, heldBuilds, keptUntil, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -29,9 +30,11 @@ function target(url: URL): Target | null {
   return last < first ? null : { type: 'tiles', model, buildId, frame: decodeURIComponent(tiles[1]!), kind: tiles[2]!, first, last };
 }
 
+/** A response the device made, marked with `header` so the page knows the API did not give it: a stored discovery copy by default. */
+const fromDevice = (body: unknown, header = DEVICE_HEADER, status = 200): Response =>
+  Response.json(body, { status, headers: { 'cache-control': 'no-store', [header]: '1', 'access-control-expose-headers': header } });
 /** The API's answer for a resource it does not have; the app's loaders already handle it. */
-const notFound = (): Response => new Response(JSON.stringify({ type: 'urn:windy-av:unknown-resource', title: 'unknown-resource', status: 404, detail: 'Not held on this device' }),
-  { status: 404, headers: { 'content-type': 'application/problem+json', 'cache-control': 'no-store', [MISS_HEADER]: '1', 'access-control-expose-headers': MISS_HEADER } });
+const notFound = (): Response => fromDevice({ type: 'urn:windy-av:unknown-resource', title: 'unknown-resource', status: 404, detail: 'Not held on this device' }, MISS_HEADER, 404);
 
 /** How long discovery waits for the network before the stored copy answers, and how long one failure of a host answers for. */
 const DISCOVERY_WAIT_MS = 3_000, NETWORK_DOWN_MS = 30_000;
@@ -130,7 +133,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     const body = await response.json() as { pointer: { retained: Array<{ buildId: string; expiresAt: string }> }; manifest: { expiresAt: string } };
     const expiresAt = body.manifest.expiresAt = new Date(keptUntil(build)).toISOString();
     for (const entry of body.pointer.retained) if (entry.buildId === build.buildId) entry.expiresAt = expiresAt;
-    return Response.json(body);
+    return fromDevice(body);
   }
 
   async function catalog(): Promise<Response> {
@@ -143,7 +146,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       // The stored entry's freshness and error describe the run the API had, which may be another.
       return build && keptUntil(build) > now() ? [{ ...entry, freshness: undefined, error: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(keptUntil(build)).toISOString() }] : [];
     });
-    return new Response(JSON.stringify({ ...body, models }), { headers: { 'content-type': 'application/json' } });
+    return fromDevice({ ...body, models });
   }
 
   return {
