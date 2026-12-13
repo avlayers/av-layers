@@ -1,7 +1,8 @@
 import type { LayerId } from './layers.js';
 
-/** Absolute tolerance at a physical bound. The original finite value is stored. */
+/** Absolute tolerance at a physical bound. The original finite value is stored (CAPE's none value aside). */
 export const DIRECT_SCALAR_BOUNDARY = 1e-4;
+const CAPE_NONE_FLOOR = -1.5;
 
 export function acceptDirectScalar(layer: LayerId, value: number | null): { value: number | null; invalid: boolean } {
   if (value === null || !Number.isFinite(value)) return { value: null, invalid: false };
@@ -9,7 +10,7 @@ export function acceptDirectScalar(layer: LayerId, value: number | null): { valu
     if (value < -DIRECT_SCALAR_BOUNDARY || value > 100 + DIRECT_SCALAR_BOUNDARY) return { value: null, invalid: true };
     return { value, invalid: false };
   }
-  // CAPE is never negative: a negative source value (HRDPS writes -1 where no parcel is buoyant) means none.
-  if (layer === 'cape-jkg') return { value: Math.max(0, value), invalid: false };
+  // CAPE is never negative: HRDPS writes -1 where no parcel is buoyant, which means none. Lower values are not CAPE.
+  if (layer === 'cape-jkg') return value < CAPE_NONE_FLOOR ? { value: null, invalid: true } : { value: Math.max(0, value), invalid: false };
   return { value, invalid: false };
 }

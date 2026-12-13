@@ -383,7 +383,8 @@ RRFS (93 valid times, 13 August to 1 September): 0.133, bias 1.07, against 0.083
 About three bolts in four have no flash nearby, and bolts find about one
 lightning area in four. Only forecast hours 6 to 12 were scored, so later bolts
 are less certain; ICON, ICON-EU, HRDPS and av-wrf are not scored, nor any other
-season or region. The flash window (30 minutes either side) overlaps only half
+season or region. Grids finer than RRFS's 3 km look for CAPE over more cells
+within 15 km, so the CAPE gate is looser there. The flash window (30 minutes either side) overlaps only half
 of the trailing rain hour. Surface-based CAPE misses storms at night (GFS night
 0.084, rain alone 0.122); most-unstable CAPE would fix this and is a follow-up.
 

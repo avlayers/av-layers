@@ -20,7 +20,8 @@ and point queries evaluate the same grids and interpolation rules.
   0.0001. The stored sample keeps the original number. A value farther outside
   that range is unavailable.
 - `cape-jkg`: CAPE in J/kg. Zero and every larger finite value are valid. A
-  negative value beyond the same boundary tolerance is unavailable.
+  value from -1.5 up to 0 reads as 0 (HRDPS writes -1 where no parcel is
+  buoyant); a lower value is unavailable.
 
 Missing cells stay unavailable and the sample value is null. An unavailable
 cloud field leaves precipitation and CAPE on their own statuses. These four

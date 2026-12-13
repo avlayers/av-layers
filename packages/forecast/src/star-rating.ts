@@ -38,7 +38,7 @@ export function starRatingModel(product: Pick<ProductDefinition, 'modelId' | 'gr
 
 const READY = 1;
 /** Bytes `starRatingPass` keeps per acquired cell. */
-export const starRatingWorkingBytes = (active: number): number => active * (5 * 4 + 6);
+export const starRatingWorkingBytes = (active: number): number => active * (6 * 4 + 6);
 
 /** One cell's terrain for the star rating: the ridge reference (m MSL, never below model terrain) and relief (m). */
 export interface StarTerrain { ridgeM: number; reliefM: number }
