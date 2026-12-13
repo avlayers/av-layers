@@ -198,6 +198,8 @@ function planCapacity(input: WholeDomainCapacityInput) {
     // The star rating shares the convergence pass's cached grid neighbourhood.
     convergence: input.product.layers.some(layer => isConvergenceLayer(layer) || isStarRatingLayer(layer)) ? convergenceWorkingBytes(nativeCells, nativeActive) : 0,
     starRating: stars ? starRatingWorkingBytes(nativeActive) : 0,
+    // deriveFrame's storm level beside the dense precip-rate field.
+    stormLevels: mapFrames && stars ? nativeCells : 0,
     diagnostics: mapFrames ? nativeCells * 9 : 0,
     retainedGeometry: nativeActive * retainedGeometryFields * CELL_BYTES,
     sourceMapping: nativeActive * sourceMappingBytesPerCell,

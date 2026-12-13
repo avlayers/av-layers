@@ -123,6 +123,11 @@ published packages at those versions.
   knip 5.66.0                              ISC
   pixelmatch 7.1.0                         ISC
   pngjs 7.0.0                              MIT
+  jsts 2.12.1                              EDL-1.0 OR EPL-1.0
+  @maplibre/geojson-vt 6.3.0              ISC
+  @maplibre/vt-pbf 4.3.3                   MIT
+  @mapbox/vector-tile 3.0.0                BSD-3-Clause
+  pbf 5.1.2                                BSD-3-Clause
   wrangler 4.156.0                         MIT OR Apache-2.0
   @cloudflare/workers-types 5.20261030.1   MIT OR Apache-2.0
   @types/node 22.19.15                     MIT
@@ -225,9 +230,10 @@ Vector tiles, sprites, and font glyphs for the preview map are served by
 OpenFreeMap (https://openfreemap.org/) using the OpenMapTiles schema
 (https://openmaptiles.org/, CC-BY 4.0) derived from OpenStreetMap data
 (© OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright).
-Preview DEM hillshade and color-relief tiles use the Mapzen / AWS Terrain Tiles
-Terrarium dataset (https://registry.opendata.aws/terrain-tiles/), which
-aggregates 3DEP (USGS), SRTM (NASA/NGA), GMTED (USGS/NGA), and ETOPO1 (NOAA).
+Preview DEM hillshade and color-relief tiles are Mapterhorn Terrarium tiles
+(https://mapterhorn.com/), built from Copernicus DEM GLO-30 (notice above) and national
+elevation models under their own licences; the map's attribution links the
+per-source list (https://mapterhorn.com/attribution).
 
 Flying-site launches (apps/preview/public/sites/)
 Each tile file holds launch names and coordinates in one section per source.
@@ -241,6 +247,14 @@ filling missing altitudes and directions from Copernicus DEM GLO-30 (above).
 The search index beside the tiles also holds region names and nearby towns
 from Natural Earth 1:10m admin-1 and populated-places data (public domain,
 https://www.naturalearthdata.com/), in tables of their own.
+
+Airspace (GitHub releases `airspace-<date>-<run>`, built by scripts/airspace.ts)
+openAIP (https://www.openaip.net/) airspace data, licensed under Creative Commons
+Attribution-NonCommercial 4.0 International (https://creativecommons.org/licenses/by-nc/4.0/).
+scripts/airspace.ts reduces OpenAIP's per-country exports to the airspace a
+free-flight pilot must avoid, with names, classes and limits, and cuts them into
+vector tiles with inset label lines. The NonCommercial term covers these tiles:
+selling the app or the data needs a separate agreement with openAIP.
 
 Comparison screenshots (docs/compare/img/)
 windy-*.webp are captures of windy.com, used under Windy's published permission

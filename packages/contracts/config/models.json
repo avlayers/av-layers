@@ -914,7 +914,7 @@
           "u10mMps": {"field": "UGRD_AGL-10m", "kind": "single-level", "parameter": [2, 2], "surface": [103, 10], "unit": "m/s"},
           "v10mMps": {"field": "VGRD_AGL-10m", "kind": "single-level", "parameter": [2, 3], "surface": [103, 10], "unit": "m/s"},
           "cloudTotalPct": {"field": "TCDC_Sfc", "kind": "single-level", "parameter": [6, 1], "surface": [1], "unit": "%"},
-          "capeJkg": {"field": "CAPE_Sfc", "kind": "single-level", "parameter": [7, 6], "surface": [1], "sentinel": [-1, -999], "unit": "J/kg"}
+          "capeJkg": {"field": "CAPE_Sfc", "kind": "single-level", "parameter": [7, 6], "surface": [1], "sentinel": -999, "unit": "J/kg"}
         },
         "auxLevels": {
           "spfhKgKg": {"field": "SPFH", "kind": "isobaric-level", "parameter": [1, 0], "surface": [100], "unit": "kg/kg"},

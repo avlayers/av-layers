@@ -9,6 +9,7 @@ import {
   type NativeColumnDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel, type StarModel, type StarRatingInput
 } from '@av/soaring';
 import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
+import { PRECIP_STORM } from '@av/contracts/wind-data';
 import { directSurfaceBinding } from './direct-scalars.js';
 import type { AuxField, AuxSurfaceId, NormalizedFrame } from './inputs.js';
 import type { GridField } from './sampler.js';
@@ -116,7 +117,8 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
   };
 }
 
-export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage, starModel?: StarModel, terrainReference?: TerrainReference) {
+/** `storm`, by grid index, receives the star pass's storm bolts. */
+export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage, starModel?: StarModel, terrainReference?: TerrainReference, storm?: Uint8Array) {
   const size = coverage ? coverage.offsets[coverage.offsets.length - 1]! : mask.grid.width * mask.grid.height;
   const fields: Partial<Record<LayerId, GridField>> = {};
   const rejections: Partial<Record<LayerId, number>> = {};
@@ -180,7 +182,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
         rating.flags[slot] = result.status === 'unavailable' ? STATUS_UNAVAILABLE : result.status === 'hazard' ? STATUS_NO_LIFT : STATUS_VALID;
       }
       if (reason) { reason.values[slot] = code ?? NaN; reason.flags[slot] = code === null ? STATUS_UNAVAILABLE : STATUS_VALID; }
-    });
+    }, storm && (i => { storm[frame.activeIndices[i]!] = PRECIP_STORM; }));
   }
   return { fields, write, finish, rejections };
 }

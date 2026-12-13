@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeStarReason, finishStarRating, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars,
+  decodeStarReason, finishStarRating, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
   STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type StarModel, type StarRatingInput
 } from './star-rating.js';
 
@@ -232,5 +232,13 @@ describe('strong thermals beneath a low deck', () => {
     expect(stars({ ...deck, surfacePressureHpa: 819 }).stars).toBe(5);
     expect(stars({ ...deck, surfacePressureHpa: 819 }, { ...PARAMETERISED, lowCloudPressureBounded: false }))
       .toMatchObject({ stars: 1, factor: 'low-cloud' });
+  });
+});
+
+describe('storm bolts', () => {
+  const model = { convectionResolving: false, capeFactor: 1 };
+  it('needs the rain floor and the grid class CAPE, scaled by the parcel', () => {
+    expect([stormBolt(0.3, 400, model), stormBolt(0.29, 4000, model), stormBolt(0.3, 399, model)]).toEqual([true, false, false]);
+    expect([stormBolt(5, 599, { ...model, convectionResolving: true }), stormBolt(5, 400, { convectionResolving: true, capeFactor: 1.5 })]).toEqual([false, true]);
   });
 });

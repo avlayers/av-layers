@@ -365,6 +365,29 @@ Zoomed-out tiles show the second-best star value under each cell, with the
 share of hazard cells in the flag bits; a cell that is mostly hazard is drawn
 as hazard, and any other share draws the hazard hatch over the cell.
 
+## Storm bolts
+
+Map-data marks a thunderstorm on the rain field at any hour, apart from the star
+rating's daytime storm hazard
+([`stormBolt`](../packages/soaring/src/star-rating.ts), `STORM_BOLT_PARAMETERS`):
+rain from 0.3 mm/h (on grids up to 4.5 km apart, the wettest cell within 5 km, as
+the stars read it) with the largest CAPE within 15 km and the adjacent cells,
+times the parcel factor, from 400 J/kg on coarser grids or 600 J/kg on grids up
+to 4.5 km apart.
+
+The thresholds were scored against GOES-19 GLM lightning (a flash within 20 km
+and 30 minutes of the valid time) over US land east of 105° W in summer 2026,
+forecast hours 6 to 12. GFS (215 valid times, June to August): critical success
+index 0.135, bias 0.99, where own-cell CAPE from 1,200 J/kg with the same rain scores 0.072 with bias 0.34.
+RRFS (93 valid times, 13 August to 1 September): 0.133, bias 1.07, against 0.083.
+About three bolts in four have no flash nearby, and bolts find about one
+lightning area in four. Only forecast hours 6 to 12 were scored, so later bolts
+are less certain; ICON, ICON-EU, HRDPS and av-wrf are not scored, nor any other
+season or region. Grids finer than RRFS's 3 km look for CAPE over more cells
+within 15 km, so the CAPE gate is looser there. The flash window (30 minutes either side) overlaps only half
+of the trailing rain hour. Surface-based CAPE misses storms at night (GFS night
+0.084, rain alone 0.122); most-unstable CAPE would fix this and is a follow-up.
+
 ## Algorithm sources
 
 The solar, thermodynamic, and dry-lift equations are adapted from Windgrams

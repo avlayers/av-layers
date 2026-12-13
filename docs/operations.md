@@ -356,6 +356,15 @@ Catalog selection binds terrain preparation and cache validation; workers use
 the frozen plan. Changes to source data, grid, coverage or preparation method
 select a new terrain cache. Missing or corrupt assets fail the terrain step.
 
+## Airspace data
+
+The [Airspace workflow](../.github/workflows/airspace.yml) rebuilds openAIP airspace every Monday, and at the merge
+of a build change, into a draft GitHub release `airspace-<date>-<run>`. Its notes list added, removed, changed and
+rejected airspaces. A person publishes each draft after reading them; from 2027-01-13 the workflow publishes its own.
+The repository secret `OPENAIP_API_KEY` checks each country export against the API's count. A run the shrink guard
+stopped can be rerun from `main` with `accept-shrink` once its diff is checked. Rules and commands:
+[airspace README](../apps/preview/src/features/airspace/README.md).
+
 ## Check a failure
 
 ```sh

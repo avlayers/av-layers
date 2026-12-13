@@ -123,6 +123,10 @@ describe('model configuration', () => {
     expect(() => defineProduct({ ...configured, layers: configured.layers.filter(layer => layer !== 'precip-rate') })).toThrow('requires precip-rate');
   });
 
+  it('gives every product the stars and CAPE that storm bolts and the CAPE field read', () => {
+    for (const product of PRODUCTS) expect(product.layers).toEqual(expect.arrayContaining(['star-rating', 'precip-rate', 'cape-jkg']));
+  });
+
   it('requires a positive expected run count', () => {
     const { expectedRunsPerDay: _runs, ...forecast } = configured.forecast;
     expect(() => defineProduct({ ...configured, forecast })).toThrow();
