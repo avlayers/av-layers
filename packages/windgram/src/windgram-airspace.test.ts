@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { airspaceRows, flightLevelM, limitHeightM, pointZonesAt, routeAirspaceMarkup, routeZonesAt } from './windgram-airspace.ts';
+import { airspaceRows, pointZonesAt, routeAirspaceMarkup, routeZonesAt } from './windgram-airspace.ts';
+import { flightLevelM } from './airspace-limit.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
 import { routeSectionSvg } from './route-section.ts';
 import { fixture } from './windgram-test-fixture.ts';
@@ -8,34 +9,16 @@ import { dayView, merged } from '../../../tests/windgram-harness.ts';
 const scale = { top: 10, bottom: 210, floorM: 0, topM: 4000 };
 const level = (pressureHpa: number, heightM: number) => ({ pressureHpa, heightM }) as never;
 
-describe('flight levels', () => {
-  it('finds a flight level on the hour’s pressure profile, in ln p', () => {
-    const levels = [level(850, 1500), level(700, 3100), level(1000, 100), level(500, 5700)];
-    // FL100 is 696.8 hPa: just above the 700 hPa level.
-    expect(flightLevelM(levels, 100)).toBeCloseTo(3100 + 2600 * Math.log(700 / 696.8) / Math.log(700 / 500), 0);
-    expect(flightLevelM(levels, 50)).toBeCloseTo(1500 + 1600 * Math.log(850 / 843.1) / Math.log(850 / 700), 0);
-    expect(flightLevelM(levels.slice(0, 2), 200)).toBeNull();
-  });
-
-  it('falls back to the conservative height without a profile, and stands AGL limits on the ground', () => {
-    const hour = { levels: [], modelTerrainM: 400, fineTerrainM: 650 } as never;
-    expect(limitHeightM({ m: 1400, fl: 65 }, hour)).toBe(1400);
-    expect(limitHeightM({ m: 300, agl: true }, hour)).toBe(950);
-    expect(limitHeightM({ m: 300, agl: true }, { ...(hour as object), fineTerrainM: null } as never)).toBe(700);
-    expect(limitHeightM({ m: 1219 }, hour)).toBe(1219);
-  });
-});
-
 describe('pointZonesAt', () => {
   it('names the zones over the point in readout order, flight levels on the hour, only the lowest floor above the chart', () => {
     const hour = { levels: [level(1000, 100), level(850, 1500), level(700, 3100)], modelTerrainM: 400, fineTerrainM: null } as never;
     const zones = pointZonesAt(scale, [
-      { tag: 'TMA', nogo: false, floor: { m: 1900, fl: 65 }, ceiling: null },
-      { tag: 'CTR', nogo: false, floor: null, ceiling: { m: 1000 } },
-      { tag: 'HIGH', nogo: false, floor: { m: 6000 }, ceiling: null },
-      { tag: 'HIGHER', nogo: false, floor: { m: 6500 }, ceiling: null },
-      { tag: 'UNDER', nogo: false, floor: null, ceiling: { m: -10 } },
-      { tag: 'R', nogo: true, floor: { m: 300, agl: true }, ceiling: { m: 2000, agl: true } }
+      { tag: 'TMA', kind: 'ctl', cls: 'D', floor: { m: 1900, fl: 65, text: '' }, ceiling: null },
+      { tag: 'CTR', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: 1000, text: '' } },
+      { tag: 'HIGH', kind: 'ctl', cls: 'D', floor: { m: 6000, text: '' }, ceiling: null },
+      { tag: 'HIGHER', kind: 'ctl', cls: 'D', floor: { m: 6500, text: '' }, ceiling: null },
+      { tag: 'UNDER', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: -10, text: '' } },
+      { tag: 'R', kind: 'nogo', cls: '', floor: { m: 300, agl: true, text: '' }, ceiling: { m: 2000, agl: true, text: '' } }
     ], hour);
     expect(zones.map(zone => [zone.tag, Math.round(zone.floor ?? -1), zone.above])).toEqual([
       ['R', 700, false], ['CTR', -1, false], ['TMA', Math.round(flightLevelM((hour as { levels: never[] }).levels, 65)!), false], ['HIGH', 6000, true]
@@ -51,7 +34,7 @@ describe('charts', () => {
     expect(plain).not.toContain('wg-as');
     const svg = renderWindgramSvg(dayView(fix.forecast(merged(fix)), {
       heightRange: 'soaring', widthPx: 620,
-      airspace: [{ tag: 'CTR ANNECY D SFC–4000ft', nogo: false, floor: null, ceiling: { m: 4000 } }, { tag: 'R 99 500ft AGL', nogo: true, floor: { m: 152, agl: true }, ceiling: { m: 2000, agl: true } }]
+      airspace: [{ tag: 'CTR ANNECY D SFC–4000ft', kind: 'ctl', cls: 'D', floor: null, ceiling: { m: 4000, text: '' } }, { tag: 'R 99 500ft AGL', kind: 'nogo', cls: '', floor: { m: 152, agl: true, text: '' }, ceiling: { m: 2000, agl: true, text: '' } }]
     }));
     expect(svg.match(/class="wg-as-line"\//g)).toHaveLength(1);
     expect(svg.match(/class="wg-as-line" data-ceiling=""/g)).toHaveLength(2);
