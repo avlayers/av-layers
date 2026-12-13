@@ -91,6 +91,7 @@ describe('charts', () => {
         .toContain('<g class="wg-as" data-nogo=""><path d="M0 210V60M50 210V60" class="wg-as-line"/><path d="M0 60H50" class="wg-as-line" data-ceiling=""/></g>');
       // A no-go shelf on a CTR's top: no-go to its top; a stack reaching off the chart draws no top.
       expect(routeAirspaceMarkup(scale, x, [ctr, zone('R', 'nogo', 0, 5000, 1000.4, 2000)]).line).toContain('<g class="wg-as" data-nogo=""><path d="M0 210V110M50 210V110"');
+      expect(routeAirspaceMarkup(scale, x, [ctr, zone('R', 'nogo', 0, 5000, 500, 1000)]).line).toContain('<g class="wg-as" data-nogo=""><path d="M0 210V160');
       expect(routeAirspaceMarkup(scale, x, [ctr, zone('TMA', 'ctl', 0, 5000, 1000, null)]).line).toBe('<g class="wg-as"><path d="M0 210V10M50 210V10" class="wg-as-line"/></g>');
       // A shelf from 800 m over the whole route, a CTR to 1,000 m under part of it: in from the ground to the shelf's top there.
       const { line, shade } = routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 800, 3000), zone('CTR', 'ctl', 3000, 6000, null, 1000)]);
@@ -147,6 +148,7 @@ describe('charts', () => {
     expect(narrowHot.height).toBe(narrow.height);
     expect(texts(narrowHot.markup)[0]).toBe('▲ HIGH');
     expect(texts(airspaceRows(over, 70, 204, 20).markup)).toEqual(['R 99 +3']);
+    expect(texts(airspaceRows(over, 70, 204, 20, 'TMA').markup)).toEqual(['TMA +3']);
     // A no-go zone above the chart gives way to the airspace the pilot is in.
     const aboveNogo = routeZonesAt(scale, [{ tag: 'R HIGH', kind: 'nogo' as const, boxed: true, fromM: 0, toM: 9000, floorM: 6000, ceilingM: null }, zones[2]!], 0, 1000);
     expect(texts(airspaceRows(aboveNogo, 0, 204, 20).markup)).toEqual(['CTR +1']);

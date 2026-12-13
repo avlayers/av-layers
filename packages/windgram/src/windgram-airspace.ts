@@ -88,7 +88,8 @@ export function routeBoxRect(scale: WindgramScale, x: (atM: number) => number, z
  * The route's airspace in two layers: `shade`, a box per stretch to draw under the forecast (stronger from the ground
  * and for no-go), and `line`, the limit along the route as steps: the lowest box's floor, or, where you are in it from
  * the ground, the top of it and every shelf it reaches into, dashed, in the hue of the zone it tops. Steps meet with a
- * vertical; a free end closes its box from floor to top. `lowestGround` is the lowest ground over a stretch, m MSL.
+ * vertical; a free end closes its box from floor to top. `lowestGround` is the lowest ground over a stretch, m MSL: a
+ * box's shade reads it over the whole box, the line over each step.
  */
 export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, airspace: readonly RouteAirspace[],
   lowestGround: (fromM: number, toM: number) => number = () => NaN): { shade: string; line: string } {
@@ -108,7 +109,10 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
     const box = routeBoxRect(scale, x, low), floor = box.y + box.height, inside = surface(scale, low, groundM);
     // From the ground, a shelf whose floor is at or under the top so far keeps you in: the line is the stack's top.
     let stackM = low.ceilingM ?? Infinity, owner = low;
-    if (inside) for (const zone of over) if ((zone.floorM ?? -Infinity) <= stackM + JOIN_M && (zone.ceilingM ?? Infinity) > stackM) [stackM, owner] = [zone.ceilingM ?? Infinity, zone];
+    if (inside) for (const zone of over) if ((zone.floorM ?? -Infinity) <= stackM + JOIN_M) {
+      const topM = zone.ceilingM ?? Infinity;
+      if (topM > stackM + JOIN_M || (topM >= stackM - JOIN_M && byRank(zone.kind, owner.kind) < 0)) [stackM, owner] = [Math.max(stackM, topM), zone];
+    }
     const top = stackM === Infinity ? scale.top : Math.max(scale.top, rawY(scale, stackM));
     return [{ from, to, nogo: isNoGo(inside ? owner : low), floor, top: inside ? top : box.y, inside, at: inside ? top : floor }];
   });
