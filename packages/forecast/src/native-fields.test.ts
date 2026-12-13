@@ -246,13 +246,15 @@ it('marks a base near the hilltops on any tier, only on land with relief, and ma
   expect(bits(1200, 2000, { cumulus: true, thermalTopM: 2400 })).toBe(CLOUD_HILLS | CLOUD_LAND);
 });
 
-it('gives the surface-LCL field cloud bits only with the star pass, and leaves its flags to the status', () => {
+it('gives the surface-LCL field cloud bits on map frames only, and leaves its flags to the status', () => {
   const { frame, mask, coverage } = fixture(12), slot = sparseCoverageLookup(coverage, 0, 0)!.offset;
-  const withStars = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL });
+  const withStars = deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL, cloudBits: true });
   const lcl = withStars['surface-lcl-msl']!;
   expect(lcl.cloud).toHaveLength(lcl.values.length);
   expect(lcl.cloud![slot]! & CLOUD_LAND).toBe(CLOUD_LAND);
   // Samples read the flags: status only, never the cloud bits.
   expect(lcl.flags[slot]).toBe(STATUS_VALID);
-  expect(deriveFrame(frame, mask, { layers: ['surface-lcl-msl'], nativeCoverage: coverage })['surface-lcl-msl']!.cloud).toBeUndefined();
+  // Sample-only frames skip the bits; asking for them without the star pass is an error.
+  expect(deriveFrame(frame, mask, { layers: LAYER_IDS, nativeCoverage: coverage, starModel: STAR_MODEL })['surface-lcl-msl']!.cloud).toBeUndefined();
+  expect(() => deriveFrame(frame, mask, { layers: ['surface-lcl-msl'], nativeCoverage: coverage, cloudBits: true })).toThrow('need the star pass');
 });

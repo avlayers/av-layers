@@ -59,6 +59,8 @@ export interface DeriveFrameOptions {
   readonly daylightOnly?: boolean;
   readonly diagnostics?: FrameDiagnostics;
   readonly nativeCoverage?: SparseCoverage;
+  /** Map-data frames: give the surface-LCL field its Cloud base bits (`cloudBaseBits`), which need the star pass. */
+  readonly cloudBits?: boolean;
   /** The product's star model at this frame (`starRatingModel`); the star rating layers need it. */
   readonly starModel?: StarModel;
   /** Fine-terrain reference for the star rating; without it stars use the 3×3 model terrain. */
@@ -167,7 +169,7 @@ export function deriveFrame(
   if (liftAgl) result['usable-lift-agl'] = liftAgl;
   if (precipitation) result['precip-rate'] = precipitation;
   const nativeLayers = activeLayers.filter(layer => !DENSE_FRAME_LAYERS.includes(layer));
-  const native = nativeLayers.length ? prepareNativeFields(frame, mask, nativeLayers, options?.nativeCoverage, options?.starModel, options?.terrainReference, precipitation?.storm) : undefined;
+  const native = nativeLayers.length ? prepareNativeFields(frame, mask, nativeLayers, options?.nativeCoverage, options?.starModel, options?.terrainReference, precipitation?.storm, options?.cloudBits) : undefined;
   if (native) Object.assign(result, native.fields);
 
   const read = (values: Float32Array, missing: Uint8Array, i: number): number =>

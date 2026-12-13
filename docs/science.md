@@ -402,8 +402,8 @@ tier reads the same column diagnostics:
 A hilltop bit marks a daylight land cell (model terrain above 1 m) with
 thermals whose base is below the star pass's ridge reference plus 400 m, where
 that ridge stands at least 300 m above the model ground. The ridge is the 90th
-percentile of fine terrain nearby, so higher summits are not counted: no mark
-does not mean clear summits. Coarser cells keep the mark from any one cell up to
+percentile of fine terrain within about 10 km (or the 3×3 model-terrain maximum
+without a fine reference), so summits above it are not counted. Coarser cells keep the mark from any one cell up to
 64 native cells, then from a quarter of them, and count as land wherever they
 keep it.
 

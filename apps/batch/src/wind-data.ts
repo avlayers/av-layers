@@ -325,13 +325,13 @@ function encodeStarTile(native: WholeDomainGrid['native'], coverage: SparseCover
 
 /**
  * One Cloud base (surface-LCL) tile at `stride` (1 is native), from the native cells under each cell and their `cloud` bits:
- * outside when outside cells outnumber covered ones, unavailable with no valid cell. Tier: cumulus when at least half the
+ * outside when outside cells outnumber covered ones, unavailable when unavailable cells outnumber valid ones. Tier: cumulus when at least half the
  * valid cells have it (spreads out when half of those spread), else maybe when cumulus and maybe reach half, else blue.
  * Hilltops: any cell while a cell spans at most `CLOUD_HILLS_FLOOR_CELLS` native cells, then a quarter of the valid cells.
  * Land: half the valid cells, or wherever the hilltop bit is kept, so a coastal range keeps its hatch. The base is the mean of
  * the cells of the chosen tier and above (all valid cells for blue).
  */
-function encodeCloudTile(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage }, encoding: FieldEncoding, stride: number, tx: number, ty: number): Uint8Array {
+export function encodeCloudTile(native: WholeDomainGrid['native'], coverage: SparseCoverage, field: GridField & { coverage?: SparseCoverage }, encoding: FieldEncoding, stride: number, tx: number, ty: number): Uint8Array {
   if (!field.coverage || field.coverage !== coverage) throw new Error('The Cloud base field must be packed on the native output coverage');
   const cloud = field.cloud;
   if (!cloud) throw new Error('The Cloud base field needs its cloud bits (the star pass)');
@@ -353,7 +353,8 @@ function encodeCloudTile(native: WholeDomainGrid['native'], coverage: SparseCove
     }
     const covered = valid + unavailable;
     if (covered === 0 || covered < outside) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
-    if (valid === 0) { writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE); continue; }
+    // As `aggregateLift`: unavailable once unavailable cells outnumber valid ones.
+    if (valid === 0 || unavailable > valid) { writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE); continue; }
     const drawn = count[CLOUD_CUMULUS]! + count[CLOUD_SPREADS]!, maybe = count[CLOUD_MAYBE]!;
     const tier = drawn * 2 >= valid ? (count[CLOUD_SPREADS]! * 2 >= drawn ? CLOUD_SPREADS : CLOUD_CUMULUS) : (drawn + maybe) * 2 >= valid ? CLOUD_MAYBE : 0;
     let n = 0, total = 0;

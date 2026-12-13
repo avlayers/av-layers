@@ -200,8 +200,8 @@ function planCapacity(input: WholeDomainCapacityInput) {
     starRating: stars ? starRatingWorkingBytes(nativeActive) : 0,
     // deriveFrame's storm level beside the dense precip-rate field.
     stormLevels: stars && input.product.layers.includes('precip-rate') ? nativeCells : 0,
-    // The Cloud base field's tier, hilltop and land bits, one byte per stored surface-LCL cell.
-    cloudBits: stars && input.product.layers.includes('surface-lcl-msl') ? nativeActive : 0,
+    // Map frames' Cloud base bits beside the packed surface-LCL field, counted per active cell as the packed fields are.
+    cloudBits: stars && mapFrames && input.product.layers.includes('surface-lcl-msl') ? nativeActive : 0,
     diagnostics: mapFrames ? nativeCells * 9 : 0,
     retainedGeometry: nativeActive * retainedGeometryFields * CELL_BYTES,
     sourceMapping: nativeActive * sourceMappingBytesPerCell,

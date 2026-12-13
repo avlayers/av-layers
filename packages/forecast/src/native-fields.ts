@@ -133,8 +133,8 @@ export function cloudBaseBits(diagnostic: Pick<NativeColumnDiagnostics, 'cumulus
   return (tier << CLOUD_TIER_SHIFT) | (hills ? CLOUD_HILLS : 0) | (land ? CLOUD_LAND : 0);
 }
 
-/** `storm`, by grid index, receives the star pass's storm bolts. The surface-LCL field gets `cloud` bits when the star pass runs. */
-export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage, starModel?: StarModel, terrainReference?: TerrainReference, storm?: Uint8Array) {
+/** `storm`, by grid index, receives the star pass's storm bolts. With `cloudBits` the surface-LCL field gets its Cloud base bits, which need the star pass. */
+export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, layers: readonly LayerId[], coverage?: SparseCoverage, starModel?: StarModel, terrainReference?: TerrainReference, storm?: Uint8Array, cloudBits = false) {
   const size = coverage ? coverage.offsets[coverage.offsets.length - 1]! : mask.grid.width * mask.grid.height;
   const fields: Partial<Record<LayerId, GridField>> = {};
   const rejections: Partial<Record<LayerId, number>> = {};
@@ -147,8 +147,9 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
   const convergence = layers.some(isConvergenceLayer) ? convergencePass(frame, layers) : undefined;
   if (layers.some(isStarRatingLayer) && !starModel) throw new Error('Star rating layers need the product star model');
   const stars = starModel && layers.some(isStarRatingLayer) ? { pass: starRatingPass(frame, starModel, terrainReference), model: starModel } : undefined;
-  // The hilltop bit reads the star pass's ridge reference; map-data refuses a Cloud base field without these bits.
-  const cloud = cloudField && stars ? (cloudField.cloud = new Uint8Array(size)) : undefined;
+  // The hilltop bit reads the star pass's ridge reference.
+  if (cloudBits && cloudField && !stars) throw new Error('Cloud base bits need the star pass');
+  const cloud = cloudBits && cloudField ? (cloudField.cloud = new Uint8Array(size)) : undefined;
   // Each column's output slot, kept for the neighbourhood layers written after every column is read.
   const slots = convergence || stars ? new Int32Array(frame.activeIndices.length).fill(-1) : undefined;
   const wantsColumn = !!stars || layers.some(layer => ['thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'].includes(layer));
