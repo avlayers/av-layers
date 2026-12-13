@@ -28,7 +28,7 @@ function createHarness(storage = memoryStorage(), permission: PermissionState | 
   const messages: string[] = [], busy: boolean[] = [];
   const controller = createLocationController({
     map, publish: { message: msg => messages.push(msg), detail: () => {}, busy: b => busy.push(b) },
-    isAborted: () => false, isMapFailed: () => false, now: () => nowMs, fixes: createFixStore(storage, () => nowMs)
+    isAborted: () => false, isMapFailed: () => false, now: () => nowMs, fixes: createFixStore(storage)
   });
   const byAccuracy = (precise: boolean) => calls.filter(call => call.options.enableHighAccuracy === precise).at(-1)!;
   return {
@@ -52,7 +52,7 @@ describe('location controller', () => {
     const h = createHarness();
     h.controller.locate();
     expect(h.calls.map(call => call.options)).toEqual([
-      expect.objectContaining({ enableHighAccuracy: false, maximumAge: 600_000 }),
+      expect.objectContaining({ enableHighAccuracy: false, maximumAge: 0 }),
       expect.objectContaining({ enableHighAccuracy: true, maximumAge: 0 })
     ]);
     expect(h.messages.at(-1)).toBe('Locating…');
@@ -165,24 +165,36 @@ describe('location controller', () => {
     expect(h.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
   });
 
-  it('a tap on a later visit jumps at once to the stored fix and refines with only the precise request', () => {
+  it('a tap on a later visit jumps at once to the last known fix, however old, and the precise request corrects it', () => {
     const first = createHarness();
     first.controller.locate();
     first.precise().success(fix(6, 45, 30));
     const later = createHarness(first.storage);
-    later.advance(240_000);
+    later.advance(86_400_000);
     later.controller.locate();
     expect(later.map.jumpTo).toHaveBeenCalledWith({ center: [6, 45], zoom: 10 });
     expect(later.calls.map(call => call.options.enableHighAccuracy)).toEqual([true]);
     expect(later.busy).toEqual([false]);
+    later.precise().success(fix(9, 47, 30, 87_400_000));
+    expect(later.map.jumpTo).toHaveBeenLastCalledWith({ center: [9, 47], zoom: 10 });
   });
 
-  it('a stored fix the pilot may have driven away from stands in as the held coarse fix', () => {
+  it('a failed correction after a jump to the stored fix says the map shows the last known location', () => {
     const first = createHarness();
     first.controller.locate();
     first.precise().success(fix(6, 45, 30));
     const later = createHarness(first.storage);
-    later.advance(480_000);
+    later.controller.locate();
+    later.precise().error(failure(3, 'Timed out'));
+    expect(later.messages.at(-1)).toBe('Last known location');
+  });
+
+  it('a wide stored fix stands in as the held coarse fix', () => {
+    const first = createHarness();
+    first.controller.locate();
+    first.coarse().success(fix(6, 45, 40_000));
+    first.advance(3_000);
+    const later = createHarness(first.storage);
     later.controller.locate();
     expect(later.map.jumpTo).not.toHaveBeenCalled();
     expect(later.calls).toHaveLength(2);
@@ -200,7 +212,7 @@ describe('location controller', () => {
     expect(first.storage.getItem('av.fix.v1')).toBeNull();
   });
 
-  it('the search shares the coarse request in flight, and answers from a tight stored fix with no request', async () => {
+  it('the search shares the coarse request in flight, and answers from the stored fix at once while refreshing it', async () => {
     const h = createHarness();
     h.controller.locate();
     const near = h.controller.position();
@@ -208,10 +220,12 @@ describe('location controller', () => {
     h.coarse().success(fix(6, 45, 2_000));
     await expect(near).resolves.toMatchObject({ lon: 6, lat: 45 });
     await expect(h.controller.position()).resolves.toMatchObject({ lon: 6, lat: 45 });
-    expect(h.calls).toHaveLength(2);
+    expect(h.calls).toHaveLength(3);
+    h.coarse().success(fix(8, 46, 500, 1_000_500));
+    await expect(h.controller.position()).resolves.toMatchObject({ lon: 8, lat: 46 });
   });
 
-  it('prime erases the stored fix once location is denied, and refreshes one too stale to jump to', async () => {
+  it('prime erases the stored fix once location is denied, and refreshes it while allowed', async () => {
     const first = createHarness();
     first.controller.locate();
     first.precise().success(fix(6, 45, 30));
@@ -224,7 +238,6 @@ describe('location controller', () => {
     fresh.controller.locate();
     fresh.precise().success(fix(6, 45, 30));
     const stale = createHarness(fresh.storage, 'granted');
-    stale.advance(480_000);
     stale.controller.prime();
     await vi.runAllTimersAsync();
     expect(stale.calls.map(call => call.options.enableHighAccuracy)).toEqual([false]);
