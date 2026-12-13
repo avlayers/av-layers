@@ -1,16 +1,20 @@
-// Airspace over the point (Windgram) and along the route (route section): floors solid, ceilings dashed; the route
-// also shades each stretch. Both charts name the airspace only in their cursor's readout.
+// Airspace over the point (Windgram: floors solid, ceilings dashed) and along the route (route section: shaded boxes
+// under the forecast and one stepped line for the limit). Both charts name the airspace only in their cursor's readout.
 
-import { isNoGo, limitHeightM, type ChartAirspace, type ChartLimit } from './airspace-limit.ts';
+import { byRank, isNoGo, limitHeightM, type ChartAirspace, type ChartLimit } from './airspace-limit.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { svgText as text } from './windgram-markup.ts';
 import { svgNumber as fmt } from './windgram-format.ts';
 import type { WindgramScale } from './windgram-vertical.ts';
 
-/** One airspace over a stretch of the route, `fromM`–`toM` along it, with its limits already in m MSL. */
+/**
+ * One airspace over a stretch of the route, `fromM`–`toM` along it, with its limits already in m MSL; `boxed` when it
+ * limits flight (`limitsFlight`), so it draws a box and counts for the limit line.
+ */
 export interface RouteAirspace {
   readonly tag: string;
-  readonly nogo: boolean;
+  readonly kind: ChartAirspace['kind'];
+  readonly boxed: boolean;
   readonly fromM: number;
   readonly toM: number;
   readonly floorM: number | null;
@@ -46,9 +50,9 @@ function named<T extends { readonly floor: number | null; readonly ceiling: numb
 }
 
 /** A tag as SVG on a chip so it reads over the chart: its lines from x 3, the first baseline at `y`, `ROW` apart. */
-function chip(lines: readonly string[], nogo: boolean, y: number): string {
+function chip(lines: readonly string[], nogo: boolean, hot: boolean, y: number): string {
   const width = Math.max(...lines.map(tagWidth)), height = TAG_SIZE + 3 + (lines.length - 1) * ROW;
-  return `<g class="wg-as-tag"${nogo ? ' data-nogo=""' : ''}><rect x="0" y="${fmt(y - TAG_SIZE)}" width="${fmt(width)}" height="${fmt(height)}" rx="2"/>`
+  return `<g class="wg-as-tag"${nogo ? ' data-nogo=""' : ''}${hot ? ' data-hot=""' : ''}><rect x="0" y="${fmt(y - TAG_SIZE)}" width="${fmt(width)}" height="${fmt(height)}" rx="2"/>`
     + `${lines.map((line, i) => text(3, y + i * ROW, line, 'text-anchor="start"')).join('')}</g>`;
 }
 
@@ -63,13 +67,50 @@ function wrap(value: string, fits: number): string[] {
   return lines;
 }
 
-/** Route stretches: a light tint between floor and ceiling over the stretch (stronger for no-go), the floor solid and the ceiling dashed. */
-export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, airspace: readonly RouteAirspace[]): string {
-  return airspace.map(zone => {
-    const x0 = x(zone.fromM), x1 = x(zone.toM), top = zone.ceilingM === null ? scale.top : rawY(scale, zone.ceilingM), bottom = zone.floorM === null ? scale.bottom : rawY(scale, zone.floorM);
-    const edge = (m: number | null, dash: boolean) => m === null ? '' : `<path d="M${fmt(x0)} ${fmt(rawY(scale, m))}H${fmt(x1)}" class="wg-as-line"${dash ? ' data-ceiling=""' : ''}/>`;
-    return `<g class="wg-as"${zone.nogo ? ' data-nogo=""' : ''}><rect x="${fmt(x0)}" y="${fmt(top)}" width="${fmt(Math.max(0, x1 - x0))}" height="${fmt(Math.max(0, bottom - top))}" class="wg-as-tint"/>${edge(zone.floorM, false)}${edge(zone.ceilingM, true)}</g>`;
+/** Stretch ends this close are one boundary, m: neighbouring reads' halfway points differ by float error. */
+const JOIN_M = 1;
+
+/** The boxed stretches the chart can show: some of each box between its floor and top. */
+const shown = (scale: WindgramScale, airspace: readonly RouteAirspace[]) =>
+  airspace.filter(zone => zone.boxed && zone.toM > zone.fromM && (zone.floorM ?? -Infinity) < scale.topM && (zone.ceilingM ?? Infinity) > scale.floorM);
+
+/**
+ * The route's airspace in two layers: `shade`, a box per stretch to draw under the forecast (stronger for no-go, stacked
+ * shelves darker), and `line`, the limit along the route as steps to draw over it: over each interval the lowest box's
+ * floor, or its top, dashed, where it starts at the surface (you are in it). Steps meet with a vertical; a free end closes
+ * its box from floor to top.
+ */
+export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, airspace: readonly RouteAirspace[]): { shade: string; line: string } {
+  const boxes = shown(scale, airspace), y = (m: number | null, open: number) => m === null ? open : Math.max(scale.top, Math.min(scale.bottom, rawY(scale, m)));
+  const hue = (zone: RouteAirspace) => isNoGo(zone) ? ' data-nogo=""' : '';
+  const shade = boxes.map(zone => {
+    const top = y(zone.ceilingM, scale.top), bottom = y(zone.floorM, scale.bottom);
+    return `<rect x="${fmt(x(zone.fromM))}" y="${fmt(top)}" width="${fmt(x(zone.toM) - x(zone.fromM))}" height="${fmt(bottom - top)}" class="wg-as wg-as-shade"${hue(zone)}/>`;
   }).join('');
+  const cuts = [...new Set(boxes.flatMap(zone => [zone.fromM, zone.toM]))].sort((a, b) => a - b).filter((m, i, all) => !i || m - all[i - 1]! > JOIN_M);
+  const runs = cuts.slice(1).flatMap((to, i) => {
+    const from = cuts[i]!, mid = (from + to) / 2, over = boxes.filter(zone => zone.fromM <= mid && mid < zone.toM);
+    const low = over.sort((a, b) => (a.floorM ?? -Infinity) - (b.floorM ?? -Infinity) || byRank(a.kind, b.kind) || (a.ceilingM ?? Infinity) - (b.ceilingM ?? Infinity))[0];
+    if (!low) return [];
+    const floor = y(low.floorM, scale.bottom), top = y(low.ceilingM, scale.top);
+    return [{ from, to, zone: low, floor, top, at: low.floorM === null ? top : floor }];
+  });
+  const line = runs.map((run, i) => {
+    const prev = runs[i - 1], next = runs[i + 1], x0 = x(run.from), x1 = x(run.to);
+    const joined = prev && Math.abs(prev.to - run.from) <= JOIN_M;
+    const sides = `${joined ? (prev.at !== run.at ? `M${fmt(x0)} ${fmt(prev.at)}V${fmt(run.at)}` : '') : `M${fmt(x0)} ${fmt(run.floor)}V${fmt(run.top)}`}`
+      + `${next && Math.abs(next.from - run.to) <= JOIN_M ? '' : `M${fmt(x1)} ${fmt(run.floor)}V${fmt(run.top)}`}`;
+    const flat = run.at > scale.top && run.at < scale.bottom
+      ? `<path d="M${fmt(x0)} ${fmt(run.at)}H${fmt(x1)}" class="wg-as-line"${run.zone.floorM === null ? ' data-ceiling=""' : ''}/>` : '';
+    return `<g class="wg-as"${hue(run.zone)}>${sides ? `<path d="${sides}" class="wg-as-line"/>` : ''}${flat}</g>`;
+  }).join('');
+  return { shade, line };
+}
+
+/** The box holding the cursor at `atM`, `heightM` m MSL, in readout order (no-go first, then the lowest floor), if any. */
+export function routeBoxAt(scale: WindgramScale, airspace: readonly RouteAirspace[], atM: number, heightM: number): RouteAirspace | undefined {
+  return shown(scale, airspace).filter(zone => zone.fromM <= atM && atM <= zone.toM && (zone.floorM ?? -Infinity) <= heightM && heightM < (zone.ceilingM ?? Infinity))
+    .sort((a, b) => Number(isNoGo(b)) - Number(isNoGo(a)) || (a.floorM ?? -Infinity) - (b.floorM ?? -Infinity))[0];
 }
 
 /** Callout rows, px apart. */
@@ -87,7 +128,7 @@ export function routeZonesAt(scale: WindgramScale, airspace: readonly RouteAirsp
     const seen = lowest.get(zone.tag);
     if (zone.fromM < toM && fromM < zone.toM && (!seen || (zone.floorM ?? -Infinity) < (seen.floorM ?? -Infinity))) lowest.set(zone.tag, zone);
   }
-  return ordered(scale, [...lowest.values()].map(zone => ({ tag: zone.tag, nogo: zone.nogo, floor: zone.floorM, ceiling: zone.ceilingM })));
+  return ordered(scale, [...lowest.values()].map(zone => ({ tag: zone.tag, nogo: isNoGo(zone), floor: zone.floorM, ceiling: zone.ceilingM })));
 }
 
 /** The airspace over the point in `hour` (flight levels at its pressure), in readout order. */
@@ -98,29 +139,37 @@ export function pointZonesAt(scale: WindgramScale, airspace: readonly ChartAirsp
 
 /**
  * Readout zones as chips for the cursor's readout, from `top` down, at most `width` wide, a long name wrapped over
- * lines, as many lines as fit in `room` px (at least one); the last line names how many more are left out (`+2`).
+ * lines, as many lines as fit in `room` px (at least one); the last line names how many more are left out (`+2`). The
+ * `hot` zone (the route box under the cursor) goes first with a heavier chip; the height stays the list's own, so the
+ * tile doesn't jump as the cursor moves in and out of a box.
  */
-export function airspaceRows(zones: ReturnType<typeof ordered>, top: number, width: number, room: number): { markup: string; height: number } {
+export function airspaceRows(zones: ReturnType<typeof ordered>, top: number, width: number, room: number, hot?: string): { markup: string; height: number } {
   const fits = Math.max(4, Math.floor((width - 6) / TAG_CHAR)), lines = Math.max(1, Math.floor((room - 2) / ROW));
-  const chips: { lines: string[]; nogo: boolean }[] = [];
-  let used = 0;
-  for (const zone of zones) {
-    const wrapped = wrap(`${zone.above ? '▲ ' : ''}${zone.tag}`, fits);
-    if (chips.length && used + wrapped.length > lines) break;
-    const kept = wrapped.slice(0, lines - used);
-    // Out of room inside the first name: its last line kept ends in an ellipsis.
-    if (kept.length < wrapped.length) kept[kept.length - 1] = `${kept.at(-1)!.slice(0, fits - 1)}…`;
-    chips.push({ lines: kept, nogo: zone.nogo });
-    used += Math.min(wrapped.length, lines - used);
-  }
-  const last = chips.at(-1), more = zones.length - chips.length;
-  if (last && more) {
-    const line = last.lines.at(-1)!, tail = ` +${more}`;
-    if (line.length + tail.length <= fits) last.lines[last.lines.length - 1] = `${line}${tail}`;
-    else if (used < lines) last.lines.push(tail.trim());
-    else last.lines[last.lines.length - 1] = `${line.slice(0, Math.max(0, fits - tail.length - 1))}…${tail}`;
-  }
+  const layout = (list: typeof zones) => {
+    const chips: { lines: string[]; nogo: boolean; hot: boolean }[] = [];
+    let used = 0;
+    for (const zone of list) {
+      const wrapped = wrap(`${zone.above ? '▲ ' : ''}${zone.tag}`, fits);
+      if (chips.length && used + wrapped.length > lines) break;
+      const kept = wrapped.slice(0, lines - used);
+      // Out of room inside the first name: its last line kept ends in an ellipsis.
+      if (kept.length < wrapped.length) kept[kept.length - 1] = `${kept.at(-1)!.slice(0, fits - 1)}…`;
+      chips.push({ lines: kept, nogo: zone.nogo, hot: zone.tag === hot });
+      used += Math.min(wrapped.length, lines - used);
+    }
+    const last = chips.at(-1), more = list.length - chips.length;
+    if (last && more) {
+      const line = last.lines.at(-1)!, tail = ` +${more}`;
+      if (line.length + tail.length <= fits) last.lines[last.lines.length - 1] = `${line}${tail}`;
+      else if (used < lines) last.lines.push(tail.trim());
+      else last.lines[last.lines.length - 1] = `${line.slice(0, Math.max(0, fits - tail.length - 1))}…${tail}`;
+    }
+    return { chips, rows: chips.reduce((sum, item) => sum + item.lines.length, 0) };
+  };
+  const first = zones.findIndex(zone => zone.tag === hot);
+  const { chips, rows } = layout(first > 0 ? [zones[first]!, ...zones.slice(0, first), ...zones.slice(first + 1)] : zones);
+  const height = Math.max(rows, first > 0 ? layout(zones).rows : 0);
   let row = 0;
-  const markup = chips.map(item => { const at = row; row += item.lines.length; return chip(item.lines, item.nogo, top + 2 + at * ROW + TAG_SIZE); }).join('');
-  return { markup, height: row ? row * ROW + 2 : 0 };
+  const markup = chips.map(item => { const at = row; row += item.lines.length; return chip(item.lines, item.nogo, item.hot, top + 2 + at * ROW + TAG_SIZE); }).join('');
+  return { markup, height: height ? height * ROW + 2 : 0 };
 }

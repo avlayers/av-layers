@@ -238,6 +238,9 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   const ticks = elevationTickMeters(scale.floorM, scale.topM, system, plotH);
   for (const heightM of ticks) parts.push(`<line x1="${left}" x2="${fmt(right)}" y1="${fmt(y(heightM))}" y2="${fmt(y(heightM))}" class="wg-grid"/>`);
   for (const turnpoint of input.turnpoints) parts.push(`<line x1="${fmt(x(turnpoint.atM))}" x2="${fmt(x(turnpoint.atM))}" y1="${scale.top}" y2="${scale.bottom}" class="wg-hourline"/>`);
+  // Airspace: boxes under the forecast, their limit line over it (below the ground, which hides what reaches into it).
+  const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace) : null;
+  if (airspace) parts.push(airspace.shade);
 
   // The climb dome, in the Windgram's bands.
   const envelopes = columns.map(column => Number.isFinite(column.groundM)
@@ -276,13 +279,13 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
       + `<line x1="${fmt(at)}" x2="${fmt(at)}" y1="${scale.top}" y2="${scale.bottom}" class="route-section-sunset"/>`);
   }
 
+  if (airspace) parts.push(airspace.line);
   // The ground, solid, over everything that belongs to the sky: nothing reads below it.
   const ground = input.ground.filter(point => Number.isFinite(point.m));
   if (ground.length) {
     parts.push(`<path d="M${fmt(x(ground[0]!.atM))} ${scale.bottom}${ground.map(point => `L${fmt(x(point.atM))} ${fmt(y(point.m))}`).join('')}L${fmt(x(ground.at(-1)!.atM))} ${scale.bottom}Z" class="route-section-ground"/>`);
   }
 
-  if (input.airspace?.length) parts.push(routeAirspaceMarkup(scale, x, input.airspace));
   for (const span of skyCover(input, layout)) parts.push(skyCoverSpanSvg(span, scale));
 
   // Cumulus and overdevelopment on their base, thinned to glyph spacing.
@@ -367,7 +370,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   parts.push(`<rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}" fill="none" stroke="var(--wg-edge)" stroke-width="1"/>`);
   // The Windgram's cursor: crosshair, top-of-lift ring, point and its tile.
   parts.push('<g class="wg-inspector" data-windgram-cursor="" visibility="hidden" aria-hidden="true">'
-    + '<line data-cursor-vertical-halo=""/><line data-cursor-horizontal-halo=""/><line data-cursor-vertical=""/><line data-cursor-horizontal=""/>'
+    + '<g class="wg-as" data-cursor-box="" visibility="hidden"><rect class="wg-as-box"/></g><line data-cursor-vertical-halo=""/><line data-cursor-horizontal-halo=""/><line data-cursor-vertical=""/><line data-cursor-horizontal=""/>'
     + '<circle data-cursor-tol-ring="" r="6.5" visibility="hidden"/><circle data-cursor-point-halo="" r="7"/><circle data-cursor-point="" r="7"/>'
     + `<g data-cursor-readout="" data-callout-variant="tile-2x2">${tile2x2Renderer.renderSvg()}<g data-cursor-airspace=""></g></g></g>`, '</svg>');
   return parts.join('');
