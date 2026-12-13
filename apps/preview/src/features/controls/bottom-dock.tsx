@@ -3,7 +3,8 @@ import type { PinnedBuild, UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
-import { BOLT_FILL, BOLT_POINTS, BOLT_RIM } from '../sky/bolt-shape';
+import { LIGHTNING_MODELS } from '@av/contracts/model-options';
+import { BOLT_FILL, BOLT_POINTS, BOLT_RIM, LIGHTNING_BOLT_PX, LIGHTNING_DIAMOND_PX, LIGHTNING_RIM_PX } from '../sky/bolt-shape';
 import type { AltitudeReference } from '../../layers/registry';
 import { liftLayerFor } from '../../layers/registry';
 import type { PreviewCommands } from '../../app/preview-commands';
@@ -110,6 +111,8 @@ function ScaleStops(props: { model: LegendModel }) {
 function LayerKeyBody(props: ResolvedDockProps) {
   const cloudStops = themeOption(props.theme).cloudLegend;
   const rainStops = themeOption(props.theme).rainLegend;
+  // Products that can mark model lightning key both storm symbols, larger.
+  const lightning = props.build !== null && LIGHTNING_MODELS.includes(props.build.manifest.model);
   const opacityPct = `${Math.round(props.opacity * 100)}%`;
 
   return (
@@ -190,10 +193,20 @@ function LayerKeyBody(props: ResolvedDockProps) {
                 {stop.label}
               </span>
             ))}
-            <span class="mini-chip">
+            <span class="mini-chip" data-lightning={lightning ? '' : undefined}>
               <svg class="mini-bolt" viewBox="0 0 1 1" aria-hidden="true" style={{ '--swatch-bg': BOLT_FILL, '--swatch-ink': BOLT_RIM }}><polygon points={BOLT_SVG} /></svg>
               Storm
             </span>
+            {lightning ? (
+              <span class="mini-chip" data-lightning="">
+                <svg class="mini-diamond" viewBox="0 0 1 1" aria-hidden="true">
+                  <polygon points="0.5,0 1,0.5 0.5,1 0,0.5" fill={BOLT_RIM} />
+                  <polygon points={DIAMOND_FACE} fill={BOLT_FILL} />
+                  <polygon points={BOLT_SVG} fill={BOLT_RIM} transform={DIAMOND_BOLT} />
+                </svg>
+                Storm, model lightning
+              </span>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -206,6 +219,10 @@ function LayerKeyBody(props: ResolvedDockProps) {
 }
 
 const BOLT_SVG = BOLT_POINTS.join(' ');
+// The level-3 diamond in a unit square: its face inside the rim (√2 times the rim at the tips), and the bolt centred on it.
+const RIM = LIGHTNING_RIM_PX * Math.SQRT2 / LIGHTNING_DIAMOND_PX, BOLT_SPAN = LIGHTNING_BOLT_PX / LIGHTNING_DIAMOND_PX;
+const DIAMOND_FACE = `0.5,${RIM} ${1 - RIM},0.5 0.5,${1 - RIM} ${RIM},0.5`;
+const DIAMOND_BOLT = `translate(${(1 - BOLT_SPAN) / 2} ${(1 - BOLT_SPAN) / 2}) scale(${BOLT_SPAN})`;
 
 function CapsuleLegendChrome(props: ResolvedDockProps) {
   const { model } = props;
