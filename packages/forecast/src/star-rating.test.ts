@@ -47,14 +47,36 @@ describe('star rating pass', () => {
     for (const cell of night.derive()) expect(cell).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'night' } });
   });
 
-  it('dilates showers within 15 km and rings them to 30 km', () => {
+  it('dilates showers within 15 km and rings them to 30 km; a bolt cell is itself a storm', () => {
     const { frame, derive } = row();
     frame.precipitationMmPerHour![0] = 0.6;
-    const cells = derive();
+    // CAPE 600 at 0.6 mm/h is showers and a bolt: the bolt names the storm, and showers seed the rings.
+    expect(derive()[0]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'storm' } });
+    // On a resolving grid CAPE 450 at the cell makes showers but no bolt (600 there).
+    frame.auxSurface!.capeJkg!.values.fill(0)[0] = 450;
+    const cells = derive({ ...PARAMETERISED, convectionResolving: true });
     expect(cells[0]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'showers' } });
     expect(cells[1]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'storm-nearby' } });
     expect(cells[2]!.stars).toBeLessThanOrEqual(1);
     expect([cells[2]!.status, cells[2]!.reason.flags & STAR_FLAG_STORM, cells[3]!.reason.flags & STAR_FLAG_STORM]).toEqual([STATUS_VALID, STAR_FLAG_STORM, 0]);
+  });
+
+  it('makes a daytime bolt the cell\'s storm, from CAPE in reach, without seeding rings; rain without CAPE stays rain', () => {
+    const { frame, derive, levels } = row(), cape = frame.auxSurface!.capeJkg!.values;
+    // 0.3 mm/h is under the showers and rain hazards; CAPE 400 reaches cell 0 from cell 1 only.
+    frame.precipitationMmPerHour![0] = 0.3;
+    cape.fill(0); cape[1] = 400;
+    const before = levels();
+    const cells = derive();
+    expect(cells[0]).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'storm' } });
+    expect(cells[0]!.reason.flags & STAR_FLAG_STORM).toBe(STAR_FLAG_STORM);
+    expect([cells[1]!.status, cells[1]!.reason.flags & STAR_FLAG_STORM]).toEqual([STATUS_VALID, 0]);
+    expect(before).toEqual([PRECIP_STORM, 0, 0, 0, 0, 0]);
+    cape.fill(0);
+    expect(derive()[0]!.reason.factor).not.toBe('storm');
+    // A bolt in rain over the rain hazard still names the storm.
+    frame.precipitationMmPerHour![0] = 1.5; cape[1] = 400;
+    expect(derive()[0]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'storm' } });
   });
 
   it('takes the wettest adjacent cell on convection-resolving grids only', () => {
