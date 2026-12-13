@@ -57,17 +57,21 @@ export function pickRepresentativeFrameInDay(
   return best.id;
 }
 
-/** Days whose frames overlap local daylight; a day without a sunrise/sunset still counts. */
+/** Daylight the run's first or last day must span to count as a forecast day, ms: a night or early-morning tail doesn't. */
+const MIN_END_DAYLIGHT_SPAN_MS = 3 * 3_600_000;
+
+/**
+ * Forecast days: every day with frames, but the run's first and last only when their frames span `MIN_END_DAYLIGHT_SPAN_MS`
+ * of local daylight (always without a sunrise/sunset). Days between run through, so they keep however few frames they have.
+ */
 export function daylightDayKeys(cal: Calendar, forecast: SiteForecast, timeZone: string): string[] {
-  return cal.dayKeys.filter(dayKey => {
-    const hours = cal.days.get(dayKey);
-    if (!hours?.length) return false;
-    const daylight = daylightForDate(forecast, dayKey, timeZone);
-    if (!daylight) return true;
-    return Date.parse(hours[0]!.validAt) <= daylight.sunset && Date.parse(hours.at(-1)!.validAt) >= daylight.sunrise;
+  const withHours = cal.dayKeys.filter(dayKey => cal.days.get(dayKey)?.length);
+  return withHours.filter((dayKey, i) => {
+    if (i > 0 && i < withHours.length - 1) return true;
+    const hours = cal.days.get(dayKey)!, daylight = daylightForDate(forecast, dayKey, timeZone);
+    return !daylight || Math.min(Date.parse(hours.at(-1)!.validAt), daylight.sunset) - Math.max(Date.parse(hours[0]!.validAt), daylight.sunrise) >= MIN_END_DAYLIGHT_SPAN_MS;
   });
 }
-
 
 /** Hours that hour stepping visits: daylight hours per day when at least two exist, else every frame. */
 export function navigableDayHours(cal: Calendar, forecast: SiteForecast, timeZone: string): readonly DayHour[] {

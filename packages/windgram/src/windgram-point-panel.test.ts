@@ -400,7 +400,8 @@ describe('Point windgram Models view', () => {
 
 describe('Point windgram Sounding view', () => {
   function panel(compare?: PointCompareView, viewMode: '1d' | '3d' = '1d') {
-    const fix = fixture([14, 16, 18, 20, 38, 40], 6);
+    // The second day runs to 14:00: a run's last day needs 3 h of daylight to make a forecast day.
+    const fix = fixture([14, 16, 18, 20, 38, 40, 42], 7);
     const frames = merged(fix);
     vi.spyOn(window, 'getComputedStyle').mockReturnValue({ maxHeight: '300px' } as CSSStyleDeclaration);
     const root = document.createElement('div'), onFrame = vi.fn();
@@ -459,7 +460,7 @@ describe('Point windgram Sounding view', () => {
     await vi.dynamicImportSettled();
     expect([meteogram.hidden, view.chart.hidden]).toEqual([false, true]);
     meteogram.dispatchEvent(new MouseEvent('click', { clientX: width - 40, bubbles: true }));
-    expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[5].id);
+    expect(view.onFrame).toHaveBeenLastCalledWith(view.frames[6].id);
     view.button('sounding').click();
     expect([meteogram.hidden, view.sounding.hidden]).toEqual([true, false]);
   });

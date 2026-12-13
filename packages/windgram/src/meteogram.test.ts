@@ -304,7 +304,7 @@ describe('Meteogram', () => {
       const doc = svg(draw({ ...fc, hours: fc.hours.map((hour, h) => ({ ...hour, modelTerrainM: 500, surfacePressureHpa: 950 + end * h / 23 })) }, { width }));
       const label = doc.querySelector('.wg-mg-pressure-label'), rain = [...doc.querySelectorAll('.wg-mg-rain-label')];
       expect(label, `${index} ${end}`).not.toBeNull();
-      for (const r of rain) expect(Math.abs(Number(r.getAttribute('y')) - Number(label!.getAttribute('y'))), `${width} ${end}`).toBeGreaterThanOrEqual(7);
+      for (const r of rain) expect(Math.abs(Number(r.getAttribute('y')) - Number(label!.getAttribute('y'))), `${width} ${end}`).toBeGreaterThanOrEqual(10);
     }
   });
 

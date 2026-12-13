@@ -45,9 +45,9 @@ function panel(frameId: string, viewMode: '1d' | '3d', width = 1000, changed = f
 }
 
 describe('Windgram multi-day window', () => {
-  it('leaves out a night-only day at either end of a short run, so a phone\'s three days show no empty panel', () => {
-    // 54 h from 30 Oct 00Z in New York: an evening on Thu 29, Fri 30 and Sat 31 whole, then only Sunday's first hours.
-    const data = fixture(Array.from({ length: 54 }, (_, i) => i + 1), 54), frames = merged({ sample: data.sample, profile: data.profile }) as PointFrame[];
+  it.each([54, 61])('leaves out a day with under 3 h of daylight at either end of a %i h run, so a phone\'s three days show no near-empty panel', (length) => {
+    // From 30 Oct 00Z in New York: an evening on Thu 29, Fri 30 and Sat 31 whole, then Sunday to 01:00 (54 h) or 08:00 (61 h, sunrise ~06:30).
+    const data = fixture(Array.from({ length }, (_, i) => i + 1), length), frames = merged({ sample: data.sample, profile: data.profile }) as PointFrame[];
     const other = new Window();
     vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px' }) as never);
     const container = other.document.createElement('div') as unknown as HTMLElement;

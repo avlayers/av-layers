@@ -69,7 +69,7 @@ describe('Sounding physics', () => {
 
 describe('Sounding scene', () => {
   const draw = (hours: readonly PublishedForecastHour[], index: number, system: 'metric' | 'imperial' = 'metric') =>
-    renderSounding({ hours, index, width: 360, height: 300, system, southern: false, theme: 'paper', daylight: null, label: 'Sat 2p' });
+    renderSounding({ hours, index, width: 360, height: 300, system, southern: false, theme: 'paper', daylight: null, label: 'Sat 14:00' });
 
   it('draws the air, dew point, parcel, thermal layer and the Windgram top of lift on every daylight hour', () => {
     for (const s of SCENARIOS) {
@@ -150,7 +150,7 @@ describe('Sounding scene', () => {
     const hours = scenario(SCENARIOS[0]!.id).hours.map(hour => ({ ...hour, thermalVelocityMps: 0 }));
     const at = (level: number | null) => draw(hours.map(hour => ({ ...hour, stormLevel: level })), 14).svg;
     expect([0, 2, 3, null].map(level => /class="wg-storm-bolt"><title>Storm<\/title>/.test(at(level)))).toEqual([false, true, true, false]);
-    expect([0, 2, 3, null].map(level => at(level).includes('aria-label="Sounding, Sat 2p, storm"'))).toEqual([false, true, true, false]);
+    expect([0, 2, 3, null].map(level => at(level).includes('aria-label="Sounding, Sat 14:00, storm"'))).toEqual([false, true, true, false]);
     expect(at(2)).not.toContain('wg-sounding-storm');
   });
 

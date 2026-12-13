@@ -506,7 +506,8 @@ function createPointWindgram(
 
     let view: WindgramView;
     if (effectiveMode === '3d') {
-      // The window spans days with daylight frames: a run ending after midnight adds no empty night-only day.
+      // The window spans forecast days (daylightDayKeys): a run's night or early-morning tail adds no near-empty panel.
+      // The Meteogram shows the same days, so it leaves that tail out too, matching the timeline's highlight.
       // An anchor on a dropped day moves to the next day kept.
       const lit = new Set(daylightKeys(data)), keys = data.dayKeys.filter(key => lit.has(key) || key === targetDayKey);
       const win = resolveStitchedDayWindow(keys, {
