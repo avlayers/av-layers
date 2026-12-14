@@ -33,6 +33,8 @@ export interface ProductDefinition {
   readonly coverageDir: string;
   readonly source: { readonly modelFamily: string; readonly configurationId: string; readonly domainId: string };
   readonly label: string;
+  /** The non-WRF model whose run forces this nest, read beside it where the nest's storm search reaches its edge ([science](../../../docs/science.md#grid-edge)). */
+  readonly checkModel?: string;
   readonly attribution: string;
   readonly bounds: readonly [number, number, number, number];
   readonly coverageDescription: string;
@@ -132,6 +134,7 @@ const productConfigSchema = z.strictObject({
   coverageDir: z.string().check(z.regex(/^coverage(?:\/[a-z0-9-]+)*$/)),
   source: z.strictObject({ modelFamily: identifier, configurationId: identifier, domainId: identifier }),
   label: z.string().check(z.minLength(1)), attribution: z.string().check(z.minLength(1)),
+  checkModel: z.optional(identifier),
   layers: z.readonly(z.array(z.enum(LAYER_IDS)).check(
     z.minLength(1),
     z.maxLength(LAYER_IDS.length),
@@ -189,7 +192,7 @@ const productConfigSchema = z.strictObject({
     'includedA3 requires excludedContinents and unique codes absent from excludedA3')
   ),
   upstream: z.readonly(z.record(z.string(), z.unknown()))
-}).check(z.superRefine(({ forecast, execution }, ctx) => {
+}).check(z.refine(({ modelId, checkModel }) => checkModel !== modelId, 'A model cannot be its own check model'), z.superRefine(({ forecast, execution }, ctx) => {
   if (forecast.tailFramesPerShard === undefined) return;
   const map = mapFrameCount({ frameHours: forecast.hours, mapEndHour: forecast.mapEndHour }), tail = forecast.hours.length - map;
   // forecastShardGroups gives the tail its own groups and needs at least one shard for the map prefix.
@@ -205,6 +208,7 @@ export function defineProduct(raw: unknown, workers = 0): ModelDefinition {
   return Object.freeze({
     modelId: config.modelId, id: config.id,
     coverageDir: config.coverageDir, source: Object.freeze(config.source), label: config.label,
+    ...(config.checkModel === undefined ? {} : { checkModel: config.checkModel }),
     attribution: config.attribution,
     bounds, nominalDxMeters: nominalGridSpacingMeters(config.grid, bounds),
     coverageDescription: config.coverage.description, freshness: config.freshness, monitoring: config.monitoring,
@@ -220,6 +224,15 @@ export function defineProduct(raw: unknown, workers = 0): ModelDefinition {
     execution: Object.freeze({ ...execution, workers: workerLimit.parse(execution.workers ?? workers) }),
     forecast, upstream: config.upstream, expectedRunsPerDay
   });
+}
+
+/** Throws unless every `checkModel` names a configured model outside the WRF family. */
+export function assertCheckModels(products: readonly Pick<ProductDefinition, 'modelId' | 'checkModel' | 'source'>[]): void {
+  for (const { modelId, checkModel } of products) {
+    if (checkModel === undefined) continue;
+    const family = products.find(product => product.modelId === checkModel)?.source.modelFamily;
+    if (family === undefined || family === 'wrf') throw new Error(`Model ${modelId} names check model ${checkModel}, which must be a configured non-WRF model`);
+  }
 }
 
 export function nominalGridSpacingMeters(grid: Grid, [west, south, east, north]: ProductDefinition['bounds']): number {

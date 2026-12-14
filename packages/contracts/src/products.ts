@@ -1,7 +1,7 @@
 import * as z from './zod.ts';
 import configuration from '../config/models.json' with { type: 'json' };
 import { MAX_SAMPLE_VALUES } from './format.js';
-import { defineProduct, parallelismSchema, type ModelDefinition } from './product.js';
+import { assertCheckModels, defineProduct, parallelismSchema, type ModelDefinition } from './product.js';
 export * from './product.js';
 
 const config = z.strictObject({
@@ -15,6 +15,7 @@ export const MODEL_IDS: readonly string[] = Object.freeze(PRODUCTS.map(product =
 if (new Set(MODEL_IDS).size !== PRODUCTS.length || new Set(PRODUCTS.map(product => product.id)).size !== PRODUCTS.length) {
   throw new Error('Model and product IDs must be unique');
 }
+assertCheckModels(PRODUCTS);
 if (PRODUCTS.some(product => product.execution.parallelism > FORECAST_PARALLELISM.jobs)) {
   throw new Error('Forecast trigger parallelism exceeds the job budget');
 }

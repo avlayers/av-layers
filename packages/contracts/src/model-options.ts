@@ -59,7 +59,8 @@ export const MODEL_OPTIONS = [
       48.21302,
       42.534384
     ],
-    "lateAfterHours": 36
+    "lateAfterHours": 36,
+    "checkModel": "icon-eu"
   },
   {
     "modelId": "wrf-va-1km",
@@ -71,7 +72,8 @@ export const MODEL_OPTIONS = [
       -77.594466,
       39.212755
     ],
-    "lateAfterHours": 30
+    "lateAfterHours": 30,
+    "checkModel": "rrfs"
   },
   {
     "modelId": "wrf-nz-alps-1p5km",
@@ -83,7 +85,8 @@ export const MODEL_OPTIONS = [
       171.759675,
       -42.946277
     ],
-    "lateAfterHours": 42
+    "lateAfterHours": 42,
+    "checkModel": "icon"
   },
   {
     "modelId": "hrdps",

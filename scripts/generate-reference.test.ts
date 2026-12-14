@@ -19,3 +19,14 @@ it('documents configured terrain methods and fine grids from their owners', asyn
     }
   }
 });
+
+it('carries each nest\'s check model to the model options and the reference', async () => {
+  const artifacts = await referenceArtifacts();
+  const options = artifacts['packages/contracts/src/model-options.ts']!;
+  for (const [model, check] of [['av-wrf', 'icon-eu'], ['wrf-va-1km', 'rrfs'], ['wrf-nz-alps-1p5km', 'icon']] as const) {
+    expect(options).toMatch(new RegExp(`"modelId": "${model}",[^}]*"checkModel": "${check}"`));
+    const product = getProduct(model)!;
+    expect(artifacts['docs/reference.md']!.split(`### ${product.label} (${product.id})`)[1]!.split('\n### ')[0]).toContain(`- Check model: \`${check}\`.`);
+  }
+  expect(options.match(/"checkModel"/g)).toHaveLength(3);
+});

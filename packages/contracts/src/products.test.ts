@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import configuration from '../config/models.json' with { type: 'json' };
 import { geographicToGrid, gridToGeographic } from './geometry.js';
 import { isStarRatingLayer } from './layers.js';
-import { DEFAULT_MODEL, DEFAULT_PRODUCT, MAX_MODEL_WORKERS, PRODUCTS, defineProduct, getProduct, mapFrameCount, sourceIntervalHours } from './products.js';
+import { DEFAULT_MODEL, DEFAULT_PRODUCT, MAX_MODEL_WORKERS, PRODUCTS, assertCheckModels, defineProduct, getProduct, mapFrameCount, sourceIntervalHours } from './products.js';
 
 // It keeps the configured type: spreading the union of every model literal into a new object
 // type exhausts tsc's inference cache once the list reaches eight models.
@@ -138,6 +138,24 @@ describe('model configuration', () => {
     for (const expectedRunsPerDay of [0, -1, 1.5, 25]) {
       expect(() => defineProduct({ ...configured, forecast: { ...forecast, expectedRunsPerDay } })).toThrow();
     }
+  });
+
+  it('names each WRF nest\'s forcing model as its check model', () => {
+    // av-wrf config/products: wrf-armenia-3km is driven by ICON-EU, wrf-va-1km by RRFS, wrf-nz-alps-1p5km by ICON global.
+    expect(Object.fromEntries(PRODUCTS.filter(product => product.checkModel).map(product => [product.modelId, product.checkModel])))
+      .toEqual({ 'av-wrf': 'icon-eu', 'wrf-va-1km': 'rrfs', 'wrf-nz-alps-1p5km': 'icon' });
+    expect(PRODUCTS.filter(product => product.source.modelFamily === 'wrf').every(product => product.checkModel)).toBe(true);
+  });
+
+  it('requires a check model to be another configured model outside the WRF family', () => {
+    expect(() => defineProduct({ ...configured, checkModel: configured.modelId })).toThrow('its own check model');
+    expect(() => defineProduct({ ...configured, checkModel: 'Not An Id' })).toThrow();
+    expect(defineProduct({ ...configured, checkModel: 'icon-eu' }).checkModel).toBe('icon-eu');
+    expect(defineProduct(configured)).not.toHaveProperty('checkModel');
+    const nest = getProduct('av-wrf')!;
+    expect(() => assertCheckModels(PRODUCTS)).not.toThrow();
+    expect(() => assertCheckModels([...PRODUCTS.filter(product => product !== nest), { ...nest, checkModel: 'ecmwf' }])).toThrow('configured non-WRF model');
+    expect(() => assertCheckModels([...PRODUCTS.filter(product => product !== nest), { ...nest, checkModel: 'wrf-va-1km' }])).toThrow('configured non-WRF model');
   });
 
   it('lets every av-wrf product publish up to 3 hours before its cycle origin', () => {

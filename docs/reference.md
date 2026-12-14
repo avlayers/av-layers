@@ -53,6 +53,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Grid: `lambert-conformal`; 204 columns × 174 rows; spherical Earth radius 6370000 m; periodic longitude: false.
 - Terrain subdivision factor: `1`; fine grid: 204 columns × 174 rows.
 - Bounds [west, south, east, north]: `[40.78698,37.812119,48.21302,42.534384]`.
+- Check model: `icon-eu`.
 - Coverage: `av-wrf-pilot-land-v1`. Land and 50 km coastal buffer within the configured av-wrf Lambert domain; Russia excluded.
 - Native tile zoom: 0–10; coarse raster lift fallback on numeric builds: 0–8.
 - Execution: 24 target shards; at most 24 simultaneous shard jobs; worker ceiling 3; 1 expected runs per day.
@@ -192,6 +193,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Grid: `lambert-conformal`; 267 columns × 204 rows; spherical Earth radius 6370000 m; periodic longitude: false.
 - Terrain subdivision factor: `1`; fine grid: 267 columns × 204 rows.
 - Bounds [west, south, east, north]: `[166.600325,-45.726658,171.759675,-42.946277]`.
+- Check model: `icon`.
 - Coverage: `wrf-nz-alps-1p5km-land`. Land and 50 km coastal buffer within the central Southern Alps 1.5 km Lambert domain.
 - Native tile zoom: 0–10; coarse raster lift fallback on numeric builds: 0–8.
 - Execution: 24 target shards; at most 12 simultaneous shard jobs; worker ceiling 3; 1 expected runs per day.
@@ -215,6 +217,7 @@ Forecast trigger budget: 84 shard jobs; default workers 3.
 - Grid: `lambert-conformal`; 156 columns × 114 rows; spherical Earth radius 6370000 m; periodic longitude: false.
 - Terrain subdivision factor: `1`; fine grid: 156 columns × 114 rows.
 - Bounds [west, south, east, north]: `[-79.405534,38.183827,-77.594466,39.212755]`.
+- Check model: `rrfs`.
 - Coverage: `wrf-va-1km-land`. Land and 50 km coastal buffer within the northern Virginia 1 km Lambert domain.
 - Native tile zoom: 0–10; coarse raster lift fallback on numeric builds: 0–8.
 - Execution: 12 target shards; at most 12 simultaneous shard jobs; worker ceiling 3; 1 expected runs per day.

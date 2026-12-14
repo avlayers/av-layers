@@ -20,6 +20,15 @@ function stable(value: unknown): unknown {
   return value && typeof value === 'object' ? Object.fromEntries(entries(value).map(([key, child]) => [key, stable(child)])) : value;
 }
 
+/** A nest's check model, which must cover the nest's bounds. */
+function checkModel(product: (typeof PRODUCTS)[number]): string {
+  const check = getProduct(product.checkModel!), [west, south, east, north] = product.bounds;
+  if (!check || !(check.bounds[0] <= west && check.bounds[1] <= south && check.bounds[2] >= east && check.bounds[3] >= north)) {
+    throw new Error(`Model ${product.modelId}'s check model ${product.checkModel} does not cover its bounds`);
+  }
+  return check.modelId;
+}
+
 /** Generated from the production registry. */
 export async function referenceArtifacts(): Promise<Record<string, string>> {
   const api = stable(openApiDocument()) as ReturnType<typeof openApiDocument>;
@@ -51,6 +60,7 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
       `- Grid: ${code(product.grid.kind)}; ${product.grid.width} columns × ${product.grid.height} rows; spherical Earth radius ${product.grid.earthRadiusM} m; periodic longitude: ${product.grid.wrapLongitude}.`,
       ...(fine ? [`- Terrain subdivision factor: ${code(factor)}; fine grid: ${fine.width} columns × ${fine.height} rows.`] : []),
       `- Bounds [west, south, east, north]: ${code(product.bounds)}.`,
+      ...(product.checkModel === undefined ? [] : [`- Check model: ${code(checkModel(product))}.`]),
       `- Coverage: ${code(product.coverageId)}. ${product.coverageDescription}`,
       `- Native tile zoom: 0–${product.maxNativeZoom}; coarse raster lift fallback on numeric builds: 0–${contracts.rasterZoomFor(product.maxNativeZoom, true)}.`,
       `- Execution: ${product.execution.shards} target shards; at most ${product.execution.parallelism} simultaneous shard jobs; worker ceiling ${product.execution.workers}; ${product.expectedRunsPerDay} expected runs per day.`,
@@ -116,7 +126,9 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
     if (['get', 'head', 'post', 'put', 'patch', 'delete', 'options'].includes(method)) lines.push(`- ${code(`${method.toUpperCase()} ${path}`)}.`);
   }
   // `lateAfterHours`: past this cycle age a run is late (the chip warns, Auto ranks it behind fresh ones), the threshold monitoring alerts on.
-  const modelOptions = PRODUCTS.map(({ modelId, label, nominalDxMeters, bounds, monitoring }) => ({ modelId, label, nominalDxMeters, bounds, lateAfterHours: monitoring.maxCycleAgeHours }));
+  // `checkModel`: the forcing model read beside a nest where its storm search reaches the edge (docs/science.md#grid-edge).
+  const modelOptions = PRODUCTS.map(product => ({ modelId: product.modelId, label: product.label, nominalDxMeters: product.nominalDxMeters, bounds: product.bounds,
+    lateAfterHours: product.monitoring.maxCycleAgeHours, ...(product.checkModel === undefined ? {} : { checkModel: checkModel(product) }) }));
   const lightningModels = PRODUCTS.filter(({ upstream }) => Object.hasOwn(Object(upstream.auxSurface), 'lightningThreat')).map(({ modelId }) => modelId);
   return {
     'docs/reference.md': `${lines.join('\n')}\n`,
