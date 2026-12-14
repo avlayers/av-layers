@@ -343,14 +343,17 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
       for (const pack of missing) await alone(pack.url, lane);
     } });
   }
+  /** Whether the API answered a chunk absent, and whether any chunk was stored: a run with chunks absent and none on the device is gone. */
+  let absent = false, wrote = false;
   /** Fetches and stores the chunks `first`…`last`; false when the API has none of them under that URL. */
   const store = async (frame: string, span: PackSpan, lane: AbortSignal): Promise<boolean> => {
     const response = await ask(deps, `${plan.root}/data/${encodeURIComponent(frame)}/${spanPath(span)}`, lane);
-    if (response.status === 404) return false;
+    if (response.status === 404) { absent = true; return false; }
     if (!response.ok) throw new Error(`${response.status} ${response.url}`);
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (bytes.length !== (span.last - span.first + 1) * span.bytes) throw new Error(`Short span ${response.url}`);
     await writeTiles(deps.store, buildId, frame, span.kind, span.first, bytes, span.bytes).catch(quota);
+    wrote = true;
     return true;
   };
   const held = await storedTiles(deps.store, buildId);
@@ -377,6 +380,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
             if (all.length !== batch.reduce((sum, span) => sum + spanBytes(span), 0)) throw new Error(`Short pack ${response.url}`);
             let offset = 0;
             await writeFrame(deps.store, buildId, frame, batch.map(span => ({ kind: span.kind, first: span.first, span: all.subarray(offset, offset += spanBytes(span)), tileBytes: span.bytes }))).catch(quota);
+            wrote = true;
             return;
           }
           if (response.status !== 404 && response.status !== 400) throw new Error(`${response.status} ${response.url}`);
@@ -440,6 +444,7 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
         offset += run.bytes;
       }
       await writeFrame(deps.store, buildId, '', tiles).catch(quota);
+      wrote = true;
       return;
     }
     // The copy went or is not what its index says: these chunks, and those of every request after, frame by frame.
@@ -471,6 +476,8 @@ async function downloadBuild(deps: PackDownloadDeps, plan: BuildPlan, signal: Ab
   await Promise.allSettled([pool(work, lanes, both, run).then(() => pool(beside, lanes, both, run)), pool(beside, EXTRA_LANES, both, run)]);
   signal.throwIfAborted();
   if (failure) throw failure.error;
+  // A run deleted under the download answers every chunk absent: never held, so the next sync asks the API again.
+  if (absent && !wrote && !held.size) throw new Error(`No chunk of ${buildId}`);
 }
 
 /** Deletes the stored map files that `needed` does not name by key, under whichever address each is stored. The basemap document stays. */
@@ -478,27 +485,34 @@ async function dropAssets(cache: Cache, needed: { has(key: string): boolean }): 
   await Promise.all((await cache.keys()).map(({ url }) => needed.has(assetKey(url)) || url === VECTOR_TILEJSON_URL ? undefined : cache.delete(url)));
 }
 
+/** How long the basemap document may take before the stored copy stands in, and how long after a timeout the stored copy answers first. */
+const TILEJSON_MS = 10_000, TILEJSON_DOWN_MS = 60_000;
+let tileJsonDown = 0;
+
 /**
- * Lists the basemap, terrain, launch and font files `packs` need that are not stored. `basemap` stores
+ * Lists the basemap, terrain, launch and font files `pack` needs that are not stored. `basemap` stores
  * all but the terrain, then the basemap document that names the tiles: small files from other hosts than
  * the forecasts', so it runs beside them. `terrain` stores the terrain and drops stored files no pack needs.
  */
-async function planAssets(deps: PackDownloadDeps, packs: readonly Pack[], signal: AbortSignal): Promise<{ count: number; basemap(step: () => void, signal: AbortSignal): Promise<void>; terrain(step: () => void): Promise<void> }> {
+async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pack[], signal: AbortSignal): Promise<{ count: number; basemap(step: () => void, signal: AbortSignal): Promise<void>; terrain(step: () => void): Promise<void> }> {
   const cache = await deps.caches.open(ASSET_CACHE);
   let tileJson: { tiles: string[] }, fresh = false;
   try {
-    const response = await deps.fetch(VECTOR_TILEJSON_URL, { ...FRESH, signal });
+    if ((deps.now ?? Date.now)() < tileJsonDown && await cache.match(VECTOR_TILEJSON_URL)) throw new Error('basemap down');
+    const response = await deps.fetch(VECTOR_TILEJSON_URL, { ...FRESH, signal: AbortSignal.any([signal, AbortSignal.timeout(TILEJSON_MS)]) });
     if (!response.ok) throw new Error(`basemap ${response.status}`);
     tileJson = await response.json() as { tiles: string[] };
     fresh = true;
   } catch (error) {
     signal.throwIfAborted();
+    if (error instanceof DOMException && error.name === 'TimeoutError') tileJsonDown = (deps.now ?? Date.now)() + TILEJSON_DOWN_MS;
     const stored = await cache.match(VECTOR_TILEJSON_URL);
     if (!stored) throw error;
     tileJson = await stored.json() as { tiles: string[] };
   }
   // Stored under `assetKey`: a tile the device holds is not fetched again when the basemap host dates a new version.
-  const needed = new Map(packs.flatMap(pack => packAssetUrls(pack.bounds, tileJson.tiles[0]!, deps.origin)).map(url => [assetKey(url), url]));
+  // This pack's files only: OpenFreeMap takes each area as its own download (pack-assets.ts). Other packs fetch theirs on their own turn.
+  const needed = new Map(packAssetUrls(pack.bounds, tileJson.tiles[0]!, deps.origin).map(url => [assetKey(url), url]));
   // By key, the address each file is stored under: a build before keys stored tiles under their dated one, and they stay there.
   const stored = new Map((await cache.keys()).map(({ url }) => [assetKey(url), url]));
   const missing = [...needed].filter(([key]) => !stored.has(key));
@@ -579,14 +593,14 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     const points = pack.points ?? [];
     // A basemap host that does not answer costs only the map under the forecasts: they download, then the failure is thrown.
     let basemapFailure: unknown;
-    const assets = await planAssets(deps, await deps.store.getAll('packs'), signal).catch((error: unknown) => { signal.throwIfAborted(); basemapFailure = error; return null; });
+    const assets = await planAssets(deps, pack, await deps.store.getAll('packs'), signal).catch((error: unknown) => { signal.throwIfAborted(); basemapFailure = error; return null; });
     let pointSteps = points.length * wanted.length, done = 0;
     const total = plans.reduce((sum, plan) => sum + plan.documents.length + plan.extras.length + plan.frames.length * plan.spans.length, (assets?.count ?? 0) + pointSteps);
     const step = () => { done++; onProgress({ done, total }); };
     onProgress({ done, total });
     // The basemap downloads beside the forecasts: its failure waits until they are stored, and theirs stops it.
     const beside = new AbortController();
-    let pointsMissed = false;
+    let pointsMissed = false, stale = false;
     const basemap = assets?.basemap(step, AbortSignal.any([signal, beside.signal])).then(() => undefined, (error: unknown) => error);
     try {
       for (const plan of plans) {
@@ -597,7 +611,10 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
         announce();
       }
       // Every planned run is whole: the area is filled. Runs of models the pack no longer takes go; a model the catalog lists as unavailable keeps the run the device holds.
-      await save(current => current.filter(build => wanted.some(entry => entry.model === build.model) || !models.some(entry => entry.model === build.model && entry.available)), { moved: false });
+      const takes = (build: PackBuild) => wanted.some(entry => entry.model === build.model), kept = (build: PackBuild) => takes(build) || !models.some(entry => entry.model === build.model && entry.available);
+      // A moved pack that keeps such a run stays moved: that run holds the old area, which it goes on serving (`covered`).
+      stale = Boolean(first.moved) && pack.builds.some(build => kept(build) && !takes(build) && build.held && keptUntil(build) > now());
+      await save(current => current.filter(kept), { moved: stale });
       // The launches' forecasts, for every run the pack holds: a launch saved since the last sync joins here. Only a model's latest run can leave the pack short.
       for (const build of pack.builds) if (build.held && points.length) pointsMissed = !(await downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PackQuotaError) throw error; return false; })) && wanted.some(entry => entry.latestBuildId === build.buildId) || pointsMissed;
       while (pointSteps-- > 0) step();
@@ -614,7 +631,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       throw held instanceof PackQuotaError && !signal.aborted ? held : error;
     }
     // A launch forecast that failed leaves the pack short of whole: the next sync fetches it.
-    await save(current => current, { whole: !pointsMissed, map: true, syncedAt: now() });
+    await save(current => current, { whole: !pointsMissed && !stale, map: true, syncedAt: now() });
     await sweepPackStore(deps.store, deps.caches, now());
     // `covered` stays while the device still serves the pre-move run. It goes once this pack's newest run is that run.
     const all = await deps.store.getAll('packs'), served = servedBuilds(all, now()), current = all.find(item => item.id === id) ?? pack;

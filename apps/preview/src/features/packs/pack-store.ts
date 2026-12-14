@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { GeographicBounds } from '@av/contracts/geometry';
+import { MISS_HEADER } from '../../platform/discovery';
 
 /** One model's run inside a pack. `held` is set when every map chunk is stored; until then the worker serves it only to a model with no whole run (`heldBuilds`). */
 export interface PackBuild {
@@ -83,8 +84,6 @@ export const ASSET_CACHE = 'av-assets-v1';
 export const assetKey = (url: string): string => url.replace(/(\/planet\/)\d{8}_\w+\//, '$1');
 /** Marks a stored response the worker serves only when the network does not answer. */
 export const REVALIDATE_HEADER = 'x-av-revalidate';
-/** Marks the worker's own 404 for something the device lacks, so a download never takes it for the API's. */
-export const MISS_HEADER = 'x-av-miss';
 /** The API's answer to a download, or a failure when the worker answered for it (a browser may not tell the worker a request was `no-store`). */
 export const fromApi = (response: Response): Response => { if (response.headers.has(MISS_HEADER)) throw new TypeError('Failed to fetch'); return response; };
 /**

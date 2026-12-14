@@ -14,6 +14,7 @@ import { RainLayerController, type LiveRainRenderState } from './rain-layer';
 import { hasRain } from './rain-field-source';
 import { rawMapViewBounds, SynopticSampler, type SynopticField } from './synoptic-sampler';
 import { SelectionTrace } from '../../platform/trace';
+import { constrainedNetwork } from '../../platform/network';
 import { canRemapTiles } from './remap-support';
 
 /** Clouds and rain keep one strength; the opacity slider and its per-theme defaults belong to Lift and Climb. */
@@ -301,7 +302,8 @@ export class SkyComposite implements MapChannel {
 
   private scheduleHorizonWarm(): void {
     this.cancelWarmTimer();
-    if (this.disposed || this.peeking || !this.build || !this.frame) return;
+    // A constrained network loads the hour shown and no other, as the wind and lift do.
+    if (this.disposed || this.peeking || !this.build || !this.frame || constrainedNetwork()) return;
     const build = this.build, frame = this.frame;
     this.warmTimer = setTimeout(() => {
       this.warmTimer = null;

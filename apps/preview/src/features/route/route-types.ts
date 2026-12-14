@@ -21,8 +21,8 @@ export interface RouteHost {
   hint(text: string): void;
   /** A fresh route for the map in view: from the launch nearest its middle where one is in view. */
   fresh(): Turnpoint[];
-  /** The route changed: the URL follows. */
-  changed(): void;
+  /** The route changed: the URL follows. `edited` when the pilot changed this route; false when Clear or a recent route replaced it. */
+  changed(edited?: boolean): void;
   /** ✕ closed the planner. */
   closed(): void;
   /** Moves the app to frame `id` (the route's start hour). */

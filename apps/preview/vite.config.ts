@@ -106,9 +106,10 @@ function serviceWorker(): Plugin {
 /**
  * gzip budget for the service worker script. Fixture build 9,228 B; the production API address is longer. Its precache
  * list names every hashed chunk, so the bytes move with chunk names: 10,002 B as CI builds after the route airspace readout,
- * 10,051 B with the point card's airspace box.
+ * 10,051 B with the point card's airspace box; 10,111 B with the offline-download fixes (B6: discovery marks, waiting worker
+ * defers to other windows, and its chunks' names), against main 1515518 at 10,043 B.
  */
-const SW_BUDGET_BYTES = 10_100;
+const SW_BUDGET_BYTES = 10_150;
 function swBudget(limit: number): Plugin {
   return {
     name: 'sw-budget',
@@ -170,6 +171,7 @@ export default defineConfig(({ mode }) => ({
   // Map terrain to zoom 13, with the pack zoom and terrain URL test the service worker shares (features/map/dem.ts), moved DEM constants into the first-forecast chunk: first forecast from 746,889 B to 747,097 B (+208 B, limit +200 B to 747,150 B) while lazy chunks fell by 200 B.
   // The CAPE map field and the rain field's storm bits (contracts' FIELD_ENCODINGS and precip storm constants) took first forecast to 747,387 B (limit +60 B to 747,420 B).
   // Budgets as CI builds (ci.yml env). With the airspace switch: first-forecast 747,935 B, lazy 202,767 B.
+  // Offline-download audit fixes (B6), as CI builds on main 1515518: entry 69,438 B to 69,607 B (+169 B: discovery fetch, installed-app worker), first forecast 756,687 B to 757,101 B (+414 B: late-run chip, offline route), lazy 217,191 B to 217,515 B (+324 B).
   // Airspace on the Windgram and route profile: first forecast to 748,244 B (+309 B, limit +300 B to 748,300 B); lazy
   // chunks to 209,929 B (+7,162 B: the tile decoder @mapbox/vector-tile + pbf, the query and the chart lines; limit to 210,000 B); lazy CSS to 15,595 B (limit 15,650 B).
   // Route airspace named in the cursor readout instead of tags at rest took lazy chunks to 210,114 B (limit +150 B to 210,150 B).
@@ -210,8 +212,10 @@ export default defineConfig(({ mode }) => ({
   // chunks 221,400 B (main df7483d 217,154 B; B9's first-visit table and About add about 2.2 KB in #402). Each PR still states its own measured delta here.
   // Launch polish B9 (#402: first visit by zone and hour, About in ⋯, model credits, locale units), as CI builds on main a9efda7: entry 69,428 B to 69,497 B (+69 B);
   // first forecast 756,656 B to 757,852 B (+1,196 B); lazy chunks 217,165 B to 219,325 B (+2,160 B: the first-visit table and About load only when used); entry CSS +174 B.
-  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast, as CI builds, from 757,858 B to 758,249 B (+391 B, limit to 758,300 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 71_400, firstForecast: 758_300, lazy: 221_400, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 758_300, lazy: 15_700 } }), {
+  // WRF run label by its forcing (parent) run (runCycle in @av/client), measured locally on main 8454aff: entry 69,673 B to 69,738 B (+65 B);
+  // first forecast 757,813 B to 757,954 B (+141 B); lazy chunks and CSS unchanged (within 15 B).
+  // Soarable coastal ridges (#332: the rule, the ring layer, `rf` decoding) took first forecast, as CI builds, from 758,422 B to 758,824 B (+402 B, limit to 758,900 B).
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 71_400, firstForecast: 758_900, lazy: 221_400, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 758_900, lazy: 15_700 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {

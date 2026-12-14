@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@av/contracts/format';
-import { ApiClient, isGlobeView, resolveAutoBuild, selectAutoFrame, selectBestCatalogModel } from './index.js';
+import { ApiClient, isGlobeView, lateRun, resolveAutoBuild, selectAutoFrame, selectBestCatalogModel } from './index.js';
 import { REGION_A_BOUNDS, REGION_B_POINT, REGION_B_BOUNDS, REGION_A_POINT, autoBuild, autoCatalogRow, autoTime } from '../../../tests/auto-forecast-fixtures.js';
 import { fixtureLatest, rasterFreeBuild } from '../../../tests/forecast-fixture.js';
 import { fixturePointSample } from '../../../tests/client-point-fixture.js';
@@ -23,6 +23,18 @@ it('ranks live coverage by spacing within both advertised time bounds', () => {
   expect(select(REGION_A_POINT, 0)).toBeNull();
   expect(select(REGION_B_POINT, 18)).toBe(nz.manifest.model);
   expect(select(REGION_B_POINT, 18, [...models.slice(0, -1), { ...models.at(-1)!, expiresAt: autoTime(-1) }])).toBe('gfs');
+});
+
+it('ranks a run past its model\'s cycle age limit behind a fresh one, by the network\'s catalog only', () => {
+  const rows = [{ ...models[0]!, cycle: autoTime(12) }, models[1]!];
+  const select = (hour: number, list = rows) => selectBestCatalogModel({ ...REGION_A_POINT, models: list, nowMs: Date.parse(autoTime(hour)), validTimeMs: Date.parse(autoTime(30)) });
+  // ICON-EU is late past 18 h; GFS, 12 h younger, is not.
+  expect(select(17)).toBe('icon-eu');
+  expect(select(19)).toBe('gfs');
+  // The device answers the catalog without `freshness`: offline, the runs it holds rank as ever.
+  expect(select(19, rows.map(({ freshness: _freshness, ...row }) => row))).toBe('icon-eu');
+  expect(lateRun('icon-eu', autoTime(0), Date.parse(autoTime(19)))).toBe(true);
+  expect(lateRun('icon-eu', undefined, Date.parse(autoTime(19)))).toBe(false);
 });
 
 it('treats zoom 2 and a half-world span as a globe', () => {

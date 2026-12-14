@@ -78,7 +78,7 @@ export function createWrfZarrProvider(model: ModelDefinition, _requirements?: { 
     async resolveRun(options) {
       const run = await readRun(model, options);
       await validateMetadata(run);
-      return { cycle: run.cycle, sourcePin: run.pin };
+      return { cycle: run.cycle, sourcePin: run.pin, ...(run.forcingCycle ? { forcingCycle: run.forcingCycle } : {}) };
     },
     async resolveCycle(options) { return (await this.resolveRun!(options)).cycle; },
     async open(options) {

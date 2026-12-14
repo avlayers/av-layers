@@ -92,6 +92,8 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
   readonly awake?: () => Promise<() => void>;
   /** Called when the device holds its first pack, and when it holds none again. */
   readonly worker?: (wanted: boolean) => Promise<void>;
+  /** Whether the worker stays without packs: the installed app starts offline from it. */
+  readonly keepWorker?: () => boolean;
   /** Whether packs are switched off (`/sw-off.json`): the device then stores none. */
   readonly off?: () => Promise<boolean>;
 };
@@ -185,7 +187,7 @@ export function createPacks(env: Environment): Packs {
     }
     await tx.done;
     if (next.length) { void env.storage?.persist?.().catch(() => false); await worker(true); }
-    else await worker(false);
+    else if (!env.keepWorker?.()) await worker(false);
   }
 
   /** Brings every pack up to date, `first` before the others; with `saved`, first makes the packs follow it. */
@@ -230,7 +232,7 @@ export function createPacks(env: Environment): Packs {
         await deletePack(deps, id, false);
         void env.locks.request(LOCK, () => deletePack(deps)).then(list).catch(() => {});
       }
-      if (!(await db.count('packs'))) await worker(false);
+      if (!(await db.count('packs')) && !env.keepWorker?.()) await worker(false);
       await list();
     },
     progress() {

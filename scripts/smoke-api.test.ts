@@ -4,7 +4,7 @@ import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, estimateProfileResponseBytes, layerSurface, MAX_POINT_RESPONSE_BYTES, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { ApiClient, type PinnedBuild } from '@av/client';
 import { fixtureBuild, fixtureManifestV5 } from '../tests/forecast-fixture.js';
-import { apiHealth, availableModels, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
+import { apiHealth, availableModels, ServingSlow, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -157,12 +157,58 @@ it('bounds the complete publication check even when nested readiness retries kee
   });
   const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   const fetchImpl = vi.fn<typeof fetch>(async () => new Response('offline', { status: 503 }));
-  const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest, fetchImpl })).rejects.toThrow('Probe deadline reached');
+  const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest, fetchImpl })).rejects.toThrow('Published forecast verification timed out; last try: Error: Worker readiness verification failed: status 503');
   await vi.advanceTimersByTimeAsync(60_000);
   await result;
   const calls = fetchImpl.mock.calls.length;
   await vi.advanceTimersByTimeAsync(60_000);
   expect(fetchImpl).toHaveBeenCalledTimes(calls);
+});
+
+const refused = () => new TypeError('fetch failed', { cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) });
+const problem = (status: number, title: string) => Response.json({ type: 'about:blank', title, status }, { status, headers: { 'content-type': 'application/problem+json' } });
+it.each([
+  ['a connection that never opens', true, () => { throw refused(); }],
+  ['a catalog behind a lost route', true, (path: string) => { if (path === '/healthz') return Response.json({ ok: true }); throw refused(); }],
+  ['the rate limit', true, (path: string) => path === '/healthz' ? Response.json({ ok: true }) : problem(429, 'rate-limit-exceeded')],
+  ['a bad certificate', false, () => { throw new TypeError('fetch failed', { cause: Object.assign(new Error('certificate has expired'), { code: 'CERT_HAS_EXPIRED' }) }); }],
+  ['a /healthz 404', false, (path: string) => new Response('missing', { status: path === '/healthz' ? 404 : 200 })],
+  ['a 429 sample-limit', false, (path: string) => path === '/healthz' ? Response.json({ ok: true }) : problem(429, 'sample-limit')],
+  ['a 503 publication-invalid', false, (path: string) => path === '/healthz' ? Response.json({ ok: true }) : problem(503, 'publication-invalid')]
+] as const)('reports a serving check that ran out of time on %s as slow: %s', async (_name, slow, answer) => {
+  vi.useFakeTimers();
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(milliseconds => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), milliseconds);
+    return controller.signal;
+  });
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
+  const fetchImpl = vi.fn<typeof fetch>(async input => answer(new URL(String(input)).pathname));
+  const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest, fetchImpl }))
+    .rejects.toSatisfy(error => error instanceof ServingSlow === slow && /^Error: Published forecast verification timed out; last try: (?!.*aborted due to timeout)\S/.test(String(error)));
+  await vi.advanceTimersByTimeAsync(60_000);
+  await result;
+  expect(fetchImpl.mock.calls.length).toBeGreaterThan(2);
+});
+
+it('names the try before the one the deadline cut short', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(milliseconds => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), milliseconds);
+    return controller.signal;
+  });
+  const started = Date.now();
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+    if (new URL(String(input)).pathname === '/healthz') return Response.json({ ok: true });
+    // Tries fail at once until the last few seconds, when one hangs until the 60 s deadline cuts it.
+    if (Date.now() - started < 56_000) throw refused();
+    return new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
+  });
+  const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest: fixtureManifestV5({ layers: ['usable-lift-msl'] }), fetchImpl }))
+    .rejects.toSatisfy(error => error instanceof ServingSlow && /last try: \S*Error: fetch failed$/.test(String(error)));
+  await vi.advanceTimersByTimeAsync(60_000);
+  await result;
 });
 
 it('rejects oversized declared or streamed probe bodies and cancels the stream', async () => {

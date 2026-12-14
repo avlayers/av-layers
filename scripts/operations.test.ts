@@ -13,7 +13,7 @@ import { readBuildPlan } from '../apps/batch/src/parallel.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { assertCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
+import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
 import { deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
@@ -30,7 +30,7 @@ vi.mock('../apps/batch/src/storage.js', async importOriginal => {
   return { ...original, r2ShardStorage: vi.fn(original.r2ShardStorage), sealShardCredentials: vi.fn(original.sealShardCredentials), assertBuildBucketLock: vi.fn() };
 });
 vi.mock('./forecast-control.js', () => ({ uploadForecastControlPlan: vi.fn() }));
-vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
+vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), isCurrentMain: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
 vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>(), spawn: vi.fn(() => {
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
   process.nextTick(() => child.emit('close', 0));
@@ -106,8 +106,37 @@ it('reports every invalid variable at once, one line each', () => {
     .toThrow(/^TERRAIN_CATALOG_REF: missing\nCLOUDFLARE_API_TOKEN: missing$/);
 });
 
-it.each(['forecast', 'deploy', 'maintenance'])(
-  'requires current main before resume, deployment or maintenance: %s', async command => {
+it.each([
+  ['push', 'production', true], ['workflow_dispatch', 'production', false], ['push', 'staging', false]
+])('ends a %s deploy of %s that main has moved past green only when a newer push deploys: %s', async (event, target, green) => {
+  stubEnv({ ...inputs, GITHUB_EVENT_NAME: event, TARGET_ENV: target });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.mocked(isCurrentMain).mockReset().mockResolvedValue(false);
+  vi.mocked(spawn).mockClear();
+  try {
+    if (green) await expect(runOperation('deploy')).resolves.toBeUndefined();
+    else await expect(runOperation('deploy')).rejects.toThrow('superseded');
+    expect(log.mock.calls.some(([line]) => String(line).startsWith('::notice::Deploy skipped'))).toBe(green);
+    expect(spawn).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); log.mockRestore(); vi.mocked(isCurrentMain).mockReset(); }
+});
+
+it('skips a push deploy that main moves past while the app builds, before wrangler', async () => {
+  stubEnv({ ...inputs, ...workflow, GITHUB_EVENT_NAME: 'push', TARGET_ENV: 'production', API_BASE_URL: 'https://api.example.com' });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.mocked(isCurrentMain).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  vi.mocked(spawn).mockClear();
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true, result: { name: pages, production_branch: 'main', subdomain: 'windy-av-preview.pages.dev' } })));
+  try {
+    await expect(runOperation('deploy')).resolves.toBeUndefined();
+    const commands = vi.mocked(spawn).mock.calls.map(([, args]) => (args as string[]).join(' '));
+    expect(commands.some(command => command.includes('build'))).toBe(true);
+    expect(commands.some(command => command.includes('wrangler'))).toBe(false);
+  } finally { vi.unstubAllEnvs(); log.mockRestore(); vi.mocked(isCurrentMain).mockReset(); }
+});
+
+it.each(['forecast', 'maintenance'])(
+  'requires current main before resume or maintenance: %s', async command => {
     stubEnv({ ...inputs, RESUME_RUN_ID: command === 'forecast' ? '100' : undefined });
     vi.mocked(assertCurrentMain).mockReset().mockRejectedValueOnce(new Error('superseded'));
     try {
@@ -220,7 +249,7 @@ it('seals the plan with the environment key only after the bucket lock and contr
 
 it('stops deployment before Cloudflare when retained-writer admission fails', async () => {
   stubEnv({ ...inputs, ...workflow, RESUME_RUN_ID: undefined });
-  vi.mocked(assertCurrentMain).mockReset().mockResolvedValue(undefined);
+  vi.mocked(isCurrentMain).mockReset().mockResolvedValue(true);
   vi.mocked(spawn).mockClear().mockImplementationOnce(() => {
     const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
     process.nextTick(() => child.emit('close', 1));
@@ -239,12 +268,12 @@ it('checks API destinations and account identity before invoking Cloudflare', ()
   expect(() => validateCiEnvironment({ ...base, API_BASE_URL: 'https://windy-av-api-staging.account.workers.dev' }, config)).not.toThrow();
 });
 
-it('caps each address at 3,000 point and 20,000 numeric requests per 10 s in every Wrangler environment', () => {
+it('caps each address at 100,000 point and 200,000 numeric requests per 10 s in every Wrangler environment', () => {
   const wrangler = JSON.parse(readFileSync(new URL('../apps/api/wrangler.json', import.meta.url), 'utf8'));
   for (const environment of [wrangler, wrangler.env.staging, wrangler.env.production]) {
     expect(environment.ratelimits).toEqual([
-      { name: 'SAMPLE_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 3000, period: 10 } },
-      { name: 'NUMERIC_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 20000, period: 10 } }
+      { name: 'SAMPLE_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 100000, period: 10 } },
+      { name: 'NUMERIC_RATE_LIMITER', namespace_id: expect.stringMatching(/^\d+$/), simple: { limit: 200000, period: 10 } }
     ]);
   }
   const ids = [wrangler, wrangler.env.staging, wrangler.env.production].flatMap(environment => environment.ratelimits.map((limiter: { namespace_id: string }) => limiter.namespace_id));

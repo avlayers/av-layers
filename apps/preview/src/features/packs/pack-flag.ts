@@ -11,6 +11,9 @@ export function flagPacks(held: boolean): void {
   writeStored(FLAG, held ? '1' : null);
 }
 
+/** Whether the app runs installed (home screen or desktop app), outside a browser tab: it keeps its worker to start offline. */
+export const installedApp = (): boolean => typeof matchMedia === 'function' && !matchMedia('(display-mode: browser)').matches;
+
 /** Whether this browser can hold packs: a production build's worker serves them, from its caches and database. */
 export const packsSupported = (): boolean => import.meta.env.PROD && 'serviceWorker' in navigator && typeof caches === 'object' && typeof indexedDB === 'object';
 

@@ -1,5 +1,6 @@
 import { normalizeLon } from '@av/contracts/geometry';
-import { renderedFrames, type ManifestV5 } from '@av/contracts/publication';
+import { MODEL_OPTIONS } from '@av/contracts/model-options';
+import { isForcingCycle, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 
 export interface FrameLike {
   id: string;
@@ -145,6 +146,16 @@ export function formatBuildFreshness(
   return `Pinned build ${manifest.buildId} · age ${formatDuration(buildAgeMs(manifest.createdAt, now))} · expires in ${formatDuration(expiresAtMs - now)}`;
 }
 
+/**
+ * The run a pilot would name: a regional model's parent (forcing) run when the build records one, else its cycle.
+ * Regional WRF's cycle starts after its spin-up, so the cycle alone reads hours fresher than its data. The late
+ * mark (`lateRun`) and Auto keep `cycle`, which their thresholds are tuned to.
+ */
+export function runCycle(manifest: Pick<ManifestV5, 'cycle' | 'source'>): string {
+  const forcing = manifest.source.forcingCycle;
+  return isForcingCycle(forcing, manifest.cycle) ? forcing : manifest.cycle;
+}
+
 /** Compact model-run label for the model picker: `06Z run · 3 h old`. */
 export function formatRunAge(cycle: string, now = Date.now()): string {
   const cycleMs = Date.parse(cycle);
@@ -152,6 +163,12 @@ export function formatRunAge(cycle: string, now = Date.now()): string {
   const minutes = Math.max(0, Math.round((now - cycleMs) / 60_000));
   const age = minutes < 60 ? `${minutes} min` : minutes < 2880 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} d`;
   return `${new Date(cycleMs).toISOString().slice(11, 13)}Z run · ${age} old`;
+}
+
+/** Whether `model`'s run of `cycle` is past the cycle age its monitoring alerts on; false without a cycle. */
+export function lateRun(model: string, cycle: string | undefined, now = Date.now()): boolean {
+  const hours = MODEL_OPTIONS.find(option => option.modelId === model)?.lateAfterHours, cycleMs = Date.parse(cycle ?? '');
+  return hours !== undefined && Number.isFinite(cycleMs) && now - cycleMs > hours * 3_600_000;
 }
 
 export function watchBuildExpiry(expiresAtMs: number, expire: () => void, targets: EventTarget[]): () => void {

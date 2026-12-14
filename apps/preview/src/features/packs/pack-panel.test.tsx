@@ -5,7 +5,7 @@ import { KEEP_TEXT, KeepNote, keepNoted, keepToasted } from './pack-panel';
 
 describe('Safari keep line', () => {
   it('is one short line that says what to do', () => {
-    expect(KEEP_TEXT).toBe('Add to Home Screen to keep downloads');
+    expect(KEEP_TEXT).toBe('Add to Home Screen, download there');
     expect(KEEP_TEXT.length).toBeLessThanOrEqual(40);
   });
   it('shows over the sheet in an iOS browser tab while the device holds packs', () => {
