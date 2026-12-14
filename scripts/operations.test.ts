@@ -13,7 +13,7 @@ import { readBuildPlan } from '../apps/batch/src/parallel.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
-import { assertCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
+import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
 import { deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
@@ -30,7 +30,7 @@ vi.mock('../apps/batch/src/storage.js', async importOriginal => {
   return { ...original, r2ShardStorage: vi.fn(original.r2ShardStorage), sealShardCredentials: vi.fn(original.sealShardCredentials), assertBuildBucketLock: vi.fn() };
 });
 vi.mock('./forecast-control.js', () => ({ uploadForecastControlPlan: vi.fn() }));
-vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
+vi.mock('./publication-workflow.js', async importOriginal => ({ ...await importOriginal<typeof import('./publication-workflow.js')>(), assertCurrentMain: vi.fn(), isCurrentMain: vi.fn(), planForecast: vi.fn(), runForecastShard: vi.fn() }));
 vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>(), spawn: vi.fn(() => {
   const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
   process.nextTick(() => child.emit('close', 0));
@@ -106,8 +106,20 @@ it('reports every invalid variable at once, one line each', () => {
     .toThrow(/^TERRAIN_CATALOG_REF: missing\nCLOUDFLARE_API_TOKEN: missing$/);
 });
 
-it.each(['forecast', 'deploy', 'maintenance'])(
-  'requires current main before resume, deployment or maintenance: %s', async command => {
+it('ends a deploy that main has moved past with a notice and no deploy', async () => {
+  stubEnv(inputs);
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.mocked(isCurrentMain).mockReset().mockResolvedValueOnce(false);
+  vi.mocked(spawn).mockClear();
+  try {
+    await expect(runOperation('deploy')).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^::notice::Deploy skipped/));
+    expect(spawn).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); log.mockRestore(); vi.mocked(isCurrentMain).mockReset(); }
+});
+
+it.each(['forecast', 'maintenance'])(
+  'requires current main before resume or maintenance: %s', async command => {
     stubEnv({ ...inputs, RESUME_RUN_ID: command === 'forecast' ? '100' : undefined });
     vi.mocked(assertCurrentMain).mockReset().mockRejectedValueOnce(new Error('superseded'));
     try {
@@ -220,7 +232,7 @@ it('seals the plan with the environment key only after the bucket lock and contr
 
 it('stops deployment before Cloudflare when retained-writer admission fails', async () => {
   stubEnv({ ...inputs, ...workflow, RESUME_RUN_ID: undefined });
-  vi.mocked(assertCurrentMain).mockReset().mockResolvedValue(undefined);
+  vi.mocked(isCurrentMain).mockReset().mockResolvedValue(true);
   vi.mocked(spawn).mockClear().mockImplementationOnce(() => {
     const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
     process.nextTick(() => child.emit('close', 1));

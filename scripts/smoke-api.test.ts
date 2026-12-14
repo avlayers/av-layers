@@ -4,7 +4,7 @@ import { DEFAULT_PRODUCT, PRODUCTS } from '@av/contracts/models';
 import { createWholeDomainDescriptors, estimateProfileResponseBytes, layerSurface, MAX_POINT_RESPONSE_BYTES, type ManifestV5, type ProfileResponse } from '@av/contracts';
 import { ApiClient, type PinnedBuild } from '@av/client';
 import { fixtureBuild, fixtureManifestV5 } from '../tests/forecast-fixture.js';
-import { apiHealth, availableModels, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
+import { apiHealth, availableModels, ServingSlow, verifyApiDeployment, verifyPublishedForecast, probeApi, probeWeatherScalars, readResponseBytes, validateHealthContract, verifyWorkerReadiness } from './smoke-api';
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -163,6 +163,24 @@ it('bounds the complete publication check even when nested readiness retries kee
   const calls = fetchImpl.mock.calls.length;
   await vi.advanceTimersByTimeAsync(60_000);
   expect(fetchImpl).toHaveBeenCalledTimes(calls);
+});
+
+it('reports a check that only timed out on reach as slow, and a bad response as a failure', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(milliseconds => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), milliseconds);
+    return controller.signal;
+  });
+  const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
+  const unreachable = vi.fn<typeof fetch>(async () => new Response('offline', { status: 503 }));
+  const slow = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest, fetchImpl: unreachable })).rejects.toThrow(ServingSlow);
+  await vi.advanceTimersByTimeAsync(60_000);
+  await slow;
+  const stale = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest: { ...manifest, buildId: 'newer-build' }, fetchImpl: servedApi(manifest) }))
+    .rejects.toSatisfy(error => !(error instanceof ServingSlow) && /timed out; last try: InvalidApiResponseError/.test(String(error)));
+  await vi.advanceTimersByTimeAsync(60_000);
+  await stale;
 });
 
 it('rejects oversized declared or streamed probe bodies and cancels the stream', async () => {

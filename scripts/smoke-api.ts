@@ -1,7 +1,7 @@
 import { DEFAULT_PROBE_TIMEOUT_MS, healthSchema, MAX_PROVENANCE_BYTES, maxProfileFrames, parseFrameProvenance, parseProvenance,
   renderedFrames, renderedLayers, sameJsonValue, WEATHER_LAYER_IDS, type Health, type LayerId, type ManifestV5 } from '@av/contracts';
 import { WIND_FRAME_LIMIT, parseWindFrame } from '@av/contracts/wind-data';
-import { ApiClient, type ApiClientMetric, type PinnedBuild } from '@av/client/api';
+import { ApiClient, ApiError, type ApiClientMetric, type PinnedBuild } from '@av/client/api';
 import { PRODUCTS } from '@av/contracts/models';
 import pRetry from 'p-retry';
 import * as z from 'zod';
@@ -333,9 +333,23 @@ export async function availableModels(options: { baseUrl: string; signal?: Abort
   }
 }
 
+/** The serving check ran out of time while every finished try failed only on reach: a timeout, a dropped connection, 408, 429 or 5xx. */
+export class ServingSlow extends Error {}
+const SLOW_STATUS = /^(?:status )?(?:408|429|5\d\d)\b/;
+const slowFailure = (error: unknown): boolean => error instanceof TypeError || (error instanceof Error
+  && (error.name === 'TimeoutError' || error.name === 'AbortError' || SLOW_STATUS.test(error.message) || (error instanceof ApiError && SLOW_STATUS.test(String(error.status)))));
+
 export async function verifyPublishedForecast(options: RetryOptions & { baseUrl: string; manifest: Pick<ManifestV5, 'model' | 'buildId' | 'frames' | 'layers'> & Partial<Pick<ManifestV5, 'mapData'>>; fetchImpl?: typeof fetch }): Promise<void> {
   const signal = probeSignal(options.signal, 60_000);
-  await retryProbe('Published forecast', async () => {
-    await probeApi({ baseUrl: options.baseUrl, model: options.manifest.model, expectedBuild: options.manifest, fetchImpl: options.fetchImpl, signal });
-  }, { ...options, signal });
+  const failures: unknown[] = [];
+  try {
+    await retryProbe('Published forecast', async () => {
+      try { await probeApi({ baseUrl: options.baseUrl, model: options.manifest.model, expectedBuild: options.manifest, fetchImpl: options.fetchImpl, signal }); }
+      catch (error) { failures.push(error); throw error; }
+    }, { ...options, signal });
+  } catch (error) {
+    if (options.signal?.aborted || !signal.aborted) throw error;
+    const last = failures.at(-1), message = `Published forecast verification timed out${last === undefined ? '' : `; last try: ${String(last)}`}`;
+    throw failures.every(slowFailure) ? new ServingSlow(message, { cause: error }) : new Error(message, { cause: error });
+  }
 }

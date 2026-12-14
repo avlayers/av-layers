@@ -36,6 +36,7 @@ vi.mock('node:child_process', async () => {
 vi.mock('node:fs/promises', () => ({ writeFile: fake.write, mkdir: fake.mkdir, readdir: fake.directories,
   stat: async (path: string) => { await fake.readLocal(path); return { isFile: () => true }; } }));
 import { resumePublication, assertV5ResumeIdentity, forecastArtifactRevision, downloadForecastArtifact, planForecast, prepareForecastTerrain, runForecastShard, finalizeAndPublish, publicationWorkflow } from './publication-workflow.js';
+import { ServingSlow } from './smoke-api.js';
 import { runOperation } from './operations.js';
 const revision = 'a'.repeat(40);
 const healthy = (gfs?: string) => ({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: gfs ? { gfs } : {} });
@@ -383,6 +384,16 @@ it('still verifies serving when cleanup fails, and records both outcomes when bo
   fake.cleanup.mockRejectedValueOnce(new Error('list timed out'));
   await expect(finalizeAndPublish()).rejects.toThrow(/serving verification failed.*; maintenance failed/);
   expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/maintenance.json', expect.stringContaining('"status": "failed"'));
+});
+
+it('ends green with a warning when the serving check only ran out of time', async () => {
+  const log = vi.spyOn(console, 'log');
+  fake.verifyServing.mockRejectedValueOnce(new ServingSlow('Published forecast verification timed out; last try: Error: 503 /v1/catalog'));
+  await finalizeAndPublish();
+  expect(fake.write).toHaveBeenCalledWith(`${B}serving.json`, expect.stringContaining('"status": "slow"'));
+  expect(log).toHaveBeenCalledWith(expect.stringMatching(/^::warning::Published \S+; Published forecast verification timed out/));
+  expect(fake.cleanup).toHaveBeenCalledOnce();
+  log.mockRestore();
 });
 
 it('rejects missing or invalid serving destinations before publishing', async () => {

@@ -400,6 +400,9 @@ Inspect the run's uploaded receipt artifacts:
 - `failure.json`: reports `not-attempted`, `unconfirmed`, or `committed`. Resume
   `unconfirmed` runs with `resume-run-id`.
 - `serving.json`: records live API verification, which runs right after commit.
+  A check that only timed out on a slow reach (timeouts, dropped connections,
+  408, 429, 5xx) records `slow` and ends the run green with a warning; a wrong
+  build or a 4xx fails it.
 - `maintenance.json`: records cleanup or rollback status. Cleanup runs after the
   serving check, so its failure or slowness never hides whether the new build serves.
 

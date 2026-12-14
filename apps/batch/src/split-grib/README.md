@@ -36,13 +36,14 @@ decode of a shard's millions of cells is about 200x slower.
 Object reads try the configured `mirrorUrlTemplates` first (ECCC's HPFX
 server, same path as Datamart). Each object gets one mirror try, decode
 included; any failure reads it from `urlTemplate`, which keeps its own retries; a try ends when it stops receiving bytes or passes a cap,
-and all tries of one object share a deadline ([limits](acquire.ts)). A retry continues a
+and all tries of one object share a deadline ([limits](acquire.ts)). A try that cannot connect waits 30 s
+and does not count against the tries, so a runner that loses its route to the host keeps asking until the deadline. A retry continues a
 partial object where the server allows it. A session stops using a mirror once it has failed three
 objects and more than a fifth of its tries. Receipts and the cache key keep the
 primary URL, and run discovery probes only the primary.
 `fetchConcurrency` sets object reads in flight per frame; JPEG 2000 decodes
 stay capped by the decoder pool. Shard logs report
-`downloadMs`, `decodeMs`, bytes, retries, `resumes` and mirror counts beside `phasesMs`.
+`downloadMs`, `decodeMs`, bytes, retries, `resumes`, `connectWaits` and mirror counts beside `phasesMs`.
 
 [native-grid.ts](native-grid.ts) maps active output cells to the nearest native
 cell on the sphere within `nativeGrid.maxMappingDistanceM`. A session reads `CLAT` and `CLON` once, validates the configured
