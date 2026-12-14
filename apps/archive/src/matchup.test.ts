@@ -68,6 +68,8 @@ describe('as-issued station-epoch verification matchup', () => {
       truthCutoffUtc: '2026-12-14T12:15:00.000Z', epoch: 1, stationEpoch, observations, segments, confirmations, builds
     });
     expect(earlyTruth.status).toBe('matched');
+    expect(earlyTruth.mode).toBe('evaluation');
+    expect(earlyTruth.effectiveLeadMs).toBe(Date.parse('2026-12-14T12:00:00.000Z') - Date.parse('2026-12-14T07:32:00.000Z'));
     expect(earlyTruth.forcingCycle).toBe('2026-12-14T00:00:00.000Z');
     expect(earlyTruth.observation?.revision).toBe(1);
     expect(earlyTruth.gustComparable).toBe(true);
@@ -210,5 +212,196 @@ describe('as-issued station-epoch verification matchup', () => {
       decisionUtc: '2026-12-14T08:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
       truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations, segments, confirmations, builds: missingRosterSetBuilds
     }).status).toBe('forecast-unarchived');
+  });
+
+  it('gates late-arriving corrected builds, future decisions, rollbacks, and min-lead boundaries in evaluation mode while allowing retrospective opt-in', () => {
+    const BUILD_WRF_B = '20261214T080000Z-22222222-2222-2222-2222-222222222222';
+    const BUILD_WRF_CORRECTED = '20261214T120000Z-33333333-3333-3333-3333-333333333333';
+    const correctedRows: PointSampleRow[] = [{
+      ...rows[0]!,
+      values: { ...rows[0]!.values, 'wind-gust-10m': 8.9 }
+    }];
+    const multiBuilds = new Map([
+      ...builds.entries(),
+      [BUILD_WRF_B, {
+        descriptors: { ...builds.get(BUILD_WRF)!.descriptors, buildId: BUILD_WRF_B, cycle: '2026-12-14T08:00:00.000Z' },
+        rows
+      }],
+      [BUILD_WRF_CORRECTED, {
+        descriptors: { ...builds.get(BUILD_WRF)!.descriptors, buildId: BUILD_WRF_CORRECTED, cycle: '2026-12-14T12:00:00.000Z' },
+        rows: correctedRows
+      }]
+    ]);
+
+    // 1. Late-arriving corrected build: valid 12:00Z, corrected build confirmed 13:32Z, decision 14:00Z
+    const correctedSegments: LedgerSegment[] = [{
+      version: 1, environment: 'production', model: 'wrf-va-1km', epoch: 1, firstSeq: 1, lastSeq: 2,
+      entries: [
+        { seq: 1, kind: 'publish', buildId: BUILD_WRF, cycle: '2026-12-14T06:00:00.000Z', intentAt: '2026-12-14T07:30:00.000Z' },
+        { seq: 2, kind: 'publish', buildId: BUILD_WRF_CORRECTED, cycle: '2026-12-14T12:00:00.000Z', intentAt: '2026-12-14T13:30:00.000Z', previousBuildId: BUILD_WRF }
+      ]
+    }];
+    const correctedConfirmations: ActivationConfirmation[] = [
+      confirmations[0]!,
+      {
+        version: 1, environment: 'production', model: 'wrf-va-1km', epoch: 1, seq: 2, buildId: BUILD_WRF_CORRECTED,
+        cycle: '2026-12-14T12:00:00.000Z', kind: 'publish', intentAt: '2026-12-14T13:30:00.000Z',
+        confirmedAt: '2026-12-14T13:32:00.000Z', preSeq: 2, postSeq: 2, status: 'verified'
+      }
+    ];
+
+    const lateEval = joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T14:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T15:00:00.000Z', epoch: 1, stationEpoch, observations,
+      segments: correctedSegments, confirmations: correctedConfirmations, builds: multiBuilds
+    });
+    expect(lateEval.mode).toBe('evaluation');
+    expect(lateEval.status).toBe('decision-after-valid');
+    expect(lateEval.buildId).toBeNull();
+    expect(lateEval.confirmedAt).toBeNull();
+    expect(lateEval.effectiveLeadMs).toBeNull();
+    expect(lateEval.forecast).toBeNull();
+    expect(lateEval.observation?.revision).toBe(2);
+    expect(lateEval.gustComparable).toBe(false);
+    expect(lateEval.gustExclusionReason).toBe('decision-after-valid');
+
+    const lateRetro = joinAsIssuedStationForecast({
+      mode: 'retrospective',
+      decisionUtc: '2026-12-14T14:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T15:00:00.000Z', epoch: 1, stationEpoch, observations,
+      segments: correctedSegments, confirmations: correctedConfirmations, builds: multiBuilds
+    });
+    expect(lateRetro.mode).toBe('retrospective');
+    expect(lateRetro.status).toBe('matched');
+    expect(lateRetro.buildId).toBe(BUILD_WRF_CORRECTED);
+    expect(lateRetro.confirmedAt).toBe('2026-12-14T13:32:00.000Z');
+    expect(lateRetro.effectiveLeadMs).toBe(-92 * 60_000);
+    expect(lateRetro.forecast?.windGust10m).toBe(8.9);
+    expect(lateRetro.observation?.revision).toBe(2);
+    expect(lateRetro.gustComparable).toBe(true);
+
+    // 2. Future decision rejects even when the resolved build was confirmed before validUtc
+    const futureDecision = joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T12:00:00.001Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations,
+      segments, confirmations, builds
+    });
+    expect(futureDecision.status).toBe('decision-after-valid');
+    expect(futureDecision.forecast).toBeNull();
+    expect(futureDecision.effectiveLeadMs).toBeNull();
+    expect(futureDecision.observation?.revision).toBe(2);
+
+    const exactDecisionBoundary = joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T12:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations,
+      segments, confirmations, builds
+    });
+    expect(exactDecisionBoundary.status).toBe('matched');
+    expect(exactDecisionBoundary.effectiveLeadMs).toBe(16_080_000);
+
+    // 3. Rollback uses the rollback sequence's own confirmation timestamp for lead gating
+    const rollbackSegments: LedgerSegment[] = [{
+      version: 1, environment: 'production', model: 'wrf-va-1km', epoch: 1, firstSeq: 1, lastSeq: 3,
+      entries: [
+        { seq: 1, kind: 'publish', buildId: BUILD_WRF, cycle: '2026-12-14T06:00:00.000Z', intentAt: '2026-12-14T07:30:00.000Z' },
+        { seq: 2, kind: 'publish', buildId: BUILD_WRF_B, cycle: '2026-12-14T08:00:00.000Z', intentAt: '2026-12-14T09:00:00.000Z', previousBuildId: BUILD_WRF },
+        { seq: 3, kind: 'rollback', buildId: BUILD_WRF, cycle: '2026-12-14T06:00:00.000Z', intentAt: '2026-12-14T11:00:00.000Z', previousBuildId: BUILD_WRF_B }
+      ]
+    }];
+    const rollbackConfirmations: ActivationConfirmation[] = [
+      confirmations[0]!,
+      {
+        version: 1, environment: 'production', model: 'wrf-va-1km', epoch: 1, seq: 2, buildId: BUILD_WRF_B,
+        cycle: '2026-12-14T08:00:00.000Z', kind: 'publish', intentAt: '2026-12-14T09:00:00.000Z',
+        confirmedAt: '2026-12-14T09:02:00.000Z', preSeq: 2, postSeq: 2, status: 'verified'
+      },
+      {
+        version: 1, environment: 'production', model: 'wrf-va-1km', epoch: 1, seq: 3, buildId: BUILD_WRF,
+        cycle: '2026-12-14T06:00:00.000Z', kind: 'rollback', intentAt: '2026-12-14T11:00:00.000Z',
+        confirmedAt: '2026-12-14T11:02:00.000Z', preSeq: 3, postSeq: 3, status: 'verified'
+      }
+    ];
+
+    const rollbackBeforeConfirm = joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T11:01:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations,
+      segments: rollbackSegments, confirmations: rollbackConfirmations, builds: multiBuilds
+    });
+    expect(rollbackBeforeConfirm.status).toBe('forecast-unconfirmed');
+    expect(rollbackBeforeConfirm.buildId).toBe(BUILD_WRF);
+    expect(rollbackBeforeConfirm.confirmedAt).toBeNull();
+    expect(rollbackBeforeConfirm.effectiveLeadMs).toBeNull();
+    expect(rollbackBeforeConfirm.forecast).toBeNull();
+    expect(rollbackBeforeConfirm.observation?.revision).toBe(2);
+
+    const rollbackInsufficientLead = joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T11:05:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations,
+      segments: rollbackSegments, confirmations: rollbackConfirmations, builds: multiBuilds,
+      minLeadMs: 60 * 60_000
+    });
+    expect(rollbackInsufficientLead.status).toBe('forecast-insufficient-lead');
+    expect(rollbackInsufficientLead.buildId).toBe(BUILD_WRF);
+    expect(rollbackInsufficientLead.confirmedAt).toBe('2026-12-14T11:02:00.000Z');
+    expect(rollbackInsufficientLead.effectiveLeadMs).toBe(58 * 60_000);
+    expect(rollbackInsufficientLead.forecast).toBeNull();
+    expect(rollbackInsufficientLead.observation?.revision).toBe(2);
+
+    const rollbackMatched = joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T11:05:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations,
+      segments: rollbackSegments, confirmations: rollbackConfirmations, builds: multiBuilds,
+      minLeadMs: 30 * 60_000
+    });
+    expect(rollbackMatched.status).toBe('matched');
+    expect(rollbackMatched.buildId).toBe(BUILD_WRF);
+    expect(rollbackMatched.confirmedAt).toBe('2026-12-14T11:02:00.000Z');
+    expect(rollbackMatched.effectiveLeadMs).toBe(58 * 60_000);
+
+    // 4. Min-lead exact boundary vs 1 ms below boundary
+    const exactMinLead = joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T08:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations,
+      segments, confirmations, builds, minLeadMs: 16_080_000
+    });
+    expect(exactMinLead.status).toBe('matched');
+    expect(exactMinLead.effectiveLeadMs).toBe(16_080_000);
+
+    const belowMinLead = joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T08:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations,
+      segments, confirmations, builds, minLeadMs: 16_080_001
+    });
+    expect(belowMinLead.status).toBe('forecast-insufficient-lead');
+    expect(belowMinLead.buildId).toBe(BUILD_WRF);
+    expect(belowMinLead.cycle).toBe('2026-12-14T06:00:00.000Z');
+    expect(belowMinLead.forcingCycle).toBe('2026-12-14T00:00:00.000Z');
+    expect(belowMinLead.confirmedAt).toBe('2026-12-14T07:32:00.000Z');
+    expect(belowMinLead.effectiveLeadMs).toBe(16_080_000);
+    expect(belowMinLead.forecast).toBeNull();
+    expect(belowMinLead.observation?.revision).toBe(2);
+    expect(belowMinLead.gustComparable).toBe(false);
+    expect(belowMinLead.gustExclusionReason).toBe('forecast-insufficient-lead');
+
+    const retroIgnoresMinLead = joinAsIssuedStationForecast({
+      mode: 'retrospective',
+      decisionUtc: '2026-12-14T08:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations,
+      segments, confirmations, builds, minLeadMs: 16_080_001
+    });
+    expect(retroIgnoresMinLead.status).toBe('matched');
+    expect(retroIgnoresMinLead.effectiveLeadMs).toBe(16_080_000);
+
+    // 5. Invalid minLeadMs / decisionUtc reject cleanly
+    expect(() => joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T08:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations,
+      segments, confirmations, builds, minLeadMs: -1
+    })).toThrow('Invalid minLeadMs');
+    expect(() => joinAsIssuedStationForecast({
+      decisionUtc: 'not-a-timestamp', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations,
+      segments, confirmations, builds
+    })).toThrow('Invalid decisionUtc');
   });
 });

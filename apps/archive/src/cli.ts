@@ -9,7 +9,7 @@ import { decodeLayerState, decodePointsZst, extractBuildPoints, parseArchiveGene
 import { archiveBuildGrid, restoreGridSample } from './grids.js';
 import { loadLaunchCoordinates } from './launches.js';
 import { drainLedger, ledgerSegmentSchema, resolveAsOf, type LedgerSegment } from './ledger.js';
-import { joinAsIssuedStationForecast, type ForecastDescriptorsSnapshot, type MatchupBuildInput, type ObservationRecord } from './matchup.js';
+import { joinAsIssuedStationForecast, type ForecastDescriptorsSnapshot, type MatchupBuildInput, type MatchupMode, type ObservationRecord } from './matchup.js';
 import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles, forEachArchivedProfilesPart, parseProfileArchiveManifest } from './profiles.js';
 import { createR2ArchiveStore, createR2ReadOnlyStore } from './r2-store.js';
 import { compileRightsClearedRoster, type StationEpochInput, type StationEpochMapping } from './roster.js';
@@ -335,6 +335,9 @@ async function main(rawArgs: readonly string[]): Promise<void> {
       stationEpoch: StationEpochMapping; observations: ObservationRecord[];
       segments: LedgerSegment[]; confirmations: ActivationConfirmation[];
       buildManifestKeys?: readonly string[];
+      timeToleranceMs?: number;
+      mode?: MatchupMode;
+      minLeadMs?: number;
     };
     const builds = new Map<string, MatchupBuildInput>();
     for (const key of input.buildManifestKeys ?? []) {

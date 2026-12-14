@@ -42,18 +42,33 @@ export interface MatchupBuildInput {
 
 const VERIFICATION_LAYERS = ['wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'sfc-temp-c', 'sfc-dewpoint-c'] as const;
 
+export type MatchupMode = 'evaluation' | 'retrospective';
+
 interface MatchupResult {
+  readonly mode: MatchupMode;
   readonly decisionUtc: string;
   readonly validUtc: string;
   readonly truthCutoffUtc: string;
   readonly stationId: string;
   readonly epochId: string;
   readonly coordId: string;
-  readonly status: 'matched' | 'sensor-silent' | 'forecast-unconfirmed' | 'forecast-unarchived' | 'forecast-gap' | 'forecast-missing-lead' | 'outside-domain' | 'epoch-inactive' | 'license-disallowed';
+  readonly status:
+    | 'matched'
+    | 'sensor-silent'
+    | 'decision-after-valid'
+    | 'forecast-unconfirmed'
+    | 'forecast-insufficient-lead'
+    | 'forecast-unarchived'
+    | 'forecast-gap'
+    | 'forecast-missing-lead'
+    | 'outside-domain'
+    | 'epoch-inactive'
+    | 'license-disallowed';
   readonly buildId: string | null;
   readonly cycle: string | null;
   readonly forcingCycle: string | null;
   readonly confirmedAt: string | null;
+  readonly effectiveLeadMs: number | null;
   readonly forecast: {
     readonly wind10mU: number | null;
     readonly wind10mV: number | null;
@@ -143,8 +158,9 @@ function classifyGustComparability(
 }
 
 /**
- * Joins a vetted station epoch and its observations (at `truthCutoffUtc`) to the exact as-issued forecast confirmed
- * by `decisionUtc`, preserving silent-sensor and missing-lead cases and gating incompatible gust windows.
+ * Joins a vetted station epoch and its observations (at `truthCutoffUtc`) to the as-issued forecast confirmed by
+ * `decisionUtc`. Defaults to `mode: 'evaluation'`, requiring `decisionMs <= validMs`, `confirmedMs <= decisionMs`,
+ * and `validMs - confirmedMs >= minLeadMs`; pass `mode: 'retrospective'` to inspect post-valid decisions.
  */
 export function joinAsIssuedStationForecast(options: {
   decisionUtc: string;
@@ -157,23 +173,37 @@ export function joinAsIssuedStationForecast(options: {
   confirmations: readonly ActivationConfirmation[];
   builds: ReadonlyMap<string, MatchupBuildInput>;
   timeToleranceMs?: number;
+  mode?: MatchupMode;
+  minLeadMs?: number;
 }): MatchupResult {
   const { decisionUtc, validUtc, truthCutoffUtc, epoch, stationEpoch, observations, segments, confirmations, builds } = options;
+  const mode: MatchupMode = options.mode ?? 'evaluation';
+  const minLeadMs = options.minLeadMs ?? 0;
+  const decisionMs = Date.parse(decisionUtc);
   const validMs = Date.parse(validUtc);
   const truthCutoffMs = Date.parse(truthCutoffUtc);
   const toleranceMs = options.timeToleranceMs ?? DEFAULT_TIME_TOLERANCE_MS;
+  if (mode !== 'evaluation' && mode !== 'retrospective') {
+    throw new RangeError('Invalid matchup mode');
+  }
+  if (!Number.isFinite(decisionMs)) {
+    throw new RangeError('Invalid decisionUtc');
+  }
   if (!Number.isFinite(validMs) || !Number.isFinite(truthCutoffMs) || truthCutoffMs < validMs) {
     throw new RangeError('Invalid validUtc or truthCutoffUtc (truthCutoffUtc must be >= validUtc)');
   }
   if (!Number.isFinite(toleranceMs) || toleranceMs < 0) {
     throw new RangeError('Invalid timeToleranceMs');
   }
+  if (!Number.isFinite(minLeadMs) || minLeadMs < 0) {
+    throw new RangeError('Invalid minLeadMs');
+  }
 
   if (!stationEpoch.license.allowRetention || !stationEpoch.license.allowEvaluation) {
     return {
-      decisionUtc, validUtc, truthCutoffUtc,
+      mode, decisionUtc, validUtc, truthCutoffUtc,
       stationId: stationEpoch.stationId, epochId: stationEpoch.epochId, coordId: stationEpoch.coordId,
-      status: 'license-disallowed', buildId: null, cycle: null, forcingCycle: null, confirmedAt: null,
+      status: 'license-disallowed', buildId: null, cycle: null, forcingCycle: null, confirmedAt: null, effectiveLeadMs: null,
       forecast: null, observation: null, gustComparable: false, gustExclusionReason: 'license-disallowed'
     };
   }
@@ -190,27 +220,41 @@ export function joinAsIssuedStationForecast(options: {
   } : null;
 
   const base = {
-    decisionUtc, validUtc, truthCutoffUtc,
+    mode, decisionUtc, validUtc, truthCutoffUtc,
     stationId: stationEpoch.stationId, epochId: stationEpoch.epochId, coordId: stationEpoch.coordId,
     observation: obsOut
   };
 
   if (validMs < Date.parse(stationEpoch.effectiveFrom)
       || (stationEpoch.effectiveTo !== null && validMs >= Date.parse(stationEpoch.effectiveTo))) {
-    return { ...base, status: 'epoch-inactive', buildId: null, cycle: null, forcingCycle: null, confirmedAt: null, forecast: null, gustComparable: false, gustExclusionReason: 'epoch-inactive' };
+    return { ...base, status: 'epoch-inactive', buildId: null, cycle: null, forcingCycle: null, confirmedAt: null, effectiveLeadMs: null, forecast: null, gustComparable: false, gustExclusionReason: 'epoch-inactive' };
+  }
+
+  if (mode === 'evaluation' && decisionMs > validMs) {
+    return { ...base, status: 'decision-after-valid', buildId: null, cycle: null, forcingCycle: null, confirmedAt: null, effectiveLeadMs: null, forecast: null, gustComparable: false, gustExclusionReason: 'decision-after-valid' };
   }
 
   const active = resolveAsOf(segments, confirmations, epoch, decisionUtc);
   if (active.status === 'gap') {
-    return { ...base, status: 'forecast-gap', buildId: null, cycle: null, forcingCycle: null, confirmedAt: null, forecast: null, gustComparable: false, gustExclusionReason: 'forecast-gap' };
+    return { ...base, status: 'forecast-gap', buildId: null, cycle: null, forcingCycle: null, confirmedAt: null, effectiveLeadMs: null, forecast: null, gustComparable: false, gustExclusionReason: 'forecast-gap' };
   }
   if (active.status !== 'confirmed') {
-    return { ...base, status: 'forecast-unconfirmed', buildId: active.status === 'unconfirmed' ? active.buildId : null, cycle: null, forcingCycle: null, confirmedAt: null, forecast: null, gustComparable: false, gustExclusionReason: 'forecast-unconfirmed' };
+    return { ...base, status: 'forecast-unconfirmed', buildId: active.status === 'unconfirmed' ? active.buildId : null, cycle: null, forcingCycle: null, confirmedAt: null, effectiveLeadMs: null, forecast: null, gustComparable: false, gustExclusionReason: 'forecast-unconfirmed' };
   }
 
+  const confirmedMs = Date.parse(active.confirmedAt);
+  if (!Number.isFinite(confirmedMs) || (mode === 'evaluation' && confirmedMs > decisionMs)) {
+    return { ...base, status: 'forecast-unconfirmed', buildId: active.buildId, cycle: null, forcingCycle: null, confirmedAt: null, effectiveLeadMs: null, forecast: null, gustComparable: false, gustExclusionReason: 'forecast-unconfirmed' };
+  }
+
+  const effectiveLeadMs = validMs - confirmedMs;
   const build = builds.get(active.buildId);
+  if (mode === 'evaluation' && effectiveLeadMs < minLeadMs) {
+    return { ...base, status: 'forecast-insufficient-lead', buildId: active.buildId, cycle: build?.descriptors.cycle ?? null, forcingCycle: build?.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, effectiveLeadMs, forecast: null, gustComparable: false, gustExclusionReason: 'forecast-insufficient-lead' };
+  }
+
   if (!build) {
-    return { ...base, status: 'forecast-unarchived', buildId: active.buildId, cycle: null, forcingCycle: null, confirmedAt: active.confirmedAt, forecast: null, gustComparable: false, gustExclusionReason: 'forecast-unarchived' };
+    return { ...base, status: 'forecast-unarchived', buildId: active.buildId, cycle: null, forcingCycle: null, confirmedAt: active.confirmedAt, effectiveLeadMs, forecast: null, gustComparable: false, gustExclusionReason: 'forecast-unarchived' };
   }
   const hasFrameInManifest = build.descriptors.frames
     ? build.descriptors.frames.some(f => Date.parse(f.validTime) === validMs)
@@ -229,12 +273,12 @@ export function joinAsIssuedStationForecast(options: {
     } else {
       missingStatus = 'forecast-unarchived';
     }
-    return { ...base, status: missingStatus, buildId: active.buildId, cycle: build.descriptors.cycle, forcingCycle: build.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, forecast: null, gustComparable: false, gustExclusionReason: missingStatus };
+    return { ...base, status: missingStatus, buildId: active.buildId, cycle: build.descriptors.cycle, forcingCycle: build.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, effectiveLeadMs, forecast: null, gustComparable: false, gustExclusionReason: missingStatus };
   }
   const evalStates = VERIFICATION_LAYERS.map(l => row.states[l]).filter((s): s is number => s !== undefined);
   const statesToCheck = evalStates.length > 0 ? evalStates : Object.values(row.states);
   if (statesToCheck.length > 0 && statesToCheck.every(s => decodeLayerState(s).status === STATUS_OUTSIDE)) {
-    return { ...base, status: 'outside-domain', buildId: active.buildId, cycle: build.descriptors.cycle, forcingCycle: build.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, forecast: null, gustComparable: false, gustExclusionReason: 'outside-domain' };
+    return { ...base, status: 'outside-domain', buildId: active.buildId, cycle: build.descriptors.cycle, forcingCycle: build.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, effectiveLeadMs, forecast: null, gustComparable: false, gustExclusionReason: 'outside-domain' };
   }
 
   const forecast = {
@@ -246,7 +290,7 @@ export function joinAsIssuedStationForecast(options: {
   };
 
   if (!obsOut) {
-    return { ...base, status: 'sensor-silent', buildId: active.buildId, cycle: build.descriptors.cycle, forcingCycle: build.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, forecast, gustComparable: false, gustExclusionReason: 'sensor-silent' };
+    return { ...base, status: 'sensor-silent', buildId: active.buildId, cycle: build.descriptors.cycle, forcingCycle: build.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, effectiveLeadMs, forecast, gustComparable: false, gustExclusionReason: 'sensor-silent' };
   }
 
   const gustWindow = obs?.gustWindowSeconds ?? stationEpoch.gustWindowSeconds;
@@ -261,6 +305,7 @@ export function joinAsIssuedStationForecast(options: {
     cycle: build.descriptors.cycle,
     forcingCycle: build.descriptors.forcingCycle ?? null,
     confirmedAt: active.confirmedAt,
+    effectiveLeadMs,
     forecast,
     gustComparable: gustCheck.comparable,
     gustExclusionReason: gustCheck.reason
