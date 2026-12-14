@@ -28,6 +28,9 @@ export interface PrecipField {
   readonly yNorth: number;
   readonly ySouth: number;
   readonly mmh: Float32Array;
+  /** Per-cell validity bitmap (`1` = valid forecast cell, `0` = missing/outside coverage). */
+  readonly valid: Uint8Array;
+  readonly hasInvalid: boolean;
   readonly cellWeights?: Float32Array;
   readonly maxMmh: number;
   readonly wetFraction: number;
@@ -95,9 +98,13 @@ export function precipFieldFromRates(raw: Float32Array, cols: number, rows: numb
     src = mmh;
   }
   // Smoothing never takes a showery cell below the shower floor, so a lone shower survives; heavier edges stay soft.
+  const valid = new Uint8Array(mmh.length);
+  let validCount = 0;
   for (let i = 0; i < mmh.length; i++) {
-    // Unknown draws dry.
+    // Missing/unknown cells stay marked invalid (`valid[i] = 0`) instead of collapsing into dry 0 mm/h.
     if (Number.isNaN(mmh[i]!)) { mmh[i] = 0; continue; }
+    valid[i] = 1;
+    validCount++;
     const floor = Math.min(raw[i]!, SHOWER_FLOOR_MMH);
     if (floor > mmh[i]!) mmh[i] = floor;
   }
@@ -144,6 +151,8 @@ export function precipFieldFromRates(raw: Float32Array, cols: number, rows: numb
     yNorth: mercY(bounds.north),
     ySouth: mercY(bounds.south),
     mmh,
+    valid,
+    hasInvalid: validCount < mmh.length,
     cellWeights,
     maxMmh,
     wetFraction: mmh.length > 0 ? wetCount / mmh.length : 0,
@@ -152,9 +161,13 @@ export function precipFieldFromRates(raw: Float32Array, cols: number, rows: numb
   };
 }
 
-/** Bilinearly samples precipitation intensity (`mm/h`) at `(lon, lat)` from a Mercator `PrecipField`. */
-export function samplePrecipMmh(field: PrecipField, lon: number, lat: number, precomputedMy?: number): number {
-  if (field.maxMmh < MIN_RAIN_MMH || lat < field.south || lat > field.north) return 0;
+/**
+ * Bilinearly samples precipitation intensity (`mm/h`) at `(lon, lat)` from a Mercator `PrecipField`.
+ * Returns `null` over missing/invalid cells (never interpolating across invalid holes), and `0` outside bounds.
+ */
+export function samplePrecipMmh(field: PrecipField, lon: number, lat: number, precomputedMy?: number): number | null {
+  if (lat < field.south || lat > field.north) return 0;
+  if (!field.hasInvalid && field.maxMmh < MIN_RAIN_MMH) return 0;
   const spanLon = field.east - field.west;
   if (spanLon <= 0) return 0;
   let dLon = lon - field.west;
@@ -173,9 +186,25 @@ export function samplePrecipMmh(field: PrecipField, lon: number, lat: number, pr
   const x1 = x0 + 1 < field.cols ? x0 + 1 : x0;
   const y1 = y0 + 1 < field.rows ? y0 + 1 : y0;
   const fx = gx - x0, fy = gy - y0;
-  const v00 = field.mmh[y0 * field.cols + x0]!;
-  const v10 = field.mmh[y0 * field.cols + x1]!;
-  const v01 = field.mmh[y1 * field.cols + x0]!;
-  const v11 = field.mmh[y1 * field.cols + x1]!;
+  const i00 = y0 * field.cols + x0;
+  const i10 = y0 * field.cols + x1;
+  const i01 = y1 * field.cols + x0;
+  const i11 = y1 * field.cols + x1;
+  if (field.hasInvalid) {
+    const ok00 = field.valid[i00] === 1;
+    const ok10 = field.valid[i10] === 1;
+    const ok01 = field.valid[i01] === 1;
+    const ok11 = field.valid[i11] === 1;
+    if (!ok00 || !ok10 || !ok01 || !ok11) {
+      const nx = fx < 0.5 ? x0 : x1;
+      const ny = fy < 0.5 ? y0 : y1;
+      const ni = ny * field.cols + nx;
+      return field.valid[ni] === 1 ? field.mmh[ni]! : null;
+    }
+  }
+  const v00 = field.mmh[i00]!;
+  const v10 = field.mmh[i10]!;
+  const v01 = field.mmh[i01]!;
+  const v11 = field.mmh[i11]!;
   return (v00 * (1 - fx) + v10 * fx) * (1 - fy) + (v01 * (1 - fx) + v11 * fx) * fy;
 }

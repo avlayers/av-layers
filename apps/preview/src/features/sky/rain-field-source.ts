@@ -25,8 +25,8 @@ export function hasRain(build: PinnedBuild): boolean {
 /**
  * Rain rates on a `cols × rows` Mercator lattice over `bounds`, sampled at each cell centre from
  * the mosaic texel nearest to it. Cells the mosaic does not cover, or whose nearest texel is not
- * valid, are NaN (unknown: smoothing leaves them out, then draws them dry); with no valid texel at all
- * the crop's rain is unknown, and the result is null.
+ * valid, are NaN (unknown: smoothing leaves them out and `PrecipField.valid` marks them missing);
+ * with no valid texel at all the crop's rain is unknown, and the result is null.
  */
 export function ratesFromMosaic(mosaic: FieldMosaic, grid: Grid, geometry: GridGeometry, bounds: PrecipBounds, cols: number, rows: number): Float32Array | null {
   const rates = new Float32Array(cols * rows).fill(Number.NaN), yNorth = mercY(bounds.north), ySouth = mercY(bounds.south), lons = new Float64Array(cols);
@@ -84,7 +84,7 @@ function cropBounds(crop: RasterCrop): PrecipBounds {
 const BOLT_BYTES = 256, STORM_TEXEL_BYTES = 64;
 
 function fieldBytes(field: PrecipField): number {
-  return field.mmh.byteLength + (field.cellWeights?.byteLength ?? 0) + field.wetIndices.byteLength + field.wetCdf.byteLength + (field.bolts?.candidates.length ?? 0) * BOLT_BYTES + (field.bolts?.texels ?? 0) * STORM_TEXEL_BYTES;
+  return field.mmh.byteLength + field.valid.byteLength + (field.cellWeights?.byteLength ?? 0) + field.wetIndices.byteLength + field.wetCdf.byteLength + (field.bolts?.candidates.length ?? 0) * BOLT_BYTES + (field.bolts?.texels ?? 0) * STORM_TEXEL_BYTES;
 }
 
 /**
