@@ -1,0 +1,154 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import {
+  ASSET_CACHE,
+  buildCache,
+  hasPoint,
+  markPoint,
+  openPackStore,
+  PACK_DATABASE,
+  pointKey,
+  readPoint,
+  readTiles,
+  sweepPackStore,
+  writePoint,
+  writeTiles,
+  type Pack,
+  type PackBuild,
+  type PackPoint,
+  type PackStore
+} from './pack-store';
+
+let db: PackStore;
+
+beforeEach(async () => { db = await openPackStore(); });
+afterEach(async () => {
+  db.close();
+  await new Promise(resolve => { indexedDB.deleteDatabase(PACK_DATABASE).onsuccess = resolve; });
+});
+
+function cacheStorage(names: string[]) {
+  const held = new Set(names);
+  return {
+    held,
+    keys: async () => [...held],
+    delete: async (name: string) => held.delete(name)
+  };
+}
+
+const gfsBuild = (buildId: string, now: number): PackBuild => ({
+  model: 'gfs',
+  buildId,
+  cycle: '2026-12-03T12:00:00.000Z',
+  throughMs: now + 72 * 3_600_000,
+  held: true,
+  heldAt: now - 60_000
+});
+
+const makePack = (id: string, bounds: Pack['bounds'], points: readonly PackPoint[], builds: readonly PackBuild[], now: number): Pack => ({
+  id,
+  name: id,
+  bounds,
+  detail: [],
+  points,
+  createdAt: now - 60_000,
+  builds
+});
+
+const pointBody = (frameIds: readonly string[]) => ({
+  model: 'gfs',
+  frames: frameIds.map(id => ({ id, layers: { wind: { speed: 5 } } }))
+});
+
+it('deleting one disjoint pack sweeps its unreferenced saved-point frames on a shared GFS build while retaining the surviving pack\'s points and tiles', async () => {
+  const now = Date.UTC(2026, 11, 3, 18, 0, 0);
+  const buildId = 'gfs-20261203T120000Z';
+  const build = gfsBuild(buildId, now);
+  const nzPoint: PackPoint = { lat: -45.0312, lon: 168.6626 };
+  const utahPoint: PackPoint = { lat: 40.4555, lon: -111.9022 };
+  const frames = ['f000', 'f003', 'f006'];
+
+  await db.put('packs', makePack('nz', [168, -46, 169, -44], [nzPoint], [build], now));
+  await db.put('packs', makePack('utah', [-113, 39, -111, 41], [utahPoint], [build], now));
+
+  for (const pt of [nzPoint, utahPoint]) {
+    await writePoint(db, buildId, 'profile', pt, pointBody(frames));
+    await writePoint(db, buildId, 'sample', pt, pointBody(frames));
+    await markPoint(db, buildId, pt);
+  }
+  const tileBytes = new Uint8Array(64).fill(7);
+  await writeTiles(db, buildId, 'f000', 'lift-2', 0, tileBytes, 64);
+
+  const caches = cacheStorage([ASSET_CACHE, buildCache(buildId)]);
+
+  await db.delete('packs', 'nz');
+  await sweepPackStore(db, caches, now);
+
+  expect(await hasPoint(db, buildId, nzPoint)).toBe(false);
+  expect(await readPoint(db, buildId, 'profile', nzPoint, frames, ['wind'])).toBeNull();
+  expect(await readPoint(db, buildId, 'sample', nzPoint, frames, ['wind'])).toBeNull();
+
+  expect(await hasPoint(db, buildId, utahPoint)).toBe(true);
+  expect(await readPoint(db, buildId, 'profile', utahPoint, frames, ['wind'])).not.toBeNull();
+  expect(await readPoint(db, buildId, 'sample', utahPoint, frames, ['wind'])).not.toBeNull();
+
+  const remainingPointKeys = await db.getAllKeys('points');
+  expect(remainingPointKeys.every(key => key[2] === pointKey(utahPoint))).toBe(true);
+  expect(remainingPointKeys).toHaveLength(1 + 2 * (1 + frames.length));
+
+  expect(await readTiles(db, buildId, 'f000', 'lift-2', 0, 0)).toEqual(tileBytes);
+  expect([...caches.held].sort()).toEqual([ASSET_CACHE, buildCache(buildId)].sort());
+});
+
+it('retains a point whose coordinate key shares a string prefix with a swept point', async () => {
+  const now = Date.UTC(2026, 11, 3, 18, 0, 0);
+  const buildId = 'gfs-20261203T120000Z';
+  const build = gfsBuild(buildId, now);
+  const shorter: PackPoint = { lat: 45.5, lon: 6.5 };
+  const longer: PackPoint = { lat: 45.5, lon: 6.51 };
+  const frames = ['f000', 'f003'];
+
+  await db.put('packs', makePack('keep', [6, 45, 7, 46], [longer], [build], now));
+  for (const pt of [shorter, longer]) {
+    await writePoint(db, buildId, 'profile', pt, pointBody(frames));
+    await markPoint(db, buildId, pt);
+  }
+
+  await sweepPackStore(db, cacheStorage([buildCache(buildId)]), now);
+
+  expect(await hasPoint(db, buildId, shorter)).toBe(false);
+  expect(await readPoint(db, buildId, 'profile', shorter, frames, ['wind'])).toBeNull();
+  expect(await hasPoint(db, buildId, longer)).toBe(true);
+  expect(await readPoint(db, buildId, 'profile', longer, frames, ['wind'])).not.toBeNull();
+});
+
+it('retains shared points while another pack references them and sweeps everything once the last pack goes', async () => {
+  const now = Date.UTC(2026, 11, 3, 18, 0, 0);
+  const buildId = 'gfs-20261203T120000Z';
+  const build = gfsBuild(buildId, now);
+  const shared: PackPoint = { lat: 46.2, lon: 7.1 };
+  const exclusive: PackPoint = { lat: 45.9, lon: 6.9 };
+  const frames = ['f000'];
+
+  await db.put('packs', makePack('a', [6, 45, 8, 47], [shared, exclusive], [build], now));
+  await db.put('packs', makePack('b', [6, 45, 8, 47], [shared], [build], now));
+  for (const pt of [shared, exclusive]) {
+    await writePoint(db, buildId, 'profile', pt, pointBody(frames));
+    await markPoint(db, buildId, pt);
+  }
+  await writeTiles(db, buildId, 'f000', 'fine', 0, new Uint8Array(64).fill(3), 64);
+  const caches = cacheStorage([ASSET_CACHE, buildCache(buildId)]);
+
+  await db.delete('packs', 'a');
+  await sweepPackStore(db, caches, now);
+
+  expect(await hasPoint(db, buildId, exclusive)).toBe(false);
+  expect(await hasPoint(db, buildId, shared)).toBe(true);
+
+  await db.delete('packs', 'b');
+  await sweepPackStore(db, caches, now);
+
+  expect(await db.getAllKeys('points')).toEqual([]);
+  expect(await db.getAllKeys('tiles')).toEqual([]);
+  expect([...caches.held]).toEqual([]);
+});
