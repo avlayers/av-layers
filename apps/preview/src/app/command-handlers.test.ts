@@ -1,8 +1,191 @@
-import { expect, it } from 'vitest';
-import { pointCoordsText } from './command-handlers';
+import { afterEach, expect, it, vi } from 'vitest';
+import { fixtureBuild } from '../../../../tests/forecast-fixture';
+import type { ChannelView } from '../channels/channel';
+import { createHistoryController } from '../features/navigation/history-controller';
+import { createPreviewStore } from '../stores/app-store';
+import { createCommands, pointCoordsText } from './command-handlers';
+import type { PreviewContext } from './context';
+import { createDisplayOps, type PreviewOps } from './display-ops';
+import { createStartup } from './startup';
+import { createUrlWiring } from './url-wiring';
+import type { WindWiring } from './wind-wiring';
+
+function memoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() { return map.size; },
+    clear() { map.clear(); },
+    key(index: number) { return [...map.keys()][index] ?? null; },
+    getItem(key: string) { return map.get(key) ?? null; },
+    setItem(key: string, value: string) { map.set(key, value); },
+    removeItem(key: string) { map.delete(key); }
+  };
+}
+
+function setupFieldSwitch() {
+  const build = fixtureBuild();
+  const location = { search: `?model=gfs&t=${build.manifest.frames[0]!.validTime}&wind=1&clouds=1&rain=1` };
+  vi.stubGlobal('window', { location });
+  const storage = memoryStorage();
+  const startup = createStartup(location.search, storage, false);
+  const store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id, mapReady: true });
+  store.writer.wind({ supported: true });
+
+  const writes: { mode: 'push' | 'replace'; search: string }[] = [];
+  const write = (mode: 'push' | 'replace', url: string) => {
+    location.search = new URL(url, 'https://preview.test').search;
+    writes.push({ mode, search: location.search });
+  };
+  const history = createHistoryController({
+    pathname: () => '/',
+    search: () => location.search,
+    push: url => write('push', url),
+    replace: url => write('replace', url)
+  }, false);
+  const cancelRestore = vi.spyOn(history, 'cancelRestore');
+
+  const skyUpdates: ChannelView[] = [];
+  const windControlStates: unknown[] = [];
+  const ops = {} as PreviewOps;
+
+  const windSet = vi.fn((state: Parameters<WindWiring['set']>[0], commit: boolean | 'defer' = true) => {
+    const fixedWindHeight = typeof state.height === 'number' ? state.height : store.view.intent.value.fixedWindHeight;
+    if (commit !== 'defer') {
+      store.writer.intent({
+        windStyle: state.style, windVisible: state.visible, windPaused: state.paused, windHeight: state.height, fixedWindHeight,
+        ...(commit && state.visible ? { peeking: false } : {})
+      });
+    }
+    if (commit) {
+      windControlStates.push(state);
+      startup.preferences.setWind(state, fixedWindHeight);
+    }
+    if (commit !== 'defer') ops.syncChannels();
+    if (commit === true) ops.writeUrl('replace');
+  });
+
+  const ctx = {
+    store, startup, history,
+    live: {
+      map: { getCenter: () => ({ lat: 46, lng: 7 }), getZoom: () => 10 },
+      channels: [{ update: (view: ChannelView) => { skyUpdates.push(view); }, clear() {}, destroy() {} }],
+      sky: { select: vi.fn(), prepare: vi.fn() },
+      wind: { set: windSet, syncHostVisibility: vi.fn(), session: { update: vi.fn() } },
+      timeline: { cancelGesture: vi.fn() }
+    },
+    state: { pendingSite: null, arriving: false, hourSet: false, urlReady: true, selectingOverlay: false, previousField: null, outlook: null },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build,
+    forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value,
+    selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { loadAuto: vi.fn() }
+  } as unknown as PreviewContext;
+
+  const displayOps = createDisplayOps(ctx, ops);
+  const syncChannels = vi.fn(() => displayOps.syncChannels());
+  Object.assign(ops, displayOps, createUrlWiring(ctx, ops), {
+    updateOverlay: vi.fn(),
+    syncChannels
+  });
+
+  return {
+    store, startup, writes, location, skyUpdates, windSet, windControlStates, syncChannels, cancelRestore,
+    commands: createCommands(ctx, ops)
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
 
 it('copies coordinates as decimal degrees, latitude first, the way other map apps paste them', () => {
   expect(pointCoordsText({ lat: -45.031214, lon: 168.662699 })).toBe('-45.03121, 168.66270');
   // A longitude past the dateline wraps into -180 … 180.
   expect(pointCoordsText({ lat: 10, lon: 190 })).toBe('10.00000, -170.00000');
+});
+
+it('syncs field overlays atomically on lift -> star-rating -> lift when wind is unchanged', () => {
+  const test = setupFieldSwitch();
+  const params = () => new URLSearchParams(test.location.search);
+
+  expect(test.store.view.intent.value).toMatchObject({ requestedLayer: null, cloudsVisible: true, rainVisible: true, windVisible: true });
+
+  // lift -> star-rating: clouds/rain turn off atomically before syncChannels and pushState.
+  test.commands.selectLayer('star-rating');
+  expect(test.store.view.intent.value).toMatchObject({ requestedLayer: 'star-rating', cloudsVisible: false, rainVisible: false, windVisible: true });
+  expect(test.skyUpdates.at(-1)).toMatchObject({ requestedLayer: 'star-rating', cloudsVisible: false, rainVisible: false, windVisible: true });
+  expect(params().get('layer')).toBe('star-rating');
+  expect(params().get('clouds')).toBe('0');
+  expect(params().get('rain')).toBe('0');
+  expect(params().get('wind')).toBe('1');
+  expect(test.syncChannels).toHaveBeenCalledTimes(1);
+  expect(test.writes.map(w => w.mode)).toEqual(['push']);
+  expect(test.cancelRestore).toHaveBeenCalledTimes(1);
+  expect(test.windSet).not.toHaveBeenCalled();
+  expect(test.startup.preferences.fields().sets.lift).toEqual({ wind: true, clouds: true, rain: true });
+
+  // star-rating -> lift: clouds/rain turn back on atomically in one syncChannels and one pushState.
+  test.commands.selectLayer('lift');
+  expect(test.store.view.intent.value).toMatchObject({ requestedLayer: null, cloudsVisible: true, rainVisible: true, windVisible: true });
+  expect(test.skyUpdates.at(-1)).toMatchObject({ requestedLayer: null, cloudsVisible: true, rainVisible: true, windVisible: true });
+  expect(params().get('layer')).toBeNull();
+  expect(params().get('clouds')).toBe('1');
+  expect(params().get('rain')).toBe('1');
+  expect(params().get('wind')).toBe('1');
+  expect(test.syncChannels).toHaveBeenCalledTimes(2);
+  expect(test.writes.map(w => w.mode)).toEqual(['push', 'push']);
+  expect(test.cancelRestore).toHaveBeenCalledTimes(2);
+  expect(test.windSet).not.toHaveBeenCalled();
+});
+
+it('syncs wind and sky overlays atomically without a spurious replaceState when wind differs across fields', () => {
+  const test = setupFieldSwitch();
+  const params = () => new URLSearchParams(test.location.search);
+
+  // lift -> star-rating
+  test.commands.selectLayer('star-rating');
+  expect(test.writes.map(w => w.mode)).toEqual(['push']);
+  expect(test.syncChannels).toHaveBeenCalledTimes(1);
+
+  // Toggle wind OFF on star-rating (writes replaceState and remembers wind: false for star-rating).
+  test.commands.toggleWeatherLayer('wind');
+  expect(test.store.view.intent.value.windVisible).toBe(false);
+  expect(params().get('wind')).toBe('0');
+  expect(test.writes.map(w => w.mode)).toEqual(['push', 'replace']);
+  expect(test.syncChannels).toHaveBeenCalledTimes(2);
+  expect(test.startup.preferences.fields().sets['star-rating']).toEqual({ wind: false, clouds: false, rain: false });
+
+  // star-rating -> lift: wind turns back ON, clouds/rain turn ON, single syncChannels and single push (no replace before push).
+  test.syncChannels.mockClear();
+  test.writes.length = 0;
+  test.windSet.mockClear();
+  test.commands.selectLayer('lift');
+  expect(test.store.view.intent.value).toMatchObject({ requestedLayer: null, cloudsVisible: true, rainVisible: true, windVisible: true });
+  expect(test.skyUpdates.at(-1)).toMatchObject({ requestedLayer: null, cloudsVisible: true, rainVisible: true, windVisible: true });
+  expect(params().get('layer')).toBeNull();
+  expect(params().get('clouds')).toBe('1');
+  expect(params().get('rain')).toBe('1');
+  expect(params().get('wind')).toBe('1');
+  expect(test.windSet).toHaveBeenCalledTimes(1);
+  expect(test.windSet).toHaveBeenCalledWith(expect.objectContaining({ visible: true }), 'defer');
+  expect(test.windControlStates.at(-1)).toMatchObject({ visible: true });
+  expect(test.syncChannels).toHaveBeenCalledTimes(1);
+  expect(test.writes.map(w => w.mode)).toEqual(['push']);
+
+  // lift -> star-rating: wind turns OFF again, clouds/rain turn OFF, single syncChannels and single push.
+  test.syncChannels.mockClear();
+  test.writes.length = 0;
+  test.windSet.mockClear();
+  test.commands.selectLayer('star-rating');
+  expect(test.store.view.intent.value).toMatchObject({ requestedLayer: 'star-rating', cloudsVisible: false, rainVisible: false, windVisible: false });
+  expect(test.skyUpdates.at(-1)).toMatchObject({ requestedLayer: 'star-rating', cloudsVisible: false, rainVisible: false, windVisible: false });
+  expect(params().get('layer')).toBe('star-rating');
+  expect(params().get('clouds')).toBe('0');
+  expect(params().get('rain')).toBe('0');
+  expect(params().get('wind')).toBe('0');
+  expect(test.windSet).toHaveBeenCalledTimes(1);
+  expect(test.windSet).toHaveBeenCalledWith(expect.objectContaining({ visible: false }), 'defer');
+  expect(test.windControlStates.at(-1)).toMatchObject({ visible: false });
+  expect(test.syncChannels).toHaveBeenCalledTimes(1);
+  expect(test.writes.map(w => w.mode)).toEqual(['push']);
 });

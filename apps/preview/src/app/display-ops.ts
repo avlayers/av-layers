@@ -3,7 +3,6 @@ import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '../features/forecast/forecast-model';
 import { modelInView, regionBounds } from '../features/controls/topbar-model';
-import { DEFAULT_OVERLAYS, overlayIntent, type Field } from '../features/controls/field-overlays';
 import { preparedAxisReadiness } from '../stores/app-store';
 import { themeOption } from '../themes/registry';
 import { OUTLOOK_MODEL, type PreviewContext } from './context';
@@ -21,8 +20,6 @@ export interface PreviewOps {
   /** Drops the frame-intent hint; the timeline sends a fresh one for the next build. */
   clearFrameIntent(): void;
   syncLayers(): void;
-  /** Shows `field`'s remembered row toggles (or its defaults), wind included; null keeps the current ones. */
-  showFieldOverlays(field: Field | null): void;
   syncSelectedAdmission(): void;
   showError(message: string): void;
   updatePreparation(): void;
@@ -100,13 +97,6 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       // The overlays stay the chosen Field's, so panning between models never switches them.
       writer.intent({ customLayer });
       ops.syncChannels();
-    },
-
-    showFieldOverlays(field) {
-      if (!field) return;
-      const overlays = ctx.startup.preferences.fields().sets[field] ?? DEFAULT_OVERLAYS[field], cur = ctx.intent();
-      writer.intent(overlayIntent(overlays));
-      if (overlays.wind !== cur.windVisible && live.wind && view.wind.value.supported) live.wind.set({ style: cur.windStyle, visible: overlays.wind, paused: cur.windPaused, height: cur.windHeight });
     },
 
     syncSelectedAdmission() {

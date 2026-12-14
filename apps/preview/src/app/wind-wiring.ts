@@ -53,8 +53,8 @@ export interface WindWiring {
   syncSupport(): void;
   syncReservation(): void;
   syncHostVisibility(): void;
-  /** Applies a wind control change; `commit` also saves it and writes the URL. */
-  set(state: WindState, commit?: boolean): void;
+  /** Applies a wind control change; `commit` also saves it and writes the URL, and `'defer'` leaves intent, channels and URL to the caller. */
+  set(state: WindState, commit?: boolean | 'defer'): void;
   /** Applies wind state restored from history. */
   restore(state: Pick<WindState, 'style' | 'visible' | 'height'>): void;
   setUnits(units: 'metric' | 'imperial'): void;
@@ -137,21 +137,23 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     replacementFailed: () => view.overlay.value.replacementFailed
   });
 
-  const set = (state: WindState, commit = true): void => {
+  const set = (state: WindState, commit: boolean | 'defer' = true): void => {
     const previousHeight = intent().windHeight;
     const fixedWindHeight = typeof state.height === 'number' ? state.height : intent().fixedWindHeight;
-    writer.intent({
-      windStyle: state.style, windVisible: state.visible, windPaused: state.paused, windHeight: state.height, fixedWindHeight,
-      ...(commit && state.visible ? { peeking: false } : {})
-    });
+    if (commit !== 'defer') {
+      writer.intent({
+        windStyle: state.style, windVisible: state.visible, windPaused: state.paused, windHeight: state.height, fixedWindHeight,
+        ...(commit && state.visible ? { peeking: false } : {})
+      });
+    }
     if (commit) { controls?.setState?.(state); preferences.setWind(state, fixedWindHeight); }
-    options.syncChannels();
+    if (commit !== 'defer') options.syncChannels();
     syncHostVisibility();
     syncReservation();
     session.heightChanged(previousHeight);
     session.update();
     options.pointWindChanged();
-    if (commit) options.writeUrl();
+    if (commit === true) options.writeUrl();
   };
 
   const mount = (factory: typeof import('../features/lazy')['createWindControls']): void => {
