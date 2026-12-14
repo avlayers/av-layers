@@ -259,8 +259,9 @@ export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ bui
 
 /**
  * Drops from every pack its expired runs and the held runs it no longer needs (all but the one the device serves
- * and the last to arrive), then deletes the chunks and cached responses of every build no pack lists, and the
- * basemap files once no pack is left. Runs after a refresh, a delete and on open, so an interrupted change leaves nothing behind.
+ * and the last to arrive), then deletes the chunks and cached responses of every build no pack lists, unreferenced
+ * point forecasts on surviving builds, and the basemap files once no pack is left. Runs after a refresh, a delete
+ * and on open, so an interrupted change leaves nothing behind.
  */
 export async function sweepPackStore(db: PackStore, storage: Pick<CacheStorage, 'keys' | 'delete'>, now = Date.now()): Promise<void> {
   const listed = new Set<string>(), tx = db.transaction('packs', 'readwrite'), packs = await tx.store.getAll(), served = servedBuilds(packs, now);
@@ -280,10 +281,21 @@ export async function sweepPackStore(db: PackStore, storage: Pick<CacheStorage, 
     cursor = await cursor.continue([`${buildId}\u0000`, '', '', 0]);
   }
   for (const buildId of stored) if (!listed.has(buildId)) await db.delete('tiles', IDBKeyRange.bound([buildId, '', '', 0], [`${buildId}\u0000`, '', '', 0], false, true));
+  const activePoints = new Set(packs.flatMap(pack => (pack.points ?? []).map(pointKey)));
+  const stalePoints: IDBKeyRange[] = [];
   for (let cursor = await db.transaction('points').store.openKeyCursor(); cursor;) {
-    const buildId = cursor.key[0];
-    if (!listed.has(buildId)) await db.delete('points', IDBKeyRange.bound([buildId, '', '', ''], [`${buildId}\u0000`, '', '', ''], false, true));
-    cursor = await db.transaction('points').store.openKeyCursor(IDBKeyRange.lowerBound([`${buildId}\u0000`, '', '', '']));
+    const [buildId, route, ptKey] = cursor.key;
+    if (!listed.has(buildId)) {
+      stalePoints.push(IDBKeyRange.bound([buildId, '', '', ''], [`${buildId}\u0000`, '', '', ''], false, true));
+      cursor = await cursor.continue([`${buildId}\u0000`, '', '', '']);
+    } else {
+      if (!activePoints.has(ptKey)) stalePoints.push(IDBKeyRange.bound([buildId, route, ptKey, ''], [buildId, route, `${ptKey}\u0000`, ''], false, true));
+      cursor = await cursor.continue([buildId, route, `${ptKey}\u0000`, '']);
+    }
+  }
+  if (stalePoints.length) {
+    const deleteTx = db.transaction('points', 'readwrite');
+    await Promise.all([...stalePoints.map(range => deleteTx.store.delete(range)), deleteTx.done]);
   }
   const prefix = buildCache('');
   for (const name of await storage.keys()) if (name.startsWith(prefix) && !listed.has(name.slice(prefix.length))) await storage.delete(name);
