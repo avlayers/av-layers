@@ -25,7 +25,7 @@ async function observe(apiUrl: string, request: string): Promise<Observation> {
   return {
     status: response.status,
     sha256: createHash('sha256').update(body).digest('hex'),
-    // Sample/profile ETags digest the request URL, origin included; the body hash covers content.
+    // ETags are body digests; the body hash covers content.
     headers: Object.fromEntries(HEADERS.map(name => [name, name === 'etag' ? response.headers.get(name)?.replace(/[0-9a-f]{64}/g, 'DIGEST') ?? null : response.headers.get(name)]))
   };
 }

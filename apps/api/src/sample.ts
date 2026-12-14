@@ -3,7 +3,7 @@ import { packedChannelCellsFromRange, planShardedPackedSample, planSample, publi
 import { openPointCoverage } from './coverage';
 import { MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, waitFor, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
 import { servedSource } from './publication';
-import { cached, canonicalRequest, response } from './http';
+import { cached, canonicalRequest, response, taggedJson } from './http';
 import { fail } from './problem';
 import { readPackedRanges, type PackedRange } from './packed-ranges';
 import { readCoordinatePair, readPointCoordinates, sampleChannelGroups, selectSampleFields } from './point-query';
@@ -23,10 +23,9 @@ export async function serveSample(request: Request, bucket: R2Bucket, ctx: WaitC
   const canonical = canonicalRequest(request, url, { lat: String(lat), lon: String(lon), frame: frames.map(f => f.id).join(','), layers: selectedLayers.join(',') });
   return cached(canonical, m.expiresAt, ctx, async () => {
     const [result] = await readSamples(canonical, bucket, ctx, m, url.origin, [{ lat, lon }], frames, selectedLayers);
-    // The body's hash, as /samples and /profile use: a changed answer under the same URL can't revalidate as 304.
-    const bytes = new TextEncoder().encode(JSON.stringify(result));
-    return response(bytes, 'application/json; charset=utf-8', m.expiresAt, await waitFor(sha256Hex(bytes), canonical.signal));
-  }, 'sample-v5');
+    // Tagged by its body, as /samples and /profile are: a changed answer under the same URL can't revalidate as 304.
+    return taggedJson(result, m.expiresAt);
+  }, 'sample-v6');
 }
 
 export async function serveSamples(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, url: URL): Promise<Response> {
