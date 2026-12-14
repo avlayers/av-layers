@@ -1,8 +1,11 @@
 import { expect, it } from 'vitest';
 import { pointLiftExpectation, type PointFrame } from '@av/client';
+import { STAR_FLAG_STORM } from '@av/soaring';
 import { fixtureProfileBuild, outlookPointBuild } from '../../../tests/client-point-fixture.ts';
 import type { createPointForecast } from './from-av-profile.ts';
 import { createPointDataSource } from './point-data.ts';
+
+const VALID_REASON = { status: 'valid', value: 3 };
 
 it('leaves hours the star rating calls hazardous out of the best day', () => {
   const build = fixtureProfileBuild({ frameHours: [15, 39] });
@@ -15,7 +18,7 @@ it('leaves hours the star rating calls hazardous out of the best day', () => {
     hours: frames.map(({ validTime }) => ({ validAt: validTime, mapLift: { mslM: hours.get(validTime)! }, modelTerrainM: 0,
       thermalVelocityMps: 2, surface: { windSpeedMps: 3 }, levels: [] }))
   })) as unknown as ReturnType<typeof createPointForecast>;
-  const frame = (id: string, status: string, value: number) => ({ id, layers: { 'star-rating': { status, value } } }) as unknown as PointFrame;
+  const frame = (id: string, status: string, value: number) => ({ id, layers: { 'star-rating': { status, value }, 'star-rating-reason': VALID_REASON } }) as unknown as PointFrame;
   const derive = (status: string) => createPointDataSource(build, toForecast, pointLiftExpectation(build), () => 2)(
     { frames: [frame(first!.id, status, 3.5), frame(second!.id, 'valid', 2)], siteTerrain: undefined }, {});
   expect(derive('valid').bestDayKey).toBe(first!.validTime.slice(0, 10));
@@ -29,7 +32,7 @@ it('ranks map days only and stars the best one before the outlook frames load', 
     site: { timeZone: 'UTC' },
     hours: shown.map(({ validTime }) => ({ validAt: validTime, mapLift: { mslM: 2000 }, modelTerrainM: 0, thermalVelocityMps: 2, surface: { windSpeedMps: 3 }, levels: [] }))
   })) as unknown as ReturnType<typeof createPointForecast>;
-  const frame = (id: string, value: number) => ({ id, layers: { 'star-rating': { status: 'valid', value } } }) as unknown as PointFrame;
+  const frame = (id: string, value: number) => ({ id, layers: { 'star-rating': { status: 'valid', value }, 'star-rating-reason': VALID_REASON } }) as unknown as PointFrame;
   const derive = createPointDataSource(build, toForecast, pointLiftExpectation(build), () => 2);
   const tail = frames.slice(40).map(({ id }) => frame(id, 5)), mapped = map.map(({ id, validTime }) => frame(id, validTime.startsWith('2026-11-01') ? 3 : 2));
   const all = derive({ frames: [...mapped, ...tail], siteTerrain: undefined }, { totalFrames: frames.length });
@@ -49,7 +52,7 @@ it('never ranks an outlook stub, even when its night map frame rates highest', (
     site: { timeZone: 'UTC' },
     hours: shown.map(({ validTime }) => ({ validAt: validTime, mapLift: { mslM: 2000 }, modelTerrainM: 0, thermalVelocityMps: 2, surface: { windSpeedMps: 3 }, levels: [] }))
   })) as unknown as ReturnType<typeof createPointForecast>;
-  const frame = (id: string, value: number | 'hazard') => ({ id, layers: { 'star-rating': value === 'hazard' ? { status: 'hazard', value: null } : { status: 'valid', value } } }) as unknown as PointFrame;
+  const frame = (id: string, value: number | 'hazard') => ({ id, layers: { 'star-rating': value === 'hazard' ? { status: 'hazard', value: null } : { status: 'valid', value }, 'star-rating-reason': VALID_REASON } }) as unknown as PointFrame;
   // The 2 Nov 00:00 map frame and the whole stub day rate 5; map days rate 1; a 3 Nov storm names that day.
   const loaded = frames.map(({ id, validTime }, index) => frame(id, validTime.startsWith('2026-11-03T12') ? 'hazard' : index >= 39 ? 5 : 1));
   const data = createPointDataSource(build, toForecast, pointLiftExpectation(build), () => 2)({ frames: loaded, siteTerrain: undefined }, { totalFrames: frames.length });
@@ -74,7 +77,7 @@ it('ranks a map day on its afternoon tail frames when the map ends at local midd
     if (hour < 9 || hour > 18) return 0;
     return day === '2026-11-02' ? 3 : index >= 40 ? 5 : 2;
   };
-  const frame = (id: string, value: number) => ({ id, layers: { 'star-rating': { status: 'valid', value } } }) as unknown as PointFrame;
+  const frame = (id: string, value: number) => ({ id, layers: { 'star-rating': { status: 'valid', value }, 'star-rating-reason': VALID_REASON } }) as unknown as PointFrame;
   const loaded = frames.map(({ id, validTime }, index) => frame(id, stars(index, validTime)));
   const derive = createPointDataSource(build, toForecast, pointLiftExpectation(build), () => 2);
   const all = derive({ frames: loaded, siteTerrain: undefined }, { totalFrames: frames.length });
@@ -85,4 +88,36 @@ it('ranks a map day on its afternoon tail frames when the map ends at local midd
   const pending = new Set(frames.filter(({ validTime }, index) => index >= 40 && local(validTime).day === '2026-11-02').map(({ id }) => id));
   expect(pending.size).toBe(3);
   expect(derive({ frames: loaded.filter(({ id }) => !pending.has(id)), siteTerrain: undefined }, { totalFrames: frames.length }).bestDayKey).toBeNull();
+});
+
+it('excludes storm-ring 1★ hours and missing checks from bestDayKey (#556)', () => {
+  // Day 1 (hours 10–14): five 1★ storm-ring hours. Day 2 (hours 35–38): four clear 4★ hours.
+  const build = fixtureProfileBuild({ frameHours: [10, 11, 12, 13, 14, 34, 35, 36, 37, 38] });
+  const frames = build.manifest.frames;
+  const day1 = frames[0]!.validTime.slice(0, 10), day2 = frames[5]!.validTime.slice(0, 10);
+  const toForecast = ((shown: typeof frames) => ({
+    site: { timeZone: 'UTC' },
+    hours: shown.map(({ validTime }) => ({
+      validAt: validTime, mapLift: { mslM: 2500 }, modelTerrainM: 0, thermalVelocityMps: 2, surface: { windSpeedMps: 3 }, levels: []
+    }))
+  })) as unknown as ReturnType<typeof createPointForecast>;
+  const make = (id: string, layers: Record<string, { status: string; value: number | null }>) => ({ id, layers }) as unknown as PointFrame;
+  const derive = createPointDataSource(build, toForecast, pointLiftExpectation(build), () => 2);
+
+  // 4 clear 4★ hours on day 2 beat 5 1★ storm-ring hours on day 1.
+  const stormRingReason = { status: 'valid', value: 13 + (STAR_FLAG_STORM << 5) };
+  const stormVsClear = frames.map(({ id, validTime }) => validTime.startsWith(day1)
+    ? make(id, { 'star-rating': { status: 'valid', value: 1 }, 'star-rating-reason': stormRingReason })
+    : validTime.endsWith('T10:00:00.000Z')
+      ? make(id, { 'star-rating': { status: 'valid', value: 0 }, 'star-rating-reason': VALID_REASON })
+      : make(id, { 'star-rating': { status: 'valid', value: 4 }, 'star-rating-reason': VALID_REASON }));
+  expect(derive({ frames: stormVsClear, siteTerrain: undefined }, {}).bestDayKey).toBe(day2);
+
+  // Missing reason, hazard-data-missing factor (12), or unavailable storm check disqualifies hours; no day qualifies -> null.
+  const missingChecks = frames.map(({ id, validTime }, index) => validTime.startsWith(day1)
+    ? make(id, { 'star-rating': { status: 'valid', value: 4 } })
+    : index % 2 === 0
+      ? make(id, { 'star-rating': { status: 'valid', value: 3 }, 'star-rating-reason': { status: 'valid', value: 12 } })
+      : make(id, { 'star-rating': { status: 'valid', value: 4 }, 'star-rating-reason': VALID_REASON, 'storm-level': { status: 'unavailable', value: null } }));
+  expect(derive({ frames: missingChecks, siteTerrain: undefined }, {}).bestDayKey).toBeNull();
 });

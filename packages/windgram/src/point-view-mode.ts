@@ -106,6 +106,12 @@ export interface SoaringHour {
   surfaceWindMps?: number | null;
   /** Shown stars of a rated hour; null for a hazard, an unavailable rating or a build without stars. */
   stars?: number | null;
+  /** Star assessment status; `'hazard'` always disqualifies, `'unavailable'` disqualifies when stars are published. */
+  status?: 'valid' | 'hazard' | 'unavailable';
+  /** Flying hazards assessed for this hour (e.g. `storm-ring` on a 1★ cell); any entry disqualifies the hour. */
+  hazards?: readonly { readonly id: string }[];
+  /** Unavailable hazard checks assessed for this hour; any entry disqualifies the hour. */
+  missing?: readonly string[];
 }
 
 const HOUR_MS = 3_600_000;
@@ -125,8 +131,8 @@ function hourScore(fh: SoaringHour): number {
  * The day with the longest window of supported hours among `dayKeys` (only when >= 2 days exist), its mean
  * strength breaking ties; null without a supported hour. With `starsPublished` an hour is supported at 1★ or more,
  * and strength is its stars; without, at 150 m usable depth (0 where terrain is missing) or w* 0.4 m/s, and
- * strength is the hour score. A window breaks at an unsupported or missing hour, and at a gap past the
- * day's smallest frame spacing or 3 h. Duration is first to last plus one spacing, in whole hours.
+ * strength is the hour score. A window breaks at an unsupported, hazardous, check-incomplete, or missing hour,
+ * and at a gap past the day's smallest frame spacing or 3 h. Duration is first to last plus one spacing, in whole hours.
  */
 export function findBestSoaringDayKey(
   dayKeys: readonly string[],
@@ -135,7 +141,12 @@ export function findBestSoaringDayKey(
   starsPublished = false,
 ): string | null {
   if (dayKeys.length < 2) return null;
-  const supported = (fh: SoaringHour | undefined): fh is SoaringHour => !!fh && (starsPublished
+  const isClear = (fh: SoaringHour): boolean =>
+    fh.status !== 'hazard'
+    && !(starsPublished && fh.status === 'unavailable')
+    && (fh.hazards?.length ?? 0) === 0
+    && (fh.missing?.length ?? 0) === 0;
+  const supported = (fh: SoaringHour | undefined): fh is SoaringHour => !!fh && isClear(fh) && (starsPublished
     ? fh.stars != null && fh.stars >= 1
     : (fh.usableLiftTopM !== null && fh.terrainM !== null && fh.usableLiftTopM - fh.terrainM >= 150) || (fh.thermalVelocityMps ?? 0) >= 0.4);
   const strength = (fh: SoaringHour) => starsPublished ? fh.stars! : hourScore(fh);

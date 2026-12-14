@@ -2,14 +2,13 @@
 
 import { renderedFrames } from '@av/contracts/publication';
 import {
-  classifyForecastDays, outlookDayFigure, pointHourStars, type OutlookShiftKit, type PinnedBuild, type PointFrame, type PointHourStars,
+  assessHour, classifyForecastDays, outlookDayFigure, pointHourStars, type OutlookShiftKit, type PinnedBuild, type PointFrame, type PointHourStars,
   type PointSeries, type PointTerrain, type pointLiftExpectation
 } from '@av/client';
 import type { createPointForecast } from './from-av-profile.ts';
 import type { SiteForecast } from './internal-meteo.ts';
 import type { OutlookChange } from './windgram-view.ts';
 import { groupFrames, type Calendar } from './point-calendar.ts';
-import { shownStars } from '@av/soaring';
 import { findBestSoaringDayKey } from './point-view-mode.ts';
 
 export type PointWindgramInput = Pick<PointSeries, 'frames' | 'siteTerrain'>;
@@ -77,29 +76,33 @@ export function createPointDataSource(
     }) ? previous : groupFrames(frames, forecast.site.timeZone);
     grouped = calendar;
 
-    const stars = new Map(frames.map(({ id, validTime }) => {
-      const cell = loaded.get(id)?.layers['star-rating'];
-      return [validTime, cell?.status === 'valid' && cell.value !== null ? shownStars(cell.value) : null];
-    }));
     // One day rule with the rail: map days rank with every hour they hold (a 12Z run's Saturday afternoon tail
     // frames too); outlook days never become the best day. The pick waits for every hour of the map days only.
     const classified = classifyForecastDays(frames, index => mapFrameIds.has(frames[index]!.id), forecast.site.timeZone);
     const mapDays = classified.filter(day => day.kind === 'map'), ranked = mapDays.flatMap(day => [...day.map, ...day.tail].map(index => frames[index]!));
-    const rankedTimes = new Set(ranked.map(frame => frame.validTime));
-    const forecastMap = new Map(
-      forecast.hours.filter(h => rankedTimes.has(h.validAt)).map(h => [
-        h.validAt,
-        {
-          usableLiftTopM: h.mapLift.mslM,
-          terrainM: h.fineTerrainM ?? h.modelTerrainM,
-          thermalVelocityMps: h.thermalVelocityMps,
-          surfaceWindMps: h.surface.windSpeedMps,
-          stars: stars.get(h.validAt) ?? null,
-        },
-      ]),
-    );
-    const bestDayKey = ranked.every(frame => loaded.has(frame.id))
-      ? findBestSoaringDayKey(mapDays.map(day => day.day), calendar.days, forecastMap, starsPublished) : null;
+    let bestDayKey: string | null = null;
+    if (ranked.every(frame => loaded.has(frame.id))) {
+      const assessments = new Map(ranked.map(({ id, validTime }) => [validTime, assessHour(loaded.get(id)!, build)]));
+      const forecastMap = new Map(
+        forecast.hours.filter(h => assessments.has(h.validAt)).map(h => {
+          const assessed = assessments.get(h.validAt)!;
+          return [
+            h.validAt,
+            {
+              usableLiftTopM: h.mapLift.mslM,
+              terrainM: h.fineTerrainM ?? h.modelTerrainM,
+              thermalVelocityMps: h.thermalVelocityMps,
+              surfaceWindMps: h.surface.windSpeedMps,
+              stars: assessed.stars,
+              status: assessed.status,
+              hazards: assessed.hazards,
+              missing: assessed.factor === 'hazard-data-missing' ? [...assessed.missing, 'hazard-data-missing'] : assessed.missing,
+            },
+          ];
+        }),
+      );
+      bestDayKey = findBestSoaringDayKey(mapDays.map(day => day.day), calendar.days, forecastMap, starsPublished);
+    }
     const outlookDays = new Map(classified.filter(day => day.kind === 'outlook').map(day => [day.day, outlookDayFigure(
       [...day.map, ...day.tail].map(index => { const frame = loaded.get(frames[index]!.id); return { validMs: Date.parse(frames[index]!.validTime), stars: frame && pointHourStars(frame) }; }),
       forecast.site.timeZone,
