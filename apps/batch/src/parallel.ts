@@ -268,8 +268,8 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   const sourcePin = options.sourcePin ?? source?.sourcePin;
   const forcingCycle = options.forcingCycle ?? source?.forcingCycle;
   const forcingModel = options.forcingModel ?? source?.forcingModel;
-  if (forcingModel !== undefined && product.forcingModel !== undefined && forcingModel !== product.forcingModel) {
-    throw new Error(`Forecast plan forcingModel ${forcingModel} differs from configured forcingModel ${product.forcingModel}`);
+  if (forcingModel !== undefined && forcingModel !== product.forcingModel) {
+    throw new Error(`Forecast plan forcingModel ${forcingModel} differs from configured forcingModel ${product.forcingModel ?? 'none'}`);
   }
   if (!!provider.resolveRun !== !!sourcePin) throw new Error('Forecast plan must pin its private source');
   if (sourcePin) pinnedSourcePrefix(product, options.cycle, sourcePin.key);
@@ -307,8 +307,8 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
   plan = parsed.data;
   if (!!provider.resolveRun !== !!plan.sourcePin) throw new Error('Forecast plan must pin its private source');
   if (plan.sourcePin) pinnedSourcePrefix(product, plan.cycle, plan.sourcePin.key);
-  if (plan.forcingModel !== undefined && product.forcingModel !== undefined && plan.forcingModel !== product.forcingModel) {
-    throw new Error(`Forecast plan forcingModel ${plan.forcingModel} differs from configured forcingModel ${product.forcingModel}`);
+  if (plan.forcingModel !== undefined && plan.forcingModel !== product.forcingModel) {
+    throw new Error(`Forecast plan forcingModel ${plan.forcingModel} differs from configured forcingModel ${product.forcingModel ?? 'none'}`);
   }
   product = { ...product, maxNativeZoom: plan.execution.zoom, execution: { ...product.execution, workers: plan.execution.workers } };
   assertForecastInputs(mask, product);

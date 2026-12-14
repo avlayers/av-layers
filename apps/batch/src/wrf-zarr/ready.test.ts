@@ -144,9 +144,15 @@ it('validates forcing_profile_id against configured forcingModel while remaining
   await expect(readRun({ ...WRF_ZARR_FIXTURE, forcingModel: 'rrfs' }, { store: withReceipt({ forcing_profile_id: 'dwd-icon-eu-v1' }) }))
     .rejects.toThrow('differs from configured forcingModel rrfs');
 
-  // Unknown non-fixture profile is rejected, and strict receiptSchema still rejects empty or extra keys.
-  await expect(readRun(WRF_ZARR_FIXTURE, { store: withReceipt({ forcing_profile_id: 'ecmwf-ifs-0p1-v1' }) }))
-    .rejects.toThrow('forcing_profile_id is unknown');
+  // Unknown non-fixture profiles and Object.prototype keys are rejected; strict receiptSchema still rejects empty or extra keys.
+  for (const profile of ['ecmwf-ifs-0p1-v1', 'constructor', 'toString', 'valueOf', '__proto__']) {
+    await expect(readRun(WRF_ZARR_FIXTURE, { store: withReceipt({ forcing_profile_id: profile }) }))
+      .rejects.toThrow(`forcing_profile_id is unknown: ${profile}`);
+    await expect(readRun({ ...WRF_ZARR_FIXTURE, forcingModel: undefined }, { store: withReceipt({ forcing_profile_id: profile }) }))
+      .rejects.toThrow(`forcing_profile_id is unknown: ${profile}`);
+  }
+  await expect(readRun({ ...WRF_ZARR_FIXTURE, forcingModel: undefined }, { store: withReceipt({ forcing_profile_id: 'dwd-icon-eu-v1' }) }))
+    .rejects.toThrow('differs from configured forcingModel none');
   await expect(readRun(WRF_ZARR_FIXTURE, { store: withReceipt({ forcing_profile_id: '' }) })).rejects.toThrow();
   await expect(readRun(WRF_ZARR_FIXTURE, { store: withReceipt({ unexpected_field: true }) })).rejects.toThrow();
 });
@@ -176,9 +182,16 @@ it('propagates accepted forcingModel and forcingCycle from the admitted receipt 
 
   const mask = denseFixtureMask(product, product.grid);
   const wholeDomain = await syntheticWholeDomain(root, product);
-  await expect(createBuildPlan({ out: `${root}-mismatch`, cycle: resolved.cycle, product, mask, provider, wholeDomain, numericWind: true,
+  const mismatchRoot = await temp.dir('av-wrf-forcing-mismatch-');
+  await expect(createBuildPlan({ out: mismatchRoot, cycle: resolved.cycle, product, mask, provider, wholeDomain, numericWind: true,
     sourcePin: resolved.sourcePin, forcingCycle: resolved.forcingCycle, forcingModel: 'gfs' }))
     .rejects.toThrow('forcingModel gfs differs from configured forcingModel icon-eu');
+
+  const unconfigured = { ...product, forcingModel: undefined };
+  const unconfiguredRoot = await temp.dir('av-wrf-forcing-unconfigured-');
+  await expect(createBuildPlan({ out: unconfiguredRoot, cycle: resolved.cycle, product: unconfigured, mask, provider: createWrfZarrProvider(unconfigured),
+    wholeDomain, numericWind: true, sourcePin: resolved.sourcePin, forcingModel: unconfigured.modelId }))
+    .rejects.toThrow(`forcingModel ${unconfigured.modelId} differs from configured forcingModel none`);
 
   const plan = await createBuildPlan({ out: root, cycle: resolved.cycle, product, mask, provider, wholeDomain, numericWind: true, store });
   expect(plan.forcingModel).toBe('icon-eu');

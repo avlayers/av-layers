@@ -53,8 +53,8 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
     await mkdir(dirname(provenancePath), { recursive: true });
     await writeFile(provenancePath, provenanceBytes, { flag: 'wx' });
     const mapFrames = result.frames.filter(frame => product.mapEndHour === undefined || Date.parse(frame.validTime) - Date.parse(result.cycle) <= product.mapEndHour * 3_600_000).length;
-    if (options.forcingModel !== undefined && product.forcingModel !== undefined && options.forcingModel !== product.forcingModel) {
-      throw new Error(`Forecast build forcingModel ${options.forcingModel} differs from configured forcingModel ${product.forcingModel}`);
+    if (options.forcingModel !== undefined && options.forcingModel !== product.forcingModel) {
+      throw new Error(`Forecast build forcingModel ${options.forcingModel} differs from configured forcingModel ${product.forcingModel ?? 'none'}`);
     }
     const refinementMethod = terrainColumnMethodForProduct(product);
     // A coarse raster pyramid is only publishable beside the numeric map-data that draws the detail.

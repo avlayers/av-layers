@@ -25,21 +25,21 @@ export const COORDINATES = ['time', 'valid_time_unix_s', 'window_start_unix_s', 
 /** Versioned table mapping av-wrf `forcing_profile_id` values to configured parent `ModelId`s. */
 const FORCING_PROFILE_TABLE = Object.freeze({
   version: 1 as const,
-  models: Object.freeze<Record<string, ModelId>>({
-    'dwd-icon-eu-v1': 'icon-eu',
-    'dwd-icon-global-v1': 'icon',
-    'noaa-gfs-0p25-v1': 'gfs',
-    'noaa-rrfs-conus-3km-v1': 'rrfs'
-  })
+  models: new Map<string, ModelId>([
+    ['dwd-icon-eu-v1', 'icon-eu'],
+    ['dwd-icon-global-v1', 'icon'],
+    ['noaa-gfs-0p25-v1', 'gfs'],
+    ['noaa-rrfs-conus-3km-v1', 'rrfs']
+  ])
 });
 const FIXTURE_FORCING_PROFILES = new Set(['fixture', 'synthetic-fixture', '_fixture']);
 
 function resolveForcingModel(profileId: string, expectedForcingModel?: ModelId): ModelId | undefined {
   if (FIXTURE_FORCING_PROFILES.has(profileId) || profileId.endsWith('_fixture')) return undefined;
-  const forcingModel = FORCING_PROFILE_TABLE.models[profileId];
+  const forcingModel = FORCING_PROFILE_TABLE.models.get(profileId);
   if (!forcingModel) throw new Error(`WRF receipt forcing_profile_id is unknown: ${profileId}`);
-  if (expectedForcingModel !== undefined && forcingModel !== expectedForcingModel) {
-    throw new Error(`WRF receipt forcing_profile_id ${profileId} (${forcingModel}) differs from configured forcingModel ${expectedForcingModel}`);
+  if (forcingModel !== expectedForcingModel) {
+    throw new Error(`WRF receipt forcing_profile_id ${profileId} (${forcingModel}) differs from configured forcingModel ${expectedForcingModel ?? 'none'}`);
   }
   return forcingModel;
 }
