@@ -450,3 +450,81 @@ it('never substitutes tiles or route packs across builds on offline, 503, or tim
   abort.abort();
   await expect(pending).rejects.toThrow('aborted');
 });
+
+it('reselects a live held build for catalog and latest when the served majority run expires (#597)', async () => {
+  const base = Date.UTC(2026, 11, 3, 12, 0, 0);
+  let clock = base;
+  const b00 = build({ buildId: 'build-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: base + 3_600_000 });
+  const b12 = build({ buildId: 'build-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: base + 12 * 3_600_000 });
+  const icon = build({ model: 'icon-eu', buildId: 'icon-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: base + 3_600_000 });
+  await db.clear('packs');
+  await db.put('packs', pack([b00, icon], 'site-a'));
+  await db.put('packs', pack([b00], 'site-b'));
+  await db.put('packs', pack([b12], 'site-c'));
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }, { model: 'icon-eu', label: 'ICON-EU' }] }), 'catalog');
+
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`;
+  const catalogUrl = `${API}/v1/catalog`;
+  const latestBody = (id: string) => JSON.stringify({
+    pointer: { retained: [{ buildId: id, expiresAt: '2026-12-03T12:00:00.000Z' }] },
+    manifest: { buildId: id, expiresAt: '2026-12-03T12:00:00.000Z' }
+  });
+  const caches = cacheStorage({
+    [buildCache('build-00z')]: { [latestUrl]: latestBody('build-00z') },
+    [buildCache('build-12z')]: { [latestUrl]: latestBody('build-12z') }
+  });
+
+  let packReads = 0;
+  const trackedStore = async (): Promise<PackStore> => new Proxy(db, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (prop !== 'getAll') return typeof value === 'function' ? value.bind(target) : value;
+      return (...args: Parameters<PackStore['getAll']>) => {
+        if (args[0] === 'packs') packReads++;
+        return target.getAll(...args);
+      };
+    }
+  });
+  const held = createHeldResponder({ store: trackedStore, caches, fetch: offline, now: () => clock });
+
+  // Initially 00Z is served because two packs hold it vs one pack holding 12Z.
+  const catBefore = await (await get(held, catalogUrl)).json() as { models: Array<{ model: string; latestBuildId: string; cycle: string; expiresAt: string }> };
+  expect(catBefore.models.map(m => [m.model, m.latestBuildId])).toEqual([['gfs', 'build-00z'], ['icon-eu', 'icon-00z']]);
+  const latestBefore = await (await get(held, latestUrl)).json() as { manifest: { buildId: string; expiresAt: string } };
+  expect(latestBefore.manifest.buildId).toBe('build-00z');
+  expect(held.handles(new URL(catalogUrl))).toBe(true);
+  expect(held.handles(new URL(latestUrl))).toBe(true);
+  expect(held.handles(new URL(`${API}/v1/models/icon-eu/latest?expand=manifest`))).toBe(true);
+  expect(packReads).toBe(1);
+
+  // Advance clock just before 00Z keptUntil (throughMs + 1 h): still serves 00Z without extra IDB reads.
+  clock = b00.throughMs + 3_600_000 - 1;
+  expect(held.handles(new URL(latestUrl))).toBe(true);
+  expect(packReads).toBe(1);
+
+  // Advance clock past 00Z keptUntil while 12Z remains live (no refresh() call).
+  clock = b00.throughMs + 3_600_000;
+  expect(held.handles(new URL(catalogUrl))).toBe(true);
+  expect(held.handles(new URL(latestUrl))).toBe(true);
+  expect(held.handles(new URL(`${API}/v1/models/icon-eu/latest?expand=manifest`))).toBe(false);
+  expect(held.handles(new URL(`${API}/v1/models/gfs/runs/build-00z/data-layout`))).toBe(false);
+  expect(held.handles(new URL(`${API}/v1/models/gfs/runs/build-12z/data-layout`))).toBe(true);
+
+  const catAfter = await (await get(held, catalogUrl)).json() as { models: Array<{ model: string; latestBuildId: string; cycle: string; expiresAt: string }> };
+  expect(catAfter.models).toEqual([
+    { model: 'gfs', label: 'GFS', available: true, latestBuildId: 'build-12z', cycle: b12.cycle, expiresAt: new Date(b12.throughMs + 3_600_000).toISOString() }
+  ]);
+  const latestAfter = await (await get(held, latestUrl)).json() as { pointer: { retained: Array<{ buildId: string; expiresAt: string }> }; manifest: { buildId: string; expiresAt: string } };
+  expect(latestAfter.manifest.buildId).toBe('build-12z');
+  expect(latestAfter.manifest.expiresAt).toBe(new Date(b12.throughMs + 3_600_000).toISOString());
+  expect(latestAfter.pointer.retained[0]?.expiresAt).toBe(new Date(b12.throughMs + 3_600_000).toISOString());
+  // Reselection happens in memory with zero extra IDB pack reads.
+  expect(packReads).toBe(1);
+
+  // Advance clock past 12Z keptUntil: no live runs remain.
+  clock = b12.throughMs + 3_600_000;
+  expect(held.handles(new URL(catalogUrl))).toBe(false);
+  expect(held.handles(new URL(latestUrl))).toBe(false);
+  expect(held.handles(new URL(`${API}/v1/models/gfs/runs/build-12z/data-layout`))).toBe(false);
+  await expect(get(held, latestUrl)).rejects.toThrow('Failed to fetch');
+});

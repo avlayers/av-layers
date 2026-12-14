@@ -1,6 +1,6 @@
 import { packTileUnder } from '../features/map/dem';
 import { DEVICE_HEADER, deviceMiss } from '../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, heldBuilds, keptUntil, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
+import { ASSET_CACHE, assetKey, buildCache, heldBuilds, keptUntil, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
 type Target =
@@ -63,21 +63,29 @@ interface HeldResponder {
  */
 export function createHeldResponder(deps: { store: () => Promise<PackStore>; caches: Pick<CacheStorage, 'open'>; fetch: typeof fetch; now?: () => number }): HeldResponder {
   const now = deps.now ?? Date.now;
-  let held: Awaited<ReturnType<typeof heldBuilds>> | null = null;
+  let held: Awaited<ReturnType<typeof heldBuilds>> | null = null, nextExpiry = Infinity;
   /** Hosts that failed lately, and until when their stored copies answer first. */
   const down = new Map<string, number>();
   /** Stored map files by `assetKey`, each with the address it is stored under: a build before keys stored tiles under their dated one. */
   let loads = 0, assets: Map<string, string> | null = null;
+  const expiryOf = (build: PackBuild): number => (build.held ? keptUntil(build) : build.throughMs);
+  const track = (state: NonNullable<typeof held>): NonNullable<typeof held> => {
+    let earliest = Infinity;
+    for (const build of state.latest.values()) { const until = expiryOf(build); if (until < earliest) earliest = until; }
+    held = state; nextExpiry = earliest;
+    return state;
+  };
+  const current = (at = now()): typeof held => (held && at >= nextExpiry ? track({ ...selectHeldBuilds(held.packs, at), packs: held.packs }) : held);
   // The latest call wins, whichever read finishes first.
   const load = async () => {
-    const turn = ++loads, db = await deps.store(), [next, packs, keys] = await Promise.all([heldBuilds(db, now()), db.count('packs'), deps.caches.open(ASSET_CACHE).then(cache => cache.keys())]);
+    const turn = ++loads, db = await deps.store(), [next, keys] = await Promise.all([heldBuilds(db, now()), deps.caches.open(ASSET_CACHE).then(cache => cache.keys())]);
     // The map is held apart from the forecasts: an area whose runs have all expired still draws what it stored of its map.
-    if (turn === loads) { held = next; assets = new Map(packs ? keys.map(key => [assetKey(key.url), key.url]) : []); }
+    if (turn === loads) { track(next); assets = new Map(next.packs.length ? keys.map(key => [assetKey(key.url), key.url]) : []); }
   };
-  let loading: Promise<unknown> = load().catch(() => { held = { builds: new Map(), latest: new Map() }; assets = new Map(); });
+  let loading: Promise<unknown> = load().catch(() => { track({ builds: new Map(), latest: new Map(), packs: [] }); assets = new Map(); });
 
   const heldUnder = (url: string): boolean => { const under = packTileUnder(url); return under !== undefined && assets!.has(under); };
-  const isLive = (build: PackBuild | undefined, at = now()): build is PackBuild => Boolean(build && (build.held ? keptUntil(build) : build.throughMs) > at);
+  const isLive = (build: PackBuild | undefined, at = now()): build is PackBuild => Boolean(build && expiryOf(build) > at);
   const activeBuild = (state: Awaited<ReturnType<typeof heldBuilds>>, item: Extract<Target, { buildId: string }>, at = now()): PackBuild | undefined => {
     const build = state.builds.get(item.buildId);
     return build?.model === item.model && isLive(build, at) ? build : undefined;
@@ -140,36 +148,38 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   async function catalog(): Promise<Response> {
     const text = await (await deps.store()).get('meta', 'catalog');
     if (text === undefined) return deviceMiss();
-    const body = JSON.parse(text) as { models: Array<{ model: string }> };
+    const state = current()!, body = JSON.parse(text) as { models: Array<{ model: string }> };
     // Only models with a held run, each naming that run: it is available here whatever the API said of the model when the catalog was stored.
     const models = body.models.flatMap(entry => {
-      const build = held!.latest.get(entry.model);
+      const build = state.latest.get(entry.model);
       // The stored entry's freshness and error describe the run the API had, which may be another.
-      return build && keptUntil(build) > now() ? [{ ...entry, freshness: undefined, error: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(keptUntil(build)).toISOString() }] : [];
+      return build ? [{ ...entry, freshness: undefined, error: undefined, available: true, latestBuildId: build.buildId, cycle: build.cycle, expiresAt: new Date(keptUntil(build)).toISOString() }] : [];
     });
     return fromDevice({ ...body, models });
   }
 
-  const hasLive = (state: NonNullable<typeof held>, at: number): boolean => [...state.latest.values()].some(build => isLive(build, at));
-
   return {
     handles(url) {
-      if (!held) return target(url) !== null;
-      const item = target(url), at = now();
+      const at = now(), state = current(at);
+      if (!state) return target(url) !== null;
+      const item = target(url);
       if (!item) return false;
-      if (item.type === 'catalog') return hasLive(held, at);
-      if (item.type === 'latest') return isLive(held.latest.get(item.model), at);
-      return activeBuild(held, item, at) !== undefined;
+      if (item.type === 'catalog') return state.latest.size > 0;
+      if (item.type === 'latest') return state.latest.has(item.model);
+      return activeBuild(state, item, at) !== undefined;
     },
     async respond(request, url) {
       await loading;
-      const item = target(url), state = held!, at = now();
-      if (item?.type === 'catalog' && hasLive(state, at)) {
+      const item = target(url), at = now(), state = current(at)!;
+      if (item?.type === 'catalog' && state.latest.size > 0) {
         return network(request, catalog, [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS);
       }
       if (item?.type === 'latest') {
         const build = state.latest.get(item.model);
-        if (isLive(build, at)) return network(request, async () => heldLatest(await cached(build, url), build), build.held ? undefined : BEGUN_WAIT_MS);
+        if (build) return network(request, async () => {
+          const live = current()!.latest.get(item.model);
+          return live ? heldLatest(await cached(live, url), live) : deviceMiss();
+        }, build.held ? undefined : BEGUN_WAIT_MS);
       }
       const build = item && 'buildId' in item ? activeBuild(state, item, at) : undefined;
       if (!build || !item) return deps.fetch(request);
