@@ -18,6 +18,7 @@ interface FixtureData {
   readonly root: string;
   readonly persistTo: string;
   readonly model: string;
+  readonly buildId: string;
   /** Epoch ms the fixture's cycle was generated from. */
   readonly now: number;
   dispose(): Promise<void>;
@@ -63,6 +64,7 @@ export async function prepareFixtureData(): Promise<FixtureData> {
     root: tempRoot,
     persistTo: seeded.persistTo,
     model: seeded.manifest.model,
+    buildId: seeded.manifest.buildId,
     now,
     dispose: () => rm(tempRoot, { recursive: true, force: true })
   };
