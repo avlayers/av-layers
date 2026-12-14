@@ -12,7 +12,7 @@ import { createV5Fixture } from './v5-fixture';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
 import starV3Fixture from '../../../packages/contracts/src/fixtures/star-v3-descriptors.json' with { type: 'json' };
 import starV5Fixture from '../../../packages/contracts/src/fixtures/star-v5-descriptors.json' with { type: 'json' };
-import { inFlightAllocationBytes, ResourceLimitError } from '../src/resources';
+import { inFlightAllocationBytes, ISOLATE_CACHE_BUDGETS, ResourceLimitError } from '../src/resources';
 
 const now = Date.parse('2026-10-30T00:00:00Z');
 const cycle = '2026-10-29T18:00:00.000Z';
@@ -170,8 +170,8 @@ const reads = (match: (key: string) => boolean) => bucket.reads.filter(read => m
 const sampleReads = () => reads(key => key.includes('/samples/'));
 const pointerReads = () => reads(key => key === 'catalog/gfs/latest.json');
 const buildManifestReads = () => reads(key => key.startsWith('builds/') && key.endsWith('/manifest.json'));
-/** Response cache entries other than coverage blobs. */
-const cachedResponses = () => [...cache.entries.keys()].filter(url => !url.startsWith('https://coverage.av/'));
+/** Response cache entries. */
+const cachedResponses = () => [...cache.entries.keys()];
 const cachedManifest = () => [...cache.internal.keys()].some(key => decodeURIComponent(key).includes('/manifest.json'));
 const replaceBucket = () => { bucket = new MemoryBucket(); cache.internal.clear(); return bucket; };
 const fakeTimeouts = () => vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
@@ -213,7 +213,7 @@ describe('read-only worker', () => {
     expect(binding).toHaveBeenCalledTimes(PRODUCTS.length);
     expect(sparseReads()).toHaveLength(coldReads);
     expect(coverageMemory(sparse as unknown as R2Bucket)).toMatchObject({ leasedBytes: 0 });
-    expect(coverageMemory(sparse as unknown as R2Bucket).cachedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
+    expect(coverageMemory(sparse as unknown as R2Bucket).cachedBytes).toBeLessThanOrEqual(ISOLATE_CACHE_BUDGETS.coverage);
     expect(sparse.maxInFlight).toBeLessThanOrEqual(32 * 1024 * 1024);
   }, 120_000);
 
@@ -1043,7 +1043,7 @@ it('retains configured fine and native masks within the cache budget', async () 
   const coldReads = reads;
   for (const item of fixtures) (await resolveSparseCoverage(bucket, item.surface, undefined, item.descriptor.bounds)).release();
   expect(reads).toBe(coldReads);
-  expect(coverageMemory(bucket).cachedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
+  expect(coverageMemory(bucket).cachedBytes).toBeLessThanOrEqual(ISOLATE_CACHE_BUDGETS.coverage);
   expect(coverageMemory(bucket).leasedBytes).toBe(0);
   let peakCold = 0;
   const concurrent = { get: async (key: string) => {
@@ -1090,7 +1090,7 @@ it('bounds rotating retained masks and coalesces leases until delayed reads sett
       try { const lease = await resolveSparseCoverage(bucket, surface); leases.push(lease); delay(lease); }
       catch (error) { expect(error).toBeInstanceOf(ResourceLimitError); rejected = true; break; }
       peak = Math.max(peak, coverageMemory(bucket).leasedBytes);
-      expect(coverageMemory(bucket).cachedBytes).toBeLessThanOrEqual(24 * 1024 * 1024);
+      expect(coverageMemory(bucket).cachedBytes).toBeLessThanOrEqual(ISOLATE_CACHE_BUDGETS.coverage);
       expect(coverageMemory(bucket).leasedBytes).toBeLessThanOrEqual(32 * 1024 * 1024);
     }
     expect(rejected).toBe(true);

@@ -4,7 +4,7 @@ import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { validateId, ensureLive } from './http';
 import { publishedVariant, readsCoverage } from './published-variant';
 import { Problem, fail } from './problem';
-import { binaryRead, getR2Object, countCacheHit, ByteCache, MaterializedReads, ObjectSizeError, perBucket, readObjectBytes, readVerifiedObject, parseBoundedJson, estimateJsonBytes, reserveAllocation, waitFor, type WaitContext } from './resources';
+import { binaryRead, getR2Object, countCacheHit, ByteCache, ISOLATE_CACHE_BUDGETS, MaterializedReads, ObjectSizeError, perBucket, readObjectBytes, readVerifiedObject, parseBoundedJson, estimateJsonBytes, reserveAllocation, waitFor, type WaitContext } from './resources';
 
 const POINTER_TTL_MS = 15_000;
 const NEGATIVE_POINTER_TTL_MS = 5_000;
@@ -30,7 +30,7 @@ async function readMetadata(object: R2ObjectBody, limit: number, maxTokens: numb
 
 export async function pointer(bucket: R2Bucket, model: ModelId, refresh = false, ctx?: WaitContext, waiterSignal?: AbortSignal): Promise<ModelPointer> {
   waiterSignal?.throwIfAborted();
-  const entries = perBucket(pointerCache, bucket, () => new ByteCache(32, 1024 * 1024));
+  const entries = perBucket(pointerCache, bucket, () => new ByteCache(32, ISOLATE_CACHE_BUDGETS.pointer));
   const cached = entries.get(model);
   // A membership miss queues a real refresh; it must not reuse a cached entry or an older in-flight read.
   if (cached && !refresh) {
@@ -115,7 +115,7 @@ export async function manifest(
   waiterSignal?: AbortSignal
 ): Promise<ManifestV5> {
   waiterSignal?.throwIfAborted();
-  const entries = perBucket(manifestCache, bucket, () => new ByteCache(64, 8 * 1024 * 1024));
+  const entries = perBucket(manifestCache, bucket, () => new ByteCache(64, ISOLATE_CACHE_BUDGETS.manifest));
   const cacheKey = `${model}/${build}`;
   let m = entries.get(cacheKey);
   if (m) countCacheHit(ctx);

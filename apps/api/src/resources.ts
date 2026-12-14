@@ -15,6 +15,20 @@ export function storageFailure(error: unknown, signal?: AbortSignal): unknown {
   return new StorageUnavailableError('Storage read failed', { cause: error });
 }
 
+/** @internal Combined ceiling across every isolate-local cache (`ByteCache` and PMTiles `DirectoryCache`). */
+export const MAX_ISOLATE_CACHE_BYTES = 32 * 1024 * 1024;
+export const ISOLATE_CACHE_BUDGETS = {
+  pointer: 512 * 1024,
+  manifest: 4 * 1024 * 1024,
+  coverage: 20 * 1024 * 1024,
+  pmtilesDirectory: 2 * 1024 * 1024,
+  windObjects: 2 * 1024 * 1024,
+  windRoots: 256 * 1024,
+  windFrames: 512 * 1024,
+  windLayouts: 256 * 1024,
+  windSeries: 2 * 1024 * 1024
+} as const;
+
 const wallClock = { now: () => Date.now() };
 
 /** LRU bounded by entry count and accounted bytes (retained typed arrays plus estimated decoded objects), expiring at an absolute time. */

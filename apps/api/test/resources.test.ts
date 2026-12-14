@@ -1,5 +1,7 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { ByteCache, MaterializedReads, mapBounded, getR2Object, r2WaitDuration, readBoundedStream, readObjectBytes, inFlightAllocationBytes, reserveAllocation, binaryRead,
+import { ByteCache, ISOLATE_CACHE_BUDGETS, MAX_ISOLATE_CACHE_BYTES, MaterializedReads, mapBounded, getR2Object, r2WaitDuration, readBoundedStream, readObjectBytes, inFlightAllocationBytes, reserveAllocation, binaryRead,
   MAX_BINARY_READ_CONCURRENCY, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST, CACHE_MATCH_TIMEOUT_MS, boundCachedResponse, boundResponse, createBoundedResponse, forkResponseForCache, parseBoundedJson, StorageUnavailableError } from '../src/resources';
 import { cached, finish, gzipOnSend, json, response } from '../src/http';
 import { requestMetrics } from './api-env';
@@ -69,6 +71,24 @@ describe('serving resource bounds', () => {
       expect(cache.get('short')).toBeUndefined();
       expect(cache.bytes).toBe(8);
     } finally { vi.useRealTimers(); }
+  });
+  it('bounds the combined ceiling across all isolate-local caches within 32 MiB', () => {
+    const total = Object.values(ISOLATE_CACHE_BUDGETS).reduce((sum, bytes) => sum + bytes, 0);
+    expect(total).toBeLessThanOrEqual(MAX_ISOLATE_CACHE_BYTES);
+    expect(MAX_ISOLATE_CACHE_BYTES).toBe(32 * 1024 * 1024);
+    const srcDir = join(import.meta.dirname, '..', 'src');
+    const referenced = new Set<string>();
+    for (const file of readdirSync(srcDir).filter(name => name.endsWith('.ts'))) {
+      const source = readFileSync(join(srcDir, file), 'utf8');
+      for (const match of source.matchAll(/ISOLATE_CACHE_BUDGETS\.(\w+)/g)) referenced.add(match[1]!);
+      for (const match of source.matchAll(/new ByteCache\([^,]+,\s*([^)]+)\)/g)) {
+        expect(match[1], `${file}: ByteCache must use ISOLATE_CACHE_BUDGETS`).toMatch(/^(?:ISOLATE_CACHE_BUDGETS\.\w+|COVERAGE_CACHE_BYTES)$/);
+      }
+      if (file !== 'resources.ts') {
+        expect(source, `${file}: synthetic coverage.av cache origin is forbidden`).not.toContain('coverage.av');
+      }
+    }
+    expect([...referenced].sort()).toEqual(Object.keys(ISOLATE_CACHE_BUDGETS).sort());
   });
   it('re-accounts an entry set again with the same value and a new size', () => {
     const cache = new ByteCache<string, number>(3, 100);
