@@ -53,7 +53,9 @@ pnpm forecast --model icon-eu --out output --cache-dir .cache/icon-eu \
 ```
 
 `capacity` reports configured whole-domain sparse storage and working-set
-admission. `input:proof`
+admission with numeric wind on, as hosted builds run (`AV_NUMERIC_WIND=false`
+leaves it out); the maintenance `report` action
+([operations](operations.md#roll-back-or-clean-up)) measures what a model holds. `input:proof`
 downloads and validates one frame; repeat `--hour N` to check those configured
 hours instead, each against its own source interval. `--cycle YYYY-MM-DDTHH:00:00Z` selects a
 configured UTC cycle; otherwise providers discover the latest complete run

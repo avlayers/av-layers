@@ -29,7 +29,7 @@ const fields = {
   RETAIN_FULL_ARTIFACTS: flag,
   AV_NUMERIC_WIND: flag,
   TERRAIN_CATALOG_REF: required,
-  ACTION: z.enum(['rollback', 'cleanup']),
+  ACTION: z.enum(['rollback', 'cleanup', 'report']),
   BUILD_ID: optional(z.string().regex(BUILD_ID_PATTERN, 'Invalid rollback build ID')),
   SERIES_BUILD_ID: optional(z.string().regex(BUILD_ID_PATTERN, 'Invalid series build ID')),
   GITHUB_SHA: z.string().regex(/^[a-f0-9]{40}$/, 'Must be a commit SHA'),

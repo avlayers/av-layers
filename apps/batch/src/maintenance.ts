@@ -4,18 +4,19 @@ import type { ModelId } from '@av/contracts';
 import type { PublicationAuthority } from './authority.js';
 import { cleanup, rollback, type CleanupSummary } from './publication.js';
 import type { ObjectStorage } from './storage.js';
+import { storageReport, type StorageReport } from './storage-report.js';
 
 export interface MaintenanceReceipt {
-  version: 1; action: 'rollback' | 'cleanup'; model: ModelId; targetBuildId?: string;
+  version: 1; action: 'rollback' | 'cleanup' | 'report'; model: ModelId; targetBuildId?: string;
   authority: PublicationAuthority; startedAt: string; updatedAt: string;
   status: 'running' | 'complete' | 'failed' | 'cancelled'; cancellationRequested: boolean;
   rollbackOutcome: 'not-applicable' | 'not-attempted' | 'unconfirmed' | 'confirmed';
-  summary: CleanupSummary | null; deletedObjects?: number; error?: string;
+  summary: CleanupSummary | null; deletedObjects?: number; report?: StorageReport; error?: string;
 }
 
 /** One small atomic journal, including during signal handling; no queued asynchronous writes. */
 export async function maintenanceWorkflow(options: {
-  action: 'rollback' | 'cleanup'; model: ModelId; buildId?: string;
+  action: 'rollback' | 'cleanup' | 'report'; model: ModelId; buildId?: string;
   authority: PublicationAuthority; store: ObjectStorage; receiptPath?: string; now?: number;
 }): Promise<MaintenanceReceipt> {
   const path = options.receiptPath ?? 'output/maintenance.json', controller = new AbortController();
@@ -48,6 +49,8 @@ export async function maintenanceWorkflow(options: {
         signal: controller.signal,
         onPointerOutcome(outcome) { receipt.rollbackOutcome = outcome; persist(); }
       });
+    } else if (options.action === 'report') {
+      receipt.report = await storageReport(options.store, options.model, options.now, controller.signal);
     } else {
       receipt.deletedObjects = await cleanup(options.store, options.model, options.authority, options.now, summary => { receipt.summary = summary; }, controller.signal);
     }

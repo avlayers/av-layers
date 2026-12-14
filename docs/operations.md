@@ -353,6 +353,19 @@ Cleanup first removes historical pointer rows whose manifests are absent.
 A storage error preserves the pointer; a missing latest manifest requires
 publication or verified rollback before cleanup.
 
+Measure what a model holds without deleting anything:
+
+```sh
+gh workflow run maintenance.yml --ref main -f environment=production -f model=rrfs \
+  -f action=report
+```
+
+The job summary lists retained builds by part (`map-data`, `surfaces`,
+`raster` for PMTiles, ...), unreferenced builds, what cleanup would delete, the
+series copies the next copy keeps, and the copies it would delete, unfinished
+ones (no `index.json`) counted apart. The receipt artifact holds the same
+numbers.
+
 ## Terrain data
 
 Run the [Global terrain workflow](../.github/workflows/terrain.yml) from `main`

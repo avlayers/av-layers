@@ -82,6 +82,11 @@ async function copy(store: ObjectStorage, model: ModelId, entry: Entry & { mapDa
   return { objects: objects + 1, bytes: bytes + index.length };
 }
 
+/** The series copies a copy of `buildId` keeps: its own and the retained build before it (build ids begin with their time). */
+export function seriesKept(pointer: StoredModelPointer, buildId: string): Set<string> {
+  return new Set([buildId, ...pointer.retained.map(item => item.buildId).filter(id => id !== buildId).sort().slice(-1)]);
+}
+
 /**
  * Writes the series copy (`@av/contracts/wind-series`) of `options.buildId` when the pointer retains it, otherwise the
  * model's latest published build, unless that copy is there. Then removes the copies of every build but that one and
@@ -101,8 +106,7 @@ export async function writeWindSeries(store: ObjectStorage, model: ModelId, opti
     const written = await copy(store, model, { ...entry, mapData: entry.mapData }, signal);
     outcome = typeof written === 'string' ? { status: 'unavailable', buildId, reason: written, objects: 0, bytes: 0 } : { status: 'written', buildId, ...written };
   }
-  // Build ids begin with their time, so the greatest other retained id is the build before.
-  const keep = new Set([buildId, pointer.retained.map(item => item.buildId).filter(id => id !== buildId).sort().at(-1)]);
+  const keep = seriesKept(pointer, buildId);
   const root = `series/v1/${model}/`, old = (await store.list(root, signal)).map(object => object.key).filter(key => !keep.has(key.slice(root.length).split('/')[0]!));
   // The index goes first: a copy without one is not served.
   const indexes = old.filter(key => key.endsWith('/index.json'));
