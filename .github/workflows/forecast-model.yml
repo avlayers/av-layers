@@ -36,6 +36,10 @@ on:
 permissions:
   contents: read
   actions: read
+# Serializes R2 build writes and publication against manual cleanup while keeping forecast.yml's queue slot free.
+concurrency:
+  group: forecast-storage-${{ inputs.environment }}-${{ inputs.model }}
+  cancel-in-progress: false
 env:
   TARGET_ENV: ${{ inputs.environment }}
   MODEL: ${{ inputs.model }}

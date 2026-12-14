@@ -30,10 +30,12 @@ on:
 permissions:
   contents: read
   actions: read
-# Cleanup shares the model's forecast lock so deletion never races an active build. Rollback and read-only report take
-# their own locks so neither waits behind or is displaced by forecast runs; rollback serializes pointer writes via CAS.
+# Each maintenance action takes its own outer queue so manual cleanup stays off forecast-<env>-<model> and never
+# displaces a queued forecast. Cleanup then acquires forecast-storage-<env>-<model> on the maintain job to serialize
+# R2 deletion against active shard uploads and publish(). Rollback and report stay isolated (#493); rollback
+# serializes pointer writes via CAS.
 concurrency:
-  group: ${{ inputs.action == 'rollback' && 'rollback' || inputs.action == 'report' && 'report' || 'forecast' }}-${{ inputs.environment || 'production' }}-${{ inputs.model }}
+  group: ${{ inputs.action }}-${{ inputs.environment || 'production' }}-${{ inputs.model }}
   cancel-in-progress: false
 jobs:
   maintain:
@@ -41,6 +43,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: ${{ inputs.environment || 'production' }}
+    concurrency:
+      group: ${{ inputs.action == 'cleanup' && format('forecast-storage-{0}-{1}', inputs.environment || 'production', inputs.model) || format('{0}-run-{1}-{2}', inputs.action, inputs.environment || 'production', inputs.model) }}
+      cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
       API_BASE_URL: ${{ vars.API_BASE_URL }}

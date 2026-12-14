@@ -380,10 +380,14 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   -f action=cleanup
 ```
 
-Cleanup shares the model's forecast lock (`forecast-<env>-<model>`) so object
-deletion never races an active build. It first removes historical pointer rows
-whose manifests are absent. A storage error preserves the pointer; a missing
-latest manifest requires publication or verified rollback before cleanup.
+Cleanup enters its own outer queue (`cleanup-<env>-<model>`) and then acquires
+the model's storage lock (`forecast-storage-<env>-<model>`) shared with
+[forecast-model.yml](../.github/workflows/forecast-model.yml), so manual cleanup
+never displaces a queued forecast in `forecast-<env>-<model>` and object
+deletion never races active shard uploads or `publish()`. It first removes
+historical pointer rows whose manifests are absent. A storage error preserves
+the pointer; a missing latest manifest requires publication or verified rollback
+before cleanup.
 
 Measure what a model holds without deleting anything:
 
