@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { PinnedBuild, PointFrame } from '@av/client';
+import { finishStarRating, rateStarColumn, stormBolt, type StarModel, type StarRatingInput } from '@av/soaring';
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS } from './fixtures/scenarios.ts';
 import { scenarioForecast } from './fixtures/sounding.ts';
@@ -120,6 +121,54 @@ describe('Meteogram', () => {
       const at = c.night ? 2 : 13, layers = starHour(c.stars, c.factor, c.flags, c.raw).layers as Record<string, Cell>;
       expect([c.name, sky(at, h => h === at ? layers : {}) === 'storm']).toEqual([c.name, c.views.meteogram]);
     }
+  });
+
+  it('reserves the storm bolt and thunderstorm readout for direct storm hazards, never dry CAPE storm-risk advisories', () => {
+    const model: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
+    const rate = (gustKmh: number, rainMmHr: number) => {
+      const colInput: StarRatingInput = {
+        daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 3500, thermalVelocityMps: 2.4,
+        effectiveCloudLimitM: 2500, surfaceLclM: 3100, mixedLayerLclM: 3800, saturatedLayerM: null,
+        thermalTopRhPercent: 60, surfacePressureHpa: 950, wind10mMps: 10 / 3.6, gust10mMps: gustKmh / 3.6,
+        blMeanWindMps: 12 / 3.6, crestWindMps: 0, lowWindMps: 0, nearWindMps: 0, clearWindMps: 12 / 3.6,
+        clearHazardWindMps: 12 / 3.6, capeJkg: 1000, lowCloudPercent: 10
+      };
+      return finishStarRating(rateStarColumn(colInput, model), rainMmHr, 0, stormBolt(rainMmHr, 1000, model));
+    };
+    const renderAt13 = (gustKmh: number, rainMmHr: number, stormLevel: number) => {
+      const rating = rate(gustKmh, rainMmHr);
+      const layers = starHour(
+        rating.status === 'hazard' ? 'hazard' : rating.stars!, rating.factor, rating.flags,
+        { 'wind-gust-10m': gustKmh / 3.6, 'precip-rate': rainMmHr, 'cape-jkg': 1000, 'storm-level': stormLevel }, rating.checks
+      ).layers as Record<string, Cell>;
+      const drawn = draw(forecast(() => ({ cloudCoverTotalPercent: 5, precipitationMmHr: rainMmHr, capeJkg: 1000, windGustMps: gustKmh / 3.6 })), { frames: h => h === 13 ? layers : {} });
+      return { rating, sky: [...svg(drawn).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'))[12], readout: drawn.readout(at(13)) };
+    };
+
+    // Dry CAPE = 1000 J/kg, rain = 0, storm-level = 0 across the 35.549 / 35.551 km/h gust tie-break:
+    // factor flips from 'storms' (storm-risk advisory) to 'gusts', but neither shows a storm bolt or thunderstorm readout.
+    const stormRisk = renderAt13(35.549, 0, 0), gustCap = renderAt13(35.551, 0, 0);
+    expect([stormRisk.rating.factor, gustCap.rating.factor]).toEqual(['storms', 'gusts']);
+    expect(stormRisk.sky).toBe('clear');
+    expect(gustCap.sky).toBe('clear');
+    expect(stormRisk.readout).toBe(gustCap.readout);
+    expect(stormRisk.readout).not.toContain('thunderstorm');
+
+    // Wet storm from storm-level = 2 or direct CAPE = 1000, rain = 0.5 mm/h storm hazard renders storm bolt + thunderstorm readout.
+    const wetHazard = renderAt13(18, 0.5, 0);
+    expect(wetHazard.rating).toMatchObject({ status: 'hazard', factor: 'storm' });
+    expect(wetHazard.sky).toBe('storm');
+    expect(wetHazard.readout).toContain('thunderstorm');
+
+    const boltLayers = starHour(3, 'climb', 0, { 'precip-rate': 0.5, 'cape-jkg': 1000, 'storm-level': 2 }).layers as Record<string, Cell>;
+    const boltDrawn = draw(forecast(() => ({ cloudCoverTotalPercent: 5, precipitationMmHr: 0.5, capeJkg: 1000 })), { frames: h => h === 13 ? boltLayers : {} });
+    expect([...svg(boltDrawn).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'))[12]).toBe('storm');
+    expect(boltDrawn.readout(at(13))).toContain('thunderstorm');
+
+    // Unassessed fallback (frame returns undefined) keeps high-CAPE + rain thunderstorm detection.
+    const unassessed = draw(forecast(() => ({ precipitationMmHr: 2, capeJkg: 1500 })), { frame: () => undefined });
+    expect([...svg(unassessed).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'))[12]).toBe('storm');
+    expect(unassessed.readout(at(13))).toContain('thunderstorm');
   });
 
   it('shows the moon at night and the sun by day', () => {
