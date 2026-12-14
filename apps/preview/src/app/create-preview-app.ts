@@ -443,7 +443,7 @@ export function createPreviewApp(options: {
     installShortcuts({
       root, signal, store, commands, popovers,
       point: { isOpen: point.isOpen, back: () => point.back(), isFull: () => view.point.value.full ?? false },
-      zoom: { in: () => map.zoomIn(), out: () => map.zoomOut(), owns: target => map.getCanvasContainer().contains(target) },
+      zoom: { in: commands.zoomIn, out: commands.zoomOut, owns: target => map.getCanvasContainer().contains(target) },
       stepFrame: step => stepWith(stepFrameIndex, step),
       stepDay: step => stepWith((frames, index, by) => stepDayIndex(frames, index, by, ctx.forecast().timeZone), step),
       hint: commands.hint,

@@ -107,6 +107,11 @@ let map: {
   once(type: string, handler: (...args: never[]) => void): void;
   getCenter(): { lat: number; lng: number };
   getZoom(): number;
+  getMinZoom(): number;
+  getMaxZoom(): number;
+  zoomIn(options?: { duration?: number }): void;
+  zoomOut(options?: { duration?: number }): void;
+  getCanvasContainer(): { contains(node: Node): boolean };
   getBounds(): { getWest(): number; getEast(): number; getSouth(): number; getNorth(): number };
   getContainer(): object;
   getLayer(id: string): undefined;
@@ -126,6 +131,9 @@ async function harness(wind = false, search = '?model=auto&wind=0&lat=40&lon=-10
     center: { lat: 40, lng: -100 }, zoom: 6,
     on: listen, once: listen, off() {},
     getCenter() { return this.center; }, getZoom() { return this.zoom; },
+    getMinZoom: () => 0, getMaxZoom: () => 22,
+    zoomIn: vi.fn(), zoomOut: vi.fn(),
+    getCanvasContainer: () => ({ contains: () => false }),
     getBounds: () => ({ getWest: () => -100.2, getEast: () => -99.8, getSouth: () => 39.8, getNorth: () => 40.2 }),
     getContainer: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }) }), getLayer: () => undefined, getSource: () => undefined, getStyle: () => ({}), remove: vi.fn(),
     jumpTo(camera) { this.center = { lat: camera.center[1], lng: camera.center[0] }; this.zoom = camera.zoom; this.fire('moveend'); },
@@ -1106,4 +1114,33 @@ it.each([['with', ''], ['without', 'Map can\'t draw on this device']] as const)(
   if (!notice) expect(mocks.rasterSelect).toHaveBeenCalled();
   // Counted as the CPU failing too, apart from the GPU's `device`, with rasters or without.
   expect(fetch.mock.calls.map(call => String((call as unknown[])[0]))).toEqual([expect.stringMatching(/\/v1\/events\/lift-fallback\?.*scope=cpu/)]);
+});
+
+it('tracks zoom boundaries on zoomend and routes +/- shortcuts through reduced-motion-aware zoom commands', async () => {
+  const test = await harness();
+  expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
+
+  map.zoom = 21.99995;
+  map.fire('zoomend');
+  expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: true });
+
+  map.zoom = 0.00005;
+  map.fire('zoomend');
+  expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: true, atMaxZoom: false });
+
+  map.zoom = 21.9;
+  map.fire('zoomend');
+  expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
+
+  map.zoom = 0.1;
+  map.fire('zoomend');
+  expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
+
+  vi.stubGlobal('Node', EventTarget);
+  (window as unknown as { matchMedia?: (query: string) => { matches: boolean } }).matchMedia = query => ({ matches: query === '(prefers-reduced-motion: reduce)' });
+  document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: '+' }));
+  document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: '-' }));
+  expect(map.zoomIn).toHaveBeenCalledWith({ duration: 0 });
+  expect(map.zoomOut).toHaveBeenCalledWith({ duration: 0 });
+  vi.unstubAllGlobals();
 });
