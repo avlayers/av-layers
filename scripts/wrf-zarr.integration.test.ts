@@ -12,14 +12,16 @@ import { seedLocalBuild } from './sample-preview.js';
 import { okReader, startFixtureWorker } from '../tests/scripts-wrangler.js';
 import contract from '../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
 
-it('builds producer-encoded Zarr into v5 and serves its tiles, samples and model-level profiles', async () => {
+it('builds producer-encoded Zarr into v5 and serves its map-data, samples and model-level profiles', async () => {
   const root = await mkdtemp(join(tmpdir(), 'av-wrf-zarr-preview-')), product = WRF_ZARR_FIXTURE;
   try {
     const manifestPath = await buildForecast({ out: root, product, provider: createWrfZarrProvider(product),
       cycle: WRF_ZARR_CYCLE, sourceStore: createWrfFixtureStore(), mask: denseFixtureMask(product, product.grid),
-      wholeDomain: await syntheticWholeDomain(root, product), deriveOptions: { daylightOnly: false } });
+      wholeDomain: await syntheticWholeDomain(root, product), deriveOptions: { daylightOnly: false }, numericWind: true });
     const manifest = manifestV5Schema.parse(JSON.parse(await readFile(manifestPath, 'utf8')));
     expect(manifest.frames).toHaveLength(2);
+    expect(manifest.artifacts).toEqual([]);
+    expect(manifest.mapData).toBeDefined();
     const persistTo = join(root, 'state');
     await seedLocalBuild({ manifestPath, persistTo, trustedProduct: product });
     const worker = await startFixtureWorker('wrf-zarr-fixture-worker.ts', persistTo);
@@ -40,9 +42,9 @@ it('builds producer-encoded Zarr into v5 and serves its tiles, samples and model
       expect(column.modelTerrainM).toBe(107);
       expect(column.levels.map(level => level.pressureHpa)).toEqual([949.9, 899.9, 849.9]);
       expect(column.levels[0]).toMatchObject({ uWindMps: 11.75, vWindMps: -4.12, omegaPaS: -0.3 });
-      const tile = await read(`/tiles/${product.modelId}/${manifest.buildId}/usable-lift-agl/f001/0/0/0.webp`);
-      expect(tile.headers.get('content-type')).toBe('image/webp');
-      expect(Buffer.from(await tile.arrayBuffer()).subarray(8, 12).toString()).toBe('WEBP');
+      expect((await fetch(`http://${worker.address}:${worker.port}/tiles/${product.modelId}/${manifest.buildId}/usable-lift-agl/f001/0/0/0.webp`, { signal: AbortSignal.timeout(5000) })).status).toBe(404);
+      const mapFrame = await read(`${pinned}/data/f001`);
+      expect(await mapFrame.json()).toMatchObject({ version: 5 });
     } finally { await worker.stop(); }
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 60_000);

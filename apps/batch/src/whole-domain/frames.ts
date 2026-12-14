@@ -138,7 +138,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     const diagnosticCells = mask.grid.width * mask.grid.height;
     const diagnostics = mapFrames ? { ceilingMslM: new Float32Array(new SharedArrayBuffer(diagnosticCells * 4)), buoyancyM2S3: new Float32Array(new SharedArrayBuffer(diagnosticCells * 4)), branch: new Uint8Array(new SharedArrayBuffer(diagnosticCells)) } : undefined;
     const rendererOptions = { signal, rasterWorkers: capacity.rasterWorkers, rasterSharedInputBytes: capacity.rasterSharedInputBytes };
-    const fineRenderer = createRenderer(coverageAtZoom(prepared.fine.mask, capacity.rasterMaxZoom), rendererOptions);
+    const fineRenderer = renderedLayers(product.layers).length ? createRenderer(coverageAtZoom(prepared.fine.mask, capacity.rasterMaxZoom), rendererOptions) : undefined;
     const frames: ManifestV5['frames'] = [], artifacts: ManifestV5['artifacts'] = [], receipts: WholeDomainFrameResult['receipts'] = [], summaries: Record<string, Record<string, unknown>> = {};
     const fineCells = prepared.fine.mask.coverage.offsets[prepared.fine.mask.coverage.blockIds.length]!;
     const fineOutput = mapFrames ? Object.fromEntries((['usable-lift-msl', 'usable-lift-agl'] as const).map(layer => [layer, {
@@ -230,7 +230,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
         const tilesKey = `${prefix}/${layer}/${id}.pmtiles`, path = localPath(root, tilesKey);
         fineTargets.push({ path, field: fineFields![layer as keyof NonNullable<typeof fineFields>]!, layer });
       }
-      if (fineTargets.length) await fineRenderer.renderArchives(fineTargets);
+      if (fineTargets.length) await fineRenderer!.renderArchives(fineTargets);
       const renderFineWallMs = Date.now() - tRender;
       renderMs += Date.now() - tRender;
       await packing;
@@ -270,7 +270,7 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
     packMs += Date.now() - tPack;
     return { cycle, frames, artifacts, receipts, surfaces, capacity, metrics: {
       frames: summaries, phasesMs: { acquireMs, deriveMs, packMs, renderMs },
-      renderer: { native: { tiles: 0 }, fine: fineRenderer.metrics(), packFinishWallMs }, acquisition: acquisition.stats,
+      renderer: { native: { tiles: 0 }, fine: fineRenderer?.metrics() ?? { tiles: 0 }, packFinishWallMs }, acquisition: acquisition.stats,
       elapsedMs: Date.now() - started, peakRssBytes: process.resourceUsage().maxRSS * 1024
     } };
   } catch (caught) {

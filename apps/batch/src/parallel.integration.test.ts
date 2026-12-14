@@ -2,7 +2,7 @@ import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { LIFT_STEP_RENDER_STYLE, liftRenderStyle, PALETTES, type CoverageMask, type ManifestV5, type ProductDefinition, MAX_FORECAST_SHARDS } from '@av/contracts';
+import { type CoverageMask, type ManifestV5, type ProductDefinition, MAX_FORECAST_SHARDS } from '@av/contracts';
 import { syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
 import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { buildForecast } from './build.js';
@@ -41,8 +41,8 @@ describe('forecast hour-group builds', () => {
     fixtureRoot = await mkdtemp(join(tmpdir(), 'av-parallel-complete-'));
     serialRoot = join(fixtureRoot, 'serial');
     shardRoot = join(fixtureRoot, 'shards');
-    serial = await readManifest(await buildForecast({ out: serialRoot, cycle: CYCLE, product, mask, provider: source.provider, wholeDomain: await syntheticWholeDomain(serialRoot, product) }));
-    plan = await createBuildPlan({ out: shardRoot, cycle: CYCLE, product, mask, provider: source.provider, shards: 2, wholeDomain: await syntheticWholeDomain(shardRoot, product) });
+    serial = await readManifest(await buildForecast({ out: serialRoot, cycle: CYCLE, product, mask, provider: source.provider, wholeDomain: await syntheticWholeDomain(serialRoot, product), numericWind: true }));
+    plan = await createBuildPlan({ out: shardRoot, cycle: CYCLE, product, mask, provider: source.provider, shards: 2, wholeDomain: await syntheticWholeDomain(shardRoot, product), numericWind: true });
     receipts = [];
     // Both sessions overlap; deliberately finish later hours before releasing the earlier group.
     holdEarlier = true;
@@ -96,9 +96,11 @@ describe('forecast hour-group builds', () => {
     expect(manifest.layers).toEqual(serial.layers);
     expect(manifest.descriptors).toEqual(serial.descriptors);
     expect(manifest.method).toEqual(serial.method);
-    expect(manifest.tool.liftRenderStyle).toBe(serial.tool.liftRenderStyle);
-    expect(manifest.tool.liftRenderStyle).toBe(liftRenderStyle(PALETTES.lift.interpolation));
-    expect(manifest.tool.liftRenderStyle).toBe(LIFT_STEP_RENDER_STYLE);
+    expect(manifest.tool.liftRenderStyle).toBeUndefined();
+    expect(serial.tool.liftRenderStyle).toBeUndefined();
+    expect(manifest.artifacts).toEqual([]);
+    expect(serial.artifacts).toEqual([]);
+    expect(manifest.mapData).toBeDefined();
     for (const [index, surface] of manifest.surfaces.entries()) {
       expect(surface.samples.shards.map(shard => shard.sha256)).toEqual(serial.surfaces[index].samples.shards.map(shard => shard.sha256));
     }
@@ -143,7 +145,7 @@ describe('forecast hour-group builds', () => {
       modelId: 'regional-fixture', id: 'regional-fixture-recipe',
       coverageId: 'regional-fixture-coverage', bounds: [-2, -2, 2, 2],
       grid: { kind: 'regular-latlon', width: 3, height: 3, earthRadiusM: 6371229, lon0: -2, lat0: 2, dx: 2, dy: -2, wrapLongitude: false },
-      frameHours: [2, 8, 14, 22], layers: ['usable-lift-msl', 'usable-lift-agl'],
+      frameHours: [2, 8, 14, 22], layers: ['usable-lift-msl', 'usable-lift-agl', 'sfc-temp-c'],
       capabilities: { verticalCoordinate: 'model-levels', maxVerticalLevels: 3, daylightFrames: 'regional-daylight' }
     };
     const regionalMask: CoverageMask = {
@@ -161,10 +163,10 @@ describe('forecast hour-group builds', () => {
     } });
     const root = await temporaryRoot(), localOut = join(root, 'local'), parallelOut = join(root, 'parallel');
     const inputs = { cycle: CYCLE, product: regional, mask: regionalMask, provider };
-    const local = await readManifest(await buildForecast({ ...inputs, out: localOut, wholeDomain: await syntheticWholeDomain(localOut, regional) }));
+    const local = await readManifest(await buildForecast({ ...inputs, out: localOut, wholeDomain: await syntheticWholeDomain(localOut, regional), numericWind: true }));
     expect(acquire.mock.calls.map(([hour]) => hour)).toEqual([8, 14]);
     acquire.mockClear();
-    const regionalPlan = await createBuildPlan({ ...inputs, out: parallelOut, shards: 2, wholeDomain: await syntheticWholeDomain(parallelOut, regional) });
+    const regionalPlan = await createBuildPlan({ ...inputs, out: parallelOut, shards: 2, wholeDomain: await syntheticWholeDomain(parallelOut, regional), numericWind: true });
     expect(regionalPlan.groups).toEqual([[8], [14]]);
     expect(acquire).not.toHaveBeenCalled();
     await Promise.all(regionalPlan.groups.map((_, shard) => buildShard({ ...inputs, plan: regionalPlan, shard, out: parallelOut })));
@@ -175,7 +177,8 @@ describe('forecast hour-group builds', () => {
     expect(parallel.layers).toEqual(regional.layers);
     expect(parallel.descriptors).toEqual(local.descriptors);
     expect(parallel.method).toEqual(local.method);
-    expect(parallel.surfaces[0].samples.channelCount).toBe(4);
+    expect(parallel.surfaces.find(s => s.kind === 'fine')!.samples.channelCount).toBe(4);
+    expect(parallel.surfaces.find(s => s.kind === 'native')!.samples.channelCount).toBe(2);
     expect(parallel.surfaces[0].samples.shards.map(shard => shard.sha256)).toEqual(local.surfaces[0].samples.shards.map(shard => shard.sha256));
     expect(parallel.artifacts.map(({ layer, frame }) => ({ layer, frame }))).toEqual(local.artifacts.map(({ layer, frame }) => ({ layer, frame })));
   }, 60_000);
@@ -209,9 +212,9 @@ describe('forecast hour-group builds', () => {
     await expect(readFile(manifestPath(out))).rejects.toThrow();
   });
 
-  it('rejects altered archive bytes before handing a build to publication', async () => {
+  it('rejects altered map-data bytes before handing a build to publication', async () => {
     const out = await copyCompleted(), onValidated = vi.fn();
-    const path = join(out, 'builds', product.modelId, plan.buildId, product.layers[0], 'f002.pmtiles');
+    const path = join(out, 'builds', product.modelId, plan.buildId, 'map-data', 'f002', 'wind-0.bin');
     const bytes = await readFile(path);
     bytes[bytes.length - 1] ^= 1;
     await writeFile(path, bytes);
@@ -298,7 +301,7 @@ describe('forecast hour-group builds', () => {
     const hours = [1, 2, 3, 4, 5, 6, 7, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24];
     const configured = { ...product, frameHours: hours, intervalHours: 1 };
     const out = await temporaryRoot(), source = fixtureProvider();
-    const planned = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask, provider: source.provider, shards: 4, wholeDomain: await syntheticWholeDomain(out, configured) });
+    const planned = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask, provider: source.provider, shards: 4, wholeDomain: await syntheticWholeDomain(out, configured), numericWind: true });
     expect(planned.groups).toEqual([[1, 2, 3, 4, 5], [6, 7, 15, 16], [17, 18, 19, 20], [21, 22, 23, 24]]);
     expect(planned.groups.flat()).toEqual(hours);
     expect(source.open).not.toHaveBeenCalled();
@@ -311,7 +314,7 @@ describe('forecast hour-group builds', () => {
   ])('partitions the configured timeline with shard target $shards', async ({ hours, shards }) => {
     const configured = { ...product, frameHours: hours, intervalHours: 1, execution: { ...product.execution, shards } };
     const out = await temporaryRoot(), source = fixtureProvider();
-    const planned = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask, provider: source.provider, wholeDomain: await syntheticWholeDomain(out, configured) });
+    const planned = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask, provider: source.provider, wholeDomain: await syntheticWholeDomain(out, configured), numericWind: true });
     expect(planned.groups).toHaveLength(Math.min(shards, hours.length));
     expect(planned.groups.flat()).toEqual(hours);
     const sizes = planned.groups.map(group => group.length);
@@ -328,7 +331,7 @@ describe('forecast hour-group builds', () => {
   ])('partitions map frames by the target and the tail by its own size: $groups', async ({ hours, mapEndHour, tail, shards, groups }) => {
     const configured = { ...product, frameHours: hours, intervalHours: 1, mapEndHour, tailFramesPerShard: tail, execution: { ...product.execution, shards } };
     const out = await temporaryRoot(), source = fixtureProvider();
-    const planned = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask, provider: source.provider, wholeDomain: await syntheticWholeDomain(out, configured) });
+    const planned = await createBuildPlan({ out, cycle: CYCLE, product: configured, mask, provider: source.provider, wholeDomain: await syntheticWholeDomain(out, configured), numericWind: true });
     expect(planned.groups).toEqual(groups);
     expect(source.open).not.toHaveBeenCalled();
   });

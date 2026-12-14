@@ -9,7 +9,7 @@ import { canonicalGridJson, coverageIndices, sparseCoverageFromDense, type Cover
 import { resolveProductFrameHours } from '@av/forecast';
 import { validateBuild } from './validate.js';
 
-import { fixtureManifestV5 } from '../../../tests/forecast-fixture.js';
+import { rasterFreeManifest } from '../../../tests/forecast-fixture.js';
 import { temporaryRoots } from '../../../tests/batch-fixtures.js';
 
 const tempRoot = temporaryRoots();
@@ -46,7 +46,7 @@ describe('coverage integrity', () => {
   });
   it('rejects a modified output, halo or tile bitset during v5 validation', async () => {
     const product = getProduct('gfs')!, original = await indexedCoverage();
-    const manifest = fixtureManifestV5({ layers: [...product.layers] });
+    const manifest = rasterFreeManifest({ layers: [...product.layers] });
     for (const name of ['output', 'halo', 'tiles'] as const) {
       const changed: CoverageMask = { ...original, [name]: Uint8Array.from(original[name]) };
       changed[name][0] ^= 1;

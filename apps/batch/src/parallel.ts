@@ -254,6 +254,9 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   const prepared = await prepareWholeDomain({ product, mask, out: root, maxLevels: provider.maxLevels, wholeDomain: options.wholeDomain, signal: options.signal });
   const capacity = admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, groups, Boolean(options.numericWind), Boolean(options.numericWind && options.coarseRaster)));
   if (capacity.violations.length) throw new Error(`Whole-domain build exceeds capacity: ${capacity.violations.join('; ')}`);
+  if (capacity.mapFrames > 0 && renderedLayers(product.layers).length === 0 && !options.numericWind) {
+    throw new Error('Builds without rendered raster layers require numeric map-data');
+  }
   const numericWind = Boolean(options.numericWind && capacity.mapFrames), coarseRaster = numericWind && options.coarseRaster === true;
   if (numericWind) estimateWindData(provider.maxLevels + 1, prepared.plan, capacity, windSparsity(prepared));
   const source = !options.sourcePin && provider.resolveRun ? await provider.resolveRun({ cycle: options.cycle,
@@ -319,6 +322,9 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
   // Receipt-only resume can cross unrelated commits; producer content and dirty state stay pinned.
   const recipe = resume ? { ...identity.recipe, sourceRevision: plan.recipe.sourceRevision } : identity.recipe;
   if (!sameJsonValue(plan.recipe, recipe)) throw new Error('Forecast plan recipe or source revision changed; start a fresh forecast');
+  if (renderedLayers(product.layers).length === 0 && mapFrameCount({ ...product, frameHours: plan.groups.flat() }) > 0 && !plan.numericWind) {
+    throw new Error('Builds without rendered raster layers require numeric map-data');
+  }
   if (plan.numericWind) estimateWindData(provider.maxLevels + 1, prepared.plan, admitWholeDomain(wholeDomainCapacityInput(product, provider, prepared, plan.groups, true, plan.coarseRaster === true)), windSparsity(prepared));
   return { plan, prepared, identity, product };
 }

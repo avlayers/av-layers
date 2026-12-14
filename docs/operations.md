@@ -222,29 +222,22 @@ gh workflow run forecast-series.yml --ref main -f environment=production -f mode
   -f build-id=BUILD_ID
 ```
 
-### Coarse raster lift pyramid
+### Lift map delivery
 
-Numeric builds render the raster lift archives only two zooms below the
-detail zoom, since the map draws lift detail from map-data and uses the raster
-only as a fallback. A plan renders the coarse pyramid when the build publishes
-map-data and the deployed API's `/healthz` lists the `artifact-max-zoom`
-capability; publication checks the capability again before the pointer moves.
+New builds publish `usable-lift-msl` and `usable-lift-agl` as `samples-only`
+with numeric `map-data` and zero `.pmtiles` raster archives. Planning and
+publication require numeric `map-data` whenever no raster layers are rendered.
+The API keeps `/tiles/` and `legacyLiftDelivery` descriptor compatibility live
+for retained raster builds until they expire (`pnpm release:matrix`, #478).
 
-Devices whose GPU cannot run the numeric map shader colour map-data on the CPU
-([cpu-lift-host.ts](../apps/preview/src/features/lift-map/cpu-lift-host.ts)). Only
-where that fails too do they draw every build from the raster, at the coarse
-pyramid at every zoom, or, on a build without lift rasters, show `Map can't draw
-on this device`. The CPU host retries a failed colouring and gives up after
-three failures in a row. Workers logs count `lift-raster-fallback` events once
-per page with `scope` `device` when the GPU fails (the CPU then draws), and
-`cpu` when the CPU fails too, with or without rasters, so `cpu` over `device`
-is the share of GPU-failure devices that can't draw Lift without rasters
-(single builds or frames count as `build` or `frame`); production logs are
-sampled at 10%.
-
-Reverting the API change while coarse builds are retained makes fallback tiles
-above their zoom fail until those builds expire, so publish a full-pyramid build
-first.
+Devices whose GPU cannot run the numeric map shader colour `map-data` on the CPU
+([cpu-lift-host.ts](../apps/preview/src/features/lift-map/cpu-lift-host.ts)).
+Where that fails too, devices show `Map can't draw on this device` on builds
+without lift rasters (or draw the legacy raster on retained raster builds). The
+CPU host retries a failed colouring and gives up after three failures in a row.
+Workers logs count `lift-raster-fallback` events once per page with `scope`
+`device` when the GPU fails (the CPU then draws), and `cpu` when the CPU fails
+too; production logs are sampled at 10%.
 
 ## Resume a build
 
@@ -296,8 +289,9 @@ exists must have one version taking all traffic and answer its catalog before
 it is replaced; otherwise the deploy stops before it starts.
 Hourly health checks the models enrolled for that environment, two at a time
 with a five-minute deadline each. Enrollment lives in `models.json`. Every available
-model is verified through its latest build, retained list, point, provenance and
-tile routes, and any serving failure there fails deployment. Numeric map data a
+model is verified through its latest build, retained list, point, provenance, and
+map-data (plus tile routes on retained raster builds), and any serving failure there
+fails deployment. Numeric map data a
 new Worker cannot parse (a format change) only warns until the model's next
 build; a digest, identity or missing-grid fault in it fails the deploy, so corrupt latest
 map data blocks deploys until a new build publishes or the model is rolled back.

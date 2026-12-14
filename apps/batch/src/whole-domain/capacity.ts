@@ -1,4 +1,4 @@
-import { CELL_BYTES, coverageAtZoom, rasterZoomFor, isConvergenceLayer, isStarRatingLayer, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, MAX_TILE_BYTES, publishesNativeProfiles, RASTER_TILE_SIZE, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
+import { CELL_BYTES, coverageAtZoom, rasterZoomFor, isConvergenceLayer, isStarRatingLayer, layerSurface, mapFrameCount, MAX_FORECAST_SHARDS, MAX_TILE_BYTES, publishesNativeProfiles, RASTER_TILE_SIZE, renderedLayers, TERRAIN_COLUMN_METHOD, type CoverageMask, type LayerId, type ProductDefinition, type SparseCoverageMask, type WholeDomainGrid } from '@av/contracts';
 import { convergenceWorkingBytes, DENSE_FRAME_LAYERS, starRatingWorkingBytes, prepareShardedSamplePackLayout, profileRecordBytes, type ShardedSamplePackLayout } from '@av/forecast';
 import type { PreparedPackedTerrainColumns } from '@av/forecast/refinement';
 import { BUILD_BUDGETS, MAX_V5_SHARD_BYTES, normalizedFrameBytes } from '../capacity.js';
@@ -168,10 +168,11 @@ function planCapacity(input: WholeDomainCapacityInput) {
   // deriveFrame fields are dense on the native grid; other native layers stay packed.
   const denseLayers = input.product.layers.filter(layer => DENSE_FRAME_LAYERS.includes(layer));
   const denseNativeLayers = denseLayers.filter(layer => layerSurface(layer) === 'native').length;
-  // Only fine-surface lift is published as image tiles.
+  // Only rendered fine-surface lift layers are published as image tiles.
+  const renderedFineLayers = renderedLayers(input.product.layers).filter(layer => layerSurface(layer) === 'fine').length;
   const rasterMaxZoom = input.rasterMaxZoom ?? input.product.maxNativeZoom;
   if (!Number.isSafeInteger(rasterMaxZoom) || rasterMaxZoom < 0 || rasterMaxZoom > input.product.maxNativeZoom) throw new Error('Invalid raster zoom');
-  const tiles = mapFrames * fineLayers * coveredTiles(coverageAtZoom(fine, rasterMaxZoom));
+  const tiles = mapFrames * renderedFineLayers * coveredTiles(coverageAtZoom(fine, rasterMaxZoom));
   if (fineActive < 1 || fine.coverage.blockIds.length < 1) throw new Error('Fine coverage has no sample blocks');
   const nativeCells = input.plan.native.width * input.plan.native.height;
   const nativeFields = nativeCells * (mapFrames ? denseLayers.length : denseNativeLayers) * CELL_BYTES;
@@ -214,7 +215,7 @@ function planCapacity(input: WholeDomainCapacityInput) {
     coverage: fineMaskBytes + nativeMaskBytes + input.nativeBlocks.length * 72 + 4 + 2 * Math.ceil(nativeCells / 8),
     indices: nativeActive * 4 + nativeCells * 4,
     layouts: (layouts.native?.indexBytes ?? 0) + (layouts.fine?.indexBytes ?? 0) + (profileLayout?.indexBytes ?? 0),
-    rasterInline: mapFrames ? 2 * 24 * 1024 * 1024 + 8 * (RASTER_TILE_SIZE * RASTER_TILE_SIZE * 4 + MAX_TILE_BYTES) : 0,
+    rasterInline: mapFrames && renderedFineLayers ? 2 * 24 * 1024 * 1024 + 8 * (RASTER_TILE_SIZE * RASTER_TILE_SIZE * 4 + MAX_TILE_BYTES) : 0,
     rasterSharedInputs: 0,
     rasterWorkerRuntimes: 0,
     deriveWorkerRuntimes: 0,
@@ -235,12 +236,13 @@ function planCapacity(input: WholeDomainCapacityInput) {
     workingSet.prefetchFrame = 0;
   }
   const maximumWorkers = mapFrames ? rasterWorkerCount(undefined, input.product.execution.workers) : 0;
+  const maxRasterWorkers = renderedFineLayers ? maximumWorkers : 0;
   let rasterWorkers = 0, deriveWorkers = 0, selectedTotal = -1, selectedImbalance = Number.POSITIVE_INFINITY;
   const deriveJobCopyBytes = nativeActive * Uint32Array.BYTES_PER_ELEMENT + nativeCells * (2 * Float32Array.BYTES_PER_ELEMENT + 2 * Uint8Array.BYTES_PER_ELEMENT);
   const deriveSharedInputs = terrainBytes + fine.coverage.blockIds.byteLength + fine.coverage.offsets.byteLength + fine.coverage.output.byteLength + fine.coverage.halo.byteLength
     + nativeActive * Uint32Array.BYTES_PER_ELEMENT + deriveJobCopyBytes;
   const workerColumns = columns.byteLength + columns.workspaceBufferBytes + columns.workspaceObjectBudgetBytes;
-  for (let raster = 0; raster <= maximumWorkers; raster++) for (let derive = 0; derive <= maximumWorkers; derive++) {
+  for (let raster = 0; raster <= maxRasterWorkers; raster++) for (let derive = 0; derive <= maximumWorkers; derive++) {
     const peak = inlinePeakBytes + (raster ? sharedInputBytes + raster * RASTER_WORKER_RESERVE_BYTES - workingSet.rasterInline : 0) +
       (derive ? deriveSharedInputs + derive * (RASTER_WORKER_RESERVE_BYTES + workerColumns) : 0);
     const total = raster + derive, imbalance = Math.abs(raster - derive);

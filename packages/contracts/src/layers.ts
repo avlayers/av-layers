@@ -172,12 +172,12 @@ const LAYER_ID_SET: ReadonlySet<string> = /* @__PURE__ */ new Set(LAYER_IDS);
 const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   'usable-lift-msl': { surface: 'fine', spec: {
     label: 'Usable lift top (MSL)', quantity: 'usable-lift-top', verticalReference: 'MSL',
-    timeSupport: 'interval-flux-endpoint-profile', methodId: LIFT_METHOD_ID, kind: 'scalar', units: 'm MSL', palette: 'lift',
+    timeSupport: 'interval-flux-endpoint-profile', methodId: LIFT_METHOD_ID, kind: 'scalar', units: 'm MSL', palette: 'lift', delivery: 'samples-only',
     supportsNoLift: true, supportsLiftFlags: true, noLiftSampleValue: null, zeroOnNoLiftInterpolation: false, hideNonPositiveValues: false
   } },
   'usable-lift-agl': { surface: 'fine', spec: {
     label: 'Usable lift depth (model AGL)', quantity: 'usable-lift-top', verticalReference: 'model-AGL',
-    timeSupport: 'interval-flux-endpoint-profile', methodId: LIFT_METHOD_ID, kind: 'scalar', units: 'm AGL', palette: 'lift',
+    timeSupport: 'interval-flux-endpoint-profile', methodId: LIFT_METHOD_ID, kind: 'scalar', units: 'm AGL', palette: 'lift', delivery: 'samples-only',
     supportsNoLift: true, supportsLiftFlags: true, noLiftSampleValue: 0, zeroOnNoLiftInterpolation: true, hideNonPositiveValues: true
   } },
   'precip-rate': { surface: 'native', spec: {
@@ -230,7 +230,7 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
 type FineLayerId = { [K in LayerId]: (typeof LAYER_REGISTRY)[K]['surface'] extends 'fine' ? K : never }[LayerId];
 type DefaultRenderedLayerId = { [K in LayerId]: (typeof LAYER_REGISTRY)[K]['spec'] extends { delivery: 'samples-only' } ? never : K }[LayerId];
 const FINE_LAYERS = ['usable-lift-msl', 'usable-lift-agl'] as const satisfies readonly FineLayerId[];
-const DEFAULT_RENDERED_LAYERS = ['usable-lift-msl', 'usable-lift-agl'] as const satisfies readonly DefaultRenderedLayerId[];
+const DEFAULT_RENDERED_LAYERS = [] as const satisfies readonly DefaultRenderedLayerId[];
 const FINE_LAYER_SET: ReadonlySet<LayerId> = /* @__PURE__ */ new Set<FineLayerId>(FINE_LAYERS satisfies Exclude<FineLayerId, (typeof FINE_LAYERS)[number]> extends never ? readonly FineLayerId[] : never);
 const DEFAULT_RENDERED_SET: ReadonlySet<LayerId> = /* @__PURE__ */ new Set<DefaultRenderedLayerId>(DEFAULT_RENDERED_LAYERS satisfies Exclude<DefaultRenderedLayerId, (typeof DEFAULT_RENDERED_LAYERS)[number]> extends never ? readonly DefaultRenderedLayerId[] : never);
 
@@ -265,7 +265,7 @@ export function renderedLayers(layers: readonly LayerId[], descriptors?: Readonl
 }
 export function layerPalette(layer: LayerId): PaletteId {
   const palette = LAYERS[layer].palette;
-  if (!palette || LAYERS[layer].delivery === 'samples-only') throw new RangeError(`Layer ${layer} has no raster palette`);
+  if (!palette) throw new RangeError(`Layer ${layer} has no raster palette`);
   return palette;
 }
 export function paletteBinLabel(edges: readonly number[], colorCount: number, index: number): string {

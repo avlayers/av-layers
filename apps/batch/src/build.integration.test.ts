@@ -45,8 +45,9 @@ it('writes an admitted v5 build with a map prefix, native tail and indexed sourc
   expect(timeout).toHaveBeenCalledWith(BUILD_BUDGETS.elapsedMs);
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ cacheDir, cycle: requestedCycle, signal: expect.any(AbortSignal) }));
   expect(close).toHaveBeenCalledOnce();
-  expect(manifest).toMatchObject({ cycle, mapFrameCount: 1, tool: { liftRenderStyle: 'terrain-msl-step-v1' },
+  expect(manifest).toMatchObject({ cycle, mapFrameCount: 1,
     source: { frameCount: 2, provider: 'Synthetic build test' } });
+  expect(manifest.tool.liftRenderStyle).toBeUndefined();
   expect(manifest.frames.map(frame => [frame.id, frame.intervalStart, frame.intervalEnd])).toEqual([
     ['f001', cycle, '2026-10-30T01:00:00.000Z'], ['f002', '2026-10-30T01:00:00.000Z', '2026-10-30T02:00:00.000Z']
   ]);
@@ -58,8 +59,7 @@ it('writes an admitted v5 build with a map prefix, native tail and indexed sourc
     expect(surface.samples.channelCount).toBe(surface.layers.length * (surface.kind === 'fine' ? 1 : 2));
     for (const shard of surface.samples.shards) expect((await stat(join(out, shard.key))).size).toBe(shard.bytes);
   }
-  expect(manifest.artifacts.map(artifact => artifact.layer)).toEqual(['usable-lift-msl', 'usable-lift-agl']);
-  for (const artifact of manifest.artifacts) expect((await stat(join(out, artifact.tilesKey))).size).toBeGreaterThan(127);
+  expect(manifest.artifacts).toEqual([]);
   expect(() => assertValidatedBuild(out, manifest, seal!)).not.toThrow();
   expect(() => assertValidatedBuild(join(out, 'another'), manifest, seal!)).toThrow('changed');
   seal!.manifest.method.id = 'changed';

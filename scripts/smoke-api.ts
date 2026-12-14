@@ -225,12 +225,15 @@ export async function probeApi(options: {
   const reference = provenance.frames[0]!;
   parseFrameProvenance(await json(`${provenancePath}?frame=${encodeURIComponent(reference.frame)}`, reference.bytes), manifest, manifest.frames[0]!);
   const tileLayer = renderedLayers(manifest.layers, manifest.descriptors.layers)[0];
-  invariant(tileLayer, 'Publication has no rendered layer');
-  const { response, bytes } = await get(`/tiles/${options.model}/${manifest.buildId}/${tileLayer}/${frame}/0/0/0.webp`, 'image/webp');
-  invariant(response.headers.get('content-type') === 'image/webp', 'tile did not return image/webp');
-  invariant(response.headers.get('access-control-allow-origin') === '*', 'tile omitted CORS');
-  invariant(response.headers.get('cache-control')?.includes('max-age='), 'tile omitted bounded cache-control');
-  invariant(isWebp(bytes), 'tile body is not WebP');
+  if (tileLayer) {
+    const { response, bytes } = await get(`/tiles/${options.model}/${manifest.buildId}/${tileLayer}/${frame}/0/0/0.webp`, 'image/webp');
+    invariant(response.headers.get('content-type') === 'image/webp', 'tile did not return image/webp');
+    invariant(response.headers.get('access-control-allow-origin') === '*', 'tile omitted CORS');
+    invariant(response.headers.get('cache-control')?.includes('max-age='), 'tile omitted bounded cache-control');
+    invariant(isWebp(bytes), 'tile body is not WebP');
+  } else {
+    invariant(manifest.mapData, 'Publication has no rendered layer or map-data');
+  }
   if (manifest.mapData) {
     const dataBase = `/v1/models/${options.model}/runs/${manifest.buildId}/data/${frame}`;
     const reply = await fetchImpl(`${baseUrl}${dataBase}`, { headers: { accept: 'application/json' }, cache: 'no-store', signal: probeSignal(options.signal) });
@@ -254,6 +257,7 @@ export async function probeApi(options: {
 
 async function verifyTileCache(baseUrl: string, manifest: ManifestV5, request: typeof fetch, signal?: AbortSignal): Promise<void> {
   const layer = renderedLayers(manifest.layers, manifest.descriptors.layers)[0];
+  if (!layer) return;
   const url = `${baseUrl}/tiles/${manifest.model}/${manifest.buildId}/${layer}/${manifest.frames[0].id}/0/0/0.webp`;
   await retryProbe('Tile edge cache', async () => {
     // An ordinary GET allows the front cache to fill; cache:no-store sends bypass directives.

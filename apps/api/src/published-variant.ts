@@ -41,13 +41,17 @@ export const readsCoverage = (product: ProductDefinition, id: string) => id === 
  * API still reads; undefined when none matches. Delete each legacy branch once
  * builds published before that change have expired (`pnpm release:matrix` lists the retained builds that use one).
  */
-export function publishedVariant(m: ManifestV5, product: ProductDefinition): { convergence?: LegacyConvergence; star?: LegacyStar } | undefined {
+export function publishedVariant(m: ManifestV5, product: ProductDefinition): { convergence?: LegacyConvergence; star?: LegacyStar; legacyLiftDelivery?: true } | undefined {
   const admitted = { ...product, layers: m.layers };
+  const legacyLiftDelivery = m.descriptors.layers['usable-lift-msl']?.delivery !== 'samples-only';
   for (const convergence of [undefined, ...LEGACY_CONVERGENCES]) {
     for (const star of [undefined, ...LEGACY_STARS]) {
-      const expected = createWholeDomainDescriptors(admitted, { legacyConvergence: convergence, legacyStar: star });
+      const expected = createWholeDomainDescriptors(admitted, {
+        legacyConvergence: convergence, legacyStar: star,
+        ...(legacyLiftDelivery ? { legacyLiftDelivery: true } : {})
+      });
       if (sameJsonValue(m.descriptors, withPublishedPresentation(expected, m))) {
-        return { convergence, star };
+        return { convergence, star, ...(legacyLiftDelivery ? { legacyLiftDelivery: true } : {}) };
       }
     }
   }

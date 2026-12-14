@@ -437,7 +437,7 @@ Source: [layer definitions](../packages/contracts/src/layers.ts). Each product s
 
 - Kind: `scalar`; quantity: `usable-lift-top`; units: `m AGL`.
 - Vertical reference: `model-AGL`; time support: `interval-flux-endpoint-profile`.
-- Method: `dry-lenschow-1p2-v2`; delivery: `tiles-and-samples`; palette: `lift`.
+- Method: `dry-lenschow-1p2-v2`; delivery: `samples-only`; palette: `lift`.
 - Supports no-lift status: true; public no-lift value: `0`; supports lift flags: true.
 - Zero on no-lift interpolation: true; hide nonpositive rendered values: true.
 
@@ -445,7 +445,7 @@ Source: [layer definitions](../packages/contracts/src/layers.ts). Each product s
 
 - Kind: `scalar`; quantity: `usable-lift-top`; units: `m MSL`.
 - Vertical reference: `MSL`; time support: `interval-flux-endpoint-profile`.
-- Method: `dry-lenschow-1p2-v2`; delivery: `tiles-and-samples`; palette: `lift`.
+- Method: `dry-lenschow-1p2-v2`; delivery: `samples-only`; palette: `lift`.
 - Supports no-lift status: true; public no-lift value: `null`; supports lift flags: true.
 - Zero on no-lift interpolation: false; hide nonpositive rendered values: false.
 

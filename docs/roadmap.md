@@ -52,13 +52,13 @@ applications are in [deployments](status.md). New models and layers follow
   ([#469](https://github.com/avlayers/av-layers/issues/469)) and fail pack save
   when required static assets 404
   ([#470](https://github.com/avlayers/av-layers/issues/470)).
-- **Pipeline & lift raster retirement (stage 1)** (`apps/batch`, `apps/api`):
+- **Pipeline & lift raster retirement** (`apps/batch`, `apps/api`):
   reject expired cycles in `planForecast` before fan-out
-  ([#475](https://github.com/avlayers/av-layers/issues/475)) and stop writing
-  lift palette `.pmtiles` in batch
-  ([#310](https://github.com/avlayers/av-layers/issues/310); legacy reader and
+  ([#475](https://github.com/avlayers/av-layers/issues/475)). Batch stopped
+  writing lift palette `.pmtiles` in
+  [#310](https://github.com/avlayers/av-layers/issues/310); legacy reader and
   tile-route deletion follows in
-  [#478](https://github.com/avlayers/av-layers/issues/478)).
+  [#478](https://github.com/avlayers/av-layers/issues/478).
 
 ## Next
 

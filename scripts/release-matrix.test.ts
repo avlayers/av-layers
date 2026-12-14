@@ -42,7 +42,8 @@ it('dates each capability by the builds that still use it', () => {
   expect(rows['star v6 descriptors']).toMatchObject({ builds: 1, models: ['gfs'], lastWriter: 'w1', until: '2026-12-11T00:00:00.000Z' });
   expect(rows['star v5 descriptors']).toMatchObject({ builds: 2, lastWriter: 'w3', until: '2026-12-13T00:00:00.000Z' });
   // GFS's newest build still has lift rasters.
-  expect(rows['lift palette rasters']).toMatchObject({ builds: 2, until: 'newest' });
+  expect(rows['lift palette rasters']).toMatchObject({ builds: 2, until: 'newest', code: expect.stringContaining('legacyLiftDelivery') });
+  expect(rows['lift palette rasters']?.code).toContain('#478');
 });
 
 it('tracks star < v8 wind checks as device code separate from API descriptors', () => {
@@ -111,7 +112,7 @@ it('handles catalog unavailability: skips publication-unavailable, checks not-re
   const rawManifest = manifestV5Schema.parse(JSON.parse(Buffer.from(corpus.responses.manifest.bytes, 'base64').toString()));
   const fixtureManifest = {
     ...rawManifest,
-    descriptors: createWholeDomainDescriptors({ ...getProduct(corpus.model)!, layers: rawManifest.layers }, { legacyStar: 'v8' })
+    descriptors: createWholeDomainDescriptors({ ...getProduct(corpus.model)!, layers: rawManifest.layers }, { legacyStar: 'v8', legacyLiftDelivery: true })
   };
 
   const requested: string[] = [];
