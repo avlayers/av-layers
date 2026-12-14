@@ -3,6 +3,11 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PinnedBuild } from '@av/client';
 import type { RasterCrop } from './raster-crop';
 import { RainFieldSource, ratesFromMosaic } from './rain-field-source';
+import { samplePrecipMmh } from './precip-field';
+import { renderRainInnerVignetteRgba } from './rain-cuff';
+import { buildRainContourGeoJson } from './rain-contours';
+import { buildViewportSpawnDistribution } from './rain-spawn';
+import { themeOption } from '../../themes/registry';
 
 
 const build = { manifest: { buildId: 'b1' }, expiresAtMs: Date.now() + 3_600_000, templates: {} } as unknown as PinnedBuild;
@@ -92,7 +97,7 @@ describe('RainFieldSource', () => {
   it('charges retained fields to the shared budget, evicts the oldest when full and releases on demand', async () => {
     const { createPreparationBudget } = await import('@av/client');
     const field = (await source(async () => mosaic()).decode(rainBuild, 'f000', crop, 'background', [], () => true))!;
-    const bytes = field.mmh.byteLength + (field.cellWeights?.byteLength ?? 0) + field.wetIndices.byteLength + field.wetCdf.byteLength;
+    const bytes = field.mmh.byteLength + field.valid.byteLength + (field.cellWeights?.byteLength ?? 0) + field.wetIndices.byteLength + field.wetCdf.byteLength;
     const budget = createPreparationBudget(2 * bytes + 1), load = vi.fn(async () => mosaic()), rain = source(load, budget);
     const decodeFrame = (frame: string) => rain.decode(rainBuild, frame, crop, 'background', [], () => true);
     const cached = async (frame: string) => { load.mockClear(); await decodeFrame(frame); return load.mock.calls.length === 0; };
@@ -113,5 +118,59 @@ describe('RainFieldSource', () => {
     const budget = createPreparationBudget(1024);
     expect(await source(async () => mosaic(), budget).decode(rainBuild, 'f001', crop, 'foreground', [], () => true)).not.toBeNull();
     expect(budget.used).toBe(0);
+  });
+
+  it('keeps an invalid stripe separating wet and dry cells distinct from dry 0 mm/h end-to-end through cache, hover, cuff, contours, and spawn', async () => {
+    // Mosaic over [-180, -45] x [0, 60]: wet (3 mm/h) west of 120°W (x < 60),
+    // invalid stripe 120°W..100°W (60 <= x < 80), dry (0 mm/h) east of 100°W (x >= 80).
+    const striped = mosaic();
+    striped.flags.fill(0);
+    for (let y = 0; y < 180; y++) {
+      for (let x = 0; x < 360; x++) {
+        const idx = y * 360 + x;
+        if (x < 60) striped.values[idx] = 300;
+        else if (x < 80) { striped.values[idx] = 0; striped.flags[idx] = 2; }
+        else striped.values[idx] = 0;
+      }
+    }
+    const load = vi.fn(async () => striped);
+    const rain = source(load);
+    const decoded = (await rain.decode(rainBuild, 'f001', crop, 'foreground', [], () => true))!;
+    expect(decoded.hasInvalid).toBe(true);
+
+    // Cache hit preserves the exact validity bitmap without re-decoding.
+    const cached = (await rain.decode(rainBuild, 'f001', crop, 'foreground', [], () => true))!;
+    expect(cached).toBe(decoded);
+    expect(load).toHaveBeenCalledOnce();
+
+    // Hover sampling: wet side ~3 mm/h, invalid stripe returns null (distinct from 0), dry side returns 0.
+    expect(samplePrecipMmh(cached, -150, 30)).toBeCloseTo(3, 5);
+    expect(samplePrecipMmh(cached, -110, 30)).toBeNull();
+    expect(samplePrecipMmh(cached, -70, 30)).toBe(0);
+
+    // Cuff/fill RGBA: invalid stripe is visibly rendered (alpha > 0), dry side is transparent (alpha = 0),
+    // and no fake dry-edge cuff forms on the wet side of the invalid stripe.
+    const rgba = new Uint8ClampedArray(cached.cols * cached.rows * 4);
+    expect(renderRainInnerVignetteRgba(cached, themeOption('classic'), rgba)).toBe(true);
+    const midRow = Math.floor(cached.rows / 2);
+    const colAtLon = (lon: number) => Math.round(((lon - cached.west) / (cached.east - cached.west)) * (cached.cols - 1));
+    const wetCol = colAtLon(-150), invalidCol = colAtLon(-110), dryCol = colAtLon(-70);
+    expect(cached.valid[midRow * cached.cols + wetCol]).toBe(1);
+    expect(cached.valid[midRow * cached.cols + invalidCol]).toBe(0);
+    expect(cached.valid[midRow * cached.cols + dryCol]).toBe(1);
+    expect(rgba[(midRow * cached.cols + wetCol) * 4 + 3]).toBe(0);
+    expect(rgba[(midRow * cached.cols + invalidCol) * 4 + 3]!).toBeGreaterThan(0);
+    expect(rgba[(midRow * cached.cols + dryCol) * 4 + 3]).toBe(0);
+
+    // Contours: no contour is bridged across or along the invalid stripe separating wet and dry cells.
+    expect(buildRainContourGeoJson(cached).features).toEqual([]);
+
+    // Raindrop spawn: every spawned cell is valid and wet, never inside the invalid stripe or dry side.
+    const dist = buildViewportSpawnDistribution(cached, { west: -180, south: 0, east: -45, north: 60 });
+    expect(dist.indices.length).toBeGreaterThan(0);
+    for (const idx of dist.indices) {
+      expect(cached.valid[idx]).toBe(1);
+      expect(cached.mmh[idx]!).toBeGreaterThanOrEqual(0.15);
+    }
   });
 });

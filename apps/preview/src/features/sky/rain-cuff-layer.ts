@@ -31,7 +31,7 @@ export class RainCuffLayer {
   constructor(private readonly map: MapLibreMap) {}
 
   paint(field: PrecipField, styles: ChannelStyles, opacity: number, visible: boolean): void {
-    const cuffKey = `${field.key}:${styles.rainEdge.cuffRgb.join(',')}:${styles.rainEdge.cuffMaxAlpha}`;
+    const cuffKey = `${field.key}:${styles.darkChrome ? 1 : 0}:${styles.rainEdge.cuffRgb.join(',')}:${styles.rainEdge.cuffMaxAlpha}`;
     // MapLibre uploads the pixels and keeps its own reference, so an evicted entry needs no release.
     const entry = lruGet(this.cache, cuffKey, MAX_CUFF_CACHE, (): CachedRainCuff => {
       const image = new ImageData(field.cols, field.rows);

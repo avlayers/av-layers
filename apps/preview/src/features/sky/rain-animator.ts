@@ -250,7 +250,8 @@ export class RainAnimator {
     const lon = field.west + u * (field.east - field.west);
     const my = field.yNorth - v * (field.yNorth - field.ySouth);
     const lat = invMercY(my);
-    const mmh = Math.max(MIN_RAIN_MMH, samplePrecipMmh(field, lon, lat, my));
+    const sampled = samplePrecipMmh(field, lon, lat, my);
+    const mmh = Math.max(MIN_RAIN_MMH, sampled ?? field.mmh[cellIdx]!);
     const profile = rainVisualProfileForMmh(mmh);
     const isForeground = this.rand() < 0.42;
     const depth = isForeground ? (1.02 + this.rand() * 0.22) : (0.70 + this.rand() * 0.22);
