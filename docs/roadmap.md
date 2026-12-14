@@ -73,8 +73,7 @@ applications are in [deployments](status.md). New models and layers follow
   [#446](https://github.com/avlayers/av-layers/issues/446)): live stations from
   `av-stations` with SkySight-style present-time map icons
   ([#446](https://github.com/avlayers/av-layers/issues/446); depends on
-  `av-stations` [#18](https://github.com/avlayers/av-stations/issues/18) and
-  [#19](https://github.com/avlayers/av-stations/issues/19)), observed-minus-model
+  `av-stations` [#19](https://github.com/avlayers/av-stations/issues/19)), observed-minus-model
   deltas on the Point Card and Sounding, radiosondes, `-3 h..0 h` radar and
   satellite scrub, and foehn `ΔP` monitors.
 - **Map layers, relief & global search** (`apps/preview`): high-resolution and
