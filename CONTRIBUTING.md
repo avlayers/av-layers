@@ -17,9 +17,7 @@ Use the Node and pnpm versions pinned in [package.json](package.json).
 
 ## Issues
 
-Engineering issues across `av-layers`, `av-wrf`, `av-clock`, and `av-stations`
-follow [docs/issues.md](docs/issues.md) for conventional titles, priority and
-readiness labels, and acceptance specs.
+Engineering issues follow the [issue convention](docs/issues.md).
 
 ## Before you open a pull request
 
