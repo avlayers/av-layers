@@ -196,15 +196,54 @@ export function arrivalLegs(still: readonly LegWind[], read: readonly LegWind[],
  * The shown legs with the samples timed again at their speeds, so the columns, the scrub and the head share one set
  * of times. A sample whose frame moved from the one it was `read` at is read `again` (its pack is in memory), so a
  * column shows the forecast of the hour it names; a sample with no frame then (past a leg with no progress, or the
- * run) has no values. Past a stall, `unreached` keeps each column's `still`-air forecast (one hour per column, as if
- * the air were calm), for the chart to show as it is: never a time, a verdict or a line colour.
+ * run) has no values. If a retimed sample meets a wind with no progress (`groundSpeedMps === null`), `stallAtM` marks
+ * that first failing sample and arrival is cut off from there onward without another timing pass, keeping upstream
+ * ETAs and dome values intact. Past a stall, `unreached` keeps each column's `still`-air forecast (one hour per
+ * column, as if the air were calm), for the chart to show as it is: never a time, a verdict or a line colour.
  */
-export async function retimed<T extends { legSpeedMps: (number | null)[] }>(points: readonly Turnpoint[], plan: Parameters<typeof planSamples>[1], legs: T, read: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], again: (samples: RouteSample[]) => Promise<readonly (RouteSampleValues | null)[]>, still: { readonly samples: readonly RouteSample[]; readonly values: readonly (RouteSampleValues | null)[] } = { samples: read, values }) {
-  const samples = planSamples(points, { ...plan, legSpeedMps: legs.legSpeedMps }), moved = samples.filter((sample, i) => sample.frame && sample.frame !== read[i]!.frame);
+export async function retimed<T extends { readonly legSpeedMps: readonly (number | null)[]; readonly legs?: readonly LegWind[] }>(
+  points: readonly Turnpoint[],
+  plan: Parameters<typeof planSamples>[1],
+  legs: T,
+  read: readonly RouteSample[],
+  values: readonly (RouteSampleValues | null)[],
+  again: (samples: RouteSample[]) => Promise<readonly (RouteSampleValues | null)[]>,
+  still: { readonly samples: readonly RouteSample[]; readonly values: readonly (RouteSampleValues | null)[] } = { samples: read, values }
+) {
+  const planned = planSamples(points, { ...plan, legSpeedMps: legs.legSpeedMps }), moved = planned.filter((sample, i) => sample.frame && sample.frame !== read[i]!.frame);
   const fresh = moved.length ? await again(moved) : [];
   let k = 0;
+  const nextValues = planned.map((sample, i) => !sample.frame ? null : sample.frame === read[i]!.frame ? values[i]! : fresh[k++] ?? null);
+  const cumulative = cumulativeM(points), spans = sampleSpans(planned.map(sample => sample.atM), cumulative.at(-1) ?? 0);
+  const courses = points.slice(1).map((to, leg) => bearingDeg(points[leg]!, to));
+  let stallIdx = -1, stallLeg = -1;
+  for (let i = 0; i < planned.length && stallIdx < 0; i++) {
+    const sample = planned[i]!, value = nextValues[i];
+    if (!Number.isFinite(sample.etaMs)) break;
+    if (value?.windMps == null || value.windFromDeg == null) continue;
+    const [start, end] = spans[i]!;
+    for (let leg = 0; leg < courses.length; leg++) {
+      if (legs.legSpeedMps[leg] === null || Math.min(end, cumulative[leg + 1]!) - Math.max(start, cumulative[leg]!) <= 0) continue;
+      const course = courses[leg]!, along = alongTrackMps(value.windMps, value.windFromDeg, course), cross = -value.windMps * Math.sin((value.windFromDeg - course) * RAD);
+      if (groundSpeedMps(plan.speedMps, along, cross) === null) { stallIdx = i; stallLeg = leg; break; }
+    }
+  }
+  const stallAtM = stallIdx < 0 ? null : planned[stallIdx]!.atM;
+  const cutFrom = stallIdx < 0 ? planned.length : planned[stallIdx]!.atM <= cumulative[stallLeg]! ? stallIdx + 1 : stallIdx;
+  const samples = stallIdx < 0 ? planned : planned.map((sample, i) => i < cutFrom ? sample : { ...sample, etaMs: Infinity, frame: null });
+  const keptValues = stallIdx < 0 ? nextValues : nextValues.map((value, i) => i < cutFrom ? value : null);
+  const nextLegs = stallIdx >= 0 && legs.legs
+    ? (() => {
+        const rechecked = legWinds(points, planned, nextValues.map((value, i) => i <= stallIdx ? value : null));
+        return legs.legs.map((leg, i) => i === stallLeg ? rechecked[i]! : leg);
+      })()
+    : null;
   return {
-    ...legs, samples, values: samples.map((sample, i) => !sample.frame ? null : sample.frame === read[i]!.frame ? values[i]! : fresh[k++] ?? null),
+    ...legs,
+    ...(nextLegs ? { legs: nextLegs } : {}),
+    stallAtM,
+    samples,
+    values: keptValues,
     unreached: samples.map((sample, i) => sample.etaMs === Infinity && still.samples[i]?.frame ? still.values[i] ?? null : null)
   };
 }

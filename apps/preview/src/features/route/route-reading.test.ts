@@ -582,4 +582,125 @@ describe('route reading', () => {
     expect(intervening.shown).toEqual({ kind: 'hazard', factor: 'gusts' });
     expect(intervening.runs.some(([start, end]) => start <= f011Sample.atM && end >= f011Sample.atM)).toBe(true);
   });
+
+  it('terminal retime detects later headwind stall', async () => {
+    // 119.979 km out-and-return (10:30 AMT = 06:30Z start, 20 km/h = 5.556 m/s airspeed) with northward wind
+    // strengthening 0.1 m/s (<= f009) -> 1 m/s (f010..f012) -> 4 m/s (f013) -> 5 m/s (f014+).
+    const HOUR = 3_600_000;
+    const route = [{ lat: 40.3, lon: 44.7 }, { lat: 40.8395, lon: 44.7 }, { lat: 40.3, lon: 44.7 }];
+    const cumulative = cumulativeM(route), length = cumulative.at(-1)!;
+    const cycleMs = Date.parse('2026-10-30T00:00:00.000Z');
+    const startMs = Date.parse('2026-10-30T06:30:00.000Z'); // 10:30 AMT (Asia/Yerevan, UTC+4)
+    const frames: RouteFrame[] = Array.from({ length: 12 }, (_, i) => {
+      const h = i + 6;
+      return { id: `f${String(h).padStart(3, '0')}`, validMs: cycleMs + h * HOUR };
+    });
+    const flatLine: GroundLine = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500, 500] };
+
+    type WindProfile = (frame: string | null, sample: RouteSample) => RouteSampleValues | null;
+    const runThreePass = async (speedKmh: number, sampleValue: WindProfile, useFrames = frames) => {
+      const speedMps = speedKmh / 3.6;
+      const plan = { startMs, speedMps, minSpacingM: 3000, perFrame: PER_FRAME, frames: useFrames };
+      const read = (list: readonly RouteSample[]) => list.map(s => sampleValue(s.frame, s));
+      const still = planSamples(route, plan), stillValues = read(still);
+      const stillLegs = legWinds(route, still, stillValues);
+      const pass2 = planSamples(route, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
+      const pass2Values = read(pass2);
+      let againCalls = 0;
+      const final = await retimed(
+        route, plan, arrivalLegs(stillLegs, legWinds(route, pass2, pass2Values), speedMps),
+        pass2, pass2Values,
+        async moved => { againCalls++; return read(moved); },
+        { samples: still, values: stillValues }
+      );
+      const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
+      const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values), final.unreached);
+      return { final, shown, againCalls, speedMps };
+    };
+
+    const strengthening: WindProfile = frame => {
+      if (!frame) return null;
+      const h = Number(frame.slice(1));
+      const windMps = h <= 9 ? 0.1 : h <= 12 ? 1 : h === 13 ? 4 : 5;
+      return value({ windFromDeg: 180, windMps });
+    };
+
+    // 1. Strengthening 0.1 / 1 / 4 / 5 m/s profile: Pass 3 shifts late return samples into f014 (5 m/s headwind),
+    // stalling mid-leg at the first f014 sample without a 4th timing iteration.
+    const stalled = await runThreePass(20, strengthening);
+    expect(stalled.againCalls).toBe(1);
+    expect(stalled.final.legSpeedMps[0]).not.toBeNull();
+    expect(stalled.final.legSpeedMps[1]).not.toBeNull();
+    expect(stalled.final.stallAtM).not.toBeNull();
+    expect(stalled.final.stallAtM!).toBeGreaterThan(cumulative[1]!);
+    expect(stalled.final.stallAtM!).toBeLessThanOrEqual(length);
+    const stallIdx = stalled.final.samples.findIndex(s => s.atM === stalled.final.stallAtM);
+    expect(stallIdx).toBeGreaterThan(0);
+    // Upstream samples before stallIdx keep proven finite ETAs and dome values.
+    expect(stalled.final.samples.slice(0, stallIdx).every(s => Number.isFinite(s.etaMs) && s.frame !== null)).toBe(true);
+    expect(stalled.final.values.slice(0, stallIdx).every(v => v !== null)).toBe(true);
+    // Samples from stallIdx onward are cut off (etaMs Infinity, frame null, values null) with still-air unreached preserved.
+    expect(stalled.final.samples.slice(stallIdx).every(s => s.etaMs === Infinity && s.frame === null)).toBe(true);
+    expect(stalled.final.values.slice(stallIdx).every(v => v === null)).toBe(true);
+    expect(stalled.final.unreached.slice(stallIdx).every(v => v !== null)).toBe(true);
+    expect(stalled.shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-5, 3) });
+
+    // 2. Reachable upstream hazard takes precedence in verdict() over the downstream Pass-3 stall.
+    const withUpstreamHazard = await runThreePass(20, (frame, s) => {
+      const base = strengthening(frame, s);
+      return base && s.atM > 20_000 && s.atM < 30_000 ? { ...base, hazard: 'storm' } : base;
+    });
+    expect(withUpstreamHazard.final.stallAtM).not.toBeNull();
+    expect(withUpstreamHazard.shown).toEqual({ kind: 'hazard', factor: 'storm' });
+
+    // 3. Steady calm control: no stall, full arrival preserved.
+    const calm = await runThreePass(20, frame => frame ? value({ windFromDeg: 180, windMps: 0.1 }) : null);
+    expect(calm.final.stallAtM).toBeNull();
+    expect(calm.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
+    expect(calm.shown).toEqual({ kind: 'ceiling', m: 2000, cloudBase: false });
+
+    // 4. Earlier Pass-2 (f012) stall: whole-leg stall on leg 1 from Pass 2 (legSpeedMps[1] === null, stallAtM === null).
+    const pass2Stall = await runThreePass(20, frame => {
+      if (!frame) return null;
+      const h = Number(frame.slice(1));
+      return value({ windFromDeg: 180, windMps: h <= 9 ? 0.1 : 5 });
+    });
+    expect(pass2Stall.final.legSpeedMps[0]).not.toBeNull();
+    expect(pass2Stall.final.legSpeedMps[1]).toBeNull();
+    expect(pass2Stall.final.stallAtM).toBeNull();
+    expect(pass2Stall.shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-5, 3) });
+
+    // 5. Brief sub-cutoff gust (4.5 m/s headwind -> 1.056 m/s > 1 m/s NO_PROGRESS_MPS) clears without stalling.
+    const subCutoff = await runThreePass(20, frame => {
+      if (!frame) return null;
+      const h = Number(frame.slice(1));
+      const windMps = h <= 9 ? 0.1 : h <= 12 ? 1 : h === 13 ? 4 : h === 14 ? 4.5 : 1;
+      return value({ windFromDeg: 180, windMps });
+    });
+    expect(subCutoff.final.stallAtM).toBeNull();
+    expect(subCutoff.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
+
+    // 6. Missing final frame (null wind / run ends before f014): does not fabricate a stall.
+    const truncated = await runThreePass(20, strengthening, frames.filter(f => Number(f.id.slice(1)) <= 13));
+    expect(truncated.final.stallAtM).toBeNull();
+    expect(truncated.final.legSpeedMps[1]).not.toBeNull();
+    expect(truncated.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
+    const nullWind = await runThreePass(20, frame => {
+      if (!frame) return null;
+      const h = Number(frame.slice(1));
+      if (h >= 14) return value({ windFromDeg: null, windMps: null });
+      return strengthening(frame, sample(0));
+    });
+    expect(nullWind.final.stallAtM).toBeNull();
+    expect(nullWind.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
+
+    // 7. Airspeed edit: 20 -> 25 km/h restores arrival cleanly; 20 -> 15 km/h stalls earlier with no stale ETA carryover.
+    const faster = await runThreePass(25, strengthening);
+    expect(faster.final.stallAtM).toBeNull();
+    expect(faster.final.legSpeedMps.every(s => s !== null)).toBe(true);
+    expect(faster.final.samples.every(s => Number.isFinite(s.etaMs))).toBe(true);
+    const slower = await runThreePass(15, strengthening);
+    expect(slower.final.legSpeedMps[1] === null || (slower.final.stallAtM ?? Infinity) < stalled.final.stallAtM!).toBe(true);
+    expect(slower.final.samples.at(-1)!.etaMs).toBe(Infinity);
+  });
 });

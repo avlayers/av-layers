@@ -56,6 +56,11 @@ describe('route section cursor', () => {
     const cursor = createRouteCursor(null, data, routeSectionLayout(data));
     expect(cursor.describe(cursor.near({ atM: 40_000, heightM: 1100, snap: null })!)).toMatch(/^Not reached, /);
     expect(cursor.describe(cursor.near({ atM: 0, heightM: 1100, snap: null })!)).toMatch(/^13:00, /);
+    // Inclusive mid-leg cutoff marks the column at unreachedAtM itself as not reached.
+    const midLeg = { ...input([column(0), column(20_000, { time: undefined }), column(40_000, { time: undefined })]), unreachedAtM: 20_000, unreachedInclusive: true };
+    const midCursor = createRouteCursor(null, midLeg, routeSectionLayout(midLeg));
+    expect(midCursor.describe(midCursor.near({ atM: 20_000, heightM: 1100, snap: null })!)).toMatch(/^Not reached, /);
+    expect(midCursor.describe(midCursor.near({ atM: 0, heightM: 1100, snap: null })!)).toMatch(/^13:00, /);
   });
 
   it('reads no made-up temperature, dew point or cloud cover, and no wind above what was read', () => {
