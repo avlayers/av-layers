@@ -55,6 +55,7 @@ export class WindDataCache {
   private readonly unavailableBuilds = new Map<string, number>();
   private readonly layoutMissing = new Set<string>();
   private bytes = 0;
+  private rev = 0;
   private spanFailures = 0;
   /** Cooldown end per failed URL. */
   private readonly failures = new Map<string, number>();
@@ -79,6 +80,8 @@ export class WindDataCache {
 
   get capacityBytes(): number { return this.budgetBytes; }
   get preparationBudget(): PreparationBudget | undefined { return this.budget; }
+  /** Monotonic counter bumped when cached entries are added, removed, or cleared. */
+  get revision(): number { return this.rev; }
 
   onAvailable(listener: () => void): () => void {
     this.availability.add(listener);
@@ -210,6 +213,7 @@ export class WindDataCache {
       if (entry.bytes.length !== bytes.length) this.allocate(entry, false);
       entry.bytes.set(bytes);
       entry.used = bytes.length;
+      this.rev++;
       return true;
     } catch { return false; }
     finally { this.release(entry); }
@@ -276,11 +280,13 @@ export class WindDataCache {
     this.layoutMissing.clear();
     this.failures.clear();
     this.spanFailures = 0;
+    this.rev++;
     for (const e of this.entries) { e.expiresAt = 0; if (!e.references && !e.pending) this.remove(e); }
   }
 
   private remove(entry: CachedBytes): void {
     if (!this.entries.delete(entry)) return;
+    this.rev++;
     this.bytes -= entry.bytes.length; entry.lease?.release();
     const same = this.byUrl.get(entry.url)!.filter(item => item !== entry);
     if (same.length) this.byUrl.set(entry.url, same); else this.byUrl.delete(entry.url);
@@ -294,7 +300,10 @@ export class WindDataCache {
       for (const entry of entries) {
         entry.pending = undefined;
         if (!entry.references && (entry.used === null || entry.expiresAt <= Date.now())) { this.remove(entry); this.onRelease?.(); }
-        else if (!entry.references) this.onRelease?.();
+        else {
+          if (entry.used !== null) this.rev++;
+          if (!entry.references) this.onRelease?.();
+        }
       }
       this.available();
     });

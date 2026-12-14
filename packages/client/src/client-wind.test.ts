@@ -2305,3 +2305,57 @@ it('feathers an antimeridian-crossing core box smoothly without altering numeric
   expect(source.sample(0, 175.5, 'surface')).toEqual({ status: 'valid', u: 12, v: 0 });
   expect(source.sample(0, -174.5, 'surface')).toEqual({ status: 'outside', u: null, v: null });
 });
+
+it('does not retain or serve evicted/cleared seam overview chunks and picks up later-cached heights', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const grid = { kind: 'regular-latlon' as const, width: 144, height: 128, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  pinned.manifest.descriptors.bounds = [0, 0, 143, 80];
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.overview = overviewLevels(grid, [2, 4, 8]);
+  const detailColumn = { surface: { u: 10, v: 4 }, levels: [{ height: 100, wind: { u: 12, v: 6 } }, { height: 1000, wind: { u: 14, v: 8 } }] };
+  const detailWind = encodeWindColumns(Array.from({ length: 256 }, () => detailColumn));
+  const detailFine = fineTile(100, 550);
+  const overviewTile = scratchTile(() => [2, -4, STATUS_VALID]);
+  const fetcher = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    if (path.includes('/overview-')) return overviewReply(path, grid, () => overviewTile);
+    return reply(path.includes('/wind/') ? detailWind : detailFine);
+  });
+  const cache = new WindDataCache();
+  const core: [number, number, number, number] = [10, 10, 20, 20];
+  // Load core detail BEFORE any overview is cached: field() serves pure detail and records no permanent null miss.
+  const source = src({ fetchImpl: fetcher, cache });
+  expect(await source.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], core })).toBe('ready');
+  const detailBytes = cache.allocatedBytes;
+  const surfaceField = source.field('surface');
+  expect(surfaceField.sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
+  expect(surfaceField.sample(15, 20.5).status).toBe(STATUS_OUTSIDE);
+
+  // Later caching overview chunks is immediately picked up by the existing field() sampler and prepare().
+  const lateOverview = src({ fetchImpl: fetcher, cache });
+  expect(await lateOverview.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], overview: true })).toBe('ready');
+  lateOverview.dispose();
+  expect(cache.allocatedBytes).toBeGreaterThan(detailBytes);
+  expect(surfaceField.sample(15, 19.5).u!).toBeCloseTo(6, 4);
+  expect(surfaceField.sample(15, 20.5).u!).toBeCloseTo(2, 4);
+
+  // Evicting unreferenced overview entries frees all overview bytes and immediately stops serving them.
+  const freed = cache.evictUnreferenced();
+  expect(freed).toBeGreaterThan(0);
+  expect(cache.allocatedBytes).toBe(detailBytes);
+  expect(surfaceField.sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
+  expect(surfaceField.sample(15, 20.5).status).toBe(STATUS_OUTSIDE);
+  const preparedAfterEvict = source.prepare('surface', 32)!;
+  const edgeU = (preparedAfterEvict.data[(16 * 32 + 31) * 4]! - 128) / 127 * 100;
+  expect(edgeU).toBeCloseTo(10, 0);
+
+  // Re-seeding overview and calling cache.clear() also stops serving cleared overview entries immediately.
+  const secondOverview = src({ fetchImpl: fetcher, cache });
+  expect(await secondOverview.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], overview: true })).toBe('ready');
+  secondOverview.dispose();
+  expect(surfaceField.sample(15, 19.5).u!).toBeCloseTo(6, 4);
+  cache.clear();
+  expect(surfaceField.sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
+  expect(surfaceField.sample(15, 20.5).status).toBe(STATUS_OUTSIDE);
+});
