@@ -228,9 +228,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         ]);
         heights = p.map((_, i) => Number.isFinite(held?.[i]) ? held![i]! : read?.[i] ?? NaN);
       }
-      const catalogAlts = heights.every(Number.isFinite) ? undefined
-        : p.map((point, i) => Number.isFinite(heights![i]) ? undefined : host.launch?.(point, 500)?.altitude);
-      const out = (await module).waypoints(p, heights, catalogAlts ? { fallbackAltM: catalogAlts } : undefined);
+      const out = (await module).waypoints(p, heights, heights.every(Number.isFinite) ? undefined : { launch: host.launch });
       if (task && out.some(point => point.altM === null)) { heightless.value = p; return null; }
       return out;
     }
@@ -487,14 +485,18 @@ function viewPoint(map: Map, scale: number): (x: number, y: number) => Turnpoint
  * `line` moved to start on the known launch nearest the middle of the free map, with its first leg kept and
  * turned to point back across the view; null when no launch is that close.
  */
-function atLaunch(map: Map, line: readonly Turnpoint[], launch: (at: Turnpoint, radiusM: number) => Turnpoint | null, scale = 1): Turnpoint[] | null {
+function atLaunch(map: Map, line: readonly Turnpoint[], launch: (at: Turnpoint, radiusM: number) => (Turnpoint & { readonly altitude?: number }) | null, scale = 1): Turnpoint[] | null {
   const free = freeArea(map), at = viewPoint(map, scale);
   const mx = (free.left + free.right) / 2, my = (free.top + free.bottom) / 2, reach = Math.min(free.right - free.left, free.bottom - free.top) * 0.4;
   const middle = at(mx, my), radiusM = distanceM(middle, at(mx + reach, my));
   const site = radiusM > 0 ? launch(middle, radiusM) : null;
   if (!site) return null;
   const [a, b] = [line[0]!, line[1]!], toward = site.lon > middle.lon ? -1 : 1, dLon = Math.abs(b.lon - a.lon) * toward;
-  return [{ lat: site.lat, lon: site.lon, ...(site.name ? { name: site.name } : {}) }, shortened(site, { lat: site.lat + (b.lat - a.lat), lon: site.lon + dLon })];
+  return [{
+    lat: site.lat, lon: site.lon,
+    ...(site.name ? { name: site.name } : {}),
+    ...(site.altitude !== undefined && Number.isFinite(site.altitude) ? { launchAltM: site.altitude } : {})
+  }, shortened(site, { lat: site.lat + (b.lat - a.lat), lon: site.lon + dLon })];
 }
 
 /** `to`, or the point toward it at most `FIRST_LEG_MAX_M` from `from`, so a zoomed-out map opens a short leg. */
@@ -612,11 +614,16 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     fromPoint(at) {
       const map = ctx.live.map;
       if (!map) return;
-      if (planner && inView(map, planner.points())) { planner.add(at); return; }
+      const point: Turnpoint = {
+        lat: at.lat, lon: at.lon,
+        ...(at.name ? { name: at.name } : {}),
+        ...(at.altitude !== undefined && Number.isFinite(at.altitude) ? { launchAltM: at.altitude } : {})
+      };
+      if (planner && inView(map, planner.points())) { planner.add(point); return; }
       // A route off screen (the map moved to another place) gives way to a new one here.
       if (planner) close();
-      const start = map.project([at.lon, at.lat]), end = map.unproject([start.x + map.getContainer().clientWidth * 0.2, start.y]).wrap();
-      open([at, shortened(at, { lat: end.lat, lon: end.lng })], false);
+      const start = map.project([point.lon, point.lat]), end = map.unproject([start.x + map.getContainer().clientWidth * 0.2, start.y]).wrap();
+      open([point, shortened(point, { lat: end.lat, lon: end.lng })], false);
       ops.writeUrl('push');
     },
     escape: () => planner?.escape() ?? false,
