@@ -39,7 +39,7 @@ import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
 import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import type { PointHour } from '../point/point-session';
-import { AirspaceBox, cardHour, cardWeekday, DayStrip, gustWindowLabel, signedAltitude, TierPill, Verdict, WindRose } from '../point/point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, gustWindowLabel, signedAltitude, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { defaultName, type SavedPlace } from '../sites/saved-places';
 import { tileKey, type Site, type SiteCatalog } from '../sites/site-catalog';
@@ -782,7 +782,13 @@ export function LaunchPage({
   const gustWindow = windGust !== null ? gustWindowLabel(cardValues?.gustWindowH) : null;
   const windDir = cardValues?.windFromDeg != null ? compassPoint(cardValues.windFromDeg) : null;
   const windReadout = windSpd === null ? '–' : `${windDir ? `${windDir} ` : ''}${windSpd}${windGust !== null ? ` G${windGust}` : ''} ${windSpeedUnitLabel(units)}${gustWindow ? ` · ${gustWindow}` : ''}`;
-  const hazard = !isSwitching && cardValues?.stars?.status === 'hazard';
+  const hour = assessedHourPresentation({
+    values: cardValues,
+    units,
+    sectors: site.wind,
+    sectorsEstimated: site.windEstimated,
+    suppressAssessment: isSwitching
+  });
   const coveringModels = catalogModels
     .filter(entry => entry.available && (!entry.bounds || withinGeographicBounds(site.lat, site.lon, entry.bounds)))
     .map(entry => entry.model);
@@ -900,12 +906,12 @@ export function LaunchPage({
             <section class="launch-summary" aria-label="Selected hour" data-stale={staleAttr}>
               <div class="launch-summary-hero">
                 <div class="launch-compass-wrap">
-                  <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hazard} />
+                  <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel} />
                 </div>
                 <div class="launch-summary-metrics">
                   <div class="launch-summary-hour">
                     <span>{hourStamp}</span>
-                    <Verdict stars={isSwitching ? undefined : cardValues?.stars} />
+                    <Verdict stars={hour.stars} />
                     {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
                   </div>
                   <div class="launch-kpi-grid">
@@ -1054,7 +1060,7 @@ export function LaunchPage({
           <div class="launch-dock-top">
             <div class="launch-dock-now">
               <span class="launch-dock-hour">{hourStamp}</span>
-              <Verdict stars={isSwitching ? undefined : cardValues?.stars} />
+              <Verdict stars={hour.stars} />
               {activeDayPeakId && activeDayPeakId !== frameId ? (
                 <button type="button" class="launch-peak-btn" title="Jump to peak hour" onClick={() => setFrameId(activeDayPeakId)}>
                   Peak

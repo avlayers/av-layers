@@ -8,7 +8,7 @@ import { Glyph } from '../../ui/glyphs';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
 import { mapHours } from './day-strip';
-import { AirspaceBox, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, signedAltitude as signed, TierPill as Pill, Verdict, WindRose } from './point-widgets';
+import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, signedAltitude as signed, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 export { cardHour, cardWeekday, roseLabel, Verdict };
 
@@ -132,7 +132,8 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   // In MSL the ceiling's height over the launch is its colour and its title.
   const overLaunch = agl || clearance === null ? null : over(clearance);
   const elevation = launchM ?? point.elevationM ?? null;
-  const stars = values?.stars, ringHazard = !!stars && (stars.status === 'hazard' || stars.hazards.length > 0);
+  const hour = assessedHourPresentation({ values, units, sectors: point.site?.wind, sectorsEstimated: point.site?.windEstimated });
+  const { stars } = hour;
   const cue = stars ? hazardCue(stars, values, units) : null;
   const cueKey = open && !failed ? `${validMs}${place}${stars?.text}` : '';
   const [cueAt, setCueAt] = useState('');
@@ -224,7 +225,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
         </span>
       </header>
       <div class="point-summary-body">
-        <WindRose values={values} units={units} sectors={point.site?.wind} sectorsEstimated={point.site?.windEstimated} hazard={ringHazard} />
+        <WindRose values={values} units={units} sectors={point.site?.wind} sectorsEstimated={point.site?.windEstimated} hazard={hour.hazard} ariaLabel={hour.ariaLabel} />
         {failed ? (
           <p class="point-summary-failed" role="status">Forecast unavailable</p>
         ) : (

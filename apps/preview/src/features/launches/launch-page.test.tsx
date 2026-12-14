@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
-import type { PinnedBuild, PointSeries } from '@av/client';
+import { pointCardValues, type PinnedBuild, type PointFrame, type PointSeries, type StarFactor } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
+import { STAR_FLAG_STORM } from '@av/soaring';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { starHour } from '../../../../../tests/hour-fixture';
+import { createStartup } from '../../app/startup';
+import { createPreviewStore } from '../../stores/app-store';
+import { PointCard } from '../point/point-card';
+import { assessedHourPresentation } from '../point/point-widgets';
 import type { Site, SiteCatalog } from '../sites/site-catalog';
 import { LaunchPage, type LaunchPageProps } from './launch-page';
 import type { LaunchRoute } from './launch-route';
@@ -821,5 +826,233 @@ describe('LaunchPage model switching', () => {
 
     expect(host.querySelector('[role="alert"]')).toBeNull();
     expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,400 m AGL', liftAglM: 2400 });
+  });
+});
+
+describe('LaunchPage and PointCard WindRose alignment (#551)', () => {
+  let win: Window;
+  let launchHost: HTMLDivElement;
+  let cardHost: HTMLDivElement;
+  let prevWindow: typeof globalThis.window;
+  let prevDocument: typeof globalThis.document;
+  let prevNavigator: typeof globalThis.navigator;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(BASE_TIME_MS);
+    vi.clearAllMocks();
+
+    win = new Window({ url: 'https://windmark.test/launches/annecy?model=gfs' });
+    prevWindow = globalThis.window;
+    prevDocument = globalThis.document;
+    prevNavigator = globalThis.navigator;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    const doc = win.document as unknown as Document;
+    globalThis.document = doc;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+
+    launchHost = doc.createElement('div');
+    cardHost = doc.createElement('div');
+    doc.body.appendChild(launchHost);
+    doc.body.appendChild(cardHost);
+
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true }]);
+  });
+
+  afterEach(() => {
+    render(null, launchHost);
+    render(null, cardHost);
+    vi.useRealTimers();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
+    win.close();
+  });
+
+  function makeAssessedFrame(
+    manifestFrame: PinnedBuild['manifest']['frames'][number],
+    spec: {
+      readonly stars: number | 'hazard' | null;
+      readonly factor?: StarFactor | null;
+      readonly flags?: number;
+      readonly wind?: boolean;
+    }
+  ): PointFrame {
+    const extra: Record<string, number> = {
+      'usable-lift-agl': 1500,
+      'usable-lift-msl': 2700,
+      'thermal-velocity': 2.1,
+      ...(spec.wind === false ? {} : { 'wind-10m-u': 5, 'wind-10m-v': 0, 'wind-gust-10m': 9 })
+    };
+    const base = spec.stars === null
+      ? {
+        id: manifestFrame.id,
+        validTime: manifestFrame.validTime,
+        layers: Object.fromEntries(Object.entries(extra).map(([layer, value]) => [layer, { status: 'valid', value, surfaceId: 'gfs-native' }]))
+      }
+      : starHour(spec.stars, spec.factor ?? 'climb', spec.flags ?? 0, extra);
+    return {
+      ...base,
+      id: manifestFrame.id,
+      validTime: manifestFrame.validTime,
+      intervalStart: manifestFrame.intervalStart,
+      intervalEnd: manifestFrame.intervalEnd
+    } as unknown as PointFrame;
+  }
+
+  function readSurface(container: HTMLElement) {
+    const rose = container.querySelector<SVGElement>('.point-rose');
+    const ring = rose?.querySelector<SVGElement>('.rose-ring');
+    const starsEl = container.querySelector<HTMLElement>('.point-stars');
+    const hazardEl = container.querySelector<HTMLElement>('.point-hazard');
+    return {
+      ringHazard: ring?.hasAttribute('data-hazard') ?? false,
+      ariaLabel: rose?.getAttribute('aria-label') ?? null,
+      starsText: starsEl?.textContent ?? null,
+      verdictHazard: hazardEl?.hasAttribute('data-hazard') ?? false,
+      verdictLabel: hazardEl?.getAttribute('aria-label') ?? null
+    };
+  }
+
+  const cases = [
+    {
+      name: 'valid + storm-ring',
+      spec: { stars: 2.5 as const, factor: 'climb' as const, flags: STAR_FLAG_STORM, wind: true },
+      expected: {
+        status: 'valid' as const,
+        ringHazard: true,
+        ariaLabel: 'Wind from the west, 18 km/h, gusts 33',
+        starsText: '2½★',
+        verdictHazard: false,
+        verdictLabel: 'Storm nearby'
+      }
+    },
+    {
+      name: 'valid + missing wind',
+      spec: { stars: 3.5 as const, factor: 'climb' as const, flags: 0, wind: false },
+      expected: {
+        status: 'valid' as const,
+        ringHazard: false,
+        ariaLabel: 'Ground wind unavailable',
+        starsText: '3½★',
+        verdictHazard: false,
+        verdictLabel: null
+      }
+    },
+    {
+      name: 'hazard',
+      spec: { stars: 'hazard' as const, factor: 'gusts' as const, flags: 0, wind: true },
+      expected: {
+        status: 'hazard' as const,
+        ringHazard: true,
+        ariaLabel: 'Wind from the west, 18 km/h, gusts 33',
+        starsText: null,
+        verdictHazard: true,
+        verdictLabel: 'Gusts'
+      }
+    },
+    {
+      name: 'null assessment',
+      spec: { stars: null, wind: true },
+      expected: {
+        status: null,
+        ringHazard: false,
+        ariaLabel: 'Wind from the west, 18 km/h, gusts 33',
+        starsText: null,
+        verdictHazard: false,
+        verdictLabel: null
+      }
+    }
+  ] as const;
+
+  it.each(cases)('matches data-hazard, aria-label, and status across LaunchPage and PointCard for $name', async ({ spec, expected }) => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const frames = build.manifest.frames.map(manifestFrame => makeAssessedFrame(manifestFrame, spec));
+    const values = pointCardValues(frames[0]!, build);
+
+    const presentation = assessedHourPresentation({
+      values,
+      units: 'metric',
+      sectors: SITE.wind,
+      sectorsEstimated: SITE.windEstimated
+    });
+    expect(presentation.status).toBe(expected.status);
+    expect(presentation.hazard).toBe(expected.ringHazard);
+    expect(presentation.ariaLabel).toBe(expected.ariaLabel);
+
+    const series: PointSeries = {
+      model: build.manifest.model,
+      buildId: build.manifest.buildId,
+      point: { lat: SITE.lat, lon: SITE.lon },
+      siteTerrain: 1200,
+      frames
+    } as unknown as PointSeries;
+
+    mocks.latest.mockResolvedValue(build);
+    mocks.seriesLoad.mockImplementation((_b: PinnedBuild | null, _fid: string | null, callbacks: { onProgress: (s: PointSeries, total: number, loading: boolean) => void }) => {
+      callbacks.onProgress(series, frames.length, false);
+      return Promise.resolve();
+    });
+
+    render(
+      <LaunchPage
+        route={makeRoute({ model: 'gfs', span: '1d' })}
+        apiBaseUrl="https://api.test"
+        catalog={makeCatalog()}
+        savedList={[]}
+        saved={() => false}
+        onToggleSaved={() => {}}
+        theme="stone"
+        wgTheme="paper"
+        units="metric"
+        onThemeChange={() => {}}
+        onWgThemeChange={() => {}}
+        onUnitsChange={() => {}}
+        onNavigate={() => {}}
+        now={() => BASE_TIME_MS}
+      />,
+      launchHost
+    );
+    await flushEffects();
+
+    const store = createPreviewStore(createStartup('', null).initial);
+    store.writer.point({
+      open: true,
+      location: SITE.name,
+      elevationM: SITE.altitude,
+      site: { lat: SITE.lat, lon: SITE.lon, altitude: SITE.altitude, wind: SITE.wind, windEstimated: SITE.windEstimated },
+      card: values
+    });
+    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, cardHost);
+
+    const launchSummary = launchHost.querySelector<HTMLElement>('.launch-summary')!;
+    const launchSurface = readSurface(launchSummary);
+    const cardSurface = readSurface(cardHost);
+
+    expect(launchSurface).toEqual(cardSurface);
+    expect(launchSurface).toEqual({
+      ringHazard: expected.ringHazard,
+      ariaLabel: expected.ariaLabel,
+      starsText: expected.starsText,
+      verdictHazard: expected.verdictHazard,
+      verdictLabel: expected.verdictLabel
+    });
+  });
+
+  it('suppresses assessment status and hazard when suppressAssessment is true', () => {
+    const build = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const values = pointCardValues(makeAssessedFrame(build.manifest.frames[0]!, { stars: 2.5, factor: 'climb', flags: STAR_FLAG_STORM, wind: true }), build);
+
+    const suppressed = assessedHourPresentation({
+      values,
+      units: 'metric',
+      sectors: SITE.wind,
+      sectorsEstimated: SITE.windEstimated,
+      suppressAssessment: true
+    });
+    expect(suppressed.stars).toBeNull();
+    expect(suppressed.status).toBeNull();
+    expect(suppressed.hazard).toBe(false);
+    expect(suppressed.ariaLabel).toBe('Wind from the west, 18 km/h, gusts 33');
   });
 });
