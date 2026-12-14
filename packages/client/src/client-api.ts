@@ -6,7 +6,7 @@ import { isConvergenceLayer, renderedLayers, SUPPORT_MASK, type LayerId } from '
 import { catalogSchema, clientLatestSchema, getProvenanceReference, sampleResponseV5Schema, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { projectClientManifest, projectKnownResponse } from '@av/contracts/manifest-client';
 import { decodeRoutePack, MAX_ROUTE_PACK_BYTES, type RoutePack } from '@av/contracts/route-pack';
-import { estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, MAX_SAMPLE_POINTS, multiPointSampleResponseSchema,
+import { estimateProfileResponseBytes, MAX_POINT_RESPONSE_BYTES, MAX_SAMPLE_POINTS, multiPointSampleResponseSchema, sampleEchoMatches,
   profileResponseSchema, type MultiPointSampleResponse, type ProfileResponse } from '@av/contracts/point-products';
 import type { GeoPoint, PinnedBuild, SamplePayload, PointSeriesLoader, PointTerrain } from './client-types.ts';
 /** The serving check imports this module alone as `@av/client/api`. */
@@ -449,7 +449,9 @@ export class ApiClient {
     if (payload.model !== build.manifest.model || payload.buildId !== build.manifest.buildId) {
       throw new InvalidApiResponseError('sample does not match pinned build');
     }
-    if (payload.lat !== request.lat || payload.lon !== request.lon) throw new InvalidApiResponseError('sample coordinates do not match requested point');
+    if (!sampleEchoMatches(payload, request)) {
+      throw new InvalidApiResponseError('sample coordinates do not match requested point');
+    }
     const method = build.publication?.method ?? build.manifest.method;
     // The pinned build's expiry is the deadline: a device holding the run moves it to its last stored hour.
     if (payload.method.id !== method.id || payload.method.hash !== method.hash) {

@@ -49,6 +49,13 @@ describe('ApiClient.latest', () => {
     expect(build.manifest.frames).toEqual(frames);
   });
 
+  it('reads a latest response whose freshness carries no per-second ages', async () => {
+    const payload = latestPayload();
+    payload.freshness = { expiresAt: payload.manifest!.expiresAt, cycle: created, latestValidTime: frames.at(-1)!.validTime, horizonExhausted: false };
+    const build = await apiWith(async () => jsonResponse(payload)).latest('gfs');
+    expect(build.manifest.buildId).toBe(FIXTURE_BUILD_ID);
+  });
+
   it.each([
     ['missing freshness', () => ({ ...latestPayload(), freshness: undefined })],
     ['invalid manifest without freshness', () => ({ ...latestPayload(), freshness: undefined, manifest: { ...manifest(), method: null } })],
