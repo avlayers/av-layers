@@ -1,5 +1,5 @@
 import {
-  COMPARE_DAY_HOURS, compareModelDays, formatAltitude, formatClimbRate, formatRunAge, strongestClimb,
+  COMPARE_DAY_HOURS, compareModelDays, formatAltitude, formatClimbRate, formatRunAge, runCycle, strongestClimb,
   type ApiClient, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type PinnedBuild, type UnitSystem
 } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
@@ -118,7 +118,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
         label.title = `Show ${row.label} on the map`;
         label.addEventListener('click', () => options.selectModel(row.model));
       }
-      const detail = [kmText(row.spacingM), row.state === 'ready' ? formatRunAge(row.build.manifest.cycle, now) : ''].filter(Boolean).join(' · ');
+      const detail = [kmText(row.spacingM), row.state === 'ready' ? formatRunAge(runCycle(row.build.manifest), now) : ''].filter(Boolean).join(' · ');
       name.append(label, element('span', detail, 'model-compare-detail'));
       tr.append(name);
       if (row.state === 'ready') tr.append(...days.map((day, index) => peakCell(row.days[day], best[index] ?? null, units, clock)));

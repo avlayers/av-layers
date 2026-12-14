@@ -283,7 +283,7 @@ export async function planForecast(store?: ObjectStorage): Promise<BuildPlan | n
     // Numeric builds render a coarse raster once the deployed API bounds tiles by artifact maxZoom; otherwise the full pyramid.
     const coarseRaster = numericWind && await apiHasCapability(parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL, ARTIFACT_MAX_ZOOM_CAPABILITY, signal);
     const plan = await createForecastPlan(model, { out: root, cycle, signal, store, ...(numericWind ? { numericWind: true } : {}), ...(coarseRaster ? { coarseRaster: true } : {}),
-      ...(pinned ? { sourcePin: pinned.sourcePin } : {}), wholeDomain: { ...wholeDomain, cacheOnly: true } });
+      ...(pinned ? { sourcePin: pinned.sourcePin } : {}), ...(pinned?.forcingCycle ? { forcingCycle: pinned.forcingCycle } : {}), wholeDomain: { ...wholeDomain, cacheOnly: true } });
     identifyBuild(plan.buildId);
     await writeFile(join(root, 'plan-metrics.json'), JSON.stringify({ planWallMs: Date.now() - Date.parse(plan.createdAt), rssBytes: process.memoryUsage().rss, peakRssBytes: process.resourceUsage().maxRSS * 1024 }));
     return plan;
