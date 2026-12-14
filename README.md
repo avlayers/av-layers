@@ -74,6 +74,7 @@ against `origin/main` pixel for pixel.
 - [Runbook](docs/runbook.md): what to do when production breaks.
 - [Deployments](docs/status.md): live applications and build history.
 - [Decisions](docs/decisions/README.md): licence, libraries versus in-repo code, and map themes.
+- [Roadmap](docs/roadmap.md): planned work synced with open issues.
 - [Issues](docs/issues.md): titles, labels, priorities, and agent-ready issue specs.
 - [Contributing](CONTRIBUTING.md): the contributor licence agreement and pull requests.
 
