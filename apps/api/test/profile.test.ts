@@ -490,8 +490,23 @@ describe('native profile API', () => {
     const cuCapped = SUPPORT_CUMULUS | SUPPORT_CLOUD_CAPPED;
 
     // Td = 1.196 C (unquantized RH = 84.992% < 85%, stored SUPPORT_OVERDEVELOPED = 0) packs to 1.20 C (packed RH = 85.017% >= 85%).
+    // Also seed a stale profile-v5 cache entry (overdeveloped: true) to verify the bump to profile-v6 bypasses it.
     const boundary = buildCase(1.196, cuCapped);
+    const staleKey = new URL(`https://api.test${path(boundary, query)}`);
+    staleKey.searchParams.set('__representation', 'profile-v5');
+    const cachePut = vi.fn(async (_req: Request, res: Response) => { await res.arrayBuffer(); });
+    vi.stubGlobal('caches', { default: {
+      match: vi.fn(async (req: Request) => req.url === staleKey.href
+        ? new Response(JSON.stringify({ frames: [{ id: 'h001', derived: { overdeveloped: true } }] })) : undefined),
+      put: cachePut
+    } });
     const boundaryFrame = (await read(await boundary.request(path(boundary, query)))).frames[0]!;
+    vi.unstubAllGlobals();
+    const profilePuts = cachePut.mock.calls
+      .map(([req]) => new URL((req as Request).url))
+      .filter(url => url.pathname.endsWith('/profile'));
+    expect(profilePuts).toHaveLength(1);
+    expect(profilePuts[0]!.searchParams.get('__representation')).toBe('profile-v6');
     const packedRh = nativeColumnHumidityAtHeight({
       terrainM: boundaryFrame.profile.modelTerrainM!,
       surfaceTemperatureC: 20, surfaceDewPointC: 14,
