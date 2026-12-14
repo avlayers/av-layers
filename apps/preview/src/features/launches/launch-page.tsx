@@ -1,15 +1,18 @@
 import '../point/point-card.css';
 import {
+  ApiClient,
   AUTO_MODEL_ID,
   formatAltitude,
   formatClimbRate,
   formatRunAge,
+  frameStepMs,
   pointCardValues,
   pointHourStars,
   PointSeriesController,
   resolveAutoBuild,
+  runCycle,
   selectHostFrame,
-  type ApiClient,
+  setNumberLanguage,
   type GeoPoint,
   type PinnedBuild,
   type PointCardValues,
@@ -19,17 +22,16 @@ import {
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
 import { withinGeographicBounds } from '@av/contracts/geometry';
-import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
+import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { sunriseSunsetInRange } from '@av/solar';
 import { formatShortDayLabel, type PointViewMode, type WindgramTheme } from '@av/windgram';
 import { cardAirspace, frameLimitHour, type ChartAirspace } from '@av/windgram/airspace';
 import { mountLaunchDeck, type LaunchDeckController } from '@av/windgram/launch-deck';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AltitudeReference } from '../../layers/registry';
-import { THEME_OPTIONS, type MapTheme } from '../../themes/registry';
-import { CHART_THEMES } from '../../themes/windgram';
+import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
 import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
@@ -40,15 +42,18 @@ import { climbSwatch } from '../point/tier-colours';
 import { defaultName, type SavedPlace } from '../sites/saved-places';
 import { tileKey, type Site, type SiteCatalog } from '../sites/site-catalog';
 import { formatAway, nearestSites } from '../sites/site-search';
+import { catalogSlugIndex } from '../sites/site-slug';
 import { firstVisitTime } from '../timeline/arrival-hour';
 import { localTimeFromMs } from '../timeline/day-scale';
 import { localMs, nextDay } from '../timeline/hour-scale';
+import { DisplaySettingsPopover } from './display-settings';
 import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, type LaunchRoute } from './launch-route';
 
 export interface LaunchPageProps {
   readonly route: LaunchRoute;
-  readonly api: ApiClient;
+  readonly apiBaseUrl: string;
   readonly catalog: SiteCatalog;
+  readonly savedList: readonly SavedPlace[];
   readonly saved: (point: GeoPoint) => boolean;
   readonly onToggleSaved: (place: SavedPlace) => void;
   readonly theme: MapTheme;
@@ -70,10 +75,15 @@ function localDayKey(validMs: number, timeZone: string): string {
   return localTimeFromMs(validMs, timeZone)?.day ?? new Date(validMs).toISOString().slice(0, 10);
 }
 
+function shouldHandleNav(event: MouseEvent): boolean {
+  return !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0;
+}
+
 export function LaunchPage({
   route,
-  api,
+  apiBaseUrl,
   catalog,
+  savedList,
   saved,
   onToggleSaved,
   theme,
@@ -84,15 +94,19 @@ export function LaunchPage({
   onUnitsChange,
   onNavigate
 }: LaunchPageProps) {
+  const api = useMemo(() => new ApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
   const [site, setSite] = useState<Site | null>(null);
   const [siteState, setSiteState] = useState<'loading' | 'ready' | 'missing'>('loading');
+  const [worldLoaded, setWorldLoaded] = useState(catalog.worldLoaded);
   const [selectedModel, setSelectedModel] = useState<ModelId>(route.model ?? AUTO_MODEL_ID);
-  const [reference] = useState<AltitudeReference>(route.reference);
+  const [reference, setReference] = useState<AltitudeReference>(route.reference);
   const [span, setSpan] = useState<PointViewMode>(route.span ?? '3d');
   const [catalogModels, setCatalogModels] = useState<readonly CatalogModelEntry[]>([]);
   const [build, setBuild] = useState<PinnedBuild | null>(null);
   const [buildStatus, setBuildStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [retryCount, setRetryCount] = useState(0);
   const [series, setSeries] = useState<PointSeries | null>(null);
+  const [totalFrames, setTotalFrames] = useState<number | undefined>(undefined);
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const [frameId, setFrameId] = useState<string | null>(null);
@@ -116,17 +130,31 @@ export function LaunchPage({
   const compareRef = useRef<ModelComparison | null>(null);
   const seriesCtrlRef = useRef<PointSeriesController | null>(null);
   const fullHorizonLoaded = useRef(false);
+  const spanRef = useRef(span);
+  spanRef.current = span;
+  const frameIdRef = useRef(frameId);
+  frameIdRef.current = frameId;
+  const validIsoRef = useRef<string | null>(route.validTime);
+  const copyTimerRef = useRef<number | null>(null);
 
-  // Close open `<details>` popovers on Escape or outside click, and support keyboard hour/day/span shortcuts
   useEffect(() => {
-    const closeAll = (except?: Element | null) => {
-      document.querySelectorAll<HTMLDetailsElement>('details.launch-pop[open]').forEach(el => {
-        if (!except || !el.contains(except)) el.open = false;
-      });
-    };
-    const onPointerDown = (event: PointerEvent) => closeAll(event.target as Element | null);
+    setNumberLanguage(navigator.language);
+  }, []);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  }, []);
+
+  // Sync query-driven view state on Back/Forward navigation on the same slug
+  useEffect(() => {
+    setSelectedModel(route.model ?? AUTO_MODEL_ID);
+    setReference(route.reference);
+    setSpan(route.span ?? '3d');
+  }, [route.model, route.reference, route.span]);
+
+  // Global keyboard shortcuts (`←`/`→` step hour, `1`/`3` switch span)
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { closeAll(); return; }
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
@@ -135,13 +163,12 @@ export function LaunchPage({
       else if (event.key === '1') setSpan('1d');
       else if (event.key === '3') setSpan('3d');
     };
-    document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
+    return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  const spotLat = route.spot?.lat ?? null;
+  const spotLon = route.spot?.lon ?? null;
 
   // 1. Resolve launch from slug or @lat,lon
   useEffect(() => {
@@ -150,11 +177,17 @@ export function LaunchPage({
     setSite(null);
     setBuild(null);
     setSeries(null);
+    setTotalFrames(undefined);
     setFrameId(null);
+    setVisibleDays(null);
+    setAirspace([]);
+    setCanSnapTol(false);
+    setHasSounding(true);
+    setSeriesError(null);
 
     const resolve = async () => {
-      if (route.spot) {
-        const spot = route.spot;
+      if (spotLat !== null && spotLon !== null) {
+        const spot = { lat: spotLat, lon: spotLon };
         await catalog.loadTile(tileKey(spot.lat, spot.lon));
         if (!active) return;
         const found = catalog.at(spot) ?? { name: defaultName(spot), lat: spot.lat, lon: spot.lon, own: true as const };
@@ -163,15 +196,19 @@ export function LaunchPage({
         if (!catalog.worldLoaded) {
           catalog.loadWorld().then(() => {
             if (!active) return;
+            setWorldLoaded(catalog.worldLoaded);
             const enriched = catalog.at(spot);
             if (enriched) setSite(enriched);
           });
+        } else {
+          setWorldLoaded(true);
         }
         return;
       }
       await catalog.loadWorld();
       if (!active) return;
-      const found = route.slug ? catalog.slugIndex()?.find(route.slug) ?? null : null;
+      setWorldLoaded(catalog.worldLoaded);
+      const found = route.slug ? catalogSlugIndex(catalog)?.find(route.slug) ?? null : null;
       if (!found) {
         setSiteState('missing');
         return;
@@ -186,37 +223,46 @@ export function LaunchPage({
     };
     resolve();
     return () => { active = false; };
-  }, [catalog, route.slug, route.spot]);
+  }, [catalog, route.slug, spotLat, spotLon]);
 
   // Update document title
   useEffect(() => {
     document.title = site ? `${site.english || site.name} · Windmark` : 'Launches · Windmark';
   }, [site]);
 
+  const siteLat = site?.lat ?? null;
+  const siteLon = site?.lon ?? null;
+
   const timeZone = useMemo(
-    () => (site ? resolveSiteTimeZone(site.lat, site.lon).timeZone : 'UTC'),
-    [site]
+    () => (siteLat !== null && siteLon !== null ? resolveSiteTimeZone(siteLat, siteLon).timeZone : 'UTC'),
+    [siteLat, siteLon]
   );
 
-  // 2. Load catalog models and OpenAIP airspace for the site
+  // 2. Load catalog models and OpenAIP airspace for the site (keyed on coordinates, not enriched site object)
   useEffect(() => {
-    if (!site) return;
+    if (siteLat === null || siteLon === null) return;
     const ac = new AbortController();
-    api.catalog({ signal: ac.signal }).then(setCatalogModels, () => {});
-    airspaceAt(site.lat, site.lon).then(setAirspace, () => setAirspace([UNKNOWN_AIRSPACE]));
+    api.catalog({ signal: ac.signal }).then(
+      models => { if (!ac.signal.aborted) setCatalogModels(models); },
+      () => {}
+    );
+    airspaceAt(siteLat, siteLon).then(
+      boxes => { if (!ac.signal.aborted) setAirspace(boxes); },
+      () => { if (!ac.signal.aborted) setAirspace([UNKNOWN_AIRSPACE]); }
+    );
     return () => ac.abort();
-  }, [api, site]);
+  }, [api, siteLat, siteLon]);
 
-  // 3. Resolve forecast build (Auto or selected model)
+  // 3. Resolve forecast build (Auto or selected model) — keyed on coordinates, not enriched site object
   useEffect(() => {
-    if (!site) return;
+    if (siteLat === null || siteLon === null) return;
     const ac = new AbortController();
     setBuildStatus('loading');
     setSeriesError(null);
     fullHorizonLoaded.current = false;
 
     const nowMs = Date.now();
-    const targetIso = route.validTime ?? firstVisitTime(site.lat, site.lon, timeZone, nowMs);
+    const targetIso = validIsoRef.current ?? route.validTime ?? firstVisitTime(siteLat, siteLon, timeZone, nowMs);
     const targetMs = targetIso ? Date.parse(targetIso) : nowMs;
 
     const loadBuild = async () => {
@@ -225,8 +271,8 @@ export function LaunchPage({
         let preferredFrameId: string | null = null;
         if (selectedModel === AUTO_MODEL_ID) {
           const picked = await resolveAutoBuild(api, {
-            lat: site.lat,
-            lon: site.lon,
+            lat: siteLat,
+            lon: siteLon,
             validTimeMs: Number.isFinite(targetMs) ? targetMs : undefined,
             layers: ['usable-lift-agl', 'usable-lift-msl'],
             signal: ac.signal
@@ -248,7 +294,7 @@ export function LaunchPage({
           ? preferredFrameId
           : selectHostFrame(frames, Number.isFinite(targetMs) ? targetMs : nowMs)?.id ?? nextBuild.manifest.frames[0]?.id ?? null;
         setBuild(nextBuild);
-        setFrameId(prev => (prev && nextBuild!.manifest.frames.some(f => f.id === prev) ? prev : pickedFrame));
+        setFrameId(pickedFrame);
         setBuildStatus('ready');
       } catch {
         if (!ac.signal.aborted) setBuildStatus('error');
@@ -256,34 +302,44 @@ export function LaunchPage({
     };
     loadBuild();
     return () => ac.abort();
-  }, [api, route.validTime, selectedModel, site, timeZone]);
+  }, [api, retryCount, route.validTime, selectedModel, siteLat, siteLon, timeZone]);
 
   // 4. Stream point series for the pinned build
   const loadFullHorizon = useMemo(() => () => {
     const ctrl = seriesCtrlRef.current;
     if (!ctrl || !ctrl.current || fullHorizonLoaded.current) return;
     fullHorizonLoaded.current = true;
-    void ctrl.load('forecast', ctrl.frameId, {
+    void ctrl.load('forecast', frameIdRef.current ?? ctrl.frameId, {
       onLoading: () => setSeriesLoading(true),
-      onProgress: (next, _total, loading) => { setSeries(next); setSeriesLoading(loading); },
-      onError: msg => { setSeriesError(msg); setSeriesLoading(false); }
+      onProgress: (next, total, loading) => {
+        setSeries(next);
+        setTotalFrames(total);
+        setSeriesLoading(loading);
+      },
+      onError: msg => {
+        fullHorizonLoaded.current = false;
+        setSeriesError(msg);
+        setSeriesLoading(false);
+      }
     });
   }, []);
 
   useEffect(() => {
-    if (!build || !site) return;
+    if (!build || siteLat === null || siteLon === null) return;
     const ctrl = new PointSeriesController(api);
     seriesCtrlRef.current = ctrl;
-    ctrl.open(build, { lat: site.lat, lon: site.lon });
+    ctrl.open(build, { lat: siteLat, lon: siteLon });
     fullHorizonLoaded.current = false;
     setSeries(null);
+    setTotalFrames(undefined);
     setSeriesError(null);
-    void ctrl.load('day', frameId, {
+    void ctrl.load('day', frameIdRef.current, {
       onLoading: () => setSeriesLoading(true),
-      onProgress: (next, _total, loading) => {
+      onProgress: (next, total, loading) => {
         setSeries(next);
+        setTotalFrames(total);
         setSeriesLoading(loading);
-        if (!loading && span === '3d') loadFullHorizon();
+        if (!loading && spanRef.current === '3d') loadFullHorizon();
       },
       onError: msg => { setSeriesError(msg); setSeriesLoading(false); }
     });
@@ -291,9 +347,12 @@ export function LaunchPage({
       ctrl.dispose();
       seriesCtrlRef.current = null;
     };
-    // Intentionally keyed on build + site identity; frameId changes do not restart series stream.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, build, site?.lat, site?.lon]);
+  }, [api, build, loadFullHorizon, retryCount, siteLat, siteLon]);
+
+  // Keep controller prioritized on the currently focused hour
+  useEffect(() => {
+    seriesCtrlRef.current?.followMapFrame(frameId);
+  }, [frameId]);
 
   // Trigger full horizon if user switches to 3d after day loaded
   useEffect(() => {
@@ -302,16 +361,16 @@ export function LaunchPage({
 
   // 5. Mount & refresh the synchronized Windgram + Meteogram + Skew-T deck
   useEffect(() => {
-    if (!build || !site || !series || !windgramHost.current || !meteogramHost.current || !soundingHost.current) return;
+    if (!build || siteLat === null || siteLon === null || !series || !windgramHost.current || !meteogramHost.current || !soundingHost.current) return;
     const opts = {
-      point: { lat: site.lat, lon: site.lon },
+      point: { lat: siteLat, lon: siteLon },
       frameId,
       unitSystem: units,
       theme: wgTheme,
       timeZone,
-      launchM: site.altitude ?? null,
+      launchM: site?.altitude ?? null,
       airspace,
-      totalFrames: build.manifest.frames.length,
+      totalFrames,
       loading: seriesLoading,
       viewMode: span,
       onFrame: (id: string) => setFrameId(id),
@@ -335,28 +394,28 @@ export function LaunchPage({
     } else {
       deckRef.current.refresh({ frames: series.frames, siteTerrain: series.siteTerrain }, opts);
     }
-  }, [airspace, build, frameId, loadFullHorizon, series, seriesLoading, site, span, timeZone, units, wgTheme]);
+  }, [airspace, build, frameId, loadFullHorizon, series, seriesLoading, site?.altitude, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
 
-  // Dispose deck when build or site changes
+  // Dispose deck when build or coordinates change
   useEffect(() => () => {
     deckRef.current?.dispose();
     deckRef.current = null;
-  }, [build, site?.lat, site?.lon]);
+  }, [build, siteLat, siteLon]);
 
   // 6. Mount & update Model Comparison table
   const currentModelRef = useRef<ModelId | null>(null);
   currentModelRef.current = build?.manifest.model ?? null;
   const unitsRef = useRef<UnitSystem>(units);
   unitsRef.current = units;
-  const siteRef = useRef<Site | null>(site);
-  siteRef.current = site;
+  const pointRef = useRef<GeoPoint | null>(null);
+  pointRef.current = siteLat !== null && siteLon !== null ? { lat: siteLat, lon: siteLon } : null;
   const buildRef = useRef<PinnedBuild | null>(build);
   buildRef.current = build;
 
   useEffect(() => {
     const compare = createModelComparison({
       api,
-      point: () => (siteRef.current ? { lat: siteRef.current.lat, lon: siteRef.current.lon } : null),
+      point: () => pointRef.current,
       builds: () => (buildRef.current ? [buildRef.current] : []),
       units: () => unitsRef.current,
       currentModel: () => currentModelRef.current,
@@ -370,9 +429,9 @@ export function LaunchPage({
   }, [api]);
 
   useEffect(() => {
-    if (!modelsHost.current || !site || !visibleDays?.length) return;
+    if (!modelsHost.current || siteLat === null || siteLon === null || !visibleDays?.length) return;
     compareRef.current?.show(modelsHost.current, visibleDays, timeZone);
-  }, [site, timeZone, visibleDays]);
+  }, [siteLat, siteLon, timeZone, visibleDays]);
 
   useEffect(() => {
     compareRef.current?.refresh();
@@ -386,19 +445,21 @@ export function LaunchPage({
     [build, frameId]
   );
   const validIso = selectedFrame?.validTime ?? selectedManifestFrame?.validTime ?? null;
+  validIsoRef.current = validIso;
   const validMs = validIso ? Date.parse(validIso) : null;
   const cardValues: PointCardValues | null = useMemo(
     () => (selectedFrame && build ? pointCardValues(selectedFrame, build) : null),
     [build, selectedFrame]
   );
   const pointHours: readonly PointHour[] = useMemo(() => {
-    if (!series) return [];
+    if (!series || !build) return [];
     return series.frames.map(frame => ({
       id: frame.id,
       validMs: Date.parse(frame.validTime),
-      stars: pointHourStars(frame)
+      stars: pointHourStars(frame),
+      stepMs: frameStepMs(build.manifest, frame)
     }));
-  }, [series]);
+  }, [build, series]);
 
   // Daylight days only (drops night-only partial days like the evening before the first flying day)
   const availableDays = useMemo(() => {
@@ -440,20 +501,20 @@ export function LaunchPage({
 
   // Sunrise / sunset for the active day at the launch
   const daylightStamp = useMemo(() => {
-    if (!site || !activeDayKey) return null;
-    const sun = sunriseSunsetInRange(site.lat, site.lon, localMs(activeDayKey, 0, timeZone), localMs(nextDay(activeDayKey), 0, timeZone));
+    if (siteLat === null || siteLon === null || !activeDayKey) return null;
+    const sun = sunriseSunsetInRange(siteLat, siteLon, localMs(activeDayKey, 0, timeZone), localMs(nextDay(activeDayKey), 0, timeZone));
     if (!sun) return null;
     return `☀ ${cardHour(sun.sunrise, timeZone)}–${cardHour(sun.sunset, timeZone)}`;
-  }, [activeDayKey, site, timeZone]);
+  }, [activeDayKey, siteLat, siteLon, timeZone]);
 
   // Nearest other named launches within 60 km for 1-click aspect switching
   const nearbyLaunches = useMemo(() => {
-    if (!site || !catalog.worldLoaded) return [];
-    const slugIdx = catalog.slugIndex();
-    return nearestSites(catalog.named(), site, 6, 60_000, candidate => Math.abs(candidate.lat - site.lat) > 1e-4 || Math.abs(candidate.lon - site.lon) > 1e-4)
+    if (siteLat === null || siteLon === null || !worldLoaded) return [];
+    const slugIdx = catalogSlugIndex(catalog);
+    return nearestSites(catalog.named(), { lat: siteLat, lon: siteLon }, 6, 60_000, candidate => Math.abs(candidate.lat - siteLat) > 1e-4 || Math.abs(candidate.lon - siteLon) > 1e-4)
       .slice(0, 5)
       .map(hit => ({ hit, slug: slugIdx?.slugFor(hit) ?? hit }));
-  }, [catalog, site]);
+  }, [catalog, siteLat, siteLon, worldLoaded]);
 
   const boxAirspace = useMemo(() => {
     if (!airspace.length || !selectedFrame) return null;
@@ -461,23 +522,26 @@ export function LaunchPage({
     return box && !box.unknown ? box : null;
   }, [airspace, selectedFrame, series?.siteTerrain, site?.altitude]);
 
-  // Keep URL query synchronized with user choices (upgrading @lat,lon to its canonical slug once the world index loads)
+  // Debounced URL sync (upgrading @lat,lon to its canonical slug once the world index loads, preserving ?t= while loading)
   useEffect(() => {
     if (!site || !route.slug) return;
-    const canonicalSlug = catalog.worldLoaded ? catalog.slugIndex()?.slugFor(site) ?? site : route.spot ? site : route.slug;
-    const nextUrl = launchPageUrl(canonicalSlug, {
-      model: selectedModel,
-      reference,
-      validTime: validIso,
-      span,
-      theme,
-      wgTheme,
-      units
-    });
-    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-      window.history.replaceState(null, '', nextUrl);
-    }
-  }, [catalog, reference, route.slug, route.spot, selectedModel, site, span, theme, units, validIso, wgTheme]);
+    const timer = window.setTimeout(() => {
+      const canonicalSlug = worldLoaded ? catalogSlugIndex(catalog)?.slugFor(site) ?? site : route.spot ? site : route.slug!;
+      const nextUrl = launchPageUrl(canonicalSlug, {
+        model: selectedModel,
+        reference,
+        validTime: validIso ?? route.validTime,
+        span,
+        theme,
+        wgTheme,
+        units
+      });
+      if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+        try { window.history.replaceState(null, '', nextUrl); } catch { /* Safari rate limit */ }
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [catalog, reference, route.slug, route.spot, route.validTime, selectedModel, site, span, theme, units, validIso, wgTheme, worldLoaded]);
 
   if (siteState === 'loading') {
     return <main class="launches-main"><p class="launches-status" role="status">Loading launch…</p></main>;
@@ -488,13 +552,14 @@ export function LaunchPage({
       <main class="launches-main">
         <section class="launch-missing">
           <h1>Launch not found</h1>
-          <a class="launch-btn" href={dirUrl} onClick={event => { event.preventDefault(); onNavigate(dirUrl); }}>Browse launches</a>
+          <a class="launch-btn" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(dirUrl); } }}>Browse launches</a>
         </section>
       </main>
     );
   }
 
-  const isSaved = saved(site);
+  // `savedList` prop ensures reactive updates when the user toggles the star
+  const isSaved = savedList.length >= 0 && saved(site);
   const displayName = site.english || site.name;
   const subParts = [site.regionEnglish || site.region, site.country, site.altitude ? formatAltitude(site.altitude, units) : null].filter(Boolean);
   const mapHref = mapUrlForLaunch(site, {
@@ -508,12 +573,17 @@ export function LaunchPage({
   const copyLink = () => {
     navigator.clipboard?.writeText(window.location.href).then(() => {
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => { setCopied(false); copyTimerRef.current = null; }, 1800);
     }, () => {});
   };
   const refTag = reference === 'msl' ? 'MSL' : 'AGL';
   const ceilingMetres = reference === 'msl' ? cardValues?.liftMslM ?? null : cardValues?.liftAglM ?? null;
-  const ceilingLabel = ceilingMetres === null ? '–' : `${signedAltitude(ceilingMetres, units)} ${refTag}`;
+  const ceilingLabel = cardValues?.noLift
+    ? `0 ${units === 'imperial' ? 'ft' : 'm'} ${refTag}`
+    : ceilingMetres === null
+      ? '–'
+      : `${signedAltitude(ceilingMetres, units)} ${refTag}`;
   const climbLabel = formatClimbRate(cardValues?.climbMps ?? null, units).replace('—', '–');
   const windSpd = cardValues?.windMps != null ? displayedWindSpeed(cardValues.windMps, units) : null;
   const windGust = cardValues?.gustMps != null ? displayedGustSpeed(cardValues.gustMps, units) : null;
@@ -527,13 +597,14 @@ export function LaunchPage({
   const modelChoices: ModelId[] = [AUTO_MODEL_ID, ...coveringModels];
   const hourStamp = validMs !== null ? `${cardWeekday(validMs, timeZone)} ${cardHour(validMs, timeZone)}` : '–';
   const starSwatches = bandSwatches('star-rating', theme);
+  const hasForecastError = buildStatus === 'error' || Boolean(seriesError);
 
   return (
     <>
       <nav class="launch-sticky-bar glass" aria-label="Launch controls">
         <div class="launch-sticky-inner">
           <div class="launch-sticky-left">
-            <a class="launch-back" href={backUrl} onClick={event => { if (!event.metaKey && !event.ctrlKey) { event.preventDefault(); onNavigate(backUrl); } }}>
+            <a class="launch-back" href={backUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(backUrl); } }}>
               <span>← Launches</span>
             </a>
             <span class="launch-sticky-sep" aria-hidden="true">/</span>
@@ -551,35 +622,18 @@ export function LaunchPage({
             >
               <Glyph id={isSaved ? 'star' : 'star-outline'} width={15} height={15} />
             </button>
-            <button type="button" class="launch-icon-btn" aria-label="Copy link" title="Copy link" onClick={copyLink}>
+            <button type="button" class="launch-icon-btn" aria-label={copied ? 'Link copied' : 'Copy link'} title={copied ? 'Link copied' : 'Copy link'} onClick={copyLink}>
               <Glyph id={copied ? 'check' : 'copy'} width={15} height={15} />
             </button>
-            <details class="launch-pop launch-display-pop pop">
-              <summary class="launch-icon-btn" aria-label="Display settings" title="Display settings">
-                <Glyph id="ellipsis" width={16} height={16} />
-              </summary>
-              <div class="launch-display-body pop-body">
-                <div class="launch-display-row">
-                  <span class="launch-display-label">Units</span>
-                  <div class="launch-seg" role="group" aria-label="Units">
-                    <button type="button" class="launch-seg-btn" aria-pressed={units === 'metric' ? 'true' : 'false'} onClick={() => onUnitsChange('metric')}>km</button>
-                    <button type="button" class="launch-seg-btn" aria-pressed={units === 'imperial' ? 'true' : 'false'} onClick={() => onUnitsChange('imperial')}>mi</button>
-                  </div>
-                </div>
-                <label class="launch-display-row">
-                  <span class="launch-display-label">Theme</span>
-                  <select class="launches-select" aria-label="Theme" value={theme} onChange={event => onThemeChange((event.currentTarget as HTMLSelectElement).value as MapTheme)}>
-                    {THEME_OPTIONS.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
-                  </select>
-                </label>
-                <label class="launch-display-row">
-                  <span class="launch-display-label">Charts</span>
-                  <select class="launches-select" aria-label="Chart style" value={wgTheme} onChange={event => onWgThemeChange((event.currentTarget as HTMLSelectElement).value as WindgramTheme)}>
-                    {CHART_THEMES.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
-                  </select>
-                </label>
-              </div>
-            </details>
+            <span class="sr-only" role="status">{copied ? 'Link copied' : ''}</span>
+            <DisplaySettingsPopover
+              theme={theme}
+              wgTheme={wgTheme}
+              units={units}
+              onThemeChange={onThemeChange}
+              onWgThemeChange={onWgThemeChange}
+              onUnitsChange={onUnitsChange}
+            />
             <a class="launch-btn launch-map-btn" href={mapHref} title="Open on map">
               <Glyph id="map" width={15} height={15} />
               <span>Map</span>
@@ -595,7 +649,7 @@ export function LaunchPage({
               <h1 class="launches-h1">{displayName}</h1>
               {subParts.length ? <p class="launch-sub">{subParts.join(' · ')}</p> : null}
               <p class="launch-meta">
-                {build ? <span>{`${modelLabel(build.manifest.model)} · ${formatRunAge(build.manifest.cycle)}`}</span> : null}
+                {build ? <span>{`${modelLabel(build.manifest.model)} · ${formatRunAge(runCycle(build.manifest))}`}</span> : null}
                 {daylightStamp ? <span>{daylightStamp}</span> : null}
                 {site.ref ? (
                   <a href={`https://www.paraglidingearth.com/?site=${site.ref}`} target="_blank" rel="noopener noreferrer">
@@ -622,8 +676,8 @@ export function LaunchPage({
                 </select>
               </label>
               <div class="launch-seg" role="group" aria-label="Forecast span">
-                <button type="button" class="launch-seg-btn" aria-pressed={span === '1d' ? 'true' : 'false'} onClick={() => setSpan('1d')}>1d</button>
-                <button type="button" class="launch-seg-btn" aria-pressed={span === '3d' ? 'true' : 'false'} onClick={() => setSpan('3d')}>3d</button>
+                <button type="button" class="launch-seg-btn" aria-pressed={span === '1d' ? 'true' : 'false'} aria-keyshortcuts="1" onClick={() => setSpan('1d')}>1d</button>
+                <button type="button" class="launch-seg-btn" aria-pressed={span === '3d' ? 'true' : 'false'} aria-keyshortcuts="3" onClick={() => setSpan('3d')}>3d</button>
               </div>
             </div>
           </div>
@@ -661,8 +715,11 @@ export function LaunchPage({
           </section>
         </header>
 
-        {buildStatus === 'error' || seriesError ? (
-          <p class="launches-status" role="alert">{seriesError ?? 'Forecast unavailable'}</p>
+        {hasForecastError ? (
+          <div class="launches-error-row" role="alert">
+            <span>{seriesError ?? 'Forecast unavailable'}</span>
+            <button type="button" class="launch-chip" onClick={() => setRetryCount(n => n + 1)}>Retry</button>
+          </div>
         ) : null}
 
         <section class="launch-card-panel" aria-labelledby="launch-wg-heading">
@@ -672,30 +729,28 @@ export function LaunchPage({
               {canSnapTol ? (
                 <button type="button" class="launch-chip" onClick={() => deckRef.current?.snapToTol()}>↺ TOL</button>
               ) : null}
-              <details class="launch-pop launch-key-pop">
+              <details class="launch-pop launch-key-pop pop">
                 <summary class="launch-chip" aria-label="Windgram key">Key</summary>
                 <div class="launch-key-body av-windgram-key" ref={windgramKeyHost} />
               </details>
             </div>
           </div>
-          <div class="launch-chart-host av-windgram-host" ref={windgramHost}>
-            {!series ? <p class="launches-status">Loading Windgram…</p> : null}
-          </div>
+          {!series && !hasForecastError ? <p class="launches-status">Loading Windgram…</p> : null}
+          <div class="launch-chart-host av-windgram-host" ref={windgramHost} hidden={!series} />
         </section>
 
         <section class="launch-card-panel" aria-labelledby="launch-mg-heading">
           <div class="launch-panel-head">
             <h2 id="launch-mg-heading" class="launch-panel-title">Meteogram</h2>
             <div class="launch-panel-tools">
-              <details class="launch-pop launch-key-pop">
+              <details class="launch-pop launch-key-pop pop">
                 <summary class="launch-chip" aria-label="Meteogram key">Key</summary>
                 <div class="launch-key-body av-windgram-key" ref={meteogramKeyHost} />
               </details>
             </div>
           </div>
-          <div class="launch-chart-host av-windgram-meteogram" tabIndex={0} ref={meteogramHost}>
-            {!series ? <p class="launches-status">Loading Meteogram…</p> : null}
-          </div>
+          {!series && !hasForecastError ? <p class="launches-status">Loading Meteogram…</p> : null}
+          <div class="launch-chart-host av-windgram-meteogram" role="region" aria-label="Meteogram" tabIndex={0} ref={meteogramHost} hidden={!series} />
         </section>
 
         <div class="launch-lower-grid">
@@ -704,15 +759,14 @@ export function LaunchPage({
               <h2 id="launch-snd-heading" class="launch-panel-title">Sounding (Skew-T)</h2>
               <div class="launch-panel-tools">
                 <span class="launch-sounding-hour" ref={soundingHourHost} />
-                <details class="launch-pop launch-key-pop">
+                <details class="launch-pop launch-key-pop pop">
                   <summary class="launch-chip" aria-label="Sounding key">Key</summary>
                   <div class="launch-key-body av-windgram-key" ref={soundingKeyHost} />
                 </details>
               </div>
             </div>
-            <div class="launch-chart-host launch-sounding-host" ref={soundingHost}>
-              {!series ? <p class="launches-status">Loading Sounding…</p> : null}
-            </div>
+            {!series && !hasForecastError ? <p class="launches-status">Loading Sounding…</p> : null}
+            <div class="launch-chart-host launch-sounding-host" ref={soundingHost} hidden={!series} />
             <p class="wg-sounding-read launch-sounding-read" ref={soundingReadoutHost} aria-hidden="true" />
           </section>
 
@@ -720,7 +774,10 @@ export function LaunchPage({
             <div class="launch-panel-head">
               <h2 id="launch-models-heading" class="launch-panel-title">Models</h2>
             </div>
-            <div class="launch-models-host" ref={modelsHost} />
+            {!visibleDays?.length ? (
+              <p class="launches-status">{hasForecastError ? 'Models unavailable' : 'Loading models…'}</p>
+            ) : null}
+            <div class="launch-models-host" ref={modelsHost} hidden={!visibleDays?.length} />
           </section>
         </div>
 
@@ -737,7 +794,7 @@ export function LaunchPage({
                     key={`${hit.lat},${hit.lon}`}
                     class="launch-nearby-chip"
                     href={href}
-                    onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) { event.preventDefault(); onNavigate(href); } }}
+                    onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(href); } }}
                   >
                     <span class="launch-nearby-name">{hit.english || hit.name}</span>
                     <span class="launch-nearby-dist">{formatAway(hit, units)}</span>
@@ -755,6 +812,11 @@ export function LaunchPage({
             <div class="launch-dock-now">
               <span class="launch-dock-hour">{hourStamp}</span>
               <Verdict stars={cardValues?.stars} />
+              {activeDayPeakId && activeDayPeakId !== frameId ? (
+                <button type="button" class="launch-peak-btn" title="Jump to peak hour" onClick={() => setFrameId(activeDayPeakId)}>
+                  Peak
+                </button>
+              ) : null}
             </div>
             <div class="launch-dock-days" role="group" aria-label="Forecast day">
               {availableDays.map(day => {
@@ -775,11 +837,6 @@ export function LaunchPage({
                   </button>
                 );
               })}
-              {activeDayPeakId && activeDayPeakId !== frameId ? (
-                <button type="button" class="launch-peak-btn" title="Jump to peak hour" onClick={() => setFrameId(activeDayPeakId)}>
-                  Peak
-                </button>
-              ) : null}
             </div>
           </div>
           {validMs !== null && pointHours.length > 0 ? (

@@ -19,5 +19,6 @@ export function launchSpotUrl(point: GeoPoint, options: {
   if (options.wgTheme && options.wgTheme !== 'paper') params.set('wg', options.wgTheme);
   if (options.units && options.units !== 'metric') params.set('units', options.units);
   const query = params.toString();
-  return `/launches/@${point.lat.toFixed(5)},${point.lon.toFixed(5)}${query ? `?${query}` : ''}`;
+  const lon = ((point.lon + 180) % 360 + 360) % 360 - 180;
+  return `/launches/@${point.lat.toFixed(5)},${lon.toFixed(5)}${query ? `?${query}` : ''}`;
 }

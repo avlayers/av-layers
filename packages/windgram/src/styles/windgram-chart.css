@@ -305,7 +305,7 @@
   .windgram[data-wg-theme="paper"] pattern path[stroke="#7dd3fc"] { stroke: #0284c7; }
   .windgram[data-wg-theme="paper"] pattern rect[fill="#a7a4c0"] { fill: #e2e7ed; }
   .windgram[data-wg-theme="paper"] pattern path[stroke="#77758f"] { stroke: #a5b0be; }
-  .windgram[data-wg-theme="paper"] .wg-day-banner-pill { fill: var(--av-surface-subtle, #f4f7fa); stroke: var(--av-border, #d5dde6); }
+  .windgram[data-wg-theme="paper"] .wg-day-banner-pill { fill: #f4f7fa; stroke: #d5dde6; }
   .windgram[data-wg-theme="paper"] .wg-day-banner-label { fill: #162434; }
   .windgram[data-wg-theme="paper"] .wg-day-banner.is-selected .wg-day-banner-pill { fill: #16324f; stroke: #16324f; }
   .windgram[data-wg-theme="paper"] .wg-day-banner.is-selected .wg-day-banner-label,

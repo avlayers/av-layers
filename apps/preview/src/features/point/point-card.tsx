@@ -154,8 +154,9 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
         {place ? (
           canRename ? <PlaceName name={place} open={open} onRename={commands.renameSaved} />
             : launchHref ? (
-              <a class="point-summary-place" href={launchHref} title="Open launch page">
-                {place} <Glyph id="external" width={11} height={11} />
+              <a class="point-place-edit" href={launchHref} target="_blank" rel="noopener" title={place} aria-label={`${place}, open launch page`}>
+                <span class="point-summary-place">{place}</span>
+                <Glyph id="external" class="point-launch" width={11} height={11} />
               </a>
             ) : <span class="point-summary-place" title={place}>{place}</span>
         ) : null}

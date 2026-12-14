@@ -54,22 +54,27 @@ export function Verdict({ stars }: { stars: PointCardStars | null | undefined })
 /** The airspace over the point, as a VFR chart prints it. */
 export function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspace; theme: MapTheme; onOpen: (() => void) | null }) {
   const { kind, cls, inside, top, bottom, tags } = airspace, { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
-  if (airspace.unknown) {
-    return (
-      <button type="button" class="point-airspace" title="Airspace didn't load" aria-label="Airspace didn't load" aria-disabled={onOpen ? undefined : 'true'}
-        style={{ '--swatch-bg': 'var(--av-text-muted)' }} onClick={event => { event.stopPropagation(); onOpen?.(); }}>
-        <span class="point-airspace-badge">?</span>
-      </button>
-    );
-  }
-  return (
-    <button type="button" class="point-airspace" title={tags.join('\n')} aria-label={`Airspace ${top} over ${bottom}: ${tags.join(', ')}`} aria-disabled={onOpen ? undefined : 'true'}
-      style={{ '--swatch-bg': kind === 'ctl' ? airspaceControl : airspaceNoGo }} onClick={event => { event.stopPropagation(); onOpen?.(); }}>
+  const content = airspace.unknown ? (
+    <span class="point-airspace-badge">?</span>
+  ) : (
+    <>
       <span class="point-airspace-badge" data-inside={inside ? '' : undefined} data-kind={kind}>
         {kind === 'ctl' ? cls : <Glyph id="no-go" width={11} height={11} stroke-width="2.4" />}
       </span>
       <span class="point-airspace-box"><span>{top}</span><span>{bottom}</span></span>
       {tags.length > 1 ? <span class="point-airspace-more">+{tags.length - 1}</span> : null}
+    </>
+  );
+  const title = airspace.unknown ? "Airspace didn't load" : tags.join('\n');
+  const label = airspace.unknown ? "Airspace didn't load" : `Airspace ${top} over ${bottom}: ${tags.join(', ')}`;
+  const swatch = airspace.unknown ? 'var(--av-text-muted)' : kind === 'ctl' ? airspaceControl : airspaceNoGo;
+  if (!onOpen) {
+    return <span class="point-airspace" title={title} role="img" aria-label={label} aria-disabled="true" style={{ '--swatch-bg': swatch }} onClick={event => event.stopPropagation()}>{content}</span>;
+  }
+  return (
+    <button type="button" class="point-airspace" title={title} aria-label={label}
+      style={{ '--swatch-bg': swatch }} onClick={event => { event.stopPropagation(); onOpen(); }}>
+      {content}
     </button>
   );
 }

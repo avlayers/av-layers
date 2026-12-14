@@ -26,7 +26,7 @@ export interface LaunchRoute {
   readonly units: UnitSystem | null;
 }
 
-const LAUNCHES_PREFIX = /^\/launches(?:\/([^/?#]+))?\/?$/;
+const LAUNCHES_PREFIX = /^\/launches(?:\/(.+?))?\/?$/;
 
 export function parseLaunchRoute(pathname: string, search: string, offline = false): LaunchRoute {
   const params = new URLSearchParams(search);

@@ -2,7 +2,6 @@ import type { GeoPoint } from '@av/client';
 import { SITE_TILES } from './site-tiles';
 import { distanceM, EARTH_RADIUS_M, lonNear, worldY } from '../map/mercator';
 import { sameSavedSpot, spotKey, type SavedPlace } from './saved-places';
-import { createSiteSlugIndex, type SiteSlugIndex } from './site-slug';
 
 /** One source's launches in a file written by `pnpm sites:build` (see README); the optional columns are absent where no row has a value. */
 interface SiteSection {
@@ -150,7 +149,6 @@ export class SiteCatalog {
   /** A number is when a failed tile may be asked for again. */
   private readonly tiles = new Map<number, SiteTile | Promise<readonly Site[]> | number>();
   private world: { readonly sites: readonly Site[]; readonly places: readonly Site[] } | null = null;
-  private slugs: SiteSlugIndex | null = null;
   private worldLoad: Promise<void> | null = null;
   private saved: readonly Site[] = [];
 
@@ -181,7 +179,7 @@ export class SiteCatalog {
   /** Loads the search index (`index.json`) once; a failed load is retried by the next call. */
   loadWorld(): Promise<void> {
     return this.worldLoad ??= this.fetcher(`/sites/${SITE_TILES.version}/index.json`).then(body => decodeIndex(body as SiteIndex)).then(
-      world => { this.world = world; this.slugs = null; },
+      world => { this.world = world; },
       () => { this.worldLoad = null; });
   }
 
@@ -192,11 +190,6 @@ export class SiteCatalog {
 
   /** Whether the search index has arrived. */
   get worldLoaded(): boolean { return this.world !== null; }
-
-  /** Bijective slug index over the world launch index, built lazily once `loadWorld()` has resolved. */
-  slugIndex(): SiteSlugIndex | null {
-    return this.world ? this.slugs ??= createSiteSlugIndex(this.world.sites) : null;
-  }
 
   /** Resolves one tile asynchronously, returning its launches (or empty on failure). */
   loadTile(key: number): Promise<readonly Site[]> {

@@ -78,10 +78,18 @@ export interface LaunchDeckController {
 }
 
 let nextDeckId = 0;
+const SOUNDING_CLOCKS = new Map<string, { weekday: Intl.DateTimeFormat; clock: Intl.DateTimeFormat }>();
 
 function soundingHourLabel(validAt: string, timeZone: string): string {
-  const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(new Date(validAt));
-  return `${weekday} ${formatWindgramClock(validAt, new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }))}`;
+  let entry = SOUNDING_CLOCKS.get(timeZone);
+  if (!entry) {
+    entry = {
+      weekday: new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }),
+      clock: new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }),
+    };
+    SOUNDING_CLOCKS.set(timeZone, entry);
+  }
+  return `${entry.weekday.format(new Date(validAt))} ${formatWindgramClock(validAt, entry.clock)}`;
 }
 
 /** Mounts synchronized Windgram, Meteogram and Skew-T Sounding charts into `hosts` for one pinned build. */
@@ -135,7 +143,11 @@ export function mountLaunchDeck(
   let soundingRead: ((y: number) => SoundingReading | null) | null = null;
   let soundingRest: number | null = null;
   let soundingKey = '';
+  let soundingFrames: readonly (PointFrame | undefined)[] = [];
+  let cachedAirspaceRef: LaunchDeckOptions['airspace'];
+  let cachedAirspaceKey = '[]';
   let scalarUpdate: ReturnType<typeof renderPointSeries> | null = null;
+  let scalarFrameCount = -1;
   let disposed = false;
 
   const publishVisibleDays = (days: readonly string[] | null) => {
@@ -219,7 +231,7 @@ export function mountLaunchDeck(
   };
   const restMeteogramCursor = () => showMeteogramCursor(currentPointValidTime());
   const onMeteogramLeave = (event: PointerEvent) => { if (event.pointerType === 'mouse') restMeteogramCursor(); };
-  const onMeteogramUp = (event: PointerEvent) => { if (event.pointerType !== 'mouse') setTimeout(restMeteogramCursor, 0); };
+  const onMeteogramUp = (event: PointerEvent) => { if (event.pointerType !== 'mouse') setTimeout(() => { if (!disposed) restMeteogramCursor(); }, 0); };
   const onMeteogramClick = (event: MouseEvent) => {
     const at = meteogramHourAt(event as PointerEvent);
     const id = at === null ? undefined : meteogramState?.hours.find(hour => hour.validAt === at)?.id;
@@ -229,6 +241,7 @@ export function mountLaunchDeck(
     const hours = meteogramState?.hours;
     if (!hours?.length || event.altKey || event.ctrlKey || event.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
+    event.stopPropagation();
     if (event.key === 'Home' || event.key === 'End') {
       const id = hours[event.key === 'Home' ? 0 : hours.length - 1]!.id;
       if (id !== opts.frameId) opts.onFrame(id);
@@ -285,7 +298,8 @@ export function mountLaunchDeck(
 
     // 1. Windgram (or scalar fallback)
     if (!nativeProfiles) {
-      if (!scalarUpdate) {
+      if (!scalarUpdate || scalarFrameCount !== rawFrames.length) {
+        scalarFrameCount = rawFrames.length;
         scalarUpdate = renderPointSeries(hosts.windgram, { frames: rawFrames }, build, {
           point: opts.point, frameId: opts.frameId, unitSystem: units,
           loading: opts.loading, onFrame: id => opts.onFrame(id),
@@ -296,7 +310,11 @@ export function mountLaunchDeck(
     } else {
       const widthPx = hostWidth(hosts.windgram, 820);
       wgWidth = hosts.windgram.clientWidth;
-      const airspaceKey = JSON.stringify(opts.airspace ?? []);
+      if (opts.airspace !== cachedAirspaceRef) {
+        cachedAirspaceRef = opts.airspace;
+        cachedAirspaceKey = JSON.stringify(opts.airspace ?? []);
+      }
+      const airspaceKey = cachedAirspaceKey;
       let view: WindgramView;
       if (effectiveMode === '3d') {
         const frames = windowDays.flatMap(d => (data.days.get(d) ?? []).map(h => data.loaded.get(h.id)));
@@ -328,7 +346,7 @@ export function mountLaunchDeck(
 
       const selectedInChart = findVisibleChartHourIndex(view, selectedValidAt) >= 0;
       let offChartReadout: string | null = null;
-      if (!selectedInChart && selectedValidAt !== null && singleDayCache) {
+      if (!selectedInChart && selectedValidAt !== null && effectiveMode === '1d' && singleDayCache) {
         const fullView = singleDayCache.full();
         const fullIdx = fullView.hours.findIndex(hour => hour.validAt === selectedValidAt);
         if (fullIdx >= 0) offChartReadout = formatHourReadout(fullView, fullIdx, units);
@@ -394,9 +412,11 @@ export function mountLaunchDeck(
 
     // 3. Sounding (Skew-T)
     {
+      const forecastByValidAt = new Map(data.forecast.hours.map(item => [item.validAt, item]));
       const present = dayHours
-        .map(hour => data.forecast.hours.find(item => item.validAt === hour.validAt))
+        .map(hour => forecastByValidAt.get(hour.validAt))
         .filter((hour): hour is PublishedForecastHour => hour !== undefined);
+      const dayFrames = dayHours.map(hour => data.loaded.get(hour.id));
       const hasSounding = nativeProfiles && present.some(hour => hour.levels.length > 0);
       opts.onSoundingAvailable?.(hasSounding);
       if (hasSounding) {
@@ -407,7 +427,8 @@ export function mountLaunchDeck(
         const height = Math.max(280, Math.min(440, Math.round(width * 0.62)));
         sndWidth = hosts.sounding.clientWidth;
         const nextSndKey = `${targetDayKey}|${selectedValidAt ?? ''}|${present.length}|${width}|${height}|${units}|${theme}|${data.siteTerrainKey}`;
-        if (soundingKey !== nextSndKey) {
+        const framesChanged = soundingFrames.length !== dayFrames.length || soundingFrames.some((frame, i) => frame !== dayFrames[i]);
+        if (soundingKey !== nextSndKey || framesChanged) {
           const drawn = renderSounding({
             hours: present, index: index >= 0 ? index : 0, width, height, system: units, southern, theme, label,
             daylight: daylightForDate(data.forecast, targetDayKey, timeZone),
@@ -417,6 +438,7 @@ export function mountLaunchDeck(
           soundingRead = drawn.readAt;
           soundingRest = drawn.restY;
           soundingKey = nextSndKey;
+          soundingFrames = dayFrames;
           showSoundingReading(soundingRest);
         }
         const nextKeySig = `${storms}`;
@@ -428,6 +450,7 @@ export function mountLaunchDeck(
         soundingRead = null;
         soundingRest = null;
         soundingKey = '';
+        soundingFrames = [];
         if (hosts.soundingHour) hosts.soundingHour.textContent = '';
         if (hosts.soundingReadout) hosts.soundingReadout.textContent = '';
         hosts.sounding.replaceChildren();
@@ -487,6 +510,14 @@ export function mountLaunchDeck(
       hosts.meteogram.removeEventListener('keydown', onMeteogramKeyDown);
       mounted?.dispose();
       mounted = null;
+      hosts.windgram.replaceChildren();
+      hosts.windgramKey?.replaceChildren();
+      hosts.meteogram.replaceChildren();
+      hosts.meteogramKey?.replaceChildren();
+      hosts.sounding.replaceChildren();
+      hosts.soundingKey?.replaceChildren();
+      if (hosts.soundingHour) hosts.soundingHour.textContent = '';
+      if (hosts.soundingReadout) hosts.soundingReadout.textContent = '';
       srReadout.remove();
     },
   };

@@ -170,7 +170,7 @@ function launchesBundle(base: string | undefined): Plugin {
         plugins: [
           preact(),
           apiPreconnect(base),
-          browserBundleBudget({ entry: 75_000, firstForecast: 75_000, lazy: 125_000, css: { entry: 5_000, firstForecast: 5_000, lazy: 12_500 } })
+          browserBundleBudget({ entry: 65_000, firstForecast: 65_000, lazy: 140_000, css: { entry: 5_500, firstForecast: 5_500, lazy: 12_500 } })
         ],
         build: {
           outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: true,

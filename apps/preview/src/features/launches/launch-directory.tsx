@@ -1,19 +1,18 @@
-import { formatAltitude, type GeoPoint, type UnitSystem } from '@av/client';
+import type { UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { THEME_OPTIONS, type MapTheme } from '../../themes/registry';
-import { CHART_THEMES } from '../../themes/windgram';
+import type { MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
-import type { SavedPlace } from '../sites/saved-places';
+import { spotKey, type SavedPlace } from '../sites/saved-places';
 import type { Site, SiteCatalog } from '../sites/site-catalog';
 import { searchSites } from '../sites/site-search';
-import type { SiteSlugIndex } from '../sites/site-slug';
+import { catalogSlugIndex, type SiteSlugIndex } from '../sites/site-slug';
+import { DisplaySettingsPopover } from './display-settings';
 import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch } from './launch-route';
 
 interface LaunchDirectoryProps {
   readonly catalog: SiteCatalog;
   readonly savedPlaces: readonly SavedPlace[];
-  readonly saved: (point: GeoPoint) => boolean;
   readonly initialCountry: string | null;
   readonly initialQuery: string;
   readonly theme: MapTheme;
@@ -25,12 +24,18 @@ interface LaunchDirectoryProps {
   readonly onNavigate: (url: string) => void;
 }
 
+const REGION_NAMES = (() => {
+  try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; }
+})();
+
 function countryLabel(code: string): string {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code;
-  } catch {
-    return code;
-  }
+  try { return REGION_NAMES?.of(code) ?? code; } catch { return code; }
+}
+
+function formatElevation(metres: number, units: UnitSystem): string {
+  return units === 'imperial'
+    ? `${Math.round(metres * 3.28084).toLocaleString()} ft`
+    : `${Math.round(metres).toLocaleString()} m`;
 }
 
 function mapHomeHref(theme: MapTheme, units: UnitSystem): string {
@@ -43,7 +48,6 @@ function mapHomeHref(theme: MapTheme, units: UnitSystem): string {
 export function LaunchDirectory({
   catalog,
   savedPlaces,
-  saved,
   initialCountry,
   initialQuery,
   theme,
@@ -56,6 +60,7 @@ export function LaunchDirectory({
 }: LaunchDirectoryProps) {
   const [loaded, setLoaded] = useState(catalog.worldLoaded);
   const [failed, setFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [country, setCountry] = useState(initialCountry ?? 'US');
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const [query, setQuery] = useState(initialQuery);
@@ -66,52 +71,52 @@ export function LaunchDirectory({
   }, []);
 
   useEffect(() => {
-    if (catalog.worldLoaded) { setLoaded(true); return; }
+    if (catalog.worldLoaded) { setLoaded(true); setFailed(false); return; }
     let active = true;
+    setFailed(false);
     catalog.loadWorld().then(() => {
       if (!active) return;
       if (catalog.worldLoaded) setLoaded(true);
       else setFailed(true);
     });
     return () => { active = false; };
-  }, [catalog]);
+  }, [catalog, loadAttempt]);
 
   useEffect(() => {
-    if (initialCountry) {
-      setCountry(initialCountry);
-      setSelectedRegion(null);
-    }
+    setCountry(initialCountry ?? 'US');
+    setSelectedRegion(null);
   }, [initialCountry]);
 
   useEffect(() => {
     setQuery(initialQuery);
   }, [initialQuery]);
 
-  // Close open `<details>` popovers on Escape/outside click, and focus search on `/`
+  // Focus search on `/`
   useEffect(() => {
-    const closeAll = (except?: Element | null) => {
-      document.querySelectorAll<HTMLDetailsElement>('details.launch-pop[open]').forEach(el => {
-        if (!except || !el.contains(except)) el.open = false;
-      });
-    };
-    const onPointerDown = (event: PointerEvent) => closeAll(event.target as Element | null);
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { closeAll(); return; }
       if (event.key !== '/' || event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       event.preventDefault();
       searchInputRef.current?.focus();
     };
-    document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
+    return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const slugIndex: SiteSlugIndex | null = useMemo(() => (loaded ? catalog.slugIndex() : null), [catalog, loaded]);
+  // Debounced URL sync for `?q=` and `?country=`
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const nextUrl = launchDirectoryUrl({ country, query, theme, wgTheme, units });
+      if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+        try { window.history.replaceState(null, '', nextUrl); } catch { /* rate-limited */ }
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [country, query, theme, units, wgTheme]);
+
+  const savedKeySet = useMemo(() => new Set(savedPlaces.map(spotKey)), [savedPlaces]);
+  const slugIndex: SiteSlugIndex | null = useMemo(() => (loaded ? catalogSlugIndex(catalog) : null), [catalog, loaded]);
   const allSites = useMemo(() => (loaded ? catalog.named() : []), [catalog, loaded]);
   const allPlaces = useMemo(() => (loaded ? catalog.places() : []), [catalog, loaded]);
 
@@ -176,8 +181,6 @@ export function LaunchDirectory({
     setCountry(next);
     setSelectedRegion(null);
     setQuery('');
-    const nextUrl = launchDirectoryUrl({ country: next, theme, wgTheme, units });
-    window.history.replaceState(null, '', nextUrl);
   };
 
   const renderCard = (
@@ -188,9 +191,9 @@ export function LaunchDirectory({
     const href = launchPageUrl(slug, linkOpts);
     const mapHref = mapUrlForLaunch(site, { model: 'auto', reference: 'agl', theme, units });
     const title = site.english || site.name;
-    const isSaved = saved(site);
+    const isSaved = savedKeySet.has(spotKey(site));
     const location = showLocation ? [site.regionEnglish || site.region, site.country].filter(Boolean).join(', ') : '';
-    const alt = site.altitude ? formatAltitude(site.altitude, units) : null;
+    const alt = site.altitude ? formatElevation(site.altitude, units) : null;
     return (
       <article key={`${site.lat},${site.lon}`} class="launch-card">
         <a class="launch-card-link" href={href} onClick={event => openLaunch(event, href)}>
@@ -233,32 +236,14 @@ export function LaunchDirectory({
           </div>
 
           <div class="launch-sticky-right">
-            <details class="launch-pop launch-display-pop pop">
-              <summary class="launch-icon-btn" aria-label="Display settings" title="Display settings">
-                <Glyph id="ellipsis" width={16} height={16} />
-              </summary>
-              <div class="launch-display-body pop-body">
-                <div class="launch-display-row">
-                  <span class="launch-display-label">Units</span>
-                  <div class="launch-seg" role="group" aria-label="Units">
-                    <button type="button" class="launch-seg-btn" aria-pressed={units === 'metric' ? 'true' : 'false'} onClick={() => onUnitsChange('metric')}>km</button>
-                    <button type="button" class="launch-seg-btn" aria-pressed={units === 'imperial' ? 'true' : 'false'} onClick={() => onUnitsChange('imperial')}>mi</button>
-                  </div>
-                </div>
-                <label class="launch-display-row">
-                  <span class="launch-display-label">Theme</span>
-                  <select class="launches-select" aria-label="Theme" value={theme} onChange={event => onThemeChange((event.currentTarget as HTMLSelectElement).value as MapTheme)}>
-                    {THEME_OPTIONS.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
-                  </select>
-                </label>
-                <label class="launch-display-row">
-                  <span class="launch-display-label">Charts</span>
-                  <select class="launches-select" aria-label="Chart style" value={wgTheme} onChange={event => onWgThemeChange((event.currentTarget as HTMLSelectElement).value as WindgramTheme)}>
-                    {CHART_THEMES.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
-                  </select>
-                </label>
-              </div>
-            </details>
+            <DisplaySettingsPopover
+              theme={theme}
+              wgTheme={wgTheme}
+              units={units}
+              onThemeChange={onThemeChange}
+              onWgThemeChange={onWgThemeChange}
+              onUnitsChange={onUnitsChange}
+            />
             <a class="launch-btn launch-map-btn" href={mapHomeHref(theme, units)} title="Open map">
               <Glyph id="map" width={15} height={15} />
               <span>Map</span>
@@ -297,6 +282,7 @@ export function LaunchDirectory({
               type="search"
               class="launches-search"
               aria-label="Search launches"
+              aria-keyshortcuts="/"
               placeholder="Search launch, town or region"
               value={query}
               onInput={event => setQuery((event.currentTarget as HTMLInputElement).value)}
@@ -355,7 +341,10 @@ export function LaunchDirectory({
         ) : null}
 
         {failed ? (
-          <p class="launches-status" role="alert">Launch index failed to load</p>
+          <div class="launches-error-row" role="alert">
+            <span>Launch index failed to load</span>
+            <button type="button" class="launch-chip" onClick={() => setLoadAttempt(n => n + 1)}>Retry</button>
+          </div>
         ) : !loaded ? (
           <p class="launches-status" role="status">Loading launches…</p>
         ) : searchResults ? (

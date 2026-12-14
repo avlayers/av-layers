@@ -1,12 +1,11 @@
 import './styles/index.css';
 import './features/launches/launches.css';
 
-import { ApiClient, browserTimeZone, setNumberLanguage, type UnitSystem } from '@av/client';
+import type { UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import { render, type ComponentType } from 'preact';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
-const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
-const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
+import { createDismissStack } from './app/dismiss-stack';
 import { LaunchDirectory } from './features/launches/launch-directory';
 import type { LaunchPageProps } from './features/launches/launch-page';
 import { parseLaunchRoute, type LaunchRoute } from './features/launches/launch-route';
@@ -14,6 +13,9 @@ import { createSavedPlaces, type SavedPlace } from './features/sites/saved-place
 import { SiteCatalog } from './features/sites/site-catalog';
 import { DEFAULT_THEME, parseMapTheme, themeOption, type MapTheme } from './themes/registry';
 import { DEFAULT_CHART_THEME, parseChartTheme } from './themes/windgram';
+
+const offlineFixture = import.meta.env.VITE_OFFLINE_FIXTURE === 'true';
+const apiBaseUrl = import.meta.env.AV_API_BASE ?? 'http://localhost:8787';
 
 const THEME_STORAGE_KEY = 'preview-theme';
 const WG_THEME_STORAGE_KEY = 'preview-windgram-theme';
@@ -30,7 +32,7 @@ function writeStorage(key: string, value: string): void {
 function defaultLocaleUnits(): UnitSystem {
   try {
     const region = new Intl.Locale(navigator.language).region;
-    const tz = browserTimeZone();
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return region === 'US' && /^America\/|^Pacific\/Honolulu$/.test(tz) ? 'imperial' : 'metric';
   } catch {
     return 'metric';
@@ -58,20 +60,38 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   });
 
   const [LaunchPageComp, setLaunchPageComp] = useState<ComponentType<LaunchPageProps> | null>(null);
-  const api = useMemo(() => new ApiClient({ baseUrl: apiBaseUrl }), []);
+  const [chunkFailed, setChunkFailed] = useState(false);
+  const [chunkAttempt, setChunkAttempt] = useState(0);
   const catalog = useMemo(() => new SiteCatalog(fetchJson), []);
   const savedPlaces = useMemo(() => createSavedPlaces(typeof localStorage === 'undefined' ? null : localStorage), []);
+
+  // Unconditionally subscribe to savedPlaces signal so both LaunchPage and LaunchDirectory stay reactive
+  const savedList = savedPlaces.list.value;
+  useEffect(() => {
+    catalog.setSaved(savedList);
+  }, [catalog, savedList]);
+
+  // Mount the shared popover dismiss stack (Escape returns focus to summary, outside press swallows click)
+  useEffect(() => {
+    const ac = new AbortController();
+    const popovers = createDismissStack(document, ac.signal);
+    document.addEventListener('pointerdown', event => { popovers.pressOutside(event.target); }, { signal: ac.signal });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && popovers.closeTop(event.target)) event.preventDefault();
+    }, { signal: ac.signal });
+    return () => ac.abort();
+  }, []);
 
   useEffect(() => {
     if (route.kind !== 'launch' || LaunchPageComp) return;
     let active = true;
-    import('./features/launches/launch-page').then(mod => { if (active) setLaunchPageComp(() => mod.LaunchPage); });
+    setChunkFailed(false);
+    import('./features/launches/launch-page').then(
+      mod => { if (active) setLaunchPageComp(() => mod.LaunchPage); },
+      () => { if (active) setChunkFailed(true); }
+    );
     return () => { active = false; };
-  }, [LaunchPageComp, route.kind]);
-
-  useEffect(() => {
-    setNumberLanguage(navigator.language);
-  }, []);
+  }, [LaunchPageComp, chunkAttempt, route.kind]);
 
   useEffect(() => {
     const dark = themeOption(theme).darkChrome;
@@ -122,12 +142,24 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   const isSaved = useCallback((point: { lat: number; lon: number }) => savedPlaces.at(point) !== null, [savedPlaces]);
 
   if (route.kind === 'launch') {
+    if (chunkFailed) {
+      return (
+        <main class="launches-main">
+          <section class="launch-missing">
+            <h1>Launch failed to load</h1>
+            <button type="button" class="launch-btn" onClick={() => setChunkAttempt(n => n + 1)}>Retry</button>
+          </section>
+        </main>
+      );
+    }
     if (!LaunchPageComp) return <main class="launches-main"><p class="launches-status" role="status">Loading launch…</p></main>;
     return (
       <LaunchPageComp
+        key={route.slug ?? ''}
         route={route}
-        api={api}
+        apiBaseUrl={apiBaseUrl}
         catalog={catalog}
+        savedList={savedList}
         saved={isSaved}
         onToggleSaved={toggleSaved}
         theme={theme}
@@ -144,8 +176,7 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
   return (
     <LaunchDirectory
       catalog={catalog}
-      savedPlaces={savedPlaces.list.value}
-      saved={isSaved}
+      savedPlaces={savedList}
       initialCountry={route.country}
       initialQuery={route.query}
       theme={theme}

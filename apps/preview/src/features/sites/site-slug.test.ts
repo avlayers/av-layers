@@ -7,16 +7,18 @@ import { SITE_TILES } from './site-tiles';
 const dir = new URL(`../../../public/sites/${SITE_TILES.version}/`, import.meta.url);
 
 describe('site-slug', () => {
-  it('normalizes accents, punctuation and whitespace', () => {
+  it('normalizes accents, ligatures, punctuation and whitespace', () => {
     expect(slugPart('Haute-Savoie / Montée №1')).toBe('haute-savoie-montee-no1');
     expect(slugPart('  Planfait (Annecy)  ')).toBe('planfait-annecy');
+    expect(slugPart('Sørlia / Weißhorn / Łódź')).toBe('sorlia-weisshorn-lodz');
     expect(slugPart('日本')).toBe('');
   });
 
-  it('round-trips coordinate slugs and rejects out-of-range values', () => {
+  it('round-trips coordinate slugs, wraps antimeridian longitudes and rejects out-of-range values', () => {
     const slug = formatSpotSlug({ lat: -44.0968, lon: 171.0061 });
     expect(slug).toBe('@-44.09680,171.00610');
     expect(parseSpotSlug(slug)).toEqual({ lat: -44.0968, lon: 171.0061 });
+    expect(formatSpotSlug({ lat: -44.0968, lon: 185.5 })).toBe('@-44.09680,-174.50000');
     expect(parseSpotSlug('@91,0')).toBeNull();
     expect(parseSpotSlug('us-wa-blanchard')).toBeNull();
   });

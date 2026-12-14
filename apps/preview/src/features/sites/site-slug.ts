@@ -1,8 +1,15 @@
 import type { GeoPoint } from '@av/client';
 import { spotKey } from './saved-places';
-import type { Site } from './site-catalog';
+import type { Site, SiteCatalog } from './site-catalog';
 
 const SPOT_SLUG = /^@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
+const FOLD_EXTRA: Readonly<Record<string, string>> = {
+  æ: 'ae', œ: 'oe', ß: 'ss', ø: 'o', ł: 'l', đ: 'd', ð: 'd', þ: 'th'
+};
+
+function wrapLon(lon: number): number {
+  return ((lon + 180) % 360 + 360) % 360 - 180;
+}
 
 /** ASCII-folded URL segment (`[a-z0-9-]`), or empty when no Latin/digit characters exist. */
 export function slugPart(text: string | undefined): string {
@@ -10,6 +17,7 @@ export function slugPart(text: string | undefined): string {
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+    .replace(/[æœßøłđðþ]/g, ch => FOLD_EXTRA[ch] ?? ch)
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 }
@@ -36,7 +44,7 @@ function baseSlug(site: Site): string {
 
 /** Coordinate slug (`@45.81400,6.24700`) for unnamed launches or pilot-saved points. */
 export function formatSpotSlug(point: GeoPoint): string {
-  return `@${point.lat.toFixed(5)},${point.lon.toFixed(5)}`;
+  return `@${point.lat.toFixed(5)},${wrapLon(point.lon).toFixed(5)}`;
 }
 
 /** Parses `@lat,lon` back to coordinates, or null when invalid. */
@@ -91,4 +99,17 @@ export function createSiteSlugIndex(sites: readonly Site[]): SiteSlugIndex {
       return bySlug.get(slug.trim().toLowerCase()) ?? null;
     }
   };
+}
+
+const CATALOG_SLUGS = new WeakMap<SiteCatalog, SiteSlugIndex>();
+
+/** Cached deterministic slug index for `catalog` once its world index has loaded. */
+export function catalogSlugIndex(catalog: SiteCatalog): SiteSlugIndex | null {
+  if (!catalog.worldLoaded) return null;
+  let index = CATALOG_SLUGS.get(catalog);
+  if (!index) {
+    index = createSiteSlugIndex(catalog.named());
+    CATALOG_SLUGS.set(catalog, index);
+  }
+  return index;
 }
