@@ -218,20 +218,32 @@ export function launchGustKmh(mps: number, build: PinnedBuild, frame: { interval
     ? gustWindowExcessKmh((Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000) : 0);
 }
 
-/** Linearly interpolates the profile's wind at `aglM` above `modelTerrainM`, or null when unavailable or unbracketed. */
+/** Linearly interpolates the profile's wind at `aglM` above `modelTerrainM`, or null when unavailable, unbracketed, or split by a missing level. */
 function profileWindAtAgl(profile: PointFrame['profile'], aglM: number): { mps: number; fromDeg: number } | null {
-  if (profile?.status !== 'valid' || profile.modelTerrainM === null) return null;
+  if (profile?.status !== 'valid' || profile.modelTerrainM === null || !Number.isFinite(profile.modelTerrainM)) return null;
   const target = profile.modelTerrainM + aglM;
-  let lo: (typeof profile.levels)[number] | undefined, hi: typeof lo;
-  for (const l of profile.levels) {
-    if (l.heightM === null || l.uWindMps === null || l.vWindMps === null) continue;
-    if (l.heightM <= target) lo = l;
-    if (l.heightM >= target) { hi = l; break; }
+  const hasWind = (l: (typeof profile.levels)[number]): l is (typeof profile.levels)[number] & { heightM: number; uWindMps: number; vWindMps: number } =>
+    l.heightM !== null && l.uWindMps !== null && l.vWindMps !== null
+    && Number.isFinite(l.heightM) && Number.isFinite(l.uWindMps) && Number.isFinite(l.vWindMps);
+  const { levels } = profile;
+  for (let i = 0; i < levels.length; i++) {
+    const a = levels[i]!;
+    if (a.heightM === null || !Number.isFinite(a.heightM)) continue;
+    if (Math.abs(a.heightM - target) < 1e-5) {
+      if (!hasWind(a)) return null;
+      const w = windFromComponents(a.uWindMps, a.vWindMps);
+      return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg ?? 0 } : null;
+    }
+    const b = levels[i + 1];
+    if (!b || b.heightM === null || !Number.isFinite(b.heightM)) continue;
+    if (target > a.heightM && target < b.heightM) {
+      if (!hasWind(a) || !hasWind(b)) return null;
+      const t = (target - a.heightM) / (b.heightM - a.heightM);
+      const w = windFromComponents(a.uWindMps + (b.uWindMps - a.uWindMps) * t, a.vWindMps + (b.vWindMps - a.vWindMps) * t);
+      return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg ?? 0 } : null;
+    }
   }
-  if (!lo || !hi) return null;
-  const t = hi.heightM! > lo.heightM! ? (target - lo.heightM!) / (hi.heightM! - lo.heightM!) : 0;
-  const w = windFromComponents(lo.uWindMps! + (hi.uWindMps! - lo.uWindMps!) * t, lo.vWindMps! + (hi.vWindMps! - lo.vWindMps!) * t);
-  return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg ?? 0 } : null;
+  return null;
 }
 
 /** The point card's values for `frame`; `build` (the frame's) reads the launch gust, and `options.aloft` overrides the profile's 750 m wind when the map's bilinear field is loaded. */
