@@ -62,7 +62,6 @@ export async function readRun(model: ModelDefinition, options: {
     throw new Error('WRF receipt model, cycle, grid or vertical levels differ from configuration');
   }
   const forcingCycle = receipt.forcing_cycle_utc && new Date(receipt.forcing_cycle_utc).toISOString();
-  // The parent run that forced WRF: on the hour, at or before the origin, within the 24 h the producer's cycle offset spans.
   if (forcingCycle && !isForcingCycle(forcingCycle, cycle)) throw new Error('WRF receipt forcing cycle is outside its origin day');
   const hours = receipt.lead_hours;
   if (hours.some((hour, i) => i > 0 && hour <= hours[i - 1]!) || model.frameHours.some(hour => !hours.includes(hour))

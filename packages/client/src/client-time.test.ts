@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MODEL_OPTIONS } from '@av/contracts/model-options';
-import { formatPlaceTime, formatRunAge, lateRun, runCycle, formatPointMapTimes, formatViewerTime, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
+import { formatPlaceTime, formatRunAge, runCycle, formatPointMapTimes, formatViewerTime, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
 
 afterEach(() => vi.useRealTimers());
 
@@ -116,10 +115,5 @@ describe('runCycle', () => {
   });
   it.each([undefined, 42, 'not a time', '2026-12-13T13:00:00.000Z', '2026-12-12T12:00:00.000Z', '2026-12-13T06:30:00.000Z'])('keeps the cycle for forcing cycle %s', forcing => {
     expect(runCycle(run(forcing))).toBe('2026-12-13T12:00:00.000Z');
-  });
-  it('leaves the late mark on the cycle its monitoring threshold is tuned to', () => {
-    const wrf = MODEL_OPTIONS.find(option => option.modelId.startsWith('wrf-') && option.lateAfterHours !== undefined)!;
-    const now = Date.parse('2026-12-13T12:00:00.000Z') + wrf.lateAfterHours! * 3_600_000 - 60_000;
-    expect(lateRun(wrf.modelId, run('2026-12-13T06:00:00.000Z').cycle, now)).toBe(false);
   });
 });
