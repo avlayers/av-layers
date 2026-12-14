@@ -152,8 +152,19 @@ it('heads a named launch with catalogue MSL and keeps three lines, the clearance
     card: { ...values, liftMslM: 983, liftAglM: 116, dryTopMslM: 1210, dryTopAglM: 343, cloudBase: true, noLift: false, stars: null, climbMps: 1 } });
   const card = () => renderToString(<PointCard store={store} commands={{ pointElsewhere: () => null } as never} />);
   const states: string[] = [card()];
-  expect(renderToString(<PointCard store={store} commands={{ pointElsewhere: () => ({ Windy: 'https://w.test/?a,b' }) } as never} />))
-    .toContain('href="https://w.test/?a,b" target="_blank" rel="noopener" data-dismiss');
+  const withLinks = renderToString(<PointCard store={store} commands={{
+    pointElsewhere: () => ({
+      Windy: { url: 'https://w.test/?a,b', target: '800 hPa · 12Z' },
+      Meteoblue: { url: 'https://m.test/', target: '10 m' },
+      'Google Maps': { url: 'https://g.test/' }
+    })
+  } as never} />);
+  expect(withLinks).toContain('href="https://w.test/?a,b" title="800 hPa · 12Z" target="_blank" rel="noopener" data-dismiss');
+  expect(withLinks).toContain('href="https://m.test/" title="10 m" target="_blank" rel="noopener" data-dismiss');
+  expect(withLinks).toContain('href="https://g.test/" target="_blank" rel="noopener" data-dismiss');
+  expect(withLinks).toContain('>Windy</a>');
+  expect(withLinks).toContain('>Meteoblue</a>');
+  expect(withLinks).toContain('>Google Maps</a>');
   expect(card()).toContain('960 m');
   expect(card()).toContain('>23 m <span class="point-ref">↑ Launch</span>');
   expect(card()).toContain('title="Cloud base, dry top 250 m above launch"');
