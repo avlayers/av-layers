@@ -1,5 +1,6 @@
 import { formatAltitude, formatClimbRate } from '@av/client';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { register } from '../../app/dismiss-stack';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
@@ -7,7 +8,7 @@ import { Glyph } from '../../ui/glyphs';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch } from './tier-colours';
 import { mapHours } from './day-strip';
-import { AirspaceBox, cardHour, cardWeekday, DayStrip, roseLabel, signedAltitude as signed, TierPill as Pill, Verdict, WindRose } from './point-widgets';
+import { AirspaceBox, cardHour, cardWeekday, DayStrip, hazardCue, roseLabel, signedAltitude as signed, TierPill as Pill, Verdict, WindRose } from './point-widgets';
 import { launchSpotUrl } from '../launches/launch-link';
 export { cardHour, cardWeekday, roseLabel, Verdict };
 
@@ -132,6 +133,20 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const overLaunch = agl || clearance === null ? null : over(clearance);
   const elevation = launchM ?? point.elevationM ?? null;
   const stars = values?.stars, ringHazard = !!stars && (stars.status === 'hazard' || stars.hazards.length > 0);
+  const cue = stars ? hazardCue(stars, values, units) : null;
+  const cueKey = open && !failed ? `${validMs}${place}${stars?.text}` : '';
+  const [cueAt, setCueAt] = useState('');
+  const cueOpen = !!cueKey && cueAt === cueKey;
+  const summaryRef = useRef<HTMLElement>(null);
+  const openChart = () => { setCueAt(''); commands.pointAction('windgram'); };
+  useLayoutEffect(() => {
+    if (cueAt && cueAt !== cueKey) return setCueAt('');
+    const el = summaryRef.current;
+    return cueOpen && el ? register(el, () => {
+      setCueAt('');
+      if (document.activeElement?.closest('#point-cue')) el.querySelector<HTMLButtonElement>('.point-hazard')?.focus();
+    }) : undefined;
+  }, [cueAt, cueKey, cueOpen]);
   const launchHref = pointLaunchHref(point, forecast, intent);
   // Rebuilt with each render, so the links follow the hour, model and wind height.
   const links = open ? commands.pointElsewhere() : null;
@@ -156,15 +171,16 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
         onPointerCancel={() => { if (press.current) clearTimeout(press.current.timer); press.current = null; }}
         onClick={() => {
           const held = press.current; press.current = null;
-          if (!(held?.shown && held.id === action.id) && !actionsOff) commands.pointAction(action.id);
+          if (!(held?.shown && held.id === action.id) && !actionsOff) { setCueAt(''); commands.pointAction(action.id); }
         }}>
         <Glyph id={action.glyph} width={13} height={13} />{action.icon ? null : action.label}
       </button>
     );
   };
   return (
-    <section id="point-summary" class="point-summary" aria-label={`Point forecast${place ? `, ${place}` : ''}`} hidden={!open} tabIndex={-1}
-      onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !actionsOff) { event.preventDefault(); commands.pointAction('windgram'); } }}>
+    <section ref={summaryRef} id="point-summary" class="point-summary" aria-label={`Point forecast${place ? `, ${place}` : ''}`} hidden={!open} tabIndex={-1}
+      onClick={() => { if (cueOpen) setCueAt(''); }}
+      onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !actionsOff) { event.preventDefault(); openChart(); } }}>
       <span class="point-summary-tail" aria-hidden="true" />
       <header class="point-summary-head">
         {place ? (
@@ -225,9 +241,9 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
             </div>
             {/* The hour's text names the stars or hazard, what limits them and the flags, also for a 0★ hour that draws nothing. */}
-            <div class="point-line point-verdict" onClick={() => { if (stars?.text) commands.hint(stars.text); }}>
-              <Verdict stars={stars} />
-              {point.airspace && !launchPending ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : () => commands.pointAction('windgram')} /> : null}
+            <div class="point-line point-verdict" onClick={() => { if (cue) commands.hint(cue.text); }}>
+              <Verdict stars={stars} cueOpen={cueOpen} onToggleCue={() => setCueAt(cueOpen ? '' : cueKey)} />
+              {point.airspace && !launchPending ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : openChart} /> : null}
             </div>
           </div>
         )}
@@ -236,6 +252,13 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
           <div class="point-action-icons">{POINT_ACTIONS.filter(action => action.icon).map(actionButton)}</div>
         </div>
       </div>
+      {cueOpen && cue ? (
+        <div id="point-cue" class="point-cue pop-body" role="region" aria-label="Hazard" onClick={event => event.stopPropagation()}>
+          <strong>{cue.lead}</strong>
+          {cue.details.map(item => <span key={item}>{item}</span>)}
+          {!actionsOff ? actionButton(POINT_ACTIONS[0]) : null}
+        </div>
+      ) : null}
       {validMs === null || failed ? <span class="point-day" aria-hidden="true" /> : (
         <DayStrip hours={hours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={commands.selectFrameId} />
       )}
