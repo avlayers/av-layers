@@ -168,8 +168,10 @@ export function hourConditions(
     let worse = 0;
     const rated = known > 0 ? CONDITIONS.find(kind => (worse += at.get(kind) ?? 0) >= HOUR_SHARE * known) ?? 'good' : 'none';
     const found = known > 0 && met.every(item => item !== 'none') || rated === 'hazard' || rated === 'nolift' || rated === 'low' || rated === 'unstable' ? rated : 'none';
+    // A post-sunset sample (`night`) never leaves a departure rated favourable, while hazards stay above it.
+    const withNight = indices.some((i, k) => i >= 0 && met[k] === 'nolift' && !!values[i]?.night) ? worseOf(found, 'nolift') : found;
     const denseHazard = hazardScan?.byStart[s]?.some(i => i >= 0 && isHazard(hazardScan.values[i])) ?? false;
-    return { condition: stalled[s] ? worseOf(found, 'low') : found, hazard: met.includes('hazard') || denseHazard };
+    return { condition: stalled[s] ? worseOf(withNight, 'low') : withNight, hazard: met.includes('hazard') || denseHazard };
   });
 }
 

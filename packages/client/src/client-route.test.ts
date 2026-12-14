@@ -354,3 +354,51 @@ it('propagates storm-risk and unstable advisories on RouteSampleValues while kee
   }));
   expect(routePackValues(v1Build, v1Reads[0]!, new Map([[v1Packs[0]!.key, v1Pack]]))).toMatchObject({ hazard: 'hazard-data-missing', advisories: [] });
 });
+
+it('exposes night from star-rating factor while preserving positive lift fields and hazards (#562)', () => {
+  const build = fixtureBuild();
+  const cell = (value: number | null, support = 0, status: 'valid' | 'no-usable-lift' | 'hazard' = 'valid') => ({ value, status, support, interpolated: false, surfaceId: 'gfs-native' });
+  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
+  const wStar = thermalVelocityForNetClimb(2.0);
+  const baseColumn = {
+    daylight: false, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2500, thermalVelocityMps: wStar,
+    effectiveCloudLimitM: 2500, surfaceLclM: 2500, mixedLayerLclM: 2700, saturatedLayerM: 0, thermalTopRhPercent: 45,
+    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
+  };
+
+  // Final daylight flux interval ending after sunset: factor === 'night' with positive w* still marks night: true.
+  const nightRated = finishStarRating(rateStarColumn(baseColumn, model), 0, 0);
+  expect(nightRated).toMatchObject({ status: 'valid', stars: 0, factor: 'night' });
+  const nightSample = routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2500), 'usable-lift-agl': cell(2000), 'thermal-velocity': cell(wStar),
+    'star-rating': cell(nightRated.stars), 'star-rating-reason': cell(starReasonCode(nightRated)!)
+  } } as never, build);
+  expect(nightSample).toMatchObject({ covered: true, noLift: false, night: true, liftMslM: 2500, hazard: null });
+  expect(nightSample.wStarMps).toBeCloseTo(wStar, 4);
+  expect(nightSample.climbMps).toBeCloseTo(2.0, 4);
+
+  // Storm in the ring on a night column keeps its hazard priority alongside night: true.
+  const nightStormRing = finishStarRating(rateStarColumn(baseColumn, model), 0, 1);
+  expect(nightStormRing).toMatchObject({ status: 'valid', stars: 0, factor: 'night' });
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2500), 'usable-lift-agl': cell(2000), 'thermal-velocity': cell(wStar),
+    'star-rating': cell(nightStormRing.stars), 'star-rating-reason': cell(starReasonCode(nightStormRing)!)
+  } } as never, build)).toMatchObject({ night: true, hazard: 'storm-nearby' });
+
+  // Gale hazard at night stays a direct wind hazard (never hidden behind night).
+  const nightGale = finishStarRating(rateStarColumn({ ...baseColumn, gust10mMps: 15 }, model), 0, 0);
+  expect(nightGale).toMatchObject({ status: 'hazard', factor: 'gusts' });
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2500), 'usable-lift-agl': cell(2000), 'thermal-velocity': cell(wStar),
+    'star-rating': cell(null, 0, 'hazard'), 'star-rating-reason': cell(starReasonCode(nightGale)!)
+  } } as never, build)).toMatchObject({ night: false, hazard: 'gusts' });
+
+  // Daylight control and missing star reason leave night: false.
+  const dayRated = finishStarRating(rateStarColumn({ ...baseColumn, daylight: true }, model), 0, 0);
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2500), 'usable-lift-agl': cell(2000), 'thermal-velocity': cell(wStar),
+    'star-rating': cell(dayRated.stars), 'star-rating-reason': cell(starReasonCode(dayRated)!)
+  } } as never, build)).toMatchObject({ night: false, hazard: null });
+  expect(routeSampleValues({ layers: { 'usable-lift-msl': cell(2500) } } as never, build)).toMatchObject({ night: false, hazard: 'hazard-data-missing' });
+});

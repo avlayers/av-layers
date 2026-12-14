@@ -15,6 +15,8 @@ export interface RouteSampleValues {
   /** False when the lift top is unavailable or outside the domain: no data, drawn grey. */
   readonly covered: boolean;
   readonly noLift: boolean;
+  /** Sun is down at this hour (`factor === 'night'`). */
+  readonly night: boolean;
   readonly liftMslM: number | null;
   readonly liftAglM: number | null;
   /** Convective velocity w*, as the Windgram reads it. */
@@ -61,7 +63,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
   const liftMslM = noLift ? null : read('usable-lift-msl'), liftAglM = noLift ? null : read('usable-lift-agl');
   const baseM = cloudBaseM(read('surface-lcl-msl'), support);
   return {
-    covered: msl?.status === 'valid' || noLift, noLift,
+    covered: msl?.status === 'valid' || noLift, noLift, night: hour.factor === 'night',
     liftMslM, liftAglM,
     wStarMps: noLift ? null : wStar,
     climbMps: noLift ? null : cappedPeakNetClimbMps(wStar, liftMslM, liftAglM, baseM),

@@ -50,7 +50,7 @@ function instabilityAdvisory(values: readonly (RouteSampleValues | null | undefi
 export function condition(value: RouteSampleValues | null | undefined, groundM: number | null): Condition {
   if (isHazard(value)) return 'hazard';
   if (!value?.covered || value.hazard === 'hazard-data-missing') return 'none';
-  if (value.noLift) return 'nolift';
+  if (value.noLift || value.night) return 'nolift';
   if (groundM !== null && !Number.isFinite(groundM)) return 'none';
   const ceiling = usableCeilingM(value);
   if (ceiling !== null && groundM !== null && ceiling - groundM < LOW_CLEARANCE_M) return 'low';
