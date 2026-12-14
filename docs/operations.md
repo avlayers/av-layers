@@ -330,11 +330,15 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
 ```
 
 The target needs 10 minutes of map hours still ahead, checked again just before
-the pointer moves. Pointer rollback leaves retained builds readable by ID. Maintenance shares
-the model's forecast lock, and GitHub keeps one waiting run per lock: a forecast
-dispatched while a rollback waits behind a running build replaces the rollback,
-which then shows as cancelled. Check the rollback run finished, and run it again
-if not.
+the pointer moves. Pointer rollback leaves retained builds readable by ID.
+`rollback` runs on its own concurrency lock (`rollback-<env>-<model>`), so it
+starts immediately during a forecast build and serializes pointer writes via R2
+ETag compare-and-swap retries with readback verification. New loads and model
+switches pick up the rolled-back pointer after the 15-second pointer cache;
+already-open unpinned browser tabs keep their loaded run across a rollback until
+reload or a newer run because `laterRun` in
+[forecast-session.ts](../apps/preview/src/features/forecast/forecast-session.ts)
+only advances monotonically.
 
 Delete unreferenced build prefixes whose newest object is at least two days old:
 
@@ -343,9 +347,10 @@ gh workflow run maintenance.yml --ref main -f environment=staging -f model=gfs \
   -f action=cleanup
 ```
 
-Cleanup first removes historical pointer rows whose manifests are absent.
-A storage error preserves the pointer; a missing latest manifest requires
-publication or verified rollback before cleanup.
+Cleanup shares the model's forecast lock (`forecast-<env>-<model>`) so object
+deletion never races an active build. It first removes historical pointer rows
+whose manifests are absent. A storage error preserves the pointer; a missing
+latest manifest requires publication or verified rollback before cleanup.
 
 Measure what a model holds without deleting anything:
 
@@ -359,8 +364,8 @@ The job summary lists retained and unreferenced builds by part (`map-data`,
 compute inputs, ...), what cleanup would delete, the series copies the next copy
 keeps, and the copies it would delete, unfinished ones (no `index.json`) counted
 apart. The receipt artifact holds the same numbers. `report` runs on its own
-concurrency lock (`report-<env>-<model>`) rather than the model's forecast lock,
-so it never blocks or replaces a queued forecast or rollback. `pnpm capacity`
+concurrency lock (`report-<env>-<model>`), so it never blocks or replaces a
+queued forecast or cleanup. `pnpm capacity`
 estimates one build before it runs; this report measures what is stored.
 
 ## Retire compatibility code

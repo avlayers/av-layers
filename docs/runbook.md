@@ -79,9 +79,8 @@ gh workflow run maintenance.yml --ref main -f environment=production -f model=gf
   -f action=rollback -f build-id=RETAINED_BUILD_ID
 ```
 
-Then check that the maintenance run finished: a forecast dispatched meanwhile
-can displace it. The next scheduled cycle publishes over the rollback, so if
-code caused the bad forecast, revert it first.
+Then check that the maintenance run finished. The next scheduled cycle publishes
+over the rollback, so if code caused the bad forecast, revert it first.
 
 ## Launch weeks
 
