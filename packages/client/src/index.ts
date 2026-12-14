@@ -10,7 +10,7 @@ export { comparableRuns, outlookShiftKit, previousRun, type OutlookShift, type O
 export * from './client-view.ts';
 export { assessHour, boltLevel, STORM_WORD_FACTORS, type HazardId, type HourAssessment } from './client-assessment.ts';
 /** @public The parts of an `HourAssessment`, for readers that name them. */
-export type { Advisory, Footprint, Hazard, MissingCheck } from './client-assessment.ts';
+export type { Advisory, Hazard, MissingCheck } from './client-assessment.ts';
 export { isHazard, routePackReads, routePackValues, routeSampleValues, usableCeilingM, type RoutePackKey, type RouteSampleValues } from './client-route.ts';
 export * from './client-raster.ts';
 export * from './client-seam.ts';

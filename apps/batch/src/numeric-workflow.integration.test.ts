@@ -112,6 +112,9 @@ it('publishes opted-in sharded numeric data and serves its retained HTTP chunk',
         const wrongPin = structuredClone(result.manifest), coverageHash = wrongPin.surfaces[0]!.coverage.hash;
         wrongPin.tool.pagedCoverage![coverageHash]!.sha256 = 'a'.repeat(64);
         await expect(verifyBuildReceipts(root, wrongPin, store)).rejects.toThrow('Manifest paged coverage identity mismatch');
+        // A forcing cycle the plan never pinned would relabel the run.
+        const relabelled = { ...result.manifest, source: { ...result.manifest.source, forcingCycle: '2026-01-01T00:00:00.000Z' } };
+        await expect(verifyBuildReceipts(root, relabelled, store)).rejects.toThrow('Manifest forecast plan identity mismatch');
         await expect(validateBuild(root, result.manifest, mask, configured, {
           store,
           objects: receipts.filter(item => !item.key.endsWith('map-data.json'))

@@ -73,8 +73,9 @@ export const modelPointerSchema = pointerSchema(retainedBuildSchema);
 const mapDataReferenceSchema = z.strictObject({ sha256, bytes: z.number().check(z.int(), z.positive(), z.lte(1024 * 1024)) });
 export const storedModelPointerSchema = pointerSchema(z.extend(retainedBuildSchema, { mapData: z.optional(mapDataReferenceSchema) }));
 export type StoredModelPointer = z.infer<typeof storedModelPointerSchema>;
+// Per-second ages are optional so the API can drop them and answer a warm `latest` or catalog with 304 (roadmap #401).
 const freshnessSchema = z.object({
-  ageSeconds: z.number(),
+  ageSeconds: z.optional(z.number()),
   expiresAt: z.string(),
   cycle: z.optional(z.string()),
   cycleAgeSeconds: z.optional(z.number()),
@@ -157,6 +158,11 @@ export const manifestV5Schema = manifestV5BaseSchema.check(z.superRefine((manife
   catch (error) { ctx.addIssue({ code: 'custom', message: error instanceof Error ? error.message : 'Invalid v5 manifest' }); }
 }));
 export type ManifestV5 = z.infer<typeof manifestV5Schema>;
+/** Whether `forcing` can be the parent run behind `cycle`: on the hour, at or before it, less than a day earlier. */
+export function isForcingCycle(forcing: unknown, cycle: string): forcing is string {
+  const at = typeof forcing === 'string' ? Date.parse(forcing) : NaN, age = Date.parse(cycle) - at;
+  return at % 3_600_000 === 0 && age >= 0 && age < 86_400_000;
+}
 export const clientLatestSchema = z.object({ pointer: modelPointerSchema, manifest: z.optional(z.unknown()), templates: z.optional(z.record(z.string(), z.string())), freshness: freshnessSchema });
 /** @internal */
 export const latestV5Schema = z.extend(clientLatestSchema, { manifest: z.optional(manifestV5Schema) });

@@ -43,6 +43,8 @@ export interface RouteSectionInput {
   readonly columns: readonly RouteSectionColumn[];
   /** Ground along the route: m MSL (NaN unknown) at `atM`. */
   readonly ground: readonly { readonly atM: number; readonly m: number }[];
+  /** The lowest ground near each `ground` entry, where it differs (the ground drawn is the highest): airspace reach and surface tests read it. */
+  readonly groundLow?: readonly { readonly atM: number; readonly m: number }[];
   /** Turnpoints with their arrival time, e.g. "14:10". */
   readonly turnpoints: readonly { readonly atM: number; readonly time: string }[];
   readonly system: UnitSystem;
@@ -58,10 +60,14 @@ export interface RouteSectionInput {
   readonly theme?: WindgramTheme;
   /** Airspace along the route while the map's airspace switch is on. */
   readonly airspace?: readonly RouteAirspace[];
+  /** Stretches (`[fromM, toM]`) whose airspace failed to load: unknown, not clear. */
+  readonly airspaceUnknown?: readonly (readonly [number, number])[];
 }
 
 /** Plot margins, as the Windgram lays them out: heights and the row names left, times and Lift w* above, distance and ground temperature below. */
 const ROUTE_SECTION_MARGIN = { left: 54, right: 8, top: 46, bottom: 33 } as const;
+/** Height of the strip marking airspace that failed to load, px. */
+const UNKNOWN_BAND = 8;
 /** Barbs at most this close across, and wind rows this close up the chart, px. */
 const BARB_SPACING = 40, ROW_SPACING = 22, CLOUD_SPACING = 30, CLOUD_SCALE = 0.42, LABEL_SPACING = 46;
 /** The goal's chequered flag on its pole, 4 × 3 squares, to sit on the dark end mark. */
@@ -217,6 +223,8 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     `<clipPath id="route-section-plot"><rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}"/></clipPath>`,
     missingDataPattern('route-section-missing'),
     '<pattern id="route-section-hazard" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ef4444"/><rect width="2.4" height="6" fill="#7f1d1d"/></pattern>',
+    // Grey dots on the paper, in the no-data hatch's ink: unknown, not a zone (whose lines are airspace blue).
+    '<pattern id="route-section-airspace-unknown" width="5" height="8" patternUnits="userSpaceOnUse"><rect width="5" height="8" fill="var(--wg-plot)"/><circle cx="2.5" cy="4" r="1.4" fill="#77758f"/></pattern>',
     '<pattern id="route-section-rain" width="5" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(12)"><path d="M2.5 0v3.6" stroke="#7dd3fc" stroke-width="1.1" stroke-linecap="round"/></pattern>',
     '</defs>',
     `<rect class="wg-frame" width="${fmt(width)}" height="${fmt(height)}" rx="6" fill="var(--wg-frame)"/>`,
@@ -239,10 +247,17 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   for (const heightM of ticks) parts.push(`<line x1="${left}" x2="${fmt(right)}" y1="${fmt(y(heightM))}" y2="${fmt(y(heightM))}" class="wg-grid"/>`);
   for (const turnpoint of input.turnpoints) parts.push(`<line x1="${fmt(x(turnpoint.atM))}" x2="${fmt(x(turnpoint.atM))}" y1="${scale.top}" y2="${scale.bottom}" class="wg-hourline"/>`);
   // Airspace: boxes under the forecast, their limit line over it (below the ground, which hides what reaches into it).
-  const lowestGround = (fromM: number, toM: number) => Math.min(layout.groundAt(fromM), layout.groundAt(toM),
-    ...input.ground.filter(point => point.atM > fromM && point.atM < toM && Number.isFinite(point.m)).map(point => point.m));
+  // The lowest ground the stretch flies over, each end's neighbours included: a zone under the highest crest there may
+  // still sit over the valley flown.
+  const under = input.groundLow ?? input.ground, known = under.filter(point => Number.isFinite(point.m));
+  const lowestGround = (fromM: number, toM: number) => {
+    const near = known.filter((point, i) => (known[i - 1]?.atM ?? point.atM) <= toM && (known[i + 1]?.atM ?? point.atM) >= fromM);
+    return near.length ? Math.min(...near.map(point => point.m)) : NaN;
+  };
   const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround) : null;
   if (airspace) parts.push(airspace.shade);
+  // Airspace that failed to load: a strip of grey dots on the chart's paper along the foot of the plot, over the ground.
+  const unknownAirspace = (input.airspaceUnknown ?? []).map(([fromM, toM]) => `<rect x="${fmt(x(fromM))}" y="${fmt(scale.bottom - UNKNOWN_BAND)}" width="${fmt(Math.max(2, x(toM) - x(fromM)))}" height="${UNKNOWN_BAND}" class="route-section-airspace-unknown" fill="url(#route-section-airspace-unknown)"/>`).join('');
 
   // The climb dome, in the Windgram's bands.
   const envelopes = columns.map(column => Number.isFinite(column.groundM)
@@ -288,6 +303,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   if (ground.length) {
     parts.push(`<path d="M${fmt(x(ground[0]!.atM))} ${scale.bottom}${ground.map(point => `L${fmt(x(point.atM))} ${fmt(y(point.m))}`).join('')}L${fmt(x(ground.at(-1)!.atM))} ${scale.bottom}Z" class="route-section-ground"/>`);
   }
+  if (unknownAirspace) parts.push(unknownAirspace);
 
   for (const span of skyCover(input, layout)) parts.push(skyCoverSpanSvg(span, scale));
 

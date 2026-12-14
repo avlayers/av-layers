@@ -1,9 +1,8 @@
-import { starReasonCode, type StarFactor, type StarRating } from '@av/soaring';
+import { starReasonCode, type StarFactor } from '@av/soaring';
 import type { FrameSample } from '@av/client';
 
-/** A reason code from its factor, flags and v8 checks, whichever star method's `StarRating` shape is current. */
-export const reasonCode = (factor: StarFactor, flags: number, checks = 0): number =>
-  ((starReasonCode({ status: 'valid', stars: 0, factor, flags } as StarRating) ?? 0) & 0xff) | checks << 8;
+/** A reason code from its factor, flags and v8 checks (`STAR_CHECK_*`). */
+export const reasonCode = (factor: StarFactor, flags: number, checks = 0): number => starReasonCode({ status: 'valid', stars: 0, factor, flags, checks }) ?? 0;
 
 /** One sampled layer: a value, or null for an unavailable one. */
 const sampled = (value: number | null, status: 'valid' | 'hazard' = 'valid') =>

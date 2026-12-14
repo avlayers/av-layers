@@ -9,7 +9,7 @@ import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import { cumulativeM, distanceText, flightMs, type Turnpoint } from './route-model';
 import { clockText, roundShown, RouteProfileChart, type RouteProfile } from './route-profile';
-import { condition, CONDITION_COLOUR, conditionRuns, type Condition, type Verdict } from './route-reading';
+import { condition, CONDITION_COLOUR, conditionRuns, roughArrival, unforecastM, type Condition, type Verdict } from './route-reading';
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
 
@@ -21,6 +21,8 @@ const SHEET_WORD: Readonly<Record<Sheet, string>> = { full: 'large', half: 'smal
 
 export interface RouteActions {
   undo(): void;
+  /** Reads the route again after a read lost tiles. */
+  retry(): void;
   draw(): void;
   add(): void;
   recent(): readonly RecentRoute[];
@@ -76,6 +78,8 @@ interface StripProps {
   readonly offline?: boolean;
   readonly packable?: boolean;
   readonly offlinePack?: PackState | null;
+  /** The last read lost forecast or terrain tiles: the head offers to read again. */
+  readonly failed?: 'forecast' | 'terrain' | null;
   readonly actions: RouteActions;
 }
 
@@ -142,8 +146,16 @@ export function RouteStrip(props: StripProps) {
   // Geometry follows edits immediately; times and verdict wait for the current request.
   const length = props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null;
   // The arrival waits for the ground-speed read: until then it would be a still-air guess.
-  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone, fresh.startMs)] : ['', ''];
-  const badge = fresh && props.verdict ? verdictBadge(props.verdict, units) : null;
+  // Without the forecast there is no arrival; one timed over a long stretch without forecast is rough (≈), and one
+  // mostly without it is no arrival at all.
+  const unforecast = fresh && !fresh.pending && props.failed !== 'forecast' ? unforecastM(fresh.samples, fresh.values, length ?? 0) : 0;
+  const unknownEnd = props.failed === 'forecast' || unforecast > (length ?? 0) / 2, rough = !unknownEnd && roughArrival(unforecast, length ?? 0);
+  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : unknownEnd ? '—'
+    : `${rough ? '≈' : ''}${clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone, fresh.startMs)}`] : ['', ''];
+  const timesTitle = unforecast && (rough || unknownEnd) ? `Start → arrival (${rough ? '≈: ' : ''}no forecast for ${distanceText(unforecast, units)} of it)` : 'Start → arrival';
+  const retryLabel = props.failed === 'forecast' ? 'Forecast didn\'t load: retry' : 'Terrain didn\'t load: retry';
+  // A read that failed has no verdict to give: its ↻ stands in the badge's place, next to the missing arrival.
+  const badge = fresh && props.verdict && props.failed !== 'forecast' ? verdictBadge(props.verdict, units) : null;
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
   // Recent routes are read and named only while ⋯ is open.
@@ -159,22 +171,23 @@ export function RouteStrip(props: StripProps) {
         <button type="button" class="route-close" aria-label="Close the route" title="Close" onClick={actions.close}><Glyph id="close" width={12} height={12} /></button>
       </div>
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
-        {profile ? <RouteProfileChart profile={profile} units={units} theme={props.theme} airspace={props.airspace} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} onScrub={actions.scrub} />
+        {profile ? <RouteProfileChart profile={profile} units={units} theme={props.theme} airspace={props.airspace} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} noArrival={unknownEnd} onScrub={actions.scrub} />
           : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>}
         {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
         <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} stale={props.hoursStale} onStart={actions.startAt} />
       </div>
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
-          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : end}` : ''}${badge ? `, ${badge.label}` : ''}`}
+          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replace('≈', '')}`}` : ''}${badge ? `, ${badge.label}` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
-          {start ? <span class="route-times" title="Start → arrival"><span class="route-start">{`${start} → `}</span>{end}</span> : null}
+          {start ? <span class="route-times" title={timesTitle}><span class="route-start">{`${start} → `}</span>{end}</span> : null}
           {/* The badge carries no words at rest: a mouse reads them in its title, and a tap shows them as a hint
               instead of toggling the sheet (the rest of the head still does, and keys reach the head's label). */}
           {badge ? <span class="route-verdict" data-tone={badge.tone} title={badge.label} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}
             onClick={event => { event.stopPropagation(); actions.hint(badge.label); }}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
         </button>
+        {fresh && props.failed ? <button type="button" class="route-tool route-retry" data-tone="warn" aria-label={retryLabel} title={retryLabel} onClick={actions.retry}><Glyph id="retry" width={18} height={18} /></button> : null}
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>

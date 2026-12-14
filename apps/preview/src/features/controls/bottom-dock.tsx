@@ -1,9 +1,10 @@
-import type { LayerId } from '@av/contracts/layers';
+import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
 import type { PinnedBuild, UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
 import { LIGHTNING_MODELS } from '@av/contracts/model-options';
+import { cloudContourOpacity, CLOUD_CONTOUR_STROKE } from '../sky/cloud-contour-style';
 import { BOLT_FILL, BOLT_POINTS, BOLT_RIM, LIGHTNING_BOLT_PX, LIGHTNING_DIAMOND_PX, LIGHTNING_RIM_PX } from '../sky/bolt-shape';
 import type { AltitudeReference } from '../../layers/registry';
 import { liftLayerFor } from '../../layers/registry';
@@ -108,8 +109,21 @@ function ScaleStops(props: { model: LegendModel }) {
   );
 }
 
+/** A total-cover line as the map strokes it: halo, then the dashed line with round caps. */
+function ContourChip(props: { tier: keyof typeof CLOUD_CONTOUR_STROKE; color: string; halo: string; opacity: { halo: number; overcast: number } }) {
+  const stroke = CLOUD_CONTOUR_STROKE[props.tier];
+  return (
+    <svg class="mini-line" viewBox="0 0 18 4" aria-hidden="true" data-tier={props.tier} style={{ '--swatch-bg': props.color, '--swatch-ink': props.halo }}>
+      <line x1="1.5" y1="2" x2="16.5" y2="2" class="mini-line-halo" stroke-width={stroke.halo} stroke-opacity={props.opacity.halo} />
+      <line x1="1.5" y1="2" x2="16.5" y2="2" stroke-width={stroke.width} stroke-opacity={props.tier === 'overcast' ? props.opacity.overcast : 1}
+        stroke-dasharray={stroke.dash.map(d => +(d * stroke.width).toFixed(3)).join(' ')} />
+    </svg>
+  );
+}
+
 function LayerKeyBody(props: ResolvedDockProps) {
-  const cloudStops = themeOption(props.theme).cloudLegend;
+  const cloudTheme = themeOption(props.theme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
+  const contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle);
   const rainStops = themeOption(props.theme).rainLegend;
   // Products that can mark model lightning key both storm symbols, larger.
   const lightning = props.build !== null && LIGHTNING_MODELS.includes(props.build.manifest.model);
@@ -172,14 +186,19 @@ function LayerKeyBody(props: ResolvedDockProps) {
       ) : null}
       {props.cloudsVisible ? (
         <div class="mini-scale-block">
-          <p class="mini-scale-label">Cloud cover (%)</p>
+          {/* The shading and the lines answer different questions: say which is which. The shading is cloud, not
+              low cloud: a model's low layer misses decks on high ground (ICON's ends at 800 hPa). */}
+          <p class="mini-scale-label">Cloud</p>
           <div class="mini-scale-row">
-            {cloudStops.map(stop => (
-              <span key={stop.label} class="mini-chip">
-                <i style={{ '--swatch-bg': stop.color }} />
-                {stop.label}
-              </span>
-            ))}
+            {/* A ramp without numbers: only the lines carry cover percentages. */}
+            <span class="mini-chip" role="img" aria-label="Less to more cloud">
+              {cloudStops.map(stop => <i key={stop.label} style={{ '--swatch-bg': stop.color }} />)}
+            </span>
+          </div>
+          <p class="mini-scale-label">Total cover</p>
+          <div class="mini-scale-row">
+            <span class="mini-chip"><ContourChip tier="broken" color={contours.brokenColor} halo={contours.haloColor} opacity={contourOpacity} />{SKY_COVER_TIERS.broken}% BKN</span>
+            <span class="mini-chip"><ContourChip tier="overcast" color={contours.overcastColor} halo={contours.haloColor} opacity={contourOpacity} />{SKY_COVER_TIERS.overcast}% OVC</span>
           </div>
         </div>
       ) : null}

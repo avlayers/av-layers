@@ -15,8 +15,7 @@ const ids = (hour: ReturnType<typeof assessHour>) => hour.hazards.map(hazard => 
 it('reads the star cell, its limit and the hazards, storm first', () => {
   const rated = assessHour(starHour(3.55, 'climb', STAR_FLAG_UNSTABLE | STAR_FLAG_WET), v7);
   expect(rated).toMatchObject({ status: 'valid', stars: 3.5, factor: 'climb', limit: 'climb', hazards: [], advisories: ['unstable', 'wet'], missing: [], windChecks: 'unknown',
-    gust: { state: 'unread' }, rain: { state: 'unread' }, stormLevel: { kind: 'absent' },
-    source: { modelId: 'gfs', buildId: build.manifest.buildId, frame: 'f003', footprint: 'nearest-native' } });
+    gust: { state: 'unread' }, rain: { state: 'unread' }, stormLevel: { kind: 'absent' } });
   // Nothing limits 5 stars, but the factor stays for the views that decide on it.
   expect(assessHour(starHour(5, 'climb'), v7)).toMatchObject({ factor: 'climb', limit: null, missing: [] });
   expect(assessHour(starHour(5, 'hazard-data-missing'), v7)).toMatchObject({ stars: 5, factor: 'hazard-data-missing', limit: null, hazards: [] });
@@ -40,7 +39,7 @@ it('makes a ring hour a storm-ring hazard and keeps a storm or showers cell from
 
 it('names the raw reads and the checks it could not make', () => {
   const hour = assessHour(starHour(3, 'climb', 0, { 'wind-gust-10m': 10, 'precip-rate': 0.8, 'cape-jkg': null, 'storm-level': null }), v7);
-  expect(hour.gust).toEqual({ state: 'value', kmh: 36, support: 'instant' });
+  expect(hour.gust).toEqual({ state: 'value', kmh: 36 });
   expect(hour.rain).toEqual({ state: 'value', mmPerHour: 0.8 });
   expect(hour.stormLevel).toEqual({ kind: 'unknown' });
   expect(hour.missing).toEqual(['cape', 'storm']);
@@ -50,9 +49,7 @@ it('names the raw reads and the checks it could not make', () => {
   // A code that decodes to a factor index this client does not know (a later writer's) is no reason either.
   expect(assessHour(starHour(3, 20), v7)).toMatchObject({ status: 'valid', factor: null, limit: null, missing: ['reason'] });
   expect(assessHour(starHour('hazard', 20), v7)).toMatchObject({ factor: null, hazards: [], missing: ['reason'] });
-  const icon = fixtureBuild({ model: 'icon-eu', layers: ['usable-lift-msl', 'wind-gust-10m'] });
-  expect(assessHour(starHour(3, 'climb', 0, { 'wind-gust-10m': 10 }), icon).gust).toMatchObject({ support: 'interval-max' });
-  expect(assessHour({ layers: {} }, null)).toMatchObject({ status: 'unavailable', stars: null, source: null, windChecks: 'unknown' });
+  expect(assessHour({ layers: {} }, null)).toMatchObject({ status: 'unavailable', stars: null, windChecks: 'unknown' });
   expect(hourStars(starHour('hazard', 'gusts'))).toEqual({ status: 'hazard', stars: null });
 });
 

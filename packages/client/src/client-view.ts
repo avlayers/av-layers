@@ -8,6 +8,7 @@ import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contrac
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
 import { FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, windFromComponents, type StarFactor } from '@av/soaring';
 import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
+import { runCycle } from './client-time.ts';
 
 /** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
 export { layerRasterMaxZoom };
@@ -132,7 +133,7 @@ function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number
 const STAR_WHY: Readonly<Record<StarFactor, string>> = {
   night: 'night', 'no-thermals': 'no thermals', 'cloud-too-low': 'cloud too low', climb: 'limited by climb', height: 'limited by height',
   'strong-thermals': 'strong, rough thermals', 'wind-aloft': 'strong wind aloft', gusts: 'gusts', storms: 'storm risk',
-  'spreading-out': 'spreading cloud', rain: 'rain', 'low-cloud': 'low cloud', 'hazard-data-missing': 'no storm, rain or gust data',
+  'spreading-out': 'spreading cloud', rain: 'rain', 'low-cloud': 'low cloud', 'hazard-data-missing': 'missing data',
   'storm-nearby': 'storm nearby', storm: 'storm', showers: 'showers', 'wind-low': 'strong wind near the ground'
 };
 
@@ -298,6 +299,7 @@ export function buildDiagnosticRows(build: PinnedBuild): Array<[string, string]>
   const rows: Array<[string, string]> = [
     ['Build', manifest.buildId],
     ['Cycle', manifest.cycle],
+    ...(runCycle(manifest) === manifest.cycle ? [] : [['Forcing cycle', runCycle(manifest)] satisfies [string, string]]),
     ['Horizon', `${horizonStart} → ${horizonEnd}`],
     ['Method', `${manifest.method.id} · ${manifest.method.hash.slice(0, 12)}…`],
     ['Source', `${model} · ${native}`]

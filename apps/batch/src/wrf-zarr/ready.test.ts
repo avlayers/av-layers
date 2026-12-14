@@ -86,3 +86,23 @@ it('serves independently pinned northern and southern domains through the same p
   }
   expect(pins.size).toBe(2);
 });
+
+it('carries the forcing cycle a producer records and rejects one outside the origin day', async () => {
+  const prefix = `upstream/${ready.model_id}/${ready.cycle_partition}/`, original = createWrfFixtureStore();
+  const withForcing = (forcing: string): ForecastSourceStore => ({ ...original,
+    async get(key, ...args) {
+      return key === `${prefix}_ready.json` ? { bytes: Buffer.from(JSON.stringify({ ...ready, forcing_cycle_utc: forcing })), etag: '' } : original.get(key, ...args);
+    } });
+  expect((await readRun(WRF_ZARR_FIXTURE, { store: original })).forcingCycle).toBeUndefined();
+  // Midnight rollover: an 18Z parent run forces the next day's 00Z origin; a 3 h spin-up forces from 21Z.
+  for (const forcing of ['2026-11-12T18:00:00Z', '2026-11-12T21:00:00Z', '2026-11-13T00:00:00Z']) {
+    const run = await readRun(WRF_ZARR_FIXTURE, { store: withForcing(forcing) });
+    expect(run.forcingCycle).toBe(new Date(forcing).toISOString());
+    expect(run.cycle).toBe('2026-11-13T00:00:00.000Z');
+    expect((await createWrfZarrProvider(WRF_ZARR_FIXTURE).resolveRun!({ store: withForcing(forcing), cacheDir: 'unused' })).forcingCycle).toBe(run.forcingCycle);
+  }
+  for (const forcing of ['2026-11-13T01:00:00Z', '2026-11-12T00:00:00Z', '2026-11-12T18:30:00Z']) {
+    await expect(readRun(WRF_ZARR_FIXTURE, { store: withForcing(forcing) })).rejects.toThrow('forcing cycle');
+  }
+  await expect(readRun(WRF_ZARR_FIXTURE, { store: withForcing('yesterday') })).rejects.toThrow();
+});

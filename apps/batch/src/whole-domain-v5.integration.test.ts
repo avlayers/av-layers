@@ -578,8 +578,13 @@ describe('whole-domain v5 production', () => {
     expect((serial.metrics.capacity as { estimatedPeakBytes: number }).estimatedPeakBytes).toBeLessThan(BUILD_BUDGETS.workingSetBytes);
     expect(checkPerformance(serial)).toMatchObject({ passed: true, observed: { tiles: 6 } });
 
-    const plan = await createBuildPlan({ out: parallelRoot, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: 2 });
+    // Midnight rollover: an 18Z parent run behind a 00Z regional cycle is the run the picker names.
+    const forcingCycle = '2026-06-20T18:00:00.000Z';
+    await expect(createBuildPlan({ out: join(parallelRoot, 'late'), cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup,
+      forcingCycle: '2026-06-21T01:00:00.000Z' })).rejects.toThrow('forcing cycle');
+    const plan = await createBuildPlan({ out: parallelRoot, cycle: CYCLE, product: configured, mask: nativeMask, provider: source.provider, wholeDomain: setup, shards: 2, forcingCycle });
     expect(plan.version).toBe(2);
+    expect(plan.forcingCycle).toBe(forcingCycle);
     expect(plan.wholeDomain).toMatchObject({ k: 2, nativeCoverageHash: plan.coverageHash });
     expect(plan.groups).toEqual([[2, 4], [8]]);
     for (let shard = 0; shard < plan.groups.length; shard++) await buildShard({ plan, shard, out: parallelRoot, product: configured, mask: nativeMask, provider: source.provider });
@@ -589,6 +594,8 @@ describe('whole-domain v5 production', () => {
     expect(parallelSealed).toBe(true);
     const parallel = await readV5(parallelPath);
     expect(parallel.tool.useStoredMslNoLift).toBe(true);
+    expect(parallel.source.forcingCycle).toBe(forcingCycle);
+    expect(serial.source).not.toHaveProperty('forcingCycle');
     const timings = z.record(z.string(), z.number().nonnegative()).parse(parallel.metrics.phasesMs);
     const scalarMs = ['scalarStageMs', 'scalarMergeMs', 'scalarUploadMs'].map(key => {
       expect(timings[key]).toEqual(expect.any(Number));

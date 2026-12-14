@@ -10,7 +10,7 @@ import { RouteWinds } from './route-winds';
 import { offlineAfter, offlineRoute, packStates, ROUTE_PACK, routeOffline, routeOfflineEnabled, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
 import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl } from '../../app/services';
-import { groundAlong, releaseGround } from './route-ground';
+import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from './route-ground';
 import { ROUTE_KEY } from './route-key';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, unwrapped, type RouteSample, type Turnpoint } from './route-model';
 import { hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
@@ -22,6 +22,7 @@ import type { RouteBriefing, RouteHost, RoutePlanner, RoutePlannerModule } from 
 import './route.css';
 import { readStored, writeStored } from '../../platform/storage';
 import { distanceM } from '../map/mercator';
+import { online } from '../../platform/network';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 
 /** Wind rows: read every 250 m, up to 1 km above the highest lift. */
@@ -58,6 +59,8 @@ const GROUND_WAIT_MS = 1500, TASK_GROUND_WAIT_MS = 8000;
 function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}): RoutePlanner {
   const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), selected = signal<number | null>(null);
   const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
+  /** What the last read lost, and a count the pilot (or the network coming back) bumps to read again. */
+  const failed = signal<'forecast' | 'terrain' | null>(null), retries = signal(0);
   /** The route whose turnpoint heights a task last waited for in vain: tasks stay off until a profile brings them. */
   const heightless = signal<readonly Turnpoint[] | null>(null);
   const taskBlocked = computed(() => {
@@ -87,7 +90,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const startMs = signal(briefing.routeAt ? Date.parse(briefing.routeAt) : msOf(frame.peek()));
   // A start the run has no frame for (an old link, another model's hours) flies the same clock time on the nearest day
   // the run holds; the asked time stays, so switching back to a model that has it restores it.
-  const flown = computed(() => startMs.value === null ? null : departure(runFrames.value, startMs.value));
+  const flown = computed(() => startMs.value === null ? null : departure(runFrames.value, startMs.value, timeZone.value));
   const start = computed(() => flown.value?.frame ?? null), departureMs = computed(() => flown.value?.ms ?? null);
   // A linked departure stays fixed until the pilot selects another start.
   let followedMs: number | null = null, shownMs = msOf(frame.peek()), shownBuild = build.peek()?.manifest.buildId, shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
@@ -183,6 +186,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       });
     },
     close() { host.closed(); },
+    retry() { if (!loading.peek()) retries.value++; },
     hint: host.hint,
     setOffline(on: boolean) { host.setOffline?.(on); },
     retryOffline() { host.retryOffline?.(); },
@@ -265,7 +269,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   });
   const stopProfile = effect(() => {
     const p = points.value, speed = speedKmh.value, pinned = build.value, at = start.value, departure = departureMs.value, slowed = speed !== speedFor;
+    void retries.value;
     speedFor = speed;
+    failed.value = null;
     clearTimeout(timer);
     controller?.abort();
     if (!pinned || !at || departure === null) { profile.value = null; loading.value = false; return; }
@@ -306,19 +312,19 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const plan = { startMs: departure, speedMps, minSpacingM: RouteForecast.minSpacingM(build), perFrame: PER_FRAME, frames };
     const cumulative = cumulativeM(p), length = cumulative.at(-1) ?? 0;
     const groundAt = Array.from({ length: GROUND_SAMPLES }, (_, i) => length * i / (GROUND_SAMPLES - 1));
-    const groundPoints = [...groundAt.map(atM => pointAlong(p, cumulative, atM)), ...p];
     const base = { points: p, cumulative, startMs: departure, speedMps, buildId: build.manifest.buildId, groundAt };
     // The pilot flies at ground speed: each leg's wind along it from a still-air read gives the leg times, and the
     // columns are read again at those times. Both reads come from route packs, so the second is in memory unless
     // the flight runs into the next day's pack.
-    const still = planSamples(p, plan);
+    // Packs that failed to load for this read: their columns read as no data.
+    const still = planSamples(p, plan), lost = new Set<string>();
     const groundSpeed = async (part: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void) => {
-      const stillValues = await forecast.read(build, still, signal, 'foreground', part);
+      const stillValues = await forecast.read(build, still, signal, 'foreground', part, lost);
       const stillLegs = legWinds(p, still, stillValues);
-      const samples = planSamples(p, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) }), values = await forecast.read(build, samples, signal);
-      return retimed(p, plan, arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), samples, values, moved => forecast.read(build, moved, signal), { samples: still, values: stillValues });
+      const samples = planSamples(p, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) }), values = await forecast.read(build, samples, signal, 'foreground', undefined, lost);
+      return retimed(p, plan, arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), samples, values, moved => forecast.read(build, moved, signal, 'foreground', undefined, lost), { samples: still, values: stillValues });
     };
-    let ground: Float32Array | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
+    let ground: GroundEnvelope | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
     // A route with nothing on screen yet shows its ground at once and fills in as each pack lands.
     const fill = () => {
       const shown = profile.peek();
@@ -326,17 +332,17 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       // The ground alone already draws the chart: every column shimmers until its hour lands.
       const done = part?.done ?? new Set<number>();
       profile.value = {
-        ...base, legSpeedMps: [], legs: legWinds(p, still, part?.values ?? []), samples: still, values: part?.values ?? still.map(() => null), ground: ground.subarray(0, GROUND_SAMPLES),
-        turnpointGround: Array.from(ground.subarray(GROUND_SAMPLES)), pending: new Set(still.map((_, i) => i).filter(i => !done.has(i)))
+        ...base, legSpeedMps: [], legs: legWinds(p, still, part?.values ?? []), samples: still, values: part?.values ?? still.map(() => null), ...grounds(ground), pending: new Set(still.map((_, i) => i).filter(i => !done.has(i)))
       };
     };
     try {
       const [read, groundRead] = await Promise.all([
         groundSpeed((values, done) => { part = { values, done }; fill(); }),
-        groundAlong(groundPoints, signal).then(heights => { ground = heights; fill(); return heights; })
+        groundEnvelope(p, cumulative, groundAt, signal).then(heights => { ground = heights; fill(); return heights; })
       ]);
       if (signal.aborted) return;
-      const made: RouteProfile = { ...base, ...read, ground: groundRead.subarray(0, GROUND_SAMPLES), turnpointGround: Array.from(groundRead.subarray(GROUND_SAMPLES)) };
+      const made: RouteProfile = { ...base, ...read, ...grounds(groundRead) };
+      failed.value = lost.size ? 'forecast' : groundRead.failed ? 'terrain' : null;
       profile.value = made;
       mark('av:route-profile');
       void readWinds(made, build, signal);
@@ -350,13 +356,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   /** Wind by height along `made`, every `WIND_STEP_M` from the lowest ground to above the highest lift; the chart thins it. */
   async function readWinds(made: RouteProfile, build: PinnedBuild, signal: AbortSignal): Promise<void> {
     let low = Infinity, high = -Infinity;
-    for (const m of made.ground) if (Number.isFinite(m)) { low = Math.min(low, m); high = Math.max(high, m); }
+    // Winds pick their model level by height above the ground under each column, not the highest ground near it.
+    for (const m of made.groundMid) if (Number.isFinite(m)) { low = Math.min(low, m); high = Math.max(high, m); }
     for (const value of made.values) for (const m of [value?.liftMslM, value?.cloudBaseM, value?.thermalTopM]) if (m != null) high = Math.max(high, m);
     if (!Number.isFinite(low)) return;
     const heights: number[] = [];
     for (let m = Math.ceil(low / WIND_STEP_M) * WIND_STEP_M; m <= high + WIND_ABOVE_M; m += WIND_STEP_M) heights.push(m);
     try {
-      const winds = await host.winds.read(build, made.samples, atM => groundNear(made.groundAt, made.ground, atM), heights, signal);
+      const winds = await host.winds.read(build, made.samples, atM => groundNear(made.groundAt, made.groundMid, atM), heights, signal);
       if (!signal.aborted && profile.peek() === made && winds.length) { profile.value = { ...made, winds }; mark('av:route-winds'); }
     } catch { /* the chart keeps its boundary-layer barbs */ }
   }
@@ -372,12 +379,17 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         hours={hours.value} selectedFrame={start.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
         hoursStale={!current.value || (!!hourScores.value && hourScores.value.run !== hourWanted.value)}
         offline={offline} offlineSupported={offlineSupported} packable={routePackBounds(points.value) !== null}
-        offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null}
+        offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value}
       />
     );
   };
   render(<Strip />, host.root);
   const stopHintPlace = placeHint(host.root);
+  // A read that lost tiles reads again once the network is back or the page is shown again.
+  let wasOnline = online.peek();
+  const stopNetwork = effect(() => { const on = online.value; if (on && !wasOnline && failed.peek()) actions.retry(); wasOnline = on; });
+  const shown = () => { if (document.visibilityState === 'visible' && navigator.onLine !== false && failed.peek()) actions.retry(); };
+  document.addEventListener('visibilitychange', shown);
 
   return {
     points: () => points.value,
@@ -418,7 +430,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     clear() {},
     destroy() {
       clearTimeout(timer); controller?.abort(); hourController?.abort(); cancelAnimationFrame(scrubFrame);
-      stopEditor(); stopReading(); stopFollow(); stopProfile(); stopHours(); stopHintPlace();
+      stopEditor(); stopReading(); stopFollow(); stopProfile(); stopHours(); stopHintPlace(); stopNetwork();
+      document.removeEventListener('visibilitychange', shown);
       render(null, host.root);
       editor.destroy();
       forecast.dispose();
@@ -426,6 +439,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     }
   };
 }
+
+/** A profile's ground fields from its envelope read. */
+const grounds = ({ high, low, mid, turnpoints }: GroundEnvelope) => ({ ground: high, groundLow: low, groundMid: mid, turnpointGround: Array.from(turnpoints) });
 
 /** The opening route: across the map left free by the top bar and the strip, a fifth of its width each side of its centre. */
 function defaultLine(map: Map, scale = 1): Turnpoint[] {

@@ -1,4 +1,4 @@
-import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, mapForecastHorizonNotice, syncCoverageSeam, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
+import { AUTO_MODEL_ID, formatBuildFreshness, formatRunAge, formatZoneTime, runCycle, mapForecastHorizonNotice, syncCoverageSeam, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
 import { renderedFrames, type ModelId } from '@av/contracts/publication';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { drawable, layerOptions, numericAvailable, validatedCustomLayer } from '../features/forecast/forecast-model';
@@ -148,7 +148,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       ops.paintMapHorizon(now);
       writer.notices({
         freshness: (ctx.intent().model === AUTO_MODEL_ID ? `${current.manifest.model} · ` : '') + formatBuildFreshness(current.manifest, current.expiresAtMs, now),
-        runAge: formatRunAge(current.manifest.cycle, now)
+        runAge: formatRunAge(runCycle(current.manifest), now)
       });
       // A first catalog read can say GFS publishes its outlook, which adds the regional rail's link.
       void ctx.forecastSession.checkNewRun().then(read => { if (read) ops.updateTimeUi(); });

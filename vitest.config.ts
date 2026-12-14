@@ -14,7 +14,7 @@ export default defineConfig({
     restoreMocks: true,
     maxWorkers: Math.min(8, availableParallelism()),
     projects: [
-      { extends: true, test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration], testTimeout: 10_000 } },
+      { extends: true, test: { name: 'unit', include, exclude: [...configDefaults.exclude, ...integration], testTimeout: 10_000, hookTimeout: 30_000 } },
       { extends: true, test: { name: 'integration', include: integration, testTimeout: 30_000, hookTimeout: 30_000 } }
     ]
   }

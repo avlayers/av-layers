@@ -25,10 +25,11 @@ export function hasRain(build: PinnedBuild): boolean {
 /**
  * Rain rates on a `cols × rows` Mercator lattice over `bounds`, sampled at each cell centre from
  * the mosaic texel nearest to it. Cells the mosaic does not cover, or whose nearest texel is not
- * valid, are dry; with no valid texel at all the crop's rain is unknown, and the result is null.
+ * valid, are NaN (unknown: smoothing leaves them out, then draws them dry); with no valid texel at all
+ * the crop's rain is unknown, and the result is null.
  */
 export function ratesFromMosaic(mosaic: FieldMosaic, grid: Grid, geometry: GridGeometry, bounds: PrecipBounds, cols: number, rows: number): Float32Array | null {
-  const rates = new Float32Array(cols * rows), yNorth = mercY(bounds.north), ySouth = mercY(bounds.south), lons = new Float64Array(cols);
+  const rates = new Float32Array(cols * rows).fill(Number.NaN), yNorth = mercY(bounds.north), ySouth = mercY(bounds.south), lons = new Float64Array(cols);
   let known = false;
   for (let c = 0; c < cols; c++) lons[c] = normalizeLon(bounds.west + ((c + 0.5) / cols) * (bounds.east - bounds.west));
   for (let r = 0; r < rows; r++) {
@@ -38,7 +39,7 @@ export function ratesFromMosaic(mosaic: FieldMosaic, grid: Grid, geometry: GridG
       const value = index < 0 ? null : fieldValue(mosaic, index);
       if (value === null) continue;
       known = true;
-      if (value > 0) rates[r * cols + c] = value;
+      rates[r * cols + c] = value > 0 ? value : 0;
     }
   }
   return known ? rates : null;

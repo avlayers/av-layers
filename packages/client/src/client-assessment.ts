@@ -1,6 +1,7 @@
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import type { LayerId } from '@av/contracts/layers';
-import { decodeStarReason, shownStars, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type StarFactor } from '@av/soaring';
+import { decodeStarReason, shownStars, STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET,
+  type StarFactor } from '@av/soaring';
 import type { FrameSample, PinnedBuild } from './client-types.ts';
 
 // One hour at one point as every view judges it: `assessHour` reads the star cell, its reason code, the storm level and
@@ -23,7 +24,6 @@ type Reading<T> = { readonly state: 'unread' } | { readonly state: 'missing' } |
 /** The cell's storm level: none on a build without the layer, unknown where the build could not decide. */
 type StormLevel = { readonly kind: 'absent' } | { readonly kind: 'unknown' } | { readonly kind: 'level'; readonly level: 0 | 2 | 3 };
 /** Where the star cell was read: the nearest native cell (`/samples`), a fine pack's resampled cell, or a route pack's native donor. */
-export type Footprint = 'nearest-native' | 'bilinear' | 'pack-donor';
 
 export interface HourAssessment {
   readonly status: 'valid' | 'hazard' | 'unavailable';
@@ -42,22 +42,17 @@ export interface HourAssessment {
   readonly missing: readonly MissingCheck[];
   /** `read`: the reason holds every wind hazard and the wind-profile check (star method v8); `unknown` before, where it names the first wind hazard only. */
   readonly windChecks: 'read' | 'unknown';
-  readonly gust: Reading<{ readonly kmh: number; readonly support: 'instant' | 'interval-max' }>;
+  readonly gust: Reading<{ readonly kmh: number }>;
   readonly rain: Reading<{ readonly mmPerHour: number }>;
   readonly stormLevel: StormLevel;
-  /** Null for a frame read without its build. */
-  readonly source: { readonly modelId: string; readonly buildId: string; readonly frame: string | null; readonly footprint: Footprint } | null;
 }
 
 /**
  * The first star method whose reason code holds bits 8-11 (W2's writer): every wind hazard the column met (8 low-level
- * wind, 9 gusts, 10 wind aloft) and a missing wind profile (11). Read as `(code >> 8) & 15`.
+ * wind, 9 gusts, 10 wind aloft) and a missing wind profile (11). Read through `decodeStarReason(code).checks`.
  */
 const WIND_CHECKS_STAR_METHOD_VERSION = 8;
-/** Star method v8 checks, read straight from reason code bits 8-11 (`(code >> 8) & 15`) whatever `decodeStarReason` masks. */
-const CHECKS_SHIFT = 8;
-const WIND_CHECKS: readonly (readonly [number, HazardId])[] = [[1, 'wind-low'], [2, 'gusts'], [4, 'wind-aloft']];
-const CHECK_WIND_PROFILE_MISSING = 8;
+const WIND_CHECKS: readonly (readonly [number, HazardId])[] = [[STAR_CHECK_WIND_LOW, 'wind-low'], [STAR_CHECK_GUSTS, 'gusts'], [STAR_CHECK_WIND_ALOFT, 'wind-aloft']];
 /** The star method's version from its id (`nativeMethodId('star-rating')`); 0 for an id of any other shape, so the bits stay unread. */
 const starMethodVersion = (methodId: string | undefined): number => Number(/^native-star-rating(?:-model-levels)?-v(\d+)$/.exec(methodId ?? '')?.[1] ?? 0);
 
@@ -68,7 +63,7 @@ export const STORM_WORD_FACTORS: ReadonlySet<StarFactor | null> = new Set(['stor
 /** Factors that name a hazard of their own. */
 const FACTOR_HAZARDS: ReadonlySet<StarFactor | null> = new Set(['storm-nearby', 'showers', 'rain', 'gusts', 'wind-low', 'wind-aloft']);
 
-type Frame = Pick<FrameSample, 'layers'> & Partial<Pick<FrameSample, 'id'>>;
+type Frame = Pick<FrameSample, 'layers'>;
 
 const UNREAD = { state: 'unread' } as const, MISSING = { state: 'missing' } as const;
 const ABSENT: StormLevel = { kind: 'absent' }, UNKNOWN: StormLevel = { kind: 'unknown' };
@@ -79,17 +74,16 @@ const read = (frame: Frame, layer: LayerId): number | null | undefined => {
   return !cell ? undefined : cell.status === 'valid' && cell.value !== null ? cell.value : null;
 };
 
-/** What the build says once: whether its reasons hold the wind checks, and the gust's time support. */
-type BuildFacts = { readonly windChecks: boolean; readonly support: 'instant' | 'interval-max' };
-const NO_BUILD: BuildFacts = { windChecks: false, support: 'instant' };
+/** What the build says once: whether its reasons hold the wind checks. */
+type BuildFacts = { readonly windChecks: boolean };
+const NO_BUILD: BuildFacts = { windChecks: false };
 const facts = new WeakMap<PinnedBuild, BuildFacts>();
 function buildFacts(build: PinnedBuild | null): BuildFacts {
   if (!build) return NO_BUILD;
   let known = facts.get(build);
   if (!known) {
     const layers = build.manifest.descriptors.layers;
-    known = { windChecks: starMethodVersion(layers['star-rating']?.methodId) >= WIND_CHECKS_STAR_METHOD_VERSION,
-      support: layers['wind-gust-10m']?.timeSupport === 'interval-maximum' ? 'interval-max' : 'instant' };
+    known = { windChecks: starMethodVersion(layers['star-rating']?.methodId) >= WIND_CHECKS_STAR_METHOD_VERSION };
     facts.set(build, known);
   }
   return known;
@@ -103,15 +97,14 @@ export function hourStars(frame: Pick<FrameSample, 'layers'>): Pick<HourAssessme
 }
 
 /**
- * The hour at `frame`, read from `build` (null without one: no source, wind checks unknown). An unrated hour has no
+ * The hour at `frame`, read from `build` (null without one: wind checks unknown). An unrated hour has no
  * reason; the storm flag on a rated cell, or on a hazard cell that is not itself a storm or showers, is a `storm-ring`.
  */
-export function assessHour(frame: Frame, build: PinnedBuild | null, footprint: Footprint = 'nearest-native'): HourAssessment {
-  const { status, stars } = hourStars(frame), { windChecks, support } = buildFacts(build);
+export function assessHour(frame: Frame, build: PinnedBuild | null): HourAssessment {
+  const { status, stars } = hourStars(frame), { windChecks } = buildFacts(build);
   const reason = status === 'unavailable' ? null : read(frame, 'star-rating-reason');
   const decoded = reason == null ? null : decodeStarReason(reason);
-  const checks = windChecks && reason != null ? (reason >> CHECKS_SHIFT) & 15 : 0;
-  const factor = decoded?.factor ?? null, flags = decoded?.flags ?? 0, limit = stars === 5 ? null : factor;
+    const factor = decoded?.factor ?? null, flags = decoded?.flags ?? 0, checks = windChecks ? decoded?.checks ?? 0 : 0, limit = stars === 5 ? null : factor;
   const storm = read(frame, 'storm-level');
   const bolt = storm == null ? 0 : storm >= PRECIP_LIGHTNING ? 3 : storm >= PRECIP_STORM ? 2 : 0, level = bolt || null;
   const stormLevel = storm === undefined ? ABSENT : storm === null ? UNKNOWN : LEVELS[bolt];
@@ -132,7 +125,7 @@ export function assessHour(frame: Frame, build: PinnedBuild | null, footprint: F
   if (rain === null) missing.push('rain');
   if (cape === null) missing.push('cape');
   if (storm === null) missing.push('storm');
-  if (checks & CHECK_WIND_PROFILE_MISSING) missing.push('wind-profile');
+  if (checks & STAR_CHECK_WIND_PROFILE_MISSING) missing.push('wind-profile');
 
   const advisories: Advisory[] = [];
   if (flags & STAR_FLAG_UNSTABLE) advisories.push('unstable');
@@ -140,10 +133,9 @@ export function assessHour(frame: Frame, build: PinnedBuild | null, footprint: F
   if (flags & STAR_FLAG_WET) advisories.push('wet');
   return {
     status, stars, factor, limit, hazards, advisories, missing, windChecks: windChecks ? 'read' : 'unknown',
-    gust: gust === undefined ? UNREAD : gust === null ? MISSING : { state: 'value', kmh: gust * 3.6, support },
+    gust: gust === undefined ? UNREAD : gust === null ? MISSING : { state: 'value', kmh: gust * 3.6 },
     rain: rain === undefined ? UNREAD : rain === null ? MISSING : { state: 'value', mmPerHour: rain },
-    stormLevel,
-    source: build && { modelId: build.manifest.model, buildId: build.manifest.buildId, frame: frame.id ?? null, footprint }
+    stormLevel
   };
 }
 

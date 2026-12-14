@@ -24,7 +24,7 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 
 `assessHour(frame, build)` (from [`@av/client`](src/client-assessment.ts)) reads
 one sampled hour into the record every hazard view projects: status, stars,
-limit, hazards (storm first), advisories, missing checks and source.
+limit, hazards (storm first), advisories and missing checks.
 
 `LiftMapSource` (from [`@av/client`](src/client-lift-map.ts)) loads one view of
 stored MSL and AGL lift as a mosaic: fine cells or a `lift-{stride}` pyramid

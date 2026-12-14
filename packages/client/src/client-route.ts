@@ -6,7 +6,7 @@ import { planSample, publishedReduction, sampleCells, type Cell } from '@av/cont
 import { renderedFrames } from '@av/contracts/publication';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
-import { assessHour, type Footprint } from './client-assessment.ts';
+import { assessHour } from './client-assessment.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
 
@@ -44,13 +44,13 @@ export interface RouteSampleValues {
   readonly precipMmHr: number | null;
 }
 
-export function routeSampleValues(frame: Pick<FrameSample, 'layers'> & Partial<Pick<FrameSample, 'id'>>, build: PinnedBuild | null = null, footprint?: Footprint): RouteSampleValues {
+export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: PinnedBuild | null = null): RouteSampleValues {
   const read = (layer: LayerId) => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
   const msl = frame.layers['usable-lift-msl'], wStar = read('thermal-velocity'), thermal = frame.layers['thermal-velocity'];
   const support = thermal?.status === 'valid' || thermal?.status === 'no-usable-lift' ? thermal.support : 0;
   const noLift = msl?.status === 'no-usable-lift' || frame.layers['usable-lift-agl']?.status === 'no-usable-lift';
   const wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
-  const hour = assessHour(frame, build, footprint), first = hour.hazards[0]?.id;
+  const hour = assessHour(frame, build), first = hour.hazards[0]?.id;
   const hazard = first ? (first === 'storm-ring' ? 'storm-nearby' : first)
     : hour.factor === 'hazard-data-missing' ? hour.factor : hour.status === 'hazard' ? hour.factor ?? 'unknown'
     : hour.status === 'valid' && hour.factor !== null ? null : 'hazard-data-missing';
@@ -156,9 +156,8 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
     catch { continue; }
     layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
   }
+  const value = routeSampleValues({ layers }, build);
   // Version 1 fine packs resampled categorical donors. Preserve a warning; completeness requires native data.
-  const fine = routePackSurface(build.manifest.surfaces)?.kind === 'fine', resampled = fine && read.neighbours.some(n => packs.get(n.pack)?.version === 1);
-  const value = routeSampleValues({ id: read.frameId, layers }, build, resampled ? 'bilinear' : fine ? 'pack-donor' : 'nearest-native');
-  if (resampled) return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing' };
+  if (routePackSurface(build.manifest.surfaces)?.kind === 'fine' && read.neighbours.some(n => packs.get(n.pack)?.version === 1)) return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing' };
   return value;
 }
