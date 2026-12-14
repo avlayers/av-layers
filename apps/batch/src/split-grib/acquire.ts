@@ -57,7 +57,7 @@ const OBJECT_DEADLINE_MS = 12 * 60_000;
  */
 const CONNECT_RETRY_MS = 30_000;
 /** Socket codes of a try that never connected: nothing was sent, so waiting and asking again is safe. */
-const CONNECT_FAILURE_CODES = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'EAI_AGAIN']);
+const CONNECT_FAILURE_CODES = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED', 'ETIMEDOUT', 'ENETDOWN', 'ENETUNREACH', 'EHOSTUNREACH', 'EAI_AGAIN']);
 
 interface SplitGribObjectReceipt {
   readonly field: string;
@@ -116,11 +116,12 @@ interface SplitGribAcquisitionOptions {
 interface TransferTiming { readonly stallMs: number; readonly timeoutMs: number; readonly deadlineMs: number; readonly backoffMs: number; readonly connectRetryMs: number }
 const TRANSFER_TIMING: TransferTiming = { stallMs: OBJECT_STALL_MS, timeoutMs: OBJECT_TIMEOUT_MS, deadlineMs: OBJECT_DEADLINE_MS, backoffMs: RETRY_BACKOFF_MS, connectRetryMs: CONNECT_RETRY_MS };
 
-function connectFailure(error: unknown): boolean {
-  for (let inner = error, depth = 0; depth < 5 && inner instanceof Error; depth++, inner = inner.cause) {
-    if ('code' in inner && typeof inner.code === 'string' && CONNECT_FAILURE_CODES.has(inner.code)) return true;
-  }
-  return false;
+/** Node's dual-stack connect reports an AggregateError of one failure per address. */
+function connectFailure(error: unknown, depth = 0): boolean {
+  if (!(error instanceof Error) || depth > 5) return false;
+  if ('code' in error && typeof error.code === 'string' && CONNECT_FAILURE_CODES.has(error.code)) return true;
+  if (error instanceof AggregateError && error.errors.some(inner => connectFailure(inner, depth + 1))) return true;
+  return connectFailure(error.cause, depth + 1);
 }
 
 /** The innermost cause's code and message: undici reports a reset socket as TypeError('fetch failed') with the code on its cause. */
@@ -292,8 +293,8 @@ async function loadSplitGribField(
       finally { stats.downloadMs += performance.now() - started; }
     }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: objectSignal,
       shouldConsumeRetry: ({ error }) => !connectFailure(error),
-      onFailedAttempt: async ({ error }) => {
-        if (!connectFailure(error)) return;
+      onFailedAttempt: async ({ error, retriesLeft }) => {
+        if (!connectFailure(error) || retriesLeft === 0) return;
         stats.connectWaits += 1;
         await delay(timing.connectRetryMs, undefined, { signal: objectSignal });
       },

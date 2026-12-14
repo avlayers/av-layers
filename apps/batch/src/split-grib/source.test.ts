@@ -512,8 +512,10 @@ describe('DWD ICON-EU native adapter', () => {
   it('keeps asking past five tries while the host cannot be reached', async () => {
     const good = syntheticFetch();
     let tries = 0;
-    const fetchImpl: typeof fetch = async (input, init) => { if (hsurf(String(input)) && ++tries <= 7) throw refused(); return good(input, init); };
-    const session = await open(shortProfile, { fetchImpl, transferTiming: { ...quick, connectRetryMs: 1 } });
+    // Odd tries fail like Node's dual-stack connect: an AggregateError of one failure per address.
+    const dualStack = () => new TypeError('fetch failed', { cause: new AggregateError([Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' })]) });
+    const fetchImpl: typeof fetch = async (input, init) => { if (hsurf(String(input)) && ++tries <= 7) throw tries % 2 ? dualStack() : refused(); return good(input, init); };
+    const session = await open(shortProfile, { fetchImpl, transferTiming: quick });
     await session.acquire(4);
     expect(tries).toBe(8);
     expect(session.stats.connectWaits).toBe(7);

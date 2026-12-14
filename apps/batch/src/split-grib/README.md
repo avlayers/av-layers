@@ -43,7 +43,7 @@ objects and more than a fifth of its tries. Receipts and the cache key keep the
 primary URL, and run discovery probes only the primary.
 `fetchConcurrency` sets object reads in flight per frame; JPEG 2000 decodes
 stay capped by the decoder pool. Shard logs report
-`downloadMs`, `decodeMs`, bytes, retries, `resumes`, `connectWaits` and mirror counts beside `phasesMs`.
+`downloadMs`, `decodeMs`, bytes, retries (connect waits included), `resumes`, `connectWaits` and mirror counts beside `phasesMs`.
 
 [native-grid.ts](native-grid.ts) maps active output cells to the nearest native
 cell on the sphere within `nativeGrid.maxMappingDistanceM`. A session reads `CLAT` and `CLON` once, validates the configured

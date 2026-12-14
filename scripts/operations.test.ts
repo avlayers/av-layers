@@ -106,15 +106,32 @@ it('reports every invalid variable at once, one line each', () => {
     .toThrow(/^TERRAIN_CATALOG_REF: missing\nCLOUDFLARE_API_TOKEN: missing$/);
 });
 
-it('ends a deploy that main has moved past with a notice and no deploy', async () => {
-  stubEnv(inputs);
+it.each([
+  ['push', 'production', true], ['workflow_dispatch', 'production', false], ['push', 'staging', false]
+])('ends a %s deploy of %s that main has moved past green only when a newer push deploys: %s', async (event, target, green) => {
+  stubEnv({ ...inputs, GITHUB_EVENT_NAME: event, TARGET_ENV: target });
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-  vi.mocked(isCurrentMain).mockReset().mockResolvedValueOnce(false);
+  vi.mocked(isCurrentMain).mockReset().mockResolvedValue(false);
   vi.mocked(spawn).mockClear();
   try {
-    await expect(runOperation('deploy')).resolves.toBeUndefined();
-    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^::notice::Deploy skipped/));
+    if (green) await expect(runOperation('deploy')).resolves.toBeUndefined();
+    else await expect(runOperation('deploy')).rejects.toThrow('superseded');
+    expect(log.mock.calls.some(([line]) => String(line).startsWith('::notice::Deploy skipped'))).toBe(green);
     expect(spawn).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); log.mockRestore(); vi.mocked(isCurrentMain).mockReset(); }
+});
+
+it('skips a push deploy that main moves past while the app builds, before wrangler', async () => {
+  stubEnv({ ...inputs, ...workflow, GITHUB_EVENT_NAME: 'push', TARGET_ENV: 'production', API_BASE_URL: 'https://api.example.com' });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.mocked(isCurrentMain).mockReset().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  vi.mocked(spawn).mockClear();
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true, result: { name: pages, production_branch: 'main', subdomain: 'windy-av-preview.pages.dev' } })));
+  try {
+    await expect(runOperation('deploy')).resolves.toBeUndefined();
+    const commands = vi.mocked(spawn).mock.calls.map(([, args]) => (args as string[]).join(' '));
+    expect(commands.some(command => command.includes('build'))).toBe(true);
+    expect(commands.some(command => command.includes('wrangler'))).toBe(false);
   } finally { vi.unstubAllEnvs(); log.mockRestore(); vi.mocked(isCurrentMain).mockReset(); }
 });
 

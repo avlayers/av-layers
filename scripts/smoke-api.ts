@@ -21,11 +21,11 @@ export async function retryProbe(label: string, check: () => Promise<void>, opti
   try {
     await pRetry(async () => {
       try { await check(); }
-      catch (error) { throw new Error(error instanceof Error ? error.message : String(error)); }
+      catch (error) { throw new Error(error instanceof Error ? error.message : String(error), { cause: error }); }
     }, { retries: options.retries ?? 12, minTimeout: options.delayMs ?? 5000, factor: 1, signal: options.signal });
   } catch (error) {
     options.signal?.throwIfAborted();
-    throw new Error(`${label} verification failed: ${(error as Error).message}`);
+    throw new Error(`${label} verification failed: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -179,6 +179,8 @@ const UNREADABLE_MAP_DATA = new Set(['Invalid wind descriptor', 'Invalid wind fr
 /** One live serving check for deployment and monitoring, pinned to a single immutable build. */
 export async function probeApi(options: {
   baseUrl: string; model: string; expectedDeploymentId?: string; requireLive?: boolean;
+  /** `/healthz` retries before the first route; a caller with its own retry loop passes 0 to see each failure. */
+  readinessRetries?: number;
   expectedBuild?: Pick<ManifestV5, 'buildId' | 'frames' | 'layers'> & Partial<Pick<ManifestV5, 'mapData'>>; signal?: AbortSignal;
   fetchImpl?: typeof fetch; now?: () => number; observeManifest?: (manifest: ManifestV5) => void;
   observeProbe?: (route: MeasuredRoute, reading: ProbeReading) => void;
@@ -193,7 +195,7 @@ export async function probeApi(options: {
     if (observation) options.observeProbe!(...observation);
     return response;
   } : request;
-  await verifyWorkerReadiness({ url: `${baseUrl}/healthz`, expectedDeploymentId: options.expectedDeploymentId, fetchImpl, signal: options.signal });
+  await verifyWorkerReadiness({ url: `${baseUrl}/healthz`, expectedDeploymentId: options.expectedDeploymentId, fetchImpl, signal: options.signal, retries: options.readinessRetries });
   const get = async (path: string, accept: string, limit?: number) => {
     const response = await fetchImpl(`${baseUrl}${path}`, { headers: { accept }, cache: 'no-store', signal: probeSignal(options.signal) });
     if (!response.ok) { await response.body?.cancel(); throw new Error(`${response.status} ${path}`); }
@@ -333,18 +335,23 @@ export async function availableModels(options: { baseUrl: string; signal?: Abort
   }
 }
 
-/** The serving check ran out of time while every finished try failed only on reach: a timeout, a dropped connection, 408, 429 or 5xx. */
+/** The serving check ran out of time and every finished try failed only on reach: a timeout, a dropped connection or a rate limit. */
 export class ServingSlow extends Error {}
-const SLOW_STATUS = /^(?:status )?(?:408|429|5\d\d)\b/;
-const slowFailure = (error: unknown): boolean => error instanceof TypeError || (error instanceof Error
-  && (error.name === 'TimeoutError' || error.name === 'AbortError' || SLOW_STATUS.test(error.message) || (error instanceof ApiError && SLOW_STATUS.test(String(error.status)))));
+function slowFailure(error: unknown): boolean {
+  // retryProbe wraps each failure; the original sits on the cause chain.
+  for (let link = error, depth = 0; depth < 5 && link instanceof Error; depth++, link = link.cause) {
+    if (link instanceof ApiError) return link.status === 408 || link.status === 429;
+    if ((link instanceof TypeError && link.message === 'fetch failed') || link.name === 'TimeoutError' || link.name === 'AbortError') return true;
+  }
+  return false;
+}
 
 export async function verifyPublishedForecast(options: RetryOptions & { baseUrl: string; manifest: Pick<ManifestV5, 'model' | 'buildId' | 'frames' | 'layers'> & Partial<Pick<ManifestV5, 'mapData'>>; fetchImpl?: typeof fetch }): Promise<void> {
   const signal = probeSignal(options.signal, 60_000);
   const failures: unknown[] = [];
   try {
     await retryProbe('Published forecast', async () => {
-      try { await probeApi({ baseUrl: options.baseUrl, model: options.manifest.model, expectedBuild: options.manifest, fetchImpl: options.fetchImpl, signal }); }
+      try { await probeApi({ baseUrl: options.baseUrl, model: options.manifest.model, expectedBuild: options.manifest, fetchImpl: options.fetchImpl, signal, readinessRetries: 0 }); }
       catch (error) { failures.push(error); throw error; }
     }, { ...options, signal });
   } catch (error) {

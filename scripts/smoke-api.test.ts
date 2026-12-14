@@ -157,7 +157,7 @@ it('bounds the complete publication check even when nested readiness retries kee
   });
   const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   const fetchImpl = vi.fn<typeof fetch>(async () => new Response('offline', { status: 503 }));
-  const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest, fetchImpl })).rejects.toThrow('Probe deadline reached');
+  const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest, fetchImpl })).rejects.toThrow('Published forecast verification timed out; last try: Error: Worker readiness verification failed: status 503');
   await vi.advanceTimersByTimeAsync(60_000);
   await result;
   const calls = fetchImpl.mock.calls.length;
@@ -165,7 +165,12 @@ it('bounds the complete publication check even when nested readiness retries kee
   expect(fetchImpl).toHaveBeenCalledTimes(calls);
 });
 
-it('reports a check that only timed out on reach as slow, and a bad response as a failure', async () => {
+it.each([
+  ['a dropped connection', true, () => { throw new TypeError('fetch failed', { cause: new Error('Connect Timeout Error') }); }],
+  ['a /healthz 404', false, (path: string) => new Response('missing', { status: path === '/healthz' ? 404 : 200 })],
+  ['a 503 publication-invalid', false, (path: string) => path === '/healthz' ? Response.json({ ok: true })
+    : Response.json({ type: 'about:blank', title: 'publication-invalid', status: 503 }, { status: 503, headers: { 'content-type': 'application/problem+json' } })]
+] as const)('reports a serving check that ran out of time on %s as slow: %s', async (_name, slow, answer) => {
   vi.useFakeTimers();
   vi.spyOn(AbortSignal, 'timeout').mockImplementation(milliseconds => {
     const controller = new AbortController();
@@ -173,14 +178,12 @@ it('reports a check that only timed out on reach as slow, and a bad response as 
     return controller.signal;
   });
   const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
-  const unreachable = vi.fn<typeof fetch>(async () => new Response('offline', { status: 503 }));
-  const slow = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest, fetchImpl: unreachable })).rejects.toThrow(ServingSlow);
+  const fetchImpl = vi.fn<typeof fetch>(async input => answer(new URL(String(input)).pathname));
+  const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest, fetchImpl }))
+    .rejects.toSatisfy(error => error instanceof ServingSlow === slow && /^Error: Published forecast verification timed out; last try: \S/.test(String(error)));
   await vi.advanceTimersByTimeAsync(60_000);
-  await slow;
-  const stale = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest: { ...manifest, buildId: 'newer-build' }, fetchImpl: servedApi(manifest) }))
-    .rejects.toSatisfy(error => !(error instanceof ServingSlow) && /timed out; last try: InvalidApiResponseError/.test(String(error)));
-  await vi.advanceTimersByTimeAsync(60_000);
-  await stale;
+  await result;
+  expect(fetchImpl.mock.calls.length).toBeGreaterThan(2);
 });
 
 it('rejects oversized declared or streamed probe bodies and cancels the stream', async () => {

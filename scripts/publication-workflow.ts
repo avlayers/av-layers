@@ -32,7 +32,7 @@ const TERRAIN_STEP_BUDGET_MS = 185 * 60_000;
 // `/healthz`: 12 attempts, 5 s apart (docs/operations.md).
 const HEALTH_RETRY = { retries: 11, delayMs: 5000 };
 
-const SUPERSEDED = 'This revision was superseded on main; rerun the latest revision';
+export const SUPERSEDED = 'This revision was superseded on main; rerun the latest revision';
 async function mainRevision(repository: string, signal?: AbortSignal): Promise<string> {
   const { stdout } = await promisify(execFile)('gh', ['api', `repos/${repository}/git/ref/heads/main`, '--jq', '.object.sha'], { timeout: 15_000, signal });
   return stdout.trim();
@@ -150,8 +150,9 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
           const record = signal.aborted ? { ...cancelled('not-attempted'), error: String(error) } : { status: slow ? 'slow' : 'failed', publication: 'committed', error: String(error) };
           await writeFile(servingPath, JSON.stringify({ ...record, smokeVerifyWallMs: Date.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId }, null, 2)).catch(() => {});
           if (slow) {
-            console.log(`::warning::Published ${manifest.buildId}; ${error.message}`);
-            if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Published ${manifest.buildId}; ${error.message}\n`);
+            const note = `Published ${manifest.buildId}; ${error.message}`.replace(/\s+/g, ' ');
+            console.log(`::warning::${note.replaceAll('%', '%25')}`);
+            if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${note}\n`);
           } else if (!signal.aborted) servingError = error;
         }
       }
