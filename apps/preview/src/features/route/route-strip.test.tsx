@@ -191,3 +191,33 @@ it('draws the folded handle from the route\'s ground, broken where it is unknown
   const long = 1000, many = { ...profile, groundAt: Array.from({ length: long }, (_, i) => i), ground: new Float32Array(long).fill(1000).map((v, i) => v + i) };
   expect(peekShape(many)!.ground.endsWith('L180 18Z')).toBe(true);
 });
+
+it('marks an arrival timed over a long stretch without forecast, and offers a retry after a failed read', () => {
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.9 }], length = 100_187;
+  const samples = [0, 25_000, 50_000, 75_000, 100_187].map((atM, i) => ({ atM, lat: 0, lon: atM / 111_320, leg: 0, etaMs: Date.parse('2026-12-08T13:00:00Z') + i * 2_500_000, frame: i < 3 ? 'f13' : null }));
+  const values = samples.map(sample => sample.frame ? { ...routeSampleValues({ layers: {} }), windMps: 3, windFromDeg: 270 } : null);
+  const profile: RouteProfile = {
+    points, cumulative: [0, length], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [], samples, values, groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
+  };
+  const draw = (failed: 'forecast' | 'terrain' | null, shown = profile) => renderToString(<RouteStrip
+    points={points} profile={shown} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current
+    taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f13"
+    hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={null} hoursStale={false} actions={{} as RouteActions} failed={failed}
+  />);
+  // The last 37.6 km (from halfway to the fourth sample) are past the run: ≈, with the distance in the title only.
+  const rough = draw(null);
+  expect(rough).toContain('≈15:46');
+  expect(rough).toContain('no forecast for 37.6 km');
+  expect(rough).toContain('about 15:46');
+  expect(rough).not.toContain('route-retry');
+  // Under 5 % of the route: no mark.
+  const known = { ...profile, samples: samples.map(sample => ({ ...sample, frame: 'f13' })), values: samples.map(() => ({ ...routeSampleValues({ layers: {} }), windMps: 3, windFromDeg: 270 })) };
+  expect(draw(null, known)).not.toContain('≈');
+  // A forecast that failed has no arrival; terrain that failed keeps it. Both offer the retry.
+  expect(draw('forecast')).toContain("Forecast didn't load: retry");
+  expect(draw('forecast')).toMatch(/→ <\/span>—/);
+  expect(draw('terrain')).toContain("Terrain didn't load: retry");
+  expect(draw('terrain')).toContain('≈15:46');
+});

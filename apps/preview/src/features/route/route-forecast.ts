@@ -55,6 +55,12 @@ export class RouteForecast {
     }
   }
 
+  /** Whether a pack that `samples` read from failed to load (its columns read as no data); the next read tries it again. */
+  failed(build: PinnedBuild, samples: readonly RouteSample[]): boolean {
+    const id = build.manifest.buildId;
+    return routePackReads(build, samples).packs.some(({ key }) => !this.loaded.has(`${id}|${key}`) && !this.packs.has(`${id}|${key}`));
+  }
+
   /** Stops every pack in flight; the planner is closing. */
   dispose(): void {
     this.controller.abort();

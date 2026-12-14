@@ -22,6 +22,7 @@ import type { RouteBriefing, RouteHost, RoutePlanner, RoutePlannerModule } from 
 import './route.css';
 import { readStored, writeStored } from '../../platform/storage';
 import { distanceM } from '../map/mercator';
+import { online } from '../../platform/network';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 
 /** Wind rows: read every 250 m, up to 1 km above the highest lift. */
@@ -58,6 +59,8 @@ const GROUND_WAIT_MS = 1500, TASK_GROUND_WAIT_MS = 8000;
 function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fresh = false, briefing: RouteBriefing = {}): RoutePlanner {
   const points = signal<readonly Turnpoint[]>(initial), speedKmh = signal(briefing.routeSpeed ?? readSpeed()), selected = signal<number | null>(null);
   const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
+  /** What the last read lost, and a count the pilot (or the network coming back) bumps to read again. */
+  const failed = signal<'forecast' | 'terrain' | null>(null), retries = signal(0);
   /** The route whose turnpoint heights a task last waited for in vain: tasks stay off until a profile brings them. */
   const heightless = signal<readonly Turnpoint[] | null>(null);
   const taskBlocked = computed(() => {
@@ -183,6 +186,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       });
     },
     close() { host.closed(); },
+    retry() { if (!loading.peek()) retries.value++; },
     hint: host.hint,
     setOffline(on: boolean) { host.setOffline?.(on); },
     retryOffline() { host.retryOffline?.(); },
@@ -265,7 +269,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   });
   const stopProfile = effect(() => {
     const p = points.value, speed = speedKmh.value, pinned = build.value, at = start.value, departure = departureMs.value, slowed = speed !== speedFor;
+    void retries.value;
     speedFor = speed;
+    failed.value = null;
     clearTimeout(timer);
     controller?.abort();
     if (!pinned || !at || departure === null) { profile.value = null; loading.value = false; return; }
@@ -335,6 +341,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       ]);
       if (signal.aborted) return;
       const made: RouteProfile = { ...base, ...read, ...grounds(groundRead) };
+      // A pack that failed leaves its columns without data; the arrival needs every one the flight crosses.
+      failed.value = forecast.failed(build, still) || forecast.failed(build, read.samples) ? 'forecast' : groundRead.failed ? 'terrain' : null;
       profile.value = made;
       mark('av:route-profile');
       void readWinds(made, build, signal);
@@ -371,12 +379,17 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         hours={hours.value} selectedFrame={start.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
         hoursStale={!current.value || (!!hourScores.value && hourScores.value.run !== hourWanted.value)}
         offline={offline} offlineSupported={offlineSupported} packable={routePackBounds(points.value) !== null}
-        offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null}
+        offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value}
       />
     );
   };
   render(<Strip />, host.root);
   const stopHintPlace = placeHint(host.root);
+  // A read that lost tiles reads again once the network is back or the page is shown again.
+  let wasOnline = online.peek();
+  const stopNetwork = effect(() => { const on = online.value; if (on && !wasOnline && failed.peek()) actions.retry(); wasOnline = on; });
+  const shown = () => { if (document.visibilityState === 'visible' && navigator.onLine !== false && failed.peek()) actions.retry(); };
+  document.addEventListener('visibilitychange', shown);
 
   return {
     points: () => points.value,
@@ -417,7 +430,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     clear() {},
     destroy() {
       clearTimeout(timer); controller?.abort(); hourController?.abort(); cancelAnimationFrame(scrubFrame);
-      stopEditor(); stopReading(); stopFollow(); stopProfile(); stopHours(); stopHintPlace();
+      stopEditor(); stopReading(); stopFollow(); stopProfile(); stopHours(); stopHintPlace(); stopNetwork();
+      document.removeEventListener('visibilitychange', shown);
       render(null, host.root);
       editor.destroy();
       forecast.dispose();
