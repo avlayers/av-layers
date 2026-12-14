@@ -75,14 +75,16 @@ export function paletteValueLut(colors: readonly string[], edges: readonly numbe
   return lut;
 }
 
+/** Pressure tops of a model's low and middle cloud layers (high is above `midTop`): hPa, or fractions of surface pressure (`ofSurface`). */
+export interface CloudBandTops { readonly lowTop: number; readonly midTop: number; readonly ofSurface?: true }
 /**
- * Pressure tops of each model's own low and middle cloud layers, hPa (high is above `midTop`), as its `cloud-cover-mid` and
- * `cloud-cover-high` definitions state (NCEP UPP 642/350 hPa, DWD 800/400 hPa); null for a model without those layers.
+ * Each model's own band tops, as its `cloud-cover-mid` and `cloud-cover-high` definitions state: NCEP UPP 642/350 hPa; DWD
+ * 0.8/0.4 of surface pressure (encoded as 800/400 hPa, but ICON-EU has low cloud over ground above 800 hPa).
  */
-const CLOUD_BAND_TOPS_HPA: Readonly<Record<string, { readonly lowTop: number; readonly midTop: number }>> = {
-  gfs: { lowTop: 642, midTop: 350 }, 'icon-eu': { lowTop: 800, midTop: 400 }, icon: { lowTop: 800, midTop: 400 }
+const CLOUD_BAND_TOPS: Readonly<Record<string, CloudBandTops>> = {
+  gfs: { lowTop: 642, midTop: 350 }, 'icon-eu': { lowTop: 0.8, midTop: 0.4, ofSurface: true }, icon: { lowTop: 0.8, midTop: 0.4, ofSurface: true }
 };
-export const cloudBandTopsHpa = (modelId: string): { readonly lowTop: number; readonly midTop: number } | null => CLOUD_BAND_TOPS_HPA[modelId] ?? null;
+export const cloudBandTopsHpa = (modelId: string): CloudBandTops | null => CLOUD_BAND_TOPS[modelId] ?? null;
 
 export const LIFT_METHOD_ID = 'dry-lenschow-1p2-v2';
 export const ALL_HOURS_PRECIP_METHOD_ID = 'trailing-precipitation-rate-v2';

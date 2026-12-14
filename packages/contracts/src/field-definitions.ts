@@ -119,11 +119,11 @@ const iconDefinitions = (model: 'icon-eu' | 'icon') => ({
   }),
   'cloud-cover-mid': define({
     version: 1, id: `dwd-${model}-clcm-v1`, kind: 'cloud-cover', layer: 'mid',
-    sourceParameter: 'CLCM', sourceLevel: '400hPa-800hPa', instantaneous: true, verticalExtent: '800 hPa to 400 hPa'
+    sourceParameter: 'CLCM', sourceLevel: '400hPa-800hPa', instantaneous: true, verticalExtent: '0.8 to 0.4 of surface pressure'
   }),
   'cloud-cover-high': define({
     version: 1, id: `dwd-${model}-clch-v1`, kind: 'cloud-cover', layer: 'high',
-    sourceParameter: 'CLCH', sourceLevel: '0hPa-400hPa', instantaneous: true, verticalExtent: 'above 400 hPa'
+    sourceParameter: 'CLCH', sourceLevel: '0hPa-400hPa', instantaneous: true, verticalExtent: 'above 0.4 of surface pressure'
   })
 }) as const satisfies Record<WeatherLayerId, WeatherFieldDefinition>;
 

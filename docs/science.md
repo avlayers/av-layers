@@ -537,16 +537,20 @@ hilltop bit as a grey hatch over drawn cloud, with lines every 500 m
 ## Meteogram cloud
 
 The Meteogram draws the profile's moist layers at their heights, capped by the
-model's total and low cover. Profiles stop at 400 hPa, so high cloud comes only
+model's total and low cover. Profiles stop near 400 hPa, so high cloud comes only
 from the model's own high layer: GFS `HCDC` (above 350 hPa) and ICON-EU / ICON
-`CLCH` (above 400 hPa), published as samples-only `cloud-cover-high` with
-`cloud-cover-mid` (`MCDC` 642 to 350 hPa, `CLCM` 800 to 400 hPa). With the bands,
-the high cover streaks the panel's top, and a stratiform layer whose middle lies
-in a band's pressure range draws at no more than that band's cover; cumulus keeps
-its own cover, as instantaneous middle cover leaves out subgrid cumulus. RRFS
-(its sample shards sit at the 256-shard cap), HRDPS and WRF publish no bands:
-their middle and high cover is unknown, and no high deck is guessed from the
-total. The weather symbol reads the total cover.
+`CLCH`, published as samples-only `cloud-cover-high` with `cloud-cover-mid`
+(GFS `MCDC`, 642 to 350 hPa; ICON `CLCM`). ICON's bands are encoded at 800 and
+400 hPa but follow surface pressure: ICON-EU shows low cloud over ground above
+800 hPa (452 of 572 Alpine cells with surface pressure under 790 hPa, 14 Dec 00Z
++9 h), so they are placed at 0.8 and 0.4 of surface pressure. With the bands, the
+high cover streaks the panel's top, and a stratiform layer whose middle lies in
+the middle band draws at no more than that band's cover before the model's low
+cover raises the lowest layer; cumulus keeps its own cover, as instantaneous
+middle cover leaves out subgrid cumulus. RRFS (its sample shards sit at the
+256-shard cap), HRDPS and WRF publish no bands: their middle and high cover is
+unknown, and no high deck is guessed from the total. The weather symbol reads the
+total cover; the hour's readout lists low, middle and high where known.
 
 ## Algorithm sources
 

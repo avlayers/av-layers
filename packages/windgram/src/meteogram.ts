@@ -321,8 +321,9 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const bandCap = modelBandCap(h);
     const merged: { base: number; top: number; cover: number; cumulus: boolean }[] = [];
     for (const l of [...h.layers].sort((p, q) => p.baseM - q.baseM)) {
-      const raised = l === low ? Math.max(l.coverPercent, h.clouds[2] ?? 0) : l.coverPercent, last = merged.at(-1);
-      const cover = l.kind === 'stratiform' ? Math.min(raised, bandCap((l.baseM + l.topM) / 2)) : raised;
+      // The model's middle band caps a stratiform layer it holds; the model's low cover then still raises the lowest layer.
+      const capped = l.kind === 'stratiform' ? Math.min(l.coverPercent, bandCap((l.baseM + l.topM) / 2)) : l.coverPercent;
+      const cover = l === low ? Math.max(capped, h.clouds[2] ?? 0) : capped, last = merged.at(-1);
       if (last && l.baseM < last.top) Object.assign(last, { top: Math.max(last.top, l.topM), cover: Math.max(last.cover, cover), cumulus: cover > last.cover ? l.kind !== 'stratiform' : last.cumulus });
       else merged.push({ base: l.baseM, top: l.topM, cover, cumulus: l.kind !== 'stratiform' });
     }
@@ -603,29 +604,31 @@ function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layer
   const layers = hour.levels.length ? analyzeHourCloudLayers(hour, hourSampling(hour)).layers : [];
   const lowLayers = layers.reduce<number | null>((m, l) => l.altitudeBand === 'low' ? Math.max(m ?? 0, l.coverPercent) : m, null);
   const model = (cover: number | null | undefined) => cover == null ? null : total === null ? cover : Math.min(cover, total);
-  return { clouds: [model(s.cloudCoverHighPercent), model(s.cloudCoverMidPercent), s.cloudCoverLowPercent ?? lowLayers], layers };
+  return { clouds: [model(s.cloudCoverHighPercent), model(s.cloudCoverMidPercent), model(s.cloudCoverLowPercent) ?? lowLayers], layers };
 }
 
 /**
- * The cap the model's own bands put on a stratiform layer at height `m` (MSL): its middle cover between the bands' pressure
- * tops, its high cover above; no cap below the low top, without both bands or without a profile to place them.
+ * The cap the model's middle band puts on a stratiform layer at height `m` (MSL): its cover between the band's pressure
+ * bounds (fractions of surface pressure where the model defines them so); no cap elsewhere, without the band, or without a
+ * profile to place it.
  */
 function modelBandCap(h: Ready): (m: number) => number {
-  const [high, mid] = h.clouds, tops = h.hour.cloudBandTopsHpa;
-  const lowTopM = tops ? heightAtPressureM(h.hour.levels, tops.lowTop) : null, midTopM = tops ? heightAtPressureM(h.hour.levels, tops.midTop) : null;
-  if (high === null || mid === null || lowTopM === null || midTopM === null) return () => 100;
-  return m => m < lowTopM ? 100 : m < midTopM ? mid : high;
+  const mid = h.clouds[1], tops = h.hour.cloudBandTopsHpa, ps = h.hour.surfacePressureHpa;
+  if (mid === null || !tops || (tops.ofSurface && !ps)) return () => 100;
+  const scale = tops.ofSurface ? ps! : 1;
+  const lowTopM = heightAtPressureM(h.hour.levels, tops.lowTop * scale), midTopM = heightAtPressureM(h.hour.levels, tops.midTop * scale);
+  if (lowTopM === null || midTopM === null) return () => 100;
+  return m => m >= lowTopM && m < midTopM ? mid : 100;
 }
 
 /** Height (m MSL) of `hPa` by log-pressure through the hour's levels, extrapolated past the end levels; null under two levels. */
 function heightAtPressureM(levels: PublishedForecastHour['levels'], hPa: number): number | null {
   const known = levels.filter(l => l.pressureHpa != null && l.heightM != null && l.pressureHpa > 0)
-    .map(l => ({ p: l.pressureHpa!, z: l.heightM! })).sort((a, b) => b.p - a.p);
+    .map(l => ({ p: l.pressureHpa!, z: l.heightM! })).sort((a, b) => b.p - a.p).filter((l, i, all) => i === 0 || l.p < all[i - 1]!.p);
   if (known.length < 2) return null;
   let i = 1;
   while (i < known.length - 1 && known[i]!.p > hPa) i++;
   const below = known[i - 1]!, above = known[i]!;
-  if (below.p === above.p) return null;
   return below.z + (above.z - below.z) * Math.log(below.p / hPa) / Math.log(below.p / above.p);
 }
 
