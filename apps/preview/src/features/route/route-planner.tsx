@@ -61,6 +61,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
   /** What the last read lost, and a count the pilot (or the network coming back) bumps to read again. */
   const failed = signal<'forecast' | 'terrain' | null>(null), retries = signal(0);
+  /** The route whose turnpoint heights a task last waited for in vain: tasks stay off until a profile brings them. */
+  const heightless = signal<readonly Turnpoint[] | null>(null);
+  const taskBlocked = computed(() => {
+    const p = profile.value;
+    return heightless.value === points.value && !(p?.points === points.value && p.turnpointGround.every(Number.isFinite));
+  });
   // A new route opens as the slim bar, leaving the map to the line; the size button brings up the profile.
   const sheet = signal<Sheet>(fresh ? 'peek' : readSheet());
   void loadSection();
@@ -218,14 +224,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         ]);
         heights = p.map((_, i) => Number.isFinite(held?.[i]) ? held![i]! : read?.[i] ?? NaN);
       }
-      if (task && !heights.every(Number.isFinite)) {
-        const catalogAlts = p.map((point, i) => Number.isFinite(heights![i]) ? undefined : host.launch?.(point, 500)?.altitude);
-        const usedZero = p.some((_, i) => !Number.isFinite(heights![i]) && !Number.isFinite(catalogAlts[i]));
-        const out = (await module).waypoints(p, heights, { fallbackAltM: catalogAlts, zeroFallback: true });
-        if (usedZero) host.hint('No terrain elevation — exported with 0 m fallback');
-        return out;
-      }
-      return (await module).waypoints(p, heights);
+      const catalogAlts = heights.every(Number.isFinite) ? undefined
+        : p.map((point, i) => Number.isFinite(heights![i]) ? undefined : host.launch?.(point, 500)?.altitude);
+      const out = (await module).waypoints(p, heights, catalogAlts ? { fallbackAltM: catalogAlts } : undefined);
+      if (task && out.some(point => point.altM === null)) { heightless.value = p; return null; }
+      return out;
     }
   };
 
@@ -390,12 +393,10 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const offlineSupported = packsSupported();
   const Strip = () => {
     const offline = routeOffline.value;
-    const atMs = departureMs.value ?? startMs.value;
     return (
       <RouteStrip
-        points={points.value} profile={profile.value} verdict={verdict.value} current={current.value} taskBlocked={false} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
+        points={points.value} profile={profile.value} verdict={verdict.value} current={current.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
         units={unitSystem.value} theme={chartTheme.value} airspace={airspaceShown.value} timeZone={timeZone.value} timeZoneFallback={timeZoneFallback.value}
-        routeAt={atMs === null ? null : new Date(atMs).toISOString()}
         drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
         hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
         hoursStale={!current.value || (!!hourScores.value && hourScores.value.run !== hourWanted.value)}

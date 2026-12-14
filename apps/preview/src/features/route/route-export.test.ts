@@ -45,16 +45,33 @@ describe('route waypoints', () => {
     expect(unnamedClose.map(p => p.name)).toEqual(['Fiesch', 'TP02', 'Fiesch']);
   });
 
-  it('falls back to catalog elevation then 0 m when offline task fallback is enabled', () => {
-    const offline = waypoints(
-      [{ lat: 46.41, lon: 8.13, name: 'Fiesch' }, { lat: 46.55, lon: 8.35 }, { lat: 46.48, lon: 8.42 }],
-      [Number.NaN, 1800, Number.NaN],
-      { fallbackAltM: [2212.4, undefined, null], zeroFallback: true }
+  it('uses catalog launch altitude offline, preserves real 0 m DEM, and keeps unknown heights null', () => {
+    const mixed = waypoints(
+      [
+        { lat: 45.84, lon: 6.23, name: 'Planfait' },
+        { lat: 43.29, lon: 5.37, name: 'Sea' },
+        { lat: 46.48, lon: 8.42 }
+      ],
+      [Number.NaN, 0, Number.NaN],
+      { fallbackAltM: [1570.4, undefined, null] }
     );
-    expect(offline.map(p => p.altM)).toEqual([2212, 1800, 0]);
-    expect(xctrackQrText(offline)).toMatch(/^XCTSK:/);
-    expect(JSON.parse(routeFile('xctsk', offline).text).turnpoints.map((tp: { waypoint: { altSmoothed: number } }) => tp.waypoint.altSmoothed)).toEqual([2212, 1800, 0]);
-    expect(routeFile('cup', offline).text).toContain(',0m,');
+    expect(mixed.map(p => p.altM)).toEqual([1570, 0, null]);
+    expect(xctrackQrText(mixed)).toBeNull();
+    const xctsk = JSON.parse(routeFile('xctsk', mixed).text);
+    expect(xctsk.turnpoints[0].waypoint.altSmoothed).toBe(1570);
+    expect(xctsk.turnpoints[1].waypoint.altSmoothed).toBe(0);
+    expect(xctsk.turnpoints[2].waypoint).not.toHaveProperty('altSmoothed');
+    expect(routeFile('cup', mixed).text).toContain(',1570m,');
+    expect(routeFile('cup', mixed).text).toContain(',0m,');
+
+    // When every turnpoint has either finite DEM (including 0 m) or catalog altitude, QR v2 succeeds.
+    const resolved = waypoints(
+      [{ lat: 45.84, lon: 6.23, name: 'Planfait' }, { lat: 43.29, lon: 5.37, name: 'Sea' }],
+      [Number.NaN, 0],
+      { fallbackAltM: [1570, undefined] }
+    );
+    expect(resolved.map(p => p.altM)).toEqual([1570, 0]);
+    expect(xctrackQrText(resolved)).toMatch(/^XCTSK:/);
   });
 });
 
@@ -78,22 +95,20 @@ describe('XCTrack', () => {
     expect(xctrackLink(route)).toBe('https://xctrack.org/xcplanner?route=-44.78412%2C168.25301%3A-45.00000%2C168.60000%3A-44.90000%2C168.10000');
   });
 
-  it('writes a version 1 task file with TAKEOFF/SSS/ESS turnpoint types and sss.timeGates', () => {
-    const file = routeFile('xctsk', route, { routeAt: '2026-12-08T13:00:00Z' });
+  it('writes a version 1 free-flight task file without TAKEOFF/SSS/ESS roles or sss race gates', () => {
+    const file = routeFile('xctsk', route);
     expect(file.name).toBe('route.xctsk');
     expect(JSON.parse(file.text)).toEqual({
       taskType: 'CLASSIC', version: 1,
       turnpoints: [
-        { radius: 400, type: 'TAKEOFF', waypoint: { name: 'Coronet Peak', lat: -44.78412, lon: 168.25301, altSmoothed: 1180 } },
-        { radius: 400, type: 'SSS', waypoint: { name: 'TP02', lat: -45, lon: 168.6, altSmoothed: 230 } },
-        { radius: 400, type: 'ESS', waypoint: { name: 'TP03', lat: -44.9, lon: 168.1, altSmoothed: 640 } }
-      ],
-      sss: { type: 'RACE', direction: 'EXIT', timeGates: ['13:00:00Z'] }
+        { radius: 400, waypoint: { name: 'Coronet Peak', lat: -44.78412, lon: 168.25301, altSmoothed: 1180 } },
+        { radius: 400, waypoint: { name: 'TP02', lat: -45, lon: 168.6, altSmoothed: 230 } },
+        { radius: 400, waypoint: { name: 'TP03', lat: -44.9, lon: 168.1, altSmoothed: 640 } }
+      ]
     });
-    // A 2-point route uses SSS -> ESS and omits sss when routeAt is absent.
-    const two = JSON.parse(routeFile('xctsk', route.slice(0, 2)).text);
-    expect(two.turnpoints.map((tp: { type?: string }) => tp.type)).toEqual(['SSS', 'ESS']);
-    expect(two.sss).toBeUndefined();
+    const parsed = JSON.parse(file.text);
+    expect(parsed.sss).toBeUndefined();
+    expect(parsed.turnpoints.every((tp: { type?: string }) => tp.type === undefined)).toBe(true);
   });
 });
 
@@ -102,6 +117,23 @@ describe('route files', () => {
     const lines = routeFile('cup', route).text.split('\r\n');
     expect(lines[1]).toBe('"Coronet Peak","Coronet Peak",,4447.047S,16815.181E,1180m,1,,,,""');
     expect(lines).toContain('"Route","???","Coronet Peak","TP02","TP03","???"');
+  });
+
+  it('deduplicates closed-loop waypoint headers in .cup while keeping start and goal in Related Tasks', () => {
+    const loop = waypoints(
+      [
+        { lat: 45.84, lon: 6.23, name: 'Planfait' },
+        { lat: 45.95, lon: 6.35, name: 'Turn' },
+        { lat: 45.84, lon: 6.23, name: 'Planfait' }
+      ],
+      [960, 1800, 960]
+    );
+    const [headerPart, taskPart] = routeFile('cup', loop).text.split('\r\n-----Related Tasks-----\r\n');
+    const headerRows = headerPart!.split('\r\n').slice(1);
+    expect(headerRows).toHaveLength(2);
+    expect(headerRows.filter(row => row.startsWith('"Planfait","Planfait",'))).toHaveLength(1);
+    expect(headerRows.filter(row => row.startsWith('"Turn","Turn",'))).toHaveLength(1);
+    expect(taskPart!.trim()).toBe('"Route","???","Planfait","Turn","Planfait","???"');
   });
 
   it('carries a minute that rounds to 60 into the degree', () => {
