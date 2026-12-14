@@ -25,7 +25,9 @@ export function cellEdge({ grid, geometry, active }: EdgeGrid, x: number, y: num
   const at = geometry.gridToGeographic(x, y), metrics = at && geometry.rotationAndMetrics(at.lat, at.lon);
   if (!metrics) return true;
   const sx = metrics.metersPerColumn, sy = metrics.metersPerRow;
-  const reach = (cells: number, m: number) => (Math.max(0, Math.abs(cells) - 1) * m) ** 2, inside = (dx: number, dy: number) => reach(dx, sx) + reach(dy, sy) <= RING_M ** 2;
+  // The ring grown by one cell: each offset one cell nearer, and the adjacent cells' neighbours on grids coarser than the radius.
+  const reach = (cells: number, m: number) => (Math.max(0, Math.abs(cells) - 1) * m) ** 2;
+  const inside = (dx: number, dy: number) => reach(dx, sx) + reach(dy, sy) <= RING_M ** 2 || Math.abs(dx) <= 2 && Math.abs(dy) <= 2;
   // Off the grid, the nearest cell out is straight across a side.
   const outY = Math.min(y + 1, height - y), outX = wrapLongitude ? Infinity : Math.min(x + 1, width - x);
   if (inside(0, outY) || inside(outX, 0)) return true;

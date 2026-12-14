@@ -61,10 +61,14 @@ describe('storm search edge', () => {
     const edge = (x: number) => cellEdge({ grid, geometry, active: null }, x, 20);
     // The ring holds the adjacent cells; one cell beyond them reaches the side two cells away.
     expect([0, 1, 2, 3, 20, 37, 38, 39].map(edge)).toEqual([true, true, false, false, false, false, true, true]);
+    // Cells wider than the radius: the ring is the adjacent cells, so the edge is two cells in.
+    const wide: Grid = { ...grid, dx: 0.5, dy: -0.5, lat0: 10 }, wideGeometry = prepareGridGeometry(wide);
+    expect(Math.floor(STAR_RATING_PARAMETERS.stormRingRadiusM / wideGeometry.rotationAndMetrics(0, 5)!.metersPerColumn)).toBe(0);
+    expect([1, 2, 37, 38].map(x => cellEdge({ grid: wide, geometry: wideGeometry, active: null }, x, 20))).toEqual([true, false, false, true]);
     const holes = new Uint8Array(Math.ceil(40 * 41 / 8)).fill(255), hole = 20 * 40 + 20;
     holes[hole >> 3]! &= ~(1 << (hole & 7));
-    // An inactive cell reaches as far, diagonals by distance.
-    expect([[18, 20], [17, 20], [19, 19], [18, 18]].map(([x, y]) => cellEdge({ grid, geometry, active: holes }, x!, y!))).toEqual([true, false, true, false]);
+    // An inactive cell reaches as far: across a side, and diagonally one cell past the adjacent ring, then by distance.
+    expect([[18, 20], [17, 20], [18, 18], [17, 18]].map(([x, y]) => cellEdge({ grid, geometry, active: holes }, x!, y!))).toEqual([true, false, true, false]);
   });
 
   it('marks Gudauri where ICON-EU\'s own storm search reaches its Russian exclusion, and clears Tbilisi', () => {
