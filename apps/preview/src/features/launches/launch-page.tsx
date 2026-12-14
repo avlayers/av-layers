@@ -18,6 +18,7 @@ import {
   type UnitSystem
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
+import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { formatShortDayLabel, type PointViewMode, type WindgramTheme } from '@av/windgram';
@@ -463,6 +464,10 @@ export function LaunchPage({
   const ceilingMetres = reference === 'msl' ? cardValues?.liftMslM ?? null : cardValues?.liftAglM ?? null;
   const ceilingLabel = ceilingMetres === null ? '–' : signedAltitude(ceilingMetres, units);
   const climbLabel = formatClimbRate(cardValues?.climbMps ?? null, units).replace('—', '–');
+  const windSpd = cardValues?.windMps != null ? displayedWindSpeed(cardValues.windMps, units) : null;
+  const windGust = cardValues?.gustMps != null ? displayedGustSpeed(cardValues.gustMps, units) : null;
+  const windDir = cardValues?.windFromDeg != null ? compassPoint(cardValues.windFromDeg) : null;
+  const windReadout = windSpd === null ? '–' : `${windDir ? `${windDir} ` : ''}${windSpd}${windGust !== null ? ` G${windGust}` : ''} ${windSpeedUnitLabel(units)}`;
   const hazard = cardValues?.stars?.status === 'hazard';
   const availableModels = catalogModels.filter(entry => entry.available).map(entry => entry.model);
   const modelChoices: ModelId[] = [AUTO_MODEL_ID, ...availableModels];
@@ -576,20 +581,32 @@ export function LaunchPage({
           </div>
 
           <section class="launch-summary" aria-label="Selected hour">
-            <div class="launch-summary-left">
-              <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hazard} />
+            <div class="launch-summary-hero">
+              <div class="launch-compass-wrap">
+                <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hazard} />
+              </div>
               <div class="launch-summary-metrics">
                 <div class="launch-summary-hour">
                   <span>{hourStamp}</span>
                   <Verdict stars={cardValues?.stars} />
-                </div>
-                <div class="launch-summary-pills">
-                  <span class="launch-metric">
-                    <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
-                    <span>{ceilingLabel}</span>
-                  </span>
-                  <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
                   {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
+                </div>
+                <div class="launch-kpi-grid">
+                  <div class="launch-kpi">
+                    <span class="launch-kpi-label">Wind</span>
+                    <span class="launch-kpi-val">{windReadout}</span>
+                  </div>
+                  <div class="launch-kpi">
+                    <span class="launch-kpi-label">{cardValues?.cloudBase ? 'Cloud base' : 'Top of lift'}</span>
+                    <span class="launch-kpi-val">
+                      <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
+                      <span>{ceilingLabel}</span>
+                    </span>
+                  </div>
+                  <div class="launch-kpi">
+                    <span class="launch-kpi-label">Climb</span>
+                    <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
+                  </div>
                 </div>
               </div>
             </div>
