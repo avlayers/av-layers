@@ -20,6 +20,7 @@ import { ForecastCapacityError, schedulerFetchBudget } from './client-request-sc
 
 const JSON_PARSED_ESTIMATE_PER_BYTE = 16;
 const JSON_UTF16_BYTES_PER_BYTE = 2;
+const DEVICE_HEADER = 'x-av-device';
 
 interface RequestOptions {
   signal?: AbortSignal;
@@ -193,10 +194,10 @@ export class ApiClient {
     if (!(this.requestTimeoutMs > 0) || !Number.isFinite(this.requestTimeoutMs) || this.retryDelayMs < 0 || !Number.isFinite(this.retryDelayMs)) throw new RangeError('Invalid request timing budget');
   }
 
-  private getJson<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, validate: (value: unknown) => T, priority: RequestPriority = 'foreground'): Promise<T> {
+  private getJson<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, validate: (value: unknown, response: Response) => T, priority: RequestPriority = 'foreground'): Promise<T> {
     return this.get(route, path, signal, 'application/json', async (response, aborted) => {
       const result = await readJsonBounded(response, MAX_POINT_RESPONSE_BYTES, aborted, this.budget, priority);
-      try { return validate(result.value); } finally { result.release(); }
+      try { return validate(result.value, response); } finally { result.release(); }
     }, priority);
   }
 
@@ -257,7 +258,8 @@ export class ApiClient {
   }
 
   async latest(model: ModelId, options: RequestOptions & { requireLive?: boolean } = {}): Promise<PinnedBuild> {
-    const parsed = await this.getJson('latest', `/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`, options.signal, value => clientLatestSchema.safeParse(value), options.priority);
+    const { parsed, fromDevice } = await this.getJson('latest', `/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`, options.signal,
+      (value, response) => ({ parsed: clientLatestSchema.safeParse(value), fromDevice: response.headers.has(DEVICE_HEADER) }), options.priority);
     if (!parsed.success) throw new InvalidApiResponseError('latest response does not match contract schema');
     const raw = parsed.data;
     const pointer = raw.pointer;
@@ -281,14 +283,15 @@ export class ApiClient {
       expiresAtMs: expiryTime(manifestRaw.expiresAt),
       ...(projected.extraScalars.length ? { extraScalars: projected.extraScalars } : {}),
       publication: projected.publication,
-      retained: pointer.retained
+      retained: pointer.retained,
+      ...(fromDevice ? { fromDevice: true } : {})
     };
   }
 
   /** Loads the exact retained run in a shared briefing; unavailable and expired runs stay unavailable. */
   async run(model: ModelId, buildId: string, options: RequestOptions = {}): Promise<PinnedBuild> {
-    const projected = await this.getJson('run', `/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(requireString(buildId, 'buildId'))}`, options.signal,
-      value => admit(() => projectClientManifest(value), 'run manifest does not match contract schema'), options.priority);
+    const { projected, fromDevice } = await this.getJson('run', `/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(requireString(buildId, 'buildId'))}`, options.signal,
+      (value, response) => ({ projected: admit(() => projectClientManifest(value), 'run manifest does not match contract schema'), fromDevice: response.headers.has(DEVICE_HEADER) }), options.priority);
     const manifest = projected.manifest;
     if (manifest.model !== model || manifest.buildId !== buildId) throw new InvalidApiResponseError('run manifest does not match requested model and build');
     try { getProvenanceReference(manifest); } catch { throw new InvalidApiResponseError('manifest provenance is inconsistent'); }
@@ -296,7 +299,8 @@ export class ApiClient {
     const templates: PinnedBuild['templates'] = {};
     for (const layer of renderedLayers(manifest.layers, manifest.descriptors.layers)) templates[layer] = `${this.baseUrl}/tiles/${model}/${buildId}/${layer}/{frame}/{z}/{x}/{y}.webp`;
     return { manifest, templates, expiresAtMs: expiryTime(manifest.expiresAt), publication: projected.publication,
-      ...(projected.extraScalars.length ? { extraScalars: projected.extraScalars } : {}) };
+      ...(projected.extraScalars.length ? { extraScalars: projected.extraScalars } : {}),
+      ...(fromDevice ? { fromDevice: true } : {}) };
   }
 
   /** Terrain for an open point; always foreground, and shared loads are deduplicated across callers. */
@@ -374,7 +378,7 @@ export class ApiClient {
     const read = (url: string) => this.get('route-pack', url, signal, 'application/octet-stream', async (response, aborted) => {
       const { bytes } = await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted);
       const decoded = admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
-      const cycle = response.headers.get('x-av-device') === '1' ? response.headers.get('x-av-cycle') : null;
+      const cycle = response.headers.get(DEVICE_HEADER) === '1' ? response.headers.get('x-av-cycle') : null;
       return cycle && Number.isFinite(Date.parse(cycle)) ? { ...decoded, cycle } : decoded;
     }, priority);
     let pack;

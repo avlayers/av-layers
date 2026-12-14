@@ -85,8 +85,7 @@ function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validT
       (latest !== undefined && !(validTimeMs <= Date.parse(latest))))) return [];
     if (validTimeMs === undefined && model.freshness?.horizonExhausted) return [];
     const tier = match[0] ? 0 : match[1] ? 1 : 2;
-    // Late only by the network's catalog (it carries `freshness`): the device's answers name the runs it holds, whatever their age.
-    return [{ model, spacing, cycle: Date.parse(model.cycle ?? '') || 0, tier, late: model.freshness !== undefined && lateRun(model.model, model.cycle, nowMs) }];
+    return [{ model, spacing, cycle: Date.parse(model.cycle ?? '') || 0, tier, late: lateRun(model.model, model.cycle, nowMs) }];
   });
   candidates.sort((a, b) => {
     const preferGfs = ((globe && a.tier < 2 && b.tier < 2) || (point === null && !hasViewport)) && (a.model.model === DEFAULT_MODEL) !== (b.model.model === DEFAULT_MODEL);
@@ -156,23 +155,24 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
     const candidates = rankCatalogModels({ models, lat, lon, bounds: viewBounds, validTimeMs, nowMs: clock(), globe, clampTime });
     const tried = new Set<string>();
     let fallbackSelection: AutoForecastSelection | null = null;
-    let fallbackTier = 0, fallbackSpacing = 0;
-    let held: AutoForecastSelection | null = null, heldTier = 0, heldSpacing = 0;
+    let fallbackTier = 0, fallbackLate = false, fallbackSpacing = 0;
+    let held: AutoForecastSelection | null = null, heldTier = 0, heldLate = false, heldSpacing = 0;
     // Offline, a grid that lacks the Field ranks as if twice as coarse, the same rule as `held`. A held build (its probe
     // answered) still stands ahead of every fallback, one that keeps the Field included.
-    const recordFallback = (build: PinnedBuild, frame: FrameLike, fbTier: number, spacing: number): void => {
+    const recordFallback = (build: PinnedBuild, frame: FrameLike, fbTier: number, fbLate: boolean, spacing: number): void => {
       if (field && !build.manifest.layers.includes(field)) spacing *= 2;
-      if (!fallbackSelection || fbTier < fallbackTier || (fbTier === fallbackTier && spacing < fallbackSpacing)) {
+      if (!fallbackSelection || fbTier < fallbackTier || (fbTier === fallbackTier && (Number(fbLate) < Number(fallbackLate) || (fbLate === fallbackLate && spacing < fallbackSpacing)))) {
         fallbackSelection = { build, frame };
         fallbackTier = fbTier;
+        fallbackLate = fbLate;
         fallbackSpacing = spacing;
       }
     };
     for (let index = 0; index < candidates.length; index += 1) {
-      const { model: entry, spacing, tier } = candidates[index]!;
+      const { model: entry, spacing, tier, late } = candidates[index]!;
       const model = entry.model;
       signal.throwIfAborted();
-      if (held && (tier > heldTier || spacing > 2 * heldSpacing)) break;
+      if (held && (tier > heldTier || Number(late) > Number(heldLate) || spacing > 2 * heldSpacing)) break;
       if (tried.has(model)) continue;
       tried.add(model);
       try {
@@ -199,7 +199,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
           const cell = surface && centerMatch ? locateSampleCell(surface.grid, point.lat, point.lon) : null;
           if (!centerMatch || !surface || cell === null) {
             if (hasViewport && (viewportMatch || fallbackMatch)) {
-              recordFallback(build, frame, viewportMatch ? 1 : 2, spacing);
+              recordFallback(build, frame, viewportMatch ? 1 : 2, late, spacing);
             }
             continue;
           }
@@ -213,7 +213,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
           } catch {
             signal.throwIfAborted();
             // The probe could not be read (offline, with the run held on the device): the grid reaches the center, so it stands behind any model whose probe answers.
-            if (build.expiresAtMs > clock()) recordFallback(build, frame, 0, spacing);
+            if (build.expiresAtMs > clock()) recordFallback(build, frame, 0, late, spacing);
             continue;
           }
           signal.throwIfAborted();
@@ -221,7 +221,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
           if (!USABLE.has(status!)) {
             // A regional grid that holds the center outranks grids that only overlap the view; the global default never does.
             if (status === 'outside-domain' && hasViewport && (viewportMatch || fallbackMatch)) {
-              recordFallback(build, frame, model === DEFAULT_MODEL ? (viewportMatch ? 1 : 2) : 0, spacing);
+              recordFallback(build, frame, model === DEFAULT_MODEL ? (viewportMatch ? 1 : 2) : 0, late, spacing);
             }
             continue;
           }
@@ -229,7 +229,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         if (!field || probed === field) return { build, frame };
         // The grid lacks the chosen Field (or it has no answer here): it stands behind a later model of its tier that keeps
         // the Field on a grid at most twice as coarse.
-        if (!held) { held = { build, frame }; heldTier = tier; heldSpacing = spacing; }
+        if (!held) { held = { build, frame }; heldTier = tier; heldLate = late; heldSpacing = spacing; }
       } catch { signal.throwIfAborted(); }
     }
     signal.throwIfAborted();

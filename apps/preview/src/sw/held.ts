@@ -116,7 +116,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       const stored = await cache.match(`${url.origin}/v1/models/${encodeURIComponent(build.model)}/latest?expand=manifest`, { ignoreVary: true });
       if (stored?.ok) {
         const body = await (await heldLatest(stored, build)).json() as { manifest: { buildId: string } };
-        if (body.manifest.buildId === build.buildId) return Response.json(body.manifest);
+        if (body.manifest.buildId === build.buildId) return fromDevice(body.manifest);
       }
     }
     return undefined;
