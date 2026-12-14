@@ -6,6 +6,8 @@ import { frameSchema, modelIdSchema, sampleResponseV5Schema } from './publicatio
 
 export const MAX_SAMPLE_POINTS = 64;
 export const MAX_POINT_RESPONSE_BYTES = 1024 * 1024;
+/** How far a sample's echoed point may sit from the requested one: room for the API to round coordinates into its cache key (roadmap #401). */
+export const SAMPLE_ECHO_TOLERANCE_DEG = 5e-4;
 
 const PROFILE_RESPONSE_HEADER_BYTES = 2048;
 

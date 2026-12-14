@@ -428,6 +428,16 @@ describe('ApiClient multi-point samples', () => {
     const { fetchImpl, client: api } = client(); fetchImpl.mockResolvedValueOnce(jsonResponse(body));
     await expect(api.samples(await api.latest('gfs'), { points })).rejects.toBeInstanceOf(InvalidApiResponseError);
   });
+  it('accepts an echo the API rounded to three decimals and rejects one farther off', async () => {
+    const rounded = batch(); Object.assign(rounded.points[0].sample, { lat: 0.123, lon: 0.457 });
+    Object.assign(rounded.points[1].sample, { lat: 0.5005, lon: 0.4995 });
+    const { fetchImpl, client: api } = client(), build = await api.latest('gfs');
+    fetchImpl.mockResolvedValueOnce(jsonResponse(rounded));
+    await expect(api.samples(build, { points })).resolves.toMatchObject({ points: [{ index: 0 }, { index: 1 }] });
+    const far = batch(); far.points[1].sample.lat = 0.5006;
+    fetchImpl.mockResolvedValueOnce(jsonResponse(far));
+    await expect(api.samples(build, { points })).rejects.toBeInstanceOf(InvalidApiResponseError);
+  });
   it('checks aggregate value, point and coordinate limits before fetching', async () => {
     const { fetchImpl, client: api } = client(), build = await api.latest('gfs');
     await expect(api.samples(build, { points: [] })).rejects.toBeInstanceOf(RangeError);
