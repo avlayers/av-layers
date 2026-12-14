@@ -30,10 +30,10 @@ on:
 permissions:
   contents: read
   actions: read
-# Rollback and cleanup share the model's forecast lock. A read-only report stays off it: GitHub keeps one waiting run
-# per group, so a waiting report would replace a waiting forecast.
+# Cleanup shares the model's forecast lock so deletion never races an active build. Rollback and read-only report take
+# their own locks so neither waits behind or is displaced by forecast runs; rollback serializes pointer writes via CAS.
 concurrency:
-  group: ${{ inputs.action == 'report' && 'report' || 'forecast' }}-${{ inputs.environment || 'production' }}-${{ inputs.model }}
+  group: ${{ inputs.action == 'rollback' && 'rollback' || inputs.action == 'report' && 'report' || 'forecast' }}-${{ inputs.environment || 'production' }}-${{ inputs.model }}
   cancel-in-progress: false
 jobs:
   maintain:

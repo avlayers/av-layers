@@ -661,6 +661,109 @@ it.each(['old cycle', 'short horizon'])('refuses latest promotion with %s before
     await expect(rollback(store, 'gfs', id, authority, now)).resolves.toBeUndefined();
     expect(storedPointer(store).latestBuildId).toBe(id);
   });
+  it('retries rollback CAS across a concurrent publish while preserving retained history and verifying readback', async () => {
+    const { store } = await published();
+    const { root: nextRoot, manifest: nextManifest } = await fixture();
+    const nextId = '20261030T060030Z-12345678-1234-4234-8234-123456789abd';
+    nextManifest.buildId = nextId;
+    nextManifest.createdAt = '2026-10-30T06:00:30.000Z';
+    const nextPrefix = `builds/gfs/${nextId}`;
+    const rewriteKey = (key: string) => key.replace(`builds/gfs/${id}`, nextPrefix);
+    for (const artifact of nextManifest.artifacts) {
+      const oldPath = localPath(nextRoot, artifact.tilesKey);
+      artifact.tilesKey = rewriteKey(artifact.tilesKey);
+      await mkdir(dirname(localPath(nextRoot, artifact.tilesKey)), { recursive: true });
+      await writeFile(localPath(nextRoot, artifact.tilesKey), await readFile(oldPath));
+    }
+    for (const shard of nextManifest.surfaces[0]!.samples.shards) {
+      const oldPath = localPath(nextRoot, shard.key);
+      shard.key = rewriteKey(shard.key);
+      await mkdir(dirname(localPath(nextRoot, shard.key)), { recursive: true });
+      await writeFile(localPath(nextRoot, shard.key), await readFile(oldPath));
+    }
+    const oldProv = JSON.parse(await readFile(localPath(nextRoot, nextManifest.source.provenanceKey), 'utf8')) as {
+      version: 2; model: string; buildId: string; cycle: string; provider: string;
+      frames: Array<{ frame: string; hour: number; key: string; bytes: number; sha256: string }>;
+    };
+    const nextProvFrames = await Promise.all(oldProv.frames.map(async frame => {
+      const parsed = JSON.parse(await readFile(localPath(nextRoot, frame.key), 'utf8')) as Record<string, unknown>;
+      const chunk = Buffer.from(JSON.stringify({ ...parsed, buildId: nextId }));
+      const key = rewriteKey(frame.key);
+      await mkdir(dirname(localPath(nextRoot, key)), { recursive: true });
+      await writeFile(localPath(nextRoot, key), chunk);
+      return { ...frame, key, bytes: chunk.byteLength, sha256: sha256(chunk) };
+    }));
+    const nextProvBytes = Buffer.from(JSON.stringify({ ...oldProv, buildId: nextId, frames: nextProvFrames }));
+    nextManifest.source.provenanceKey = rewriteKey(nextManifest.source.provenanceKey);
+    nextManifest.source.provenanceSha256 = sha256(nextProvBytes);
+    await writeFile(localPath(nextRoot, nextManifest.source.provenanceKey), nextProvBytes);
+
+    let publishedConcurrently = false, pointerPuts = 0;
+    const outcomes: string[] = [];
+    store.beforePut = async key => {
+      if (key !== POINTER) return;
+      pointerPuts++;
+      if (!publishedConcurrently) {
+        publishedConcurrently = true;
+        store.beforePut = undefined;
+        await publish(store, nextRoot, nextManifest, { ...at, allowSameCycle: true });
+      }
+    };
+    await expect(rollback(store, 'gfs', id, authority, now, { onPointerOutcome: outcome => outcomes.push(outcome) })).resolves.toBeUndefined();
+    expect(pointerPuts).toBe(1);
+    expect(outcomes).toEqual(['unconfirmed', 'confirmed']);
+    const finalPointer = storedPointer(store) as ModelPointer;
+    expect(finalPointer.latestBuildId).toBe(id);
+    expect(finalPointer.retained.map(item => item.buildId)).toEqual([nextId, id]);
+    const pointerGets = store.gets.filter(call => call.key === POINTER);
+    expect(pointerGets.length).toBeGreaterThanOrEqual(3);
+  });
+  it('bounds rollback CAS retries to three attempts under persistent ETag contention', async () => {
+    const { store } = await published();
+    let pointerPuts = 0;
+    const outcomes: string[] = [];
+    store.beforePut = key => {
+      if (key !== POINTER) return;
+      pointerPuts++;
+      const pointer = storedPointer(store) as ModelPointer;
+      const competing = { ...pointer.retained[0]!, buildId: `competing-${pointerPuts}`, manifestKey: `builds/gfs/competing-${pointerPuts}/manifest.json` };
+      const bytes = Buffer.from(JSON.stringify({ ...pointer, latestBuildId: competing.buildId, retained: [competing, ...pointer.retained] }));
+      store.objects.set(POINTER, { bytes, etag: `"competing-${pointerPuts}"`, lastModified: new Date(now) });
+    };
+    await expect(rollback(store, 'gfs', id, authority, now, { onPointerOutcome: outcome => outcomes.push(outcome) })).rejects.toThrow('precondition failed');
+    expect(pointerPuts).toBe(3);
+    expect(outcomes).toEqual(['unconfirmed']);
+    expect(storedPointer(store).latestBuildId).toBe('competing-3');
+  });
+  it('fails rollback when authoritative readback after CAS does not match the target', async () => {
+    const { store } = await published();
+    const put = store.put.bind(store), outcomes: string[] = [];
+    store.put = async (...args) => {
+      await put(...args);
+      if (args[0] === POINTER) {
+        const pointer = storedPointer(store) as ModelPointer;
+        const competing = { ...pointer.retained[0]!, buildId: 'superseded', manifestKey: 'builds/gfs/superseded/manifest.json' };
+        const bytes = Buffer.from(JSON.stringify({ ...pointer, latestBuildId: 'superseded', retained: [competing, ...pointer.retained] }));
+        store.objects.set(POINTER, { bytes, etag: '"superseded"', lastModified: new Date(now) });
+      }
+    };
+    await expect(rollback(store, 'gfs', id, authority, now, { onPointerOutcome: outcome => outcomes.push(outcome) })).rejects.toThrow('Rollback pointer readback mismatch');
+    expect(outcomes).toEqual(['unconfirmed']);
+  });
+  it('refuses rollback CAS retry when concurrent update removes the target from retained history', async () => {
+    const { store } = await published();
+    let pointerPuts = 0;
+    store.beforePut = key => {
+      if (key !== POINTER) return;
+      pointerPuts++;
+      const pointer = storedPointer(store) as ModelPointer;
+      const replacement = { ...pointer.retained[0]!, buildId: 'replacement', manifestKey: 'builds/gfs/replacement/manifest.json' };
+      const bytes = Buffer.from(JSON.stringify({ ...pointer, latestBuildId: 'replacement', retained: [replacement] }));
+      store.objects.set(POINTER, { bytes, etag: '"removed-target"', lastModified: new Date(now) });
+    };
+    await expect(rollback(store, 'gfs', id, authority, now)).rejects.toThrow('not retained');
+    expect(pointerPuts).toBe(1);
+  });
   it.each(['missing', 'corrupt', 'missing key', 'missing hash', 'wrong key', 'invalid hash', 'wrong cycle', 'wrong model', 'wrong build', 'wrong schema'])('does not change latest when rollback provenance is %s', async defect => {
     const { manifest, store } = await published();
     const provenanceKey = manifest.source.provenanceKey as string;

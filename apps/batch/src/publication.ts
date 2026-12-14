@@ -252,6 +252,7 @@ async function verifyV5Dependencies(store: ObjectStorage, manifest: ManifestV5, 
 }
 
 const ROLLBACK_MIN_AHEAD_MS = 10 * 60_000;
+const ROLLBACK_CAS_ATTEMPTS = 3;
 
 export async function rollback(store: ObjectStorage, model: ModelId, target: string, authority: PublicationAuthority, now = Date.now(), options: { signal?: AbortSignal; onPointerOutcome?: (outcome: 'unconfirmed' | 'confirmed') => void } = {}): Promise<void> {
   const started = Date.now(), check = (): void => options.signal?.throwIfAborted();
@@ -290,18 +291,41 @@ export async function rollback(store: ObjectStorage, model: ModelId, target: str
   const windRef = retained.mapData ?? manifest.mapData;
   if (windRef) await verifyRemoteWind(store, manifest, windRef, options.signal);
   // Verification can take minutes: recheck both bars at the time of the pointer write.
-  const elapsed = Date.now() - started;
-  if (Date.parse(retained.expiresAt) <= now + elapsed) throw new Error('Rollback target expired during verification');
-  if (lastUsable <= now + elapsed) throw new Error('Rollback target fell under 10 minutes of map hours during verification');
+  const checkBars = (targetRetained: RetainedBuild): void => {
+    const elapsed = Date.now() - started;
+    if (Date.parse(targetRetained.expiresAt) <= now + elapsed) throw new Error('Rollback target expired during verification');
+    if (lastUsable <= now + elapsed) throw new Error('Rollback target fell under 10 minutes of map hours during verification');
+  };
+  checkBars(retained);
   check();
   options.onPointerOutcome?.('unconfirmed'); // Persist intent before a request whose response may be lost.
-  try { await casPointer(store, model, { ...pointer, latestBuildId: target }, captured.etag); }
-  catch (error) {
-    // Never let cancellation suppress authoritative reconciliation after a possible commit.
-    const reconciled = await readPointer(store, model);
-    if (reconciled.pointer?.latestBuildId !== target || !reconciled.pointer.retained.some(item => sameRetained(item, retained))) throw error;
+  let current: { pointer: StoredModelPointer; etag?: string } = { pointer, etag: captured.etag };
+  for (let attempt = 1; attempt <= ROLLBACK_CAS_ATTEMPTS; attempt++) {
+    try { await casPointer(store, model, { ...current.pointer, latestBuildId: target }, current.etag); }
+    catch (error) {
+      // Never let cancellation suppress authoritative reconciliation after a possible commit.
+      const reconciled = await readPointer(store, model);
+      if (reconciled.pointer?.latestBuildId === target && reconciled.pointer.retained.some(item => sameRetained(item, retained))) {
+        options.onPointerOutcome?.('confirmed');
+        return;
+      }
+      if (attempt < ROLLBACK_CAS_ATTEMPTS && reconciled.etag !== current.etag) {
+        check();
+        const currentRetained = reconciled.pointer?.retained.find(item => sameRetained(item, retained));
+        if (!reconciled.pointer || !currentRetained) throw new Error('Rollback target is not retained and unexpired');
+        checkBars(currentRetained);
+        current = { pointer: reconciled.pointer, etag: reconciled.etag };
+        continue;
+      }
+      throw error;
+    }
+    const verified = await readPointer(store, model);
+    if (verified.pointer?.latestBuildId !== target || !verified.pointer.retained.some(item => sameRetained(item, retained))) {
+      throw new Error('Rollback pointer readback mismatch');
+    }
+    options.onPointerOutcome?.('confirmed');
+    return;
   }
-  options.onPointerOutcome?.('confirmed');
 }
 
 const REMOTE_WIND_CONCURRENCY = 4;

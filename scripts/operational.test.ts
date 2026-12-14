@@ -75,8 +75,8 @@ describe('declarative workflows', () => {
     expect(workflow('forecast.yml').concurrency).toBeUndefined();
     expect(workflow('forecast-model.yml').concurrency).toBeUndefined();
     expect(lock).toEqual({ group: 'forecast-${{ needs.select.outputs.environment }}-${{ matrix.model }}', 'cancel-in-progress': false });
-    // Rollback and cleanup take the forecast lock; a read-only report takes its own, so it never replaces a waiting forecast.
-    expect(workflow('maintenance.yml').concurrency).toEqual({ ...lock, group: "${{ inputs.action == 'report' && 'report' || 'forecast' }}-${{ inputs.environment || 'production' }}-${{ inputs.model }}" });
+    // Cleanup takes the forecast lock; rollback and read-only report take their own locks so neither waits behind or replaces a forecast.
+    expect(workflow('maintenance.yml').concurrency).toEqual({ ...lock, group: "${{ inputs.action == 'rollback' && 'rollback' || inputs.action == 'report' && 'report' || 'forecast' }}-${{ inputs.environment || 'production' }}-${{ inputs.model }}" });
     // Forecast workflow always enables numeric wind map-data now that lift rasters are retired.
     expect(record(caller.with)['wind-data']).toBe(true);
     expect(record(workflow('forecast-model.yml').env).AV_NUMERIC_WIND).toBe("${{ inputs['wind-data'] }}");
