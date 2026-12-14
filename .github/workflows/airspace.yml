@@ -58,20 +58,27 @@ jobs:
         run: pnpm airspace:build output/airspace/raw output/airspace/next $PREVIOUS $ACCEPT_SHRINK
       - name: Release
         run: |
-          tag="airspace-$(date -u +%F)-$GITHUB_RUN_NUMBER"
+          release_date=$(date -u +%F)
+          tag="airspace-$release_date-$GITHUB_RUN_NUMBER"
           # A newer draft replaces older unpublished ones.
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft) | select(.tag_name | startswith("airspace-")) | .tag_name' |
             while read -r old; do gh release delete "$old" --yes; done
-          cd output/airspace/next
-          format=$(cat format)
-          tar -czf "../tiles-v$format.tgz" tiles
-          tar -czf ../meta.tgz counts.json exports.json index.json report.json diff.md
-          cut=; [ "$(wc -c < diff.md)" -le 100000 ] || cut=' (first 100 kB; meta.tgz has all of diff.md)'
-          { echo "openAIP airspace, $(date -u +%F). Data © openAIP, CC BY-NC 4.0."; echo; echo "Rejected, then changes$cut:"; echo '```'; head -c 100000 diff.md; echo '```'; } > ../notes.md
+          format=$(cat output/airspace/next/format)
+          tar -czf "output/airspace/tiles-v$format.tgz" -C output/airspace/next tiles
+          node --import tsx scripts/airspace-release.ts manifest \
+            --archive "output/airspace/tiles-v$format.tgz" \
+            --tiles-index output/airspace/next/tiles/tiles.json \
+            --format "$format" \
+            --source-revision "$GITHUB_SHA" \
+            --date "$release_date" \
+            --out "output/airspace/manifest-v$format.json"
+          tar -czf output/airspace/meta.tgz -C output/airspace/next counts.json exports.json index.json report.json diff.md
+          cut=; [ "$(wc -c < output/airspace/next/diff.md)" -le 100000 ] || cut=' (first 100 kB; meta.tgz has all of diff.md)'
+          { echo "openAIP airspace, $release_date. Data © openAIP, CC BY-NC 4.0."; echo; echo "Rejected, then changes$cut:"; echo '```'; head -c 100000 output/airspace/next/diff.md; echo '```'; } > output/airspace/notes.md
           draft=--draft
-          [ "$(date -u +%F)" \< "$AUTO_PUBLISH_FROM" ] || draft=
-          gh release create "$tag" "../tiles-v$format.tgz" ../meta.tgz --target "$GITHUB_SHA" --title "$tag" --notes-file ../notes.md --latest=false $draft
-          { echo "## $tag ${draft:+(draft)}"; echo; echo '```'; head -n 300 diff.md; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$release_date" \< "$AUTO_PUBLISH_FROM" ] || draft=
+          gh release create "$tag" "output/airspace/tiles-v$format.tgz" "output/airspace/manifest-v$format.json" output/airspace/meta.tgz --target "$GITHUB_SHA" --title "$tag" --notes-file output/airspace/notes.md --latest=false $draft
+          { echo "## $tag ${draft:+(draft)}"; echo; echo '```'; head -n 300 output/airspace/next/diff.md; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           # A release this token publishes starts no workflow, so it starts the deploy itself (hence `actions: write`).
           [ -n "$draft" ] || gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
   # A person published a draft: the site deploys with it.
