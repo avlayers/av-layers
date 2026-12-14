@@ -107,7 +107,7 @@ commit.
 Each model fits the job budget. The
 `parallelism.jobs` budget (84) is the repository's ceiling for one model's
 `max-parallel`, not the account's concurrency: GitHub ran at most 60 jobs at
-once on 2026-12-09, so overlapping models (RRFS uses 84) queue shard jobs. That
+once on 2026-12-09, so overlapping models queue shard jobs. That
 costs latency, not failures. GFS keeps 40 simultaneous jobs for 48 shards: the
 plan lists its 40 map shards first, so they start in the first wave and the 8
 point-only outlook shards (75-168 h) follow as a short second wave.
