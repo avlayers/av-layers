@@ -256,11 +256,20 @@ export async function readPointFineTerrainM(
   }
   const tileBytes = fineTileSize * fineTileSize * WIND_FINE_CELL_BYTES;
   const planar = planarChunks(descriptor);
+  const chunkCache = perBucket(caches, bucket, () => new ByteCache(128, ISOLATE_CACHE_BUDGETS.windObjects));
+  const until = Date.parse(entry.expiresAt);
   const views = new Map<number, DataView>();
   await Promise.all([...neededSlots].map(async slot => {
-    const raw = await windChunk(bucket, m, entry, firstFrame, 'fine', slot, ctx, signal);
-    if (raw.byteLength !== tileBytes) fail(503, 'publication-invalid', 'Invalid fine terrain chunk length');
-    const bytes = planar ? interleaveBytePlanesInPlace(raw, WIND_FINE_CELL_BYTES) : raw;
+    const chunkKey = JSON.stringify(['fine-terrain-chunk', m.model, m.buildId, m.mapData!.sha256, firstFrame, slot]);
+    let bytes = chunkCache.get(chunkKey);
+    if (bytes) {
+      countCacheHit(ctx);
+    } else {
+      const raw = await windChunk(bucket, m, entry, firstFrame, 'fine', slot, ctx, signal);
+      if (raw.byteLength !== tileBytes) fail(503, 'publication-invalid', 'Invalid fine terrain chunk length');
+      bytes = planar ? interleaveBytePlanesInPlace(raw, WIND_FINE_CELL_BYTES) : raw;
+      chunkCache.set(chunkKey, bytes, bytes.byteLength, until);
+    }
     views.set(slot, new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
   }));
   const elevations = new Float64Array(contributors.length);

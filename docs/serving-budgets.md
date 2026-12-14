@@ -236,10 +236,10 @@ name, 1,614 regions, 2,100 towns), immutable like the tiles.
 ## Memory envelope
 
 For 20 concurrent requests, the conservative modeled Worker footprint is
-**109.5 MiB**. The previous 96 MiB local test gate predates the larger coverage
+**110 MiB**. The previous 96 MiB local test gate predates the larger coverage
 cache; full Worker memory measurements for this configuration remain pending.
 
-- 31.5 MiB isolate caches (bounded under a 32 MiB combined ceiling: 512 KiB pointer, 4 MiB manifest, 20 MiB coverage, 2 MiB PMTiles directories, 3 MiB wind metadata [2 MiB verified objects, 256 KiB parsed roots, 512 KiB parsed frames, 256 KiB layouts], 2 MiB wind series indexes)
+- 32 MiB isolate caches (bounded under a 32 MiB combined ceiling: 512 KiB pointer, 4 MiB manifest, 20 MiB coverage, 2 MiB PMTiles directories, 3 MiB wind metadata [2 MiB verified objects, 256 KiB parsed roots, 512 KiB parsed frames, 256 KiB layouts], 2 MiB wind series indexes, 512 KiB donor-cell profiles)
 - 32 MiB active stream and verification buffers
 - 16 MiB outgoing response reservations
 - 8 MiB transient parsed metadata and directory structures
