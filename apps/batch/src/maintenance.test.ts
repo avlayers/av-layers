@@ -4,15 +4,16 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { workflowAuthority } from './authority.js';
 import type { ObjectStorage } from './storage.js';
-const fake = vi.hoisted(() => ({ rollback: vi.fn(), cleanup: vi.fn() }));
-vi.mock('./publication.js', () => fake);
+const fake = vi.hoisted(() => ({ rollback: vi.fn(), cleanup: vi.fn(), report: vi.fn() }));
+vi.mock('./publication.js', () => ({ rollback: fake.rollback, cleanup: fake.cleanup }));
+vi.mock('./storage-report.js', () => ({ storageReport: fake.report }));
 import { maintenanceWorkflow, type MaintenanceReceipt } from './maintenance.js';
 const authority = workflowAuthority({ GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: 'a'.repeat(40), GITHUB_REF: 'refs/heads/main', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/maintenance.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', MODEL: 'gfs' });
 let dir: string, receiptPath: string, listeners: number;
 const receipt = (): MaintenanceReceipt => JSON.parse(readFileSync(receiptPath, 'utf8'));
-const run = (action: 'rollback' | 'cleanup') => maintenanceWorkflow({ action, model: 'gfs', buildId: action === 'rollback' ? 'retained-build' : undefined, authority, store: {} as ObjectStorage, receiptPath });
+const run = (action: 'rollback' | 'cleanup' | 'report') => maintenanceWorkflow({ action, model: 'gfs', buildId: action === 'rollback' ? 'retained-build' : undefined, authority, store: {} as ObjectStorage, receiptPath });
 beforeEach(() => {
-  vi.resetAllMocks(); fake.rollback.mockResolvedValue(undefined); fake.cleanup.mockResolvedValue(0);
+  vi.resetAllMocks(); fake.rollback.mockResolvedValue(undefined); fake.cleanup.mockResolvedValue(0); fake.report.mockResolvedValue({ model: 'gfs', observedAt: '2026-12-06T12:00:00.000Z', latestBuildId: null });
   dir = mkdtempSync(join(tmpdir(), 'av-maintenance-journal-')); receiptPath = join(dir, 'maintenance.json'); listeners = process.listenerCount('SIGTERM');
 });
 afterEach(() => { expect(process.listenerCount('SIGTERM')).toBe(listeners); rmSync(dir, { recursive: true, force: true }); });
@@ -42,4 +43,14 @@ it('bounds provider errors in the durable failure receipt', async () => {
   await expect(run('cleanup')).rejects.toThrow('xxx');
   expect(receipt().error).toHaveLength(2048);
   expect(readFileSync(receiptPath).length).toBeLessThan(16 * 1024);
+});
+it('records the storage report in the durable receipt without touching rollback or cleanup', async () => {
+  const report = { model: 'gfs', observedAt: '2026-12-06T12:00:00.000Z', latestBuildId: 'b1' };
+  fake.report.mockResolvedValueOnce(report);
+  const result = await run('report');
+  expect(fake.report).toHaveBeenCalledWith({}, 'gfs', undefined, expect.any(AbortSignal));
+  expect(fake.rollback).not.toHaveBeenCalled();
+  expect(fake.cleanup).not.toHaveBeenCalled();
+  expect(result).toMatchObject({ action: 'report', status: 'complete', rollbackOutcome: 'not-applicable', report });
+  expect(receipt()).toMatchObject({ action: 'report', status: 'complete', rollbackOutcome: 'not-applicable', report });
 });

@@ -20,7 +20,7 @@ const sameRetained = (a: RetainedBuild | undefined, b: RetainedBuild) => a?.buil
   && a.expiresAt === b.expiresAt && a.mapData?.sha256 === b.mapData?.sha256 && a.mapData?.bytes === b.mapData?.bytes;
 const pointerKey = (model: ModelId): string => `catalog/${model}/latest.json`;
 const manifestKey = (model: ModelId, id: string): string => `builds/${model}/${id}/manifest.json`;
-const safeId = (id: string): boolean => /^\d{8}T\d{6}Z-[a-f0-9-]{36}$/.test(id);
+export const safeId = (id: string): boolean => /^\d{8}T\d{6}Z-[a-f0-9-]{36}$/.test(id);
 export const MAX_UPLOAD_ARTIFACT_BYTES = BUILD_BUDGETS.samplePackBytes;
 const MAX_UPLOAD_RESERVED_BYTES = 2 * MAX_UPLOAD_ARTIFACT_BYTES;
 const SMOKE_VERIFY_RESERVE_MS = 60_000;
@@ -345,6 +345,10 @@ async function verifyRemoteHash(store: ObjectStorage, key: string, expectedHash:
   if (await hashRemoteObject(store, key, head, signal) !== expectedHash) throw new Error(`Remote object corrupt: ${key}`);
 }
 
+/** An unreferenced build whose id and every object are at least `RETENTION_DAYS` old, the `builds/` bucket lock. */
+export const cleanupEligible = (id: string, objects: readonly { lastModified: Date }[], protectedIds: ReadonlySet<string>, cutoff: number): boolean =>
+  !protectedIds.has(id) && buildIdTime(id) <= cutoff && objects.every(object => object.lastModified.getTime() <= cutoff);
+
 interface CleanupObjects { objects: number; knownBytes: number; unknownSizeObjects: number }
 export interface CleanupSummary {
   version: 1; prefix: string; observedAt: string; status: 'complete' | 'failed';
@@ -403,7 +407,7 @@ export async function cleanup(store: ObjectStorage, model: ModelId, authority: P
       const deletes: string[] = [];
       summary.eligible ??= emptyCleanupObjects();
       for (const [id, group] of groups) {
-        if (!protectedIds.has(id) && buildIdTime(id) <= cutoff && group.every(object => object.lastModified.getTime() <= cutoff)) {
+        if (cleanupEligible(id, group, protectedIds, cutoff)) {
           for (const object of group) { deletes.push(object.key); countCleanupObject(summary.eligible, object); }
         }
       }

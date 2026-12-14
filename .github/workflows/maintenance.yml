@@ -17,6 +17,7 @@ on:
         options:
           - rollback
           - cleanup
+          - report
         required: true
       model:
         description: Model pointer to maintain
@@ -29,8 +30,10 @@ on:
 permissions:
   contents: read
   actions: read
+# Rollback and cleanup share the model's forecast lock. A read-only report stays off it: GitHub keeps one waiting run
+# per group, so a waiting report would replace a waiting forecast.
 concurrency:
-  group: forecast-${{ inputs.environment || 'production' }}-${{ inputs.model }}
+  group: ${{ inputs.action == 'report' && 'report' || 'forecast' }}-${{ inputs.environment || 'production' }}-${{ inputs.model }}
   cancel-in-progress: false
 jobs:
   maintain:

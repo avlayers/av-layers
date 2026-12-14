@@ -75,7 +75,8 @@ describe('declarative workflows', () => {
     expect(workflow('forecast.yml').concurrency).toBeUndefined();
     expect(workflow('forecast-model.yml').concurrency).toBeUndefined();
     expect(lock).toEqual({ group: 'forecast-${{ needs.select.outputs.environment }}-${{ matrix.model }}', 'cancel-in-progress': false });
-    expect(workflow('maintenance.yml').concurrency).toEqual({ ...lock, group: "forecast-${{ inputs.environment || 'production' }}-${{ inputs.model }}" });
+    // Rollback and cleanup take the forecast lock; a read-only report takes its own, so it never replaces a waiting forecast.
+    expect(workflow('maintenance.yml').concurrency).toEqual({ ...lock, group: "${{ inputs.action == 'report' && 'report' || 'forecast' }}-${{ inputs.environment || 'production' }}-${{ inputs.model }}" });
     // External cycle events build numeric wind; manual runs choose.
     expect(record(caller.with)['wind-data']).toBe("${{ github.event_name != 'workflow_dispatch' || inputs['wind-data'] }}");
     expect(record(workflow('forecast-model.yml').env).AV_NUMERIC_WIND).toBe("${{ inputs['wind-data'] }}");

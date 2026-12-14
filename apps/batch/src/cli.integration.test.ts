@@ -145,9 +145,10 @@ it.each(MODEL_IDS)('reports configured %s whole-domain capacity without a terrai
   expect(report.capacity.workingSet.shardAssembly).toBeGreaterThan(0);
   expect(report.capacity.violations).toEqual([]);
   expect(report.violations).toEqual([]);
+  expect(report.wind.encodedBytes).toBeGreaterThan(0);
   const retained = product.expectedRunsPerDay * RETENTION_DAYS;
   expect(report.retention).toEqual({ cadenceHours: 24 / product.expectedRunsPerDay, retentionDays: RETENTION_DAYS, retainedPerModel: retained,
-    retentionBasis: 'expected-runs', retainedNumericBytes: retained * report.capacity.numericBytes });
+    retentionBasis: 'expected-runs', retainedNumericBytes: retained * (report.capacity.numericBytes + report.wind.encodedBytes) });
   expect(report.capacity.tiles).toBeGreaterThan(0);
   expect(report.capacity.tiles).toBeLessThanOrEqual(BUILD_BUDGETS.tiles);
   expect(report.capacity.estimatedPeakBytes).toBeLessThanOrEqual(BUILD_BUDGETS.workingSetBytes);
@@ -162,10 +163,26 @@ it('accepts retention overrides and rejects geometry overrides for whole-domain 
   await readRealFiles();
   await runBatch(['capacity', '--model', 'av-wrf', '--cadence-hours', '12', '--retention-days', '3']);
   const report = JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string);
+  expect(report.wind.encodedBytes).toBeGreaterThan(0);
   expect(report.retention).toEqual({ cadenceHours: 12, retentionDays: 3, retainedPerModel: 6,
-    retentionBasis: 'cadence-override', retainedNumericBytes: 6 * report.capacity.numericBytes });
+    retentionBasis: 'cadence-override', retainedNumericBytes: 6 * (report.capacity.numericBytes + report.wind.encodedBytes) });
   await expect(runBatch(['capacity', '--model', 'gfs', '--frames', '2'])).rejects.toThrow('Unknown option');
   expect(fake.storage).not.toHaveBeenCalled();
+});
+
+it('omits numeric wind from capacity reports when AV_NUMERIC_WIND is false', async () => {
+  await readRealFiles();
+  vi.stubEnv('AV_NUMERIC_WIND', 'false');
+  try {
+    await runBatch(['capacity', '--model', 'gfs']);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  const report = JSON.parse(vi.mocked(console.log).mock.lastCall![0] as string);
+  const product = getProduct('gfs')!, retained = product.expectedRunsPerDay * RETENTION_DAYS;
+  expect(report).not.toHaveProperty('wind');
+  expect(report.retention).toEqual({ cadenceHours: 24 / product.expectedRunsPerDay, retentionDays: RETENTION_DAYS, retainedPerModel: retained,
+    retentionBasis: 'expected-runs', retainedNumericBytes: retained * report.capacity.numericBytes });
 });
 
 it('reports a product whose maps end before its frames with map and tail shard shapes', async () => {

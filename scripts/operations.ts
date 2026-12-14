@@ -182,10 +182,10 @@ const OPERATION_HELP = `${OPERATION_USAGE}\n\nEnvironment:\n${Object.entries(OPE
 /** Check every variable `command` reads before it starts, reporting all problems at once. */
 export function validateOperationInputs(command: string, env: NodeJS.ProcessEnv = process.env): asserts command is Operation {
   if (!Object.hasOwn(OPERATION_ENV, command)) throw new Error(OPERATION_USAGE);
-  const parsed: { RESUME_RUN_ID?: string; ACTION?: 'rollback' | 'cleanup'; BUILD_ID?: string } = parseWorkflowEnv(OPERATION_ENV[command as Operation], env);
+  const parsed: { RESUME_RUN_ID?: string; ACTION?: 'rollback' | 'cleanup' | 'report'; BUILD_ID?: string } = parseWorkflowEnv(OPERATION_ENV[command as Operation], env);
   if (command.startsWith('forecast') && command !== 'forecast' && env.RESUME_RUN_ID) throw new Error('Only forecast accepts resume-run-id');
   if (parsed.ACTION === 'rollback' && !parsed.BUILD_ID) throw new Error('Rollback requires BUILD_ID');
-  if (parsed.ACTION === 'cleanup' && parsed.BUILD_ID) throw new Error('Only rollback accepts a build ID');
+  if (parsed.ACTION !== 'rollback' && parsed.BUILD_ID) throw new Error('Only rollback accepts a build ID');
 }
 
 /**
@@ -290,7 +290,9 @@ export async function runOperation(command: string): Promise<void> {
     } else {
       const { maintenanceWorkflow } = await import('../apps/batch/src/maintenance.js');
       const { ACTION: action, BUILD_ID: buildId } = parseWorkflowEnv(['ACTION', 'BUILD_ID']);
-      console.log(JSON.stringify(await maintenanceWorkflow({ action, model, buildId, authority: workflowAuthority(), store })));
+      const receipt = await maintenanceWorkflow({ action, model, buildId, authority: workflowAuthority(), store });
+      console.log(JSON.stringify(receipt));
+      if (receipt.report && process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, (await import('../apps/batch/src/storage-report.js')).storageSummary(receipt.report));
     }
     return;
   }
