@@ -16,7 +16,6 @@ const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: 
     uses: (b: Classified) => b.convergence === variant })),
   ...LEGACY_STARS.map(variant => ({ id: `star ${variant} descriptors`, device: false,
     code: 'published-variant.ts, contracts LegacyStar', uses: (b: Classified) => b.star === variant })),
-  { id: 'earlier method ids', code: 'published-variant.ts earlierMethodIds', device: false, uses: b => b.earlierMethods.length > 0 },
   { id: 'earlier coverage ids', code: 'published-variant.ts EARLIER_COVERAGE_IDS', device: false, uses: b => b.earlierCoverage },
   { id: 'lift palette rasters', code: 'lift raster tiles route and readers (#310)', device: true, uses: b => b.liftRaster },
   { id: 'no storm level', code: STORM_FALLBACKS, device: true, uses: b => !b.stormLevel }
@@ -32,7 +31,6 @@ interface Classified {
   writer: string;
   convergence?: string;
   star?: string;
-  earlierMethods: string[];
   earlierCoverage: boolean;
   liftRaster: boolean;
   stormLevel: boolean;
@@ -46,7 +44,7 @@ export function classify(manifest: ManifestV5, product: ProductDefinition | unde
   const lastHour = Math.max(...manifest.frames.map(frame => Date.parse(frame.validTime)));
   return {
     model: manifest.model, buildId: manifest.buildId, expiresAt: manifest.expiresAt, packsUntil: new Date(lastHour + 3_600_000).toISOString(), writer: manifest.recipe.sourceRevision.slice(0, 8),
-    ...variant.convergence && { convergence: variant.convergence }, ...variant.star && { star: variant.star }, earlierMethods: variant.earlierMethods,
+    ...variant.convergence && { convergence: variant.convergence }, ...variant.star && { star: variant.star },
     earlierCoverage: manifest.surfaces.some(surface => EARLIER_COVERAGE_IDS[product.coverageId]?.includes(surface.coverage.id)),
     liftRaster: manifest.artifacts.some(artifact => artifact.layer.startsWith('usable-lift-')),
     stormLevel: manifest.surfaces.some(surface => surface.layers.includes('storm-level'))

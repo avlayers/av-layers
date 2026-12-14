@@ -42,16 +42,16 @@ export const readsCoverage = (product: ProductDefinition, id: string) => id === 
 
 /**
  * The descriptors a build was published under: today's (no legacy variant) or a legacy convergence or star rating the
- * API still reads, with the earlier method ids it carries; undefined when none matches. Delete each legacy branch once
+ * API still reads; undefined when none matches. Delete each legacy branch once
  * builds published before that change have expired (`pnpm release:matrix` lists the retained builds that use one).
  */
-export function publishedVariant(m: ManifestV5, product: ProductDefinition): { convergence?: LegacyConvergence; star?: LegacyStar; earlierMethods: string[] } | undefined {
+export function publishedVariant(m: ManifestV5, product: ProductDefinition): { convergence?: LegacyConvergence; star?: LegacyStar } | undefined {
   const admitted = { ...product, layers: m.layers };
   for (const convergence of [undefined, ...LEGACY_CONVERGENCES]) {
     for (const star of [undefined, ...LEGACY_STARS]) {
       const expected = createWholeDomainDescriptors(admitted, { legacyConvergence: convergence, legacyStar: star });
       if (sameJsonValue(m.descriptors, withPublishedPresentation(expected, m))) {
-        return { convergence, star, earlierMethods: [...earlierMethodIds(expected, m.descriptors).values()] };
+        return { convergence, star };
       }
     }
   }
