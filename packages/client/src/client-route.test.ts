@@ -338,4 +338,19 @@ it('propagates storm-risk and unstable advisories on RouteSampleValues while kee
     'usable-lift-msl': cell(2600), 'usable-lift-agl': cell(2100), 'thermal-velocity': cell(wStar),
     'star-rating': cell(4), 'star-rating-reason': cell(blueReason)
   } } as never, build)).toMatchObject({ hazard: null, advisories: [] });
+
+  // Version 1 fine route packs clear resampled advisories when downgrading to hazard-data-missing.
+  const v1Build = fixtureBuild({ model: 'av-wrf', layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason'] });
+  const v1Grid = v1Build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid;
+  v1Build.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid = v1Grid;
+  const v1Point = prepareGridGeometry(v1Grid).gridToGeographic(4, 4)!, v1Frame = v1Build.manifest.frames[0]!.id;
+  const { reads: v1Reads, packs: v1Packs } = routePackReads(v1Build, [{ ...v1Point, frame: v1Frame }]);
+  const v1Values = new Int16Array(512);
+  v1Values.fill(Math.round(dryCap.stars! * 100), 0, 256);
+  v1Values.fill(starReasonCode(dryCap)! * 100, 256, 512);
+  const v1Pack = decodeRoutePack(encodeRoutePack({
+    version: 1, buildId: v1Build.manifest.buildId, block: v1Packs[0]!.block, columns: 16, rows: 16, frames: [v1Frame],
+    layers: ['star-rating', 'star-rating-reason'], scales: [100, 100], values: v1Values, flags: new Uint8Array(512)
+  }));
+  expect(routePackValues(v1Build, v1Reads[0]!, new Map([[v1Packs[0]!.key, v1Pack]]))).toMatchObject({ hazard: 'hazard-data-missing', advisories: [] });
 });

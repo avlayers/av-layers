@@ -176,6 +176,8 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
   }
   const value = routeSampleValues({ layers }, build);
   // Version 1 fine packs resampled categorical donors. Preserve a warning; completeness requires native data.
-  if (routePackSurface(build.manifest.surfaces)?.kind === 'fine' && read.neighbours.some(n => packs.get(n.pack)?.version === 1)) return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing' };
+  if (routePackSurface(build.manifest.surfaces)?.kind === 'fine' && read.neighbours.some(n => packs.get(n.pack)?.version === 1)) {
+    return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing', advisories: [] };
+  }
   return value;
 }

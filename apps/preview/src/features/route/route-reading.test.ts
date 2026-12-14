@@ -886,5 +886,13 @@ describe('route reading', () => {
     expect(condition(stormRisk, 2200)).toBe('low');
     expect(condition(value({ ...stormRisk, overdeveloped: true, lowCloud: true, climbMps: 0.3 }), 500)).toBe('unstable');
     expect(condition(value({ advisories: ['wet'] }), 500)).toBe('good');
+
+    // Excluded ('none') and short 'nolift' samples carrying 'storm-risk' must not elevate an 'unstable'-only verdict.
+    expect(verdict(two, [unstableOnly, value({ ...stormRisk, covered: false })], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'unstable', advisory: 'unstable' });
+    expect(verdict(two, [unstableOnly, value({ ...stormRisk, hazard: 'hazard-data-missing' })], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'unstable', advisory: 'unstable' });
+    expect(verdict(two, [unstableOnly, stormRisk], [500, Number.NaN], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'unstable', advisory: 'unstable' });
+    const many = Array.from({ length: 41 }, (_, i) => sample(i * 1000));
+    const shortNoLift = many.map((_, i) => i === 20 ? value({ ...stormRisk, noLift: true, liftMslM: null }) : unstableOnly);
+    expect(verdict(many, shortNoLift, many.map(() => 500), calm, 40_000, 20 / 3.6)).toEqual({ kind: 'unstable', advisory: 'unstable' });
   });
 });

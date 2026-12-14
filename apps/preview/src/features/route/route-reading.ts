@@ -27,16 +27,18 @@ export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, strin
 };
 
 /** Whether a sample carries an instability advisory (`storm-risk` or `unstable`, distinct from a direct hazard). */
-export const hasInstabilityAdvisory = (value: RouteSampleValues | null | undefined): boolean =>
+const hasInstabilityAdvisory = (value: RouteSampleValues | null | undefined): boolean =>
   !!value?.advisories?.some(advisory => advisory === 'storm-risk' || advisory === 'unstable');
 
-/** Highest-severity instability advisory across `values` (`storm-risk` before `unstable`), or null. */
-function instabilityAdvisory(values: readonly (RouteSampleValues | null | undefined)[]): 'storm-risk' | 'unstable' | null {
+/** Highest-severity instability advisory across samples rated `'unstable'` (`storm-risk` before `unstable`), or null. */
+function instabilityAdvisory(values: readonly (RouteSampleValues | null | undefined)[], sampleConditions: readonly Condition[]): 'storm-risk' | 'unstable' | null {
   let found: 'storm-risk' | 'unstable' | null = null;
-  for (const value of values) {
-    if (!value?.advisories?.length) continue;
-    if (value.advisories.includes('storm-risk')) return 'storm-risk';
-    if (value.advisories.includes('unstable')) found = 'unstable';
+  for (let i = 0; i < values.length; i++) {
+    if (sampleConditions[i] !== 'unstable') continue;
+    const advisories = values[i]?.advisories;
+    if (!advisories?.length) continue;
+    if (advisories.includes('storm-risk')) return 'storm-risk';
+    if (advisories.includes('unstable')) found = 'unstable';
   }
   return found;
 }
@@ -337,7 +339,8 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   const hazard = values.find(isHazard)?.hazard;
   if (hazard) return { kind: 'hazard', factor: hazard };
   const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, unstable: 0, weak: 0, good: 0, none: 0 };
-  const runs = conditionRuns(samples, values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!)), lengthM);
+  const sampleConditions = values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!));
+  const runs = conditionRuns(samples, sampleConditions, lengthM);
   for (const [start, end, kind] of runs) span[kind] += end - start;
   const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM), trailing = runs.at(-1);
   if (span.nolift >= named || (trailing?.[2] === 'nolift' && trailing[1] - trailing[0] >= NAMED_MIN_M)) return { kind: 'nolift' };
@@ -358,7 +361,7 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   }
   const known = lengthM - span.none;
   if (known <= 0) return { kind: 'none' };
-  if (span.unstable > 0) return { kind: 'unstable', advisory: instabilityAdvisory(values) ?? 'unstable' };
+  if (span.unstable > 0) return { kind: 'unstable', advisory: instabilityAdvisory(values, sampleConditions) ?? 'unstable' };
   if (span.none > 0) return { kind: 'partial', coveredM: known };
   if (span.weak * 2 > known) return { kind: 'weak' };
   let lowest: { m: number; cloudBase: boolean } | null = null;
