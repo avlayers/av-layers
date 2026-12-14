@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { SUPPORT_CUMULUS } from '@av/contracts';
-import { LENSCHOW_F_MAX, SINK_RATE_MPS, STAR_FLAG_STORM, STAR_FLAG_WET } from '@av/soaring';
+import { LENSCHOW_F_MAX, SINK_RATE_MPS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { fixtureBuild } from '../../../tests/forecast-fixture';
 import { outlookPointBuild } from '../../../tests/client-point-fixture';
 import { renderedFrames } from '@av/contracts/publication';
@@ -39,6 +39,17 @@ it('reads a route sample: lift, net climb, cloud base only under cumulus, BL win
   expect(sample({ 'star-rating': cell(0, 0, 'hazard') })).toMatchObject({ covered: false, hazard: 'unknown' });
   // Post-sunset night hour (factor 'night', flags 0) still surfaces storm-level = 3 lightning.
   expect(sample({ 'usable-lift-msl': cell(null, 0, 'no-usable-lift'), 'star-rating': cell(0), 'star-rating-reason': cell(0), 'storm-level': cell(3) })).toMatchObject({ covered: true, noLift: true, hazard: 'storm' });
+  // Incomplete wind band with a proven 16 m/s gale aloft remains a wind-aloft hazard in route samples even under a low-cloud cap.
+  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
+  const gale = finishStarRating(rateStarColumn({
+    daylight: true, terrainM: 100, reliefM: 0, ridgeM: 100, thermalTopM: 2100, thermalVelocityMps: 2.5,
+    effectiveCloudLimitM: 2100, surfaceLclM: 2100, mixedLayerLclM: 2400, saturatedLayerM: 175, thermalTopRhPercent: 60,
+    surfacePressureHpa: 1000, wind10mMps: 3, gust10mMps: 5, blMeanWindMps: 4, crestWindMps: 16, lowWindMps: 4,
+    nearWindMps: 0, clearWindMps: 16, clearHazardWindMps: 16, windProfileMissing: true, capeJkg: 100, lowCloudPercent: 100
+  }, model), 0, 0);
+  expect(gale).toMatchObject({ status: 'hazard', factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING });
+  expect(routeSampleValues({ layers: { 'usable-lift-msl': cell(1900), 'star-rating': cell(0, 0, 'hazard'), 'star-rating-reason': cell(starReasonCode(gale)!) } } as never, build))
+    .toMatchObject({ covered: true, hazard: 'wind-aloft' });
 });
 
 it('reads storm-level from v2 packs and stays compatible with retained v2 packs that omit it', () => {

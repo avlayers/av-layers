@@ -347,7 +347,9 @@ Caps can only lower quality, and the lowest names the reason:
 - Rain: on grids up to 4.5 km apart, the wettest cell within 5 km and the
   adjacent cells, capped harder since rain there sits in cells.
 - Missing CAPE, gust, rain or wind caps at 3 stars. A wind band whose wind is
-  unknown (a profile that stops inside it) is missing; a band with no depth is
+  incomplete (a profile gap or truncated top) sets the missing-wind check and
+  3-star cap while keeping the strongest observed wind across its valid levels
+  and bracket endpoints for wind caps and hazards; a band with no depth is
   empty and adds nothing. A cell without lift stays 0 stars with the missing
   wind check.
 

@@ -70,6 +70,8 @@ export interface StarRatingInput {
   readonly clearWindMps: number | null;
   /** The same band up to min(thermal top, cloud limit), for the hazard. */
   readonly clearHazardWindMps: number | null;
+  /** True when any wind band above is incomplete (missing level or truncated profile), even if observed lower-band winds are finite. */
+  readonly windProfileMissing?: boolean;
   /**
    * The lowest height from the clear band's base where the wind reaches a speed (m/s): Infinity if never, null without
    * wind data. A column without thermals reads it so a windy band its neighbours climb into is its hazard too.
@@ -180,8 +182,8 @@ function rateDaylightColumn(input: StarRatingInput, model: StarModel): StarColum
   // The hazard reads the source gust as published; the cap allows for an interval maximum's excess.
   const gust = finite(input.gust10mMps) ? input.gust10mMps * KMH : null;
   const gale = P.galeKmh - P.mountainGaleReductionKmh * m;
-  // A band whose wind is unknown is missing data, like CAPE and gust: a check bit and the missing-data cap.
-  const windMissing = input.lowWindMps === null || input.nearWindMps === null || input.clearWindMps === null
+  // A band whose wind is unknown or incomplete is missing data, like CAPE and gust: a check bit and the missing-data cap.
+  const windMissing = Boolean(input.windProfileMissing) || input.lowWindMps === null || input.nearWindMps === null || input.clearWindMps === null
     || input.clearHazardWindMps === null || (m > 0 && input.crestWindMps === null);
   // Every wind hazard is a check bit; the factor names the first in this order.
   const gustHazard = gust !== null && gust >= P.gustHazardKmh;

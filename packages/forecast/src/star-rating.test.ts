@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_VALID } from '@av/contracts';
+import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts';
 import { PRODUCTS } from '@av/contracts/models';
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
-import { decodeStarReason, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, type StarModel } from '@av/soaring';
+import { decodeStarReason, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, type StarModel } from '@av/soaring';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame } from './frame.js';
 import { starRatingModel } from './star-rating.js';
@@ -97,6 +97,53 @@ describe('star rating pass', () => {
     // The 3★ cap itself is tested on the column (soaring); these cells rate below it.
     for (const cell of [cells[0]!, cells[2]!]) expect(cell.reason.checks & STAR_CHECK_WIND_PROFILE_MISSING).toBe(STAR_CHECK_WIND_PROFILE_MISSING);
     expect(cells[4]!.reason.checks).toBe(0);
+  });
+
+  it('incomplete wind band preserves proven in-column gale hazard', () => {
+    const make = (heights: number[], winds: (number | null)[], topAgl = 2000, terrainReference?: TerrainReference) => {
+      const { frame, derive } = row(), n = frame.activeIndices.length;
+      const values = (v: number) => new Float32Array(n).fill(v);
+      const aux = (v: number | null): AuxField => ({ values: values(v ?? NaN), missing: new Uint8Array(n).fill(v === null ? 1 : 0) });
+      // Terrain 100 m; dry-adiabatic 1 K cooler than the parcel up to topAgl, isothermal above.
+      const temps = heights.map(h => 30 - 9.8 * (Math.min(h, 100 + topAgl) - 100) / 1000 - 1);
+      frame.temp2mK.fill(303.15);
+      frame.hgtM = heights.map(values);
+      frame.tempK = temps.map(t => values(t + 273.15));
+      frame.pressureLevelsHpa = heights.map(h => 1000 * Math.exp(-h / 8400));
+      frame.missing.hgt = heights.map(() => new Uint8Array(n));
+      frame.missing.temp = heights.map(() => new Uint8Array(n));
+      frame.auxSurface!.u10mMps = aux(winds[0] === 0 ? 0 : 2);
+      frame.auxSurface!.v10mMps = aux(0);
+      frame.auxLevels = { rhPercent: heights.map(() => aux(40)), uWindMps: winds.map(aux), vWindMps: heights.map(() => aux(0)) };
+      return derive(PARAMETERISED, terrainReference)[0]!;
+    };
+    const heights = [200, 600, 900, 1400, 1600, 2200];
+    // 16 m/s jet at 800 m AGL (900 m MSL) with missing uMps at 1,500 m AGL (1,600 m MSL) stays a wind-aloft hazard.
+    const gappedGale = make(heights, [4, 4, 16, 4, null, 4]);
+    expect(gappedGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING } });
+    // Truncated wind profile below usableTopM with 16 m/s at 800 m AGL stays a wind-aloft hazard (no extrapolation).
+    const truncatedGale = make(heights, [4, 4, 16, null, null, null]);
+    expect(truncatedGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING } });
+    // Control: missing 1,500 m AGL wind in an extended near-ridge band with light 4 m/s winds below stays valid (<= 3★) with wind-profile missing.
+    const ridge: TerrainReference = { ridgeM: new Float32Array(6).fill(1300), floorM: new Float32Array(6).fill(100) };
+    const control = make(heights, [4, 4, 4, 4, null, 4], 1100, ridge);
+    expect(control.status).toBe(STATUS_VALID);
+    expect(control.stars).toBeLessThanOrEqual(3);
+    expect(control.reason.checks).toBe(STAR_CHECK_WIND_PROFILE_MISSING);
+    // True 0 m/s calm across a complete column stays complete.
+    const calm = make(heights, [0, 0, 0, 0, 0, 0]);
+    expect(calm).toMatchObject({ status: STATUS_VALID, reason: { checks: 0 } });
+    expect(calm.stars).toBeGreaterThan(3);
+    // Proven low-band gale with missing 500 m AGL level stays a wind-low hazard with wind-profile missing.
+    const lowGale = make(heights, [16, null, 4, 4, 4, 4]);
+    expect(lowGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', checks: STAR_CHECK_WIND_LOW | STAR_CHECK_WIND_PROFILE_MISSING } });
+    // Missing terrainM must not fold upper-air jet winds into lowWindMps as a false wind-low hazard.
+    const missingTerrain = row();
+    missingTerrain.frame.missing.terrain[0] = 1;
+    missingTerrain.frame.auxLevels!.uWindMps = [4, 25, 35].map(v => ({ values: new Float32Array(6).fill(v), missing: new Uint8Array(6) }));
+    const missingCell = missingTerrain.derive()[0]!;
+    expect(missingCell.status).toBe(STATUS_UNAVAILABLE);
+    expect(missingCell.stars).toBeNaN();
   });
 
   it('dilates showers within 15 km and rings them to 30 km; a bolt cell is itself a storm', () => {
