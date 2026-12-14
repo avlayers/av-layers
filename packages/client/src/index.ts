@@ -21,4 +21,4 @@ export { LiftMapSource, type LiftLayer, type LiftMosaic } from './client-lift-ma
 export { FieldMapSource, fieldValue, mosaicTexelAt, sampleFieldMosaic, type FieldMosaic, type FieldViewRequest } from './client-field-map.ts';
 export { sampleFieldAt } from './client-field-sample.ts';
 export type { MosaicBox, SeriesWarmTarget } from './client-numeric-mosaic.ts';
-export { COMPARE_DAY_HOURS, compareModelDays, forcingLineage, hourSampleAt, isPeakHazard, strongestClimb, strongestHourClimb, type ModelDayPeak, type ModelDaysRow, type ModelHourSample } from './client-compare.ts';
+export { COMPARE_DAY_HOURS, compareModelDays, forcingLineage, hourSampleAt, isCleanPeak, isPeakHazard, strongestClimb, strongestHourClimb, type ModelDayPeak, type ModelDaysRow, type ModelHourSample } from './client-compare.ts';

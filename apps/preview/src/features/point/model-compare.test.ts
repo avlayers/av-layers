@@ -47,7 +47,8 @@ it('stops comparing a run once it expires, and refetches without blanking the li
   });
   comparison.show(host, [DAY], 'UTC');
   // ICON-EU has the stronger climb but its run expires in 10 minutes.
-  calls[0]!.onRows!([ready('icon-eu', 3, 10 * MIN), ready('gfs', 2, 600 * MIN)]);
+  const clean = assessHour(starHour(4, 'climb', 0, { 'storm-level': 0 }), null);
+  calls[0]!.onRows!([ready('icon-eu', 3, 10 * MIN, clean), ready('gfs', 2, 600 * MIN, clean)]);
   const row = (model: string) => host.querySelector(`tr[data-model="${model}"]`)!;
   expect(row('icon-eu').querySelector('[data-best]')).not.toBeNull();
   vi.advanceTimersByTime(11 * MIN);
@@ -112,17 +113,18 @@ it('defaults to Selected Hour on 09–18 local, toggles to Daily Peak with 0 ext
   comparison.show(host, [DAY], 'Europe/Zurich');
   expect(calls).toHaveLength(1);
   // GFS is hourly (has 12Z and 13Z); ICON-EU is 3-hourly tail (has 12Z and 15Z, no 13Z).
+  const clean = assessHour(starHour(4, 'climb', 0, { 'storm-level': 0 }), null);
   calls[0]!.onRows!([
-    ready('icon-eu', 3.0, 600 * MIN, undefined, {
+    ready('icon-eu', 3.0, 600 * MIN, clean, {
       hours: {
-        '2026-12-13T12:00:00.000Z': hourSample('2026-12-13T12:00:00.000Z', 2.6, 5),
-        '2026-12-13T15:00:00.000Z': hourSample('2026-12-13T15:00:00.000Z', 1.9, 8)
+        '2026-12-13T12:00:00.000Z': hourSample('2026-12-13T12:00:00.000Z', 2.6, 5, clean),
+        '2026-12-13T15:00:00.000Z': hourSample('2026-12-13T15:00:00.000Z', 1.9, 8, clean)
       }
     }),
-    ready('gfs', 2.0, 600 * MIN, undefined, {
+    ready('gfs', 2.0, 600 * MIN, clean, {
       hours: {
-        '2026-12-13T12:00:00.000Z': hourSample('2026-12-13T12:00:00.000Z', 1.8, 3),
-        '2026-12-13T13:00:00.000Z': hourSample('2026-12-13T13:00:00.000Z', 2.1, 6)
+        '2026-12-13T12:00:00.000Z': hourSample('2026-12-13T12:00:00.000Z', 1.8, 3, clean),
+        '2026-12-13T13:00:00.000Z': hourSample('2026-12-13T13:00:00.000Z', 2.1, 6, clean)
       }
     })
   ]);
@@ -203,6 +205,42 @@ it('groups and annotates nested WRF rows with parent forcing lineage (#488)', ()
   expect(order.indexOf('av-wrf')).toBe(order.indexOf('icon-eu') + 1);
   expect(order.indexOf('wrf-va-1km')).toBe(order.indexOf('rrfs') + 1);
   expect(order.indexOf('wrf-nz-alps-1p5km')).toBe(order.indexOf('icon') + 1);
+
+  comparison.close();
+});
+
+it('displays raw climbs on unassessed and incomplete rows but only highlights a completely assessed winner (#561)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const clean = assessHour(starHour(4, 'climb', 0, { 'storm-level': 0 }), null);
+  const incomplete: HourAssessment = { ...clean, missing: ['storm'] };
+  calls[0]!.onRows!([
+    ready('icon-eu', 3.0, 600 * MIN),
+    ready('icon', 2.8, 600 * MIN, incomplete),
+    ready('gfs', 2.0, 600 * MIN, clean)
+  ]);
+  const cell = (model: string) => host.querySelector<HTMLElement>(`tr[data-model="${model}"] td.model-compare-day`)!;
+
+  // All three rows display their raw climb values.
+  expect(cell('icon-eu').textContent).toContain('3.0');
+  expect(cell('icon').textContent).toContain('2.8');
+  expect(cell('gfs').textContent).toContain('2.0');
+
+  // Only the completely assessed, non-hazard row receives data-best.
+  expect(cell('icon-eu').hasAttribute('data-best')).toBe(false);
+  expect(cell('icon').hasAttribute('data-best')).toBe(false);
+  expect(cell('gfs').hasAttribute('data-best')).toBe(true);
+
+  // Without any cleanly checked row, none receives data-best.
+  calls[0]!.onRows!([ready('icon-eu', 3.0, 600 * MIN), ready('icon', 2.8, 600 * MIN, incomplete)]);
+  expect(cell('icon-eu').hasAttribute('data-best')).toBe(false);
+  expect(cell('icon').hasAttribute('data-best')).toBe(false);
 
   comparison.close();
 });

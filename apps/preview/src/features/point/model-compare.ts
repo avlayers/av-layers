@@ -1,5 +1,5 @@
 import {
-  COMPARE_DAY_HOURS, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, hourSampleAt, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, timeZoneOffsetMinutesAt, zoneClock,
+  COMPARE_DAY_HOURS, compareModelDays, forcingLineage, formatAltitude, formatClimbRate, formatRunAge, hourSampleAt, isCleanPeak, isPeakHazard, runCycle, strongestClimb, strongestHourClimb, timeZoneOffsetMinutesAt, zoneClock,
   type ApiClient, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type ModelHourSample, type PinnedBuild, type UnitSystem
 } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
@@ -112,8 +112,8 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     // A day with climb data but none above zero reads `–`, as the card and route do.
     const climb = element('span', sample.climbMps === null && climbAt ? '–' : formatClimbRate(sample.climbMps, units), 'model-compare-climb');
     const hazard = isPeakHazard(sample);
-    // Below the map's lowest drawn climb the table marks no strongest day either; hazards never win.
-    if (sample.climbMps !== null && !hazard && best !== null && sample.climbMps >= best && best >= CLIMB_DRAWN_MPS) td.dataset.best = '';
+    // Below the map's lowest drawn climb the table marks no strongest day either; only complete, non-hazard assessments win.
+    if (sample.climbMps !== null && isCleanPeak(sample) && best !== null && sample.climbMps >= best && best >= CLIMB_DRAWN_MPS) td.dataset.best = '';
     if (hazard && sample.assessment) {
       const items = hazardItems(sample.assessment);
       const words = items.map(item => item.word).join(' · ') || 'Hazard';
