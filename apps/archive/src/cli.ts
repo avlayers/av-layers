@@ -1,0 +1,136 @@
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { activationConfirmationSchema, parseBoundedJson, type ActivationConfirmation, type ModelId } from '@av/contracts';
+import type { Environment } from '@av/contracts/models';
+import { decodeLayerState, decodePointsZst, extractBuildPoints } from './extract.js';
+import { drainLedger, ledgerSegmentSchema, resolveAsOf, type LedgerSegment } from './ledger.js';
+import { sha256Hex, type ArchiveWriteStore } from './storage.js';
+
+function createLocalDirStore(rootDir: string): ArchiveWriteStore {
+  const root = resolve(rootDir);
+  const safePath = (key: string): string => {
+    const full = resolve(root, key);
+    if (full !== root && !full.startsWith(`${root}${sep}`)) throw new Error(`Path escapes store root: ${key}`);
+    return full;
+  };
+  return {
+    async get(key, range) {
+      try {
+        const bytes = await readFile(safePath(key));
+        const slice = range ? bytes.subarray(range.offset, range.offset + range.length) : bytes;
+        return { bytes: new Uint8Array(slice), etag: sha256Hex(bytes) };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw error;
+      }
+    },
+    async head(key) {
+      try {
+        const file = await stat(safePath(key));
+        if (!file.isFile()) return null;
+        const bytes = await readFile(safePath(key));
+        return { size: file.size, etag: sha256Hex(bytes), metadata: { sha256: sha256Hex(bytes) } };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw error;
+      }
+    },
+    async list(prefix) {
+      const results: { key: string; size: number; lastModified: Date }[] = [];
+      const walk = async (dir: string): Promise<void> => {
+        let entries;
+        try { entries = await readdir(dir, { withFileTypes: true }); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
+        for (const entry of entries) {
+          const full = join(dir, entry.name);
+          if (entry.isDirectory()) await walk(full);
+          else if (entry.isFile()) {
+            const key = relative(root, full).split(sep).join('/');
+            if (key.startsWith(prefix)) {
+              const s = await stat(full);
+              results.push({ key, size: s.size, lastModified: s.mtime });
+            }
+          }
+        }
+      };
+      await walk(root);
+      return results;
+    },
+    async put(key, bytes, condition) {
+      const full = safePath(key);
+      await mkdir(dirname(full), { recursive: true });
+      try {
+        await writeFile(full, bytes, { flag: condition.ifNoneMatch === '*' ? 'wx' : 'w' });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+          throw Object.assign(new Error('PreconditionFailed'), { name: 'PreconditionFailed', $metadata: { httpStatusCode: 412 } });
+        }
+        throw error;
+      }
+    }
+  };
+}
+
+function flagValue(args: readonly string[], name: string): string {
+  const index = args.indexOf(`--${name}`);
+  const value = index >= 0 ? args[index + 1] : undefined;
+  if (!value || value.startsWith('--')) throw new Error(`Missing --${name}`);
+  return value;
+}
+
+async function main(args: readonly string[]): Promise<void> {
+  const command = args[0] ?? 'help';
+  if (command === 'help' || command === '--help') {
+    console.log('Usage: pnpm --filter @av/archive run archive -- <drain|extract|resolve|inspect> --live <dir> --archive <dir> --env <staging|production> --model <id>');
+    return;
+  }
+  const archiveDir = flagValue(args, 'archive');
+  const archiveStore = createLocalDirStore(archiveDir);
+  if (command === 'drain') {
+    const liveStore = createLocalDirStore(flagValue(args, 'live'));
+    const result = await drainLedger({
+      liveStore, archiveStore,
+      environment: flagValue(args, 'env') as Environment,
+      model: flagValue(args, 'model') as ModelId
+    });
+    console.log(JSON.stringify(result, null, 2));
+  } else if (command === 'extract') {
+    const liveStore = createLocalDirStore(flagValue(args, 'live'));
+    const rosterBytes = await readFile(flagValue(args, 'roster'));
+    const roster = JSON.parse(rosterBytes.toString('utf8'));
+    const manifest = await extractBuildPoints({
+      liveStore, archiveStore,
+      environment: flagValue(args, 'env') as Environment,
+      model: flagValue(args, 'model') as ModelId,
+      buildId: flagValue(args, 'build'),
+      roster,
+      rosterHash: sha256Hex(rosterBytes)
+    });
+    console.log(JSON.stringify(manifest, null, 2));
+  } else if (command === 'resolve') {
+    const env = flagValue(args, 'env') as Environment, model = flagValue(args, 'model') as ModelId;
+    const epoch = Number(flagValue(args, 'epoch')), asOfUtc = flagValue(args, 'as-of');
+    const segments: LedgerSegment[] = [], confirmations: ActivationConfirmation[] = [];
+    for (const item of await archiveStore.list(`ledger/v1/${env}/${model}/segments/`)) {
+      const obj = await archiveStore.get(item.key);
+      if (obj) segments.push(ledgerSegmentSchema.parse(parseBoundedJson(obj.bytes)));
+    }
+    for (const item of await archiveStore.list(`ledger/v1/${env}/${model}/confirmed/`)) {
+      const obj = await archiveStore.get(item.key);
+      if (obj) confirmations.push(activationConfirmationSchema.parse(parseBoundedJson(obj.bytes)));
+    }
+    console.log(JSON.stringify(resolveAsOf(segments, confirmations, epoch, asOfUtc), null, 2));
+  } else if (command === 'inspect') {
+    const obj = await archiveStore.get(flagValue(args, 'points'));
+    if (!obj) throw new Error('Points object not found');
+    const rows = decodePointsZst(obj.bytes);
+    console.log(JSON.stringify({ rows: rows.length, sampleStates: rows[0] ? Object.fromEntries(Object.entries(rows[0].states).map(([k, v]) => [k, decodeLayerState(v)])) : {} }, null, 2));
+  } else {
+    throw new Error(`Unknown command: ${command}`);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv.slice(2)).catch(error => { console.error(String(error)); process.exitCode = 2; });
+}

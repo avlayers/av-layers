@@ -300,8 +300,36 @@ export async function runOperation(command: string): Promise<void> {
     } else {
       const { maintenanceWorkflow } = await import('../apps/batch/src/maintenance.js');
       const { ACTION: action, BUILD_ID: buildId } = parseWorkflowEnv(['ACTION', 'BUILD_ID']);
-      const receipt = await maintenanceWorkflow({ action, model, buildId, authority: workflowAuthority(), store });
+      const authority = workflowAuthority();
+      let rollbackApiOrigin: string | undefined;
+      if (action === 'rollback') {
+        if (process.env.API_BASE_URL) {
+          const apiUrl = parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL;
+          const workerName = loadWranglerConfig()[config.targetEnv].name;
+          if (apiUrl.hostname.endsWith('.workers.dev') && !apiUrl.hostname.startsWith(`${workerName}.`)) {
+            throw new Error(`API_BASE_URL must name Worker ${workerName}`);
+          }
+          rollbackApiOrigin = apiUrl.origin;
+        } else {
+          console.warn(JSON.stringify({ event: 'rollback-confirmation-skipped', model, reason: 'API_BASE_URL unset' }));
+        }
+      }
+      const receipt = await maintenanceWorkflow({ action, model, buildId, authority, store });
       console.log(JSON.stringify(receipt));
+      if (action === 'rollback' && receipt.activation && rollbackApiOrigin) {
+        const { manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson } = await import('@av/contracts');
+        const { confirmActivation } = await import('./activation-confirm.js');
+        const { verifyPublishedForecast } = await import('./smoke-api.js');
+        const manifestObject = await store.get(`builds/${model}/${receipt.activation.activation.buildId}/manifest.json`, undefined, MAX_MANIFEST_BYTES);
+        if (manifestObject) {
+          const manifest = manifestV5Schema.parse(parseBoundedJson(manifestObject.bytes, MAX_MANIFEST_JSON_TOKENS));
+          const confirmed = await confirmActivation({
+            store, environment: authority.environment, model, recorded: receipt.activation, apiBaseUrl: rollbackApiOrigin,
+            probe: () => verifyPublishedForecast({ baseUrl: rollbackApiOrigin, manifest })
+          });
+          console.log(JSON.stringify({ event: 'rollback-confirmation', model, buildId: manifest.buildId, epoch: receipt.activation.epoch, seq: receipt.activation.activation.seq, status: confirmed.status, receiptWritten: confirmed.receiptWritten, ...(confirmed.receiptError ? { receiptError: confirmed.receiptError } : {}) }));
+        }
+      }
       if (receipt.report && process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, (await import('../apps/batch/src/storage-report.js')).storageSummary(receipt.report));
     }
     return;

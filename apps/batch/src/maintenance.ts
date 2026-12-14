@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { ModelId } from '@av/contracts';
 import type { PublicationAuthority } from './authority.js';
-import { cleanup, rollback, type CleanupSummary } from './publication.js';
+import { cleanup, rollback, type CleanupSummary, type RecordedActivation } from './publication.js';
 import type { ObjectStorage } from './storage.js';
 import { storageReport, type StorageReport } from './storage-report.js';
 
@@ -11,6 +11,7 @@ export interface MaintenanceReceipt {
   authority: PublicationAuthority; startedAt: string; updatedAt: string;
   status: 'running' | 'complete' | 'failed' | 'cancelled'; cancellationRequested: boolean;
   rollbackOutcome: 'not-applicable' | 'not-attempted' | 'unconfirmed' | 'confirmed';
+  activation?: RecordedActivation;
   summary: CleanupSummary | null; deletedObjects?: number; report?: StorageReport; error?: string;
 }
 
@@ -47,7 +48,8 @@ export async function maintenanceWorkflow(options: {
       if (!options.buildId) throw new Error('Rollback requires a build ID');
       await rollback(options.store, options.model, options.buildId, options.authority, options.now, {
         signal: controller.signal,
-        onPointerOutcome(outcome) { receipt.rollbackOutcome = outcome; persist(); }
+        onPointerOutcome(outcome) { receipt.rollbackOutcome = outcome; persist(); },
+        onActivation(recorded) { receipt.activation = recorded; persist(); }
       });
     } else if (options.action === 'report') {
       receipt.report = await storageReport(options.store, options.model, options.now, controller.signal);

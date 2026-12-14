@@ -1040,3 +1040,36 @@ it('preserves the pointer on transient manifest errors and refuses cleanup of a 
   await expect(cleanup(store, 'gfs', authority, now)).rejects.toThrow('Latest manifest missing');
   expect(Buffer.from(store.objects.get(POINTER)!.bytes).toString()).toBe(original);
 });
+
+it('records monotonic pointer activations across publish, alreadyRetained resume, and rollback CAS retry', async () => {
+  const { store, root, manifest } = await published();
+  const afterFirst = await readPointer(store) as ModelPointer & { epoch?: number; nextSeq?: number; activations?: Array<{ seq: number; kind: string; buildId: string }> };
+  expect(afterFirst.epoch).toBe(1);
+  expect(afterFirst.nextSeq).toBe(2);
+  expect(afterFirst.activations).toHaveLength(1);
+  expect(afterFirst.activations?.[0]).toMatchObject({ seq: 1, kind: 'publish', buildId: manifest.buildId });
+
+  // Resuming an alreadyRetained build must not allocate a duplicate seq.
+  let resumedSeq: number | undefined;
+  await publish(store, root, manifest, { ...at, onActivation(recorded) { resumedSeq = recorded.activation.seq; } });
+  const afterResume = await readPointer(store) as typeof afterFirst;
+  expect(resumedSeq).toBe(1);
+  expect(afterResume.nextSeq).toBe(2);
+  expect(afterResume.activations).toHaveLength(1);
+
+  // Inject a competing CAS write advancing nextSeq to 4 before rollback attempt 1; attempt 2 must allocate seq=4.
+  let injected = false;
+  store.beforePut = key => {
+    if (key !== POINTER || injected) return;
+    injected = true;
+    const current = JSON.parse(Buffer.from(store.objects.get(POINTER)!.bytes).toString()) as typeof afterFirst;
+    const bumped = { ...current, nextSeq: 4, activations: [{ seq: 3, kind: 'publish', buildId: manifest.buildId, cycle: manifest.cycle, intentAt: new Date(now + 1000).toISOString() }, ...(current.activations ?? [])] };
+    store.objects.set(POINTER, { bytes: Buffer.from(JSON.stringify(bumped)), etag: 'concurrent-etag', lastModified: new Date(now + 1000) });
+  };
+  let rollbackSeq: number | undefined;
+  await rollback(store, 'gfs', manifest.buildId, authority, now + 2000, { onActivation(recorded) { rollbackSeq = recorded.activation.seq; } });
+  const afterRollback = await readPointer(store) as typeof afterFirst;
+  expect(rollbackSeq).toBe(4);
+  expect(afterRollback.nextSeq).toBe(5);
+  expect(afterRollback.activations?.[0]).toMatchObject({ seq: 4, kind: 'rollback', buildId: manifest.buildId });
+});
