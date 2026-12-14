@@ -1,0 +1,9 @@
+{
+  "model": "wrf-va-1km",
+  "coverageId": "wrf-va-1km-land",
+  "gridHash": "7308b8c6b910fff7ca77748329ba2b3902a849d18d1e0134d1aa3a61857268ae",
+  "checkModel": "rrfs",
+  "checkCoverageId": "rrfs-conus-land-v1",
+  "checkGridHash": "f8e86350d526c94cf34f4de3bfe611a54c8a0f366ec40a1a80d3d9bfdd38fa6a",
+  "sha256": "19c8d9649e737796cd3006bd24551cf4fef1a73a565b13b2c5dde011b9b952c0"
+}

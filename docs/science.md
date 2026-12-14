@@ -394,6 +394,40 @@ Zoomed-out tiles show the second-best star value under each cell, with the
 share of hazard cells in the flag bits; a cell that is mostly hazard is drawn
 as hazard, and any other share draws the hazard hatch over the cell.
 
+### Grid edge
+
+[`stormSearchEdge`](../packages/client/src/client-edge.ts) says whether a
+point's storm search reaches the edge of its grid: an off-grid or inactive cell
+within the ring radius (`stormRingRadiusM`, at least `stormDilationRadiusM`)
+plus one cell of the point's nearest cell, measured in that cell's metres per
+column and row. A grid that wraps longitude (GFS) never ends in x.
+
+Each WRF nest names its forcing model as `checkModel` in
+[models.json](../packages/contracts/config/models.json): WRF Caucasus reads
+ICON-EU, WRF-NOVA reads RRFS and WRF-NZ Alps reads ICON. A nest's inactive
+cells come from its coverage's `output.bin` (the halo counts as inactive),
+inlined in [edge-masks.ts](../packages/client/src/edge-masks.ts) and keyed by
+coverage id and grid hash; a nest build whose key differs is at its edge
+everywhere. `checkPointEdge` reads `check-edge.bin` beside the nest's coverage:
+one bit per nest cell where the check model's own nearest point is at its
+edge, from the check model's grid and coverage. Gudauri on WRF Caucasus is at
+the edge of both (ICON-EU excludes Russia); Tbilisi is clear of both.
+`pnpm masks:edge` writes both; a unit test fails on a stale key or bitmap.
+
+Other models read their grid alone, so a storm search cut by a coverage
+policy exclusion reads complete. The flying areas within about 60 km of one:
+
+- GFS and ICON-EU, Russia: Georgia's Greater Caucasus (Gudauri, Kazbegi),
+  northern Azerbaijan, Finland, Estonia and Latvia along the border, eastern
+  Ukraine.
+- GFS, China: northern Vietnam (Sa Pa), Nepal (Pokhara), Kyrgyzstan and
+  Tajikistan along the Tian Shan and Pamir.
+- GFS, Africa outside the listed countries: Morocco–Algeria (Merzouga),
+  Kenya–Uganda (Mount Elgon).
+- ICON-EU, Africa: Tarifa across the Strait of Gibraltar.
+
+HRDPS excludes only Greenland, which no flying area reaches.
+
 ## Storm bolts
 
 Map-data marks a thunderstorm on the rain field at any hour, apart from the star

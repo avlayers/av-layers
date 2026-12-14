@@ -26,6 +26,11 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 one sampled hour into the record every hazard view projects: status, stars,
 limit, hazards (storm first), advisories and missing checks.
 
+[`@av/client/edge`](src/client-edge.ts) says whether a point's storm search
+reaches its grid's edge, and on a WRF nest whether its check model's own point
+does ([grid edge](../../docs/science.md#grid-edge)). Load it lazily: it inlines
+the nests' coverage masks.
+
 `LiftMapSource` (from [`@av/client`](src/client-lift-map.ts)) loads one view of
 stored MSL and AGL lift as a mosaic: fine cells or a `lift-{stride}` pyramid
 level, chosen so a cell is at most two screen pixels and the fetched set stays

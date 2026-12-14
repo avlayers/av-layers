@@ -1,0 +1,9 @@
+{
+  "model": "av-wrf",
+  "coverageId": "av-wrf-pilot-land-v1",
+  "gridHash": "32d4904e245d43588038247cb907a53eaa50f8ff9566f148f1a61a9d27bf19eb",
+  "checkModel": "icon-eu",
+  "checkCoverageId": "icon-eu-land-v1",
+  "checkGridHash": "59e3c577307a86272b633feeffa03eafbbff8e7af6e37c14614508b08dbf3fb4",
+  "sha256": "bf99d8ba0762204e25a1bd4202027b04afee46fc2ebaef789b1a0de80c9bbf8a"
+}
