@@ -8,7 +8,8 @@ import { EARLIER_COVERAGE_IDS, publishedVariant } from '../apps/api/src/publishe
  * build needs it. Code that reads a build on the device (`device: true`) also serves offline packs, which keep a build
  * an hour past its last forecast hour (`keptUntil`), after the API has dropped it.
  */
-const STORM_FALLBACKS = 'CAPE-with-rain storm fallbacks: @av/windgram meteogram and point-windgram, preview site-hazards and star-hazards';
+const STORM_FALLBACKS = 'no-storm-level fallbacks: @av/windgram meteogram and point-windgram, preview site-hazards and star-hazards';
+const PRE_WIND_CHECKS_STARS = new Set<string>(['v7', 'v6', 'v5', 'v3']);
 const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: (build: Classified) => boolean }[] = [
   // Convergence before v2 publishes method version 1, which the client reads as whole motion (`isWholeMotionConvergence`).
   ...LEGACY_CONVERGENCES.map(variant => ({ id: `convergence ${variant} descriptors`, device: variant !== 'v2',
@@ -16,6 +17,8 @@ const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: 
     uses: (b: Classified) => b.convergence === variant })),
   ...LEGACY_STARS.map(variant => ({ id: `star ${variant} descriptors`, device: false,
     code: 'published-variant.ts, contracts LegacyStar', uses: (b: Classified) => b.star === variant })),
+  { id: 'star < v8 wind checks', code: 'packages/client/src/client-assessment.ts WIND_CHECKS_STAR_METHOD_VERSION', device: true,
+    uses: b => b.star !== undefined && PRE_WIND_CHECKS_STARS.has(b.star) },
   { id: 'earlier coverage ids', code: 'published-variant.ts EARLIER_COVERAGE_IDS', device: false, uses: b => b.earlierCoverage },
   { id: 'lift palette rasters', code: 'lift raster tiles route and readers (#310)', device: true, uses: b => b.liftRaster },
   { id: 'no storm level', code: STORM_FALLBACKS, device: true, uses: b => !b.stormLevel }
@@ -57,17 +60,48 @@ export function classify(manifest: ManifestV5, product: ProductDefinition | unde
  * end. A device row no retained build uses can go `packDays` after it first reads so: an expired build's packs outlive
  * its expiry by up to the longest forecast less the retention period.
  */
-export function matrix(builds: readonly Classified[], packDays: number) {
-  const latest = (values: string[]) => values.reduce((a, b) => a > b ? a : b);
+export function matrix(builds: readonly Classified[], packDays: number, latestBuildIds: ReadonlyMap<string, string> = new Map()) {
+  const latest = (values: string[]) => new Date(Date.parse(values.reduce((a, b) => Date.parse(a) > Date.parse(b) ? a : b))).toISOString();
   const newestByModel = new Map<string, Classified>();
   for (const build of builds) if (build.buildId > (newestByModel.get(build.model)?.buildId ?? '')) newestByModel.set(build.model, build);
-  const newest = [...newestByModel.values()];
+  const active = builds.filter(build => newestByModel.get(build.model) === build || latestBuildIds.get(build.model) === build.buildId);
   return CAPABILITIES.map(({ id, code, device, uses }) => {
     const using = builds.filter(uses);
-    const until = !using.length ? null : newest.some(uses) ? 'newest' : latest(using.flatMap(build => device ? [build.expiresAt, build.packsUntil] : [build.expiresAt]));
+    const until = !using.length ? null : active.some(uses) ? 'newest' : latest(using.flatMap(build => device ? [build.expiresAt, build.packsUntil] : [build.expiresAt]));
     return { id, code, device, until, builds: using.length, models: [...new Set(using.map(build => build.model))].sort(),
       lastWriter: using.reduce<Classified | undefined>((a, b) => a && a.buildId > b.buildId ? a : b, undefined)?.writer ?? '', packDays };
   });
+}
+
+export interface CatalogModel {
+  model: string;
+  available: boolean;
+  error?: string;
+  latestBuildId?: string;
+}
+
+export function packDaysFor(models: readonly Pick<CatalogModel, 'model'>[]): number {
+  const longest = Math.max(0, ...models.map(({ model }) => getProduct(model)?.frameHours.at(-1) ?? 0));
+  return Math.max(0, Math.ceil((longest + 1) / 24 - RETENTION_DAYS));
+}
+
+export function parseApiBase(args: readonly string[], envBase = process.env.AV_API_BASE): string {
+  let raw: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--api') {
+      const next = args[i + 1];
+      if (!next || next.startsWith('-')) throw new Error('--api requires a URL');
+      raw = next;
+      i++;
+    } else if (arg.startsWith('--api=')) {
+      raw = arg.slice('--api='.length);
+      if (!raw) throw new Error('--api requires a URL');
+    }
+  }
+  const base = (raw ?? envBase)?.replace(/\/$/, '');
+  if (!base) throw new Error('Set --api <url> or AV_API_BASE');
+  return base;
 }
 
 async function json(url: string, missing?: 'skip'): Promise<unknown> {
@@ -77,25 +111,45 @@ async function json(url: string, missing?: 'skip'): Promise<unknown> {
   return response.json();
 }
 
-async function main(args: string[]) {
-  if (args.includes('--help')) {
-    console.log('Usage: pnpm release:matrix [--api <url>]\nLists the compatibility code that retained builds still need, and when each can go.\n--api defaults to AV_API_BASE.');
-    return;
-  }
-  const at = args.indexOf('--api'), base = (at >= 0 ? args[at + 1] : process.env.AV_API_BASE)?.replace(/\/$/, '');
-  if (!base) throw new Error('Set --api <url> or AV_API_BASE');
-  const catalog = await json(`${base}/v1/catalog`) as { models: { model: string; available: boolean }[] };
-  const builds: Classified[] = [];
-  for (const { model: id } of catalog.models.filter(model => model.available)) {
-    const runs = await json(`${base}/v1/models/${id}/runs`) as { retained: { buildId: string }[] };
+export async function collectBuilds(
+  base: string,
+  fetchJson: (url: string, missing?: 'skip') => Promise<unknown> = json
+): Promise<{ models: CatalogModel[]; builds: Classified[]; idle: string[]; latestBuildIds: Map<string, string> }> {
+  const catalog = await fetchJson(`${base}/v1/catalog`) as { models: CatalogModel[] };
+  const builds: Classified[] = [], idle: string[] = [], latestBuildIds = new Map<string, string>();
+  for (const entry of catalog.models) {
+    if (!entry.available) {
+      if (entry.error === 'publication-unavailable') {
+        idle.push(entry.model);
+        continue;
+      }
+      if (entry.error !== 'not-retained') {
+        throw new Error(`${entry.model}: catalog unavailable (${entry.error ?? 'unknown error'})`);
+      }
+    } else if (entry.latestBuildId) {
+      latestBuildIds.set(entry.model, entry.latestBuildId);
+    }
+    const runs = await fetchJson(`${base}/v1/models/${entry.model}/runs`) as { retained: { buildId: string }[] };
+    if (!entry.available && runs.retained.length === 0) {
+      idle.push(entry.model);
+      continue;
+    }
     for (const { buildId } of runs.retained) {
-      const manifest = await json(`${base}/v1/models/${id}/runs/${buildId}`, 'skip');
+      const manifest = await fetchJson(`${base}/v1/models/${entry.model}/runs/${buildId}`, 'skip');
       if (manifest !== undefined) builds.push(classify(manifestV5Schema.parse(manifest))); // undefined: expired since listed
     }
   }
-  const longest = Math.max(...catalog.models.map(({ model }) => getProduct(model)?.frameHours.at(-1) ?? 0));
-  const rows = matrix(builds, Math.ceil((longest + 1) / 24 - RETENTION_DAYS));
-  const idle = catalog.models.filter(model => !model.available).map(model => model.model);
+  return { models: catalog.models, builds, idle, latestBuildIds };
+}
+
+async function main(args: string[]) {
+  if (args.includes('--help')) {
+    console.log('Usage: pnpm release:matrix [--api <url> | --api=<url>]\nLists the compatibility code that retained builds still need, and when each can go.\n--api defaults to AV_API_BASE.');
+    return;
+  }
+  const base = parseApiBase(args);
+  const { models, builds, idle, latestBuildIds } = await collectBuilds(base);
+  const rows = matrix(builds, packDaysFor(models), latestBuildIds);
   console.log(`${builds.length} retained builds on ${base}, ${new Date().toISOString()}${idle.length ? `; nothing published for ${idle.join(', ')}` : ''}\n`);
   console.log('| Capability | Retained builds using it | Models | Last writer | Code can go | Code |\n| --- | ---: | --- | --- | --- | --- |');
   for (const row of rows) {
