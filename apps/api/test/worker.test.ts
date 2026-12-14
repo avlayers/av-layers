@@ -267,7 +267,7 @@ describe('read-only worker', () => {
       methods: Object.fromEntries(Object.entries(descriptors.methods).map(([id, method]) => id === from ? [to, { ...method, id: to }] : [id, method])) });
     const star = current.layers['star-rating']!.methodId, convergence = current.layers['bl-convergence']!.methodId;
     const both = earlier(earlier(current, star, 'native-star-rating-v1'), convergence, 'native-convergence-v3');
-    const later = earlier(current, star, 'native-star-rating-v12'), renamed = earlier(current, star, 'other-star-rating-v1');
+    const later = earlier(current, star, 'native-star-rating-v13'), renamed = earlier(current, star, 'other-star-rating-v1');
     const drift = { ...both, methods: { ...both.methods, 'native-star-rating-v1': { ...both.methods['native-star-rating-v1']!, caveats: ['changed'] } } };
     // The parcel methods as production published them before the parcel bump: v2 with today's content.
     const v2 = ['soaring', 'cloud', 'wind'].reduce((descriptors, group) => earlier(descriptors, `native-${group}-v3`, `native-${group}-v2`), current);

@@ -108,7 +108,7 @@ export interface StarRating {
   stars: number | null;
   factor: StarFactor | null;
   flags: number;
-  /** `STAR_CHECK_*` bits; 0 at night and when unavailable. */
+  /** `STAR_CHECK_*` bits; 0 when unavailable. */
   checks: number;
 }
 
@@ -145,27 +145,17 @@ const rainCap = (rainMmPerHour: number, resolving: boolean): number =>
   lerpAnchors(rainMmPerHour, resolving ? A.rainResolving : A.rainParameterised);
 
 /**
- * Everything but rain and nearby storms, from one column. By day, wind and storm hazards are read from whatever
- * inputs exist before the thermal inputs gate the quality, so a known hazard survives a missing w*. `sunUp` false
- * (the sun set before the valid time inside a daylight flux interval) keeps the hazards but rates no stars: night.
+ * Everything but rain and nearby storms, from one column. Wind and storm hazards are read from whatever
+ * inputs exist before the thermal inputs gate the quality, so a known hazard survives a missing w* or night.
+ * Thermal quality and stars require both `input.daylight` and `sunUp`; otherwise a rated column is `night`
+ * (0★ when no hazard is present) and never participates in wind holes.
  */
 export function rateStarColumn(input: StarRatingInput, model: StarModel, sunUp = true): StarColumn {
-  const out = rateDaylightColumn(input, model);
-  if (sunUp || !(out.bits & DAY) || (out.bits & 3) === KIND_UNAVAILABLE) return out;
-  out.bits = (out.bits & ~3) | KIND_NIGHT;
-  out.stars = 0; out.factor = factorIndex('night'); out.reachM = NaN;
-  return out;
-}
-
-function rateDaylightColumn(input: StarRatingInput, model: StarModel): StarColumn {
   const out: StarColumn = { bits: KIND_UNAVAILABLE | (model.convectionResolving ? RESOLVING : 0), stars: 0, factor: factorIndex('no-thermals'), windHazard: -1, checks: 0, reachM: NaN };
   const { terrainM: zM, thermalTopM: zT, thermalVelocityMps: w, wind10mMps, blMeanWindMps } = input;
   const rated = finite(zM) && finite(zT) && finite(w) && finite(wind10mMps) && finite(blMeanWindMps);
-  if (!input.daylight) {
-    if (rated) { out.bits |= KIND_NIGHT; out.factor = factorIndex('night'); }
-    return out;
-  }
-  out.bits |= DAY;
+  const sunlit = input.daylight && sunUp;
+  if (sunlit) out.bits |= DAY;
 
   const cuPot = finite(zT) && finite(input.surfaceLclM) ? zT - input.surfaceLclM : null;
   const odPot = finite(zT) && finite(input.mixedLayerLclM) ? zT - input.mixedLayerLclM : null;
@@ -211,6 +201,7 @@ function rateDaylightColumn(input: StarRatingInput, model: StarModel): StarColum
   }
   if (odPot !== null && odPot >= 0 && finite(rhTop) && rhTop >= P.stormTopHumidityPercent) out.bits |= MOIST_TOP;
   if (!rated) return out;
+  if (!sunlit) { out.bits |= KIND_NIGHT; out.factor = factorIndex('night'); return out; }
 
   const view = { terrainM: zM, thermalTopM: zT, thermalVelocityMps: w, effectiveCloudLimitM: input.effectiveCloudLimitM };
   const top = starLiftTopM(view);
@@ -304,7 +295,7 @@ export function windHole(column: StarColumn, neighbourTopM: number): void {
 
 /** Storm, showers or rain hazard from the rain at the cell, or null. */
 export function rainHazard(column: StarColumn, rainMmPerHour: number | null): StarFactor | null {
-  if (rainMmPerHour === null || !(column.bits & DAY)) return null;
+  if (rainMmPerHour === null) return null;
   if ((column.bits & STORM_READY) && (rainMmPerHour >= P.stormRainMmPerHour || ((column.bits & MOIST_TOP) && rainMmPerHour >= P.stormMoistRainMmPerHour))) return 'storm';
   if ((column.bits & SHOWERS_READY) && rainMmPerHour >= P.showersRainMmPerHour) return 'showers';
   return rainMmPerHour >= P.rainHazardMmPerHour ? 'rain' : null;
@@ -320,12 +311,10 @@ export const stormBolt = (rainMmPerHour: number, capeNearJkg: number, model: Pic
 /**
  * Completes a column with its rain (the neighbourhood maximum on convection-resolving models;
  * null when missing), storms around it (`near` 2 within the dilation radius, 1 within the ring) and whether the cell
- * holds a storm bolt (`stormBolt`), which by day is its storm.
+ * holds a storm bolt (`stormBolt`), which is its storm at every hour.
  */
 export function finishStarRating(column: StarColumn, rainMmPerHour: number | null, near: 0 | 1 | 2, bolt = false): StarRating {
   const kind = column.bits & 3;
-  if (kind === KIND_NIGHT && !(column.bits & DAY)) return { status: 'valid', stars: 0, factor: 'night', flags: 0, checks: 0 };
-  if (!(column.bits & DAY)) return { status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 };
   const capE = rainMmPerHour === null ? 5 : rainCap(rainMmPerHour, (column.bits & RESOLVING) !== 0);
   const hazard = bolt ? 'storm' : rainHazard(column, rainMmPerHour);
   const flags = (hazard === 'storm' || hazard === 'showers' || near > 0 ? STAR_FLAG_STORM : 0)
@@ -334,8 +323,7 @@ export function finishStarRating(column: StarColumn, rainMmPerHour: number | nul
   const hazardFactor = hazard ?? (near === 2 ? 'storm-nearby' : windHazard);
   const { checks } = column;
   if (hazardFactor) return { status: 'hazard', stars: 0, factor: hazardFactor, flags, checks };
-  // After sunset inside a daylight interval: hazards above, otherwise night with its weather flags (storm ring, unstable, wet).
-  if (kind === KIND_NIGHT) return { status: 'valid', stars: 0, factor: 'night', flags, checks: 0 };
+  if (kind === KIND_NIGHT) return { status: 'valid', stars: 0, factor: 'night', flags, checks };
   if (kind === KIND_UNAVAILABLE) return { status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 };
   if (kind === KIND_NONE) return { status: 'valid', stars: 0, factor: STAR_FACTORS[column.factor]!, flags, checks };
   const caps: [number, StarFactor][] = [[capE, 'rain'], [near === 1 ? P.stormRingStars : 5, 'storm-nearby'],

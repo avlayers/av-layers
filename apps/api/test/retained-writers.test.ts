@@ -40,7 +40,7 @@ it.each(index)('reads $file through the candidate Worker and client', async entr
       customMetadata: { sha256: digests.get(key) }, body: bodyOf(object.slice(offset, offset + length)) };
   } } as unknown as R2Bucket;
   const product = { ...getProduct(corpus.model)!, ...corpus.product }, app = createApp({ products: { [corpus.model]: product } });
-  expect(createWholeDomainDescriptors(product).layers['star-rating']!.methodId).toMatch(/-v11$/);
+  expect(createWholeDomainDescriptors(product).layers['star-rating']!.methodId).toMatch(/-v12$/);
   const env = workerEnv(bucket);
   const storedCloudFlags = entry.methods.some(id => /^native-soaring(?:-[a-z0-9-]+)?-v(?:[3-9]|\d{2,})$/.test(id));
   for (const [kind, saved] of Object.entries(corpus.responses)) {

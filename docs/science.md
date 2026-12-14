@@ -375,17 +375,15 @@ profile gap, are left as they are. The test starts 500 m above the
 surrounding ridges, so a ridge site without thermals is hatched when a gale
 blows 500 m above its ridges, even if the wind at the ridge itself is soarable.
 
-By day, hazards come from whatever inputs exist, so a daylight hour without
-thermal or wind inputs is still a hazard on known rain, gust or wind and
-otherwise unavailable. Night is 0 stars with factor `night` and no hazards.
-Daylight means the sun is up at the start, middle or end of the trailing flux
-interval, but stars also need it up at the valid time: when it set inside the
-interval (a thin strip on every evening frame, wide on 3-hourly GFS frames from
-hour 75), the cell keeps its rain, storm and wind hazards and weather flags and
-is otherwise `night`, and it is never a wind hole (before version 9 about 3% of
-rated GFS cells on such frames showed stars after sunset, some above 3). The
+Hazards come from whatever inputs exist at every valid hour, so an hour without
+thermal or wind inputs is still a hazard on known rain, gust, storm or wind and
+otherwise unavailable. Thermal quality and stars require daylight across the
+trailing flux interval and the sun up at the valid time: dark hours keep their
+rain, storm and wind hazards, check bits and weather flags, are 0 stars with
+factor `night` when no hazard is present, and are never wind holes. The
 lift, thermal, convergence and cloud base layers still follow the interval, so
-at such an hour they can show climb under a `night` star. A daylight hour without
+after sunset inside a daylight flux interval they can show climb under a
+`night` star. A daylight hour without
 usable lift above model terrain is 0 stars (`no-thermals` or `cloud-too-low`); any other rated
 hour gets at least ½ star. Stars are stored in 0.05 steps rounded down, and
 shown as the half star at or below.

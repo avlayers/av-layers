@@ -4,7 +4,7 @@
  * from the same rain and most-unstable CAPE (the declared parcel × `capeFactor` where a cell has none); storm and
  * showers hazards dilated to `stormDilationRadiusM` and ringed to `stormRingRadiusM` plus adjacent cells;
  * a daylight cell without lift inside a wind-aloft area taking that hazard where its own wind would be one (`windHole`); and
- * `finishStarRating`, where a bolt by day is the cell's storm. The storm level marks the bolts at any hour, level 3 with
+ * `finishStarRating`, where a bolt is the cell's storm. The storm level marks the bolts at any hour, level 3 with
  * model lightning nearby. Used by `prepareNativeFields`.
  */
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';

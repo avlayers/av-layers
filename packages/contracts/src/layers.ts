@@ -112,7 +112,9 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
  */
 const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
- * Bump with any change to the star rating's inputs, constants or outputs. Version 11 replaces the shared 820 hPa
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 12 evaluates wind, rain and storm
+ * hazards, weather flags and check bits at every valid hour while gating thermal quality and stars on daylight
+ * (preserving `factor: 'night'` and 0★ when no hazard is present). Version 11 replaces the shared 820 hPa
  * low-cloud cutoff with each provider's low-band top (`lowCloudBandTop`, ramping smoothly over
  * `lowCloudPressureRampHpa` above fixed-pressure tops and keeping terrain-following layers active) and withholds 5★
  * when saturated-layer deck evidence conflicts with unconfirmed low-band cover. Version 10 preserves observed in-column
@@ -129,7 +131,7 @@ const NATIVE_PARCEL_METHOD_VERSION = 3;
  * Version 2 caps a missing gust at 3 stars and counts the strongest level wind inside the climb; version 1 did
  * neither.
  */
-const STAR_RATING_METHOD_VERSION = 11;
+const STAR_RATING_METHOD_VERSION = 12;
 /**
  * Version 4 leaves a cell unknown where rain or heat flux in a convective 3×3 is unknown, filters across rows
  * without a column, and takes the exact mass-weighted layer mean. Version 3 removes terrain-forced motion and wave
