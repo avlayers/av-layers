@@ -1,6 +1,4 @@
 import { AUTO_MODEL_ID, samePoint, type GeoPoint } from '@av/client';
-import { renderedFrames } from '@av/contracts/publication';
-import { arrivalFrameIndex } from '../features/timeline/arrival-hour';
 import type { ModelId } from '@av/contracts/publication';
 import { committedFrame, keptRequest, restoredCustomLayer, visibleCustomLayer } from '../features/forecast/forecast-model';
 import type { PreviewContext } from './context';
@@ -24,11 +22,10 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
       if (packsOpen.peek()) { state.arriving = false; return; }
       if (state.arriving) {
         state.arriving = false;
-        const build = ctx.build()!, frames = renderedFrames(build.manifest);
-        const index = state.hourSet ? -1 : arrivalFrameIndex(frames, frames.findIndex(frame => frame.id === ctx.selectedFrame()), ctx.forecast().timeZone, Date.now());
-        // The jump is not the pilot's hour, so a later pick still lands on 13:00.
-        // No Auto reload here: the build on screen has the frame, and a reload would close the card this opens.
-        if (index >= 0 && frames[index]!.id !== ctx.selectedFrame()) { ops.selectIndex(index, 'none'); ops.writeUrl('replace'); state.hourSet = false; }
+        if (!ctx.intent().requestedTime) {
+          const validTime = ctx.build()!.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
+          if (validTime) writer.intent({ requestedTime: validTime });
+        }
       }
       await new Promise<void>(resolve => { void live.point!.open(site, 'card', resolve).then(resolve, resolve); });
   }
@@ -102,7 +99,6 @@ export function createUrlWiring(ctx: PreviewContext, ops: PreviewOps): Pick<Prev
         state.pendingSite = !changingBuild && samePoint(shown, urlState.site) ? null : urlState.site; state.arriving = false;
         if (urlState.camera) live.map?.jumpTo(urlState.camera, { previewHistory: true });
         live.route?.restore(urlState.route, !urlState.camera, urlState);
-        state.hourSet = urlState.validTime !== null;
         if (!urlState.run || !urlState.route || sameLiveRoute) state.routeRun = false;
         else if (changedRun) state.routeRun = true;
         writer.intent({ requestedTime: urlState.validTime, requestedRun: sameLiveRoute ? null : urlState.run });

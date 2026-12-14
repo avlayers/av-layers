@@ -75,7 +75,7 @@ function setupFieldSwitch() {
       wind: { set: windSet, syncHostVisibility: vi.fn(), session: { update: vi.fn() } },
       timeline: { cancelGesture: vi.fn() }
     },
-    state: { pendingSite: null, arriving: false, hourSet: false, urlReady: true, selectingOverlay: false, previousField: null, outlook: null },
+    state: { pendingSite: null, arriving: false, urlReady: true, selectingOverlay: false, previousField: null, outlook: null },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build,
     forecast: () => store.view.forecast.value,
