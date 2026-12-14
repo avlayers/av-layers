@@ -144,7 +144,7 @@ export function LaunchDirectory({
   const searchResults = useMemo(() => {
     const trimmed = query.trim();
     if (!trimmed || !loaded) return null;
-    return searchSites(allSites, allPlaces, trimmed, { lat: 0, lon: 0 }).flatMap(group => group.hits).slice(0, 60);
+    return searchSites(allSites, allPlaces, trimmed, { lat: 0, lon: 0 }).flatMap(group => group.hits).filter(hit => !hit.place && hit.name).slice(0, 60);
   }, [allPlaces, allSites, loaded, query]);
 
   const regionGroups = useMemo(() => {

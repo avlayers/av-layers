@@ -5,11 +5,13 @@ import { distanceM } from '../map/mercator';
 import type { LaunchFit } from './launch-fit';
 import type { LaunchHazard } from './site-hazards';
 
-/** A search result: a launch, or a typed coordinate pair (empty name), with its distance and bearing from the point its group measures from. */
+/** A search result: a launch, a town (`place: true`), or a typed coordinate pair (empty name), with its distance and bearing from the point its group measures from. */
 export interface SiteHit extends Site {
   readonly distanceM: number;
   /** Degrees clockwise from north. */
   readonly bearing: number;
+  /** True for a town/place row from `SiteIndex.places` rather than a launch. */
+  readonly place?: true;
 }
 
 /** The map's launch marks for the search box: the hour they are for ("Sun 14:00") and each launch's green mark or plain. */
@@ -40,12 +42,39 @@ export function siteHit(site: Site, near: GeoPoint): SiteHit {
   return { ...site, distanceM: distanceM(near, site), bearing: (bearing + 360) % 360 };
 }
 
-/** "45.81, 6.25" or "45.81 6.25" as a point, or null. */
+const validPoint = (lat: number, lon: number): GeoPoint | null =>
+  Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
+
+/** Parses decimal, cardinal N/S/E/W, DMS, `@lat,lon`, or `lat=...&lon=...` coordinates, or null. */
 export function parsePoint(query: string): GeoPoint | null {
-  const match = /^\s*(-?\d{1,2}(?:\.\d+)?)°?\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)°?\s*$/.exec(query);
-  if (!match) return null;
-  const lat = Number(match[1]), lon = Number(match[2]);
-  return Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
+  const s = query.trim();
+  if (!s) return null;
+  const at = /(?:^|[^@\w])@([+-]?\d{1,2}(?:\.\d+)?),([+-]?\d{1,3}(?:\.\d+)?)(?:[,/?&#\s]|$)/.exec(s);
+  if (at) return validPoint(Number(at[1]), Number(at[2]));
+  const qLat = /(?:^|[?&#])lat=([+-]?\d{1,2}(?:\.\d+)?)(?=[&#\s]|$)/i.exec(s);
+  const qLon = /(?:^|[?&#])(?:lon|lng)=([+-]?\d{1,3}(?:\.\d+)?)(?=[&#\s]|$)/i.exec(s);
+  if (qLat && qLon) return validPoint(Number(qLat[1]), Number(qLon[1]));
+  const inner = s.startsWith('(') && s.endsWith(')') ? s.slice(1, -1).trim() : s;
+  const dec = /^([NS])?\s*([+-]?\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])?\s*[,;\s]\s*([EW])?\s*([+-]?\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])?$/i.exec(inner);
+  if (dec) {
+    const [, h1a, n1, h1b, h2a, n2, h2b] = dec;
+    const h1 = h1a ?? h1b, h2 = h2a ?? h2b;
+    if ((h1a && h1b) || (h2a && h2b) || Boolean(h1) !== Boolean(h2)) return null;
+    if ((h1 && /^[+-]/.test(n1!)) || (h2 && /^[+-]/.test(n2!))) return null;
+    return validPoint(Number(n1) * (h1 && /s/i.test(h1) ? -1 : 1), Number(n2) * (h2 && /w/i.test(h2) ? -1 : 1));
+  }
+  const dms = /^([NS])?\s*([+-]?\d{1,2})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['′’](?:\s*(\d{1,2}(?:\.\d+)?)\s*(?:["″”]|''))?\s*([NS])?\s*[,;\s]\s*([EW])?\s*([+-]?\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['′’](?:\s*(\d{1,2}(?:\.\d+)?)\s*(?:["″”]|''))?\s*([EW])?$/i.exec(inner);
+  if (!dms) return null;
+  const [, h1a, d1, m1, s1, h1b, h2a, d2, m2, s2, h2b] = dms;
+  const h1 = h1a ?? h1b, h2 = h2a ?? h2b;
+  if ((h1a && h1b) || (h2a && h2b) || Boolean(h1) !== Boolean(h2)) return null;
+  if ((h1 && /^[+-]/.test(d1!)) || (h2 && /^[+-]/.test(d2!))) return null;
+  const toDeg = (d: string, m: string, sec: string | undefined, hemi: string | undefined) => {
+    const min = Number(m), ss = sec ? Number(sec) : 0;
+    if (min >= 60 || ss >= 60 || (sec && m.includes('.'))) return Number.NaN;
+    return (Math.abs(Number(d)) + min / 60 + ss / 3600) * (hemi ? (/^[sw]$/i.test(hemi) ? -1 : 1) : (d.startsWith('-') ? -1 : 1));
+  };
+  return validPoint(toDeg(d1!, m1!, s1, h1), toDeg(d2!, m2!, s2, h2));
 }
 
 /** Spellings typed for one another; each stands for the rest as a whole name word. */
@@ -123,13 +152,16 @@ export function searchSites(sites: readonly Site[], places: readonly Site[], que
     const keys = keysOf(list);
     for (let i = 0; i < list.length; i++) {
       const name = keys.name[i]!;
-      let rank = 0;
+      let rank = 0, nearMiss = false, namedCount = 0;
       for (let w = 0; w < words.length && rank >= 0; w++) {
         const word = words[w]!;
-        if (named(name, w)) rank = Math.max(rank, whole(name, word) || alike[w] ? 0 : 1);
+        if (named(name, w)) { namedCount++; rank = Math.max(rank, whole(name, word) || alike[w] ? 0 : 1); }
         else if (starts(keys.area[i]!, word)) rank = Math.max(rank, 2);
-        else rank = name.includes(word) ? 3 : -1;
+        else if (name.includes(word)) rank = 3;
+        else if (!nearMiss && words.length >= 3 && word.length >= 2 && name.split(' ').some(token => token.length >= 2 && oneOff(word, token))) { nearMiss = true; rank = Math.max(rank, 1); }
+        else rank = -1;
       }
+      if (nearMiss && namedCount < 2) rank = -1;
       if (rank >= 0) ranked[rank]!.push(siteHit(list[i]!, near));
     }
   }
@@ -152,8 +184,10 @@ export function searchSites(sites: readonly Site[], places: readonly Site[], que
   // Two towns of one name and country are told apart by region.
   const country = (place: Site) => place.country ? `, ${countryName(place.country)}` : '';
   const title = (place: Site) => `Near ${place.name}${around.some(town => town.place !== place && town.place.country === place.country) && place.region ? `, ${place.region}` : ''}${country(place)}`;
+  const placeHits: SiteHit[] = towns.map(({ place }) => ({ ...siteHit(place, near), place: true as const }));
   const found = [
     { title: 'In this view', hits: hereShown }, { title: 'Elsewhere', hits: awayShown },
+    { title: 'Places', hits: placeHits },
     ...around.map(town => ({ title: title(town.place), hits: town.hits })),
     { title: 'By region', hits: byArea }, { title: 'Other matches', hits: loose.filter(fresh).slice(0, Math.max(0, room - byArea.length)) }
   ].filter(group => group.hits.length);

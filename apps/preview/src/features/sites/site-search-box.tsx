@@ -73,8 +73,8 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
   const marksVersion = open ? siteMarksVersion.value : 0;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `marksVersion` re-reads marks that `onMarks` holds outside React
   const marks = useMemo(() => open ? onMarks() : null, [open, marksVersion, onMarks]);
-  const markOf = (hit: SiteHit) => hit.name && marks ? marks.mark(hit) : 0;
-  const hazardOf = (hit: SiteHit) => hit.name ? marks?.hazard?.(hit) ?? null : null;
+  const markOf = (hit: SiteHit) => hit.name && !hit.place && marks ? marks.mark(hit) : 0;
+  const hazardOf = (hit: SiteHit) => hit.name && !hit.place ? marks?.hazard?.(hit) ?? null : null;
   const hourGroup = marks ? groups.find(group => group.hits.some(hit => markOf(hit) || hazardOf(hit))) : undefined;
   const nearMe = !typed && !from, rows = hits.length + (nearMe ? 1 : 0), chosen = Math.min(active, rows - 1);
   const pick = (index: number) => {
@@ -92,7 +92,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
   return (
     <div id="site-search" class="site-search" ref={box}>
       <button
-        id="site-search-open" class="site-search-open rail-button glass" ref={opener} type="button" aria-label="Search launches" aria-keyshortcuts="/" aria-expanded={open} disabled={disabled}
+        id="site-search-open" class="site-search-open rail-button glass" ref={opener} type="button" aria-label="Search launches, towns, or coordinates" aria-keyshortcuts="/" aria-expanded={open} disabled={disabled}
         onPointerEnter={prepare} onFocus={prepare} onClick={() => { prepare(); if (open) close(false); else setOpen(true); }}
       >
         <Glyph id="search" width={18} height={18} />
@@ -100,9 +100,9 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
       {open ? (
         <div id="site-search-panel" class="site-search-panel pop-body">
           <input
-            ref={input} type="search" role="combobox" aria-label="Search launches" aria-expanded="true" aria-controls="site-search-results"
+            ref={input} type="search" role="combobox" aria-label="Search launches, towns, or coordinates" aria-expanded="true" aria-controls="site-search-results"
             aria-activedescendant={rows ? `site-result-${chosen}` : undefined} autocomplete="off" spellcheck={false} enterkeyhint="go"
-            placeholder="Launch, city, or lat, lon" value={query}
+            placeholder="Launch, town, or coordinates" value={query}
             onInput={event => { setQuery((event.currentTarget as HTMLInputElement).value); setActive(0); setMine(null); asked.current++; }}
             onKeyDown={event => {
               if (event.isComposing) return;
@@ -127,7 +127,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
                       class="site-result" onPointerMove={() => setActive(index)} onClick={() => pick(index)}
                     >
                       <span class="site-result-name">
-                        {hit.name ? <span class="site-result-mark" data-mark={shown?.name} title={shown && `${shown.words} · ${marks!.hour}`} aria-hidden="true"><Glyph id={hit.own ? 'star' : 'launch'} width={12} height={12} /></span> : null}
+                        {hit.name && !hit.place ? <span class="site-result-mark" data-mark={shown?.name} title={shown && `${shown.words} · ${marks!.hour}`} aria-hidden="true"><Glyph id={hit.own ? 'star' : 'launch'} width={12} height={12} /></span> : null}
                         {warning ? <span class="site-result-hazard" data-hazard={hazard} role="img" aria-label={warning} title={warning}>{hazard === 'hazard' ? <Glyph id="warn" width={12} height={12} /> : '◌'}</span> : null}
                         {hit.name || coords(hit)}{shown ? <span class="sr-only">, {shown.words},</span> : null}<small>{place || '\u00a0'}</small>
                       </span>

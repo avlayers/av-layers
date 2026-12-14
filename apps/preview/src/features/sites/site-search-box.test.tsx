@@ -5,29 +5,38 @@ import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, type LaunchFit } from
 import type { SiteHit } from './site-search';
 import { SiteSearch } from './site-search-box';
 
-it('clarifies the search placeholder as "Launch, city, or lat, lon"', async () => {
+it('aligns search placeholder and aria-label for launches, towns, and coordinates', async () => {
   const win = new Window(), prevDoc = globalThis.document;
   globalThis.document = win.document as unknown as Document;
   const host = document.createElement('div');
   document.body.appendChild(host);
+  const onOpen = vi.fn();
+  const town: SiteHit = { name: 'Annecy', lat: 45.9, lon: 6.117, region: 'Haute-Savoie', country: 'FR', distanceM: 2500, bearing: 320, place: true };
   try {
     render(
       <SiteSearch
         units="metric"
         disabled={false}
         onPrepare={vi.fn(async () => true)}
-        onFind={vi.fn(() => [])}
-        onMarks={vi.fn(() => null)}
+        onFind={vi.fn(() => [{ title: 'Places', hits: [town] }])}
+        onMarks={vi.fn(() => ({ hour: '13:00', mark: () => FIT_ON }))}
         onLocate={vi.fn()}
-        onOpen={vi.fn()}
+        onOpen={onOpen}
       />,
       host
     );
-    host.querySelector<HTMLButtonElement>('#site-search-open')!.click();
+    const opener = host.querySelector<HTMLButtonElement>('#site-search-open')!;
+    expect(opener.getAttribute('aria-label')).toBe('Search launches, towns, or coordinates');
+    opener.click();
     await vi.waitFor(() => {
       const input = host.querySelector<HTMLInputElement>('input[type="search"]');
-      expect(input?.placeholder).toBe('Launch, city, or lat, lon');
+      expect(input?.placeholder).toBe('Launch, town, or coordinates');
+      expect(input?.getAttribute('aria-label')).toBe('Search launches, towns, or coordinates');
     });
+    const option = host.querySelector<HTMLButtonElement>('#site-result-0')!;
+    expect(option.querySelector('.site-result-mark')).toBeNull();
+    option.click();
+    expect(onOpen).toHaveBeenCalledWith(town);
   } finally {
     render(null, host);
     globalThis.document = prevDoc;
