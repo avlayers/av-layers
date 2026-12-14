@@ -12,6 +12,8 @@ export interface StorageReport {
    * `retained` is what cleanup keeps: pointer rows whose manifest exists and that are unexpired or latest.
    */
   builds: { retained: Bytes & { parts: Record<string, number> }; unreferenced: Bytes & { parts: Record<string, number> }; cleanupEligible: Bytes; unknownSizes: number };
+  /** Why cleanup would delete nothing: no pointer, or the latest manifest is missing (cleanup refuses). */
+  cleanupBlocked?: 'no pointer' | 'latest manifest missing';
   /** `series/v1/{model}/`: the copies the next series run of the latest build keeps, and the ones it removes (`unindexed`: never finished). */
   series: { kept: (Bytes & { buildId: string; indexed: boolean })[]; removable: Bytes & { builds: number; unindexed: number } };
 }
@@ -21,8 +23,9 @@ const add = (total: Bytes, size = 0) => { total.objects++; total.bytes += size; 
 
 function part(key: string, rest: readonly string[]): string {
   if (key.endsWith('.pmtiles')) return 'raster';
-  if (rest[0] === 'surfaces') return rest.includes('profiles') ? 'profiles' : rest.at(-1)!.startsWith('src-') ? 'inputs' : 'samples';
-  return rest.length > 1 ? rest[0]! : 'root';
+  if (rest.length < 2) return 'root';
+  if (rest[0] === 'surfaces') return rest[2] === 'profiles' ? 'profiles' : rest.at(-1)!.startsWith('src-') ? 'inputs' : 'samples';
+  return rest[0]!;
 }
 
 /**
@@ -37,6 +40,7 @@ export async function storageReport(store: ObjectStorage, model: ModelId, now = 
   for (const item of pointer?.retained ?? []) {
     if ((Date.parse(item.expiresAt) > now || item.buildId === pointer!.latestBuildId) && await store.head(item.manifestKey, signal)) live.add(item.buildId);
   }
+  const cleanupBlocked = !pointer ? 'no pointer' as const : live.has(pointer.latestBuildId) ? undefined : 'latest manifest missing' as const;
   const cutoff = now - RETENTION_DAYS * 86_400_000;
   const builds: StorageReport['builds'] = { retained: { ...empty(), parts: {} }, unreferenced: { ...empty(), parts: {} }, cleanupEligible: empty(), unknownSizes: 0 };
   const prefix = `builds/${model}/`;
@@ -51,10 +55,11 @@ export async function storageReport(store: ObjectStorage, model: ModelId, now = 
       if (!rest.length || !safeId(id)) continue;
       const group = groups.get(id) ?? []; group.push(object); groups.set(id, group);
     }
-    if (!pointer) continue;
+    if (cleanupBlocked) continue;
     for (const [id, group] of groups) if (cleanupEligible(id, group, live, cutoff)) for (const object of group) add(builds.cleanupEligible, object.size);
   }
-  const current = (await readPointer(store, model, signal)).pointer, kept = current ? seriesKept(current, current.latestBuildId) : null;
+  // Read again: a build published during the listing is the one the next series run copies.
+  const current = (await readPointer(store, model, signal)).pointer, kept = current ? seriesKept(current, current.latestBuildId) : new Set<string>();
   const root = `series/v1/${model}/`, copies = new Map<string, Bytes & { indexed: boolean }>();
   for (const object of await store.list(root, signal)) {
     const id = object.key.slice(root.length).split('/')[0]!, copy = copies.get(id) ?? { ...empty(), indexed: false };
@@ -62,11 +67,11 @@ export async function storageReport(store: ObjectStorage, model: ModelId, now = 
   }
   const removable = { ...empty(), builds: 0, unindexed: 0 };
   for (const [id, copy] of copies) {
-    if (!kept || kept.has(id)) continue;
+    if (!current || kept.has(id)) continue;
     removable.builds++; removable.objects += copy.objects; removable.bytes += copy.bytes; if (!copy.indexed) removable.unindexed++;
   }
-  return { model, observedAt: new Date(now).toISOString(), latestBuildId: current?.latestBuildId ?? null, builds,
-    series: { kept: [...copies].filter(([id]) => !kept || kept.has(id)).map(([buildId, copy]) => ({ buildId, ...copy })), removable } };
+  return { model, observedAt: new Date(now).toISOString(), latestBuildId: pointer?.latestBuildId ?? null, builds, ...cleanupBlocked && { cleanupBlocked },
+    series: { kept: [...copies].filter(([id]) => kept.has(id)).map(([buildId, copy]) => ({ buildId, ...copy })), removable } };
 }
 
 /** The report as a Markdown table for a job summary, in GiB. */
@@ -81,7 +86,7 @@ export function storageSummary(report: StorageReport): string {
     ...series.kept.map(copy => [`Series copy kept${copy.indexed ? '' : ', unfinished'}`, copy.objects, copy.bytes] as [string, number, number]),
     [`Series run would delete (${series.removable.builds} copies, ${series.removable.unindexed} unfinished)`, series.removable.objects, series.removable.bytes]
   ];
-  return [`### Storage, ${report.model}, ${report.observedAt}`, '', ...report.latestBuildId ? [] : ['No pointer: neither sweep deletes.', ''],
+  return [`### Storage, ${report.model}, ${report.observedAt}`, '', ...report.cleanupBlocked ? [`Cleanup deletes nothing: ${report.cleanupBlocked}.`, ''] : [],
     ...builds.unknownSizes ? [`${builds.unknownSizes} objects listed without a size count as 0 B.`, ''] : [], '| | Objects | GiB |', '| --- | ---: | ---: |',
     ...rows.map(([label, objects, bytes]) => `| ${label} | ${Number.isNaN(objects) ? '' : objects} | ${gib(bytes)} |`), ''].join('\n');
 }
