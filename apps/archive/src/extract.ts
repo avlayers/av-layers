@@ -1,10 +1,11 @@
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import {
   assertSampleLayoutBindingV5, buildIdSchema, CELL_BYTES, decodeSparseCoverage, encodeBoundedJson,
-  manifestV5Schema, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS,
-  MAX_SPARSE_COVERAGE_BYTES, modelIdSchema, parseBoundedJson, sameGrid, sparseCoverageDescriptorSchema,
-  sparseCoverageLookup, STATUS_OUTSIDE, STATUS_UNAVAILABLE, surfaceFrameCount,
-  type ForecastSurfaceV5, type LayerId, type ManifestV5, type ModelId, type SparseCoverageMask
+  getProvenanceReference, manifestV5Schema, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_MANIFEST_BYTES,
+  MAX_MANIFEST_JSON_TOKENS, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SPARSE_COVERAGE_BYTES,
+  modelIdSchema, parseBoundedJson, parseFrameProvenance, parseProvenance, sameGrid,
+  sparseCoverageDescriptorSchema, sparseCoverageLookup, STATUS_OUTSIDE, STATUS_UNAVAILABLE,
+  surfaceFrameCount, type ForecastSurfaceV5, type LayerId, type ManifestV5, type ModelId, type SparseCoverageMask
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
 import {
@@ -28,7 +29,7 @@ interface RosterCoordinate {
   readonly s2CellId?: string;
 }
 
-interface PointSampleRow {
+export interface PointSampleRow {
   readonly coordId: string;
   readonly frameIndex: number;
   readonly frameId: string;
@@ -45,7 +46,7 @@ const fileDigestSchema = z.strictObject({
   bytes: z.number().int().nonnegative()
 });
 
-const archiveGenerationManifestSchema = z.strictObject({
+export const archiveGenerationManifestSchema = z.strictObject({
   version: z.literal(1),
   environment: environmentSchema,
   model: modelIdSchema,
@@ -325,16 +326,42 @@ export async function extractBuildPoints(options: {
   const pointsKey = `${prefix}/points.json.zst`;
   const pointsRes = await putImmutableVerified(archiveStore, pointsKey, pointsBytes, 'application/zstd', signal);
 
+  // Verify and archive mandatory provenance index, per-frame source intervals, and forcingCycle.
+  const provenanceRef = getProvenanceReference(manifest);
+  const provObj = await liveStore.get(provenanceRef.key, undefined, MAX_PROVENANCE_BYTES, signal);
+  if (!provObj) {
+    throw new Error(`Provenance index missing: ${provenanceRef.key}`);
+  }
+  if (sha256Hex(provObj.bytes) !== provenanceRef.sha256) {
+    throw new Error(`Provenance index hash mismatch: ${provenanceRef.key}`);
+  }
+  const provenanceSha256 = provenanceRef.sha256;
+  const frameIntervals: Record<string, unknown> = {};
+  const prov = parseProvenance(parseBoundedJson(provObj.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest);
+  for (let i = 0; i < prov.frames.length; i++) {
+    const ref = prov.frames[i]!;
+    const frameObj = await liveStore.get(ref.key, undefined, ref.bytes, signal);
+    if (!frameObj || frameObj.bytes.byteLength !== ref.bytes || sha256Hex(frameObj.bytes) !== ref.sha256) {
+      throw new Error(`Frame provenance missing or hash mismatch: ${ref.key}`);
+    }
+    const parsedFrame = parseFrameProvenance(parseBoundedJson(frameObj.bytes, MAX_PROVENANCE_JSON_TOKENS), manifest, manifest.frames[i]!);
+    frameIntervals[ref.frame] = parsedFrame.intervals;
+  }
+  const forcingCycle = typeof manifest.source.forcingCycle === 'string' ? manifest.source.forcingCycle : undefined;
+
   const descriptorsPayload = encodeBoundedJson({
     version: 1,
     model: manifest.model,
     buildId: manifest.buildId,
     cycle: manifest.cycle,
+    ...(forcingCycle ? { forcingCycle } : {}),
     createdAt: manifest.createdAt,
     expiresAt: manifest.expiresAt,
     recipe: manifest.recipe,
     method: manifest.method,
     frames: manifest.frames,
+    provenanceSha256,
+    frameIntervals,
     descriptors: manifest.descriptors
   }, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS);
   const descriptorsKey = `${prefix}/descriptors.json`;

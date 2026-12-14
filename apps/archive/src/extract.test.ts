@@ -112,11 +112,30 @@ function buildSyntheticV5Fixture() {
   const product = getProduct('gfs')!;
   const allDescriptors = createProductDescriptors({ ...product, layers: [...fineLayers, ...nativeLayers] });
   const methodIds = [...new Set([...fineLayers, ...nativeLayers].map(layer => allDescriptors.layers[layer]!.methodId))];
+  const cycle = '2026-12-14T06:00:00.000Z';
+  const f1Key = `builds/gfs/${buildId}/provenance/f001.json`;
+  const f2Key = `builds/gfs/${buildId}/provenance/f002.json`;
+  const f1Intervals = { profileTime: frames[0]!.validTime, fluxWindow: { start: frames[0]!.intervalStart, end: frames[0]!.intervalEnd } };
+  const f2Intervals = { profileTime: frames[1]!.validTime, fluxWindow: { start: frames[1]!.intervalStart, end: frames[1]!.intervalEnd } };
+  const f1Bytes = encodeBoundedJson({ version: 1, model: 'gfs', buildId, cycle, frame: frames[0]!, hour: 1, intervals: f1Intervals, receipt: {} }, MAX_MANIFEST_BYTES);
+  const f2Bytes = encodeBoundedJson({ version: 1, model: 'gfs', buildId, cycle, frame: frames[1]!, hour: 2, intervals: f2Intervals, receipt: {} }, MAX_MANIFEST_BYTES);
+  const provKey = `builds/gfs/${buildId}/provenance.json`;
+  const provBytes = encodeBoundedJson({
+    version: 2, model: 'gfs', buildId, cycle,
+    frames: [
+      { hour: 1, frame: 'f001', key: f1Key, bytes: f1Bytes.byteLength, sha256: sha256Hex(f1Bytes) },
+      { hour: 2, frame: 'f002', key: f2Key, bytes: f2Bytes.byteLength, sha256: sha256Hex(f2Bytes) }
+    ]
+  }, MAX_MANIFEST_BYTES);
+  live.raw.set(f1Key, { bytes: f1Bytes, etag: 'pf1' });
+  live.raw.set(f2Key, { bytes: f2Bytes, etag: 'pf2' });
+  live.raw.set(provKey, { bytes: provBytes, etag: 'pidx' });
+
   const manifest: ManifestV5 = {
     version: 5,
     model: 'gfs',
     buildId,
-    cycle: '2026-12-14T06:00:00.000Z',
+    cycle,
     createdAt: '2026-12-14T06:30:00.000Z',
     expiresAt: '2026-12-16T06:30:00.000Z',
     mapFrameCount: 1,
@@ -125,7 +144,7 @@ function buildSyntheticV5Fixture() {
     frames,
     layers: [...fineLayers, ...nativeLayers],
     artifacts: [],
-    source: { provider: 'NOAA', provenanceKey: `builds/gfs/${buildId}/provenance.json`, provenanceSha256: '5'.repeat(64) },
+    source: { provider: 'NOAA', provenanceKey: provKey, provenanceSha256: sha256Hex(provBytes) },
     tool: { useStoredMslNoLift: true },
     palettes: ['lift'],
     metrics: {},
@@ -245,6 +264,61 @@ describe('generation-scoped archive extraction', () => {
     };
     await expect(extractBuildPoints({ liveStore: driftingLive, archiveStore: createMemoryArchiveStore(), environment: 'production', model: 'gfs', buildId, roster, rosterHash, readMode: 'range' }))
       .rejects.toThrow('ETag changed');
+  });
+
+  it('archives forcingCycle, provenance index, and per-frame intervals and rejects corrupt provenance', async () => {
+    const { live, buildId } = buildSyntheticV5Fixture();
+    const manifestKey = `builds/gfs/${buildId}/manifest.json`;
+    const manifest = JSON.parse(Buffer.from(live.raw.get(manifestKey)!.bytes).toString('utf8')) as ManifestV5;
+    const f1Key = `builds/gfs/${buildId}/provenance/f001.json`;
+    const f2Key = `builds/gfs/${buildId}/provenance/f002.json`;
+    const f1Frame = manifest.frames[0]!;
+    const f2Frame = manifest.frames[1]!;
+    const f1Intervals = { profileTime: f1Frame.validTime, fluxWindow: { start: f1Frame.intervalStart, end: f1Frame.intervalEnd } };
+    const f2Intervals = { profileTime: f2Frame.validTime, fluxWindow: { start: f2Frame.intervalStart, end: f2Frame.intervalEnd } };
+    const f1Bytes = encodeBoundedJson({ version: 1, model: 'gfs', buildId, cycle: manifest.cycle, frame: f1Frame, hour: 1, intervals: f1Intervals, receipt: {} }, MAX_MANIFEST_BYTES);
+    const f2Bytes = encodeBoundedJson({ version: 1, model: 'gfs', buildId, cycle: manifest.cycle, frame: f2Frame, hour: 2, intervals: f2Intervals, receipt: {} }, MAX_MANIFEST_BYTES);
+    const provBytes = encodeBoundedJson({
+      version: 2, model: 'gfs', buildId, cycle: manifest.cycle,
+      frames: [
+        { hour: 1, frame: 'f001', key: f1Key, bytes: f1Bytes.byteLength, sha256: sha256Hex(f1Bytes) },
+        { hour: 2, frame: 'f002', key: f2Key, bytes: f2Bytes.byteLength, sha256: sha256Hex(f2Bytes) }
+      ]
+    }, MAX_MANIFEST_BYTES);
+    const provKey = `builds/gfs/${buildId}/provenance.json`;
+    live.raw.set(f1Key, { bytes: f1Bytes, etag: 'pf1' });
+    live.raw.set(f2Key, { bytes: f2Bytes, etag: 'pf2' });
+    live.raw.set(provKey, { bytes: provBytes, etag: 'pidx' });
+    const updatedManifest: ManifestV5 = {
+      ...manifest,
+      source: { ...manifest.source, provenanceKey: provKey, provenanceSha256: sha256Hex(provBytes), forcingCycle: '2026-12-14T00:00:00.000Z' }
+    };
+    live.raw.set(manifestKey, { bytes: encodeBoundedJson(updatedManifest, MAX_MANIFEST_BYTES), etag: 'man-2' });
+
+    const archive = createMemoryArchiveStore();
+    const roster = [{ coordId: '1', latE5: 4687500, lonE5: 1012500 }];
+    const out = await extractBuildPoints({ liveStore: live, archiveStore: archive, environment: 'production', model: 'gfs', buildId, roster, rosterHash: 'e'.repeat(64) });
+    const desc = JSON.parse(Buffer.from(archive.raw.get(out.files.descriptors.key)!.bytes).toString('utf8')) as {
+      forcingCycle?: string; provenanceSha256?: string; frameIntervals?: Record<string, unknown>;
+    };
+    expect(desc.forcingCycle).toBe('2026-12-14T00:00:00.000Z');
+    expect(desc.provenanceSha256).toBe(sha256Hex(provBytes));
+    expect(desc.frameIntervals).toEqual({ f001: f1Intervals, f002: f2Intervals });
+
+    // Corrupt frame provenance must reject
+    live.raw.get(f1Key)!.bytes[0] ^= 0xff;
+    await expect(extractBuildPoints({ liveStore: live, archiveStore: createMemoryArchiveStore(), environment: 'production', model: 'gfs', buildId, roster, rosterHash: 'e'.repeat(64) }))
+      .rejects.toThrow('Frame provenance missing or hash mismatch');
+
+    // Corrupt provenance index must reject
+    live.raw.get(provKey)!.bytes[0] ^= 0xff;
+    await expect(extractBuildPoints({ liveStore: live, archiveStore: createMemoryArchiveStore(), environment: 'production', model: 'gfs', buildId, roster, rosterHash: 'e'.repeat(64) }))
+      .rejects.toThrow('Provenance index hash mismatch');
+
+    // Missing provenance index must reject
+    live.raw.delete(provKey);
+    await expect(extractBuildPoints({ liveStore: live, archiveStore: createMemoryArchiveStore(), environment: 'production', model: 'gfs', buildId, roster, rosterHash: 'e'.repeat(64) }))
+      .rejects.toThrow('Provenance index missing');
   });
 
   it('rejects oversized zstd payloads in decodePointsZst', () => {
