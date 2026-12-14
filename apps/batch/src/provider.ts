@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { MAX_MANIFEST_BYTES } from '@av/contracts';
+import { MAX_MANIFEST_BYTES, type ModelId } from '@av/contracts';
 import type { ObjectStorage } from './storage.js';
 import type { AuxField, AuxSurfaceId, AuxLevelId, AuxSurface, AuxLevels, NormalizedFrame } from '@av/forecast/inputs';
 
@@ -62,8 +62,8 @@ export interface ForecastProvider {
   sourceMappingBytesPerCell?: number;
   auxiliarySurfaceFields?: number;
   auxiliaryLevelFields?: number;
-  /** `forcingCycle`: the parent run behind a regional model's cycle, when the producer records it. */
-  resolveRun?(options: ForecastRunOptions): Promise<{ cycle: string; sourcePin: ForecastSourcePin; forcingCycle?: string }>;
+  /** `forcingCycle` and `forcingModel`: the parent run and model behind a regional model's cycle, when the producer records them. */
+  resolveRun?(options: ForecastRunOptions): Promise<{ cycle: string; sourcePin: ForecastSourcePin; forcingCycle?: string; forcingModel?: ModelId }>;
   open(options: ForecastRunOptions & { activeIndices: Uint32Array; sourcePin?: ForecastSourcePin; readOnlyCache?: boolean; offline?: boolean }): Promise<ForecastSession>;
 }
 

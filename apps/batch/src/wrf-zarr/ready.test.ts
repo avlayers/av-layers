@@ -1,15 +1,19 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
-import { gridToGeographic } from '@av/contracts';
+import { gridToGeographic, manifestV5Schema } from '@av/contracts';
 import { validateNormalizedFrame } from '@av/forecast/inputs';
 import { WRF_ZARR_FIXTURE } from '../../../../scripts/fixtures/wrf-zarr-product.js';
 import { createWrfFixtureStore } from '../../../../scripts/fixtures/wrf-zarr-store.js';
+import { denseFixtureMask, syntheticWholeDomain } from '../../../../scripts/fixtures/whole-domain.js';
 import ready from '../../../../scripts/fixtures/wrf-zarr/_ready.json' with { type: 'json' };
 import oracle from '../../../../scripts/fixtures/wrf-zarr/oracle.json' with { type: 'json' };
+import { buildShard, createBuildPlan, finalizeBuild, verifyBuildReceipts } from '../parallel.js';
 import type { ForecastSourceStore } from '../provider.js';
 import { createWrfZarrProvider } from './provider.js';
 import { readRun } from './ready.js';
 import { useTempDirs } from '../../../../tests/sources-temp.js';
+import { TerrainTestStorage } from '../../../../tests/terrain-fixtures.js';
 
 const temp = useTempDirs();
 
@@ -106,3 +110,88 @@ it('carries the forcing cycle a producer records and rejects one outside the ori
   }
   await expect(readRun(WRF_ZARR_FIXTURE, { store: withForcing('yesterday') })).rejects.toThrow();
 });
+
+it('validates forcing_profile_id against configured forcingModel while remaining compatible with fixture receipts', async () => {
+  const prefix = `upstream/${ready.model_id}/${ready.cycle_partition}/`, original = createWrfFixtureStore();
+  const withReceipt = (patch: Record<string, unknown>): ForecastSourceStore => ({ ...original,
+    async get(key, ...args) {
+      return key === `${prefix}_ready.json` ? { bytes: Buffer.from(JSON.stringify({ ...ready, ...patch })), etag: '' } : original.get(key, ...args);
+    } });
+
+  // Fixture profiles stay backward-compatible and omit manifest forcingModel.
+  for (const profile of ['fixture', 'synthetic-fixture', '_fixture', 'custom_fixture']) {
+    const run = await readRun(WRF_ZARR_FIXTURE, { store: withReceipt({ forcing_profile_id: profile }) });
+    expect(run.forcingModel).toBeUndefined();
+  }
+
+  // Known versioned profiles resolve to their explicit parent ModelId and match forcingModel.
+  for (const [profile, parent] of [
+    ['dwd-icon-eu-v1', 'icon-eu'],
+    ['dwd-icon-global-v1', 'icon'],
+    ['noaa-gfs-0p25-v1', 'gfs'],
+    ['noaa-rrfs-conus-3km-v1', 'rrfs']
+  ] as const) {
+    const model = { ...WRF_ZARR_FIXTURE, forcingModel: parent };
+    const run = await readRun(model, { store: withReceipt({ forcing_profile_id: profile }) });
+    expect(run.forcingModel).toBe(parent);
+    const resolved = await createWrfZarrProvider(model).resolveRun!({ store: withReceipt({ forcing_profile_id: profile }), cacheDir: 'unused' });
+    expect(resolved.forcingModel).toBe(parent);
+  }
+
+  // Mismatched profile (e.g. GFS profile on ICON-EU WRF product) is rejected.
+  await expect(readRun(WRF_ZARR_FIXTURE, { store: withReceipt({ forcing_profile_id: 'noaa-gfs-0p25-v1' }) }))
+    .rejects.toThrow('forcing_profile_id noaa-gfs-0p25-v1 (gfs) differs from configured forcingModel icon-eu');
+  await expect(readRun({ ...WRF_ZARR_FIXTURE, forcingModel: 'rrfs' }, { store: withReceipt({ forcing_profile_id: 'dwd-icon-eu-v1' }) }))
+    .rejects.toThrow('differs from configured forcingModel rrfs');
+
+  // Unknown non-fixture profile is rejected, and strict receiptSchema still rejects empty or extra keys.
+  await expect(readRun(WRF_ZARR_FIXTURE, { store: withReceipt({ forcing_profile_id: 'ecmwf-ifs-0p1-v1' }) }))
+    .rejects.toThrow('forcing_profile_id is unknown');
+  await expect(readRun(WRF_ZARR_FIXTURE, { store: withReceipt({ forcing_profile_id: '' }) })).rejects.toThrow();
+  await expect(readRun(WRF_ZARR_FIXTURE, { store: withReceipt({ unexpected_field: true }) })).rejects.toThrow();
+});
+
+it('propagates accepted forcingModel and forcingCycle from the admitted receipt into the build plan and manifest', async () => {
+  const root = await temp.dir('av-wrf-forcing-manifest-');
+  const prefix = `upstream/${ready.model_id}/${ready.cycle_partition}/`, original = createWrfFixtureStore();
+  const forcingCycle = '2026-11-12T18:00:00.000Z';
+  const wrfStore: ForecastSourceStore = { ...original,
+    async get(key, ...args) {
+      return key === `${prefix}_ready.json`
+        ? { bytes: Buffer.from(JSON.stringify({ ...ready, forcing_profile_id: 'dwd-icon-eu-v1', forcing_cycle_utc: forcingCycle })), etag: '' }
+        : original.get(key, ...args);
+    } };
+  const store = new TerrainTestStorage(), meta = new Map<string, Record<string, string>>();
+  const baseGet = store.get.bind(store), baseHead = store.head.bind(store), basePut = store.put.bind(store);
+  store.get = async (key, range, maxBytes, signal) => key.startsWith('upstream/') ? wrfStore.get(key, range, maxBytes, signal) : baseGet(key, range, maxBytes, signal);
+  store.head = async key => { const found = await baseHead(key); return found ? { ...found, metadata: meta.get(key) } : null; };
+  store.put = async (key, bytes, condition, _contentType?: string, _contentMd5?: string, metadata?: Record<string, string>) => {
+    await basePut(key, bytes, condition);
+    if (metadata) meta.set(key, metadata);
+  };
+  const product = WRF_ZARR_FIXTURE, provider = createWrfZarrProvider(product);
+  const resolved = await provider.resolveRun!({ store, cacheDir: 'unused' });
+  expect(resolved.forcingModel).toBe('icon-eu');
+  expect(resolved.forcingCycle).toBe(forcingCycle);
+
+  const mask = denseFixtureMask(product, product.grid);
+  const wholeDomain = await syntheticWholeDomain(root, product);
+  await expect(createBuildPlan({ out: `${root}-mismatch`, cycle: resolved.cycle, product, mask, provider, wholeDomain, numericWind: true,
+    sourcePin: resolved.sourcePin, forcingCycle: resolved.forcingCycle, forcingModel: 'gfs' }))
+    .rejects.toThrow('forcingModel gfs differs from configured forcingModel icon-eu');
+
+  const plan = await createBuildPlan({ out: root, cycle: resolved.cycle, product, mask, provider, wholeDomain, numericWind: true, store });
+  expect(plan.forcingModel).toBe('icon-eu');
+  expect(plan.forcingCycle).toBe(forcingCycle);
+
+  for (let shard = 0; shard < plan.groups.length; shard++) {
+    await buildShard({ plan, shard, out: root, product, mask, provider, store });
+  }
+  const manifestPath = await finalizeBuild({ plan, out: root, product, mask, provider, store });
+  const manifest = manifestV5Schema.parse(JSON.parse(await readFile(manifestPath, 'utf8')));
+  expect(manifest.source.forcingModel).toBe('icon-eu');
+  expect(manifest.source.forcingCycle).toBe(forcingCycle);
+
+  await expect(verifyBuildReceipts(root, { ...manifest, source: { ...manifest.source, forcingModel: 'gfs' } }, store, undefined, { product, provider, mask }))
+    .rejects.toThrow('Manifest forecast plan identity mismatch');
+}, 30_000);
