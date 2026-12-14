@@ -377,17 +377,17 @@ List the compatibility code retained builds still need, and when each can go:
 pnpm release:matrix --api https://windy-av-api-production.jdorrance.workers.dev
 ```
 
-Each row of [release-matrix.ts](../scripts/release-matrix.ts) names a
-capability (legacy descriptors, earlier coverage ids, lift rasters, builds
-without the storm level), its code, the retained builds that use it and the
-date its code can go: the last such build's expiry for API code, its last
-forecast hour plus one hour for code that reads offline packs on the device.
-`a newest build uses it` means a writer, or a model that has not published
-since, still produces it. Delete the code, its
-[retained-writer fixtures](../tests/fixtures/retained-writers/README.md) and its
-date comment together once its row reads `now` on staging and production.
-Client request formats (version-1 route packs, older PWAs) leave no trace in
-builds and need client counts first.
+Run it from the revision you will deploy, against staging and production. Each
+row of [release-matrix.ts](../scripts/release-matrix.ts) names a capability,
+its code, the retained builds that use it, the revision that wrote the newest
+of them, and when its code can go. Code that runs on the device waits for
+offline packs, which keep a build after the API drops it: a device row that no
+retained build uses can go a stated number of days after it first reads so, so
+note that date. Delete the code, the
+[retained-writer fixtures](../tests/fixtures/retained-writers/README.md) only it
+needed, and its date comment together, with the retained-writer test still
+passing. Client request formats (version-1 route packs, older PWAs) leave no
+trace in builds and need client counts first.
 
 ## Terrain data
 

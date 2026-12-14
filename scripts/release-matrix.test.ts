@@ -26,24 +26,28 @@ it.each(index)('classifies the retained writer $file', entry => {
   expect(build.earlierMethods.length > 0).toBe(writer.earlier);
 });
 
-const build = (model: string, buildId: string, uses: { star?: string; liftRaster?: boolean }) => ({
-  model, buildId, expiresAt: `2026-12-1${buildId}T00:00:00.000Z`, packsUntil: `2026-12-2${buildId}T00:00:00.000Z`,
+const build = (model: string, buildId: string, uses: { star?: string; liftRaster?: boolean; stormLevel?: boolean; packsUntil?: string }) => ({
+  model, buildId, writer: `w${buildId}`, expiresAt: `2026-12-1${buildId}T00:00:00.000Z`, packsUntil: `2026-12-2${buildId}T00:00:00.000Z`,
   earlierMethods: [], earlierCoverage: false, liftRaster: false, stormLevel: true, ...uses
 });
 
 it('dates each capability by the builds that still use it', () => {
   const rows = Object.fromEntries(matrix([
     build('gfs', '1', { star: 'v6', liftRaster: true }), build('gfs', '2', { liftRaster: true }),
-    build('icon', '1', { star: 'v5' }), build('icon', '3', {})
-  ]).map(row => [row.id, row]));
-  expect(rows['legacy convergence descriptors']).toMatchObject({ builds: 0, until: null });
-  // The API reads a legacy star build until it expires.
-  expect(rows['legacy star descriptors']).toMatchObject({ builds: 2, models: ['gfs', 'icon'], variants: ['v5', 'v6'], until: '2026-12-11T00:00:00.000Z' });
+    build('icon', '1', { star: 'v5' }), build('icon', '3', { star: 'v5' }), build('icon', '4', {})
+  ], 6).map(row => [row.id, row]));
+  expect(rows['convergence v2 descriptors']).toMatchObject({ builds: 0, until: null });
+  // The API reads a legacy star build until it expires; each variant is dated on its own.
+  expect(rows['star v6 descriptors']).toMatchObject({ builds: 1, models: ['gfs'], lastWriter: 'w1', until: '2026-12-11T00:00:00.000Z' });
+  expect(rows['star v5 descriptors']).toMatchObject({ builds: 2, lastWriter: 'w3', until: '2026-12-13T00:00:00.000Z' });
   // GFS's newest build still has lift rasters.
   expect(rows['lift palette rasters']).toMatchObject({ builds: 2, until: 'newest' });
 });
 
-it('dates device code by offline packs', () => {
-  const row = matrix([build('gfs', '1', {}), { ...build('gfs', '0', {}), stormLevel: false }]).find(row => row.id === 'no storm level');
-  expect(row).toMatchObject({ builds: 1, device: true, until: '2026-12-20T00:00:00.000Z' });
+it('dates device code by the later of expiry and offline packs', () => {
+  const rows = (packsUntil: string) => matrix([build('gfs', '2', {}), build('gfs', '1', { stormLevel: false, packsUntil })], 6);
+  expect(rows('2026-12-20T00:00:00.000Z').find(row => row.id === 'no storm level')).toMatchObject({ builds: 1, device: true, until: '2026-12-20T00:00:00.000Z' });
+  expect(rows('2026-12-10T00:00:00.000Z').find(row => row.id === 'no storm level')).toMatchObject({ until: '2026-12-11T00:00:00.000Z' });
+  // Unused device code still waits for expired builds' packs.
+  expect(matrix([build('gfs', '1', {})], 6).find(row => row.id === 'no storm level')).toMatchObject({ builds: 0, until: null, device: true, packDays: 6 });
 });
