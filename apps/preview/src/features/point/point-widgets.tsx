@@ -1,4 +1,4 @@
-import { formatAltitude, timeZoneOffsetMinutesAt, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
+import { formatAltitude, timeZoneOffsetMinutesAt, type HazardId, type MissingCheck, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
@@ -37,9 +37,27 @@ export function gustWindowLabel(hours: number | null | undefined): string | null
 export const signedAltitude = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
 
 const NO_STORM_DATA = 'No storm data';
+const MISSING_LABEL: Partial<Record<MissingCheck, string>> = { gust: 'gusts', cape: 'CAPE', reason: 'rating reason' };
+
+/** Detailed tap readout for the point card's verdict line and hazard badge. */
+export function hazardCue(stars: PointCardStars, values: PointCardValues | null, units: UnitSystem = 'metric') {
+  const details: string[] = [], unit = windSpeedUnitLabel(units);
+  const has = (id: HazardId) => stars.limit === id || stars.hazards.some(h => h.id === id);
+  const wind = (mps: number, deg: number | null | undefined) => `${speed(mps, units)} ${unit}${deg != null ? ` ${compassPoint(deg)}` : ''}`;
+  if (has('wind-low') && values?.windMps != null) details.push(`10 m ${wind(values.windMps, values.windFromDeg)}`);
+  if (has('wind-aloft') && values?.aloft) details.push(`${formatAltitude(750, units)} AGL ${wind(values.aloft.mps, values.aloft.fromDeg)}`);
+  if (has('gusts') && values?.gustMps != null) {
+    const w = values.gustWindowH;
+    details.push(`Gusts ${gustSpeed(values.gustMps, units)} ${unit}${w == null ? '' : w === 0 ? ' (instant)' : ` (${Math.round(w * 10) / 10} h max)`}`);
+  }
+  if (stars.rain.state === 'value' && stars.rain.mmPerHour > 0) details.push(`Rain ${stars.rain.mmPerHour.toFixed(1)} mm/h`);
+  if (stars.missing.length) details.push(`Missing: ${stars.missing.map(c => MISSING_LABEL[c] ?? c.replace('-', ' ')).join(', ')}`);
+  const lead = stars.text;
+  return { lead, details, text: details.length ? `${lead} · ${details.join(' · ')}` : lead };
+}
 
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
-export function Verdict({ stars }: { stars: PointCardStars | null | undefined }) {
+export function Verdict({ stars, cueOpen, onToggleCue }: { stars: PointCardStars | null | undefined; cueOpen?: boolean; onToggleCue?: () => void }) {
   if (!stars) return null;
   const hazard = stars.status === 'hazard', items = hazardItems(stars);
   if (stars.missing.includes('storm') && stars.factor !== 'night'
@@ -49,9 +67,11 @@ export function Verdict({ stars }: { stars: PointCardStars | null | undefined })
     <>
       {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null}
       {items.length ? (
-        <span class="point-hazard" data-hazard={hazard ? '' : undefined} role="img" aria-label={words} title={words}>
+        <button type="button" class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words} title={words}
+          aria-expanded={onToggleCue ? (cueOpen ? 'true' : 'false') : undefined} aria-controls={onToggleCue && cueOpen ? 'point-hazard-cue' : undefined}
+          onClick={onToggleCue ? event => { event.stopPropagation(); onToggleCue(); } : undefined}>
           {items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />)}
-        </span>
+        </button>
       ) : null}
     </>
   );

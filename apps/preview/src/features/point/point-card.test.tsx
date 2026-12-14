@@ -9,6 +9,7 @@ import { starHour } from '../../../../../tests/hour-fixture';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
+import { hazardCue } from './point-widgets';
 import { PointPanel } from './point-panel';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
@@ -271,7 +272,7 @@ it('names the storm level once: a storm factor takes its word, any other hour ga
   }
   expect(verdict({ status: 'hazard', stars: null, factor: 'storm', storm: 3 })).toContain('aria-label="Storm, model lightning"');
   // An unrated hour shows only its storm, so the red ring keeps its reason.
-  expect(verdict({ status: 'unavailable', stars: null, factor: 'climb', flags: STAR_FLAG_WET, storm: 2 })).toMatch(/^<span class="point-hazard" role="img" aria-label="Storm" title="Storm">/);
+  expect(verdict({ status: 'unavailable', stars: null, factor: 'climb', flags: STAR_FLAG_WET, storm: 2 })).toMatch(/^<button type="button" class="point-hazard" aria-label="Storm" title="Storm">/);
   expect(verdict({ status: 'unavailable', stars: null, storm: 0 })).toBe('');
 });
 
@@ -501,4 +502,147 @@ it('keeps 320 px card actions in a bottom row and uses dynamic summary clearance
   expect(css).toContain('var(--summary-clearance, var(--summary-height))');
   expect(css).toContain('@media (max-width: 400px)');
   expect(css).toContain('.point-actions { flex: 1 0 100%; flex-direction: row; }');
+});
+
+it('builds hazard cue details for wind level/speed, gust window, rain, and missing checks', () => {
+  // Wind aloft at 750 m AGL in metric and imperial units.
+  const aloftCard = { ...values, aloft: { mps: 15.3, fromDeg: 270 } } as PointCardValues;
+  expect(hazardCue(stars({ status: 'hazard', stars: null, factor: 'wind-aloft', text: 'Hazard: strong wind aloft' }), aloftCard, 'metric')).toEqual({
+    lead: 'Hazard: strong wind aloft',
+    details: ['750 m AGL 55 km/h W'],
+    text: 'Hazard: strong wind aloft · 750 m AGL 55 km/h W'
+  });
+  const aloft750Card = { ...values, aloft: { mps: 12.5, fromDeg: 315 } } as PointCardValues;
+  expect(hazardCue(stars({ status: 'hazard', stars: null, factor: 'wind-aloft', text: 'Hazard: strong wind aloft' }), aloft750Card, 'imperial')).toEqual({
+    lead: 'Hazard: strong wind aloft',
+    details: ['2,461 ft AGL 28 mph NW'],
+    text: 'Hazard: strong wind aloft · 2,461 ft AGL 28 mph NW'
+  });
+  // Low-level wind at 10 m.
+  const windLowCard = { ...values, windMps: 30 / 3.6, windFromDeg: 270 } as PointCardValues;
+  expect(hazardCue(stars({ status: 'hazard', stars: null, factor: 'wind-low', text: 'Hazard: strong wind near the ground' }), windLowCard, 'metric')).toEqual({
+    lead: 'Hazard: strong wind near the ground',
+    details: ['10 m 30 km/h W'],
+    text: 'Hazard: strong wind near the ground · 10 m 30 km/h W'
+  });
+  // Gust hazard with interval-maximum window, instantaneous gust, and unknown window.
+  const gustStars = stars({ status: 'hazard', stars: null, factor: 'gusts', text: 'Hazard: gusts' });
+  expect(hazardCue(gustStars, { ...values, gustMps: 45 / 3.6, gustWindowH: 3 } as PointCardValues, 'metric').details).toEqual(['Gusts 45 km/h (3 h max)']);
+  expect(hazardCue(gustStars, { ...values, gustMps: 45 / 3.6, gustWindowH: 1 } as PointCardValues, 'metric').details).toEqual(['Gusts 45 km/h (1 h max)']);
+  expect(hazardCue(gustStars, { ...values, gustMps: 45 / 3.6, gustWindowH: 0 } as PointCardValues, 'metric').details).toEqual(['Gusts 45 km/h (instant)']);
+  expect(hazardCue(gustStars, { ...values, gustMps: 45 / 3.6, gustWindowH: null } as PointCardValues, 'metric').details).toEqual(['Gusts 45 km/h']);
+  // Missing checks.
+  const missingStars: PointCardStars = { ...stars({ stars: 3, factor: 'hazard-data-missing', text: '3★ (missing data)' }), missing: ['cape', 'storm', 'wind-profile'] };
+  expect(hazardCue(missingStars, values, 'metric')).toEqual({
+    lead: '3★ (missing data)',
+    details: ['Missing: CAPE, storm, wind profile'],
+    text: '3★ (missing data) · Missing: CAPE, storm, wind profile'
+  });
+});
+
+it('renders a focusable hazard button that opens a detailed tap cue with chart action and preserves AirspaceBox click isolation', async () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const DomKeyEvent = win.KeyboardEvent as unknown as typeof KeyboardEvent;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+  const store = createPreviewStore(createStartup('', null).initial);
+  const hint = vi.fn(), pointAction = vi.fn();
+  const airspace = { kind: 'ctl', cls: 'D', inside: false, top: 'FL100', bottom: 'SFC', tags: ['CTR'] } as const;
+  const renderCard = () => render(<PointCard store={store} commands={{ hint, pointAction, pointElsewhere: () => null } as never} />, host);
+  try {
+    // 1. Wind-aloft hazard + gust window + missing check: button is focusable, tap opens cue with details + Windgram action.
+    const windAloftStars: PointCardStars = {
+      ...stars({ status: 'hazard', stars: null, factor: 'wind-aloft', text: 'Hazard: strong wind aloft' }),
+      hazards: [{ id: 'wind-aloft' }, { id: 'gusts' }],
+      missing: ['wind-profile']
+    };
+    store.writer.point({
+      open: true,
+      airspace,
+      card: {
+        ...values,
+        gustMps: 44 / 3.6,
+        gustWindowH: 3,
+        aloft: { mps: 15, fromDeg: 270 },
+        liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1,
+        stars: windAloftStars
+      }
+    });
+    renderCard();
+
+    const badge = host.querySelector<HTMLButtonElement>('button.point-hazard')!;
+    expect(badge).not.toBeNull();
+    expect(badge.tagName).toBe('BUTTON');
+    expect(badge.type).toBe('button');
+    expect(badge.tabIndex).toBeGreaterThanOrEqual(0);
+    expect(badge.getAttribute('aria-expanded')).toBe('false');
+    expect(host.querySelector('#point-hazard-cue')).toBeNull();
+
+    // Tapping the hazard badge opens the detailed cue without firing the line's hint.
+    badge.click();
+    await flush();
+    expect(hint).not.toHaveBeenCalled();
+    expect(badge.getAttribute('aria-expanded')).toBe('true');
+    expect(badge.getAttribute('aria-controls')).toBe('point-hazard-cue');
+    const cue = host.querySelector<HTMLElement>('#point-hazard-cue')!;
+    expect(cue).not.toBeNull();
+    expect(cue.querySelector('strong')?.textContent).toBe('Hazard: strong wind aloft');
+    expect([...cue.querySelectorAll('span')].map(el => el.textContent)).toEqual([
+      '750 m AGL 54 km/h W',
+      'Gusts 44 km/h (3 h max)',
+      'Missing: wind profile'
+    ]);
+
+    // Escape closes the cue and returns focus to the hazard button.
+    cue.dispatchEvent(new DomKeyEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(host.querySelector('#point-hazard-cue')).toBeNull();
+    expect(badge.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(badge);
+
+    // Reopen and click the Windgram chart action.
+    badge.click();
+    await flush();
+    host.querySelector<HTMLButtonElement>('#point-hazard-cue .point-action')!.click();
+    await flush();
+    expect(pointAction).toHaveBeenCalledWith('windgram');
+    expect(host.querySelector('#point-hazard-cue')).toBeNull();
+
+    // Tapping the verdict line outside the badge sends the enriched hint text.
+    host.querySelector<HTMLElement>('.point-verdict')!.click();
+    expect(hint).toHaveBeenLastCalledWith('Hazard: strong wind aloft · 750 m AGL 54 km/h W · Gusts 44 km/h (3 h max) · Missing: wind profile');
+
+    // AirspaceBox click stays isolated from both hint and hazard cue.
+    hint.mockClear();
+    pointAction.mockClear();
+    host.querySelector<HTMLButtonElement>('.point-airspace')!.click();
+    await flush();
+    expect(pointAction).toHaveBeenCalledWith('windgram');
+    expect(hint).not.toHaveBeenCalled();
+    expect(host.querySelector('#point-hazard-cue')).toBeNull();
+
+    // Missing-check-only badge (no storm data) opens cue and omits Windgram button when run is expired.
+    store.writer.forecast({ expired: true });
+    store.writer.point({
+      open: true,
+      card: {
+        ...values,
+        liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1,
+        stars: { ...stars({ stars: 3, factor: 'hazard-data-missing', text: '3★ (missing data)' }), missing: ['cape', 'storm'] }
+      }
+    });
+    renderCard();
+    host.querySelector<HTMLButtonElement>('button.point-hazard')!.click();
+    await flush();
+    const expiredCue = host.querySelector<HTMLElement>('#point-hazard-cue')!;
+    expect(expiredCue.textContent).toContain('3★ (missing data)');
+    expect(expiredCue.textContent).toContain('Missing: CAPE, storm');
+    expect(expiredCue.querySelector('.point-action')).toBeNull();
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
 });

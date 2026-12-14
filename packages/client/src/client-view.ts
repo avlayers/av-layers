@@ -183,7 +183,7 @@ export interface PointCardValues {
   readonly gustMps: number | null;
   /** The raw published launch gust in km/h (`launchGustKmh`); null without a gust. */
   readonly launchGustKmh: number | null;
-  /** Window length in hours when `wind-gust-10m` is an interval maximum; null for instantaneous gusts or without a build/gust. */
+  /** Gust time support in hours: interval span for interval-maximum, 0 for valid-time, null when unknown or without a build/gust. */
   readonly gustWindowH?: number | null;
   /** The 750 m AGL wind from the hour's profile, when loaded: used to flag lee-side launches. */
   readonly aloft?: { readonly mps: number; readonly fromDeg: number } | null;
@@ -216,9 +216,11 @@ export function launchGustKmh(mps: number): number {
   return mps * 3.6;
 }
 
-/** Hours spanned by an `interval-maximum` gust frame, or null for instantaneous gusts or an invalid interval. */
+/** Gust time support in hours: interval span for `interval-maximum`, `0` for `valid-time`, or null when unknown or invalid. */
 function gustWindowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null {
-  if (build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport !== 'interval-maximum') return null;
+  const support = build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport;
+  if (support === 'valid-time') return 0;
+  if (support !== 'interval-maximum') return null;
   const hours = (Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000;
   return Number.isFinite(hours) && hours > 0 ? hours : null;
 }

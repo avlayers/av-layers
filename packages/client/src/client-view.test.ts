@@ -400,7 +400,7 @@ it('gives the point card the raw published launch gust in km/h and records the i
   const withSupport = (timeSupport: string) => ({ ...build, manifest: { ...build.manifest, descriptors: { ...build.manifest.descriptors, layers: { ...build.manifest.descriptors.layers, 'wind-gust-10m': { ...build.manifest.descriptors.layers['wind-gust-10m'], timeSupport } } } } }) as typeof build;
   const frame1h = makeFrame(1), frame3h = makeFrame(3);
   expect(pointCardValues(frame3h)).toMatchObject({ launchGustKmh: expect.closeTo(36, 9), gustWindowH: null });
-  expect(pointCardValues(frame3h, withSupport('valid-time'))).toMatchObject({ launchGustKmh: expect.closeTo(36, 9), gustWindowH: null });
+  expect(pointCardValues(frame3h, withSupport('valid-time'))).toMatchObject({ launchGustKmh: expect.closeTo(36, 9), gustWindowH: 0 });
   expect(pointCardValues(frame1h, withSupport('interval-maximum'))).toMatchObject({ launchGustKmh: expect.closeTo(36, 9), gustWindowH: 1 });
   expect(pointCardValues(frame3h, withSupport('interval-maximum'))).toMatchObject({ launchGustKmh: expect.closeTo(36, 9), gustWindowH: 3 });
   expect(pointCardValues({ ...frame3h, layers: {} }, withSupport('interval-maximum'))).toMatchObject({ launchGustKmh: null, gustWindowH: null });
