@@ -198,6 +198,52 @@ describe('cached point forecast pages', () => {
     expect(fineFrames).toEqual(['f001', 'f002']);
   });
 
+  it.each(['sample-first', 'profile-first'] as const)('keeps bilinear /sample 10 m wind and gust over single-donor /profile scalars (%s) with zero extra requests', async order => {
+    const build = fixtureProfileBuild({ frameHours: [1, 2], mapFrameCount: 2 });
+    const sampleGate = deferred(), profileGate = deferred();
+    const { fetchImpl, api } = pointApi(build, async url => {
+      if (isPath(url, '/sample')) {
+        if (order === 'profile-first') await sampleGate.promise;
+        const payload = fixturePointSample(build, String(url));
+        for (const frame of payload.frames) {
+          // 4-donor bilinear southerly 8.5 km/h (v = +2.36 m/s) and blended gust 29.79 km/h (8.275 m/s)
+          frame.layers['wind-10m-u'] = { value: 0, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-native' };
+          frame.layers['wind-10m-v'] = { value: 2.36, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-native' };
+          frame.layers['wind-gust-10m'] = { value: 29.79 / 3.6, status: 'valid', support: 0, interpolated: true, surfaceId: 'gfs-native' };
+        }
+        return body(payload);
+      }
+      if (isPath(url, '/profile')) {
+        if (order === 'sample-first') await profileGate.promise;
+        const payload = fixturePointFetch(build, String(url)) as { frames: Array<{ layers: Record<string, unknown>; derived?: Record<string, unknown> }> };
+        for (const frame of payload.frames) {
+          // Single-donor northerly 14.4 km/h (v = -4 m/s) and 37.8 km/h (10.5 m/s) gust
+          frame.layers['wind-10m-u'] = { value: 0, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+          frame.layers['wind-10m-v'] = { value: -4, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+          frame.layers['wind-gust-10m'] = { value: 10.5, status: 'valid', support: 0, interpolated: false, surfaceId: 'gfs-native' };
+          if (frame.derived) { frame.derived.wind10mSpeedMps = 4; frame.derived.wind10mDirDeg = 0; }
+        }
+        return body(payload);
+      }
+      return undefined;
+    });
+    const pending = api.pointSeries(build, point).load('day', undefined, { frameId: 'f001' });
+    await vi.waitFor(() => expect(fetchImpl.mock.calls.length).toBeGreaterThanOrEqual(2));
+    sampleGate.resolve();
+    profileGate.resolve();
+    const series = await pending;
+    const sampleUrls = fetchImpl.mock.calls.map(([input]) => new URL(String(input))).filter(url => isPath(url, '/sample'));
+    expect(sampleUrls).toHaveLength(2);
+    expect(sampleUrls[0]!.searchParams.get('layers')!.split(',')).toEqual(expect.arrayContaining(['usable-lift-msl', 'usable-lift-agl', 'wind-10m-u', 'wind-10m-v', 'wind-gust-10m']));
+    for (const frame of series.frames) {
+      expect(frame.layers['wind-10m-v']).toMatchObject({ value: 2.36, interpolated: true });
+      expect(frame.layers['wind-gust-10m']!.value).toBeCloseTo(29.79 / 3.6, 6);
+      // Single-donor vertical profile column and derived diagnostics stay intact for Windgram/Sounding.
+      expect(frame.profile?.status).toBe('valid');
+      expect(frame.derived?.wind10mSpeedMps).toBe(4);
+    }
+  });
+
   it('publishes the selected hour before the remaining 23-frame page and reuses the complete range', async () => {
     const { build, fetchImpl, loader } = setup(), selected = build.manifest.frames[19].id, gate = deferred();
     const updates: PointSeries[] = [], totals: number[] = [];

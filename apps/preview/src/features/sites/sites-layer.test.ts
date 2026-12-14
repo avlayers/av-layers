@@ -1,10 +1,15 @@
+import { h, render } from 'preact';
+import { Window } from 'happy-dom';
 import type { Map } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
+import { pointCardValues, type PinnedBuild, type PointFrame } from '@av/client';
 import { metresPerPixel } from '../map/mercator';
 import type { ChannelView } from '../../channels/channel';
+import { WindRose } from '../point/point-widgets';
 import { SiteCatalog, tileKey } from './site-catalog';
+import { SiteSearch } from './site-search-box';
 import { SitesChannel, snapRadius } from './sites-layer';
-import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, siteMarksVersion, type LaunchWind } from './launch-fit';
+import { ALOFT_M, FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, siteMarksVersion, type LaunchWind } from './launch-fit';
 import { spotKey } from './saved-places';
 import { traceMark } from '../../platform/trace';
 import { gustReader, type GustLoad } from './launch-gust';
@@ -409,5 +414,219 @@ describe('the map gust', () => {
       await vi.advanceTimersByTimeAsync(600);
       expect([map.states[0], map.states[nearId]]).toEqual([FIT_CROSS, FIT_ON]);
     });
+  });
+});
+
+describe('Option A launch-fit, SiteSearch, and PointCard WindRose agreement (#465)', () => {
+  const southSite = { name: 'South Launch', lat: 46, lon: 7, wind: 2 << 8, distanceM: 0, bearing: 0 };
+  const validLayer = (value: number, interpolated = true) => ({ value, status: 'valid' as const, support: 0, interpolated, surfaceId: 'gfs-native' });
+  const build = {
+    manifest: {
+      buildId: 'b1',
+      layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'],
+      descriptors: { maxSampleValues: 256, layers: { 'wind-gust-10m': { timeSupport: 'valid-time' } } },
+      frames: [
+        { id: 'f1', validTime: '2026-12-08T12:00:00Z', intervalStart: '2026-12-08T12:00:00Z', intervalEnd: '2026-12-08T13:00:00Z' },
+        { id: 'f2', validTime: '2026-12-08T13:00:00Z', intervalStart: '2026-12-08T13:00:00Z', intervalEnd: '2026-12-08T14:00:00Z' }
+      ]
+    }
+  } as unknown as PinnedBuild;
+
+  async function renderVerdicts(channel: SitesChannel, frame: PointFrame, aloft: { mps: number; fromDeg: number } | null) {
+    const win = new Window(), prevDoc = globalThis.document;
+    globalThis.document = win.document as unknown as Document;
+    const roseHost = document.createElement('div'), searchHost = document.createElement('div');
+    document.body.append(roseHost, searchHost);
+    try {
+      const card = pointCardValues(frame, build, { aloft });
+      render(h(WindRose, { values: card, units: 'metric', sectors: southSite.wind, hazard: false }), roseHost);
+      const rose = roseHost.querySelector<SVGElement>('.point-rose')!;
+      const roseOff = rose.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg') === 'var(--av-hazard)';
+      const roseLee = rose.hasAttribute('data-lee');
+      const roseText = rose.textContent ?? '';
+      render(h(SiteSearch, {
+        units: 'metric', disabled: false,
+        onPrepare: async () => true,
+        onFind: () => [{ title: 'Nearby', hits: [southSite] }],
+        onMarks: () => ({ hour: '12:00', ...channel.marksFor() }),
+        onLocate: () => {},
+        onOpen: () => {}
+      }), searchHost);
+      searchHost.querySelector<HTMLButtonElement>('#site-search-open')!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      const searchRow = searchHost.querySelector<HTMLElement>('#site-result-0');
+      const searchMark = searchRow?.querySelector<HTMLElement>('.site-result-mark')?.getAttribute('data-mark') ?? null;
+      return { card, roseOff, roseLee, roseText, searchMark };
+    } finally {
+      render(null, roseHost);
+      render(null, searchHost);
+      globalThis.document = prevDoc;
+      void win.happyDOM.close();
+    }
+  }
+
+  it('reconciles northerly donor vs southerly neighbors, 38 km/h donor gust vs 29.79 km/h blend, uniform southerly, tailwind, 750 m lee, absent aloft, and missing gust', async () => {
+    vi.useFakeTimers();
+    const map = fakeMap(), key = {};
+    let frame = 'f1';
+    let ground: { mps: number; fromDeg: number } = { mps: 8.5 / 3.6, fromDeg: 180 };
+    let aloft: { mps: number; fromDeg: number } | null = { mps: 15 / 3.6, fromDeg: 180 };
+    let gustMps: number | null = 29.79 / 3.6;
+    const samples = vi.fn(async (_build, request) => ({
+      points: request.points.map((_point: unknown, index: number) => ({
+        index,
+        sample: {
+          frames: [{
+            id: request.frames[0],
+            intervalStart: '2026-12-08T12:00:00Z', intervalEnd: '2026-12-08T13:00:00Z',
+            layers: gustMps === null ? {} : { 'wind-gust-10m': validLayer(gustMps) }
+          }]
+        }
+      }))
+    }));
+    const wind = (): LaunchWind => ({
+      key, buildId: 'b1', frame, validMs: Date.parse(build.manifest.frames[0]!.validTime),
+      sample: (_lat, _lon, height) => height === 'surface' ? ground : height === ALOFT_M ? aloft : null
+    });
+    const channel = new SitesChannel(
+      map as unknown as Map,
+      view({ windVisible: true }),
+      new SiteCatalog(async url => Number(/(\d+)\.json$/.exec(url)![1]) === tileKey(46, 7) ? tile([southSite.name], 46, 7, [southSite.wind]) : {}),
+      24, () => {}, wind,
+      { api: { samples } as never, current: () => ({ build, frame }) }
+    );
+    const makeFrame = (u: number, v: number, g: number | null, donorSpeed = 4, donorDir = 0, profileAloftV = -8): PointFrame => ({
+      ...build.manifest.frames[0]!,
+      layers: {
+        'wind-10m-u': validLayer(u), 'wind-10m-v': validLayer(v),
+        ...(g === null ? {} : { 'wind-gust-10m': validLayer(g) })
+      },
+      derived: { wind10mSpeedMps: donorSpeed, wind10mDirDeg: donorDir } as never,
+      profile: {
+        modelTerrainM: 1000, surfacePressureHpa: 900, status: 'valid',
+        levels: [
+          { pressureHpa: 850, heightM: 1500, temperatureC: 10, dewPointC: 2, uWindMps: 0, vWindMps: profileAloftV, omegaPaS: null },
+          { pressureHpa: 800, heightM: 2000, temperatureC: 6, dewPointC: -2, uWindMps: 0, vWindMps: profileAloftV, omegaPaS: null }
+        ]
+      }
+    });
+
+    try {
+      // 1. Northerly donor (N 14.4 km/h, G38, northerly lee aloft) vs 4-donor bilinear blend (S 8.5 km/h, G29.79, S 15 km/h aloft).
+      await vi.advanceTimersByTimeAsync(601);
+      expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_ON, FIT_ON]);
+      let ui = await renderVerdicts(channel, makeFrame(0, 8.5 / 3.6, 29.79 / 3.6), aloft);
+      expect(ui.searchMark).toBe('on');
+      expect(ui.roseOff).toBe(false);
+      expect(ui.roseLee).toBe(false);
+      expect(ui.card.windFromDeg).toBeCloseTo(180, 6);
+
+      // 2. Uniform southerly control (donor and bilinear both S 21.6 km/h, G20).
+      ground = { mps: 6, fromDeg: 180 }; gustMps = 20 / 3.6; frame = 'f2';
+      channel.refit();
+      await vi.advanceTimersByTimeAsync(601);
+      expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_ON, FIT_ON]);
+      ui = await renderVerdicts(channel, makeFrame(0, 6, 20 / 3.6, 6, 180, 4), aloft);
+      expect(ui.searchMark).toBe('on');
+      expect(ui.roseOff).toBe(false);
+
+      // 3. Sourced-sector tailwind (>= 10 km/h: N 14 km/h on south launch) -> FIT_OFF across map, search, and WindRose.
+      ground = { mps: 14 / 3.6, fromDeg: 0 }; frame = 'f1';
+      channel.refit();
+      await vi.advanceTimersByTimeAsync(601);
+      expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_OFF, FIT_OFF]);
+      ui = await renderVerdicts(channel, makeFrame(0, -14 / 3.6, 20 / 3.6), aloft);
+      expect(ui.searchMark).toBe('off');
+      expect(ui.roseOff).toBe(true);
+
+      // 4. 750 m lee disagreement: bilinear aloft turns northerly 28 km/h -> FIT_OFF + LEE everywhere.
+      ground = { mps: 8.5 / 3.6, fromDeg: 180 }; aloft = { mps: 28 / 3.6, fromDeg: 0 }; frame = 'f2';
+      channel.refit();
+      await vi.advanceTimersByTimeAsync(601);
+      expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_OFF, FIT_OFF]);
+      ui = await renderVerdicts(channel, makeFrame(0, 8.5 / 3.6, 20 / 3.6), aloft);
+      expect(ui.searchMark).toBe('off');
+      expect(ui.roseOff).toBe(true);
+      expect(ui.roseLee).toBe(true);
+
+      // 5. Absent aloft (#451): on-sector withholds green (FIT_PLAIN, no LEE), while tailwind still forces FIT_OFF.
+      aloft = null; frame = 'f1';
+      channel.refit();
+      await vi.advanceTimersByTimeAsync(601);
+      expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_PLAIN, FIT_PLAIN]);
+      ui = await renderVerdicts(channel, makeFrame(0, 8.5 / 3.6, 20 / 3.6), null);
+      expect(ui.searchMark).toBeNull();
+      expect(ui.roseLee).toBe(false);
+      expect(ui.roseOff).toBe(false);
+
+      ground = { mps: 14 / 3.6, fromDeg: 0 }; frame = 'f2';
+      channel.refit();
+      await vi.advanceTimersByTimeAsync(601);
+      expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_OFF, FIT_OFF]);
+      ui = await renderVerdicts(channel, makeFrame(0, -14 / 3.6, 20 / 3.6), null);
+      expect(ui.searchMark).toBe('off');
+      expect(ui.roseOff).toBe(true);
+
+      // 6. Missing gust: on-sector with valid aloft stays FIT_CROSS (never FIT_ON) and WindRose omits G-text.
+      ground = { mps: 15 / 3.6, fromDeg: 180 }; aloft = { mps: 15 / 3.6, fromDeg: 180 }; gustMps = null; frame = 'f1';
+      channel.refit();
+      await vi.advanceTimersByTimeAsync(601);
+      expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_CROSS, FIT_CROSS]);
+      ui = await renderVerdicts(channel, makeFrame(0, 15 / 3.6, null), aloft);
+      expect(ui.searchMark).toBe('cross');
+      expect(ui.roseOff).toBe(false);
+      expect(ui.roseText).not.toContain('G');
+    } finally {
+      channel.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a stale async /samples gust response arriving after advancing to a newer frame', async () => {
+    vi.useFakeTimers();
+    const map = fakeMap(), key = {};
+    let frame = 'f1';
+    let resolveF1!: (value: unknown) => void;
+    const samples = vi.fn((_build, request) => {
+      if (request.frames[0] === 'f1') {
+        return new Promise(resolve => { resolveF1 = resolve; });
+      }
+      return Promise.resolve({
+        points: request.points.map((_point: unknown, index: number) => ({
+          index,
+          sample: { frames: [{ id: 'f2', layers: { 'wind-gust-10m': validLayer(20 / 3.6) } }] }
+        }))
+      });
+    });
+    const wind = (): LaunchWind => ({
+      key, buildId: 'b1', frame, validMs: Date.parse(build.manifest.frames[frame === 'f1' ? 0 : 1]!.validTime),
+      sample: () => ({ mps: 15 / 3.6, fromDeg: 180 })
+    });
+    const channel = new SitesChannel(
+      map as unknown as Map,
+      view({ windVisible: true }),
+      new SiteCatalog(async url => Number(/(\d+)\.json$/.exec(url)![1]) === tileKey(46, 7) ? tile([southSite.name], 46, 7, [southSite.wind]) : {}),
+      24, () => {}, wind,
+      { api: { samples } as never, current: () => ({ build, frame }) }
+    );
+    try {
+      // Trigger f1 /samples request, keep it in flight.
+      await vi.advanceTimersByTimeAsync(601);
+      expect(samples).toHaveBeenCalledTimes(1);
+      // Advance to f2 before f1 settles; f2 settles with calm 20 km/h gust -> FIT_ON.
+      frame = 'f2';
+      channel.refit();
+      await vi.advanceTimersByTimeAsync(601);
+      expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_ON, FIT_ON]);
+      // Stale f1 response arrives with 45 km/h off-gust; must be ignored for f2.
+      resolveF1({ points: [{ index: 0, sample: { frames: [{ id: 'f1', layers: { 'wind-gust-10m': validLayer(45 / 3.6) } }] } }] });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect([map.states[0], channel.marksFor().mark(southSite)]).toEqual([FIT_ON, FIT_ON]);
+    } finally {
+      channel.destroy();
+      vi.useRealTimers();
+    }
   });
 });

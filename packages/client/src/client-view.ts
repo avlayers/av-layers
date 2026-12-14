@@ -234,13 +234,19 @@ function profileWindAtAgl(profile: PointFrame['profile'], aglM: number): { mps: 
   return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg ?? 0 } : null;
 }
 
-/** The point card's values for `frame`; `build` (the frame's) reads the launch gust. */
-export function pointCardValues(frame: PointFrame, build?: PinnedBuild): PointCardValues {
+/** The point card's values for `frame`; `build` (the frame's) reads the launch gust, and `options.aloft` overrides the profile's 750 m wind when the map's bilinear field is loaded. */
+export function pointCardValues(
+  frame: PointFrame,
+  build?: PinnedBuild,
+  options?: { readonly aloft?: { readonly mps: number; readonly fromDeg: number } | null },
+): PointCardValues {
   const read = (layer: LayerId) => validValue(frame, layer);
   const gustMps = read('wind-gust-10m');
-  // The Windgram's surface row prefers the profile's 10 m wind too.
+  // Prefer the sampled (4-donor bilinear) 10 m wind components over the single-donor profile diagnostic.
   const sampled = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), derived = frame.derived;
-  const wind = derived?.wind10mSpeedMps != null ? { speedMps: derived.wind10mSpeedMps, directionDeg: derived.wind10mDirDeg ?? sampled.directionDeg } : sampled;
+  const wind = sampled.speedMps !== null ? sampled
+    : derived?.wind10mSpeedMps != null ? { speedMps: derived.wind10mSpeedMps, directionDeg: derived.wind10mDirDeg ?? null }
+    : sampled;
   const cell = frame.layers['star-rating'], hour = cell && cell.status !== 'outside-domain' ? assessHour(frame, build ?? null) : null;
   const stars: PointCardStars | null = hour && { ...hour, text: starText(hour) };
   const liftMslM = read('usable-lift-msl'), liftAglM = read('usable-lift-agl');
@@ -251,7 +257,7 @@ export function pointCardValues(frame: PointFrame, build?: PinnedBuild): PointCa
   const usable = !noLift && (liftMslM !== null || liftAglM !== null) && !(ceilingAglM !== null && ceilingAglM <= 0);
   return {
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps, launchGustKmh: build && gustMps !== null ? launchGustKmh(gustMps, build, frame) : null,
-    aloft: profileWindAtAgl(frame.profile, 750),
+    aloft: options?.aloft !== undefined ? options.aloft : profileWindAtAgl(frame.profile, 750),
     liftAglM: ceilingAglM,
     liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false, climbMps: usable ? peakNetClimbMps(read('thermal-velocity')) : null,
     ...(ceiling && liftMslM !== null && Math.round(liftMslM) !== Math.round(ceiling.m) ? { dryTopMslM: liftMslM, ...(liftAglM !== null ? { dryTopAglM: liftAglM } : {}) } : {}),

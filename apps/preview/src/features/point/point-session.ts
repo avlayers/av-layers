@@ -45,6 +45,8 @@ export interface PointSessionOptions {
   readonly getLaunchM?: () => number | undefined;
   /** Airspace over the point, while the map's switch is on. */
   readonly getAirspace?: () => readonly ChartAirspace[] | undefined;
+  /** 4-donor bilinear 750 m AGL wind for the card when the map's wind layer holds this build and frame. */
+  readonly getAloft?: (build: PinnedBuild, frameId: string, point: GeoPoint) => { mps: number; fromDeg: number } | null | undefined;
   readonly ensureLive: () => boolean;
   readonly selectFrameById: (id: string) => void;
   readonly onViewModeChange?: (mode: PointViewMode) => void;
@@ -85,6 +87,8 @@ export interface PointSession {
   /** Back to the card: the timeline stops highlighting the Windgram's days. */
   collapse(): void;
   syncViewMode?(): void;
+  /** Re-publishes the card if the map's 750 m wind changed. */
+  syncAloft?(): void;
   updateSelection(): void;
   followMapFrame(frameId: string | null): void;
   /** Moves the open point to frame `id`, an outlook frame included, loading the 'forecast' horizon first if needed; the map keeps its hour. */
@@ -156,6 +160,10 @@ export function createPointSession(options: PointSessionOptions): PointSession {
 
   /** The hours of the last payload read, kept while selection changes leave it the same. */
   let hours: { payload: PointSeries; list: readonly PointHour[] } | null = null;
+  let lastAloft: { mps: number; fromDeg: number } | null | undefined;
+  const readAloft = (frameId: string | undefined) => frameId && progress
+    ? options.getAloft?.(progress.context.build, frameId, progress.context.point) : undefined;
+  const sameAloft = (a: typeof lastAloft, b: typeof lastAloft) => a === b || Boolean(a && b && a.mps === b.mps && a.fromDeg === b.fromDeg);
   function publishCard(): void {
     if (!options.publish.card) return;
     const frame = progress?.payload.frames.find(candidate => candidate.id === series.frameId);
@@ -167,9 +175,16 @@ export function createPointSession(options: PointSessionOptions): PointSession {
       const { manifest } = progress.context.build;
       hours = { payload, list: payload.frames.map(item => ({ id: item.id, validMs: Date.parse(item.validTime), stars: pointHourStars(item), stepMs: frameStepMs(manifest, item) })) };
     }
-    const values = frame ? pointCardValues(frame, progress.context.build) : null, list = options.getAirspace?.();
+    const aloft = readAloft(frame?.id);
+    lastAloft = aloft;
+    const values = frame ? pointCardValues(frame, progress.context.build, aloft !== undefined ? { aloft } : undefined) : null, list = options.getAirspace?.();
     const airspace = frame && list?.length ? cardAirspace(list, frameLimitHour(frame, payload.siteTerrain), options.getLaunchM?.()) : null;
     options.publish.card({ values, validMs: Number.isFinite(validMs) ? validMs : null, failed: false, hours: hours.list, airspace });
+  }
+  function syncAloft(): void {
+    if (!progress) return;
+    const frame = progress.payload.frames.find(candidate => candidate.id === series.frameId);
+    if (!sameAloft(lastAloft, readAloft(frame?.id))) publishCard();
   }
 
   /** Loads the Windgram chunk once; a failed import lets a later call retry. */
@@ -323,7 +338,7 @@ export function createPointSession(options: PointSessionOptions): PointSession {
   }
 
   return {
-    open, close, suspend, loadRange, expand, collapse, syncViewMode, updateSelection,
+    open, close, suspend, loadRange, expand, collapse, syncViewMode, syncAloft, updateSelection,
     followMapFrame(frameId) { series.followMapFrame(frameId); updateSelection(); },
     async showFrame(id) {
       if (!series.current) return;

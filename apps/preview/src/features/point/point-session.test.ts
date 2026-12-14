@@ -177,4 +177,49 @@ describe('point card values', () => {
     expect(asked).toHaveBeenCalled();
     test.session.dispose();
   });
+
+  it('re-publishes the card when bilinear 750 m aloft wind arrives or changes via syncAloft', async () => {
+    const test = harness(), { build } = test.series.current!;
+    const cards: Array<{ values: { aloft?: { mps: number; fromDeg: number } | null } | null }> = [];
+    let mapAloft: { mps: number; fromDeg: number } | null | undefined = null;
+    const { validTime, intervalStart, intervalEnd } = build.manifest.frames[0]!;
+    test.series.load = async (_h, _f, view) => {
+      view.onProgress({
+        layers: [],
+        frames: [{
+          id: 'f024', validTime, intervalStart, intervalEnd, layers: {},
+          profile: {
+            modelTerrainM: 1000, surfacePressureHpa: 900, status: 'valid',
+            levels: [
+              { pressureHpa: 850, heightM: 1500, temperatureC: 10, dewPointC: 2, uWindMps: 0, vWindMps: -8, omegaPaS: null },
+              { pressureHpa: 800, heightM: 2000, temperatureC: 6, dewPointC: -2, uWindMps: 0, vWindMps: -8, omegaPaS: null }
+            ]
+          }
+        }]
+      }, 1, false);
+    };
+    const session = createPointSession({
+      ...test.options,
+      getExpanded: () => false,
+      idle: () => () => {},
+      getAloft: () => mapAloft,
+      publish: { ...test.options.publish, card: card => cards.push(card) }
+    });
+    await session.open({ lat: 40, lon: -100 });
+    // Map wind active but 750 m not loaded yet -> aloft stays null (no single-donor lee leak).
+    expect(cards.at(-1)?.values?.aloft).toBeNull();
+    const countBefore = cards.length;
+    // Unchanged aloft -> no redundant card publish.
+    session.syncAloft?.();
+    expect(cards).toHaveLength(countBefore);
+    // Bilinear 750 m arrives -> card updates immediately.
+    mapAloft = { mps: 15 / 3.6, fromDeg: 180 };
+    session.syncAloft?.();
+    expect(cards.at(-1)?.values?.aloft).toEqual({ mps: 15 / 3.6, fromDeg: 180 });
+    // Wind layer turned off (undefined) -> falls back to profile 750 m wind.
+    mapAloft = undefined;
+    session.syncAloft?.();
+    expect(cards.at(-1)?.values?.aloft).toMatchObject({ mps: expect.closeTo(8, 6), fromDeg: expect.closeTo(0, 6) });
+    session.dispose();
+  });
 });

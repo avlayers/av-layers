@@ -11,6 +11,7 @@ export interface PointWind {
   readonly frame: string;
   readonly overview?: boolean;
   sample(lat: number, lon: number): { u: number | null; v: number | null; status: string };
+  aloft?(lat: number, lon: number): { mps: number; fromDeg: number } | null;
 }
 
 interface PointFeatureOptions {
@@ -99,6 +100,10 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
         getDisplayedFrame: options.getDisplayedFrame,
         getLaunchM: options.getLaunchM,
         getAirspace: options.getAirspace,
+        getAloft: (build, frameId, point) => {
+          const wind = options.getWind();
+          return wind?.aloft && wind.build === build && wind.frame === frameId ? wind.aloft(point.lat, point.lon) : undefined;
+        },
         ensureLive: options.ensureLive,
         selectFrameById: options.selectFrameById,
         onViewModeChange: options.onViewModeChange,
@@ -125,6 +130,7 @@ export function createPointFeature(options: PointFeatureOptions): PointFeature {
 
   function syncWind(): void {
     if (disposed) return;
+    session?.syncAloft?.();
     const wind = options.getWind(), activeSession = session, context = activeSession?.current;
     if (!wind || !activeSession || !context || context.build !== wind.build || activeSession.frameId !== wind.frame) { options.publish.wind(''); return; }
     const validTime = wind.build.manifest.frames.find(frame => frame.id === wind.frame)?.validTime;

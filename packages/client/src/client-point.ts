@@ -7,6 +7,7 @@ import type { PinnedBuild, PointFrame, PointHorizon, PointSeries, PointSeriesLoa
 const MAX_PAGES = 16;
 const MAX_PROFILE_GROUPS_PER_PAGE = 6;
 const liftLayers = ['usable-lift-msl', 'usable-lift-agl'] as const;
+const surfaceWindLayers = ['wind-10m-u', 'wind-10m-v', 'wind-gust-10m'] as const;
 const diagnostics = ['precip-rate', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl',
   'bl-mean-wind-u', 'bl-mean-wind-v', 'wind-10m-u', 'wind-10m-v'] as const;
 const scalarFields: readonly LayerId[] = [...liftLayers, ...diagnostics, 'cloud-cover-total'];
@@ -87,11 +88,16 @@ function pointSelection(build: PinnedBuild) {
     const layers = scalarFields.filter(layer => manifest.layers.includes(layer));
     return { layers, sample: { layers, frames: undefined }, profile: null };
   }
-  const sample = pointLiftExpectation(build);
+  const lift = pointLiftExpectation(build);
+  const surfaceWind = surfaceWindLayers.filter(layer => native.layers.includes(layer));
+  const sample = lift.layers.length > 0 && surfaceWind.length > 0
+    && lift.layers.length + surfaceWind.length <= build.manifest.descriptors.maxSampleValues
+    ? { layers: [...lift.layers, ...surfaceWind], frames: lift.frames }
+    : lift;
   const selected = native.layers.filter(layer => profileFields.includes(layer));
   // The profile route requires a scalar selection alongside the atmospheric levels.
   const layers = selected.length ? selected : native.layers.slice(0, 1);
-  return { layers: [...sample.layers, ...layers], sample, profile: { layers, levelCount: native.profiles.levelCount } };
+  return { layers: [...lift.layers, ...layers], sample, profile: { layers, levelCount: native.profiles.levelCount } };
 }
 
 function pointFrames(manifest: ManifestV5, horizon: PointHorizon) {
@@ -198,8 +204,14 @@ export function createPointSeriesLoader(
             const applyPage = (response: { frames: readonly PointFrame[] }) => {
               for (const frame of response.frames) {
                 const previousFrame = cache.get(frame.id);
+                // Bilinear `/sample` surface layers stay authoritative over single-donor `/profile` scalars regardless of arrival order.
+                const mergedLayers = previousFrame
+                  ? source.ready === sampled
+                    ? { ...previousFrame.layers, ...frame.layers }
+                    : { ...frame.layers, ...previousFrame.layers }
+                  : frame.layers;
                 cache.set(frame.id, previousFrame
-                  ? { ...previousFrame, ...frame, layers: { ...previousFrame.layers, ...frame.layers } }
+                  ? { ...previousFrame, ...frame, layers: mergedLayers }
                   : frame);
                 source.ready.add(frame.id);
               }

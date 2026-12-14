@@ -9,7 +9,7 @@ import { WindOverlay } from '../features/wind/wind-overlay';
 import { createWindSession, type WindSession } from '../features/wind/wind-session';
 import type { PreviewStore } from '../stores/app-store';
 import type { PointWind } from '../features/point/point-feature';
-import type { LaunchWind } from '../features/sites/launch-fit';
+import { ALOFT_M, type LaunchWind } from '../features/sites/launch-fit';
 import type { createStartup } from './startup';
 import { windHorizonProtectedBytes } from './memory-budget';
 
@@ -216,9 +216,19 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     setUnits(units) { controls?.setUnits(units); },
     pointWind() {
       const installed = shownInstalled();
-      return installed
-        ? { build: installed.build, frame: installed.frame, overview: installed.isOverview, sample: (lat, lon) => installed.source.sample(lat, lon, installed.height) }
-        : null;
+      if (!installed) return null;
+      const { source } = installed;
+      return {
+        build: installed.build, frame: installed.frame, overview: installed.isOverview,
+        sample: (lat, lon) => source.sample(lat, lon, installed.height),
+        ...(intent().windVisible ? {
+          aloft(lat: number, lon: number) {
+            if (!source.hasHeight(ALOFT_M)) return null;
+            const wind = source.sample(lat, lon, ALOFT_M), flow = windFromComponents(wind.u, wind.v);
+            return wind.status === 'valid' && flow.speedMps !== null ? { mps: flow.speedMps, fromDeg: flow.directionDeg ?? 0 } : null;
+          }
+        } : {})
+      };
     },
     launchWind() {
       const installed = shownInstalled();
