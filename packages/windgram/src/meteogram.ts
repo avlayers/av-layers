@@ -278,13 +278,12 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   for (const y of [cloudY[0] - gap / 2, cloudY[1] + gap / 2]) parts.push(`<path class="wg-mg-sep" d="M${L} ${y}H${W - R}"/>`);
   const grounds = ready.flatMap(h => { const g = effectiveHourGroundM(h.hour); return g === null ? [] : [g]; });
   const floorM = grounds.length ? Math.min(...grounds) : 0;
-  // Model cloud the profile's layers leave out: low below 2 km over the ground, high from 5 km or the high band.
-  const missed = (h: Ready, band: 0 | 2) => {
+  // The model's low cover the profile's layers below 2 km over the ground leave out.
+  const missedLow = (h: Ready) => {
     const g = effectiveHourGroundM(h.hour) ?? floorM;
-    const counts = (l: WindgramCloudLayerSummary) => band ? l.baseM < g + 2000 : l.altitudeBand === 'high' || l.baseM >= g + 5000;
-    return (h.clouds[band] ?? 0) - h.layers.reduce((m, l) => counts(l) ? Math.max(m, l.coverPercent) : m, 0);
+    return (h.clouds[2] ?? 0) - h.layers.reduce((m, l) => l.baseM < g + 2000 ? Math.max(m, l.coverPercent) : m, 0);
   };
-  // The panel fits the layers: 6 km over the lowest ground at least, 12 km at most. High cloud without a height streaks its top.
+  // The panel fits the layers: 6 km over the lowest ground at least, 12 km at most. The model's high cloud streaks its top.
   const topM = Math.max(...ready.flatMap(h => h.layers.map(l => l.topM)), floorM);
   const ceilM = Math.max(floorM + 6000, Math.min(floorM + 12000, topM + 500)), span = ceilM - floorM;
   const fallbackM = { 0: [ceilM - span * 0.12, ceilM - span * 0.04], 2: [floorM + 800, floorM + 1400] } as const;
@@ -319,18 +318,21 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     // Layers that overlap in height draw as one (the larger cover, and that layer's kind), so their shades don't stack. The
     // model's low cover shades the lowest layer under 2 km, or, with none there, its band's usual height.
     const lows = h.layers.filter(l => l.baseM < g + 2000 && l.topM > g + 100), low = lows.find(l => lows.every(o => o.baseM >= l.baseM));
+    const bandCap = modelBandCap(h);
     const merged: { base: number; top: number; cover: number; cumulus: boolean }[] = [];
     for (const l of [...h.layers].sort((p, q) => p.baseM - q.baseM)) {
-      const cover = l === low ? Math.max(l.coverPercent, h.clouds[2] ?? 0) : l.coverPercent, last = merged.at(-1);
+      const raised = l === low ? Math.max(l.coverPercent, h.clouds[2] ?? 0) : l.coverPercent, last = merged.at(-1);
+      const cover = l.kind === 'stratiform' ? Math.min(raised, bandCap((l.baseM + l.topM) / 2)) : raised;
       if (last && l.baseM < last.top) Object.assign(last, { top: Math.max(last.top, l.topM), cover: Math.max(last.cover, cover), cumulus: cover > last.cover ? l.kind !== 'stratiform' : last.cumulus });
       else merged.push({ base: l.baseM, top: l.topM, cover, cumulus: l.kind !== 'stratiform' });
     }
-    // Cover no layer explains draws as a band, or, where a real layer of that band sits at its height (high cloud: based 5 km
-    // or more over the ground, or inside the band), shades that layer.
-    for (const band of low ? [0] as const : [0, 2] as const) {
-      const more = missed(h, band), [bandLo, bandHi] = fallbackM[band], hit = merged.find(m => m.base < bandHi && m.top > bandLo && (band || m.base >= g + 5000 || m.base >= bandLo));
-      if (hit) hit.cover = Math.max(hit.cover, h.clouds[band] ?? 0);
-      else if (more >= 10) cell(bandLo, bandHi, more, band ? 'stratus' : 'cirrus');
+    // The model's high cover streaks the top (the profile stops below it). Low cover no layer explains draws as a band, or,
+    // where a real layer sits at that band's height, shades that layer.
+    if ((h.clouds[0] ?? 0) >= 10) cell(fallbackM[0][0], fallbackM[0][1], h.clouds[0]!, 'cirrus');
+    if (!low) {
+      const more = missedLow(h), [bandLo, bandHi] = fallbackM[2], hit = merged.find(m => m.base < bandHi && m.top > bandLo);
+      if (hit) hit.cover = Math.max(hit.cover, h.clouds[2] ?? 0);
+      else if (more >= 10) cell(bandLo, bandHi, more, 'stratus');
     }
     for (const m of merged) cell(m.base, m.top, m.cover, m.cumulus ? 'cumulus' : 'stratus');
     // Shapes of one hour never share height (a fallback band or a 2 px minimum can reach into the next): an upper one
@@ -505,7 +507,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (t !== null) said.push(`temperature ${formatNumber(Math.round(t))} ${tUnit}`);
     if (td !== null) said.push(`dew point ${formatNumber(Math.round(td))} ${tUnit}`);
     if (s.precipitationMmHr !== null) said.push(`precipitation ${s.precipitationMmHr < RAIN_MIN_MM ? '0' : rainText(s.precipitationMmHr)} ${unitLabel('rainRate', system)}`);
-    if (s.cloudCoverTotalPercent !== null) said.push(`cloud ${Math.round(s.cloudCoverTotalPercent)}%`);
+    if (s.cloudCoverTotalPercent !== null) {
+      const [high, mid, low] = c.clouds, bands = high !== null && mid !== null ? ` (${low === null ? '' : `low ${Math.round(low)}, `}mid ${Math.round(mid)}, high ${Math.round(high)})` : '';
+      said.push(`cloud ${Math.round(s.cloudCoverTotalPercent)}%${bands}`);
+    }
     const fz = freezingLevelM(c.hour), slp = seaLevelHpa(c.hour);
     if (fz !== null) said.push(`freezing level ${roundedElevationLabel(fz, system)} ${unitLabel('elevation', system)}`);
     if (slp !== null) said.push(`QNH ${pressureText(slp, system)} ${unitLabel('pressure', system)}`);
@@ -589,17 +594,42 @@ function cloudRowsOf(hour: PublishedForecastHour): { clouds: Hour['clouds']; lay
   return rows;
 }
 
-/** The profile's cloud layers, and high, mid and low cover, %: low from the model, mid from the profile's moist layers, high what the total leaves. */
+/**
+ * The profile's cloud layers, and high, mid and low cover, %: high and mid the model's own layers (null where the model has
+ * none: unknown, never guessed from the total), low the model's, else the profile's low layers. A band never exceeds the total.
+ */
 function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layers: Hour['layers'] } {
-  const total = hour.surface.cloudCoverTotalPercent;
+  const s = hour.surface, total = s.cloudCoverTotalPercent;
   const layers = hour.levels.length ? analyzeHourCloudLayers(hour, hourSampling(hour)).layers : [];
-  const band = (name: 'low' | 'mid' | 'high') => layers.reduce<number | null>((m, l) => l.altitudeBand === name ? Math.max(m ?? 0, l.coverPercent) : m, null);
-  const low = hour.surface.cloudCoverLowPercent ?? band('low'), mid = band('mid') ?? (hour.levels.length ? 0 : null);
-  const high = total === null ? band('high') : Math.max(band('high') ?? 0, total - Math.max(low ?? 0, mid ?? 0));
-  return { clouds: [high, mid, low], layers };
+  const lowLayers = layers.reduce<number | null>((m, l) => l.altitudeBand === 'low' ? Math.max(m ?? 0, l.coverPercent) : m, null);
+  const model = (cover: number | null | undefined) => cover == null ? null : total === null ? cover : Math.min(cover, total);
+  return { clouds: [model(s.cloudCoverHighPercent), model(s.cloudCoverMidPercent), s.cloudCoverLowPercent ?? lowLayers], layers };
 }
 
-/** The weather of a stretch of hours: its mean cloud (high cloud at half weight), rain (or snow) once a third of them are wet, a storm if any; null without cloud data. */
+/**
+ * The cap the model's own bands put on a stratiform layer at height `m` (MSL): its middle cover between the bands' pressure
+ * tops, its high cover above; no cap below the low top, without both bands or without a profile to place them.
+ */
+function modelBandCap(h: Ready): (m: number) => number {
+  const [high, mid] = h.clouds, tops = h.hour.cloudBandTopsHpa;
+  const lowTopM = tops ? heightAtPressureM(h.hour.levels, tops.lowTop) : null, midTopM = tops ? heightAtPressureM(h.hour.levels, tops.midTop) : null;
+  if (high === null || mid === null || lowTopM === null || midTopM === null) return () => 100;
+  return m => m < lowTopM ? 100 : m < midTopM ? mid : high;
+}
+
+/** Height (m MSL) of `hPa` by log-pressure through the hour's levels, extrapolated past the end levels; null under two levels. */
+function heightAtPressureM(levels: PublishedForecastHour['levels'], hPa: number): number | null {
+  const known = levels.filter(l => l.pressureHpa != null && l.heightM != null && l.pressureHpa > 0)
+    .map(l => ({ p: l.pressureHpa!, z: l.heightM! })).sort((a, b) => b.p - a.p);
+  if (known.length < 2) return null;
+  let i = 1;
+  while (i < known.length - 1 && known[i]!.p > hPa) i++;
+  const below = known[i - 1]!, above = known[i]!;
+  if (below.p === above.p) return null;
+  return below.z + (above.z - below.z) * Math.log(below.p / hPa) / Math.log(below.p / above.p);
+}
+
+/** The weather of a stretch of hours: its mean total cloud, rain (or snow) once a third of them are wet, a storm if any; null without cloud data. */
 function slotSky(slot: readonly Ready[], storm: boolean): Sky | null {
   if (storm) return 'storm';
   const hours = slot.map(h => h.hour);
@@ -608,11 +638,7 @@ function slotSky(slot: readonly Ready[], storm: boolean): Sky | null {
     if (wet.filter(h => h.surface.temperatureC !== null && h.surface.temperatureC <= SNOW_C).length * 2 > wet.length) return 'snow';
     return wet.reduce((m, h) => m + h.surface.precipitationMmHr!, 0) / wet.length >= HEAVY_MM ? 'heavy' : 'rain';
   }
-  // High cloud showing above the lower decks is thin: it counts half.
-  const covers = slot.flatMap(({ hour, clouds: [high, mid, low] }) => {
-    const total = hour.surface.cloudCoverTotalPercent;
-    return total === null ? [] : [total - 0.5 * Math.min(high ?? 0, Math.max(0, total - Math.max(low ?? 0, mid ?? 0)))];
-  });
+  const covers = slot.flatMap(({ hour }) => hour.surface.cloudCoverTotalPercent ?? []);
   if (!covers.length) return null;
   const cover = covers.reduce((a, b) => a + b, 0) / covers.length;
   return cover >= CLOUDY_PERCENT ? 'cloudy' : cover >= CLEAR_PERCENT ? 'partly' : 'clear';

@@ -1,4 +1,4 @@
-import type { LayerId } from '@av/contracts/layers';
+import { cloudBandTopsHpa, type LayerId } from '@av/contracts/layers';
 import {
   isUtcZone,
   pointMapLift,
@@ -153,7 +153,10 @@ function chartHour(
       pblHeightM,
       cloudCoverTotalPercent: read('cloud-cover-total'),
       cloudCoverLowPercent: read('cloud-cover-low'),
+      cloudCoverMidPercent: read('cloud-cover-mid'),
+      cloudCoverHighPercent: read('cloud-cover-high'),
     },
+    cloudBandTopsHpa: cloudBandTopsHpa(build.manifest.model),
     levels,
     thermalTopM,
     nativeUsableLiftTopM,

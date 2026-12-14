@@ -534,6 +534,20 @@ hilltop bit as a grey hatch over drawn cloud, with lines every 500 m
 (1,500 ft) on cumulus only
 ([`prepareCloudPlanes`](../apps/preview/src/features/lift-map/cloud-base-prep.ts)).
 
+## Meteogram cloud
+
+The Meteogram draws the profile's moist layers at their heights, capped by the
+model's total and low cover. Profiles stop at 400 hPa, so high cloud comes only
+from the model's own high layer: GFS `HCDC` (above 350 hPa) and ICON-EU / ICON
+`CLCH` (above 400 hPa), published as samples-only `cloud-cover-high` with
+`cloud-cover-mid` (`MCDC` 642 to 350 hPa, `CLCM` 800 to 400 hPa). With the bands,
+the high cover streaks the panel's top, and a stratiform layer whose middle lies
+in a band's pressure range draws at no more than that band's cover; cumulus keeps
+its own cover, as instantaneous middle cover leaves out subgrid cumulus. RRFS
+(its sample shards sit at the 256-shard cap), HRDPS and WRF publish no bands:
+their middle and high cover is unknown, and no high deck is guessed from the
+total. The weather symbol reads the total cover.
+
 ## Algorithm sources
 
 The solar, thermodynamic, and dry-lift equations are adapted from Windgrams

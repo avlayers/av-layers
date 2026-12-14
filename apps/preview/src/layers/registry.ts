@@ -200,7 +200,9 @@ const LAYER_RECORDS: Readonly<Record<LayerId, LayerRecord>> = {
     bandLabels: ['½', '1½', '2½', '3½', '4½'], veil: { stone: HAZARD_LIGHT, chart: HAZARD_LIGHT, classic: HAZARD_LIGHT, slate: HAZARD_DARK }, veilLabel: 'hazard', hazardShare: true, bandUnit: '★', help: 'Thermal rating, ½–5★'
   } },
   'star-rating-reason': { hidden: true },
-  'storm-level': { hidden: true }
+  'storm-level': { hidden: true },
+  'cloud-cover-mid': { hidden: true },
+  'cloud-cover-high': { hidden: true }
 };
 
 /** The lowest net climb the Climb Field draws: its ramp's last clear stop. */

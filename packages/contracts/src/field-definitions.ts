@@ -20,7 +20,7 @@ const cloudCoverDefinition = z.strictObject({
   version: z.literal(1),
   id: definitionId,
   kind: z.literal('cloud-cover'),
-  layer: z.enum(['total-column', 'low']),
+  layer: z.enum(['total-column', 'low', 'mid', 'high']),
   sourceParameter: parameter,
   sourceLevel: z.optional(level),
   instantaneous: z.literal(true),
@@ -43,7 +43,7 @@ const capeDefinition = z.strictObject({
 export const weatherFieldDefinitionSchema = z.discriminatedUnion('kind', [precipitationRateDefinition, cloudCoverDefinition, capeDefinition]);
 type WeatherFieldDefinition = z.infer<typeof weatherFieldDefinitionSchema>;
 
-export const WEATHER_LAYER_IDS = ['precip-rate', 'cloud-cover-total', 'cloud-cover-low', 'cape-jkg'] as const;
+export const WEATHER_LAYER_IDS = ['precip-rate', 'cloud-cover-total', 'cloud-cover-low', 'cape-jkg', 'cloud-cover-mid', 'cloud-cover-high'] as const;
 export type WeatherLayerId = (typeof WEATHER_LAYER_IDS)[number];
 
 function define(definition: WeatherFieldDefinition): WeatherFieldDefinition {
@@ -67,6 +67,15 @@ const gfs = {
   'cape-jkg': define({
     version: 1, id: 'noaa-gfs-surface-cape-v1', kind: 'cape', parcel: 'surface-based',
     sourceParameter: 'CAPE', sourceLevel: 'surface', instantaneous: true
+  }),
+  // NCEP UPP's instantaneous layer cover: the largest layer cloud fraction between 642 and 350 hPa (mid) and above 350 hPa (high).
+  'cloud-cover-mid': define({
+    version: 1, id: 'noaa-gfs-mcdc-mid-v1', kind: 'cloud-cover', layer: 'mid',
+    sourceParameter: 'MCDC', sourceLevel: 'middle cloud layer', instantaneous: true, verticalExtent: '642 hPa to 350 hPa'
+  }),
+  'cloud-cover-high': define({
+    version: 1, id: 'noaa-gfs-hcdc-high-v1', kind: 'cloud-cover', layer: 'high',
+    sourceParameter: 'HCDC', sourceLevel: 'high cloud layer', instantaneous: true, verticalExtent: 'above 350 hPa'
   })
 } as const satisfies Record<WeatherLayerId, WeatherFieldDefinition>;
 
@@ -88,7 +97,7 @@ const rrfs = {
     version: 1, id: 'noaa-rrfs-surface-cape-v1', kind: 'cape', parcel: 'surface-based',
     sourceParameter: 'CAPE', sourceLevel: 'surface', instantaneous: true
   })
-} as const satisfies Record<WeatherLayerId, WeatherFieldDefinition>;
+} as const satisfies Partial<Record<WeatherLayerId, WeatherFieldDefinition>>;
 
 const iconDefinitions = (model: 'icon-eu' | 'icon') => ({
   'precip-rate': define({
@@ -107,6 +116,14 @@ const iconDefinitions = (model: 'icon-eu' | 'icon') => ({
   'cape-jkg': define({
     version: 1, id: `dwd-${model}-cape-ml-v1`, kind: 'cape', parcel: 'mixed-layer',
     sourceParameter: 'CAPE_ML', sourceLevel: 'mixed-layer', instantaneous: true
+  }),
+  'cloud-cover-mid': define({
+    version: 1, id: `dwd-${model}-clcm-v1`, kind: 'cloud-cover', layer: 'mid',
+    sourceParameter: 'CLCM', sourceLevel: '400hPa-800hPa', instantaneous: true, verticalExtent: '800 hPa to 400 hPa'
+  }),
+  'cloud-cover-high': define({
+    version: 1, id: `dwd-${model}-clch-v1`, kind: 'cloud-cover', layer: 'high',
+    sourceParameter: 'CLCH', sourceLevel: '0hPa-400hPa', instantaneous: true, verticalExtent: 'above 400 hPa'
   })
 }) as const satisfies Record<WeatherLayerId, WeatherFieldDefinition>;
 
@@ -129,7 +146,7 @@ const wrf = {
     version: 1, id: 'av-wrf-afwa-mucape-max-theta-e-pressure-gt-500hpa-v1', kind: 'cape', parcel: 'most-unstable',
     sourceParameter: 'cape_jkg', instantaneous: true, producerDefinition: 'afwa-mucape-max-theta-e-pressure-gt-500hpa'
   })
-} as const satisfies Record<WeatherLayerId, WeatherFieldDefinition>;
+} as const satisfies Partial<Record<WeatherLayerId, WeatherFieldDefinition>>;
 
 const hrdps = {
   'precip-rate': define({
