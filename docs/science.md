@@ -138,7 +138,8 @@ surface-stable contributors yield no lift; a mixture with convective contributor
 is unavailable. Missing DEM or native support remains unavailable. Contributor
 support flags are ORed.
 
-Daylight follows the same interval as the parent frame. A dark cell with valid
+Daylight follows the same interval as the parent frame (stars also need the sun up
+at valid time; see [Star rating](#star-rating)). A dark cell with valid
 terrain and complete native geometric support emits no lift without evaluating
 the atmospheric values. Missing terrain or geometric support stays unavailable.
 The method returns MSL as DEM elevation plus usable clearance and AGL as that
@@ -371,7 +372,15 @@ blows 500 m above its ridges, even if the wind at the ridge itself is soarable.
 
 By day, hazards come from whatever inputs exist, so a daylight hour without
 thermal or wind inputs is still a hazard on known rain, gust or wind and
-otherwise unavailable. Night is 0 stars with factor `night` and no hazards. A daylight hour without
+otherwise unavailable. Night is 0 stars with factor `night` and no hazards.
+Daylight means the sun is up at the start, middle or end of the trailing flux
+interval, but stars also need it up at the valid time: when it set inside the
+interval (a thin strip on every evening frame, wide on 3-hourly GFS frames from
+hour 75), the cell keeps its rain, storm and wind hazards and weather flags and
+is otherwise `night`, and it is never a wind hole (before version 9 about 3% of
+rated GFS cells on such frames showed stars after sunset, some above 3). The
+lift, thermal, convergence and cloud base layers still follow the interval, so
+at such an hour they can show climb under a `night` star. A daylight hour without
 usable lift above model terrain is 0 stars (`no-thermals` or `cloud-too-low`); any other rated
 hour gets at least ½ star. Stars are stored in 0.05 steps rounded down, and
 shown as the half star at or below.
@@ -464,11 +473,14 @@ The samples layer `storm-level` (method `native-storm-level-v1`, sampled at the
 nearest cell) publishes the same level for every cell at every forecast hour,
 past the map frames too: 0, 2 or 3, unavailable where rain is missing or where
 rain enough for a bolt has no CAPE within reach. GFS frames from 75 h are
-3-hourly means, at leads nobody scored. The point views read it:
+3-hourly means, at leads nobody scored. The point views read it through one
+hour record, [`assessHour`](../packages/client/src/client-assessment.ts), which
+also turns the storm flag on a rated cell into a `storm-ring` hazard:
 
 - the point card says "Storm", or "Storm, model lightning" at level 3, once: in
   place of a storm factor's word, or else after the hazard, standing for the
-  storm-nearby and rain flags;
+  storm-nearby and rain flags; a ring hour shows the storm glyph beside its
+  capped stars, and an unavailable level shows the no-data glyph;
 - the Meteogram draws its storm symbol for either level or a storm factor;
 - the Windgram draws a small bolt in its top sky strip on each daylight hour
   with either level, and the Sounding draws it in its plot's top-left corner;

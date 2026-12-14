@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { PointFrame } from '@av/client';
+import type { PinnedBuild, PointFrame } from '@av/client';
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS } from './fixtures/scenarios.ts';
 import { scenarioForecast } from './fixtures/sounding.ts';
@@ -10,6 +10,7 @@ import { daylightForDate } from './windgram-time-axis.ts';
 import { loadRealDay, REAL_DAYS } from './fixtures/real.ts';
 import { analyzeHourCloudLayers } from './windgram-clouds.ts';
 import { hourSampling } from './windgram-sampling.ts';
+import { HAZARD_CASES, starHour } from '../../../tests/hour-fixture';
 
 const base = scenarioForecast(SCENARIOS[0]!);
 const { timeZone } = base.site;
@@ -24,13 +25,16 @@ type Cell = { status: string; value: number | null; support?: number };
 /** A point frame with the given layer cells. */
 const pointFrame = (layers: Record<string, Cell>) => ({ layers }) as unknown as PointFrame;
 const valid = (value: number, support = 0): Cell => ({ status: 'valid', value, support });
+/** The star cell a reason code comes with: night (0) rated, any other factor a hazard. */
+const rated = (code: number): Record<string, Cell> => ({ 'star-rating': code ? { status: 'hazard', value: null } : valid(0) });
+const build = { manifest: { model: 'gfs', buildId: 'b1', descriptors: { layers: {} } } } as unknown as PinnedBuild;
 const draw = (fc: SiteForecast, extra: Partial<MeteogramInput> & { frames?: (h: number) => Record<string, Cell> } = {}) => {
   const index = new Map(base.hours.map((hour, h) => [hour.validAt, h]));
   const { frames = () => ({}), ...rest } = extra;
   return renderMeteogram({
     hours: fc.hours, axis: base.hours.map(hour => hour.validAt), days: [{ key: day, daylight: daylightForDate(base, day, timeZone) }], timeZone,
     width: 600, height: 320, system: 'metric', theme: 'paper',
-    frame: validAt => pointFrame(frames(index.get(validAt)!)), southernHemisphere: false, idPrefix: 't', ...rest,
+    frame: validAt => pointFrame(frames(index.get(validAt)!)), build, southernHemisphere: false, idPrefix: 't', ...rest,
   });
 };
 const parse = (markup: string) => new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${markup}</svg>`, 'image/svg+xml').documentElement;
@@ -88,7 +92,7 @@ describe('Meteogram', () => {
     expect(skies(h => ({ cloudCoverTotalPercent: 90, precipitationMmHr: h === 13 ? 4 : 0 }))[12]).toBe('heavy');
     expect(skies(h => ({ cloudCoverTotalPercent: 90, temperatureC: -2, precipitationMmHr: h === 13 ? 1 : 0 }))[12]).toBe('snow');
     // Star reason codes without flags: the factor's index (night 0, wind aloft 6, storm 14).
-    const reason = (code: number) => (h: number): Record<string, Cell> => ({ 'star-rating-reason': valid(h === 13 ? code : 0) });
+    const reason = (code: number) => (h: number): Record<string, Cell> => ({ ...rated(h === 13 ? code : 0), 'star-rating-reason': valid(h === 13 ? code : 0) });
     expect(skies(() => ({ precipitationMmHr: 1, capeJkg: 0 }), reason(14))[12]).toBe('storm');
     expect(skies(() => ({ precipitationMmHr: 1, capeJkg: 0 }), reason(6))[12]).toBe('rain');
     // At night the rating has no say: high CAPE with rain is a storm.
@@ -102,8 +106,17 @@ describe('Meteogram', () => {
     // A night storm from level 2 or 3 at hour 2; the old CAPE rule no longer adds one at level 0.
     expect([sky(1, level(2)), sky(1, level(3)), sky(1, level(0), { precipitationMmHr: 2, capeJkg: 1500 })]).toEqual(['storm', 'storm', 'rain']);
     // A storm factor keeps its mark at level 0; a hazard that is no storm draws the bolt's storm.
-    expect([sky(12, h => ({ 'storm-level': valid(0), 'star-rating-reason': valid(h === 13 ? 14 : 0) })), sky(12, h => ({ 'storm-level': valid(h === 13 ? 2 : 0), 'star-rating-reason': valid(h === 13 ? 6 : 0) }))])
+    expect([sky(12, h => ({ 'storm-level': valid(0), ...rated(h === 13 ? 14 : 0), 'star-rating-reason': valid(h === 13 ? 14 : 0) })), sky(12, h => ({ 'storm-level': valid(h === 13 ? 2 : 0), ...rated(h === 13 ? 6 : 0), 'star-rating-reason': valid(h === 13 ? 6 : 0) }))])
       .toEqual(['storm', 'storm']);
+  });
+
+  it('draws a storm on the TEST-01 cases where their hazards hold one, and never from CAPE where the level is published', () => {
+    const sky = (h: number, frames: (h: number) => Record<string, Cell>) =>
+      [...svg(draw(forecast(() => ({ precipitationMmHr: 2, capeJkg: 1500 })), { frames })).querySelectorAll('.wg-mg-symbol')].map(g => g.getAttribute('data-sky'))[h - 1];
+    for (const c of HAZARD_CASES) {
+      const at = c.night ? 2 : 13, layers = starHour(c.stars, c.factor, c.flags, c.raw).layers as Record<string, Cell>;
+      expect([c.name, sky(at, h => h === at ? layers : {}) === 'storm']).toEqual([c.name, c.views.meteogram]);
+    }
   });
 
   it('shows the moon at night and the sun by day', () => {
@@ -212,7 +225,7 @@ describe('Meteogram', () => {
     const day = REAL_DAYS.find(d => d.id === 'rangitikei')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
-      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'r',
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'r',
     });
     // Hours whose low layer reads thinner than the model's low cloud.
     const thin = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length).flatMap(h => {
@@ -332,7 +345,7 @@ describe('Meteogram', () => {
   it('caps a humid layer at the model\'s total cover: a mostly clear hour draws faint, a clear one not at all', () => {
     const day = REAL_DAYS.find(d => d.id === 'point-mountain')!;
     return loadRealDay(day).then(fc => {
-      const tz = fc.site.timeZone, opts = { width: 600, height: 320, system: 'metric' as const, theme: 'paper' as const, frame: () => pointFrame({}), southernHemisphere: false, idPrefix: 'p' };
+      const tz = fc.site.timeZone, opts = { width: 600, height: 320, system: 'metric' as const, theme: 'paper' as const, frame: () => pointFrame({}), build, southernHemisphere: false, idPrefix: 'p' };
       const render = (total: number) => svg(renderMeteogram({ ...opts, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: total, cloudCoverLowPercent: Math.min(total, h.surface.cloudCoverLowPercent ?? 0) } })), axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz }));
       const ops = (total: number) => [...render(total).querySelectorAll('.wg-mg-cloud')].map(shade);
       expect(Math.max(...ops(100))).toBeGreaterThan(0.85);
@@ -345,7 +358,7 @@ describe('Meteogram', () => {
     const day = REAL_DAYS.find(d => d.id === 'coronet')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
-      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'c',
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'c',
     });
     const clearLow = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length && (h.surface.cloudCoverLowPercent ?? 100) < 5 &&
       analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.topM < (h.modelTerrainM ?? 0) + 2000 && l.coverPercent >= 50));
@@ -354,7 +367,7 @@ describe('Meteogram', () => {
     const lowFull = renderMeteogram({
       hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverLowPercent: h.surface.cloudCoverTotalPercent } })), axis: fc.hours.map(h => h.validAt),
       days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
-      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'c',
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'c',
     });
     // At each such hour the lowest shape sits higher: the humid layer isn't drawn.
     const lowestBase = (d: typeof drawn, cx: number) => Math.max(0, ...[...svg(d).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx).map(c => box(c).y1));
@@ -368,7 +381,7 @@ describe('Meteogram', () => {
     const day = REAL_DAYS.find(d => d.id === 'wanaka')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
-      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'w',
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'w',
     });
     const h = fc.hours.find(o => o.validAt === '2026-12-09T12:00:00.000Z')!, cx = cursorX(drawn, h.validAt);
     const here = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx);
@@ -397,7 +410,7 @@ describe('Meteogram', () => {
     for (const day of REAL_DAYS) for (const width of [390, 1200]) {
       const fc = await loadRealDay(day), tz = fc.site.timeZone, drawn = svg(renderMeteogram({
         hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
-        width, height: 360, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: false, idPrefix: day.id,
+        width, height: 360, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: false, idPrefix: day.id,
       }));
       const shapes = [...drawn.querySelectorAll('.wg-mg-cloud')].map(c => ({ b: box(c), pts: outline(c.getAttribute('d')!) }));
       for (const s of shapes) for (const o of shapes) {
@@ -414,7 +427,7 @@ describe('Meteogram', () => {
     const day = REAL_DAYS.find(d => d.id === 'wanaka')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
-      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'hi',
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'hi',
     });
     const cx = cursorX(drawn, fc.hours[9]!.validAt), here = [...svg(drawn).querySelectorAll('.wg-mg-cloud')].filter(c => box(c).x0 < cx && box(c).x1 > cx);
     expect(here.filter(c => c.classList.contains('is-cirrus'))).toHaveLength(0);
@@ -425,7 +438,7 @@ describe('Meteogram', () => {
     const day = REAL_DAYS.find(d => d.id === 'rangitikei')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const drawn = renderMeteogram({
       hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
-      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'm',
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'm',
     });
     const h = fc.hours.find(o => o.validAt === '2026-12-08T20:00:00.000Z')!, cx = cursorX(drawn, h.validAt);
     const layers = analyzeHourCloudLayers(h, hourSampling(h)).layers.filter(l => l.topM < (h.modelTerrainM ?? 0) + 2000);
@@ -438,7 +451,7 @@ describe('Meteogram', () => {
     for (const day of REAL_DAYS) {
       const fc = await loadRealDay(day), tz = fc.site.timeZone, drawn = svg(renderMeteogram({
         hours: fc.hours, axis: fc.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(fc, day.date, tz) }], timeZone: tz,
-        width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: false, idPrefix: day.id,
+        width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: false, idPrefix: day.id,
       }));
       // Each shape's left and right edge: the height span of its corners at that x, its shade there, its base at the hour's
       // centre, and whether it is cirrus.

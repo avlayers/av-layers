@@ -217,7 +217,7 @@ it('draws the map\'s storm bolt in the sky strip on storm hours, both levels ali
   const fix = fixture([14, 15, 16, 17]), frames = merged(fix);
   for (const [i, level] of [[0, 0], [1, 2], [2, 3]] as const) add(frames[i], { 'storm-level': level });
   const site = fix.forecast(frames);
-  expect(site.hours.map(hour => hour.stormLevel)).toEqual([0, 2, 3, null]);
+  expect(site.hours.map(hour => hour.stormLevel)).toEqual([null, 2, 3, null]);
   const view = dayView(site), svg = renderWindgramSvg(view);
   // Each bolt's first point sits 0.08 of its 10 units right of its hour, at the plot top.
   const bolts = [...svg.matchAll(/<path d="M([^ ]+) ([^L]+)L[^"]*" class="wg-storm-bolt"><title>Storm<\/title>/g)].map(m => [Number(m[1]), Number(m[2])]);

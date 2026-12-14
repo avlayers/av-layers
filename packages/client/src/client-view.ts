@@ -1,13 +1,14 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
-import { cloudBaseM, KNOTS_PER_MPS, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, pilotCeiling, windSpeedUnitLabel, type WindSpeedSystem } from '@av/contracts/units';
+import { cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, pilotCeiling, windSpeedUnitLabel } from '@av/contracts/units';
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
+import { FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, windFromComponents, type StarFactor } from '@av/soaring';
+import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
 import { runCycle } from './client-time.ts';
-import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, shownStars, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor } from '@av/soaring';
 
 /** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
 export { layerRasterMaxZoom };
@@ -16,12 +17,24 @@ export type UnitSystem = 'metric' | 'imperial';
 export { pointSeriesSelection } from './client-point.ts';
 
 const numberFormats = new Map<number, Intl.NumberFormat>();
+let groupSeparator = ',';
+
+/**
+ * Sets the thousands separator from a BCP 47 language: `,` where the decimal mark is `.`, else a narrow no-break
+ * space (SI), so `1,503 m` never reads as 1.5 m. The decimal mark stays `.` everywhere.
+ */
+export function setNumberLanguage(language: string): void {
+  try {
+    groupSeparator = new Intl.NumberFormat(language).formatToParts(1.5).find(part => part.type === 'decimal')?.value === '.' ? ',' : '\u202f';
+  } catch { groupSeparator = ','; }
+}
 
 /** A number with thousands separators and exactly `digits` decimals (`10,500`, `2.5`); a value that rounds to zero reads `0`, never `-0`. */
 export function formatNumber(value: number, digits = 0): string {
   let format = numberFormats.get(digits);
   if (!format) numberFormats.set(digits, format = new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits, signDisplay: 'negative' }));
-  return format.format(value);
+  const text = format.format(value);
+  return groupSeparator === ',' ? text : text.replaceAll(',', groupSeparator);
 }
 
 export function formatAltitude(meters: number | null, unitSystem: UnitSystem): string {
@@ -136,54 +149,29 @@ const STAR_WHY: Readonly<Record<StarFactor, string>> = {
   'storm-nearby': 'storm nearby', storm: 'storm', showers: 'showers', 'wind-low': 'strong wind near the ground'
 };
 
-/** A storm factor the cell's storm level, at 2 or more, names more exactly. */
-export const STORM_FACTORS: ReadonlySet<StarFactor | null> = new Set(['storm', 'storms', 'storm-nearby']);
-
 /** A storm level in the map key's words: "Storm", "Storm, model lightning" at level 3, or null below a bolt. */
 export const stormWord = (level: number | null): string | null =>
   (level ?? 0) < PRECIP_STORM ? null : level! >= PRECIP_LIGHTNING ? 'Storm, model lightning' : 'Storm';
 
-/**
- * The cell's storm level (`storm-level`, `PRECIP_STORM` or `PRECIP_LIGHTNING` for the map's bolt, else 0); null on a
- * build without the layer.
- */
-export function stormLevel(frame: FrameSample): number | null {
-  return frame.layers['storm-level'] ? validValue(frame, 'storm-level') ?? 0 : null;
-}
-
-/** The hour's stars and what limits them, or the hazard, then storm, unstable and rain warnings; null when not published. */
-function starText(frame: FrameSample): string | null {
-  const cell = frame.layers['star-rating'];
-  if (!cell || cell.status === 'outside-domain') return null;
-  const reason = frame.layers['star-rating-reason'], decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
-  const factor = decoded?.factor ?? null, flags = decoded?.flags ?? 0, level = stormLevel(frame);
+/** The hour's stars and what limits them, or the hazard, then storm, unstable and rain warnings. */
+function starText(hour: HourAssessment): string {
+  const factor = hour.limit;
   // A bolt at the cell names the storm: its words replace a storm factor's, and otherwise stand for the storm nearby and its rain.
-  const bolt = stormWord(level)?.toLowerCase() ?? null, named = bolt !== null && STORM_FACTORS.has(factor);
+  const bolt = stormWord(boltLevel(hour))?.toLowerCase() ?? null, named = bolt !== null && STORM_WORD_FACTORS.has(factor);
   const why = named ? bolt : factor ? STAR_WHY[factor] : null;
-  const stormy = factor === 'storm' || factor === 'storms' || factor === 'storm-nearby' || factor === 'showers';
-  const warnings = [...(bolt && !named ? [bolt] : flags & STAR_FLAG_STORM && !stormy ? ['storm nearby'] : []), ...(flags & STAR_FLAG_UNSTABLE ? ['unstable air'] : []),
-    ...(flags & STAR_FLAG_WET && factor !== 'rain' && !bolt ? ['rain'] : [])].map(text => ` · ${text}`).join('');
-  if (cell.status === 'hazard') return `Hazard${why ? `: ${why}` : ''}${warnings}`;
-  if (cell.status !== 'valid' || cell.value === null) return `Stars unavailable${bolt ? ` · ${bolt}` : ''}`;
+  const ring = hour.hazards.some(hazard => hazard.id === 'storm-ring') && !RING_SUPPRESSING_FACTORS.has(factor);
+  const warnings = [...(bolt && !named ? [bolt] : ring ? ['storm nearby'] : []), ...(hour.advisories.includes('unstable') ? ['unstable air'] : []),
+    ...(hour.advisories.includes('wet') && factor !== 'rain' && !bolt ? ['rain'] : [])].map(text => ` · ${text}`).join('');
+  if (hour.status === 'hazard') return `Hazard${why ? `: ${why}` : ''}${warnings}`;
+  if (hour.stars === null) return `Stars unavailable${bolt ? ` · ${bolt}` : ''}`;
   // Nothing limits a 5 star hour.
-  const stars = shownStars(cell.value);
-  return `${stars}★${why && stars < 5 ? ` (${why})` : ''}${warnings}`;
+  return `${hour.stars}★${why ? ` (${why})` : ''}${warnings}`;
 }
 
-export { decodeStarReason, STAR_FLAG_STORM, STAR_FLAG_WET, windFromComponents, type StarFactor };
+export { windFromComponents, type StarFactor };
 
-/** An hour's stars for the point card: the shown stars, or a hazard, with what caps them and the weather flags. */
-export interface PointCardStars {
-  readonly status: 'valid' | 'hazard' | 'unavailable';
-  /** Shown stars, to the half star; null for a hazard or without a value. */
-  readonly stars: number | null;
-  /** What caps the stars (never on 5 stars), or the hazard. */
-  readonly factor: StarFactor | null;
-  /** `STAR_FLAG_*` bits. */
-  readonly flags: number;
-  /** The cell's storm level (`stormLevel`): 0, 2 or 3; null on a build without it. */
-  readonly storm: number | null;
-  /** The same in words, for a label or tooltip. */
+/** An hour's stars for the point card: its assessment (`assessHour`) and the same in words, for a label or tooltip. */
+export interface PointCardStars extends HourAssessment {
   readonly text: string;
 }
 
@@ -211,12 +199,12 @@ export interface PointCardValues {
   readonly stars: PointCardStars | null;
 }
 
-/** An hour's shown stars, `'hazard'`, or null without a rating: the point card's day strip. */
+/** An hour's shown stars, `'hazard'`, or null without a rating: the point card's day strip, the rail and the outlook. */
 export type PointHourStars = number | 'hazard' | null;
 
 export function pointHourStars(frame: PointFrame): PointHourStars {
-  const cell = frame.layers['star-rating'];
-  return cell?.status === 'hazard' ? 'hazard' : cell?.status === 'valid' && cell.value !== null ? shownStars(cell.value) : null;
+  const { status, stars } = hourStars(frame);
+  return status === 'hazard' ? 'hazard' : stars;
 }
 
 /**
@@ -235,14 +223,8 @@ export function pointCardValues(frame: PointFrame, build?: PinnedBuild): PointCa
   // The Windgram's surface row prefers the profile's 10 m wind too.
   const sampled = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), derived = frame.derived;
   const wind = derived?.wind10mSpeedMps != null ? { speedMps: derived.wind10mSpeedMps, directionDeg: derived.wind10mDirDeg ?? sampled.directionDeg } : sampled;
-  const cell = frame.layers['star-rating'], text = starText(frame);
-  let stars: PointCardStars | null = null;
-  if (cell && cell.status !== 'outside-domain' && text !== null) {
-    const reason = frame.layers['star-rating-reason'], decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
-    const status = cell.status === 'hazard' ? 'hazard' : cell.status === 'valid' && cell.value !== null ? 'valid' : 'unavailable';
-    const shown = status === 'valid' ? shownStars(cell.value!) : null;
-    stars = { status, stars: shown, factor: shown === 5 ? null : decoded?.factor ?? null, flags: decoded?.flags ?? 0, storm: stormLevel(frame), text };
-  }
+  const cell = frame.layers['star-rating'], hour = cell && cell.status !== 'outside-domain' ? assessHour(frame, build ?? null) : null;
+  const stars: PointCardStars | null = hour && { ...hour, text: starText(hour) };
   const liftMslM = read('usable-lift-msl'), liftAglM = read('usable-lift-agl');
   const ceiling = pilotCeiling(liftMslM, cloudBaseM(read('surface-lcl-msl'), liftSupport(frame.layers['thermal-velocity'])));
   const noLift = frame.layers['usable-lift-agl']?.status === 'no-usable-lift' || frame.layers['usable-lift-msl']?.status === 'no-usable-lift';
@@ -258,19 +240,19 @@ export function pointCardValues(frame: PointFrame, build?: PinnedBuild): PointCa
   };
 }
 
-export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: UnitSystem, windUnits: WindSpeedSystem = units) {
+export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: UnitSystem) {
   const read = (layer: LayerId) => validValue(frame, layer);
   const lift = pointMapLift(frame, build), lclM = read('surface-lcl-msl'), thermalTopM = read('thermal-top-msl');
   const w10 = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), bl = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
-  const windFactor = windUnits === 'knots' ? KNOTS_PER_MPS : windUnits === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS;
-  const windText = (speed: number | null, direction: number | null) => speed === null ? '—' : `${(speed * windFactor).toFixed(1)} ${windSpeedUnitLabel(windUnits)}${direction === null ? '' : ` ${Math.round(direction)}°`}`;
+  const windFactor = units === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS;
+  const windText = (speed: number | null, direction: number | null) => speed === null ? '—' : `${(speed * windFactor).toFixed(1)} ${windSpeedUnitLabel(units)}${direction === null ? '' : ` ${Math.round(direction)}°`}`;
   const thermal = read('thermal-velocity'), cloud = read('cloud-cover-total');
   const convergenceMethodId = build.manifest.descriptors.layers['bl-convergence']?.methodId ?? '';
   const nativeSupport = liftSupport(frame.layers['thermal-velocity']) | liftSupport(frame.layers['thermal-top-msl']);
   const regime = cloudRegime(nativeSupport);
   const thermalText = formatClimbRate(thermal, units);
   const summary = [
-    ...[starText(frame)].filter(text => text !== null),
+    ...(frame.layers['star-rating'] && frame.layers['star-rating'].status !== 'outside-domain' ? [starText(assessHour(frame, build))] : []),
     formatPointMapLift(lift, units),
     `w* ${thermalText}`, `LCL ${formatAltitude(lclM, units)}`,
     `Native top ${formatAltitude(thermalTopM, units)}`, `Cloud ${cloud === null ? 'unknown' : `${Math.round(cloud)}%`}`,

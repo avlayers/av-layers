@@ -2,7 +2,9 @@ import { expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { renderToString } from 'preact-render-to-string';
 import { Window } from 'happy-dom';
-import { STAR_FLAG_STORM, STAR_FLAG_WET, type PointCardStars, type PointCardValues } from '@av/client';
+import { assessHour, type PointCardStars, type PointCardValues, type StarFactor } from '@av/client';
+import { STAR_FLAG_STORM, STAR_FLAG_WET } from '@av/soaring';
+import { starHour } from '../../../../../tests/hour-fixture';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
@@ -19,8 +21,13 @@ it('says the ground wind and the launch sectors, and when the sectors come from 
   expect(roseLabel(null, 'metric', 2)).toBe('Ground wind unavailable. Good wind N');
 });
 
-const stars = (over: Partial<PointCardStars>): PointCardStars => ({ status: 'valid', stars: 3.5, factor: 'climb', flags: 0, storm: null, text: '3.5★ (limited by climb)', ...over });
-const verdict = (over: Partial<PointCardStars>) => renderToString(<Verdict stars={stars(over)} />);
+/** An hour's assessment from its star status, reason and storm level, as the card reads it. */
+const assessed = (factor: StarFactor | null, storm: number | null = null, status: 'valid' | 'hazard' | 'unavailable' = 'hazard', flags = 0, stars = 3.5) =>
+  assessHour(starHour(status === 'valid' ? stars : status, factor, flags, storm === null ? {} : { 'storm-level': storm }), null);
+type Over = { status?: 'valid' | 'hazard' | 'unavailable'; stars?: number | null; factor?: StarFactor | null; flags?: number; storm?: number | null; text?: string };
+const stars = ({ status = 'valid', stars = 3.5, factor = 'climb', flags = 0, storm = null, text = '3.5★ (limited by climb)' }: Over): PointCardStars =>
+  ({ ...assessed(factor, storm, status, flags, stars ?? 0), text });
+const verdict = (over: Over) => renderToString(<Verdict stars={stars(over)} />);
 
 it('shows the rating as the legend writes it, what limits it only in its title and label', () => {
   expect(verdict({})).toBe('<span class="point-stars" role="img" aria-label="3.5★ (limited by climb)" title="3.5★ (limited by climb)">3½★</span>');
@@ -106,7 +113,7 @@ it('shows the verdict line\'s words as a hint on a tap anywhere along it', () =>
   const host = document.createElement('div');
   document.body.appendChild(host);
   const store = createPreviewStore(createStartup('', null).initial), hint = vi.fn();
-  const show = (over: Partial<PointCardStars> | null) => {
+  const show = (over: Over | null) => {
     store.writer.point({ open: true, card: { ...values, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: over && stars(over) } });
     render(<PointCard store={store} commands={{ hint, pointElsewhere: () => null } as never} />, host);
     const line = host.querySelector<HTMLElement>('.point-verdict')!;
@@ -230,7 +237,7 @@ it('puts Sounding and Meteogram as named icons under Windgram; a long press name
 });
 
 it('names the storm level once: a storm factor takes its word, any other hour gains it, and a build without it reads as before', () => {
-  const words = (factor: Parameters<typeof hazardItems>[0], storm: number | null, hazard = true, flags = 0) => hazardItems(factor, flags, hazard, storm).map(item => `${item.glyph}:${item.word}`);
+  const words = (factor: StarFactor, storm: number | null, hazard = true, flags = 0) => hazardItems(assessed(factor, storm, hazard ? 'hazard' : 'valid', flags)).map(item => `${item.glyph}:${item.word}`);
   const lightning = 'storm:Storm, model lightning';
   // Level 3.
   expect([words('storm', 3), words('storms', 3), words('storm-nearby', 3)]).toEqual([[lightning], [lightning], [lightning]]);
@@ -250,6 +257,23 @@ it('names the storm level once: a storm factor takes its word, any other hour ga
   // An unrated hour shows only its storm, so the red ring keeps its reason.
   expect(verdict({ status: 'unavailable', stars: null, factor: 'climb', flags: STAR_FLAG_WET, storm: 2 })).toMatch(/^<span class="point-hazard" role="img" aria-label="Storm" title="Storm">/);
   expect(verdict({ status: 'unavailable', stars: null, storm: 0 })).toBe('');
+});
+
+it('gives a ring hour its storm glyph and an undecided storm level the no-data glyph', () => {
+  // The ring caps a rated hour at 1 star: the card now shows the storm the launch and route already show.
+  const ring = verdict({ stars: 1, factor: 'storm-nearby', flags: STAR_FLAG_STORM, text: '1★ (storm nearby)' });
+  expect(ring).toContain('1★');
+  expect(ring).toContain('aria-label="Storm nearby"');
+  expect(ring).not.toContain('data-hazard');
+  expect(verdict({ stars: 2, factor: 'storms', flags: STAR_FLAG_STORM })).toContain('aria-label="Storm nearby"');
+  // A storm level the build could not decide reads as missing; a decided level 0 reads as before.
+  expect(verdict({ storm: null, ...{ factor: 'climb' } })).not.toContain('No storm data');
+  const unknown = stars({});
+  expect(renderToString(<Verdict stars={{ ...unknown, stormLevel: { kind: 'unknown' }, missing: ['storm'] }} />)).toContain('aria-label="No storm data"');
+  expect(renderToString(<Verdict stars={{ ...stars({ status: 'hazard', stars: null, factor: 'storm' }), missing: ['storm'] }} />)).not.toContain('No storm data');
+  // Not at night; still on an hour capped for missing data, which may name other checks.
+  expect(renderToString(<Verdict stars={{ ...stars({ stars: 0, factor: 'night' }), missing: ['storm'] }} />)).not.toContain('No storm data');
+  expect(renderToString(<Verdict stars={{ ...stars({ stars: 3, factor: 'hazard-data-missing' }), missing: ['storm'] }} />)).toContain('No storm data');
 });
 
 it('shows the airspace as a chart box that opens the Windgram, unless actions are off', () => {

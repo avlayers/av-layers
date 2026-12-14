@@ -18,7 +18,7 @@ function initial(): PreviewInitialState {
     wind: { status: 'unavailable', overview: false, displayed: false, supported: false },
     point: { open: false, location: '', busy: false, status: '', wind: '' },
     location: { message: '', detail: '', busy: false },
-    notices: { error: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, cloudNote: '', scaleWidth: 1, scaleText: '', airspaceFar: false }
+    notices: { error: '', horizon: '', hint: '', freshness: '', runAge: '', newRun: '', newRunState: 'offered', skyStatus: {}, cloudNote: '', scaleWidth: 1, scaleText: '', airspaceFar: false, basemapDown: false }
   };
 }
 
