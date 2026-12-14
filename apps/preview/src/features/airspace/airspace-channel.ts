@@ -2,24 +2,37 @@ import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import type { AirspaceLayer } from './airspace-layer';
 
-/** The ⋯ Airspace switch on the map: loads the layer module on the first show, then shows and hides it (hidden while peeking). */
+/**
+ * The ⋯ Airspace switch on the map: loads the layer module on the first show, then shows and hides it (hidden while
+ * peeking). `onFailed` hears whether a tile in view failed to load, so the switch can say the blank there is unknown.
+ */
 export class AirspaceChannel implements MapChannel {
   private layer: AirspaceLayer | null = null;
+  private failedIn: typeof import('./airspace-layer').airspaceFailedIn | null = null;
   private loading = false;
   private destroyed = false;
   private view: ChannelView | null = null;
+  private failed = false;
+  private stopWatching: (() => void) | null = null;
 
-  constructor(private readonly map: MapLibreMap) {}
+  constructor(private readonly map: MapLibreMap, private readonly onFailed: (failed: boolean) => void = () => undefined) {
+    map.on('moveend', this.check);
+  }
+
+  /** Loads tiles that failed again, once the network is back. */
+  retry(): void { this.layer?.retry(); }
 
   update(view: ChannelView): void {
     this.view = view;
     const on = view.airspaceVisible && !view.peeking;
-    if (this.layer) { this.layer.setTheme(view.theme); this.layer.show(on); return; }
+    if (this.layer) { this.layer.setTheme(view.theme); this.layer.show(on); this.check(); return; }
     if (!on || this.loading) return;
     this.loading = true;
-    void import('./airspace-layer').then(({ AirspaceLayer }) => {
+    void import('./airspace-layer').then(({ AirspaceLayer, airspaceFailedIn }) => {
       if (this.destroyed) return;
       this.layer = new AirspaceLayer(this.map, this.view!.theme);
+      this.failedIn = airspaceFailedIn;
+      this.stopWatching = this.layer.watchFailed(this.check);
       this.update(this.view!);
     }, () => { this.loading = false; });
   }
@@ -29,6 +42,15 @@ export class AirspaceChannel implements MapChannel {
 
   destroy(): void {
     this.destroyed = true;
+    this.map.off('moveend', this.check);
+    this.stopWatching?.();
     this.layer?.destroy();
   }
+
+  private readonly check = (): void => {
+    const view = this.map.getBounds?.();
+    const now = !!(this.failedIn && view && this.view?.airspaceVisible && !this.view.peeking
+      && this.failedIn({ west: view.getWest(), south: view.getSouth(), east: view.getEast(), north: view.getNorth() }));
+    if (now !== this.failed) { this.failed = now; this.onFailed(now); }
+  };
 }

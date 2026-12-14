@@ -160,7 +160,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
             );
           })}
           <div class="more-divider" role="separator" />
-          {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, store.view.notices.value.airspaceFar ? 'Zoom in to see airspace' : null, () => commands.setAirspace(!intent.airspaceVisible)) : null}
+          {AIRSPACE_TAG ? switchRow('toggle-airspace', 'Airspace', 'airspace', intent.airspaceVisible, store.view.notices.value.airspaceFar ? 'Zoom in to see airspace' : intent.airspaceVisible && store.view.notices.value.airspaceFailed ? 'Airspace unavailable here' : null, () => commands.setAirspace(!intent.airspaceVisible)) : null}
           {switchRow('toggle-isobars', WEATHER_CHANNELS.isobars.shortLabel, WEATHER_CHANNELS.isobars.glyph, intent.isobarsVisible, intent.isobarsVisible && !intent.peeking && channelStatus.isobars === 'unavailable' ? `${WEATHER_CHANNELS.isobars.shortLabel} unavailable here` : null, () => commands.toggleWeatherLayer('isobars'))}
           {switchRow('toggle-convergence-lines', WEATHER_CHANNELS.convergenceLines.shortLabel, WEATHER_CHANNELS.convergenceLines.glyph, intent.convergenceLinesVisible, linesHere, () => commands.toggleWeatherLayer('convergenceLines'))}
           {/* Convergence's own switches show only with it. */}
