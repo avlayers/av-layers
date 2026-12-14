@@ -813,7 +813,7 @@ it('shortens the UTC cue only where the long form wraps out of sight, measuring 
   let wraps = true, hidden = false;
   Object.assign(time, { getBoundingClientRect: () => ({ top: 0, bottom: 22, right: 140 }) });
   Object.assign(utc, {
-    getClientRects: () => hidden ? [] : [{}],
+    getClientRects: vi.fn(() => hidden ? [] : [{}]),
     getBoundingClientRect: () => wraps ? { top: 22, right: 80 } : { top: 6, right: 130 }
   });
   t.timeline.update(hours, 'h0');
@@ -821,7 +821,12 @@ it('shortens the UTC cue only where the long form wraps out of sight, measuring 
   // The note covers the cue while the next day loads; the fit waits for it to hide.
   hidden = true; wraps = false;
   t.timeline.setShowing?.('Showing 06:00');
+  const reads = (utc as unknown as { getClientRects: Mock }).getClientRects;
+  reads.mockClear();
   t.timeline.update(hourFrames([0, 6], '2026-11-15'), 'h0');
+  t.timeline.update(hourFrames([0, 6], '2026-11-15'), 'h6');
+  // No layout read while the note is up.
+  expect(reads).not.toHaveBeenCalled();
   expect(time.hasAttribute('data-utc-short')).toBe(true);
   hidden = false;
   t.timeline.setShowing?.('');

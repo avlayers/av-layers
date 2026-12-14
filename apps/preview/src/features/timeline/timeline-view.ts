@@ -162,7 +162,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   let paintedWidth = -1, layoutKey = '', destroyed = false, showing = '';
   let lastScale: HourScale | null = null;
   /** The width and date the UTC cue's fit was measured at: its text keeps one length, so only these move it. */
-  let utcFitKey = '';
+  let utcFitKey = '', utcPendingKey = '';
   /** The outlook chip holding the tab stop. */
   let rovingDay = '';
 
@@ -391,8 +391,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
 
   // Measured, not guessed from the width: text scaling and the readout's neighbours decide whether `(04:00 UTC)` fits.
   function fitUtc(): void {
-    // Hidden (the note holds its place): measure again once it shows.
-    if (destroyed || typeof utcLabel.getClientRects !== 'function' || !utcLabel.getClientRects().length) { utcFitKey = ''; return; }
+    // Hidden: setShowing('') and the readout observer measure again once it shows.
+    if (destroyed || typeof utcLabel.getClientRects !== 'function' || !utcLabel.getClientRects().length) return;
     timeLabel.removeAttribute('data-utc-short');
     // Wrapped onto the clipped second line, or cut at the right edge.
     const cue = utcLabel.getBoundingClientRect(), box = timeLabel.getBoundingClientRect();
@@ -420,7 +420,9 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     const minutes = clock.slice(split + 5, split + 7);
     utcLabel.dataset.short = split < 0 ? '' : `${clock.slice(split + 2, split + 4)}${minutes === '00' ? '' : minutes}Z`;
     const fitKey = `${dateLabel.textContent}|${utcLabel.textContent.length}`;
-    if (fitKey !== utcFitKey) { utcFitKey = fitKey; fitUtc(); }
+    utcPendingKey = fitKey;
+    // While the note covers the cue, no layout read on each scrub step.
+    if (!showing && fitKey !== utcFitKey) { utcFitKey = fitKey; fitUtc(); }
     timeLabel.setAttribute('dateTime', new Date(ms).toISOString());
     const stars = starsText(starPaint?.stars.get(frame.id));
     track.setAttribute('aria-valuetext', `${formatZoneTime(ms, win.timeZone, 'stamp')}${stars ? `, ${stars.replace('★', ' stars')}` : ''}`);
@@ -473,7 +475,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       if (text === showing) return;
       showing = text;
       paintNote();
-      if (!text) fitUtc();
+      if (!text) { utcFitKey = utcPendingKey; fitUtc(); }
     },
     setStars(next) {
       starPaint = next && next.state === 'ready' ? next : next && { ...next, stars: new Map() };
