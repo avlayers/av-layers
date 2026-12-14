@@ -226,8 +226,38 @@ it('surfaces storage.persist() and storage.persisted() state and guards Safari <
     fetch: async () => { throw new TypeError('Failed to fetch'); }
   });
   await denied.add({ id: 'denied', name: 'Denied', bounds: [6.8, 45.8, 7.6, 46.5] });
+  await vi.waitFor(() => expect(denied.state.value.persisted).toBe(false));
   expect(denied.state.value).toMatchObject({ usage: null, quota: null, persisted: false });
   denied.dispose();
+});
+
+it('does not block add() or sync() while storage.persist() stays pending, and updates state once it settles', async () => {
+  const caches = { open: async () => ({ keys: async () => [], match: async () => undefined }), keys: async () => [], delete: async () => true } as unknown as CacheStorage;
+  const worker = vi.fn(async (_wanted: boolean) => {});
+  const resolvers: Array<(granted: boolean) => void> = [];
+  const persist = vi.fn(() => new Promise<boolean>(resolve => { resolvers.push(resolve); }));
+  const packs = createPacks({
+    api: 'https://api.test', origin: 'https://app.test', caches, worker,
+    storage: { persist },
+    fetch: async () => { throw new TypeError('Failed to fetch'); }
+  });
+
+  // Both add() and sync() complete immediately even though persist() never settled.
+  await packs.add({ id: 'alps', name: 'Alps', bounds: [6.8, 45.8, 7.6, 46.5] });
+  expect(packs.state.value.packs.map(pack => pack.id)).toEqual(['alps']);
+  expect(packs.state.value.persisted).toBeNull();
+  expect(worker).toHaveBeenCalledWith(true);
+
+  await packs.sync({ launches: [launch], recent: [], route: null });
+  expect(packs.state.value.packs.map(pack => pack.name).sort()).toEqual(['Alps', 'Verbier']);
+  expect(packs.state.value.persisted).toBeNull();
+  expect(persist).toHaveBeenCalledTimes(2);
+
+  // Once the prompt settles, persisted state updates without needing another sync.
+  resolvers[0]!(true);
+  await vi.waitFor(() => expect(packs.state.value.persisted).toBe(true));
+  resolvers[1]!(true);
+  packs.dispose();
 });
 
 it('dedupes cached map assets and returns incremental delta with headroom from packs.estimate', async () => {

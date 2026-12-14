@@ -249,7 +249,7 @@ export function createPacks(env: Environment): Packs {
       if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) await tx.store.put(kept);
     }
     await tx.done;
-    if (next.length) { await requestPersistence(); await worker(true); }
+    if (next.length) { void requestPersistence(); await worker(true); }
     else if (!env.keepWorker?.()) await worker(false);
   }
 
@@ -287,7 +287,7 @@ export function createPacks(env: Environment): Packs {
       const db = await open();
       if (await switchedOff(db)) return;
       const pack = await createPack(db, area, (env.now ?? Date.now)());
-      await requestPersistence();
+      void requestPersistence();
       await worker(true);
       await list();
       return serial(async signal => {
