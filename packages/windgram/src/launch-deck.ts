@@ -365,7 +365,7 @@ export function mountLaunchDeck(
     // 2. Meteogram
     {
       const width = hostWidth(hosts.meteogram, 820);
-      const height = Math.max(260, Math.min(360, Math.round(width * 0.42)));
+      const height = Math.max(360, Math.min(480, Math.round(width * 0.48)));
       mgWidth = hosts.meteogram.clientWidth;
       const span = windowDays.map(key => ({ key, hours: manifestCalendar.days.get(key) ?? data.days.get(key) ?? [] }));
       const hours = span.flatMap(day => day.hours);
