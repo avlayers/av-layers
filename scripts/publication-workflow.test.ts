@@ -73,6 +73,37 @@ beforeEach(() => {
 const quiet = (level: 'log' | 'error' | 'warn') => vi.spyOn(console, level).mockImplementation(() => {});
 const none = (...calls: Mock[]) => { for (const call of calls) expect(call).not.toHaveBeenCalled(); };
 const wrote = (path: string, text: string) => expect(fake.write).toHaveBeenCalledWith(path, expect.stringContaining(text));
+function manualClock(initialMs: number) {
+  let currentMs = initialMs;
+  const timers: { at: number; controller: AbortController }[] = [];
+  const expire = () => {
+    for (let i = timers.length - 1; i >= 0; i--) {
+      if (timers[i]!.at <= currentMs) {
+        const [{ controller }] = timers.splice(i, 1);
+        controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+      }
+    }
+  };
+  return {
+    now: () => currentMs,
+    timeout: (ms: number) => {
+      const controller = new AbortController();
+      timers.push({ at: currentMs + ms, controller });
+      expire();
+      return controller.signal;
+    },
+    advance(ms: number) {
+      currentMs += ms;
+      expire();
+    }
+  };
+}
+function deferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
 const sigterm = () => { process.emit('SIGTERM'); };
 const sha = (stdout: string) => ({ stdout });
 const validated = (built: ManifestV5) => fake.finalize.mockImplementationOnce(async (_plan, { onValidated }) => {
@@ -425,12 +456,6 @@ for (const row of [
   { name: 'records an ambiguous commit reconciled by publish before deferring cleanup after cancellation',
     arrange: () => fake.publish.mockImplementationOnce(async () => sigterm()), error: 'interrupted',
     writes: [[`${B}publication.json`, '"status": "committed"'], [`${B}maintenance.json`, 'cancelled-after-commit'], [F, '"publication": "committed"']], idle: [fake.cleanup] },
-  { name: 'records a committed CAS when its deadline expires before cleanup',
-    writes: [[`${B}publication.json`, '"status": "committed"'], [F, '"publication": "committed"']], idle: [fake.cleanup],
-    arrange: () => {
-      fake.readPlan.mockResolvedValueOnce({ model: 'gfs', buildId: manifest.buildId, deadlineAt: new Date(Date.now() + 20).toISOString() });
-      fake.publish.mockImplementationOnce(() => new Promise(done => setTimeout(done, 40)));
-    } },
   { name: 'reports cancellation during cleanup after retaining the completed maintenance receipt',
     arrange: () => fake.cleanup.mockImplementationOnce(async () => { sigterm(); return 3; }), error: 'interrupted',
     writes: [[`${B}maintenance.json`, '"status": "complete"'], [F, '"publication": "committed"']] },
@@ -450,6 +475,63 @@ for (const row of [
     arrange: () => fake.verifyServing.mockRejectedValueOnce(new Error('API still shows previous build')),
     error: 'Publication committed; serving verification failed', writes: [[`${B}serving.json`, '"publication": "committed"'], [F, '"publication": "committed"']] }
 ] satisfies Refusal[]) it(row.name, () => refuses(finalizeAndPublish, row));
+it('records a committed CAS when its deadline expires before cleanup', async () => {
+  const before = process.listenerCount('SIGTERM');
+  quiet('log');
+  const clock = manualClock(Date.parse('2026-10-30T12:00:00.000Z'));
+  const started = deferred(), finish = deferred();
+  fake.readPlan.mockResolvedValueOnce({ model: 'gfs', buildId: manifest.buildId, deadlineAt: new Date(clock.now() + 20).toISOString() });
+  fake.publish.mockImplementationOnce(async () => { started.resolve(); await finish.promise; });
+  const run = finalizeAndPublish(undefined, clock);
+  await started.promise;
+  clock.advance(20);
+  finish.resolve();
+  await expect(run).rejects.toThrow(/aborted due to timeout/);
+  wrote(`${B}publication.json`, '"status": "committed"');
+  wrote(`${B}serving.json`, '"status": "not-attempted"');
+  wrote(`${B}maintenance.json`, 'cancelled-after-commit');
+  wrote(F, '"publication": "committed"');
+  none(fake.verifyServing, fake.cleanup);
+  expect(process.listenerCount('SIGTERM')).toBe(before);
+});
+it('records an unconfirmed publication when the deadline expires before commit completes', async () => {
+  const before = process.listenerCount('SIGTERM');
+  quiet('log');
+  const clock = manualClock(Date.parse('2026-10-30T12:00:00.000Z'));
+  const started = deferred();
+  fake.readPlan.mockResolvedValueOnce({ model: 'gfs', buildId: manifest.buildId, deadlineAt: new Date(clock.now() + 20).toISOString() });
+  fake.publish.mockImplementationOnce(async (_store, _root, _manifest, { signal }) => {
+    started.resolve();
+    await new Promise<never>((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason), { once: true }); });
+  });
+  const run = finalizeAndPublish(undefined, clock);
+  await started.promise;
+  clock.advance(20);
+  await expect(run).rejects.toThrow(/aborted due to timeout/);
+  wrote(`${B}publication.json`, '"status": "publishing"');
+  expect(fake.write).not.toHaveBeenCalledWith(`${B}publication.json`, expect.stringContaining('"status": "committed"'));
+  wrote(F, '"publication": "unconfirmed"');
+  none(fake.verifyServing, fake.cleanup);
+  expect(process.listenerCount('SIGTERM')).toBe(before);
+});
+it('aborts before publication when the deadline expires during API health check', async () => {
+  const before = process.listenerCount('SIGTERM');
+  quiet('log');
+  const clock = manualClock(Date.parse('2026-10-30T12:00:00.000Z'));
+  const started = deferred();
+  fake.readPlan.mockResolvedValueOnce({ model: 'gfs', buildId: manifest.buildId, deadlineAt: new Date(clock.now() + 20).toISOString() });
+  fake.health.mockImplementationOnce(async (_url, { signal }) => {
+    started.resolve();
+    await new Promise<never>((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason), { once: true }); });
+  });
+  const run = finalizeAndPublish(undefined, clock);
+  await started.promise;
+  clock.advance(20);
+  await expect(run).rejects.toThrow(/aborted due to timeout/);
+  wrote(F, '"publication": "not-attempted"');
+  none(fake.publish, fake.verifyServing, fake.cleanup);
+  expect(process.listenerCount('SIGTERM')).toBe(before);
+});
 it('still verifies serving when cleanup fails, and records both outcomes when both fail', async () => {
   fake.cleanup.mockRejectedValueOnce(new Error('list timed out'));
   await expect(finalizeAndPublish()).rejects.toThrow('Publication committed; maintenance failed');
@@ -597,15 +679,45 @@ it('resumes matching v5 artifacts with measured metrics within budget', async ()
 it.each([true, false])(
   'allows expired recovery only for a committed build (committed=%s)', async committed => {
     const { manifest, plan } = resume(), deadline = Date.parse(plan.deadlineAt);
-    mockResumePlan(plan, deadline + 1000);
+    fake.readPlan.mockResolvedValue(plan);
+    const clock = manualClock(deadline + 1000);
     if (committed) {
       fake.pointer.mockResolvedValueOnce({ etag: 'committed', pointer: published(manifest) });
-      await resumePublication(revision);
+      await resumePublication(revision, undefined, clock);
       expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.anything(), expect.objectContaining({ committedOnly: true }));
     } else {
-      await expect(resumePublication(revision)).rejects.toThrow('deadline exceeded');
+      await expect(resumePublication(revision, undefined, clock)).rejects.toThrow('deadline exceeded');
       expect(fake.publish).not.toHaveBeenCalled();
     }
+  }
+);
+it.each(['committed-before-cleanup', 'before-commit'] as const)(
+  'enforces the resume publication deadline deterministically (%s)', async branch => {
+    const { manifest: resumed, plan } = resume();
+    const clock = manualClock(Date.parse(plan.deadlineAt) - 20);
+    fake.readPlan.mockResolvedValue(plan);
+    const started = deferred(), finish = deferred();
+    fake.publish.mockImplementationOnce(async (_store, _root, _manifest, { signal }) => {
+      started.resolve();
+      if (branch === 'committed-before-cleanup') await finish.promise;
+      else await new Promise<never>((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason), { once: true }); });
+    });
+    const run = resumePublication(revision, undefined, clock);
+    await started.promise;
+    clock.advance(20);
+    if (branch === 'committed-before-cleanup') finish.resolve();
+    await expect(run).rejects.toThrow(/aborted due to timeout/);
+    const buildDir = `output/builds/gfs/${resumed.buildId}/`;
+    if (branch === 'committed-before-cleanup') {
+      wrote(`${buildDir}publication.json`, '"status": "committed"');
+      wrote(`${buildDir}maintenance.json`, 'cancelled-after-commit');
+      wrote(F, '"publication": "committed"');
+    } else {
+      wrote(`${buildDir}publication.json`, '"status": "publishing"');
+      expect(fake.write).not.toHaveBeenCalledWith(`${buildDir}publication.json`, expect.stringContaining('"status": "committed"'));
+      wrote(F, '"publication": "unconfirmed"');
+    }
+    none(fake.verifyServing, fake.cleanup);
   }
 );
 it('delegates frame-group receipt validation to publication without an earlier duplicate pass', async () => {
