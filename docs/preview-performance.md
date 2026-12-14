@@ -33,82 +33,13 @@ days not yet over, 240 a run at most.
 
 A visit without a pack, a saved launch or the route Offline flag runs no service
 worker, downloads no precache, has no request intercepted, and does not preload
-the panel's chunk (10.6 KB gzip). The button and its wiring added 128 B gzip to the entry group
-(82,517 B) and 1,317 B to the first-forecast group (741,725 B); the lazy
-group grew by 10,793 B and lazy CSS by 1,370 B. The worker is 8.5 KB gzip and
-precaches 44 files, 1.09 MB gzip, on the first download.
-
-Registering the worker and keeping it current load in a chunk of their own,
-only on a device with packs; with it the first-forecast group is 741,751 B.
-The marks on the map, the merged shading, the list's order and facts and the
-frame-pack download bring the lazy group to 162,018 B. The map shown apart
-from the forecasts, in each row and in the estimate, and routes stored across a grid's seam bring it to
-162,762 B (cap 163,500) and the lazy CSS to 6,312 B (cap 6,400). Later work
-brought the lazy group to 164,082 B; reading a run's series copy window by
-window, with the frame-pack path kept as its fallback, brings it to 164,831 B,
-and failing a request that stalls, where it used to hang, to 165,101 B (cap 165,500).
+the panel's chunk. Registering the worker and keeping it current load in a chunk
+of their own, only on a device with packs. On the first download the worker
+precaches the app shell (44 files, 1.09 MB gzip when packs shipped).
 
 Launch search rows show a launch wing that takes the map's wind marks for the
-hour on screen, read from the marks the map already holds: 475 B gzip on the
-first-forecast group (742,922 B with the faster startup, cap 743,000) and 106 B on the entry CSS
-(10,531 B, cap 10,550; first-forecast CSS 13,762 B, cap 13,800). No request,
-and one lookup per row while the box is open.
-
-The front-end audit moved the Windgram's styles from strings in its JavaScript
-to CSS files in the `features` layer: the lazy group fell to 159,637 B (cap 160,500)
-and the lazy CSS rose to 11,001 B (cap 11,100). Safe-area insets, forced-colors
-outlines and CSS lowered to the browser floor bring the entry CSS to 10,631 B
-(cap 10,700) and the first-forecast CSS to 13,860 B (cap 13,900); the first-forecast
-group is 741,713 B. The product audit's net climb, offline and route fixes, the shared pilot ceiling, the card's
-star rating and the native-detail hazard rule bring the first-forecast group to 743,727 B, its CSS to 13,908 B and
-the lazy group to 162,217 B. Download for offline in ⋯ and the point card's verdict line and day strip bring the
-entry CSS to 11,118 B (cap 11,200), the first-forecast group to 745,006 B (cap 745,100), its CSS to 14,369 B
-(cap 14,400), the lazy group to 162,236 B (cap 162,300) and the lazy CSS to 10,995 B (cap 11,050). The first review
-round's fixes (credits timing, launch elevation, task-export progress) bring the entry CSS to 11,137 B, the
-first-forecast group to 745,272 B (cap 745,400), its CSS to 14,388 B and the lazy group to 162,561 B (cap 162,650).
-Merged with main's full-screen Windgram, layout-shift fixes and north compass, the entry is 83,317 B, the entry CSS
-11,420 B (cap 11,500), the first-forecast group 745,938 B (cap 746,050), its CSS 14,693 B (cap 14,800), the lazy
-group 162,820 B (cap 162,950) and the lazy CSS 11,097 B (cap 11,200). Merged with main's one-rail week slider and its
-XC stars and the phone full-screen Windgram, the entry is 83,321 B, the entry CSS 11,450 B, the first-forecast group
-746,264 B (cap 746,400), its CSS 14,149 B (cap 14,250: the day cards' styles left with them), the lazy group 163,510 B
-(cap 163,650) and the lazy CSS 11,233 B (cap 11,300); the MapLibre worker stays 146,670 B (cap 147,000).
-The second convergence audit's map fixes (nearest status at native detail, the peak readout, line halving and the
-Convergence help) bring the first-forecast group to 746,787 B (cap 746,900), the entry to 83,312 B and the lazy group
-to 163,470 B. Saved places with the chart theme and the offline cues: the entry is 83,340 B (cap 83,450),
-the entry CSS 11,684 B (cap 12,500), the first-forecast group 751,040 B (cap 751,300), its CSS 14,447 B (cap 15,300),
-the lazy group 167,629 B (cap 167,850) and the lazy CSS 12,724 B (cap 13,600).
-The online series warmer, in its own lazy chunk, measures entry 83,451 B (cap 85,000), first-forecast 751,789 B
-(cap 756,000) and lazy 169,799 B (cap 172,000). CSS is 11,684 B, 14,447 B and 12,724 B (caps 13,000, 16,000 and
-14,500). The MapLibre worker stays 146,670 B (cap 148,000) and the service worker 9,228 B (cap 10,000).
-Signed route clearance and the full-resolution check of borderline convergence lines measure, in CI, entry 84,493 B,
-first-forecast 756,391 B (cap 758,000) and lazy 172,003 B (cap 173,000).
-Route ground speed by the wind triangle, after its third review (columns read again at their retimed hours, the hour
-row flown from the profile's own start, the badge on the stretch that loses the most time), measures lazy 183,489 B
-(cap 183,600, up from 183,400) with first-forecast 757,976 B under its unchanged 758,000 B cap.
-Contract schemas on `zod/mini` measure entry 68,899 B (cap 69,500), first-forecast 742,328 B (cap 743,000) and,
-with the route and packs changes, lazy 183,768 B (cap 183,800).
-Launch fit reading the launch gust (#309) measures first-forecast 742,662 B (cap 743,000) and lazy 183,745 B (cap
-183,800).
-The Meteogram point view measures first-forecast 743,310 B (cap 743,400) and, with its chart loaded on first use,
-lazy 193,612 B (cap 193,700) and lazy CSS 15,316 B (cap 15,400).
-Its rework over the whole run measures lazy 194,367 B (194,419 B in CI, cap 194,500) and lazy CSS 15,322 B.
-Its conventional layout (weather symbols, temperature over precipitation bars, cloud rows, wind barbs) took lazy from
-196,191 B to 195,309 B and lazy CSS to 15,253 B.
-Every launch in view reading its gust from the map (#330 PR 1) measures first-forecast 744,170 B (cap 744,250) and,
-with the read in its own lazy chunk, lazy 195,015 B (cap 195,100). Its review fixes, moving the read's bookkeeping
-and the `av:launches` report into that chunk, measure first-forecast 743,993 B (cap 744,080) and lazy 195,448 B (cap 195,530).
-Review 2 (native-cell reads, the gust cache cleared with the map's) measures first-forecast 744,004 B (cap 744,090) and lazy 195,414 B (cap 195,500).
-Merged with #343 and #344 it measures first-forecast 744,808 B (cap 744,900) and lazy 196,191 B (cap 196,350).
-GFS outlook change marks (#334 item 1) measure first-forecast 744,951 B (cap 745,050) and lazy 198,272 B (cap 198,350):
-only the rail's hook is eager; the previous run's read (`app/previous-stars.ts`), `outlookShifts` and the labels load
-with the outlook.
-Its review fixes measure first-forecast 745,034 B (cap 745,050) and lazy 198,162 B (cap 198,250): the point session
-gets the previous-run reader from the rail instead of importing it, and the reader hands `outlookShifts` on with its
-stars, so that code sits in the GFS-only `previous-stars` chunk and a non-GFS model never loads it.
-Merged with the brighter Meteogram (#351), lazy measures 198,996 B (cap 199,100).
-The jump-speed fixes (chunk cache lookups by URL, a cancelled chunk read giving way to a new one, stale wind and rain
-warm-ups stopped on a new hour, stars detail ahead of background loads) measure first-forecast 747,341 B with main through #363 (cap 747,360).
-`AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints the measured sizes.
+hour on screen, read from the marks the map already holds: no request, and one
+lookup per row while the box is open.
 
 Measured against production with `pnpm pack:size` on a 100 km box, bytes for
 one whole run (wire is gzip as the app fetches it; stored is before the
@@ -365,6 +296,26 @@ pinned `@deck.gl/*`/`@luma.gl/*` renderer set), and the lazy chunks (the
 `@av/windgram` renderer, wind controls, the route planner and the download
 panel). The HTML preloads only the first forecast's chunks; the rest load on use.
 The service worker has its own cap; only devices that hold a pack load it.
+
+Each cap holds until a pull request of its own moves it, says why, and updates
+its row below. `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build` prints each
+group's measured bytes against its cap. CI's verify job builds as deploy does
+and lists them, with the headroom, in its job summary (kept as long as the run's
+logs). Any other change states its measured delta in its pull request.
+
+| Group | Cap set by | Why |
+| --- | --- | --- |
+| Entry JS | #403, 13 Dec 2026 | Headroom for the audit fixes |
+| First-forecast JS | #397, 13 Dec 2026 | Headroom for the audit fixes |
+| Lazy JS | #418, 14 Dec 2026 | Route and airspace follow-ups; the old cap left under 10 B |
+| Entry CSS | #291, 8 Dec 2026 | Raised with #291's JS caps; 11,684 B then |
+| First-forecast CSS | #291, 8 Dec 2026 | Raised with #291's JS caps; 14,447 B then |
+| Lazy CSS | #418, 14 Dec 2026 | Route and airspace follow-ups; the old cap left under 10 B |
+| Worker | #291, 8 Dec 2026 | The MapLibre GL worker, 146,670 B then |
+| Service worker | #399, 13 Dec 2026 | Its precache list names every chunk; the offline fixes added chunks |
+
+Earlier steps are in the history of [vite.config.ts](../apps/preview/vite.config.ts)
+and this file.
 
 ## Render quality and readiness marks
 

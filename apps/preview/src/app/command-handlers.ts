@@ -13,6 +13,7 @@ import { zoneClock } from './overlay-status';
 import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
 import { defaultName, sameSavedSpot, type SavedPlace } from '../features/sites/saved-places';
 import { lonNear } from '../features/map/mercator';
+// Eager: a lazy link builder saved 690 B gzip but left the ⋯ rows dead until its chunk loaded.
 import { googleMapsUrl, meteoblueUrl, windyUrl, type ElsewhereView } from '../features/point/elsewhere';
 
 /**
