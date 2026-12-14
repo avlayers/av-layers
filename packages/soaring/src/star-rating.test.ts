@@ -118,11 +118,11 @@ describe('star rating worked examples', () => {
       expect(capped(24).stars).toBeGreaterThan(4);
     }
   });
-  it('makes a daytime storm bolt the storm, and leaves night as night', () => {
+  it('makes a storm bolt the storm by day and at night', () => {
     expect(finishStarRating(rateStarColumn(input({ w: 2.4, h: 1500, cuPot: -700, cape: 3000 }), PARAMETERISED), 0.3, 0, true))
       .toMatchObject({ status: 'hazard', factor: 'storm', flags: STAR_FLAG_STORM });
     expect(finishStarRating(rateStarColumn(input({ w: 2.4, h: 1500, cuPot: -700, cape: 3000, daylight: false }), PARAMETERISED), 0.3, 0, true))
-      .toMatchObject({ status: 'valid', factor: 'night' });
+      .toMatchObject({ status: 'hazard', stars: 0, factor: 'storm', flags: STAR_FLAG_STORM });
   });
   it('makes interval-maximum gusts a hazard after the window support', () => {
     const icon = { ...PARAMETERISED, gustWindowH: 1 };
@@ -143,8 +143,29 @@ describe('star rating worked examples', () => {
 });
 
 describe('star rating states', () => {
-  it('evaluates no hazard at night', () => {
-    expect(rate({ w: 0, h: 0, cuPot: -400, wlow: 80, cape: 3000, daylight: false }, 5)).toEqual({ status: 'valid', stars: 0, factor: 'night', flags: 0, checks: 0 });
+  it('evaluates wind, rain and storm hazards at night while preserving night and 0★ when calm', () => {
+    const night: Case = { w: 0, h: 0, cuPot: -400, daylight: false };
+    expect(rate(night, 0)).toEqual({ status: 'valid', stars: 0, factor: 'night', flags: 0, checks: 0 });
+    expect(rate({ ...night, g10: 54 }, 0))
+      .toEqual({ status: 'hazard', stars: 0, factor: 'gusts', flags: 0, checks: STAR_CHECK_GUSTS });
+    expect(rate({ ...night, wlow: 50.4 }, 0))
+      .toEqual({ status: 'hazard', stars: 0, factor: 'wind-low', flags: 0, checks: STAR_CHECK_WIND_LOW });
+    expect(rate(night, 2))
+      .toEqual({ status: 'hazard', stars: 0, factor: 'rain', flags: STAR_FLAG_WET, checks: 0 });
+    expect(rate({ ...night, g10: 54, wlow: 50.4 }, 2))
+      .toEqual({ status: 'hazard', stars: 0, factor: 'rain', flags: STAR_FLAG_WET, checks: STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS });
+    expect(rate({ ...night, wlow: 80, cape: 3000 }, 5))
+      .toEqual({ status: 'hazard', stars: 0, factor: 'showers', flags: STAR_FLAG_STORM | STAR_FLAG_WET, checks: STAR_CHECK_WIND_LOW });
+    // Storm ring keeps its flag under night; storm dilation is a hazard.
+    expect(rate(night, 0, PARAMETERISED, 1))
+      .toEqual({ status: 'valid', stars: 0, factor: 'night', flags: STAR_FLAG_STORM, checks: 0 });
+    expect(rate(night, 0, PARAMETERISED, 2))
+      .toEqual({ status: 'hazard', stars: 0, factor: 'storm-nearby', flags: STAR_FLAG_STORM, checks: 0 });
+    // Dark columns never participate in wind holes.
+    const hole = rateStarColumn({ ...input(night), clearWindReachM: () => GROUND + 600 }, PARAMETERISED);
+    expect(windHoleTop(hole.bits, hole.checks, hole.reachM)).toBeNaN();
+    windHole(hole, GROUND + 3000);
+    expect(hole.checks).toBe(0);
   });
   it('is unavailable without core inputs', () => {
     const column = rateStarColumn({ ...input({ w: 2, h: 1000, cuPot: 0 }), thermalVelocityMps: null }, PARAMETERISED);
@@ -179,9 +200,14 @@ describe('star rating states', () => {
     windHole(hole, GROUND + 3000);
     expect(hole.checks).toBe(0);
   });
-  it('evaluates no hazard at night without core inputs', () => {
-    const column = rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, g10: 60, cape: 3000, daylight: false }), thermalVelocityMps: null }, PARAMETERISED);
-    expect([rainHazard(column, 5), finishStarRating(column, 5, 2)]).toEqual([null, { status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 }]);
+  it('keeps known hazards at night without core thermal inputs and is otherwise unavailable', () => {
+    const column = rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, g10: 54, cape: 3000, daylight: false }), thermalVelocityMps: null }, PARAMETERISED);
+    expect([rainHazard(column, 5), finishStarRating(column, 5, 2)]).toEqual([
+      'showers',
+      { status: 'hazard', stars: 0, factor: 'showers', flags: STAR_FLAG_STORM | STAR_FLAG_WET, checks: STAR_CHECK_GUSTS }
+    ]);
+    const calm = rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, daylight: false }), thermalVelocityMps: null }, PARAMETERISED);
+    expect(finishStarRating(calm, 0, 1)).toEqual({ status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 });
   });
   it('caps at 3 stars without rain or CAPE', () => {
     expect([rate({ w: 3.4, h: 2400, cuPot: 400 }, null), rate({ w: 3.4, h: 2400, cuPot: 400, cape: null })])

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GeoPoint, PinnedBuild } from '@av/client';
+import { assessHour, type FrameSample, type GeoPoint, type PinnedBuild } from '@av/client';
+import { finishStarRating, rateStarColumn, starReasonCode, type StarModel } from '@av/soaring';
 import type { LiftView } from '../lift-map/lift-map-overlay';
 import { spotKey } from './saved-places';
 import { FIT_CROSS, FIT_OFF, FIT_ON, launchFit } from './launch-fit';
@@ -377,4 +378,45 @@ describe('the map gust', () => {
     expect([hazards.pending, loader.mock.calls.length]).toEqual([false, 3]);
     hazards.cancel();
   });
+});
+
+it('agrees with assessHour on night hazards from star-rating v12', async () => {
+  vi.useFakeTimers();
+  const v12 = { ...build, manifest: { ...build.manifest, descriptors: { ...build.manifest.descriptors,
+    layers: { 'star-rating': { methodId: 'native-star-rating-v12' } } } } } as unknown as PinnedBuild;
+  const model: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
+  const nightFrame = (id: string, gustMps: number, lowWindMps: number, rainMmHr: number): FrameSample => {
+    const rating = finishStarRating(rateStarColumn({
+      daylight: false, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 500, thermalVelocityMps: 0,
+      effectiveCloudLimitM: 500, surfaceLclM: 1200, mixedLayerLclM: 1200, saturatedLayerM: null,
+      thermalTopRhPercent: 60, surfacePressureHpa: 950, wind10mMps: 3, gust10mMps: gustMps,
+      blMeanWindMps: 3, crestWindMps: 0, lowWindMps, nearWindMps: 0, clearWindMps: 0, clearHazardWindMps: 0,
+      capeJkg: 0, lowCloudPercent: 0
+    }, model), rainMmHr, 0);
+    return frame(id, {
+      'star-rating': { status: rating.status, value: rating.status === 'hazard' ? null : rating.stars },
+      'star-rating-reason': { status: 'valid', value: starReasonCode(rating) },
+      'wind-gust-10m': { status: 'valid', value: gustMps },
+      'precip-rate': { status: 'valid', value: rainMmHr },
+      'cape-jkg': { status: 'valid', value: 0 }
+    }) as unknown as FrameSample;
+  };
+  const cases = [
+    { id: 'calm', frame: nightFrame('calm', 5, 3, 0), mark: 'clear' as const, ids: [] as string[] },
+    { id: 'gusts', frame: nightFrame('gusts', 15, 3, 0), mark: 'hazard' as const, ids: ['gusts'] },
+    { id: 'low-wind', frame: nightFrame('low-wind', 5, 14, 0), mark: 'hazard' as const, ids: ['wind-low'] },
+    { id: 'rain', frame: nightFrame('rain', 5, 3, 2), mark: 'hazard' as const, ids: ['rain'] },
+    { id: 'all', frame: nightFrame('all', 15, 14, 2), mark: 'hazard' as const, ids: ['rain', 'wind-low', 'gusts'] }
+  ];
+  const samples = vi.fn();
+  for (const c of cases) samples.mockResolvedValueOnce({ points: [{ index: 0, sample: { frames: [c.frame] } }] });
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
+  for (const c of cases) {
+    const assessed = assessHour(c.frame, v12);
+    expect(assessed.hazards.map(h => h.id)).toEqual(c.ids);
+    hazards.update(v12, c.id, [site]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(hazards.mark(site)).toBe(c.mark);
+  }
+  hazards.cancel();
 });
