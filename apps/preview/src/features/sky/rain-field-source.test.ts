@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { PinnedBuild } from '@av/client';
 import type { RasterCrop } from './raster-crop';
-import { RainFieldSource, ratesFromMosaic } from './rain-field-source';
+import { precipFieldCoversView, RainFieldSource, ratesFromMosaic } from './rain-field-source';
+import { lonWindow } from './lon-window';
 import { samplePrecipMmh } from './precip-field';
 import { renderRainInnerVignetteRgba } from './rain-cuff';
 import { buildRainContourGeoJson } from './rain-contours';
@@ -25,7 +26,7 @@ describe('RainFieldSource', () => {
   const grid = { kind: 'regular-latlon', width: 360, height: 180, lon0: -180, lat0: -90, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: true } as const;
   const rainBuild = {
     ...build,
-    manifest: { buildId: 'b1', mapData: { sha256: 'a'.repeat(64), bytes: 1 }, surfaces: [{ kind: 'native', grid, coverage: { maxZoom: 5 } }] }
+    manifest: { buildId: 'b1', mapData: { sha256: 'a'.repeat(64), bytes: 1 }, surfaces: [{ kind: 'native', grid, layers: ['precip-rate'], coverage: { maxZoom: 5 } }] }
   } as unknown as PinnedBuild;
   /** A whole-grid mosaic raining 2 mm/h west of 100° W and dry east of it, with an unavailable cell at 170° W, 30° N. */
   function mosaic() {
@@ -172,5 +173,86 @@ describe('RainFieldSource', () => {
       expect(cached.valid[idx]).toBe(1);
       expect(cached.mmh[idx]!).toBeGreaterThanOrEqual(0.15);
     }
+  });
+
+  it('rejects a cached northern-hemisphere field (25-65 N) for a southern-hemisphere wide view (25-65 S) in find', async () => {
+    const northCrop = {
+      zoom: 1, left: 0, top: 0, right: 512, bottom: 256, width: 512, height: 256,
+      tiles: [0, 1].map(x => ({ z: 1, canonicalX: x, y: 0, drawX: x * 256, drawY: 0 })),
+      coordinates: [[-180, 65], [180, 65], [180, 25], [-180, 25]]
+    } as unknown as RasterCrop;
+    const globalCrop = {
+      zoom: 0, left: 0, top: 0, right: 256, bottom: 256, width: 256, height: 256,
+      tiles: [{ z: 0, canonicalX: 0, y: 0, drawX: 0, drawY: 0 }],
+      coordinates: [[-180, 85], [180, 85], [180, -85], [-180, -85]]
+    } as unknown as RasterCrop;
+
+    const rain = source(async () => mosaic());
+    const northField = (await rain.decode(rainBuild, 'f001', northCrop, 'foreground', [], () => true))!;
+    const northView = { west: -90, south: 25, east: 90, north: 65 };
+    const southView = { west: -90, south: -65, east: 90, north: -25 };
+
+    expect(rain.find(rainBuild, 'f001', northView, null)).toBe(northField);
+    expect(rain.find(rainBuild, 'f001', southView, northField)).toBeNull();
+    expect(rain.find(rainBuild, 'f001', southView, null)).toBeNull();
+
+    const globalField = (await rain.decode(rainBuild, 'f001', globalCrop, 'foreground', [], () => true))!;
+    expect(rain.find(rainBuild, 'f001', southView, null)).toBe(globalField);
+  });
+});
+
+describe('precipFieldCoversView', () => {
+  it('enforces lat/lon containment and over-coarsening bounds on views narrower than 145 deg', () => {
+    const regional = { west: -30, south: 25, east: 30, north: 65 };
+    expect(precipFieldCoversView(regional, { west: -20, south: 30, east: 20, north: 60 }, 5)).toBe(true);
+    expect(precipFieldCoversView(regional, { west: -35, south: 30, east: 20, north: 60 }, 5)).toBe(false);
+    expect(precipFieldCoversView(regional, { west: -20, south: 30, east: 35, north: 60 }, 5)).toBe(false);
+    expect(precipFieldCoversView(regional, { west: -20, south: 20, east: 20, north: 60 }, 5)).toBe(false);
+    expect(precipFieldCoversView(regional, { west: -20, south: 30, east: 20, north: 70 }, 5)).toBe(false);
+    expect(precipFieldCoversView(regional, { west: -20, south: -60, east: 20, north: -30 }, 5)).toBe(false);
+
+    // Full-revolution global crop is rejected when over-coarsened for a zoomed-in view, but allowed at coarse maxzoom.
+    const global = { west: -180, south: -85, east: 180, north: 85 };
+    expect(precipFieldCoversView(global, { west: -10, south: 30, east: 10, north: 50 }, 5)).toBe(false);
+    expect(precipFieldCoversView(global, { west: -10, south: 30, east: 10, north: 50 }, 0)).toBe(true);
+    expect(precipFieldCoversView(global, { west: -70, south: 30, east: 70, north: 50 }, 5)).toBe(true);
+  });
+
+  it('enforces latitude containment and full-revolution vs aligned longitude containment on views >= 145 deg', () => {
+    const northStrip = { west: -180, south: 25, east: 180, north: 65 };
+    const wideNorth = { west: -90, south: 25, east: 90, north: 65 };
+    const wideSouth = { west: -90, south: -65, east: 90, north: -25 };
+
+    // 25-65 N full-revolution field covers 25-65 N wide views, but never 25-65 S or straddling views.
+    expect(precipFieldCoversView(northStrip, wideNorth, 5)).toBe(true);
+    expect(precipFieldCoversView(northStrip, wideSouth, 5)).toBe(false);
+    expect(precipFieldCoversView(northStrip, { west: -90, south: 20, east: 90, north: 65 }, 5)).toBe(false);
+    expect(precipFieldCoversView(northStrip, { west: -90, south: 25, east: 90, north: 70 }, 5)).toBe(false);
+
+    // Coarse-zoom reuse of true full-revolution global crops (>= 359.5 deg, including padded z=0 crops > 360 deg).
+    expect(precipFieldCoversView({ west: -180, south: -85, east: 179.5, north: 85 }, wideSouth, 5)).toBe(true);
+    expect(precipFieldCoversView({ west: -280, south: -85, east: 280, north: 85 }, { west: -72.5, south: -65, east: 72.5, north: -25 }, 5)).toBe(true);
+
+    // Sub-revolution wide fields (< 359.5 deg) must contain the aligned view longitude.
+    const partial320 = { west: -180, south: -85, east: 140, north: 85 };
+    expect(precipFieldCoversView(partial320, { west: -170, south: -65, east: 130, north: -25 }, 5)).toBe(true);
+    expect(precipFieldCoversView(partial320, { west: 100, south: -65, east: 260, north: -25 }, 5)).toBe(false);
+
+    const partial3594 = { west: -180, south: -85, east: 179.4, north: 85 };
+    expect(precipFieldCoversView(partial3594, lonWindow(100, -65, 260, -25), 5)).toBe(false);
+  });
+
+  it('preserves antimeridian wrapping across the date line for narrow and wide views', () => {
+    const seamField = { west: 160, south: 25, east: 200, north: 65 };
+    expect(precipFieldCoversView(seamField, lonWindow(170, 30, 190, 50), 5)).toBe(true);
+    expect(precipFieldCoversView(seamField, { west: 170, south: 30, east: 190, north: 50 }, 5)).toBe(true);
+    expect(precipFieldCoversView(seamField, lonWindow(155, 30, 190, 50), 5)).toBe(false);
+    expect(precipFieldCoversView(seamField, lonWindow(170, -50, 190, -30), 5)).toBe(false);
+
+    const wideSeamView = lonWindow(100, 25, 260, 65);
+    expect(precipFieldCoversView({ west: -180, south: 25, east: 180, north: 65 }, wideSeamView, 5)).toBe(true);
+    expect(precipFieldCoversView({ west: -180, south: -65, east: 180, north: -25 }, wideSeamView, 5)).toBe(false);
+    expect(precipFieldCoversView({ west: 90, south: 25, east: 270, north: 65 }, wideSeamView, 5)).toBe(true);
+    expect(precipFieldCoversView({ west: -180, south: 25, east: 140, north: 65 }, wideSeamView, 5)).toBe(false);
   });
 });
