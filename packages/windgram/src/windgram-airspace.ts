@@ -1,5 +1,5 @@
-// Airspace over the point (Windgram: floors solid, ceilings dashed) and along the route (route section: shaded boxes
-// under the forecast and one stepped line for the limit). Both charts name the airspace only in their cursor's readout.
+// Airspace over the point (Windgram: floors solid, ceilings dashed) and along the route (route section: hatched
+// volumes and boundary strokes over the climb dome). Both charts name the airspace only in their cursor's readout.
 
 import { byRank, isNoGo, limitHeightM, UNKNOWN_TAG, type ChartAirspace, type ChartLimit } from './airspace-limit.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
@@ -73,9 +73,6 @@ function wrap(value: string, fits: number): string[] {
   return lines;
 }
 
-/** Stretch ends this close are one boundary, m: neighbouring reads' halfway points differ by float error. */
-const JOIN_M = 1;
-
 /** The boxed stretches the chart can show: some of each box between its floor and top. */
 const shown = (scale: WindgramScale, airspace: readonly RouteAirspace[]) =>
   airspace.filter(zone => zone.boxed && zone.toM > zone.fromM && (zone.floorM ?? -Infinity) < scale.topM && (zone.ceilingM ?? Infinity) > scale.floorM);
@@ -91,49 +88,33 @@ export function routeBoxRect(scale: WindgramScale, x: (atM: number) => number, z
 }
 
 /**
- * The route's airspace in two layers: `shade`, a box per stretch to draw under the forecast (stronger from the ground
- * and for no-go), and `line`, the limit along the route as steps: the lowest box's floor, or, where you are in it from
- * the ground, the top of it and every shelf it reaches into, dashed, in the hue of the zone it tops. Steps meet with a
- * vertical; a free end closes its box from floor to top. `lowestGround` is the lowest ground over a stretch, m MSL: a
- * box's shade reads it over the whole box, the line over each step.
+ * The route's airspace in two layers, both drawn over the climb dome and under the terrain: `shade`, a diagonally
+ * hatched volume per stretch (stronger from the ground and for no-go), and `line`, each volume's own `[floor, ceiling]`
+ * perimeter (vertical walls closing the volume, solid floor above ground, dashed ceiling below the plot top).
+ * `lowestGround` is the lowest ground over a stretch, m MSL: zones topped under it are skipped, and floors at or under
+ * it count as surface.
  */
 export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => number, airspace: readonly RouteAirspace[],
   lowestGround: (fromM: number, toM: number) => number = () => NaN): { shade: string; line: string } {
-  const boxes = shown(scale, airspace), hue = (zone: RouteAirspace) => isNoGo(zone) ? ' data-nogo=""' : '';
-  const shade = boxes.map(zone => {
-    const box = routeBoxRect(scale, x, zone);
-    return `<rect x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.width)}" height="${fmt(box.height)}" class="wg-as wg-as-shade"${hue(zone)}${surface(scale, zone, lowestGround(zone.fromM, zone.toM)) ? ' data-surface=""' : ''}/>`;
+  // Draw lower-rank volumes first so higher-rank boundaries paint on top where zones overlap.
+  const boxes = shown(scale, airspace)
+    .map(zone => ({ zone, groundM: lowestGround(zone.fromM, zone.toM) }))
+    .filter(({ zone, groundM }) => !(zone.ceilingM !== null && Number.isFinite(groundM) && zone.ceilingM <= groundM))
+    .sort((a, b) => byRank(b.zone.kind, a.zone.kind) || (b.zone.floorM ?? -Infinity) - (a.zone.floorM ?? -Infinity));
+  const shade = boxes.map(({ zone, groundM }) => {
+    const box = routeBoxRect(scale, x, zone), nogo = isNoGo(zone);
+    return `<rect x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.width)}" height="${fmt(box.height)}" fill="url(#route-section-airspace-${nogo ? 'nogo' : 'ctl'})" class="wg-as wg-as-shade"${nogo ? ' data-nogo=""' : ''}${surface(scale, zone, groundM) ? ' data-surface=""' : ''}/>`;
   }).join('');
-  const cuts: number[] = [];
-  for (const m of boxes.flatMap(zone => [zone.fromM, zone.toM]).sort((a, b) => a - b)) if (!cuts.length || m - cuts.at(-1)! > JOIN_M) cuts.push(m);
-  const runs = cuts.slice(1).flatMap((to, i) => {
-    const from = cuts[i]!, mid = (from + to) / 2, groundM = lowestGround(from, to);
-    // A zone topped under the ground there is out of reach.
-    const over = boxes.filter(zone => zone.fromM <= mid && mid < zone.toM && !(zone.ceilingM !== null && zone.ceilingM <= groundM));
-    const floorOf = (zone: RouteAirspace) => surface(scale, zone, groundM) ? -Infinity : zone.floorM!;
-    over.sort((a, b) => floorOf(a) - floorOf(b));
-    if (!over.length) return [];
-    // Floors within JOIN_M of the lowest are one floor: rank, then the lower top, picks the zone that draws it.
-    const lowest = floorOf(over[0]!), low = over.filter(zone => floorOf(zone) <= lowest + JOIN_M)
-      .sort((a, b) => byRank(a.kind, b.kind) || (a.ceilingM ?? Infinity) - (b.ceilingM ?? Infinity))[0]!;
-    const box = routeBoxRect(scale, x, low), floor = box.y + box.height, inside = surface(scale, low, groundM);
-    // From the ground, a shelf whose floor is at or under the top so far keeps you in: the line is the stack's top.
-    let stackM = low.ceilingM ?? Infinity, owner = low;
-    if (inside) for (const zone of over) if (floorOf(zone) <= stackM + JOIN_M) {
-      const topM = zone.ceilingM ?? Infinity;
-      if (topM > stackM + JOIN_M || (topM >= stackM - JOIN_M && byRank(zone.kind, owner.kind) < 0)) [stackM, owner] = [Math.max(stackM, topM), zone];
-    }
-    const top = stackM === Infinity ? scale.top : Math.max(scale.top, rawY(scale, stackM));
-    return [{ from, to, nogo: isNoGo(inside ? owner : low), floor, top: inside ? top : box.y, inside, at: inside ? top : floor }];
-  });
-  const line = runs.map((run, i) => {
-    const prev = runs[i - 1], next = runs[i + 1], x0 = x(run.from), x1 = x(run.to);
-    const joined = prev && Math.abs(prev.to - run.from) <= JOIN_M;
-    const sides = `${joined ? (prev.at !== run.at ? `M${fmt(x0)} ${fmt(prev.at)}V${fmt(run.at)}` : '') : `M${fmt(x0)} ${fmt(run.floor)}V${fmt(run.top)}`}`
-      + `${next && Math.abs(next.from - run.to) <= JOIN_M ? '' : `M${fmt(x1)} ${fmt(run.floor)}V${fmt(run.top)}`}`;
-    const flat = run.at > scale.top && run.at < scale.bottom
-      ? `<path d="M${fmt(x0)} ${fmt(run.at)}H${fmt(x1)}" class="wg-as-line"${run.inside ? ' data-ceiling=""' : ''}/>` : '';
-    return `<g class="wg-as"${run.nogo ? ' data-nogo=""' : ''}>${sides ? `<path d="${sides}" class="wg-as-line"/>` : ''}${flat}</g>`;
+  const line = boxes.map(({ zone, groundM }) => {
+    const box = routeBoxRect(scale, x, zone), x0 = box.x, x1 = box.x + box.width, top = box.y, bottom = box.y + box.height;
+    const nogo = isNoGo(zone), inside = surface(scale, zone, groundM);
+    const sides = `M${fmt(x0)} ${fmt(bottom)}V${fmt(top)}M${fmt(x1)} ${fmt(bottom)}V${fmt(top)}`;
+    const floorPath = !inside && bottom > scale.top && bottom < scale.bottom ? `M${fmt(x0)} ${fmt(bottom)}H${fmt(x1)}` : '';
+    const ceilPath = zone.ceilingM !== null && top > scale.top && top < scale.bottom ? `M${fmt(x0)} ${fmt(top)}H${fmt(x1)}` : '';
+    const halo = floorPath || ceilPath ? `<path d="${floorPath}${ceilPath}" class="wg-as-halo"/>` : '';
+    const floor = floorPath ? `<path d="${floorPath}" class="wg-as-line" data-floor=""/>` : '';
+    const ceil = ceilPath ? `<path d="${ceilPath}" class="wg-as-line" data-ceiling=""/>` : '';
+    return `<g class="wg-as"${nogo ? ' data-nogo=""' : ''}>${halo}<path d="${sides}" class="wg-as-line"/>${floor}${ceil}</g>`;
   }).join('');
   return { shade, line };
 }

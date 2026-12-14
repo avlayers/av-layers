@@ -34,10 +34,11 @@
   .windgram .wg-as-tag[data-unknown] { --wg-as: #77758f; }
   .windgram .wg-as-line { fill: none; stroke: var(--wg-as); stroke-width: 1.4; stroke-linejoin: round; }
   .windgram .wg-as-line[data-ceiling] { stroke-dasharray: 5 3; }
-  .windgram .wg-as-shade { fill: var(--wg-as); fill-opacity: 0.1; }
-  .windgram .wg-as-shade[data-surface] { fill-opacity: 0.16; }
-  .windgram .wg-as-shade[data-nogo] { fill-opacity: 0.18; }
-  .windgram .wg-as-shade[data-nogo][data-surface] { fill-opacity: 0.24; }
+  .windgram.route-section .wg-as-line { stroke-width: 1.5; }
+  .windgram.route-section .wg-as-line:is([data-floor], [data-ceiling]) { stroke-width: 2; }
+  .windgram.route-section .wg-as-halo { fill: none; stroke: var(--wg-plot); stroke-opacity: 0.72; stroke-width: 3.6; stroke-linejoin: round; }
+  .windgram .wg-as-shade { opacity: 0.85; }
+  .windgram .wg-as-shade[data-surface] { opacity: 1; }
   .windgram .wg-as-box { fill: none; stroke: var(--wg-as); stroke-width: 1.2; }
   .windgram .wg-as-tag rect { fill: var(--wg-plot); fill-opacity: 0.85; stroke: var(--wg-as); stroke-width: 0.6; }
   .windgram .wg-as-tag[data-hot] rect { stroke-width: 1.6; }

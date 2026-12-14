@@ -227,6 +227,8 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     '<pattern id="route-section-hazard" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ef4444"/><rect width="2.4" height="6" fill="#7f1d1d"/></pattern>',
     // Grey dots on the paper, in the no-data hatch's ink: unknown, not a zone (whose lines are airspace blue).
     '<pattern id="route-section-airspace-unknown" width="5" height="8" patternUnits="userSpaceOnUse"><rect width="5" height="8" fill="var(--wg-plot)"/><circle cx="2.5" cy="4" r="1.4" fill="#77758f"/></pattern>',
+    '<pattern id="route-section-airspace-ctl" class="wg-as" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="var(--wg-as)" fill-opacity="0.12"/><path d="M2 0V7" stroke="var(--wg-plot)" stroke-opacity="0.45" stroke-width="2.5"/><path d="M2 0V7" stroke="var(--wg-as)" stroke-opacity="0.7" stroke-width="1.3"/></pattern>',
+    '<pattern id="route-section-airspace-nogo" class="wg-as" data-nogo="" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="6" height="6" fill="var(--wg-as)" fill-opacity="0.18"/><path d="M2 0V6" stroke="var(--wg-plot)" stroke-opacity="0.5" stroke-width="2.6"/><path d="M2 0V6" stroke="var(--wg-as)" stroke-opacity="0.82" stroke-width="1.45"/></pattern>',
     '<pattern id="route-section-rain" width="5" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(12)"><path d="M2.5 0v3.6" stroke="#7dd3fc" stroke-width="1.1" stroke-linecap="round"/></pattern>',
     '</defs>',
     `<rect class="wg-frame" width="${fmt(width)}" height="${fmt(height)}" rx="6" fill="var(--wg-frame)"/>`,
@@ -248,7 +250,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   const ticks = elevationTickMeters(scale.floorM, scale.topM, system, plotH);
   for (const heightM of ticks) parts.push(`<line x1="${left}" x2="${fmt(right)}" y1="${fmt(y(heightM))}" y2="${fmt(y(heightM))}" class="wg-grid"/>`);
   for (const turnpoint of input.turnpoints) parts.push(`<line x1="${fmt(x(turnpoint.atM))}" x2="${fmt(x(turnpoint.atM))}" y1="${scale.top}" y2="${scale.bottom}" class="wg-hourline"/>`);
-  // Airspace: boxes under the forecast, their limit line over it (below the ground, which hides what reaches into it).
+  // Airspace: hatched volumes and boundary strokes over the climb dome, under the ground (which masks what reaches into it).
   // The lowest ground the stretch flies over, each end's neighbours included: a zone under the highest crest there may
   // still sit over the valley flown.
   const under = input.groundLow ?? input.ground, known = under.filter(point => Number.isFinite(point.m));
@@ -257,7 +259,6 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     return near.length ? Math.min(...near.map(point => point.m)) : NaN;
   };
   const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround) : null;
-  if (airspace) parts.push(airspace.shade);
   // Airspace that failed to load: a strip of grey dots on the chart's paper along the foot of the plot, over the ground.
   const unknownAirspace = (input.airspaceUnknown ?? []).map(([fromM, toM]) => `<rect x="${fmt(x(fromM))}" y="${fmt(scale.bottom - UNKNOWN_BAND)}" width="${fmt(Math.max(2, x(toM) - x(fromM)))}" height="${UNKNOWN_BAND}" class="route-section-airspace-unknown" fill="url(#route-section-airspace-unknown)"/>`).join('');
 
@@ -298,8 +299,8 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
       + `<line x1="${fmt(at)}" x2="${fmt(at)}" y1="${scale.top}" y2="${scale.bottom}" class="route-section-sunset"/>`);
   }
 
-  // The cursor's box sits here too, so the ground hides what reaches into it.
-  if (airspace) parts.push('<g class="wg-as" data-cursor-box="" visibility="hidden" aria-hidden="true"><rect class="wg-as-box"/></g>', airspace.line);
+  // Airspace volumes and their boundary strokes sit over the climb dome and under the ground, so terrain masks below-ground geometry.
+  if (airspace) parts.push(airspace.shade, '<g class="wg-as" data-cursor-box="" visibility="hidden" aria-hidden="true"><rect class="wg-as-box"/></g>', airspace.line);
   // The ground, solid, over everything that belongs to the sky: nothing reads below it.
   const ground = input.ground.filter(point => Number.isFinite(point.m));
   if (ground.length) {
