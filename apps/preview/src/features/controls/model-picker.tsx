@@ -6,7 +6,7 @@ import { lateRun } from '@av/client';
 import { online } from '../../platform/network';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
-import { modelChip, modelChoices } from './topbar-model';
+import { modelChip, modelChoices, modelRunInfo } from './topbar-model';
 
 /** The model chip and its list of models; choosing one closes the list. A model with nothing in the camera shows the go-to arrow. */
 export function ModelPicker({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
@@ -15,9 +15,10 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
   const offline = !online.value || Boolean(build?.fromDevice);
   const chip = modelChip(intent.model, build, fixture);
   const choices = modelChoices(chip, fixture);
-  // A run the pilot pinned by id is the run asked for; latest runs (live or device-held) show the late mark past lateAfterHours.
-  // The age text names the forcing run (runCycle); the late mark stays on the cycle its monitoring threshold is tuned to.
-  const late = Boolean(runAge && intent.requestedRun == null && build && lateRun(build.manifest.model, build.manifest.cycle));
+  const pinned = Boolean(intent.requestedRun);
+  // Show late state past lateAfterHours on both latest and pinned runs; forcing vs build cycle is named in the tooltip and popover.
+  const late = Boolean(runAge && build && lateRun(build.manifest.model, build.manifest.cycle));
+  const runInfo = runAge ? modelRunInfo(build, pinned, late) : null;
   const [away, setAway] = useState<ReadonlySet<ModelId>>(new Set());
   // Read as the list opens (the click lands before it draws) and when the pointer comes back to it, in case the map moved meanwhile.
   const measure = () => setAway(new Set(choices.filter(choice => !commands.modelInView(choice.modelId)).map(choice => choice.modelId)));
@@ -32,13 +33,19 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
           <span class="model-run">
             {offline ? <span class="model-offline" role="img" aria-label="Offline" title="Offline"><Glyph id="no-signal" width={11} height={11} /></span> : null}
             {/* Redrawn with `runAge`, which moves on as the run ages. */}
-            <span class="model-run-text" data-late={late ? '' : undefined} title={late ? 'Late run' : undefined}>{runAge || '\u00a0'}</span>
+            <span class="model-run-text" data-late={late ? '' : undefined} title={runInfo?.title}>{runAge || '\u00a0'}</span>
           </span>
         </span>
         {chip.km ? <span class="model-res-badge" aria-label={`Approximate resolution ${chip.km}`}>{chip.km}</span> : null}
         <span class="model-caret" aria-hidden="true">▾</span>
       </summary>
       <div id="models" class="models pop-body" role="group" aria-label="Forecast model" onPointerEnter={measure} onFocusIn={measure}>
+        {runInfo ? (
+          <div class="model-run-meta" data-late={late ? '' : undefined} data-pinned={pinned ? '' : undefined}>
+            <span class="model-run-status">{runInfo.status}</span>
+            {runInfo.cycles ? <span class="model-run-cycles">{runInfo.cycles}</span> : null}
+          </div>
+        ) : null}
         {choices.map(choice => (
           <button
             key={choice.modelId} type="button" class="model-button" value={choice.modelId} data-dismiss

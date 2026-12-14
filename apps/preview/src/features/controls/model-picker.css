@@ -86,6 +86,20 @@
     padding: 4px;
   }
   .model-picker:not([open]) .models { display: none; }
+  .model-run-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 8px 6px;
+    margin-bottom: 2px;
+    border-bottom: 1px solid var(--av-border-subtle);
+    color: var(--av-text-muted);
+    font-size: 0.63rem;
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .model-run-meta[data-late] .model-run-status { color: var(--av-text-warn); font-weight: 650; }
   .models :focus-visible { outline-offset: var(--av-focus-inset); }
   .model-button {
     display: flex;
