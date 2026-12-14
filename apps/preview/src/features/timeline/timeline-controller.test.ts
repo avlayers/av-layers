@@ -242,6 +242,8 @@ it('cancels a pending gesture before an external selection of the acknowledged s
   timeline.cancelGesture();
   expect(track.getAttribute('aria-valuenow')).toBe('1');
   expect(text(t.root, 'ct-time')).toBe('06:00 (06:00 UTC)');
+  // A narrow screen shows the short form, which leaves out whole-hour minutes.
+  expect((byClass(t.root, 'ct-time-utc') as unknown as HTMLElement).dataset.short).toBe('06Z');
   expect(callbacks.size).toBe(0);
   play(t, 'select h6; up 180; flush');
   expect(onSelect.mock.calls).toEqual([[1, 'none']]);
@@ -576,11 +578,12 @@ it('adds hollow outlook buttons past the map with two-letter weekdays, named wit
   expect(chips(t.root).slice(0, 3).every(chip => chip.tag === 'div' && chip.getAttribute('aria-hidden') === 'true')).toBe(true);
   expect(byClass(t.root, 'ct-days').getAttribute('aria-hidden')).toBeNull();
   expect(outlookChips(t.root).map(chip => chip.tabIndex)).toEqual([0, -1, -1, -1]);
-  expect(outlookChips(t.root)[0]!.getAttribute('aria-label')).toBe('Saturday 12, outlook');
+  // Each name starts with the chip's visible word, so voice control can say it.
+  expect(outlookChips(t.root)[0]!.getAttribute('aria-label')).toBe('Sa, Saturday 12, outlook');
   const stars = new Map<string, number | 'hazard'>(t.tail.map(frame => [frame.id, 2.6]));
   stars.set(t.tail.find(frame => frame.validTime === '2026-12-13T12:00:00.000Z')!.id, 'hazard');
   t.timeline.setStars?.({ stars, palette: { colors: ['a', 'b', 'c', 'd', 'e'], hatch: 'h' }, state: 'ready' });
-  expect(outlookChips(t.root).map(chip => chip.getAttribute('aria-label'))).toEqual(['Saturday 12, outlook, about 3 stars', 'Sunday 13, outlook, hazard', 'Monday 14, outlook, about 3 stars', 'Tuesday 15, outlook, about 3 stars']);
+  expect(outlookChips(t.root).map(chip => chip.getAttribute('aria-label'))).toEqual(['Sa, Saturday 12, outlook, about 3 stars', 'Su, Sunday 13, outlook, hazard', 'Mo, Monday 14, outlook, about 3 stars', 'Tu, Tuesday 15, outlook, about 3 stars']);
   // The outlook lane paints the tail frames' stops faint, and the storm's hatch at full ink.
   expect(byClass(outlookChips(t.root)[1]!, 'ct-lane').style.background).toContain('color-mix(in srgb, c 60%, transparent)');
   expect(named(outlookChips(t.root)[1]!, 'ct-hazard')).toHaveLength(1);
@@ -622,7 +625,7 @@ it('marks an outlook day whose stars changed since the previous run, in its corn
   const marked = chips(t.root).filter(chip => chip.dataset.shift !== undefined);
   // The 18Z run is the day before 00Z's: its weekday says so. The description is the plain title, the change read once.
   expect(marked.map(chip => [chip.dataset.day, chip.dataset.shift, chip.getAttribute('aria-label'), (chip as unknown as HTMLElement).title, chip.getAttribute('aria-description')])).toEqual([
-    ['2026-12-14', '↑', 'Monday 14, outlook, about 3 stars, was 1 star at Tue 18Z', 'Outlook: less certain · 1★ → 3★ since Tue 18Z', 'Outlook: less certain']
+    ['2026-12-14', '↑', 'Mo, Monday 14, outlook, about 3 stars, was 1 star at Tue 18Z', 'Outlook: less certain · 1★ → 3★ since Tue 18Z', 'Outlook: less certain']
   ]);
   // A tap says it is marked, so the Windgram opens where the rail read the change; an unmarked chip's does not.
   on(t.root, marked[0]!, 'click');
@@ -707,7 +710,7 @@ it('links the afternoon past the map on the day the map ends, and on no other', 
   const stub = await outlookRail('00', 'Europe/Zurich');
   stub.timeline.update(stub.map, stub.map.at(-1)!.id, false, stub.tail);
   expect([hidden(link(stub.root)), link(stub.root).dataset.day, link(stub.root).textContent]).toEqual([null, '2026-12-12', 'Afternoon: outlook']);
-  expect([link(stub.root).getAttribute('aria-label'), (link(stub.root) as unknown as HTMLElement).title]).toEqual(['Saturday 12 afternoon, outlook', 'Outlook: less certain']);
+  expect([link(stub.root).getAttribute('aria-label'), (link(stub.root) as unknown as HTMLElement).title]).toEqual(['Afternoon: outlook, Saturday 12', 'Outlook: less certain']);
   // Sized to its label: it starts after the map's hour and may reach the track's end, never past it. The map's last day
   // holds no evening frames, so no night cap follows the link.
   const stubLeft = parseFloat(link(stub.root).style.left!), stubMax = parseFloat(link(stub.root).style.maxWidth!);
@@ -802,4 +805,46 @@ it('ends a regional rail in one link chip, after a Saturday the map leaves at 13
   expect(labels(desktop.root, 'ct-chip')).toEqual(['Wed 9', 'Thu 10', 'Fri 11', 'Sat 12', 'GFS']);
   expect(chips(desktop.root).at(-1)!.getAttribute('aria-label')).toBe('GFS: more days from Sunday 13, switches the map to GFS');
   desktop.timeline.destroy();
+});
+
+it('shortens the UTC cue only where the long form wraps out of sight, measuring again once the note hides', () => {
+  const t = mount();
+  const time = byClass(t.root, 'ct-time'), utc = byClass(t.root, 'ct-time-utc');
+  let wraps = true, hidden = false;
+  Object.assign(time, { getBoundingClientRect: () => ({ top: 0, bottom: 22, right: 140 }) });
+  Object.assign(utc, {
+    getClientRects: vi.fn(() => hidden ? [] : [{}]),
+    getBoundingClientRect: () => wraps ? { top: 22, right: 80 } : { top: 6, right: 130 }
+  });
+  t.timeline.update(hours, 'h0');
+  expect(time.hasAttribute('data-utc-short')).toBe(true);
+  // The note covers the cue while the next day loads; the fit waits for it to hide.
+  hidden = true; wraps = false;
+  t.timeline.setShowing?.('Showing 06:00');
+  const reads = (utc as unknown as { getClientRects: Mock }).getClientRects;
+  reads.mockClear();
+  t.timeline.update(hourFrames([0, 6], '2026-11-15'), 'h0');
+  t.timeline.update(hourFrames([0, 6], '2026-11-15'), 'h6');
+  // No layout read while the note is up.
+  expect(reads).not.toHaveBeenCalled();
+  expect(time.hasAttribute('data-utc-short')).toBe(true);
+  hidden = false;
+  t.timeline.setShowing?.('');
+  expect(time.hasAttribute('data-utc-short')).toBe(false);
+  // The fit is kept for the cue on screen: the next paint of the same day reads no layout.
+  reads.mockClear();
+  t.timeline.update(hourFrames([0, 6], '2026-11-15'), 'h6');
+  expect(reads).not.toHaveBeenCalled();
+  // A model switch paints no frame meanwhile: a fit of the empty cue must not stand for the real one.
+  wraps = true;
+  t.timeline.update(hours, 'h0');
+  expect(time.hasAttribute('data-utc-short')).toBe(true);
+  t.timeline.setShowing?.('Showing 06:00');
+  t.timeline.update([], 'h0');
+  wraps = false;
+  t.timeline.setShowing?.('');
+  wraps = true;
+  t.timeline.update(hours, 'h0');
+  expect(time.hasAttribute('data-utc-short')).toBe(true);
+  t.timeline.destroy();
 });

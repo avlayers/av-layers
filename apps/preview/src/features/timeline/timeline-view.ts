@@ -99,6 +99,15 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     if (text !== undefined) node.textContent = text;
     return node;
   };
+  // Label widths grow with the reader's text scaling (Android font size, a minimum font size): thin labels out sooner.
+  const textScale = (() => {
+    const probe = doc.createElement('span');
+    probe.style.cssText = 'position:absolute;visibility:hidden;font-size:16px';
+    host.append(probe);
+    const px = parseFloat(doc.defaultView?.getComputedStyle?.(probe).fontSize ?? '');
+    probe.remove();
+    return Math.max(1, (px || 16) / 16);
+  })();
 
   const root = el('div', 'compact-timeline');
   root.setAttribute('role', 'group');
@@ -107,6 +116,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   const dateLabel = el('span', 'ct-date');
   const timeLabel = el('time', 'ct-time');
   const localLabel = el('span', 'ct-time-local', '--:--'), utcLabel = el('span', 'ct-time-utc');
+  // The slider's value text carries the full stamp; this cue is for the eye.
+  utcLabel.setAttribute('aria-hidden', 'true');
   timeLabel.append(localLabel, utcLabel);
   const note = el('span', 'ct-note');
   note.setAttribute('hidden', '');
@@ -150,6 +161,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   let highlighted: readonly string[] = [], starPaint: StarPaint | null = null, starRevision = 0;
   let paintedWidth = -1, layoutKey = '', destroyed = false, showing = '';
   let lastScale: HourScale | null = null;
+  /** Date and UTC text the cue was fitted for (width changes reach `readoutObserver`); pending = the cue on screen, fitted when the note hides. */
+  let utcFitKey = '', utcPendingKey = '';
   /** The outlook chip holding the tab stop. */
   let rovingDay = '';
 
@@ -228,25 +241,30 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     const open = indices.filter(index => { const span = spanAtMs(scale, win.framesMs[index]!); return span && !span.folded; }).length;
     const width = scale.spans.filter(span => !span.folded).reduce((sum, span) => sum + span.x1 - span.x0, 0);
     const cell = open ? width / open : 0;
-    if (cell >= LABEL_PX) return 1;
-    if (cell * 2 >= LABEL_PX) return 2;
-    if (cell * 3 >= LABEL_PX) return 3;
+    const label = LABEL_PX * textScale;
+    if (cell >= label) return 1;
+    if (cell * 2 >= label) return 2;
+    if (cell * 3 >= label) return 3;
     return 6;
   }
+
+  /** A name that starts with the chip's visible label as a whole word ('Th' is not 'Thursday'), so voice control finds it. */
+  const spoken = (label: string, name: string): string => !label || name.startsWith(label) && !/\w/.test(name.charAt(label.length)) ? name : `${label}, ${name}`;
 
   /**
    * `Sa`, or for a weekday an earlier chip already shows, `Sa 19` (`19` under `CHIP_REPEAT_PX`). The link chip reads
    * `GFS` (`›` comes from CSS) and takes no date: it opens GFS's later days, not a day of this build.
    */
+
   function chipLabels(slot: number): string[] {
     const seen = new Set<string>();
     return win.chips.map(({ day, link }) => {
       if (link) return 'GFS';
-      if (slot >= CHIP_DAY_PX) return shortDay(day);
-      if (slot < CHIP_NUM_PX) return '';
+      if (slot >= CHIP_DAY_PX * textScale) return shortDay(day);
+      if (slot < CHIP_NUM_PX * textScale) return '';
       const short = weekday(day).slice(0, 2), repeat = seen.has(short);
       seen.add(short);
-      return !repeat ? short : slot >= CHIP_REPEAT_PX ? `${short} ${Number(day.slice(8))}` : String(Number(day.slice(8)));
+      return !repeat ? short : slot >= CHIP_REPEAT_PX * textScale ? `${short} ${Number(day.slice(8))}` : String(Number(day.slice(8)));
     });
   }
 
@@ -273,7 +291,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       chip.disabled = win.off();
       chip.tabIndex = group.day === rovingDay ? 0 : -1;
       const { name, title, mark, description } = win.outlookLabel(group, starPaint);
-      chip.setAttribute('aria-label', name);
+      chip.setAttribute('aria-label', spoken(labels[index]!, name));
       chip.title = title;
       // Marked, its title's change is already in the name: the description stays the plain title, read once without `★`.
       if (mark) { chip.dataset.shift = mark; chip.setAttribute('aria-description', description!); }
@@ -311,7 +329,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       cell.style.width = percent((x1 - x0) / width);
       paintSwatch(cell, starPaint?.stars.get(win.frames[index]!.id) ?? null);
       const local = localTimeFromMs(ms, win.timeZone);
-      if (local && local.hour % step === 0 && x1 - x0 >= 14) cell.textContent = String(local.hour).padStart(2, '0');
+      if (local && local.hour % step === 0 && x1 - x0 >= 14 * textScale) cell.textContent = String(local.hour).padStart(2, '0');
       nodes.push(cell);
     }
     cells.replaceChildren(...nodes);
@@ -319,15 +337,16 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     // frames to fold into a night cap); the rest of the track stays the track's.
     const chip = win.chips[scale.day], last = chip?.indices.at(-1), x = last === undefined ? width : msToX(scale, coverage(last)[1]);
     const free = width - x;
-    if (!more.toggleAttribute('hidden', !chip?.afternoon || free < MORE_PX)) {
+    if (!more.toggleAttribute('hidden', !chip?.afternoon || free < MORE_PX * textScale)) {
       more.dataset.day = chip!.day;
       more.disabled = win.off();
       more.style.left = percent(x / width);
       more.style.maxWidth = percent(free / width);
-      more.textContent = free < 2 * MORE_PX ? 'Outlook' : 'Afternoon: outlook';
+      more.textContent = free < 2 * MORE_PX * textScale ? 'Outlook' : 'Afternoon: outlook';
       const label = win.outlookLabel(chip!, null);
       more.title = label.title;
-      more.setAttribute('aria-label', label.name.replace(',', ' afternoon,'));
+      const day = label.name.split(',')[0]!;
+      more.setAttribute('aria-label', more.textContent === 'Outlook' ? `Outlook, ${day} afternoon` : `${more.textContent}, ${day}`);
     }
     cells.toggleAttribute('data-stale', starPaint?.state === 'loading');
   }
@@ -371,13 +390,23 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     if (showing) note.removeAttribute('hidden'); else note.setAttribute('hidden', '');
   }
 
+  // Measured, not guessed from the width: text scaling and the readout's neighbours decide whether `(04:00 UTC)` fits.
+  function fitUtc(): void {
+    // Hidden: setShowing('') and the readout observer measure again once it shows.
+    if (destroyed || typeof utcLabel.getClientRects !== 'function' || !utcLabel.getClientRects().length) return;
+    timeLabel.removeAttribute('data-utc-short');
+    // Wrapped onto the clipped second line, or cut at the right edge.
+    const cue = utcLabel.getBoundingClientRect(), box = timeLabel.getBoundingClientRect();
+    timeLabel.toggleAttribute('data-utc-short', cue.top >= box.bottom - 1 || cue.right > box.right + 1);
+  }
+
   function paintTime({ scale, width, loupeX }: ViewPaint): void {
     const frame = win.selectedIndex >= 0 ? win.frames[win.selectedIndex] : undefined;
     const ms = frame ? win.framesMs[win.selectedIndex]! : Number.NaN;
     paintNote();
     const local = frame ? localTimeFromMs(ms, win.timeZone) : null;
     if (!frame || !local) {
-      localLabel.textContent = '--:--'; utcLabel.textContent = ''; dateLabel.textContent = '';
+      localLabel.textContent = '--:--'; utcLabel.textContent = ''; utcLabel.dataset.short = ''; utcFitKey = utcPendingKey = ''; dateLabel.textContent = '';
       timeLabel.removeAttribute('dateTime');
       track.setAttribute('aria-valuetext', 'No forecast time');
       loupe.setAttribute('hidden', '');
@@ -388,6 +417,13 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     localLabel.textContent = localClock;
     dateLabel.textContent = readoutDate(local.day);
     utcLabel.textContent = split < 0 ? '' : clock.slice(split);
+    // `04Z` (`0415Z` off the hour) where the screen is too narrow for `(04:00 UTC)` (compact-timeline.css).
+    const minutes = clock.slice(split + 5, split + 7);
+    utcLabel.dataset.short = split < 0 ? '' : `${clock.slice(split + 2, split + 4)}${minutes === '00' ? '' : minutes}Z`;
+    const fitKey = `${dateLabel.textContent}|${utcLabel.textContent.length}`;
+    utcPendingKey = fitKey;
+    // While the note covers the cue, no layout read on each scrub step.
+    if (!showing && fitKey !== utcFitKey) { utcFitKey = fitKey; fitUtc(); }
     timeLabel.setAttribute('dateTime', new Date(ms).toISOString());
     const stars = starsText(starPaint?.stars.get(frame.id));
     track.setAttribute('aria-valuetext', `${formatZoneTime(ms, win.timeZone, 'stamp')}${stars ? `, ${stars.replace('★', ' stars')}` : ''}`);
@@ -429,6 +465,9 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     if (!destroyed && Math.abs(trackWidth() - paintedWidth) >= 0.5) resized();
   }) : null;
   resizeObserver?.observe(track);
+  const readoutObserver = typeof ResizeObserver === 'function' && readout.nodeType === 1 ? new ResizeObserver(fitUtc) : null;
+  readoutObserver?.observe(readout);
+  void doc.fonts?.ready.then(fitUtc);
 
   return {
     root, days, track, render, trackWidth, loupeCanvas,
@@ -437,6 +476,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       if (text === showing) return;
       showing = text;
       paintNote();
+      if (!text) { utcFitKey = utcPendingKey; fitUtc(); }
     },
     setStars(next) {
       starPaint = next && next.state === 'ready' ? next : next && { ...next, stars: new Map() };
@@ -485,6 +525,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     destroy() {
       destroyed = true;
       resizeObserver?.disconnect();
+      readoutObserver?.disconnect();
       root.remove();
     }
   };

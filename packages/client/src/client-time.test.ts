@@ -9,7 +9,7 @@ it('keeps the clock on its own side of the date line at exact boundaries', () =>
 
 it('prints place time as local clock with UTC in parentheses', () => {
   expect(formatPlaceTime(Date.parse('2026-10-30T06:00:00.000Z'), -60, 'stamp')).toBe('Oct 30, 05:00 (06:00 UTC)');
-  expect(formatPlaceTime(Date.parse('2026-10-30T00:30:00.000Z'), -60, 'clock')).toBe('23:30 (00:30 UTC, Oct 30)');
+  expect(formatPlaceTime(Date.parse('2026-10-30T00:30:00.000Z'), -60, 'clock')).toBe('23:30 (00:30 UTC)');
   expect(placeDateKey(Date.parse('2026-10-30T00:30:00.000Z'), -60)).toBe('2026-10-29');
   expect(formatPlaceTime(Number.NaN, 0)).toBe('—');
   const instant = { validTime: '2026-10-30T06:00:00.000Z', offsetMinutes: -60 };

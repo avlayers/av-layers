@@ -2,7 +2,9 @@ import { effect } from '@preact/signals';
 import { packsOpen, packsProgress } from './pack-wiring';
 import { routeOpen } from './route-wiring';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint } from '@av/client';
+import { basemapEvent, basemapHealth, basemapReconnect } from '../features/map/basemap';
 import { maplibregl } from '../features/map/map-controller';
+import { online } from '../platform/network';
 import { onSettle } from '../features/map/settle';
 import { traceMark } from '../platform/trace';
 import type { PreviewContext } from './context';
@@ -111,10 +113,20 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     addEventListener('online', go, { signal: ctx.lifecycle.signal });
     ctx.lifecycle.signal.addEventListener('abort', effect(() => { void packsProgress.value; go(); }), { once: true });
   });
-  map.on('error', (event: { error?: unknown }) => {
-    if (ctx.mapFailed() || !(event.error instanceof maplibregl.GPUInitializationError)) return;
-    showMapFailure(event.error);
+  // Basemap hosts have no SLA: repeated failures with no tile loaded show one notice; a loaded tile clears it.
+  const basemap = basemapHealth();
+  map.on('error', (event: { error?: unknown; sourceId?: string }) => {
+    if (ctx.mapFailed()) return;
+    if (event.error instanceof maplibregl.GPUInitializationError) { showMapFailure(event.error); return; }
+    if (basemapEvent(event) && online.peek() && basemap.fail(Date.now())) writer.notices({ basemapDown: true });
   });
+  map.on('sourcedata', (event: { sourceId?: string; tile?: unknown }) => {
+    if (!event.tile || !basemapEvent(event)) return;
+    basemap.ok(Date.now());
+    if (ctx.store.view.notices.peek().basemapDown) writer.notices({ basemapDown: false });
+  });
+  const reconnect = basemapReconnect(map, online.peek());
+  ctx.lifecycle.signal.addEventListener('abort', effect(() => reconnect(online.value)), { once: true });
   map.once('style.load', () => {
     if (ctx.aborted() || ctx.mapFailed()) return;
     if (!ctx.startup.camera) ops.focusRegion(ctx.intent().model);

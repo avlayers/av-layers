@@ -157,8 +157,11 @@
     .windgram-bar { justify-self: start; }
     .windgram-bar .av-windgram-key-pop > .av-windgram-key { right: auto; left: 0; }
   }
-  @media (max-width: 760px) {
+  /* Over the Field row where it sits above the dock. */
+  @media (max-width: 760px) and (not ((max-height: 560px) and (orientation: landscape))) {
     .distance-scale { bottom: calc(100% + 56px); }
+  }
+  @media (max-width: 760px) {
     .app:has(.point-summary:not([hidden])) .distance-scale { visibility: hidden; }
   }
 }

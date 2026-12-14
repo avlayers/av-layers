@@ -132,6 +132,8 @@ interface NoticeView {
   readonly scaleText: string;
   /** The map is zoomed out past where airspace draws. */
   readonly airspaceFar: boolean;
+  /** Basemap tiles keep failing online with none loading. */
+  readonly basemapDown: boolean;
   /** An airspace tile in view failed to load: the map's blank there is unknown, not clear. */
   readonly airspaceFailed?: boolean;
 }

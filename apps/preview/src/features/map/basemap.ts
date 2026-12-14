@@ -478,6 +478,49 @@ const THEME_PAINT_KEYS = [
   'text-halo-color'
 ] as const;
 
+/** The basemap's sources, which `map.refreshTiles` reloads once the network returns. */
+const BASEMAP_SOURCES: readonly string[] = [TERRAIN_SOURCE_ID, VECTOR_SOURCE_ID];
+const BASEMAP_HOST = new URL(VECTOR_TILEJSON_URL).origin;
+
+/** A map `error` or `sourcedata` event from the basemap: its terrain or vector source, sprite or glyphs. */
+export function basemapEvent(event: { sourceId?: string; error?: unknown }): boolean {
+  if (event.sourceId !== undefined) return BASEMAP_SOURCES.includes(event.sourceId);
+  const { url, status } = (event.error ?? {}) as { url?: unknown; status?: unknown };
+  return status !== 404 && typeof url === 'string' && url.startsWith(BASEMAP_HOST);
+}
+
+/** Basemap health: down after `threshold` failures within `windowMs` with no tile loaded in that window. */
+type ReconnectMap = {
+  getSource(id: string): { loaded(): boolean; setUrl?(url: string): unknown } | undefined;
+  refreshTiles(id: string): void;
+};
+/**
+ * MapLibre retries a failed tile only when the camera moves, so the network's return reloads the basemap: tiles that failed
+ * offline as well as online, and the vector TileJSON when it never arrived. Call with each online reading.
+ */
+export function basemapReconnect(map: ReconnectMap, online: boolean): (online: boolean) => void {
+  let was = online;
+  return (up) => {
+    const back = up && !was;
+    was = up;
+    if (!back) return;
+    for (const id of BASEMAP_SOURCES) {
+      const source = map.getSource(id);
+      if (!source) continue;
+      if (!source.loaded() && id === VECTOR_SOURCE_ID && source.setUrl) source.setUrl(VECTOR_TILEJSON_URL);
+      else map.refreshTiles(id);
+    }
+  };
+}
+
+export function basemapHealth(windowMs = 30_000, threshold = 3): { fail(at: number): boolean; ok(at: number): void } {
+  let fails: number[] = [], okAt = -Infinity;
+  return {
+    fail(at) { fails = [...fails.filter(t => at - t < windowMs), at]; return fails.length >= threshold && at - okAt >= windowMs; },
+    ok(at) { okAt = at; fails = []; }
+  };
+}
+
 /**
  * Builds the MapLibre style specification for a soaring theme over DEM terrain and OpenFreeMap vectors.
  * `terrainHidden` leaves the DEM layers hidden, so no DEM tile loads until `showTerrain`.
