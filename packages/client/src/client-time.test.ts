@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatPlaceTime, formatRunAge, formatPointMapTimes, formatViewerTime, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
+import { MODEL_OPTIONS } from '@av/contracts/model-options';
+import { formatPlaceTime, formatRunAge, lateRun, runCycle, formatPointMapTimes, formatViewerTime, mapForecastHorizonNotice, buildAgeMs, longitudeOffsetHours, placeDateKey, selectHostFrame, watchBuildExpiry } from './index';
 
 afterEach(() => vi.useRealTimers());
 
@@ -101,5 +102,24 @@ describe('formatRunAge', () => {
     ['not a time', '']
   ])('labels %s as %s', (cycle, label) => {
     expect(formatRunAge(cycle, now)).toBe(label);
+  });
+});
+
+describe('runCycle', () => {
+  const run = (forcingCycle?: unknown) => ({ cycle: '2026-12-13T12:00:00.000Z',
+    source: { provider: 'p', provenanceKey: 'k', provenanceSha256: 'a'.repeat(64), ...(forcingCycle === undefined ? {} : { forcingCycle }) } });
+  it('names a regional run by its parent run, so its age counts from the data it was forced with', () => {
+    // Virginia 12Z committed at 09:51Z from RRFS 06Z: the old label read "12Z run · 0 min old".
+    const now = Date.parse('2026-12-13T09:51:00Z');
+    expect(formatRunAge(run().cycle, now)).toBe('12Z run · 0 min old');
+    expect(formatRunAge(runCycle(run('2026-12-13T06:00:00.000Z')), now)).toBe('06Z run · 4 h old');
+  });
+  it.each([undefined, 42, 'not a time', '2026-12-13T13:00:00.000Z', '2026-12-12T12:00:00.000Z', '2026-12-13T06:30:00.000Z'])('keeps the cycle for forcing cycle %s', forcing => {
+    expect(runCycle(run(forcing))).toBe('2026-12-13T12:00:00.000Z');
+  });
+  it('leaves the late mark on the cycle its monitoring threshold is tuned to', () => {
+    const wrf = MODEL_OPTIONS.find(option => option.modelId.startsWith('wrf-') && option.lateAfterHours !== undefined)!;
+    const now = Date.parse('2026-12-13T12:00:00.000Z') + wrf.lateAfterHours! * 3_600_000 - 60_000;
+    expect(lateRun(wrf.modelId, run('2026-12-13T06:00:00.000Z').cycle, now)).toBe(false);
   });
 });

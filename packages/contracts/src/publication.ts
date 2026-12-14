@@ -157,6 +157,11 @@ export const manifestV5Schema = manifestV5BaseSchema.check(z.superRefine((manife
   catch (error) { ctx.addIssue({ code: 'custom', message: error instanceof Error ? error.message : 'Invalid v5 manifest' }); }
 }));
 export type ManifestV5 = z.infer<typeof manifestV5Schema>;
+/** Whether `forcing` can be the parent run behind `cycle`: on the hour, at or before it, less than a day earlier. */
+export function isForcingCycle(forcing: unknown, cycle: string): forcing is string {
+  const at = typeof forcing === 'string' ? Date.parse(forcing) : NaN, age = Date.parse(cycle) - at;
+  return at % 3_600_000 === 0 && age >= 0 && age < 86_400_000;
+}
 export const clientLatestSchema = z.object({ pointer: modelPointerSchema, manifest: z.optional(z.unknown()), templates: z.optional(z.record(z.string(), z.string())), freshness: freshnessSchema });
 /** @internal */
 export const latestV5Schema = z.extend(clientLatestSchema, { manifest: z.optional(manifestV5Schema) });

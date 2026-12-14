@@ -14,7 +14,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); calls.length = 0; }
 const MIN = 60_000, DAY = '2026-12-13';
 const peak = (climbMps: number) => ({ climbMps, climbAt: '2026-12-13T13:00:00Z', liftTopMslM: 2000, cloudBase: false, noLift: false, windSpeedMps: 3, windDirectionDeg: 270 });
 const ready = (model: 'icon-eu' | 'gfs', climbMps: number, expiresAtMs: number): ModelDaysRow =>
-  ({ model, label: model, spacingM: 7000, state: 'ready', build: { manifest: { cycle: '2026-12-13T00:00:00Z' }, expiresAtMs } as unknown as PinnedBuild, days: { [DAY]: peak(climbMps) } });
+  ({ model, label: model, spacingM: 7000, state: 'ready', build: { manifest: { cycle: '2026-12-13T00:00:00Z', source: {} }, expiresAtMs } as unknown as PinnedBuild, days: { [DAY]: peak(climbMps) } });
 
 it('stops comparing a run once it expires, and refetches without blanking the live rows', () => {
   vi.useFakeTimers({ now: 0 });

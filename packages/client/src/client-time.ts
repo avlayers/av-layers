@@ -1,6 +1,6 @@
 import { normalizeLon } from '@av/contracts/geometry';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
-import { renderedFrames, type ManifestV5 } from '@av/contracts/publication';
+import { isForcingCycle, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 
 export interface FrameLike {
   id: string;
@@ -144,6 +144,16 @@ export function formatBuildFreshness(
   now = Date.now()
 ): string {
   return `Pinned build ${manifest.buildId} · age ${formatDuration(buildAgeMs(manifest.createdAt, now))} · expires in ${formatDuration(expiresAtMs - now)}`;
+}
+
+/**
+ * The run a pilot would name: a regional model's parent (forcing) run when the build records one, else its cycle.
+ * Regional WRF starts its clock after a 6 h spin-up, so its cycle alone reads hours fresher than its data. The late
+ * mark (`lateRun`) and Auto keep `cycle`, which their thresholds are tuned to.
+ */
+export function runCycle(manifest: Pick<ManifestV5, 'cycle' | 'source'>): string {
+  const forcing = manifest.source.forcingCycle;
+  return isForcingCycle(forcing, manifest.cycle) ? forcing : manifest.cycle;
 }
 
 /** Compact model-run label for the model picker: `06Z run · 3 h old`. */

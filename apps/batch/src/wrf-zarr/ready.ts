@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { gridSchema, sameGrid, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SAMPLE_VALUES, parseBoundedJson, sourceIntervalHours, type ModelDefinition } from '@av/contracts';
+import { gridSchema, isForcingCycle, sameGrid, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SAMPLE_VALUES, parseBoundedJson, sourceIntervalHours, type ModelDefinition } from '@av/contracts';
 import contract from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
 import { forecastSourcePinSchema, type ForecastSourcePin, type ForecastSourceStore } from '../provider.js';
 import { privateUpstreamPrefix, sourceCycle, sourceCycleParts, sourceModelId } from '../source.js';
@@ -18,7 +18,7 @@ const receiptSchema = z.strictObject({
   field_names: z.array(z.string()).length(contract.fields.length),
   shard_sha256s: z.array(z.tuple([z.string(), digest])).min(1).max(8192),
   config_sha256: digest, forcing_profile_id: z.string().min(1), oci_digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-  diagnostics_sha256: digest.optional()
+  diagnostics_sha256: digest.optional(), forcing_cycle_utc: timestamp.optional()
 });
 const latestSchema = z.object({ model_id: z.string(), cycle_partition: z.string(), publish_origin_utc: timestamp, ready_key: z.string() });
 export const COORDINATES = ['time', 'valid_time_unix_s', 'window_start_unix_s', 'window_end_unix_s', 'level', 'y', 'x'] as const;
@@ -61,6 +61,9 @@ export async function readRun(model: ModelDefinition, options: {
       || !sameGrid(receipt.grid, model.grid) || receipt.exported_levels_k !== model.capabilities.maxVerticalLevels) {
     throw new Error('WRF receipt model, cycle, grid or vertical levels differ from configuration');
   }
+  const forcingCycle = receipt.forcing_cycle_utc && new Date(receipt.forcing_cycle_utc).toISOString();
+  // The parent run that forced WRF: on the hour, at or before the origin, within the 24 h the producer's cycle offset spans.
+  if (forcingCycle && !isForcingCycle(forcingCycle, cycle)) throw new Error('WRF receipt forcing cycle is outside its origin day');
   const hours = receipt.lead_hours;
   if (hours.some((hour, i) => i > 0 && hour <= hours[i - 1]!) || model.frameHours.some(hour => !hours.includes(hour))
       || [receipt.valid_times_utc, receipt.window_starts_utc, receipt.window_ends_utc].some(values => values.length !== hours.length)) {
@@ -89,7 +92,7 @@ export async function readRun(model: ModelDefinition, options: {
     hashes.set(name, hash);
   }
   if (expected.size) throw new Error('WRF receipt has an incomplete object inventory');
-  return { cycle, receipt, windowIndices, pin: { key, bytes, sha256: hash },
+  return { cycle, forcingCycle, receipt, windowIndices, pin: { key, bytes, sha256: hash },
     async read(name: string, maximum: number): Promise<Uint8Array> {
       signal?.throwIfAborted();
       const hash = hashes.get(name);
