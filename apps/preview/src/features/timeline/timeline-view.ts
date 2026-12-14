@@ -248,12 +248,13 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     return 6;
   }
 
+  /** A name that starts with the chip's visible label as a whole word ('Th' is not 'Thursday'), so voice control finds it. */
+  const spoken = (label: string, name: string): string => !label || name.startsWith(label) && !/\w/.test(name.charAt(label.length)) ? name : `${label}, ${name}`;
+
   /**
    * `Sa`, or for a weekday an earlier chip already shows, `Sa 19` (`19` under `CHIP_REPEAT_PX`). The link chip reads
    * `GFS` (`›` comes from CSS) and takes no date: it opens GFS's later days, not a day of this build.
    */
-  /** A name that starts with the chip's visible label as a whole word ('Th' is not 'Thursday'), so voice control finds it. */
-  const spoken = (label: string, name: string): string => !label || name.startsWith(label) && !/\w/.test(name.charAt(label.length)) ? name : `${label}, ${name}`;
 
   function chipLabels(slot: number): string[] {
     const seen = new Set<string>();
