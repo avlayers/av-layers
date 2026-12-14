@@ -133,10 +133,12 @@ function packFrameIndex(build: PinnedBuild, pack: RoutePack, read: NonNullable<R
 
 /**
  * The route values at `read` from loaded `packs`, reduced from the cells around it as `/samples` reduces them; null
- * when it reads nothing or a pack is missing.
+ * when it reads nothing, a pack is missing, or neighbours come from different builds.
  */
 export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: ReadonlyMap<string, RoutePack>): RouteSampleValues | null {
-  if (!read || read.neighbours.some(n => !packs.has(n.pack))) return null;
+  if (!read || !read.neighbours.length) return null;
+  const first = packs.get(read.neighbours[0]!.pack);
+  if (!first || read.neighbours.some(n => { const pack = packs.get(n.pack); return !pack || pack.buildId !== first.buildId; })) return null;
   const layers: Record<string, FrameSampleLayer> = {};
   for (const layer of ROUTE_LAYERS) {
     let neighbours = read.neighbours;

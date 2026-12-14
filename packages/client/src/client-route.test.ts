@@ -259,3 +259,41 @@ it('exposes lowCloud from star-rating factor without fabricating a cloud base (#
   // Missing or unrated star reason keeps lowCloud false.
   expect(routeSampleValues({ layers: { 'usable-lift-msl': cell(2600) } } as never, build)).toMatchObject({ lowCloud: false, hazard: 'hazard-data-missing' });
 });
+
+it('refuses to interpolate route-pack neighbours from mismatched builds (#542)', () => {
+  const base = fixtureBuild({ model: 'av-wrf', layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason'] });
+  const baseMs = Date.parse('2026-12-03T00:00:00.000Z');
+  const frames = Array.from({ length: 16 }, (_, h) => ({
+    ...base.manifest.frames[0]!,
+    id: `f${String(h).padStart(3, '0')}`,
+    validTime: new Date(baseMs + h * 3_600_000).toISOString()
+  }));
+  const pinned = { ...base, manifest: { ...base.manifest, buildId: 'build-00z', cycle: '2026-12-03T00:00:00.000Z', frames } };
+  const grid = routePackSurface(pinned.manifest.surfaces)!.grid;
+  const point = prepareGridGeometry(grid).gridToGeographic(15.25, 8)!;
+  const { reads, packs } = routePackReads(pinned, [{ ...point, frame: 'f012' }]);
+  expect(packs).toHaveLength(2);
+  const makePack = (buildId: string, block: readonly [number, number], packFrames: string[], value: number, cycle?: string): RoutePack => {
+    const decoded = decodeRoutePack(encodeRoutePack({
+      version: 2, buildId, block, columns: 16, rows: 16, frames: packFrames,
+      layers: ['usable-lift-msl'], scales: [1],
+      values: new Int16Array(packFrames.length * 256).fill(value), flags: new Uint8Array(packFrames.length * 256)
+    }));
+    return cycle ? { ...decoded, cycle } : decoded;
+  };
+  const days = routePackDays(frames, grid), [dayStart, dayCount] = days[packs[0]!.day]!;
+  const dayFrames = frames.slice(dayStart, dayStart + dayCount).map(f => f.id);
+  const left00 = makePack('build-00z', packs[0]!.block, dayFrames, 1800);
+  const right00 = makePack('build-00z', packs[1]!.block, dayFrames, 2200);
+  // Matching buildId interpolates normally across the block seam.
+  const matched = routePackValues(pinned, reads[0]!, new Map([[packs[0]!.key, left00], [packs[1]!.key, right00]]));
+  expect(matched?.covered).toBe(true);
+  expect(matched?.liftMslM).toBeCloseTo(1900, 4);
+  // Mismatched buildId across cycles (even with valid cycle alignment) returns null.
+  const right12 = makePack('build-12z', packs[1]!.block, ['f000'], 2200, '2026-12-03T12:00:00.000Z');
+  expect(routePackValues(pinned, reads[0]!, new Map([[packs[0]!.key, left00], [packs[1]!.key, right12]]))).toBeNull();
+  // Two different builds of the same cycle also return null.
+  const left12a = makePack('build-12z-a', packs[0]!.block, ['f000'], 1800, '2026-12-03T12:00:00.000Z');
+  const right12b = makePack('build-12z-b', packs[1]!.block, ['f000'], 2200, '2026-12-03T12:00:00.000Z');
+  expect(routePackValues(pinned, reads[0]!, new Map([[packs[0]!.key, left12a], [packs[1]!.key, right12b]]))).toBeNull();
+});

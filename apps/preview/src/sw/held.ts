@@ -175,18 +175,9 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       if (!build || !item) return deps.fetch(request);
       // A stored copy that cannot be read is a miss: the network answers.
       try {
-        const alts = () => [...state.builds.values()].filter(other => other.model === build.model && other.buildId !== build.buildId && other.held && isLive(other, at));
         if (item.type === 'tiles') {
-          const db = await deps.store(), read = (id: string, frame: string) => readTiles(db, id, frame, item.kind, item.first, item.last);
-          const bytes = await read(item.buildId, item.frame);
+          const bytes = await readTiles(await deps.store(), item.buildId, item.frame, item.kind, item.first, item.last);
           if (bytes) return tileReply(bytes);
-          const lead = item.frame[0] === 'f' && item.frame.length > 1 ? +item.frame.slice(1) : NaN, base = +new Date(build.cycle);
-          for (const other of alts()) {
-            const h = lead + (base - +new Date(other.cycle)) / 3_600_000;
-            const frame = other.cycle === build.cycle ? item.frame : h >= 0 && h % 1 === 0 ? `f${h < 1000 ? `${1000 + h}`.slice(1) : h}` : null;
-            const alt = frame && await read(other.buildId, frame);
-            if (alt) return network(request, async () => tileReply(alt), undefined, true, true);
-          }
         } else if (item.type === 'point') {
           const body = await readPoint(await deps.store(), item.buildId, item.route, item, item.frames, item.layers);
           if (body) return new Response(body, { headers: { 'content-type': 'application/json' } });
@@ -195,27 +186,6 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           if (hit) return hit;
           const legacy = await legacyRoutePack(build, url);
           if (legacy) return network(request, async () => legacy, undefined, true);
-          if (url.pathname.endsWith('/route-pack')) {
-            const raw = url.searchParams.get('day'), reqDay = raw ? +raw : NaN;
-            const utc = (c: string) => Math.floor((Date.parse(c) - 10_800_000) / 86_400_000);
-            for (const other of alts()) {
-              let search = url.search;
-              if (raw !== null) {
-                const altDay = reqDay + (build.day0 != null && other.day0 != null ? build.day0 - other.day0 : utc(build.cycle) - utc(other.cycle));
-                if (!(reqDay >= 0 && reqDay % 1 === 0 && altDay >= 0)) continue;
-                search = search.replace(/([?&]day=)[^&]*/, `$1${altDay}`);
-              }
-              const altUrl = new URL(url.pathname.replace(/\/runs\/[^/]+/, `/runs/${encodeURIComponent(other.buildId)}`) + search, url);
-              const alt = await cached(other, altUrl) ?? await legacyRoutePack(other, altUrl);
-              if (alt) return network(request, async () => {
-                const headers = new Headers(alt.headers);
-                headers.set(DEVICE_HEADER, '1');
-                headers.set('x-av-cycle', other.cycle);
-                headers.set('access-control-expose-headers', `${DEVICE_HEADER}, x-av-cycle`);
-                return new Response(alt.body, { status: alt.status, headers });
-              }, undefined, true, true);
-            }
-          }
         }
       } catch { /* fall through */ }
       // What the device lacks is the network's to answer, however slowly; its failure reads as the API's 404, which the loaders draw as no data.
