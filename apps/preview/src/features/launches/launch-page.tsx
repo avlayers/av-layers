@@ -112,6 +112,23 @@ export function LaunchPage({
   const seriesCtrlRef = useRef<PointSeriesController | null>(null);
   const fullHorizonLoaded = useRef(false);
 
+  // Close open `<details>` popovers on Escape or outside click
+  useEffect(() => {
+    const closeAll = (except?: Element | null) => {
+      document.querySelectorAll<HTMLDetailsElement>('details.launch-pop[open]').forEach(el => {
+        if (!except || !el.contains(except)) el.open = false;
+      });
+    };
+    const onPointerDown = (event: PointerEvent) => closeAll(event.target as Element | null);
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') closeAll(); };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
   // 1. Resolve launch from slug or @lat,lon
   useEffect(() => {
     let active = true;
@@ -361,28 +378,36 @@ export function LaunchPage({
     [build, selectedFrame]
   );
   const pointHours: readonly PointHour[] = useMemo(() => {
-    if (!series || !build) return [];
+    if (!series) return [];
     return series.frames.map(frame => ({
       id: frame.id,
       validMs: Date.parse(frame.validTime),
       stars: pointHourStars(frame)
     }));
-  }, [build, series]);
+  }, [series]);
 
+  // Daylight days only (drops night-only partial days like the evening before the first flying day)
   const availableDays = useMemo(() => {
     if (!build) return [];
-    const seen = new Set<string>();
+    const counts = new Map<string, number>();
     for (const frame of build.manifest.frames) {
-      seen.add(localDayKey(Date.parse(frame.validTime), timeZone));
+      const local = localTimeFromMs(Date.parse(frame.validTime), timeZone);
+      if (!local) continue;
+      if (local.hour >= 7 && local.hour <= 19) counts.set(local.day, (counts.get(local.day) ?? 0) + 1);
     }
-    return [...seen].slice(0, 7);
+    const days = [...counts.entries()].filter(([, n]) => n >= 2).map(([day]) => day);
+    if (days.length) return days.slice(0, 7);
+    const fallback = new Set<string>();
+    for (const frame of build.manifest.frames) fallback.add(localDayKey(Date.parse(frame.validTime), timeZone));
+    return [...fallback].slice(0, 7);
   }, [build, timeZone]);
 
   const activeDayKey = validMs !== null ? localDayKey(validMs, timeZone) : availableDays[0] ?? null;
 
   const boxAirspace = useMemo(() => {
     if (!airspace.length || !selectedFrame) return null;
-    return cardAirspace(airspace, frameLimitHour(selectedFrame, series?.siteTerrain), site?.altitude);
+    const box = cardAirspace(airspace, frameLimitHour(selectedFrame, series?.siteTerrain), site?.altitude);
+    return box && !box.unknown ? box : null;
   }, [airspace, selectedFrame, series?.siteTerrain, site?.altitude]);
 
   // Keep URL query synchronized with user choices (upgrading @lat,lon to its canonical slug once the world index loads)
@@ -441,15 +466,28 @@ export function LaunchPage({
   const hazard = cardValues?.stars?.status === 'hazard';
   const availableModels = catalogModels.filter(entry => entry.available).map(entry => entry.model);
   const modelChoices: ModelId[] = [AUTO_MODEL_ID, ...availableModels];
+  const hourStamp = validMs !== null ? `${cardWeekday(validMs, timeZone)} ${cardHour(validMs, timeZone)}` : '–';
 
   return (
-    <main class="launches-main launch-page">
-      <header class="launch-head">
-        <div class="launch-head-top">
-          <a class="launch-back" href={backUrl} onClick={event => { if (!event.metaKey && !event.ctrlKey) { event.preventDefault(); onNavigate(backUrl); } }}>
-            <span>← Launches</span>
-          </a>
-          <div class="launch-head-actions">
+    <>
+      <nav class="launch-sticky-bar glass" aria-label="Launch controls">
+        <div class="launch-sticky-inner">
+          <div class="launch-sticky-left">
+            <a class="launch-back" href={backUrl} onClick={event => { if (!event.metaKey && !event.ctrlKey) { event.preventDefault(); onNavigate(backUrl); } }}>
+              <span>← Launches</span>
+            </a>
+            <span class="launch-sticky-sep" aria-hidden="true">/</span>
+            <span class="launch-sticky-name">{displayName}</span>
+          </div>
+
+          <div class="launch-sticky-center">
+            <button type="button" class="launch-step-btn" aria-label="Previous hour" title="Previous hour" onClick={() => deckRef.current?.stepHour(-1)}>‹</button>
+            <span class="launch-sticky-hour">{hourStamp}</span>
+            <button type="button" class="launch-step-btn" aria-label="Next hour" title="Next hour" onClick={() => deckRef.current?.stepHour(1)}>›</button>
+            <Verdict stars={cardValues?.stars} />
+          </div>
+
+          <div class="launch-sticky-right">
             <button
               type="button"
               class="launch-icon-btn"
@@ -463,183 +501,187 @@ export function LaunchPage({
             <button type="button" class="launch-icon-btn" aria-label="Copy link" title="Copy link" onClick={copyLink}>
               <Glyph id={copied ? 'check' : 'copy'} width={15} height={15} />
             </button>
+            <details class="launch-pop launch-display-pop pop">
+              <summary class="launch-icon-btn" aria-label="Display settings" title="Display settings">
+                <Glyph id="ellipsis" width={16} height={16} />
+              </summary>
+              <div class="launch-display-body pop-body">
+                <div class="launch-display-row">
+                  <span class="launch-display-label">Units</span>
+                  <div class="launch-seg" role="group" aria-label="Units">
+                    <button type="button" class="launch-seg-btn" aria-pressed={units === 'metric' ? 'true' : 'false'} onClick={() => onUnitsChange('metric')}>km</button>
+                    <button type="button" class="launch-seg-btn" aria-pressed={units === 'imperial' ? 'true' : 'false'} onClick={() => onUnitsChange('imperial')}>mi</button>
+                  </div>
+                </div>
+                <label class="launch-display-row">
+                  <span class="launch-display-label">Theme</span>
+                  <select class="launches-select" aria-label="Theme" value={theme} onChange={event => onThemeChange((event.currentTarget as HTMLSelectElement).value as MapTheme)}>
+                    {THEME_OPTIONS.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
+                  </select>
+                </label>
+                <label class="launch-display-row">
+                  <span class="launch-display-label">Charts</span>
+                  <select class="launches-select" aria-label="Chart style" value={wgTheme} onChange={event => onWgThemeChange((event.currentTarget as HTMLSelectElement).value as WindgramTheme)}>
+                    {CHART_THEMES.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
+                  </select>
+                </label>
+              </div>
+            </details>
             <a class="launch-btn launch-map-btn" href={mapHref} title="Open on map">
               <Glyph id="field" width={15} height={15} />
               <span>Map</span>
             </a>
           </div>
         </div>
+      </nav>
 
-        <div class="launch-identity">
-          <h1 class="launches-h1">{displayName}</h1>
-          {subParts.length ? <p class="launch-sub">{subParts.join(' · ')}</p> : null}
-          <p class="launch-meta">
-            {site.wind ? <span>{formatWind(site.wind, site.windEstimated)}</span> : null}
-            {build ? <span>{`${modelLabel(build.manifest.model)} · ${formatRunAge(build.manifest.cycle)}`}</span> : null}
-            {site.ref ? (
-              <a href={`https://www.paraglidingearth.com/?site=${site.ref}`} target="_blank" rel="noopener noreferrer">
-                ParaglidingEarth
-              </a>
-            ) : null}
-          </p>
-        </div>
+      <main class="launches-main launch-page">
+        <header class="launch-head">
+          <div class="launch-identity-row">
+            <div class="launch-identity">
+              <h1 class="launches-h1">{displayName}</h1>
+              {subParts.length ? <p class="launch-sub">{subParts.join(' · ')}</p> : null}
+              <p class="launch-meta">
+                {site.wind ? <span>{formatWind(site.wind, site.windEstimated)}</span> : null}
+                {build ? <span>{`${modelLabel(build.manifest.model)} · ${formatRunAge(build.manifest.cycle)}`}</span> : null}
+                {site.ref ? (
+                  <a href={`https://www.paraglidingearth.com/?site=${site.ref}`} target="_blank" rel="noopener noreferrer">
+                    ParaglidingEarth
+                  </a>
+                ) : null}
+              </p>
+            </div>
 
-        <div class="launch-controls">
-          <label class="launch-control">
-            <span class="sr-only">Model</span>
-            <select
-              class="launches-select"
-              aria-label="Forecast model"
-              value={selectedModel}
-              onChange={event => setSelectedModel((event.currentTarget as HTMLSelectElement).value as ModelId)}
-            >
-              {modelChoices.map(id => (
-                <option key={id} value={id}>
-                  {id === AUTO_MODEL_ID && build ? `Auto (${modelLabel(build.manifest.model)})` : modelLabel(id)}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div class="launch-seg" role="group" aria-label="Forecast span">
-            <button type="button" class="launch-seg-btn" aria-pressed={span === '1d' ? 'true' : 'false'} onClick={() => setSpan('1d')}>1d</button>
-            <button type="button" class="launch-seg-btn" aria-pressed={span === '3d' ? 'true' : 'false'} onClick={() => setSpan('3d')}>3d</button>
-          </div>
-
-          <div class="launch-seg" role="group" aria-label="Units">
-            <button type="button" class="launch-seg-btn" aria-pressed={units === 'metric' ? 'true' : 'false'} onClick={() => onUnitsChange('metric')}>km</button>
-            <button type="button" class="launch-seg-btn" aria-pressed={units === 'imperial' ? 'true' : 'false'} onClick={() => onUnitsChange('imperial')}>mi</button>
-          </div>
-
-          <label class="launch-control">
-            <span class="sr-only">Theme</span>
-            <select
-              class="launches-select"
-              aria-label="Theme"
-              value={theme}
-              onChange={event => onThemeChange((event.currentTarget as HTMLSelectElement).value as MapTheme)}
-            >
-              {THEME_OPTIONS.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
-            </select>
-          </label>
-
-          <label class="launch-control">
-            <span class="sr-only">Chart style</span>
-            <select
-              class="launches-select"
-              aria-label="Chart style"
-              value={wgTheme}
-              onChange={event => onWgThemeChange((event.currentTarget as HTMLSelectElement).value as WindgramTheme)}
-            >
-              {CHART_THEMES.map(opt => <option key={opt.id} value={opt.id}>{opt.label}</option>)}
-            </select>
-          </label>
-        </div>
-
-        <section class="launch-summary" aria-label="Selected hour">
-          <div class="launch-summary-left">
-            <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hazard} />
-            <div class="launch-summary-metrics">
-              <div class="launch-summary-hour">
-                <span>{validMs !== null ? `${cardWeekday(validMs, timeZone)} ${cardHour(validMs, timeZone)}` : '–'}</span>
-                <Verdict stars={cardValues?.stars} />
-              </div>
-              <div class="launch-summary-pills">
-                <span class="launch-metric">
-                  <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
-                  <span>{ceilingLabel}</span>
-                </span>
-                <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
-                {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
+            <div class="launch-primary-controls">
+              <label class="launch-control">
+                <span class="sr-only">Model</span>
+                <select
+                  class="launches-select"
+                  aria-label="Forecast model"
+                  value={selectedModel}
+                  onChange={event => setSelectedModel((event.currentTarget as HTMLSelectElement).value as ModelId)}
+                >
+                  {modelChoices.map(id => (
+                    <option key={id} value={id}>
+                      {id === AUTO_MODEL_ID && build ? `Auto (${modelLabel(build.manifest.model)})` : modelLabel(id)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div class="launch-seg" role="group" aria-label="Forecast span">
+                <button type="button" class="launch-seg-btn" aria-pressed={span === '1d' ? 'true' : 'false'} onClick={() => setSpan('1d')}>1d</button>
+                <button type="button" class="launch-seg-btn" aria-pressed={span === '3d' ? 'true' : 'false'} onClick={() => setSpan('3d')}>3d</button>
               </div>
             </div>
           </div>
 
-          <div class="launch-summary-right">
-            {availableDays.length > 0 ? (
-              <div class="launch-days" role="group" aria-label="Forecast day">
-                {availableDays.map(day => (
-                  <button
-                    key={day}
-                    type="button"
-                    class="launch-day-btn"
-                    aria-pressed={day === activeDayKey ? 'true' : 'false'}
-                    onClick={() => deckRef.current?.selectDay(day)}
-                  >
-                    {formatShortDayLabel(day)}
-                  </button>
-                ))}
+          <section class="launch-summary" aria-label="Selected hour">
+            <div class="launch-summary-left">
+              <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hazard} />
+              <div class="launch-summary-metrics">
+                <div class="launch-summary-hour">
+                  <span>{hourStamp}</span>
+                  <Verdict stars={cardValues?.stars} />
+                </div>
+                <div class="launch-summary-pills">
+                  <span class="launch-metric">
+                    <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
+                    <span>{ceilingLabel}</span>
+                  </span>
+                  <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
+                  {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
+                </div>
               </div>
-            ) : null}
-            {validMs !== null && pointHours.length > 0 ? (
-              <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={id => setFrameId(id)} />
-            ) : null}
+            </div>
+
+            <div class="launch-summary-right">
+              {availableDays.length > 0 ? (
+                <div class="launch-days" role="group" aria-label="Forecast day">
+                  {availableDays.map(day => (
+                    <button
+                      key={day}
+                      type="button"
+                      class="launch-day-btn"
+                      aria-pressed={day === activeDayKey ? 'true' : 'false'}
+                      onClick={() => deckRef.current?.selectDay(day)}
+                    >
+                      {formatShortDayLabel(day)}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {validMs !== null && pointHours.length > 0 ? (
+                <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={id => setFrameId(id)} />
+              ) : null}
+            </div>
+          </section>
+        </header>
+
+        {buildStatus === 'error' || seriesError ? (
+          <p class="launches-status" role="alert">{seriesError ?? 'Forecast unavailable'}</p>
+        ) : null}
+
+        <section class="launch-card-panel" aria-labelledby="launch-wg-heading">
+          <div class="launch-panel-head">
+            <h2 id="launch-wg-heading" class="launch-panel-title">Windgram</h2>
+            <div class="launch-panel-tools">
+              {canSnapTol ? (
+                <button type="button" class="launch-chip" onClick={() => deckRef.current?.snapToTol()}>↺ TOL</button>
+              ) : null}
+              <details class="launch-pop launch-key-pop">
+                <summary class="launch-chip" aria-label="Windgram key">Key</summary>
+                <div class="launch-key-body av-windgram-key" ref={windgramKeyHost} />
+              </details>
+            </div>
+          </div>
+          <div class="launch-chart-host av-windgram-host" ref={windgramHost}>
+            {!series ? <p class="launches-status">Loading Windgram…</p> : null}
           </div>
         </section>
-      </header>
 
-      {buildStatus === 'error' || seriesError ? (
-        <p class="launches-status" role="alert">{seriesError ?? 'Forecast unavailable'}</p>
-      ) : null}
-
-      <section class="launch-card-panel" aria-labelledby="launch-wg-heading">
-        <div class="launch-panel-head">
-          <h2 id="launch-wg-heading" class="launch-panel-title">Windgram</h2>
-          <div class="launch-panel-tools">
-            {canSnapTol ? (
-              <button type="button" class="launch-chip" onClick={() => deckRef.current?.snapToTol()}>↺ TOL</button>
-            ) : null}
-            <details class="launch-key-pop pop">
-              <summary class="launch-chip" aria-label="Windgram key">Key</summary>
-              <div class="launch-key-body pop-body av-windgram-key" ref={windgramKeyHost} />
-            </details>
+        <section class="launch-card-panel" aria-labelledby="launch-mg-heading">
+          <div class="launch-panel-head">
+            <h2 id="launch-mg-heading" class="launch-panel-title">Meteogram</h2>
+            <div class="launch-panel-tools">
+              <details class="launch-pop launch-key-pop">
+                <summary class="launch-chip" aria-label="Meteogram key">Key</summary>
+                <div class="launch-key-body av-windgram-key" ref={meteogramKeyHost} />
+              </details>
+            </div>
           </div>
-        </div>
-        <div class="launch-chart-host av-windgram-host" ref={windgramHost}>
-          {!series ? <p class="launches-status">Loading Windgram…</p> : null}
-        </div>
-      </section>
-
-      <section class="launch-card-panel" aria-labelledby="launch-mg-heading">
-        <div class="launch-panel-head">
-          <h2 id="launch-mg-heading" class="launch-panel-title">Meteogram</h2>
-          <div class="launch-panel-tools">
-            <details class="launch-key-pop pop">
-              <summary class="launch-chip" aria-label="Meteogram key">Key</summary>
-              <div class="launch-key-body pop-body av-windgram-key" ref={meteogramKeyHost} />
-            </details>
+          <div class="launch-chart-host av-windgram-meteogram" tabIndex={0} ref={meteogramHost}>
+            {!series ? <p class="launches-status">Loading Meteogram…</p> : null}
           </div>
-        </div>
-        <div class="launch-chart-host av-windgram-meteogram" tabIndex={0} ref={meteogramHost}>
-          {!series ? <p class="launches-status">Loading Meteogram…</p> : null}
-        </div>
-      </section>
+        </section>
 
-      <section class="launch-card-panel" aria-labelledby="launch-snd-heading" hidden={!hasSounding && series !== null}>
-        <div class="launch-panel-head">
-          <h2 id="launch-snd-heading" class="launch-panel-title">Sounding (Skew-T)</h2>
-          <div class="launch-panel-tools">
-            <button type="button" class="launch-chip" aria-label="Previous hour" onClick={() => deckRef.current?.stepHour(-1)}>‹</button>
-            <span class="launch-sounding-hour" ref={soundingHourHost} />
-            <button type="button" class="launch-chip" aria-label="Next hour" onClick={() => deckRef.current?.stepHour(1)}>›</button>
-            <details class="launch-key-pop pop">
-              <summary class="launch-chip" aria-label="Sounding key">Key</summary>
-              <div class="launch-key-body pop-body av-windgram-key" ref={soundingKeyHost} />
-            </details>
-          </div>
-        </div>
-        <div class="launch-chart-host launch-sounding-host" ref={soundingHost}>
-          {!series ? <p class="launches-status">Loading Sounding…</p> : null}
-        </div>
-        <p class="wg-sounding-read launch-sounding-read" ref={soundingReadoutHost} aria-hidden="true" />
-      </section>
+        <div class="launch-lower-grid">
+          <section class="launch-card-panel" aria-labelledby="launch-snd-heading" hidden={!hasSounding && series !== null}>
+            <div class="launch-panel-head">
+              <h2 id="launch-snd-heading" class="launch-panel-title">Sounding (Skew-T)</h2>
+              <div class="launch-panel-tools">
+                <button type="button" class="launch-step-btn" aria-label="Previous hour" onClick={() => deckRef.current?.stepHour(-1)}>‹</button>
+                <span class="launch-sounding-hour" ref={soundingHourHost} />
+                <button type="button" class="launch-step-btn" aria-label="Next hour" onClick={() => deckRef.current?.stepHour(1)}>›</button>
+                <details class="launch-pop launch-key-pop">
+                  <summary class="launch-chip" aria-label="Sounding key">Key</summary>
+                  <div class="launch-key-body av-windgram-key" ref={soundingKeyHost} />
+                </details>
+              </div>
+            </div>
+            <div class="launch-chart-host launch-sounding-host" ref={soundingHost}>
+              {!series ? <p class="launches-status">Loading Sounding…</p> : null}
+            </div>
+            <p class="wg-sounding-read launch-sounding-read" ref={soundingReadoutHost} aria-hidden="true" />
+          </section>
 
-      <section class="launch-card-panel" aria-labelledby="launch-models-heading">
-        <div class="launch-panel-head">
-          <h2 id="launch-models-heading" class="launch-panel-title">Models</h2>
+          <section class="launch-card-panel launch-models-panel" aria-labelledby="launch-models-heading">
+            <div class="launch-panel-head">
+              <h2 id="launch-models-heading" class="launch-panel-title">Models</h2>
+            </div>
+            <div class="launch-models-host" ref={modelsHost} />
+          </section>
         </div>
-        <div class="launch-models-host" ref={modelsHost} />
-      </section>
-    </main>
+      </main>
+    </>
   );
 }
