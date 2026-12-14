@@ -2,12 +2,12 @@
 export { deriveLift, ReconstructedProfileWorkspace, reconstructedKnotsPerDonor } from './column.js';
 export type { ColumnInput, DepthBranch, LiftResult } from './column.js';
 export * from './velocity.js';
-export { deriveNativeColumnDiagnostics, nativeColumnHumidityAtHeight, nativeColumnWindAtHeight, nativeColumnCloudDiagnostics } from './native.js';
+export { deriveNativeColumnDiagnostics, nativeColumnHumidityAtHeight, nativeColumnWindAtHeight, nativeColumnWindReach, nativeColumnCloudDiagnostics } from './native.js';
 export type { NativeDiagnosticInput, NativeDiagnosticLevel, NativeColumnDiagnostics } from './native.js';
 export { deriveSoaringViews, usableLiftTopM, windFromComponents } from './views.js';
 export {
-  decodeStarReason, finishStarRating, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, stormBolt,
-  STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET
+  decodeStarReason, finishStarRating, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, stormBolt, windHole, windHoleTop,
+  STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET
 } from './star-rating.js';
 export type { StarColumn, StarFactor, StarModel, StarRating, StarRatingInput } from './star-rating.js';
 export type { SoaringViews } from './views.js';

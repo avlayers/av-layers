@@ -30,6 +30,8 @@
   .windgram :is(.wg-as, .wg-as-tag)[data-nogo] { --wg-as: #c4267d; }
   .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) :is(.wg-as, .wg-as-tag) { --wg-as: #7aa2ff; }
   .windgram:is([data-wg-theme="navy"], [data-wg-theme="window"]) :is(.wg-as, .wg-as-tag)[data-nogo] { --wg-as: #f06bb5; }
+  /* Airspace that didn't load: the no-data grey, not a zone's colour. */
+  .windgram .wg-as-tag[data-unknown] { --wg-as: #77758f; }
   .windgram .wg-as-line { fill: none; stroke: var(--wg-as); stroke-width: 1.4; stroke-linejoin: round; }
   .windgram .wg-as-line[data-ceiling] { stroke-dasharray: 5 3; }
   .windgram .wg-as-shade { fill: var(--wg-as); fill-opacity: 0.1; }

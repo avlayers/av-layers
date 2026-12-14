@@ -74,6 +74,24 @@ describe('route start hours', () => {
     expect(departure([], 0)).toBeNull();
   });
 
+  it('moves a start by whole days on the map\'s clock, so a DST change keeps its clock time', () => {
+    const run = (fromIso: string, hours: number) => Array.from({ length: hours }, (_, h) => ({ id: `h${h}`, validMs: Date.parse(fromIso) + h * HOUR }));
+    // Paris goes to summer time on 29 March 2026: 11:00 CET on the 27th is 10:00Z, 11:00 CEST on the 30th is 09:00Z.
+    const spring = run('2026-03-30T00:00:00Z', 48);
+    expect(departure(spring, Date.parse('2026-03-27T10:00:00Z'), 'Europe/Paris')?.ms).toBe(Date.parse('2026-03-30T09:00:00Z'));
+    // And back on 25 October: 11:00 CEST on the 23rd is 09:00Z, 11:00 CET on the 26th is 10:00Z.
+    const autumn = run('2026-10-26T00:00:00Z', 48);
+    expect(departure(autumn, Date.parse('2026-10-23T09:00:00Z'), 'Europe/Paris')?.ms).toBe(Date.parse('2026-10-26T10:00:00Z'));
+    // Sydney leaves summer time on 5 April 2026: 11:00 AEDT on the 3rd is 00:00Z, 11:00 AEST on the 6th is 01:00Z.
+    const sydney = run('2026-04-05T12:00:00Z', 48);
+    expect(departure(sydney, Date.parse('2026-04-03T00:00:00Z'), 'Australia/Sydney')?.ms).toBe(Date.parse('2026-04-06T01:00:00Z'));
+    // A later asked start moves back the same way.
+    expect(departure(spring, Date.parse('2026-04-03T09:00:00Z'), 'Europe/Paris')?.ms).toBe(Date.parse('2026-03-31T09:00:00Z'));
+    // UTC and an asked time the run holds are never corrected.
+    expect(departure(spring, Date.parse('2026-03-27T10:00:00Z'), 'UTC')?.ms).toBe(Date.parse('2026-03-30T10:00:00Z'));
+    expect(departure(spring, Date.parse('2026-03-30T09:20:00Z'), 'Europe/Paris')?.ms).toBe(Date.parse('2026-03-30T09:20:00Z'));
+  });
+
   it('gives the profile\'s own start the head\'s word', () => {
     const good = { condition: 'good' as const, hazard: false }, low = { condition: 'low' as const, hazard: false };
     expect(ownHour(good, { kind: 'low', clearanceM: 300 }, false)).toEqual(low);

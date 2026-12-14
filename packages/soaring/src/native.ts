@@ -205,6 +205,32 @@ export function nativeColumnWindAtHeight(input: NativeDiagnosticInput, heightM: 
   return layerWind(input, levelCount, heightM);
 }
 
+/**
+ * The lowest MSL height at or above `fromM` where the wind reaches `thresholdMps`, with the wind linear in height
+ * between levels as in `nativeColumnWindAtHeight`: Infinity where it never does, null where a level on the way up has
+ * no wind or height.
+ */
+export function nativeColumnWindReach(input: NativeDiagnosticInput, fromM: number, thresholdMps: number, levelCount = input.levels.length): number | null {
+  const start = nativeColumnWindAtHeight(input, fromM, levelCount);
+  if (start.blTopWindU === null || start.blTopWindV === null) return null;
+  const t2 = thresholdMps * thresholdMps;
+  let z = fromM, u = start.blTopWindU, v = start.blTopWindV;
+  if (u * u + v * v >= t2) return fromM;
+  for (let i = 0; i < levelCount; i++) {
+    const { heightM, uMps, vMps } = input.levels[i];
+    if (!finite(heightM)) return null;
+    if (heightM <= fromM) continue;
+    if (heightM <= z || !finite(uMps) || !finite(vMps)) return null;
+    if (uMps * uMps + vMps * vMps >= t2) {
+      // The one root in (0, 1] of |w + t·Δw|² = threshold², since |w|² is below it at t = 0 and not at t = 1.
+      const du = uMps - u, dv = vMps - v, a = du * du + dv * dv, b = 2 * (u * du + v * dv), c = u * u + v * v - t2;
+      return z + Math.min(1, (-b + Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a)) * (heightM - z);
+    }
+    z = heightM; u = uMps; v = vMps;
+  }
+  return Infinity;
+}
+
 /** Parcel and mixed-layer cloud levels for an explicitly selected MSL layer top. */
 export function nativeColumnCloudDiagnostics(input: NativeDiagnosticInput, layerTopM: number | null, levelCount = input.levels.length) {
   checkLevelCount(input, levelCount);

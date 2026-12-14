@@ -13,7 +13,7 @@ it('removes stale times, verdict and hour scores from visible and accessible sum
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
   const profile: RouteProfile = {
     points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'old',
-    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: []
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   const draw = (current: boolean) => renderToString(<RouteStrip
     points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current={current}
@@ -36,7 +36,7 @@ it('holds the arrival back while the profile still reads its ground speeds', () 
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
   const profile: RouteProfile = {
     points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: [], pending: new Set([0])
+    legSpeedMps: [], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: [], pending: new Set([0])
   };
   const html = renderToString(<RouteStrip
     points={points} profile={profile} verdict={null} current taskBlocked={false} loading speedKmh={36} units="metric"
@@ -52,7 +52,7 @@ it('shows the least clearance rounded down, red and signed where the ground stan
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
   const profile: RouteProfile = {
     points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: []
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   const badge = (clearanceM: number, units: 'metric' | 'imperial') => {
     const verdict: Verdict = { kind: 'low', clearanceM };
@@ -85,7 +85,7 @@ it('draws a crosswind as the wind and its speed, and a headwind with a minus', (
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
   const profile: RouteProfile = {
     points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [null], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: []
+    legSpeedMps: [null], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   const badge = (verdict: Verdict) => {
     const html = renderToString(<RouteStrip
@@ -115,7 +115,7 @@ it('shows the verdict\'s words as a hint on a tap of its badge, without toggling
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
   const profile: RouteProfile = {
     points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: []
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   try {
     render(<RouteStrip
@@ -144,7 +144,7 @@ it('prints the same least clearance in the head and on the chart, at the gap the
   const values = [2600, 2600, 2600, 2300, 2300].map(liftMslM => ({ ...routeSampleValues({ layers: {} }), covered: true, hazard: null, liftMslM, climbMps: 2, wStarMps: 2.5 }));
   const profile: RouteProfile = {
     points, cumulative: [0, 40_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values, groundAt, ground, turnpointGround: [600, 600]
+    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values, groundAt, ground, groundLow: ground, groundMid: ground, turnpointGround: [600, 600]
   };
   const least = crux(profile, samples, values)!, verdict = routeVerdict(samples, values, clearedGround(profile, samples.map(item => item.atM)), profile.legs, 40_000, 10, least);
   expect(least).toEqual({ atM: 26_000, groundM: 2430, clearanceM: -10, drawn: true });
@@ -178,7 +178,7 @@ it('draws the folded handle from the route\'s ground, broken where it is unknown
   const profile: RouteProfile = {
     points, cumulative: [0, 1000], startMs: 0, speedMps: 10, buildId: 'b', legSpeedMps: [10], legs: [],
     samples: [sample(0), sample(500), sample(1000)], values: [covered, { ...covered, hazard: 'gusts' } as never, covered],
-    groundAt: [0, 250, 500, 750, 1000], ground: new Float32Array([1000, 1200, NaN, 1100, 1300]), turnpointGround: [],
+    groundAt: [0, 250, 500, 750, 1000], ground: new Float32Array([1000, 1200, NaN, 1100, 1300]), groundLow: new Float32Array(5), groundMid: new Float32Array(5), turnpointGround: [],
   };
   const shape = peekShape(profile)!;
   expect(shape.ground.match(/M/g)).toHaveLength(2);
@@ -190,4 +190,52 @@ it('draws the folded handle from the route\'s ground, broken where it is unknown
   // A long ground keeps its last point.
   const long = 1000, many = { ...profile, groundAt: Array.from({ length: long }, (_, i) => i), ground: new Float32Array(long).fill(1000).map((v, i) => v + i) };
   expect(peekShape(many)!.ground.endsWith('L180 18Z')).toBe(true);
+});
+
+it('marks an arrival timed over a long stretch without forecast, and offers a retry after a failed read', () => {
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.9 }], length = 100_187;
+  const samples = [0, 25_000, 50_000, 75_000, 100_187].map((atM, i) => ({ atM, lat: 0, lon: atM / 111_320, leg: 0, etaMs: Date.parse('2026-12-08T13:00:00Z') + i * 2_500_000, frame: i < 3 ? 'f13' : null }));
+  const values = samples.map(sample => sample.frame ? { ...routeSampleValues({ layers: {} }), windMps: 3, windFromDeg: 270 } : null);
+  const profile: RouteProfile = {
+    points, cumulative: [0, length], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [], samples, values, groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
+  };
+  const draw = (failed: 'forecast' | 'terrain' | null, shown = profile) => renderToString(<RouteStrip
+    points={shown.points} profile={shown} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current
+    taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f13"
+    hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={null} hoursStale={false} actions={{} as RouteActions} failed={failed}
+  />);
+  // The last 37.6 km (from halfway to the fourth sample) are past the run: ≈, with the distance in the title only.
+  const rough = draw(null);
+  expect(rough).toContain('≈15:46');
+  expect(rough).toContain('no forecast for 37.6 km');
+  expect(rough).toContain('about 15:46');
+  expect(rough).not.toContain('route-retry');
+  // Under 5 % of the route: no mark.
+  const known = { ...profile, samples: samples.map(sample => ({ ...sample, frame: 'f13' })), values: samples.map(() => ({ ...routeSampleValues({ layers: {} }), windMps: 3, windFromDeg: 270 })) };
+  expect(draw(null, known)).not.toContain('≈');
+  // A route of `km` sampled each kilometre, its last `gapKm` past the run: 2 km, or 5 % up to 10 km, marks it
+  // rough, and past half of it there is no arrival.
+  const gap = (km: number, gapKm: number) => {
+    const at = Array.from({ length: km + 1 }, (_, i) => i * 1000);
+    const spaced = at.map((atM, i) => ({ atM, lat: 0, lon: atM / 111_320, leg: 0, etaMs: profile.startMs + i * 100_000, frame: atM < (km - gapKm) * 1000 ? 'f13' : null }));
+    return draw(null, { ...profile, points: [{ lat: 0, lon: 0 }, { lat: 0, lon: km * 1000 / 111_320 }], cumulative: [0, km * 1000], samples: spaced, values: spaced.map(sample => sample.frame ? values[0]! : null) });
+  };
+  expect(gap(100, 3)).not.toContain('≈');
+  expect(gap(100, 6)).toContain('≈');
+  expect(gap(30, 1)).not.toContain('≈');
+  expect(gap(30, 2)).toContain('≈');
+  expect(gap(300, 9)).not.toContain('≈');
+  expect(gap(300, 11)).toContain('≈');
+  expect(gap(100, 60)).toMatch(/→ <\/span>—/);
+  expect(gap(100, 60)).toMatch(/no forecast for 60\.\d km of it/);
+  // A forecast that failed has no arrival; terrain that failed keeps it. Both offer the retry.
+  expect(draw('forecast')).toContain("Forecast didn't load: retry");
+  expect(draw('forecast')).toMatch(/→ <\/span>—/);
+  // …and in place of the verdict, which a failed read does not have.
+  expect(draw('forecast')).not.toContain('route-verdict');
+  expect(draw('terrain')).toContain('route-verdict');
+  expect(draw('terrain')).toContain("Terrain didn't load: retry");
+  expect(draw('terrain')).toContain('≈15:46');
 });

@@ -10,7 +10,7 @@ import { skyCoverageCode } from './windgram-clouds.ts';
 import { formatQuantity, mpsToKnots } from './windgram-format.ts';
 import { TOL_SNAP_PX } from './windgram-hit-test.ts';
 import type { RouteSectionColumn, RouteSectionInput, RouteSectionLayout, RouteSectionWind } from './route-section.ts';
-import { isNoGo } from './airspace-limit.ts';
+import { isNoGo, UNKNOWN_TAG, zoneName } from './airspace-limit.ts';
 import { airspaceRows, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
 
 /** A level the cursor snaps to. */
@@ -118,7 +118,13 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
   const zones = new Map<number, ReturnType<typeof routeZonesAt>>();
   const zonesAt = (index: number) => {
     let found = zones.get(index);
-    if (!found) zones.set(index, found = routeZonesAt(scale, input.airspace ?? [], ...layout.span(index)));
+    if (!found) {
+      const [from, to] = layout.span(index);
+      found = routeZonesAt(scale, input.airspace ?? [], from, to);
+      // Airspace that failed to load over the column: a `?` chip first (as on the point's Windgram), the words in the description.
+      if (input.airspaceUnknown?.some(([a, b]) => a < to && from < b)) found.unshift({ tag: UNKNOWN_TAG, nogo: false, floor: null, ceiling: null, above: false });
+      zones.set(index, found);
+    }
     return found;
   };
   const ceilingSamples = columns.map(column => ({ x: x(column.atM), ceilingY: column.liftMslM === null ? null : y(column.liftMslM) }));
@@ -164,6 +170,8 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     return from.snap && kept.snap !== from.snap ? at(index, from.heightM, null) : kept;
   };
 
+  // A column timed `—` (no arrival to give) leads the tile and the description with nothing rather than a dash.
+  const timeOf = (column: { readonly time?: string }) => column.time === '—' ? '' : column.time ?? '';
   const header = (p: RoutePick) => {
     const column = columns[p.index]!, agl = p.heightM - groundOf(column);
     const height = `${formatQuantity(Math.max(0, agl), 'elevation', undefined, system)} AGL`;
@@ -193,7 +201,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
       paintCallout: maxHeight => {
         const size = tile.paint({
           aglText: header(p), mslText: `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`, useTol: p.snap === 'tol',
-          telemetry: { compactTime: column.time ?? '' },
+          telemetry: { compactTime: timeOf(column) },
           reading: routeReading(column, p.heightM, input.winds, p.index), unitSystem: system
         });
         // The route reads no air temperature aloft: its cell stays empty, where the Windgram writes a dash.
@@ -212,9 +220,11 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     const column = columns[p.index]!, reading = routeReading(column, p.heightM, input.winds, p.index);
     const climb = reading.estimatedClimbMps;
     const hot = routeBoxAt(scale, input.airspace ?? [], column.atM, p.heightM)?.tag;
-    const airspace = zonesAt(p.index).filter(zone => !zone.above).map(zone => zone.tag).sort((a, b) => Number(b === hot) - Number(a === hot));
+    const airspace = zonesAt(p.index).filter(zone => !zone.above).map(zone => zoneName(zone.tag)).sort((a, b) => Number(b === hot) - Number(a === hot));
     const unreached = input.unreachedAtM != null && column.atM > input.unreachedAtM;
-    return [unreached ? 'Not reached' : column.time, p.snap === 'tol' && !(column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) ? `Top of lift ${header(p)}` : header(p), `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
+    // AGL counts from the highest ground in the column's stretch: said in full, as the tile has no room for it.
+    const said = header(p).replace(/ AGL$/, ' above the highest ground');
+    return [unreached ? 'Not reached' : timeOf(column), p.snap === 'tol' && !(column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) ? `Top of lift ${said}` : said, `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
       climb ? `Climb ${formatQuantity(climb, 'lift', 1, system)}` : null, ...airspace].filter(Boolean).join(', ');
   };
 

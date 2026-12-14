@@ -293,3 +293,15 @@ export function conditionRuns<T extends string = Condition>(samples: readonly Ro
   });
   return runs;
 }
+
+/**
+ * Distance the arrival is timed over without a forecast (past the run's last frame, or a column with no wind), m:
+ * those stretches fly on the wind of the rest of their leg, or still air. Stretches past a stall are not timed at all.
+ */
+export function unforecastM(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], lengthM: number): number {
+  return sampleSpans(samples.map(sample => sample.atM), lengthM).reduce((sum, [start, end], i) =>
+    Number.isFinite(samples[i]!.etaMs) && (!samples[i]!.frame || values[i]?.windMps == null) ? sum + end - start : sum, 0);
+}
+
+/** Whether `unforecastM` of a route `lengthM` long is enough to mark its arrival as rough: 2 km, or 5 % of it up to 10 km. */
+export const roughArrival = (unforecast: number, lengthM: number): boolean => unforecast > 0 && unforecast >= Math.max(2000, Math.min(0.05 * lengthM, 10_000));
