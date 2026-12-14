@@ -1,12 +1,125 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { render } from 'preact';
 import { renderToString } from 'preact-render-to-string';
 import { About } from './about';
 
 describe('About', () => {
+  let host: HTMLElement;
+  let meta: HTMLMetaElement;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    meta = document.createElement('meta');
+    meta.name = 'build-deployment';
+    meta.content = 'deadbeef';
+    document.head.appendChild(meta);
+    window.history.replaceState(null, '', '/');
+  });
+
+  afterEach(() => {
+    render(null, host);
+    host.remove();
+    meta.remove();
+    window.history.replaceState(null, '', '/');
+  });
+
+  function reportParams(label: 'Report bug' | 'Report forecast', view: { model: string | null; run: string | null; time: string | null }) {
+    render(<About view={() => view} />, host);
+    const anchor = Array.from(host.querySelectorAll<HTMLAnchorElement>('.about-links a')).find(a => a.textContent === label);
+    expect(anchor).toBeDefined();
+    anchor!.dispatchEvent(new Event('focus'));
+    const issueUrl = new URL(anchor!.href);
+    const embeddedLink = new URL(issueUrl.searchParams.get('link')!);
+    return { issueUrl, embeddedLink, query: Object.fromEntries(embeddedLink.searchParams) };
+  }
+
   it('credits Copernicus DEM GLO-90/30 and links /THIRD_PARTY_NOTICES.txt', () => {
     const html = renderToString(<About view={() => ({ model: null, run: null, time: null })} />);
     expect(html).toContain('Copernicus DEM GLO-90/30');
     expect(html).toContain('href="https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM"');
     expect(html).toContain('href="/THIRD_PARTY_NOTICES.txt"');
+  });
+
+  it('strips location, site, route, and non-allowlisted params from Report bug while retaining allowlisted state', () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/?model=gfs&run=2026121400&t=2026-12-14T12:00:00Z&lat=45.8140&lon=6.2470&z=10.5&layer=bl-w&ref=msl&units=imperial&theme=topo&site=Home+Launch&route=abcd&routeAt=2026-12-14T13:00:00Z&routeSpeed=30&clouds=1&extra=secret#frag'
+    );
+
+    const { issueUrl, embeddedLink, query } = reportParams('Report bug', {
+      model: 'icon-eu',
+      run: '2026121406',
+      time: '2026-12-14T15:00:00Z'
+    });
+
+    expect(issueUrl.origin + issueUrl.pathname).toBe('https://github.com/avlayers/av-layers/issues/new');
+    expect(issueUrl.searchParams.get('template')).toBe('bug.yml');
+    expect(issueUrl.searchParams.get('version')).toBe('deadbeef');
+    expect(embeddedLink.hash).toBe('');
+    expect(query).toEqual({
+      model: 'icon-eu',
+      run: '2026121406',
+      t: '2026-12-14T15:00:00Z',
+      layer: 'bl-w',
+      ref: 'msl',
+      units: 'imperial',
+      theme: 'topo'
+    });
+  });
+
+  it('retains coordinates and forecast state on Report forecast while omitting site, route, and non-allowlisted params', () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/?model=gfs&run=2026121400&t=2026-12-14T12:00:00Z&lat=45.8140&lon=6.2470&z=10.5&layer=bl-w&ref=msl&units=imperial&theme=topo&site=Home+Launch&route=abcd&routeAt=2026-12-14T13:00:00Z&clouds=1#frag'
+    );
+
+    const { issueUrl, embeddedLink, query } = reportParams('Report forecast', {
+      model: 'icon-eu',
+      run: '2026121406',
+      time: '2026-12-14T15:00:00Z'
+    });
+
+    expect(issueUrl.searchParams.get('template')).toBe('forecast.yml');
+    expect(issueUrl.searchParams.get('version')).toBe('deadbeef');
+    expect(embeddedLink.hash).toBe('');
+    expect(query).toEqual({
+      lat: '45.8140',
+      lon: '6.2470',
+      z: '10.5',
+      model: 'icon-eu',
+      run: '2026121406',
+      t: '2026-12-14T15:00:00Z',
+      layer: 'bl-w',
+      ref: 'msl'
+    });
+  });
+
+  it('keeps URL model/run/t when ReportView fields are null and preserves zero coordinates on forecast reports', () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/?model=gfs&run=2026121400&t=2026-12-14T12:00:00Z&lat=0&lon=0&z=0&site=45.8,6.2&route=abcd'
+    );
+
+    const bug = reportParams('Report bug', { model: null, run: null, time: null });
+    expect(bug.query).toEqual({
+      model: 'gfs',
+      run: '2026121400',
+      t: '2026-12-14T12:00:00Z'
+    });
+
+    const forecast = reportParams('Report forecast', { model: null, run: null, time: null });
+    expect(forecast.query).toEqual({
+      lat: '0',
+      lon: '0',
+      z: '0',
+      model: 'gfs',
+      run: '2026121400',
+      t: '2026-12-14T12:00:00Z'
+    });
   });
 });
