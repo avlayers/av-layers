@@ -831,5 +831,20 @@ it('shortens the UTC cue only where the long form wraps out of sight, measuring 
   hidden = false;
   t.timeline.setShowing?.('');
   expect(time.hasAttribute('data-utc-short')).toBe(false);
+  // The fit is kept for the cue on screen: the next paint of the same day reads no layout.
+  reads.mockClear();
+  t.timeline.update(hourFrames([0, 6], '2026-11-15'), 'h6');
+  expect(reads).not.toHaveBeenCalled();
+  // A model switch paints no frame meanwhile: a fit of the empty cue must not stand for the real one.
+  wraps = true;
+  t.timeline.update(hours, 'h0');
+  expect(time.hasAttribute('data-utc-short')).toBe(true);
+  t.timeline.setShowing?.('Showing 06:00');
+  t.timeline.update([], 'h0');
+  wraps = false;
+  t.timeline.setShowing?.('');
+  wraps = true;
+  t.timeline.update(hours, 'h0');
+  expect(time.hasAttribute('data-utc-short')).toBe(true);
   t.timeline.destroy();
 });

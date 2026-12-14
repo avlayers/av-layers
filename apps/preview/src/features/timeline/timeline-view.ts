@@ -161,7 +161,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   let highlighted: readonly string[] = [], starPaint: StarPaint | null = null, starRevision = 0;
   let paintedWidth = -1, layoutKey = '', destroyed = false, showing = '';
   let lastScale: HourScale | null = null;
-  /** The width and date the UTC cue's fit was measured at: its text keeps one length, so only these move it. */
+  /** Date and UTC text the cue was fitted for (width changes reach `readoutObserver`); pending = the cue on screen, fitted when the note hides. */
   let utcFitKey = '', utcPendingKey = '';
   /** The outlook chip holding the tab stop. */
   let rovingDay = '';
@@ -405,7 +405,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     paintNote();
     const local = frame ? localTimeFromMs(ms, win.timeZone) : null;
     if (!frame || !local) {
-      localLabel.textContent = '--:--'; utcLabel.textContent = ''; utcLabel.dataset.short = ''; dateLabel.textContent = '';
+      localLabel.textContent = '--:--'; utcLabel.textContent = ''; utcLabel.dataset.short = ''; utcFitKey = utcPendingKey = ''; dateLabel.textContent = '';
       timeLabel.removeAttribute('dateTime');
       track.setAttribute('aria-valuetext', 'No forecast time');
       loupe.setAttribute('hidden', '');
