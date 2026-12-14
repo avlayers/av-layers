@@ -5,11 +5,11 @@ import { renderToString } from 'preact-render-to-string';
 import { createStartup } from '../../app/startup';
 import { peekShape, RouteStrip, type RouteActions } from './route-strip';
 import { routeSampleValues } from '@av/client';
-import { routeSectionSvg } from '@av/windgram/route-section';
+import { mountRouteSection, routeSectionLayout, routeSectionSvg } from '@av/windgram/route-section';
 import { arrivalLegs, clearedGround, condition, conditionRuns, crux, legSpeed, legWinds, retimed, verdict as routeVerdict, type Verdict } from './route-reading';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
 import { ownHour } from './route-hours';
-import { clockText, stallAlong, turnpointEtaMs, type RouteProfile } from './route-profile';
+import { clockText, stallAlong, stallInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
 
 it('removes stale times, verdict and hour scores from visible and accessible summaries', () => {
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
@@ -346,24 +346,67 @@ it('terminal retime detects later headwind stall across summary head, map line, 
   expect(html).toContain('Headwind 18 km/h on leg 2');
   expect(html).toContain('−18');
 
-  // 2. Profile strip: stallAlong starts at stallAtM, upstream turnpoint keeps its clock, goal turnpoint clock is —.
+  // 2. Profile strip: stallAlong starts at stallAtM (inclusive), upstream turnpoint keeps its clock, goal turnpoint
+  // clock is —, boundary-layer barbs stop strictly before stallAtM, and cursor describe() at stallAtM says Not reached.
   expect(stallAlong(profile)).toBe(profile.stallAtM);
+  expect(stallInclusive(profile)).toBe(true);
   const tpClocks = points.map((_, i) => clockText(turnpointEtaMs(profile, i), 'Asia/Yerevan', startMs));
   expect(tpClocks[0]).toBe('10:30');
   expect(tpClocks[1]).not.toBe('—');
   expect(tpClocks[2]).toBe('—');
-  const svg = routeSectionSvg({
-    width: 600, height: 260, lengthM: length, system: 'metric', southern: false,
-    unreachedAtM: stallAlong(profile),
+  const sectionInput = {
+    width: 720, height: 260, lengthM: length, system: 'metric' as const, southern: false,
+    unreachedAtM: stallAlong(profile), unreachedInclusive: stallInclusive(profile),
     columns: profile.samples.map((s, i) => ({
       ...(profile.values[i] ?? profile.unreached?.[i] ?? baseSample), atM: s.atM, groundM: 500,
       ...(Number.isFinite(s.etaMs) ? { time: clockText(s.etaMs, 'Asia/Yerevan', startMs) } : {})
     })),
     ground: [{ atM: 0, m: 500 }, { atM: length, m: 500 }],
     turnpoints: points.map((_, i) => ({ atM: cumulative[i]!, time: tpClocks[i]! }))
-  });
+  };
+  const svg = routeSectionSvg(sectionInput);
   expect(svg).not.toContain('18:13');
   expect(svg).toContain(tpClocks[1]!);
+  const stallX = routeSectionLayout(sectionInput).x(profile.stallAtM!);
+  const barbXs = [...svg.matchAll(/translate\(([\d.]+) [^)]*\)" class="wg-barb-native/g)].map(([, at]) => Number(at));
+  expect(barbXs.length).toBeGreaterThan(0);
+  expect(barbXs.every(x => x < stallX)).toBe(true);
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  try {
+    const host = document.createElement('div');
+    const cursor = mountRouteSection(host, sectionInput);
+    expect(cursor.describe(cursor.near({ atM: profile.stallAtM!, heightM: 1200, snap: null })!)).toMatch(/^Not reached, /);
+    expect(cursor.describe(cursor.near({ atM: 0, heightM: 1200, snap: null })!)).toMatch(/^10:30, /);
+  } finally {
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+
+  // 2b. Goal-sample Pass-3 stall (stallAtM === length): goal Lift w* and Gnd temp read — (not still-air unreached values).
+  const goalOnlyProfile: RouteProfile = {
+    ...profile,
+    stallAtM: length,
+    samples: profile.samples.map((s, i) => i === profile.samples.length - 1 ? { ...s, etaMs: Infinity, frame: null } : { ...s, etaMs: startMs + i * 300_000, frame: 'f013' }),
+    values: profile.samples.map((_, i) => i === profile.samples.length - 1 ? null : { ...baseSample, wStarMps: 2.5, surfaceTempC: 22 }),
+    unreached: profile.samples.map((_, i) => i === profile.samples.length - 1 ? { ...baseSample, wStarMps: 3.4, surfaceTempC: 28, windFromDeg: 180, windMps: 5 } : null)
+  };
+  expect(stallAlong(goalOnlyProfile)).toBe(length);
+  expect(stallInclusive(goalOnlyProfile)).toBe(true);
+  expect(clockText(turnpointEtaMs(goalOnlyProfile, 2), 'Asia/Yerevan', startMs)).toBe('—');
+  const goalSvg = routeSectionSvg({
+    width: 720, height: 260, lengthM: length, system: 'metric', southern: false,
+    unreachedAtM: stallAlong(goalOnlyProfile), unreachedInclusive: stallInclusive(goalOnlyProfile),
+    columns: goalOnlyProfile.samples.map((s, i) => ({
+      ...(goalOnlyProfile.values[i] ?? goalOnlyProfile.unreached?.[i] ?? baseSample), atM: s.atM, groundM: 500,
+      ...(Number.isFinite(s.etaMs) ? { time: clockText(s.etaMs, 'Asia/Yerevan', startMs) } : {})
+    })),
+    ground: [{ atM: 0, m: 500 }, { atM: length, m: 500 }],
+    turnpoints: points.map((_, i) => ({ atM: cumulative[i]!, time: clockText(turnpointEtaMs(goalOnlyProfile, i), 'Asia/Yerevan', startMs) }))
+  });
+  const goalLifts = [...goalSvg.matchAll(/text-anchor="middle" class="wg-lift"[^>]*>([^<]*)</g)].map(([, lift]) => lift);
+  expect(goalLifts.at(-1)).toBe('—');
+  expect(goalSvg).not.toContain('>28°<');
 
   // 3. Map line: climb runs and wind barbs stop before stallAtM.
   const met = profile.values.map((v, i) => condition(v, cleared[i]!));

@@ -55,6 +55,8 @@ export interface RouteSectionInput {
   readonly sunsetAtM?: number | null;
   /** Where the pilot stops making progress: turnpoints past it read `—` and its boundary-layer barbs stop there. */
   readonly unreachedAtM?: number | null;
+  /** When true, `atM === unreachedAtM` itself is unreached (mid-leg or goal Pass-3 stall); default false treats it as reached. */
+  readonly unreachedInclusive?: boolean;
   /** Where the ceiling comes closest to the ground, as the route's head reads it: the place, its ground (m MSL) and the room, m. */
   readonly crux?: { readonly atM: number; readonly groundM: number; readonly clearanceM: number } | null;
   readonly theme?: WindgramTheme;
@@ -171,7 +173,7 @@ function windRows(winds: readonly RouteSectionWind[], layout: RouteSectionLayout
 /** Positions for the time, Lift and ground rows: every turnpoint, then columns between them at label spacing. */
 function labelSlots(input: RouteSectionInput, layout: RouteSectionLayout): { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] {
   // A turnpoint past a stall is never reached: its rows read `—`.
-  const reached = (atM: number) => input.unreachedAtM == null || atM <= input.unreachedAtM;
+  const reached = (atM: number) => input.unreachedAtM == null || (input.unreachedInclusive ? atM < input.unreachedAtM : atM <= input.unreachedAtM);
   const { x, left, right } = layout, kept: { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] = [];
   // A reached turnpoint reads only reached columns.
   const nearest = (atM: number) => input.columns.reduce<RouteSectionColumn | null>((best, column) => reached(column.atM) && (!best || Math.abs(column.atM - atM) < Math.abs(best.atM - atM)) ? column : best, null);
@@ -325,7 +327,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     let lastBarb = -Infinity;
     columns.forEach(column => {
       const at = Math.min(right - BARB_INSET, Math.max(left + BARB_INSET, x(column.atM)));
-      if (column.windMps === null || column.windFromDeg === null || column.pending || at - lastBarb < BARB_SPACING || (input.unreachedAtM != null && column.atM > input.unreachedAtM)) return;
+      if (column.windMps === null || column.windFromDeg === null || column.pending || at - lastBarb < BARB_SPACING || (input.unreachedAtM != null && (input.unreachedInclusive ? column.atM >= input.unreachedAtM : column.atM > input.unreachedAtM))) return;
       lastBarb = at;
       const floor = Number.isFinite(column.groundM) ? column.groundM : scale.floorM, top = column.liftMslM ?? floor + 600;
       const speedKt = mpsToKnots(column.windMps), geometry = barbGeometry(speedKt, column.windFromDeg, BARB_STAFF, input.southern);

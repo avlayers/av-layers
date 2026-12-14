@@ -28,6 +28,11 @@ describe('routeSectionSvg', () => {
     // The goal past the stall reads no lift; the start keeps its own.
     const rows = routeSectionSvg(input([column(0, { wStarMps: 1.7 }), column(20_000, { wStarMps: 3.1 }), column(40_000, { wStarMps: 3.1 })], { unreachedAtM: 0 }));
     expect([...rows.matchAll(/text-anchor="middle" class="wg-lift"[^>]*>([^<]*)</g)].map(([, lift]) => lift)).toEqual(['1.7', '—', '—']);
+    // Inclusive mid-leg / goal cutoff suppresses the barb and lift row at unreachedAtM itself.
+    const inclusive = input([0, 10_000, 20_000, 30_000, 40_000].map(atM => column(atM)), { width: 720, unreachedAtM: 20_000, unreachedInclusive: true });
+    expect([...routeSectionSvg(inclusive).matchAll(/translate\(([\d.]+) [^)]*\)" class="wg-barb-native/g)].every(([, at]) => Number(at) < edge)).toBe(true);
+    const goalStall = routeSectionSvg(input([column(0, { wStarMps: 1.7 }), column(20_000, { wStarMps: 2.2 }), column(40_000, { wStarMps: 3.1 })], { unreachedAtM: 40_000, unreachedInclusive: true }));
+    expect([...goalStall.matchAll(/text-anchor="middle" class="wg-lift"[^>]*>([^<]*)</g)].map(([, lift]) => lift)).toEqual(['1.7', '2.2', '—']);
   });
 
   it('draws the Windgram dome, top of lift, barbs and the turnpoint marks', () => {

@@ -223,7 +223,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     const airspace = zonesAt(p.index).filter(zone => !zone.above)
       .sort((a, b) => Number(b.tag === hot) - Number(a.tag === hot))
       .map(zone => zone.flFloor ? `${zoneName(zone.tag)}, ${FL_FLOOR_NOTE}` : zoneName(zone.tag));
-    const unreached = input.unreachedAtM != null && column.atM > input.unreachedAtM;
+    const unreached = input.unreachedAtM != null && (input.unreachedInclusive ? column.atM >= input.unreachedAtM : column.atM > input.unreachedAtM);
     // AGL counts from the highest ground in the column's stretch: said in full, as the tile has no room for it.
     const said = header(p).replace(/ AGL$/, ' above the highest ground');
     return [unreached ? 'Not reached' : timeOf(column), p.snap === 'tol' && !(column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) ? `Top of lift ${said}` : said, `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,

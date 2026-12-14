@@ -135,6 +135,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       ...(profile.winds ? { winds: profile.winds } : {}),
       sunsetAtM: profile.pending ? null : sunsetAlong(profile),
       unreachedAtM: stallAlong(profile),
+      unreachedInclusive: stallInclusive(profile),
       crux: least?.drawn ? least : null,
       theme,
       ...(shownZones?.list.length ? { airspace: shownZones.list } : {}),
@@ -244,12 +245,19 @@ export function stallAlong({ legSpeedMps, cumulative, stallAtM }: RouteProfile):
   return stallAtM != null ? Math.min(legAt, stallAtM) : legAt;
 }
 
+/** Whether `stallAlong(profile)` itself is unreached (a mid-leg or goal Pass-3 stall that cuts off its own sample). */
+export function stallInclusive(profile: RouteProfile): boolean {
+  const at = stallAlong(profile);
+  if (at === null || profile.stallAtM == null || at !== profile.stallAtM) return false;
+  return profile.samples.length === 0 ? at > 0 : etaAt(profile.samples, at) === null;
+}
+
 /** Turnpoint `i` ETA (ms), or `Infinity` when cut off by a stalled leg or mid-leg `stallAtM`. */
 export function turnpointEtaMs(profile: RouteProfile, i: number): number {
   const atM = profile.cumulative[i]!;
   if (profile.stallAtM != null && i > 0) {
     if (atM > profile.stallAtM) return Infinity;
-    if (atM === profile.stallAtM && (profile.samples.length === 0 || etaAt(profile.samples, atM) === null)) return Infinity;
+    if (atM === profile.stallAtM && stallInclusive(profile)) return Infinity;
   }
   return profile.startMs + flightMs(profile.cumulative, atM, profile.speedMps, profile.legSpeedMps);
 }
