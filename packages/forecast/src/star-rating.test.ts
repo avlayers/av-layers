@@ -74,10 +74,8 @@ describe('star rating pass', () => {
     // A 1200 m ridge in cell 1 lifts its neighbours' ridge clearance to 1700 m, above the 1600 m profile top.
     frame.terrainM[1] = 1200; frame.surfacePressurePa[1] = 88000;
     const cells = derive();
-    for (const cell of [cells[0]!, cells[2]!]) {
-      expect(cell.reason.checks & STAR_CHECK_WIND_PROFILE_MISSING).toBe(STAR_CHECK_WIND_PROFILE_MISSING);
-      expect(cell.stars).toBeLessThanOrEqual(3);
-    }
+    // The 3★ cap itself is tested on the column (soaring); these cells rate below it.
+    for (const cell of [cells[0]!, cells[2]!]) expect(cell.reason.checks & STAR_CHECK_WIND_PROFILE_MISSING).toBe(STAR_CHECK_WIND_PROFILE_MISSING);
     expect(cells[4]!.reason.checks).toBe(0);
   });
 

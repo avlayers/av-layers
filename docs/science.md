@@ -363,9 +363,9 @@ takes the `wind-aloft` hazard of the rated cells within 12 km (the adjacent
 ones on coarser grids) that have one, where its own wind would be a hazard at
 the height they climb to: the clear-band gale, or the column gale once its low
 band has one, at or below their highest thermal or cloud top. So a hole
-without lift no longer reads calm where the wind above it is as strong as where
-its neighbours climb; holes far from rated cells, or with a profile gap, are
-left as they are. The test starts 500 m above the surrounding ridges, so a
+without lift no longer reads calm where its own wind is a gale below the height
+its neighbours climb to; holes more than 12 km from a wind-aloft cell, or with a
+profile gap, are left as they are. The test starts 500 m above the surrounding ridges, so a
 ridge site without thermals is hatched when a gale blows 500 m above its
 ridges, even if the wind at the ridge itself is soarable.
 

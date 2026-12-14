@@ -223,6 +223,7 @@ describe('star rating states', () => {
     const code = starReasonCode(r)!;
     expect(decodeStarReason(code)).toEqual({ factor: 'wind-low', flags: r.flags, checks: r.checks });
     expect(decodeStarReason(code & 255).checks).toBe(0);
+    expect(decodeStarReason(4080)).toEqual({ factor: 'wind-low', flags: 7, checks: 15 });
   });
   it('stores exact steps that never round above a cap', () => {
     expect([storedStars(3.49), shownStars(storedStars(3.49)), storedStars(1.9)]).toEqual([3.45, 3, 1.9]);

@@ -38,7 +38,10 @@ export interface StarModel {
   readonly lowCloudPressureBounded: boolean;
 }
 
-/** One column at one time. Heights m MSL, speeds m/s; null where the source lacks the value. */
+/**
+ * One column at one time. Heights m MSL, speeds m/s; null where the source lacks the value. A wind band is 0 when it
+ * has no depth (calm) and null when its wind is unknown (the wind-profile-missing check and the missing-data cap).
+ */
 export interface StarRatingInput {
   readonly daylight: boolean;
   readonly terrainM: number | null;
