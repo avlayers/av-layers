@@ -21,6 +21,8 @@ surfaces share each model's cycle, timeline, publication and URLs. See
 
 ## Workspace map
 
+- [apps/archive](../apps/archive/README.md): isolated historical ledger drainer
+  and forecast point/grid extractor.
 - [apps/batch](../apps/batch/README.md): source downloads, forecast builds,
   validation, uploads, and cleanup.
 - [apps/api](../apps/api/README.md): HTTP routes, R2 reads, and caching.

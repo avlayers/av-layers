@@ -9,6 +9,7 @@ export default {
       ignoreDependencies: ['@av/solar']
     },
     'apps/api': { entry: ['test/**/*.ts'], project: ['src/**/*.ts!', 'test/**/*.ts'] },
+    'apps/archive': { entry: ['src/cli.ts!', 'src/**/*.test.ts'], project: ['src/**/*.ts!'] },
     'apps/batch': {
       entry: ['src/cli.ts!', 'src/*/cli.ts!', 'src/raster-worker.ts!', 'src/whole-domain/derive-worker.ts!', 'src/**/*.test.ts'],
       project: ['src/**/*.ts!']

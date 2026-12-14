@@ -43,6 +43,7 @@ jobs:
     environment: ${{ inputs.environment || 'production' }}
     env:
       GH_TOKEN: ${{ github.token }}
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
       TARGET_ENV: ${{ inputs.environment || 'production' }}
       ACTION: ${{ inputs.action }}
       MODEL: ${{ inputs.model }}

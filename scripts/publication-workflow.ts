@@ -10,7 +10,7 @@ import { localPath, readLocalFile, sha256 } from '../apps/batch/src/local-file.j
 import { checkPerformance, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
 import { workflowAuthority, workflowContext, type PublicationAuthority } from '../apps/batch/src/authority.js';
 import { failureReason } from '../apps/batch/src/failure.js';
-import { assertUsefulHorizon, cleanup, publish, readPointer, SMOKE_VERIFY_RESERVE_MS, type CleanupSummary } from '../apps/batch/src/publication.js';
+import { assertUsefulHorizon, cleanup, publish, readPointer, SMOKE_VERIFY_RESERVE_MS, type CleanupSummary, type RecordedActivation } from '../apps/batch/src/publication.js';
 import { buildObjects } from '../apps/batch/src/publication-objects.js';
 import { getForecastProvider } from '../apps/batch/src/providers.js';
 import { isPrivateUpstreamKey, pinnedSourcePrefix } from '../apps/batch/src/source.js';
@@ -18,6 +18,7 @@ import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { isTransientStorageError, r2Storage, type ObjectStorage } from '../apps/batch/src/storage.js';
 import { parseJson, terrainAssetSchema } from '../apps/batch/src/terrain/contract.js';
 import { type ValidatedBuild } from '../apps/batch/src/validate.js';
+import { confirmActivation } from './activation-confirm.js';
 import { apiHealth, ServingSlow, verifyPublishedForecast } from './smoke-api.js';
 import { parseWorkflowEnv } from './workflow-env.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, forecastPlanSignal } from './forecast-control.js';
@@ -125,9 +126,10 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
       publicationAttempted = true;
       await writeFile(publicationPath, JSON.stringify({ version: 1, status: 'publishing', publication: 'unconfirmed', buildId: manifest.buildId, resumedFromRun, startedAt: new Date(started).toISOString() }, null, 2));
       const timings: { r2UploadWallMs?: number; casCommitWallMs?: number } = {};
-      await publish(storage, root, manifest, { authority, signal, allowSameCycle: parseWorkflowEnv(['ALLOW_SAME_CYCLE']).ALLOW_SAME_CYCLE, validated, ...options, timings });
+      let recordedActivation: RecordedActivation | undefined;
+      await publish(storage, root, manifest, { authority, signal, allowSameCycle: parseWorkflowEnv(['ALLOW_SAME_CYCLE']).ALLOW_SAME_CYCLE, validated, ...options, timings, onActivation(recorded) { recordedActivation = recorded; } });
       committed = true;
-      await writeFile(publicationPath, JSON.stringify({ version: 1, status: 'committed', publication: 'committed', buildId: manifest.buildId, resumedFromRun, elapsedMs: Date.now() - started, publicationWallMs: Date.now() - started, ...timings, rssBytes: process.memoryUsage().rss, peakRssBytes: process.resourceUsage().maxRSS * 1024, validationReused }, null, 2));
+      await writeFile(publicationPath, JSON.stringify({ version: 1, status: 'committed', publication: 'committed', buildId: manifest.buildId, resumedFromRun, ...(recordedActivation ? { epoch: recordedActivation.epoch, seq: recordedActivation.activation.seq } : {}), elapsedMs: Date.now() - started, publicationWallMs: Date.now() - started, ...timings, rssBytes: process.memoryUsage().rss, peakRssBytes: process.resourceUsage().maxRSS * 1024, validationReused }, null, 2));
       logForecastEvent(authority, started, { event: 'forecast-published', phase, buildId, publication: 'committed', ...timings });
       // Record commit first; cancellation, serving or maintenance failure must never masquerade as failed publication.
       // Serving verification runs first so housekeeping can neither block nor delay the live check of the new build.
@@ -140,8 +142,18 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
         await writeFile(servingPath, JSON.stringify({ ...cancelled('not-attempted'), model: manifest.model, buildId: manifest.buildId }, null, 2));
       } else {
         try {
-          await verifyPublishedForecast({ baseUrl: apiUrl.origin, manifest, signal });
-          await writeFile(servingPath, JSON.stringify({ status: 'verified', publication: 'committed', smokeVerifyWallMs: Date.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId, frames: manifest.frames, layers: manifest.layers, apiBaseUrl: apiUrl.origin }, null, 2));
+          if (recordedActivation) {
+            const outcome = await confirmActivation({
+              store: storage, environment: authority.environment, model: manifest.model, recorded: recordedActivation,
+              apiBaseUrl: apiUrl.origin, signal, probe: () => verifyPublishedForecast({ baseUrl: apiUrl.origin, manifest, signal })
+            });
+            if (outcome.receiptError) console.warn(JSON.stringify({ event: 'activation-confirm-warning', model: manifest.model, buildId: manifest.buildId, error: outcome.receiptError }));
+            if (outcome.status === 'failed' || outcome.status === 'slow') throw outcome.probeError ?? new Error(`Activation confirmation ${outcome.status}`);
+            await writeFile(servingPath, JSON.stringify({ status: outcome.status, publication: 'committed', epoch: recordedActivation.epoch, seq: recordedActivation.activation.seq, smokeVerifyWallMs: Date.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId, frames: manifest.frames, layers: manifest.layers, apiBaseUrl: apiUrl.origin }, null, 2));
+          } else {
+            await verifyPublishedForecast({ baseUrl: apiUrl.origin, manifest, signal });
+            await writeFile(servingPath, JSON.stringify({ status: 'verified', publication: 'committed', smokeVerifyWallMs: Date.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId, frames: manifest.frames, layers: manifest.layers, apiBaseUrl: apiUrl.origin }, null, 2));
+          }
         } catch (error) {
           // Cancellation or the run deadline cut the check short; that is not evidence the build serves badly.
           // A check that only ran out of time on a slow reach is not evidence the build serves badly either: the run stays green

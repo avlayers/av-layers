@@ -1,0 +1,15 @@
+{
+  "name": "@av/archive",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "archive": "node --import tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@av/contracts": "workspace:*",
+    "@av/forecast": "workspace:*",
+    "zod": "catalog:"
+  }
+}

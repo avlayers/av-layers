@@ -67,12 +67,67 @@ export const provenanceSchema = z.strictObject({
   frames: z.array(provenanceFrameReferenceSchema).check(z.minLength(1), z.maxLength(MAX_JSON_CONTAINER_ENTRIES))
 });
 const retainedBuildSchema = z.object({ buildId: key, manifestKey: key, cycle: timestamp, expiresAt: timestamp });
-const pointerSchema = <T extends typeof retainedBuildSchema>(retained: T) => z.object({ version: z.literal(1), model: modelIdSchema, latestBuildId: key,
-  retained: z.array(retained).check(z.minLength(1), z.maxLength(MAX_RETAINED_BUILDS)) }).check(z.refine(p => p.retained.some(b => b.buildId === p.latestBuildId), { message: 'latest build must be retained' }));
-export const modelPointerSchema = pointerSchema(retainedBuildSchema);
+const pointerFields = <T extends typeof retainedBuildSchema>(retained: T) => ({
+  version: z.literal(1), model: modelIdSchema, latestBuildId: key,
+  retained: z.array(retained).check(z.minLength(1), z.maxLength(MAX_RETAINED_BUILDS))
+});
+const hasLatestBuild = (p: { latestBuildId: string; retained: readonly { buildId: string }[] }) =>
+  p.retained.some(b => b.buildId === p.latestBuildId);
+export const modelPointerSchema = z.object(pointerFields(retainedBuildSchema)).check(z.refine(hasLatestBuild, { message: 'latest build must be retained' }));
 const mapDataReferenceSchema = z.strictObject({ sha256, bytes: z.number().check(z.int(), z.positive(), z.lte(1024 * 1024)) });
-export const storedModelPointerSchema = pointerSchema(z.extend(retainedBuildSchema, { mapData: z.optional(mapDataReferenceSchema) }));
+export const MAX_POINTER_ACTIVATIONS = 32;
+const safeSeq = z.number().check(z.int(), z.positive(), z.lte(Number.MAX_SAFE_INTEGER));
+export const buildIdSchema = z.string().check(z.regex(/^[A-Za-z0-9._-]{1,128}$/), z.refine(v => !v.includes('..'), { message: 'buildId must not contain ..' }));
+export const pointerActivationSchema = z.object({
+  seq: safeSeq,
+  kind: z.enum(['publish', 'rollback']),
+  buildId: buildIdSchema,
+  cycle: timestamp,
+  intentAt: timestamp,
+  previousBuildId: z.optional(buildIdSchema)
+});
+export type PointerActivation = z.infer<typeof pointerActivationSchema>;
+export const storedModelPointerSchema = z.object({
+  ...pointerFields(z.extend(retainedBuildSchema, { mapData: z.optional(mapDataReferenceSchema) })),
+  epoch: z.optional(safeSeq),
+  nextSeq: z.optional(safeSeq),
+  activations: z.optional(z.array(pointerActivationSchema).check(z.maxLength(MAX_POINTER_ACTIVATIONS)))
+}).check(
+  z.refine(hasLatestBuild, { message: 'latest build must be retained' }),
+  z.refine(p => {
+    if (!p.activations?.length) return true;
+    for (let i = 1; i < p.activations.length; i++) if (p.activations[i]!.seq >= p.activations[i - 1]!.seq) return false;
+    return p.nextSeq === undefined || p.nextSeq > p.activations[0]!.seq;
+  }, { message: 'pointer activations must be strictly descending and below nextSeq' })
+);
 export type StoredModelPointer = z.infer<typeof storedModelPointerSchema>;
+export const activationConfirmationSchema = z.strictObject({
+  version: z.literal(1),
+  environment: z.enum(['staging', 'production']),
+  model: modelIdSchema,
+  epoch: safeSeq,
+  seq: safeSeq,
+  buildId: buildIdSchema,
+  cycle: timestamp,
+  kind: z.enum(['publish', 'rollback']),
+  intentAt: timestamp,
+  confirmedAt: timestamp,
+  preSeq: safeSeq,
+  postSeq: safeSeq,
+  status: z.enum(['verified', 'slow', 'superseded', 'failed']),
+  smokeVerifyWallMs: z.optional(z.number().check(z.int(), z.nonnegative(), z.lte(Number.MAX_SAFE_INTEGER))),
+  apiBaseUrl: z.optional(key),
+  error: z.optional(z.string().check(z.maxLength(2048)))
+});
+export type ActivationConfirmation = z.infer<typeof activationConfirmationSchema>;
+export function activationConfirmationKey(environment: 'staging' | 'production', model: ModelId, epoch: number, seq: number, buildId: string): string {
+  if (environment !== 'staging' && environment !== 'production') throw new RangeError('Invalid activation environment');
+  modelIdSchema.parse(model);
+  safeSeq.parse(epoch);
+  safeSeq.parse(seq);
+  buildIdSchema.parse(buildId);
+  return `ledger/v1/${environment}/${model}/confirmed/${epoch}-${seq}-${buildId}.json`;
+}
 // Per-second ages are optional so the API can drop them and answer a warm `latest` or catalog with 304 (roadmap #401).
 const freshnessSchema = z.object({
   ageSeconds: z.optional(z.number()),
