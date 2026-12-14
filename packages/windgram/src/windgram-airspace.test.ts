@@ -48,34 +48,65 @@ describe('charts', () => {
       ({ tag, kind, boxed, fromM, toM, floorM, ceilingM });
     const ctr = zone('CTR', 'ctl', 0, 5000, null, 1000), tma = zone('TMA', 'ctl', 5000.3, 9000, 1500, 3000);
 
-    it('shades each box and steps one limit line: a surface zone\'s top dashed, then the floor above, a free end closing its box', () => {
+    it('hatches each volume and draws individual [floor, ceiling] perimeters without joining unrelated heights', () => {
       const { shade, line } = routeAirspaceMarkup(scale, x, [ctr, tma, zone('R', 'nogo', 20_000, 21_000, null, 1000)]);
       expect(shade.match(/wg-as-shade/g)).toHaveLength(3);
+      expect(shade.match(/fill="url\(#route-section-airspace-ctl\)"/g)).toHaveLength(2);
+      expect(shade.match(/fill="url\(#route-section-airspace-nogo\)"/g)).toHaveLength(1);
       expect(shade.match(/data-nogo/g)).toHaveLength(1);
-      // Into the CTR from the ground, along its top, up the step (float-error boundary joined) to the TMA floor, closed at its end.
-      expect(line).toContain('M0 210V160');
+      // CTR closes [SFC, 1000 m] with vertical walls and a dashed ceiling; no floor line at surface.
+      expect(line).toContain('M0 210V160M50 210V160');
       expect(line).toContain('<path d="M0 160H50" class="wg-as-line" data-ceiling=""/>');
-      expect(line).toContain('M50 160V135');
-      expect(line).toContain('<path d="M50 135H90" class="wg-as-line"/>');
-      expect(line).toContain('M90 135V60');
+      // TMA closes [1500 m, 3000 m] with its own vertical walls, solid floor and dashed ceiling.
+      expect(line).toContain('M50 135V60M90 135V60');
+      expect(line).toContain('<path d="M50 135H90" class="wg-as-line" data-floor=""/>');
+      expect(line).toContain('<path d="M50 60H90" class="wg-as-line" data-ceiling=""/>');
+      // Never joins CTR ceiling (y=160) to TMA floor (y=135) across clear air.
+      expect(line).not.toContain('M50 160V135');
       expect(line).toContain('<g class="wg-as" data-nogo="">');
+    });
+
+    it('never inverts stacked zones: a surface danger zone under a high CTA leaves clear air between them unenclosed', () => {
+      // Matakitaki regression: NZD821 (SFC–1372 m / 4500 ft) from 4.3–11.6 km under CTA C (2896 m / 9500 ft – UNL) across 0–27 km.
+      const nzd = zone('NZD821 MILITARY', 'danger', 4300, 11_600, null, 1372);
+      const cta = zone('CTA C', 'ctl', 0, 27_000, 2896, null);
+      const { shade, line } = routeAirspaceMarkup(scale, x, [cta, nzd]);
+      const yNzdTop = 141.4; // 210 - (1372 / 4000) * 200
+      const yCtaFloor = 65.2; // 210 - (2896 / 4000) * 200
+      expect(shade).toContain('fill="url(#route-section-airspace-nogo)" class="wg-as wg-as-shade" data-nogo="" data-surface=""');
+      expect(shade).toContain('fill="url(#route-section-airspace-ctl)" class="wg-as wg-as-shade"');
+      // NZD821 closes [SFC, 4500 ft] (y=210..141.4) with a dashed ceiling.
+      expect(line).toContain(`M43 210V${yNzdTop}M116 210V${yNzdTop}`);
+      expect(line).toContain(`<path d="M43 ${yNzdTop}H116" class="wg-as-line" data-ceiling=""/>`);
+      // CTA C closes [9500 ft, top] (y=65.2..10) with a solid floor across the full route.
+      expect(line).toContain(`M0 ${yCtaFloor}V10M270 ${yCtaFloor}V10`);
+      expect(line).toContain(`<path d="M0 ${yCtaFloor}H270" class="wg-as-line" data-floor=""/>`);
+      // Clear air between 4500 ft (141.4) and 9500 ft (65.2) has no vertical walls joining them.
+      expect(line).not.toContain(`M43 ${yCtaFloor}V${yNzdTop}`);
+      expect(line).not.toContain(`M116 ${yNzdTop}V${yCtaFloor}`);
     });
 
     it('closes a shelf ending in open air from floor to top, never down to the ground', () => {
       const { line } = routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 1500, 3000)]);
-      expect(line).toContain('M0 135V60');
-      expect(line).toContain('M90 135V60');
+      expect(line).toContain('M0 135V60M90 135V60');
+      expect(line).toContain('<path d="M0 135H90" class="wg-as-line" data-floor=""/>');
+      expect(line).toContain('<path d="M0 60H90" class="wg-as-line" data-ceiling=""/>');
       expect(line).not.toMatch(/V210|\b210V/);
     });
 
-    it('draws a shared shelf floor (within a metre) in the higher rank\'s hue', () => {
-      expect(routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 1000, 3000), zone('R', 'nogo', 0, 9000, 1000.5, 2000)]).line).toContain('<g class="wg-as" data-nogo="">');
-      expect(routeAirspaceMarkup(scale, x, [zone('DNG', 'danger', 0, 9000, 999.6, 2000), zone('TMA', 'ctl', 0, 9000, 1000, 3000)]).line).toMatch(/^<g class="wg-as">/);
+    it('paints higher-rank volumes on top where zones overlap', () => {
+      const nogoOverCtl = routeAirspaceMarkup(scale, x, [zone('R', 'nogo', 0, 9000, 1000, 2000), zone('TMA', 'ctl', 0, 9000, 1000, 3000)]).line;
+      expect(nogoOverCtl.indexOf('<g class="wg-as">')).toBeLessThan(nogoOverCtl.indexOf('<g class="wg-as" data-nogo="">'));
+      const ctlOverDanger = routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 1000, 3000), zone('DNG', 'danger', 0, 9000, 1000, 2000)]).line;
+      expect(ctlOverDanger.indexOf('<g class="wg-as" data-nogo="">')).toBeLessThan(ctlOverDanger.indexOf('<g class="wg-as">'));
     });
 
-    it('treats a floor below the chart floor as the surface, its top as the line', () => {
-      const { line } = routeAirspaceMarkup({ ...scale, floorM: 500 }, x, [zone('CTR', 'ctl', 0, 5000, 200, 1000)]);
-      expect(line).toContain('<path d="M0 210V181.43M50 210V181.43" class="wg-as-line"/><path d="M0 181.43H50" class="wg-as-line" data-ceiling=""/>');
+    it('treats a floor below the chart floor as the surface, with no floor line', () => {
+      const { line, shade } = routeAirspaceMarkup({ ...scale, floorM: 500 }, x, [zone('CTR', 'ctl', 0, 5000, 200, 1000)]);
+      expect(shade).toContain('data-surface=""');
+      expect(line).toContain('<path d="M0 210V181.43M50 210V181.43" class="wg-as-line"/>');
+      expect(line).toContain('<path d="M0 181.43H50" class="wg-as-line" data-ceiling=""/>');
+      expect(line).not.toContain('data-floor=""');
     });
 
     it('clamps the cursor box to the plot', () => {
@@ -88,32 +119,18 @@ describe('charts', () => {
       expect(routeAirspaceMarkup(scale, x, off)).toEqual({ shade: '', line: '' });
     });
 
-    it('ranks a controlled zone over a danger area sharing the surface, and dashes the top of all it reaches into', () => {
-      expect(routeAirspaceMarkup(scale, x, [zone('DNG', 'danger', 0, 5000, null, 800), ctr]).line)
-        .toContain('<g class="wg-as"><path d="M0 210V160M50 210V160" class="wg-as-line"/><path d="M0 160H50" class="wg-as-line" data-ceiling=""/></g>');
-      // The danger area reaches higher: its top is the limit, in the no-go hue.
-      expect(routeAirspaceMarkup(scale, x, [zone('DNG', 'danger', 0, 5000, null, 3000), ctr]).line)
-        .toContain('<g class="wg-as" data-nogo=""><path d="M0 210V60M50 210V60" class="wg-as-line"/><path d="M0 60H50" class="wg-as-line" data-ceiling=""/></g>');
-      // A no-go shelf on a CTR's top: no-go to its top; a stack reaching off the chart draws no top.
-      expect(routeAirspaceMarkup(scale, x, [ctr, zone('R', 'nogo', 0, 5000, 1000.4, 2000)]).line).toContain('<g class="wg-as" data-nogo=""><path d="M0 210V110M50 210V110"');
-      expect(routeAirspaceMarkup(scale, x, [ctr, zone('R', 'nogo', 0, 5000, 500, 1000)]).line).toContain('<g class="wg-as" data-nogo=""><path d="M0 210V160');
-      expect(routeAirspaceMarkup(scale, x, [ctr, zone('TMA', 'ctl', 0, 5000, 1000, null)]).line).toBe('<g class="wg-as"><path d="M0 210V10M50 210V10" class="wg-as-line"/></g>');
-      // A shelf from 800 m over the whole route, a CTR to 1,000 m under part of it: in from the ground to the shelf's top there.
-      const { line, shade } = routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 800, 3000), zone('CTR', 'ctl', 3000, 6000, null, 1000)]);
-      expect(line).toContain('<path d="M30 60H60" class="wg-as-line" data-ceiling=""/>');
-      expect(line).toContain('<path d="M0 170H30" class="wg-as-line"/>');
-      expect(shade.match(/data-surface/g)).toHaveLength(1);
-    });
-
-    it('counts a floor under the lowest ground of a stretch as the ground', () => {
+    it('counts a floor under the lowest ground of a stretch as the ground, and skips zones topped under terrain', () => {
       const { line, shade } = routeAirspaceMarkup(scale, x, [zone('TMA', 'ctl', 0, 9000, 800, 3000)], () => 900);
       expect(line).toContain('<path d="M0 60H90" class="wg-as-line" data-ceiling=""/>');
-      expect(shade).toContain('data-surface');
-      // A CTR topped under the terrain hands the line to the shelf you are in from launch.
-      expect(routeAirspaceMarkup(scale, x, [zone('CTR', 'ctl', 0, 9000, null, 1000), zone('TMA', 'ctl', 0, 9000, 1100, 3000)], () => 1200).line)
-        .toContain('<path d="M0 60H90" class="wg-as-line" data-ceiling=""/>');
-      expect(routeAirspaceMarkup(scale, x, [zone('R', 'nogo', 0, 9000, null, 1000), zone('TMA', 'ctl', 0, 9000, 1500, 3000)], () => 1200).line)
-        .toContain('<g class="wg-as"><path d="M0 135V60M90 135V60" class="wg-as-line"/><path d="M0 135H90" class="wg-as-line"/></g>');
+      expect(line).not.toContain('data-floor=""');
+      expect(shade).toContain('data-surface=""');
+      // A zone topped under terrain (ceiling 1000 m <= ground 1200 m) is skipped; only the shelf above ground draws.
+      const above = routeAirspaceMarkup(scale, x, [zone('R', 'nogo', 0, 9000, null, 1000), zone('TMA', 'ctl', 0, 9000, 1500, 3000)], () => 1200);
+      expect(above.shade.match(/wg-as-shade/g)).toHaveLength(1);
+      expect(above.shade).not.toContain('data-nogo=""');
+      expect(above.line).toContain('<path d="M0 135V60M90 135V60" class="wg-as-line"/>');
+      expect(above.line).toContain('<path d="M0 135H90" class="wg-as-line" data-floor=""/>');
+      expect(above.line).toContain('<path d="M0 60H90" class="wg-as-line" data-ceiling=""/>');
     });
 
     it('finds the box under the cursor: no-go first, then the lowest floor; none below every floor', () => {
@@ -138,11 +155,28 @@ describe('charts', () => {
       expect(routeSectionSvg({ ...input, airspaceUnknown: [] })).not.toContain('class="route-section-airspace-unknown"');
     });
 
-    it('draws boxes under the forecast and the line under the ground', () => {
-      const svg = routeSectionSvg({ width: 360, height: 124, lengthM: 40_000, columns: [], ground: [{ atM: 0, m: 300 }, { atM: 40_000, m: 300 }], turnpoints: [], system: 'metric', southern: false, airspace: [ctr] });
-      expect(svg.indexOf('wg-as-shade')).toBeLessThan(svg.indexOf('class="wg-as-line"'));
-      expect(svg.indexOf('class="wg-as-line"')).toBeLessThan(svg.indexOf('route-section-ground'));
-      expect(svg).not.toContain('wg-as-tag');
+    it('draws hatched airspace volumes over the climb dome and under terrain across all chart themes', () => {
+      const col = (atM: number) => ({
+        atM, groundM: 300, covered: true, liftMslM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false, lowCloud: false,
+        noLift: false, liftAglM: null, climbMps: null, wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: null,
+        surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null
+      });
+      for (const theme of ['paper', 'navy', 'window'] as const) {
+        const svg = routeSectionSvg({
+          width: 360, height: 180, lengthM: 40_000, columns: [col(0), col(20_000), col(40_000)],
+          ground: [{ atM: 0, m: 300 }, { atM: 40_000, m: 300 }], turnpoints: [], system: 'metric', southern: false, theme,
+          airspace: [ctr, zone('R 99', 'nogo', 10_000, 20_000, null, 1500), zone('RMZ', 'radio', 0, 40_000, null, null, false)],
+          airspaceUnknown: [[30_000, 40_000]]
+        });
+        expect(svg, theme).toContain('id="route-section-airspace-ctl"');
+        expect(svg, theme).toContain('id="route-section-airspace-nogo"');
+        expect(svg.indexOf('wg-climb-'), theme).toBeLessThan(svg.indexOf('wg-as-shade'));
+        expect(svg.indexOf('wg-as-shade'), theme).toBeLessThan(svg.indexOf('class="wg-as-line"'));
+        expect(svg.indexOf('class="wg-as-line"'), theme).toBeLessThan(svg.indexOf('route-section-ground'));
+        expect(svg.indexOf('route-section-ground'), theme).toBeLessThan(svg.indexOf('class="route-section-airspace-unknown"'));
+        expect(svg.match(/wg-as-shade/g), theme).toHaveLength(2);
+        expect(svg, theme).not.toContain('wg-as-tag');
+      }
     });
   });
 
