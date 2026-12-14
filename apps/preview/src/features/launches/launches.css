@@ -514,6 +514,13 @@
     border-top: 1px solid var(--av-border-subtle);
   }
 
+  .launch-meta[data-stale],
+  .launch-summary[data-stale],
+  .launch-chart-host[data-stale],
+  .launch-time-dock[data-stale] {
+    opacity: 0.45;
+  }
+
   .launch-summary-hero {
     display: flex;
     align-items: center;
