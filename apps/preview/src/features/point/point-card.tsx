@@ -150,18 +150,24 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
       onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !actionsOff) { event.preventDefault(); commands.pointAction('windgram'); } }}>
       <span class="point-summary-tail" aria-hidden="true" />
       <header class="point-summary-head">
-        {place && !canRename ? <Glyph id="launch" class="point-launch" width={16} height={16} /> : null}
         {place ? (
-          canRename ? <PlaceName name={place} open={open} onRename={commands.renameSaved} />
-            : launchHref ? (
-              <a class="point-place-edit" href={launchHref} target="_blank" rel="noopener" title={place} aria-label={`${place}, open launch page`}>
-                <span class="point-summary-place">{place}</span>
-                <Glyph id="external" class="point-launch" width={11} height={11} />
-              </a>
-            ) : <span class="point-summary-place" title={place}>{place}</span>
-        ) : null}
-        {elevation === null ? null : (
-          <span class="point-summary-elev" data-lead={place ? undefined : ''}>{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
+          <div class="point-summary-title">
+            <span class="point-summary-name">
+              {!canRename ? <Glyph id="launch" class="point-launch" width={15} height={15} /> : null}
+              {canRename ? <PlaceName name={place} open={open} onRename={commands.renameSaved} />
+                : launchHref ? (
+                  <a class="point-place-edit" href={launchHref} target="_blank" rel="noopener" title={place} aria-label={`${place}, open launch page`}>
+                    <span class="point-summary-place">{place}</span>
+                    <Glyph id="external" class="point-launch" width={11} height={11} />
+                  </a>
+                ) : <span class="point-summary-place" title={place}>{place}</span>}
+            </span>
+            {elevation === null ? null : (
+              <span class="point-summary-elev">{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
+            )}
+          </div>
+        ) : elevation === null ? null : (
+          <span class="point-summary-elev" data-lead="">{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
         )}
         <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, timeZone)}</span> {cardHour(validMs, timeZone)}</>}</span>
         <span class="point-head-tools">

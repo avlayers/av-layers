@@ -61,14 +61,17 @@ export function createPointAnchor(map: AnchorMap, card: () => HTMLElement | null
     const container = map.getContainer(), width = container.clientWidth, height = container.clientHeight, box = container.getBoundingClientRect();
     const projected = map.project([lonNear(point.lon, map.getCenter().lng), point.lat]);
     const topbar = root.querySelector<HTMLElement>('#topbar'), dock = root.querySelector<HTMLElement>('#map-dock');
-    side ??= cardRoom(projected.x, width, cardEdges(root, box)) ?? 'right';
+    const edges = cardEdges(root, box), fit = cardRoom(projected.x, width, edges);
+    side ??= fit ?? 'right';
     const top = (topbar ? topbar.getBoundingClientRect().bottom - box.top : 0) + 8;
     const bottom = (dock ? dock.getBoundingClientRect().top - box.top : height) - 8;
     const place = cardPlacement(projected, side, { width, height, top, bottom }, node.offsetHeight || 150);
     node.dataset.side = side;
     if (!place) { node.dataset.offscreen = ''; return; }
+    const cardWidth = node.offsetWidth || CARD_WIDTH;
+    const left = fit === null ? Math.max(edges.left, Math.min(place.left, width - edges.right - cardWidth)) : place.left;
     node.removeAttribute('data-offscreen');
-    node.style.setProperty('--card-at', `translate(${place.left}px, ${place.top}px)`);
+    node.style.setProperty('--card-at', `translate(${Math.round(left)}px, ${place.top}px)`);
     node.style.setProperty('--tail-y', `${place.tail}px`);
   };
   return {

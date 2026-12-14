@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { cardPlacement, cardRoom, lastRightFit } from './point-anchor';
+import { Window } from 'happy-dom';
+import { cardPlacement, cardRoom, createPointAnchor, lastRightFit } from './point-anchor';
 
 it('opens the card on the right, on the left when only the left has room, and reports no room on a narrow map', () => {
   expect(cardRoom(300, 1440)).toBe('right');
@@ -17,4 +18,38 @@ it('centres the card on the point between the bars, pins its tail to the point, 
   expect(cardPlacement({ x: 700, y: 70 }, 'right', view, 128)).toEqual({ left: 718, top: 60, tail: 18 });
   expect(cardPlacement({ x: 700, y: 740 }, 'right', view, 128)).toEqual({ left: 718, top: 632, tail: 108 });
   expect(cardPlacement({ x: -5, y: 400 }, 'right', view, 128)).toBeNull();
+});
+
+it('clamps desktop card left clear of #right-rail when zoomed viewport leaves no single-side fit', () => {
+  const win = new Window({ width: 765, height: 480 });
+  const doc = win.document as unknown as Document;
+  try {
+    const root = doc.createElement('div');
+    const rail = doc.createElement('aside');
+    rail.id = 'right-rail';
+    rail.getBoundingClientRect = () => ({ left: 705, right: 753, top: 12, bottom: 330, width: 48, height: 318 } as DOMRect);
+    const card = doc.createElement('section');
+    Object.defineProperty(card, 'offsetWidth', { value: 350 });
+    Object.defineProperty(card, 'offsetHeight', { value: 152 });
+    root.append(rail, card);
+    doc.body.appendChild(root);
+    const container = doc.createElement('div');
+    Object.defineProperty(container, 'clientWidth', { value: 765 });
+    Object.defineProperty(container, 'clientHeight', { value: 480 });
+    container.getBoundingClientRect = () => ({ left: 0, right: 765, top: 0, bottom: 480, width: 765, height: 480 } as DOMRect);
+    const map = {
+      project: () => ({ x: 375, y: 200 }),
+      getCenter: () => ({ lng: 0 }),
+      getContainer: () => container
+    };
+    const anchor = createPointAnchor(map, () => card, root);
+    anchor.show({ lat: 46, lon: 7 });
+    const match = card.style.getPropertyValue('--card-at').match(/translate\((\d+)px,/);
+    expect(match).not.toBeNull();
+    const left = Number(match![1]);
+    // Card right edge (left + 350) must stay clear of #right-rail (705 - 4 = 701).
+    expect(left + 350).toBeLessThanOrEqual(701);
+  } finally {
+    void win.happyDOM.close();
+  }
 });

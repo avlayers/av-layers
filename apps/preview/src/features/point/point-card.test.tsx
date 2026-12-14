@@ -443,3 +443,47 @@ it('renders WindRose off on sourced-sector tailwinds >= 10 km/h and stays normal
     void win.happyDOM.close();
   }
 });
+
+it('stacks launch elevation under the launch name inside .point-summary-title, and keeps unnamed elevation as lead', () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const store = createPreviewStore(createStartup('', null).initial);
+  const commands = { pointElsewhere: () => null } as never;
+  try {
+    store.writer.point({
+      open: true,
+      location: 'Treble Cone',
+      elevationM: 1260,
+      site: { lat: -44.633, lon: 168.896, altitude: 1960 },
+      card: { ...values, liftMslM: 2400, liftAglM: 1140, cloudBase: false, noLift: false, climbMps: 1.5, stars: null }
+    });
+    render(<PointCard store={store} commands={commands} />, host);
+    const title = host.querySelector('.point-summary-head > .point-summary-title')!;
+    expect(title).not.toBeNull();
+    expect(title.querySelector('.point-summary-name .point-summary-place')?.textContent).toBe('Treble Cone');
+    expect(title.querySelector('.point-summary-elev')?.textContent).toBe('1,960 m MSL');
+    expect(host.querySelector('.point-summary-head > .point-summary-elev')).toBeNull();
+
+    // Unnamed map point: elevation stays a direct lead child of .point-summary-head.
+    store.writer.point({ site: undefined, location: '', elevationM: 1260 });
+    render(<PointCard store={store} commands={commands} />, host);
+    expect(host.querySelector('.point-summary-title')).toBeNull();
+    const leadElev = host.querySelector('.point-summary-head > .point-summary-elev[data-lead]')!;
+    expect(leadElev).not.toBeNull();
+    expect(leadElev.textContent).toBe('1,260 m MSL');
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});
+
+it('keeps 320 px card actions in a bottom row and uses dynamic summary clearance in point-card.css', () => {
+  const css = readFileSync(new URL('./point-card.css', import.meta.url), 'utf8');
+  expect(css).toContain('.point-head-tools { display: flex; flex: none; gap: 4px; }');
+  expect(css).toContain('var(--summary-clearance, var(--summary-height))');
+  expect(css).toContain('@media (max-width: 400px)');
+  expect(css).toContain('.point-actions { flex: 1 0 100%; flex-direction: row; }');
+});

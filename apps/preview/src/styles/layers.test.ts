@@ -24,4 +24,15 @@ describe('cascade layers', () => {
     expect(order.indexOf('features')).toBeLessThan(order.indexOf('utilities'));
   });
 
+  it('uses rem rather than px for font-size across preview stylesheets', () => {
+    const sheets = readdirSync(new URL('..', import.meta.url), { recursive: true }).map(String)
+      .filter(path => path.endsWith('.css') && path !== 'features/map/maplibre.css');
+    const pxFonts: string[] = [];
+    for (const path of sheets) {
+      const css = read(`../${path}`).replace(/\/\*[\s\S]*?\*\//g, '');
+      if (/font-size:\s*\d+(?:\.\d+)?px/.test(css) || /--av-text-lg:\s*\d+(?:\.\d+)?px/.test(css)) pxFonts.push(path);
+    }
+    expect(pxFonts).toEqual([]);
+  });
+
 });

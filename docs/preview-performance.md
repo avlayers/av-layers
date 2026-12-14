@@ -309,7 +309,7 @@ logs). Any other change states its measured delta in its pull request.
 | First-forecast JS | #436, 14 Dec 2026 | Pinned-run superseded/410 fallback notices and `MapCamera.zoneAt`/`zoneFallback` |
 | Lazy JS | #436, 14 Dec 2026 | Route-start TZ badge/fallback, `.xctsk` `TAKEOFF`/`SSS`/`ESS`/`timeGates`, closed-loop naming, and offline task elevation fallback |
 | Entry CSS | #291, 8 Dec 2026 | Raised with #291's JS caps; 11,684 B then |
-| First-forecast CSS | #444, 14 Dec 2026 | Desktop-only +/- map zoom buttons in right rail; the old cap left 2 B |
+| First-forecast CSS | #407, 14 Dec 2026 | Stacked launch elevation header, 320 px narrow card layout, and rem font sizes; 16,367 B measured |
 | Lazy CSS | #418, 14 Dec 2026 | Route and airspace follow-ups; the old cap left under 10 B |
 | Worker | #291, 8 Dec 2026 | The MapLibre GL worker, 146,670 B then |
 | Service worker | #456, 14 Dec 2026 | Cross-build offline tile and route-pack fallback for mixed-cycle packs |

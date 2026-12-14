@@ -7,10 +7,10 @@
   .ribbon-stop span:first-child { display: block; height: 7px; background: var(--swatch-bg); }
   .ribbon-stop:first-child span:first-child { border-radius: 2px 0 0 2px; }
   .ribbon-stop:last-child span:first-child { border-radius: 0 2px 2px 0; }
-  .ribbon-stop span:last-child { position: absolute; top: 10px; left: 0; font-size: 9px; line-height: 1; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+  .ribbon-stop span:last-child { position: absolute; top: 10px; left: 0; font-size: 0.56rem; line-height: 1; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
   .ribbon-stop:last-child span:last-child { left: auto; right: 0; }
   .ribbon-scale[data-banded] .ribbon-stop:last-child span:last-child { left: 0; right: auto; }
-  .ribbon-key { font-size: 12px; line-height: 1.4; }
+  .ribbon-key { font-size: 0.75rem; line-height: 1.4; }
   .ribbon-key-body {
     left: 0;
     bottom: calc(100% + 8px);
@@ -19,13 +19,13 @@
     max-height: min(62dvh, 420px, calc(100dvh - var(--dock-clearance, 0px) - 16px));
     padding: 10px 11px;
   }
-  .ribbon-key p { margin: 0 0 7px; font-size: 11.5px; }
+  .ribbon-key p { margin: 0 0 7px; font-size: 0.72rem; }
   .ribbon-key p:last-child { margin-bottom: 0; }
   .mini-scale-block { margin: 6px 0 8px; padding-top: 6px; border-top: 1px solid var(--av-border-subtle); }
-  .mini-scale-block .mini-scale-label { margin: 0 0 4px; font-size: 10.5px; font-weight: 650; color: var(--av-text-muted); }
+  .mini-scale-block .mini-scale-label { margin: 0 0 4px; font-size: 0.66rem; font-weight: 650; color: var(--av-text-muted); }
   .mini-scale-row { display: flex; flex-wrap: wrap; gap: 6px; }
   .mini-scale-row + .mini-scale-label { margin-top: 7px; }
-  .mini-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .mini-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 0.66rem; font-variant-numeric: tabular-nums; }
   .mini-bolt, .mini-diamond { width: 12px; height: 12px; }
   .mini-bolt { fill: var(--swatch-bg); stroke: var(--swatch-ink); stroke-width: 0.09; stroke-linejoin: round; paint-order: stroke; }
   .mini-chip[data-lightning] svg { width: 14px; height: 14px; }
@@ -39,7 +39,7 @@
     border-radius: 4px;
     background: var(--av-surface-subtle);
     color: var(--av-text-soft);
-    font-size: 10px;
+    font-size: 0.63rem;
     font-weight: 600;
     cursor: pointer;
   }
@@ -64,7 +64,7 @@
     gap: 8px;
   }
   .capsule-opacity-title {
-    font-size: 11px;
+    font-size: 0.69rem;
     font-weight: 650;
     color: var(--av-text-muted);
   }
@@ -76,14 +76,14 @@
   .reference { display: flex; border: 1px solid var(--av-border); border-radius: 5px; }
   .reference[hidden] { display: none; }
   .reference :focus-visible { outline-offset: var(--av-focus-inset); }
-  .ref { min-height: 24px; padding: 4px 8px; border: 0; background: transparent; color: inherit; font-size: 10px; font-weight: 650; cursor: pointer; }
+  .ref { min-height: 24px; padding: 4px 8px; border: 0; background: transparent; color: inherit; font-size: 0.63rem; font-weight: 650; cursor: pointer; }
   .ref:first-child { border-radius: 4px 0 0 4px; }
   .ref + .ref { border-left: 1px solid var(--av-border-subtle); border-radius: 0 4px 4px 0; }
   .ref[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
-  .lift-units { font-size: 11px; font-weight: 700; }
-  .opacity-label { display: flex; flex: 1; align-items: center; gap: 5px; min-width: 0; font: 13px/1 ui-sans-serif, system-ui, sans-serif; }
+  .lift-units { font-size: 0.69rem; font-weight: 700; }
+  .opacity-label { display: flex; flex: 1; align-items: center; gap: 5px; min-width: 0; font: 0.81rem/1 ui-sans-serif, system-ui, sans-serif; }
   .opacity { width: 100%; min-width: 24px; height: 22px; margin: 0; accent-color: var(--av-accent); }
-  .opacity-readout { min-width: 28px; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+  .opacity-readout { min-width: 28px; font-size: 0.63rem; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
   /* Touch has no keyboard: the `?` list is hidden there too (right-rail.css). */
   @media (hover: none) and (pointer: coarse) { .legend-shortcuts { display: none; } }
 }
