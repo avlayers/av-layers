@@ -22,6 +22,7 @@ import { withinGeographicBounds } from '@av/contracts/geometry';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
+import { sunriseSunsetInRange } from '@av/solar';
 import { formatShortDayLabel, type PointViewMode, type WindgramTheme } from '@av/windgram';
 import { cardAirspace, frameLimitHour, type ChartAirspace } from '@av/windgram/airspace';
 import { mountLaunchDeck, type LaunchDeckController } from '@av/windgram/launch-deck';
@@ -31,14 +32,17 @@ import { THEME_OPTIONS, type MapTheme } from '../../themes/registry';
 import { CHART_THEMES } from '../../themes/windgram';
 import { Glyph } from '../../ui/glyphs';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
+import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import type { PointHour } from '../point/point-session';
 import { AirspaceBox, cardHour, cardWeekday, DayStrip, signedAltitude, TierPill, Verdict, WindRose } from '../point/point-widgets';
 import { climbSwatch } from '../point/tier-colours';
 import { defaultName, type SavedPlace } from '../sites/saved-places';
 import { tileKey, type Site, type SiteCatalog } from '../sites/site-catalog';
+import { formatAway, nearestSites } from '../sites/site-search';
 import { firstVisitTime } from '../timeline/arrival-hour';
 import { localTimeFromMs } from '../timeline/day-scale';
+import { localMs, nextDay } from '../timeline/hour-scale';
 import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, type LaunchRoute } from './launch-route';
 
 export interface LaunchPageProps {
@@ -113,7 +117,7 @@ export function LaunchPage({
   const seriesCtrlRef = useRef<PointSeriesController | null>(null);
   const fullHorizonLoaded = useRef(false);
 
-  // Close open `<details>` popovers on Escape or outside click
+  // Close open `<details>` popovers on Escape or outside click, and support keyboard hour/day/span shortcuts
   useEffect(() => {
     const closeAll = (except?: Element | null) => {
       document.querySelectorAll<HTMLDetailsElement>('details.launch-pop[open]').forEach(el => {
@@ -121,7 +125,16 @@ export function LaunchPage({
       });
     };
     const onPointerDown = (event: PointerEvent) => closeAll(event.target as Element | null);
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') closeAll(); };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { closeAll(); return; }
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (event.key === 'ArrowLeft') { event.preventDefault(); deckRef.current?.stepHour(-1); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); deckRef.current?.stepHour(1); }
+      else if (event.key === '1') setSpan('1d');
+      else if (event.key === '3') setSpan('3d');
+    };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
@@ -405,6 +418,43 @@ export function LaunchPage({
 
   const activeDayKey = validMs !== null ? localDayKey(validMs, timeZone) : availableDays[0] ?? null;
 
+  // Peak XC star summary per day (for day-chip swatches/badges) and peak hour for the active day
+  const daySummaries = useMemo(() => {
+    const map = new Map<string, { peak: PointHour['stars'] | null; bestFrameId: string | null; bestStars: number }>();
+    for (const hour of pointHours) {
+      const local = localTimeFromMs(hour.validMs, timeZone);
+      if (!local || local.hour < 6 || local.hour > 21) continue;
+      const cur = map.get(local.day) ?? { peak: null, bestFrameId: null, bestStars: -1 };
+      const score = typeof hour.stars === 'number' ? hour.stars : hour.stars === 'hazard' ? -0.5 : -1;
+      if (score > cur.bestStars) {
+        cur.bestStars = score;
+        cur.peak = hour.stars;
+        cur.bestFrameId = hour.id;
+      }
+      map.set(local.day, cur);
+    }
+    return map;
+  }, [pointHours, timeZone]);
+
+  const activeDayPeakId = activeDayKey ? daySummaries.get(activeDayKey)?.bestFrameId ?? null : null;
+
+  // Sunrise / sunset for the active day at the launch
+  const daylightStamp = useMemo(() => {
+    if (!site || !activeDayKey) return null;
+    const sun = sunriseSunsetInRange(site.lat, site.lon, localMs(activeDayKey, 0, timeZone), localMs(nextDay(activeDayKey), 0, timeZone));
+    if (!sun) return null;
+    return `☀ ${cardHour(sun.sunrise, timeZone)}–${cardHour(sun.sunset, timeZone)}`;
+  }, [activeDayKey, site, timeZone]);
+
+  // Nearest other named launches within 60 km for 1-click aspect switching
+  const nearbyLaunches = useMemo(() => {
+    if (!site || !catalog.worldLoaded) return [];
+    const slugIdx = catalog.slugIndex();
+    return nearestSites(catalog.named(), site, 6, 60_000, candidate => Math.abs(candidate.lat - site.lat) > 1e-4 || Math.abs(candidate.lon - site.lon) > 1e-4)
+      .slice(0, 5)
+      .map(hit => ({ hit, slug: slugIdx?.slugFor(hit) ?? hit }));
+  }, [catalog, site]);
+
   const boxAirspace = useMemo(() => {
     if (!airspace.length || !selectedFrame) return null;
     const box = cardAirspace(airspace, frameLimitHour(selectedFrame, series?.siteTerrain), site?.altitude);
@@ -475,6 +525,13 @@ export function LaunchPage({
   if (build && !coveringModels.includes(build.manifest.model)) coveringModels.push(build.manifest.model);
   const modelChoices: ModelId[] = [AUTO_MODEL_ID, ...coveringModels];
   const hourStamp = validMs !== null ? `${cardWeekday(validMs, timeZone)} ${cardHour(validMs, timeZone)}` : '–';
+  const starSwatches = bandSwatches('star-rating', theme);
+  const stepDay = (delta: -1 | 1) => {
+    if (!activeDayKey || availableDays.length < 2) return;
+    const idx = availableDays.indexOf(activeDayKey);
+    const next = availableDays[idx + delta];
+    if (next) deckRef.current?.selectDay(next);
+  };
 
   return (
     <>
@@ -551,6 +608,7 @@ export function LaunchPage({
               {subParts.length ? <p class="launch-sub">{subParts.join(' · ')}</p> : null}
               <p class="launch-meta">
                 {build ? <span>{`${modelLabel(build.manifest.model)} · ${formatRunAge(build.manifest.cycle)}`}</span> : null}
+                {daylightStamp ? <span>{daylightStamp}</span> : null}
                 {site.ref ? (
                   <a href={`https://www.paraglidingearth.com/?site=${site.ref}`} target="_blank" rel="noopener noreferrer">
                     ParaglidingEarth
@@ -614,23 +672,45 @@ export function LaunchPage({
             </div>
 
             <div class="launch-summary-right">
-              {availableDays.length > 0 ? (
-                <div class="launch-days" role="group" aria-label="Forecast day">
-                  {availableDays.map(day => (
-                    <button
-                      key={day}
-                      type="button"
-                      class="launch-day-btn"
-                      aria-pressed={day === activeDayKey ? 'true' : 'false'}
-                      onClick={() => deckRef.current?.selectDay(day)}
-                    >
-                      {formatShortDayLabel(day)}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+              <div class="launch-day-bar">
+                {availableDays.length > 0 ? (
+                  <div class="launch-days" role="group" aria-label="Forecast day">
+                    {availableDays.map(day => {
+                      const summary = daySummaries.get(day);
+                      const swatch = summary?.peak ? starSwatch(summary.peak, starSwatches) : undefined;
+                      const starsNum = typeof summary?.peak === 'number' && summary.peak >= 0.5 ? `${starFigure(summary.peak)}★` : null;
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          class="launch-day-btn"
+                          aria-pressed={day === activeDayKey ? 'true' : 'false'}
+                          onClick={() => deckRef.current?.selectDay(day)}
+                        >
+                          {swatch ? <span class="launch-day-dot" style={{ '--swatch-bg': swatch }} aria-hidden="true" /> : null}
+                          <span>{formatShortDayLabel(day)}</span>
+                          {starsNum ? <span class="launch-day-stars">{starsNum}</span> : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+                {activeDayPeakId && activeDayPeakId !== frameId ? (
+                  <button type="button" class="launch-peak-btn" title="Jump to peak hour" onClick={() => setFrameId(activeDayPeakId)}>
+                    Peak
+                  </button>
+                ) : null}
+              </div>
               {validMs !== null && pointHours.length > 0 ? (
-                <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={id => setFrameId(id)} />
+                <div class="launch-scrubber">
+                  <button type="button" class="launch-step-btn" aria-label="Previous day" title="Previous day" disabled={availableDays.indexOf(activeDayKey ?? '') <= 0} onClick={() => stepDay(-1)}>«</button>
+                  <button type="button" class="launch-step-btn" aria-label="Previous hour" title="Previous hour (←)" onClick={() => deckRef.current?.stepHour(-1)}>‹</button>
+                  <div class="launch-scrubber-track">
+                    <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={id => setFrameId(id)} />
+                  </div>
+                  <button type="button" class="launch-step-btn" aria-label="Next hour" title="Next hour (→)" onClick={() => deckRef.current?.stepHour(1)}>›</button>
+                  <button type="button" class="launch-step-btn" aria-label="Next day" title="Next day" disabled={availableDays.indexOf(activeDayKey ?? '') >= availableDays.length - 1} onClick={() => stepDay(1)}>»</button>
+                </div>
               ) : null}
             </div>
           </section>
@@ -700,6 +780,30 @@ export function LaunchPage({
             <div class="launch-models-host" ref={modelsHost} />
           </section>
         </div>
+
+        {nearbyLaunches.length > 0 ? (
+          <section class="launch-card-panel" aria-labelledby="launch-nearby-heading">
+            <div class="launch-panel-head">
+              <h2 id="launch-nearby-heading" class="launch-panel-title">Nearby launches</h2>
+            </div>
+            <div class="launch-nearby-grid">
+              {nearbyLaunches.map(({ hit, slug }) => {
+                const href = launchPageUrl(slug, { model: selectedModel, reference, span, theme, wgTheme, units });
+                return (
+                  <a
+                    key={`${hit.lat},${hit.lon}`}
+                    class="launch-nearby-chip"
+                    href={href}
+                    onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) { event.preventDefault(); onNavigate(href); } }}
+                  >
+                    <span class="launch-nearby-name">{hit.english || hit.name}</span>
+                    <span class="launch-nearby-dist">{formatAway(hit, units)}</span>
+                  </a>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
       </main>
     </>
   );
