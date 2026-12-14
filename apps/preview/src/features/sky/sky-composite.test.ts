@@ -169,13 +169,140 @@ describe('SkyComposite selection identity', () => {
     expect(rain.refreshes).toHaveLength(2);
   });
 
-  it('keeps the same hour drawn while a pan loads a wider field', async () => {
+  it('keeps the same hour drawn while a pan loads a wider field, reporting loading until covered (pending -> success)', async () => {
+    const marks: Array<{ name: string; layer?: string | null }> = [];
+    const markSpy = vi.spyOn(performance, 'mark').mockImplementation((name, options) => {
+      marks.push({ name, layer: (options?.detail as { layer?: string | null } | undefined)?.layer });
+      return undefined as never;
+    });
+    try {
+      const { sky, statuses } = create({ rain: true });
+      sky.select(b1, 'f0');
+      sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+      rain.refreshes[0]!.resolve(true);
+      await flush();
+      expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready', rain: 'ready' });
+      expect(marks.filter(m => m.name === 'av:uploaded').map(m => m.layer)).toEqual(['clouds', 'isobars', 'rain']);
+
+      marks.length = 0;
+      sky.select(b1, 'f0');
+      expect(clouds.visible && isobars.visible && rain.visible).toBe(true);
+      expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading', rain: 'loading' });
+      expect(marks.filter(m => m.name === 'av:uploaded')).toEqual([]);
+
+      sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+      rain.refreshes[1]!.resolve(true);
+      await flush();
+      expect(clouds.visible && isobars.visible && rain.visible).toBe(true);
+      expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready', rain: 'ready' });
+      expect(marks.filter(m => m.name === 'av:uploaded').map(m => m.layer)).toEqual(['clouds', 'isobars', 'rain']);
+    } finally {
+      markSpy.mockRestore();
+    }
+  });
+
+  it('transitions uncovered pan from loading to unavailable on failure without blanking overlap or emitting av:uploaded', async () => {
+    const marks: Array<{ name: string; layer?: string | null }> = [];
+    const markSpy = vi.spyOn(performance, 'mark').mockImplementation((name, options) => {
+      marks.push({ name, layer: (options?.detail as { layer?: string | null } | undefined)?.layer });
+      return undefined as never;
+    });
+    try {
+      const { sky, statuses } = create({ rain: true });
+      sky.select(b1, 'f0');
+      sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+      rain.refreshes[0]!.resolve(true);
+      await flush();
+      expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready', rain: 'ready' });
+
+      marks.length = 0;
+      sky.select(b1, 'f0');
+      expect(clouds.visible && isobars.visible && rain.visible).toBe(true);
+      expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading', rain: 'loading' });
+      expect(marks.filter(m => m.name === 'av:uploaded')).toEqual([]);
+
+      sampler.loads.get('b1:f0')!.resolve(null);
+      rain.refreshes[1]!.resolve(false);
+      await flush();
+      expect(clouds.visible && isobars.visible && rain.visible).toBe(true);
+      expect(statuses.at(-1)).toEqual({ clouds: 'unavailable', isobars: 'unavailable', rain: 'unavailable' });
+      expect(marks.filter(m => m.name === 'av:uploaded')).toEqual([]);
+    } finally {
+      markSpy.mockRestore();
+    }
+  });
+
+  it('returns to ready and emits av:uploaded when panning back to a covered view while a pan load is pending', async () => {
+    const marks: Array<{ name: string; layer?: string | null }> = [];
+    const markSpy = vi.spyOn(performance, 'mark').mockImplementation((name, options) => {
+      marks.push({ name, layer: (options?.detail as { layer?: string | null } | undefined)?.layer });
+      return undefined as never;
+    });
+    try {
+      const { sky, statuses } = create({ rain: true });
+      sampler.cache.set('b1:f0', field('b1', 'f0'));
+      rain.cached.add('b1:f0');
+      sky.select(b1, 'f0');
+      expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready', rain: 'ready' });
+
+      marks.length = 0;
+      sampler.cache.clear();
+      rain.cached.clear();
+      sky.select(b1, 'f0');
+      const heldSynoptic = sampler.loads.get('b1:f0')!;
+      const heldRain = rain.refreshes[0]!;
+      expect(clouds.visible && isobars.visible && rain.visible).toBe(true);
+      expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading', rain: 'loading' });
+      expect(marks.filter(m => m.name === 'av:uploaded')).toEqual([]);
+
+      sampler.cache.set('b1:f0', field('b1', 'f0'));
+      rain.cached.add('b1:f0');
+      sky.select(b1, 'f0');
+      expect(clouds.visible && isobars.visible && rain.visible).toBe(true);
+      expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready', rain: 'ready' });
+      expect(marks.filter(m => m.name === 'av:uploaded').map(m => m.layer)).toEqual(['clouds', 'isobars', 'rain']);
+
+      heldSynoptic.resolve(null);
+      heldRain.resolve(false);
+      await flush();
+      expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready', rain: 'ready' });
+    } finally {
+      markSpy.mockRestore();
+    }
+  });
+
+  it('reports loading (not unavailable) when a channel hidden or peeking mid-pan-load is re-enabled on an uncovered view', async () => {
     const { sky, statuses } = create();
     sky.select(b1, 'f0');
     sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
     await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+
+    // Hide clouds while an uncovered same-hour pan load is in flight, then let that load settle.
     sky.select(b1, 'f0');
-    expect(clouds.visible).toBe(true);
+    expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading' });
+    sky.setVisibility({ cloudsVisible: false });
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await flush();
+    expect(statuses.at(-1)).toEqual({ isobars: 'ready' });
+
+    // Re-enabling clouds on an uncovered view starts a fresh load and reports loading, not unavailable.
+    sky.setVisibility({ cloudsVisible: true });
+    expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading' });
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+
+    // Same when peeking while an uncovered same-hour pan load settles.
+    sky.select(b1, 'f0');
+    expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading' });
+    sky.setVisibility({ peeking: true });
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await flush();
+    sky.setVisibility({ peeking: false });
+    expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading' });
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await flush();
     expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
   });
 
