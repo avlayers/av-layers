@@ -10,7 +10,7 @@ import { createDismissStack } from '../../app/dismiss-stack';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
-import { hazardCue } from './point-widgets';
+import { DayStrip, hazardCue } from './point-widgets';
 import { PointPanel } from './point-panel';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
@@ -681,6 +681,79 @@ it('renders a focusable hazard button that opens a detailed tap cue with chart a
     expect(css.slice(css.indexOf('@media (max-width: 760px) {'))).toContain('.point-cue { top: auto; bottom: calc(100% + 4px); }');
   } finally {
     ac.abort();
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});
+
+it('DayStrip exposes valid numeric ARIA slider values for night frames, supports Home/End, and renders minute-aware ticks', () => {
+  const win = new Window();
+  const doc = win.document as unknown as Document;
+  const DomKeyEvent = win.KeyboardEvent as unknown as typeof KeyboardEvent;
+  const prevDoc = globalThis.document;
+  globalThis.document = doc;
+  const host = doc.createElement('div');
+  doc.body.appendChild(host);
+  const onHour = vi.fn();
+  const hours = [
+    { id: '2026-07-12T04:00:00Z', validMs: Date.parse('2026-07-12T04:00:00Z'), stars: 1 }, // 06:00 Zurich
+    { id: '2026-07-12T07:00:00Z', validMs: Date.parse('2026-07-12T07:00:00Z'), stars: 3 }, // 09:00 Zurich
+    { id: '2026-07-12T10:00:00Z', validMs: Date.parse('2026-07-12T10:00:00Z'), stars: 4 }, // 12:00 Zurich
+    { id: '2026-07-12T16:00:00Z', validMs: Date.parse('2026-07-12T16:00:00Z'), stars: 2 }  // 18:00 Zurich
+  ];
+  const renderStrip = (validMs: number, timeZone = 'Europe/Zurich', list = hours) => {
+    render(<DayStrip hours={list} validMs={validMs} timeZone={timeZone} theme="stone" onHour={onHour} />, host);
+    return host.querySelector<HTMLElement>('.point-day[role="slider"]')!;
+  };
+  try {
+    // Early night frame (02:00 local): valid numeric aria-valuenow=0, never undefined.
+    const early = renderStrip(Date.parse('2026-07-12T00:00:00Z'));
+    expect(early.getAttribute('aria-valuemin')).toBe('0');
+    expect(early.getAttribute('aria-valuemax')).toBe('3');
+    expect(early.getAttribute('aria-valuenow')).toBe('0');
+    expect(early.getAttribute('aria-valuetext')).toBe('02:00');
+
+    // Home and End work from night frames and jump to first/last selectable frame.
+    const endEvt = new DomKeyEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
+    early.dispatchEvent(endEvt);
+    expect(endEvt.defaultPrevented).toBe(true);
+    expect(onHour).toHaveBeenLastCalledWith('2026-07-12T16:00:00Z', 'replace');
+
+    const homeEvt = new DomKeyEvent('keydown', { key: 'Home', bubbles: true, cancelable: true });
+    early.dispatchEvent(homeEvt);
+    expect(homeEvt.defaultPrevented).toBe(true);
+    expect(onHour).toHaveBeenLastCalledWith('2026-07-12T04:00:00Z', 'replace');
+
+    // Late night frame (23:00 local): clamped to aria-valuemax.
+    const late = renderStrip(Date.parse('2026-07-12T21:00:00Z'));
+    expect(late.getAttribute('aria-valuenow')).toBe('3');
+    expect(late.getAttribute('aria-valuetext')).toBe('23:00');
+
+    // Mid-day frame (12:00 local): index 2 of 4 selectable frames, ArrowLeft/ArrowRight step cleanly.
+    const mid = renderStrip(Date.parse('2026-07-12T10:00:00Z'));
+    expect(mid.getAttribute('aria-valuenow')).toBe('2');
+    expect(mid.getAttribute('aria-valuetext')).toBe('12:00');
+    onHour.mockClear();
+    mid.dispatchEvent(new DomKeyEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    expect(onHour).toHaveBeenLastCalledWith('2026-07-12T07:00:00Z', 'replace');
+    mid.dispatchEvent(new DomKeyEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    expect(onHour).toHaveBeenLastCalledWith('2026-07-12T16:00:00Z', 'replace');
+
+    // Empty strip still exposes valid numeric ARIA bounds.
+    const empty = renderStrip(Date.parse('2026-07-12T21:00:00Z'), 'Europe/Zurich', []);
+    expect([empty.getAttribute('aria-valuemin'), empty.getAttribute('aria-valuemax'), empty.getAttribute('aria-valuenow')]).toEqual(['0', '0', '0']);
+
+    // Asia/Kathmandu (+05:45): renders minute-aware ticks and valuetext.
+    const kathmanduHours = [
+      { id: '2026-07-12T01:00:00Z', validMs: Date.parse('2026-07-12T01:00:00Z'), stars: 2 },
+      { id: '2026-07-12T07:00:00Z', validMs: Date.parse('2026-07-12T07:00:00Z'), stars: 4 }
+    ];
+    const ktm = renderStrip(Date.parse('2026-07-12T07:00:00Z'), 'Asia/Kathmandu', kathmanduHours);
+    expect(ktm.getAttribute('aria-valuenow')).toBe('1');
+    expect(ktm.getAttribute('aria-valuetext')).toBe('12:45');
+    expect([...ktm.querySelectorAll('.point-day-hours > span')].map(el => el.textContent)).toEqual(['9:45', '12:45', '15:45', '18:45']);
+  } finally {
     render(null, host);
     globalThis.document = prevDoc;
     void win.happyDOM.close();

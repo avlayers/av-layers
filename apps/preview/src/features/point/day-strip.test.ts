@@ -84,3 +84,126 @@ it('bridges scheduled 3-hourly 3★+ runs into one window, makes intermediate ce
   expect(transitionStrip.picks[7]).toBe('2026-07-12T12:00:00Z');
   expect(transitionStrip.picks[8]).toBe('2026-07-12T15:00:00Z');
 });
+
+it('exposes valid numeric sliderValue over selectable frames, including night and empty strips', () => {
+  const hours = [
+    hour('2026-07-12T04:00:00Z', 1), // 06:00 local (selectable 0)
+    hour('2026-07-12T07:00:00Z', 3), // 09:00 local (selectable 1)
+    hour('2026-07-12T10:00:00Z', 4), // 12:00 local (selectable 2)
+    hour('2026-07-12T16:00:00Z', 2)  // 18:00 local (selectable 3)
+  ];
+  const earlyNight = dayStrip(hours, at('2026-07-12T00:00:00Z'), 'Europe/Zurich'); // 02:00 local
+  expect(earlyNight.selected).toBe(-1);
+  expect(earlyNight.from).toBe(-1);
+  expect(earlyNight.selectable).toHaveLength(4);
+  expect(earlyNight.sliderValue).toBe(0);
+
+  const midDay = dayStrip(hours, at('2026-07-12T10:00:00Z'), 'Europe/Zurich'); // 12:00 local
+  expect(midDay.selected).toBe(6);
+  expect(midDay.sliderValue).toBe(2);
+
+  const lateNight = dayStrip(hours, at('2026-07-12T21:00:00Z'), 'Europe/Zurich'); // 23:00 local
+  expect(lateNight.selected).toBe(-1);
+  expect(lateNight.from).toBe(16);
+  expect(lateNight.sliderValue).toBe(3);
+
+  const empty = dayStrip([], at('2026-07-12T21:00:00Z'), 'Europe/Zurich');
+  expect(empty.selectable).toEqual([]);
+  expect(empty.sliderValue).toBe(0);
+});
+
+it('preserves minute-aware labels and ticks in fractional-offset zones like Asia/Kathmandu (+05:45)', () => {
+  // Asia/Kathmandu is UTC+05:45: 00:00Z is 05:45 (before strip), 01:00Z is 06:45 (cell 0), ..., 16:00Z is 21:45 (cell 15).
+  const hourly = Array.from({ length: 18 }, (_, h) =>
+    hour(`2026-07-12T${String(h).padStart(2, '0')}:00:00Z`, h >= 4 && h <= 10 ? 4 : 1));
+  const strip = dayStrip(hourly, at('2026-07-12T07:00:00Z'), 'Asia/Kathmandu'); // 12:45 local
+  expect(strip.cells[0]?.id).toBe('2026-07-12T01:00:00Z');
+  expect(strip.cells[3]?.id).toBe('2026-07-12T04:00:00Z');
+  expect(strip.cells[6]?.id).toBe('2026-07-12T07:00:00Z');
+  expect(strip.cells[15]?.id).toBe('2026-07-12T16:00:00Z');
+  expect(strip.selected).toBe(6);
+  expect(strip.sliderValue).toBe(6);
+  expect(strip.ticks).toEqual([
+    { at: 3.5, label: '9:45' },
+    { at: 6.5, label: '12:45' },
+    { at: 9.5, label: '15:45' },
+    { at: 12.5, label: '18:45' }
+  ]);
+
+  // Night frame at 05:45 local (00:00Z) sits before cell 0 and still gets minute-aware ticks.
+  const preDawn = dayStrip(hourly, at('2026-07-12T00:00:00Z'), 'Asia/Kathmandu');
+  expect(preDawn.selected).toBe(-1);
+  expect(preDawn.from).toBe(-1);
+  expect(preDawn.sliderValue).toBe(0);
+  expect(preDawn.ticks.map(t => t.label)).toEqual(['9:45', '12:45', '15:45', '18:45']);
+
+  // Sparse 3-hourly frames in Asia/Kathmandu keep coarse neighbor picking and minute-aware ticks even on empty tick cells.
+  const STEP_3H = 3 * 3_600_000;
+  const coarse = [3, 6, 9, 12, 15].map(h => {
+    const iso = `2026-07-12T${String(h).padStart(2, '0')}:00:00Z`;
+    return { id: iso, validMs: at(iso), stars: 4 as const, stepMs: STEP_3H };
+  });
+  const coarseStrip = dayStrip(coarse, at('2026-07-12T06:00:00Z'), 'Asia/Kathmandu'); // 11:45 local (cell 5)
+  expect(coarseStrip.selected).toBe(5);
+  expect(coarseStrip.picks[3]).toBe('2026-07-12T03:00:00Z'); // 09:45 cell picks 08:45 neighbor
+  expect(coarseStrip.picks[4]).toBe('2026-07-12T06:00:00Z'); // 10:45 cell picks 11:45 neighbor
+  expect(coarseStrip.ticks.map(t => t.label)).toEqual(['9:45', '12:45', '15:45', '18:45']);
+});
+
+it('maps hours and minute-aware ticks accurately across spring-forward, fall-back, and 30-minute DST transitions', () => {
+  // Europe/Zurich spring forward on 2026-03-29: 00:00Z is 01:00 CET, 01:00Z is 03:00 CEST, 04:00Z is 06:00 CEST.
+  const springHours = [
+    hour('2026-03-29T00:00:00Z', 0),
+    hour('2026-03-29T01:00:00Z', 0),
+    hour('2026-03-29T04:00:00Z', 2),
+    hour('2026-03-29T07:00:00Z', 4),
+    hour('2026-03-29T10:00:00Z', 4)
+  ];
+  const springNight = dayStrip(springHours, at('2026-03-29T00:00:00Z'), 'Europe/Zurich');
+  expect(springNight.selected).toBe(-1);
+  expect(springNight.sliderValue).toBe(0);
+  expect(springNight.cells[0]?.id).toBe('2026-03-29T04:00:00Z');
+  expect(springNight.cells[3]?.id).toBe('2026-03-29T07:00:00Z');
+  expect(springNight.ticks.map(t => t.label)).toEqual(['9', '12', '15', '18']);
+
+  // Europe/Zurich fall back on 2026-10-25: 00:00Z is 02:00 CEST, 01:00Z is 02:00 CET, 05:00Z is 06:00 CET.
+  const fallHours = [
+    hour('2026-10-25T00:00:00Z', 0),
+    hour('2026-10-25T01:00:00Z', 0),
+    hour('2026-10-25T05:00:00Z', 2),
+    hour('2026-10-25T08:00:00Z', 4)
+  ];
+  const fallStrip = dayStrip(fallHours, at('2026-10-25T08:00:00Z'), 'Europe/Zurich');
+  expect(fallStrip.cells[0]?.id).toBe('2026-10-25T05:00:00Z');
+  expect(fallStrip.cells[3]?.id).toBe('2026-10-25T08:00:00Z');
+  expect(fallStrip.selected).toBe(3);
+  expect(fallStrip.sliderValue).toBe(1);
+  expect(fallStrip.ticks.map(t => t.label)).toEqual(['9', '12', '15', '18']);
+
+  // Australia/Lord_Howe 30-minute fall back on 2026-04-05 (+11:00 -> +10:30 at 02:00 local).
+  // Even when selectedMs is at 00:00 (+11:00, integer offset before transition), daylight cells and ticks reflect +10:30.
+  const lordHoweFall = [
+    hour('2026-04-04T13:00:00Z', 0), // 00:00 +11:00
+    hour('2026-04-04T20:00:00Z', 2), // 06:30 +10:30 (cell 0)
+    hour('2026-04-04T23:00:00Z', 4), // 09:30 +10:30 (cell 3)
+    hour('2026-04-05T02:00:00Z', 4)  // 12:30 +10:30 (cell 6)
+  ];
+  const lhFallStrip = dayStrip(lordHoweFall, at('2026-04-04T13:00:00Z'), 'Australia/Lord_Howe');
+  expect(lhFallStrip.selected).toBe(-1);
+  expect(lhFallStrip.sliderValue).toBe(0);
+  expect(lhFallStrip.cells[0]?.id).toBe('2026-04-04T20:00:00Z');
+  expect(lhFallStrip.cells[3]?.id).toBe('2026-04-04T23:00:00Z');
+  expect(lhFallStrip.ticks.map(t => t.label)).toEqual(['9:30', '12:30', '15:30', '18:30']);
+
+  // Australia/Lord_Howe 30-minute spring forward on 2026-10-04 (+10:30 -> +11:00 at 02:00 local).
+  // Even when selectedMs is at 00:30 (+10:30 before transition), daylight ticks reflect +11:00.
+  const lordHoweSpring = [
+    hour('2026-10-03T14:00:00Z', 0), // 00:30 +10:30
+    hour('2026-10-03T19:00:00Z', 2), // 06:00 +11:00 (cell 0)
+    hour('2026-10-03T22:00:00Z', 4)  // 09:00 +11:00 (cell 3)
+  ];
+  const lhSpringStrip = dayStrip(lordHoweSpring, at('2026-10-03T14:00:00Z'), 'Australia/Lord_Howe');
+  expect(lhSpringStrip.cells[0]?.id).toBe('2026-10-03T19:00:00Z');
+  expect(lhSpringStrip.cells[3]?.id).toBe('2026-10-03T22:00:00Z');
+  expect(lhSpringStrip.ticks.map(t => t.label)).toEqual(['9', '12', '15', '18']);
+});
