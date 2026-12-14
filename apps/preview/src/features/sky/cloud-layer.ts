@@ -2,7 +2,7 @@ import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
 import { clampOpacity, previewRasterLayer } from '@av/client';
 import type { ChannelStyles, CloudStyleId } from '../../themes/theme';
 import { contourLines, type GeoPt } from './contours';
-import { CLOUD_CONTOUR_HALO_OPACITY, CLOUD_CONTOUR_STROKE as STROKE } from './cloud-contour-style';
+import { cloudContourOpacity, CLOUD_CONTOUR_STROKE as STROKE } from './cloud-contour-style';
 import {
   cloudRasterBeforeId,
   removeStyle,
@@ -329,14 +329,14 @@ export class CloudLayerController {
     }
     if (hasContours) {
       this.map.setPaintProperty(CLOUD_CONTOUR_HALO_ID, 'line-color', cc.haloColor);
-      this.map.setPaintProperty(CLOUD_CONTOUR_HALO_ID, 'line-opacity', isNeph ? 0.80 : 0.58);
+      this.map.setPaintProperty(CLOUD_CONTOUR_HALO_ID, 'line-opacity', cloudContourOpacity(styles.cloudStyle).halo);
     }
     if (this.map.getLayer(CLOUD_CONTOUR_BROKEN_ID)) {
       this.map.setPaintProperty(CLOUD_CONTOUR_BROKEN_ID, 'line-color', cc.brokenColor);
     }
     if (this.map.getLayer(CLOUD_CONTOUR_OVERCAST_ID)) {
       this.map.setPaintProperty(CLOUD_CONTOUR_OVERCAST_ID, 'line-color', cc.overcastColor);
-      this.map.setPaintProperty(CLOUD_CONTOUR_OVERCAST_ID, 'line-opacity', isNeph ? 0.94 : 0.66);
+      this.map.setPaintProperty(CLOUD_CONTOUR_OVERCAST_ID, 'line-opacity', cloudContourOpacity(styles.cloudStyle).overcast);
     }
   }
 
@@ -384,7 +384,7 @@ export class CloudLayerController {
       paint: {
         'line-color': cc.haloColor,
         'line-width': ['case', ['==', ['get', 'tier'], 'overcast'], STROKE.overcast.halo, STROKE.broken.halo],
-        'line-opacity': CLOUD_CONTOUR_HALO_OPACITY
+        'line-opacity': cloudContourOpacity(styles.cloudStyle).halo
       }
     }, beforeId);
     this.map.addLayer({
