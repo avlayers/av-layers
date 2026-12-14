@@ -55,7 +55,7 @@ type SavedPack = Pick<Pack, 'id' | 'name' | 'bounds' | 'detail' | 'line'>;
 
 /**
  * The packs `saved` asks for. When `saved.route` is set, the route gets a pack with full wind detail at
- * its turnpoints; a route across the antimeridian, or longer than `ROUTE_MAX`, gets none.
+ * its turnpoints; a route longer than `ROUTE_MAX` gets none.
  */
 function savedPacks(saved: SavedPlaces): SavedPack[] {
   const packs: SavedPack[] = saved.launches.filter(({ lat }) => Math.abs(lat) < 84).slice(0, MAX_LAUNCH_PACKS).map(launch =>

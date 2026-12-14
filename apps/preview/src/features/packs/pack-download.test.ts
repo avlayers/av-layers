@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
-import { encodeRoutePack, joinRoutePacks, ROUTE_LAYERS, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackSurface } from '@av/contracts/route-pack';
+import { encodeRoutePack, joinRoutePacks, ROUTE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackSurface } from '@av/contracts/route-pack';
 import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } from '@av/contracts/wind-data';
 import { selectHostFrame } from '@av/client';
 import { packSpans, packTiles } from '@av/client/pack-plan';
@@ -17,6 +17,7 @@ import { tileKey as airspaceTileKey } from '../airspace/airspace-format';
 import { SITE_TILES } from '../sites/site-tiles';
 import { packAssetUrls, vectorMaxZoom } from './pack-assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
+import { routePackBounds } from './pack-ids';
 import { createPacks } from './packs';
 import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packAge, packMap, PackQuotaError, packRetained, packWhole, readTiles, type PackStore } from './pack-store';
 
@@ -1493,4 +1494,110 @@ it('keeps old generation assets in ASSET_CACHE while another pack has not yet up
   await syncPack(deps(network({ buildId: A, area: { bounds: farBounds, detail: [] } }).fetchImpl, caches), far.id, live);
   expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(false);
   expect(caches.stores.get(ASSET_CACHE)?.has('https://app.test/sites/site-v2-multi/index.json')).toBe(true);
+});
+
+it('downloads route and area packs crossing the antimeridian with route-pack blocks', async () => {
+  const route = [{ lat: 10, lon: 179.6 }, { lat: 10.4, lon: -179.6 }];
+  const bounds = routePackBounds(route)!;
+  expect(bounds).not.toBeNull();
+  expect(bounds[0]).toBeGreaterThan(bounds[2]);
+
+  const manifest = manifestOf(A), root = `${API}/v1/models/gfs/runs/${A}`;
+  const expectedReads = routePackReads(
+    { manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) },
+    route.map(point => ({ ...point, frame: manifest.frames[0]!.id }))
+  ).packs;
+  expect(expectedReads.length).toBeGreaterThan(0);
+
+  // 1. Area pack (no line) with west > east downloads route-pack blocks instead of skipping them.
+  const areaCaches = cacheStorage();
+  const areaNet = network({ buildId: A, routePacks: true, area: { bounds, detail: [] } });
+  const areaPack = await createPack(db, { id: 'dateline-area', name: 'Dateline', bounds }, NOW);
+  const syncedArea = await syncPack(deps(areaNet.fetchImpl, areaCaches), areaPack.id, live);
+  expect(syncedArea.whole).toBe(true);
+  expect(packWhole(syncedArea, NOW)).toBe(true);
+  const areaCache = areaCaches.stores.get(buildCache(A))!;
+  for (const { block, day } of expectedReads) {
+    expect(areaCache.has(`${root}/route-pack?block=${block[0]},${block[1]}&day=${day}&version=2`)).toBe(true);
+  }
+
+  // 2. Saved route pack across the antimeridian syncs whole via createPacks.
+  const routeCaches = cacheStorage();
+  const routeDetail: GeographicBounds[] = route.map(point => {
+    const wide = 0.06 / Math.max(0.2, Math.cos(point.lat * Math.PI / 180));
+    const wrap = (lon: number) => lon - 360 * Math.round(lon / 360);
+    return [wrap(point.lon - wide), point.lat - 0.06, wrap(point.lon + wide), point.lat + 0.06];
+  });
+  const routeNet = network({ buildId: A, routePacks: true, area: { bounds, detail: routeDetail } });
+  const packs = createPacks({ api: API, origin: 'https://app.test', fetch: routeNet.fetchImpl, caches: routeCaches, store: async () => db, now: () => NOW });
+  try {
+    await packs.sync({ launches: [], recent: [], route });
+    const routePack = packs.state.value.packs.find(pack => pack.id === 'route')!;
+    expect(routePack).toBeDefined();
+    expect(routePack.bounds).toEqual(bounds);
+    expect(routePack.whole).toBe(true);
+    expect(routePack.points).toEqual(route);
+    const routeCache = routeCaches.stores.get(buildCache(A))!;
+    for (const { block, day } of expectedReads) {
+      expect(routeCache.has(`${root}/route-pack?block=${block[0]},${block[1]}&day=${day}&version=2`)).toBe(true);
+    }
+  } finally {
+    packs.dispose();
+  }
+});
+
+it('splits wrapping area route-pack blocks across a +-180 grid seam without fetching the whole globe', async () => {
+  const bounds = routePackBounds([{ lat: 10, lon: 179.6 }, { lat: 10.4, lon: -179.6 }])!;
+  const base = manifestOf(A);
+  // Shift the wrapping grid's seam to +-180 (lon0: -180) so west > east splits across column 0 and width - 1.
+  const seamManifest = {
+    ...base,
+    surfaces: base.surfaces.map(surface => surface.grid.kind === 'regular-latlon'
+      ? { ...surface, grid: { ...surface.grid, lon0: -180 } }
+      : surface)
+  };
+  const root = `${API}/v1/models/gfs/runs/${A}`;
+  const layout = layoutOf(seamManifest), grids = gridsOf(seamManifest);
+  const tiles = packTiles(layout, grids, bounds);
+  const frames = seamManifest.frames.map(frame => frame.id);
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
+    const url = String(input);
+    if (url === `${API}/v1/catalog`) return Response.json({ models: [{ model: 'gfs', available: true, nominalDxMeters: 27_800, bounds: [-180, -55, 180, 65], latestBuildId: A }] });
+    if (url === `${API}/v1/models/gfs/latest?expand=manifest`) return Response.json(fixtureLatest(seamManifest, API));
+    if (url === `${root}/data-layout`) return Response.json(layout);
+    const pack = /\/data\/([^/]+)\/pack\?spans=(.+)$/.exec(url);
+    if (url.startsWith(root) && pack) {
+      const spans = pack[2]!.split(',').map(item => /^([a-z0-9-]+):(\d+)(?:-(\d+))?$/.exec(item)!);
+      const body = spans.flatMap(item => {
+        const bytes = tiles.find(tile => tile.kind === item[1])!.bytes;
+        const count = Number(item[3] ?? item[2]) - Number(item[2]) + 1;
+        return new Array<number>(count * bytes).fill(1);
+      });
+      return new Response(Uint8Array.from(body));
+    }
+    if (url.startsWith(`${root}/data/`)) return Response.json({ frame: url });
+    const alone = /\/route-pack\?block=(\d+,\d+)&day=(\d+)(?:&version=2)?$/.exec(url);
+    if (url.startsWith(root) && alone) return new Response(routePackBytes(A, alone[1]!, alone[2]!));
+    const together = /\/route-packs\?blocks=([\d,;]+)&day=(\d+)(?:&version=2)?$/.exec(url);
+    if (url.startsWith(root) && together) {
+      return new Response(joinRoutePacks(together[1]!.split(';').map(block => routePackBytes(A, block, together[2]!))));
+    }
+    if (url === VECTOR_TILEJSON_URL) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
+    return new Response('asset');
+  }) as unknown as typeof fetch;
+
+  const caches = cacheStorage();
+  const pack = await createPack(db, { id: 'seam-area', name: 'Seam', bounds }, NOW);
+  const synced = await syncPack(deps(fetchImpl, caches), pack.id, live);
+  expect(synced.whole).toBe(true);
+
+  const routeKeys = [...(caches.stores.get(buildCache(A))?.keys() ?? [])].filter(key => key.includes('/route-pack?'));
+  const blockCols = new Set(routeKeys.map(key => Number(/block=(\d+),/.exec(key)![1])));
+  const routeGrid = routePackSurface(seamManifest.surfaces)!.grid;
+  const maxBlockCol = Math.ceil(routeGrid.width / ROUTE_PACK_SIDE) - 1;
+  // Blocks are fetched on both sides of the +-180 seam (col 0 and last col), never across the middle of the globe.
+  expect(blockCols.has(0)).toBe(true);
+  expect(blockCols.has(maxBlockCol)).toBe(true);
+  expect(blockCols.size).toBeLessThanOrEqual(4);
+  expect(frames.length).toBeGreaterThan(0);
 });

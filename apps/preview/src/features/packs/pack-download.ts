@@ -180,13 +180,21 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
         }
       });
     } else {
-      // A box across the antimeridian is left to the network: its columns do not form one range.
-      if (west > east) return { reads: [], omitted: [] };
+      const span = west <= east ? east - west : east + 360 - west;
       const cells: Array<[number, number]> = [];
-      for (let i = 0; i <= BOX_STEPS; i++) for (let j = 0; j <= BOX_STEPS; j++) { const at = cell(south + (north - south) * j / BOX_STEPS, west + (east - west) * i / BOX_STEPS); if (at) cells.push(at); }
+      for (let i = 0; i <= BOX_STEPS; i++) for (let j = 0; j <= BOX_STEPS; j++) {
+        const at = cell(south + (north - south) * j / BOX_STEPS, lonNear(west + span * i / BOX_STEPS, 0));
+        if (at) cells.push(at);
+      }
       if (!cells.length) return { reads: [], omitted: [] };
       const xs = cells.map(at => at[0]), ys = cells.map(at => at[1]);
-      add(Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys));
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+      if (span <= 180 && grid.wrapLongitude && maxX - minX > grid.width / 2) {
+        add(0, Math.max(...xs.filter(x => x < grid.width / 2)), minY, maxY);
+        add(Math.min(...xs.filter(x => x >= grid.width / 2)), grid.width - 1, minY, maxY);
+      } else {
+        add(minX, maxX, minY, maxY);
+      }
     }
     const reads: RoutePackRead[] = [], omitted: string[] = [], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
     const native = routePackSurface(manifest.surfaces)?.kind === 'fine' ? manifest.surfaces.find(surface => surface.kind === 'native') : undefined;
