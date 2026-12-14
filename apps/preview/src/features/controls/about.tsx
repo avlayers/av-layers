@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { formatModelResolutionKm, modelRegionSubtitle } from './topbar-model';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
@@ -33,7 +34,8 @@ function reportUrl(template: ReportTemplate, view: ReportView): string {
 const link = (href: string, text: string) => <a href={href} target="_blank" rel="noopener">{text}</a>;
 
 /** The About rows inside ⋯: models and their grids, sources, privacy, reports and source code. Loaded on first open. */
-export function About({ view }: { view: () => ReportView }) {
+export function About({ view, onClearLocation }: { view: () => ReportView; onClearLocation?: () => void }) {
+  const [cleared, setCleared] = useState(false);
   // Set on every way a link opens (click, middle click, long press), so each carries the view.
   const report = (template: ReportTemplate) => (event: Event) => { (event.currentTarget as HTMLAnchorElement).href = reportUrl(template, view()); };
   const reportLink = (template: ReportTemplate, text: string) =>
@@ -63,7 +65,10 @@ export function About({ view }: { view: () => ReportView }) {
         <dd>{link('https://www.paragliding.earth/', 'ParaglidingEarth')}</dd>
         {AIRSPACE_TAG ? <><dt>Airspace</dt><dd>{link('https://www.openaip.net/', 'openAIP')}</dd></> : null}
         <dt>Privacy</dt>
-        <dd>No cookies · No tracking</dd>
+        <dd>
+          No cookies · No tracking
+          {onClearLocation ? <> · <button type="button" class="about-clear" onClick={() => { onClearLocation(); setCleared(true); }}>{cleared ? 'Cleared' : 'Clear location data'}</button></> : null}
+        </dd>
       </dl>
       <p class="about-links">
         {reportLink('forecast.yml', 'Report forecast')}

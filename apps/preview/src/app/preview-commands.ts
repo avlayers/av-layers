@@ -60,6 +60,8 @@ export interface PreviewCommands {
   /** Selects the map's frame `id`; a frame off the map's timeline does nothing. */
   selectFrameId(id: string, history: 'push' | 'replace'): void;
   locate(): void;
+  /** Clears saved location fix, last camera view, and recent launches without touching offline packs. */
+  clearLocationData(): void;
   zoomIn(): void;
   zoomOut(): void;
   /** Starts loading the world's launches for search; resolves when `findSites` may find more than before, false when they failed to load. */

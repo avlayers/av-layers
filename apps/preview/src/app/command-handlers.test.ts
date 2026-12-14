@@ -65,7 +65,7 @@ function setupFieldSwitch() {
     if (commit === true) ops.writeUrl('replace');
   });
 
-  const mapZoomIn = vi.fn(), mapZoomOut = vi.fn();
+  const mapZoomIn = vi.fn(), mapZoomOut = vi.fn(), locationClear = vi.fn();
   const ctx = {
     store, startup, history,
     live: {
@@ -73,7 +73,8 @@ function setupFieldSwitch() {
       channels: [{ update: (view: ChannelView) => { skyUpdates.push(view); }, clear() {}, destroy() {} }],
       sky: { select: vi.fn(), prepare: vi.fn() },
       wind: { set: windSet, syncHostVisibility: vi.fn(), session: { update: vi.fn() } },
-      timeline: { cancelGesture: vi.fn() }
+      timeline: { cancelGesture: vi.fn() },
+      locationController: { clear: locationClear }
     },
     state: { pendingSite: null, arriving: false, urlReady: true, selectingOverlay: false, previousField: null, outlook: null },
     aborted: () => false, mapFailed: () => false,
@@ -92,7 +93,7 @@ function setupFieldSwitch() {
   });
 
   return {
-    store, startup, writes, location, skyUpdates, windSet, windControlStates, syncChannels, cancelRestore, mapZoomIn, mapZoomOut,
+    store, startup, storage, writes, location, skyUpdates, windSet, windControlStates, syncChannels, cancelRestore, mapZoomIn, mapZoomOut, locationClear,
     commands: createCommands(ctx, ops)
   };
 }
@@ -209,4 +210,27 @@ it('zooms the map in and out, skipping animation when reduced motion is preferre
   test.commands.zoomOut();
   expect(test.mapZoomIn).toHaveBeenLastCalledWith({ duration: 0 });
   expect(test.mapZoomOut).toHaveBeenLastCalledWith({ duration: 0 });
+});
+
+it('clearLocationData clears saved location, camera, and recent places without deleting offline packs', () => {
+  const test = setupFieldSwitch();
+  test.storage.setItem('av.view.v1', JSON.stringify({ lat: '45.8600', lon: '6.2100', z: '10' }));
+  test.storage.setItem('preview-recent-sites', JSON.stringify([{ name: 'Annecy', lat: 45.86, lon: 6.21 }]));
+  test.storage.setItem('av.packs', '1');
+  test.storage.setItem('av.route.offline', 'saved-route');
+  test.storage.setItem('av.places.v1', JSON.stringify([{ name: 'Home', lat: 45.86, lon: 6.21 }]));
+  test.storage.setItem('av.units', 'imperial');
+
+  test.commands.clearLocationData();
+
+  expect(test.locationClear).toHaveBeenCalledTimes(1);
+  expect(test.storage.getItem('av.view.v1')).toBeNull();
+  expect(test.storage.getItem('preview-recent-sites')).toBeNull();
+  expect(test.startup.preferences.recentSites()).toEqual([]);
+  // Offline packs, starred places, and display preferences stay intact.
+  expect(test.storage.getItem('av.packs')).toBe('1');
+  expect(test.storage.getItem('av.route.offline')).toBe('saved-route');
+  expect(test.storage.getItem('av.places.v1')).not.toBeNull();
+  expect(test.storage.getItem('av.units')).toBe('imperial');
+  expect(test.store.view.notices.value.hint).toBe('Location data cleared');
 });

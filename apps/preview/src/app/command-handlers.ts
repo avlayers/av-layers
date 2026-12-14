@@ -293,6 +293,12 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       await live.point.open(at, 'windgram', opened).then(() => { if (feature.current) focusPointOr(); }, () => {});
     },
     locate() { live.locationController?.locate(); },
+    clearLocationData() {
+      live.locationController?.clear();
+      preferences.clearView();
+      preferences.clearRecentSites();
+      commands.hint('Location data cleared');
+    },
     zoomIn() { live.map?.zoomIn(prefersReducedMotion() ? { duration: 0 } : undefined); },
     zoomOut() { live.map?.zoomOut(prefersReducedMotion() ? { duration: 0 } : undefined); },
     prepareSiteSearch: async () => {

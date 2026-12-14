@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { renderToString } from 'preact-render-to-string';
 import { About } from './about';
@@ -121,5 +121,16 @@ describe('About', () => {
       run: '2026121400',
       t: '2026-12-14T12:00:00Z'
     });
+  });
+
+  it('offers a clear location data action in Privacy and confirms when clicked', async () => {
+    const onClearLocation = vi.fn();
+    render(<About view={() => ({ model: null, run: null, time: null })} onClearLocation={onClearLocation} />, host);
+    const button = host.querySelector<HTMLButtonElement>('.about-clear');
+    expect(button?.textContent).toBe('Clear location data');
+    button!.click();
+    await Promise.resolve();
+    expect(onClearLocation).toHaveBeenCalledTimes(1);
+    expect(button!.textContent).toBe('Cleared');
   });
 });

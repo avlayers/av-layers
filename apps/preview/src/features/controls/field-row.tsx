@@ -227,7 +227,7 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
             {About ? <About view={() => {
               const { build, selectedFrame } = store.view.forecast.value;
               return { model: build?.manifest.model ?? null, run: build?.manifest.buildId ?? null, time: build?.manifest.frames.find(frame => frame.id === selectedFrame)?.validTime ?? null };
-            }} /> : null}
+            }} onClearLocation={commands.clearLocationData} /> : null}
           </details>
         </div>
       </details>

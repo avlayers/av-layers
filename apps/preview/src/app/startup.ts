@@ -6,7 +6,7 @@ import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../themes/registry'
 import { DEFAULT_CHART_THEME, parseChartTheme } from '../themes/windgram';
 import type { Site } from '../features/sites/site-catalog';
 import { previewQuery } from '../features/navigation/url-state';
-import { bareOpen, readStoredView, storeView, type StorageLike } from '../features/navigation/stored-view';
+import { bareOpen, clearStoredView, readStoredView, storeView, type StorageLike } from '../features/navigation/stored-view';
 import {
   parseWindPreferences,
   serializeWindPreferences,
@@ -48,7 +48,9 @@ interface Preferences {
   setFields(fields: StoredFields): void;
   /** Stores the view a URL describes, which a bare open starts on (`stored-view.ts`). */
   setView(params: URLSearchParams, auto: ModelId | null): void;
+  clearView(): void;
   setRecentSites(sites: readonly Site[]): void;
+  clearRecentSites(): void;
 }
 
 type PreviewQuery = ReturnType<typeof previewQuery>;
@@ -148,6 +150,7 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   const { first = null, now = Date.now(), reducedMotion = prefersReducedMotion(), language = '', zone = browserTimeZone() } = env;
   const read = (key: string): string | null => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   const write = (key: string, value: string): void => { try { storage?.setItem(key, value); } catch { /* ignore */ } };
+  const remove = (key: string): void => { try { storage?.removeItem?.(key); } catch { /* ignore */ } };
   const storedSites = (key: string): Site[] => {
     try {
       const stored: unknown = JSON.parse(read(key) ?? '[]');
@@ -175,9 +178,11 @@ export function createStartup(search: string, storage: StorageLike | null, offli
     setWindgramTheme(theme) { write('preview-windgram-theme', theme); },
     setPointViewMode(mode) { write('preview-point-view', mode); },
     setRecentSites(sites) { write('preview-recent-sites', JSON.stringify(sites)); },
+    clearRecentSites() { remove('preview-recent-sites'); },
     setWind(state, fixedHeight) { write(WIND_STORAGE_KEY, serializeWindPreferences(state, fixedHeight)); },
     setFields(fields) { write(FIELDS_STORAGE_KEY, JSON.stringify(fields)); },
-    setView(params, auto) { storeView(storage, params, auto); }
+    setView(params, auto) { storeView(storage, params, auto); },
+    clearView() { clearStoredView(storage); }
   };
   const query = previewQuery(search, offline);
   const bare = bareOpen(new URLSearchParams(search), offline), stored = bare ? readStoredView(storage)?.camera ?? null : null;

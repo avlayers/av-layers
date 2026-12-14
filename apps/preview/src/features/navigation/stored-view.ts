@@ -48,3 +48,8 @@ export function storeView(storage: StorageLike | null, params: URLSearchParams, 
   if (lat === null || lon === null || z === null) return;
   try { storage?.setItem(VIEW_KEY, JSON.stringify({ lat, lon, z, ...(auto ? { auto } : {}) })); } catch { /* storage full or blocked: the next open starts as a bare one does */ }
 }
+
+/** Removes the saved camera so the next bare open does not resume there. */
+export function clearStoredView(storage: StorageLike | null): void {
+  try { storage?.removeItem?.(VIEW_KEY); } catch { /* ignore */ }
+}
