@@ -24,10 +24,10 @@ export interface ChartAirspace {
   readonly unknown?: true;
 }
 
-/** The airspace over a point whose tile failed to load: no lines; `?` under the Windgram's cursor and on the card. */
 /** The tag of airspace that failed to load, and what a screen reader hears for any tag. */
 export const UNKNOWN_TAG = '?';
 export const zoneName = (tag: string) => tag === UNKNOWN_TAG ? 'airspace didn\'t load' : tag;
+/** The airspace over a point whose tile failed to load: no lines; `?` under the Windgram's cursor and on the card. */
 export const UNKNOWN_AIRSPACE: ChartAirspace = { tag: UNKNOWN_TAG, kind: 'ctl', cls: '', floor: null, ceiling: null, unknown: true };
 
 /** No-go and danger airspace draw in the no-go hue. */

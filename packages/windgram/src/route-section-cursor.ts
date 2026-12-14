@@ -109,8 +109,6 @@ function routeReading(column: RouteSectionColumn, heightM: number, winds: readon
   };
 }
 
-/** The chip for airspace that failed to load. */
-
 /** `showRows` puts the airspace rows' markup under the tile (route-section.ts owns that HTML sink). */
 export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSectionInput, layout: RouteSectionLayout, showRows?: (markup: string) => void): RouteCursor {
   const { columns, system } = input, { x, y, scale } = layout;

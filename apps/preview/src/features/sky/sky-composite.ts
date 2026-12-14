@@ -272,6 +272,7 @@ export class SkyComposite implements MapChannel {
   /** Marks a channel loading and hides another hour so that never stands in for the selection. */
   private awaitChannel(channel: SkyChannel): void {
     if (this.painted[channel] === this.selection()) return;
+    this.failed.delete(channel);
     this.pending[channel] = 'loading';
     this.painted[channel] = null;
   }
