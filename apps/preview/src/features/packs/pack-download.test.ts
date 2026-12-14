@@ -6,13 +6,14 @@ import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } 
 import { packSpans, packTiles } from '@av/client/pack-plan';
 import { routePackReads } from '../../../../../packages/client/src/client-route';
 import { renderedFrames } from '@av/contracts/publication';
-import { fixturePointSample, outlookPointBuild } from '../../../../../tests/client-point-fixture';
+import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse, outlookPointBuild } from '../../../../../tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture';
 import { createHeldResponder } from '../../sw/held';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
 import { packAssetUrls, vectorMaxZoom } from './pack-assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
+import { createPacks } from './packs';
 import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, readTiles, type PackStore } from './pack-store';
 
 const API = 'https://api.test', BOUNDS: GeographicBounds = [6, 45, 7, 46];
@@ -118,6 +119,7 @@ function network(state: { buildId: string; packs?: boolean; series?: number; rou
       return new Response(joinRoutePacks(blocks.map(block => routePack(block, together[2]!))));
     }
     if (url.startsWith(`${root}/sample?`)) return Response.json(fixturePointSample({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, url));
+    if (url.startsWith(`${root}/profile?`)) return Response.json(fixtureProfileResponse({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, url));
     if (url === VECTOR_TILEJSON_URL) return Response.json({ tiles: ['https://tiles.test/v1/{z}/{x}/{y}.pbf'], maxzoom: 14 });
     if (url.startsWith(API)) return new Response(null, { status: 404 });
     return new Response('asset');
@@ -820,4 +822,56 @@ it('restores stored basemap maxzoom in ASSET_CACHE when a wide pack is deleted',
   await deletePack(env, wide.id);
   expect((await tileJson()).maxzoom).toBe(13);
   expect(env.caches.stores.get(ASSET_CACHE)!.get(VECTOR_TILEJSON_URL)!.headers.get('x-av-revalidate')).toBe('1');
+});
+
+it('downloads route turnpoint forecasts so /sample and /profile resolve offline without 404', async () => {
+  const pinned = fixtureProfileBuild({ frameHours: [3, 6, 9], layers: ['usable-lift-msl', 'usable-lift-agl', 'precip-rate'] });
+  const buildId = pinned.manifest.buildId, prev = manifests.get(buildId);
+  const manifest = manifests.set(buildId, { ...pinned.manifest, mapData: { sha256: sha, bytes: 100 } }).get(buildId)!;
+  const root = `${API}/v1/models/gfs/runs/${buildId}`;
+  const rawRoute = [{ lat: 45.23456789123, lon: 6.23456789123 }, { lat: 45.51234567891, lon: 6.51234567891 }, { lat: 45.84321098765, lon: 6.84321098765 }];
+  const route = rawRoute.map(({ lat, lon }) => ({ lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5 }));
+  const caches = cacheStorage();
+  const net = network({ buildId, area: { bounds: [5.5, 44.5, 7.5, 46.5], detail: route.map(({ lat, lon }) => [lon - 0.1, lat - 0.1, lon + 0.1, lat + 0.1]) } });
+
+  const packs = createPacks({ api: API, origin: 'https://app.test', store: async () => db, caches, fetch: net.fetchImpl, now: () => NOW });
+  try {
+    await packs.sync({ launches: [], recent: [], route });
+    const routePack = packs.state.value.packs.find(pack => pack.id === 'route')!;
+    expect(routePack.whole).toBe(true);
+    expect(routePack.points).toEqual(route);
+
+    const sampleAsked = net.seen.find(url => url.includes('/sample?'))!;
+    const profileAsked = net.seen.find(url => url.includes('/profile?'))!;
+    expect(sampleAsked).toBeDefined();
+    expect(profileAsked).toBeDefined();
+
+    const sampleLayers = new URL(sampleAsked).searchParams.get('layers')!.split(',').slice(0, 2);
+    const profileLayers = new URL(profileAsked).searchParams.get('layers')!.split(',').slice(0, 2);
+    const frames = manifest.frames.slice(0, 2).map(frame => frame.id);
+
+    // Offline: querying at the original unrounded RouteEditor floats resolves both /sample and /profile with 200 (not 404).
+    const held = createHeldResponder({ store: async () => db, caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => NOW });
+    for (const [index, tp] of rawRoute.entries()) {
+      const storedTp = route[index]!;
+      const sampleUrl = `${root}/sample?lat=${tp.lat}&lon=${tp.lon}&frame=${frames.join('%2C')}&layers=${sampleLayers.join('%2C')}`;
+      const sampleRes = await held.respond(new Request(sampleUrl), new URL(sampleUrl));
+      expect(sampleRes.status).toBe(200);
+      const expectedSampleUrl = `${root}/sample?lat=${storedTp.lat}&lon=${storedTp.lon}&frame=${frames.join('%2C')}&layers=${sampleLayers.join('%2C')}`;
+      expect(await sampleRes.json()).toEqual(fixturePointSample({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, expectedSampleUrl));
+
+      const profileUrl = `${root}/profile?lat=${tp.lat}&lon=${tp.lon}&frame=${frames.join('%2C')}&layers=${profileLayers.join('%2C')}`;
+      const profileRes = await held.respond(new Request(profileUrl), new URL(profileUrl));
+      expect(profileRes.status).toBe(200);
+      const expectedProfileUrl = `${root}/profile?lat=${storedTp.lat}&lon=${storedTp.lon}&frame=${frames.join('%2C')}&layers=${profileLayers.join('%2C')}`;
+      expect(await profileRes.json()).toEqual(fixtureProfileResponse({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, expectedProfileUrl));
+    }
+    // An unstored point off the route still returns 404 offline.
+    const offRoute = `${root}/sample?lat=45.9&lon=6.9&frame=${frames.join('%2C')}&layers=${sampleLayers.join('%2C')}`;
+    expect((await held.respond(new Request(offRoute), new URL(offRoute))).status).toBe(404);
+  } finally {
+    packs.dispose();
+    if (prev) manifests.set(buildId, prev);
+    else manifests.delete(buildId);
+  }
 });
