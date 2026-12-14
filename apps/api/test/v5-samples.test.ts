@@ -46,7 +46,9 @@ describe('version-5 batch samples', () => {
     const selection = `&layers=${layer}`;
     const scalar = await fixture.sample(point.lat, point.lon, selection);
     expect(scalar.status).toBe(200);
-    const sample = sampleResponseV5Schema.parse(await scalar.json());
+    const scalarBytes = new Uint8Array(await scalar.arrayBuffer());
+    expect(scalar.headers.get('etag')).toBe(`"${sha256Hex(scalarBytes)}"`);
+    const sample = sampleResponseV5Schema.parse(JSON.parse(new TextDecoder().decode(scalarBytes)));
     const bulk = await body(await batch(fixture, `${point.lat},${point.lon}`, selection));
     expect(bulk.points[0]!.sample).toEqual(sample);
     expect(sample.frames[0]!.layers[layer]!.value).toBeCloseTo(235.1875);
