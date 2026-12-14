@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeStarReason, finishStarRating, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
+  decodeStarReason, finishStarRating, STAR_CHECK_GUSTS, STAR_CHECK_WIND_LOW, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
   STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type StarModel, type StarRatingInput
 } from './star-rating.js';
 
@@ -144,7 +144,7 @@ describe('star rating worked examples', () => {
 
 describe('star rating states', () => {
   it('evaluates no hazard at night', () => {
-    expect(rate({ w: 0, h: 0, cuPot: -400, wlow: 80, cape: 3000, daylight: false }, 5)).toEqual({ status: 'valid', stars: 0, factor: 'night', flags: 0 });
+    expect(rate({ w: 0, h: 0, cuPot: -400, wlow: 80, cape: 3000, daylight: false }, 5)).toEqual({ status: 'valid', stars: 0, factor: 'night', flags: 0, checks: 0 });
   });
   it('is unavailable without core inputs', () => {
     const column = rateStarColumn({ ...input({ w: 2, h: 1000, cuPot: 0 }), thermalVelocityMps: null }, PARAMETERISED);
@@ -160,11 +160,11 @@ describe('star rating states', () => {
     expect(finishStarRating(noLift(day, { blMeanWindMps: null, wind10mMps: null, lowWindMps: kmh(50) }), 0, 0))
       .toMatchObject({ status: 'hazard', factor: 'wind-low' });
     expect(finishStarRating(noLift(day), 0, 2)).toMatchObject({ status: 'hazard', factor: 'storm-nearby' });
-    expect(finishStarRating(noLift(day), 0.2, 1)).toEqual({ status: 'unavailable', stars: null, factor: null, flags: 0 });
+    expect(finishStarRating(noLift(day), 0.2, 1)).toEqual({ status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 });
   });
   it('evaluates no hazard at night without core inputs', () => {
     const column = rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, g10: 60, cape: 3000, daylight: false }), thermalVelocityMps: null }, PARAMETERISED);
-    expect([rainHazard(column, 5), finishStarRating(column, 5, 2)]).toEqual([null, { status: 'unavailable', stars: null, factor: null, flags: 0 }]);
+    expect([rainHazard(column, 5), finishStarRating(column, 5, 2)]).toEqual([null, { status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 }]);
   });
   it('caps at 3 stars without rain or CAPE', () => {
     expect([rate({ w: 3.4, h: 2400, cuPot: 400 }, null), rate({ w: 3.4, h: 2400, cuPot: 400, cape: null })])
@@ -183,7 +183,16 @@ describe('star rating states', () => {
   });
   it('packs reasons with flags', () => {
     const r = rate({ w: 2.4, h: 1500, cuPot: 400 }, 0, PARAMETERISED, 1);
-    expect(decodeStarReason(starReasonCode(r)!)).toEqual({ factor: 'storm-nearby', flags: STAR_FLAG_STORM });
+    expect(decodeStarReason(starReasonCode(r)!)).toEqual({ factor: 'storm-nearby', flags: STAR_FLAG_STORM, checks: 0 });
+  });
+  it('marks every wind hazard as a check bit and keeps the factor order', () => {
+    const column = rateStarColumn(input({ w: 2.4, h: 1500, cuPot: 400, wlow: 60, g10: 60 }), PARAMETERISED);
+    const r = finishStarRating(column, 0, 0);
+    expect(r).toMatchObject({ status: 'hazard', factor: 'wind-low' });
+    expect(r.checks & (STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS)).toBe(STAR_CHECK_WIND_LOW | STAR_CHECK_GUSTS);
+    const code = starReasonCode(r)!;
+    expect(decodeStarReason(code)).toEqual({ factor: 'wind-low', flags: r.flags, checks: r.checks });
+    expect(decodeStarReason(code & 255).checks).toBe(0);
   });
   it('stores exact steps that never round above a cap', () => {
     expect([storedStars(3.49), shownStars(storedStars(3.49)), storedStars(1.9)]).toEqual([3.45, 3, 1.9]);

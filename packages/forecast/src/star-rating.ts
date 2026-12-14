@@ -41,7 +41,7 @@ export function starRatingModel(product: Pick<ProductDefinition, 'modelId' | 'gr
 
 const READY = 1;
 /** Bytes `starRatingPass` keeps per acquired cell. */
-export const starRatingWorkingBytes = (active: number): number => active * (6 * 4 + 7);
+export const starRatingWorkingBytes = (active: number): number => active * (6 * 4 + 8);
 
 /** One cell's terrain for the star rating: the ridge reference (m MSL, never below model terrain) and relief (m). */
 export interface StarTerrain { ridgeM: number; reliefM: number }
@@ -52,7 +52,7 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
   const { grid, activeIndices } = frame, { width, height, wrapLongitude } = grid, n = activeIndices.length;
   const { ordinal, mx, my } = neighbourhood(grid, activeIndices);
   const stars = new Float32Array(n), relief = new Float32Array(n), ridge = new Float32Array(n), rain = new Float32Array(n).fill(NaN);
-  const bits = new Uint8Array(n), factor = new Uint8Array(n), windHazard = new Int8Array(n), state = new Uint8Array(n);
+  const bits = new Uint8Array(n), factor = new Uint8Array(n), windHazard = new Int8Array(n), checks = new Uint8Array(n), state = new Uint8Array(n);
   const at = (x: number, y: number): number => {
     if (wrapLongitude) x = ((x % width) + width) % width;
     return x < 0 || x >= width || y < 0 || y >= height ? -1 : ordinal[y * width + x]!;
@@ -78,14 +78,14 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     relief[i] = hi > lo ? hi - lo : 0;
     ridge[i] = hi > -Infinity ? hi : own;
   }
-  const column: StarColumn = { bits: 0, stars: 0, factor: 0, windHazard: -1 };
+  const column: StarColumn = { bits: 0, stars: 0, factor: 0, windHazard: -1, checks: 0 };
   const load = (i: number): StarColumn => {
-    column.bits = bits[i]!; column.stars = stars[i]!; column.factor = factor[i]!; column.windHazard = windHazard[i]!;
+    column.bits = bits[i]!; column.stars = stars[i]!; column.factor = factor[i]!; column.windHazard = windHazard[i]!; column.checks = checks[i]!;
     return column;
   };
 
   function record(i: number, rated: StarColumn): void {
-    bits[i] = rated.bits; stars[i] = rated.stars; factor[i] = rated.factor; windHazard[i] = rated.windHazard; state[i] = READY;
+    bits[i] = rated.bits; stars[i] = rated.stars; factor[i] = rated.factor; windHazard[i] = rated.windHazard; checks[i] = rated.checks; state[i] = READY;
   }
 
   /** Visits cells within `radiusM` of cell `i` (and its 8 adjacent cells when `adjacent`). */

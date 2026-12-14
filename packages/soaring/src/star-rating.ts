@@ -18,7 +18,9 @@ const STAR_FACTORS = [
 export type StarFactor = (typeof STAR_FACTORS)[number];
 /** Weather flags carried above the reason code: a storm nearby, unstable air, rain. */
 export const STAR_FLAG_STORM = 1, STAR_FLAG_UNSTABLE = 2, STAR_FLAG_WET = 4;
-const STAR_REASON_FLAG_SHIFT = 5;
+/** Check bits carried above the flags (star method v8+): every wind hazard the column meets, and a wind band without data. */
+export const STAR_CHECK_WIND_LOW = 1, STAR_CHECK_GUSTS = 2, STAR_CHECK_WIND_ALOFT = 4, STAR_CHECK_WIND_PROFILE_MISSING = 8;
+const STAR_REASON_FLAG_SHIFT = 5, STAR_REASON_CHECK_SHIFT = 8;
 
 export interface StarModel {
   /** Rain is concentrated in cells (convection-resolving model), so the grid passes a neighbourhood maximum. */
@@ -81,6 +83,8 @@ export interface StarColumn {
   factor: number;
   /** Wind hazard factor index, or -1. */
   windHazard: number;
+  /** `STAR_CHECK_*` bits. */
+  checks: number;
 }
 
 export interface StarRating {
@@ -89,6 +93,8 @@ export interface StarRating {
   stars: number | null;
   factor: StarFactor | null;
   flags: number;
+  /** `STAR_CHECK_*` bits; 0 at night and when unavailable. */
+  checks: number;
 }
 
 const KMH = 3.6;
@@ -128,7 +134,7 @@ const rainCap = (rainMmPerHour: number, resolving: boolean): number =>
  * inputs exist before the thermal inputs gate the quality, so a known hazard survives a missing w*.
  */
 export function rateStarColumn(input: StarRatingInput, model: StarModel): StarColumn {
-  const out: StarColumn = { bits: KIND_UNAVAILABLE | (model.convectionResolving ? RESOLVING : 0), stars: 0, factor: factorIndex('no-thermals'), windHazard: -1 };
+  const out: StarColumn = { bits: KIND_UNAVAILABLE | (model.convectionResolving ? RESOLVING : 0), stars: 0, factor: factorIndex('no-thermals'), windHazard: -1, checks: 0 };
   const { terrainM: zM, thermalTopM: zT, thermalVelocityMps: w, wind10mMps, blMeanWindMps } = input;
   const rated = finite(zM) && finite(zT) && finite(w) && finite(wind10mMps) && finite(blMeanWindMps);
   if (!input.daylight) {
@@ -152,11 +158,15 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   // The hazard reads the source gust as published; the cap allows for an interval maximum's excess.
   const gust = finite(input.gust10mMps) ? input.gust10mMps * KMH : null;
   const gale = P.galeKmh - P.mountainGaleReductionKmh * m;
+  // Every wind hazard is a check bit; the factor names the first in this order.
+  const gustHazard = gust !== null && gust >= P.gustHazardKmh;
+  const aloftHazard = wridge >= gale || wclearHazard >= P.clearGaleKmh - P.mountainClearGaleReductionKmh * m
+    || (wlow >= P.columnGaleKmh && Math.max(wridge, wclearHazard) >= P.columnGaleKmh);
+  out.checks = (wlow >= P.lowWindHazardKmh || wlow >= gale ? STAR_CHECK_WIND_LOW : 0) | (gustHazard ? STAR_CHECK_GUSTS : 0) | (aloftHazard ? STAR_CHECK_WIND_ALOFT : 0);
   if (wlow >= P.lowWindHazardKmh) out.windHazard = factorIndex('wind-low');
-  else if (gust !== null && gust >= P.gustHazardKmh) out.windHazard = factorIndex('gusts');
+  else if (gustHazard) out.windHazard = factorIndex('gusts');
   else if (wlow >= gale) out.windHazard = factorIndex('wind-low');
-  else if (wridge >= gale || wclearHazard >= P.clearGaleKmh - P.mountainClearGaleReductionKmh * m
-    || (wlow >= P.columnGaleKmh && Math.max(wridge, wclearHazard) >= P.columnGaleKmh)) out.windHazard = factorIndex('wind-aloft');
+  else if (aloftHazard) out.windHazard = factorIndex('wind-aloft');
 
   // Storms, continuous in cumulus depth and CAPE.
   const capeEff = finite(input.capeJkg) ? Math.max(0, input.capeJkg) * model.capeFactor : null;
@@ -256,27 +266,29 @@ export const stormBolt = (rainMmPerHour: number, capeNearJkg: number, model: Pic
  */
 export function finishStarRating(column: StarColumn, rainMmPerHour: number | null, near: 0 | 1 | 2, bolt = false): StarRating {
   const kind = column.bits & 3;
-  if (kind === KIND_NIGHT) return { status: 'valid', stars: 0, factor: 'night', flags: 0 };
-  if (!(column.bits & DAY)) return { status: 'unavailable', stars: null, factor: null, flags: 0 };
+  if (kind === KIND_NIGHT) return { status: 'valid', stars: 0, factor: 'night', flags: 0, checks: 0 };
+  if (!(column.bits & DAY)) return { status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 };
   const capE = rainMmPerHour === null ? 5 : rainCap(rainMmPerHour, (column.bits & RESOLVING) !== 0);
   const hazard = bolt ? 'storm' : rainHazard(column, rainMmPerHour);
   const flags = (hazard === 'storm' || hazard === 'showers' || near > 0 ? STAR_FLAG_STORM : 0)
     | (column.bits & UNSTABLE ? STAR_FLAG_UNSTABLE : 0) | (hazard === 'rain' || capE <= P.wetStars ? STAR_FLAG_WET : 0);
   const windHazard = column.windHazard >= 0 ? STAR_FACTORS[column.windHazard]! : null;
   const hazardFactor = hazard ?? (near === 2 ? 'storm-nearby' : windHazard);
-  if (hazardFactor) return { status: 'hazard', stars: 0, factor: hazardFactor, flags };
-  if (kind === KIND_UNAVAILABLE) return { status: 'unavailable', stars: null, factor: null, flags: 0 };
-  if (kind === KIND_NONE) return { status: 'valid', stars: 0, factor: STAR_FACTORS[column.factor]!, flags };
+  const { checks } = column;
+  if (hazardFactor) return { status: 'hazard', stars: 0, factor: hazardFactor, flags, checks };
+  if (kind === KIND_UNAVAILABLE) return { status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 };
+  if (kind === KIND_NONE) return { status: 'valid', stars: 0, factor: STAR_FACTORS[column.factor]!, flags, checks };
   const caps: [number, StarFactor][] = [[capE, 'rain'], [near === 1 ? P.stormRingStars : 5, 'storm-nearby'],
     [rainMmPerHour === null ? P.missingHazardDataStars : 5, 'hazard-data-missing']];
   let best: [number, StarFactor] = [column.stars, STAR_FACTORS[column.factor]!];
   for (const cap of caps) if (cap[0] < best[0]) best = cap;
-  return { status: 'valid', stars: storedStars(Math.max(P.minimumStars, best[0])), factor: best[1], flags };
+  return { status: 'valid', stars: storedStars(Math.max(P.minimumStars, best[0])), factor: best[1], flags, checks };
 }
 
-/** Reason code: factor index in the low 5 bits, weather flags above. */
+/** Reason code: factor index in the low 5 bits, weather flags in bits 5–7, check bits from bit 8 (star method v8+). */
 export const starReasonCode = (rating: StarRating): number | null =>
-  rating.factor === null ? null : factorIndex(rating.factor) + (rating.flags << STAR_REASON_FLAG_SHIFT);
-export function decodeStarReason(code: number): { factor: StarFactor | null; flags: number } {
-  return { factor: STAR_FACTORS[code & 31] ?? null, flags: code >> STAR_REASON_FLAG_SHIFT };
+  rating.factor === null ? null : factorIndex(rating.factor) + (rating.flags << STAR_REASON_FLAG_SHIFT) + (rating.checks << STAR_REASON_CHECK_SHIFT);
+/** `checks` is 0 on builds before star method v8, which carry no check bits: there it means unknown, not none. */
+export function decodeStarReason(code: number): { factor: StarFactor | null; flags: number; checks: number } {
+  return { factor: STAR_FACTORS[code & 31] ?? null, flags: (code >> STAR_REASON_FLAG_SHIFT) & 7, checks: code >> STAR_REASON_CHECK_SHIFT };
 }
