@@ -178,7 +178,8 @@ export function mountWindgramInspector(
       ? (hasAgl ? `${formatQuantity(reading.heightAglM, 'elevation', undefined, system)} ${freeAglSuffix}` : '')
       : formatSnappedMapLiftAgl(lift, reading, system);
     const srAglText = !useTol ? aglText : formatSnappedMapLiftAgl(lift, reading, system, true);
-    const mslText = `${!useTol ? formatQuantity(reading.heightM, 'elevation', undefined, system) : formatMapLiftCell(lift.msl, system)} MSL`;
+    const cappedTol = useTol && lift.mslM !== null && reading.heightM < lift.mslM - 0.5;
+    const mslText = `${!useTol || cappedTol ? formatQuantity(reading.heightM, 'elevation', undefined, system) : formatMapLiftCell(lift.msl, system)} MSL`;
 
     const altHeadline = srAglText ? `${srAglText} · ${mslText}` : mslText;
     const title = `${when} · ${!useTol ? 'Inspected height' : 'Map usable lift'} · ${altHeadline}`;

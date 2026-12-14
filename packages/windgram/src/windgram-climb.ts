@@ -44,6 +44,8 @@ interface ConvectiveColumnEnvelope {
 interface ConvectiveEnvelopeOptions {
   readonly modelTerrainM?: number | null;
   readonly isNativeFallback?: boolean;
+  /** Uncapped dry map usable lift top (m MSL), so cloud-capped columns keep the dry Lenschow convective depth. */
+  readonly dryUsableTopM?: number | null;
 }
 
 /** Resolves effective usable lift top (preferring fine map lift, falling back to native lift when map lift is unavailable). */
@@ -97,11 +99,18 @@ export function resolveConvectiveEnvelope(
   }
   if (thermalVelocityMps * LENSCHOW_F_MAX - SINK_RATE_MPS <= 0) return null;
   const usableDepthM = usableTopM - solverGroundM;
-  const cloudCapped = cloudCapM !== null && usableTopM >= cloudCapM - 2;
+  const dryUsableTopM = options?.dryUsableTopM ?? null;
+  const dryCapped = !isNativeFallback && dryUsableTopM !== null && dryUsableTopM > usableTopM + 0.5;
+  const cloudCapped = dryCapped || (cloudCapM !== null && usableTopM >= cloudCapM - 2);
   let convectiveDepthM: number;
   if (!cloudCapped) {
     const unitCrit = usableLiftDepthM(1, thermalVelocityMps);
     convectiveDepthM = unitCrit !== null && unitCrit > 0 ? usableDepthM / unitCrit : usableDepthM;
+  } else if (dryCapped) {
+    const dryDepthM = dryUsableTopM - solverGroundM;
+    const unitCrit = usableLiftDepthM(1, thermalVelocityMps);
+    const dryConvectiveDepthM = unitCrit !== null && unitCrit > 0 ? dryDepthM / unitCrit : dryDepthM;
+    convectiveDepthM = Math.max(usableDepthM, dryConvectiveDepthM);
   } else {
     const nativeRefGroundM = modelTerrainM ?? solverGroundM;
     const nativeDepthM = thermalTopM !== null && thermalTopM > nativeRefGroundM ? thermalTopM - nativeRefGroundM : 0;
@@ -167,6 +176,7 @@ export function buildClimbDomeFieldPaths(args: {
       {
         modelTerrainM: src.modelTerrainM,
         isNativeFallback: isHourNativeLiftFallback(src, vh.usableLiftTopM),
+        dryUsableTopM: src.mapLift.mslM,
       },
     );
   });

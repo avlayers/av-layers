@@ -107,7 +107,10 @@ export function formatSnappedMapLiftAgl(
   system: UnitSystem,
   includeSiteClearance = false,
 ): string {
-  const base = formatMapLiftCell(lift.agl, system);
+  const cappedDropM = lift.mslM !== null && reading.heightM < lift.mslM - 0.5 ? lift.mslM - reading.heightM : 0;
+  const base = cappedDropM > 0 && lift.agl?.status === 'valid' && lift.agl.value !== null
+    ? formatQuantity(Math.max(0, lift.agl.value - cappedDropM), 'elevation', undefined, system)
+    : formatMapLiftCell(lift.agl, system);
   if (!isMapLiftDonorReference(lift, reading)) {
     return `${base} AGL`;
   }
@@ -118,6 +121,15 @@ export function formatSnappedMapLiftAgl(
   return `${base} AGL`;
 }
 
+/** True when `reading` sits at the plotted/snapped cumulus base altitude. */
+export function isAtCuBase(
+  reading: Pick<WindgramReading, 'cloudCapped' | 'cloudBaseM' | 'heightM'>,
+): boolean {
+  return Boolean(reading.cloudCapped) &&
+    reading.cloudBaseM !== null &&
+    Math.abs(reading.heightM - reading.cloudBaseM) <= 2;
+}
+
 interface SnappedTolClimbChoice {
   readonly climbMps: number;
   readonly tileCaption: '▲ Cu base' | '▲ At ceiling' | '▲ Peak lift';
@@ -125,11 +137,12 @@ interface SnappedTolClimbChoice {
 
 /** Climb shown at a snapped Top of Lift: the climb at a capped ceiling, else the column's peak climb. */
 export function resolveSnappedTolClimb(
-  reading: Pick<WindgramReading, 'cloudCapped' | 'nativeThermalTopM' | 'heightM' | 'estimatedClimbMps' | 'peakClimbMps'>,
+  reading: Pick<WindgramReading, 'cloudCapped' | 'cloudBaseM' | 'nativeThermalTopM' | 'heightM' | 'estimatedClimbMps' | 'peakClimbMps'>,
 ): SnappedTolClimbChoice | null {
-  const capped = Boolean(reading.cloudCapped) || (reading.nativeThermalTopM !== null && reading.heightM < reading.nativeThermalTopM - 25);
+  const atCuBase = isAtCuBase(reading);
+  const capped = atCuBase || (reading.nativeThermalTopM !== null && reading.heightM < reading.nativeThermalTopM - 25);
   if (capped && reading.estimatedClimbMps !== null && reading.estimatedClimbMps >= 0.08) {
-    return { climbMps: reading.estimatedClimbMps, tileCaption: reading.cloudCapped ? '▲ Cu base' : '▲ At ceiling' };
+    return { climbMps: reading.estimatedClimbMps, tileCaption: atCuBase ? '▲ Cu base' : '▲ At ceiling' };
   }
   if (reading.peakClimbMps !== null && reading.peakClimbMps > 0) return { climbMps: reading.peakClimbMps, tileCaption: '▲ Peak lift' };
   return null;

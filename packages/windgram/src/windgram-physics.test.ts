@@ -171,7 +171,8 @@ describe('Windgram physics', () => {
     const t = tile();
     const imperial = { unit: 'imperial' } as const;
     // a) Cu-capped TOL + OD spreadout
-    t.paint(readWindgram(stitched, 2, 2500), '3,280 ft AGL', '8,200 ft MSL', { ...imperial, tol: true });
+    expect(stitched.hours[2]!.usableLiftTopM).toBe(2450);
+    t.paint(readWindgram(stitched, 2, stitched.hours[2]!.usableLiftTopM!), '3,120 ft AGL', '8,040 ft MSL', { ...imperial, tol: true });
     expect(t.texts('tile-climb-sub', 'tile-hazard')).toEqual(['▲ Cu base', 'OD spreadout']);
 
     // b) High CAPE: plain CAPE text, no lightning bolt.

@@ -13,7 +13,7 @@ import {
   mpsToKnots,
   finiteScalar,
 } from './windgram-format.ts';
-import { convectiveCloudBaseM } from './windgram-clouds.ts';
+import { convectiveCloudBaseM, hourPilotCeiling } from './windgram-clouds.ts';
 import { sampleHeight } from './windgram-sampling.ts';
 import type { WindgramCloud, WindgramView } from './windgram-view.ts';
 
@@ -178,6 +178,7 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
   const fineTerrainM = source?.fineTerrainM ?? null;
   const terrainDeltaM = fineTerrainM !== null && modelTerrainM !== null ? fineTerrainM - modelTerrainM : null;
   const groundM = fineTerrainM ?? modelTerrainM;
+  const ceiling = source ? hourPilotCeiling(source) : null;
   const usableTopM = source
     ? effectiveHourUsableLiftTopM(source, view.hours[index]?.usableLiftTopM)
     : (view.hours[index]?.usableLiftTopM ?? null);
@@ -191,7 +192,7 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
     source?.thermalTopM ?? null,
     source?.effectiveCloudLimitM ?? null,
     finiteScalar(source?.thermalVelocityMps),
-    { modelTerrainM, isNativeFallback },
+    { modelTerrainM, isNativeFallback, dryUsableTopM: source?.mapLift.mslM ?? null },
   );
 
   const precipMmHr = finiteScalar(surface?.precipitationMmHr);
@@ -260,7 +261,7 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
     highCloudOnly,
     cloudBaseM: source ? convectiveCloudBaseM(source) ?? source.surfaceLclM : null,
     overdeveloped: source?.overdeveloped ?? null,
-    cloudCapped: source?.cloudCapped ?? null,
+    cloudCapped: ceiling?.cloudBase ? true : (source?.cloudCapped ?? null),
     modelTerrainM,
     fineTerrainM,
     terrainDeltaM,

@@ -18,7 +18,7 @@ import {
   unitLabel,
   type UnitSystem,
 } from './windgram-format.ts';
-import { resolveSnappedTolClimb } from './windgram-readout.ts';
+import { isAtCuBase, resolveSnappedTolClimb } from './windgram-readout.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
 import { CLIMB_BANDS, classifyParagliderWind, compassPoint, gustStandsOut, windBarbSpeedColor, WIND_SPEED_KNOT_THRESHOLDS, type ParagliderWindLevel } from '@av/contracts/units';
@@ -401,7 +401,7 @@ export function paintSkyCell(
     const tag = activeLayer.kind === 'overdeveloped' ? 'OD' : 'Cu';
     setText(cloudText, `☁ In ${tag} · ${formatCompactSpan(activeLayer.depthM, unitSystem, reading.outlook)} deep`);
     setAttr(cloudText, 'class', 'wg-tile-sub is-cloud');
-  } else if (useTol && reading.cloudCapped) {
+  } else if (useTol && isAtCuBase(reading)) {
     const label = cuLayer && cuLayer.depthM >= 50
       ? `Cu base · ${formatCompactSpan(cuLayer.depthM, unitSystem, reading.outlook)} deep`
       : liquidRhVal !== null

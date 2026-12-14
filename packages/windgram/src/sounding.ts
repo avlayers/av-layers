@@ -9,7 +9,7 @@ import type { PublishedForecastHour } from './internal-meteo.ts';
 import { DRY_LAPSE, parcelLclM, parcelTrace, STEP_M, saturatedLapseKPerM, soundingColumn, triggerTemperatureC, type SoundingColumn } from './sounding-physics.ts';
 import { barbGeometry } from './wind-barb.ts';
 import { effectiveHourUsableLiftTopM, isHourNativeLiftFallback } from './windgram-climb.ts';
-import { classifyConvectiveCloudRegime, convectiveCloudBaseM, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
+import { classifyConvectiveCloudRegime, convectiveCloudBaseM, HIGH_INSTABILITY_CAPE_JKG, hourPilotCeiling } from './windgram-clouds.ts';
 import { compass16, convertQuantity, elevationTickMeters, formatQuantity, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { barbShapeMarkup, boltPath, CLOUD_PATH } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, svgText as text, tolPathMarkup } from './windgram-markup.ts';
@@ -85,7 +85,7 @@ export function renderSounding(input: SoundingInput): Sounding {
   if (!drawable.length || !selected) return empty;
 
   const floorM = Math.min(...drawable.map(c => c.column.floorM));
-  const highestTolM = Math.max(...drawable.map(c => effectiveHourUsableLiftTopM(c.hour) ?? -Infinity));
+  const highestTolM = Math.max(...drawable.map(c => effectiveHourUsableLiftTopM(c.hour, hourPilotCeiling(c.hour)?.m ?? null) ?? -Infinity));
   const wantedM = Math.max(floorM + MIN_DEPTH_M, highestTolM + ABOVE_TOL_M);
   const topM = Math.min(wantedM, Math.max(TOP_CAP_M, highestTolM + ABOVE_CAPPED_TOL_M, floorM + MIN_DEPTH_M), ...drawable.map(c => c.column.topM));
   if (!(topM - floorM >= MIN_WINDOW_M)) return empty;
@@ -93,7 +93,7 @@ export function renderSounding(input: SoundingInput): Sounding {
   const warmestMs = Date.parse(drawable.reduce((a, b) => (b.hour.surface.temperatureC ?? -Infinity) > (a.hour.surface.temperatureC ?? -Infinity) ? b : a).hour.validAt);
   const capeFactor = input.capeFactor ?? 1;
   const hours: Hour[] = drawable.map(({ hour, column }) => {
-    const tolM = effectiveHourUsableLiftTopM(hour), fallback = isHourNativeLiftFallback(hour);
+    const tolM = effectiveHourUsableLiftTopM(hour, hourPilotCeiling(hour)?.m ?? null), fallback = isHourNativeLiftFallback(hour);
     const regime = classifyConvectiveCloudRegime(hour), baseM = convectiveCloudBaseM(hour, regime);
     const lift = (hour.thermalVelocityMps ?? 0) > 0 && !fallback;
     const ms = Date.parse(hour.validAt);

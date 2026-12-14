@@ -2,6 +2,7 @@
 // resolved cloud-top temperature, high-cirrus separation, and top-of-plot sky-cover spans.
 
 import { SKY_COVER_TIERS } from '@av/contracts/layers';
+import { pilotCeiling } from '@av/contracts/units';
 import type { HourSampling, PublishedForecastHour } from './internal-meteo.ts';
 import type { SkyCoverageCode, WindgramCloudLayerSummary } from './scene-types.ts';
 import { effectiveHourGroundM, effectiveHourUsableLiftTopM } from './windgram-climb.ts';
@@ -61,6 +62,26 @@ export function convectiveCloudBaseM(hour: PublishedForecastHour, regime = class
   if (regime === 'none') return null;
   const limits = convectiveCloudLimits(hour, regime === 'od');
   return limits.length ? Math.min(...limits) : null;
+}
+
+/**
+ * Pilot ceiling for a forecast hour via `@av/contracts/units`'s `pilotCeiling`:
+ * the map usable lift top held under the hour's cloud base (`surfaceLclM` when cloud-bearing).
+ */
+export function hourPilotCeiling(
+  hour: PublishedForecastHour,
+): { readonly m: number; readonly cloudBase: boolean; readonly dryTopM: number; readonly baseM: number | null } | null {
+  const dryTopM = hour.mapLift.mslM;
+  if (dryTopM === null) return null;
+  const regime = classifyConvectiveCloudRegime(hour);
+  const hasCloud = hour.cloudCapped === true || hour.overdeveloped === true || regime !== 'none';
+  const baseM = hasCloud
+    ? (hour.surfaceLclM !== null && Number.isFinite(hour.surfaceLclM)
+        ? hour.surfaceLclM
+        : convectiveCloudBaseM(hour, regime))
+    : null;
+  const ceiling = pilotCeiling(dryTopM, baseM);
+  return ceiling ? { ...ceiling, dryTopM, baseM } : null;
 }
 
 export interface HourCloudAnalysis {
