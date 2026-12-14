@@ -202,8 +202,9 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const inSlot = ready.filter(o => day ? o.ms >= day.sun.sunrise && o.ms <= day.sun.sunset : o.ms > h.ms - half && o.ms <= h.ms + half);
     const sky = slotSky(inSlot, inSlot.some(o => o.storm));
     if (sky) parts.push(symbol(sky, isDay(h.ms), x(h.ms), symY + symH / 2, scale));
-    // A check an hour could not make: a muted `?` at the symbol's foot, unless the slot already shows a storm.
-    if (sky !== 'storm' && inSlot.some(o => o.unchecked)) parts.push(label(x(h.ms) + 9 * scale, symY + symH - 2, '?', 'middle', 'wg-mg-label wg-mg-unchecked'));
+    // A check an hour could not make: a muted `?` at the symbol's foot, unless the slot already shows a storm; within
+    // its half of the slot, so narrow slots keep it off the next symbol.
+    if (sky !== 'storm' && inSlot.some(o => o.unchecked)) parts.push(label(x(h.ms) + Math.min(9 * scale, slotPx / 2 - 3), symY + symH - 2, '?', 'middle', 'wg-mg-label wg-mg-unchecked'));
   }
   for (const h of marks(stepOf(BARB_PX), BARB_PX)) if (h.hour) barbHours.push(h as Ready);
 
