@@ -224,6 +224,14 @@ describe('Windgram physics', () => {
     expect(aloftClimb).toBeGreaterThan(0);
     expect(aloftClimb).toBeLessThan(0.12);
 
+    // Subcloud LCL cap parity with PointCard/Compare/Route (#486): 3.83 m AGL clips to null, 1,009 m AGL preserves +2.44 m/s.
+    const { cappedPeakNetClimbMps, thermalVelocityForNetClimb } = await import('@av/contracts/units');
+    const strongW = thermalVelocityForNetClimb(2.44), groundM = 500;
+    expect(resolveConvectiveEnvelope(groundM, groundM + 3.83, groundM + 2400, groundM + 3.83, strongW)).toBeNull();
+    expect(cappedPeakNetClimbMps(strongW, groundM + 2400, 2400, groundM + 3.83)).toBeNull();
+    expect(resolveConvectiveEnvelope(groundM, groundM + 1009, groundM + 2400, groundM + 1009, strongW)?.peakClimbMps).toBeCloseTo(2.44, 6);
+    expect(cappedPeakNetClimbMps(strongW, groundM + 2400, 2400, groundM + 1009)).toBeCloseTo(2.44, 6);
+
     // No omega in the hour vs omega missing at this height
     const { build, profile } = fixture([1, 2], 2);
     const noOmegaFrames = profile.frames.map(f => ({

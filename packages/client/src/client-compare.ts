@@ -10,14 +10,14 @@ import { pointCardValues } from './client-view.ts';
 import type { FrameSample, GeoPoint, PinnedBuild } from './client-types.js';
 
 /** Layers one comparison reads, when the model publishes them. */
-const COMPARE_LAYERS = ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason', 'storm-level'] as const satisfies readonly LayerId[];
+const COMPARE_LAYERS = ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason', 'storm-level'] as const satisfies readonly LayerId[];
 
 /** Local hours counted as the flying day: 09:00 through 18:00 at the point. */
 export const COMPARE_DAY_HOURS = { first: 9, last: 18 } as const;
 
 /** One model's best hour of one local day at the point: the hour of strongest climb and what it holds. */
 export interface ModelDayPeak {
-  /** Peak net climb (`peakNetClimbMps`) of the day's strongest flying hour; null without a value or at or below zero. */
+  /** Peak net climb (`cappedPeakNetClimbMps`) of the day's strongest flying hour; null without a value or at or below zero. */
   readonly climbMps: number | null;
   /** Valid time of the strongest climb. */
   readonly climbAt: string | null;

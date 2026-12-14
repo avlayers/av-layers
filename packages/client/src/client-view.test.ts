@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { gustWindowExcessKmh, LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring';
+import { gustWindowExcessKmh, LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS } from '@av/soaring';
+import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
 import { fixtureBuild, fixtureManifestV5, nativeTileDescriptors } from '../../../tests/forecast-fixture';
@@ -487,4 +488,41 @@ it('groups thousands with a comma where the decimal mark is a point, else a narr
     setNumberLanguage('not a tag');
     expect(formatNumber(1503)).toBe('1,503');
   } finally { setNumberLanguage('en-US'); }
+});
+
+it('clips point card climb to the subcloud LCL envelope while preserving terrain-datum safety (#486)', () => {
+  const build = fixtureBuild(), frame0 = build.manifest.frames[0]!;
+  const cell = (value: number, support = 0, surfaceId = 'gfs-fine') => ({ value, status: 'valid' as const, support, interpolated: false, surfaceId });
+  const wStar = thermalVelocityForNetClimb(2.44), groundM = 500;
+  // Shallow cap: 3.83 m AGL LCL beneath 2,400 m dry depth clips subcloud net climb to null.
+  expect(pointCardValues({ ...frame0, layers: {
+    'usable-lift-msl': cell(groundM + 2400), 'usable-lift-agl': cell(2400),
+    'thermal-velocity': cell(wStar, SUPPORT_CLOUD_CAPPED, 'gfs-native'),
+    'surface-lcl-msl': cell(groundM + 3.83, 0, 'gfs-native'),
+  } })).toMatchObject({ cloudBase: true, liftAglM: expect.closeTo(3.83, 6), climbMps: null });
+  // Intermediate 150 m AGL LCL clips climb below the unconstrained +2.44 m/s peak.
+  expect(pointCardValues({ ...frame0, layers: {
+    'usable-lift-msl': cell(groundM + 2400), 'usable-lift-agl': cell(2400),
+    'thermal-velocity': cell(wStar, SUPPORT_CUMULUS, 'gfs-native'),
+    'surface-lcl-msl': cell(groundM + 150, 0, 'gfs-native'),
+  } }).climbMps).toBeCloseTo(wStar * lenschowNormalizedUpdraft(150 / 2400) - SINK_RATE_MPS, 6);
+  // Deep cap: 1,009 m AGL LCL (> 750 m peak height) preserves the full +2.44 m/s peak.
+  expect(pointCardValues({ ...frame0, layers: {
+    'usable-lift-msl': cell(groundM + 2400), 'usable-lift-agl': cell(2400),
+    'thermal-velocity': cell(wStar, SUPPORT_CUMULUS, 'gfs-native'),
+    'surface-lcl-msl': cell(groundM + 1009, 0, 'gfs-native'),
+  } })).toMatchObject({ cloudBase: true, liftAglM: expect.closeTo(1009, 6), climbMps: expect.closeTo(2.44, 6) });
+  // Unequal model/fine terrain controls (Coronet +152 m fine peak; Wānaka -437 m fine valley) avoid double elevation adjustment.
+  const coronet = pointCardValues({ ...frame0, layers: {
+    'usable-lift-msl': cell(1890), 'usable-lift-agl': cell(816.6),
+    'thermal-velocity': cell(1.637, SUPPORT_CUMULUS | SUPPORT_CLOUD_CAPPED, 'gfs-native'),
+    'thermal-top-msl': cell(1871, 0, 'gfs-native'), 'surface-lcl-msl': cell(1630, 0, 'gfs-native'),
+  }, profile: { status: 'valid', modelTerrainM: 922, surfacePressureHpa: 900, levels: [] } });
+  expect(coronet.climbMps).toBeCloseTo(1.637 * LENSCHOW_F_MAX - SINK_RATE_MPS, 6);
+  const wanaka = pointCardValues({ ...frame0, layers: {
+    'usable-lift-msl': cell(2437), 'usable-lift-agl': cell(2096),
+    'thermal-velocity': cell(2.395, SUPPORT_CUMULUS | SUPPORT_CLOUD_CAPPED, 'gfs-native'),
+    'thermal-top-msl': cell(2548, 0, 'gfs-native'), 'surface-lcl-msl': cell(1727, 0, 'gfs-native'),
+  }, profile: { status: 'valid', modelTerrainM: 777, surfacePressureHpa: 920, levels: [] } });
+  expect(wanaka.climbMps).toBeCloseTo(2.395 * LENSCHOW_F_MAX - SINK_RATE_MPS, 6);
 });
