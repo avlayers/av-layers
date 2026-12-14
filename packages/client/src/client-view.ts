@@ -123,9 +123,9 @@ function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number
   const top = convergenceTopMps(spacingM), neutral = top * CONVERGENCE_SWATCH_NEUTRAL / CONVERGENCE_SWATCH_TOP;
   const terrain = validValue(frame, 'bl-terrain-w'), winds = validValue(frame, 'bl-wind-convergence');
   const windCause = (w: number) => winds !== null && Math.abs(winds) >= WIND_CONVERGING_PER_S && Math.sign(winds) === Math.sign(w) ? (w > 0 ? ' (10 m winds converging)' : ' (10 m winds spreading)') : '';
+  const direction = (w: number) => `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}`;
   if (!wholeMotion) {
     const kept = cell.value, parts = wave ? 'terrain flow and wave' : 'terrain flow';
-    const direction = (w: number) => `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}`;
     // Without the removed part the whole motion is unknown, so only the kept part is worded.
     if (terrain === null) return Math.abs(kept) < neutral ? `BL air steady beyond ${parts}` : `${direction(kept)} beyond ${parts}`;
     // The removed part shares the kept part's sign, so their sum is the whole motion.
@@ -138,7 +138,7 @@ function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number
   if (Math.abs(w) < neutral) return 'BL air steady';
   const cause = terrain !== null && Math.sign(terrain) === Math.sign(w) && Math.abs(terrain) >= 0.5 * Math.abs(w) ? ' (terrain contribution likely)'
     : windCause(w);
-  return `BL air ${w > 0 ? 'rising' : 'sinking'} ${formatClimbRate(Math.abs(w), units, 2)}${cause}`;
+  return `${direction(w)}${cause}`;
 }
 
 /** What limits an hour's stars, or its hazard, in a pilot's words. */
@@ -183,6 +183,8 @@ export interface PointCardValues {
   readonly gustMps: number | null;
   /** The gust as the stars and the launch marks judge it (`launchGustKmh`); null without a build or a gust. */
   readonly launchGustKmh: number | null;
+  /** The 750 m AGL wind from the hour's profile, when loaded: used to flag lee-side launches. */
+  readonly aloft?: { readonly mps: number; readonly fromDeg: number } | null;
   /** The ceiling (`pilotCeiling`, as the route reads it) above the card's ground, at least 0, and above sea level. */
   readonly liftAglM: number | null;
   readonly liftMslM: number | null;
@@ -216,6 +218,22 @@ export function launchGustKmh(mps: number, build: PinnedBuild, frame: { interval
     ? gustWindowExcessKmh((Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000) : 0);
 }
 
+/** Linearly interpolates the profile's wind at `aglM` above `modelTerrainM`, or null when unavailable or unbracketed. */
+function profileWindAtAgl(profile: PointFrame['profile'], aglM: number): { mps: number; fromDeg: number } | null {
+  if (profile?.status !== 'valid' || profile.modelTerrainM === null) return null;
+  const target = profile.modelTerrainM + aglM;
+  let lo: (typeof profile.levels)[number] | undefined, hi: typeof lo;
+  for (const l of profile.levels) {
+    if (l.heightM === null || l.uWindMps === null || l.vWindMps === null) continue;
+    if (l.heightM <= target) lo = l;
+    if (l.heightM >= target) { hi = l; break; }
+  }
+  if (!lo || !hi) return null;
+  const t = hi.heightM! > lo.heightM! ? (target - lo.heightM!) / (hi.heightM! - lo.heightM!) : 0;
+  const w = windFromComponents(lo.uWindMps! + (hi.uWindMps! - lo.uWindMps!) * t, lo.vWindMps! + (hi.vWindMps! - lo.vWindMps!) * t);
+  return w.speedMps !== null ? { mps: w.speedMps, fromDeg: w.directionDeg ?? 0 } : null;
+}
+
 /** The point card's values for `frame`; `build` (the frame's) reads the launch gust. */
 export function pointCardValues(frame: PointFrame, build?: PinnedBuild): PointCardValues {
   const read = (layer: LayerId) => validValue(frame, layer);
@@ -233,6 +251,7 @@ export function pointCardValues(frame: PointFrame, build?: PinnedBuild): PointCa
   const usable = !noLift && (liftMslM !== null || liftAglM !== null) && !(ceilingAglM !== null && ceilingAglM <= 0);
   return {
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps, launchGustKmh: build && gustMps !== null ? launchGustKmh(gustMps, build, frame) : null,
+    aloft: profileWindAtAgl(frame.profile, 750),
     liftAglM: ceilingAglM,
     liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false, climbMps: usable ? peakNetClimbMps(read('thermal-velocity')) : null,
     ...(ceiling && liftMslM !== null && Math.round(liftMslM) !== Math.round(ceiling.m) ? { dryTopMslM: liftMslM, ...(liftAglM !== null ? { dryTopAglM: liftAglM } : {}) } : {}),

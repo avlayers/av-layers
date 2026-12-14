@@ -171,9 +171,9 @@ describe('SitesChannel', () => {
     let aloft = false, wind: LaunchWind | null = { key, frame: 'f1', validMs: 1_000, sample: (_lat, _lon, height) => height === 'surface' || aloft ? { mps: 4, fromDeg: 180 } : null };
     const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(url => Promise.resolve(bodies[Number(/(\d+)\.json$/.exec(url)![1])] ?? {})), 24, () => {}, () => wind);
     await settle();
-    // Without the wind aloft a good launch is at best cross; the off one is off in search too.
+    // Without the wind aloft a good launch gets no green verdict; the off one is off in search too.
     let marks = channel.marksFor();
-    expect([marks.validMs, marks.mark(first), marks.mark(second), marks.mark({ lat: 1, lon: 1 })]).toEqual([1_000, FIT_CROSS, FIT_OFF, FIT_PLAIN]);
+    expect([marks.validMs, marks.mark(first), marks.mark(second), marks.mark({ lat: 1, lon: 1 })]).toEqual([1_000, FIT_PLAIN, FIT_OFF, FIT_PLAIN]);
     expect(marks.mark(second)).toBe(map.states[1]);
     // The wind aloft arriving within the hour upgrades the mark and tells an open list.
     const version = siteMarksVersion.value;
@@ -199,6 +199,21 @@ describe('SitesChannel', () => {
     const quiet = siteMarksVersion.value;
     channel.refit();
     expect(siteMarksVersion.value).toBe(quiet);
+  });
+
+  it('never promotes an east launch to FIT_CROSS without aloft, and marks lee FIT_OFF vs on-sector FIT_ON once 750 m arrives', async () => {
+    const map = fakeMap(), key = {}, east = { lat: 46, lon: 7 };
+    const eastTile = tile(['East'], 46, 7, [2 << 2 | 2 << 4 | 2 << 6]);
+    let frame = 'f1', aloft: { mps: number; fromDeg: number } | null = null;
+    const wind = (): LaunchWind => ({ key, frame, validMs: 1_000, sample: (_lat, _lon, height) => height === 'surface' ? { mps: 8 / 3.6, fromDeg: 90 } : aloft });
+    const channel = new SitesChannel(map as unknown as Map, view({ windVisible: true }), new SiteCatalog(async url => Number(/(\d+)\.json$/.exec(url)![1]) === tileKey(46, 7) ? eastTile : {}), 24, () => {}, wind);
+    await settle();
+    expect([map.states[0], channel.marksFor().mark(east)]).toEqual([FIT_PLAIN, FIT_PLAIN]);
+    aloft = { mps: 28 / 3.6, fromDeg: 270 }; channel.refit();
+    expect([map.states[0], channel.marksFor().mark(east)]).toEqual([FIT_OFF, FIT_OFF]);
+    frame = 'f2'; aloft = { mps: 28 / 3.6, fromDeg: 90 }; channel.refit();
+    expect([map.states[0], channel.marksFor().mark(east)]).toEqual([FIT_ON, FIT_ON]);
+    channel.destroy();
   });
 
   it('moves marks between loaded hours without a plain step', async () => {

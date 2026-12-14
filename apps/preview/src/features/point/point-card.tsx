@@ -5,7 +5,6 @@ import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
-import type { AltitudeReference } from '../../layers/registry';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
@@ -14,54 +13,8 @@ import { hazardItems } from './hazard-items';
 import { dayStrip, mapHours, STRIP_FIRST_HOUR, STRIP_HOURS } from './day-strip';
 import type { PointHour } from './point-session';
 import type { CardAirspace } from '@av/windgram/airspace';
-import { GUST_OFF_KMH, LAUNCH_GREEN, sectorLevel, STRONG_MPS } from '../sites/launch-fit';
+import { GUST_OFF_KMH, LAUNCH_GREEN, leeSide, sectorLevel, STRONG_MPS } from '../sites/launch-fit';
 import { formatWind } from '../sites/site-search';
-
-interface PointCardProps {
-  readonly open: boolean;
-  /** Launch or saved place name, or empty for an unsaved point that is no launch. */
-  readonly place: string;
-  /** Whether the open point is saved. */
-  readonly saved: boolean;
-  /** Whether the pilot can rename this saved point in place. */
-  readonly canRename: boolean;
-  /** The launch's wind sectors (`Site.wind`), and whether they come from terrain (`Site.windEstimated`). */
-  readonly sectors?: number;
-  readonly sectorsEstimated?: boolean;
-  readonly elevationM: number | null;
-  readonly launchM?: number;
-  /** The launch's altitude is being read: the height over it waits. */
-  readonly launchPending?: boolean;
-  /** The selected hour, null while values load. */
-  readonly validMs: number | null;
-  readonly timeZone: string;
-  readonly values: PointCardValues | null;
-  readonly hours: readonly PointHour[];
-  /** The airspace over the point this hour. */
-  readonly airspace: CardAirspace | null;
-  /** The series failed before any value arrived. */
-  readonly failed: boolean;
-  readonly units: UnitSystem;
-  readonly reference: AltitudeReference;
-  readonly theme: MapTheme;
-  /** Why the actions are off, or null when they work. */
-  readonly actionsOff: string | null;
-  /** Offline pack for a saved place, when one is downloading or held. */
-  readonly pack?: PackState | null;
-  readonly onRetryPack?: () => void;
-  readonly onClose: () => void;
-  readonly onToggleSaved: () => void;
-  readonly onRename: (name: string) => void;
-  readonly onAction: (id: PointActionId) => void;
-  /** Copies the point's coordinates. */
-  readonly onCopy: () => void;
-  /** The point's view on other forecast sites, by site name. */
-  readonly elsewhere: PreviewCommands['pointElsewhere'];
-  /** Selects the hour `id` from the day strip. */
-  readonly onHour: (id: string, history: 'push' | 'replace') => void;
-  /** Shows the verdict line's words, for a tap. */
-  readonly onHint: (text: string) => void;
-}
 
 /** A press this long on an icon action names it (field-row's long press). */
 const PRESS_MS = 400;
@@ -141,7 +94,7 @@ function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspace; them
  * The selected hour's local day, 06 to 21: a cell per hour in the map's star colours, hazard hours hatched, runs of 3★
  * or more bracketed and the selected hour ringed. Pressing or dragging along it selects the hour under the finger.
  */
-function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly PointHour[]; validMs: number; timeZone: string; theme: MapTheme; onHour: PointCardProps['onHour'] }) {
+function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly PointHour[]; validMs: number; timeZone: string; theme: MapTheme; onHour: PreviewCommands['selectFrameId'] }) {
   const strip = dayStrip(hours, validMs, timeZone), swatches = bandSwatches('star-rating', theme), { colors } = swatches;
   const pick = (event: PointerEvent, history: 'push' | 'replace') => {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -186,28 +139,31 @@ function sectorPath(index: number): string {
   return `M${at(from)} A${radius} ${radius} 0 0 1 ${at(to)}`;
 }
 
-/** The rose in words: the ground wind and gust, then the launch's sectors and where they come from. */
+/** The rose in words: the ground wind and gust, any lee wind aloft, then the launch's sectors and where they come from. */
 export function roseLabel(values: PointCardValues | null, units: UnitSystem, sectors?: number, sectorsEstimated = false): string {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
   const point = from === null ? null : compassPoint(from);
   const wind = mps === null ? 'Ground wind unavailable'
     : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${gustSpeed(gust, units)}`}`;
-  return sectors ? `${wind}. ${formatWind(sectors, sectorsEstimated)}` : wind;
+  const aloft = values?.aloft, lee = leeSide({ wind: sectors, windEstimated: sectorsEstimated }, aloft);
+  const leeText = lee ? `. Lee aloft ${speed(aloft!.mps, units)} ${windSpeedUnitLabel(units)} ${compassPoint(aloft!.fromDeg) ?? ''}` : '';
+  return `${wind}${leeText}${sectors ? `. ${formatWind(sectors, sectorsEstimated)}` : ''}`;
 }
 
 /**
  * The ground-wind dial: the dial takes the worse of the wind's and the gust's barb colours, and the hazard's once the
- * ground wind or the launch gust puts launches off (the launch mark's own tests); its rim is red on a hazard hour. The
- * speed, its unit and the gust sit in the middle, the wedge sits on the rim the
+ * ground wind, the launch gust or a lee wind aloft puts launches off (the launch mark's own tests); its rim is red on a
+ * hazard hour or lee launch. The speed, its unit and the gust sit in the middle, the wedge sits on the rim the
  * wind comes from and a tick marks north. The launch's sectors ring the outside.
  */
 function WindRose({ values, units, sectors, sectorsEstimated, hazard }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
   const label = roseLabel(values, units, sectors, sectorsEstimated);
-  const off = mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH;
+  const lee = leeSide({ wind: sectors, windEstimated: sectorsEstimated }, values?.aloft);
+  const off = mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH || lee;
   const face = off ? HAZARD_SWATCH : windSwatch(mps === null || gust === null ? mps : Math.max(mps, gust));
   return (
-    <svg class="point-rose" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>
+    <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="64" height="64" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>
       <defs>
         <pattern id="point-rose-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="1.5" height="3" fill={LAUNCH_GREEN} /></pattern>
       </defs>
@@ -215,13 +171,14 @@ function WindRose({ values, units, sectors, sectorsEstimated, hazard }: { values
         const level = sectorLevel(sectors, i);
         return level === 2 || level === 1 ? <path key={`s${i}`} d={sectorPath(i)} fill="none" stroke={level === 2 ? LAUNCH_GREEN : 'url(#point-rose-hatch)'} stroke-width="4.5" /> : null;
       }) : null}
-      <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard ? '' : undefined} style={face ? { '--swatch-bg': face.bg } : undefined} />
+      <circle cx="32" cy="32" r="23.5" class="rose-ring" data-hazard={hazard || lee ? '' : undefined} style={face ? { '--swatch-bg': face.bg } : undefined} />
       <circle cx="32" cy="32" r="19" class="rose-face" style={face ? { '--swatch-bg': face.bg } : undefined} />
       <path class="rose-north" d="M32 8.5v4" stroke-width="1.6" />
       {from === null ? null : <path class="rose-wedge" transform={`rotate(${from.toFixed(1)} 32 32)`} d="M32 15L28.2 8.8H35.8Z" stroke-width="0.8" />}
       <text x="32" y={gust === null ? 34 : 30.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
       {mps === null ? null : <text x="32" y={gust === null ? 42 : 37.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
       {gust === null ? null : <text x="32" y="48" class="rose-num" font-size="11">G{gustSpeed(gust, units)}</text>}
+      {lee ? <text x="32" y="62" class="rose-num rose-lee" font-size="8" style={{ '--swatch-ink': HAZARD_SWATCH.bg }}>LEE</text> : null}
     </svg>
   );
 }
@@ -298,85 +255,95 @@ export function PlaceName({ name, open, onRename }: { readonly name: string; rea
   );
 }
 
-/** The point card: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram, Sounding and Meteogram actions; the day strip. */
-function Card(props: PointCardProps) {
-  const { values, units, validMs } = props;
-  const clearance = props.launchM !== undefined && values?.liftMslM != null ? values.liftMslM - props.launchM : null;
-  const agl = props.reference === 'agl', fromLaunch = agl && (props.launchM !== undefined || props.launchPending);
-  const lift = !agl ? values?.liftMslM ?? null : props.launchPending ? null : props.launchM !== undefined ? clearance : values?.liftAglM ?? null;
+/** The card for the store's point while its Windgram is closed: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram, Sounding and Meteogram actions; the day strip. */
+export function PointCard({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
+  const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
+  const open = point.open && !point.expanded, place = point.site ? point.location : '', saved = point.saved ?? false;
+  const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
+  const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false;
+  const { units, reference, theme } = intent, { timeZone } = forecast;
+  const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
+  const pack = saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
+  const hours = useMemo(() => mapHours(point.hours ?? [], forecast.build), [point.hours, forecast.build]);
+  const clearance = launchM !== undefined && values?.liftMslM != null ? values.liftMslM - launchM : null;
+  const agl = reference === 'agl', fromLaunch = agl && (launchM !== undefined || launchPending);
+  const lift = !agl ? values?.liftMslM ?? null : launchPending ? null : launchM !== undefined ? clearance : values?.liftAglM ?? null;
   /** A height over the launch in words, for titles and labels. */
   const over = (m: number) => `${formatAltitude(Math.abs(m), units)} ${m < 0 ? 'below' : 'above'} launch`;
   const dryMsl = values?.dryTopMslM, dryTop = !agl ? dryMsl !== undefined && `${formatAltitude(dryMsl, units)} MSL`
-    : props.launchM !== undefined && dryMsl !== undefined ? over(dryMsl - props.launchM) : !props.launchPending && values?.dryTopAglM !== undefined && `${formatAltitude(values.dryTopAglM, units)} AGL`;
+    : launchM !== undefined && dryMsl !== undefined ? over(dryMsl - launchM) : !launchPending && values?.dryTopAglM !== undefined && `${formatAltitude(values.dryTopAglM, units)} AGL`;
   // The Windgram draws the dry top; here it is the cloud's title.
   const base = dryTop && !values?.noLift ? `Cloud base, dry top ${dryTop}` : 'Cloud base';
   // In MSL the ceiling's height over the launch is its colour and its title.
   const overLaunch = agl || clearance === null ? null : over(clearance);
-  const elevation = props.launchM ?? props.elevationM;
+  const elevation = launchM ?? point.elevationM ?? null;
   const stars = values?.stars, ringHazard = !!stars && (stars.status === 'hazard' || stars.hazards.length > 0);
   // Rebuilt with each render, so the links follow the hour, model and wind height.
-  const links = props.open ? props.elsewhere() : null;
+  const links = open ? commands.pointElsewhere() : null;
   // A long press on an icon action names it; the click after it is dropped.
   const press = useRef<{ id: PointActionId; timer: ReturnType<typeof setTimeout>; shown: boolean } | null>(null);
-  const actionButton = (action: (typeof POINT_ACTIONS)[number]) => (
-    <button key={action.id} type="button" class="point-action" data-point-action={action.id}
-      aria-label={action.icon ? (props.actionsOff ? `${action.label}: ${props.actionsOff}` : action.hint) : undefined}
-      aria-disabled={props.actionsOff ? 'true' : undefined} title={props.actionsOff ? (action.icon ? `${action.label}: ${props.actionsOff}` : props.actionsOff) : action.hint}
-      data-dismiss={action.icon ? undefined : ''}
-      onPointerDown={event => {
-        if (press.current) clearTimeout(press.current.timer);
-        press.current = null;
-        if (!action.icon || event.pointerType !== 'touch') return;
-        const held = { id: action.id, shown: false, timer: setTimeout(() => { held.shown = true; props.onHint(action.label); }, PRESS_MS) };
-        press.current = held;
-      }}
-      onContextMenu={action.icon ? event => event.preventDefault() : undefined}
-      onPointerUp={() => { if (press.current) clearTimeout(press.current.timer); }}
-      onPointerCancel={() => { if (press.current) clearTimeout(press.current.timer); press.current = null; }}
-      onClick={() => {
-        const held = press.current; press.current = null;
-        if (!(held?.shown && held.id === action.id) && !props.actionsOff) props.onAction(action.id);
-      }}>
-      <Glyph id={action.glyph} width={13} height={13} />{action.icon ? null : action.label}
-    </button>
-  );
+  const actionButton = (action: (typeof POINT_ACTIONS)[number]) => {
+    const tip = actionsOff ? (action.icon ? `${action.label}: ${actionsOff}` : actionsOff) : action.hint;
+    return (
+      <button key={action.id} type="button" class="point-action" data-point-action={action.id}
+        aria-label={action.icon ? tip : undefined}
+        aria-disabled={actionsOff ? 'true' : undefined} title={tip}
+        data-dismiss={action.icon ? undefined : ''}
+        onPointerDown={event => {
+          if (press.current) clearTimeout(press.current.timer);
+          press.current = null;
+          if (!action.icon || event.pointerType !== 'touch') return;
+          const held = { id: action.id, shown: false, timer: setTimeout(() => { held.shown = true; commands.hint(action.label); }, PRESS_MS) };
+          press.current = held;
+        }}
+        onContextMenu={action.icon ? event => event.preventDefault() : undefined}
+        onPointerUp={() => { if (press.current) clearTimeout(press.current.timer); }}
+        onPointerCancel={() => { if (press.current) clearTimeout(press.current.timer); press.current = null; }}
+        onClick={() => {
+          const held = press.current; press.current = null;
+          if (!(held?.shown && held.id === action.id) && !actionsOff) commands.pointAction(action.id);
+        }}>
+        <Glyph id={action.glyph} width={13} height={13} />{action.icon ? null : action.label}
+      </button>
+    );
+  };
   return (
-    <section id="point-summary" class="point-summary" aria-label={`Point forecast${props.place ? `, ${props.place}` : ''}`} hidden={!props.open} tabIndex={-1}
-      onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !props.actionsOff) { event.preventDefault(); props.onAction('windgram'); } }}>
+    <section id="point-summary" class="point-summary" aria-label={`Point forecast${place ? `, ${place}` : ''}`} hidden={!open} tabIndex={-1}
+      onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !actionsOff) { event.preventDefault(); commands.pointAction('windgram'); } }}>
       <span class="point-summary-tail" aria-hidden="true" />
       <header class="point-summary-head">
-        {props.place && !props.canRename ? <Glyph id="launch" class="point-launch" width={16} height={16} /> : null}
-        {props.place ? (
-          props.canRename ? <PlaceName name={props.place} open={props.open} onRename={props.onRename} />
-            : <span class="point-summary-place" title={props.place}>{props.place}</span>
+        {place && !canRename ? <Glyph id="launch" class="point-launch" width={16} height={16} /> : null}
+        {place ? (
+          canRename ? <PlaceName name={place} open={open} onRename={commands.renameSaved} />
+            : <span class="point-summary-place" title={place}>{place}</span>
         ) : null}
         {elevation === null ? null : (
-          <span class="point-summary-elev" data-lead={props.place ? undefined : ''}>{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
+          <span class="point-summary-elev" data-lead={place ? undefined : ''}>{formatAltitude(elevation, units)} <span class="point-ref">MSL</span></span>
         )}
-        <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, props.timeZone)}</span> {cardHour(validMs, props.timeZone)}</>}</span>
+        <span class="point-summary-time">{validMs === null ? null : <><span class="point-muted">{cardWeekday(validMs, timeZone)}</span> {cardHour(validMs, timeZone)}</>}</span>
         <span class="point-head-tools">
-          <SaveStar id="point-save" saved={props.saved} pack={props.pack} onToggle={props.onToggleSaved} onRetry={props.onRetryPack} />
+          <SaveStar id="point-save" saved={saved} pack={pack} onToggle={commands.toggleSaved} onRetry={commands.retryPacks} />
           <details class="pop point-more">
             <summary class="point-close" aria-label="More" title="More"><Glyph id="ellipsis" width={16} height={16} /></summary>
             <div class="point-more-body pop-body">
               {POINT_ACTIONS.filter(action => action.inMenu).map(actionButton)}
-              <button type="button" id="point-copy" class="point-action" data-dismiss onClick={props.onCopy}><Glyph id="copy" width={13} height={13} />Copy</button>
+              <button type="button" id="point-copy" class="point-action" data-dismiss onClick={commands.copyPointCoords}><Glyph id="copy" width={13} height={13} />Copy</button>
               {links ? Object.entries(links).map(([name, href]) => (
                 <a key={name} class="point-action" href={href} target="_blank" rel="noopener" data-dismiss><Glyph id="external" width={13} height={13} />{name}</a>
               )) : null}
-              {props.saved && props.pack?.status === 'stopped' ? (
-                <button type="button" id="point-unsave" class="point-action" data-dismiss onClick={props.onToggleSaved}><Glyph id="star-outline" width={13} height={13} />Unsave</button>
+              {saved && pack?.status === 'stopped' ? (
+                <button type="button" id="point-unsave" class="point-action" data-dismiss onClick={commands.toggleSaved}><Glyph id="star-outline" width={13} height={13} />Unsave</button>
               ) : null}
             </div>
           </details>
-          <button type="button" id="point-close" class="point-close" aria-label="Close point forecast" onClick={props.onClose}>
+          <button type="button" id="point-close" class="point-close" aria-label="Close point forecast" onClick={commands.closePoint}>
             <Glyph id="close" width={12} height={12} />
           </button>
         </span>
       </header>
       <div class="point-summary-body">
-        <WindRose values={values} units={units} sectors={props.sectors} sectorsEstimated={props.sectorsEstimated} hazard={ringHazard} />
-        {props.failed ? (
+        <WindRose values={values} units={units} sectors={point.site?.wind} sectorsEstimated={point.site?.windEstimated} hazard={ringHazard} />
+        {failed ? (
           <p class="point-summary-failed" role="status">Forecast unavailable</p>
         ) : (
           <div class="point-summary-lines">
@@ -385,16 +352,16 @@ function Card(props: PointCardProps) {
                 ? <span class="point-line-lead" title={base}><Glyph id="clouds" width={15} height={15} /><span class="sr-only">{base}</span></span>
                 : <span class="tol-badge" title="Top of usable lift">▲ TOL</span>}
               {values?.noLift ? <span title="No usable lift">0<span class="sr-only">, no usable lift</span></span>
-                : <span data-below-launch={clearance !== null && clearance < 0 ? '' : undefined} title={overLaunch ?? undefined}>{signed(lift, units)} <span class="point-ref">{fromLaunch ? '↑ Launch' : props.reference.toUpperCase()}</span>{overLaunch ? <span class="sr-only">, {overLaunch}</span> : null}</span>}
+                : <span data-below-launch={clearance !== null && clearance < 0 ? '' : undefined} title={overLaunch ?? undefined}>{signed(lift, units)} <span class="point-ref">{fromLaunch ? '↑ Launch' : reference.toUpperCase()}</span>{overLaunch ? <span class="sr-only">, {overLaunch}</span> : null}</span>}
             </div>
             <div class="point-line">
               <span class="point-line-lead" title="Climb"><Glyph id="climb" width={15} height={15} /><span class="sr-only">Climb</span></span>
               <Pill text={formatClimbRate(values?.climbMps ?? null, units).replace('—', '–')} swatch={climbSwatch(values?.climbMps ?? null)} />
             </div>
             {/* The hour's text names the stars or hazard, what limits them and the flags, also for a 0★ hour that draws nothing. */}
-            <div class="point-line point-verdict" onClick={() => { if (stars?.text) props.onHint(stars.text); }}>
+            <div class="point-line point-verdict" onClick={() => { if (stars?.text) commands.hint(stars.text); }}>
               <Verdict stars={stars} />
-              {props.airspace && !props.launchPending ? <AirspaceBox airspace={props.airspace} theme={props.theme} onOpen={props.actionsOff ? null : () => props.onAction('windgram')} /> : null}
+              {point.airspace && !launchPending ? <AirspaceBox airspace={point.airspace} theme={theme} onOpen={actionsOff ? null : () => commands.pointAction('windgram')} /> : null}
             </div>
           </div>
         )}
@@ -403,49 +370,9 @@ function Card(props: PointCardProps) {
           <div class="point-action-icons">{POINT_ACTIONS.filter(action => action.icon).map(actionButton)}</div>
         </div>
       </div>
-      {validMs === null || props.failed ? <span class="point-day" aria-hidden="true" /> : (
-        <DayStrip hours={props.hours} validMs={validMs} timeZone={props.timeZone} theme={props.theme} onHour={props.onHour} />
+      {validMs === null || failed ? <span class="point-day" aria-hidden="true" /> : (
+        <DayStrip hours={hours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={commands.selectFrameId} />
       )}
     </section>
-  );
-}
-
-/** The card for the store's point while its Windgram is closed. */
-export function PointCard({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
-  const pack = point.saved && point.site ? packStates.value.get(launchPack(point.site)) ?? null : null;
-  const hoursOnMap = useMemo(() => mapHours(point.hours ?? [], forecast.build), [point.hours, forecast.build]);
-  return (
-    <Card
-      open={point.open && !point.expanded}
-      place={point.site ? point.location : ''}
-      saved={point.saved ?? false}
-      canRename={Boolean(point.site?.own)}
-      sectors={point.site?.wind}
-      sectorsEstimated={point.site?.windEstimated}
-      elevationM={point.elevationM ?? null}
-      launchM={point.site?.altitude}
-      launchPending={point.site?.altitudePending}
-      validMs={point.validMs ?? null}
-      timeZone={forecast.timeZone}
-      values={point.card ?? null}
-      hours={hoursOnMap}
-      airspace={point.airspace ?? null}
-      failed={point.failed ?? false}
-      units={intent.units}
-      reference={intent.reference}
-      theme={intent.theme}
-      actionsOff={forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null}
-      pack={pack}
-      onRetryPack={commands.retryPacks}
-      onClose={commands.closePoint}
-      onToggleSaved={commands.toggleSaved}
-      onRename={commands.renameSaved}
-      onAction={commands.pointAction}
-      onCopy={commands.copyPointCoords}
-      elsewhere={commands.pointElsewhere}
-      onHour={commands.selectFrameId}
-      onHint={commands.hint}
-    />
   );
 }
