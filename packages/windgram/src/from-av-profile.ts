@@ -169,6 +169,7 @@ function chartHour(
     buoyancyShearRatio: diagnostics?.buoyancyShearRatio ?? null,
     overdeveloped: diagnostics?.overdeveloped ?? null,
     cloudCapped: diagnostics?.cloudCapped ?? null,
+    ...(diagnostics?.belowGroundBridgeExceeded !== undefined ? { belowGroundBridgeExceeded: diagnostics.belowGroundBridgeExceeded } : {}),
     stormLevel: frame ? boltLevel(assessHour(frame, build)) : null,
     layerWind: diagnostics
       ? {

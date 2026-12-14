@@ -32,6 +32,14 @@ function usesStoredCloudFlags(m: ManifestV5): boolean {
   const match = NATIVE_SOARING_METHOD_VERSION.exec(layer?.methodId ?? '');
   return !!layer?.supportsLiftFlags && match !== null && Number(match[1]) >= 3;
 }
+function frameBelowGroundBridgeExceeded(m: ManifestV5, frameId: string): boolean | undefined {
+  const tc = m.metrics?.terrainColumn;
+  if (!tc || typeof tc !== 'object' || Array.isArray(tc)) return undefined;
+  const byFrame = (tc as { belowGroundBridgeExceeded?: unknown }).belowGroundBridgeExceeded;
+  if (!byFrame || typeof byFrame !== 'object' || Array.isArray(byFrame)) return undefined;
+  const observed = (byFrame as Record<string, unknown>)[frameId];
+  return typeof observed === 'number' && Number.isSafeInteger(observed) && observed >= 0 ? observed > 0 : undefined;
+}
 
 export async function serveProfile(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, url: URL): Promise<Response> {
   const surface = m.surfaces.find(item => item.kind === 'native');
@@ -139,12 +147,14 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
                 cloudCapped: flag(derived.cloudCapped, SUPPORT_CLOUD_CAPPED)
               }
             : {};
+          const belowGroundBridgeExceeded = cell !== null ? frameBelowGroundBridgeExceeded(m, frame.id) : undefined;
           return { ...frame, layers: fields, profile: column,
-            derived: { ...derived, ...cloudFlags, mixedLayerLclM: cloud.mixedLayerLclM, effectiveCloudLimitM: cloud.effectiveCloudLimitM } };
+            derived: { ...derived, ...cloudFlags, mixedLayerLclM: cloud.mixedLayerLclM, effectiveCloudLimitM: cloud.effectiveCloudLimitM,
+              ...(belowGroundBridgeExceeded !== undefined ? { belowGroundBridgeExceeded } : {}) } };
         }) };
       const body = JSON.stringify(result), encoded = new TextEncoder().encode(body);
       if (encoded.byteLength > MAX_POINT_RESPONSE_BYTES) fail(429, 'sample-limit', 'Profile response exceeds the byte budget');
       return response(encoded, 'application/json; charset=utf-8', m.expiresAt, await waitFor(sha256Hex(encoded), request.signal));
     } finally { for (const release of releases) release(); }
-  }, 'profile-v6');
+  }, 'profile-v7');
 }

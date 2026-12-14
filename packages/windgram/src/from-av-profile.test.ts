@@ -72,4 +72,16 @@ describe('createPointForecast cloud-band wiring', () => {
     expect(hour!.surface.cloudCoverMidPercent).toBeNull();
     expect(hour!.surface.cloudCoverHighPercent).toBeNull();
   });
+
+  it('propagates belowGroundBridgeExceeded from /profile derived metadata when present and omits it when absent', () => {
+    const build = buildForModel('gfs');
+    const [scheduled] = build.manifest.frames;
+    const toForecast = createPointForecast(build, { lat: 45.9, lon: 6.8 }, { timeZone: 'UTC' });
+    const withFlag = { id: scheduled!.id, validTime: scheduled!.validTime, layers: {}, derived: { belowGroundBridgeExceeded: true } } as unknown as PointFrame;
+    const [exceeded] = toForecast([scheduled!], new Map([[scheduled!.id, withFlag]])).hours;
+    expect(exceeded!.belowGroundBridgeExceeded).toBe(true);
+    const withoutFlag = { id: scheduled!.id, validTime: scheduled!.validTime, layers: {}, derived: {} } as unknown as PointFrame;
+    const [retained] = toForecast([scheduled!], new Map([[scheduled!.id, withoutFlag]])).hours;
+    expect(retained!.belowGroundBridgeExceeded).toBeUndefined();
+  });
 });

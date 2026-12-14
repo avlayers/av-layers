@@ -506,7 +506,7 @@ describe('native profile API', () => {
       .map(([req]) => new URL((req as Request).url))
       .filter(url => url.pathname.endsWith('/profile'));
     expect(profilePuts).toHaveLength(1);
-    expect(profilePuts[0]!.searchParams.get('__representation')).toBe('profile-v6');
+    expect(profilePuts[0]!.searchParams.get('__representation')).toBe('profile-v7');
     const packedRh = nativeColumnHumidityAtHeight({
       terrainM: boundaryFrame.profile.modelTerrainM!,
       surfaceTemperatureC: 20, surfaceDewPointC: 14,
@@ -543,5 +543,43 @@ describe('native profile API', () => {
     expect(legacyFrame.profile.levels[1]!.dewPointC).toBe(1.2);
     expect(legacyFrame.derived.overdeveloped).toBe(true);
     assertReleased(legacy);
+  });
+
+  it('propagates belowGroundBridgeExceeded from manifest terrain-column metrics, omits it on retained builds, and bypasses profile-v6 cache', async () => {
+    const retainedFixture = fixture();
+    // Retained builds without terrainColumn metrics omit belowGroundBridgeExceeded.
+    const retained = await read(await retainedFixture.request(path(retainedFixture, 'lat=8.8&lon=-115.3125&frame=all')));
+    for (const frame of retained.frames) expect(frame.derived.belowGroundBridgeExceeded).toBeUndefined();
+    assertReleased(retainedFixture);
+
+    // Populate per-frame terrain-column metrics on a fresh build: h001 exceeded (>0), h002 did not (0).
+    const f = fixture();
+    f.manifest.metrics = { ...f.manifest.metrics, terrainColumn: { belowGroundBridgeExceeded: { h001: 4, h002: 0 } } };
+    storeManifest(f);
+
+    // Seed a stale profile-v6 cache entry without belowGroundBridgeExceeded to verify bump to profile-v7 bypasses it.
+    const query = 'lat=8.8&lon=-115.3125&frame=h001,h002';
+    const staleKey = new URL(`https://api.test${path(f, query)}`);
+    staleKey.searchParams.set('__representation', 'profile-v6');
+    const cachePut = vi.fn(async (_req: Request, res: Response) => { await res.arrayBuffer(); });
+    vi.stubGlobal('caches', { default: {
+      match: vi.fn(async (req: Request) => req.url === staleKey.href
+        ? new Response(JSON.stringify({ frames: [{ id: 'h001', derived: {} }] })) : undefined),
+      put: cachePut
+    } });
+    const body = await read(await f.request(path(f, query)));
+    vi.unstubAllGlobals();
+    const profilePuts = cachePut.mock.calls
+      .map(([req]) => new URL((req as Request).url))
+      .filter(url => url.pathname.endsWith('/profile'));
+    expect(profilePuts).toHaveLength(1);
+    expect(profilePuts[0]!.searchParams.get('__representation')).toBe('profile-v7');
+    expect(body.frames[0]!.derived.belowGroundBridgeExceeded).toBe(true);
+    expect(body.frames[1]!.derived.belowGroundBridgeExceeded).toBe(false);
+
+    // Outside-domain requests omit belowGroundBridgeExceeded even when the frame has metrics.
+    const outside = await read(await f.request(path(f, 'lat=-50&lon=0&frame=h001')));
+    expect(outside.frames[0]!.derived.belowGroundBridgeExceeded).toBeUndefined();
+    assertReleased(f);
   });
 });

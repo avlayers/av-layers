@@ -61,6 +61,8 @@ export interface PublishedForecastHour {
   readonly layerWind: WindgramReading['publishedLayerWind'];
   /** A point-only frame past the build's map (GFS 7-day outlook): the hover tile rounds, and lift chips hide. */
   readonly outlook?: boolean;
+  /** True when the fine DEM lies >1,000 m below donor terrain and lift reverts to donor clearance. */
+  readonly belowGroundBridgeExceeded?: boolean;
   /** The map's bolt at the point (`boltLevel`: 2 or 3); null or absent without one. */
   readonly stormLevel?: number | null;
 }

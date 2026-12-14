@@ -970,6 +970,10 @@ describe('whole-domain v5 production', () => {
     expect(target).toBeGreaterThanOrEqual(0);
     const result = await buildWholeDomainFrames({ out, cycle: CYCLE, product, mask: nativeMask, provider: source.provider, prepared,
       ...run('fallback-test', 'fallback-journal'), hours: [2], deriveOptions: { daylightOnly: false } });
+    expect(result.metrics.frames[result.frames[0]!.id]!.terrainColumn).toEqual({
+      belowGroundBridgeExceeded: expected.metrics.belowGroundBridgeExceededObserved,
+      filledBelowGroundBridgeExceeded: expected.metrics.filledBelowGroundBridgeExceeded
+    });
     const fine = result.surfaces.find(item => item.kind === 'fine')!, coverage = prepared.fine.mask.coverage;
     let checked = false;
     for (let ordinal = 0; ordinal < fine.layout.blockCount; ordinal++) {

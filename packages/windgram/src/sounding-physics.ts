@@ -24,6 +24,15 @@ export function saturatedLapseKPerM(tempC: number, pressureHpa: number): number 
 
 interface Level { readonly z: number; readonly t: number; readonly p: number | null }
 
+/** True when fine terrain lies >1,000 m below model terrain (or `/profile` reports below-ground bridge exceedance without fine terrain). */
+export function isBelowGroundBridgeExceeded(
+  hour: Pick<PublishedForecastHour, 'modelTerrainM' | 'fineTerrainM' | 'belowGroundBridgeExceeded'>,
+): boolean {
+  const h0 = hour.modelTerrainM, fine = hour.fineTerrainM;
+  if (h0 !== null && Number.isFinite(h0) && fine != null && Number.isFinite(fine)) return h0 - fine > MAX_BELOW_GROUND_M;
+  return hour.belowGroundBridgeExceeded === true;
+}
+
 /** One hour's column at one point: air and dew point by height (m MSL) and pressure by height. */
 export interface SoundingColumn {
   /** Model ground, m MSL. */
@@ -32,6 +41,8 @@ export interface SoundingColumn {
   readonly floorM: number;
   /** Highest level with a temperature, m MSL. */
   readonly topM: number;
+  /** True when the below-ground bridge (>1,000 m below model ground) was exceeded. */
+  readonly belowGroundBridgeExceeded: boolean;
   /** Air temperature at `z`, °C, as the lift model reads it (NaN above the top). */
   air(z: number): number;
   /** Pressure at `z`, hPa. */
@@ -80,9 +91,10 @@ export function soundingColumn(hour: PublishedForecastHour): SoundingColumn | nu
   };
 
   const floorM = hour.fineTerrainM ?? h0;
+  const bridgeExceeded = isBelowGroundBridgeExceeded(hour);
   const t2 = hour.surface.temperatureC, td2 = hour.surface.dewPointC;
   let parcel: SoundingColumn['parcel'] = null;
-  if (t2 !== null && td2 !== null && ps !== null && ps > 0 && h0 - floorM <= MAX_BELOW_GROUND_M) {
+  if (t2 !== null && td2 !== null && ps !== null && ps > 0 && !bridgeExceeded) {
     const excess = t2 - atGround;
     if (floorM === h0) parcel = { t: t2, td: Math.min(td2, t2) };
     else {
@@ -96,7 +108,7 @@ export function soundingColumn(hour: PublishedForecastHour): SoundingColumn | nu
       if (Number.isFinite(t) && rf > 0) parcel = { t, td: Math.min(t, dewPointFromMixingRatioC(rf, pf)) };
     }
   }
-  return { modelGroundM: h0, floorM, topM: levels.at(-1)!.z, air: z => air(z), pressure, parcel };
+  return { modelGroundM: h0, floorM, topM: levels.at(-1)!.z, belowGroundBridgeExceeded: bridgeExceeded, air: z => air(z), pressure, parcel };
 }
 
 /** Where the floor parcel saturates (its LCL, as `@av/soaring` native.ts reads a surface parcel), m MSL; null without a parcel. */

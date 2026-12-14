@@ -187,10 +187,11 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       if (inMap && !nativeFields['usable-lift-msl']) throw new Error('Whole-domain terrain derivation requires native MSL flags');
       const deriveNativeWallMs = Date.now() - tDerive, tFine = Date.now();
       const nativeClearance = inMap ? { validTime: descriptor.validTime, grid: mask.grid, diagnostics: diagnostics!, flags: nativeFields['usable-lift-msl']!.flags } : undefined;
-      const fineFields = inMap ? (derivePool
+      const fineDerivation = inMap ? (derivePool
         ? await derivePool.derive({ generation: completedFrames, frame, time: descriptor, daylightOnly: deriveOptions.daylightOnly, nativeClearance, deadlineAt })
         : await prepared.columns.deriveAsync(frame, terrainData!, descriptor, { daylightOnly: deriveOptions.daylightOnly,
-          nativeClearance, signal, output: fineOutput, deadlineAt, yieldControl: () => new Promise<void>(resolve => setImmediate(resolve)) })).fields : undefined;
+          nativeClearance, signal, output: fineOutput, deadlineAt, yieldControl: () => new Promise<void>(resolve => setImmediate(resolve)) })) : undefined;
+      const fineFields = fineDerivation?.fields;
       if (options.onNumericFrame && fineFields) {
         const msl = fineFields['usable-lift-msl'], agl = fineFields['usable-lift-agl'];
         if (!msl || !agl) throw new Error('Numeric map data requires fine MSL and AGL lift');
@@ -198,6 +199,13 @@ export async function buildWholeDomainFrames(options: WholeDomainFrameOptions): 
       }
       const deriveFineWallMs = Date.now() - tFine;
       summaries[id] = summarizeFields(nativeFields, mask, outputIndices, frameLayers, scalarRejections);
+      if (fineDerivation) {
+        const m = fineDerivation.metrics;
+        summaries[id].terrainColumn = {
+          belowGroundBridgeExceeded: m.belowGroundBridgeExceededObserved ?? m.belowGroundBridgeExceeded,
+          filledBelowGroundBridgeExceeded: m.filledBelowGroundBridgeExceeded ?? 0
+        };
+      }
       deriveMs += Date.now() - tDerive;
       const tPack = Date.now(); phase = 'pack';
       let packWriteWallMs = 0;
