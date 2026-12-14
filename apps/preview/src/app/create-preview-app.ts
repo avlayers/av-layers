@@ -285,7 +285,8 @@ export function createPreviewApp(options: {
       const displayed = live.clock?.displayed;
       return !ctx.forecast().pendingModel && !ctx.forecast().expired && displayed?.build === ctx.build() ? displayed : null;
     }, gust: () => import('../features/sites/launch-gust').then(({ launchGust }) => launchGust({ ...numericSource, cache: services.gustCache })) });
-    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, cloudLines, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(AIRSPACE_TAG ? [new AirspaceChannel(map)] : [])];
+    const airspaceChannel = AIRSPACE_TAG ? new AirspaceChannel(map, airspaceFailed => writer.notices({ airspaceFailed })) : null;
+    live.channels = [new BasemapChannel(map, ctx.intent().theme), overlay, convergence, cloudLines, live.sky, wind.overlay, readout, ...(sites ? [sites] : []), ...(airspaceChannel ? [airspaceChannel] : [])];
     ops.syncChannels();
 
     /** The build, layer and frame day card `index` shows: the requested lift layer on the pinned build, or null for a plain date. */
@@ -560,7 +561,14 @@ export function createPreviewApp(options: {
     map.on('move', () => railStars.moved());
     map.on('moveend', () => railStars.settled());
     // A load that could not reach the server tries again once the network is back or the page is shown again.
-    const retry = (): void => { if (document.visibilityState === 'visible' && navigator.onLine !== false) ctx.forecastSession.retry(); };
+    const retry = (): void => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      ctx.forecastSession.retry();
+      // Airspace over the open point, and map tiles in view, that failed to load (no-ops otherwise).
+      live.point?.syncAirspace();
+      airspaceChannel?.retry();
+      live.sky?.retry();
+    };
     document.addEventListener('visibilitychange', () => { ops.updateFreshness(); retry(); }, { signal });
     window.addEventListener('online', retry, { signal });
     window.addEventListener('focus', () => ops.updateFreshness(), { signal });

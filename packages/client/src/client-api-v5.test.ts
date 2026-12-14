@@ -428,6 +428,18 @@ describe('ApiClient multi-point samples', () => {
     const { fetchImpl, client: api } = client(); fetchImpl.mockResolvedValueOnce(jsonResponse(body));
     await expect(api.samples(await api.latest('gfs'), { points })).rejects.toBeInstanceOf(InvalidApiResponseError);
   });
+  it('accepts an echo the API rounded to three decimals and rejects one farther off', async () => {
+    const rounded = batch(); Object.assign(rounded.points[0].sample, { lat: 0.123, lon: 0.457 });
+    Object.assign(rounded.points[1].sample, { lat: 0.5005, lon: 0.4995 });
+    const { fetchImpl, client: api } = client(), build = await api.latest('gfs');
+    fetchImpl.mockResolvedValueOnce(jsonResponse(rounded));
+    await expect(api.samples(build, { points })).resolves.toMatchObject({ points: [{ index: 0 }, { index: 1 }] });
+    for (const edit of [{ lat: 0.5006 }, { lon: 0.4994 }]) {
+      const far = batch(); Object.assign(far.points[1].sample, edit);
+      fetchImpl.mockResolvedValueOnce(jsonResponse(far));
+      await expect(api.samples(build, { points })).rejects.toBeInstanceOf(InvalidApiResponseError);
+    }
+  });
   it('checks aggregate value, point and coordinate limits before fetching', async () => {
     const { fetchImpl, client: api } = client(), build = await api.latest('gfs');
     await expect(api.samples(build, { points: [] })).rejects.toBeInstanceOf(RangeError);
@@ -441,6 +453,13 @@ describe('ApiClient multi-point samples', () => {
 });
 
 describe('ApiClient native profiles', () => {
+  it('accepts a profile echoed at the rounded point', async () => {
+    const { fetchImpl, client: api } = client(() => profileLatestPayload()), build = await api.latest('gfs');
+    fetchImpl.mockResolvedValueOnce(jsonResponse(profilePayload()));
+    await expect(api.profile(build, { lat: 0.5004, lon: 0.4996 })).resolves.toMatchObject({ buildId });
+    fetchImpl.mockResolvedValueOnce(jsonResponse(profilePayload()));
+    await expect(api.profile(build, { lat: 0.5006, lon: 0.5 })).rejects.toBeInstanceOf(InvalidApiResponseError);
+  });
   it('admits profile scalars independently of the scalar-sample value limit', async () => {
     const payload = profileLatestPayload(); payload.manifest!.descriptors.maxSampleValues = 1;
     const { fetchImpl, client: api } = client(() => payload); fetchImpl.mockResolvedValueOnce(jsonResponse(profilePayload()));

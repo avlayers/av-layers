@@ -27,6 +27,8 @@ export interface FinishWholeDomainOptions extends ForecastInputs, BuildStamp {
   sampleGroups?: Partial<Record<'native' | 'fine', ManifestV5['surfaces'][number]['samples']['shards']>>;
   profileGroups?: NonNullable<ManifestV5['surfaces'][number]['profiles']>['groups'];
   mapData?: ManifestV5['mapData'];
+  /** The parent run behind a regional model's cycle (`BuildPlan.forcingCycle`). */
+  forcingCycle?: string;
   remote?: { store: ObjectStorage; objects: ObjectReceipt[]; signal?: AbortSignal };
   onValidated?: (result: ValidatedBuild, path: string) => Promise<void>;
 }
@@ -89,7 +91,7 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       frames: result.frames, ...(product.mapEndHour === undefined ? {} : { mapFrameCount: mapFrames }),
       ...(options.mapData ? { mapData: options.mapData } : {}), layers: [...product.layers], artifacts: result.artifacts, surfaces,
       source: { provider: provider.provider, model: product.modelId, temporalApproximation,
-        frameCount: result.frames.length, provenanceKey, provenanceSha256: sha256(provenanceBytes),
+        frameCount: result.frames.length, provenanceKey, provenanceSha256: sha256(provenanceBytes), ...(options.forcingCycle ? { forcingCycle: options.forcingCycle } : {}),
         terrain: { dataId: surfaces.find(surface => surface.terrain)?.terrain?.dataId ?? '', key: prepared.terrain.key, sha256: prepared.terrain.sha256, arrayBytes: prepared.terrain.arrayBytes } },
       tool: { pagedCoverage, components: options.identity.components, node: process.version, tileFormat: 'webp', liftRenderStyle: liftRenderStyle(PALETTES.lift.interpolation),
         terrainMethod: refinementMethod.id, terrainClearance: TERRAIN_CLEARANCE_METHOD.id,

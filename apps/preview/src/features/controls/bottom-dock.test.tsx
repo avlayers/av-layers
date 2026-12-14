@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { SKY_COVER_TIERS } from '@av/contracts/layers';
+import { MAP_THEMES, themeOption } from '../../themes/registry';
 import { renderToString } from 'preact-render-to-string';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { NORTHERN_LAMBERT } from '../../../../../tests/lambert-fixtures';
@@ -90,5 +92,21 @@ describe('BottomDock capsule view', () => {
     expect(key.match(/class="mini-chip" data-lightning/g)).toHaveLength(2);
     expect(dock(gfs, 'usable-lift-agl', { rainVisible: true })).not.toMatch(/model lightning|data-lightning/);
     expect(dock(rrfs, 'usable-lift-agl', { rainVisible: false })).not.toContain('Storm');
+  });
+
+  it('keys the cloud shading and the total-cover lines apart, the lines in the map\'s stroke', () => {
+    for (const theme of MAP_THEMES) {
+      const key = dock(fixtureBuild(), 'usable-lift-agl', { cloudsVisible: true, theme }), contours = themeOption(theme).cloudContours;
+      expect(key).toMatch(/>Cloud<\/p>[\s\S]*>Total cover<\/p>/);
+      // Only the lines carry percentages.
+      expect(key.slice(key.indexOf('>Cloud</p>'), key.indexOf('>Total cover</p>'))).not.toMatch(/\d%/);
+      expect(key).toContain(`${SKY_COVER_TIERS.broken}% BKN`);
+      expect(key).toContain(`${SKY_COVER_TIERS.overcast}% OVC`);
+      expect(key).toContain(`--swatch-bg:${contours.brokenColor}`);
+      expect(key).toContain(`--swatch-bg:${contours.overcastColor}`);
+      expect(key).toMatch(/data-tier="broken"[^>]*>[\s\S]*?stroke-dasharray="3.15 2.625"/);
+      expect(key).toMatch(/data-tier="overcast"[^>]*>[\s\S]*?stroke-dasharray="6.75 2.7"/);
+    }
+    expect(dock(fixtureBuild(), 'usable-lift-agl', { cloudsVisible: false })).not.toContain('Total cover');
   });
 });

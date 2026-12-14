@@ -9,7 +9,7 @@ import { BUILD_BUDGETS } from '../apps/batch/src/capacity.js';
 import { localPath } from '../apps/batch/src/local-file.js';
 import { verifyObjectReceipts } from '../apps/batch/src/immutable-upload.js';
 import { privateUpstreamPrefix, sourceCycleParts, sourceModelId } from '../apps/batch/src/source.js';
-const fake = vi.hoisted(() => ({ discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), health: vi.fn() }));
+const fake = vi.hoisted(() => ({ pinnedRun: undefined as undefined | (() => Promise<unknown>), discover: vi.fn(), pointer: vi.fn(), publish: vi.fn(), cleanup: vi.fn(), mkdir: vi.fn(), gh: vi.fn(), write: vi.fn(), directories: vi.fn(), readLocal: vi.fn(), identity: vi.fn(), plan: vi.fn(), readPlan: vi.fn(), shard: vi.fn(), finalize: vi.fn(), storage: vi.fn(), verifyServing: vi.fn(), fineCoverage: vi.fn(), terrain: vi.fn(), verifyReceipts: vi.fn(), verifyDependencies: vi.fn(), stageControl: vi.fn(), health: vi.fn() }));
 vi.mock('./forecast-control.js', async importOriginal => ({
   ...await importOriginal<typeof import('./forecast-control.js')>(),
   downloadForecastControlReceipts: fake.stageControl,
@@ -21,7 +21,7 @@ vi.mock('../apps/batch/src/providers.js', async () => {
   const { sourceCycle } = await import('../apps/batch/src/source.js');
   return { getForecastProvider: () => ({ async resolveCycle({ cycle, ...options }: { cycle?: string }) {
     return sourceCycle(cycle || (await fake.discover(options)).cycle, Array.from({ length: 24 }, (_, hour) => hour)).replace('.000Z', 'Z');
-  } }) };
+  }, ...(fake.pinnedRun ? { resolveRun: fake.pinnedRun } : {}) }) };
 });
 vi.mock('../apps/batch/src/publication.js', () => ({ publish: fake.publish, cleanup: fake.cleanup, readPointer: fake.pointer, verifyV5Dependencies: fake.verifyDependencies }));
 vi.mock('../apps/batch/src/local-file.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/local-file.js')>(), readLocalFile: fake.readLocal }));
@@ -36,6 +36,7 @@ vi.mock('node:child_process', async () => {
 vi.mock('node:fs/promises', () => ({ writeFile: fake.write, mkdir: fake.mkdir, readdir: fake.directories,
   stat: async (path: string) => { await fake.readLocal(path); return { isFile: () => true }; } }));
 import { resumePublication, assertV5ResumeIdentity, forecastArtifactRevision, downloadForecastArtifact, planForecast, prepareForecastTerrain, runForecastShard, finalizeAndPublish, publicationWorkflow } from './publication-workflow.js';
+import { ServingSlow } from './smoke-api.js';
 import { runOperation } from './operations.js';
 const revision = 'a'.repeat(40);
 const healthy = (gfs?: string) => ({ ok: true, capabilities: [MANIFEST_FORMAT_CAPABILITY], readers: gfs ? { gfs } : {} });
@@ -130,6 +131,18 @@ it.each([null, retainedPointer(['2026-10-29T18:00:00Z'])])('plans a discovered n
   expect(fake.discover).toHaveBeenCalledExactlyOnceWith({ cacheDir: '.cache/gfs', signal: expect.any(AbortSignal) });
   expect(fake.pointer).toHaveBeenCalledWith({}, 'gfs', expect.any(AbortSignal));
   expect(fake.plan).toHaveBeenCalledWith('gfs', { out: 'output', cycle: manifest.cycle.replace('.000Z', 'Z'), signal: expect.any(AbortSignal), store: {}, wholeDomain: { catalogRef, storage: {}, cacheOnly: true } });
+});
+it.each([undefined, '2026-10-29T18:00:00Z'])('plans a pinned regional run with its forcing cycle %s', async forcingCycle => {
+  const sourcePin = { key: 'upstream/gfs/ready.json', bytes: 1, sha256: 'a'.repeat(64) };
+  fake.pinnedRun = async () => ({ cycle: manifest.cycle, sourcePin, ...(forcingCycle ? { forcingCycle } : {}) });
+  try {
+    fake.pointer.mockResolvedValue({ pointer: null });
+    await planForecast();
+    const options = fake.plan.mock.calls[0]![1];
+    expect(options).toMatchObject({ cycle: manifest.cycle, sourcePin });
+    if (forcingCycle) expect(options.forcingCycle).toBe(forcingCycle);
+    else expect(options).not.toHaveProperty('forcingCycle');
+  } finally { fake.pinnedRun = undefined; }
 });
 it('uses all retained cycles after rollback, including expired entries', async () => {
   fake.pointer.mockResolvedValue({ pointer: retainedPointer(['2026-10-29T18:00:00Z', manifest.cycle]) });
@@ -383,6 +396,16 @@ it('still verifies serving when cleanup fails, and records both outcomes when bo
   fake.cleanup.mockRejectedValueOnce(new Error('list timed out'));
   await expect(finalizeAndPublish()).rejects.toThrow(/serving verification failed.*; maintenance failed/);
   expect(fake.write).toHaveBeenCalledWith('output/builds/gfs/build/maintenance.json', expect.stringContaining('"status": "failed"'));
+});
+
+it('ends green with a warning when the serving check only ran out of time', async () => {
+  const log = vi.spyOn(console, 'log');
+  fake.verifyServing.mockRejectedValueOnce(new ServingSlow('Published forecast verification timed out; last try: Error: 503 /v1/catalog'));
+  await finalizeAndPublish();
+  expect(fake.write).toHaveBeenCalledWith(`${B}serving.json`, expect.stringContaining('"status": "slow"'));
+  expect(log).toHaveBeenCalledWith(expect.stringMatching(/^::warning::Published \S+; Published forecast verification timed out/));
+  expect(fake.cleanup).toHaveBeenCalledOnce();
+  log.mockRestore();
 });
 
 it('rejects missing or invalid serving destinations before publishing', async () => {

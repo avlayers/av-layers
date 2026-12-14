@@ -62,7 +62,8 @@ export interface ForecastProvider {
   sourceMappingBytesPerCell?: number;
   auxiliarySurfaceFields?: number;
   auxiliaryLevelFields?: number;
-  resolveRun?(options: ForecastRunOptions): Promise<{ cycle: string; sourcePin: ForecastSourcePin }>;
+  /** `forcingCycle`: the parent run behind a regional model's cycle, when the producer records it. */
+  resolveRun?(options: ForecastRunOptions): Promise<{ cycle: string; sourcePin: ForecastSourcePin; forcingCycle?: string }>;
   open(options: ForecastRunOptions & { activeIndices: Uint32Array; sourcePin?: ForecastSourcePin; readOnlyCache?: boolean; offline?: boolean }): Promise<ForecastSession>;
 }
 

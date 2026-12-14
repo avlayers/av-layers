@@ -98,6 +98,10 @@ describe('SkyComposite selection identity', () => {
     expect(clouds.visible).toBe(true);
     expect(isobars.visible).toBe(false);
     expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'unavailable' });
+    // Data the model lacks is not a failure: a retry leaves it alone.
+    const said = statuses.length;
+    sky.retry();
+    expect(statuses).toHaveLength(said);
   });
 
   it('asks again when a prefetch evicts the selected hour, and stays loading', async () => {
@@ -145,6 +149,24 @@ describe('SkyComposite selection identity', () => {
     await flush();
     expect(rain.visible).toBe(false);
     expect(statuses.at(-1)).toEqual({ rain: 'unavailable' });
+  });
+
+  it('loads a failed hour again on retry (the network is back), and does nothing while every channel is fine', async () => {
+    const { sky, statuses } = create({ isobars: false, rain: true });
+    sky.select(b1, 'f0');
+    sampler.loads.get('b1:f0')!.resolve(null);
+    rain.refreshes[0]!.resolve(false);
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'unavailable', rain: 'unavailable' });
+    sampler.loads.clear();
+    sky.retry();
+    expect(rain.refreshes).toHaveLength(2);
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    rain.refreshes[1]!.resolve(true);
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', rain: 'ready' });
+    sky.retry();
+    expect(rain.refreshes).toHaveLength(2);
   });
 
   it('keeps the same hour drawn while a pan loads a wider field', async () => {

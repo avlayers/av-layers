@@ -14,13 +14,13 @@ it('changes with what the reader compares and not with the prose it takes from t
 // Builds in flight publish only while the deployed API's digest equals theirs; a change here strands them.
 it('pins every product reader digest', async () => {
   expect(Object.fromEntries(await Promise.all(PRODUCTS.map(async product => [product.modelId, await readerDigest(product)])))).toEqual({
-    gfs: 'b01725149da4fe8c26fa418daf2d5869f8f59fa0950e4c08a5bf35c835c0e509',
-    'icon-eu': 'e70a565cc35c94e44ddd984c0e8421399fe6c756ec763575027f707e94716cf4',
-    icon: 'fe2e877dcc4fb94817b31346d6fde8fea62ef76986cf5ad5ddad2a38330b5bb6',
-    rrfs: '50e69abd2e831c0ff20bfbdf580bd2ce6b99d28c1dcdc80934d1199193cb095e',
-    'av-wrf': 'fc1a51b6cae7f5445c7b1bd2c3db8fe22debf5cd9b2da074efe2eb4a155757bd',
-    'wrf-va-1km': 'cbc4c4d277fa547f0fc786a55e78d864c48b305c803285bc20a550cf7a0f8fa3',
-    'wrf-nz-alps-1p5km': '6f640cd7b7d525c57fce4ae2e5947224861409af5118047a84b19930339ff094',
-    hrdps: 'd49484e7090626a61e66091225f0fb301fd9b651a635e357e25a5443c2079933'
+    gfs: 'ab1fe65dd5375c035f2fb9900a335da56b598be4e0d4050a0e7c46f74e647093',
+    'icon-eu': '43c039de2b01deea81d020122df044f81c80f04f93301a13920febd2de86ac14',
+    icon: '80b8cf9c8ec93cb88198c69036ddff6032be68558d3d516d9e3fc4338598f8c4',
+    rrfs: 'd68e9c9ea6838041c9cf8471911cc3a274b12d9efe4705eb20baf51aba8cc843',
+    'av-wrf': 'a8dbcffbf72ab2b978253a890ad9bdaa6e38606a95b4e4341581d5b66bff61df',
+    'wrf-va-1km': '61da8b4aafa374c103516e1125793602555db71bf160c6a9170e79155e963f03',
+    'wrf-nz-alps-1p5km': '1ec07c1a5b94e6b88d73d44aaf5630394ccfd0aceeedbb476d9db28e83d6ca0a',
+    hrdps: '2f7b238c95ad71f276193677065a418c3eae36422555d587ad3a4a8d7f9a8fbb'
   });
 });

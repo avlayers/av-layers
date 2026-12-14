@@ -6,6 +6,7 @@ import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_P
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
+import { runCycle } from './client-time.ts';
 import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, shownStars, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor } from '@av/soaring';
 
 /** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
@@ -143,7 +144,7 @@ function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number
 const STAR_WHY: Readonly<Record<StarFactor, string>> = {
   night: 'night', 'no-thermals': 'no thermals', 'cloud-too-low': 'cloud too low', climb: 'limited by climb', height: 'limited by height',
   'strong-thermals': 'strong, rough thermals', 'wind-aloft': 'strong wind aloft', gusts: 'gusts', storms: 'storm risk',
-  'spreading-out': 'spreading cloud', rain: 'rain', 'low-cloud': 'low cloud', 'hazard-data-missing': 'no storm, rain or gust data',
+  'spreading-out': 'spreading cloud', rain: 'rain', 'low-cloud': 'low cloud', 'hazard-data-missing': 'missing data',
   'storm-nearby': 'storm nearby', storm: 'storm', showers: 'showers', 'wind-low': 'strong wind near the ground'
 };
 
@@ -340,6 +341,7 @@ export function buildDiagnosticRows(build: PinnedBuild): Array<[string, string]>
   const rows: Array<[string, string]> = [
     ['Build', manifest.buildId],
     ['Cycle', manifest.cycle],
+    ...(runCycle(manifest) === manifest.cycle ? [] : [['Forcing cycle', runCycle(manifest)] satisfies [string, string]]),
     ['Horizon', `${horizonStart} → ${horizonEnd}`],
     ['Method', `${manifest.method.id} · ${manifest.method.hash.slice(0, 12)}…`],
     ['Source', `${model} · ${native}`]

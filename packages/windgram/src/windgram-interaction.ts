@@ -3,6 +3,7 @@
 
 import { formatMapLiftCell, formatPointMapLift } from '@av/client';
 import { createCursorPainter } from './windgram-cursor.ts';
+import { zoneName } from './airspace-limit.ts';
 import { clamp, formatQuantity } from './windgram-format.ts';
 import {
   dayBannerKey,
@@ -57,7 +58,7 @@ export function mountWindgramInspector(
   const cursorPainter = createCursorPainter(svg, view, options.showRows);
   const hideFloatingCursor = cursorPainter.hide;
   /** The airspace the readout names in an hour (`▲` above the chart left out). */
-  const names = (hourIndex: number) => cursorPainter.zonesAt(hourIndex).filter(zone => !zone.above).map(zone => zone.tag);
+  const names = (hourIndex: number) => cursorPainter.zonesAt(hourIndex).filter(zone => !zone.above).map(zone => zoneName(zone.tag));
 
   const interactionLabel = 'Interactive windgram. Hover, tap, or drag to inspect any height, with magnetic snap on Top of Lift. Left and right arrows change hour; up and down adjust height. Escape clears the selection.';
   const restoreAccessibility = bindAccessibleHost(host, readout, interactionLabel);

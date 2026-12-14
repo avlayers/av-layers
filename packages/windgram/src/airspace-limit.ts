@@ -20,7 +20,15 @@ export interface ChartAirspace {
   readonly cls: string;
   readonly floor: ChartLimit | null;
   readonly ceiling: ChartLimit | null;
+  /** Stands in for the airspace over a point whose tile failed to load: unknown, not clear. */
+  readonly unknown?: true;
 }
+
+/** The tag of airspace that failed to load, and what a screen reader hears for any tag. */
+export const UNKNOWN_TAG = '?';
+export const zoneName = (tag: string) => tag === UNKNOWN_TAG ? 'airspace didn\'t load' : tag;
+/** The airspace over a point whose tile failed to load: no lines; `?` under the Windgram's cursor and on the card. */
+export const UNKNOWN_AIRSPACE: ChartAirspace = { tag: UNKNOWN_TAG, kind: 'ctl', cls: '', floor: null, ceiling: null, unknown: true };
 
 /** No-go and danger airspace draw in the no-go hue. */
 export const isNoGo = (zone: Pick<ChartAirspace, 'kind'>) => zone.kind === 'nogo' || zone.kind === 'danger';
@@ -62,6 +70,8 @@ export function siteFineTerrainM(siteTerrain: PointTerrain | null | undefined, f
 
 /** The point card's airspace: one zone, as a chart's box prints it. */
 export interface CardAirspace {
+  /** The airspace failed to load: the card shows `?`. */
+  readonly unknown?: true;
   readonly kind: ChartAirspace['kind'];
   readonly cls: string;
   /** The pilot is in it at the surface (or at launch). */
@@ -92,6 +102,7 @@ const counts = (zone: ChartAirspace) => limitsFlight(zone.kind, zone.cls, !zone.
  * is unknown.
  */
 export function cardAirspace(airspace: readonly ChartAirspace[], hour: LimitHour | undefined, launchM?: number): CardAirspace | null {
+  if (airspace.some(zone => zone.unknown)) return { unknown: true, kind: 'ctl', cls: '?', inside: false, top: '', bottom: '', tags: [] };
   const groundM = groundOf(hour);
   if (groundM === null) return null;
   const standM = Math.max(groundM, launchM ?? groundM);

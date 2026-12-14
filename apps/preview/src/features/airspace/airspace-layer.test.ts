@@ -2,6 +2,7 @@ import type { Map } from 'maplibre-gl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { weatherContourBeforeId } from '../sky/sky-layer-order';
 import { AirspaceChannel } from './airspace-channel';
+import { airspaceFailedIn } from './airspace-layer';
 import type { ChannelView } from '../../channels/channel';
 
 const protocol = vi.hoisted(() => ({ handler: null as null | ((params: { url: string }, controller: AbortController) => Promise<{ data: ArrayBuffer }>) }));
@@ -56,7 +57,7 @@ describe('AirspaceChannel', () => {
     const map = fakeMap([]), channel = new AirspaceChannel(map as unknown as Map);
     map.styled = false;
     channel.update(view());
-    await vi.waitFor(() => expect(map.on).toHaveBeenCalled());
+    await vi.waitFor(() => expect(map.on).toHaveBeenCalledWith('style.load', expect.any(Function)));
     expect(map.order).toEqual([]);
     map.styled = true;
     map.reload(BASEMAP);
@@ -113,5 +114,44 @@ describe('AirspaceChannel', () => {
     expect((await tile(0, 0)).data.byteLength).toBe(0);
     expect((await tile(66, 45)).data.byteLength).toBe(3);
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/airspace/airspace-2026-12-14-7/tiles.json', '/airspace/airspace-2026-12-14-7/7/66/45.pbf']);
+  });
+
+  it('tells a tile that failed from an empty one: the switch hears it for the view, and a retry loads it again', async () => {
+    const map = fakeMap(BASEMAP), heard: boolean[] = [];
+    let bounds = { getWest: () => 6, getSouth: () => 45.5, getEast: () => 6.5, getNorth: () => 46 }, zoom = 9;
+    Object.assign(map, { getBounds: () => bounds, getZoom: () => zoom });
+    const channel = new AirspaceChannel(map as unknown as Map, failed => heard.push(failed));
+    channel.update(view());
+    await vi.waitFor(() => expect(map.order).toContain('av-airspace-point-label'));
+    let up = false;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('tiles.json') ? new Response(JSON.stringify([66 * 128 + 45])) : up ? new Response(new Uint8Array([1])) : new Response(null, { status: 503 })));
+    const tile = (x: number, y: number, controller = new AbortController()) => protocol.handler!({ url: `av-airspace://7/${x}/${y}` }, controller);
+    // A tile dropped as it leaves the view is not a failure.
+    const gone = new AbortController();
+    gone.abort();
+    await expect(tile(66, 45, gone)).rejects.toThrow();
+    expect(heard).toEqual([]);
+    // A tile the release lacks is empty, not failed.
+    expect((await tile(0, 0)).data.byteLength).toBe(0);
+    expect(airspaceFailedIn({ west: -180, south: 84, east: -178, north: 85 })).toBe(false);
+    await expect(tile(66, 45)).rejects.toThrow();
+    expect(heard).toEqual([true]);
+    // Out of view it doesn't count.
+    bounds = { getWest: () => 20, getSouth: () => 10, getEast: () => 21, getNorth: () => 11 };
+    map.on.mock.calls.filter(([event]) => event === 'moveend').forEach(([, handler]) => (handler as () => void)());
+    expect(heard).toEqual([true, false]);
+    bounds = { getWest: () => 6, getSouth: () => 45.5, getEast: () => 6.5, getNorth: () => 46 };
+    const setTiles = vi.fn();
+    (map.sources['av-airspace'] as Record<string, unknown>).setTiles = setTiles;
+    // Zoomed out past the airspace, there is nothing to retry.
+    zoom = 7;
+    channel.retry();
+    expect(setTiles).not.toHaveBeenCalled();
+    zoom = 9;
+    channel.retry();
+    expect(setTiles).toHaveBeenCalledWith(['av-airspace://{z}/{x}/{y}']);
+    up = true;
+    expect((await tile(66, 45)).data.byteLength).toBe(1);
+    expect(heard.at(-1)).toBe(false);
   });
 });

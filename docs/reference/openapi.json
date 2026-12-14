@@ -2428,7 +2428,6 @@
                               }
                             },
                             "required": [
-                              "ageSeconds",
                               "expiresAt"
                             ],
                             "type": "object"
@@ -2767,7 +2766,6 @@
                         }
                       },
                       "required": [
-                        "ageSeconds",
                         "expiresAt"
                       ],
                       "type": "object"

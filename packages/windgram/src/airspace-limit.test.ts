@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardAirspace, flightLevelM, limitsFlight, limitHeightM, siteFineTerrainM, type ChartAirspace, type ChartLimit } from './airspace-limit.ts';
+import { cardAirspace, flightLevelM, UNKNOWN_AIRSPACE, limitsFlight, limitHeightM, siteFineTerrainM, type ChartAirspace, type ChartLimit } from './airspace-limit.ts';
 
 const level = (pressureHpa: number, heightM: number) => ({ pressureHpa, heightM }) as never;
 
@@ -24,6 +24,10 @@ describe('flight levels', () => {
 });
 
 describe('cardAirspace', () => {
+  it('shows ? for airspace that failed to load, even without ground', () => {
+    expect(cardAirspace([UNKNOWN_AIRSPACE], undefined)).toMatchObject({ unknown: true, cls: '?', tags: [] });
+  });
+
   const hour = { levels: [level(1000, 100), level(850, 1500), level(700, 3100), level(500, 5700)], modelTerrainM: 480, fineTerrainM: 500 };
   const at = (m: number, text = String(m), more: Partial<ChartLimit> = {}): ChartLimit => ({ m, text, ...more });
   const zone = (tag: string, kind: ChartAirspace['kind'], floor: ChartAirspace['floor'], ceiling: ChartAirspace['ceiling'], cls = 'D'): ChartAirspace =>
