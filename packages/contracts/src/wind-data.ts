@@ -94,6 +94,12 @@ export const FIELD_ENCODINGS: Readonly<Partial<Record<LayerId, FieldEncoding>>> 
   // 1 m, −1,000 … 64,535 m MSL: the surface LCL, with the cloud tier and hilltop bits (`CLOUD_TIER_SHIFT`). The Cloud base Field draws it.
   'surface-lcl-msl': { scale: 1, offset: 1000, aggregate: 'cloud-base' }
 };
+/**
+ * Map-data scalar field carrying the terrain datum (m MSL) that overview `WIND_HEIGHTS` layers are
+ * indexed above: 1 m, −1,000 … 64,535 m, aggregated by `mean` to match the overview pyramid.
+ */
+export const OVERVIEW_TERRAIN_FIELD = 'overview-terrain-m' as const;
+export const OVERVIEW_TERRAIN_ENCODING: FieldEncoding = { scale: 1, offset: LIFT_VALUE_OFFSET, aggregate: 'mean' };
 
 /** Byte offsets inside one interleaved 10-byte fine cell (v4 storage, and v5 after interleaving; little-endian; byte 9 is reserved). */
 export const FINE_CELL = { terrain: 0, liftMsl: 2, liftAgl: 4, mslFlags: 6, aglFlags: 7, packed: 8 } as const;
