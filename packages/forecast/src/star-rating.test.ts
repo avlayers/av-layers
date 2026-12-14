@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_VALID } from '@av/contracts';
+import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts';
 import { PRODUCTS } from '@av/contracts/models';
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
@@ -137,6 +137,13 @@ describe('star rating pass', () => {
     // Proven low-band gale with missing 500 m AGL level stays a wind-low hazard with wind-profile missing.
     const lowGale = make(heights, [16, null, 4, 4, 4, 4]);
     expect(lowGale).toMatchObject({ status: STATUS_NO_LIFT, stars: 0, reason: { factor: 'wind-low', checks: STAR_CHECK_WIND_LOW | STAR_CHECK_WIND_PROFILE_MISSING } });
+    // Missing terrainM must not fold upper-air jet winds into lowWindMps as a false wind-low hazard.
+    const missingTerrain = row();
+    missingTerrain.frame.missing.terrain[0] = 1;
+    missingTerrain.frame.auxLevels!.uWindMps = [4, 25, 35].map(v => ({ values: new Float32Array(6).fill(v), missing: new Uint8Array(6) }));
+    const missingCell = missingTerrain.derive()[0]!;
+    expect(missingCell.status).toBe(STATUS_UNAVAILABLE);
+    expect(missingCell.stars).toBeNaN();
   });
 
   it('dilates showers within 15 km and rings them to 30 km; a bolt cell is itself a storm', () => {

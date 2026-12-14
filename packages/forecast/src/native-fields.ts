@@ -103,11 +103,13 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
   // A profile that does not reach 500 m above the ground or has a gap marks the low band incomplete while keeping observed speeds.
   const lowTop = windAt(ground + LOW_WIND_DEPTH_M), lowComplete = lowTop !== null;
   let low = maxSpeed(speed(input.wind10mU, input.wind10mV), lowComplete ? lowTop : bracketWindSpeed(input, ground + LOW_WIND_DEPTH_M, count));
-  for (let j = 0; j < count; j++) {
-    const level = input.levels[j]!;
-    if (!Number.isFinite(level.heightM)) continue;
-    if (level.heightM > ground + LOW_WIND_DEPTH_M) break;
-    low = maxSpeed(low, speed(level.uMps, level.vMps));
+  if (Number.isFinite(ground)) {
+    for (let j = 0; j < count; j++) {
+      const level = input.levels[j]!;
+      if (!Number.isFinite(level.heightM)) continue;
+      if (level.heightM > ground + LOW_WIND_DEPTH_M) break;
+      low = maxSpeed(low, speed(level.uMps, level.vMps));
+    }
   }
   // Above 500 m: wind near the terrain up to the ridge clearance, whatever the climb top (it drives rotor), and wind
   // clear of the terrain up to where the pilot climbs (usable top) for the cap, or the thermal or cloud top for the hazard.
