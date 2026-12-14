@@ -191,6 +191,26 @@ it.each([
   expect(fetchImpl.mock.calls.length).toBeGreaterThan(2);
 });
 
+it('names the try before the one the deadline cut short', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(milliseconds => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), milliseconds);
+    return controller.signal;
+  });
+  const started = Date.now();
+  const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+    if (new URL(String(input)).pathname === '/healthz') return Response.json({ ok: true });
+    // Tries fail at once until the last few seconds, when one hangs until the 60 s deadline cuts it.
+    if (Date.now() - started < 56_000) throw refused();
+    return new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
+  });
+  const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest: fixtureManifestV5({ layers: ['usable-lift-msl'] }), fetchImpl }))
+    .rejects.toSatisfy(error => error instanceof ServingSlow && /last try: \S*Error: fetch failed$/.test(String(error)));
+  await vi.advanceTimersByTimeAsync(60_000);
+  await result;
+});
+
 it('rejects oversized declared or streamed probe bodies and cancels the stream', async () => {
   const cancel = vi.fn();
   const declared = new Response(new ReadableStream({ cancel }), { headers: { 'content-length': '17' } });
