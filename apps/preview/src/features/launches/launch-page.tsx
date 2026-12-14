@@ -18,6 +18,7 @@ import {
   type UnitSystem
 } from '@av/client';
 import { resolveSiteTimeZone } from '@av/client/timezone';
+import { withinGeographicBounds } from '@av/contracts/geometry';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import { renderedFrames, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
@@ -36,7 +37,6 @@ import { AirspaceBox, cardHour, cardWeekday, DayStrip, signedAltitude, TierPill,
 import { climbSwatch } from '../point/tier-colours';
 import { defaultName, type SavedPlace } from '../sites/saved-places';
 import { tileKey, type Site, type SiteCatalog } from '../sites/site-catalog';
-import { formatWind } from '../sites/site-search';
 import { firstVisitTime } from '../timeline/arrival-hour';
 import { localTimeFromMs } from '../timeline/day-scale';
 import { launchDirectoryUrl, launchPageUrl, mapUrlForLaunch, type LaunchRoute } from './launch-route';
@@ -469,8 +469,11 @@ export function LaunchPage({
   const windDir = cardValues?.windFromDeg != null ? compassPoint(cardValues.windFromDeg) : null;
   const windReadout = windSpd === null ? '–' : `${windDir ? `${windDir} ` : ''}${windSpd}${windGust !== null ? ` G${windGust}` : ''} ${windSpeedUnitLabel(units)}`;
   const hazard = cardValues?.stars?.status === 'hazard';
-  const availableModels = catalogModels.filter(entry => entry.available).map(entry => entry.model);
-  const modelChoices: ModelId[] = [AUTO_MODEL_ID, ...availableModels];
+  const coveringModels = catalogModels
+    .filter(entry => entry.available && (!entry.bounds || withinGeographicBounds(site.lat, site.lon, entry.bounds)))
+    .map(entry => entry.model);
+  if (build && !coveringModels.includes(build.manifest.model)) coveringModels.push(build.manifest.model);
+  const modelChoices: ModelId[] = [AUTO_MODEL_ID, ...coveringModels];
   const hourStamp = validMs !== null ? `${cardWeekday(validMs, timeZone)} ${cardHour(validMs, timeZone)}` : '–';
 
   return (
@@ -547,7 +550,6 @@ export function LaunchPage({
               <h1 class="launches-h1">{displayName}</h1>
               {subParts.length ? <p class="launch-sub">{subParts.join(' · ')}</p> : null}
               <p class="launch-meta">
-                {site.wind ? <span>{formatWind(site.wind, site.windEstimated)}</span> : null}
                 {build ? <span>{`${modelLabel(build.manifest.model)} · ${formatRunAge(build.manifest.cycle)}`}</span> : null}
                 {site.ref ? (
                   <a href={`https://www.paraglidingearth.com/?site=${site.ref}`} target="_blank" rel="noopener noreferrer">
