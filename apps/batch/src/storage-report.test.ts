@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
 import type { ObjectStorage } from './storage.js';
 import { storageReport, storageSummary } from './storage-report.js';
+import { seriesKept } from './wind-series.js';
 
 const id = (day: number, n: number) => `202612${String(day).padStart(2, '0')}T000000Z-00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
 const OLD = id(1, 1), PREVIOUS = id(5, 2), LATEST = id(6, 3), STALLED = id(4, 4);
@@ -139,4 +140,22 @@ it('reports an empty bucket cleanly with no unreferenced series bucket', async (
     series: { kept: [], removable: { builds: 0, objects: 0, bytes: 0, unindexed: 0 }, unknownSizes: 0 }
   });
   expect(storageSummary(report)).not.toContain('Unreferenced series copies');
+});
+
+it('matches seriesKept parity when latestBuildId is rolled back to an older retained build', async () => {
+  const store = new Store(), bytes = (n: number) => new Uint8Array(n);
+  const entry = (buildId: string) => ({ buildId, manifestKey: `builds/gfs/${buildId}/manifest.json`, cycle: '2026-12-06T00:00:00.000Z', expiresAt: '2026-12-08T00:00:00.000Z' });
+  const pointer = { version: 1 as const, model: 'gfs' as const, latestBuildId: OLD, retained: [LATEST, PREVIOUS, OLD].map(entry) };
+  store.objects.set('catalog/gfs/latest.json', new TextEncoder().encode(JSON.stringify(pointer)));
+  for (const [key, size] of [
+    [`series/v1/gfs/${OLD}/index.json`, 2], [`series/v1/gfs/${OLD}/fine/0.bin`, 10],
+    [`series/v1/gfs/${LATEST}/index.json`, 2],
+    [`series/v1/gfs/${PREVIOUS}/index.json`, 2], [`series/v1/gfs/${STALLED}/fine/0.bin`, 5]
+  ] as const) store.objects.set(key, bytes(size));
+
+  const report = await storageReport(store, 'gfs', NOW);
+  const expectedKept = seriesKept(pointer, pointer.latestBuildId);
+  expect(new Set(report.series.kept.map(copy => copy.buildId))).toEqual(expectedKept);
+  expect(expectedKept).toEqual(new Set([OLD, LATEST]));
+  expect(report.series.removable).toEqual({ builds: 2, objects: 2, bytes: 7, unindexed: 1 });
 });
