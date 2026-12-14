@@ -140,6 +140,19 @@ the 7-day `N` / `N-1` retention policy in
 | Map raster archives | `builds/{model}/{buildId}/{layer}/{frame}.pmtiles` | PMTiles v3 (`256 × 256` lossless WebP) | Rendered for `renderedLayers(manifest.layers)` across the `mapFrameCount` prefix, to the artifact's `maxZoom` when present (builds with map-data keep a pyramid 2 zooms short) or else the surface's `coverage.maxZoom`; [render.ts](../apps/batch/src/render.ts) |
 | Numeric wind map data | `builds/{model}/{buildId}/map-data.json`, `map-data/{frame}.json`, `map-data/{frame}/{kind}-{page}.{bin,idx}` | Root `version: 1`, frame `version: 5` (`4` on older builds) | Equal-sized `wind` (`WND2`), `fine`, `overview-{stride}`, `lift-{stride}` and `field-{layer}` chunks (byte planes in version 5) with 32-byte SHA-256 index entries; [wind-data.ts](../packages/contracts/src/wind-data.ts) |
 
+### Historical archive format (`windy-av-archive`)
+
+[`apps/archive`](../apps/archive/README.md) writes append-only objects (`If-None-Match: "*"`) into the dedicated archive bucket:
+
+| Object family | R2 key pattern | Version / format | Layout & schema owner |
+| --- | --- | --- | --- |
+| Publication ledger & receipts | `ledger/v1/{env}/{model}/segments/{epoch}-{firstSeq}-{lastSeq}.json`, `confirmed/{epoch}-{seq}-{buildId}.json` | `version: 1` | Monotonic pointer activation segments (10-digit zero-padded sequence bounds) and live API confirmation receipts; [publication.ts](../packages/contracts/src/publication.ts), [ledger.ts](../apps/archive/src/ledger.ts) |
+| Self-describing rosters | `rosters/v1/{env}/coords/{rosterHash}.json.zst`, `attribution/{attributionHash}.json.zst`, optional `stations-active.json` | `version: 1`, Zstd JSON (`stations-active.json` plain JSON) | Canonical Morton-sorted coordinates and content-addressed `probes`, `stations`, `pge`, and `osm` attribution; [cycle.ts](../apps/archive/src/cycle.ts) |
+| Generation point extracts | `runs/{env}/{model}/{buildId}/{generationHash}/{manifest.json,descriptors.json,points.json.zst}` | `version: 1`, Zstd JSON parts | Covered point samples (`<= 48 MiB` uncompressed per part, optional `points-part-{i}.json.zst`) and verified frame intervals; [extract.ts](../apps/archive/src/extract.ts) |
+| Native donor profiles | `profiles/v1/{env}/{model}/{buildId}/gen-{generationHash}/{manifest.json,profiles.json.zst}` | `version: 1`, Zstd JSON parts | Deduplicated output-filtered native columns (`<= 48 MiB` uncompressed per part, optional `profiles-part-{i}.json.zst`) and same-donor `DERIVED_LAYERS` scalars; [profiles.ts](../apps/archive/src/profiles.ts) |
+| Regional WRF full grids | `grids/v1/{env}/{model}/{buildId}/{grid-archive.json,manifest.json,provenance.json,shards/...}`, `assets/{coverage,terrain}/{hash}/...` | `version: 1`, planar Zstd | Self-contained 5-byte planar-transposed Zstd shards and content-addressed coverage/terrain for clean-room restore; [grids.ts](../apps/archive/src/grids.ts) |
+| Compacted partitions | `compacted/v1/{env}/{model}/{partitionKey}/gen-{compactionId}/{manifest.json,part-{i}.json.zst}`, `catalog/seq-{seq}.json` | `version: 1`, Zstd JSON | Morton-sorted parts (`<= 128 MiB`) and monotonic immutable catalog sequence pointers; [compact.ts](../apps/archive/src/compact.ts) |
+
 ## Numeric wind map data
 
 Hosted forecast builds (dispatched by av-clock or av-wrf) and local builds with

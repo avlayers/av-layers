@@ -39,7 +39,7 @@ import {
   type NativeProfile,
   type SamplePlan
 } from '@av/forecast';
-import { computeGenerationHash, type RosterCoordinate } from './extract.js';
+import { coalesceByteRanges, computeGenerationHash, type RosterCoordinate } from './extract.js';
 import { createMemoryArchiveStore, putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const PROFILE_DERIVED_LAYERS: readonly LayerId[] = [
@@ -48,8 +48,18 @@ const PROFILE_DERIVED_LAYERS: readonly LayerId[] = [
 ];
 
 const MAX_DECOMPRESSED_PROFILES_BYTES = 128 * 1024 * 1024;
+const DEFAULT_MAX_PROFILE_PART_UNCOMPRESSED_BYTES = 48 * 1024 * 1024;
+const MAX_ADDITIONAL_PROFILE_PARTS = 2048;
+const PROFILE_MANIFEST_JSON_TOKENS = Math.max(MAX_MANIFEST_JSON_TOKENS, 131_072);
+const PROFILE_MANIFEST_CONTAINER_ENTRIES = 4_096;
 const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 const environmentSchema = z.enum(['production', 'staging']);
+
+const profileFileDigestSchema = z.strictObject({
+  key: z.string().min(1),
+  bytes: z.number().int().positive(),
+  sha256: sha256Schema
+});
 
 const profileArchiveManifestSchema = z.strictObject({
   version: z.literal(1),
@@ -67,16 +77,20 @@ const profileArchiveManifestSchema = z.strictObject({
   extractedAt: z.string().datetime(),
   donorCount: z.number().int().nonnegative(),
   rosterCount: z.number().int().nonnegative(),
+  rowCount: z.number().int().nonnegative().optional(),
   files: z.strictObject({
-    profiles: z.strictObject({
-      key: z.string().min(1),
-      bytes: z.number().int().positive(),
-      sha256: sha256Schema
-    })
+    profiles: profileFileDigestSchema,
+    additionalProfiles: z.array(profileFileDigestSchema).max(MAX_ADDITIONAL_PROFILE_PARTS).optional()
   })
 });
 
 type ProfileArchiveManifest = z.infer<typeof profileArchiveManifestSchema>;
+
+export function parseProfileArchiveManifest(bytes: Uint8Array): ProfileArchiveManifest {
+  return profileArchiveManifestSchema.parse(
+    parseBoundedJson(bytes, PROFILE_MANIFEST_JSON_TOKENS, PROFILE_MANIFEST_CONTAINER_ENTRIES)
+  );
+}
 
 interface DonorDerivedScalar {
   readonly value: number | null;
@@ -147,6 +161,7 @@ interface ExtractBuildProfilesOptions {
   readonly roster: readonly RosterCoordinate[];
   readonly rosterHash: string;
   readonly readMode?: 'whole' | 'range';
+  readonly maxPartUncompressedBytes?: number;
   readonly schemaVersion?: string;
   readonly extractorVersion?: string;
   readonly now?: () => Date;
@@ -160,7 +175,9 @@ interface ExtractBuildProfilesOptions {
 export async function extractBuildProfiles(options: ExtractBuildProfilesOptions): Promise<ProfileArchiveManifest> {
   const {
     liveStore, archiveStore, environment, model, buildId, roster, rosterHash,
-    readMode = 'whole', schemaVersion = '1', extractorVersion = '1',
+    readMode = 'whole',
+    maxPartUncompressedBytes = DEFAULT_MAX_PROFILE_PART_UNCOMPRESSED_BYTES,
+    schemaVersion = '1', extractorVersion = '1',
     now = () => new Date(), signal
   } = options;
   signal?.throwIfAborted();
@@ -169,6 +186,9 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
   modelIdSchema.parse(model);
   buildIdSchema.parse(buildId);
   sha256Schema.parse(rosterHash);
+  if (!Number.isSafeInteger(maxPartUncompressedBytes) || maxPartUncompressedBytes < 512 || maxPartUncompressedBytes > MAX_DECOMPRESSED_PROFILES_BYTES) {
+    throw new RangeError(`maxPartUncompressedBytes must be in [512, ${MAX_DECOMPRESSED_PROFILES_BYTES}]`);
+  }
   validateRosterCoordinates(roster);
 
   const manifestKey = `builds/${model}/${buildId}/manifest.json`;
@@ -200,7 +220,9 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
 
   const existing = await archiveStore.get(genManifestKey, undefined, MAX_MANIFEST_BYTES, signal);
   if (existing) {
-    const parsed = profileArchiveManifestSchema.parse(parseBoundedJson(existing.bytes));
+    const parsed = profileArchiveManifestSchema.parse(
+      parseBoundedJson(existing.bytes, PROFILE_MANIFEST_JSON_TOKENS, PROFILE_MANIFEST_CONTAINER_ENTRIES)
+    );
     if (
       parsed.environment !== environment
       || parsed.model !== model
@@ -215,6 +237,13 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
       || parsed.files.profiles.key !== profilesKey
     ) {
       throw new Error(`Existing profile archive manifest mismatch at ${genManifestKey}`);
+    }
+    const existingAdditional = parsed.files.additionalProfiles ?? [];
+    for (let i = 0; i < existingAdditional.length; i++) {
+      const expectedPartKey = `${prefix}/profiles-part-${String(i + 1).padStart(4, '0')}.json.zst`;
+      if (existingAdditional[i]!.key !== expectedPartKey) {
+        throw new Error(`Existing profile archive manifest additionalProfiles key mismatch at ${genManifestKey}`);
+      }
     }
     return parsed;
   }
@@ -320,10 +349,48 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
     return obj.bytes;
   }
 
-  // Pre-build donor x frame maps.
-  const profileMap = new Map<string, NativeProfile>();
-  const derivedMap = new Map<string, Record<string, DonorDerivedScalar>>();
-  const keyOf = (donorIndex: number, frameId: string) => `${donorIndex}:${frameId}`;
+  // Pre-allocate flat TypedArrays for donor x frame records so 14k-pin global extractions never build millions of JS objects in RAM.
+  const frameCount = manifest.frames.length;
+  const recordBytes = profiles.recordBytes;
+  const totalDonorFrames = sortedDonors.length * frameCount;
+  const flatProfileBytes = new Uint8Array(totalDonorFrames * recordBytes);
+  const hasProfileRecord = new Uint8Array(totalDonorFrames);
+  const derivedCount = derivedLayers.length;
+  const flatDerivedValues = new Float64Array(totalDonorFrames * derivedCount);
+  const flatDerivedState = new Uint8Array(totalDonorFrames * derivedCount); // 0 = unset, 1 = null, 2 = finite
+  const flatDerivedStatus = new Uint8Array(totalDonorFrames * derivedCount);
+
+  const RANGE_CONCURRENCY = 16;
+  async function forEachShardSpan<T extends { readonly byteRange: { readonly offset: number; readonly length: number } }>(
+    shard: { key: string; bytes: number; sha256: string },
+    items: readonly T[],
+    apply: (item: T, slice: Uint8Array) => void
+  ): Promise<void> {
+    for (const item of items) assertByteRangeBounds(item.byteRange, shard.bytes, shard.key);
+    if (readMode === 'whole') {
+      const wholeBuf = await readWholeShard(shard);
+      for (const item of items) {
+        apply(item, wholeBuf.subarray(item.byteRange.offset, item.byteRange.offset + item.byteRange.length));
+      }
+      return;
+    }
+    const expectedEtag = await readRangeShardHead(shard);
+    const spans = coalesceByteRanges(items);
+    let next = 0;
+    const workers = Math.min(RANGE_CONCURRENCY, spans.length);
+    await Promise.all(Array.from({ length: workers }, async () => {
+      for (;;) {
+        const idx = next++;
+        if (idx >= spans.length) return;
+        const span = spans[idx]!;
+        const spanBytes = await readRangeSlice(shard, expectedEtag, { offset: span.offset, length: span.length });
+        for (const item of span.items) {
+          const rel = item.byteRange.offset - span.offset;
+          apply(item, spanBytes.subarray(rel, rel + item.byteRange.length));
+        }
+      }
+    }));
+  }
 
   // 1. Read atmospheric profile shards grouped by shard index (at most one 64 MiB shard resident at a time).
   for (const group of profiles.groups) {
@@ -332,37 +399,35 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
       coverage.blockIds,
       group.frameCount,
       SAMPLE_SHARD_TARGET_BYTES,
-      profiles.recordBytes
+      recordBytes
     );
     const channels = Array.from({ length: group.frameCount }, (_, i) => i);
-    const byShard = new Map<number, { donor: typeof sortedDonors[number]; packed: ReturnType<typeof planShardedPackedSample> }[]>();
-    for (const donor of sortedDonors) {
+    const byShard = new Map<number, { donorSlot: number; packed: ReturnType<typeof planShardedPackedSample>; byteRange: { offset: number; length: number } }[]>();
+    for (let donorSlot = 0; donorSlot < sortedDonors.length; donorSlot++) {
+      const donor = sortedDonors[donorSlot]!;
       const packed = planShardedPackedSample(layout, donor.plan, channels, group.shards);
+      const entry = { donorSlot, packed, byteRange: packed.byteRange };
       const list = byShard.get(packed.shard);
-      if (list) list.push({ donor, packed });
-      else byShard.set(packed.shard, [{ donor, packed }]);
+      if (list) list.push(entry);
+      else byShard.set(packed.shard, [entry]);
     }
     for (const [shardIndex, items] of byShard) {
-      const shard = group.shards[shardIndex]!;
-      const wholeBuf = readMode === 'whole' ? await readWholeShard(shard) : null;
-      const expectedEtag = readMode === 'range' ? await readRangeShardHead(shard) : null;
-      for (const { donor, packed } of items) {
-        assertByteRangeBounds(packed.byteRange, shard.bytes, shard.key);
-        const rangeBytes = wholeBuf
-          ? wholeBuf.subarray(packed.byteRange.offset, packed.byteRange.offset + packed.byteRange.length)
-          : await readRangeSlice(shard, expectedEtag!, packed.byteRange);
+      await forEachShardSpan(group.shards[shardIndex]!, items, ({ donorSlot, packed }, rangeBytes) => {
         for (let localFrame = 0; localFrame < group.frameCount; localFrame++) {
-          const frame = manifest.frames[group.firstFrame + localFrame]!;
+          const frameIdx = group.firstFrame + localFrame;
+          if (frameIdx >= frameCount) continue;
           const recBytes = packedRecordsFromRange(packed, rangeBytes, localFrame)[0]!;
-          const decoded = readProfileRecord(recBytes);
-          profileMap.set(keyOf(donor.index, frame.id), decoded);
+          const dfIdx = donorSlot * frameCount + frameIdx;
+          flatProfileBytes.set(recBytes, dfIdx * recordBytes);
+          hasProfileRecord[dfIdx] = 1;
         }
-      }
+      });
     }
   }
 
   // 2. Read same-donor DERIVED_LAYERS scalar shards grouped by shard index (at most one 64 MiB shard resident at a time).
-  if (derivedLayers.length > 0 && sortedDonors.length > 0) {
+  if (derivedCount > 0 && sortedDonors.length > 0) {
+    const reductions = derivedLayers.map(layer => publishedReduction(layer, manifest.descriptors.layers[layer]));
     const scalarGroups = new Map<number, { firstFrame: number; frameCount: number; shards: typeof surface.samples.shards[number][] }>();
     for (const shard of surface.samples.shards) {
       const existingGroup = scalarGroups.get(shard.group);
@@ -373,78 +438,140 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
       const channelCount = group.frameCount * surface.layers.length;
       const layout = prepareShardedSamplePackLayout(surface.grid, coverage.blockIds, channelCount, SAMPLE_SHARD_TARGET_BYTES, CELL_BYTES);
       const channels: number[] = [];
-      const channelMeta: { localFrame: number; layer: LayerId; channel: number }[] = [];
+      const channelMeta: { localFrame: number; layerIdx: number; channel: number }[] = [];
       for (let localFrame = 0; localFrame < group.frameCount; localFrame++) {
-        for (const layer of derivedLayers) {
+        for (let layerIdx = 0; layerIdx < derivedCount; layerIdx++) {
+          const layer = derivedLayers[layerIdx]!;
           const ch = localFrame * surface.layers.length + surface.layers.indexOf(layer);
           channels.push(ch);
-          channelMeta.push({ localFrame, layer, channel: ch });
+          channelMeta.push({ localFrame, layerIdx, channel: ch });
         }
       }
-      const byShard = new Map<number, { donor: typeof sortedDonors[number]; packed: ReturnType<typeof planShardedPackedSample> }[]>();
-      for (const donor of sortedDonors) {
+      const byShard = new Map<number, { donorSlot: number; donor: typeof sortedDonors[number]; packed: ReturnType<typeof planShardedPackedSample>; byteRange: { offset: number; length: number } }[]>();
+      for (let donorSlot = 0; donorSlot < sortedDonors.length; donorSlot++) {
+        const donor = sortedDonors[donorSlot]!;
         const packed = planShardedPackedSample(layout, donor.plan, channels, group.shards);
+        const entry = { donorSlot, donor, packed, byteRange: packed.byteRange };
         const list = byShard.get(packed.shard);
-        if (list) list.push({ donor, packed });
-        else byShard.set(packed.shard, [{ donor, packed }]);
+        if (list) list.push(entry);
+        else byShard.set(packed.shard, [entry]);
       }
       for (const [shardIndex, items] of byShard) {
-        const shard = group.shards[shardIndex]!;
-        const wholeBuf = readMode === 'whole' ? await readWholeShard(shard) : null;
-        const expectedEtag = readMode === 'range' ? await readRangeShardHead(shard) : null;
-        for (const { donor, packed } of items) {
-          assertByteRangeBounds(packed.byteRange, shard.bytes, shard.key);
-          const rangeBytes = wholeBuf
-            ? wholeBuf.subarray(packed.byteRange.offset, packed.byteRange.offset + packed.byteRange.length)
-            : await readRangeSlice(shard, expectedEtag!, packed.byteRange);
-          for (const { localFrame, layer, channel } of channelMeta) {
-            const frame = manifest.frames[group.firstFrame + localFrame]!;
-            const sample = sampleCells(donor.plan, packedCellsFromRange(packed, rangeBytes, channel), publishedReduction(layer, manifest.descriptors.layers[layer]));
-            const k = keyOf(donor.index, frame.id);
-            let entry = derivedMap.get(k);
-            if (!entry) {
-              entry = {};
-              derivedMap.set(k, entry);
+        await forEachShardSpan(group.shards[shardIndex]!, items, ({ donorSlot, donor, packed }, rangeBytes) => {
+          for (const { localFrame, layerIdx, channel } of channelMeta) {
+            const frameIdx = group.firstFrame + localFrame;
+            if (frameIdx >= frameCount) continue;
+            const sample = sampleCells(donor.plan, packedCellsFromRange(packed, rangeBytes, channel), reductions[layerIdx]!);
+            const cellIdx = (donorSlot * frameCount + frameIdx) * derivedCount + layerIdx;
+            if (sample.value === null) {
+              flatDerivedState[cellIdx] = 1;
+            } else {
+              flatDerivedValues[cellIdx] = sample.value;
+              flatDerivedState[cellIdx] = 2;
             }
-            entry[layer] = { value: sample.value, status: sampleStatusName(sample.status, layer) };
+            flatDerivedStatus[cellIdx] = sample.status;
           }
-        }
+        });
       }
     }
   }
 
-  const rows: ArchivedDonorProfileRow[] = [];
-  for (const donor of sortedDonors) {
-    for (const frame of manifest.frames) {
-      const k = keyOf(donor.index, frame.id);
-      const profile = profileMap.get(k);
-      if (!profile) continue;
-      rows.push({
+  // 3. Stream decoded donor rows into bounded uncompressed JSON parts (<= maxPartUncompressedBytes) + Zstd.
+  const buildHeaderPrefix = (partIdx: number): string => JSON.stringify({
+    model: manifest.model,
+    buildId: manifest.buildId,
+    cycle: manifest.cycle,
+    surfaceId: surface.id,
+    rosterDonors: partIdx === 0 ? rosterDonors : [],
+    rows: []
+  }).slice(0, -2);
+
+  const partDigests: { key: string; bytes: number; sha256: string }[] = [];
+  let currentHeader = buildHeaderPrefix(0);
+  let currentHeaderBytes = Buffer.byteLength(currentHeader, 'utf8');
+  if (currentHeaderBytes + 2 > maxPartUncompressedBytes) {
+    throw new RangeError(`Profile part header (${currentHeaderBytes + 2} bytes) exceeds maxPartUncompressedBytes (${maxPartUncompressedBytes})`);
+  }
+  let partRowsJson: string[] = [];
+  let partUncompressedBytes = currentHeaderBytes + 2; // ']}'
+  let totalRowsEmitted = 0;
+
+  const flushProfilePart = async (forceEmpty = false): Promise<void> => {
+    if (partRowsJson.length === 0 && !forceEmpty) return;
+    const partIdx = partDigests.length;
+    if (partIdx > MAX_ADDITIONAL_PROFILE_PARTS) {
+      throw new RangeError(`Profile generation exceeds maximum part count (${MAX_ADDITIONAL_PROFILE_PARTS + 1})`);
+    }
+    const partKey = partIdx === 0
+      ? profilesKey
+      : `${prefix}/profiles-part-${String(partIdx).padStart(4, '0')}.json.zst`;
+    const rawJson = Buffer.from(`${currentHeader}${partRowsJson.join(',') || ''}]}`, 'utf8');
+    const compressed = new Uint8Array(zstdCompressSync(rawJson));
+    const res = await putImmutableVerified(archiveStore, partKey, compressed, 'application/zstd', signal);
+    partDigests.push({ key: partKey, bytes: res.bytes, sha256: res.sha256 });
+    const nextHeader = buildHeaderPrefix(partDigests.length);
+    currentHeader = nextHeader;
+    currentHeaderBytes = Buffer.byteLength(nextHeader, 'utf8');
+    partRowsJson = [];
+    partUncompressedBytes = currentHeaderBytes + 2;
+  };
+
+  for (let donorSlot = 0; donorSlot < sortedDonors.length; donorSlot++) {
+    const donor = sortedDonors[donorSlot]!;
+    for (let frameIdx = 0; frameIdx < frameCount; frameIdx++) {
+      const dfIdx = donorSlot * frameCount + frameIdx;
+      if (hasProfileRecord[dfIdx] !== 1) continue;
+      const frame = manifest.frames[frameIdx]!;
+      const profile = readProfileRecord(flatProfileBytes.subarray(dfIdx * recordBytes, (dfIdx + 1) * recordBytes));
+      const derived: Record<string, DonorDerivedScalar> = {};
+      for (let layerIdx = 0; layerIdx < derivedCount; layerIdx++) {
+        const cellIdx = dfIdx * derivedCount + layerIdx;
+        const st = flatDerivedState[cellIdx]!;
+        if (st === 0) continue;
+        const layer = derivedLayers[layerIdx]!;
+        derived[layer] = {
+          value: st === 2 ? flatDerivedValues[cellIdx]! : null,
+          status: sampleStatusName(flatDerivedStatus[cellIdx]!, layer)
+        };
+      }
+      const rowObj: ArchivedDonorProfileRow = {
         donorIndex: donor.index,
         lat: donor.lat,
         lon: donor.lon,
         frameId: frame.id,
         validTime: frame.validTime,
         profile,
-        derived: derivedMap.get(k) ?? {}
-      });
+        derived
+      };
+      const rowJson = JSON.stringify(rowObj);
+      const rowBytes = Buffer.byteLength(rowJson, 'utf8');
+      if (currentHeaderBytes + 2 + rowBytes > maxPartUncompressedBytes) {
+        throw new RangeError(`Single donor profile row (${rowBytes} bytes) exceeds maxPartUncompressedBytes (${maxPartUncompressedBytes})`);
+      }
+      const sep = partRowsJson.length > 0 ? 1 : 0;
+      if (partRowsJson.length > 0 && partUncompressedBytes + sep + rowBytes > maxPartUncompressedBytes) {
+        await flushProfilePart();
+        if (currentHeaderBytes + 2 + rowBytes > maxPartUncompressedBytes) {
+          throw new RangeError(`Single donor profile row (${rowBytes} bytes) exceeds maxPartUncompressedBytes (${maxPartUncompressedBytes})`);
+        }
+      }
+      partRowsJson.push(rowJson);
+      partUncompressedBytes += (partRowsJson.length > 1 ? 1 : 0) + rowBytes;
+      totalRowsEmitted++;
+    }
+  }
+  await flushProfilePart(partDigests.length === 0);
+
+  const heads = await Promise.all(partDigests.map(p => archiveStore.head(p.key, signal)));
+  for (let i = 0; i < partDigests.length; i++) {
+    const h = heads[i];
+    if (!h || (h.size >= 0 && h.size !== partDigests[i]!.bytes)) {
+      throw new Error(`Archived profiles payload missing prior to manifest commit: ${partDigests[i]!.key}`);
     }
   }
 
-  const payload: ArchivedProfilesPayload = {
-    model: manifest.model,
-    buildId: manifest.buildId,
-    cycle: manifest.cycle,
-    surfaceId: surface.id,
-    rosterDonors,
-    rows
-  };
-  const profilesBytes = new Uint8Array(zstdCompressSync(Buffer.from(JSON.stringify(payload))));
-  const profilesRes = await putImmutableVerified(archiveStore, profilesKey, profilesBytes, 'application/zstd', signal);
-
-  const headCheck = await archiveStore.head(profilesKey, signal);
-  if (!headCheck) throw new Error(`Archived profiles payload missing prior to manifest commit: ${profilesKey}`);
-
+  const primaryProfiles = partDigests[0]!;
+  const additionalProfiles = partDigests.length > 1 ? partDigests.slice(1) : undefined;
   const genManifest: ProfileArchiveManifest = profileArchiveManifestSchema.parse({
     version: 1,
     environment,
@@ -461,17 +588,55 @@ export async function extractBuildProfiles(options: ExtractBuildProfilesOptions)
     extractedAt: now().toISOString(),
     donorCount: sortedDonors.length,
     rosterCount: roster.length,
+    rowCount: totalRowsEmitted,
     files: {
-      profiles: {
-        key: profilesKey,
-        bytes: profilesRes.bytes,
-        sha256: profilesRes.sha256
-      }
+      profiles: primaryProfiles,
+      ...(additionalProfiles ? { additionalProfiles } : {})
     }
   });
-  const genManifestBytes = encodeBoundedJson(genManifest, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS);
+  const genManifestBytes = encodeBoundedJson(
+    genManifest,
+    MAX_MANIFEST_BYTES,
+    PROFILE_MANIFEST_JSON_TOKENS,
+    PROFILE_MANIFEST_CONTAINER_ENTRIES
+  );
   await putImmutableVerified(archiveStore, genManifestKey, genManifestBytes, 'application/json', signal);
   return genManifest;
+}
+
+/** Stream and verify each compressed profile part (`files.profiles` + `files.additionalProfiles`) one part at a time. */
+export async function forEachArchivedProfilesPart(
+  archiveStore: ArchiveReadStore,
+  profMan: ProfileArchiveManifest,
+  onPart: (payload: ArchivedProfilesPayload, partIndex: number) => Promise<void> | void,
+  signal?: AbortSignal
+): Promise<void> {
+  const expectedPrefix = `profiles/v1/${profMan.environment}/${profMan.model}/${profMan.buildId}/gen-${profMan.generationHash}/`;
+  const parts = [profMan.files.profiles, ...(profMan.files.additionalProfiles ?? [])];
+  let observedRows = 0;
+  for (let i = 0; i < parts.length; i++) {
+    signal?.throwIfAborted();
+    const part = parts[i]!;
+    const expectedKey = i === 0
+      ? `${expectedPrefix}profiles.json.zst`
+      : `${expectedPrefix}profiles-part-${String(i).padStart(4, '0')}.json.zst`;
+    if (part.key !== expectedKey) {
+      throw new Error(`Profile generation part key outside prefix: ${part.key}`);
+    }
+    if (part.bytes > MAX_DECOMPRESSED_PROFILES_BYTES) {
+      throw new Error(`Profile generation part exceeds size budget: ${part.bytes}`);
+    }
+    const obj = await archiveStore.get(part.key, undefined, part.bytes, signal);
+    if (!obj || obj.bytes.byteLength !== part.bytes || sha256Hex(obj.bytes) !== part.sha256) {
+      throw new Error(`Profiles missing or corrupt: ${part.key}`);
+    }
+    const decoded = decodeProfilesZst(obj.bytes);
+    observedRows += decoded.rows.length;
+    await onPart(decoded, i);
+  }
+  if (profMan.rowCount !== undefined && observedRows !== profMan.rowCount) {
+    throw new Error(`Profile generation rowCount mismatch: expected ${profMan.rowCount}, got ${observedRows}`);
+  }
 }
 
 interface ProfileBenchmarkModeResult {
@@ -515,8 +680,24 @@ export async function benchmarkProfileReads(options: Omit<ExtractBuildProfilesOp
     const start = performance.now();
     const manifest = await extractBuildProfiles({ ...options, liveStore: meteredLive, archiveStore: scratch, readMode });
     const durationMs = Math.round((performance.now() - start) * 100) / 100;
-    const obj = scratch.raw.get(manifest.files.profiles.key)!;
-    const decoded = decodeProfilesZst(obj.bytes);
+    const allRows: ArchivedDonorProfileRow[] = [];
+    let firstHeader: Omit<ArchivedProfilesPayload, 'rows'> | null = null;
+    await forEachArchivedProfilesPart(scratch, manifest, (part, idx) => {
+      if (idx === 0) {
+        firstHeader = {
+          model: part.model,
+          buildId: part.buildId,
+          cycle: part.cycle,
+          surfaceId: part.surfaceId,
+          rosterDonors: part.rosterDonors
+        };
+      }
+      for (const r of part.rows) allRows.push(r);
+    });
+    const decoded: ArchivedProfilesPayload = { ...firstHeader!, rows: allRows };
+    const allPartSha = manifest.files.additionalProfiles && manifest.files.additionalProfiles.length > 0
+      ? sha256Hex(Buffer.from([manifest.files.profiles, ...manifest.files.additionalProfiles].map(p => p.sha256).join(':')))
+      : manifest.files.profiles.sha256;
     return {
       stats: {
         readMode,
@@ -525,7 +706,7 @@ export async function benchmarkProfileReads(options: Omit<ExtractBuildProfilesOp
         headCalls,
         bytesRead,
         durationMs,
-        outputSha256: manifest.files.profiles.sha256
+        outputSha256: allPartSha
       },
       manifest,
       decoded

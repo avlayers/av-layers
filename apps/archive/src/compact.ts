@@ -10,12 +10,18 @@ import {
   type ModelId
 } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
-import { archiveGenerationManifestSchema, decodePointsZst, type PointSampleRow } from './extract.js';
+import {
+  forEachGenerationPointsPart,
+  parseArchiveGenerationManifest,
+  type ArchiveGenerationManifest,
+  type PointSampleRow
+} from './extract.js';
 import { putImmutableVerified, sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 const MAX_COMPACTED_PART_BYTES = 128 * 1024 * 1024;
 const DEFAULT_MAX_PART_ROWS = 250_000;
 const MAX_DECOMPRESSED_PART_BYTES = 128 * 1024 * 1024;
+const RUN_BLOCK_TARGET_BYTES = 1024 * 1024;
 const COMPACT_MANIFEST_JSON_TOKENS = Math.max(MAX_MANIFEST_JSON_TOKENS, 131_072);
 const COMPACT_MANIFEST_MAX_CONTAINER_ENTRIES = 8_192;
 const HEAD_CONCURRENCY = 8;
@@ -72,6 +78,103 @@ const catalogGenerationPointerSchema = z.strictObject({
 
 type CompactionGenerationManifest = z.infer<typeof compactionGenerationManifestSchema>;
 type CatalogGenerationPointer = z.infer<typeof catalogGenerationPointerSchema>;
+
+interface SortableRowEntry {
+  readonly spatialCellId: string;
+  readonly coordId: string;
+  readonly buildId: string;
+  readonly frameIndex: number;
+  readonly json: string;
+}
+
+function compareSortKeys(a: SortableRowEntry, b: SortableRowEntry): number {
+  return a.spatialCellId < b.spatialCellId ? -1 : a.spatialCellId > b.spatialCellId ? 1
+    : a.coordId < b.coordId ? -1 : a.coordId > b.coordId ? 1
+    : a.buildId < b.buildId ? -1 : a.buildId > b.buildId ? 1
+    : a.frameIndex - b.frameIndex;
+}
+
+interface RunCursor {
+  readonly runIndex: number;
+  readonly blocks: readonly Uint8Array[];
+  nextBlockIdx: number;
+  lines: string[];
+  lineIdx: number;
+  current: SortableRowEntry;
+}
+
+function parsePackedRunLine(line: string): SortableRowEntry {
+  const t1 = line.indexOf('\t');
+  const t2 = line.indexOf('\t', t1 + 1);
+  const t3 = line.indexOf('\t', t2 + 1);
+  const t4 = line.indexOf('\t', t3 + 1);
+  if (t1 < 0 || t2 < 0 || t3 < 0 || t4 < 0) {
+    throw new Error('Corrupt internal compaction run record');
+  }
+  return {
+    spatialCellId: line.slice(0, t1),
+    coordId: line.slice(t1 + 1, t2),
+    buildId: line.slice(t2 + 1, t3),
+    frameIndex: Number(line.slice(t3 + 1, t4)),
+    json: line.slice(t4 + 1)
+  };
+}
+
+function advanceRunCursor(cursor: RunCursor): boolean {
+  cursor.lineIdx++;
+  while (cursor.lineIdx >= cursor.lines.length) {
+    if (cursor.nextBlockIdx >= cursor.blocks.length) {
+      cursor.lines = [];
+      return false;
+    }
+    const blockBytes = cursor.blocks[cursor.nextBlockIdx++]!;
+    const raw = zstdDecompressSync(blockBytes, { maxOutputLength: MAX_DECOMPRESSED_PART_BYTES }).toString('utf8');
+    cursor.lines = raw.length > 0 ? raw.split('\n') : [];
+    cursor.lineIdx = 0;
+  }
+  cursor.current = parsePackedRunLine(cursor.lines[cursor.lineIdx]!);
+  return true;
+}
+
+function compareCursors(a: RunCursor, b: RunCursor): number {
+  return compareSortKeys(a.current, b.current) || (a.runIndex - b.runIndex);
+}
+
+function heapPush(heap: RunCursor[], cursor: RunCursor): void {
+  heap.push(cursor);
+  let idx = heap.length - 1;
+  while (idx > 0) {
+    const parent = (idx - 1) >> 1;
+    if (compareCursors(heap[parent]!, heap[idx]!) <= 0) break;
+    const tmp = heap[parent]!;
+    heap[parent] = heap[idx]!;
+    heap[idx] = tmp;
+    idx = parent;
+  }
+}
+
+function heapPop(heap: RunCursor[]): RunCursor | undefined {
+  if (heap.length === 0) return undefined;
+  const top = heap[0]!;
+  const last = heap.pop()!;
+  if (heap.length > 0) {
+    heap[0] = last;
+    let idx = 0;
+    for (;;) {
+      const left = idx * 2 + 1;
+      const right = left + 1;
+      let smallest = idx;
+      if (left < heap.length && compareCursors(heap[left]!, heap[smallest]!) < 0) smallest = left;
+      if (right < heap.length && compareCursors(heap[right]!, heap[smallest]!) < 0) smallest = right;
+      if (smallest === idx) break;
+      const tmp = heap[idx]!;
+      heap[idx] = heap[smallest]!;
+      heap[smallest] = tmp;
+      idx = smallest;
+    }
+  }
+  return top;
+}
 
 interface CompactedPointRow extends PointSampleRow {
   readonly buildId: string;
@@ -140,6 +243,35 @@ export async function resolveLatestCompactionCatalog(
   return pointers[pointers.length - 1]!;
 }
 
+/** Resolve and verify both the latest immutable catalog pointer and its compaction generation manifest. */
+export async function readLatestCompactionManifest(
+  archiveStore: ArchiveReadStore,
+  environment: Environment,
+  model: ModelId,
+  partitionKey: string,
+  signal?: AbortSignal
+): Promise<{ readonly catalog: CatalogGenerationPointer; readonly manifest: CompactionGenerationManifest } | null> {
+  const latestCatalog = await resolveLatestCompactionCatalog(archiveStore, environment, model, partitionKey, signal);
+  if (!latestCatalog) return null;
+  const prevManObj = await archiveStore.get(latestCatalog.manifestKey, undefined, MAX_MANIFEST_BYTES, signal);
+  if (!prevManObj || sha256Hex(prevManObj.bytes) !== latestCatalog.manifestSha256) {
+    throw new Error(`Previous compaction manifest missing or corrupt: ${latestCatalog.manifestKey}`);
+  }
+  const prevMan = compactionGenerationManifestSchema.parse(
+    parseBoundedJson(prevManObj.bytes, COMPACT_MANIFEST_JSON_TOKENS, COMPACT_MANIFEST_MAX_CONTAINER_ENTRIES)
+  );
+  if (
+    prevMan.environment !== environment
+    || prevMan.model !== model
+    || prevMan.partitionKey !== partitionKey
+    || prevMan.compactionId !== latestCatalog.compactionId
+    || prevMan.previousCompactionId !== latestCatalog.previousCompactionId
+  ) {
+    throw new Error(`Previous compaction manifest identity mismatch at ${latestCatalog.manifestKey}`);
+  }
+  return { catalog: latestCatalog, manifest: prevMan };
+}
+
 interface CompactPointGenerationsOptions {
   readonly archiveStore: ArchiveWriteStore;
   readonly environment: Environment;
@@ -183,27 +315,12 @@ export async function compactPointGenerations(options: CompactPointGenerationsOp
   }
 
   // Resolve prior catalog state so late-arriving builds merge seamlessly with prior sources.
-  const latestCatalog = await resolveLatestCompactionCatalog(archiveStore, environment, model, partitionKey, signal);
+  const priorCompaction = await readLatestCompactionManifest(archiveStore, environment, model, partitionKey, signal);
+  const latestCatalog = priorCompaction?.catalog ?? null;
+  const prevMan = priorCompaction?.manifest ?? null;
   const priorSourceKeys = new Set<string>();
   const priorBuildIds = new Set<string>();
-  let prevMan: CompactionGenerationManifest | null = null;
-  if (latestCatalog) {
-    const prevManObj = await archiveStore.get(latestCatalog.manifestKey, undefined, MAX_MANIFEST_BYTES, signal);
-    if (!prevManObj || sha256Hex(prevManObj.bytes) !== latestCatalog.manifestSha256) {
-      throw new Error(`Previous compaction manifest missing or corrupt: ${latestCatalog.manifestKey}`);
-    }
-    prevMan = compactionGenerationManifestSchema.parse(
-      parseBoundedJson(prevManObj.bytes, COMPACT_MANIFEST_JSON_TOKENS, COMPACT_MANIFEST_MAX_CONTAINER_ENTRIES)
-    );
-    if (
-      prevMan.environment !== environment
-      || prevMan.model !== model
-      || prevMan.partitionKey !== partitionKey
-      || prevMan.compactionId !== latestCatalog.compactionId
-      || prevMan.previousCompactionId !== latestCatalog.previousCompactionId
-    ) {
-      throw new Error(`Previous compaction manifest identity mismatch at ${latestCatalog.manifestKey}`);
-    }
+  if (prevMan) {
     for (const src of prevMan.sources) {
       priorSourceKeys.add(src.manifestKey);
       priorBuildIds.add(src.buildId);
@@ -213,55 +330,45 @@ export async function compactPointGenerations(options: CompactPointGenerationsOp
   const allSourceKeys = [...new Set([...priorSourceKeys, ...sourceManifestKeys])].sort();
   const seenBuildIds = new Set<string>();
   const sources: CompactionGenerationManifest['sources'][number][] = [];
-  const rows: CompactedPointRow[] = [];
+  const parsedSources: { key: string; genMan: ArchiveGenerationManifest }[] = [];
   const lateArrivalBuildIds: string[] = [];
 
+  // Pass 1: Validate lightweight generation manifests first so idempotent re-runs skip decompressing point parts.
   for (const key of allSourceKeys) {
     const manObj = await archiveStore.get(key, undefined, MAX_MANIFEST_BYTES, signal);
     if (!manObj) throw new Error(`Source point manifest not found: ${key}`);
-    const genMan = archiveGenerationManifestSchema.parse(parseBoundedJson(manObj.bytes));
+    const genMan = parseArchiveGenerationManifest(manObj.bytes);
     if (genMan.environment !== environment || genMan.model !== model) {
       throw new Error(`Source manifest identity mismatch at ${key}: expected ${environment}/${model}`);
     }
-    const expectedPointsKey = `points/v1/${environment}/${model}/${genMan.buildId}/gen-${genMan.generationHash}/points.json.zst`;
-    if (genMan.files.points.key !== expectedPointsKey) {
-      throw new Error(`Source points key outside generation prefix: ${genMan.files.points.key}`);
-    }
-    if (genMan.files.points.bytes > MAX_DECOMPRESSED_PART_BYTES) {
-      throw new Error(`Source points object exceeds size budget: ${genMan.files.points.bytes}`);
+    const expectedPrefix = `runs/${environment}/${model}/${genMan.buildId}/${genMan.generationHash}/`;
+    if (key !== `${expectedPrefix}manifest.json`) {
+      throw new Error(`Source manifest key outside runs prefix: ${key}`);
     }
     if (seenBuildIds.has(genMan.buildId)) {
       throw new Error(`Duplicate buildId across compacted source generations: ${genMan.buildId}`);
     }
     seenBuildIds.add(genMan.buildId);
 
-    const ptsObj = await archiveStore.get(genMan.files.points.key, undefined, genMan.files.points.bytes, signal);
-    if (!ptsObj || ptsObj.bytes.byteLength !== genMan.files.points.bytes || sha256Hex(ptsObj.bytes) !== genMan.files.points.sha256) {
-      throw new Error(`Source points missing or corrupt: ${genMan.files.points.key}`);
-    }
+    const allPartSha = genMan.files.additionalPoints && genMan.files.additionalPoints.length > 0
+      ? sha256Hex(Buffer.from([genMan.files.points, ...genMan.files.additionalPoints].map(p => p.sha256).join(':')))
+      : genMan.files.points.sha256;
     sources.push({
       buildId: genMan.buildId,
       generationHash: genMan.generationHash,
       manifestKey: key,
-      pointsSha256: genMan.files.points.sha256
+      pointsSha256: allPartSha
     });
+    parsedSources.push({ key, genMan });
     if (latestCatalog && !priorBuildIds.has(genMan.buildId)) {
       lateArrivalBuildIds.push(genMan.buildId);
-    }
-    const decoded = decodePointsZst(ptsObj.bytes);
-    for (const row of decoded) {
-      const spatialCellId = spatialCellByCoordId.get(row.coordId);
-      if (!spatialCellId || !/^[0-9a-f]{16}$/.test(spatialCellId)) {
-        throw new Error(`Missing or invalid 64-bit Morton spatialCellId for coordId ${row.coordId}`);
-      }
-      rows.push({ ...row, buildId: genMan.buildId, spatialCellId });
     }
   }
 
   sources.sort((a, b) => a.manifestKey.localeCompare(b.manifestKey));
   lateArrivalBuildIds.sort();
 
-  // If no new sources arrived AND bounds are identical, return existing catalog idempotently.
+  // If no new sources arrived AND bounds are identical, return existing catalog idempotently without reading point parts.
   if (
     latestCatalog
     && prevMan
@@ -284,26 +391,72 @@ export async function compactPointGenerations(options: CompactPointGenerationsOp
     sources
   })));
 
-  // Sort deterministically by 64-bit Morton spatialCellId, then coordId, buildId, frameIndex.
-  rows.sort((a, b) =>
-    a.spatialCellId < b.spatialCellId ? -1 : a.spatialCellId > b.spatialCellId ? 1
-    : a.coordId < b.coordId ? -1 : a.coordId > b.coordId ? 1
-    : a.buildId < b.buildId ? -1 : a.buildId > b.buildId ? 1
-    : a.frameIndex - b.frameIndex
-  );
+  // Pass 2: Stream one bounded source part at a time, sort locally, and spill into 1 MiB Zstd-compressed in-memory blocks.
+  const sortedRuns: (readonly Uint8Array[])[] = [];
+  let totalRows = 0;
 
-  // Partition in O(N) using incremental JSON byte accounting, compressing each finalized part once.
+  for (const { genMan } of parsedSources) {
+    await forEachGenerationPointsPart(archiveStore, genMan, partRows => {
+      if (partRows.length === 0) return;
+      const entries: SortableRowEntry[] = new Array(partRows.length);
+      for (let i = 0; i < partRows.length; i++) {
+        const row = partRows[i]!;
+        const spatialCellId = spatialCellByCoordId.get(row.coordId);
+        if (!spatialCellId || !/^[0-9a-f]{16}$/.test(spatialCellId)) {
+          throw new Error(`Missing or invalid 64-bit Morton spatialCellId for coordId ${row.coordId}`);
+        }
+        const compactedRow: CompactedPointRow = { ...row, buildId: genMan.buildId, spatialCellId };
+        const json = JSON.stringify(compactedRow);
+        const rowBytes = Buffer.byteLength(json, 'utf8');
+        if (rowBytes + 2 > maxPartBytes) {
+          throw new RangeError(`Single compacted row (${rowBytes + 2} bytes) exceeds maxPartBytes (${maxPartBytes})`);
+        }
+        entries[i] = {
+          spatialCellId,
+          coordId: row.coordId,
+          buildId: genMan.buildId,
+          frameIndex: row.frameIndex,
+          json
+        };
+      }
+      entries.sort(compareSortKeys);
+      totalRows += entries.length;
+
+      const blocks: Uint8Array[] = [];
+      let blockLines: string[] = [];
+      let blockBytes = 0;
+      for (const e of entries) {
+        const line = `${e.spatialCellId}\t${e.coordId}\t${e.buildId}\t${e.frameIndex}\t${e.json}`;
+        const lineBytes = Buffer.byteLength(line, 'utf8');
+        if (blockLines.length > 0 && blockBytes + 1 + lineBytes > RUN_BLOCK_TARGET_BYTES) {
+          blocks.push(new Uint8Array(zstdCompressSync(Buffer.from(blockLines.join('\n'), 'utf8'))));
+          blockLines = [];
+          blockBytes = 0;
+        }
+        blockLines.push(line);
+        blockBytes += (blockLines.length > 1 ? 1 : 0) + lineBytes;
+      }
+      if (blockLines.length > 0) {
+        blocks.push(new Uint8Array(zstdCompressSync(Buffer.from(blockLines.join('\n'), 'utf8'))));
+      }
+      sortedRuns.push(blocks);
+    }, signal);
+  }
+
+  // Pass 3: Streaming k-way min-heap merge across compressed runs, holding only one 1 MiB block per cursor.
   const genPrefix = `compacted/v1/${environment}/${model}/${partitionKey}/gen-${compactionId}`;
   const parts: CompactionGenerationManifest['parts'][number][] = [];
   const committedKeys: string[] = [];
 
   let partIndex = 0;
   let partJsonStrings: string[] = [];
-  let partRows: CompactedPointRow[] = [];
+  let partRowCount = 0;
+  let partMinSpatialCellId = '';
+  let partMaxSpatialCellId = '';
   let partUncompressedBytes = 2; // '[' + ']'
 
   const flushPart = async (): Promise<void> => {
-    if (partRows.length === 0) return;
+    if (partRowCount === 0) return;
     const rawJson = Buffer.from(`[${partJsonStrings.join(',')}]`, 'utf8');
     const compressed = new Uint8Array(zstdCompressSync(rawJson));
     if (rawJson.byteLength > maxPartBytes || compressed.byteLength > maxPartBytes) {
@@ -318,29 +471,52 @@ export async function compactPointGenerations(options: CompactPointGenerationsOp
       bytes: res.bytes,
       uncompressedBytes: rawJson.byteLength,
       sha256: res.sha256,
-      rowCount: partRows.length,
-      minSpatialCellId: partRows[0]!.spatialCellId,
-      maxSpatialCellId: partRows[partRows.length - 1]!.spatialCellId
+      rowCount: partRowCount,
+      minSpatialCellId: partMinSpatialCellId,
+      maxSpatialCellId: partMaxSpatialCellId
     });
     partIndex++;
     partJsonStrings = [];
-    partRows = [];
+    partRowCount = 0;
+    partMinSpatialCellId = '';
+    partMaxSpatialCellId = '';
     partUncompressedBytes = 2;
   };
 
-  for (const row of rows) {
-    const rowJson = JSON.stringify(row);
-    const rowBytes = Buffer.byteLength(rowJson, 'utf8');
-    if (rowBytes + 2 > maxPartBytes) {
-      throw new RangeError(`Single compacted row (${rowBytes + 2} bytes) exceeds maxPartBytes (${maxPartBytes})`);
+  const heap: RunCursor[] = [];
+  for (let r = 0; r < sortedRuns.length; r++) {
+    const cursor: RunCursor = {
+      runIndex: r,
+      blocks: sortedRuns[r]!,
+      nextBlockIdx: 0,
+      lines: [],
+      lineIdx: -1,
+      current: { spatialCellId: '', coordId: '', buildId: '', frameIndex: 0, json: '' }
+    };
+    if (advanceRunCursor(cursor)) {
+      heapPush(heap, cursor);
     }
-    const sepBytes = partRows.length > 0 ? 1 : 0;
-    if (partRows.length >= maxPartRows || partUncompressedBytes + sepBytes + rowBytes > maxPartBytes) {
+  }
+
+  for (;;) {
+    const top = heapPop(heap);
+    if (!top) break;
+    const entry = top.current;
+    if (advanceRunCursor(top)) {
+      heapPush(heap, top);
+    }
+    const rowBytes = Buffer.byteLength(entry.json, 'utf8');
+    const sepBytes = partRowCount > 0 ? 1 : 0;
+    if (partRowCount >= maxPartRows || partUncompressedBytes + sepBytes + rowBytes > maxPartBytes) {
       await flushPart();
     }
-    partJsonStrings.push(rowJson);
-    partRows.push(row);
-    partUncompressedBytes += (partRows.length > 1 ? 1 : 0) + rowBytes;
+    if (partRowCount === 0) {
+      partMinSpatialCellId = entry.spatialCellId;
+    }
+    partMaxSpatialCellId = entry.spatialCellId;
+    partJsonStrings.push(entry.json);
+    partRowCount++;
+    partUncompressedBytes += (partRowCount > 1 ? 1 : 0) + rowBytes;
   }
   await flushPart();
 
@@ -365,7 +541,7 @@ export async function compactPointGenerations(options: CompactPointGenerationsOp
     maxPartRows,
     sources,
     lateArrivalBuildIds,
-    totalRows: rows.length,
+    totalRows,
     parts
   });
   const manifestKey = generationManifestKey(environment, model, partitionKey, compactionId);

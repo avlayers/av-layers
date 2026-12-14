@@ -18,6 +18,14 @@ on:
         description: Comma-separated model IDs (empty = all active models)
         type: string
         default: ''
+      extract-profiles:
+        description: Extract deduplicated native atmospheric profiles alongside points and regional WRF grids
+        type: boolean
+        default: false
+      compact-date:
+        description: Optional UTC cycle date (YYYY-MM-DD) to compact into Morton-sorted partitions
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -32,6 +40,9 @@ jobs:
     env:
       TARGET_ENV: ${{ inputs.environment || 'production' }}
       ARCHIVE_MODELS: ${{ inputs.models || '' }}
+      EXTRACT_PROFILES: ${{ inputs['extract-profiles'] || false }}
+      COMPACT_DATE_INPUT: ${{ inputs['compact-date'] || '' }}
+      EVENT_NAME: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -44,9 +55,13 @@ jobs:
           R2_ARCHIVE_ACCESS_KEY_ID: ${{ secrets.R2_ARCHIVE_ACCESS_KEY_ID }}
           R2_ARCHIVE_SECRET_ACCESS_KEY: ${{ secrets.R2_ARCHIVE_SECRET_ACCESS_KEY }}
         run: |
-          if [ -z "${R2_ARCHIVE_ACCESS_KEY_ID:-}" ] || [ -z "${R2_ARCHIVE_SECRET_ACCESS_KEY:-}" ]; then
-            echo "R2_ARCHIVE_ACCESS_KEY_ID / R2_ARCHIVE_SECRET_ACCESS_KEY not configured for ${TARGET_ENV}; skipping live archive run."
-            exit 0
+          if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ] || [ -z "${R2_ARCHIVE_ACCESS_KEY_ID:-}" ] || [ -z "${R2_ARCHIVE_SECRET_ACCESS_KEY:-}" ]; then
+            if [ "${EVENT_NAME}" = "schedule" ]; then
+              echo "R2 archive credentials not configured for ${TARGET_ENV}; skipping scheduled archive run."
+              exit 0
+            fi
+            echo "Missing CLOUDFLARE_ACCOUNT_ID, R2_ARCHIVE_ACCESS_KEY_ID, or R2_ARCHIVE_SECRET_ACCESS_KEY for ${TARGET_ENV}." >&2
+            exit 1
           fi
           LIVE_BUCKET="windy-av-layer"
           ARCHIVE_BUCKET="windy-av-archive"
@@ -54,8 +69,17 @@ jobs:
             LIVE_BUCKET="windy-av-layer-staging"
             ARCHIVE_BUCKET="windy-av-archive-staging"
           fi
+          COMPACT_DATE="${COMPACT_DATE_INPUT}"
+          AUTO_COMPACT="false"
+          if [ -z "${COMPACT_DATE}" ] && [ "${EVENT_NAME}" = "schedule" ]; then
+            AUTO_COMPACT="true"
+          fi
           pnpm --filter @av/archive run archive -- run-cycle \
             --live "r2://${LIVE_BUCKET}" \
             --archive "r2://${ARCHIVE_BUCKET}" \
             --env "${TARGET_ENV}" \
-            ${ARCHIVE_MODELS:+--models "${ARCHIVE_MODELS}"}
+            --extract-profiles "${EXTRACT_PROFILES}" \
+            --auto-compact-yesterday "${AUTO_COMPACT}" \
+            --max-duration-seconds 2100 \
+            ${ARCHIVE_MODELS:+--models "${ARCHIVE_MODELS}"} \
+            ${COMPACT_DATE:+--compact-date "${COMPACT_DATE}"}

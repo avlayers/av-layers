@@ -21,7 +21,7 @@ import {
   SAMPLE_SHARD_TARGET_BYTES,
   writeProfileRecord
 } from '@av/forecast';
-import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles } from './profiles.js';
+import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles, forEachArchivedProfilesPart, parseProfileArchiveManifest } from './profiles.js';
 import { createMemoryArchiveStore, sha256Hex, type ArchiveReadStore } from './storage.js';
 
 function writeCell(buf: Uint8Array, offset: number, value: number, status = STATUS_VALID): void {
@@ -283,5 +283,35 @@ describe('native profile donor extraction & benchmark harness', () => {
     await expect(extractBuildProfiles({
       liveStore: driftLive, archiveStore: createMemoryArchiveStore(), environment: 'production', model: 'gfs', buildId, roster, rosterHash, readMode: 'range'
     })).rejects.toThrow('ETag changed');
+
+    // 3. Multi-part profile splitting streams bounded Zstd JSON parts and round-trips identically.
+    const multiRoster = [
+      { coordId: 'near-halo', latE5: 4680000, lonE5: 1020000 },
+      { coordId: 'interior-a', latE5: 4652000, lonE5: 1052000 }
+    ];
+    const multiStore = createMemoryArchiveStore();
+    const multiMan = await extractBuildProfiles({
+      liveStore: live,
+      archiveStore: multiStore,
+      environment: 'production',
+      model: 'gfs',
+      buildId,
+      roster: multiRoster,
+      rosterHash: 'd'.repeat(64),
+      maxPartUncompressedBytes: 900
+    });
+    expect(multiMan.files.additionalProfiles?.length).toBeGreaterThan(0);
+    const parsedMan = parseProfileArchiveManifest(
+      multiStore.raw.get(`profiles/v1/production/gfs/${buildId}/gen-${multiMan.generationHash}/manifest.json`)!.bytes
+    );
+    let totalStreamedRows = 0;
+    let firstPartDonors = 0;
+    await forEachArchivedProfilesPart(multiStore, parsedMan, (part, idx) => {
+      if (idx === 0) firstPartDonors = part.rosterDonors.length;
+      else expect(part.rosterDonors).toEqual([]);
+      totalStreamedRows += part.rows.length;
+    });
+    expect(firstPartDonors).toBe(2);
+    expect(totalStreamedRows).toBe(4);
   });
 });

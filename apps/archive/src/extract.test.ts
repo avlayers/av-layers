@@ -9,7 +9,7 @@ import {
 import { getProduct } from '@av/contracts/models';
 import { prepareShardedSamplePackLayout } from '@av/forecast';
 import {
-  computeGenerationHash, decodeLayerState, decodePointsZst, encodeLayerState, extractBuildPoints
+  coalesceByteRanges, computeGenerationHash, decodeLayerState, decodePointsZst, encodeLayerState, extractBuildPoints, forEachGenerationPointsPart, readGenerationPoints
 } from './extract.js';
 import { sha256Hex, type ArchiveWriteStore } from './storage.js';
 
@@ -324,5 +324,75 @@ describe('generation-scoped archive extraction', () => {
   it('rejects oversized zstd payloads in decodePointsZst', () => {
     const compressed = zstdCompressSync(Buffer.from(JSON.stringify([{ coordId: '1', pad: 'x'.repeat(2048) }])));
     expect(() => decodePointsZst(compressed, 128)).toThrow();
+  });
+
+  it('splits large extractions across bounded additionalPoints parts, omits uncovered points when requested, and coalesces byte ranges', async () => {
+    const spans = coalesceByteRanges([
+      { byteRange: { offset: 100, length: 50 } },
+      { byteRange: { offset: 120, length: 60 } },
+      { byteRange: { offset: 500_000, length: 40 } }
+    ], 1024, 4096);
+    expect(spans).toHaveLength(2);
+    expect(spans[0]!.offset).toBe(100);
+    expect(spans[0]!.length).toBe(80);
+
+    const { live, buildId } = buildSyntheticV5Fixture();
+    const archive = createMemoryArchiveStore();
+    const roster = [
+      { coordId: 'cov-1', latE5: 4687500, lonE5: 1012500 },
+      { coordId: 'cov-2', latE5: 4680000, lonE5: 1020000 },
+      { coordId: 'uncovered', latE5: 1000000, lonE5: 1000000 }
+    ];
+    const man = await extractBuildPoints({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      model: 'gfs',
+      buildId,
+      roster,
+      rosterHash: 'a'.repeat(64),
+      readMode: 'range',
+      omitUncoveredPoints: true,
+      maxPartUncompressedBytes: 420
+    });
+    expect(man.omitUncoveredPoints).toBe(true);
+    expect(man.pointCount).toBe(2); // uncovered point omitted!
+    expect(man.rowCount).toBe(4);
+    expect(man.files.additionalPoints?.length).toBeGreaterThan(0);
+
+    const allRows = await readGenerationPoints(archive, man);
+    expect(allRows).toHaveLength(4);
+    expect(allRows.some(r => r.coordId === 'uncovered')).toBe(false);
+
+    // Streaming iterator visits each part in order, and readGenerationPoints enforces maxTotalRows cap.
+    let streamedCount = 0;
+    await forEachGenerationPointsPart(archive, man, partRows => {
+      streamedCount += partRows.length;
+    });
+    expect(streamedCount).toBe(4);
+    await expect(readGenerationPoints(archive, man, undefined, 2)).rejects.toThrow('exceeds in-memory readGenerationPoints cap');
+
+    // Tampered additionalPoints key in stored manifest is rejected on idempotent replay.
+    const manKey = `runs/production/gfs/${buildId}/${man.generationHash}/manifest.json`;
+    const tampered = {
+      ...man,
+      files: {
+        ...man.files,
+        additionalPoints: [{ ...man.files.additionalPoints![0]!, key: 'runs/evil/points-part-0001.json.zst' }]
+      }
+    };
+    archive.raw.set(manKey, { bytes: encodeBoundedJson(tampered, MAX_MANIFEST_BYTES), etag: 'tampered' });
+    await expect(extractBuildPoints({
+      liveStore: live,
+      archiveStore: archive,
+      environment: 'production',
+      model: 'gfs',
+      buildId,
+      roster,
+      rosterHash: 'a'.repeat(64),
+      readMode: 'range',
+      omitUncoveredPoints: true,
+      maxPartUncompressedBytes: 420
+    })).rejects.toThrow('additionalPoints key mismatch');
   });
 });

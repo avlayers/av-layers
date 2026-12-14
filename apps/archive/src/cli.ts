@@ -1,15 +1,16 @@
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { activationConfirmationSchema, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson, type ActivationConfirmation, type ModelId } from '@av/contracts';
+import { activationConfirmationSchema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson, type ActivationConfirmation, type ModelId } from '@av/contracts';
 import { MODEL_IDS, type Environment } from '@av/contracts/models';
 import { compactPointGenerations, decodeCompactedPartZst, resolveLatestCompactionCatalog } from './compact.js';
-import { archiveGenerationManifestSchema, decodeLayerState, decodePointsZst, extractBuildPoints } from './extract.js';
+import { readArchivedRosterCoordinates, runArchiveCycle } from './cycle.js';
+import { decodeLayerState, decodePointsZst, extractBuildPoints, parseArchiveGenerationManifest, readGenerationPoints } from './extract.js';
 import { archiveBuildGrid, restoreGridSample } from './grids.js';
 import { loadLaunchCoordinates } from './launches.js';
 import { drainLedger, ledgerSegmentSchema, resolveAsOf, type LedgerSegment } from './ledger.js';
-import { joinAsIssuedStationForecast, type ForecastDescriptorsSnapshot, type ObservationRecord } from './matchup.js';
-import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles } from './profiles.js';
+import { joinAsIssuedStationForecast, type ForecastDescriptorsSnapshot, type MatchupBuildInput, type ObservationRecord } from './matchup.js';
+import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles, forEachArchivedProfilesPart, parseProfileArchiveManifest } from './profiles.js';
 import { createR2ArchiveStore, createR2ReadOnlyStore } from './r2-store.js';
 import { compileRightsClearedRoster, type StationEpochInput, type StationEpochMapping } from './roster.js';
 import { buildVerificationEligibilityMatrix, generateHoldoutSplits, type GenerateHoldoutSplitsOptions } from './splits.js';
@@ -127,7 +128,43 @@ function openWriteStore(spec: string): ArchiveWriteStore {
 
 function optionalFlagValue(args: readonly string[], name: string): string | undefined {
   const index = args.indexOf(`--${name}`);
-  return index >= 0 ? args[index + 1] : undefined;
+  if (index < 0) return undefined;
+  const value = args[index + 1];
+  if (!value || value.startsWith('--')) {
+    throw new Error(`Missing value for --${name}`);
+  }
+  return value;
+}
+
+function parseBooleanFlag(args: readonly string[], name: string, defaultValue: boolean): boolean {
+  const raw = optionalFlagValue(args, name);
+  if (raw === undefined) return defaultValue;
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  throw new Error(`Invalid --${name}: ${raw} (expected "true" or "false")`);
+}
+
+function assertAllowedFlags(args: readonly string[], allowed: ReadonlySet<string>): void {
+  const seen = new Set<string>();
+  for (let i = 1; i < args.length; i++) {
+    const token = args[i]!;
+    if (!token.startsWith('--')) {
+      throw new Error(`Unexpected argument: ${token}`);
+    }
+    const flagName = token.slice(2);
+    if (!allowed.has(flagName)) {
+      throw new Error(`Unknown flag: ${token}`);
+    }
+    if (seen.has(flagName)) {
+      throw new Error(`Duplicate flag: ${token}`);
+    }
+    seen.add(flagName);
+    const value = args[i + 1];
+    if (!value || value.startsWith('--')) {
+      throw new Error(`Missing value for ${token}`);
+    }
+    i++; // Advance past verified flag value token.
+  }
 }
 
 async function main(rawArgs: readonly string[]): Promise<void> {
@@ -179,6 +216,20 @@ async function main(rawArgs: readonly string[]): Promise<void> {
     });
     console.log(JSON.stringify(result, null, 2));
   } else if (command === 'run-cycle') {
+    assertAllowedFlags(args, new Set([
+      'live',
+      'archive',
+      'env',
+      'models',
+      'sites-dir',
+      'include-launches',
+      'extract-points',
+      'extract-profiles',
+      'archive-grids',
+      'compact-date',
+      'auto-compact-yesterday',
+      'max-duration-seconds'
+    ]));
     const liveStore = openReadStore(flagValue(args, 'live'));
     const env = flagValue(args, 'env') as Environment;
     const modelsRaw = optionalFlagValue(args, 'models');
@@ -186,19 +237,39 @@ async function main(rawArgs: readonly string[]): Promise<void> {
     if (models.length === 0) {
       throw new Error('run-cycle requires at least one model ID');
     }
-    const results: Record<string, unknown> = {};
-    const failures: string[] = [];
-    for (const model of models) {
-      try {
-        results[model] = await drainLedger({ liveStore, archiveStore, environment: env, model });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        results[model] = { error: message };
-        failures.push(`${model}: ${message}`);
+    const sitesDirFlag = optionalFlagValue(args, 'sites-dir');
+    const defaultSitesDir = resolve(import.meta.dirname, '../../preview/public/sites');
+    const includeLaunches = parseBooleanFlag(args, 'include-launches', true);
+    const extractPoints = parseBooleanFlag(args, 'extract-points', true);
+    const extractProfiles = parseBooleanFlag(args, 'extract-profiles', false);
+    const archiveRegionalGrids = parseBooleanFlag(args, 'archive-grids', true);
+    const autoCompactYesterday = parseBooleanFlag(args, 'auto-compact-yesterday', false);
+    const compactDate = optionalFlagValue(args, 'compact-date');
+    const maxDurationSecRaw = optionalFlagValue(args, 'max-duration-seconds');
+    let maxDurationMs: number | undefined;
+    if (maxDurationSecRaw !== undefined) {
+      const sec = Number(maxDurationSecRaw);
+      if (!Number.isFinite(sec) || sec <= 0) {
+        throw new Error(`Invalid --max-duration-seconds: ${maxDurationSecRaw}`);
       }
+      maxDurationMs = sec * 1000;
     }
-    console.log(JSON.stringify({ environment: env, models: results, failures }, null, 2));
-    if (failures.length > 0) {
+    const summary = await runArchiveCycle({
+      liveStore,
+      archiveStore,
+      environment: env,
+      models,
+      includeLaunches,
+      sitesRootDir: sitesDirFlag ?? defaultSitesDir,
+      extractPoints,
+      extractProfiles,
+      archiveRegionalGrids,
+      autoCompactYesterday,
+      ...(compactDate ? { compactDate } : {}),
+      ...(maxDurationMs !== undefined ? { maxDurationMs } : {})
+    });
+    console.log(JSON.stringify(summary, null, 2));
+    if (summary.failures.length > 0) {
       process.exitCode = 1;
     }
   } else if (command === 'compact') {
@@ -265,21 +336,34 @@ async function main(rawArgs: readonly string[]): Promise<void> {
       segments: LedgerSegment[]; confirmations: ActivationConfirmation[];
       buildManifestKeys?: readonly string[];
     };
-    const builds = new Map<string, { descriptors: ForecastDescriptorsSnapshot; rows: ReturnType<typeof decodePointsZst> }>();
+    const builds = new Map<string, MatchupBuildInput>();
     for (const key of input.buildManifestKeys ?? []) {
-      const manObj = await archiveStore.get(key);
+      const manObj = await archiveStore.get(key, undefined, MAX_MANIFEST_BYTES);
       if (!manObj) throw new Error(`Missing build archive manifest: ${key}`);
-      const genMan = archiveGenerationManifestSchema.parse(parseBoundedJson(manObj.bytes));
-      const [descObj, ptsObj] = await Promise.all([archiveStore.get(genMan.files.descriptors.key), archiveStore.get(genMan.files.points.key)]);
+      const genMan = parseArchiveGenerationManifest(manObj.bytes);
+      const expectedPrefix = `runs/${genMan.environment}/${genMan.model}/${genMan.buildId}/${genMan.generationHash}/`;
+      if (key !== `${expectedPrefix}manifest.json`) {
+        throw new Error(`Build archive manifest key outside generation prefix: ${key}`);
+      }
+      if (genMan.files.descriptors.key !== `${expectedPrefix}descriptors.json`) {
+        throw new Error(`Descriptors key outside generation prefix: ${genMan.files.descriptors.key}`);
+      }
+      const descObj = await archiveStore.get(genMan.files.descriptors.key, undefined, MAX_MANIFEST_BYTES);
       if (!descObj || descObj.bytes.byteLength !== genMan.files.descriptors.bytes || sha256Hex(descObj.bytes) !== genMan.files.descriptors.sha256) {
         throw new Error(`Descriptors missing or corrupt: ${genMan.files.descriptors.key}`);
       }
-      if (!ptsObj || ptsObj.bytes.byteLength !== genMan.files.points.bytes || sha256Hex(ptsObj.bytes) !== genMan.files.points.sha256) {
-        throw new Error(`Points missing or corrupt: ${genMan.files.points.key}`);
+      const rows = await readGenerationPoints(archiveStore, genMan);
+      const omitUncoveredPoints = Boolean(genMan.omitUncoveredPoints);
+      let rosterCoordIds: ReadonlySet<string> | undefined;
+      if (omitUncoveredPoints) {
+        const snap = await readArchivedRosterCoordinates(archiveStore, genMan.environment, genMan.rosterHash);
+        rosterCoordIds = new Set(snap.coordinates.map(c => c.coordId));
       }
       builds.set(genMan.buildId, {
         descriptors: parseBoundedJson(descObj.bytes, MAX_MANIFEST_JSON_TOKENS) as ForecastDescriptorsSnapshot,
-        rows: decodePointsZst(ptsObj.bytes)
+        rows,
+        omitUncoveredPoints,
+        ...(rosterCoordIds ? { rosterCoordIds } : {})
       });
     }
     const result = joinAsIssuedStationForecast({ ...input, builds });
@@ -323,10 +407,26 @@ async function main(rawArgs: readonly string[]): Promise<void> {
     });
     console.log(JSON.stringify(manifest, null, 2));
   } else if (command === 'inspect-profiles') {
-    const obj = await archiveStore.get(flagValue(args, 'profiles'));
-    if (!obj) throw new Error('Profiles object not found');
-    const payload = decodeProfilesZst(obj.bytes);
-    console.log(JSON.stringify({ model: payload.model, buildId: payload.buildId, donors: payload.rosterDonors.length, rows: payload.rows.length }, null, 2));
+    const manifestFlag = optionalFlagValue(args, 'manifest');
+    if (manifestFlag) {
+      const manObj = await archiveStore.get(manifestFlag);
+      if (!manObj) throw new Error(`Profile manifest not found: ${manifestFlag}`);
+      const profMan = parseProfileArchiveManifest(manObj.bytes);
+      let rows = 0;
+      let donors = 0;
+      let parts = 0;
+      await forEachArchivedProfilesPart(archiveStore, profMan, (part, idx) => {
+        if (idx === 0) donors = part.rosterDonors.length;
+        rows += part.rows.length;
+        parts++;
+      });
+      console.log(JSON.stringify({ model: profMan.model, buildId: profMan.buildId, parts, donors, rows }, null, 2));
+    } else {
+      const obj = await archiveStore.get(flagValue(args, 'profiles'));
+      if (!obj) throw new Error('Profiles object not found');
+      const payload = decodeProfilesZst(obj.bytes);
+      console.log(JSON.stringify({ model: payload.model, buildId: payload.buildId, donors: payload.rosterDonors.length, rows: payload.rows.length }, null, 2));
+    }
   } else if (command === 'inspect') {
     const obj = await archiveStore.get(flagValue(args, 'points'));
     if (!obj) throw new Error('Points object not found');

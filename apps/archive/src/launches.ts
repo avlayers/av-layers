@@ -83,8 +83,11 @@ export function loadLaunchCoordinates(raw: unknown): CompiledLaunchCoordinates {
       const { latE5, lonE5 } = canonicalCoordE5(accLatE5 / 1e5, accLonE5 / 1e5);
       const coordId = compileCoordinateId(latE5, lonE5);
       const spatialCellId = compileSpatialCellId(latE5, lonE5);
-      if (!coordMap.has(coordId)) {
+      const existing = coordMap.get(coordId);
+      if (!existing) {
         coordMap.set(coordId, { coordId, latE5, lonE5, spatialCellId });
+      } else if (existing.latE5 !== latE5 || existing.lonE5 !== lonE5) {
+        throw new Error(`64-bit coordId collision at ${coordId}: (${existing.latE5}, ${existing.lonE5}) vs (${latE5}, ${lonE5})`);
       }
       out.push({
         source,
