@@ -62,6 +62,8 @@ export class SkyComposite implements MapChannel {
   private readonly painted: Record<SkyChannel, string | null> = { clouds: null, isobars: null, rain: null };
   private readonly traces: Record<SkyChannel, SelectionTrace> = { clouds: new SelectionTrace(), isobars: new SelectionTrace(), rain: new SelectionTrace() };
   private readonly pending: Record<SkyChannel, 'loading' | 'unavailable' | null> = { clouds: null, isobars: null, rain: null };
+  /** Channels whose last load failed (not ones the model lacks): `retry` loads only these again. */
+  private readonly failed = new Set<SkyChannel>();
   private lastStatus = '';
   private readonly onStatus: (status: SkyStatus) => void;
 
@@ -233,6 +235,16 @@ export class SkyComposite implements MapChannel {
     this.sampler.dispose();
   }
 
+  /**
+   * Loads again a wanted channel whose load failed (the network is back). One the model lacks is left alone, so its
+   * status doesn't flicker on each return to the page.
+   */
+  retry(): void {
+    if (!this.supported || !SKY_CHANNELS.some(channel => this.failed.has(channel) && this.wanted(channel) && this.pending[channel] === 'unavailable')) return;
+    this.failed.clear();
+    this.syncActiveFrame();
+  }
+
   private selection(): string | null {
     return this.build && this.frame ? `${this.build.manifest.buildId}:${this.frame}` : null;
   }
@@ -260,6 +272,7 @@ export class SkyComposite implements MapChannel {
   /** Marks a channel loading and hides another hour so that never stands in for the selection. */
   private awaitChannel(channel: SkyChannel): void {
     if (this.painted[channel] === this.selection()) return;
+    this.failed.delete(channel);
     this.pending[channel] = 'loading';
     this.painted[channel] = null;
   }
@@ -276,7 +289,7 @@ export class SkyComposite implements MapChannel {
    * pan: the old picture stays, but it doesn't cover the view, so the channel isn't reported ready.
    */
   private failChannel(channel: SkyChannel, selected: string): void {
-    if (this.selection() === selected && this.wanted(channel)) this.pending[channel] = 'unavailable';
+    if (this.selection() === selected && this.wanted(channel)) { this.pending[channel] = 'unavailable'; this.failed.add(channel); }
   }
 
   private emitStatus(): void {

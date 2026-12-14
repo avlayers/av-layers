@@ -30,8 +30,8 @@ export const chart: ThemeRecord<'chart'> = {
   ],
   cloudLegend: [
     { color: 'rgba(244, 247, 252, 0.78)', label: '30%' },
-    { color: 'rgba(148, 163, 184, 0.48)', label: `${SKY_COVER_TIERS.broken}% BKN` },
-    { color: 'rgba(51, 65, 85, 0.64)', label: `${SKY_COVER_TIERS.overcast}%+ OVC` }
+    { color: 'rgba(148, 163, 184, 0.48)', label: `${SKY_COVER_TIERS.broken}%` },
+    { color: 'rgba(51, 65, 85, 0.64)', label: `${SKY_COVER_TIERS.overcast}%+` }
   ],
   rainLegend: [
     { color: 'linear-gradient(90deg, #ffffff 0 22%, rgba(20,29,44,0.48) 55%, transparent 100%)', label: 'Rain edge' },

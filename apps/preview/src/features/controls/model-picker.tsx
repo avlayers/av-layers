@@ -15,6 +15,7 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
   const chip = modelChip(intent.model, forecast.build && !forecast.expired ? forecast.build : null, fixture);
   const choices = modelChoices(chip, fixture);
   // A run the device serves offline, or one the pilot pinned, is the run asked for: only a live latest run reads late.
+  // The age text names the forcing run (runCycle); the late mark stays on the cycle its monitoring threshold is tuned to.
   const late = Boolean(runAge && !offline && intent.requestedRun == null && forecast.build && lateRun(forecast.build.manifest.model, forecast.build.manifest.cycle));
   const [away, setAway] = useState<ReadonlySet<ModelId>>(new Set());
   // Read as the list opens (the click lands before it draws) and when the pointer comes back to it, in case the map moved meanwhile.

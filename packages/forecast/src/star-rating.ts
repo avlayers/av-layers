@@ -2,13 +2,14 @@
  * Star rating over one native frame: each column's rain-independent rating (`rateStarColumn`), then the
  * neighbourhood work: rain as the maximum within `rainRadiusM` on convection-resolving grids; storm bolts (`stormBolt`)
  * from the same rain and most-unstable CAPE (the declared parcel × `capeFactor` where a cell has none); storm and
- * showers hazards dilated to `stormDilationRadiusM` and ringed to `stormRingRadiusM` plus adjacent cells; and
+ * showers hazards dilated to `stormDilationRadiusM` and ringed to `stormRingRadiusM` plus adjacent cells;
+ * a daylight cell without lift inside a wind-aloft area taking that hazard where its own wind would be one (`windHole`); and
  * `finishStarRating`, where a bolt by day is the cell's storm. The storm level marks the bolts at any hour, level 3 with
  * model lightning nearby. Used by `prepareNativeFields`.
  */
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { acceptDirectScalar, gridSpacingM, sourceIntervalHours, weatherFieldDefinition, type ProductDefinition } from '@av/contracts';
-import { finishStarRating, rainHazard, stormBolt, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
+import { finishStarRating, rainHazard, stormBolt, windHole, windHoleTop, STAR_RATING_PARAMETERS as P, STORM_BOLT_PARAMETERS as B, type StarColumn, type StarModel, type StarRating } from '@av/soaring';
 import { neighbourhood } from './convergence.js';
 import type { TerrainReference } from './terrain-reference.js';
 import type { AuxField, NormalizedFrame } from './inputs.js';
@@ -41,7 +42,7 @@ export function starRatingModel(product: Pick<ProductDefinition, 'modelId' | 'gr
 
 const READY = 1;
 /** Bytes `starRatingPass` keeps per acquired cell. */
-export const starRatingWorkingBytes = (active: number): number => active * (6 * 4 + 7);
+export const starRatingWorkingBytes = (active: number): number => active * (7 * 4 + 8);
 
 /** One cell's terrain for the star rating: the ridge reference (m MSL, never below model terrain) and relief (m). */
 export interface StarTerrain { ridgeM: number; reliefM: number }
@@ -51,8 +52,8 @@ export interface StarTerrain { ridgeM: number; reliefM: number }
 export function starRatingPass(frame: NormalizedFrame, model: StarModel, reference?: TerrainReference) {
   const { grid, activeIndices } = frame, { width, height, wrapLongitude } = grid, n = activeIndices.length;
   const { ordinal, mx, my } = neighbourhood(grid, activeIndices);
-  const stars = new Float32Array(n), relief = new Float32Array(n), ridge = new Float32Array(n), rain = new Float32Array(n).fill(NaN);
-  const bits = new Uint8Array(n), factor = new Uint8Array(n), windHazard = new Int8Array(n), state = new Uint8Array(n);
+  const stars = new Float32Array(n), relief = new Float32Array(n), ridge = new Float32Array(n), rain = new Float32Array(n).fill(NaN), reach = new Float32Array(n).fill(NaN);
+  const bits = new Uint8Array(n), factor = new Uint8Array(n), windHazard = new Int8Array(n), checks = new Uint8Array(n), state = new Uint8Array(n);
   const at = (x: number, y: number): number => {
     if (wrapLongitude) x = ((x % width) + width) % width;
     return x < 0 || x >= width || y < 0 || y >= height ? -1 : ordinal[y * width + x]!;
@@ -78,14 +79,14 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     relief[i] = hi > lo ? hi - lo : 0;
     ridge[i] = hi > -Infinity ? hi : own;
   }
-  const column: StarColumn = { bits: 0, stars: 0, factor: 0, windHazard: -1 };
+  const column: StarColumn = { bits: 0, stars: 0, factor: 0, windHazard: -1, checks: 0, reachM: NaN };
   const load = (i: number): StarColumn => {
-    column.bits = bits[i]!; column.stars = stars[i]!; column.factor = factor[i]!; column.windHazard = windHazard[i]!;
+    column.bits = bits[i]!; column.stars = stars[i]!; column.factor = factor[i]!; column.windHazard = windHazard[i]!; column.checks = checks[i]!; column.reachM = reach[i]!;
     return column;
   };
 
   function record(i: number, rated: StarColumn): void {
-    bits[i] = rated.bits; stars[i] = rated.stars; factor[i] = rated.factor; windHazard[i] = rated.windHazard; state[i] = READY;
+    bits[i] = rated.bits; stars[i] = rated.stars; factor[i] = rated.factor; windHazard[i] = rated.windHazard; checks[i] = rated.checks; reach[i] = rated.reachM; state[i] = READY;
   }
 
   /** Visits cells within `radiusM` of cell `i` (and its 8 adjacent cells when `adjacent`). */
@@ -149,6 +150,20 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       if ([at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)].every(j => j >= 0 && isSource[j])) continue;
       around(i, ringM, true, j => { if (near[j]! < 1) near[j] = 1; });
       around(i, P.stormDilationRadiusM, false, j => { near[j] = 2; });
+    }
+    // A column without lift whose wind turns to a gale below where its wind-aloft neighbours climb takes their hazard.
+    // Reads only rated neighbours, which never change here, so the order does not matter.
+    // A frame without wind-aloft tops skips the search, and so does a column whose wind is not a gale below the highest.
+    const top = (j: number) => state[j] === READY ? windHoleTop(bits[j]!, checks[j]!, reach[j]!) : NaN;
+    let frameTop = -Infinity;
+    for (let i = 0; i < n; i++) { const t = top(i); if (t > frameTop) frameTop = t; }
+    for (let i = 0; i < n; i++) {
+      if (state[i] !== READY || !(reach[i]! <= frameTop) || (bits[i]! & 3) === 3 /* rated */) continue;
+      let highest = -Infinity;
+      around(i, P.windHoleRadiusM, true, j => { const t = top(j); if (t > highest) highest = t; });
+      const column = load(i);
+      windHole(column, highest);
+      windHazard[i] = column.windHazard; checks[i] = column.checks;
     }
     for (let i = 0; i < n; i++) {
       if (state[i] !== READY) continue;

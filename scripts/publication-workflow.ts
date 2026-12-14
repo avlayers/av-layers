@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -17,7 +18,7 @@ import type { BuildPlan } from '../apps/batch/src/parallel.js';
 import { isTransientStorageError, r2Storage, type ObjectStorage } from '../apps/batch/src/storage.js';
 import { parseJson, terrainAssetSchema } from '../apps/batch/src/terrain/contract.js';
 import { type ValidatedBuild } from '../apps/batch/src/validate.js';
-import { apiHealth, verifyPublishedForecast } from './smoke-api.js';
+import { apiHealth, ServingSlow, verifyPublishedForecast } from './smoke-api.js';
 import { parseWorkflowEnv } from './workflow-env.js';
 import { completeForecastControlShard, downloadForecastControlReceipts, forecastPlanSignal } from './forecast-control.js';
 import pRetry from 'p-retry';
@@ -31,16 +32,21 @@ const TERRAIN_STEP_BUDGET_MS = 185 * 60_000;
 // `/healthz`: 12 attempts, 5 s apart (docs/operations.md).
 const HEALTH_RETRY = { retries: 11, delayMs: 5000 };
 
-const SUPERSEDED = 'This revision was superseded on main; rerun the latest revision';
+export const SUPERSEDED = 'This revision was superseded on main; rerun the latest revision';
 async function mainRevision(repository: string, signal?: AbortSignal): Promise<string> {
   const { stdout } = await promisify(execFile)('gh', ['api', `repos/${repository}/git/ref/heads/main`, '--jq', '.object.sha'], { timeout: 15_000, signal });
   return stdout.trim();
 }
 
-/** Check before resumes, deploys and maintenance, which run only from current main. New builds publish whenever the deployed API reads them. */
-export async function assertCurrentMain(signal?: AbortSignal): Promise<void> {
+/** True while this workflow's revision is main's head. */
+export async function isCurrentMain(signal?: AbortSignal): Promise<boolean> {
   const { repository, revision } = workflowContext();
-  if (await mainRevision(repository, signal) !== revision) throw new Error(SUPERSEDED);
+  return await mainRevision(repository, signal) === revision;
+}
+
+/** Check before resumes and maintenance, which run only from current main. New builds publish whenever the deployed API reads them. */
+export async function assertCurrentMain(signal?: AbortSignal): Promise<void> {
+  if (!await isCurrentMain(signal)) throw new Error(SUPERSEDED);
 }
 
 export async function downloadForecastArtifact(runId: string, root = 'output'): Promise<string> {
@@ -138,9 +144,16 @@ export async function publicationWorkflow<T>(operation: 'terrain' | 'plan' | 'fi
           await writeFile(servingPath, JSON.stringify({ status: 'verified', publication: 'committed', smokeVerifyWallMs: Date.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId, frames: manifest.frames, layers: manifest.layers, apiBaseUrl: apiUrl.origin }, null, 2));
         } catch (error) {
           // Cancellation or the run deadline cut the check short; that is not evidence the build serves badly.
-          const record = signal.aborted ? { ...cancelled('not-attempted'), error: String(error) } : { status: 'failed', publication: 'committed', error: String(error) };
+          // A check that only ran out of time on a slow reach is not evidence the build serves badly either: the run stays green
+          // with a warning, and the hourly health probe reads the same routes.
+          const slow = !signal.aborted && error instanceof ServingSlow;
+          const record = signal.aborted ? { ...cancelled('not-attempted'), error: String(error) } : { status: slow ? 'slow' : 'failed', publication: 'committed', error: String(error) };
           await writeFile(servingPath, JSON.stringify({ ...record, smokeVerifyWallMs: Date.now() - smokeStarted, model: manifest.model, buildId: manifest.buildId }, null, 2)).catch(() => {});
-          if (!signal.aborted) servingError = error;
+          if (slow) {
+            const note = `Published ${manifest.buildId}; ${error.message}`.replace(/\s+/g, ' ');
+            console.log(`::warning::${note.replaceAll('%', '%25')}`);
+            if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${note}\n`);
+          } else if (!signal.aborted) servingError = error;
         }
       }
       if (signal.aborted) {
@@ -270,7 +283,7 @@ export async function planForecast(store?: ObjectStorage): Promise<BuildPlan | n
     // Numeric builds render a coarse raster once the deployed API bounds tiles by artifact maxZoom; otherwise the full pyramid.
     const coarseRaster = numericWind && await apiHasCapability(parseWorkflowEnv(['API_BASE_URL']).API_BASE_URL, ARTIFACT_MAX_ZOOM_CAPABILITY, signal);
     const plan = await createForecastPlan(model, { out: root, cycle, signal, store, ...(numericWind ? { numericWind: true } : {}), ...(coarseRaster ? { coarseRaster: true } : {}),
-      ...(pinned ? { sourcePin: pinned.sourcePin } : {}), wholeDomain: { ...wholeDomain, cacheOnly: true } });
+      ...(pinned ? { sourcePin: pinned.sourcePin } : {}), ...(pinned?.forcingCycle ? { forcingCycle: pinned.forcingCycle } : {}), wholeDomain: { ...wholeDomain, cacheOnly: true } });
     identifyBuild(plan.buildId);
     await writeFile(join(root, 'plan-metrics.json'), JSON.stringify({ planWallMs: Date.now() - Date.parse(plan.createdAt), rssBytes: process.memoryUsage().rss, peakRssBytes: process.resourceUsage().maxRSS * 1024 }));
     return plan;

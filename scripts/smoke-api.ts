@@ -1,11 +1,12 @@
 import { DEFAULT_PROBE_TIMEOUT_MS, healthSchema, MAX_PROVENANCE_BYTES, maxProfileFrames, parseFrameProvenance, parseProvenance,
   renderedFrames, renderedLayers, sameJsonValue, WEATHER_LAYER_IDS, type Health, type LayerId, type ManifestV5 } from '@av/contracts';
 import { WIND_FRAME_LIMIT, parseWindFrame } from '@av/contracts/wind-data';
-import { ApiClient, type ApiClientMetric, type PinnedBuild } from '@av/client/api';
+import { ApiClient, ApiError, type ApiClientMetric, type PinnedBuild } from '@av/client/api';
 import { PRODUCTS } from '@av/contracts/models';
 import pRetry from 'p-retry';
 import * as z from 'zod';
 import { readBoundedBody } from '../apps/batch/src/http-body.js';
+import { connectFailure } from '../apps/batch/src/retriable.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
 function invariant(condition: unknown, message: string): asserts condition {
@@ -21,11 +22,11 @@ export async function retryProbe(label: string, check: () => Promise<void>, opti
   try {
     await pRetry(async () => {
       try { await check(); }
-      catch (error) { throw new Error(error instanceof Error ? error.message : String(error)); }
+      catch (error) { throw new Error(error instanceof Error ? error.message : String(error), { cause: error }); }
     }, { retries: options.retries ?? 12, minTimeout: options.delayMs ?? 5000, factor: 1, signal: options.signal });
   } catch (error) {
     options.signal?.throwIfAborted();
-    throw new Error(`${label} verification failed: ${(error as Error).message}`);
+    throw new Error(`${label} verification failed: ${(error as Error).message}`, { cause: error });
   }
 }
 
@@ -179,6 +180,8 @@ const UNREADABLE_MAP_DATA = new Set(['Invalid wind descriptor', 'Invalid wind fr
 /** One live serving check for deployment and monitoring, pinned to a single immutable build. */
 export async function probeApi(options: {
   baseUrl: string; model: string; expectedDeploymentId?: string; requireLive?: boolean;
+  /** `/healthz` retries before the first route; a caller with its own retry loop passes 0 to see each failure. */
+  readinessRetries?: number;
   expectedBuild?: Pick<ManifestV5, 'buildId' | 'frames' | 'layers'> & Partial<Pick<ManifestV5, 'mapData'>>; signal?: AbortSignal;
   fetchImpl?: typeof fetch; now?: () => number; observeManifest?: (manifest: ManifestV5) => void;
   observeProbe?: (route: MeasuredRoute, reading: ProbeReading) => void;
@@ -193,7 +196,7 @@ export async function probeApi(options: {
     if (observation) options.observeProbe!(...observation);
     return response;
   } : request;
-  await verifyWorkerReadiness({ url: `${baseUrl}/healthz`, expectedDeploymentId: options.expectedDeploymentId, fetchImpl, signal: options.signal });
+  await verifyWorkerReadiness({ url: `${baseUrl}/healthz`, expectedDeploymentId: options.expectedDeploymentId, fetchImpl, signal: options.signal, retries: options.readinessRetries });
   const get = async (path: string, accept: string, limit?: number) => {
     const response = await fetchImpl(`${baseUrl}${path}`, { headers: { accept }, cache: 'no-store', signal: probeSignal(options.signal) });
     if (!response.ok) { await response.body?.cancel(); throw new Error(`${response.status} ${path}`); }
@@ -333,9 +336,30 @@ export async function availableModels(options: { baseUrl: string; signal?: Abort
   }
 }
 
+/** The serving check ran out of time and every finished try failed only on reach: a timeout, a connection that never opened, or the sample rate limit. */
+export class ServingSlow extends Error {}
+function slowFailure(error: unknown): boolean {
+  // retryProbe wraps each failure; the original sits on the cause chain.
+  for (let link = error, depth = 0; depth < 5 && link instanceof Error; depth++, link = link.cause) {
+    if (link instanceof ApiError) return link.status === 408 || link.code === 'rate-limit-exceeded';
+    if ((link instanceof TypeError && connectFailure(link)) || link.name === 'TimeoutError' || link.name === 'AbortError') return true;
+  }
+  return false;
+}
+
 export async function verifyPublishedForecast(options: RetryOptions & { baseUrl: string; manifest: Pick<ManifestV5, 'model' | 'buildId' | 'frames' | 'layers'> & Partial<Pick<ManifestV5, 'mapData'>>; fetchImpl?: typeof fetch }): Promise<void> {
   const signal = probeSignal(options.signal, 60_000);
-  await retryProbe('Published forecast', async () => {
-    await probeApi({ baseUrl: options.baseUrl, model: options.manifest.model, expectedBuild: options.manifest, fetchImpl: options.fetchImpl, signal });
-  }, { ...options, signal });
+  const failures: unknown[] = [];
+  try {
+    await retryProbe('Published forecast', async () => {
+      try { await probeApi({ baseUrl: options.baseUrl, model: options.manifest.model, expectedBuild: options.manifest, fetchImpl: options.fetchImpl, signal, readinessRetries: 0 }); }
+      catch (error) { failures.push(error); throw error; }
+    }, { ...options, signal });
+  } catch (error) {
+    if (options.signal?.aborted || !signal.aborted) throw error;
+    // The deadline's own abort cuts the last try short; the try before it says why the check never passed.
+    const deadline = (failure: unknown): boolean => failure === signal.reason || (failure instanceof Error && failure.cause !== undefined && deadline(failure.cause));
+    const last = failures.findLast(failure => !deadline(failure)) ?? failures.at(-1), message = `Published forecast verification timed out${last === undefined ? '' : `; last try: ${String(last)}`}`;
+    throw failures.every(slowFailure) ? new ServingSlow(message, { cause: error }) : new Error(message, { cause: error });
+  }
 }

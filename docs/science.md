@@ -345,7 +345,10 @@ Caps can only lower quality, and the lowest names the reason:
   ([`starRatingModel`](../packages/forecast/src/star-rating.ts)).
 - Rain: on grids up to 4.5 km apart, the wettest cell within 5 km and the
   adjacent cells, capped harder since rain there sits in cells.
-- Missing CAPE, gust or rain caps at 3 stars.
+- Missing CAPE, gust, rain or wind caps at 3 stars. A wind band whose wind is
+  unknown (a profile that stops inside it) is missing; a band with no depth is
+  empty and adds nothing. A cell without lift stays 0 stars with the missing
+  wind check.
 
 A hazard makes the hour `hazard` with no stars: rain from 1 mm/h,
 storms (deep cumulus, CAPE and rain, or a storm bolt at the cell, see
@@ -355,7 +358,16 @@ to the thermal or cloud top from 45 km/h (40 km/h at full relief), or 38 km/h
 both in the low band and above it. Each storm or showers cell from the rules
 above (a bolt alone seeds nothing) makes every cell within 15 km a
 `storm-nearby` hazard and caps cells within 30 km and the adjacent ones at
-1 star.
+1 star. A daylight cell without usable lift (`no-thermals`, `cloud-too-low`)
+takes the `wind-aloft` hazard of the rated cells within 12 km (the adjacent
+ones on coarser grids) that have one, where its own wind would be a hazard at
+the height they climb to: the clear-band gale, or the column gale once its low
+band has one, at or below their highest thermal or cloud top. So a hole
+without lift no longer reads calm where its own wind is a gale below the height
+its neighbours climb to; holes more than 12 km from a wind-aloft cell, or with a
+profile gap, are left as they are. The test starts 500 m above the
+surrounding ridges, so a ridge site without thermals is hatched when a gale
+blows 500 m above its ridges, even if the wind at the ridge itself is soarable.
 
 By day, hazards come from whatever inputs exist, so a daylight hour without
 thermal or wind inputs is still a hazard on known rain, gust or wind and
@@ -365,7 +377,10 @@ hour gets at least ½ star. Stars are stored in 0.05 steps rounded down, and
 shown as the half star at or below.
 
 `star-rating-reason` holds the factor index from `STAR_FACTORS` in the low 5
-bits and the flags storm nearby (1), unstable (2) and wet (4) above them.
+bits, the flags storm nearby (1), unstable (2) and wet (4) in bits 5–7, and
+from star method v8 the checks in bits 8–11: wind-low (1), gusts (2),
+wind-aloft (4), every wind hazard the hour meets, and wind profile missing (8).
+Builds before v8 carry no checks, so there 0 means unknown.
 Zoomed-out tiles show the second-best star value under each cell, with the
 share of hazard cells in the flag bits; a cell that is mostly hazard is drawn
 as hazard, and any other share draws the hazard hatch over the cell.

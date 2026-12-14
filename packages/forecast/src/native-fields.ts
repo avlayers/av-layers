@@ -5,7 +5,7 @@ import {
   type CoverageMask, type LayerId, type SparseCoverage
 } from '@av/contracts';
 import {
-  deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, rateStarColumn, starLiftTopM, starReasonCode, STAR_RATING_PARAMETERS as STAR,
+  deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, nativeColumnWindReach, rateStarColumn, starLiftTopM, starReasonCode, STAR_RATING_PARAMETERS as STAR,
   type NativeColumnDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel, type StarModel, type StarRatingInput
 } from '@av/soaring';
 import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
@@ -84,8 +84,9 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     const s = speed(level.uMps, level.vMps);
     if (s !== null && (low === null || s > low)) low = s;
   }
+  // A profile that does not reach 500 m above the ground leaves the low band without data.
   const lowTop = windAt(ground + LOW_WIND_DEPTH_M);
-  if (lowTop !== null && (low === null || lowTop > low)) low = lowTop;
+  low = lowTop === null ? null : low === null || lowTop > low ? lowTop : low;
   // Above 500 m: wind near the terrain up to the ridge clearance, whatever the climb top (it drives rotor), and wind
   // clear of the terrain up to where the pilot climbs (usable top) for the cap, or the thermal or cloud top for the hazard.
   const ridgeM = Number.isFinite(terrain.ridgeM) ? terrain.ridgeM : ground;
@@ -93,9 +94,12 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
   const hazardTop = top === null ? null : limit === null ? top : Math.min(top, limit);
   const view = { terrainM: ground, thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit };
   const usable = starLiftTopM(view);
+  // A band with no depth is empty (0); one whose top wind is unknown has no data (null). `windAt` is null when any
+  // level from the ground up is, so a gap inside the band reads as no data too.
   const strongest = (from: number, to: number | null): number | null => {
-    if (to === null || !(to > from)) return null;
+    if (to === null || !(to > from)) return 0;
     let best = windAt(to);
+    if (best === null) return null;
     for (let j = 0; j < count; j++) {
       const level = input.levels[j]!;
       if (level.heightM <= from) continue;
@@ -114,7 +118,9 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     blMeanWindMps: speed(diagnostic.blMeanWindU, diagnostic.blMeanWindV),
     crestWindMps: windAt(ground + CREST_HEIGHT_M), lowWindMps: low,
     nearWindMps: strongest(ground + LOW_WIND_DEPTH_M, clearance),
+    // No usable or hazard top (no thermals, or an unknown parcel depth): the band is empty.
     clearWindMps: strongest(clearance, usable), clearHazardWindMps: strongest(clearance, hazardTop),
+    clearWindReachM: thresholdMps => nativeColumnWindReach(input, clearance, thresholdMps, count),
     capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct')
   };
 }

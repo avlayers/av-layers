@@ -9,7 +9,7 @@ import { readBuildPlan, type BuildPlan } from '../apps/batch/src/parallel.js';
 import { seriesWorkflowAuthority, workflowAuthority } from '../apps/batch/src/authority.js';
 import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, r2Storage, sealShardCredentials } from '../apps/batch/src/storage.js';
-import { assertCurrentMain, downloadForecastArtifact, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
+import { assertCurrentMain, downloadForecastArtifact, isCurrentMain, SUPERSEDED, finalizeAndPublish, planForecast, prepareForecastTerrain, resumePublication, runForecastShard } from './publication-workflow.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { availableModels, readResponseBytes, retryProbe, verifyApiDeployment, verifyWorkerReadiness, type RetryOptions } from './smoke-api.js';
 import { OPERATION_ENV, parseWorkflowEnv, type Operation } from './workflow-env.js';
@@ -215,6 +215,19 @@ async function pnpm(args: string[], env: NodeJS.ProcessEnv = process.env, captur
   }
 }
 
+/**
+ * A push deploy of production that main has moved past ends green: the newer commit's push runs its own deploy next
+ * (deploy.yml concurrency), and that run reports for both. A manual or staging deploy has no follower and still fails.
+ */
+async function superseded(): Promise<boolean> {
+  if (await isCurrentMain()) return false;
+  if (process.env.GITHUB_EVENT_NAME !== 'push' || process.env.TARGET_ENV !== 'production') throw new Error(SUPERSEDED);
+  const note = 'Deploy skipped: main has a newer commit, and its deploy run follows';
+  console.log(`::notice::${note}`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${note}\n`);
+  return true;
+}
+
 export async function runOperation(command: string): Promise<void> {
   validateOperationInputs(command);
   const run = () => parseWorkflowEnv(['GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT']);
@@ -222,6 +235,7 @@ export async function runOperation(command: string): Promise<void> {
   // maintenance need current main. The series copy changes nothing published: it writes the named build, or the pointer's latest.
   if (command === 'forecast-series') seriesWorkflowAuthority();
   else if (['forecast-terrain', 'forecast-plan', 'forecast-shard'].includes(command) || command === 'forecast' && !process.env.RESUME_RUN_ID) workflowAuthority();
+  else if (command === 'deploy') { if (await superseded()) return; }
   else await assertCurrentMain();
   if (command === 'forecast-shard') {
     const config = validateShardEnvironment(process.env);
@@ -287,7 +301,7 @@ export async function runOperation(command: string): Promise<void> {
   await pnpm(['exec', 'vitest', 'run', '--project', 'unit', 'apps/api/test/retained-writers.test.ts', 'packages/contracts/src/descriptors.test.ts']);
   const pages = await verifyPagesProduction(cloud);
   await pnpm(['--filter', '@av/preview', 'build'], { ...process.env, AV_API_BASE: cloud.apiBaseUrl, VITE_BUILD_REVISION: deploymentId });
-  await assertCurrentMain();
+  if (await superseded()) return;
   // Every wrangler call names the Worker by the same package, working directory and environment as the deploy.
   const wrangler = (args: string[], capture = false) => pnpm(['--filter', '@av/api', 'exec', 'wrangler', ...args, '--env', cloud.targetEnv], process.env, capture);
   await deployApi(cloud.targetEnv, {
