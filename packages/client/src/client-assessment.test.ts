@@ -7,18 +7,20 @@ import { assessHour, boltLevel, hourStars } from './client-assessment';
 
 const build = fixtureBuild({ layers: ['usable-lift-msl', 'star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'storm-level'] });
 /** The same build as a star method v8 writer publishes it. */
-const v8: PinnedBuild = { ...build, manifest: { ...build.manifest, descriptors: { ...build.manifest.descriptors, layers: { ...build.manifest.descriptors.layers,
-  'star-rating': { ...build.manifest.descriptors.layers['star-rating'], methodId: build.manifest.descriptors.layers['star-rating'].methodId.replace(/-v\d+$/, '-v8') } } } } };
+const withStarMethod = (methodId: string): PinnedBuild => ({ ...build, manifest: { ...build.manifest, descriptors: { ...build.manifest.descriptors, layers: { ...build.manifest.descriptors.layers,
+  'star-rating': { ...build.manifest.descriptors.layers['star-rating'], methodId } } } } });
+const v8 = withStarMethod('native-star-rating-v8');
 const ids = (hour: ReturnType<typeof assessHour>) => hour.hazards.map(hazard => hazard.id);
 
 it('reads the star cell, its limit and the hazards, storm first', () => {
   expect(build.manifest.descriptors.layers['star-rating'].methodId).toMatch(/-v7$/);
   const rated = assessHour(starHour(3.55, 'climb', STAR_FLAG_UNSTABLE | STAR_FLAG_WET), build);
-  expect(rated).toMatchObject({ status: 'valid', stars: 3.5, limit: 'climb', hazards: [], advisories: ['unstable', 'wet'], missing: [], windChecks: 'unknown',
+  expect(rated).toMatchObject({ status: 'valid', stars: 3.5, factor: 'climb', limit: 'climb', hazards: [], advisories: ['unstable', 'wet'], missing: [], windChecks: 'unknown',
     gust: { state: 'unread' }, rain: { state: 'unread' }, stormLevel: { kind: 'absent' },
     source: { modelId: 'gfs', buildId: build.manifest.buildId, frame: 'f003', footprint: 'nearest-native' } });
-  // Nothing limits 5 stars.
-  expect(assessHour(starHour(5, 'climb'), build).limit).toBeNull();
+  // Nothing limits 5 stars, but the factor stays for the views that decide on it.
+  expect(assessHour(starHour(5, 'climb'), build)).toMatchObject({ factor: 'climb', limit: null, missing: [] });
+  expect(assessHour(starHour(5, 'hazard-data-missing'), build)).toMatchObject({ stars: 5, factor: 'hazard-data-missing', limit: null, hazards: [] });
   expect(assessHour(starHour(2, 'storms'), build).advisories).toEqual(['storm-risk']);
   // A hazard's factor follows the storm: the ring, then the bolt's level.
   expect(assessHour(starHour('hazard', 'gusts', STAR_FLAG_STORM, { 'storm-level': 3 }), build).hazards)
@@ -46,6 +48,9 @@ it('names the raw reads and the checks it could not make', () => {
   expect(assessHour(starHour(3, 'climb', 0, { 'wind-gust-10m': null, 'precip-rate': null }), build).missing).toEqual(['gust', 'rain']);
   expect(assessHour(starHour(3, null), build).missing).toEqual(['reason']);
   expect(assessHour(starHour('hazard', null), build)).toMatchObject({ limit: null, hazards: [], missing: ['reason'] });
+  // A code that decodes to a factor index this client does not know (a later writer's) is no reason either.
+  expect(assessHour(starHour(3, 20), build)).toMatchObject({ status: 'valid', factor: null, limit: null, missing: ['reason'] });
+  expect(assessHour(starHour('hazard', 20), build)).toMatchObject({ factor: null, hazards: [], missing: ['reason'] });
   const icon = fixtureBuild({ model: 'icon-eu', layers: ['usable-lift-msl', 'wind-gust-10m'] });
   expect(assessHour(starHour(3, 'climb', 0, { 'wind-gust-10m': 10 }), icon).gust).toMatchObject({ support: 'interval-max' });
   expect(assessHour({ layers: {} }, null)).toMatchObject({ status: 'unavailable', stars: null, source: null, windChecks: 'unknown' });
@@ -63,4 +68,8 @@ it('reads every wind hazard and the wind-profile check from reason bits 8-11 on 
   expect(assessHour(winds, build)).toMatchObject({ windChecks: 'unknown', missing: [] });
   expect(ids(assessHour(winds, build))).toEqual(['rain']);
   expect(assessHour(starHour(3, 'climb', 64), v8).missing).toEqual(['wind-profile']);
+  // The version is parsed from the star method's id; later versions and the model-levels id read too, any other shape does not.
+  for (const id of ['native-star-rating-v9', 'native-star-rating-model-levels-v8']) expect(assessHour(winds, withStarMethod(id)).windChecks).toBe('read');
+  for (const id of ['native-star-rating-v7', 'native-star-rating-model-levels-v7', 'star-rating-v8', 'native-star-rating-v8-beta'])
+    expect(assessHour(winds, withStarMethod(id)).windChecks).toBe('unknown');
 });

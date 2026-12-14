@@ -25,6 +25,11 @@ it('reads a route sample: lift, net climb, cloud base only under cumulus, BL win
   expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(0, 0, 'hazard'), 'star-rating-reason': cell(12) })).toMatchObject({ covered: true, hazard: 'hazard-data-missing' });
   expect(sample({ 'usable-lift-msl': cell(2500), 'thermal-velocity': cell(4), 'star-rating': cell(4.5), 'star-rating-reason': cell(12) })).toMatchObject({ hazard: 'hazard-data-missing' });
   expect(sample({ 'star-rating': cell(4.5) })).toMatchObject({ hazard: 'hazard-data-missing' });
+  // Five stars keep the factor they were written with; a factor index this client does not know is no reason.
+  expect(sample({ 'usable-lift-msl': cell(2500), 'star-rating': cell(5), 'star-rating-reason': cell(12) })).toMatchObject({ hazard: 'hazard-data-missing' });
+  expect(sample({ 'usable-lift-msl': cell(2500), 'star-rating': cell(5), 'star-rating-reason': cell(3) })).toMatchObject({ hazard: null });
+  expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(3), 'star-rating-reason': cell(20) })).toMatchObject({ hazard: 'hazard-data-missing' });
+  expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(0, 0, 'hazard'), 'star-rating-reason': cell(20) })).toMatchObject({ hazard: 'unknown' });
   // A rated hour in a storm's ring (storm flag above the reason) is a hazard, as on the launch marks.
   expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(1), 'star-rating-reason': cell(13 + (STAR_FLAG_STORM << 5)) })).toMatchObject({ hazard: 'storm-nearby' });
   expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(2), 'star-rating-reason': cell(3 + (STAR_FLAG_WET << 5)) })).toMatchObject({ hazard: null });

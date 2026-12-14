@@ -52,8 +52,8 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'> & Partial<P
   const wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
   const hour = assessHour(frame, build, footprint), first = hour.hazards[0]?.id;
   const hazard = first ? (first === 'storm-ring' ? 'storm-nearby' : first)
-    : hour.limit === 'hazard-data-missing' ? hour.limit : hour.status === 'hazard' ? hour.limit ?? 'unknown'
-    : hour.status === 'valid' && !hour.missing.includes('reason') ? null : 'hazard-data-missing';
+    : hour.factor === 'hazard-data-missing' ? hour.factor : hour.status === 'hazard' ? hour.factor ?? 'unknown'
+    : hour.status === 'valid' && hour.factor !== null ? null : 'hazard-data-missing';
   return {
     covered: msl?.status === 'valid' || noLift, noLift,
     liftMslM: noLift ? null : read('usable-lift-msl'), liftAglM: noLift ? null : read('usable-lift-agl'),

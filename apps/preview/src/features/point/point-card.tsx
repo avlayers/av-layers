@@ -89,7 +89,8 @@ export function Verdict({ stars }: { stars: PointCardStars | null | undefined })
   if (!stars) return null;
   // Unrated hours keep only the cell's storm, so a red ring always has its reason; a storm level the build could not decide shows as missing.
   const hazard = stars.status === 'hazard', items = hazardItems(stars);
-  if (stars.missing.includes('storm') && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: HAZARD_WORD['hazard-data-missing']! });
+  // Interim: "No storm data" borrows the hazard `warn` glyph until A2 brings a muted `unchecked` glyph for a check that could not be made.
+  if (stars.missing.includes('storm') && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: HAZARD_WORD['hazard-data-missing'] });
   const words = items.map(item => item.word).join(' · ');
   return (
     <>

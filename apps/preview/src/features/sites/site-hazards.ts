@@ -50,7 +50,7 @@ function hazard(frame: FrameSample, build: PinnedBuild): LaunchHazard {
   const hour = assessHour(frame, build), { gust, rain } = hour;
   if (hour.status === 'hazard' || hour.hazards.length || gust.state === 'value' && gust.kmh >= STAR_RATING_PARAMETERS.gustHazardKmh
     || rain.state === 'value' && rain.mmPerHour >= STAR_RATING_PARAMETERS.rainHazardMmPerHour) return 'hazard';
-  if (hour.limit === 'hazard-data-missing' || !layersOf(build).every(layer => {
+  if (hour.factor === 'hazard-data-missing' || !layersOf(build).every(layer => {
     const value = frame.layers[layer];
     return value?.status === 'valid' && value.value !== null;
   })) return 'unknown';

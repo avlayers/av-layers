@@ -6,8 +6,8 @@ import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_P
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
-import { FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, STAR_FLAG_STORM, STAR_FLAG_WET, windFromComponents, type StarFactor } from '@av/soaring';
-import { assessHour, boltLevel, hourStars, STORMY, type HourAssessment } from './client-assessment.ts';
+import { FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, windFromComponents, type StarFactor } from '@av/soaring';
+import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
 
 /** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
 export { layerRasterMaxZoom };
@@ -136,9 +136,6 @@ const STAR_WHY: Readonly<Record<StarFactor, string>> = {
   'storm-nearby': 'storm nearby', storm: 'storm', showers: 'showers', 'wind-low': 'strong wind near the ground'
 };
 
-/** A storm factor the cell's storm level, at 2 or more, names more exactly. */
-export const STORM_FACTORS: ReadonlySet<StarFactor | null> = new Set(['storm', 'storms', 'storm-nearby']);
-
 /** A storm level in the map key's words: "Storm", "Storm, model lightning" at level 3, or null below a bolt. */
 export const stormWord = (level: number | null): string | null =>
   (level ?? 0) < PRECIP_STORM ? null : level! >= PRECIP_LIGHTNING ? 'Storm, model lightning' : 'Storm';
@@ -147,9 +144,9 @@ export const stormWord = (level: number | null): string | null =>
 function starText(hour: HourAssessment): string {
   const factor = hour.limit;
   // A bolt at the cell names the storm: its words replace a storm factor's, and otherwise stand for the storm nearby and its rain.
-  const bolt = stormWord(boltLevel(hour))?.toLowerCase() ?? null, named = bolt !== null && STORM_FACTORS.has(factor);
+  const bolt = stormWord(boltLevel(hour))?.toLowerCase() ?? null, named = bolt !== null && STORM_WORD_FACTORS.has(factor);
   const why = named ? bolt : factor ? STAR_WHY[factor] : null;
-  const ring = hour.hazards.some(hazard => hazard.id === 'storm-ring') && !STORMY.has(factor);
+  const ring = hour.hazards.some(hazard => hazard.id === 'storm-ring') && !RING_SUPPRESSING_FACTORS.has(factor);
   const warnings = [...(bolt && !named ? [bolt] : ring ? ['storm nearby'] : []), ...(hour.advisories.includes('unstable') ? ['unstable air'] : []),
     ...(hour.advisories.includes('wet') && factor !== 'rain' && !bolt ? ['rain'] : [])].map(text => ` · ${text}`).join('');
   if (hour.status === 'hazard') return `Hazard${why ? `: ${why}` : ''}${warnings}`;
@@ -158,7 +155,7 @@ function starText(hour: HourAssessment): string {
   return `${hour.stars}★${why ? ` (${why})` : ''}${warnings}`;
 }
 
-export { STAR_FLAG_STORM, STAR_FLAG_WET, windFromComponents, type StarFactor };
+export { windFromComponents, type StarFactor };
 
 /** An hour's stars for the point card: its assessment (`assessHour`) and the same in words, for a label or tooltip. */
 export interface PointCardStars extends HourAssessment {

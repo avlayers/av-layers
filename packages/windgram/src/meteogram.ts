@@ -578,7 +578,7 @@ function thundery(hour: PublishedForecastHour, assessed: HourAssessment | null):
   if (assessed?.hazards.some(hazard => hazard.id === 'storm') || assessed?.advisories.includes('storm-risk')) return true;
   if (assessed && assessed.stormLevel.kind !== 'absent') return false;
   // Delete from here once builds without `storm-level` have expired (2 days after its first publish on both environments).
-  if (assessed && assessed.status !== 'unavailable' && !assessed.missing.includes('reason') && assessed.limit !== 'night') return false;
+  if (assessed && assessed.factor !== null && assessed.factor !== 'night') return false;
   return (hour.surface.capeJkg ?? 0) >= HIGH_INSTABILITY_CAPE_JKG && (hour.surface.precipitationMmHr ?? 0) >= 1;
 }
 
