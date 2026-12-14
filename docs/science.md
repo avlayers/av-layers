@@ -413,7 +413,10 @@ wet hours. A route sample whose rain is missing is incomplete.
 point's storm search reaches the edge of its grid: an off-grid or inactive cell
 within the ring radius (`stormRingRadiusM`, at least `stormDilationRadiusM`)
 plus one cell of the point's nearest cell, measured in that cell's metres per
-column and row. A grid that wraps longitude (GFS) never ends in x.
+column and row. On grids up to 4.5 km apart (RRFS, HRDPS and the WRF nests) a
+ring's source reads its rain as the wettest cell within `rainRadiusM` (at least
+the adjacent cells), so the reach grows by that: 35 km plus a cell. A grid that
+wraps longitude (GFS) never ends in x.
 
 Each WRF nest names its forcing model as `checkModel` in
 [models.json](../packages/contracts/config/models.json): WRF Caucasus reads

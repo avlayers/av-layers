@@ -1,4 +1,4 @@
-import { prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
+import { gridSpacingM, prepareGridGeometry, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { ForecastSurfaceV5 } from '@av/contracts/publication';
 import { STAR_RATING_PARAMETERS } from '@av/soaring/parameters';
@@ -10,6 +10,8 @@ import { NEST_EDGE_MASKS } from './edge-masks.ts';
 
 /** The writer's storm ring and dilation reach (`rateStarGrid`). */
 const RING_M = Math.max(STAR_RATING_PARAMETERS.stormRingRadiusM, STAR_RATING_PARAMETERS.stormDilationRadiusM);
+/** Grids up to this spacing resolve convection: the writer reads a storm source's rain as the wettest cell within `rainRadiusM` (`starRatingModel`). */
+const RESOLVING_SPACING_M = 4500;
 
 /** A grid's active cells, one bit per cell from bit 0, row-major (a coverage's `output.bin`); null where every on-grid cell is active. */
 type ActiveCells = Uint8Array | null;
@@ -17,22 +19,24 @@ interface EdgeGrid { readonly grid: Grid; readonly geometry: GridGeometry; reado
 
 /**
  * Whether the storm search at cell (`x`, `y`) meets an off-grid or inactive cell within the ring radius plus one cell:
- * the writer's ring (at least the adjacent cells), reached from one cell further out. A grid that wraps longitude
- * never ends in x.
+ * the writer's ring (at least the adjacent cells), reached from one cell further out. On a convection-resolving grid
+ * the ring's sources read rain from their own neighbourhood (`rainRadiusM`, at least the adjacent cells), so the reach
+ * grows by that. A grid that wraps longitude never ends in x.
  */
 export function cellEdge({ grid, geometry, active }: EdgeGrid, x: number, y: number): boolean {
   const { width, height, wrapLongitude } = grid;
   const at = geometry.gridToGeographic(x, y), metrics = at && geometry.rotationAndMetrics(at.lat, at.lon);
   if (!metrics) return true;
   const sx = metrics.metersPerColumn, sy = metrics.metersPerRow;
+  const reachM = RING_M + (gridSpacingM(grid) <= RESOLVING_SPACING_M ? Math.max(STAR_RATING_PARAMETERS.rainRadiusM, Math.hypot(sx, sy)) : 0);
   // The ring grown by one cell: each offset one cell nearer, and the adjacent cells' neighbours on grids coarser than the radius.
   const reach = (cells: number, m: number) => (Math.max(0, Math.abs(cells) - 1) * m) ** 2;
-  const inside = (dx: number, dy: number) => reach(dx, sx) + reach(dy, sy) <= RING_M ** 2 || Math.abs(dx) <= 2 && Math.abs(dy) <= 2;
+  const inside = (dx: number, dy: number) => reach(dx, sx) + reach(dy, sy) <= reachM ** 2 || Math.abs(dx) <= 2 && Math.abs(dy) <= 2;
   // Off the grid, the nearest cell out is straight across a side.
   const outY = Math.min(y + 1, height - y), outX = wrapLongitude ? Infinity : Math.min(x + 1, width - x);
   if (inside(0, outY) || inside(outX, 0)) return true;
   if (!active) return false;
-  const rx = Math.max(1, Math.floor(RING_M / sx)) + 1, ry = Math.max(1, Math.floor(RING_M / sy)) + 1;
+  const rx = Math.max(1, Math.floor(reachM / sx)) + 1, ry = Math.max(1, Math.floor(reachM / sy)) + 1;
   for (let dy = -ry; dy <= ry; dy++) for (let dx = -rx; dx <= rx; dx++) {
     if (!inside(dx, dy)) continue;
     const cell = (y + dy) * width + (wrapLongitude ? ((x + dx) % width + width) % width : x + dx);

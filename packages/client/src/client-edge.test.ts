@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { canonicalGridJson } from '@av/contracts';
 import { prepareGridGeometry, type Grid } from '@av/contracts/geometry';
 import { getProduct } from '@av/contracts/models';
+import { starRatingModel } from '@av/forecast';
 import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import { cellEdge, checkPointEdge, stormSearchEdge } from './client-edge.ts';
 import type { PinnedBuild } from './client-types.ts';
@@ -22,9 +23,10 @@ describe('storm search edge', () => {
     const nova = build('wrf-va-1km');
     expect(stormSearchEdge(nova, at('wrf-va-1km', 2, 2))).toBe(true);
     expect(stormSearchEdge(nova, at('wrf-va-1km', 155, 113))).toBe(true);
-    // About 1 km cells: 30 km of ring plus a cell reaches the side from 29 cells in, not from 31.
-    expect(stormSearchEdge(nova, at('wrf-va-1km', 29, 57))).toBe(true);
-    expect(stormSearchEdge(nova, at('wrf-va-1km', 31, 57))).toBe(false);
+    // About 1 km cells on a convection-resolving grid: 30 km of ring, 5 km of the source's rain and a cell reach the side
+    // from 34 cells in, not from 36.
+    expect(stormSearchEdge(nova, at('wrf-va-1km', 34, 57))).toBe(true);
+    expect(stormSearchEdge(nova, at('wrf-va-1km', 36, 57))).toBe(false);
     expect(stormSearchEdge(nova, { lat: 38.7, lon: -78.5 })).toBe(false);
     expect(stormSearchEdge(nova, { lat: 40.5, lon: -78.5 })).toBe(true);
   });
@@ -69,6 +71,17 @@ describe('storm search edge', () => {
     holes[hole >> 3]! &= ~(1 << (hole & 7));
     // An inactive cell reaches as far: across a side, and diagonally one cell past the adjacent ring, then by distance.
     expect([[18, 20], [17, 20], [18, 18], [17, 18]].map(([x, y]) => cellEdge({ grid, geometry, active: holes }, x!, y!))).toEqual([true, false, true, false]);
+  });
+
+  it('adds the rain neighbourhood exactly where the writer reads one', () => {
+    // The writer's convection-resolving class (`starRatingModel`) against the reach: GFS and ICON-EU reach 30 km plus a cell, RRFS 35 km.
+    for (const model of ['gfs', 'icon-eu', 'rrfs', 'wrf-va-1km', 'av-wrf']) {
+      const product = getProduct(model)!, { grid } = product, geometry = prepareGridGeometry(grid);
+      const metres = geometry.rotationAndMetrics(...(({ lat, lon }) => [lat, lon] as const)(geometry.gridToGeographic(grid.width >> 1, grid.height >> 1)!))!.metersPerRow;
+      const cells = Math.ceil((STAR_RATING_PARAMETERS.stormRingRadiusM + (starRatingModel(product, 0).convectionResolving ? STAR_RATING_PARAMETERS.rainRadiusM : 0)) / metres);
+      const edge = (y: number) => cellEdge({ grid, geometry, active: null }, grid.width >> 1, y);
+      expect([edge(cells - 1), edge(cells + 2)], model).toEqual([true, false]);
+    }
   });
 
   it('marks Gudauri where ICON-EU\'s own storm search reaches its Russian exclusion, and clears Tbilisi', () => {
