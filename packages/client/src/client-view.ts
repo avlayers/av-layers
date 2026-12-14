@@ -217,7 +217,7 @@ export function launchGustKmh(mps: number): number {
 }
 
 /** Hours spanned by an `interval-maximum` gust frame, or null for instantaneous gusts or an invalid interval. */
-export function gustWindowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null {
+function gustWindowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null {
   if (build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport !== 'interval-maximum') return null;
   const hours = (Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000;
   return Number.isFinite(hours) && hours > 0 ? hours : null;

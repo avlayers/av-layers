@@ -6,7 +6,7 @@ export { deriveNativeColumnDiagnostics, nativeColumnHumidityAtHeight, nativeColu
 export type { NativeDiagnosticInput, NativeDiagnosticLevel, NativeColumnDiagnostics } from './native.js';
 export { deriveSoaringViews, usableLiftTopM, windFromComponents } from './views.js';
 export {
-  decodeStarReason, finishStarRating, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, stormBolt, windHole, windHoleTop,
+  decodeStarReason, finishStarRating, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, stormBolt, windHole, windHoleTop,
   STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET
 } from './star-rating.js';
 export type { StarColumn, StarFactor, StarModel, StarRating, StarRatingInput } from './star-rating.js';
