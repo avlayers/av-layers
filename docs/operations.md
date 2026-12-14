@@ -433,10 +433,13 @@ of a build change, into a draft GitHub release `airspace-<date>-<run>`. Its note
 rejected airspaces. A person publishes each draft after reading them; from 2027-01-13 the workflow publishes its own.
 The repository secret `OPENAIP_API_KEY` checks each country export against the API's count. A run the shrink guard
 stopped can be rerun from `main` with `accept-shrink` once its diff is checked. Publishing a release starts the
-[deploy](../.github/workflows/deploy.yml), which serves the two newest published ones in the app's `TILE_FORMAT` at
-`/airspace/<tag>/` (the older for pages opened before the deploy; about 5,600 files each against Pages' 20,000) and builds
-the app with `VITE_AIRSPACE=<newest>`. With none published the ⋯ Airspace switch is absent; a release over 21 days old
-warns. A `TILE_FORMAT` change ships airspace once a release built in that format is published. A page open across two
+[deploy](../.github/workflows/deploy.yml), which verifies each archive's SHA-256 digest and tile count against its
+`manifest-v<format>.json` ([airspace-release.ts](../scripts/airspace-release.ts)), serves the two newest verified
+releases in the app's `TILE_FORMAT` at `/airspace/<tag>/` (the older for pages opened before the deploy; about 5,600
+files each against Pages' 20,000), and builds the app with `VITE_AIRSPACE=<newest>`. Deploy fails closed when no
+published release matches `TILE_FORMAT`, when the newest release lacks its manifest, or on any digest, format, or tile
+count mismatch; a release over 21 days old warns. Publish a release built in the new `TILE_FORMAT` before deploying a
+format bump. A page open across two
 publishes, or across a `TILE_FORMAT` change, draws no airspace until it reloads. Rules and commands:
 [airspace README](../apps/preview/src/features/airspace/README.md).
 

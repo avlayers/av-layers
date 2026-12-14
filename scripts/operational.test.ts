@@ -66,6 +66,16 @@ describe('declarative workflows', () => {
     expect(smoke).toContain('pnpm smoke:packs');
   });
 
+  it('emits airspace release manifests and verifies their digests in deploy', () => {
+    const airspace = steps(record(workflow('airspace.yml').jobs).refresh);
+    const releaseRun = String(airspace.find(step => step.name === 'Release')?.run);
+    expect(releaseRun).toContain('node --import tsx scripts/airspace-release.ts manifest');
+    expect(releaseRun).toContain('manifest-v$format.json');
+    const deploy = steps(record(workflow('deploy.yml').jobs).deploy);
+    expect(deploy.find(step => step.name === 'Fetch airspace')?.run)
+      .toBe('node --import tsx scripts/airspace-release.ts fetch --repo "$GITHUB_REPOSITORY" --dest apps/preview/public/airspace');
+  });
+
   it('serializes forecast and maintenance per environment and model', () => {
     // av-clock's cycle event (docs/extensions.md).
     expect(record(workflow('forecast.yml').on).repository_dispatch).toEqual({ types: ['upstream-cycle-ready'] });
