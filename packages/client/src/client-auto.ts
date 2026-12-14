@@ -33,6 +33,8 @@ interface RankedCandidate {
   readonly spacing: number;
   readonly cycle: number;
   readonly tier: number;
+  /** Earliest rendered frame is after `nowMs` when no `validTimeMs` was requested: ranks behind runs covering `nowMs`. */
+  readonly futureOnly: boolean;
   /** Past its model's cycle age limit (`lateRun`): ranks behind fresh runs of its tier. */
   readonly late: boolean;
 }
@@ -81,16 +83,18 @@ function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validT
     const match = boundsMatch(model.model, bounds, point, viewBounds, globe);
     if (!match) return [];
     const earliest = model.freshness?.earliestValidTime, latest = model.freshness?.latestValidTime;
-    if (!clampTime && validTimeMs !== undefined && ((earliest !== undefined && !(validTimeMs >= Date.parse(earliest))) ||
+    const earliestMs = earliest !== undefined ? Date.parse(earliest) : Number.NaN;
+    if (!clampTime && validTimeMs !== undefined && ((earliest !== undefined && !(validTimeMs >= earliestMs)) ||
       (latest !== undefined && !(validTimeMs <= Date.parse(latest))))) return [];
     if (validTimeMs === undefined && model.freshness?.horizonExhausted) return [];
     const tier = match[0] ? 0 : match[1] ? 1 : 2;
-    return [{ model, spacing, cycle: Date.parse(model.cycle ?? '') || 0, tier, late: lateRun(model.model, model.cycle, nowMs) }];
+    const futureOnly = validTimeMs === undefined && Number.isFinite(earliestMs) && nowMs < earliestMs;
+    return [{ model, spacing, cycle: Date.parse(model.cycle ?? '') || 0, tier, futureOnly, late: lateRun(model.model, model.cycle, nowMs) }];
   });
   candidates.sort((a, b) => {
     const preferGfs = ((globe && a.tier < 2 && b.tier < 2) || (point === null && !hasViewport)) && (a.model.model === DEFAULT_MODEL) !== (b.model.model === DEFAULT_MODEL);
     if (preferGfs) return a.model.model === DEFAULT_MODEL ? -1 : 1;
-    return a.tier - b.tier || Number(a.late) - Number(b.late) || a.spacing - b.spacing || b.cycle - a.cycle || (a.model.model < b.model.model ? -1 : Number(a.model.model > b.model.model));
+    return a.tier - b.tier || Number(a.futureOnly) - Number(b.futureOnly) || Number(a.late) - Number(b.late) || a.spacing - b.spacing || b.cycle - a.cycle || (a.model.model < b.model.model ? -1 : Number(a.model.model > b.model.model));
   });
   return candidates;
 }
@@ -169,9 +173,10 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
       }
     };
     for (let index = 0; index < candidates.length; index += 1) {
-      const { model: entry, spacing, tier, late } = candidates[index]!;
+      const { model: entry, spacing, tier, futureOnly, late } = candidates[index]!;
       const model = entry.model;
       signal.throwIfAborted();
+      if (!clampTime && futureOnly && !(globe && model === DEFAULT_MODEL)) continue;
       if (held && (tier > heldTier || Number(late) > Number(heldLate) || spacing > 2 * heldSpacing)) break;
       if (tried.has(model)) continue;
       tried.add(model);
@@ -189,6 +194,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         const layer = field && build.manifest.layers.includes(field) ? field : liftLayer(build);
         const frames = renderedFrames(build.manifest);
         if (validTimeMs === undefined && frames.every(frame => Date.parse(frame.validTime) < now)) continue;
+        if (!clampTime && validTimeMs === undefined && !(globe && model === DEFAULT_MODEL) && frames.every(frame => Date.parse(frame.validTime) > now)) continue;
         const frame = validTimeMs === undefined
           ? selectHostFrame(frames, now)
           : (selectAutoFrame(frames, validTimeMs) ?? (clampTime ? selectHostFrame(frames, validTimeMs) : null));
@@ -237,6 +243,6 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   };
 
   const primary = await runPass(false);
-  if (primary || validTimeMs === undefined || !hasViewport) return primary;
+  if (primary || (validTimeMs !== undefined && !hasViewport)) return primary;
   return runPass(true);
 }
