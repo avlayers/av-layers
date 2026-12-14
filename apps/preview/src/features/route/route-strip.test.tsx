@@ -3,6 +3,8 @@ import { render } from 'preact';
 import { Window } from 'happy-dom';
 import { renderToString } from 'preact-render-to-string';
 import { createStartup } from '../../app/startup';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
+import { SITE_TILES } from '../sites/site-tiles';
 import { packWhole, servedBuilds, type Pack } from '../packs/pack-store';
 import { peekShape, RouteStrip, type RouteActions } from './route-strip';
 import { routeSampleValues } from '@av/client';
@@ -596,6 +598,8 @@ it('withholds the green offline check when route blocks are missing and shows it
     line: points,
     createdAt: now - 60_000,
     whole: true,
+    airspaceTag: AIRSPACE_TAG,
+    siteVersion: SITE_TILES.version,
     builds: [{ model: 'gfs', buildId: 'gfs-1', cycle: '2026-12-08T06:00:00.000Z', throughMs: now + 86_400_000, held: true, heldAt: now - 60_000 }]
   };
   const missingRoutePack: Pack = {

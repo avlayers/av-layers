@@ -4,6 +4,8 @@ import { ApiClient } from '@av/client/api';
 import { fixturePointSample } from '../../../../tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest } from '../../../../tests/forecast-fixture';
 import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
+import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
+import { SITE_TILES } from '../features/sites/site-tiles';
 import { DEM_TILES } from '../features/map/dem';
 import { createHeldResponder } from './held';
 import { DEVICE_HEADER, MISS_HEADER } from '../platform/discovery';
@@ -11,7 +13,7 @@ import { DEVICE_HEADER, MISS_HEADER } from '../platform/discovery';
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
 const EXPIRES = Date.now() + 3_600_000;
 const build = (patch: Partial<PackBuild> = {}): PackBuild => ({ model: 'gfs', buildId: 'build-a', cycle: '2026-12-03T12:00:00.000Z', throughMs: EXPIRES, held: true, ...patch });
-const pack = (builds: PackBuild[], id = 'pack'): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], createdAt: 0, builds });
+const pack = (builds: PackBuild[], id = 'pack'): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], airspaceTag: AIRSPACE_TAG, siteVersion: SITE_TILES.version, createdAt: 0, builds });
 /** Chunk `tile` of 64 bytes, each byte the tile number. */
 const chunk = (tile: number) => new Uint8Array(64).fill(tile);
 
