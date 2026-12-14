@@ -36,7 +36,7 @@ describe('one ceiling on stars, route, card and compare', () => {
       thermalTopRhPercent: native.thermalTopRhPercent, surfacePressureHpa: column.surfacePressureHpa, wind10mMps: 3, gust10mMps: 5,
       blMeanWindMps: wind, crestWindMps: 4, lowWindMps: 4, nearWindMps: 4, clearWindMps: 4, clearHazardWindMps: 4, capeJkg: 0, lowCloudPercent: 0 };
   };
-  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
+  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
   const rate = (limitM: number | null) => finishStarRating(rateStarColumn(starColumn(limitM), model), 0, 0);
 
   it('rates the stars on the LCL ceiling: the stratus layer leaves their height alone', () => {

@@ -339,11 +339,14 @@ Caps can only lower quality, and the lowest names the reason:
 - Spreading: cumulus depth with humidity at the thermal top.
 - Low cloud: low-cloud cover and the first near-saturated layer, weighted to
   blue and weak-thermal hours. When both support a cap, the weaker cap also
-  applies through strong thermals. Cover from a layer bounded by pressure (ICON's
-  CLCL, 800 hPa to the surface; GFS and RRFS keep the same gate) counts only
-  where surface pressure is 820 hPa or more; av-wrf's and HRDPS's
-  terrain-following cover and the saturated layer always count
-  ([`starRatingModel`](../packages/forecast/src/star-rating.ts)).
+  applies through strong thermals. Cover from a fixed-pressure band (GFS and
+  RRFS `LCDC`, top 642 hPa from [`lowCloudBandTop`](../packages/contracts/src/layers.ts))
+  ramps out linearly over 50 hPa down to the band top; ICON's (`0.8` of surface
+  pressure), av-wrf's (`sigma >= 0.8`) and HRDPS's terrain-following layers and
+  the saturated layer always count
+  ([`starRatingModel`](../packages/forecast/src/star-rating.ts)). When low-band
+  cover is unconfirmed (missing or thinned near/above the fixed-pressure band
+  top), low saturated-layer deck evidence still caps strong thermals at 3 stars.
 - Rain: on grids up to 4.5 km apart, the wettest cell within 5 km and the
   adjacent cells, capped harder since rain there sits in cells.
 - Missing CAPE, gust, rain or wind caps at 3 stars. A wind band whose wind is
