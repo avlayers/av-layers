@@ -77,15 +77,24 @@ export function routePackBlocks(grid: Grid): [number, number] {
   return [Math.ceil(grid.width / ROUTE_PACK_SIDE), Math.ceil(grid.height / ROUTE_PACK_SIDE)];
 }
 
+function dayOffsetMs(grid: Grid): number {
+  let centre: { lon: number } | null = null;
+  if (!grid.wrapLongitude) { try { centre = prepareGridGeometry(grid).gridToGeographic((grid.width - 1) / 2, (grid.height - 1) / 2); } catch { /* UTC */ } }
+  return ((centre?.lon ?? 0) / 15 - ROUTE_PACK_DAY_START_HOUR) * 3_600_000;
+}
+
+/** Local solar day number (starting at `ROUTE_PACK_DAY_START_HOUR`) for `validTime` on `grid`. */
+export function routePackDay(validTime: string, grid: Grid): number {
+  return Math.floor((Date.parse(validTime) + dayOffsetMs(grid)) / 86_400_000);
+}
+
 /**
  * The run's frames in packs, as `[first, count]`: a pack ends where solar time at the centre of `grid` passes
  * 03:00, or at `ROUTE_PACK_FRAMES` frames, so a day's flying reads one pack per block. A grid that wraps the globe
  * has no local time and takes UTC.
  */
 export function routePackDays(frames: readonly { readonly validTime: string }[], grid: Grid): (readonly [number, number])[] {
-  let centre: { lon: number } | null = null;
-  if (!grid.wrapLongitude) { try { centre = prepareGridGeometry(grid).gridToGeographic((grid.width - 1) / 2, (grid.height - 1) / 2); } catch { /* UTC */ } }
-  const offsetMs = ((centre?.lon ?? 0) / 15 - ROUTE_PACK_DAY_START_HOUR) * 3_600_000;
+  const offsetMs = dayOffsetMs(grid);
   const days: [number, number][] = [];
   let last = NaN;
   frames.forEach((frame, index) => {

@@ -175,13 +175,13 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       if (!build || !item) return deps.fetch(request);
       // A stored copy that cannot be read is a miss: the network answers.
       try {
+        const alts = () => [...state.builds.values()].filter(other => other.model === build.model && other.buildId !== build.buildId && other.held && isLive(other, at));
         if (item.type === 'tiles') {
           const db = await deps.store(), read = (id: string, frame: string) => readTiles(db, id, frame, item.kind, item.first, item.last);
           const bytes = await read(item.buildId, item.frame);
           if (bytes) return tileReply(bytes);
           const lead = item.frame[0] === 'f' && item.frame.length > 1 ? +item.frame.slice(1) : NaN, base = +new Date(build.cycle);
-          for (const other of state.builds.values()) {
-            if (other.model !== build.model || other.buildId === build.buildId || !other.held || !isLive(other, at)) continue;
+          for (const other of alts()) {
             const h = lead + (base - +new Date(other.cycle)) / 3_600_000;
             const frame = other.cycle === build.cycle ? item.frame : h >= 0 && h % 1 === 0 ? `f${h < 1000 ? `${1000 + h}`.slice(1) : h}` : null;
             const alt = frame && await read(other.buildId, frame);
@@ -194,11 +194,18 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           const hit = await cached(build, url);
           if (hit) return hit;
           const legacy = await legacyRoutePack(build, url);
-          if (legacy) return network(request, async () => legacy, DISCOVERY_WAIT_MS, true);
+          if (legacy) return network(request, async () => legacy, undefined, true);
           if (url.pathname.endsWith('/route-pack')) {
-            for (const other of state.builds.values()) {
-              if (other.model !== build.model || other.buildId === build.buildId || !other.held || !isLive(other, at)) continue;
-              const altUrl = new URL(`${url.origin}/v1/models/${encodeURIComponent(other.model)}/runs/${encodeURIComponent(other.buildId)}/route-pack${url.search}`);
+            const raw = url.searchParams.get('day'), reqDay = raw ? +raw : NaN;
+            const utc = (c: string) => Math.floor((Date.parse(c) - 10_800_000) / 86_400_000);
+            for (const other of alts()) {
+              let search = url.search;
+              if (raw !== null) {
+                const altDay = reqDay + (build.day0 != null && other.day0 != null ? build.day0 - other.day0 : utc(build.cycle) - utc(other.cycle));
+                if (!(reqDay >= 0 && reqDay % 1 === 0 && altDay >= 0)) continue;
+                search = search.replace(/([?&]day=)[^&]*/, `$1${altDay}`);
+              }
+              const altUrl = new URL(url.pathname.replace(/\/runs\/[^/]+/, `/runs/${encodeURIComponent(other.buildId)}`) + search, url);
               const alt = await cached(other, altUrl) ?? await legacyRoutePack(other, altUrl);
               if (alt) return network(request, async () => {
                 const headers = new Headers(alt.headers);
@@ -206,7 +213,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
                 headers.set('x-av-cycle', other.cycle);
                 headers.set('access-control-expose-headers', `${DEVICE_HEADER}, x-av-cycle`);
                 return new Response(alt.body, { status: alt.status, headers });
-              }, DISCOVERY_WAIT_MS, true, true);
+              }, undefined, true, true);
             }
           }
         }

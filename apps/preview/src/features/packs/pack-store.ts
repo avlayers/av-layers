@@ -12,6 +12,8 @@ export interface PackBuild {
   readonly held: boolean;
   /** When the run became held: of two runs of one cycle, the later one is the correction. */
   readonly heldAt?: number;
+  /** Local solar day number (`routePackDay`) of the run's first rendered frame (`day=0`), for cross-build route-pack alignment. */
+  readonly day0?: number;
 }
 
 /** The device keeps and draws a run through the hour after its last stored one, past the API's expiry. */

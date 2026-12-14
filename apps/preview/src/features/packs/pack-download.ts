@@ -1,7 +1,7 @@
 import { boundsOverlap, prepareGridGeometry, type GeographicBounds, type Grid } from '@av/contracts/geometry';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
-import { decodeRoutePack, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
+import { decodeRoutePack, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDay, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
 import { parseFrameLayout, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
@@ -187,11 +187,12 @@ function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: 
   const native = manifest.surfaces.find(surface => surface.kind === 'native')?.grid, fine = manifest.surfaces.find(surface => surface.kind === 'fine')?.grid;
   if (!native || !fine || !layout) return null;
   const tiles = packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail });
-  const shown = renderedFrames(manifest).filter(frame => Date.parse(frame.validTime) >= now - PAST_FRAME_MS);
+  const allFrames = renderedFrames(manifest), shown = allFrames.filter(frame => Date.parse(frame.validTime) >= now - PAST_FRAME_MS);
   if (!tiles.length || !shown.length) return null;
-  const frames = shown.map(frame => frame.id);
+  const frames = shown.map(frame => frame.id), routeGrid = routePackSurface(manifest.surfaces)?.grid;
+  const day0 = routeGrid && allFrames[0] ? routePackDay(allFrames[0].validTime, routeGrid) : undefined;
   return {
-    build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false },
+    build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false, ...(day0 === undefined ? {} : { day0 }) },
     root, frames, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
     documents: [`${root}/data-layout`, ...frames.map(frame => `${root}/data/${encodeURIComponent(frame)}`)],
     extras: routePackUrls(root, manifest, pack, now),

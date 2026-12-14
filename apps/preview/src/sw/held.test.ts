@@ -410,17 +410,19 @@ it('keeps a newly downloaded 12Z route pack covered offline and serves its tiles
   expect(await (await get(live, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/20-21`)).text()).toBe('live-00z');
   const degraded = responder(async () => new Response('down', { status: 503 }), cacheStorage(), () => now);
   expect(new Uint8Array(await (await get(degraded, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/20-21`)).arrayBuffer())).toEqual(new Uint8Array([...chunk(20), ...chunk(21)]));
-  // Route-pack requests for 00Z fall back to the cached 12Z route-pack offline with cycle metadata, while online 200 wins.
-  const rp00 = `${API}/v1/models/gfs/runs/build-00z/route-pack?block=1,2&day=0&version=2`;
-  const rp12 = `${API}/v1/models/gfs/runs/build-12z/route-pack?block=1,2&day=0&version=2`;
-  const rpCaches = cacheStorage({ [buildCache('build-12z')]: { [rp12]: 'route-pack-12z' } });
-  const rpOffline = await get(responder(offline, rpCaches, () => now), rp00);
+  // Route-pack requests for 00Z day=1 (Dec 3 solar day) fall back to 12Z day=0 (Dec 3 solar day) offline with cycle metadata; 00Z day=0 (Dec 2 solar day, altDay=-1) skips 12Z cleanly.
+  const rp00Day1 = `${API}/v1/models/gfs/runs/build-00z/route-pack?block=1,2&day=1&version=2`;
+  const rp00Day0 = `${API}/v1/models/gfs/runs/build-00z/route-pack?block=1,2&day=0&version=2`;
+  const rp12Day0 = `${API}/v1/models/gfs/runs/build-12z/route-pack?block=1,2&day=0&version=2`;
+  const rpCaches = cacheStorage({ [buildCache('build-12z')]: { [rp12Day0]: 'route-pack-12z' } });
+  const rpOffline = await get(responder(offline, rpCaches, () => now), rp00Day1);
   expect(rpOffline.status).toBe(200);
   expect(await rpOffline.text()).toBe('route-pack-12z');
   expect(rpOffline.headers.get(DEVICE_HEADER)).toBe('1');
   expect(rpOffline.headers.get('x-av-cycle')).toBe(b12.cycle);
-  expect(await (await get(responder(async () => new Response('live-rp-00z'), rpCaches, () => now), rp00)).text()).toBe('live-rp-00z');
-  expect(await (await get(responder(async () => new Response('down', { status: 503 }), rpCaches, () => now), rp00)).text()).toBe('route-pack-12z');
+  expect((await get(responder(offline, rpCaches, () => now), rp00Day0)).status).toBe(404);
+  expect(await (await get(responder(async () => new Response('live-rp-00z'), rpCaches, () => now), rp00Day1)).text()).toBe('live-rp-00z');
+  expect(await (await get(responder(async () => new Response('down', { status: 503 }), rpCaches, () => now), rp00Day1)).text()).toBe('route-pack-12z');
   // A hanging network marks the host down on the first 3 s timeout so subsequent fallback tiles and route-packs answer immediately.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const stall = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
@@ -430,6 +432,41 @@ it('keeps a newly downloaded 12Z route pack covered offline and serves its tiles
   await vi.advanceTimersByTimeAsync(3_000);
   expect(new Uint8Array(await (await firstTile).arrayBuffer())).toEqual(chunk(20));
   expect(new Uint8Array(await (await get(stalled, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/21`)).arrayBuffer())).toEqual(chunk(21));
-  expect(await (await get(stalled, rp00)).text()).toBe('route-pack-12z');
+  expect(await (await get(stalled, rp00Day1)).text()).toBe('route-pack-12z');
   expect(stall).toHaveBeenCalledTimes(1);
+});
+
+it('remaps route-pack day indices across cycles in reverse and for non-UTC regional grids using day0', async () => {
+  const now = Date.now();
+  // Reverse REPRO-07: 12Z served, 00Z held -> 12Z day=0 (Dec 3) resolves to 00Z day=1 (Dec 3).
+  const b00 = build({ buildId: 'build-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000, day0: 20789 });
+  const b12 = build({ buildId: 'build-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000, day0: 20790 });
+  await db.clear('packs');
+  await db.put('packs', pack([b12], 'site:12z'));
+  await db.put('packs', pack([b00], 'route:00z'));
+  const rp00Day1 = `${API}/v1/models/gfs/runs/build-00z/route-pack?block=1,2&day=1&version=2`;
+  const rp12Day0 = `${API}/v1/models/gfs/runs/build-12z/route-pack?block=1,2&day=0&version=2`;
+  const revCaches = cacheStorage({ [buildCache('build-00z')]: { [rp00Day1]: 'route-pack-00z-day1' } });
+  const rev = await get(responder(offline, revCaches, () => now), rp12Day0);
+  expect(rev.status).toBe(200);
+  expect(await rev.text()).toBe('route-pack-00z-day1');
+  expect(rev.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(rev.headers.get('x-av-cycle')).toBe(b00.cycle);
+
+  // Non-UTC regional grid (e.g. US West Coast, lon=-120°, local 03:00 = 11:00Z):
+  // 06Z (22:00 local Dec 2 -> day0=20789) and 12Z (04:00 local Dec 3 -> day0=20790) share the same UTC solar day,
+  // so only stored day0 maps 06Z day=1 -> 12Z day=0 and skips 06Z day=0 (altDay=-1).
+  const reg06 = build({ model: 'hrrr', buildId: 'hrrr-06z', cycle: '2026-12-03T06:00:00.000Z', throughMs: now + 86_400_000, day0: 20789 });
+  const reg12 = build({ model: 'hrrr', buildId: 'hrrr-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000, day0: 20790 });
+  await db.put('packs', pack([reg06], 'west:06z'));
+  await db.put('packs', pack([reg12], 'west:12z'));
+  const reg06Day1 = `${API}/v1/models/hrrr/runs/hrrr-06z/route-pack?block=3,4&day=1&version=2`;
+  const reg06Day0 = `${API}/v1/models/hrrr/runs/hrrr-06z/route-pack?block=3,4&day=0&version=2`;
+  const reg12Day0 = `${API}/v1/models/hrrr/runs/hrrr-12z/route-pack?block=3,4&day=0&version=2`;
+  const regCaches = cacheStorage({ [buildCache('hrrr-12z')]: { [reg12Day0]: 'hrrr-12z-day0' } });
+  const regHit = await get(responder(offline, regCaches, () => now), reg06Day1);
+  expect(regHit.status).toBe(200);
+  expect(await regHit.text()).toBe('hrrr-12z-day0');
+  expect(regHit.headers.get('x-av-cycle')).toBe(reg12.cycle);
+  expect((await get(responder(offline, regCaches, () => now), reg06Day0)).status).toBe(404);
 });
