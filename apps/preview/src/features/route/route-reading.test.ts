@@ -353,18 +353,80 @@ describe('route reading', () => {
     expect(verdict(many, many.map(() => value()), many.map(() => 0), [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }, { along: -0.5, cross: 0, towardDeg: 270, speedMps: 0.5 }], 40_000, 5 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -0.5 });
   });
 
-  it('surfaces a stalled downstream storm on verdict and map hazardRuns (REPRO-09)', () => {
+  it('keeps proven headwind stall primary over unreached downstream storms while reached hazards still win', () => {
     const many = Array.from({ length: 41 }, (_, i) => sample(i * 1000, i < 20 ? 0 : 1));
-    // Leg 1 stalls against headwind, so Leg 2 values are nulled while unreached holds still-air samples with a Leg 2 storm.
+    // Leg 0 stalls against headwind, so Leg 1 values are nulled.
     const values = many.map((_, i) => i <= 20 ? value() : null);
-    const unreached = many.map((_, i) => i > 20 ? value(i >= 30 ? { hazard: 'storm' } : {}) : null);
     const legs = [{ along: -6.1, cross: 0, towardDeg: 270, speedMps: 6.1 }, { along: 0, cross: 0, towardDeg: 0, speedMps: 0 }];
-    expect(routeVerdict(many, values, many.map(() => 0), legs, 40_000, 20 / 3.6, null, unreached)).toEqual({ kind: 'hazard', factor: 'storm' });
-    expect(hazardRuns(many, values, 40_000, unreached)).toEqual([[29_500, 40_000]]);
-    // Without a downstream hazard, the stall verdict still wins.
-    const calmUnreached = many.map((_, i) => i > 20 ? value({ noLift: true, liftMslM: null }) : null);
-    expect(routeVerdict(many, values, many.map(() => 0), legs, 40_000, 20 / 3.6, null, calmUnreached)).toEqual({ kind: 'headwind', leg: 0, mps: -6.1 });
-    expect(hazardRuns(many, values, 40_000, calmUnreached)).toEqual([]);
+    expect(routeVerdict(many, values, many.map(() => 0), legs, 40_000, 20 / 3.6, null)).toEqual({ kind: 'headwind', leg: 0, mps: -6.1 });
+    expect(hazardRuns(many, values, 40_000)).toEqual([]);
+    // A reached hazard on Leg 0 still takes highest priority over the stall.
+    const reachedHazard = values.map((v, i) => i === 10 ? value({ hazard: 'storm' }) : v);
+    expect(routeVerdict(many, reachedHazard, many.map(() => 0), legs, 40_000, 20 / 3.6, null)).toEqual({ kind: 'hazard', factor: 'storm' });
+    expect(hazardRuns(many, reachedHazard, 40_000)).toEqual([[9500, 10_500]]);
+  });
+
+  it('never evaluates unreached legs before stallMs and keeps stall primary on 3-leg slow-Leg-0 + stalled-Leg-1 route', async () => {
+    const HOUR = 3_600_000;
+    const DEG = 111_194.92664455873;
+    // 3 eastbound legs: Leg 0 = 40 km (still-air 2 h), Leg 1 = 10 km (still-air 0.5 h), Leg 2 = 30 km (still-air 1.5 h).
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 40_000 / DEG }, { lat: 0, lon: 50_000 / DEG }, { lat: 0, lon: 80_000 / DEG }];
+    const cumulative = cumulativeM(points), length = cumulative.at(-1)!, speedMps = 20 / 3.6;
+    const frames: RouteFrame[] = Array.from({ length: 12 }, (_, i) => ({ id: `h${10 + i}`, validMs: (10 + i) * HOUR }));
+    const plan = { startMs: 10 * HOUR, speedMps, minSpacingM: 5000, perFrame: 20, frames };
+    const flatLine: GroundLine = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500, 500, 500] };
+
+    // Leg 0: 3.535 m/s east headwind -> ground speed ~2.02 m/s -> 5.5 h (reaches TP1 at 15:30).
+    // Leg 1: 6 m/s east headwind -> stalls at TP1 (stallMs = 15:30).
+    // Leg 2: morning rain at h12..h14 (Pass-1 still-air 12:30-14:00), afternoon storm at h16..h18 (post-stall).
+    const forecastAt = (s: RouteSample, reachedHazardOnLeg0 = false): RouteSampleValues | null => {
+      if (!s.frame) return null;
+      const h = Number(s.frame.slice(1));
+      if (reachedHazardOnLeg0 && s.atM > 10_000 && s.atM < 20_000) return value({ windFromDeg: 90, windMps: 3.535, hazard: 'gusts', climbMps: h });
+      if (s.atM <= cumulative[1]!) return value({ windFromDeg: 90, windMps: 3.535, climbMps: h });
+      if (s.atM <= cumulative[2]!) return value({ windFromDeg: 90, windMps: 6, climbMps: h });
+      const hazard = h >= 12 && h <= 14 ? 'rain' as const : h >= 16 && h <= 18 ? 'storm' as const : null;
+      return value({ windFromDeg: 90, windMps: 0, hazard, climbMps: h });
+    };
+
+    const run = async (reachedHazardOnLeg0 = false) => {
+      const read = (list: readonly RouteSample[]) => list.map(s => forecastAt(s, reachedHazardOnLeg0));
+      const still = planSamples(points, plan), stillValues = read(still);
+      const stillLegs = legWinds(points, still, stillValues);
+      const pass2 = planSamples(points, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
+      const pass2Values = read(pass2);
+      const final = await retimed(
+        points, plan, arrivalLegs(stillLegs, legWinds(points, pass2, pass2Values), speedMps),
+        pass2, pass2Values, async moved => read(moved), { samples: still, values: stillValues }
+      );
+      const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
+      const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values));
+      const runs = hazardRuns(final.samples, final.values, length);
+      return { final, shown, runs };
+    };
+
+    const stalled = await run(false);
+    const tp1 = stalled.final.samples.find(s => Math.abs(s.atM - cumulative[1]!) < 1)!;
+    expect(tp1.etaMs).toBeGreaterThan(15 * HOUR);
+    expect(stalled.final.legSpeedMps[1]).toBeNull();
+    // Leg 2 unreached samples must never leak the pre-stall h12..h14 morning rain; they evaluate at >= stallMs (h16+ storm).
+    const leg2Indices = stalled.final.samples.map((s, i) => s.atM > cumulative[2]! ? i : -1).filter(i => i >= 0);
+    expect(leg2Indices.length).toBeGreaterThan(0);
+    for (const i of leg2Indices) {
+      expect(stalled.final.samples[i]!.etaMs).toBe(Infinity);
+      expect(stalled.final.values[i]).toBeNull();
+      expect(stalled.final.unreached[i]?.hazard).not.toBe('rain');
+      expect(stalled.final.unreached[i]?.climbMps).toBeGreaterThanOrEqual(16);
+    }
+    expect(leg2Indices.some(i => stalled.final.unreached[i]?.hazard === 'storm')).toBe(true);
+    // Proven headwind stall on Leg 1 owns verdict() and map hazardRuns() stays empty without an actual ETA.
+    expect(stalled.shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-6, 3) });
+    expect(stalled.runs).toEqual([]);
+
+    // Reached hazard on Leg 0 still takes highest priority over the Leg 1 stall.
+    const reached = await run(true);
+    expect(reached.shown).toEqual({ kind: 'hazard', factor: 'gusts' });
+    expect(reached.runs.length).toBeGreaterThan(0);
   });
 
   it('flags trailing dead air to goal while keeping NAMED_SHARE tolerance for interior valley crossings', () => {
@@ -543,8 +605,8 @@ describe('route reading', () => {
         { samples: still, values: stillValues }
       );
       const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
-      const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values), final.unreached);
-      const runs = hazardRuns(final.samples, final.values, length, final.unreached);
+      const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values));
+      const runs = hazardRuns(final.samples, final.values, length);
       return { final, shown, runs, fetches };
     };
 
@@ -614,7 +676,7 @@ describe('route reading', () => {
         { samples: still, values: stillValues }
       );
       const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
-      const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values), final.unreached);
+      const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values));
       return { final, shown, againCalls, speedMps };
     };
 

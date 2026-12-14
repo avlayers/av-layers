@@ -124,18 +124,57 @@ describe('route start hours', () => {
     expect(hourConditions([[0, 0, -1]], [value], [0, 0, null], [true])).toEqual([{ condition: 'low', hazard: false }]);
     expect(hourConditions([[0, 0, -1]], [{ ...value, hazard: 'storm' as const }], [0, 0, null], [true])).toEqual([{ condition: 'hazard', hazard: true }]);
     expect(hourConditions([[0, 0, -1]], [{ ...value, noLift: true, liftMslM: null }], [0, 0, null], [true])).toEqual([{ condition: 'nolift', hazard: false }]);
-    // Leg 1 stall + Leg 2 storm in unreached still surfaces the downstream storm on the hour chip.
-    const storm = { ...value, hazard: 'storm' as const };
-    expect(hourConditions([[0, -1, -1]], [value], [0, 0, null], [true], undefined, { byStart: [[0, 1, 2]], values: [value, value, storm] }))
-      .toEqual([{ condition: 'hazard', hazard: true }]);
-    // When the stalled downstream storm is a small share of the route, the chip still carries the hazard mark alongside the stall warning.
-    expect(hourConditions([[0, 0, 0, 0, -1]], [value], [0, 0, 0, 0, null], [true], undefined, { byStart: [[0, 0, 0, 0, 1]], values: [value, storm] }))
-      .toEqual([{ condition: 'low', hazard: true }]);
-    // Unreached non-hazards (like noLift) do not override the stall chip; non-stalled missing points ignore unreached.
-    expect(hourConditions([[0, -1, -1]], [value], [0, 0, null], [true], undefined, { byStart: [[0, 1, 2]], values: [value, { ...value, noLift: true, liftMslM: null }, { ...value, noLift: true, liftMslM: null }] }))
-      .toEqual([{ condition: 'low', hazard: false }]);
-    expect(hourConditions([[0, -1, -1]], [value], [0, 0, null], [false], undefined, { byStart: [[0, 1, 2]], values: [value, storm, storm] }))
-      .toEqual([{ condition: 'none', hazard: false }]);
+    // Stalling with unreached points keeps the yellow stall warning (no unreached hazard promotion).
+    expect(hourConditions([[0, -1, -1]], [value], [0, 0, null], [true])).toEqual([{ condition: 'low', hazard: false }]);
+    expect(hourConditions([[0, 0, 0, 0, -1]], [value], [0, 0, 0, 0, null], [true])).toEqual([{ condition: 'low', hazard: false }]);
+    expect(hourConditions([[0, -1, -1]], [value], [0, 0, null], [false])).toEqual([{ condition: 'none', hazard: false }]);
+  });
+
+  it('keeps stalled departure chip parity without flipping yellow to red or leaking pre-stall hazards on 3-leg route', async () => {
+    const DEG = 111_194.92664455873;
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 40_000 / DEG }, { lat: 0, lon: 50_000 / DEG }, { lat: 0, lon: 80_000 / DEG }];
+    const cumulative = cumulativeM(points), length = cumulative.at(-1)!, speedMps = 20 / 3.6;
+    const routeFrames: RouteFrame[] = Array.from({ length: 12 }, (_, i) => ({ id: `f${10 + i}`, validMs: (10 + i) * HOUR }));
+    const flatLine: GroundLine = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500, 500, 500] };
+    const base = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: 90, windMps: 0, hazard: null as 'rain' | 'storm' | null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
+
+    const sampleValue = (atM: number, frame: string | null) => {
+      if (!frame) return null;
+      const h = Number(frame.slice(1));
+      if (atM <= cumulative[1]!) return { ...base, windMps: 3.535 };
+      if (atM <= cumulative[2]!) return { ...base, windMps: 6 };
+      return { ...base, hazard: h >= 12 && h <= 14 ? 'rain' as const : h >= 16 && h <= 18 ? 'storm' as const : null };
+    };
+
+    // Unselected departure chip preview via hourSamples() + hourConditions().
+    const starts = ['f10'];
+    const hStill = hourSamples(points, starts, routeFrames, speedMps);
+    const hStillValues = hStill.samples.map(s => sampleValue(s.atM, s.frame));
+    const hSpeeds = hourLegSpeeds(points, hStill, hStillValues, speedMps);
+    expect(hSpeeds[0]![1]).toBeNull();
+    const hRetimed = hourSamples(points, starts, routeFrames, speedMps, hSpeeds);
+    const hValues = hRetimed.samples.map(s => sampleValue(s.atM, s.frame));
+    const hGround = clearedGround(flatLine, hStill.along);
+    const unselectedChip = hourConditions(hRetimed.byStart, hValues, hGround, hSpeeds.map(l => l.includes(null)), hStill.along)[0]!;
+
+    // Selected departure chip via planSamples() -> retimed() -> verdict() -> ownHour().
+    const plan = { startMs: 10 * HOUR, speedMps, minSpacingM: 5000, perFrame: PER_FRAME, frames: routeFrames };
+    const still = planSamples(points, plan), stillValues = still.map(s => sampleValue(s.atM, s.frame));
+    const stillLegs = legWinds(points, still, stillValues);
+    const pass2 = planSamples(points, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
+    const pass2Values = pass2.map(s => sampleValue(s.atM, s.frame));
+    const final = await retimed(
+      points, plan, arrivalLegs(stillLegs, legWinds(points, pass2, pass2Values), speedMps),
+      pass2, pass2Values, async moved => moved.map(s => sampleValue(s.atM, s.frame)),
+      { samples: still, values: stillValues }
+    );
+    const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
+    const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values));
+    const selectedChip = ownHour(unselectedChip, shown, final.legSpeedMps.includes(null) || final.stallAtM != null);
+
+    expect(shown).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-6, 3) });
+    expect(unselectedChip).toEqual({ condition: 'low', hazard: false });
+    expect(selectedChip).toEqual(unselectedChip);
   });
 
   it('same-time turnpoint gust survives selection', async () => {
@@ -244,7 +283,7 @@ describe('route start hours', () => {
         { samples: still, values: stillValues }
       );
       const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
-      const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values), final.unreached);
+      const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values));
       const selectedChip = ownHour(previewChip, shown, final.legSpeedMps.includes(null));
       return { previewChip, shown, selectedChip, final };
     };

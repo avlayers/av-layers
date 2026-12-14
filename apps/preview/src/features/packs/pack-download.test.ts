@@ -810,6 +810,35 @@ it('falls back to legacy route-pack URLs when an older API rejects version=2 and
   expect(keys.every(key => !key.includes('version=2'))).toBe(true);
 });
 
+it('oversized v2 batch 400 falls back to single v2 packs without v1 downgrade', async () => {
+  // Wide bounds span multiple route-pack blocks per day so downloadBuild attempts /route-packs batching.
+  const wideBounds: GeographicBounds = [2, 41, 11, 50];
+  const net = network({ buildId: A, routePacks: true, area: { bounds: wideBounds, detail: [] } });
+  const batch400: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes('/route-packs?')) {
+      net.seen.push(url);
+      return Response.json({ title: 'invalid-parameter', detail: 'Route pack batch 552960 exceeds 524288 bytes' }, { status: 400 });
+    }
+    return net.fetchImpl(input, init);
+  };
+  const env = deps(batch400), pack = await createPack(db, { id: 'oversized-v2', name: 'Wide', bounds: wideBounds }, NOW);
+  expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+
+  const batchRequests = net.seen.filter(url => url.includes('/route-packs?'));
+  const singleRequests = net.seen.filter(url => url.includes('/route-pack?'));
+  expect(batchRequests.length).toBeGreaterThan(0);
+  // Once 400 invalid-parameter sets together = false, subsequent groups stop attempting /route-packs (at most EXTRA_LANES in flight).
+  expect(batchRequests.length).toBeLessThanOrEqual(3);
+  expect(singleRequests.length).toBeGreaterThan(1);
+  // Neither batch nor fallback single requests downgrade version=2 to legacy v1.
+  expect(batchRequests.every(url => url.includes('version=2'))).toBe(true);
+  expect(singleRequests.every(url => url.includes('version=2'))).toBe(true);
+  const keys = [...(env.caches.stores.get(buildCache(A))?.keys() ?? [])].filter(key => key.includes('/route-pack'));
+  expect(keys.length).toBe(singleRequests.length);
+  expect(keys.every(key => key.includes('version=2'))).toBe(true);
+});
+
 it('restores stored basemap maxzoom in ASSET_CACHE when a wide pack is deleted', async () => {
   const env = deps(network({ buildId: A }).fetchImpl);
   const tileJson = async () => env.caches.stores.get(ASSET_CACHE)!.get(VECTOR_TILEJSON_URL)!.clone().json() as Promise<{ maxzoom: number }>;
