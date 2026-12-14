@@ -2,7 +2,7 @@
 // hour (or every few, as width allows); below, the temperature curve over precipitation bars, cloud drawn at its heights,
 // and the wind and gust curves with wind barbs. Nights are shaded; hours not loaded yet are hatched.
 
-import { decodeStarReason, formatNumber, stormLevel, type PointFrame } from '@av/client';
+import { decodeStarReason, formatNumber, inFeet, inUsUnits, type PointFrame, stormLevel } from '@av/client';
 import { PRECIP_STORM } from '@av/contracts/wind-data';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localInstantMs } from './internal-meteo.ts';
@@ -56,6 +56,8 @@ export interface Meteogram {
 }
 
 /** An hour spans at most this far: a failed hour stays a gap. */
+/** The wind axis's least top, in the shown speed unit. */
+const WIND_FLOOR: Readonly<Record<UnitSystem, number>> = { metric: 20, imperial: 15, knots: 12 };
 const MAX_STEP_MS = 3 * 3_600_000;
 const HOUR_MS = 3_600_000;
 /** Weather symbols keep at least this far apart, px, so they draw at about 0.8 of full size or more (a phone day steps
@@ -219,7 +221,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   parts.push(label(L - 3, tempY[0] + 8, unitLabel('temperature', system), 'end', 'wg-mg-unit'));
   const rain = (mm: number) => convertQuantity(mm, 'rainRate', system)!;
   const rainMax = Math.max(0, ...ready.map(h => h.hour.surface.precipitationMmHr ?? 0));
-  const rainTop = system === 'imperial' ? Math.max(0.1, Math.ceil(rain(rainMax) * 20) / 20) : Math.max(2, Math.ceil(rainMax));
+  const rainTop = inUsUnits(system) ? Math.max(0.1, Math.ceil(rain(rainMax) * 20) / 20) : Math.max(2, Math.ceil(rainMax));
   const ry = (v: number) => tempY[1] - Math.min(1, v / rainTop) * (tempH * 0.6);
   for (const h of ready) {
     const p = h.hour.surface.precipitationMmHr;
@@ -228,7 +230,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     parts.push(`<rect class="wg-mg-rain" x="${fmt(a + pad)}" y="${fmt(ry(rain(p)))}" width="${fmt(Math.max(0.6, w - 2 * pad))}" height="${fmt(tempY[1] - ry(rain(p)))}"/>`);
   }
   if (rainMax >= RAIN_MIN_MM) {
-    parts.push(label(W - R + 3, ry(rainTop) + 3, formatNumber(rainTop, system === 'imperial' ? 2 : 0), 'start', 'wg-mg-rain-label'));
+    parts.push(label(W - R + 3, ry(rainTop) + 3, formatNumber(rainTop, inUsUnits(system) ? 2 : 0), 'start', 'wg-mg-rain-label'));
     parts.push(label(W - R + 3, tempY[1] - 1, unitLabel('rainRate', system), 'start', 'wg-mg-rain-label wg-mg-unit'));
   }
   if (freezing > tMin && freezing < tMax) parts.push(`<path class="wg-mg-freezing" d="M${L} ${fmt(ty(freezing))}H${W - R}"/>`);
@@ -290,7 +292,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const fallbackM = { 0: [ceilM - span * 0.12, ceilM - span * 0.04], 2: [floorM + 800, floorM + 1400] } as const;
   const cy = (m: number) => cloudY[1] - (Math.min(ceilM, Math.max(floorM, m)) - floorM) / (ceilM - floorM) * cloudH;
   const tickM = [500, 1000, 2000, 3000].find(t => t * cloudH / (ceilM - floorM) >= 14) ?? 3000;
-  const tick = system === 'imperial' ? [2000, 5000, 10000].find(t => t / 3.28084 >= tickM)! / 3.28084 : tickM;
+  const tick = inFeet(system) ? [2000, 5000, 10000].find(t => t / 3.28084 >= tickM)! / 3.28084 : tickM;
   for (let m = Math.ceil(floorM / tick) * tick; m < ceilM; m += tick) {
     if (m <= floorM) continue;
     parts.push(`<path class="wg-grid wg-mg-grid" d="M${L} ${fmt(cy(m))}H${W - R}"/>`);
@@ -420,7 +422,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
   const wind = (mps: number | null) => convertQuantity(mps, 'wind', system);
   // A gust is never below the mean wind.
   const gustOf = (hour: PublishedForecastHour) => hour.surface.windGustMps === null ? null : wind(Math.max(hour.surface.windGustMps, hour.surface.windSpeedMps ?? 0));
-  const wMax = Math.max(system === 'imperial' ? 15 : 20, ...ready.map(h => Math.max(wind(h.hour.surface.windGustMps) ?? 0, wind(h.hour.surface.windSpeedMps) ?? 0)));
+  const wMax = Math.max(WIND_FLOOR[system], ...ready.map(h => Math.max(wind(h.hour.surface.windGustMps) ?? 0, wind(h.hour.surface.windSpeedMps) ?? 0)));
   const wStep = [5, 10, 20, 40].find(s => (windH - 4) / Math.ceil(wMax / s) >= 14) ?? 40, wTop = Math.ceil(wMax / wStep) * wStep;
   const wy = (v: number) => windY[1] - 2 - v / wTop * (windH - 6);
   for (let v = 0; v <= wTop; v += wStep) {
@@ -534,7 +536,7 @@ function seaLevelHpa(hour: PublishedForecastHour): number | null {
 
 function pressureText(hpa: number, system: UnitSystem): string {
   // Pressure reads without a thousands separator (1013 hPa), as on charts.
-  return convertQuantity(hpa, 'pressure', system)!.toFixed(system === 'imperial' ? 2 : 0);
+  return convertQuantity(hpa, 'pressure', system)!.toFixed(inUsUnits(system) ? 2 : 0);
 }
 
 const freezingCache = new WeakMap<PublishedForecastHour, number | null>();

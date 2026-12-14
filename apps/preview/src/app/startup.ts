@@ -1,4 +1,4 @@
-import { browserTimeZone, type UnitSystem } from '@av/client';
+import { browserTimeZone, parseUnitSystem, type UnitSystem } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
@@ -156,9 +156,9 @@ export function createStartup(search: string, storage: StorageLike | null, offli
   };
   const preferences: Preferences = {
     units() {
-      // `av.units` holds picks only. Before it, every start wrote `preview-units`, so only its imperial was a pick.
-      const value = read(UNITS_KEY) ?? (read('preview-units') === 'imperial' ? 'imperial' : null);
-      return value === 'imperial' || value === 'metric' ? value : null;
+      // `av.units` holds picks only.
+      // Before `av.units`, every start wrote `preview-units`, so only its imperial was a pick.
+      return parseUnitSystem(read(UNITS_KEY) ?? read('preview-units')?.replace(/^metric$/, ''));
     },
     defaultUnits: () => localeUnits(language, zone),
     opacityChoices() { return parseOpacityChoices(read('preview-layer-opacity')); },

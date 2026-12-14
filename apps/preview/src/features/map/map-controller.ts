@@ -1,7 +1,7 @@
 import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import './maplibre.css';
-import { formatNumber } from '@av/client';
+import { formatNumber, inUsUnits, type UnitSystem } from '@av/client';
 import { compositeBasemapStyle } from './basemap';
 import { DEFAULT_THEME, type MapTheme } from '../../themes/registry';
 import { lonNear, metresPerPixel } from './mercator';
@@ -123,7 +123,7 @@ export interface MapCamera {
   sync(settled?: boolean, point?: { lat: number; lon: number }): { changed: boolean; center: { lat: number; lng: number } };
   /** Fits the map to a model's region; undefined (Auto, a global model) leaves it. */
   focusRegion(bounds: readonly [number, number, number, number] | undefined): void;
-  scale(units: 'metric' | 'imperial'): { width: number; text: string };
+  scale(units: UnitSystem): { width: number; text: string };
 }
 
 const ZONE_LOOKUP_STEP_DEG = 0.05;
@@ -167,9 +167,9 @@ export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions):
     },
     scale(units) {
       const metres = 80 * metresPerPixel(map.getCenter().lat, map.getZoom());
-      const distance = metres / (units === 'metric' ? 1000 : 1609.344);
+      const distance = metres / (inUsUnits(units) ? 1609.344 : 1000);
       const magnitude = 10 ** Math.floor(Math.log10(distance)), value = ([10, 5, 2, 1].find(candidate => candidate * magnitude <= distance) ?? 1) * magnitude;
-      return { width: Math.max(1, 80 * value / distance), text: `${formatNumber(value, Math.max(0, -Math.log10(magnitude)))} ${units === 'metric' ? 'km' : 'mi'}` };
+      return { width: Math.max(1, 80 * value / distance), text: `${formatNumber(value, Math.max(0, -Math.log10(magnitude)))} ${inUsUnits(units) ? 'mi' : 'km'}` };
     }
   };
 }

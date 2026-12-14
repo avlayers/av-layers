@@ -1,16 +1,35 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring/velocity';
 import {
-  climbBandForNet, displayedGustSpeed, displayedWindSpeed, gustStandsOut, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb, updraftClimbBand
+  climbBandForNet, DISPLAY_KNOTS_PER_MPS, displayedGustSpeed, inFeet, inUsUnits, parseUnitSystem, displayedWindSpeed, gustStandsOut, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, quantizedBarbSpeed, shownClearanceM, thermalVelocityForNetClimb, updraftClimbBand
 } from './units.ts';
 
 it('rounds a shown clearance down to 50 m or 100 ft, keeping exact steps and zero', () => {
   expect([-210, -40, 0, 40, 140, 300].map(m => shownClearanceM(m, 'metric'))).toEqual([-250, -50, 0, 0, 100, 300]);
   const feet = (m: number) => Math.round(shownClearanceM(m, 'imperial') / METRES_PER_FOOT);
   expect([-210, -40, 0, 40, 140, 304.8, -304.8].map(feet)).toEqual([-700, -200, 0, 100, 400, 1000, -1000]);
+  expect(shownClearanceM(140, 'knots')).toBe(shownClearanceM(140, 'imperial'));
 });
 
-it.each([['metric', 3.6], ['imperial', MPH_PER_MPS]] as const)('rounds winds and rounds gusts up in %s', (units, factor) => {
+it('reads knots as feet with metric weather and distance, and parses only the three choices', () => {
+  expect((['metric', 'imperial', 'knots'] as const).map(system => [inFeet(system), inUsUnits(system)])).toEqual([[false, false], [true, true], [true, false]]);
+  expect(['metric', 'imperial', 'knots', 'kt', '', null].map(parseUnitSystem)).toEqual(['metric', 'imperial', 'knots', null, null, null]);
+});
+
+it('reads the unit choice only through its predicates and tables', () => {
+  // A ternary on one choice sends the third to the wrong branch; inFeet/inUsUnits or a Record<UnitSystem> say which.
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const sources = ['apps/preview/src', 'packages'].flatMap(dir => readdirSync(`${root}${dir}`, { recursive: true, encoding: 'utf8' })
+    .filter(name => /\.tsx?$/.test(name) && !/\.test\.|node_modules|fixtures/.test(name)).map(name => `${dir}/${name}`))
+    .filter(path => path !== 'packages/contracts/src/units.ts');
+  const compare = /[!=]==\s*'(metric|imperial|knots)'|'(metric|imperial|knots)'\s*[!=]==/;
+  expect(sources.length).toBeGreaterThan(100);
+  expect(sources.filter(path => compare.test(readFileSync(`${root}${path}`, 'utf8')))).toEqual([]);
+});
+
+it.each([['metric', 3.6], ['imperial', MPH_PER_MPS], ['knots', DISPLAY_KNOTS_PER_MPS]] as const)('rounds winds and rounds gusts up in %s', (units, factor) => {
   expect([0, 9.499 / factor, 9.501 / factor, 10 / factor].map(speed => displayedWindSpeed(speed, units))).toEqual([0, 9, 10, 10]);
   expect([0, 9.001 / factor, 10 / factor, 10.001 / factor].map(speed => displayedGustSpeed(speed, units))).toEqual([0, 10, 10, 11]);
 });

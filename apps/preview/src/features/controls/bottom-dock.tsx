@@ -1,3 +1,4 @@
+import { inFeet } from '@av/client';
 import type { LayerId } from '@av/contracts/layers';
 import type { PinnedBuild, UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
@@ -345,7 +346,7 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
     onOpacityStart: commands.beginOpacityGesture, onOpacityReset: commands.resetOpacityGesture, onAscentOnly: commands.setAscentOnly
   };
   const model = cachedLegendModel(props.build, props.layer, props.units, props.theme, props.ascentOnly, props.linesVisible);
-  const altitudeUnit = props.units === 'imperial' ? 'ft' : 'm';
+  const altitudeUnit = inFeet(props.units) ? 'ft' : 'm';
   const unitLabel = model?.unitLabel ?? `Lift ${altitudeUnit}`;
   const resolved: ResolvedDockProps = { ...props, model, unitLabel };
   const expanded = store.view.point.value.expanded;

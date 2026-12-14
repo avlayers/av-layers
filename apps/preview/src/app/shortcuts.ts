@@ -1,9 +1,13 @@
+import { type UnitSystem } from '@av/client';
 import { stepTheme } from '../themes/registry';
 import type { PreviewCommands } from './preview-commands';
 import type { PreviewStore } from '../stores/app-store';
 import type { DismissStack } from './dismiss-stack';
 import { NO_WIND, referenceOff } from '../features/controls/field-overlays';
 import { AIRSPACE_TAG } from '../features/airspace/airspace-release';
+
+/** `U` steps through the unit choices. */
+const NEXT_UNITS: Readonly<Record<UnitSystem, UnitSystem>> = { metric: 'imperial', imperial: 'knots', knots: 'metric' };
 
 /** Focus inside these takes every key itself. */
 const TYPING = 'input,select,textarea,[contenteditable],[contenteditable] *,[role="slider"]';
@@ -107,7 +111,7 @@ export function installShortcuts(options: ShortcutOptions): void {
       }
       case 'S': commands.setAscentOnly(!cur.ascentOnly); return true;
       case 'Z': if (AIRSPACE_TAG) commands.setAirspace(!cur.airspaceVisible); return Boolean(AIRSPACE_TAG);
-      case 'U': commands.setUnits(cur.units === 'metric' ? 'imperial' : 'metric'); return true;
+      case 'U': commands.setUnits(NEXT_UNITS[cur.units]); return true;
       case 'M': togglePopover('#model-picker'); return true;
       default: return false;
     }

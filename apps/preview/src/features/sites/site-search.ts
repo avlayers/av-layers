@@ -1,4 +1,4 @@
-import { formatAltitude, type GeoPoint, type UnitSystem } from '@av/client';
+import { formatAltitude, formatNumber, type GeoPoint, inUsUnits, type UnitSystem } from '@av/client';
 import { compassPoint } from '@av/contracts/units';
 import type { Site } from './site-catalog';
 import { distanceM } from '../map/mercator';
@@ -179,8 +179,8 @@ export function nearestSites(sites: readonly Site[], near: GeoPoint, limit: numb
 /** "3 km SE" or "1.9 mi SE"; "here" within 50 m. */
 export function formatAway(item: SiteHit, units: UnitSystem): string {
   if (item.distanceM < 50) return 'here';
-  const value = item.distanceM / (units === 'imperial' ? 1609.344 : 1000);
-  return `${value < 10 ? value.toFixed(1) : Math.round(value).toLocaleString('en-US')} ${units === 'imperial' ? 'mi' : 'km'} ${compassPoint(item.bearing)}`;
+  const value = item.distanceM / (inUsUnits(units) ? 1609.344 : 1000);
+  return `${value < 10 ? value.toFixed(1) : formatNumber(Math.round(value))} ${inUsUnits(units) ? 'mi' : 'km'} ${compassPoint(item.bearing)}`;
 }
 
 let regions: Intl.DisplayNames | null | undefined;

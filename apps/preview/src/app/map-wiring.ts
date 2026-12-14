@@ -125,10 +125,12 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     basemap.ok(Date.now());
     if (ctx.store.view.notices.peek().basemapDown) writer.notices({ basemapDown: false });
   });
-  // MapLibre retries a failed tile only when the camera moves; the network's return reloads them.
-  // Offline, the model chip's glyph says it.
-  addEventListener('online', () => { if (ctx.store.view.notices.peek().basemapDown) for (const id of BASEMAP_SOURCES) map.refreshTiles(id); }, { signal: ctx.lifecycle.signal });
-  addEventListener('offline', () => { writer.notices({ basemapDown: false }); }, { signal: ctx.lifecycle.signal });
+  // Offline, the model chip's glyph says it. MapLibre retries a failed tile only when the camera moves, so the network's return reloads them.
+  ctx.lifecycle.signal.addEventListener('abort', effect(() => {
+    if (!ctx.store.view.notices.peek().basemapDown) return;
+    if (!online.value) writer.notices({ basemapDown: false });
+    else for (const id of BASEMAP_SOURCES) map.refreshTiles(id);
+  }), { once: true });
   map.once('style.load', () => {
     if (ctx.aborted() || ctx.mapFailed()) return;
     if (!ctx.startup.camera) ops.focusRegion(ctx.intent().model);

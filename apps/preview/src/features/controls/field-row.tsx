@@ -1,6 +1,6 @@
+import { inFeet, type UnitSystem } from '@av/client';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { LayerId } from '@av/contracts/layers';
-import type { UnitSystem } from '@av/client';
 import { fieldButton, WEATHER_CHANNELS, type WeatherChannelKey } from '../../layers/channels';
 import { liftLayerFor } from '../../layers/registry';
 import { THEME_OPTIONS } from '../../themes/registry';
@@ -19,6 +19,9 @@ import { ALL_MOTION_LAYER, CLOUD_BASE_LINES, convergenceLayer, fieldOf, FIELDS, 
 import { WIND_ENCODING_OPTIONS } from './topbar-model';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
+
+/** The ⋯ Units choices: id, label, spoken name. */
+const UNIT_CHOICES: readonly (readonly [UnitSystem, string, string])[] = [['metric', 'km', 'Metric'], ['imperial', 'mi', 'Imperial'], ['knots', 'kt', 'Knots and feet']];
 
 type Choice = 'lift' | LayerId;
 /** The expert Fields, chosen from ⋯. */
@@ -201,8 +204,9 @@ export function FieldRow({ store, commands }: { store: PreviewStore; commands: P
           <div class="more-row" role="group" aria-label="Units">
             <span class="more-row-label">Units</span>
             <span class="more-choices">
-              <button id="units-metric" type="button" aria-pressed={intent.units === 'metric'} onClick={() => commands.setUnits('metric')}>km</button>
-              <button id="units-imperial" type="button" aria-pressed={intent.units === 'imperial'} onClick={() => commands.setUnits('imperial')}>mi</button>
+              {UNIT_CHOICES.map(([id, label, name]) => (
+                <button key={id} id={`units-${id}`} type="button" aria-pressed={intent.units === id} aria-label={name} onClick={() => commands.setUnits(id)}>{label}</button>
+              ))}
             </span>
           </div>
           {packsSupported() ? (
@@ -280,7 +284,7 @@ export function WindChip({ height, units, active, supported, onHint }: { height:
   // Without wind the chip keeps its place, dimmed, and says why instead of opening.
   return (
     <details id="wind-height" class="wind-height pop" data-dimmed={active && supported ? undefined : ''}>
-      <summary class="rail-button glass wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : `${windStopLabel(height, units)} ${units === 'imperial' ? 'ft' : 'm'} AGL`}${supported ? '' : `: ${NO_WIND}`}`}
+      <summary class="rail-button glass wind-chip" aria-label={`Wind height: ${height === 'surface' ? 'ground' : height === 'lift' ? 'top of lift' : `${windStopLabel(height, units)} ${inFeet(units) ? 'ft' : 'm'} AGL`}${supported ? '' : `: ${NO_WIND}`}`}
         aria-disabled={supported ? undefined : 'true'} title={supported ? 'Wind height' : NO_WIND}
         onClick={event => { if (!supported) { event.preventDefault(); onHint(NO_WIND); } }}>
         <Glyph id="wind-mini" width={17} height={13} stroke-width="1.5" stroke-linejoin={undefined} />

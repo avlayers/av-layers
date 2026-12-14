@@ -9,29 +9,41 @@ export const MPH_PER_MPS = 3600 / METRES_PER_MILE;
 export const DISPLAY_KNOTS_PER_MPS = 1.9438444924;
 
 /**
+ * The pilot's unit choice. `metric`: m, m/s, km/h, km, °C, hPa. `imperial`: ft, ft/min, mph, mi, °F, inHg.
+ * `knots`: ft, ft/min, kt (wind, gust, cruise), km, °C, hPa. Read it through the predicates below.
+ */
+export type UnitSystem = 'metric' | 'imperial' | 'knots';
+/** Heights, clearances and climb in ft and ft/min. */
+export const inFeet = (system: UnitSystem): boolean => system !== 'metric';
+/** Distances in statute miles and weather in US units (°F, inHg, in/h). */
+export const inUsUnits = (system: UnitSystem): boolean => system === 'imperial';
+/** Parses a stored or linked choice; anything else is null. */
+export const parseUnitSystem = (value: string | null | undefined): UnitSystem | null =>
+  value === 'metric' || value === 'imperial' || value === 'knots' ? value : null;
+
+/**
  * A ground clearance as shown, in metres: rounded down to 50 m or 100 ft, so the figure never overstates the room.
  * A ceiling under the ground stays negative.
  */
-export function shownClearanceM(clearanceM: number, system: 'metric' | 'imperial'): number {
-  const step = system === 'imperial' ? 100 * METRES_PER_FOOT : 50;
+export function shownClearanceM(clearanceM: number, system: UnitSystem): number {
+  const step = inFeet(system) ? 100 * METRES_PER_FOOT : 50;
   // The nudge keeps an exact multiple of the step (304.8 m is 1,000 ft) on its own figure.
   return Math.floor(clearanceM / step + 1e-9) * step;
 }
 
-export type WindSpeedSystem = 'metric' | 'imperial' | 'knots';
-
-export function windSpeedUnitLabel(system: WindSpeedSystem): 'km/h' | 'mph' | 'kt' {
+export function windSpeedUnitLabel(system: UnitSystem): 'km/h' | 'mph' | 'kt' {
   return system === 'knots' ? 'kt' : system === 'imperial' ? 'mph' : 'km/h';
 }
 
-const displaySpeed = (speedMps: number, system: WindSpeedSystem): number => speedMps * (system === 'knots' ? DISPLAY_KNOTS_PER_MPS : system === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS);
+/** A speed in m/s in the choice's speed unit, unrounded. */
+export const displaySpeed = (speedMps: number, system: UnitSystem): number => speedMps * (system === 'knots' ? DISPLAY_KNOTS_PER_MPS : system === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS);
 /** Map and point labels round the converted display speed. */
-export function displayedWindSpeed(speedMps: number, system: WindSpeedSystem): number | null {
+export function displayedWindSpeed(speedMps: number, system: UnitSystem): number | null {
   const speed = displaySpeed(speedMps, system);
   return Number.isFinite(speed) && speed >= 0 ? Math.round(speed) : null;
 }
 /** A gust rounds up, so it never reads below the gust that judged it. */
-export function displayedGustSpeed(speedMps: number, system: WindSpeedSystem): number | null {
+export function displayedGustSpeed(speedMps: number, system: UnitSystem): number | null {
   const speed = displaySpeed(speedMps, system);
   return Number.isFinite(speed) && speed >= 0 ? Math.max(0, Math.ceil(speed - 1e-6)) : null;
 }

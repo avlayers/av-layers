@@ -3,7 +3,7 @@ import { gustWindowExcessKmh, LENSCHOW_F_MAX, SINK_RATE_MPS } from '@av/soaring'
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
 import { fixtureBuild, fixtureManifestV5, nativeTileDescriptors } from '../../../tests/forecast-fixture';
-import { activePalettes, buildDiagnosticRows, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, layerRasterMaxZoom, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, viewportTiles } from './client-view';
+import { activePalettes, buildDiagnosticRows, pointCardValues, deriveTerrainM, formatAltitude, formatClimbRate, formatNumber, formatSupportFlags, layerMaxZoom, layerRasterMaxZoom, planViewportPrefetch, pointFrameView, pointSeriesSelection, seriesTable, setNumberLanguage, viewportTiles } from './client-view';
 
 
 it('formats independent physical support and cloud regime flags', () => {
@@ -397,4 +397,20 @@ it('gives the point card the launch gust the stars and launch marks judge, less 
   expect(pointCardValues(frame, withSupport('interval-maximum')).launchGustKmh).toBeCloseTo(36 - gustWindowExcessKmh(3), 9);
   expect(gustWindowExcessKmh(3)).toBeGreaterThan(0);
   expect(pointCardValues({ ...frame, layers: {} }, build).launchGustKmh).toBeNull();
+});
+
+it('groups thousands with a comma where the decimal mark is a point, else a narrow space, keeping the point', () => {
+  try {
+    expect(formatNumber(12500)).toBe('12,500');
+    setNumberLanguage('de-DE');
+    expect([formatNumber(12500), formatNumber(1503.25, 1), formatAltitude(1503, 'metric')]).toEqual(['12 500', '1 503.3', '1 503 m']);
+    setNumberLanguage('en-GB');
+    expect(formatNumber(1503)).toBe('1,503');
+    setNumberLanguage('not a tag');
+    expect(formatNumber(1503)).toBe('1,503');
+  } finally { setNumberLanguage('en-US'); }
+});
+
+it('shows heights and climb in feet under knots', () => {
+  expect([formatAltitude(1000, 'knots'), formatClimbRate(2, 'knots')]).toEqual(['3,281 ft', '394 ft/min']);
 });

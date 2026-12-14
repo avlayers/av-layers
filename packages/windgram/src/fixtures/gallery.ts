@@ -15,7 +15,7 @@ import { scenarioForecast } from './sounding.ts';
 
 /** Display axes to compare; the first option of each is the default. */
 const VARIANTS = {
-  units: ['metric', 'imperial'] as const satisfies readonly UnitSystem[],
+  units: ['metric', 'imperial', 'knots'] as const satisfies readonly UnitSystem[],
   height: ['soaring', 'full'] as const,
   theme: WINDGRAM_THEMES,
 };

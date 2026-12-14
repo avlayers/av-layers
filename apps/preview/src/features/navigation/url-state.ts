@@ -1,3 +1,4 @@
+import { parseUnitSystem } from '@av/client';
 import { LAYER_IDS, type LayerId } from '@av/contracts/layers';
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
 import type { UnitSystem } from '@av/client';
@@ -54,7 +55,7 @@ export function previewQuery(search: string, offline: boolean) {
     windVisible: parseFlag(params.get('wind')),
     windStyle: wstyle === 'trails' || wstyle === 'barbs' || wstyle === 'hybrid' ? wstyle as WindStyleParam : null,
     windHeight: parseWindHeight(params.get('wheight')),
-    units: units === 'metric' || units === 'imperial' ? units as UnitSystem : null,
+    units: parseUnitSystem(units),
     /** The flying site whose forecast the link opens. */
     site: parseSite(params.get('site')),
     /** The route planner's encoded turnpoints (`route-model.ts`), validated when the planner decodes it. */

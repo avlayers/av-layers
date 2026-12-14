@@ -15,7 +15,7 @@ export const SHORTCUT_LIST: readonly { readonly keys: string; readonly action: s
   { keys: 'S', action: 'Ascent only', character: true },
   ...AIRSPACE_TAG ? [{ keys: 'Z', action: 'Airspace', character: true }] : [],
   { keys: ', / .', action: 'Field opacity down / up', character: true },
-  { keys: 'U', action: 'Metric or imperial units', character: true },
+  { keys: 'U', action: 'Units: km, mi, kt', character: true },
   { keys: 'M', action: 'Choose the forecast model', character: true },
   { keys: '[ / ]', action: 'Previous / next map style', character: true },
   { keys: 'P or hold Space', action: 'Peek at bare terrain', character: true },

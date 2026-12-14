@@ -1,6 +1,6 @@
 // Visual chart key: climb bands, wind barb strip, and mark legend.
 
-import { formatNumber } from '@av/client';
+import { formatNumber, inFeet } from '@av/client';
 import { SINK_RATE_MPS } from '@av/soaring';
 import { CLIMB_BANDS, WIND_SPEED_KNOT_THRESHOLDS, windBarbSpeedColor } from '@av/contracts/units';
 import { climbBandRange } from './windgram-climb.ts';
@@ -109,7 +109,7 @@ export function renderWindgramKey(
     `<b class="is-danger">${windLimit(WIND_SPEED_KNOT_THRESHOLDS.yellowMaxKt, 0)}+</b> · ` +
     `<b class="is-pennant">${windLimit(WIND_SPEED_KNOT_THRESHOLDS.redMaxKt, 0)}+</b> ${escape(unitLabel('wind', system))}`;
   const liftUnit = unitLabel('lift', system);
-  const sinkLabel = formatQuantity(SINK_RATE_MPS, 'lift', system === 'metric' ? 1 : 0, system);
+  const sinkLabel = formatQuantity(SINK_RATE_MPS, 'lift', inFeet(system) ? 0 : 1, system);
   const climbCells = CLIMB_BANDS.map(({ className, label }, i) => {
     const range = climbBandRange(i, system);
     const shortName = CLIMB_SHORT_LABELS[i] ?? label;

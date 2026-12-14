@@ -1,4 +1,4 @@
-import { outlookDayName } from '@av/client';
+import { inFeet, outlookDayName } from '@av/client';
 import { displayedWindSpeed } from '@av/contracts/units';
 import { PRECIP_STORM } from '@av/contracts/wind-data';
 import { cloudGlyph, skyCoverSpanSvg, thinDisplayedClouds } from './windgram-cloud-svg.ts';
@@ -299,7 +299,7 @@ export function renderWindgramSvg(
     const x = panel ? labelX(tick.x, panel.left, panel.left + panel.width) : labelX(tick.x);
     // An outlook column's lift figure sits on whole m/s or 100 ft/min, marked `~`, and is muted.
     const outlook = tick.hourIndex !== null && view.sourceHours[tick.hourIndex]?.outlook === true;
-    const lift = convertQuantity(hour?.thermalVelocityMps, 'lift', system), step = system === 'metric' ? 1 : 100;
+    const lift = convertQuantity(hour?.thermalVelocityMps, 'lift', system), step = inFeet(system) ? 100 : 1;
     const liftStr = lift === null ? '—' : outlook ? `~${compactLift(Math.round(lift / step) * step, system)}` : compactLift(lift, system);
     const liftY = stitched ? 41.5 : 31;
     const chip = chips ? liftChipMarkup(x, liftY, hour?.thermalVelocityMps ?? null, liftStr) : null;

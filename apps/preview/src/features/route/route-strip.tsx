@@ -96,8 +96,9 @@ async function saveAs(format: RouteFormat, actions: RouteActions): Promise<void>
   const ready = await points;
   if (ready) download(routeFile(format, ready)); else actions.hint(NO_HEIGHTS);
 }
-const MPH = 1.609344;
-const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / MPH)} mph` : `${kmh} km/h`;
+/** km/h per shown cruise-speed unit. */
+const SPEED_UNIT: Readonly<Record<UnitSystem, number>> = { metric: 1, imperial: 1.609344, knots: 1.852 };
+const speedText = (kmh: number, units: UnitSystem) => `${Math.round(kmh / SPEED_UNIT[units])} ${windSpeedUnitLabel(units)}`;
 
 type GlyphId = Parameters<typeof Glyph>[0]['id'];
 /** The head's badge for a verdict: a glyph, a figure where one helps, a tone, and the words for a screen reader. */
@@ -441,12 +442,12 @@ function XcTrack({ actions, blocked }: { actions: RouteActions; blocked: boolean
   );
 }
 
-/** Cruise speed presets, km/h or mph as shown: the usual average speeds of a cross-country flight. */
-const SPEED_PRESETS: Readonly<Record<UnitSystem, readonly number[]>> = { metric: [15, 20, 25, 30, 40], imperial: [10, 12, 15, 20, 25] };
+/** Cruise speed presets in the shown unit: the usual average speeds of a cross-country flight. */
+const SPEED_PRESETS: Readonly<Record<UnitSystem, readonly number[]>> = { metric: [15, 20, 25, 30, 40], imperial: [10, 12, 15, 20, 25], knots: [8, 10, 12, 15, 20] };
 
 /** Cruise speed: presets in a row, and − / + a shown unit for the rest. */
 function Speed({ kmh, units, onSpeed }: { kmh: number; units: UnitSystem; onSpeed(kmh: number): void }) {
-  const unit = units === 'imperial' ? MPH : 1, shown = Math.round(kmh / unit);
+  const unit = SPEED_UNIT[units], shown = Math.round(kmh / unit);
   return (
     <div class="route-speed" role="group" aria-label="Still-air average speed">
       <div class="route-speed-head">

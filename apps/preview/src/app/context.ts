@@ -1,5 +1,5 @@
 import type { Field } from '../features/controls/field-overlays';
-import type { GeoPoint, PinnedBuild } from '@av/client';
+import { setNumberLanguage, type GeoPoint, type PinnedBuild } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import type { MapChannel } from '../channels/channel';
 import { activeLayer } from '../features/forecast/forecast-model';
@@ -59,6 +59,7 @@ interface LiveParts {
  */
 export function createPreviewContext(given?: Services, first: FirstVisitArea | null = null) {
   const storage = safeStorage();
+  setNumberLanguage(navigator.language);
   const startup = createStartup(window.location.search, storage, undefined, { first, language: navigator.language });
   const savedPlaces = createSavedPlaces(storage);
   const store = createPreviewStore(startup.initial);

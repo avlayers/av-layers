@@ -1,3 +1,4 @@
+import { inFeet, type UnitSystem } from '@av/client';
 import './wind-controls.css';
 import { prefersReducedMotion } from '../../platform/layout';
 import { glyphHtml } from '../../ui/glyphs';
@@ -5,7 +6,7 @@ import {
   parseWindPreferences, serializeWindPreferences, snapWindHeight as storedStop,
   WIND_STATUS_LABELS as STATUS_LABELS, WIND_STORAGE_KEY as STORAGE_KEY, WIND_STOPS as STOPS,
   windStopLabel as stopLabel, windStopValue as stopValue,
-  type WindControlState, type WindHeight, type WindStatus, type WindUnits
+  type WindControlState, type WindHeight, type WindStatus
 } from './wind-model';
 import { readStored, writeStored } from '../../platform/storage';
 
@@ -22,7 +23,7 @@ export interface WindControls {
   setStatus(status: WindStatus): void;
   setQuality?(overview: boolean): void;
   setState?(next: Partial<Pick<WindControlState, 'style' | 'visible' | 'paused' | 'height'>>): void;
-  setUnits(units: WindUnits): void;
+  setUnits(units: UnitSystem): void;
   destroy(): void;
 }
 
@@ -61,7 +62,7 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
     height: init?.height ?? stored?.height ?? 'surface'
   };
   let fixedHeight = typeof state.height === 'number' ? state.height : stored?.fixedHeight ?? STOPS[0];
-  let units: WindUnits = 'metric', status: WindStatus = 'ready', overview = false, destroyed = false;
+  let units: UnitSystem = 'metric', status: WindStatus = 'ready', overview = false, destroyed = false;
   let delivered = state, committed = state, committedFixedHeight = fixedHeight, changeRequest: number | null = null;
   let pendingCommit = false;
 
@@ -144,7 +145,7 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
   }
 
   function renderHeight(): void {
-    const numeric = typeof state.height === 'number', index = STOPS.indexOf(fixedHeight), unit = units === 'imperial' ? 'ft AGL' : 'm AGL';
+    const numeric = typeof state.height === 'number', index = STOPS.indexOf(fixedHeight), unit = inFeet(units) ? 'ft AGL' : 'm AGL';
     const shown = state.height === 'lift' ? STOPS.length - 1 : state.height === 'surface' ? 0 : index;
     const normPos = String(shown / (STOPS.length - 1));
     const fixedPos = String(index / (STOPS.length - 1));
@@ -220,7 +221,7 @@ export function createWindControls(parent: HTMLElement, options: WindControlsOpt
       delivered = committed = state; committedFixedHeight = fixedHeight; pendingCommit = false;
       render();
     },
-    setUnits(next: WindUnits) { units = next === 'imperial' ? 'imperial' : 'metric'; renderHeight(); },
+    setUnits(next: UnitSystem) { units = next; renderHeight(); },
     destroy() {
       if (destroyed) return;
       cancelChange();
