@@ -3,19 +3,21 @@ import type { ModelId } from '@av/contracts/publication';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import { lateRun } from '@av/client';
-import { deviceAnswered, online } from '../../platform/network';
+import { online } from '../../platform/network';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { modelChip, modelChoices } from './topbar-model';
 
 /** The model chip and its list of models; choosing one closes the list. A model with nothing in the camera shows the go-to arrow. */
 export function ModelPicker({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, runAge = store.view.notices.value.runAge, offline = !online.value || deviceAnswered.value;
-  const chip = modelChip(intent.model, forecast.build && !forecast.expired ? forecast.build : null, fixture);
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, runAge = store.view.notices.value.runAge;
+  const build = forecast.build && !forecast.expired ? forecast.build : null;
+  const offline = !online.value || Boolean(build?.fromDevice);
+  const chip = modelChip(intent.model, build, fixture);
   const choices = modelChoices(chip, fixture);
-  // A run the device serves offline, or one the pilot pinned, is the run asked for: only a live latest run reads late.
+  // A run the pilot pinned by id is the run asked for; latest runs (live or device-held) show the late mark past lateAfterHours.
   // The age text names the forcing run (runCycle); the late mark stays on the cycle its monitoring threshold is tuned to.
-  const late = Boolean(runAge && !offline && intent.requestedRun == null && forecast.build && lateRun(forecast.build.manifest.model, forecast.build.manifest.cycle));
+  const late = Boolean(runAge && intent.requestedRun == null && build && lateRun(build.manifest.model, build.manifest.cycle));
   const [away, setAway] = useState<ReadonlySet<ModelId>>(new Set());
   // Read as the list opens (the click lands before it draws) and when the pointer comes back to it, in case the map moved meanwhile.
   const measure = () => setAway(new Set(choices.filter(choice => !commands.modelInView(choice.modelId)).map(choice => choice.modelId)));

@@ -25,16 +25,72 @@ it('ranks live coverage by spacing within both advertised time bounds', () => {
   expect(select(REGION_B_POINT, 18, [...models.slice(0, -1), { ...models.at(-1)!, expiresAt: autoTime(-1) }])).toBe('gfs');
 });
 
-it('ranks a run past its model\'s cycle age limit behind a fresh one, by the network\'s catalog only', () => {
+it('ranks a run past its model\'s cycle age limit behind a fresh one, both live and offline', () => {
   const rows = [{ ...models[0]!, cycle: autoTime(12) }, models[1]!];
   const select = (hour: number, list = rows) => selectBestCatalogModel({ ...REGION_A_POINT, models: list, nowMs: Date.parse(autoTime(hour)), validTimeMs: Date.parse(autoTime(30)) });
   // ICON-EU is late past 18 h; GFS, 12 h younger, is not.
   expect(select(17)).toBe('icon-eu');
   expect(select(19)).toBe('gfs');
-  // The device answers the catalog without `freshness`: offline, the runs it holds rank as ever.
-  expect(select(19, rows.map(({ freshness: _freshness, ...row }) => row))).toBe('icon-eu');
+  // Offline catalog entries from held.ts omit `freshness`, but lateRun still demotes stale runs behind fresh ones.
+  expect(select(19, rows.map(({ freshness: _freshness, ...row }) => row))).toBe('gfs');
   expect(lateRun('icon-eu', autoTime(0), Date.parse(autoTime(19)))).toBe(true);
   expect(lateRun('icon-eu', undefined, Date.parse(autoTime(19)))).toBe(false);
+});
+
+it('demotes a 43 h offline WRF-NZ build behind a 7 h offline GFS build at Queenstown and marks fromDevice on PinnedBuild', async () => {
+  const queenstown = { lat: -45.03, lon: 168.66 };
+  const nzAlpsBounds = [166.600325, -45.726658, 171.759675, -42.946277] as const;
+  const gfsBuild = autoBuild('gfs', [-180, -55, 180, 65], [36, 48, 60]);
+  gfsBuild.manifest.cycle = autoTime(36);
+  const wrfNzBuild = autoBuild('wrf-nz-alps-1p5km', nzAlpsBounds, [36, 48, 60]);
+  wrfNzBuild.manifest.cycle = autoTime(0);
+  // Offline catalog entries from held.ts omit `freshness`.
+  const offlineRows = [
+    { ...autoCatalogRow(gfsBuild.manifest, 27_800), freshness: undefined },
+    { ...autoCatalogRow(wrfNzBuild.manifest, 1501), freshness: undefined },
+  ];
+  const validTimeMs = Date.parse(autoTime(48));
+  // At 41 h, WRF-NZ (lateAfterHours: 42) is not yet late and wins on finer spacing.
+  expect(selectBestCatalogModel({ ...queenstown, models: offlineRows, nowMs: Date.parse(autoTime(41)), validTimeMs })).toBe('wrf-nz-alps-1p5km');
+  // At 43 h, WRF-NZ (> 42 h) is late and yields to fresh 7 h GFS (43 - 36 = 7 h).
+  expect(selectBestCatalogModel({ ...queenstown, models: offlineRows, nowMs: Date.parse(autoTime(43)), validTimeMs })).toBe('gfs');
+
+  // resolveAutoBuild offline with x-av-device headers picks GFS and binds fromDevice: true onto PinnedBuild.
+  const nowMs = Date.parse(autoTime(43));
+  const deviceHeaders = { 'x-av-device': '1' };
+  const builds = new Map([gfsBuild, wrfNzBuild].map(b => [b.manifest.model, b]));
+  const offlineApi = new ApiClient({
+    baseUrl: 'https://api.test',
+    now: () => nowMs,
+    retryDelayMs: 0,
+    fetchImpl: async input => {
+      const path = pathOf(input), model = path.split('/')[3]!;
+      if (path.endsWith('/catalog')) return Response.json({ models: offlineRows }, { headers: deviceHeaders });
+      if (path.endsWith('/latest')) return Response.json(fixtureLatest(builds.get(model)!.manifest), { headers: deviceHeaders });
+      if (path.includes('/runs/') && !path.endsWith('/sample')) return Response.json(builds.get(model)!.manifest, { headers: deviceHeaders });
+      return new Response(null, { status: 404 });
+    },
+  });
+  const selection = await resolveAutoBuild(offlineApi, {
+    ...queenstown, layers: ['usable-lift-agl'], validTimeMs, now: () => nowMs, signal: new AbortController().signal,
+  });
+  expect(selection?.build.manifest.model).toBe('gfs');
+  expect(selection?.build.fromDevice).toBe(true);
+  // Explicit selection via latest() or run() still loads WRF-NZ offline with fromDevice: true.
+  expect((await offlineApi.latest('wrf-nz-alps-1p5km')).fromDevice).toBe(true);
+  expect((await offlineApi.run('wrf-nz-alps-1p5km', wrfNzBuild.manifest.buildId)).fromDevice).toBe(true);
+  // Live responses without x-av-device leave fromDevice unset.
+  const liveApi = new ApiClient({
+    baseUrl: 'https://api.test',
+    now: () => nowMs,
+    fetchImpl: async input => {
+      const path = pathOf(input), model = path.split('/')[3]!;
+      if (path.endsWith('/latest')) return Response.json(fixtureLatest(builds.get(model)!.manifest));
+      return Response.json(builds.get(model)!.manifest);
+    },
+  });
+  expect((await liveApi.latest('gfs')).fromDevice).toBeUndefined();
+  expect((await liveApi.run('gfs', gfsBuild.manifest.buildId)).fromDevice).toBeUndefined();
 });
 
 it('treats zoom 2 and a half-world span as a globe', () => {

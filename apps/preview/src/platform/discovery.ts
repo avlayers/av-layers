@@ -13,15 +13,6 @@ const DISCOVERY = /\/(catalog|latest)\b/;
 /** How long a device miss answers again without asking, as the worker's `NETWORK_DOWN_MS`: 10 s left a third of the repeats at zoom 9. */
 const MISS_MS = 30_000;
 
-/** Whether the device, not the API, gave the last discovery answer the page read: the model chip shows no signal then. */
-export let deviceAnswered = false;
-let deviceListeners: Set<(answered: boolean) => void> | undefined;
-/** Subscribes to changes in `deviceAnswered`; returns an unsubscribe function. */
-export const onDeviceAnswered = (listener: (answered: boolean) => void): (() => void) => {
-  (deviceListeners ??= new Set()).add(listener);
-  return () => { deviceListeners?.delete(listener); };
-};
-
 /** URLs the device lacked while the network failed, and until when: offline, each pan asks again for the same chunks at a pack's edge. */
 let misses: Map<string, number> | undefined;
 
@@ -35,7 +26,7 @@ export function windDetailMissed(buildId: string): boolean {
   return false;
 }
 
-/** `fetch` that records whether the device answered forecast discovery (`/v1/catalog`, a model's `latest`), and replays `misses`. */
+/** `fetch` that replays recent device `misses` and clears them when the API answers forecast discovery (`/v1/catalog`, a model's `latest`). */
 export const discoveryFetch: typeof fetch = (input, init) => {
   const url = input instanceof Request ? input.url : String(input), until = misses?.get(url);
   if (until !== undefined) {
@@ -46,10 +37,6 @@ export const discoveryFetch: typeof fetch = (input, init) => {
   return fetch(input, init).then(response => {
     if (DISCOVERY.test(url)) {
       const answered = response.headers.has(DEVICE_HEADER) || response.headers.has(MISS_HEADER);
-      if (answered !== deviceAnswered) {
-        deviceAnswered = answered;
-        deviceListeners?.forEach(listener => listener(answered));
-      }
       // The API answered: the network is back, and the worker can fetch what the device lacks.
       if (!answered) misses?.clear();
     } else if (response.status === 404 && response.headers.has(MISS_HEADER)) {

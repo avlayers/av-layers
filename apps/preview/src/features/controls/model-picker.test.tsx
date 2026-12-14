@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render } from 'preact';
+import type { PinnedBuild } from '@av/client';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { createStartup } from '../../app/startup';
 import { DEVICE_HEADER, discoveryFetch } from '../../platform/discovery';
@@ -8,6 +9,13 @@ import { createPreviewStore } from '../../stores/app-store';
 import { ModelPicker } from './model-picker';
 
 let host: HTMLElement;
+
+const fakeBuild = (model: string, cycle: string, fromDevice?: boolean): PinnedBuild => ({
+  manifest: { model, buildId: `${model}-${cycle}`, cycle, source: {} },
+  templates: {},
+  expiresAtMs: Date.parse(cycle) + 96 * 3_600_000,
+  ...(fromDevice ? { fromDevice: true } : {}),
+}) as unknown as PinnedBuild;
 
 beforeEach(() => {
   host = document.createElement('div');
@@ -17,31 +25,87 @@ beforeEach(() => {
 afterEach(() => {
   render(null, host);
   host.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-it('re-renders reactively when deviceAnswered flips on weak-signal SW fallback and recovery', async () => {
+it('binds the offline badge to the displayed build fromDevice flag and ignores background checkNewRun() probes', async () => {
   const store = createPreviewStore(createStartup('', null, false).initial);
   const commands = { modelInView: () => true, selectModel: () => {} } as unknown as PreviewCommands;
+  const deviceBuild = fakeBuild('gfs', '2026-12-14T00:00:00.000Z', true);
+  const liveBuild = fakeBuild('gfs', '2026-12-14T06:00:00.000Z');
+
+  store.writer.forecast({ build: deviceBuild, expired: false });
   render(<ModelPicker store={store} commands={commands} />, host);
 
   const summary = () => host.querySelector<HTMLElement>('.model-selected')!;
-  expect(summary().hasAttribute('data-offline')).toBe(false);
-  expect(host.querySelector('.model-offline')).toBeNull();
+  expect(summary().hasAttribute('data-offline')).toBe(true);
+  expect(host.querySelector('.model-offline')).not.toBeNull();
 
-  // Weak-signal SW fallback: discovery returns DEVICE_HEADER -> ModelPicker updates reactively.
-  vi.stubGlobal('fetch', async () => new Response('{}', { headers: { [DEVICE_HEADER]: '1' } }));
-  await discoveryFetch('https://api.test/v1/models/gfs/latest?expand=manifest');
+  // Background checkNewRun() /v1/catalog succeeds live without adopting a new build: badge stays bound to deviceBuild.
+  vi.stubGlobal('fetch', async () => new Response('{}'));
+  await discoveryFetch('https://api.test/v1/catalog');
   await vi.waitFor(() => {
     expect(summary().hasAttribute('data-offline')).toBe(true);
     expect(host.querySelector('.model-offline')).not.toBeNull();
   });
 
-  // Live API recovery: discovery returns without DEVICE_HEADER -> offline badge clears reactively.
-  vi.stubGlobal('fetch', async () => new Response('{}'));
+  // Adopting a live build clears the offline badge reactively.
+  store.writer.forecast({ build: liveBuild, expired: false });
+  await vi.waitFor(() => {
+    expect(summary().hasAttribute('data-offline')).toBe(false);
+    expect(host.querySelector('.model-offline')).toBeNull();
+  });
+
+  // Background checkNewRun() /v1/catalog falls back to SW held.ts (DEVICE_HEADER) while liveBuild is displayed: badge stays clear.
+  vi.stubGlobal('fetch', async () => new Response('{}', { headers: { [DEVICE_HEADER]: '1' } }));
   await discoveryFetch('https://api.test/v1/catalog');
   await vi.waitFor(() => {
     expect(summary().hasAttribute('data-offline')).toBe(false);
     expect(host.querySelector('.model-offline')).toBeNull();
+  });
+
+  // Adopting a device-held build shows the offline badge reactively.
+  store.writer.forecast({ build: deviceBuild, expired: false });
+  await vi.waitFor(() => {
+    expect(summary().hasAttribute('data-offline')).toBe(true);
+    expect(host.querySelector('.model-offline')).not.toBeNull();
+  });
+});
+
+it('shows late age styling on an explicitly selected 43 h offline WRF-NZ build and keeps a 7 h offline GFS build fresh', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-14T07:00:00.000Z'));
+
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const commands = { modelInView: () => true, selectModel: () => {} } as unknown as PreviewCommands;
+  // Queenstown 07Z: 7 h GFS (00Z) vs 43 h WRF-NZ (2026-12-12 12Z, lateAfterHours: 42).
+  const gfs7h = fakeBuild('gfs', '2026-12-14T00:00:00.000Z', true);
+  const wrfNz43h = fakeBuild('wrf-nz-alps-1p5km', '2026-12-12T12:00:00.000Z', true);
+
+  store.writer.intent({ model: 'auto', requestedRun: null });
+  store.writer.forecast({ build: gfs7h, expired: false });
+  store.writer.notices({ runAge: '00Z run · 7 h old' });
+  render(<ModelPicker store={store} commands={commands} />, host);
+
+  const summary = () => host.querySelector<HTMLElement>('.model-selected')!;
+  const runText = () => host.querySelector<HTMLElement>('.model-run-text')!;
+  expect(summary().hasAttribute('data-offline')).toBe(true);
+  expect(runText().hasAttribute('data-late')).toBe(false);
+
+  // Pilot explicitly selects WRF-NZ in ModelPicker: offline badge and late age styling both appear.
+  store.writer.intent({ model: 'wrf-nz-alps-1p5km', requestedRun: null });
+  store.writer.forecast({ build: wrfNz43h, expired: false });
+  store.writer.notices({ runAge: '12Z run · 43 h old' });
+  await vi.waitFor(() => {
+    expect(summary().hasAttribute('data-offline')).toBe(true);
+    expect(runText().hasAttribute('data-late')).toBe(true);
+    expect(runText().getAttribute('title')).toBe('Late run');
+  });
+
+  // A run pinned explicitly by id suppresses the late mark.
+  store.writer.intent({ requestedRun: wrfNz43h.manifest.buildId });
+  await vi.waitFor(() => {
+    expect(runText().hasAttribute('data-late')).toBe(false);
   });
 });

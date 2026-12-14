@@ -369,7 +369,9 @@ it('opens the exact retained run from an older held latest response and verifies
   const stores = cacheStorage({ [buildCache(id)]: { [`${API}/v1/models/gfs/latest?expand=manifest`]: JSON.stringify(cached) } });
   const held = responder(offline, stores);
   expect(held.handles(new URL(url))).toBe(true);
-  const manifest = await (await get(held, url)).json() as { buildId: string; expiresAt: string };
+  const res = await get(held, url);
+  expect(res.headers.get(DEVICE_HEADER)).toBe('1');
+  const manifest = await res.json() as { buildId: string; expiresAt: string };
   expect(manifest.buildId).toBe(id);
   expect(Date.parse(manifest.expiresAt)).toBe(EXPIRES + 3_600_000);
   expect(held.handles(new URL(wrongModel))).toBe(false);
