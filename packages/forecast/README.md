@@ -55,8 +55,8 @@ the usable-lift cutoff. Diagnostics preserve the published layer values.
 [`clearanceCell`](src/clearance-cell.ts) evaluates native-to-target weights over
 caller-owned diagnostics, native support flags, and DEM elevations when a fine
 cell lies below every donor's below-ground extrapolation bound. Missing terrain
-or native support produces unavailable cells; mixed convective and
-non-convective neighbors are unavailable. See
+or native support produces unavailable cells; mixed usable-lift and
+no-lift neighbors are unavailable. See
 [terrain clearance](../../docs/science.md#terrain-clearance) for the calculation.
 
 ## Terrain columns

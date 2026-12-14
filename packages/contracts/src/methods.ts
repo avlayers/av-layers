@@ -106,9 +106,9 @@ export const TERRAIN_CLEARANCE_METHOD = Object.freeze({
   parameters: Object.freeze({ ...DEFAULT_SOARING_PARAMETERS, minimumSolarElevationDeg: DEFAULT_HORIZON_DEG }),
   caveats: Object.freeze([
     'Interpolates native convective-depth top and buoyancy, then solves usable lift depth over the DEM for both MSL and AGL outputs.',
-    'All positive-weight contributors must be convective to interpolate, including positive-depth no-lift columns; all non-convective or surface-stable contributors yield no lift, and mixed branches are unavailable. Support flags are combined.',
+    'All positive-weight contributors must be convective with usable lift to interpolate; all no-lift contributors (non-convective, surface-stable, or sub-threshold) yield no lift, and mixed statuses are unavailable. Support flags are combined.',
     'Uses the parent frame daylight interval. Nighttime with valid terrain and native geometric support emits no lift; missing terrain remains unavailable.',
-    'Valley extrapolation is assumed and can produce usable valley lift from native no-lift columns; it is not empirically validated.',
+    'Valley extrapolation is assumed for usable-lift donors and is not empirically validated.',
     'DEM vertical datum and surface type are recorded in each patch. No vertical-datum conversion is applied.'
   ])
 } as const);

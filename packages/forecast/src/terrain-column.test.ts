@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { canonicalGridJson, planWholeDomainGrid, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_LIFT, STATUS_UNAVAILABLE,
-  STATUS_VALID, SUPPORT_PROFILE_TOP, type Grid, type RegularLatLonGrid } from '@av/contracts';
+  STATUS_VALID, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, type Grid, type RegularLatLonGrid } from '@av/contracts';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
 import { saturationVaporPressureHpa } from '@av/thermodynamics';
@@ -516,4 +516,96 @@ it('validates native clearance identity and reads diagnostics only on eligible f
     nativeClearance: { ...nativeClearance, validTime: night.validTime } })).toThrow(/native terrain clearance/);
   expect(() => prepared.derive(input, -1, day, { daylightOnly: false,
     nativeClearance: { ...nativeClearance, grid: { ...grid, lon0: 1 } } })).toThrow(/native terrain clearance/);
+});
+
+it('does not lift sub-threshold convective donors in deep valleys while preserving valid clearance', () => {
+  const out = { msl: 0, agl: 0, flags: 0 };
+  const subThreshold = {
+    ceilingMslM: Float32Array.of(2250),
+    buoyancyM2S3: Float32Array.of((0.55 ** 3) / 250),
+    branch: Uint8Array.of(FRAME_BRANCH.parcelCrossing)
+  };
+  const subFlags = Uint8Array.of(STATUS_NO_LIFT | SUPPORT_PARCEL_CROSSING);
+  expect(clearanceCell(subThreshold, subFlags, Uint32Array.of(0), Float64Array.of(1), 0, 1, 500, out)).toBe(true);
+  expect(out).toEqual({ msl: Math.fround(500), agl: 0, flags: STATUS_NO_LIFT | SUPPORT_PARCEL_CROSSING });
+
+  // Mixed usable-lift and sub-threshold convective donors remain unavailable rather than fabricating lift.
+  const mixed = {
+    ceilingMslM: Float32Array.of(3200, 2250),
+    buoyancyM2S3: Float32Array.of((1.8 ** 3) / 1200, (0.55 ** 3) / 250),
+    branch: Uint8Array.of(FRAME_BRANCH.parcelCrossing, FRAME_BRANCH.parcelCrossing)
+  };
+  const mixedFlags = Uint8Array.of(STATUS_VALID | SUPPORT_PARCEL_CROSSING, STATUS_NO_LIFT | SUPPORT_PARCEL_CROSSING);
+  expect(clearanceCell(mixed, mixedFlags, Uint32Array.of(0, 1), Float64Array.of(0.5, 0.5), 0, 2, 500, out)).toBe(false);
+
+  // Genuinely soarable donors still produce valid clearance with msl === Math.fround(h + agl).
+  const soarable = {
+    ceilingMslM: Float32Array.of(3200),
+    buoyancyM2S3: Float32Array.of((1.8 ** 3) / 1200),
+    branch: Uint8Array.of(FRAME_BRANCH.parcelCrossing)
+  };
+  const soarableFlags = Uint8Array.of(STATUS_VALID | SUPPORT_PARCEL_CROSSING);
+  expect(clearanceCell(soarable, soarableFlags, Uint32Array.of(0), Float64Array.of(1), 0, 1, 500, out)).toBe(true);
+  expect(out.flags).toBe(STATUS_VALID | SUPPORT_PARCEL_CROSSING);
+  expect(out.agl).toBeGreaterThan(0);
+  expect(out.msl).toBe(Math.fround(500 + out.agl));
+});
+
+it('keeps deep valley cold-pool floors at no-lift through terrain-column clearance fallback', () => {
+  // Single high-elevation donor (2,000 m) with shallow, weak convection (sub-threshold STATUS_NO_LIFT) over a 500 m valley.
+  const input = frame();
+  input.terrainM[0] = 2000;
+  input.temp2mK[0] = 273.15 + 10;
+  input.surfacePressurePa[0] = 80000;
+  input.sensibleHeatFluxWm2[0] = 20;
+  input.latentHeatFluxWm2[0] = 0;
+  input.pressureLevelsHpa = [775, 750, 700, 650, 600];
+  input.hgtM = [2250, 2500, 3000, 3500, 4000].map(h => Float32Array.of(h));
+  input.tempK = [8, 9, 8, 6, 4].map(t => Float32Array.of(t + 273.15));
+  const diagnostics = { ceilingMslM: new Float32Array(1), buoyancyM2S3: new Float32Array(1), branch: new Uint8Array(1) };
+  const native = deriveFrame(input, mask, { daylightOnly: false, diagnostics });
+  const nativeFlags = native['usable-lift-agl']!.flags;
+  expect(nativeFlags[0]).toBe(STATUS_NO_LIFT | SUPPORT_PARCEL_CROSSING);
+  expect(diagnostics.branch[0]).toBe(FRAME_BRANCH.parcelCrossing);
+  expect(diagnostics.buoyancyM2S3[0]!).toBeGreaterThan(0);
+
+  const valley = single(5, 'unsupported').derive(input, 500, day, {
+    daylightOnly: false,
+    probeIndices: [0],
+    nativeClearance: { validTime: day.validTime, grid, diagnostics, flags: nativeFlags }
+  });
+  expect(valley.fields['usable-lift-agl'].values[0]).toBe(0);
+  expect(valley.fields['usable-lift-msl'].values[0]).toBe(500);
+  expect(valley.fields['usable-lift-agl'].flags[0]).toBe(STATUS_NO_LIFT | SUPPORT_PARCEL_CROSSING);
+  expect(valley.fields['usable-lift-msl'].flags[0]).toBe(STATUS_NO_LIFT | SUPPORT_PARCEL_CROSSING);
+  expect(valley.metrics).toMatchObject({ clearance: 1, filledBelowGroundBridgeExceeded: 1, noLift: 1, valid: 0 });
+  expect(valley.probes[0]).toMatchObject({ provenance: 'clearance', reason: 'belowGroundBridgeExceeded', agl: 0, msl: 500 });
+
+  // Multi-donor cold-pool valley combining surface-stable and sub-threshold convective ridge donors.
+  const { input: coldPool, sourceMask, at } = sparseFixture();
+  coldPool.terrainM.fill(2000);
+  coldPool.surfacePressurePa.fill(80000);
+  coldPool.temp2mK.set([273.15 + 10, 273.15 + 6, 273.15 + 10, 273.15 + 6]);
+  coldPool.sensibleHeatFluxWm2.set([20, 0, 20, 0]);
+  coldPool.latentHeatFluxWm2.fill(0);
+  coldPool.pressureLevelsHpa = [775, 750, 700];
+  coldPool.hgtM = [2250, 2500, 3000].map(h => new Float32Array(4).fill(h));
+  coldPool.tempK = [8, 9, 8].map(t => new Float32Array(4).fill(t + 273.15));
+  const poolDiag = { ceilingMslM: new Float32Array(8), buoyancyM2S3: new Float32Array(8), branch: new Uint8Array(8) };
+  const poolNative = deriveFrame(coldPool, sourceMask, { daylightOnly: false, diagnostics: poolDiag });
+  const poolFlags = poolNative['usable-lift-agl']!.flags;
+  expect(poolDiag.branch[1]).toBe(FRAME_BRANCH.parcelCrossing);
+  expect(poolDiag.branch[2]).toBe(FRAME_BRANCH.nonConvective);
+  expect(poolFlags[1]! & STATUS_MASK).toBe(STATUS_NO_LIFT);
+  expect(poolFlags[2]! & STATUS_MASK).toBe(STATUS_NO_LIFT);
+
+  const poolValley = at(3, 'unsupported').derive(coldPool, 500, day, {
+    daylightOnly: false,
+    probeIndices: [0],
+    nativeClearance: { validTime: day.validTime, grid: sourceMask.grid, diagnostics: poolDiag, flags: poolFlags }
+  });
+  expect(poolValley.fields['usable-lift-agl'].values[0]).toBe(0);
+  expect(poolValley.fields['usable-lift-msl'].values[0]).toBe(500);
+  expect(poolValley.fields['usable-lift-agl'].flags[0]! & STATUS_MASK).toBe(STATUS_NO_LIFT);
+  expect(poolValley.metrics).toMatchObject({ clearance: 1, filledBelowGroundBridgeExceeded: 1, noLift: 1, valid: 0 });
 });

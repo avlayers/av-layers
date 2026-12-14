@@ -17,14 +17,14 @@ export function clearanceCell(diagnostics: FrameDiagnostics, sourceFlags: Uint8A
     if (nextStatus >= STATUS_UNAVAILABLE || (flag & ~(STATUS_MASK | SUPPORT_MASK)) !== 0 ||
         (!zeroDepth && !convective) || (zeroDepth && (nextStatus !== STATUS_NO_LIFT || b !== 0)) ||
         !Number.isFinite(value) || !Number.isFinite(b) || b < 0) return false;
-    branches |= zeroDepth ? 1 : 2;
+    branches |= nextStatus === STATUS_VALID ? 2 : 1;
     support |= flag & SUPPORT_MASK;
     ceiling += value * weights[position]!;
     buoyancy += b * weights[position]!;
   }
-  if (branches === 3 || branches === 0) return false;
+  if (branches === 3 || branches === 0 || !Number.isFinite(elevation)) return false;
   if (branches === 1) {
-    result.msl = elevation; result.agl = 0; result.flags = STATUS_NO_LIFT | support;
+    result.msl = Math.fround(elevation); result.agl = 0; result.flags = STATUS_NO_LIFT | support;
     return true;
   }
   const depth = Math.max(0, ceiling - elevation);

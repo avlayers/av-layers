@@ -129,14 +129,14 @@ they draw that stratus, and on cold days cloud above the LCL.
 Method `native-lift-terrain-clearance-v2` supplies unsupported-valley fallback.
 [`clearanceCell`](../packages/forecast/src/clearance-cell.ts) evaluates native
 neighbors and weights at each unsupported target cell. Each target cell
-requires complete native diagnostics. Every positive-weight neighbor must have
-positive convective depth for interpolation. The method interpolates convective-depth
+requires complete native diagnostics. Every positive-weight neighbor must be convective with usable lift
+(`STATUS_VALID`) for interpolation. The method interpolates convective-depth
 top MSL and buoyancy $B=w_*^3/\mathrm{depth}$, sets local depth to
 `max(0, top - DEM)`, and applies `usableLiftDepthM(depth, cbrt(B * depth))`.
-Native no-lift columns with positive depth participate. All non-convective or
-surface-stable contributors yield no lift; a mixture with convective contributors
-is unavailable. Missing DEM or native support remains unavailable. Contributor
-support flags are ORed.
+All no-lift contributors—including sub-threshold convective, non-convective,
+and surface-stable columns—yield no lift (`0 m` AGL); a mixture with usable-lift
+contributors is unavailable. Missing DEM or native support remains unavailable.
+Contributor support flags are ORed.
 
 Daylight follows the same interval as the parent frame (stars also need the sun up
 at valid time; see [Star rating](#star-rating)). A dark cell with valid
