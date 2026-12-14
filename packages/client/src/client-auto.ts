@@ -1,7 +1,7 @@
 import { boundsOverlap, boundsOverlapFraction, locateSampleCell, withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import { DEFAULT_MODEL, MODEL_OPTIONS } from '@av/contracts/model-options';
-import { renderedFrames, type CatalogModelEntry } from '@av/contracts/publication';
+import { computeFreshness, renderedFrames, type CatalogModelEntry } from '@av/contracts/publication';
 import type { ApiClient } from './client-api.js';
 import { lateRun, selectHostFrame, type FrameLike } from './client-time.js';
 import type { GeoPoint, PinnedBuild } from './client-types.js';
@@ -28,10 +28,18 @@ interface CatalogSelection {
   clampTime?: boolean;
 }
 
-interface RankedCandidate {
+interface CandidateInput {
   readonly model: CatalogModelEntry;
+  readonly heldBuild?: PinnedBuild;
+}
+
+interface RankedCandidate {
+  readonly key: string;
+  readonly model: CatalogModelEntry;
+  readonly heldBuild?: PinnedBuild;
   readonly spacing: number;
   readonly cycle: number;
+  readonly buildId: string;
   readonly tier: number;
   /** Earliest rendered frame is after `nowMs` when no `validTimeMs` was requested: ranks behind runs covering `nowMs`. */
   readonly futureOnly: boolean;
@@ -70,10 +78,57 @@ function boundsMatch(model: string, bounds: GeographicBounds, point: GeoPoint | 
   return center || viewport || fallback || (point === null && !view) ? [center, viewport, fallback] : null;
 }
 
-function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validTimeMs, nowMs = Date.now(), globe = false, clampTime = false }: CatalogSelection): RankedCandidate[] {
+function heldCatalogEntry(build: PinnedBuild, catalogEntry: CatalogModelEntry | undefined, nowMs: number): CatalogModelEntry {
+  const { manifest } = build;
+  const published = MODEL_OPTIONS.find(option => option.modelId === manifest.model);
+  const nominalDxMeters = catalogEntry?.nominalDxMeters ?? published?.nominalDxMeters;
+  return {
+    model: manifest.model,
+    available: true,
+    ...(nominalDxMeters !== undefined ? { nominalDxMeters } : {}),
+    bounds: manifest.descriptors.bounds,
+    latestBuildId: manifest.buildId,
+    cycle: manifest.cycle,
+    expiresAt: new Date(build.expiresAtMs).toISOString(),
+    freshness: computeFreshness(manifest, nowMs),
+  };
+}
+
+function isSeparateCatalogBuild(entry: CatalogModelEntry, held: PinnedBuild): boolean {
+  if (entry.latestBuildId !== undefined) return entry.latestBuildId !== held.manifest.buildId;
+  if (entry.cycle !== undefined) {
+    const entryCycle = Date.parse(entry.cycle), heldCycle = Date.parse(held.manifest.cycle);
+    return Number.isFinite(entryCycle) && Number.isFinite(heldCycle)
+      ? entryCycle !== heldCycle
+      : entry.cycle !== held.manifest.cycle;
+  }
+  return false;
+}
+
+function candidateInputs(models: readonly CatalogModelEntry[], held: PinnedBuild | null, nowMs: number): CandidateInput[] {
+  if (!held) return models.map(model => ({ model }));
+  const inputs: CandidateInput[] = [];
+  let heldAdded = false;
+  for (const entry of models) {
+    if (entry.model === held.manifest.model) {
+      if (entry.available && isSeparateCatalogBuild(entry, held)) inputs.push({ model: entry });
+      if (!heldAdded) {
+        inputs.push({ model: heldCatalogEntry(held, entry, nowMs), heldBuild: held });
+        heldAdded = true;
+      }
+      continue;
+    }
+    inputs.push({ model: entry });
+  }
+  if (!heldAdded) inputs.push({ model: heldCatalogEntry(held, undefined, nowMs), heldBuild: held });
+  return inputs;
+}
+
+function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validTimeMs, nowMs = Date.now(), globe = false, clampTime = false, currentBuild = null }: CatalogSelection & { currentBuild?: PinnedBuild | null }): RankedCandidate[] {
   const point = finitePoint(lat, lon);
   const hasViewport = viewBounds !== null && viewBounds !== undefined;
-  const candidates = models.flatMap((model): RankedCandidate[] => {
+  const heldActive = currentBuild && currentBuild.expiresAtMs > nowMs ? currentBuild : null;
+  const candidates = candidateInputs(models, heldActive, nowMs).flatMap(({ model, heldBuild }): RankedCandidate[] => {
     if (!point && !hasViewport && model.model !== DEFAULT_MODEL) return [];
     const published = MODEL_OPTIONS.find(option => option.modelId === model.model);
     const bounds = model.bounds ?? published?.bounds, spacing = model.nominalDxMeters ?? published?.nominalDxMeters;
@@ -89,12 +144,18 @@ function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validT
     if (validTimeMs === undefined && model.freshness?.horizonExhausted) return [];
     const tier = match[0] ? 0 : match[1] ? 1 : 2;
     const futureOnly = validTimeMs === undefined && Number.isFinite(earliestMs) && nowMs < earliestMs;
-    return [{ model, spacing, cycle: Date.parse(model.cycle ?? '') || 0, tier, futureOnly, late: lateRun(model.model, model.cycle, nowMs) }];
+    const buildId = heldBuild?.manifest.buildId ?? model.latestBuildId ?? '';
+    const key = heldBuild ? `held:${model.model}:${buildId}` : `catalog:${model.model}`;
+    return [{ key, model, ...(heldBuild ? { heldBuild } : {}), spacing, cycle: Date.parse(model.cycle ?? '') || 0, buildId, tier, futureOnly, late: lateRun(model.model, model.cycle, nowMs) }];
   });
   candidates.sort((a, b) => {
     const preferGfs = ((globe && a.tier < 2 && b.tier < 2) || (point === null && !hasViewport)) && (a.model.model === DEFAULT_MODEL) !== (b.model.model === DEFAULT_MODEL);
     if (preferGfs) return a.model.model === DEFAULT_MODEL ? -1 : 1;
-    return a.tier - b.tier || Number(a.futureOnly) - Number(b.futureOnly) || Number(a.late) - Number(b.late) || a.spacing - b.spacing || b.cycle - a.cycle || (a.model.model < b.model.model ? -1 : Number(a.model.model > b.model.model));
+    return a.tier - b.tier || Number(a.futureOnly) - Number(b.futureOnly) || Number(a.late) - Number(b.late)
+      || a.spacing - b.spacing || b.cycle - a.cycle
+      || (a.model.model < b.model.model ? -1 : Number(a.model.model > b.model.model))
+      || (a.buildId === b.buildId ? 0 : b.buildId > a.buildId ? 1 : -1)
+      || Number(Boolean(b.heldBuild)) - Number(Boolean(a.heldBuild));
   });
   return candidates;
 }
@@ -151,13 +212,10 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
     models = MODEL_OPTIONS.map(({ modelId }) => ({ model: modelId, available: true }));
   }
   const fetchedBuilds = new Map<string, PinnedBuild>();
-  if (currentBuild && currentBuild.expiresAtMs > clock()) {
-    fetchedBuilds.set(currentBuild.manifest.model, currentBuild);
-  }
   const deferredFutureOnly = new Set<string>();
 
-  const runPass = async (clampTime: boolean, onlyModels?: ReadonlySet<string>): Promise<AutoForecastSelection | null> => {
-    const candidates = rankCatalogModels({ models, lat, lon, bounds: viewBounds, validTimeMs, nowMs: clock(), globe, clampTime });
+  const runPass = async (clampTime: boolean, onlyKeys?: ReadonlySet<string>): Promise<AutoForecastSelection | null> => {
+    const candidates = rankCatalogModels({ models, lat, lon, bounds: viewBounds, validTimeMs, nowMs: clock(), globe, clampTime, currentBuild });
     const tried = new Set<string>();
     let fallbackSelection: AutoForecastSelection | null = null;
     let fallbackTier = 0, fallbackLate = false, fallbackSpacing = 0;
@@ -174,25 +232,29 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
       }
     };
     for (let index = 0; index < candidates.length; index += 1) {
-      const { model: entry, spacing, tier, futureOnly, late } = candidates[index]!;
+      const { key, model: entry, heldBuild, spacing, tier, futureOnly, late } = candidates[index]!;
       const model = entry.model;
       signal.throwIfAborted();
-      if (onlyModels && !onlyModels.has(model)) continue;
+      if (onlyKeys && !onlyKeys.has(key)) continue;
       if (!clampTime && futureOnly && !(globe && model === DEFAULT_MODEL)) {
-        deferredFutureOnly.add(model);
+        deferredFutureOnly.add(key);
         continue;
       }
       if (held && (tier > heldTier || Number(late) > Number(heldLate) || spacing > 2 * heldSpacing)) break;
-      if (tried.has(model)) continue;
-      tried.add(model);
+      if (tried.has(key)) continue;
+      tried.add(key);
       try {
-        let build = fetchedBuilds.get(model);
+        let build = heldBuild ?? fetchedBuilds.get(model);
         if (!build || build.expiresAtMs <= clock()) {
+          if (heldBuild) continue;
           build = await api.latest(model, { signal });
           fetchedBuilds.set(model, build);
         }
         const now = clock();
         if (build.expiresAtMs <= now) continue;
+        // A catalog candidate whose /latest pointer still serves the held build yields to the held candidate at its own rank.
+        if (!heldBuild && currentBuild && currentBuild.expiresAtMs > now && model === currentBuild.manifest.model && build.manifest.buildId === currentBuild.manifest.buildId) continue;
+        const actualLate = lateRun(model, build.manifest.cycle, now);
         const match = boundsMatch(model, build.manifest.descriptors.bounds, point, viewBounds, globe);
         if (!match) continue;
         const [centerMatch, viewportMatch, fallbackMatch] = match;
@@ -200,7 +262,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         const frames = renderedFrames(build.manifest);
         if (validTimeMs === undefined && frames.every(frame => Date.parse(frame.validTime) < now)) continue;
         if (!clampTime && validTimeMs === undefined && !(globe && model === DEFAULT_MODEL) && frames.every(frame => Date.parse(frame.validTime) > now)) {
-          deferredFutureOnly.add(model);
+          deferredFutureOnly.add(key);
           continue;
         }
         const frame = validTimeMs === undefined
@@ -213,7 +275,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
           const cell = surface && centerMatch ? locateSampleCell(surface.grid, point.lat, point.lon) : null;
           if (!centerMatch || !surface || cell === null) {
             if (hasViewport && (viewportMatch || fallbackMatch)) {
-              recordFallback(build, frame, viewportMatch ? 1 : 2, late, spacing);
+              recordFallback(build, frame, viewportMatch ? 1 : 2, actualLate, spacing);
             }
             continue;
           }
@@ -227,7 +289,7 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
           } catch {
             signal.throwIfAborted();
             // The probe could not be read (offline, with the run held on the device): the grid reaches the center, so it stands behind any model whose probe answers.
-            if (build.expiresAtMs > clock()) recordFallback(build, frame, 0, late, spacing);
+            if (build.expiresAtMs > clock()) recordFallback(build, frame, 0, actualLate, spacing);
             continue;
           }
           signal.throwIfAborted();
@@ -235,15 +297,19 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
           if (!USABLE.has(status!)) {
             // A regional grid that holds the center outranks grids that only overlap the view; the global default never does.
             if (status === 'outside-domain' && hasViewport && (viewportMatch || fallbackMatch)) {
-              recordFallback(build, frame, model === DEFAULT_MODEL ? (viewportMatch ? 1 : 2) : 0, late, spacing);
+              recordFallback(build, frame, model === DEFAULT_MODEL ? (viewportMatch ? 1 : 2) : 0, actualLate, spacing);
             }
             continue;
           }
         }
+        if (!late && actualLate && candidates.slice(index + 1).some(candidate => (!onlyKeys || onlyKeys.has(candidate.key)) && !candidate.late && candidate.tier <= tier)) {
+          recordFallback(build, frame, tier, actualLate, spacing);
+          continue;
+        }
         if (!field || probed === field) return { build, frame };
         // The grid lacks the chosen Field (or it has no answer here): it stands behind a later model of its tier that keeps
         // the Field on a grid at most twice as coarse.
-        if (!held) { held = { build, frame }; heldTier = tier; heldLate = late; heldSpacing = spacing; }
+        if (!held) { held = { build, frame }; heldTier = tier; heldLate = actualLate; heldSpacing = spacing; }
       } catch { signal.throwIfAborted(); }
     }
     signal.throwIfAborted();
