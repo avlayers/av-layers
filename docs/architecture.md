@@ -7,7 +7,7 @@ API clients.
 ```mermaid
 flowchart LR
   sources["Configured weather sources"] --> batch["Batch builder"]
-  batch --> files["Tiles, point data<br/>and manifest"]
+  batch --> files["Map data, point data<br/>and manifest"]
   files --> r2["Private R2 bucket"]
   r2 --> api["API Worker"]
   api --> clients["Preview and<br/>API clients"]
@@ -91,15 +91,19 @@ uploads and receipt partition before publication. See the
 [batch guide](../apps/batch/README.md#parallel-builds) for the worker flow and
 [capacity checks](../apps/batch/src/capacity.ts) for build budgets.
 
-Each lift layer and frame writes one composited PMTiles archive. Builds that also
-publish numeric map-data (see
-[coarse raster](operations.md#coarse-raster-lift-pyramid)) render that archive only to `RASTER_FALLBACK_ZOOM_DROP`
-(2) zooms below the coverage zoom and record it as each archive's `maxZoom`:
-the map draws lift from map-data, and the coarse raster is the fallback for a
-build or frame it cannot load. Clients that predate the field strip it. Version-5 manifests
+New builds publish `usable-lift-msl` and `usable-lift-agl` as `samples-only`
+with numeric `map-data` and zero `.pmtiles` raster archives (see
+[lift map delivery](operations.md#lift-map-delivery) and
+[frames.ts](../apps/batch/src/whole-domain/frames.ts)). The map draws lift from
+numeric `map-data` on the GPU with a CPU fallback when WebGL2 cannot run the
+shader. During the temporary legacy lift-raster read window
+([#478](https://github.com/avlayers/av-layers/issues/478)), `apps/api` and
+`apps/preview` keep `/tiles/`, `PMTiles` directory reads, and
+`legacyLiftDelivery` descriptor compatibility live for retained raster builds
+and offline packs until expiry (`pnpm release:matrix`). Version-5 manifests
 assign each layer to a native or fine surface with sparse coverage and bounded
 sample shards. Point queries read bounded ranges per selected surface and frame
-group. Tiles and point queries share packed fields and interpolation logic.
+group, sharing packed fields and interpolation logic with map-data.
 
 The build manifest lists files, SHA-256 digests, frames, layers, methods,
 provenance, and expiry. Coverage bitsets mark public output cells and halo cells
@@ -107,7 +111,7 @@ used for edge interpolation; see [the data guide](data.md).
 
 The [batch publisher](../apps/batch/README.md) lists the objects to upload from
 the manifest and provenance. Publication and rollback verify coverage, numeric
-packs and tile archives before changing the model's latest-build pointer with a
+packs, map-data, and any retained build's tile archives before changing the model's latest-build pointer with a
 compare-and-swap write. Workflow concurrency locks
 are scoped per environment and model. After pointer commit, the publisher checks
 that the live API serves the new build. See [operations](operations.md) for
@@ -134,7 +138,7 @@ flowchart LR
   weather --> clearance[Terrain-clearance fallback]
   workers --> clearance
   clearance --> columns
-  columns --> agl[Fine MSL/AGL pack and composited tiles]
+  columns --> agl[Fine MSL/AGL pack and numeric map-data]
 ```
 
 The model configuration selects native-grid subdivision factors.
@@ -154,13 +158,15 @@ every pack, terrain array, mapping and raster input.
 
 ## Serving and clients
 
-Workers Cache serves immutable tile hits before the API executes. Tile misses
-validate the publication and read R2. The API caches metadata and PMTiles
-directories and coalesces identical reads within the
+Workers Cache serves immutable map-data, series, route-pack, and legacy tile
+hits before the API executes. Cache misses validate the publication and read
+R2. The API caches metadata (plus PMTiles directories for retained raster
+builds during the [#478](https://github.com/avlayers/av-layers/issues/478)
+read window) and coalesces identical reads within the
 [serving budgets](serving-budgets.md). [wrangler.json](../apps/api/wrangler.json)
 configures the Worker and R2 bindings.
 
-Clients pin a build ID for tiles and point requests and read available layers,
+Clients pin a build ID for map-data, point, and legacy tile requests and read available layers,
 frames, units, and palettes from the build's manifest descriptors.
 [`@av/client`](../packages/client/README.md) validates v5 wire responses.
 The [model options](../packages/contracts/src/model-options.ts) projection
