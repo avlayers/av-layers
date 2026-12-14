@@ -46,6 +46,9 @@ describe('route section cursor', () => {
     expect(text).toContain('13:00');
     expect(text).toContain('Climb');
     expect(text).toMatch(/ above the highest ground, /);
+    // A column with no arrival to give (timed `—`) leads with its height, not a dash.
+    const { cursor: blind } = setup([column(0), column(20_000, { time: '—' }), column(40_000, { time: '—' })]);
+    expect(blind.describe(blind.near({ atM: 20_000, heightM: 1100, snap: null })!)).toMatch(/^[\d,]+ m above/);
   });
 
   it('says a column past a stall is not reached', () => {
