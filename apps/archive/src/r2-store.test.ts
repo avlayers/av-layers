@@ -124,4 +124,25 @@ describe('zero-dependency Cloudflare R2 S3 adapter', () => {
     expect('put' in ro).toBe(false);
     expect(requests.length).toBeGreaterThan(5);
   });
+
+  it('returns size -1 on HEAD when Content-Length is omitted (e.g. compressed JSON) and rejects malformed Content-Length', async () => {
+    const mockFetch: typeof fetch = async input => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/gzip-manifest.json')) {
+        return new Response('', { status: 200, headers: { etag: '"gz-1"', 'content-encoding': 'gzip' } });
+      }
+      return new Response('', { status: 200, headers: { etag: '"bad-1"', 'content-length': 'not-a-number' } });
+    };
+    const store = createR2ReadOnlyStore({
+      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
+      bucket: 'windy-av-layer',
+      accessKeyId: 'AKIA_TEST',
+      secretAccessKey: 'SECRET_TEST',
+      fetchImpl: mockFetch,
+      now: () => new Date('2026-12-14T12:00:00.000Z')
+    });
+    const gzHead = await store.head('gzip-manifest.json');
+    expect(gzHead).toEqual({ size: -1, etag: 'gz-1', metadata: {} });
+    await expect(store.head('bad-len.bin')).rejects.toThrow('invalid Content-Length');
+  });
 });

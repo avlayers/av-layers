@@ -241,12 +241,15 @@ export function createR2ArchiveStore(config: R2StoreConfig): ArchiveWriteStore {
       }
       await res.body?.cancel();
       const rawLength = res.headers.get('content-length');
-      if (!rawLength || !/^\d+$/.test(rawLength)) {
-        throw new Error(`R2 HEAD ${key} missing or invalid Content-Length: ${String(rawLength)}`);
-      }
-      const size = Number(rawLength);
-      if (!Number.isSafeInteger(size)) {
-        throw new Error(`R2 HEAD ${key} Content-Length exceeds safe integer: ${rawLength}`);
+      let size = -1;
+      if (rawLength !== null) {
+        if (!/^\d+$/.test(rawLength)) {
+          throw new Error(`R2 HEAD ${key} invalid Content-Length: ${rawLength}`);
+        }
+        size = Number(rawLength);
+        if (!Number.isSafeInteger(size)) {
+          throw new Error(`R2 HEAD ${key} Content-Length exceeds safe integer: ${rawLength}`);
+        }
       }
       const metadata: Record<string, string> = {};
       res.headers.forEach((value, name) => {
