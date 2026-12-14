@@ -6,7 +6,7 @@ const CAPE_NONE_FLOOR = -1.5;
 
 export function acceptDirectScalar(layer: LayerId, value: number | null): { value: number | null; invalid: boolean } {
   if (value === null || !Number.isFinite(value)) return { value: null, invalid: false };
-  if (layer === 'cloud-cover-total' || layer === 'cloud-cover-low') {
+  if (layer === 'cloud-cover-total' || layer === 'cloud-cover-low' || layer === 'cloud-cover-mid' || layer === 'cloud-cover-high') {
     if (value < -DIRECT_SCALAR_BOUNDARY || value > 100 + DIRECT_SCALAR_BOUNDARY) return { value: null, invalid: true };
     return { value, invalid: false };
   }

@@ -1,3 +1,4 @@
+import type { CloudBandTops } from '@av/contracts/layers';
 import { isUtcZone, zoneDateKey, type PointFrame, type pointMapLift } from '@av/client';
 import { timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import type { WindgramReading } from './scene-types.ts';
@@ -40,7 +41,12 @@ export interface PublishedForecastHour {
     readonly pblHeightM: number | null;
     readonly cloudCoverTotalPercent: number | null;
     readonly cloudCoverLowPercent: number | null;
+    /** The model's own middle and high cloud layer cover, %; null or absent where the build has none (unknown, not clear). */
+    readonly cloudCoverMidPercent?: number | null;
+    readonly cloudCoverHighPercent?: number | null;
   };
+  /** Pressure tops of the model's low and middle cloud layers, hPa or (`ofSurface`) fractions of surface pressure; null without them. */
+  readonly cloudBandTops?: CloudBandTops | null;
   readonly levels: Readonly<NonNullable<PointFrame['profile']>['levels']>;
   readonly thermalTopM: number | null;
   readonly nativeUsableLiftTopM?: number | null;

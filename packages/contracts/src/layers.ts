@@ -75,14 +75,27 @@ export function paletteValueLut(colors: readonly string[], edges: readonly numbe
   return lut;
 }
 
+/** Pressure tops of a model's low and middle cloud layers (high is above `midTop`): hPa, or fractions of surface pressure (`ofSurface`). */
+export interface CloudBandTops { readonly lowTop: number; readonly midTop: number; readonly ofSurface?: true }
+/**
+ * Each model's own band tops, as its `cloud-cover-mid` and `cloud-cover-high` definitions state: NCEP UPP 642/350 hPa; DWD
+ * 0.8/0.4 of surface pressure (encoded as 800/400 hPa, but ICON-EU has low cloud over ground above 800 hPa).
+ */
+const CLOUD_BAND_TOPS: Readonly<Record<string, CloudBandTops>> = {
+  gfs: { lowTop: 642, midTop: 350 }, 'icon-eu': { lowTop: 0.8, midTop: 0.4, ofSurface: true }, icon: { lowTop: 0.8, midTop: 0.4, ofSurface: true }
+};
+export const cloudBandTops = (modelId: string): CloudBandTops | null => CLOUD_BAND_TOPS[modelId] ?? null;
+
 export const LIFT_METHOD_ID = 'dry-lenschow-1p2-v2';
 export const ALL_HOURS_PRECIP_METHOD_ID = 'trailing-precipitation-rate-v2';
 
-export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence' | 'star-rating' | 'storm-level';
-/** The storm level reads no profile, so one id serves both vertical coordinates. */
-export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') =>
-  `native-${group}${coordinate === 'model-levels' && group !== 'storm-level' ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION
-    : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : group === 'surface' || group === 'storm-level' ? 1 : NATIVE_PARCEL_METHOD_VERSION}`;
+export type NativeMethodGroup = 'soaring' | 'cloud' | 'surface' | 'wind' | 'convergence' | 'star-rating' | 'storm-level' | 'cloud-bands';
+/** The storm level and the cloud bands read no profile, so one id serves both vertical coordinates. */
+export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' | 'model-levels' = 'isobaric') => {
+  const columnOnly = group === 'storm-level' || group === 'cloud-bands';
+  return `native-${group}${coordinate === 'model-levels' && !columnOnly ? '-model-levels' : ''}-v${group === 'convergence' ? CONVERGENCE_METHOD_VERSION
+    : group === 'star-rating' ? STAR_RATING_METHOD_VERSION : group === 'surface' || columnOnly ? 1 : NATIVE_PARCEL_METHOD_VERSION}`;
+};
 /**
  * Versions the soaring, cloud and wind groups, which all read the parcel's top. Version 3 caps the climb at the
  * surface LCL only; version 2 also capped it at the first near-saturated level. Version 2 keeps a level within
@@ -148,7 +161,7 @@ export const LAYER_IDS = [
   'thermal-velocity', 'thermal-top-msl', 'pbl-height-agl', 'sensible-heat-flux', 'latent-heat-flux',
   'surface-lcl-msl', 'cape-jkg', 'cloud-cover-total', 'cloud-cover-low', 'sfc-temp-c', 'sfc-dewpoint-c', 'mslp-hpa',
   'wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'bl-mean-wind-u', 'bl-mean-wind-v',
-  ...CONVERGENCE_LAYER_IDS, ...STAR_RATING_LAYER_IDS, 'storm-level'
+  ...CONVERGENCE_LAYER_IDS, ...STAR_RATING_LAYER_IDS, 'storm-level', 'cloud-cover-mid', 'cloud-cover-high'
 ] as const;
 export type LayerId = (typeof LAYER_IDS)[number];
 const LAYER_ID_SET: ReadonlySet<string> = /* @__PURE__ */ new Set(LAYER_IDS);
@@ -207,6 +220,9 @@ const LAYER_REGISTRY = /* @__PURE__ */ (() => ({
   'star-rating-reason': nativeLayer('star-rating', { label: 'Star rating reason', quantity: 'paraglider-thermal-star-rating-reason', units: 'code', verticalReference: 'surface', timeSupport: 'interval-flux-endpoint-profile' }),
   // The map's storm bolt at each cell: 0, 2 (`PRECIP_STORM`) or 3 (`PRECIP_LIGHTNING`), as map-data's rain flags carry it.
   'storm-level': nativeLayer('storm-level', { label: 'Storm level', quantity: 'storm-level', units: 'code', verticalReference: 'surface', timeSupport: 'interval-mean' }),
+  // The source's own middle and high cloud layers; their pressure bounds are in each layer's definition.
+  'cloud-cover-mid': nativeLayer('cloud-bands', { label: 'Middle cloud cover', quantity: 'cloud-cover-mid', units: '%', verticalReference: 'surface' }),
+  'cloud-cover-high': nativeLayer('cloud-bands', { label: 'High cloud cover', quantity: 'cloud-cover-high', units: '%', verticalReference: 'surface' }),
 } as const satisfies Record<LayerId, { surface: 'native' | 'fine'; spec: LayerProperties; methodGroup?: NativeMethodGroup }>))();
 
 type FineLayerId = { [K in LayerId]: (typeof LAYER_REGISTRY)[K]['surface'] extends 'fine' ? K : never }[LayerId];

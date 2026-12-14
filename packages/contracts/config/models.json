@@ -30,7 +30,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level", "cloud-cover-mid", "cloud-cover-high"
       ],
       "capabilities": {"verticalCoordinate": "isobaric", "maxVerticalLevels": 21, "daylightFrames": "all-hours"},
       "grid": {
@@ -138,6 +138,8 @@
           "CAPE": [7, 6, "J/kg"],
           "TCDC": [6, 1, "%"],
           "LCDC": [6, 3, "%"],
+          "MCDC": [6, 4, "%"],
+          "HCDC": [6, 5, "%"],
           "VVEL": [2, 8, "Pa/s"]
         },
         "fields": {
@@ -160,7 +162,9 @@
           "capeJkg": {"variable": "CAPE", "level": "surface", "unit": "J/kg"},
           "capeMostUnstableJkg": {"variable": "CAPE", "level": "255-0 mb above ground", "unit": "J/kg", "surface": [108, 25500, 108, 0]},
           "cloudTotalPct": {"variable": "TCDC", "level": "entire atmosphere", "unit": "%", "surface": [10, 0]},
-          "cloudLowPct": {"variable": "LCDC", "level": "low cloud layer", "unit": "%", "surface": [214, 0]}
+          "cloudLowPct": {"variable": "LCDC", "level": "low cloud layer", "unit": "%", "surface": [214, 0]},
+          "cloudMidPct": {"variable": "MCDC", "level": "middle cloud layer", "unit": "%", "surface": [224, 0]},
+          "cloudHighPct": {"variable": "HCDC", "level": "high cloud layer", "unit": "%", "surface": [234, 0]}
         },
         "auxLevels": {
           "uWindMps": {"variable": "UGRD", "unit": "m/s"},
@@ -201,7 +205,7 @@
         "wind-gust-10m",
         "bl-mean-wind-u",
         "bl-mean-wind-v",
-        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level"
+        "bl-convergence", "bl-terrain-w", "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level", "cloud-cover-mid", "cloud-cover-high"
       ],
       "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 30, "daylightFrames": "all-hours"},
       "grid": {
@@ -295,6 +299,8 @@
           "v10mMps": {"field": "V_10M", "kind": "single-level", "parameter": [2, 3], "surface": [103, 10], "unit": "m/s"},
           "cloudTotalPct": {"field": "CLCT", "kind": "single-level", "parameter": [6, 1], "surface": [1, 0], "unit": "%"},
           "cloudLowPct": {"field": "CLCL", "kind": "single-level", "parameter": [6, 22], "surface": [100, 80000, 1, 0], "unit": "%"},
+          "cloudMidPct": {"field": "CLCM", "kind": "single-level", "parameter": [6, 22], "surface": [100, 40000, 100, 80000], "unit": "%"},
+          "cloudHighPct": {"field": "CLCH", "kind": "single-level", "parameter": [6, 22], "surface": [100, 0, 100, 40000], "unit": "%"},
           "capeJkg": {"field": "CAPE_ML", "kind": "single-level", "parameter": [7, 6], "surface": [192, 0], "unit": "J/kg"}
         },
         "auxLevels": {
@@ -337,7 +343,7 @@
         "bl-mean-wind-v",
         "bl-convergence",
         "bl-terrain-w",
-        "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level"
+        "bl-wind-convergence", "star-rating", "star-rating-reason", "bl-w", "storm-level", "cloud-cover-mid", "cloud-cover-high"
       ],
       "capabilities": {"verticalCoordinate": "model-levels", "maxVerticalLevels": 30, "daylightFrames": "all-hours"},
       "grid": {"kind": "regular-latlon", "width": 105, "height": 113, "earthRadiusM": 6371229, "lon0": 166, "lat0": -34, "dx": 0.125, "dy": -0.125, "wrapLongitude": false},
@@ -403,6 +409,8 @@
           "v10mMps": {"field": "V_10M", "kind": "single-level", "parameter": [2, 3], "surface": [103, 10], "unit": "m/s"},
           "cloudTotalPct": {"field": "CLCT", "kind": "single-level", "parameter": [6, 1], "surface": [1, 0], "unit": "%"},
           "cloudLowPct": {"field": "CLCL", "kind": "single-level", "parameter": [6, 22], "surface": [100, 80000, 1, 0], "unit": "%"},
+          "cloudMidPct": {"field": "CLCM", "kind": "single-level", "parameter": [6, 22], "surface": [100, 40000, 100, 80000], "unit": "%"},
+          "cloudHighPct": {"field": "CLCH", "kind": "single-level", "parameter": [6, 22], "surface": [100, 0, 100, 40000], "unit": "%"},
           "capeJkg": {"field": "CAPE_ML", "kind": "single-level", "parameter": [7, 6], "surface": [192, 0], "unit": "J/kg"}
         },
         "auxLevels": {

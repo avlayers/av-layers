@@ -11,7 +11,8 @@ const auxiliaryInputs = {
   pblHeightM: ['boundary-layer-height', 'm', 'cell', 'model AGL'], capeJkg: ['convective-available-potential-energy', 'J/kg', 'cell', 'source parcel declared in provenance'],
   capeMostUnstableJkg: ['convective-available-potential-energy', 'J/kg', 'cell', 'most-unstable parcel (GRIB 255-0 mb above ground)'],
   lightningThreat: ['lightning-threat', '1', 'cell', 'atmospheric column', 'interval-maximum'], cloudTotalPct: ['cloud-cover-total', '%', 'cell', 'atmospheric column'],
-  cloudLowPct: ['cloud-cover-low', '%', 'cell', 'source low-cloud layer'], spfhKgKg: ['specific-humidity', 'kg/kg', 'level-cell', 'native model levels'],
+  cloudLowPct: ['cloud-cover-low', '%', 'cell', 'source low-cloud layer'], cloudMidPct: ['cloud-cover-mid', '%', 'cell', 'source middle-cloud layer'],
+  cloudHighPct: ['cloud-cover-high', '%', 'cell', 'source high-cloud layer'], spfhKgKg: ['specific-humidity', 'kg/kg', 'level-cell', 'native model levels'],
   rhPercent: ['relative-humidity', '%', 'level-cell', 'native model levels'], uWindMps: ['eastward-wind', 'm/s', 'level-cell', 'native model levels'],
   vWindMps: ['northward-wind', 'm/s', 'level-cell', 'native model levels'], omegaPaS: ['pressure-vertical-velocity', 'Pa/s', 'level-cell', 'native model levels']
 } as const;
@@ -155,7 +156,8 @@ const nativeInputs = {
   'star-rating': ['terrainM', 'surfacePressurePa', 'temp2mK', 'specificHumidity2mKgKg', 'sensibleHeatFluxWm2', 'latentHeatFluxWm2', 'precipitationMmPerHour', 'pblHeightM', 'hgtM', 'tempK', 'spfhKgKg', 'rhPercent',
     'uWindMps', 'vWindMps', 'u10mMps', 'v10mMps', 'gust10mMps', 'capeJkg', 'cloudLowPct'],
   // `createProductDescriptors` adds the product's most-unstable CAPE and lightning inputs.
-  'storm-level': ['precipitationMmPerHour', 'capeJkg']
+  'storm-level': ['precipitationMmPerHour', 'capeJkg'],
+  'cloud-bands': ['cloudMidPct', 'cloudHighPct']
 } as const satisfies Record<NativeMethodGroup, readonly NormalizedInputId[]>;
 export const NATIVE_METHOD_PARAMETERS = Object.freeze({ ...THERMODYNAMIC_CONSTANTS, ...NATIVE_DIAGNOSTIC_PARAMETERS,
   lenschowScale: DEFAULT_SOARING_PARAMETERS.lenschowScale,
@@ -177,6 +179,7 @@ const nativeCaveats: Record<NativeMethodGroup, string> = {
   wind: 'Earth-relative vectors integrate from model ground to resolved thermal top or model PBL top, with the 10 m vector anchored at ground; missing segments remain unavailable.',
   'star-rating': 'Paraglider thermal stars from w* (climb) and usable height above model terrain raised, with relief, heightReferenceRidgeShare of the way to the terrain reference ridge, then the minimum of continuous caps for wind in three bands (low, near the terrain, clear of it to the usable top), launch gust, storms, spreading cloud, rain and low cloud. Storms, showers, steady rain and gales are a hazard (no-lift), evaluated in daylight only. Mixed-layer CAPE is scaled by mixedLayerCapeFactor.',
   'storm-level': 'Level 2 marks rain of at least rainMmPerHour (the maximum within rainRadiusM on grids spaced up to 4.5 km) with CAPE of at least parameterisedCapeJkg (resolvingCapeJkg on those grids) somewhere within capeRadiusM; level 3 adds model lightning of at least ltngMinimum within lightningRadiusM; otherwise 0. Evaluated at every hour.',
+  'cloud-bands': 'The source\'s own middle and high cloud layer cover at valid time, unchanged; each layer\'s pressure bounds are in its definition.',
   convergence: 'Model vertical motion as omega, converted to hydrostatic w and pressure-weighted over [lowerDepthFraction h, h] above ground with the 10 m terrain-following w at ground; h is the 3x3 maximum PBL depth. A shallow, dark-and-stable or showery 3x3 is no-lift. Gaussian over evaluated cells, sigma = max(filterWidthCells cells, minimumFilterSigmaM), or windConvergenceFilterSigmaM for wind convergence, -div of the 10 m wind with map factors; under minimumFilterWeight of the in-domain kernel weight is no-lift.'
 };
 const STAR_RATING_TERRAIN_CAVEAT = 'Ridge and relief are the terrainReferenceHighPercentile and terrainReferenceLowPercentile of prepared terrain within max(terrainReferenceRadiusM, terrainReferenceSpacings grid spacings), the ridge never below model terrain; under terrainReferenceMinimumShare of that disc with terrain, the 3x3 model terrain stands in.';
@@ -193,13 +196,14 @@ function nativeMethodsForCoordinate(coordinate: 'isobaric' | 'model-levels') {
   const pressure = coordinate === 'isobaric' ? 'pressureLevelsHpa' : 'pressurePa';
   return Object.freeze(Object.fromEntries((Object.keys(nativeInputs) as NativeMethodGroup[]).map(group => {
     const id = nativeMethodId(group, coordinate);
-    const inputs: readonly NormalizedInputId[] = group === 'surface' || group === 'cloud' || group === 'storm-level' ? nativeInputs[group] : [...nativeInputs[group], pressure];
+    const inputs: readonly NormalizedInputId[] = group === 'surface' || group === 'cloud' || group === 'storm-level' || group === 'cloud-bands' ? nativeInputs[group] : [...nativeInputs[group], pressure];
     return [group, Object.freeze<NativeMethod>({ id, requiredInputs: Object.freeze(inputs),
       inputs: Object.freeze(Object.fromEntries(inputs.map(input => [input, NORMALIZED_INPUTS[input]]))),
       outputs: Object.freeze(LAYER_IDS.filter(layer => nativeLayerMethodGroup(layer) === group)),
       spatialSupport: group === 'convergence' ? 'gaussian-neighborhood' as const : group === 'star-rating' || group === 'storm-level' ? 'bilinear-neighborhood' as const : 'column' as const,
-      parameters: group === 'convergence' ? CONVERGENCE_METHOD_PARAMETERS : group === 'star-rating' ? STAR_RATING_METHOD_PARAMETERS : group === 'storm-level' ? STORM_LEVEL_METHOD_PARAMETERS : NATIVE_METHOD_PARAMETERS,
-      caveats: Object.freeze(group === 'storm-level' ? [nativeCaveats[group], STORM_LEVEL_INPUT_CAVEAT] : [
+      parameters: group === 'convergence' ? CONVERGENCE_METHOD_PARAMETERS : group === 'star-rating' ? STAR_RATING_METHOD_PARAMETERS : group === 'storm-level' ? STORM_LEVEL_METHOD_PARAMETERS
+        : group === 'cloud-bands' ? {} : NATIVE_METHOD_PARAMETERS,
+      caveats: Object.freeze(group === 'storm-level' ? [nativeCaveats[group], STORM_LEVEL_INPUT_CAVEAT] : group === 'cloud-bands' ? [nativeCaveats[group]] : [
         'All inputs belong to one normalized frame; fluxes retain their declared trailing window and profiles use its endpoint.',
         'Input dependencies describe the output group. Missing optional source fields leave only their dependent outputs unavailable.',
         nativeCaveats[group], ...(group === 'convergence' ? [CONVERGENCE_REMOVAL_CAVEAT] : group === 'star-rating' ? [STAR_RATING_TERRAIN_CAVEAT, STAR_RATING_NEIGHBOURHOOD_CAVEAT, STAR_RATING_WIND_HOLE_CAVEAT, STAR_RATING_SUN_CAVEAT] : [])
