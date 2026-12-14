@@ -6,7 +6,7 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
 import { GUST_OFF_KMH, LAUNCH_GREEN, leeSide, sectorLevel, STRONG_MPS, tailWind } from '../sites/launch-fit';
 import { formatWind } from '../sites/site-search';
-import { dayStrip, STRIP_FIRST_HOUR, STRIP_HOURS } from './day-strip';
+import { dayStrip, STRIP_HOURS } from './day-strip';
 import { hazardItems } from './hazard-items';
 import type { PointHour } from './point-session';
 import { windSwatch, type Swatch } from './tier-colours';
@@ -112,6 +112,11 @@ export function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: r
     if (id) onHour(id, history);
   };
   const step = (event: KeyboardEvent) => {
+    if (event.key === 'Home' || event.key === 'End') {
+      const id = event.key === 'Home' ? strip.selectable[0] : strip.selectable.at(-1);
+      if (id) { event.preventDefault(); event.stopPropagation(); onHour(id, 'replace'); }
+      return;
+    }
     const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     for (let i = strip.from + by; by && i >= 0 && i < STRIP_HOURS; i += by) {
       const id = strip.cells[i]?.id;
@@ -121,8 +126,8 @@ export function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: r
   const fill = (stars: PointHour['stars']) => starSwatch(stars, swatches);
   const at = (cell: number) => `${cell / STRIP_HOURS * 100}%`;
   return (
-    <div class="point-day" role="slider" tabIndex={0} aria-label="Hour" aria-valuemin={STRIP_FIRST_HOUR} aria-valuemax={STRIP_FIRST_HOUR + STRIP_HOURS - 1}
-      aria-valuenow={strip.selected < 0 ? undefined : STRIP_FIRST_HOUR + strip.selected} aria-valuetext={cardHour(validMs, timeZone)}
+    <div class="point-day" role="slider" tabIndex={0} aria-label="Hour" aria-valuemin={0} aria-valuemax={Math.max(0, strip.selectable.length - 1)}
+      aria-valuenow={strip.sliderValue} aria-valuetext={cardHour(validMs, timeZone)}
       onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pick(event, 'push'); }}
       onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event, 'replace'); }}
       onKeyDown={step}>
@@ -131,7 +136,7 @@ export function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: r
         {strip.cells.map((cell, i) => <span key={i} class="point-day-cell" data-selected={i === strip.selected ? '' : undefined} style={{ '--swatch-bg': fill(cell.stars) }} />)}
       </span>
       <span class="point-day-hours" aria-hidden="true">
-        {[9, 12, 15, 18].map(hour => <span key={hour} style={{ '--at': at(hour - STRIP_FIRST_HOUR + 0.5) }}>{hour}</span>)}
+        {strip.ticks.map(tick => <span key={tick.at} style={{ '--at': at(tick.at) }}>{tick.label}</span>)}
       </span>
     </div>
   );
