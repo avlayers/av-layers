@@ -11,12 +11,17 @@ import { renderedFrames } from '@av/contracts/publication';
 import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse, outlookPointBuild } from '../../../../../tests/client-point-fixture';
 import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../tests/forecast-fixture';
 import { createHeldResponder } from '../../sw/held';
-import { VECTOR_TILEJSON_URL } from '../map/basemap';
+import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
+import { tileKey as airspaceTileKey } from '../airspace/airspace-format';
+import { SITE_TILES } from '../sites/site-tiles';
 import { packAssetUrls, vectorMaxZoom } from './pack-assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { createPacks } from './packs';
 import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, readTiles, type PackStore } from './pack-store';
+
+const airspaceRelease = vi.hoisted(() => ({ tag: '' }));
+vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return airspaceRelease.tag; }, AIRSPACE_MIN_ZOOM: 8 }));
 
 const API = 'https://api.test', BOUNDS: GeographicBounds = [6, 45, 7, 46];
 const A = '20261030T000000Z-00000000-0000-4000-8000-000000000000', B = '20261030T060000Z-11111111-1111-4111-8111-111111111111';
@@ -131,7 +136,7 @@ function network(state: { buildId: string; packs?: boolean; series?: number; rou
 
 let db: PackStore;
 beforeEach(async () => { db = await openPackStore(); });
-afterEach(async () => { db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
+afterEach(async () => { airspaceRelease.tag = ''; db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 
 const NOW = Date.parse('2026-10-30T00:30:00.000Z');
 const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW });
@@ -1017,4 +1022,144 @@ it('late 3-hourly run includes selected cold host frame', async () => {
   } finally {
     manifests.delete(LATE);
   }
+});
+
+it('fails pack completion on 404 or 204 for required site and sprite assets and recovers on resync', async () => {
+  const siteUrls = packAssetUrls(BOUNDS, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', 'https://app.test')
+    .filter(url => url.startsWith(`https://app.test/sites/${SITE_TILES.version}/`));
+  const siteTile = siteUrls.find(url => !url.endsWith('/index.json'))!;
+  const siteIndex = `https://app.test/sites/${SITE_TILES.version}/index.json`;
+  const spritePng = `${SPRITE_URL}.png`;
+
+  for (const [id, missingUrl, status] of [
+    ['site-tile-404', siteTile, 404],
+    ['site-index-404', siteIndex, 404],
+    ['sprite-204', spritePng, 204]
+  ] as const) {
+    const caches = cacheStorage();
+    const failing = network({ buildId: A, status: url => url === missingUrl ? status : undefined });
+    const pack = await createPack(db, { id, name: 'Alps', bounds: BOUNDS }, NOW);
+    await expect(syncPack(deps(failing.fetchImpl, caches), pack.id, live)).rejects.toThrow(`${status}`);
+    const incomplete = (await db.get('packs', pack.id))!;
+    expect(incomplete.whole).toBe(false);
+    expect(packWhole(incomplete, NOW)).toBe(false);
+    expect(packMap(incomplete)).toBe(false);
+    expect(caches.stores.get(ASSET_CACHE)?.has(missingUrl)).toBe(false);
+
+    // Resync once the required asset returns 200 recovers cleanly to whole: true.
+    const recovered = network({ buildId: A });
+    const done = await syncPack(deps(recovered.fetchImpl, caches), pack.id, live);
+    expect(done.whole).toBe(true);
+    expect(packWhole(done, NOW)).toBe(true);
+    expect(packMap(done)).toBe(true);
+    expect(recovered.seen).toContain(missingUrl);
+    expect(caches.stores.get(ASSET_CACHE)?.has(missingUrl)).toBe(true);
+    await deletePack(deps(recovered.fetchImpl, caches), pack.id);
+  }
+});
+
+it('filters airspace tiles by tiles.json, fails on 404 for listed airspace assets, and recovers on resync', async () => {
+  airspaceRelease.tag = 'airspace-2026-12-14-7';
+  const indexUrl = `https://app.test/airspace/${airspaceRelease.tag}/tiles.json`;
+  // BOUNDS [6, 45, 7, 46] touches z7 tiles (66, 45) and (66, 46): only (66, 45) is listed in tiles.json.
+  const listedUrl = `https://app.test/airspace/${airspaceRelease.tag}/7/66/45.pbf`;
+  const unlistedUrl = `https://app.test/airspace/${airspaceRelease.tag}/7/66/46.pbf`;
+  const listedKeys = [airspaceTileKey(66, 45)];
+
+  // 1. 404 on tiles.json itself withholds whole: true and recovers once tiles.json returns 200.
+  const caches = cacheStorage();
+  const pack = await createPack(db, { id: 'airspace', name: 'Alps', bounds: BOUNDS }, NOW);
+  const missingIndex = network({ buildId: A, status: url => url === indexUrl ? 404 : undefined });
+  await expect(syncPack(deps(missingIndex.fetchImpl, caches), pack.id, live)).rejects.toThrow('404');
+  expect(packWhole((await db.get('packs', pack.id))!, NOW)).toBe(false);
+  expect(packMap((await db.get('packs', pack.id))!)).toBe(false);
+  expect(missingIndex.seen).not.toContain(listedUrl);
+  expect(missingIndex.seen).not.toContain(unlistedUrl);
+
+  // 2. tiles.json returns 200 with [key(66, 45)], while listed 7/66/45.pbf returns 404:
+  //    withholds whole: true and never requests unlisted 7/66/46.pbf.
+  const withIndex = (status?: (url: string) => number | undefined) => {
+    const net = network({ buildId: A, status });
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === indexUrl && !status?.(indexUrl)) {
+        net.seen.push(indexUrl);
+        return Response.json(listedKeys);
+      }
+      return net.fetchImpl(input, init);
+    }) as unknown as typeof fetch;
+    return { fetchImpl, seen: net.seen };
+  };
+
+  const missingTile = withIndex(url => url === listedUrl ? 404 : undefined);
+  await expect(syncPack(deps(missingTile.fetchImpl, caches), pack.id, live)).rejects.toThrow('404');
+  const incomplete = (await db.get('packs', pack.id))!;
+  expect(incomplete.whole).toBe(false);
+  expect(packWhole(incomplete, NOW)).toBe(false);
+  expect(packMap(incomplete)).toBe(false);
+  expect(missingTile.seen).toContain(indexUrl);
+  expect(missingTile.seen).toContain(listedUrl);
+  expect(missingTile.seen).not.toContain(unlistedUrl);
+  expect(caches.stores.get(ASSET_CACHE)?.has(indexUrl)).toBe(true);
+  expect(caches.stores.get(ASSET_CACHE)?.has(listedUrl)).toBe(false);
+
+  // 3. Resync once listed tile returns 200 recovers to whole: true without re-fetching cached tiles.json or unlisted tiles.
+  const recovered = withIndex();
+  const done = await syncPack(deps(recovered.fetchImpl, caches), pack.id, live);
+  expect(done.whole).toBe(true);
+  expect(packWhole(done, NOW)).toBe(true);
+  expect(packMap(done)).toBe(true);
+  expect(recovered.seen).toContain(listedUrl);
+  expect(recovered.seen).not.toContain(indexUrl);
+  expect(recovered.seen).not.toContain(unlistedUrl);
+  expect(caches.stores.get(ASSET_CACHE)?.has(listedUrl)).toBe(true);
+
+  // 4. Subsequent idle sync costs only catalog and basemap TileJSON.
+  const idle = withIndex();
+  await syncPack(deps(idle.fetchImpl, caches), pack.id, live);
+  expect(idle.seen).toEqual([`${API}/v1/catalog`, VECTOR_TILEJSON_URL]);
+});
+
+it('allows 404 and 204 on open-sea vector, terrain, and glyph assets while skipping unlisted airspace tiles', async () => {
+  airspaceRelease.tag = 'airspace-2026-12-14-7';
+  const indexUrl = `https://app.test/airspace/${airspaceRelease.tag}/tiles.json`;
+  const unlistedUrl = `https://app.test/airspace/${airspaceRelease.tag}/7/66/46.pbf`;
+  const listedKeys = [airspaceTileKey(66, 45)];
+  const glyphSample = GLYPHS_URL.replace('{fontstack}', encodeURIComponent('Noto Sans Regular')).replace('{range}', '1024-1279');
+
+  const urls = packAssetUrls(BOUNDS, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', 'https://app.test');
+  const vector404 = urls.find(url => url.startsWith('https://tiles.test/v1/13/'))!;
+  const vector204 = urls.find(url => url.startsWith('https://tiles.test/v1/13/') && url !== vector404)!;
+  const terrain404 = urls.find(isTerrain)!;
+
+  const net = network({
+    buildId: A,
+    status: url => url === vector404 || url === terrain404 ? 404 : url === vector204 || url === glyphSample ? 204 : undefined
+  });
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === indexUrl) {
+      net.seen.push(indexUrl);
+      return Response.json(listedKeys);
+    }
+    return net.fetchImpl(input, init);
+  }) as unknown as typeof fetch;
+
+  const caches = cacheStorage();
+  const pack = await createPack(db, { id: 'coastal', name: 'Coast', bounds: BOUNDS }, NOW);
+  const done = await syncPack(deps(fetchImpl, caches), pack.id, live);
+  expect(done.whole).toBe(true);
+  expect(packMap(done)).toBe(true);
+  expect(net.seen).not.toContain(unlistedUrl);
+  // Sparse 404/204 assets are not cached as empty responses.
+  expect(caches.stores.get(ASSET_CACHE)?.has(vector404)).toBe(false);
+  expect(caches.stores.get(ASSET_CACHE)?.has(vector204)).toBe(false);
+  expect(caches.stores.get(ASSET_CACHE)?.has(terrain404)).toBe(false);
+  expect(caches.stores.get(ASSET_CACHE)?.has(glyphSample)).toBe(false);
+
+  // When AIRSPACE_TAG is empty, zero airspace URLs are requested.
+  airspaceRelease.tag = '';
+  const noAirspaceNet = network({ buildId: A });
+  const noAirspacePack = await createPack(db, { id: 'no-airspace', name: 'Alps', bounds: BOUNDS }, NOW);
+  const noAirspaceDone = await syncPack(deps(noAirspaceNet.fetchImpl), noAirspacePack.id, live);
+  expect(noAirspaceDone.whole).toBe(true);
+  expect(noAirspaceNet.seen.some(url => url.includes('/airspace/'))).toBe(false);
 });
