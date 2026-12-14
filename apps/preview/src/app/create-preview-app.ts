@@ -560,7 +560,12 @@ export function createPreviewApp(options: {
     map.on('move', () => railStars.moved());
     map.on('moveend', () => railStars.settled());
     // A load that could not reach the server tries again once the network is back or the page is shown again.
-    const retry = (): void => { if (document.visibilityState === 'visible' && navigator.onLine !== false) ctx.forecastSession.retry(); };
+    const retry = (): void => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      ctx.forecastSession.retry();
+      // Airspace over the open point that failed to load (a no-op otherwise).
+      live.point?.syncAirspace();
+    };
     document.addEventListener('visibilitychange', () => { ops.updateFreshness(); retry(); }, { signal });
     window.addEventListener('online', retry, { signal });
     window.addEventListener('focus', () => ops.updateFreshness(), { signal });

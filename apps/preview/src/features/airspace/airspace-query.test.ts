@@ -4,7 +4,7 @@ import { cumulativeM } from '../route/route-model';
 import { airspaceAlong, airspaceAt } from './airspace-query';
 
 
-const served = vi.hoisted(() => new Map<string, Uint8Array>()), failing = vi.hoisted(() => new Set<string>());
+const { served, failing } = vi.hoisted(() => ({ served: new Map<string, Uint8Array>(), failing: new Set<string>() }));
 vi.mock('./airspace-tiles', () => ({
   airspaceTile: async (x: number, y: number) => { if (failing.has(`${x}/${y}`)) throw new Error('offline'); return served.get(`${x}/${y}`)?.slice().buffer ?? null; },
   resetAirspacePresence: () => undefined
@@ -68,14 +68,14 @@ describe('airspace query', () => {
   });
 
   it('counts AGL floors from the lowest ground and ceilings from the highest', async () => {
-    const [r99] = await read([{ lat: 45.9, lon: 6.38 }, { lat: 45.9, lon: 6.42 }], [900, 900], [300, 300]);
+    const { zones: [r99] } = await read([{ lat: 45.9, lon: 6.38 }, { lat: 45.9, lon: 6.42 }], [900, 900], [300, 300]);
     expect(r99).toMatchObject({ floorM: expect.closeTo(452.4, 3), ceilingM: expect.closeTo(1204.8, 3) });
   });
 
   it('marks the stretch of a tile that failed unknown, keeps the zones of the tiles that loaded, and never joins across it', async () => {
     // 5.6 → 6.2 E along 45.9 crosses the z7 tile edge at 5.625 E; the western tile fails.
     try {
-      failing.add('66/45');
+      failing.add('65/45');
       const { zones, unknown } = await read([{ lat: 45.9, lon: 5.6 }, { lat: 45.9, lon: 6.2 }], [500, 500]);
       expect(unknown).toHaveLength(1);
       expect(unknown[0]![0]).toBe(0);
@@ -89,8 +89,8 @@ describe('airspace query', () => {
     const weave = Array.from({ length: 12 }, (_, i) => ({ lat: 45.88 + i * 0.0036, lon: i % 2 ? 6.364 : 6.360 }));
     const [r99] = (await along(weave, [500, 500])).filter(zone => zone.tag.startsWith('R 99'));
     expect(r99!.spans!.length).toBeGreaterThan(1);
-    const gap = r99!.spans![0]![1] + 1;
-    expect(gap).toBeLessThan(r99!.spans![1]![0]);
+    // Each span ends where the next read's starts only across a gap of at least a read step.
+    r99!.spans!.slice(1).forEach(([from], i) => expect(from - r99!.spans![i]![1]).toBeGreaterThan(90));
     expect([r99!.spans![0]![0], r99!.spans!.at(-1)![1]]).toEqual([r99!.fromM, r99!.toM]);
   });
 
