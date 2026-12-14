@@ -2,7 +2,7 @@ import preact from '@preact/preset-vite';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
 import { build, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
@@ -19,6 +19,31 @@ function apiPreconnect(base: string | undefined) {
     name: 'api-preconnect',
     transformIndexHtml: () => origin && !['localhost', '127.0.0.1'].includes(new URL(origin).hostname)
       ? [{ tag: 'link', attrs: { rel: 'preconnect', href: origin, crossorigin: true }, injectTo: 'head' as const }] : []
+  };
+}
+
+/**
+ * The site's Content-Security-Policy, added to `/*` in the built `_headers` (Cloudflare Pages). It names the API origin
+ * the build reads (`AV_API_BASE`) and the basemap hosts in features/map (basemap.ts, dem.ts); a new host goes here too.
+ */
+function contentSecurityPolicy(base: string | undefined): Plugin {
+  const api = base ? ` ${new URL(base).origin}` : '';
+  const hosts = 'https://tiles.openfreemap.org https://tiles.mapterhorn.com';
+  const policy = [
+    "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "worker-src 'self' blob:", "style-src 'self' 'unsafe-inline'",
+    `connect-src 'self' data: blob:${api} ${hosts}`, `img-src 'self' data: blob:${api} ${hosts}`, "font-src 'self' data:",
+    "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"
+  ].join('; ');
+  let outDir = 'dist';
+  return {
+    name: 'content-security-policy',
+    apply: 'build',
+    configResolved: config => { outDir = resolve(config.root, config.build.outDir); },
+    async closeBundle() {
+      const path = join(outDir, '_headers'), headers = await readFile(path, 'utf8');
+      if (!headers.startsWith('/*\n')) throw new Error('_headers must open with the /* rule');
+      await writeFile(path, headers.replace('/*\n', `/*\n  Content-Security-Policy: ${policy}\n`));
+    }
   };
 }
 
@@ -122,6 +147,8 @@ function swBudget(limit: number): Plugin {
   };
 }
 
+const apiBase = (mode: string): string | undefined => process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE;
+
 export default defineConfig(({ mode }) => ({
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // First-forecast budget includes MapLibre GL plus the pinned @deck.gl/* and @luma.gl/* wind renderer. The MapLibre
@@ -212,7 +239,7 @@ export default defineConfig(({ mode }) => ({
   // chunks 221,400 B (main df7483d 217,154 B; B9's first-visit table and About add about 2.2 KB in #402). Each PR still states its own measured delta here.
   // Launch polish B9 (#402: first visit by zone and hour, About in ⋯, model credits, locale units), as CI builds on main a9efda7: entry 69,428 B to 69,497 B (+69 B);
   // first forecast 756,656 B to 757,852 B (+1,196 B); lazy chunks 217,165 B to 219,325 B (+2,160 B: the first-visit table and About load only when used); entry CSS +174 B.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 71_400, firstForecast: 760_000, lazy: 221_400, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_700 } }), {
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 71_400, firstForecast: 760_000, lazy: 221_400, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_700 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
