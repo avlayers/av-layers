@@ -419,6 +419,7 @@ export function LaunchPage({
       builds: () => (buildRef.current ? [buildRef.current] : []),
       units: () => unitsRef.current,
       currentModel: () => currentModelRef.current,
+      selectedValidTime: () => validIsoRef.current,
       selectModel: model => setSelectedModel(model)
     });
     compareRef.current = compare;
@@ -433,10 +434,6 @@ export function LaunchPage({
     compareRef.current?.show(modelsHost.current, visibleDays, timeZone);
   }, [siteLat, siteLon, timeZone, visibleDays]);
 
-  useEffect(() => {
-    compareRef.current?.refresh();
-  }, [build, units]);
-
   // Derived point card summary values for the selected hour
   const framesById = useMemo(() => new Map<string, PointFrame>((series?.frames ?? []).map(f => [f.id, f])), [series]);
   const selectedFrame = frameId ? framesById.get(frameId) : undefined;
@@ -446,6 +443,9 @@ export function LaunchPage({
   );
   const validIso = selectedFrame?.validTime ?? selectedManifestFrame?.validTime ?? null;
   validIsoRef.current = validIso;
+  useEffect(() => {
+    compareRef.current?.refresh();
+  }, [build, units, validIso]);
   const validMs = validIso ? Date.parse(validIso) : null;
   const cardValues: PointCardValues | null = useMemo(
     () => (selectedFrame && build ? pointCardValues(selectedFrame, build) : null),

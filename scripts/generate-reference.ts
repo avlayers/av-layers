@@ -120,8 +120,9 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
     const i = hours.findIndex((hour, idx) => idx > 0 && hour - hours[idx - 1]! > 1);
     return i > 0 ? { tail: [hours[i - 1]!, hours[i]! - hours[i - 1]!] as const } : {};
   };
-  const modelOptions = PRODUCTS.map(({ modelId, label, nominalDxMeters, bounds, monitoring, frameHours }) => ({
-    modelId, label, nominalDxMeters, bounds, lateAfterHours: monitoring.maxCycleAgeHours, ...tailStep(frameHours)
+  const modelOptions = PRODUCTS.map(({ modelId, label, nominalDxMeters, bounds, monitoring, frameHours, forcingModel }) => ({
+    modelId, label, nominalDxMeters, bounds, lateAfterHours: monitoring.maxCycleAgeHours, ...tailStep(frameHours),
+    ...(forcingModel ? { forcingModel } : {})
   }));
   const lightningModels = PRODUCTS.filter(({ upstream }) => Object.hasOwn(Object(upstream.auxSurface), 'lightningThreat')).map(({ modelId }) => modelId);
   return {

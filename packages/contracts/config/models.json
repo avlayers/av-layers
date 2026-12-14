@@ -576,6 +576,7 @@
     {
       "modelId": "av-wrf",
       "id": "av-wrf-soaring",
+      "forcingModel": "icon-eu",
       "coverageDir": "coverage/av-wrf-pilot-land-v1",
       "source": {"modelFamily": "wrf", "configurationId": "av-wrf-pilot-v1", "domainId": "pilot"},
       "label": "WRF Caucasus",
@@ -654,6 +655,7 @@
     {
       "modelId": "wrf-va-1km",
       "id": "wrf-va-1km-soaring",
+      "forcingModel": "rrfs",
       "coverageDir": "coverage/wrf-va-1km-land",
       "source": {"modelFamily": "wrf", "configurationId": "va-1km-v1", "domainId": "va-1km-v1"},
       "label": "WRF-NOVA",
@@ -733,6 +735,7 @@
     {
       "modelId": "wrf-nz-alps-1p5km",
       "id": "wrf-nz-alps-1p5km-soaring",
+      "forcingModel": "icon",
       "coverageDir": "coverage/wrf-nz-alps-1p5km-land",
       "source": {"modelFamily": "wrf", "configurationId": "nz-alps-1p5km-v1", "domainId": "nz-alps-1p5km-v1"},
       "label": "WRF-NZ Alps",

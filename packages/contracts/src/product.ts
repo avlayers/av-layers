@@ -30,6 +30,8 @@ export interface ProductDefinition {
   /** Public catalog/URL identity, independent of the upstream family and domain. */
   readonly modelId: string;
   readonly id: string;
+  /** Parent synoptic/mesoscale model providing lateral boundary forcing for a nested regional run. */
+  readonly forcingModel?: string;
   readonly coverageDir: string;
   readonly source: { readonly modelFamily: string; readonly configurationId: string; readonly domainId: string };
   readonly label: string;
@@ -129,6 +131,7 @@ function resolveWindow(raw: unknown): unknown {
 const identifier = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,63}$/));
 const productConfigSchema = z.strictObject({
   modelId: identifier.check(z.refine(id => id !== 'all', 'Model ID is reserved for workflow selection')), id: identifier,
+  forcingModel: z.optional(identifier),
   coverageDir: z.string().check(z.regex(/^coverage(?:\/[a-z0-9-]+)*$/)),
   source: z.strictObject({ modelFamily: identifier, configurationId: identifier, domainId: identifier }),
   label: z.string().check(z.minLength(1)), attribution: z.string().check(z.minLength(1)),
@@ -204,6 +207,7 @@ export function defineProduct(raw: unknown, workers = 0): ModelDefinition {
   const bounds = Object.freeze([config.coverage.west, config.coverage.south, config.coverage.east, config.coverage.north] as const);
   return Object.freeze({
     modelId: config.modelId, id: config.id,
+    ...(config.forcingModel ? { forcingModel: config.forcingModel } : {}),
     coverageDir: config.coverageDir, source: Object.freeze(config.source), label: config.label,
     attribution: config.attribution,
     bounds, nominalDxMeters: nominalGridSpacingMeters(config.grid, bounds),

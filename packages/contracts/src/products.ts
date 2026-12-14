@@ -18,6 +18,9 @@ if (new Set(MODEL_IDS).size !== PRODUCTS.length || new Set(PRODUCTS.map(product 
 if (PRODUCTS.some(product => product.execution.parallelism > FORECAST_PARALLELISM.jobs)) {
   throw new Error('Forecast trigger parallelism exceeds the job budget');
 }
+if (PRODUCTS.some(product => product.forcingModel !== undefined && (product.forcingModel === product.modelId || !MODEL_IDS.includes(product.forcingModel)))) {
+  throw new Error('Forcing model must reference another configured model');
+}
 
 export function getProduct(modelId: string): ModelDefinition | undefined {
   return PRODUCTS.find(product => product.modelId === modelId);
