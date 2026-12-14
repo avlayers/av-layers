@@ -88,7 +88,7 @@ async function main(args: string[]) {
   if (!base) throw new Error('Set --api <url> or AV_API_BASE');
   const catalog = await json(`${base}/v1/catalog`) as { models: { model: string; available: boolean }[] };
   const builds: Classified[] = [];
-  for (const { model: id } of catalog.models) {
+  for (const { model: id } of catalog.models.filter(model => model.available)) {
     const runs = await json(`${base}/v1/models/${id}/runs`) as { retained: { buildId: string }[] };
     for (const { buildId } of runs.retained) {
       const manifest = await json(`${base}/v1/models/${id}/runs/${buildId}`, 'skip');
@@ -97,7 +97,8 @@ async function main(args: string[]) {
   }
   const longest = Math.max(...catalog.models.map(({ model }) => getProduct(model)?.frameHours.at(-1) ?? 0));
   const rows = matrix(builds, Math.ceil((longest + 1) / 24 - RETENTION_DAYS));
-  console.log(`${builds.length} retained builds on ${base}, ${new Date().toISOString()}\n`);
+  const idle = catalog.models.filter(model => !model.available).map(model => model.model);
+  console.log(`${builds.length} retained builds on ${base}, ${new Date().toISOString()}${idle.length ? `; nothing published for ${idle.join(', ')}` : ''}\n`);
   console.log('| Capability | Retained builds using it | Models | Last writer | Code can go | Code |\n| --- | ---: | --- | --- | --- | --- |');
   for (const row of rows) {
     const until = row.until === 'newest' ? 'a newest build uses it' : row.until !== null ? `after ${row.until}`
