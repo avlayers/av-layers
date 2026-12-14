@@ -31,17 +31,21 @@ export type ConvectiveCloudRegime = 'none' | 'cu' | 'od';
 
 export const HIGH_INSTABILITY_CAPE_JKG = 1000;
 
+const convectiveCloudLimits = (hour: PublishedForecastHour, includeMixedLayer: boolean): number[] =>
+  [hour.effectiveCloudLimitM, hour.surfaceLclM, ...(includeMixedLayer ? [hour.mixedLayerLclM ?? null] : [])]
+    .filter((v): v is number => v !== null && Number.isFinite(v));
+
 /**
  * Classifies convective cloud development at condensation base from `@av/soaring` diagnostics:
  * - `'none'`: blue thermals (parcel top stays below condensation limit) or non-convective
- * - `'cu'`: fair-weather cumulus (`cloudCapped` or parcel reaches LCL)
+ * - `'cu'`: fair-weather cumulus (`cloudCapped` or parcel reaches surface LCL / effective cloud limit)
  * - `'od'`: stratocumulus spreadout (`hour.overdeveloped === true` per `@av/soaring`'s `mixedLayerLclM` & `RH >= 85%` check)
  */
 export function classifyConvectiveCloudRegime(hour: PublishedForecastHour): ConvectiveCloudRegime {
   const wStar = finiteScalar(hour.thermalVelocityMps);
   if (wStar === null || wStar <= 0) return 'none';
-  const limits = [hour.effectiveCloudLimitM, hour.surfaceLclM, hour.mixedLayerLclM]
-    .filter((v): v is number => v !== null && Number.isFinite(v));
+  if (hour.overdeveloped === true) return convectiveCloudLimits(hour, true).length ? 'od' : 'none';
+  const limits = convectiveCloudLimits(hour, false);
   if (!limits.length) return 'none';
   const lclM = Math.min(...limits);
   const liftTopM = effectiveHourUsableLiftTopM(hour);
@@ -49,20 +53,13 @@ export function classifyConvectiveCloudRegime(hour: PublishedForecastHour): Conv
     hour.thermalTopM !== null && Number.isFinite(hour.thermalTopM) ? hour.thermalTopM : -Infinity,
     liftTopM !== null && Number.isFinite(liftTopM) ? liftTopM : -Infinity,
   );
-  const hasCuSupport =
-    hour.cloudCapped === true ||
-    hour.overdeveloped === true ||
-    (Number.isFinite(topM) && topM >= lclM - 25);
-  if (!hasCuSupport) return 'none';
-  if (hour.overdeveloped === true) return 'od';
-  return 'cu';
+  return hour.cloudCapped === true || (Number.isFinite(topM) && topM >= lclM - 25) ? 'cu' : 'none';
 }
 
 /** The hour's cumulus base, m MSL, as the Windgram draws it; null on blue hours. */
 export function convectiveCloudBaseM(hour: PublishedForecastHour, regime = classifyConvectiveCloudRegime(hour)): number | null {
   if (regime === 'none') return null;
-  const limits = [hour.effectiveCloudLimitM, hour.surfaceLclM, ...(regime === 'od' ? [hour.mixedLayerLclM ?? null] : [])]
-    .filter((v): v is number => v !== null && Number.isFinite(v));
+  const limits = convectiveCloudLimits(hour, regime === 'od');
   return limits.length ? Math.min(...limits) : null;
 }
 
