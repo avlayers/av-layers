@@ -1,0 +1,77 @@
+name: Engineering task
+description: Scoped bug fix, feature, performance, security, chore, or research issue (see docs/issues.md).
+title: "fix(scope): "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Follow [docs/issues.md](https://github.com/avlayers/av-layers/blob/main/docs/issues.md): prefix titles with `fix`, `feat`, `perf`, `sec`, `chore`, or `research`, keep `ready:llm` issues atomic (1 PR), and apply one priority, one readiness gate, one area, and one kind label.
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - P0:launch-blocker
+        - P1:pre-launch
+        - P2:post-launch
+        - P3:later
+    validations:
+      required: true
+  - type: dropdown
+    id: readiness
+    attributes:
+      label: Readiness gate
+      options:
+        - ready:llm
+        - needs:owner-decision
+        - needs:design
+        - needs:data-study
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Primary area
+      options:
+        - area:map-ui
+        - area:route
+        - area:launches
+        - area:airspace
+        - area:offline
+        - area:meteo
+        - area:wrf
+        - area:api-ops
+        - area:security
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Symptom, reproduction or observation, pinned main SHA, and file:line anchors.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Concrete change required (one concern per PR).
+    validations:
+      required: true
+  - type: textarea
+    id: guardrails
+    attributes:
+      label: Guardrails
+      description: Invariants, existing tests, bundle/memory budgets, or known pitfalls to preserve.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance
+      description: Exact tests, commands, or observable checks that close the issue.
+    validations:
+      required: true
+  - type: input
+    id: dependencies
+    attributes:
+      label: Dependencies
+      placeholder: "Depends on avlayers/av-wrf#42 (leave blank if unblocked)"

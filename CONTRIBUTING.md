@@ -15,6 +15,12 @@ Use the Node and pnpm versions pinned in [package.json](package.json).
 | API Worker | the above | `pnpm test:integration` runs local workerd |
 | Batch builds, masks, terrain | the above plus `uv` (Python 3.12) | see [development](docs/development.md) |
 
+## Issues
+
+Engineering issues across `av-layers`, `av-wrf`, `av-clock`, and `av-stations`
+follow [docs/issues.md](docs/issues.md) for conventional titles, priority and
+readiness labels, and acceptance specs.
+
 ## Before you open a pull request
 
 - Run `pnpm verify` (lint, knip, typecheck, reference check, builds, all tests).
