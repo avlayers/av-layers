@@ -421,6 +421,60 @@ it('interpolates the 750 m AGL wind from the hour profile for PointCard lee chec
   expect(pointCardValues(base, build).aloft).toBeNull();
 });
 
+it('preserves level gaps when interpolating 750 m AGL wind from the hour profile (#544)', () => {
+  const build = fixtureBuild();
+  const base = { ...build.manifest.frames[0]!, layers: {} };
+  const level = (pressureHpa: number, heightM: number | null, uWindMps: number | null, vWindMps: number | null) => ({
+    pressureHpa, heightM, temperatureC: 10, dewPointC: 2, uWindMps, vWindMps, omegaPaS: null,
+  });
+  const aloftFor = (levels: ReturnType<typeof level>[], modelTerrainM = 500) => pointCardValues({
+    ...base,
+    profile: { modelTerrainM, surfacePressureHpa: 955, status: 'valid' as const, levels },
+  }, build).aloft;
+
+  // Target is 500 + 750 = 1,250 m MSL. Missing wind at 1,200 m breaks the bracket between 600 m (+5 m/s) and 2,200 m (-7 m/s).
+  expect(aloftFor([
+    level(940, 600, 5, 0),
+    level(880, 1200, null, null),
+    level(780, 2200, -7, 0),
+  ])).toBeNull();
+
+  // Missing heightM in the intermediate level also breaks adjacency between 600 m and 2,200 m.
+  expect(aloftFor([
+    level(940, 600, 5, 0),
+    level(880, null, 1, 0),
+    level(780, 2200, -7, 0),
+  ])).toBeNull();
+
+  // Single missing wind component at a bounding level breaks the bracket.
+  expect(aloftFor([
+    level(940, 600, 5, 0),
+    level(880, 1200, 3, null),
+    level(780, 2200, -7, 0),
+  ])).toBeNull();
+
+  // Exact match at a valid level next to a missing level still returns that level's wind; exact match at a missing level returns null.
+  expect(aloftFor([
+    level(880, 1250, 6, 0),
+    level(820, null, null, null),
+  ])).toMatchObject({ mps: expect.closeTo(6, 6), fromDeg: expect.closeTo(270, 6) });
+  expect(aloftFor([
+    level(940, 600, 5, 0),
+    level(880, 1250, null, null),
+    level(780, 2200, -7, 0),
+  ])).toBeNull();
+
+  // Missing levels outside the enclosing adjacent bracket do not block valid interpolation.
+  const adjacent = aloftFor([
+    level(960, 520, null, null),
+    level(900, 1000, 4, 0),
+    level(850, 1500, 12, 0),
+    level(800, null, null, null),
+  ]);
+  expect(adjacent?.mps).toBeCloseTo(8, 6);
+  expect(adjacent?.fromDeg).toBeCloseTo(270, 6);
+});
+
 it('prefers 4-donor bilinear 10 m wind, gust, and aloft override over single-donor profile diagnostics in pointCardValues', () => {
   const build = fixtureBuild();
   const valid = (value: number, interpolated = true) => ({ value, status: 'valid' as const, support: 0, interpolated, surfaceId: 'gfs-native' });
