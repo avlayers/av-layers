@@ -12,6 +12,7 @@ import { joinAsIssuedStationForecast, type ForecastDescriptorsSnapshot, type Obs
 import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles } from './profiles.js';
 import { createR2ArchiveStore, createR2ReadOnlyStore } from './r2-store.js';
 import { compileRightsClearedRoster, type StationEpochInput, type StationEpochMapping } from './roster.js';
+import { buildVerificationEligibilityMatrix, generateHoldoutSplits, type GenerateHoldoutSplitsOptions } from './splits.js';
 import { sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 function createLocalDirStore(rootDir: string): ArchiveWriteStore {
@@ -132,7 +133,18 @@ function optionalFlagValue(args: readonly string[], name: string): string | unde
 async function main(args: readonly string[]): Promise<void> {
   const command = args[0] ?? 'help';
   if (command === 'help' || command === '--help') {
-    console.log('Usage: pnpm --filter @av/archive run archive -- <drain|extract|resolve|compile-roster|load-launches|matchup|archive-grid|restore-grid|extract-profiles|benchmark-profiles|compact|run-cycle|inspect-profiles|inspect-compacted|inspect> ...');
+    console.log('Usage: pnpm --filter @av/archive run archive -- <drain|extract|resolve|compile-roster|load-launches|matchup|archive-grid|restore-grid|extract-profiles|benchmark-profiles|compact|run-cycle|eligibility-matrix|generate-splits|inspect-profiles|inspect-compacted|inspect> ...');
+    return;
+  }
+  if (command === 'eligibility-matrix') {
+    const modelsRaw = optionalFlagValue(args, 'models');
+    const models = modelsRaw ? modelsRaw.split(',').map(m => m.trim()).filter(Boolean) : undefined;
+    console.log(JSON.stringify(buildVerificationEligibilityMatrix(models), null, 2));
+    return;
+  }
+  if (command === 'generate-splits') {
+    const input = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8')) as GenerateHoldoutSplitsOptions;
+    console.log(JSON.stringify(generateHoldoutSplits(input), null, 2));
     return;
   }
   if (command === 'load-launches') {
