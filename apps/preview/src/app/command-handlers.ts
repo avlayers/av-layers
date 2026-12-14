@@ -1,5 +1,5 @@
 import { packsOpen } from './pack-wiring';
-import { asRowField, convergenceLayer, fieldOf, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
+import { asRowField, convergenceLayer, DEFAULT_OVERLAYS, fieldOf, overlayIntent, overlaysOf, type MoreSet } from '../features/controls/field-overlays';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint, type PointHorizon } from '@av/client';
 import { liftLayerFor } from '../layers/registry';
 import { renderedFrames } from '@av/contracts/publication';
@@ -85,10 +85,15 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
   const saveMore = (patch: Partial<MoreSet>): void => { const stored = preferences.fields(); preferences.setFields({ ...stored, more: { ...stored.more, ...patch } }); };
 
   /** A ⋯ switch that redraws the Field replaces the history entry; a Field or reference pick pushes one. */
-  const showLayer = (patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible'>>, mode: 'push' | 'replace' = 'push'): void => {
+  const showLayer = (
+    patch: Partial<Pick<ReturnType<typeof ctx.intent>, 'reference' | 'customLayer' | 'requestedLayer' | 'convergenceLinesVisible' | 'cloudsVisible' | 'rainVisible' | 'windVisible'>>,
+    mode: 'push' | 'replace' = 'push',
+    afterIntent?: () => void
+  ): void => {
     history.cancelRestore();
     live.timeline?.cancelGesture();
     writer.intent({ ...patch, liftVisible: true, peeking: false });
+    afterIntent?.();
     // Select first, so a Field shown again loads the new layer, not the one it hid with.
     ops.updateOverlay(); ops.syncChannels(); ops.writeUrl(mode);
     if (ctx.intent().model === AUTO_MODEL_ID) void ctx.forecastSession.loadAuto();
@@ -118,10 +123,21 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const layer = selected === 'lift' ? null : fieldOf(selected) === 'bl-convergence' ? convergenceLayer(ctx.intent().terrainWave) : selected;
       const from = fieldOf(chosen()), to = fieldOf(layer);
       if (to !== from) { state.previousField = from; saveOverlays(); }
-      // A Field the model in view lacks stays chosen: Lift draws until a model with it comes into view.
-      showLayer({ customLayer: validatedCustomLayer(ctx.build(), layer), requestedLayer: layer });
+      const cur = ctx.intent();
       // Each Field brings back the overlays it had when the pilot last left it.
-      if (to !== from) ops.showFieldOverlays(to);
+      const overlays = to !== from && to ? preferences.fields().sets[to] ?? DEFAULT_OVERLAYS[to] : null;
+      const windChanged = Boolean(overlays && overlays.wind !== cur.windVisible && live.wind && ctx.store.view.wind.value.supported);
+      // A Field the model in view lacks stays chosen: Lift draws until a model with it comes into view.
+      showLayer(
+        {
+          customLayer: validatedCustomLayer(ctx.build(), layer),
+          requestedLayer: layer,
+          ...(overlays ? overlayIntent(overlays) : {}),
+          ...(windChanged ? { windVisible: overlays!.wind } : {})
+        },
+        'push',
+        windChanged ? () => live.wind!.set({ style: cur.windStyle, visible: overlays!.wind, paused: cur.windPaused, height: cur.windHeight }, 'defer') : undefined
+      );
       // A cold open returns to the row's Fields only.
       const last = asRowField(to);
       if (last) preferences.setFields({ ...preferences.fields(), last });
