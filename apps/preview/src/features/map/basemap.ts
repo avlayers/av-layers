@@ -479,7 +479,7 @@ const THEME_PAINT_KEYS = [
 ] as const;
 
 /** The basemap's sources, which `map.refreshTiles` reloads once the network returns. */
-export const BASEMAP_SOURCES: readonly string[] = [TERRAIN_SOURCE_ID, VECTOR_SOURCE_ID];
+const BASEMAP_SOURCES: readonly string[] = [TERRAIN_SOURCE_ID, VECTOR_SOURCE_ID];
 const BASEMAP_HOST = new URL(VECTOR_TILEJSON_URL).origin;
 
 /** A map `error` or `sourcedata` event from the basemap: its terrain or vector source, sprite or glyphs. */
