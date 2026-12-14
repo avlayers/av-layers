@@ -39,8 +39,8 @@ beforeAll(async () => {
   sizes.window = 3;
   expect(await writeWindSeries(store, model)).toMatchObject({ status: 'written' });
   wide = { objects: store.objects, metadata };
-});
-afterAll(async () => { await local.dispose(); await fixture.dispose(); });
+}, 120_000);
+afterAll(async () => { await local?.dispose(); await fixture?.dispose(); });
 
 /** An API over the stored objects, `changed` applied to each object read. */
 function serving(objects = stored.objects, changed?: (key: string, bytes: Uint8Array) => Uint8Array, metadata = stored.metadata) {

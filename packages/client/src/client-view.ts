@@ -6,6 +6,7 @@ import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_P
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
+import { runCycle } from './client-time.ts';
 import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, shownStars, STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, windFromComponents, type StarFactor } from '@av/soaring';
 
 /** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
@@ -328,6 +329,7 @@ export function buildDiagnosticRows(build: PinnedBuild): Array<[string, string]>
   const rows: Array<[string, string]> = [
     ['Build', manifest.buildId],
     ['Cycle', manifest.cycle],
+    ...(runCycle(manifest) === manifest.cycle ? [] : [['Forcing cycle', runCycle(manifest)] satisfies [string, string]]),
     ['Horizon', `${horizonStart} → ${horizonEnd}`],
     ['Method', `${manifest.method.id} · ${manifest.method.hash.slice(0, 12)}…`],
     ['Source', `${model} · ${native}`]

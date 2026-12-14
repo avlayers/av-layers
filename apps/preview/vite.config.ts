@@ -212,6 +212,8 @@ export default defineConfig(({ mode }) => ({
   // chunks 221,400 B (main df7483d 217,154 B; B9's first-visit table and About add about 2.2 KB in #402). Each PR still states its own measured delta here.
   // Launch polish B9 (#402: first visit by zone and hour, About in ⋯, model credits, locale units), as CI builds on main a9efda7: entry 69,428 B to 69,497 B (+69 B);
   // first forecast 756,656 B to 757,852 B (+1,196 B); lazy chunks 217,165 B to 219,325 B (+2,160 B: the first-visit table and About load only when used); entry CSS +174 B.
+  // WRF run label by its forcing (parent) run (runCycle in @av/client), measured locally on main 8454aff: entry 69,673 B to 69,738 B (+65 B);
+  // first forecast 757,813 B to 757,954 B (+141 B); lazy chunks and CSS unchanged (within 15 B).
   // Route and airspace follow-ups (#398/#405: terrain envelope, rough arrival and retry, unknown airspace on the route, card and map, sky retry,
   // rain edge smoothing), as CI builds on main 8454aff: entry 69,678 B to 69,675 B (−3 B); first forecast 758,275 B to 758,783 B (+508 B: the
   // retry hook, the Airspace row's failed-tile notice, sky retry, rain smoothing); lazy chunks 220,049 B to 222,417 B (+2,368 B: route terrain
