@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CatalogModelEntry } from '@av/contracts/publication';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { peakNetClimbMps, thermalVelocityForNetClimb } from '@av/contracts/units';
-import { compareModelDays, isPeakHazard, strongestClimb, type ModelDaysRow } from './client-compare.ts';
+import { compareModelDays, forcingLineage, hourSampleAt, isPeakHazard, strongestClimb, strongestHourClimb, type ModelDaysRow } from './client-compare.ts';
 import type { PinnedBuild } from './client-types.ts';
 
 // The Alps: inside GFS and ICON-EU, outside every North American model. Local time is UTC+1.
@@ -224,4 +224,54 @@ it('clips Models Compare peak climb to the subcloud LCL envelope (#486)', async 
   expect(icon.days['2026-12-01']).toMatchObject({ climbMps: null, climbAt: null });
   expect(icon.days['2026-12-02']?.climbMps).toBeCloseTo(2.44, 6);
   expect(icon.days['2026-12-02']).toMatchObject({ liftTopMslM: groundM + 1009, cloudBase: true });
+});
+
+it('retains 09–18 local hourly samples with zero extra fetches, matches exact UTC instants across offsets, and leaves 3-hourly off-hours null (#488)', async () => {
+  // ICON-EU has 3-hourly tail frames (09Z, 12Z, 15Z, 18Z); GFS has hourly frames across 08Z–17Z.
+  const threeHourly = ['2026-12-01T09:00:00.000Z', '2026-12-01T12:00:00.000Z', '2026-12-01T15:00:00.000Z', '2026-12-01T18:00:00.000Z']
+    .map((at, i) => ({ id: `f3_${i}`, validTime: at, intervalStart: at, intervalEnd: at }));
+  const client = api({ builds: { gfs: build('gfs', all), 'icon-eu': build('icon-eu', all, threeHourly) } });
+  client.sample.mockImplementation(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
+    frames: (request.frames as string[]).map(id => {
+      const frame = pinned.manifest.frames.find(item => item.id === id)!, hour = new Date(frame.validTime).getUTCHours();
+      // Distinct BL wind per hour so same-hour vs peak-hour wind is verifiable.
+      const read: Record<string, ReturnType<typeof value>> = {
+        'usable-lift-msl': value(2000 + hour * 10),
+        'thermal-velocity': value(pinned.manifest.model === 'gfs' ? (hour === 12 ? 2.5 : 3.2) : 2.8),
+        'bl-mean-wind-u': value(-(hour - 8)),
+        'bl-mean-wind-v': value(0)
+      };
+      return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
+    })
+  }));
+  const rows = await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal });
+  // Still exactly 1 /sample and 1 /latest per covering model.
+  expect(client.sample).toHaveBeenCalledTimes(2);
+  expect(client.latest).toHaveBeenCalledTimes(2);
+  const gfs = rows.find(row => row.model === 'gfs')!, icon = rows.find(row => row.model === 'icon-eu')!;
+  if (gfs.state !== 'ready' || icon.state !== 'ready') throw new Error('not ready');
+  // 10 local flying hours (09–18 CET = 08–17 UTC) retained on GFS; 3 frames (09Z, 12Z, 15Z) retained on 3-hourly ICON-EU.
+  expect(Object.keys(gfs.hours ?? {})).toHaveLength(10);
+  expect(Object.keys(icon.hours ?? {})).toHaveLength(3);
+  // Exact UTC instant matching works across ISO timezone offsets (13:00+01:00 === 12:00Z).
+  expect(hourSampleAt(gfs, '2026-12-01T13:00:00+01:00')).toMatchObject({ validTime: '2026-12-01T12:00:00.000Z', windSpeedMps: 4 });
+  expect(hourSampleAt(icon, '2026-12-01T13:00:00+01:00')).toMatchObject({ validTime: '2026-12-01T12:00:00.000Z', windSpeedMps: 4 });
+  // 13Z off-hour between 12Z and 15Z is present on hourly GFS and null on 3-hourly ICON-EU (never interpolated).
+  expect(hourSampleAt(gfs, '2026-12-01T13:00:00Z')).toMatchObject({ validTime: '2026-12-01T13:00:00.000Z', windSpeedMps: 5 });
+  expect(hourSampleAt(icon, '2026-12-01T13:00:00Z')).toBeNull();
+  // strongestHourClimb selects the stronger clean climb at 12Z.
+  expect(strongestHourClimb(rows, '2026-12-01T12:00:00Z')).toBe(peakNetClimbMps(2.8));
+});
+
+it('resolves parent-forcing lineage for nested WRF models (#488)', () => {
+  const row = (model: string, cycle: string, forcingCycle?: string): ModelDaysRow => ({
+    model, label: model, spacingM: 1500, state: 'ready',
+    build: { manifest: { model, cycle, source: forcingCycle ? { forcingCycle } : {} }, expiresAtMs: Date.now() + 3_600_000 } as unknown as PinnedBuild,
+    days: {}
+  });
+  expect(forcingLineage(row('av-wrf', '2026-12-14T00:00:00Z', '2026-12-13T18:00:00Z'))).toEqual({ parentModel: 'icon-eu', label: 'forced by ICON-EU 18Z' });
+  expect(forcingLineage(row('wrf-va-1km', '2026-12-14T12:00:00Z', '2026-12-14T06:00:00Z'))).toEqual({ parentModel: 'rrfs', label: 'forced by RRFS 06Z' });
+  expect(forcingLineage(row('wrf-nz-alps-1p5km', '2026-12-14T12:00:00Z', '2026-12-14T06:00:00Z'))).toEqual({ parentModel: 'icon', label: 'forced by ICON 06Z' });
+  expect(forcingLineage(row('av-wrf', '2026-12-14T00:00:00Z'))).toEqual({ parentModel: 'icon-eu', label: 'forced by ICON-EU' });
+  expect(forcingLineage(row('gfs', '2026-12-14T00:00:00Z'))).toBeNull();
 });

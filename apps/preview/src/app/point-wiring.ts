@@ -212,6 +212,10 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
           builds: () => { const current = options.build(); return current ? [current] : []; },
           units: () => view.intent.value.units,
           currentModel: () => options.build()?.manifest.model ?? null,
+          selectedValidTime: () => {
+            const build = options.build(), id = options.selectedFrame();
+            return (build && id ? build.manifest.frames.find(frame => frame.id === id)?.validTime : null) ?? null;
+          },
           selectModel: model => {
             // The model on the map already shows this point; reloading it would only close the card.
             if (model !== options.build()?.manifest.model) options.selectModel(model);

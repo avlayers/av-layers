@@ -1,7 +1,7 @@
 import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
-import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
+import { isForcingCycle, type CatalogModelEntry, type ModelId } from '@av/contracts/publication';
 import { pilotCeiling } from '@av/contracts/units';
 import { windFromComponents } from '@av/soaring';
 import type { ApiClient } from './client-api.js';
@@ -34,6 +34,25 @@ export interface ModelDayPeak {
   readonly assessment?: HourAssessment | null;
 }
 
+/** One model's sampled values at one UTC valid time during the flying hours (09–18 local). */
+export interface ModelHourSample {
+  /** Exact UTC valid time of this frame. */
+  readonly validTime: string;
+  /** Peak net climb (`cappedPeakNetClimbMps`) at this hour; null without usable lift or at or below zero. */
+  readonly climbMps: number | null;
+  /** The ceiling (`pilotCeiling`) at this hour. */
+  readonly liftTopMslM: number | null;
+  /** Cloud base sets that ceiling. */
+  readonly cloudBase: boolean;
+  /** This hour's lift layer reports no usable lift. */
+  readonly noLift: boolean;
+  /** Boundary-layer mean wind at this hour. */
+  readonly windSpeedMps: number | null;
+  readonly windDirectionDeg: number | null;
+  /** Star and hazard assessment (`assessHour`) at this hour, when available. */
+  readonly assessment?: HourAssessment | null;
+}
+
 interface RowBase { readonly model: ModelId; readonly label: string; readonly spacingM: number | null }
 export type ModelDaysRow =
   | RowBase & { readonly state: 'loading' }
@@ -42,7 +61,13 @@ export type ModelDaysRow =
   /** No live build, or the build or its samples could not be read. */
   | RowBase & { readonly state: 'unavailable' }
   /** Each requested day maps to that day's peak, or null when the run has no flying hour that day. */
-  | RowBase & { readonly state: 'ready'; readonly build: PinnedBuild; readonly days: Readonly<Record<string, ModelDayPeak | null>> };
+  | RowBase & {
+      readonly state: 'ready';
+      readonly build: PinnedBuild;
+      readonly days: Readonly<Record<string, ModelDayPeak | null>>;
+      /** Already-fetched 09–18 local hourly samples keyed by canonical UTC ISO timestamp. */
+      readonly hours?: Readonly<Record<string, ModelHourSample>>;
+    };
 
 interface CompareDaysOptions {
   readonly point: GeoPoint;
@@ -117,6 +142,7 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
       return wanted.has(local.day) && local.hour >= COMPARE_DAY_HOURS.first && local.hour <= COMPARE_DAY_HOURS.last ? [{ frame, day: local.day }] : [];
     });
     const days: Record<string, ModelDayPeak | null> = Object.fromEntries(options.days.map(day => [day, null]));
+    const hourSamples: Record<string, ModelHourSample> = {};
     if (hours.length) {
       // Usually one request per model; longer spans split to stay within the API's per-request value limit.
       const limit = Math.max(1, Math.floor(build.manifest.descriptors.maxSampleValues / layers.length));
@@ -137,11 +163,27 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
           const card = hour && pointCardValues(hour);
           const hourAssessment = hour ? assessHour(hour, build) : null;
           const read = (layer: LayerId) => layers[layer]?.status === 'valid' ? layers[layer].value : null;
+          const hourWind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
+          if (hour) {
+            const validMs = Date.parse(frame.validTime);
+            const key = Number.isFinite(validMs) ? new Date(validMs).toISOString() : frame.validTime;
+            const hasHourAssessment = hourAssessment !== null && (hourAssessment.status !== 'unavailable' || hourAssessment.hazards.length > 0);
+            hourSamples[key] = {
+              validTime: frame.validTime,
+              climbMps: card?.climbMps ?? null,
+              liftTopMslM: card?.liftMslM ?? null,
+              cloudBase: card?.cloudBase ?? false,
+              noLift: layers['usable-lift-msl']?.status === 'no-usable-lift',
+              windSpeedMps: hourWind.speedMps,
+              windDirectionDeg: hourWind.directionDeg,
+              ...(hasHourAssessment ? { assessment: hourAssessment } : {})
+            };
+          }
           const rate = card?.climbMps ?? null;
           if (rate !== null && (climb === null || rate > climb)) {
             climb = rate; climbAt = frame.validTime;
             top = card?.liftMslM == null ? null : { m: card.liftMslM, cloudBase: card.cloudBase };
-            wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
+            wind = hourWind;
             assessment = hourAssessment;
           }
           if (layers['usable-lift-msl']) { lifts++; if (layers['usable-lift-msl'].status === 'no-usable-lift') noLift++; }
@@ -155,7 +197,7 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
         };
       }
     }
-    return { ...base, state: 'ready', build, days };
+    return { ...base, state: 'ready', build, days, hours: hourSamples };
   } catch {
     signal.throwIfAborted();
     return { ...base, state: 'unavailable' };
@@ -166,11 +208,45 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
 export const isPeakHazard = (peak: Pick<ModelDayPeak, 'assessment'> | null | undefined): boolean =>
   Boolean(peak?.assessment && (peak.assessment.status === 'hazard' || peak.assessment.hazards.length > 0));
 
+/** Exact UTC-instant lookup in a ready row's retained hourly samples; returns null when absent (e.g. 3-hourly off-hour). */
+export function hourSampleAt(row: ModelDaysRow, validTime: string | number): ModelHourSample | null {
+  if (row.state !== 'ready' || !row.hours) return null;
+  const ms = typeof validTime === 'number' ? validTime : Date.parse(validTime);
+  if (!Number.isFinite(ms)) return null;
+  const direct = row.hours[new Date(ms).toISOString()];
+  if (direct) return direct;
+  for (const [iso, sample] of Object.entries(row.hours)) {
+    if (Date.parse(iso) === ms) return sample;
+  }
+  return null;
+}
+
+/** Parent forcing model and compact lineage label (`forced by ICON-EU 18Z`) for a nested regional model, else null. */
+export function forcingLineage(row: ModelDaysRow): { readonly parentModel: ModelId; readonly label: string } | null {
+  const opt = MODEL_OPTIONS.find(item => item.modelId === row.model);
+  const manifestForcing = row.state === 'ready' && typeof row.build.manifest.source?.forcingModel === 'string'
+    ? row.build.manifest.source.forcingModel : undefined;
+  const parentModel = manifestForcing ?? (opt && 'forcingModel' in opt ? opt.forcingModel : undefined);
+  if (!parentModel) return null;
+  const parentLabel = MODEL_OPTIONS.find(item => item.modelId === parentModel)?.label ?? parentModel;
+  const forcingCycle = row.state === 'ready' ? row.build.manifest.source?.forcingCycle : undefined;
+  const cycleHour = row.state === 'ready' && isForcingCycle(forcingCycle, row.build.manifest.cycle)
+    ? ` ${new Date(Date.parse(forcingCycle)).toISOString().slice(11, 13)}Z`
+    : '';
+  return { parentModel, label: `forced by ${parentLabel}${cycleHour}` };
+}
+
+function maxCleanClimb(samples: readonly (Pick<ModelDayPeak, 'climbMps' | 'assessment'> | null | undefined)[]): number | null {
+  const values = samples.flatMap(sample => sample && sample.climbMps !== null && !isPeakHazard(sample) ? [sample.climbMps] : []);
+  return values.length ? Math.max(...values) : null;
+}
+
 /** The strongest non-hazard climb of `day` across ready rows, or null with none; the table marks it. */
 export function strongestClimb(rows: readonly ModelDaysRow[], day: string): number | null {
-  const values = rows.flatMap(row => {
-    const peak = row.state === 'ready' ? row.days[day] : null;
-    return peak && peak.climbMps !== null && !isPeakHazard(peak) ? [peak.climbMps] : [];
-  });
-  return values.length ? Math.max(...values) : null;
+  return maxCleanClimb(rows.map(row => row.state === 'ready' ? row.days[day] : null));
+}
+
+/** The strongest non-hazard climb at exact UTC instant `validTime` across ready rows, or null with none. */
+export function strongestHourClimb(rows: readonly ModelDaysRow[], validTime: string | number): number | null {
+  return maxCleanClimb(rows.map(row => hourSampleAt(row, validTime)));
 }
