@@ -181,6 +181,7 @@ export function createPreviewApp(options: {
       update(next: ChannelView) {
         if (cloudBase === null && next.customLayer === 'surface-lcl-msl') {
           cloudBase = 'loading';
+          // Lazy: eager, the labelled lines and night note add 1,370 B gzip to the first forecast.
           void import('../features/lift-map/cloud-base-lines').then(({ CloudBaseLinesChannel }) => {
             if (state.destroyed) return;
             cloudBase = new CloudBaseLinesChannel(map, () => fieldScene(), ctx.intent(), cloudNote => writer.notices({ cloudNote }));

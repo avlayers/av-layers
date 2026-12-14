@@ -32,6 +32,7 @@ jobs:
         run: pnpm verify:ci
         # Builds against production's API address and with an airspace release, so budgets and the preconnect check what deploy ships.
         env:
+          AV_BUNDLE_REPORT: '1'
           AV_API_BASE: https://windy-av-api-production.jdorrance.workers.dev
           VITE_AIRSPACE: airspace-2026-12-14-1
   # The smokes build their own fixture stack, so they run beside verify.
