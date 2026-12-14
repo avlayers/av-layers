@@ -297,3 +297,60 @@ it('refuses to interpolate route-pack neighbours from mismatched builds (#542)',
   const right12b = makePack('build-12z-b', packs[1]!.block, ['f000'], 2200, '2026-12-03T12:00:00.000Z');
   expect(routePackValues(pinned, reads[0]!, new Map([[packs[0]!.key, left12a], [packs[1]!.key, right12b]]))).toBeNull();
 });
+
+it('propagates storm-risk and unstable advisories on RouteSampleValues while keeping storm hazards distinct (#557)', () => {
+  const build = fixtureBuild();
+  const cell = (value: number | null, support = 0, status: 'valid' | 'no-usable-lift' | 'hazard' = 'valid') => ({ value, status, support, interpolated: false, surfaceId: 'gfs-native' });
+  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
+  const wStar = thermalVelocityForNetClimb(2.6);
+
+  // Zero-rain CAPE 900 J/kg with deep cumulus: valid storms-limited rating with unstable + storm-risk advisories.
+  const dryCap = finishStarRating(rateStarColumn({
+    daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2800, thermalVelocityMps: wStar,
+    effectiveCloudLimitM: 2800, surfaceLclM: 1800, mixedLayerLclM: 1800, saturatedLayerM: 0, thermalTopRhPercent: 60,
+    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 900, lowCloudPercent: 20
+  }, model), 0, 0);
+  expect(dryCap).toMatchObject({ status: 'valid', factor: 'storms' });
+  const drySample = routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2600), 'usable-lift-agl': cell(2100), 'thermal-velocity': cell(wStar),
+    'precip-rate': cell(0), 'star-rating': cell(dryCap.stars), 'star-rating-reason': cell(starReasonCode(dryCap)!)
+  } } as never, build);
+  expect(drySample).toMatchObject({ covered: true, hazard: null, precipMmHr: 0, advisories: ['unstable', 'storm-risk'] });
+
+  // Precipitation-supported storm hazard stays a direct hazard (never downgraded).
+  const wetStorm = finishStarRating(rateStarColumn({
+    daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2800, thermalVelocityMps: wStar,
+    effectiveCloudLimitM: 2800, surfaceLclM: 1800, mixedLayerLclM: 1800, saturatedLayerM: 0, thermalTopRhPercent: 88,
+    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 1300, lowCloudPercent: 20
+  }, model), 0.5, 0);
+  expect(wetStorm).toMatchObject({ status: 'hazard', factor: 'storm' });
+  const wetSample = routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2600), 'usable-lift-agl': cell(2100), 'thermal-velocity': cell(wStar),
+    'precip-rate': cell(0.5), 'star-rating': cell(null, 0, 'hazard'), 'star-rating-reason': cell(starReasonCode(wetStorm)!)
+  } } as never, build);
+  expect(wetSample).toMatchObject({ covered: true, hazard: 'storm', precipMmHr: 0.5 });
+
+  // Benign blue-thermal control carries no advisories.
+  const blueReason = starReasonCode({ status: 'valid', stars: 4, factor: 'climb', checks: 0, flags: 0 })!;
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2600), 'usable-lift-agl': cell(2100), 'thermal-velocity': cell(wStar),
+    'star-rating': cell(4), 'star-rating-reason': cell(blueReason)
+  } } as never, build)).toMatchObject({ hazard: null, advisories: [] });
+
+  // Version 1 fine route packs clear resampled advisories when downgrading to hazard-data-missing.
+  const v1Build = fixtureBuild({ model: 'av-wrf', layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason'] });
+  const v1Grid = v1Build.manifest.surfaces.find(surface => surface.kind === 'native')!.grid;
+  v1Build.manifest.surfaces.find(surface => surface.kind === 'fine')!.grid = v1Grid;
+  const v1Point = prepareGridGeometry(v1Grid).gridToGeographic(4, 4)!, v1Frame = v1Build.manifest.frames[0]!.id;
+  const { reads: v1Reads, packs: v1Packs } = routePackReads(v1Build, [{ ...v1Point, frame: v1Frame }]);
+  const v1Values = new Int16Array(512);
+  v1Values.fill(Math.round(dryCap.stars! * 100), 0, 256);
+  v1Values.fill(starReasonCode(dryCap)! * 100, 256, 512);
+  const v1Pack = decodeRoutePack(encodeRoutePack({
+    version: 1, buildId: v1Build.manifest.buildId, block: v1Packs[0]!.block, columns: 16, rows: 16, frames: [v1Frame],
+    layers: ['star-rating', 'star-rating-reason'], scales: [100, 100], values: v1Values, flags: new Uint8Array(512)
+  }));
+  expect(routePackValues(v1Build, v1Reads[0]!, new Map([[v1Packs[0]!.key, v1Pack]]))).toMatchObject({ hazard: 'hazard-data-missing', advisories: [] });
+});

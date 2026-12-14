@@ -138,6 +138,7 @@ function verdictBadge(verdict: Verdict, units: UnitSystem): { glyph: GlyphId; fi
       return shown < 0 ? { glyph: 'ground', figure, tone: 'below', label: `Ceiling ${formatAltitude(-shown, units)} below ground` }
         : { glyph: 'ground', figure, tone: 'warn', label: `Ceiling ${figure} above ground` };
     }
+    case 'unstable': return { glyph: 'parcel', figure: null, tone: 'warn', label: verdict.advisory === 'storm-risk' ? 'Storm risk' : 'Unstable air' };
     case 'weak': return { glyph: 'climb', figure: null, tone: 'weak', label: 'Weak lift' };
     case 'none': return { glyph: 'info', figure: null, tone: 'muted', label: 'No forecast' };
     case 'partial': return { glyph: 'info', figure: distanceText(verdict.coveredM, units), tone: 'muted', label: `Covered ${distanceText(verdict.coveredM, units)}` };
@@ -357,7 +358,7 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
     </div>
   );
 }
-const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', weak: 'weak lift', good: 'workable lift' };
+const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', unstable: 'unstable air', weak: 'weak lift', good: 'workable lift' };
 
 /** One download button: the route's Offline switch, each file format, the page link, its QR code to hand the route over at launch, and XCTrack. */
 function Download({ actions, taskBlocked, offlineSupported, offline, packable, offlinePack }: {

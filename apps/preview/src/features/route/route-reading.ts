@@ -3,8 +3,8 @@ import { CLIMB_BANDS, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
 import { alongTrackMps, bearingDeg, cumulativeM, flightMs, nearestFrame, planSamples, type RouteSample, type Turnpoint } from './route-model';
 
-/** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, weak lift, workable lift, or no data. */
-export type Condition = 'hazard' | 'nolift' | 'low' | 'weak' | 'good' | 'none';
+/** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, unstable air, weak lift, workable lift, or no data. */
+export type Condition = 'hazard' | 'nolift' | 'low' | 'unstable' | 'weak' | 'good' | 'none';
 
 /** A ceiling closer to the ground than this leaves little room to work a thermal. */
 const LOW_CLEARANCE_M = 500;
@@ -16,15 +16,32 @@ const SLOW_SHARE = 0.5, SLOW_MIN_MPS = 8 / 3.6;
 const RAD = Math.PI / 180;
 
 /** The conditions, worst first. */
-export const CONDITIONS: readonly Condition[] = ['hazard', 'nolift', 'low', 'weak', 'good', 'none'];
+export const CONDITIONS: readonly Condition[] = ['hazard', 'nolift', 'low', 'unstable', 'weak', 'good', 'none'];
 
 /**
  * Chip colours per condition, as the line and the verdict show them: the app's hazard red and warning yellow, the
  * line's no-lift grey, and the Windgram's climb bands under (weak) and from (good) its light band.
  */
 export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, string>> = {
-  hazard: 'var(--av-hazard)', nolift: '#8a94a3', low: 'var(--av-warn)', weak: CLIMB_BANDS[0].color, good: CLIMB_BANDS[1].color
+  hazard: 'var(--av-hazard)', nolift: '#8a94a3', low: 'var(--av-warn)', unstable: 'var(--av-warn)', weak: CLIMB_BANDS[0].color, good: CLIMB_BANDS[1].color
 };
+
+/** Whether a sample carries an instability advisory (`storm-risk` or `unstable`, distinct from a direct hazard). */
+const hasInstabilityAdvisory = (value: RouteSampleValues | null | undefined): boolean =>
+  !!value?.advisories?.some(advisory => advisory === 'storm-risk' || advisory === 'unstable');
+
+/** Highest-severity instability advisory across samples rated `'unstable'` (`storm-risk` before `unstable`), or null. */
+function instabilityAdvisory(values: readonly (RouteSampleValues | null | undefined)[], sampleConditions: readonly Condition[]): 'storm-risk' | 'unstable' | null {
+  let found: 'storm-risk' | 'unstable' | null = null;
+  for (let i = 0; i < values.length; i++) {
+    if (sampleConditions[i] !== 'unstable') continue;
+    const advisories = values[i]?.advisories;
+    if (!advisories?.length) continue;
+    if (advisories.includes('storm-risk')) return 'storm-risk';
+    if (advisories.includes('unstable')) found = 'unstable';
+  }
+  return found;
+}
 
 /**
  * The condition at one sample whose ceiling must clear `groundM` (m MSL): NaN is ground unknown there, which leaves
@@ -37,6 +54,7 @@ export function condition(value: RouteSampleValues | null | undefined, groundM: 
   if (groundM !== null && !Number.isFinite(groundM)) return 'none';
   const ceiling = usableCeilingM(value);
   if (ceiling !== null && groundM !== null && ceiling - groundM < LOW_CLEARANCE_M) return 'low';
+  if (hasInstabilityAdvisory(value)) return 'unstable';
   // A spreading-out sky or corroborated low cloud deck shades the ground and weakens thermals.
   if (value.overdeveloped || value.lowCloud) return 'weak';
   return value.climbMps === null || value.climbMps < WEAK_CLIMB_MPS ? 'weak' : 'good';
@@ -294,6 +312,8 @@ export type Verdict =
    * the head's plain `N`: crabbing costs more than the cross part alone suggests, and pilots read the whole wind.
    */
   | { readonly kind: 'crosswind'; readonly leg: number; readonly mps: number }
+  /** Zero-rain convective instability (`storm-risk` or `unstable` advisory), distinct from a direct storm hazard. */
+  | { readonly kind: 'unstable'; readonly advisory: 'storm-risk' | 'unstable' }
   | { readonly kind: 'nolift' | 'weak' | 'none' }
   /**
    * The least room between ceiling and ground, m (negative where the ground stands above the ceiling), as the chart's
@@ -318,8 +338,9 @@ const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
 export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly (number | null)[], legs: readonly LegWind[], lengthM: number, speedMps: number, least: Crux | null): Verdict {
   const hazard = values.find(isHazard)?.hazard;
   if (hazard) return { kind: 'hazard', factor: hazard };
-  const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, weak: 0, good: 0, none: 0 };
-  const runs = conditionRuns(samples, values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!)), lengthM);
+  const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, unstable: 0, weak: 0, good: 0, none: 0 };
+  const sampleConditions = values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!));
+  const runs = conditionRuns(samples, sampleConditions, lengthM);
   for (const [start, end, kind] of runs) span[kind] += end - start;
   const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM), trailing = runs.at(-1);
   if (span.nolift >= named || (trailing?.[2] === 'nolift' && trailing[1] - trailing[0] >= NAMED_MIN_M)) return { kind: 'nolift' };
@@ -340,6 +361,7 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   }
   const known = lengthM - span.none;
   if (known <= 0) return { kind: 'none' };
+  if (span.unstable > 0) return { kind: 'unstable', advisory: instabilityAdvisory(values, sampleConditions) ?? 'unstable' };
   if (span.none > 0) return { kind: 'partial', coveredM: known };
   if (span.weak * 2 > known) return { kind: 'weak' };
   let lowest: { m: number; cloudBase: boolean } | null = null;
