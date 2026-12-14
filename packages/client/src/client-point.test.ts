@@ -332,6 +332,135 @@ describe('cached point forecast pages', () => {
     expect(series.frames).toHaveLength(72);
   });
 
+  it('coalesces parallel profile pages into incremental progress before a delayed trailing 24-frame page resolves', async () => {
+    const build = outlookPointBuild({ profiles: true }), tailGate = deferred();
+    const profiledCount = (series?: PointSeries) => series?.frames.filter(frame => frame.profile?.status === 'valid').length ?? 0;
+    const { loader } = pointApi(build, async url => {
+      if (isPath(url, '/profile') && url.searchParams.get('frame')!.split(',').length === 24) await tailGate.promise;
+      return undefined;
+    });
+    const onProgress = progress();
+    const pending = loader.load('forecast', undefined, { frameId: 'f001', onProgress });
+    try {
+      await vi.waitFor(() => expect(profiledCount(onProgress.mock.lastCall?.[0])).toBe(48));
+      const [intermediate, total, loading] = onProgress.mock.lastCall!;
+      expect([profiledCount(intermediate), total, loading]).toEqual([48, 72, true]);
+      // The 7 completed rest pages coalesce instead of firing 7 separate incremental callbacks.
+      const restProfileUpdates = onProgress.mock.calls.filter(([series, , isLoading]) => isLoading && profiledCount(series) > 1);
+      expect(restProfileUpdates).toHaveLength(1);
+    } finally {
+      tailGate.resolve();
+    }
+    const series = await pending;
+    expect(profiledCount(series)).toBe(72);
+    expect(onProgress.mock.lastCall).toEqual([series, 72, false]);
+  });
+
+  it('retains partial parallel profile pages on trailing page failure and retries only the failed page', async () => {
+    const build = outlookPointBuild({ profiles: true }), tailGate = deferred();
+    let failTail = true;
+    const profiledCount = (series?: PointSeries) => series?.frames.filter(frame => frame.profile?.status === 'valid').length ?? 0;
+    const { fetchImpl, loader } = pointApi(build, async url => {
+      if (isPath(url, '/profile') && url.searchParams.get('frame')!.split(',').length === 24) {
+        if (failTail) {
+          await tailGate.promise;
+          return new Response(null, { status: 429 });
+        }
+      }
+      return undefined;
+    });
+    const onProgress = progress();
+    const pending = expect(loader.load('forecast', undefined, { frameId: 'f001', onProgress })).rejects.toMatchObject({ status: 429 });
+    try {
+      await vi.waitFor(() => expect(profiledCount(onProgress.mock.lastCall?.[0])).toBe(48));
+      expect(onProgress.mock.lastCall![2]).toBe(true);
+    } finally {
+      tailGate.resolve();
+    }
+    await pending;
+    const [partial, total, loading] = onProgress.mock.lastCall!;
+    expect([profiledCount(partial), total, loading]).toEqual([48, 72, false]);
+
+    failTail = false;
+    const beforeRetry = fetchImpl.mock.calls.length;
+    const recovered = await loader.load('forecast', undefined, { frameId: 'f001' });
+    expect(profiledCount(recovered)).toBe(72);
+    const retryUrls = fetchImpl.mock.calls.slice(beforeRetry).map(([input]) => new URL(String(input)));
+    expect(retryUrls).toHaveLength(1);
+    expect(isPath(retryUrls[0]!, '/profile')).toBe(true);
+    expect(retryUrls[0]!.searchParams.get('frame')!.split(',')).toHaveLength(24);
+  });
+
+  it('prioritizes visible-day profile pages around the selected frame in the parallel wave', async () => {
+    const build = outlookPointBuild({ profiles: true }), profilePages: string[][] = [];
+    const { loader } = pointApi(build, url => {
+      if (isPath(url, '/profile')) profilePages.push(url.searchParams.get('frame')!.split(','));
+      return undefined;
+    });
+    const series = await loader.load('forecast', undefined, { frameId: 'f048' });
+    expect(series.frames).toHaveLength(72);
+    expect(profilePages[0]).toEqual(['f048']);
+    // Pages touching f048's ±12 h window (f036..f060) dispatch before day-1 (f001..f024) and the trailing outlook page.
+    const restPages = profilePages.slice(1);
+    const firstNonVisible = restPages.findIndex(page => page.includes('f001'));
+    expect(firstNonVisible).toBeGreaterThan(0);
+    expect(restPages.slice(0, firstNonVisible).flat()).toEqual(expect.arrayContaining(['f036', 'f045', 'f051', 'f060']));
+  });
+
+  it('preserves selectedLiftPending precedence and aborts coalesced profile progress cleanly on point change', async () => {
+    const build = outlookPointBuild({ profiles: true }), liftGate = deferred(), tailGate = deferred();
+    const profiledCount = (series?: PointSeries) => series?.frames.filter(frame => frame.profile?.status === 'valid').length ?? 0;
+    let fastProfilesDone = 0;
+    const { loader } = pointApi(build, async url => {
+      if (isPath(url, '/sample', 'f001')) { await liftGate.promise; return undefined; }
+      if (isPath(url, '/profile')) {
+        if (url.searchParams.get('frame')!.split(',').length === 24) { await tailGate.promise; return undefined; }
+        fastProfilesDone++;
+      }
+      return undefined;
+    });
+    const onProgress = progress();
+    const pending = loader.load('forecast', undefined, { frameId: 'f001', onProgress });
+    try {
+      await vi.waitFor(() => expect(fastProfilesDone).toBe(8));
+      await new Promise(resolve => setTimeout(resolve, 80));
+      // Coalesce timer elapsed, but selected lift is still pending so no progress fires.
+      expect(onProgress).not.toHaveBeenCalled();
+      liftGate.resolve();
+      await vi.waitFor(() => expect(onProgress).toHaveBeenCalled());
+      const [firstUpdate, total, loading] = onProgress.mock.calls[0]!;
+      expect([profiledCount(firstUpdate), total, loading]).toEqual([48, 72, true]);
+      expect(firstUpdate.frames[0]?.layers['usable-lift-agl']?.value).toBe(500);
+    } finally {
+      liftGate.resolve();
+      tailGate.resolve();
+    }
+    expect(profiledCount(await pending)).toBe(72);
+
+    // Aborting on point change before the coalesce timer fires emits no stale progress.
+    const abortTailGate = deferred();
+    let abortFastProfiles = 0;
+    const { loader: abortLoader } = pointApi(build, async (url, init) => {
+      if (isPath(url, '/profile')) {
+        if (url.searchParams.get('frame')!.split(',').length === 24) {
+          await Promise.race([abortTailGate.promise, untilAbort(init).catch(() => undefined)]);
+          init?.signal?.throwIfAborted();
+          return undefined;
+        }
+        abortFastProfiles++;
+      }
+      return undefined;
+    });
+    const abortProgress = progress();
+    const abortPending = expect(abortLoader.load('forecast', undefined, { frameId: 'f001', onProgress: abortProgress })).rejects.toThrow();
+    await vi.waitFor(() => expect(abortFastProfiles).toBe(8));
+    const callsBeforeDispose = abortProgress.mock.calls.length;
+    abortLoader.dispose();
+    await abortPending;
+    await new Promise(resolve => setTimeout(resolve, 80));
+    expect(abortProgress).toHaveBeenCalledTimes(callsBeforeDispose);
+  });
+
   it('prioritizes a late native hour and stops further progress after close', async () => {
     const { fetchImpl, loader } = setup(), onProgress = vi.fn((_series: PointSeries, _total: number) => loader.dispose());
     await expect(loader.load('forecast', undefined, { frameId: 'f384', onProgress })).rejects.toThrow();
