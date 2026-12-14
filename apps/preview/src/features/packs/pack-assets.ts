@@ -3,7 +3,7 @@ import { GLYPHS_URL, SPRITE_URL } from '../map/basemap';
 import { DEM_PACK_ZOOM, DEM_TILES } from '../map/dem';
 import { SITE_TILES } from '../sites/site-tiles';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
-import { TILE_ZOOM as AIRSPACE_ZOOM } from '../airspace/airspace-format';
+import { tileKey as airspaceTileKey, TILE_ZOOM as AIRSPACE_ZOOM } from '../airspace/airspace-format';
 
 /** Basemap vector tiles stop here in a pack; the map overzooms them. Zoom 14 would triple the tile count. */
 const PACK_VECTOR_MAX_ZOOM = 13;
@@ -52,19 +52,45 @@ const terrainTiles = (bounds: GeographicBounds) => pyramid(bounds, DEM_PACK_ZOOM
 /** Bytes the basemap and terrain of a pack take, before download. */
 export const estimateAssetBytes = (bounds: GeographicBounds): number => vectorTiles(bounds).length * VECTOR_TILE_BYTES + terrainTiles(bounds).length * TERRAIN_TILE_BYTES;
 
+/** One static asset a pack needs; `required` assets must return 200 rather than 404/204 for the pack to complete. */
+export interface PackAsset {
+  readonly url: string;
+  readonly required: boolean;
+}
+
+/** The airspace tile index URL for `origin`, or null when this build carries no airspace release. */
+export const airspaceIndexUrl = (origin: string): string | null => AIRSPACE_TAG ? `${origin}/airspace/${AIRSPACE_TAG}/tiles.json` : null;
+
+/**
+ * Every static asset a pack of `bounds` needs beside forecasts: basemap tiles from the TileJSON's
+ * `vectorTemplate`, terrain, launches, airspace, and the fonts, sprite and search index every pack shares.
+ * When `airspaceTiles` is given, only airspace tiles listed in `tiles.json` are included.
+ */
+export function packAssets(bounds: GeographicBounds, vectorTemplate: string, origin: string, airspaceTiles?: ReadonlySet<number>): PackAsset[] {
+  const sites = tilesIn(bounds, 6).map(([, x, y]) => x * 64 + y).filter(key => (SITE_TILES.keys as readonly number[]).includes(key));
+  const airspace: PackAsset[] = AIRSPACE_TAG
+    ? [
+        ...tilesIn(bounds, AIRSPACE_ZOOM)
+          .filter(([, x, y]) => !airspaceTiles || airspaceTiles.has(airspaceTileKey(x, y)))
+          .map(([z, x, y]) => ({ url: `${origin}/airspace/${AIRSPACE_TAG}/${z}/${x}/${y}.pbf`, required: true })),
+        { url: `${origin}/airspace/${AIRSPACE_TAG}/tiles.json`, required: true }
+      ]
+    : [];
+  return [
+    ...vectorTiles(bounds).map(tile => ({ url: fill(vectorTemplate, tile), required: false })),
+    ...terrainTiles(bounds).map(tile => ({ url: fill(DEM_TILES[0]!, tile), required: false })),
+    ...sites.map(key => ({ url: `${origin}/sites/${SITE_TILES.version}/${key}.json`, required: true })),
+    { url: `${origin}/sites/${SITE_TILES.version}/index.json`, required: true },
+    ...airspace,
+    ...FONT_STACKS.flatMap(stack => GLYPH_RANGES.map(range => ({ url: GLYPHS_URL.replace('{fontstack}', encodeURIComponent(stack)).replace('{range}', range), required: false }))),
+    ...['.json', '.png', '@2x.json', '@2x.png'].map(suffix => ({ url: `${SPRITE_URL}${suffix}`, required: true }))
+  ];
+}
+
 /**
  * Every static URL a pack of `bounds` needs beside forecasts: basemap tiles from the TileJSON's
  * `vectorTemplate`, terrain, launches, airspace, and the fonts, sprite and search index every pack shares.
  */
-export function packAssetUrls(bounds: GeographicBounds, vectorTemplate: string, origin: string): string[] {
-  const sites = tilesIn(bounds, 6).map(([, x, y]) => x * 64 + y).filter(key => (SITE_TILES.keys as readonly number[]).includes(key));
-  return [
-    ...vectorTiles(bounds).map(tile => fill(vectorTemplate, tile)),
-    ...terrainTiles(bounds).map(tile => fill(DEM_TILES[0]!, tile)),
-    ...sites.map(key => `${origin}/sites/${SITE_TILES.version}/${key}.json`), `${origin}/sites/${SITE_TILES.version}/index.json`,
-    // Open sea has no airspace tile: the site answers 404, which the download skips.
-    ...AIRSPACE_TAG ? [...tilesIn(bounds, AIRSPACE_ZOOM).map(([z, x, y]) => `${origin}/airspace/${AIRSPACE_TAG}/${z}/${x}/${y}.pbf`), `${origin}/airspace/${AIRSPACE_TAG}/tiles.json`] : [],
-    ...FONT_STACKS.flatMap(stack => GLYPH_RANGES.map(range => GLYPHS_URL.replace('{fontstack}', encodeURIComponent(stack)).replace('{range}', range))),
-    ...['.json', '.png', '@2x.json', '@2x.png'].map(suffix => `${SPRITE_URL}${suffix}`)
-  ];
+export function packAssetUrls(bounds: GeographicBounds, vectorTemplate: string, origin: string, airspaceTiles?: ReadonlySet<number>): string[] {
+  return packAssets(bounds, vectorTemplate, origin, airspaceTiles).map(asset => asset.url);
 }
