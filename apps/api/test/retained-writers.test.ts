@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, expect, it, vi } from 'vitest';
 import { getProduct } from '@av/contracts/models';
-import { createWholeDomainDescriptors, manifestV5Schema, profileResponseSchema, sampleResponseV5Schema, type ProductDefinition } from '@av/contracts';
+import {
+  createWholeDomainDescriptors, manifestV5Schema, profileResponseSchema, sampleResponseV5Schema,
+  SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type ProductDefinition
+} from '@av/contracts';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { decodeRoutePack } from '@av/contracts/route-pack';
 import { routePackReads, routePackValues, type PinnedBuild } from '@av/client';
@@ -39,13 +42,28 @@ it.each(index)('reads $file through the candidate Worker and client', async entr
   const product = { ...getProduct(corpus.model)!, ...corpus.product }, app = createApp({ products: { [corpus.model]: product } });
   expect(createWholeDomainDescriptors(product).layers['star-rating']!.methodId).toMatch(/-v10$/);
   const env = workerEnv(bucket);
+  const storedCloudFlags = entry.methods.some(id => /^native-soaring(?:-[a-z0-9-]+)?-v(?:[3-9]|\d{2,})$/.test(id));
   for (const [kind, saved] of Object.entries(corpus.responses)) {
     const response = await fetchApi(app, saved.path, env);
     expect(response.status, `${kind}: ${await response.clone().text()}`).toBe(200);
     const received = new Uint8Array(await response.arrayBuffer());
     // Version-1 route packs retain their writer bytes; today's client marks their categorical support incomplete.
     if (kind === 'tile' || kind === 'route') expect(received, kind).toEqual(bytes(saved.bytes));
-    else expect(JSON.parse(new TextDecoder().decode(received)), kind).toEqual(json(saved.bytes));
+    else if (kind === 'profile' && storedCloudFlags) {
+      // Synthetic v3 retained corpora were captured with thermal-velocity support=0 before /profile read stored cloud flags.
+      const expected = profileResponseSchema.parse(json(saved.bytes));
+      const adjusted = { ...expected, frames: expected.frames.map(frame => {
+        const w = frame.layers['thermal-velocity'];
+        if (w?.status !== 'valid') return frame;
+        const flag = (recomputed: boolean | null, bit: number) =>
+          recomputed !== null || (w.support & bit) !== 0 ? (w.support & bit) !== 0 : null;
+        return { ...frame, derived: { ...frame.derived,
+          cumulus: flag(frame.derived.cumulus, SUPPORT_CUMULUS),
+          overdeveloped: flag(frame.derived.overdeveloped, SUPPORT_OVERDEVELOPED),
+          cloudCapped: flag(frame.derived.cloudCapped, SUPPORT_CLOUD_CAPPED) } };
+      }) };
+      expect(JSON.parse(new TextDecoder().decode(received)), kind).toEqual(adjusted);
+    } else expect(JSON.parse(new TextDecoder().decode(received)), kind).toEqual(json(saved.bytes));
   }
   const manifest = manifestV5Schema.parse(json(corpus.responses.manifest.bytes));
   expect(projectClientManifest(manifest).manifest).toEqual(manifest);
