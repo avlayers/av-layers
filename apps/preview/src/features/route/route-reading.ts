@@ -137,7 +137,9 @@ export function legWinds(points: readonly Turnpoint[], samples: readonly RouteSa
     samples.forEach((_, i) => {
       // Each sample stands for its span on every leg the span crosses, so a leg between two samples takes their wind.
       const value = values[i], [start, end] = spans[i]!, m = Math.min(end, cumulative[leg + 1]!) - Math.max(start, cumulative[leg]!);
-      if (m <= 0 || value?.windMps == null || value.windFromDeg == null) return;
+      if (m <= 0 || value?.windMps == null) return;
+      if (value.windMps === 0) { parts.push([0, 0, m]); total += m; return; }
+      if (value.windFromDeg == null) return;
       const a = alongTrackMps(value.windMps, value.windFromDeg, course), c = -value.windMps * Math.sin((value.windFromDeg - course) * RAD);
       parts.push([a, c, m]); along += a * m; cross += c * c * m; total += m;
       u -= m * value.windMps * Math.sin(value.windFromDeg * RAD); v -= m * value.windMps * Math.cos(value.windFromDeg * RAD);
