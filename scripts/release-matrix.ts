@@ -20,7 +20,7 @@ const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: 
   { id: 'star < v8 wind checks', code: 'packages/client/src/client-assessment.ts WIND_CHECKS_STAR_METHOD_VERSION', device: true,
     uses: b => b.star !== undefined && PRE_WIND_CHECKS_STARS.has(b.star) },
   { id: 'earlier coverage ids', code: 'published-variant.ts EARLIER_COVERAGE_IDS', device: false, uses: b => b.earlierCoverage },
-  { id: 'lift palette rasters', code: 'lift raster tiles route and readers (#310)', device: true, uses: b => b.liftRaster },
+  { id: 'lift palette rasters', code: 'published-variant.ts legacyLiftDelivery, contracts legacyLiftDelivery, lift raster tiles route and readers (#478)', device: true, uses: b => b.liftRaster },
   { id: 'no storm level', code: STORM_FALLBACKS, device: true, uses: b => !b.stormLevel }
 ];
 
@@ -49,7 +49,7 @@ export function classify(manifest: ManifestV5, product: ProductDefinition | unde
     model: manifest.model, buildId: manifest.buildId, expiresAt: manifest.expiresAt, packsUntil: new Date(lastHour + 3_600_000).toISOString(), writer: manifest.recipe.sourceRevision.slice(0, 8),
     ...variant.convergence && { convergence: variant.convergence }, ...variant.star && { star: variant.star },
     earlierCoverage: manifest.surfaces.some(surface => EARLIER_COVERAGE_IDS[product.coverageId]?.includes(surface.coverage.id)),
-    liftRaster: manifest.artifacts.some(artifact => artifact.layer.startsWith('usable-lift-')),
+    liftRaster: Boolean(variant.legacyLiftDelivery) || manifest.artifacts.some(artifact => artifact.layer.startsWith('usable-lift-')),
     stormLevel: manifest.surfaces.some(surface => surface.layers.includes('storm-level'))
   };
 }

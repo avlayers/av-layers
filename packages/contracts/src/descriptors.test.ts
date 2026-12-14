@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { createWholeDomainDescriptors, type LegacyConvergence, type LegacyStar } from './descriptors.js';
-import { cloudBandTops, CONVERGENCE_LAYER_IDS } from './layers.js';
+import { cloudBandTops, CONVERGENCE_LAYER_IDS, renderedLayers } from './layers.js';
 import { weatherFieldDefinition } from './field-definitions.js';
 import { methodDescriptorSchema } from './method-schemas.js';
 import { getProduct, PRODUCTS } from './products.js';
@@ -93,4 +93,20 @@ it('admits a build published before the storm level against today\'s descriptors
   const descriptors = createWholeDomainDescriptors(before);
   expect(Object.keys(descriptors.layers)).not.toContain('storm-level');
   expect(Object.keys(descriptors.methods).some(id => id.includes('storm-level'))).toBe(false);
+});
+
+it('publishes lift layers as samples-only with lift palette kept, and reproduces legacy raster delivery when requested', () => {
+  const gfs = getProduct('gfs')!;
+  const current = createWholeDomainDescriptors(gfs);
+  expect(current.layers['usable-lift-msl']).toMatchObject({ delivery: 'samples-only', palette: 'lift' });
+  expect(current.layers['usable-lift-agl']).toMatchObject({ delivery: 'samples-only', palette: 'lift' });
+  expect(current.palettes.map(palette => palette.id)).toEqual(['lift']);
+  expect(renderedLayers(gfs.layers)).toEqual([]);
+  expect(renderedLayers(gfs.layers, current.layers)).toEqual([]);
+
+  const legacy = createWholeDomainDescriptors(gfs, { legacyLiftDelivery: true });
+  expect(legacy.layers['usable-lift-msl']?.delivery).toBeUndefined();
+  expect(legacy.layers['usable-lift-agl']?.delivery).toBeUndefined();
+  expect(legacy.palettes.map(palette => palette.id)).toEqual(['lift']);
+  expect(renderedLayers(gfs.layers, legacy.layers)).toEqual(['usable-lift-msl', 'usable-lift-agl']);
 });

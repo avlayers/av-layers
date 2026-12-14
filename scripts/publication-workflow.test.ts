@@ -46,7 +46,7 @@ let manifest: ManifestV5, cached: ManifestV5 | undefined;
 beforeEach(() => {
   fake.health.mockReset().mockImplementation(async () => healthy(await readerDigest(getProduct('gfs')!)));
   vi.clearAllMocks();
-  for (const [key, value] of Object.entries({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: revision, MODEL: 'gfs', API_BASE_URL: 'https://api.example', CYCLE: '', RESUME_RUN_ID: '100', ALLOW_SAME_CYCLE: 'false', TERRAIN_INPUTS: '', TERRAIN_CATALOG_REF: JSON.stringify(catalogRef) })) vi.stubEnv(key, value);
+  for (const [key, value] of Object.entries({ GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW_REF: 'owner/repo/.github/workflows/forecast.yml@refs/heads/main', GITHUB_RUN_ID: '123', TARGET_ENV: 'staging', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: revision, MODEL: 'gfs', API_BASE_URL: 'https://api.example', CYCLE: '', RESUME_RUN_ID: '100', ALLOW_SAME_CYCLE: 'false', AV_NUMERIC_WIND: 'true', TERRAIN_INPUTS: '', TERRAIN_CATALOG_REF: JSON.stringify(catalogRef) })) vi.stubEnv(key, value);
   manifest = structuredClone(cached ??= v5ResumeFixture().manifest);
   fake.storage.mockReturnValue({});
   fake.write.mockResolvedValue(undefined);
@@ -131,7 +131,7 @@ it.each([null, retainedPointer(['2026-10-29T18:00:00Z'])])('plans a discovered n
   await expect(planFresh()).resolves.toEqual({ model: 'gfs', cycle: manifest.cycle, groups: [[1, 2], [3, 4], [5, 6], [7, 8]] });
   expect(fake.discover).toHaveBeenCalledExactlyOnceWith({ cacheDir: '.cache/gfs', signal: expect.any(AbortSignal) });
   expect(fake.pointer).toHaveBeenCalledWith({}, 'gfs', expect.any(AbortSignal));
-  expect(fake.plan).toHaveBeenCalledWith('gfs', { out: 'output', cycle: manifest.cycle.replace('.000Z', 'Z'), signal: expect.any(AbortSignal), store: {}, wholeDomain: { catalogRef, storage: {}, cacheOnly: true } });
+  expect(fake.plan).toHaveBeenCalledWith('gfs', { out: 'output', cycle: manifest.cycle.replace('.000Z', 'Z'), signal: expect.any(AbortSignal), store: {}, numericWind: true, wholeDomain: { catalogRef, storage: {}, cacheOnly: true } });
 });
 it.each([undefined, '2026-10-29T18:00:00Z'])('plans a pinned regional run with its forcing cycle %s', async forcingCycle => {
   const sourcePin = { key: 'upstream/gfs/ready.json', bytes: 1, sha256: 'a'.repeat(64) };
@@ -155,19 +155,19 @@ it('uses all retained cycles after rollback, including expired entries', async (
   await expect(planFresh()).rejects.toThrow('Older cycle cannot be published');
   none(fake.plan, fake.publish);
 });
-it.each([
-  { wind: 'true', health: { ok: true, capabilities: ['artifact-max-zoom'] }, expected: { numericWind: true, coarseRaster: true }, probed: true },
-  { wind: 'true', health: { ok: true }, expected: { numericWind: true }, probed: true },
-  { wind: 'true', health: new Error('/healthz verification failed: offline'), expected: { numericWind: true }, probed: true },
-  { wind: 'false', health: { ok: true, capabilities: ['artifact-max-zoom'] }, expected: {}, probed: false }
-])('plans a coarse raster for numeric builds the API serves ($wind/$health)', async ({ wind, health, expected, probed }) => {
-  vi.stubEnv('AV_NUMERIC_WIND', wind);
-  if (health instanceof Error) { quiet('warn'); fake.health.mockReset().mockRejectedValue(health); } else fake.health.mockReset().mockResolvedValue(health);
+it('requires numeric map-data and skips coarse-raster probing when no raster layers are rendered', async () => {
+  vi.stubEnv('AV_NUMERIC_WIND', 'true');
+  fake.health.mockReset().mockResolvedValue({ ok: true, capabilities: ['artifact-max-zoom'] });
   await planFresh();
   const options = fake.plan.mock.calls.at(-1)![1];
-  expect({ numericWind: options.numericWind, coarseRaster: options.coarseRaster }).toEqual({ numericWind: undefined, coarseRaster: undefined, ...expected });
-  expect(fake.health).toHaveBeenCalledTimes(probed ? 1 : 0);
-  if (probed) expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
+  expect({ numericWind: options.numericWind, coarseRaster: options.coarseRaster }).toEqual({ numericWind: true, coarseRaster: undefined });
+  expect(fake.health).not.toHaveBeenCalled();
+
+  fake.plan.mockClear();
+  vi.stubEnv('AV_NUMERIC_WIND', 'false');
+  await expect(planFresh()).rejects.toThrow('Numeric map-data is required when no raster layers are rendered');
+  expect(fake.plan).not.toHaveBeenCalled();
+  expect(fake.health).not.toHaveBeenCalled();
 });
 
 describe('planForecast rejects unpublishable cycle before shard scheduling', () => {

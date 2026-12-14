@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CELL_BYTES, expectedTiles, setBit, sparseCoverageFromDense, sparseCoverageLookup, STATUS_NO_LIFT, type CoverageMask, type LayerId } from '@av/contracts';
 import { openArchive } from './archive-reader.js';
 import { BUILD_BUDGETS } from './capacity.js';
-import { createRasterPool, MAX_RASTER_SHARED_INPUT_BYTES, rasterWorkerCount, RASTER_WORKER_RESERVE_BYTES } from './raster-pool.js';
+import { createRasterPool, MAX_RASTER_SHARED_INPUT_BYTES, rasterWorkerCount } from './raster-pool.js';
 import { createRenderer } from './render.js';
 import { decodeWebp } from './webp.js';
 import { admitWholeDomain } from './whole-domain/capacity.js';
@@ -101,13 +101,12 @@ describe('bounded per-frame raster workers', () => {
     // Every native layer is samples-only, so rasters share only the fine fields.
     expect(capacity.rasterSharedInputBytes).toBe(fieldBytes + fineMaskBytes);
     expect(capacity.rasterSharedInputBytes).toBeGreaterThan(MAX_RASTER_SHARED_INPUT_BYTES);
-    expect(capacity.rasterWorkers).toBe(rasterWorkerCount(undefined, product.execution.workers));
+    expect(capacity.rasterWorkers).toBe(0);
     expect(capacity.violations).toEqual([]);
     expect(capacity.estimatedPeakBytes).toBeLessThanOrEqual(BUILD_BUDGETS.workingSetBytes);
-    expect(capacity.workingSet.rasterSharedInputs).toBe(capacity.rasterWorkers ? capacity.rasterSharedInputBytes : 0);
-    expect(capacity.workingSet.rasterWorkerRuntimes).toBe(capacity.rasterWorkers * RASTER_WORKER_RESERVE_BYTES);
-    if (capacity.rasterWorkers) expect(capacity.workingSet.rasterInline).toBe(0);
-    else expect(capacity.workingSet.rasterInline).toBeGreaterThan(0);
+    expect(capacity.workingSet.rasterSharedInputs).toBe(0);
+    expect(capacity.workingSet.rasterWorkerRuntimes).toBe(0);
+    expect(capacity.workingSet.rasterInline).toBe(0);
   });
 
   it('falls back inline when whole-domain worker headroom is exhausted', async () => {
@@ -152,10 +151,10 @@ describe('bounded per-frame raster workers', () => {
     }
     const capacity = admit(low), inline = admit(low + 1);
     expect(capacity).toMatchObject({ rasterWorkers: 0, deriveWorkers: 1, violations: [] });
-    expect(capacity.workingSet.rasterInline).toBeGreaterThan(0);
+    expect(capacity.workingSet.rasterInline).toBe(0);
     expect(capacity.estimatedPeakBytes).toBeLessThanOrEqual(BUILD_BUDGETS.workingSetBytes);
     expect(inline).toMatchObject({ rasterWorkers: 0, deriveWorkers: 0, violations: [] });
-    expect(inline.workingSet.rasterInline).toBeGreaterThan(0);
+    expect(inline.workingSet.rasterInline).toBe(0);
   });
 
   it('matches inline archives exactly while sharing one total queue/cache budget', async () => {

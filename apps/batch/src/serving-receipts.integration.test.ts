@@ -23,7 +23,7 @@ async function buildReceiptFixture() {
   sealedRoot = await mkdtemp(join(tmpdir(), 'av-wd-remote-receipts-'));
   const wholeDomain = await syntheticWholeDomain(sealedRoot, configured);
   const inputs = { out: sealedRoot, product: configured, mask, provider: fixtureProvider().provider, store: new PublicationStore() };
-  const plan = await createBuildPlan({ ...inputs, cycle: CYCLE, wholeDomain, shards: 2 });
+  const plan = await createBuildPlan({ ...inputs, cycle: CYCLE, wholeDomain, shards: 2, numericWind: true });
   for (let shard = 0; shard < plan.groups.length; shard++) await buildShard({ ...inputs, plan, shard });
   return { inputs, plan, manifest: await readManifest(await finalizeBuild({ ...inputs, plan })) };
 }
@@ -61,7 +61,10 @@ it('HEADs worker objects once on a receipts-only resume', async () => {
   const serving = new Set(manifest.surfaces.flatMap(surface => surface.samples.shards.map(shard => shard.key)));
   const heads = new Map<string, number>();
   for (const [key] of head.mock.calls) heads.set(key, (heads.get(key) ?? 0) + 1);
-  for (const { key } of objects) expect([key, heads.get(key)]).toEqual([key, serving.has(key) ? 2 : 1]);
+  for (const { key } of objects) {
+    const twice = serving.has(key) || key.endsWith('/map-data.json') || key.endsWith('/map-data/layout.json');
+    expect([key, heads.get(key)]).toEqual([key, twice ? 2 : 1]);
+  }
 }, 60_000);
 
 it('rejects changed serving object identity against a persisted receipt', async () => {

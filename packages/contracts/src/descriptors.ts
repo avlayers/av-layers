@@ -52,6 +52,12 @@ interface DescriptorOptions {
    * Delete each with the API's legacy acceptance once those builds have expired.
    */
   readonly legacyStar?: LegacyStar;
+  /**
+   * Earlier builds published `usable-lift-msl` and `usable-lift-agl` with raster `.pmtiles` archives
+   * (omitting `delivery: 'samples-only'` on those two layers).
+   * Delete once every retained raster build has expired (`pnpm release:matrix`, #478).
+   */
+  readonly legacyLiftDelivery?: boolean;
 }
 const V1_CONVERGENCE_QUANTITIES: Partial<Record<LayerId, string>> = { 'bl-convergence': 'boundary-layer-mean-upward-air-velocity', 'bl-terrain-w': 'terrain-forced-upward-air-velocity' };
 const V2_CONVERGENCE_INPUTS = ['uWindMps', 'vWindMps'], V2_CONVERGENCE_PARAMETERS = ['terrainDecayCells', 'minimumTerrainDecayM', 'aloftBaseAboveLayerM', 'aloftDepthM', 'minimumAloftSpanM', 'aloftCalmWindMps', 'aloftWaveWindMps', 'aloftReliefBlockM', 'aloftFlatReliefM', 'aloftWaveReliefM', 'maximumAloftRemovalSpacingM'];
@@ -123,8 +129,12 @@ function stormLevelInputs(raw: unknown, product: ProductDefinition, inputs: read
 }
 function layerSpec(id: LayerId, options: DescriptorOptions): LayerSpec {
   const quantity = options.legacyConvergence && options.legacyConvergence !== 'v2' && V1_CONVERGENCE_QUANTITIES[id];
-  if (quantity) return { ...LAYERS[id], quantity };
-  return LAYERS[id];
+  const base = quantity ? { ...LAYERS[id], quantity } : LAYERS[id];
+  if (options.legacyLiftDelivery && (id === 'usable-lift-msl' || id === 'usable-lift-agl')) {
+    const { delivery: _delivery, ...rest } = base;
+    return rest;
+  }
+  return base;
 }
 export function createProductDescriptors(product: ProductDefinition, options: DescriptorOptions = {}): z.infer<typeof descriptorSchema> {
   const layers = product.layers.map(id => {
@@ -179,7 +189,7 @@ export function createProductDescriptors(product: ProductDefinition, options: De
   return descriptorSchema.parse({
     layers: Object.fromEntries(layers.map(layer => [layer.id, layer])),
     methods,
-    palettes: [...new Set(layers.flatMap(layer => layer.delivery === 'samples-only' || !layer.palette ? [] : [layer.palette]))].map(id => PALETTES[id]),
+    palettes: [...new Set(layers.flatMap(layer => layer.palette ? [layer.palette] : []))].map(id => PALETTES[id]),
     attribution: product.attribution, coverageDescription: product.coverageDescription, bounds: [...product.bounds], maxSampleValues: MAX_SAMPLE_VALUES
   });
 }

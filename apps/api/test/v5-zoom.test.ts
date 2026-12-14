@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PRODUCTS } from '@av/contracts/models';
-import { LAYER_IDS, LAYERS, MAX_NATIVE_ZOOM, renderedLayers, manifestV5Schema, sampleResponseV5Schema } from '@av/contracts';
+import { LAYER_IDS, LAYERS, layerSurface, MAX_NATIVE_ZOOM, renderedLayers, manifestV5Schema, sampleResponseV5Schema } from '@av/contracts';
 import { createApp } from '../src/index';
 import { fetchApi, rangeCalls, retainBuilds, storeManifest, workerEnv } from './api-env';
 import { NOW, commonPoint, createGroupedV5Fixture, createV5Fixture } from './v5-fixture';
@@ -13,7 +13,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe('retained v5 zoom compatibility', () => {
   it('rejects every sample-only tile and TileJSON layer before coverage or archive reads', async () => {
-    const layers = LAYER_IDS.filter(layer => LAYERS[layer].delivery === 'samples-only');
+    const layers = LAYER_IDS.filter(layer => LAYERS[layer].delivery === 'samples-only' && layerSurface(layer) === 'native');
     expect(layers).toHaveLength(27);
     expect(layers).toContain('precip-rate');
     const fixture = createV5Fixture({ nativeLayers: layers });
@@ -24,6 +24,31 @@ describe('retained v5 zoom compatibility', () => {
       expect(await response.json()).toMatchObject({ title: 'unknown-resource' });
     }
     expect(fixture.get.mock.calls.some(([key]) => key.startsWith('coverage/') || key.endsWith('.pmtiles'))).toBe(false);
+  });
+
+  it('serves a raster-free build (samples-only lift) with 200 on latest/manifest and 404 on tile routes', async () => {
+    const fixture = createV5Fixture({ legacyLiftDelivery: false });
+    expect(fixture.manifest.artifacts).toEqual([]);
+    const latest = await fixture.request('/v1/models/gfs/latest?expand=manifest');
+    expect(latest.status).toBe(200);
+    expect((await latest.json() as { templates: Record<string, string> }).templates).toEqual({});
+    for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
+      for (const path of [`/v1/models/gfs/runs/${fixture.buildId}/layers/${layer}/h001/tilejson.json`, `/tiles/gfs/${fixture.buildId}/${layer}/h001/0/0/0.webp`]) {
+        const response = await fixture.request(path);
+        expect(response.status).toBe(404);
+        expect(await response.json()).toMatchObject({ title: 'unknown-resource' });
+      }
+    }
+    expect(fixture.get.mock.calls.some(([key]) => key.startsWith('coverage/') || key.endsWith('.pmtiles'))).toBe(false);
+  });
+
+  it('rejects a manifest with mixed lift delivery (one samples-only, one legacy) as 503 publication-invalid', async () => {
+    const fixture = createV5Fixture({ legacyLiftDelivery: false });
+    delete fixture.manifest.descriptors.layers['usable-lift-agl']!.delivery;
+    storeManifest(fixture);
+    const response = await fixture.request('/v1/models/gfs/latest?expand=manifest');
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ title: 'publication-invalid' });
   });
 
   it('keeps a missing rendered archive descriptor as a publication failure', async () => {

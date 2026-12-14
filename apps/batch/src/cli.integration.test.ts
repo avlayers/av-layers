@@ -149,8 +149,8 @@ it.each(MODEL_IDS)('reports configured %s whole-domain capacity without a terrai
   const retained = product.expectedRunsPerDay * RETENTION_DAYS;
   expect(report.retention).toEqual({ cadenceHours: 24 / product.expectedRunsPerDay, retentionDays: RETENTION_DAYS, retainedPerModel: retained,
     retentionBasis: 'expected-runs', retainedNumericBytes: retained * (report.capacity.numericBytes + report.wind.encodedBytes) });
-  expect(report.capacity.tiles).toBeGreaterThan(0);
-  expect(report.capacity.tiles).toBeLessThanOrEqual(BUILD_BUDGETS.tiles);
+  expect(report.capacity.tiles).toBe(0);
+  expect(report.capacity.rasterWorkers).toBe(0);
   expect(report.capacity.estimatedPeakBytes).toBeLessThanOrEqual(BUILD_BUDGETS.workingSetBytes);
   for (const count of [report.capacity.rasterWorkers, report.capacity.deriveWorkers]) {
     expect(count).toBeGreaterThanOrEqual(0);

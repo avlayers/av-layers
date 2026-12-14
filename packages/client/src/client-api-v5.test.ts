@@ -15,7 +15,7 @@ const buildId = '20261101T000000Z-12345678-1234-4234-8234-123456789abc';
 const prefix = `builds/gfs/${buildId}`;
 const hash = (char: string) => char.repeat(64);
 const gridHash = hash('1');
-const descriptors = createWholeDomainDescriptors(INDEXED_PRODUCT);
+const descriptors = createWholeDomainDescriptors(INDEXED_PRODUCT, { legacyLiftDelivery: true });
 
 const manifest: ManifestV5 = manifestV5Schema.parse({
   version: 5, model: 'gfs', buildId, cycle: created, createdAt: created, expiresAt,
@@ -55,7 +55,7 @@ function latestPayload() {
 function nativeLatestPayload(includeTemplate = false) {
   const payload = latestPayload(), extended = structuredClone(manifest);
   const product = { ...INDEXED_PRODUCT, layers: [...INDEXED_PRODUCT.layers, 'thermal-velocity' as const] };
-  extended.descriptors = createWholeDomainDescriptors(product);
+  extended.descriptors = createWholeDomainDescriptors(product, { legacyLiftDelivery: true });
   extended.layers.push('thermal-velocity');
   extended.method.id = [...new Set(extended.layers.map(layer => extended.descriptors.layers[layer].methodId))].join('+');
   const native = extended.surfaces.find(surface => surface.kind === 'native')!;

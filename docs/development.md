@@ -90,12 +90,10 @@ pnpm forecast --model av-wrf --cycle 2026-11-13T00:00:00Z \
 pnpm sample-preview --manifest output/wrf-preview/builds/av-wrf/BUILD_ID/manifest.json
 ```
 
-Runs of `.github/workflows/forecast.yml` enable sparse numeric wind
-(`AV_NUMERIC_WIND=true`) by default: av-clock's `workflow_dispatch` (`model`,
-`cycle`) and av-wrf's `repository_dispatch` both get it; pass `wind-data: false`
-on a manual `workflow_dispatch` to skip wind. For local CLI
-builds, set `AV_NUMERIC_WIND=true` on `pnpm forecast` to emit numeric wind
-chunks.
+Runs of `.github/workflows/forecast.yml` always enable sparse numeric wind
+(`AV_NUMERIC_WIND=true`), since lift raster tiles are retired and numeric
+`map-data` is required for map rendering. For local CLI builds, set
+`AV_NUMERIC_WIND=true` on `pnpm forecast` to emit numeric `map-data` chunks.
 
 Preview opens on the configured extent and serves native weather profiles plus
 terrain-derived lift. The [adapter](../apps/batch/src/wrf-zarr/README.md)

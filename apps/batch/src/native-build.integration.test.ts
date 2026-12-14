@@ -7,7 +7,6 @@ import { packedCellsFromRange, planSample, planShardedPackedSample, prepareShard
 import lambert from '../../../packages/contracts/src/fixtures/lambert.json' with { type: 'json' };
 import { syntheticProvider } from '../../../scripts/fixtures/normalized-provider.js';
 import { denseFixtureMask, syntheticWholeDomain } from '../../../scripts/fixtures/whole-domain.js';
-import { tilePixels } from '../parallel-fixtures.js';
 import { buildForecast } from './build.js';
 import { buildShard, createBuildPlan, finalizeBuild } from './parallel.js';
 import type { ForecastProvider } from './provider.js';
@@ -60,8 +59,8 @@ it.each([
   const provider = syntheticProvider(grid, { cycle: CYCLE, close, modelLevels: product.capabilities.verticalCoordinate === 'model-levels' });
   const options = { cycle: CYCLE, product, mask, provider };
   const onValidated = vi.fn();
-  const serialPath = await buildForecast({ ...options, out: serial, wholeDomain: await syntheticWholeDomain(serial, product), onValidated });
-  const plan = await createBuildPlan({ ...options, out: parallel, wholeDomain: await syntheticWholeDomain(parallel, product) });
+  const serialPath = await buildForecast({ ...options, out: serial, wholeDomain: await syntheticWholeDomain(serial, product), numericWind: true, onValidated });
+  const plan = await createBuildPlan({ ...options, out: parallel, wholeDomain: await syntheticWholeDomain(parallel, product), numericWind: true });
   for (const [shard] of plan.groups.entries()) await buildShard({ ...options, out: parallel, plan, shard });
   const left = await readManifest(serialPath), right = await readManifest(await finalizeBuild({ ...options, out: parallel, plan }));
   const expected = golden.models[model];
@@ -94,13 +93,11 @@ it.each([
     expect(target.samples.format).toBe('frame-group-block-shards-v1');
     expect(source.samples.shards.map(shard => shard.sha256)).toEqual(target.samples.shards.map(shard => shard.sha256));
   }
-  const pixelHashes = async (root: string, manifest: ManifestV5) => Object.fromEntries(await Promise.all(manifest.artifacts.map(async artifact => [
-    `${artifact.layer}/${artifact.frame}`, sha256(await tilePixels(root, artifact))
-  ])));
-  // Terrain-MSL rendering colours no-lift cells; the original numeric baseline stays pinned.
-  expect(left.tool.liftRenderStyle).toBe(golden.pixelRenderStyle);
-  expect(await pixelHashes(serial, left), `Recorded for ${golden.pixelRenderStyle}`).toEqual(expected.pixels);
-  expect(await pixelHashes(parallel, right)).toEqual(expected.pixels);
+  expect(left.tool.liftRenderStyle).toBeUndefined();
+  expect(left.artifacts).toEqual([]);
+  expect(right.artifacts).toEqual([]);
+  expect(left.mapData).toBeDefined();
+  expect(right.mapData?.bytes).toBe(left.mapData?.bytes);
 
   const indices = nativeSparseMask(mask).coverage.blockIds, point = planSample(grid, lat, lon)!;
   const native = (manifest: ManifestV5) => manifest.surfaces.find(surface => surface.kind === 'native')!;

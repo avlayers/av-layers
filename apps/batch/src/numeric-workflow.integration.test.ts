@@ -289,8 +289,7 @@ it('renders the sharded raster fallback below the numeric detail zoom', async ()
     const fine = manifest.surfaces.find((surface: { kind: string }) => surface.kind === 'fine');
     expect(manifest.mapData).toBeDefined();
     expect(fine.coverage.maxZoom).toBe(2);
-    expect(manifest.artifacts.length).toBeGreaterThan(0);
-    expect(manifest.artifacts.every((artifact: { maxZoom?: number }) => artifact.maxZoom === 0)).toBe(true);
+    expect(manifest.artifacts).toEqual([]);
     expect(manifest.metrics.capacity.rasterMaxZoom).toBe(0);
   } finally { overrides.product = undefined; overrides.provider = undefined; overrides.mask = undefined; overrides.fine = undefined; await rm(root, { recursive: true, force: true }); }
 }, 120_000);
