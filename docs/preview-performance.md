@@ -307,7 +307,7 @@ logs). Any other change states its measured delta in its pull request.
 | --- | --- | --- |
 | Entry JS | #403, 13 Dec 2026 | Headroom for the audit fixes |
 | First-forecast JS | #449, 14 Dec 2026 | Step-aware 3-hourly tail frames and day-strip bridging; the old cap left no room |
-| Lazy JS | #449, 14 Dec 2026 | Step-aware 3-hourly route planner and day-strip support; the old cap left no room |
+| Lazy JS | #454, 14 Dec 2026 | Route FL conservative floor label, Sounding/Windgram capeFactor, and #452/#453 lazy additions |
 | Entry CSS | #291, 8 Dec 2026 | Raised with #291's JS caps; 11,684 B then |
 | First-forecast CSS | #291, 8 Dec 2026 | Raised with #291's JS caps; 14,447 B then |
 | Lazy CSS | #418, 14 Dec 2026 | Route and airspace follow-ups; the old cap left under 10 B |
