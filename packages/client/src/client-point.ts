@@ -6,6 +6,8 @@ import type { PinnedBuild, PointFrame, PointHorizon, PointSeries, PointSeriesLoa
 
 const MAX_PAGES = 16;
 const MAX_PROFILE_GROUPS_PER_PAGE = 6;
+const PROFILE_PROGRESS_COALESCE_MS = 50;
+const VISIBLE_DAY_HALF_WINDOW_MS = 12 * 3600_000;
 const liftLayers = ['usable-lift-msl', 'usable-lift-agl'] as const;
 const surfaceWindLayers = ['wind-10m-u', 'wind-10m-v', 'wind-gust-10m'] as const;
 const diagnostics = ['precip-rate', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl',
@@ -75,6 +77,26 @@ function profileSeriesPages(
     }
   }
   return pages.length <= maxPages ? pages : fieldSeriesPages(frameIds, 1, pageSize);
+}
+
+function prioritizeVisibleDayPages(
+  manifest: ManifestV5,
+  pages: string[][],
+  selectedFrameId: string | undefined,
+): string[][] {
+  if (pages.length <= 1 || !selectedFrameId) return pages;
+  const selectedFrame = manifest.frames.find(frame => frame.id === selectedFrameId);
+  if (!selectedFrame) return pages;
+  const selectedMs = Date.parse(selectedFrame.validTime);
+  if (!Number.isFinite(selectedMs)) return pages;
+  const timeById = new Map(manifest.frames.map(frame => [frame.id, Date.parse(frame.validTime)]));
+  const visible: string[][] = [];
+  const later: string[][] = [];
+  for (const page of pages) {
+    if (page.some(id => Math.abs((timeById.get(id) ?? Infinity) - selectedMs) <= VISIBLE_DAY_HALF_WINDOW_MS)) visible.push(page);
+    else later.push(page);
+  }
+  return visible.length && later.length ? [...visible, ...later] : pages;
 }
 
 export function hasNativeProfiles(build: PinnedBuild): boolean {
@@ -161,7 +183,7 @@ export function createPointSeriesLoader(
             if (hasFirstPage) requests.push([first]);
             const rest = missing.filter(id => id !== first);
             const restPages = parallel && native
-              ? profileSeriesPages(m, native, rest, pageSize, MAX_PAGES - requests.length)
+              ? prioritizeVisibleDayPages(m, profileSeriesPages(m, native, rest, pageSize, MAX_PAGES - requests.length), first)
               : fieldSeriesPages(rest, 1, pageSize);
             if (requests.length + restPages.length > MAX_PAGES) throw new RangeError('Point forecast page budget exceeded');
             requests.push(...restPages);
@@ -173,105 +195,145 @@ export function createPointSeriesLoader(
           frames: frames.flatMap(id => cache.get(id) ?? []),
           ...(siteTerrain ? { siteTerrain } : {}),
         });
+        let profileProgressDirty = false;
+        let profileProgressTimer: ReturnType<typeof setTimeout> | undefined;
+        let progressFailure: { cause: unknown } | undefined;
+        const clearProfileProgressTimer = () => {
+          if (profileProgressTimer !== undefined) {
+            clearTimeout(profileProgressTimer);
+            profileProgressTimer = undefined;
+          }
+        };
         const progress = (loading: boolean, result?: PointSeries) => {
           assertActive();
+          profileProgressDirty = false;
+          clearProfileProgressTimer();
           options?.onProgress?.(result ?? view(), frames.length, loading);
           assertActive();
         };
+        const scheduleProfileProgress = () => {
+          profileProgressDirty = true;
+          if (!options?.onProgress || profileProgressTimer !== undefined || live.aborted || disposed) return;
+          profileProgressTimer = setTimeout(() => {
+            profileProgressTimer = undefined;
+            if (!profileProgressDirty || outstanding <= 0 || selectedLiftPending || live.aborted || disposed) return;
+            try {
+              progress(true);
+            } catch (cause) {
+              if (!live.aborted && !disposed) {
+                progressFailure ??= { cause };
+                controller.abort(cause);
+              }
+            }
+          }, PROFILE_PROGRESS_COALESCE_MS);
+        };
+        live.addEventListener('abort', clearProfileProgressTimer, { once: true });
         const needsTerrain = readTerrain !== undefined && siteTerrain === undefined;
         let outstanding = plans.reduce((count, plan) => count + plan.requests.length, 0) + (needsTerrain ? 1 : 0);
         // Fetch sources in parallel, giving the selected map sample the first view.
         let selectedLiftPending = sample.layers.length > 0 && sample.frames?.has(first) === true && !sampled.has(first);
-        if (outstanding && !selectedLiftPending && cache.has(first)) progress(true);
         let failure: { cause: unknown } | undefined;
-        const terrainTask = needsTerrain
-          ? (async () => {
-              try {
-                const resolved = await readTerrain(live);
-                assertActive();
-                // Keep transient unavailable tile outcomes retryable while latching authoritative null/valid/outside-domain.
-                siteTerrain = resolved?.status === 'unavailable' ? undefined : resolved;
-              } catch {
-                assertActive();
-                // Transient failure: leave siteTerrain undefined so a subsequent load retries.
-              }
-              if (--outstanding > 0 && !selectedLiftPending && cache.size > 0) progress(true);
-            })()
-          : Promise.resolve();
-        const settled = await Promise.allSettled([
-          terrainTask,
-          ...plans.map(async ({ source, requests, parallel, hasFirstPage }) => {
-            const applyPage = (response: { frames: readonly PointFrame[] }) => {
-              for (const frame of response.frames) {
-                const previousFrame = cache.get(frame.id);
-                // Bilinear `/sample` surface layers stay authoritative over single-donor `/profile` scalars regardless of arrival order.
-                const mergedLayers = previousFrame
-                  ? source.ready === sampled
-                    ? { ...previousFrame.layers, ...frame.layers }
-                    : { ...frame.layers, ...previousFrame.layers }
-                  : frame.layers;
-                cache.set(frame.id, previousFrame
-                  ? { ...previousFrame, ...frame, layers: mergedLayers }
-                  : frame);
-                source.ready.add(frame.id);
-              }
-            };
-            const restPages = hasFirstPage ? requests.slice(1) : requests;
-            if (parallel && restPages.length > 1) {
-              if (hasFirstPage) {
-                let firstResponse;
-                try { firstResponse = await source.read(requests[0]!, source.layers, live); }
-                catch (cause) {
+        let settled: PromiseSettledResult<void>[];
+        try {
+          if (outstanding && !selectedLiftPending && cache.has(first)) progress(true);
+          const terrainTask = needsTerrain
+            ? (async () => {
+                try {
+                  const resolved = await readTerrain(live);
                   assertActive();
-                  failure ??= { cause };
-                  outstanding -= requests.length;
-                  return;
+                  // Keep transient unavailable tile outcomes retryable while latching authoritative null/valid/outside-domain.
+                  siteTerrain = resolved?.status === 'unavailable' ? undefined : resolved;
+                } catch {
+                  assertActive();
+                  // Transient failure: leave siteTerrain undefined so a subsequent load retries.
                 }
-                assertActive();
-                applyPage(firstResponse);
-                if (--outstanding > 0 && !selectedLiftPending) progress(true);
+                if (--outstanding > 0 && !selectedLiftPending && cache.size > 0) progress(true);
+              })()
+            : Promise.resolve();
+          settled = await Promise.allSettled([
+            terrainTask,
+            ...plans.map(async ({ source, requests, parallel, hasFirstPage }) => {
+              const applyPage = (response: { frames: readonly PointFrame[] }) => {
+                for (const frame of response.frames) {
+                  const previousFrame = cache.get(frame.id);
+                  // Bilinear `/sample` surface layers stay authoritative over single-donor `/profile` scalars regardless of arrival order.
+                  const mergedLayers = previousFrame
+                    ? source.ready === sampled
+                      ? { ...previousFrame.layers, ...frame.layers }
+                      : { ...frame.layers, ...previousFrame.layers }
+                    : frame.layers;
+                  cache.set(frame.id, previousFrame
+                    ? { ...previousFrame, ...frame, layers: mergedLayers }
+                    : frame);
+                  source.ready.add(frame.id);
+                }
+              };
+              const restPages = hasFirstPage ? requests.slice(1) : requests;
+              if (parallel && restPages.length > 1) {
+                if (hasFirstPage) {
+                  let firstResponse;
+                  try { firstResponse = await source.read(requests[0]!, source.layers, live); }
+                  catch (cause) {
+                    assertActive();
+                    failure ??= { cause };
+                    outstanding -= requests.length;
+                    return;
+                  }
+                  assertActive();
+                  applyPage(firstResponse);
+                  if (--outstanding > 0 && !selectedLiftPending) progress(true);
+                }
+                let restSettled: PromiseSettledResult<boolean>[];
+                try {
+                  restSettled = await Promise.allSettled(restPages.map(async ids => {
+                    let response;
+                    try { response = await source.read(ids, source.layers, live); }
+                    catch (cause) {
+                      assertActive();
+                      failure ??= { cause };
+                      --outstanding;
+                      return false;
+                    }
+                    assertActive();
+                    applyPage(response);
+                    if (--outstanding > 0) scheduleProfileProgress();
+                    return true;
+                  }));
+                } finally {
+                  clearProfileProgressTimer();
+                }
+                for (const item of restSettled) if (item.status === 'rejected') throw item.reason;
+                if (outstanding > 0 && !selectedLiftPending && profileProgressDirty) {
+                  progress(true);
+                }
+                return;
               }
-              const restSettled = await Promise.allSettled(restPages.map(async ids => {
+              for (const [index, ids] of requests.entries()) {
+                const selectsLift = selectedLiftPending && source.ready === sampled;
                 let response;
                 try { response = await source.read(ids, source.layers, live); }
                 catch (cause) {
                   assertActive();
                   failure ??= { cause };
-                  --outstanding;
-                  return false;
+                  outstanding -= requests.length - index;
+                  if (selectsLift) {
+                    selectedLiftPending = false;
+                    if (outstanding && (cache.has(first) || profileProgressDirty)) progress(true);
+                  }
+                  return;
                 }
                 assertActive();
                 applyPage(response);
-                --outstanding;
-                return true;
-              }));
-              for (const item of restSettled) if (item.status === 'rejected') throw item.reason;
-              if (outstanding > 0 && !selectedLiftPending && restSettled.some(item => item.status === 'fulfilled' && item.value)) {
-                progress(true);
+                if (selectsLift) selectedLiftPending = false;
+                if (--outstanding > 0 && !selectedLiftPending) progress(true);
               }
-              return;
-            }
-            for (const [index, ids] of requests.entries()) {
-              const selectsLift = selectedLiftPending && source.ready === sampled;
-              let response;
-              try { response = await source.read(ids, source.layers, live); }
-              catch (cause) {
-                assertActive();
-                failure ??= { cause };
-                outstanding -= requests.length - index;
-                if (selectsLift) {
-                  selectedLiftPending = false;
-                  if (outstanding && cache.has(first)) progress(true);
-                }
-                return;
-              }
-              assertActive();
-              applyPage(response);
-              if (selectsLift) selectedLiftPending = false;
-              if (--outstanding > 0 && !selectedLiftPending) progress(true);
-            }
-          }),
-        ]);
+            }),
+          ]);
+        } finally {
+          clearProfileProgressTimer();
+          live.removeEventListener('abort', clearProfileProgressTimer);
+        }
+        if (progressFailure) throw progressFailure.cause;
         for (const result of settled) if (result.status === 'rejected') throw result.reason;
         assertActive();
         const result = view();
