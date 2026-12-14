@@ -73,8 +73,6 @@ export type PackStore = IDBPDatabase<Schema>;
 export class PackQuotaError extends Error { override name = 'PackQuotaError'; }
 
 export const PACK_DATABASE = 'av-packs';
-/** Announces registry changes to the worker and other tabs. */
-export const PACK_CHANNEL = 'av-packs';
 /** Basemap, terrain, launch and font files of every pack, by URL. */
 export const ASSET_CACHE = 'av-assets-v1';
 /**

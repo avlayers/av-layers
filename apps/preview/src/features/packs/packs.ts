@@ -4,7 +4,8 @@ import { estimateAssetBytes } from './pack-assets';
 import { flagPacks } from './pack-flag';
 import { launchPack, ROUTE_PACK, routePackBounds } from './pack-ids';
 import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
-import { clearPackStore, openPackStore, PACK_CHANNEL, PackQuotaError, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { clearPackStore, openPackStore, PackQuotaError, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { PACK_CHANNEL } from '../../platform/discovery';
 import { lonNear } from '../map/mercator';
 
 /** How often the stored bytes are measured while a download runs, and how often its progress is redrawn. */
