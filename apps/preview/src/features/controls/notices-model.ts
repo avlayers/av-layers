@@ -46,7 +46,7 @@ export function overlayStatus(view: View): { frameStatus: string; tileError: str
 }
 
 /** The toast stack under the top bar, in order; `offline` adds the synthetic-data notice first. */
-export function toastList(notices: View['notices']['value'], tileError: string, location: View['location']['value'], offline: boolean): readonly ToastItem[] {
+export function toastList(notices: View['notices']['value'], tileError: string, location: View['location']['value'], offline: boolean, networkOnline = true): readonly ToastItem[] {
   return [
     ...offline ? [{ tone: 'warn', text: 'Synthetic fixture data' } as const] : [],
     { id: 'horizon-notice', tone: 'info', text: notices.horizon },
@@ -54,8 +54,8 @@ export function toastList(notices: View['notices']['value'], tileError: string, 
     { id: 'location-status', tone: location.busy ? 'busy' : 'info', text: location.message, title: location.detail },
     notices.newRunState === 'loading' ? { id: 'new-run', tone: 'busy', text: notices.newRun } : { id: 'new-run', tone: notices.newRunState === 'retry' ? 'warn' : 'info', text: notices.newRun, update: true },
     { id: 'tile-error', tone: 'error', text: tileError },
-    // A forecast-tile failure already says why the map is short; this one names the basemap alone.
-    { id: 'basemap-down', tone: 'warn', text: notices.basemapDown && !tileError ? 'Map tiles unavailable' : '' },
+    // A forecast-tile failure, or the model chip's offline glyph, already says why the map is short.
+    { id: 'basemap-down', tone: 'warn', text: notices.basemapDown && !tileError && networkOnline ? 'Map tiles unavailable' : '' },
     { id: 'error', tone: 'error', text: notices.error }
   ];
 }

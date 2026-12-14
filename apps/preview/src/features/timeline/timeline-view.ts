@@ -110,6 +110,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   })();
 
   const root = el('div', 'compact-timeline');
+  if (textScale > 1) root.style.setProperty('--ct-text-scale', String(textScale));
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', 'Forecast timeline');
   const readout = el('div', 'ct-readout');

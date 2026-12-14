@@ -242,6 +242,8 @@ it('cancels a pending gesture before an external selection of the acknowledged s
   timeline.cancelGesture();
   expect(track.getAttribute('aria-valuenow')).toBe('1');
   expect(text(t.root, 'ct-time')).toBe('06:00 (06:00 UTC)');
+  // A narrow screen shows the short form, which leaves out whole-hour minutes.
+  expect((byClass(t.root, 'ct-time-utc') as unknown as HTMLElement).dataset.short).toBe('06Z');
   expect(callbacks.size).toBe(0);
   play(t, 'select h6; up 180; flush');
   expect(onSelect.mock.calls).toEqual([[1, 'none']]);

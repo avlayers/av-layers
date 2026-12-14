@@ -17,6 +17,8 @@ it('stacks the toasts in order, the fixture notice first', () => {
   const basemap = (tileError: string) => toastList({ ...notices, basemapDown: true } as never, tileError, { message: '', detail: '', busy: false }, false).find(toast => toast.id === 'basemap-down')?.text;
   expect(basemap('')).toBe('Map tiles unavailable');
   expect(basemap('Some tiles failed to load')).toBe('');
+  // Offline, the model chip's glyph says it.
+  expect(toastList({ ...notices, basemapDown: true } as never, '', { message: '', detail: '', busy: false }, false, false).find(toast => toast.id === 'basemap-down')?.text).toBe('');
 });
 
 describe('overlayNotices', () => {
