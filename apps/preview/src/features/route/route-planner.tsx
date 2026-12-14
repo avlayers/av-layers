@@ -87,7 +87,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const startMs = signal(briefing.routeAt ? Date.parse(briefing.routeAt) : msOf(frame.peek()));
   // A start the run has no frame for (an old link, another model's hours) flies the same clock time on the nearest day
   // the run holds; the asked time stays, so switching back to a model that has it restores it.
-  const flown = computed(() => startMs.value === null ? null : departure(runFrames.value, startMs.value));
+  const flown = computed(() => startMs.value === null ? null : departure(runFrames.value, startMs.value, timeZone.value));
   const start = computed(() => flown.value?.frame ?? null), departureMs = computed(() => flown.value?.ms ?? null);
   // A linked departure stays fixed until the pilot selects another start.
   let followedMs: number | null = null, shownMs = msOf(frame.peek()), shownBuild = build.peek()?.manifest.buildId, shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
