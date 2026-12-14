@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
+import { runCompactViewportSmoke } from './compact-viewport-smoke.js';
 
 export interface WindFeatureSmokeOptions {
   baseUrl: string;
@@ -584,6 +585,8 @@ export async function runWindFeatureSmoke(options: WindFeatureSmokeOptions): Pro
       assert(opacityBox !== null && opacityBox.width >= 24, 'Capsule key opacity slider is missing when opened');
       await page.keyboard.press('Escape');
     });
+
+    checks.push(...await runCompactViewportSmoke(browser, pageUrl, timeoutMs, pageErrors));
 
     if (pageErrors.length) {
       checks.push({ name: 'page has no runtime errors', status: 'fail', detail: pageErrors[0] });
