@@ -73,8 +73,9 @@ export const modelPointerSchema = pointerSchema(retainedBuildSchema);
 const mapDataReferenceSchema = z.strictObject({ sha256, bytes: z.number().check(z.int(), z.positive(), z.lte(1024 * 1024)) });
 export const storedModelPointerSchema = pointerSchema(z.extend(retainedBuildSchema, { mapData: z.optional(mapDataReferenceSchema) }));
 export type StoredModelPointer = z.infer<typeof storedModelPointerSchema>;
+// Per-second ages are optional so the API can drop them and answer a warm `latest` or catalog with 304 (roadmap #401).
 const freshnessSchema = z.object({
-  ageSeconds: z.number(),
+  ageSeconds: z.optional(z.number()),
   expiresAt: z.string(),
   cycle: z.optional(z.string()),
   cycleAgeSeconds: z.optional(z.number()),

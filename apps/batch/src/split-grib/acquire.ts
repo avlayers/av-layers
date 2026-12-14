@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import pRetry from 'p-retry';
-import { retriable } from '../retriable.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { connectFailure, retriable } from '../retriable.js';
 import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.grib/j2k-node';
 import { gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
 import { bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
@@ -49,6 +50,12 @@ const OBJECT_STALL_MS = 30_000;
 const OBJECT_TIMEOUT_MS = 360_000;
 /** All tries of one object, backoff included, so a server that trickles every read cannot hold a fetch slot for long. */
 const OBJECT_DEADLINE_MS = 12 * 60_000;
+/**
+ * Wait after a try that never reached the server. Some runners lose their route to dd.weather.gc.ca or opendata.dwd.de
+ * for minutes while other runners read the same objects, so such tries keep waiting until the object deadline instead of
+ * spending the five tries in about 100 s.
+ */
+const CONNECT_RETRY_MS = 30_000;
 
 interface SplitGribObjectReceipt {
   readonly field: string;
@@ -76,6 +83,8 @@ interface SplitGribTransportStats {
   mirrorFallbacks: number;
   /** Primary retries that continued a partial object with a range request instead of restarting it. */
   resumes: number;
+  /** Primary tries that could not connect and waited `CONNECT_RETRY_MS` without spending one of the object's tries. */
+  connectWaits: number;
 }
 
 /** A field object's canonical URL (receipts and cache key) and the hosts to read it from, fastest first. */
@@ -102,8 +111,8 @@ interface SplitGribAcquisitionOptions {
   readonly transferTiming?: TransferTiming;
 }
 
-interface TransferTiming { readonly stallMs: number; readonly timeoutMs: number; readonly deadlineMs: number; readonly backoffMs: number }
-const TRANSFER_TIMING: TransferTiming = { stallMs: OBJECT_STALL_MS, timeoutMs: OBJECT_TIMEOUT_MS, deadlineMs: OBJECT_DEADLINE_MS, backoffMs: RETRY_BACKOFF_MS };
+interface TransferTiming { readonly stallMs: number; readonly timeoutMs: number; readonly deadlineMs: number; readonly backoffMs: number; readonly connectRetryMs: number }
+const TRANSFER_TIMING: TransferTiming = { stallMs: OBJECT_STALL_MS, timeoutMs: OBJECT_TIMEOUT_MS, deadlineMs: OBJECT_DEADLINE_MS, backoffMs: RETRY_BACKOFF_MS, connectRetryMs: CONNECT_RETRY_MS };
 
 /** The innermost cause's code and message: undici reports a reset socket as TypeError('fetch failed') with the code on its cause. */
 function transferFailure(error: unknown): string {
@@ -273,6 +282,12 @@ async function loadSplitGribField(
       catch (error) { if (!deadline.aborted) { failedTries += 1; lastFailure = error; } throw retriable(error); }
       finally { stats.downloadMs += performance.now() - started; }
     }, { retries: MAX_TRANSFER_ATTEMPTS - 1, minTimeout: timing.backoffMs, randomize: true, signal: objectSignal,
+      shouldConsumeRetry: ({ error }) => !connectFailure(error),
+      onFailedAttempt: async ({ error, retriesLeft }) => {
+        if (!connectFailure(error) || retriesLeft === 0) return;
+        stats.connectWaits += 1;
+        await delay(timing.connectRetryMs, undefined, { signal: objectSignal });
+      },
       shouldRetry: ({ error }) => !(error instanceof InvalidSplitGribResponse) });
   } catch (error) {
     options.signal?.throwIfAborted();
@@ -435,7 +450,8 @@ export async function createSplitGribAcquisitionSession(source: SplitSource, opt
     decodeMs: 0,
     mirrorDownloads: 0,
     mirrorFallbacks: 0,
-    resumes: 0
+    resumes: 0,
+    connectWaits: 0
   };
   // A test or fixture base URL replaces every host, so mirrors apply only to the configured upstream.
   const mirrors = baseUrl ? [] : (source.upstream.mirrorUrlTemplates ?? []).map(template => ({ template, health: { tries: 0, failures: 0 } }));
