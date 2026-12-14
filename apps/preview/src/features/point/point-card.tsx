@@ -134,13 +134,19 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const elevation = launchM ?? point.elevationM ?? null;
   const stars = values?.stars, ringHazard = !!stars && (stars.status === 'hazard' || stars.hazards.length > 0);
   const cue = stars ? hazardCue(stars, values, units) : null;
-  const cueKey = `${open}${validMs}${place}${stars?.text}`;
+  const cueKey = open && !failed ? `${validMs}${place}${stars?.text}` : '';
   const [cueAt, setCueAt] = useState('');
-  const cueOpen = cueAt === cueKey && !failed;
-  const closeCue = () => setCueAt('');
-  const openChart = () => { closeCue(); commands.pointAction('windgram'); };
+  const cueOpen = !!cueKey && cueAt === cueKey;
   const summaryRef = useRef<HTMLElement>(null);
-  useEffect(() => (cueOpen && summaryRef.current ? register(summaryRef.current, closeCue) : undefined), [cueOpen]);
+  const openChart = () => { setCueAt(''); commands.pointAction('windgram'); };
+  useLayoutEffect(() => {
+    if (cueAt && cueAt !== cueKey) return setCueAt('');
+    const el = summaryRef.current;
+    return cueOpen && el ? register(el, () => {
+      setCueAt('');
+      if (document.activeElement?.closest('#point-cue')) el.querySelector<HTMLButtonElement>('.point-hazard')?.focus();
+    }) : undefined;
+  }, [cueAt, cueKey, cueOpen]);
   const launchHref = pointLaunchHref(point, forecast, intent);
   // Rebuilt with each render, so the links follow the hour, model and wind height.
   const links = open ? commands.pointElsewhere() : null;
@@ -165,7 +171,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
         onPointerCancel={() => { if (press.current) clearTimeout(press.current.timer); press.current = null; }}
         onClick={() => {
           const held = press.current; press.current = null;
-          if (!(held?.shown && held.id === action.id) && !actionsOff) commands.pointAction(action.id);
+          if (!(held?.shown && held.id === action.id) && !actionsOff) { setCueAt(''); commands.pointAction(action.id); }
         }}>
         <Glyph id={action.glyph} width={13} height={13} />{action.icon ? null : action.label}
       </button>
@@ -173,15 +179,8 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   };
   return (
     <section ref={summaryRef} id="point-summary" class="point-summary" aria-label={`Point forecast${place ? `, ${place}` : ''}`} hidden={!open} tabIndex={-1}
-      onClick={() => { if (cueOpen) closeCue(); }}
-      onKeyDown={event => {
-        if (cueOpen && event.key === 'Escape') {
-          event.preventDefault(); event.stopPropagation(); closeCue();
-          event.currentTarget.querySelector<HTMLButtonElement>('.point-hazard')?.focus();
-        } else if (event.key === 'Enter' && event.target === event.currentTarget && !actionsOff) {
-          event.preventDefault(); openChart();
-        }
-      }}>
+      onClick={() => { if (cueOpen) setCueAt(''); }}
+      onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget && !actionsOff) { event.preventDefault(); openChart(); } }}>
       <span class="point-summary-tail" aria-hidden="true" />
       <header class="point-summary-head">
         {place ? (
@@ -254,11 +253,10 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
         </div>
       </div>
       {cueOpen && cue ? (
-        <div id="point-hazard-cue" class="point-hazard-cue pop-body" role="region" aria-label="Hazard details"
-          onClick={event => event.stopPropagation()}>
+        <div id="point-cue" class="point-cue pop-body" role="region" aria-label="Hazard" onClick={event => event.stopPropagation()}>
           <strong>{cue.lead}</strong>
           {cue.details.map(item => <span key={item}>{item}</span>)}
-          {!actionsOff ? <button type="button" class="point-action" onClick={openChart}><Glyph id="windgram" width={12} height={12} />Windgram</button> : null}
+          {!actionsOff ? actionButton(POINT_ACTIONS[0]) : null}
         </div>
       ) : null}
       {validMs === null || failed ? <span class="point-day" aria-hidden="true" /> : (

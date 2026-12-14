@@ -48,12 +48,12 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
   if (has('wind-aloft') && values?.aloft) details.push(`${formatAltitude(750, units)} AGL ${wind(values.aloft.mps, values.aloft.fromDeg)}`);
   if (has('gusts') && values?.gustMps != null) {
     const w = values.gustWindowH;
-    details.push(`Gusts ${gustSpeed(values.gustMps, units)} ${unit}${w == null ? '' : w === 0 ? ' (instant)' : ` (${Math.round(w * 10) / 10} h max)`}`);
+    details.push(`Gusts ${gustSpeed(values.gustMps, units)} ${unit}${w == null ? '' : w === 0 ? ' (instant)' : ` (${+w.toFixed(1)} h max)`}`);
   }
-  if (stars.rain.state === 'value' && stars.rain.mmPerHour > 0) details.push(`Rain ${stars.rain.mmPerHour.toFixed(1)} mm/h`);
+  const mm = stars.rain.state === 'value' ? stars.rain.mmPerHour : 0;
+  if (mm >= 0.05 && (has('rain') || has('showers') || stars.advisories.includes('wet'))) details.push(`Rain ${mm.toFixed(1)} mm/h`);
   if (stars.missing.length) details.push(`Missing: ${stars.missing.map(c => MISSING_LABEL[c] ?? c.replace('-', ' ')).join(', ')}`);
-  const lead = stars.text;
-  return { lead, details, text: details.length ? `${lead} · ${details.join(' · ')}` : lead };
+  return { lead: stars.text, details, text: [stars.text, ...details].join(' · ') };
 }
 
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
@@ -62,17 +62,15 @@ export function Verdict({ stars, cueOpen, onToggleCue }: { stars: PointCardStars
   const hazard = stars.status === 'hazard', items = hazardItems(stars);
   if (stars.missing.includes('storm') && stars.factor !== 'night'
     && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: NO_STORM_DATA });
-  const words = items.map(item => item.word).join(' · ');
+  const words = items.map(item => item.word).join(' · '), glyphs = items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />);
   return (
     <>
       {!hazard && stars.stars !== null && stars.stars >= 0.5 ? <span class="point-stars" role="img" aria-label={stars.text} title={stars.text}>{starFigure(stars.stars)}★</span> : null}
-      {items.length ? (
+      {items.length ? onToggleCue ? (
         <button type="button" class="point-hazard" data-hazard={hazard ? '' : undefined} aria-label={words} title={words}
-          aria-expanded={onToggleCue ? (cueOpen ? 'true' : 'false') : undefined} aria-controls={onToggleCue && cueOpen ? 'point-hazard-cue' : undefined}
-          onClick={onToggleCue ? event => { event.stopPropagation(); onToggleCue(); } : undefined}>
-          {items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />)}
-        </button>
-      ) : null}
+          aria-expanded={cueOpen ? 'true' : 'false'} aria-controls={cueOpen ? 'point-cue' : undefined}
+          onClick={event => { event.stopPropagation(); onToggleCue(); }}>{glyphs}</button>
+      ) : <span class="point-hazard" data-hazard={hazard ? '' : undefined} role="img" aria-label={words} title={words}>{glyphs}</span> : null}
     </>
   );
 }
