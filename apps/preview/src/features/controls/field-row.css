@@ -212,6 +212,7 @@
   .about-sources dt { color: var(--av-text-muted); }
   .about-sources dd { margin: 0; }
   .about a { color: inherit; }
+  .about-clear { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
   .about-links { display: flex; flex-wrap: wrap; gap: 4px 12px; }
   .about-links a { display: inline-flex; align-items: center; min-height: 32px; font-weight: 650; }
 }

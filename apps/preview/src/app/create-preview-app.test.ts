@@ -90,7 +90,7 @@ vi.mock('../features/wind/wind-session', () => ({ createWindSession: (options: {
 vi.mock('../features/install/install-offer', () => ({ startInstallOffer: mocks.startInstallOffer }));
 vi.mock('../features/packs/pack-flag', async original => ({ ...await original<typeof import('../features/packs/pack-flag')>(), packsSupported: () => mocks.packsSupported }));
 vi.mock('../features/packs/pack-panel', () => ({ createPackSession: () => { mocks.packSessionCreated(); return { toggle() {}, escape: () => false, sync: mocks.packSync, retitle() {}, retry: async () => {}, resume() {} }; } }));
-vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, prime() {}, position: async () => null, reset() { mocks.locationReset(); }, dispose() {} }) }));
+vi.mock('../features/location/location-controller', () => ({ createLocationController: () => ({ locate() {}, prime() {}, clear() {}, position: async () => null, reset() { mocks.locationReset(); }, dispose() {} }) }));
 vi.mock('../features/timeline/timeline-controller', () => ({
   createCompactTimeline(_host: unknown, options: CompactTimelineOptions) {
     timelineOptions = options;
