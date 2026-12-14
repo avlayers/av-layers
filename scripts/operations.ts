@@ -3,7 +3,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Environment } from '@av/contracts/models';
+import { renderedLayers } from '@av/contracts';
+import { getProduct, type Environment } from '@av/contracts/models';
 import * as z from 'zod';
 import { readBuildPlan, type BuildPlan } from '../apps/batch/src/parallel.js';
 import { seriesWorkflowAuthority, workflowAuthority } from '../apps/batch/src/authority.js';
@@ -255,7 +256,9 @@ export async function runOperation(command: string): Promise<void> {
     const store = r2ShardStorage({ CLOUDFLARE_ACCOUNT_ID: config.accountId, R2_BUCKET: config.r2Bucket,
       FORECAST_SHARD_CREDENTIAL_KEY: config.credentialKey }, plan, envelope);
     delete process.env.FORECAST_SHARD_CREDENTIAL_KEY;
-    await pnpm(['tools:pmtiles']);
+    const product = getProduct(plan.model);
+    if (!product) throw new Error('Forecast shard requires a configured model');
+    if (renderedLayers(product.layers).length > 0) await pnpm(['tools:pmtiles']);
     await runForecastShard(parseWorkflowEnv(['SHARD_ID']).SHARD_ID, store);
     return;
   }
