@@ -410,4 +410,26 @@ it('keeps a newly downloaded 12Z route pack covered offline and serves its tiles
   expect(await (await get(live, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/20-21`)).text()).toBe('live-00z');
   const degraded = responder(async () => new Response('down', { status: 503 }), cacheStorage(), () => now);
   expect(new Uint8Array(await (await get(degraded, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/20-21`)).arrayBuffer())).toEqual(new Uint8Array([...chunk(20), ...chunk(21)]));
+  // Route-pack requests for 00Z fall back to the cached 12Z route-pack offline with cycle metadata, while online 200 wins.
+  const rp00 = `${API}/v1/models/gfs/runs/build-00z/route-pack?block=1,2&day=0&version=2`;
+  const rp12 = `${API}/v1/models/gfs/runs/build-12z/route-pack?block=1,2&day=0&version=2`;
+  const rpCaches = cacheStorage({ [buildCache('build-12z')]: { [rp12]: 'route-pack-12z' } });
+  const rpOffline = await get(responder(offline, rpCaches, () => now), rp00);
+  expect(rpOffline.status).toBe(200);
+  expect(await rpOffline.text()).toBe('route-pack-12z');
+  expect(rpOffline.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(rpOffline.headers.get('x-av-cycle')).toBe(b12.cycle);
+  expect(await (await get(responder(async () => new Response('live-rp-00z'), rpCaches, () => now), rp00)).text()).toBe('live-rp-00z');
+  expect(await (await get(responder(async () => new Response('down', { status: 503 }), rpCaches, () => now), rp00)).text()).toBe('route-pack-12z');
+  // A hanging network marks the host down on the first 3 s timeout so subsequent fallback tiles and route-packs answer immediately.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const stall = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
+  const stalled = responder(stall, rpCaches, () => now);
+  const firstTile = get(stalled, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/20`);
+  await vi.waitFor(() => expect(stall).toHaveBeenCalled());
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(new Uint8Array(await (await firstTile).arrayBuffer())).toEqual(chunk(20));
+  expect(new Uint8Array(await (await get(stalled, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/21`)).arrayBuffer())).toEqual(chunk(21));
+  expect(await (await get(stalled, rp00)).text()).toBe('route-pack-12z');
+  expect(stall).toHaveBeenCalledTimes(1);
 });

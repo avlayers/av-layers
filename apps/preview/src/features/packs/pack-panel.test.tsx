@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
-import { KEEP_TEXT, KeepNote, keepNoted, keepToasted } from './pack-panel';
+import { fallbackCycle, KEEP_TEXT, KeepNote, keepNoted, keepToasted } from './pack-panel';
+import type { Pack, PackBuild } from './pack-store';
 
 describe('Safari keep line', () => {
   it('is one short line that says what to do', () => {
@@ -32,5 +33,43 @@ describe('Safari keep line', () => {
     const frame = px(/\.packs-frame\[data-keep\] \{ bottom: calc\(env\(safe-area-inset-bottom, 0px\) \+ (\d+)px\)/);
     // A one-line toast is about 44 px tall.
     expect(frame - (sheetTop + lineGap)).toBeGreaterThanOrEqual(44);
+  });
+});
+
+describe('fallbackCycle', () => {
+  const now = Date.parse('2026-12-03T14:00:00.000Z');
+  const build = (patch: Partial<PackBuild>): PackBuild => ({
+    model: 'gfs', buildId: 'gfs-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000, held: true, ...patch
+  });
+  const pack = (id: string, builds: PackBuild[]): Pack => ({ id, name: id, bounds: [0, 0, 1, 1], detail: [], createdAt: 0, builds });
+
+  it('returns the pack cycle only when its live model differs from the globally served build', () => {
+    const gfs00 = build({ buildId: 'gfs-00z', cycle: '2026-12-03T00:00:00.000Z' });
+    const gfs12 = build({ buildId: 'gfs-12z', cycle: '2026-12-03T12:00:00.000Z' });
+    const launchA = pack('site:a', [gfs00]), launchB = pack('site:b', [gfs00]), route = pack('route', [gfs12]);
+    const all = [launchA, launchB, route];
+    expect(fallbackCycle(launchA, all, now)).toBeNull();
+    expect(fallbackCycle(route, all, now)).toBe('12Z');
+    // A refreshed pack that still holds the served run beside the newer one is not on fallback.
+    const refreshed = pack('refreshed', [gfs00, gfs12]);
+    expect(fallbackCycle(refreshed, [launchA, launchB, refreshed], now)).toBeNull();
+    // Expired or unheld builds produce no fallback cycle.
+    expect(fallbackCycle(pack('expired', [build({ throughMs: now - 3_600_001 })]), all, now)).toBeNull();
+  });
+
+  it('reports the fallback cycle for multi-model packs when one model matches served and another falls back', () => {
+    const gfs00 = build({ model: 'gfs', buildId: 'gfs-00z', cycle: '2026-12-03T00:00:00.000Z' });
+    const gfs12 = build({ model: 'gfs', buildId: 'gfs-12z', cycle: '2026-12-03T12:00:00.000Z' });
+    const icon00 = build({ model: 'icon-eu', buildId: 'icon-00z', cycle: '2026-12-03T00:00:00.000Z' });
+    const icon06 = build({ model: 'icon-eu', buildId: 'icon-06z', cycle: '2026-12-03T06:00:00.000Z' });
+    const launchA = pack('site:a', [gfs00, icon00]), launchB = pack('site:b', [gfs00, icon00]);
+    // Multi-model route pack: icon-eu matches served 00Z, but gfs holds fallback 12Z.
+    const mixed = pack('route', [icon00, gfs12]);
+    expect(fallbackCycle(mixed, [launchA, launchB, mixed], now)).toBe('12Z');
+    // Both models match served: no fallback label.
+    expect(fallbackCycle(launchA, [launchA, launchB, mixed], now)).toBeNull();
+    // Both models differ from served: picks the newest fallback cycle.
+    const bothFallback = pack('route-both', [icon06, gfs12]);
+    expect(fallbackCycle(bothFallback, [launchA, launchB, bothFallback], now)).toBe('12Z');
   });
 });

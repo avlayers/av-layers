@@ -185,7 +185,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
             const h = lead + (base - +new Date(other.cycle)) / 3_600_000;
             const frame = other.cycle === build.cycle ? item.frame : h >= 0 && h % 1 === 0 ? `f${h < 1000 ? `${1000 + h}`.slice(1) : h}` : null;
             const alt = frame && await read(other.buildId, frame);
-            if (alt) return network(request, async () => tileReply(alt), undefined, true);
+            if (alt) return network(request, async () => tileReply(alt), undefined, true, true);
           }
         } else if (item.type === 'point') {
           const body = await readPoint(await deps.store(), item.buildId, item.route, item, item.frames, item.layers);
@@ -195,6 +195,20 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           if (hit) return hit;
           const legacy = await legacyRoutePack(build, url);
           if (legacy) return network(request, async () => legacy, DISCOVERY_WAIT_MS, true);
+          if (url.pathname.endsWith('/route-pack')) {
+            for (const other of state.builds.values()) {
+              if (other.model !== build.model || other.buildId === build.buildId || !other.held || !isLive(other, at)) continue;
+              const altUrl = new URL(`${url.origin}/v1/models/${encodeURIComponent(other.model)}/runs/${encodeURIComponent(other.buildId)}/route-pack${url.search}`);
+              const alt = await cached(other, altUrl) ?? await legacyRoutePack(other, altUrl);
+              if (alt) return network(request, async () => {
+                const headers = new Headers(alt.headers);
+                headers.set(DEVICE_HEADER, '1');
+                headers.set('x-av-cycle', other.cycle);
+                headers.set('access-control-expose-headers', `${DEVICE_HEADER}, x-av-cycle`);
+                return new Response(alt.body, { status: alt.status, headers });
+              }, DISCOVERY_WAIT_MS, true, true);
+            }
+          }
         }
       } catch { /* fall through */ }
       // What the device lacks is the network's to answer, however slowly; its failure reads as the API's 404, which the loaders draw as no data.

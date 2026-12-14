@@ -115,6 +115,8 @@ interface RoutePackHeader {
  * code in its low two bits and its support bits above.
  */
 export interface RoutePack extends RoutePackHeader {
+  /** Set by the client when a service worker served a fallback build's pack; used to align frames by valid time. */
+  readonly cycle?: string;
   readonly values: Int16Array;
   readonly flags: Uint8Array;
   /** Version 2 keeps categorical values on their native cells, layer then frame then cell. */

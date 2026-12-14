@@ -125,10 +125,12 @@ function DeleteButton({ name, onDelete }: { name: string; onDelete(): void }) {
 }
 
 /** The pack's own cycle label (e.g. `12Z`) when it holds a live run that differs from the globally served one. */
-const fallbackCycle = (pack: Pack, packs: readonly Pack[], now: number): string | null => {
+export const fallbackCycle = (pack: Pack, packs: readonly Pack[], now: number): string | null => {
   const served = servedBuilds(packs, now), live = pack.builds.filter(build => build.held && keptUntil(build) > now);
-  if (!live.length || live.some(build => served.get(build.model) === build.buildId)) return null;
-  const newest = live.reduce((best, build) => (build.cycle > best.cycle || (build.cycle === best.cycle && (build.heldAt ?? 0) > (best.heldAt ?? 0)) ? build : best));
+  const satisfied = new Set(live.filter(build => served.get(build.model) === build.buildId).map(build => build.model));
+  const fallback = live.filter(build => !satisfied.has(build.model));
+  if (!fallback.length) return null;
+  const newest = fallback.reduce((best, build) => (build.cycle > best.cycle || (build.cycle === best.cycle && (build.heldAt ?? 0) > (best.heldAt ?? 0)) ? build : best));
   const hour = new Date(newest.cycle).getUTCHours();
   return Number.isFinite(hour) ? `${String(hour).padStart(2, '0')}Z` : null;
 };
