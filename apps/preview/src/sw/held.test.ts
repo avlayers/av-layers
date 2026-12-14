@@ -127,7 +127,7 @@ it('checks an area only once it holds the run the device serves, and shades it t
   const served = servedBuilds([...older, framed], now);
   expect(served.get('gfs')).toBe('build-a');
   expect([packWhole(framed, now), packWhole(framed, now, served)]).toEqual([true, false]);
-  expect(packCoverage(framed, served, now)).toBeNull();
+  expect(packCoverage(framed, served, now)).toEqual(framed.bounds);
   expect(older.map(item => packWhole(item, now, served))).toEqual([true, true]);
   expect(packCoverage(older[0]!, served, now)).toEqual(older[0]!.bounds);
   // A move keeps the box the stored run fills, until the new area holds the served run.
@@ -378,4 +378,36 @@ it('opens the exact retained run from an older held latest response and verifies
   await expect(get(expired, url)).rejects.toThrow('Failed to fetch');
   expect(expired.handles(new URL(url))).toBe(false);
   await expect(get(held, `${API}/v1/models/gfs/runs/missing`)).rejects.toThrow('Failed to fetch');
+});
+
+it('keeps a newly downloaded 12Z route pack covered offline and serves its tiles when 00Z wins majority (REPRO-07)', async () => {
+  const now = Date.now();
+  const b00 = build({ buildId: 'build-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000 });
+  const b12 = build({ buildId: 'build-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000 });
+  const launchA = { ...pack([b00], 'site:a'), bounds: [6, 45, 6.5, 45.5] as Pack['bounds'], whole: true };
+  const launchB = { ...pack([b00], 'site:b'), bounds: [7, 45, 7.5, 45.5] as Pack['bounds'], whole: true };
+  const route = { ...pack([b12], 'route'), bounds: [8, 46, 9, 47] as Pack['bounds'], whole: true };
+  await db.clear('packs');
+  for (const item of [launchA, launchB, route]) await db.put('packs', item);
+  // 00Z wins majority (2 vs 1), yet the 12Z route pack stays covered offline rather than dropping to null.
+  const served = servedBuilds([launchA, launchB, route], now);
+  expect(served.get('gfs')).toBe('build-00z');
+  expect(packCoverage(route, served, now)).toEqual(route.bounds);
+  expect(packCoverage({ ...route, builds: [] }, served, now)).toBeNull();
+  // Store launch tiles under 00Z f012 (12:00Z valid) and route tiles under 12Z f000 (also 12:00Z valid).
+  await writeTiles(db, 'build-00z', 'f012', 'lift-2', 1, chunk(11), 64);
+  await writeTiles(db, 'build-12z', 'f000', 'lift-2', 20, new Uint8Array([...chunk(20), ...chunk(21)]), 64);
+  const held = responder(offline, cacheStorage(), () => now);
+  // Launch tile comes directly from 00Z; route tile falls back from 00Z f012 -> 12Z f000 offline.
+  expect(new Uint8Array(await (await get(held, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/1`)).arrayBuffer())).toEqual(chunk(11));
+  const routeSpan = await get(held, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/20-21`);
+  expect(routeSpan.status).toBe(200);
+  expect(new Uint8Array(await routeSpan.arrayBuffer())).toEqual(new Uint8Array([...chunk(20), ...chunk(21)]));
+  // A 00Z frame before 12Z started (f003 -> -9h) never serves shifted 12Z data.
+  expect((await get(held, `${API}/v1/models/gfs/runs/build-00z/data/f003/lift-2/20`)).status).toBe(404);
+  // Online, a 200 OK from the API still wins over the cross-build fallback; 503 falls back.
+  const live = responder(async () => new Response('live-00z'), cacheStorage(), () => now);
+  expect(await (await get(live, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/20-21`)).text()).toBe('live-00z');
+  const degraded = responder(async () => new Response('down', { status: 503 }), cacheStorage(), () => now);
+  expect(new Uint8Array(await (await get(degraded, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/20-21`)).arrayBuffer())).toEqual(new Uint8Array([...chunk(20), ...chunk(21)]));
 });

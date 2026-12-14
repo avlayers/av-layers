@@ -1,4 +1,5 @@
 import { signal, type ReadonlySignal } from '@preact/signals';
+import { deviceAnswered as deviceAnsweredNow, onDeviceAnswered } from './discovery';
 
 type Connection = { saveData?: boolean; effectiveType?: string; type?: string };
 
@@ -10,6 +11,11 @@ if (typeof window !== 'undefined') {
 
 /** Whether the browser reports network connectivity; updates on `online` and `offline` events. */
 export const online: ReadonlySignal<boolean> = onlineState;
+
+const deviceAnsweredState = signal(deviceAnsweredNow);
+onDeviceAnswered(answered => { deviceAnsweredState.value = answered; });
+/** Whether the device, not the API, answered the last forecast discovery request; updates reactively. */
+export const deviceAnswered: ReadonlySignal<boolean> = deviceAnsweredState;
 
 
 /** True when the browser asks for less data: Save-Data, or a 2G connection. */

@@ -496,7 +496,7 @@ let tileJsonDown = 0;
  */
 async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pack[], signal: AbortSignal): Promise<{ count: number; basemap(step: () => void, signal: AbortSignal): Promise<void>; terrain(step: () => void): Promise<void> }> {
   const cache = await deps.caches.open(ASSET_CACHE);
-  let tileJson: { tiles: string[] }, fresh = false;
+  let tileJson: { tiles: string[]; maxzoom?: number }, fresh = false;
   try {
     if ((deps.now ?? Date.now)() < tileJsonDown && await cache.match(VECTOR_TILEJSON_URL)) throw new Error('basemap down');
     const response = await deps.fetch(VECTOR_TILEJSON_URL, { ...FRESH, signal: AbortSignal.any([signal, AbortSignal.timeout(TILEJSON_MS)]) });
@@ -537,7 +537,8 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
       await download(missing.filter(([, url]) => !isTerrain(url)), step, signal);
       // Written after the tiles, so the stored document never names tiles that are not stored. The worker answers
       // with it only without a network; the map then overzooms from the deepest zoom every pack holds.
-      if (fresh) await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom: Math.min(...packs.map(pack => vectorMaxZoom(pack.bounds))) }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(quota);
+      const maxzoom = Math.min(...packs.map(pack => vectorMaxZoom(pack.bounds)));
+      if (fresh || tileJson.maxzoom !== maxzoom) await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(quota);
     },
     async terrain(step) {
       await download(missing.filter(([, url]) => isTerrain(url)), step, signal);
@@ -660,8 +661,15 @@ export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches'
     // The map files only this pack needed go now, so its space is free at once; those other packs share stay.
     // A moved pack still draws from its old area's files until a sync fills the new one, so nothing goes while one waits.
     // Without the stored basemap document the tiles cannot be named. Either way, and if the browser refuses, the next sync drops them.
-    const packs = await deps.store.getAll('packs'), cache = packs.length && !packs.some(pack => pack.moved) ? await deps.caches.open(ASSET_CACHE) : undefined;
-    const tiles = (await (await cache?.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[] } | undefined)?.tiles?.[0];
-    if (cache && tiles) await dropAssets(cache, new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, deps.origin)).map(assetKey))).catch(() => {});
+    const packs = await deps.store.getAll('packs'), cache = packs.length ? await deps.caches.open(ASSET_CACHE) : undefined;
+    const tileJson = await (await cache?.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[]; maxzoom?: number } | undefined;
+    if (cache && tileJson) {
+      const maxzoom = Math.min(...packs.map(pack => vectorMaxZoom(pack.moved && pack.covered ? pack.covered : pack.bounds)));
+      if (tileJson.maxzoom !== maxzoom) {
+        await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(() => {});
+      }
+      const tiles = tileJson.tiles?.[0];
+      if (tiles && !packs.some(pack => pack.moved)) await dropAssets(cache, new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, deps.origin)).map(assetKey))).catch(() => {});
+    }
   } finally { announce(); }
 }

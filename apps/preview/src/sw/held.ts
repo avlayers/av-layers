@@ -10,24 +10,27 @@ type Target =
   | { readonly type: 'latest'; readonly model: string }
   | { readonly type: 'catalog' };
 
-const RUN = /^\/v1\/models\/([^/]+)\/runs\/([^/]+)(?:\/(.+))?$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, LATEST = /^\/v1\/models\/([^/]+)\/latest$/;
+const MODEL = /^\/v1\/models\/([^/]+)\/(latest|runs\/([^/]+)(?:\/(.+))?)$/, TILES = /^data\/([^/]+)\/([a-z0-9-]+)\/(\d+)(?:-(\d+))?$/, dec = decodeURIComponent;
+
+const tileReply = (bytes: Uint8Array): Response =>
+  new Response(bytes as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
 
 function target(url: URL): Target | null {
   if (url.pathname === '/v1/catalog') return { type: 'catalog' };
-  const latest = LATEST.exec(url.pathname);
-  if (latest) return { type: 'latest', model: decodeURIComponent(latest[1]!) };
-  const run = RUN.exec(url.pathname);
-  if (!run) return null;
-  const model = decodeURIComponent(run[1]!), buildId = decodeURIComponent(run[2]!), rest = run[3];
+  const match = MODEL.exec(url.pathname);
+  if (!match) return null;
+  const model = dec(match[1]!);
+  if (match[2] === 'latest') return { type: 'latest', model };
+  const buildId = dec(match[3]!), rest = match[4];
   if (rest === 'sample' || rest === 'profile') {
-    const lat = Number(url.searchParams.get('lat')), lon = Number(url.searchParams.get('lon')), frames = url.searchParams.get('frame'), layers = url.searchParams.get('layers');
+    const q = url.searchParams, lat = Number(q.get('lat')), lon = Number(q.get('lon')), frames = q.get('frame'), layers = q.get('layers');
     // `frame=all` and a request without its point are not stored that way: the cache or the network answers.
     if (frames && frames !== 'all' && layers && Number.isFinite(lat) && Number.isFinite(lon)) return { type: 'point', model, buildId, route: rest, lat, lon, frames: frames.split(','), layers: layers.split(',') };
   }
   const tiles = rest ? TILES.exec(rest) : null;
   if (!tiles) return { type: 'build', model, buildId };
-  const first = Number(tiles[3]), last = tiles[4] === undefined ? first : Number(tiles[4]);
-  return last < first ? null : { type: 'tiles', model, buildId, frame: decodeURIComponent(tiles[1]!), kind: tiles[2]!, first, last };
+  const first = +tiles[3]!, last = tiles[4] === undefined ? first : +tiles[4];
+  return last < first ? null : { type: 'tiles', model, buildId, frame: dec(tiles[1]!), kind: tiles[2]!, first, last };
 }
 
 /** A stored discovery copy, marked so the page knows the API did not give it. */
@@ -90,7 +93,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     if (now() < (down.get(host) ?? 0)) return stored();
     const controller = new AbortController();
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, wait), abort = () => controller.abort();
+    const abort = () => controller.abort(), timer = setTimeout(() => { timedOut = true; abort(); }, wait);
     request.signal.addEventListener('abort', abort, { once: true });
     try {
       const response = await deps.fetch(request, { signal: controller.signal });
@@ -104,13 +107,13 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     return stored();
   }
 
+  const openBuild = (build: PackBuild) => deps.caches.open(buildCache(build.buildId));
   const cached = async (build: PackBuild, url: URL): Promise<Response | undefined> => {
-    const cache = await deps.caches.open(buildCache(build.buildId)), hit = await cache.match(url.href, { ignoreVary: true });
+    const cache = await openBuild(build), hit = await cache.match(url.href, { ignoreVary: true });
     if (hit) return hit;
-    const run = RUN.exec(url.pathname);
-    if (run && !run[3] && decodeURIComponent(run[1]!) === build.model && keptUntil(build) > now()) {
-      const latest = new URL(url); latest.pathname = `/v1/models/${encodeURIComponent(build.model)}/latest`; latest.search = '?expand=manifest';
-      const stored = await cache.match(latest.href, { ignoreVary: true });
+    const run = MODEL.exec(url.pathname);
+    if (run && run[3] && !run[4] && dec(run[1]!) === build.model && keptUntil(build) > now()) {
+      const stored = await cache.match(`${url.origin}/v1/models/${encodeURIComponent(build.model)}/latest?expand=manifest`, { ignoreVary: true });
       if (stored?.ok) {
         const body = await (await heldLatest(stored, build)).json() as { manifest: { buildId: string } };
         if (body.manifest.buildId === build.buildId) return Response.json(body.manifest);
@@ -122,7 +125,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   const legacyRoutePack = async (build: PackBuild, url: URL): Promise<Response | undefined> => {
     if (!url.pathname.endsWith('/route-pack') || url.searchParams.get('version') !== '2') return undefined;
     const legacy = new URL(url); legacy.searchParams.delete('version');
-    return (await deps.caches.open(buildCache(build.buildId))).match(legacy.href, { ignoreVary: true });
+    return (await openBuild(build)).match(legacy.href, { ignoreVary: true });
   };
 
   /** The stored `latest` with the run's expiry moved to its last stored hour, which the app checks before drawing. */
@@ -147,19 +150,21 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
     return fromDevice({ ...body, models });
   }
 
+  const hasLive = (state: NonNullable<typeof held>, at: number): boolean => [...state.latest.values()].some(build => isLive(build, at));
+
   return {
     handles(url) {
       if (!held) return target(url) !== null;
       const item = target(url), at = now();
       if (!item) return false;
-      if (item.type === 'catalog') return [...held.latest.values()].some(build => isLive(build, at));
+      if (item.type === 'catalog') return hasLive(held, at);
       if (item.type === 'latest') return isLive(held.latest.get(item.model), at);
       return activeBuild(held, item, at) !== undefined;
     },
     async respond(request, url) {
       await loading;
       const item = target(url), state = held!, at = now();
-      if (item?.type === 'catalog' && [...state.latest.values()].some(build => isLive(build, at))) {
+      if (item?.type === 'catalog' && hasLive(state, at)) {
         return network(request, catalog, [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS);
       }
       if (item?.type === 'latest') {
@@ -171,8 +176,17 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       // A stored copy that cannot be read is a miss: the network answers.
       try {
         if (item.type === 'tiles') {
-          const bytes = await readTiles(await deps.store(), item.buildId, item.frame, item.kind, item.first, item.last);
-          if (bytes) return new Response(bytes as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.length) } });
+          const db = await deps.store(), read = (id: string, frame: string) => readTiles(db, id, frame, item.kind, item.first, item.last);
+          const bytes = await read(item.buildId, item.frame);
+          if (bytes) return tileReply(bytes);
+          const lead = item.frame[0] === 'f' && item.frame.length > 1 ? +item.frame.slice(1) : NaN, base = +new Date(build.cycle);
+          for (const other of state.builds.values()) {
+            if (other.model !== build.model || other.buildId === build.buildId || !other.held || !isLive(other, at)) continue;
+            const h = lead + (base - +new Date(other.cycle)) / 3_600_000;
+            const frame = other.cycle === build.cycle ? item.frame : h >= 0 && h % 1 === 0 ? `f${h < 1000 ? `${1000 + h}`.slice(1) : h}` : null;
+            const alt = frame && await read(other.buildId, frame);
+            if (alt) return network(request, async () => tileReply(alt), undefined, true);
+          }
         } else if (item.type === 'point') {
           const body = await readPoint(await deps.store(), item.buildId, item.route, item, item.frames, item.layers);
           if (body) return new Response(body, { headers: { 'content-type': 'application/json' } });

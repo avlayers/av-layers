@@ -3,15 +3,14 @@ import type { ModelId } from '@av/contracts/publication';
 import type { PreviewCommands } from '../../app/preview-commands';
 import { fixture } from '../../app/services';
 import { lateRun } from '@av/client';
-import { deviceAnswered } from '../../platform/discovery';
-import { online } from '../../platform/network';
+import { deviceAnswered, online } from '../../platform/network';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { modelChip, modelChoices } from './topbar-model';
 
 /** The model chip and its list of models; choosing one closes the list. A model with nothing in the camera shows the go-to arrow. */
 export function ModelPicker({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
-  const intent = store.view.intent.value, forecast = store.view.forecast.value, runAge = store.view.notices.value.runAge, offline = !online.value || deviceAnswered;
+  const intent = store.view.intent.value, forecast = store.view.forecast.value, runAge = store.view.notices.value.runAge, offline = !online.value || deviceAnswered.value;
   const chip = modelChip(intent.model, forecast.build && !forecast.expired ? forecast.build : null, fixture);
   const choices = modelChoices(chip, fixture);
   // A run the device serves offline, or one the pilot pinned, is the run asked for: only a live latest run reads late.

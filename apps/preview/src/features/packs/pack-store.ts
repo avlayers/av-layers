@@ -115,12 +115,13 @@ const aheadOfServed = (pack: Pick<Pack, 'builds'>, served: ReadonlyMap<string, s
 /**
  * The box whose stored run the device draws. While a pack is `moved`, or it already holds a later run than the one
  * served, that box is `covered`. Once the served run is the newest it holds, the current box draws.
- * An area that does not hold the served run covers nothing.
+ * A pack holding a live run of its own when another run is served globally still covers its box via per-pack fallback.
  */
 export function packCoverage(pack: Pick<Pack, 'covered' | 'bounds' | 'moved' | 'builds'>, served: ReadonlyMap<string, string>, now: number): GeographicBounds | null {
-  const holds = pack.builds.some(build => live(build, now) && served.get(build.model) === build.buildId);
-  if (!holds) return null;
-  if (pack.moved || (pack.covered && aheadOfServed(pack, served, now))) return pack.covered ?? null;
+  const liveBuilds = pack.builds.filter(build => live(build, now));
+  if (!liveBuilds.length) return null;
+  const holdsServed = liveBuilds.some(build => served.get(build.model) === build.buildId);
+  if (pack.moved || (holdsServed && pack.covered && aheadOfServed(pack, served, now))) return pack.covered ?? null;
   return pack.bounds;
 }
 
@@ -131,7 +132,7 @@ export function releaseCovered<T extends Pack>(pack: T, served: ReadonlyMap<stri
   return kept as T;
 }
 /** Empties every store: what the kill switch does, in the app and in the worker. */
-export const clearPackStore = (db: PackStore): Promise<unknown> => Promise.all([db.clear('tiles'), db.clear('points'), db.clear('packs'), db.clear('meta')]);
+export const clearPackStore = (db: PackStore): Promise<unknown> => Promise.all((['tiles', 'points', 'packs', 'meta'] as const).map(store => db.clear(store)));
 /** Whether the pack holds its map. A pack from before `map` was recorded holds it where it counts as whole. */
 export const packMap = (pack: Pick<Pack, 'map' | 'whole' | 'moved' | 'builds'>): boolean => pack.map ?? pack.whole ?? (!pack.moved && pack.builds.some(build => build.held));
 /** Whole responses of one build, by URL: its `latest`, layout, frame descriptors and point forecasts. */
@@ -140,10 +141,8 @@ export const buildCache = (buildId: string): string => `av-build-${buildId}`;
 /** Opens the pack database. `closed` runs when the connection is given up, so the caller opens a new one for its next read. */
 export const openPackStore = (closed: () => void = () => {}): Promise<PackStore> => openDB<Schema>(PACK_DATABASE, 1, {
   upgrade(db) {
-    db.createObjectStore('tiles');
-    db.createObjectStore('points');
+    for (const store of ['tiles', 'points', 'meta'] as const) db.createObjectStore(store);
     db.createObjectStore('packs', { keyPath: 'id' });
-    db.createObjectStore('meta');
   },
   // The kill switch deletes the database: let go of it.
   blocking(_current, _blocked, event) { (event.target as IDBDatabase).close(); closed(); },
@@ -179,12 +178,8 @@ export const writeTiles = (db: PackStore, buildId: string, frame: string, kind: 
 export async function readTiles(db: PackStore, buildId: string, frame: string, kind: string, first: number, last: number): Promise<Uint8Array | null> {
   const stored = await db.getAll('tiles', IDBKeyRange.bound([buildId, frame, kind, first], [buildId, frame, kind, last]));
   if (stored.length !== last - first + 1) return null;
-  const parts = await Promise.all(stored.map(async tile => new Uint8Array(tile.rawBytes === undefined ? tile.bytes : await through(new Uint8Array(tile.bytes), new DecompressionStream('deflate-raw')))));
-  if (parts.length === 1) return parts[0]!;
-  const span = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let offset = 0;
-  for (const part of parts) { span.set(part, offset); offset += part.length; }
-  return span;
+  const parts = await Promise.all(stored.map(async tile => tile.rawBytes === undefined ? tile.bytes : through(new Uint8Array(tile.bytes), new DecompressionStream('deflate-raw'))));
+  return parts.length === 1 ? new Uint8Array(parts[0]!) : new Uint8Array(await new Blob(parts).arrayBuffer());
 }
 
 /** The stored chunks of a build, as `tileKey` names them, so a resumed download fetches the rest: one read for the whole run. */
@@ -212,12 +207,12 @@ export const hasPoint = async (db: PackStore, buildId: string, point: PackPoint)
  */
 export async function readPoint(db: PackStore, buildId: string, route: PointRoute, point: PackPoint, frames: readonly string[], layers: readonly string[]): Promise<string | null> {
   const tx = db.transaction('points'), [rest, ...stored] = await Promise.all(['', ...frames].map(frame => tx.store.get([buildId, route, at(point), frame])));
-  if (rest === undefined || stored.some(frame => frame === undefined)) return null;
+  if (rest === undefined || stored.includes(undefined)) return null;
   const picked = stored.map(text => {
     const frame = JSON.parse(text!) as { layers: Record<string, unknown> };
     return { ...frame, layers: Object.fromEntries(layers.map(layer => [layer, frame.layers[layer]])) };
   });
-  if (picked.some(frame => Object.values(frame.layers).some(value => value === undefined))) return null;
+  if (picked.some(frame => layers.some(layer => frame.layers[layer] === undefined))) return null;
   return JSON.stringify({ ...JSON.parse(rest) as object, frames: picked });
 }
 
@@ -227,23 +222,20 @@ export async function readPoint(db: PackStore, buildId: string, route: PointRout
  * the others last refreshed) get the run most of them hold until the next refresh evens them out.
  */
 export function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number): Map<string, string> {
-  /** Per model and build: its cycle, the packs that hold it, and when it was first held. */
-  const models = new Map<string, { packs: number; builds: Map<string, { cycle: string; packs: number; arrival: number }> }>();
-  for (const pack of packs) {
-    const seen = new Set<string>();
-    pack.builds.forEach(build => {
-      if (!live(build, now)) return;
-      const model = models.get(build.model) ?? models.set(build.model, { packs: 0, builds: new Map() }).get(build.model)!;
-      if (!seen.has(build.model)) { seen.add(build.model); model.packs++; }
-      const entry = model.builds.get(build.buildId) ?? model.builds.set(build.buildId, { cycle: build.cycle, packs: 0, arrival: Infinity }).get(build.buildId)!;
-      entry.packs++; entry.arrival = Math.min(entry.arrival, build.heldAt ?? 0);
-    });
+  /** Per model and build: `[cycle, packCount, firstHeldAt]`. */
+  const models = new Map<string, Map<string, [string, number, number]>>();
+  for (const pack of packs) for (const build of pack.builds) {
+    if (!live(build, now)) continue;
+    let builds = models.get(build.model);
+    if (!builds) models.set(build.model, builds = new Map());
+    const entry = builds.get(build.buildId) ?? [build.cycle, 0, Infinity];
+    entry[1]++; entry[2] = Math.min(entry[2], build.heldAt ?? 0);
+    builds.set(build.buildId, entry);
   }
-  return new Map([...models].map(([model, { packs: holders, builds }]) => {
-    const newestFirst = [...builds].sort(([idA, a], [idB, b]) => (a.cycle !== b.cycle ? (a.cycle < b.cycle ? 1 : -1) : b.arrival - a.arrival || (idA < idB ? 1 : -1)));
-    const common = newestFirst.find(([, build]) => build.packs === holders);
-    return [model, (common ?? [...newestFirst].sort(([, a], [, b]) => b.packs - a.packs)[0]!)[0]];
-  }));
+  return new Map([...models].map(([model, builds]) => [
+    model,
+    [...builds].sort(([idA, a], [idB, b]) => b[1] - a[1] || (a[0] !== b[0] ? (a[0] < b[0] ? 1 : -1) : b[2] - a[2] || (idA < idB ? 1 : -1)))[0]![0]
+  ]));
 }
 
 /**
@@ -258,8 +250,7 @@ export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ bui
     if (served.get(build.model) === build.buildId) latest.set(build.model, build);
   }
   // Every run begun answers for what it has stored; of two, the first is the one served: a later one has stored less.
-  const whole = new Set(latest.keys());
-  for (const pack of packs) for (const build of pack.builds) if (!build.held && build.throughMs > now && !whole.has(build.model)) { builds.set(build.buildId, build); if (!latest.has(build.model)) latest.set(build.model, build); }
+  for (const pack of packs) for (const build of pack.builds) if (!build.held && build.throughMs > now && !served.has(build.model)) { builds.set(build.buildId, build); if (!latest.has(build.model)) latest.set(build.model, build); }
   return { builds, latest };
 }
 

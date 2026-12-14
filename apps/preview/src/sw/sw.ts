@@ -15,7 +15,8 @@ precache(self.__WB_MANIFEST);
 
 const API_ORIGIN = new URL(import.meta.env.AV_API_BASE ?? 'http://localhost:8787').origin;
 let store: Promise<PackStore> | undefined;
-const held = createHeldResponder({ store: () => store ??= openPackStore(() => { store = undefined; }).catch(error => { store = undefined; throw error; }), caches, fetch: (input, init) => fetch(input, init) });
+const open = () => store ??= openPackStore(() => { store = undefined; }).catch(error => { store = undefined; throw error; });
+const held = createHeldResponder({ store: open, caches, fetch: (input, init) => fetch(input, init) });
 new BroadcastChannel(PACK_CHANNEL).onmessage = () => held.refresh();
 
 self.addEventListener('activate', event => {
@@ -46,7 +47,7 @@ async function killSwitch(): Promise<void> {
     off = true;
     // Emptied rather than only deleted: a page that holds the database open blocks its deletion. A database that will not open still leaves the caches and the registration to go.
     try {
-      const db = await (store ??= openPackStore(() => { store = undefined; }));
+      const db = await open();
       await clearPackStore(db);
       await held.refresh();
       db.close(); store = undefined;
@@ -81,7 +82,7 @@ self.addEventListener('fetch', event => {
     return;
   }
   // Basemap, terrain and font hosts, and the app's own launch and airspace files: stored copies while a pack is held.
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/sites/') || url.pathname.startsWith('/airspace/')) {
+  if (url.origin !== self.location.origin || /^\/(sites|airspace)\//.test(url.pathname)) {
     if (request.mode !== 'navigate' && held.holdsAsset(request.url)) event.respondWith(held.asset(request));
     return;
   }
