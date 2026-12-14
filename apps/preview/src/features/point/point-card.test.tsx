@@ -271,7 +271,7 @@ it('gives a ring hour its storm glyph and an undecided storm level the no-data g
   const unknown = stars({});
   expect(renderToString(<Verdict stars={{ ...unknown, stormLevel: { kind: 'unknown' }, missing: ['storm'] }} />)).toContain('aria-label="No storm data"');
   expect(renderToString(<Verdict stars={{ ...stars({ status: 'hazard', stars: null, factor: 'storm' }), missing: ['storm'] }} />)).not.toContain('No storm data');
-  // Not at night; still on an hour capped for other missing data, whose words don't say which check failed.
+  // Not at night; still on an hour capped for missing data, which may name other checks.
   expect(renderToString(<Verdict stars={{ ...stars({ stars: 0, factor: 'night' }), missing: ['storm'] }} />)).not.toContain('No storm data');
   expect(renderToString(<Verdict stars={{ ...stars({ stars: 3, factor: 'hazard-data-missing' }), missing: ['storm'] }} />)).toContain('No storm data');
 });

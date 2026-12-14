@@ -14,7 +14,7 @@ export type HazardId = Hazard['id'];
 /** What a view may show that never makes a launch red: unstable air, a storm-risk cap, rain under the hazard threshold. */
 export type Advisory = 'unstable' | 'storm-risk' | 'wet';
 /**
- * A check the hour could not make: `reason` a rated hour whose reason code is not in the frame, unreadable or names a
+ * A check the hour could not make: `reason` a rated or hazard hour whose reason code is not in the frame, unreadable or names a
  * factor this client does not know, `wind-profile` (star method v8) null band winds.
  */
 export type MissingCheck = 'gust' | 'rain' | 'cape' | 'storm' | 'reason' | 'wind-profile';
