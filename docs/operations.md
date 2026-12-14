@@ -44,6 +44,24 @@ For a new environment, [deploy the API and Pages](#deploy-the-api-and-clients)
 first, then run the Forecast workflow: publication waits for the deployed API's
 reader for the model.
 
+## Forecast archive
+
+[`apps/archive`](../apps/archive/src/cli.ts) captures immutable historical
+publication ledgers, rights-cleared point/profile forecasts, and standalone
+regional WRF grid bundles into dedicated R2 archive buckets (`windy-av-archive`
+and `windy-av-archive-staging`, both with `r2.dev` disabled).
+
+Configure scoped R2 S3 credentials (`R2_ARCHIVE_ACCESS_KEY_ID` and
+`R2_ARCHIVE_SECRET_ACCESS_KEY` with Object Read Only on the live serving bucket
+and Object Read & Write on the archive bucket) on each GitHub environment.
+[`.github/workflows/forecast-archive.yml`](../.github/workflows/forecast-archive.yml)
+runs off-burst at `:35` past each hour (and via `workflow_dispatch`) under
+`forecast-archive-<env>` concurrency, skipping cleanly when archive credentials
+are unset. Run `pnpm --filter @av/archive run archive -- --help` for local CLI
+commands (`drain`, `extract`, `matchup`, `archive-grid`, `restore-grid`,
+`extract-profiles`, `benchmark-profiles`, `compact`, `eligibility-matrix`, and
+`generate-splits`).
+
 ## Publish a forecast
 
 Enter a configured model ID or **all** in the Forecast workflow:

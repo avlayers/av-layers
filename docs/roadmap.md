@@ -161,11 +161,15 @@ applications are in [deployments](status.md). New models and layers follow
   damping already run on `av-wrf` `main`), then a bounded `/transect` reader and
   a Route Planner mode plotting isentropes and `w` across barriers. Lee rotor
   hazard follows the wave domains.
-- **Archive, calibration and open API** (`apps/batch`, `apps/api`,
-  [#300](https://github.com/avlayers/av-layers/issues/300)): a `90 d` compact
-  archive for `.igc` replay, MOS bias tables fitted against it, and a documented
-  public JSON API with an embeddable launch card and scheduled `av-clock` club
-  digests.
+- **Archive, calibration and open API** (`apps/archive`, `apps/batch`, `apps/api`,
+  [#300](https://github.com/avlayers/av-layers/issues/300)): the immutable
+  capture foundation in [`apps/archive`](../apps/archive/src/cli.ts) (publication
+  ledger drain, rights-cleared roster and as-issued matchup join, regional WRF
+  full-grid archive and clean-room restore, native profile extraction, Morton
+  compaction, off-burst [`forecast-archive.yml`](../.github/workflows/forecast-archive.yml),
+  and spatial/temporal holdout splits) feeds MOS bias calibration (`#300`), the
+  14–30 day `av-wrf#44` gust study, `.igc` replay, and a documented public JSON
+  API with an embeddable launch card and scheduled `av-clock` club digests.
 - **Low-priority cleanup** (`apps/api`, `apps/preview`): preserve single-donor
   cloud flags in `/profile`
   ([#492](https://github.com/avlayers/av-layers/issues/492)) and sweep
