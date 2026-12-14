@@ -3,13 +3,16 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import {
   ASSET_CACHE,
   buildCache,
+  buildMissing,
   hasPoint,
   markPoint,
   openPackStore,
   PACK_DATABASE,
+  packWhole,
   pointKey,
   readPoint,
   readTiles,
+  servedBuilds,
   sweepPackStore,
   writePoint,
   writeTiles,
@@ -151,4 +154,32 @@ it('retains shared points while another pack references them and sweeps everythi
   expect(await db.getAllKeys('points')).toEqual([]);
   expect(await db.getAllKeys('tiles')).toEqual([]);
   expect([...caches.held]).toEqual([]);
+});
+
+it('withholds packWhole when a live build records missing lift chunks or route blocks', () => {
+  const now = Date.UTC(2026, 11, 3, 18, 0, 0);
+  const buildId = 'gfs-20261203T120000Z';
+  const complete = gfsBuild(buildId, now);
+  const missingLift: PackBuild = { ...complete, missing: { lift: ['f000/lift-2/0'] } };
+  const missingRoute: PackBuild = { ...complete, missing: { route: ['0,0@0'] } };
+  const emptyMissing: PackBuild = { ...complete, missing: { lift: [], route: [] } };
+
+  expect(buildMissing(complete)).toBe(false);
+  expect(buildMissing(emptyMissing)).toBe(false);
+  expect(buildMissing(missingLift)).toBe(true);
+  expect(buildMissing(missingRoute)).toBe(true);
+
+  const wholePack = { ...makePack('route', [6, 45, 7, 46], [], [complete], now), whole: true };
+  const liftIncomplete = { ...wholePack, builds: [missingLift] };
+  const routeIncomplete = { ...wholePack, builds: [missingRoute] };
+  const legacyRouteIncomplete = makePack('route', [6, 45, 7, 46], [], [missingRoute], now);
+  const served = servedBuilds([wholePack], now);
+
+  expect(packWhole(wholePack, now, served)).toBe(true);
+  expect(packWhole({ ...wholePack, builds: [emptyMissing] }, now, served)).toBe(true);
+  expect(packWhole(liftIncomplete, now)).toBe(false);
+  expect(packWhole(liftIncomplete, now, served)).toBe(false);
+  expect(packWhole(routeIncomplete, now)).toBe(false);
+  expect(packWhole(routeIncomplete, now, served)).toBe(false);
+  expect(packWhole(legacyRouteIncomplete, now, served)).toBe(false);
 });

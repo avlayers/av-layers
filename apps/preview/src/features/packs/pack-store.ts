@@ -2,6 +2,11 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { MISS_HEADER } from '../../platform/discovery';
 
+/** Forecast chunk and route-block classes whose absence leaves a stored build incomplete. */
+type PackMissingClass = 'lift' | 'fine' | 'route';
+/** Unresolved keys by class on a stored build; omitted when complete. */
+export type PackBuildMissing = Readonly<Partial<Record<PackMissingClass, readonly string[]>>>;
+
 /** One model's run inside a pack. `held` is set when every map chunk is stored; until then the worker serves it only to a model with no whole run (`heldBuilds`). */
 export interface PackBuild {
   readonly model: string;
@@ -14,7 +19,13 @@ export interface PackBuild {
   readonly heldAt?: number;
   /** Local solar day number (`routePackDay`) of the run's first rendered frame (`day=0`), for cross-build route-pack alignment. */
   readonly day0?: number;
+  /** Unresolved chunk or route-block keys by class when required data was absent; omitted when complete. */
+  readonly missing?: PackBuildMissing;
 }
+
+/** Whether a stored build still lacks required forecast chunks or route blocks. */
+export const buildMissing = (build: Pick<PackBuild, 'missing'>): boolean =>
+  Boolean(build.missing && Object.values(build.missing).some(keys => keys !== undefined && keys.length > 0));
 
 /** The device keeps and draws a run through the hour after its last stored one, past the API's expiry. */
 export const keptUntil = (build: Pick<PackBuild, 'throughMs'>): number => build.throughMs + 3_600_000;
@@ -104,6 +115,7 @@ export function packAge(pack: Pick<Pack, 'syncedAt' | 'createdAt' | 'builds'>, n
  */
 export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number, served?: ReadonlyMap<string, string>): boolean =>
   (pack.whole ?? !pack.moved) && pack.builds.some(build => live(build, now))
+  && pack.builds.every(build => !live(build, now) || !buildMissing(build))
   && (!served || pack.builds.every(build => !live(build, now) || pack.builds.some(other => other.buildId === served.get(build.model) && live(other, now))));
 
 /** Whether `pack` holds a later run than the one `served` names: the map is still drawing the earlier run, which fills `covered`. */
