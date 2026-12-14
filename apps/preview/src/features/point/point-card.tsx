@@ -10,7 +10,7 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
-import { HAZARD_WORD, hazardItems } from './hazard-items';
+import { hazardItems } from './hazard-items';
 import { dayStrip, mapHours, STRIP_FIRST_HOUR, STRIP_HOURS } from './day-strip';
 import type { PointHour } from './point-session';
 import type { CardAirspace } from '@av/windgram/airspace';
@@ -84,13 +84,18 @@ const gustSpeed = (mps: number, units: UnitSystem): string => String(displayedGu
 const signed = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
 
 
+/** An undecided storm level, in its own words (the missing-data cap's word names other checks too). */
+const NO_STORM_DATA = 'No storm data';
+
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
 export function Verdict({ stars }: { stars: PointCardStars | null | undefined }) {
   if (!stars) return null;
   // Unrated hours keep only the cell's storm, so a red ring always has its reason; a storm level the build could not decide shows as missing.
   const hazard = stars.status === 'hazard', items = hazardItems(stars);
   // Interim: "No storm data" borrows the hazard `warn` glyph until A2 brings a muted `unchecked` glyph for a check that could not be made.
-  if (stars.missing.includes('storm') && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: HAZARD_WORD['hazard-data-missing'] });
+  // Not at night or on an hour already capped for missing data, where it would only repeat.
+  if (stars.missing.includes('storm') && stars.factor !== 'night' && stars.factor !== 'hazard-data-missing'
+    && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: NO_STORM_DATA });
   const words = items.map(item => item.word).join(' · ');
   return (
     <>

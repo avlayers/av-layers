@@ -14,8 +14,8 @@ export type HazardId = Hazard['id'];
 /** What a view may show that never makes a launch red: unstable air, a storm-risk cap, rain under the hazard threshold. */
 export type Advisory = 'unstable' | 'storm-risk' | 'wet';
 /**
- * A check the hour could not make: `reason` a reason code that is unreadable or names a factor this client does not
- * know, `wind-profile` (star method v8) null band winds.
+ * A check the hour could not make: `reason` a rated hour whose reason code is not in the frame, unreadable or names a
+ * factor this client does not know, `wind-profile` (star method v8) null band winds.
  */
 export type MissingCheck = 'gust' | 'rain' | 'cape' | 'storm' | 'reason' | 'wind-profile';
 /** A raw layer the frame did not ask for, asked for without a value, or its value. */
@@ -54,8 +54,10 @@ export interface HourAssessment {
  * wind, 9 gusts, 10 wind aloft) and a missing wind profile (11). They sit at flags 8, 16, 32 and 64 above the factor.
  */
 const WIND_CHECKS_STAR_METHOD_VERSION = 8;
-const WIND_FLAGS: readonly (readonly [number, HazardId])[] = [[8, 'wind-low'], [16, 'gusts'], [32, 'wind-aloft']];
-const FLAG_WIND_PROFILE_MISSING = 64;
+/** Star method v8 checks, read straight from reason code bits 8-11 (`(code >> 8) & 15`) whatever `decodeStarReason` masks. */
+const CHECKS_SHIFT = 8;
+const WIND_CHECKS: readonly (readonly [number, HazardId])[] = [[1, 'wind-low'], [2, 'gusts'], [4, 'wind-aloft']];
+const CHECK_WIND_PROFILE_MISSING = 8;
 /** The star method's version from its id (`nativeMethodId('star-rating')`); 0 for an id of any other shape, so the bits stay unread. */
 const starMethodVersion = (methodId: string | undefined): number => Number(/^native-star-rating(?:-model-levels)?-v(\d+)$/.exec(methodId ?? '')?.[1] ?? 0);
 
@@ -108,6 +110,7 @@ export function assessHour(frame: Frame, build: PinnedBuild | null, footprint: F
   const { status, stars } = hourStars(frame), { windChecks, support } = buildFacts(build);
   const reason = status === 'unavailable' ? null : read(frame, 'star-rating-reason');
   const decoded = reason == null ? null : decodeStarReason(reason);
+  const checks = windChecks && reason != null ? (reason >> CHECKS_SHIFT) & 15 : 0;
   const factor = decoded?.factor ?? null, flags = decoded?.flags ?? 0, limit = stars === 5 ? null : factor;
   const storm = read(frame, 'storm-level');
   const bolt = storm == null ? 0 : storm >= PRECIP_LIGHTNING ? 3 : storm >= PRECIP_STORM ? 2 : 0, level = bolt || null;
@@ -119,7 +122,7 @@ export function assessHour(frame: Frame, build: PinnedBuild | null, footprint: F
   if (hazard && factor === 'storm-nearby') add(factor);
   if (flags & STAR_FLAG_STORM && !(hazard && RING_SUPPRESSING_FACTORS.has(factor))) add('storm-ring');
   if (hazard && FACTOR_HAZARDS.has(factor)) add(factor as HazardId);
-  if (windChecks) for (const [bit, id] of WIND_FLAGS) if (flags & bit) add(id);
+  for (const [bit, id] of WIND_CHECKS) if (checks & bit) add(id);
   const hazards = ids.map((id): Hazard => id === 'storm' ? { id, level } : { id });
 
   const gust = read(frame, 'wind-gust-10m'), rain = read(frame, 'precip-rate'), cape = read(frame, 'cape-jkg');
@@ -129,7 +132,7 @@ export function assessHour(frame: Frame, build: PinnedBuild | null, footprint: F
   if (rain === null) missing.push('rain');
   if (cape === null) missing.push('cape');
   if (storm === null) missing.push('storm');
-  if (windChecks && flags & FLAG_WIND_PROFILE_MISSING) missing.push('wind-profile');
+  if (checks & CHECK_WIND_PROFILE_MISSING) missing.push('wind-profile');
 
   const advisories: Advisory[] = [];
   if (flags & STAR_FLAG_UNSTABLE) advisories.push('unstable');
