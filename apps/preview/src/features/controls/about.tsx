@@ -43,6 +43,8 @@ export function About({ view }: { view: () => ReportView }) {
         <dd>{link('https://www.noaa.gov/', 'NOAA')} · {link('https://opendata.dwd.de/', 'DWD')} · {link('https://eccc-msc.github.io/open-data/', 'ECCC')} · {link('https://www2.mmm.ucar.edu/wrf/users/', 'WRF')}</dd>
         <dt>Map</dt>
         <dd>{link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')} · {link('https://openfreemap.org/', 'OpenFreeMap')} · {link('https://mapterhorn.com/attribution', 'Mapterhorn')}</dd>
+        <dt>Terrain</dt>
+        <dd>{link('https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM', 'Copernicus DEM GLO-90/30')}</dd>
         <dt>Sites</dt>
         <dd>{link('https://www.paragliding.earth/', 'ParaglidingEarth')}</dd>
         {AIRSPACE_TAG ? <><dt>Airspace</dt><dd>{link('https://www.openaip.net/', 'openAIP')}</dd></> : null}
@@ -53,6 +55,7 @@ export function About({ view }: { view: () => ReportView }) {
         {reportLink('forecast.yml', 'Report forecast')}
         {reportLink('bug.yml', 'Report bug')}
         {link(REPO, 'Source')}
+        {link('/THIRD_PARTY_NOTICES.txt', 'Notices')}
       </p>
     </div>
   );

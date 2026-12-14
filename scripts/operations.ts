@@ -77,6 +77,13 @@ export async function verifyPagesProduction(env: CiEnvironment, fetchImpl: typeo
   return { url: `https://${project.subdomain}` };
 }
 
+const PRODUCTION_PAGES_URL = 'https://www.windmark.app';
+
+/** The Pages origins a deploy verifies after publishing: the canonical pages.dev host, plus the custom domain on production. */
+export function pagesVerificationUrls(targetEnv: Environment, pagesUrl: string): string[] {
+  return targetEnv === 'production' ? [pagesUrl, PRODUCTION_PAGES_URL] : [pagesUrl];
+}
+
 export function deploymentMarker(expectedDeploymentId: string): string {
   if (!/^[0-9a-f]{40}-\d{1,20}-\d{1,10}$/i.test(expectedDeploymentId)) throw new Error('EXPECTED_DEPLOYMENT_ID must be a commit SHA, run ID and run attempt');
   return `name="build-deployment" content="${expectedDeploymentId}"`;
@@ -95,6 +102,9 @@ export async function verifyPagesRevision(options: RetryOptions & {
     const connect = /(?:^|;)\s*connect-src ([^;]*)/.exec(policy)?.[1].split(/\s+/) ?? [];
     if (!/(?:^|;)\s*frame-ancestors 'none'/.test(policy) || !connect.includes(new URL(options.apiBaseUrl).origin)) {
       throw new Error('served HTML lacks the Content-Security-Policy for this API');
+    }
+    if (response.headers.get('referrer-policy')?.trim().toLowerCase() !== 'strict-origin-when-cross-origin') {
+      throw new Error('served HTML lacks Referrer-Policy: strict-origin-when-cross-origin');
     }
     const script = /\/assets\/[^"'\s]+\.js/.exec(html)?.[0];
     if (!script) throw new Error('served HTML references no /assets/*.js bundle');
@@ -321,9 +331,12 @@ export async function runOperation(command: string): Promise<void> {
     }
   });
   await pnpm(['exec', 'wrangler', 'pages', 'deploy', 'apps/preview/dist', '--project-name', cloud.pagesProjectName, '--branch', 'main']);
-  await verifyPagesRevision({ url: pages.url, expectedDeploymentId: deploymentId, apiBaseUrl: cloud.apiBaseUrl });
-  console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl} and ${pages.url}`);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Deployed ${cloud.targetEnv}\n\nAPI: ${cloud.apiBaseUrl}\n\nPages: ${pages.url}\n`);
+  const pagesUrls = pagesVerificationUrls(cloud.targetEnv, pages.url);
+  for (const url of pagesUrls) {
+    await verifyPagesRevision({ url, expectedDeploymentId: deploymentId, apiBaseUrl: cloud.apiBaseUrl });
+  }
+  console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl} and ${pagesUrls.join(', ')}`);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Deployed ${cloud.targetEnv}\n\nAPI: ${cloud.apiBaseUrl}\n\nPages: ${pagesUrls.join(', ')}\n`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

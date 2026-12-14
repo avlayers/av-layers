@@ -14,7 +14,7 @@ import { readLocalFile } from '../apps/batch/src/local-file.js';
 import { assertBuildBucketLock, r2ShardStorage, sealShardCredentials } from '../apps/batch/src/storage.js';
 import { uploadForecastControlPlan } from './forecast-control.js';
 import { assertCurrentMain, isCurrentMain, planForecast, runForecastShard } from './publication-workflow.js';
-import { deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
+import { deployApi, liveWorker, type LiveWorker, forecastPlanReport, deploymentMarker, pagesVerificationUrls, verifyPagesRevision, validateOperationInputs, loadWranglerConfig, validateCiEnvironment, validatePublicationEnvironment, validateShardEnvironment, verifyPagesProduction, runOperation, type WranglerConfig } from './operations';
 
 vi.mock('../apps/batch/src/parallel.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/parallel.js')>(), readBuildPlan: vi.fn() }));
 vi.mock('node:fs/promises', async importOriginal => {
@@ -313,7 +313,10 @@ describe('Pages deployment revision verification', () => {
   const verify = (fetchImpl: typeof fetch, options: { retries?: number; delayMs?: number; timeoutMs?: number } = { retries: 0 }) =>
     verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, apiBaseUrl: 'https://api.example', fetchImpl, ...options });
   const policy = "default-src 'self'; connect-src 'self' https://api.example https://tiles.openfreemap.org; frame-ancestors 'none'";
-  const html = (meta: string, csp = policy) => new Response(`<meta ${meta} /><script type="module" src="/assets/index-abc123.js"></script>`, { headers: { 'content-security-policy': csp } });
+  const html = (meta: string, csp = policy, referrerPolicy: string | null = 'strict-origin-when-cross-origin') => new Response(
+    `<meta ${meta} /><script type="module" src="/assets/index-abc123.js"></script>`,
+    { headers: { 'content-security-policy': csp, ...(referrerPolicy !== null ? { 'referrer-policy': referrerPolicy } : {}) } }
+  );
   const immutable = () => new Response('', { headers: { 'cache-control': 'public, max-age=31536000, immutable' } });
   const page = (meta: string, cacheControl = 'public, max-age=31536000, immutable') => vi.fn<typeof fetch>(async input => String(input).endsWith('.js')
     ? new Response('', { headers: { 'cache-control': cacheControl } }) : html(meta));
@@ -323,10 +326,31 @@ describe('Pages deployment revision verification', () => {
     expect(fetchImpl).toHaveBeenCalledWith(new URL('https://preview.example/assets/index-abc123.js'), expect.anything());
   });
 
+  it('verifies https://www.windmark.app alongside pages.dev on production deploys only', () => {
+    expect(pagesVerificationUrls('production', 'https://windy-av-preview.pages.dev')).toEqual([
+      'https://windy-av-preview.pages.dev', 'https://www.windmark.app'
+    ]);
+    expect(pagesVerificationUrls('staging', 'https://windy-av-preview-staging.pages.dev')).toEqual([
+      'https://windy-av-preview-staging.pages.dev'
+    ]);
+  });
+
+  it('declares Referrer-Policy: strict-origin-when-cross-origin in apps/preview/public/_headers', () => {
+    const headers = readFileSync(new URL('../apps/preview/public/_headers', import.meta.url), 'utf8');
+    expect(headers).toMatch(/^ {2}Referrer-Policy: strict-origin-when-cross-origin$/m);
+    expect(headers).not.toMatch(/Referrer-Policy:\s*no-referrer\b/i);
+  });
+
   it.each([
     ['no policy', ''], ['framing allowed', "connect-src https://api.example"], ['another API', "connect-src 'self' https://api-staging.example; frame-ancestors 'none'"]
   ])('rejects HTML served with %s', async (_name, csp) => {
     await expect(verify(vi.fn<typeof fetch>(async () => html(marker, csp)))).rejects.toThrow(/Content-Security-Policy/);
+  });
+
+  it.each([
+    ['missing Referrer-Policy', null], ['no-referrer', 'no-referrer'], ['unsafe-url', 'unsafe-url']
+  ])('rejects HTML served with %s', async (_name, referrerPolicy) => {
+    await expect(verify(vi.fn<typeof fetch>(async () => html(marker, policy, referrerPolicy)))).rejects.toThrow(/Referrer-Policy/);
   });
 
   it('rejects hashed assets served without immutable caching', async () => {
