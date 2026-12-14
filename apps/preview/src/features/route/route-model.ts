@@ -69,9 +69,14 @@ export interface RouteFrame {
   readonly stepMs?: number;
 }
 
+/** Turnpoints within this distance (m) of an even sample or earlier turnpoint reuse one sample. */
+const TURNPOINT_DEDUPE_M = 50;
+
 /**
- * Samples evenly along the route, at least `minSpacingM` apart and at most `perFrame` read at one hour, plus the
- * middle of any leg at least half that spacing long with no sample inside it; each read at its still-air ETA (start plus distance over speed) from the frame nearest that time.
+ * Samples evenly along the route, at least `minSpacingM` apart and at most `perFrame` read at one hour, plus
+ * interior turnpoints (deduplicated within 50 m of existing samples) and the middle of any leg at least half that
+ * spacing long with no sample inside it; each read at its still-air ETA (start plus distance over speed) from the
+ * frame nearest that time.
  */
 export function planSamples(points: readonly Turnpoint[], options: {
   readonly startMs: number; readonly speedMps: number; readonly minSpacingM: number; readonly perFrame: number;
@@ -84,12 +89,20 @@ export function planSamples(points: readonly Turnpoint[], options: {
   const hours = Math.max(1, Math.ceil(length / options.speedMps / 3600));
   const count = Math.max(2, Math.min(Math.floor(length / options.minSpacingM) + 1, options.perFrame * hours));
   const along = Array.from({ length: count }, (_, i) => (length * i) / (count - 1));
+  // Interior turnpoints (bounded by MAX_TURNPOINTS) join the sample set so localized turnpoint hazards are never straddled.
+  const turnpoints: number[] = [];
+  for (const atM of cumulative.slice(1, Math.min(cumulative.length - 1, MAX_TURNPOINTS - 1))) {
+    if (atM > TURNPOINT_DEDUPE_M && length - atM > TURNPOINT_DEDUPE_M && !turnpoints.some(m => Math.abs(m - atM) <= TURNPOINT_DEDUPE_M)) {
+      turnpoints.push(atM);
+    }
+  }
+  const even = along.filter((atM, i) => i === 0 || i === count - 1 || !turnpoints.some(tp => Math.abs(tp - atM) <= TURNPOINT_DEDUPE_M));
   // A leg the even spacing steps over (a coarse grid's triangle) is read at its middle.
   const middles = cumulative.slice(1).flatMap((end, leg) => {
     const begin = cumulative[leg]!;
     return end - begin >= options.minSpacingM / 2 && !along.some(atM => atM > begin && atM < end) ? [(begin + end) / 2] : [];
   });
-  return [...along, ...middles].sort((a, b) => a - b).map(atM => {
+  return [...even, ...turnpoints, ...middles].sort((a, b) => a - b).map(atM => {
     const etaMs = options.startMs + flightMs(cumulative, atM, options.speedMps, options.legSpeedMps);
     return sampleAt(points, cumulative, atM, etaMs, nearestFrame(options.frames, etaMs));
   });

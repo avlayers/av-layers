@@ -75,15 +75,45 @@ describe('route samples', () => {
     expect(samples).toHaveLength(6);
   });
 
-  it('reads the middle of a leg the spacing steps over, in order along the route', () => {
+  it('reads the middle of a leg the spacing steps over, and interior turnpoints, in order along the route', () => {
     // A closed triangle of about 100 km on a 55 km spacing: the even samples fall on the start twice.
     const triangle = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3 }, { lat: 0.26, lon: 0.15 }, { lat: 0, lon: 0 }], along = cumulativeM(triangle);
     const samples = planSamples(triangle, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 55_000, perFrame: 32, frames });
-    expect(samples.map(s => s.atM)).toEqual([0, along[1]! / 2, (along[1]! + along[2]!) / 2, (along[2]! + along[3]!) / 2, along[3]!]);
-    expect(samples.map(s => s.leg)).toEqual([0, 0, 1, 2, 2]);
-    // A leg shorter than half the spacing adds nothing; a fine spacing adds nothing either.
-    expect(planSamples([{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3 }, { lat: 0, lon: 0.31 }], { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 55_000, perFrame: 32, frames })).toHaveLength(3);
-    expect(planSamples(triangle, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 5_000, perFrame: 32, frames })).toHaveLength(Math.floor(along[3]! / 5_000) + 1);
+    expect(samples.map(s => s.atM)).toEqual([0, along[1]! / 2, along[1]!, (along[1]! + along[2]!) / 2, along[2]!, (along[2]! + along[3]!) / 2, along[3]!]);
+    expect(samples.map(s => s.leg)).toEqual([0, 0, 0, 1, 1, 2, 2]);
+    // A leg shorter than half the spacing adds no middle, while its interior turnpoint stays sampled.
+    expect(planSamples([{ lat: 0, lon: 0 }, { lat: 0, lon: 0.3 }, { lat: 0, lon: 0.31 }], { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 55_000, perFrame: 32, frames })).toHaveLength(4);
+    expect(planSamples(triangle, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 5_000, perFrame: 32, frames })).toHaveLength(Math.floor(along[3]! / 5_000) + 3);
+  });
+
+  it('includes interior turnpoints deduplicated within 50 m and bounded by MAX_TURNPOINTS', () => {
+    // 2-leg 119.979 km out-and-return: 20 even intervals straddle the 59.99 km turnpoint by ±3.16 km, so the turnpoint joins.
+    const outAndReturn = [{ lat: 40.3, lon: 44.7 }, { lat: 40.8395, lon: 44.7 }, { lat: 40.3, lon: 44.7 }];
+    const along = cumulativeM(outAndReturn);
+    const samples = planSamples(outAndReturn, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 6000, perFrame: 32, frames });
+    expect(samples.some(s => s.atM === along[1]! && s.lat === 40.8395 && s.lon === 44.7)).toBe(true);
+    expect(samples).toHaveLength(21); // 20 even samples + 1 interior turnpoint.
+
+    // When an even sample falls within 50 m of an interior turnpoint, keep one sample at the exact turnpoint (no duplicate).
+    const nearEven = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.5002 }, { lat: 0, lon: 1 }];
+    const nearAlong = cumulativeM(nearEven);
+    const deduped = planSamples(nearEven, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: nearAlong[2]! / 4, perFrame: 32, frames });
+    expect(deduped).toHaveLength(5);
+    expect(deduped[2]!.atM).toBe(nearAlong[1]!);
+
+    // Turnpoints within 50 m of start, goal, or a preceding turnpoint do not produce zero/sub-50 m spans.
+    const crowded = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.0001 }, { lat: 0, lon: 0.5 }, { lat: 0, lon: 0.5001 }, { lat: 0, lon: 0.9999 }, { lat: 0, lon: 1 }];
+    const clean = planSamples(crowded, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 50_000, perFrame: 32, frames });
+    for (let i = 1; i < clean.length; i++) expect(clean[i]!.atM - clean[i - 1]!.atM).toBeGreaterThan(50);
+
+    // Extra interior turnpoints beyond MAX_TURNPOINTS are bounded.
+    const overMax = Array.from({ length: MAX_TURNPOINTS + 10 }, (_, i) => ({ lat: 0, lon: i * 0.01 }));
+    const overAlong = cumulativeM(overMax);
+    const bounded = planSamples(overMax, { startMs: 0, speedMps: 100, minSpacingM: 100_000, perFrame: 32, frames });
+    // Even samples = [0, length] (2) + at most MAX_TURNPOINTS - 2 interior turnpoints = MAX_TURNPOINTS.
+    expect(bounded).toHaveLength(MAX_TURNPOINTS);
+    expect(bounded.some(s => s.atM === overAlong[MAX_TURNPOINTS - 2]!)).toBe(true);
+    expect(bounded.some(s => s.atM === overAlong[MAX_TURNPOINTS - 1]!)).toBe(false);
   });
 });
 
