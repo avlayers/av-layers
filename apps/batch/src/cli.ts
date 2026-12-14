@@ -97,6 +97,18 @@ export async function runBatch(args = process.argv.slice(2)): Promise<void> {
     const { proveForecastInputs } = await import('./input-proof.js');
     const proofs = await proveForecastInputs(product, provider, { cycle: values.cycle, cacheDir: values['cache-dir'], ...(store ? { store } : {}), ...(hours ? { hours } : {}) });
     console.log(JSON.stringify(hours ? proofs : proofs[0], null, 2));
+  } else if (command === 'sweep-series') {
+    const model = values.model;
+    if (!model || !/^[a-z0-9-]+$/.test(model)) throw new UsageError('--model must be a lowercase model slug');
+    let graceMs: number | undefined;
+    if (values['grace-minutes'] !== undefined) {
+      const raw = values['grace-minutes'].trim(), minutes = Number(raw);
+      if (!raw || !Number.isFinite(minutes) || minutes < 0) throw new UsageError('--grace-minutes must be a non-negative number');
+      graceMs = minutes * 60_000;
+    }
+    const [{ r2Storage }, { sweepWindSeries }] = await Promise.all([import('./storage.js'), import('./wind-series.js')]);
+    const outcome = await sweepWindSeries(r2Storage(), model, { dryRun: Boolean(values['dry-run']), ...(graceMs !== undefined ? { graceMs } : {}) });
+    console.log(JSON.stringify(outcome, null, 2));
   } else if (command === 'validate') {
     if (!values.manifest) throw new UsageError('--manifest is required');
     const remote = values['receipts-only'] ? { store: (await import('./storage.js')).r2Storage() } : undefined;

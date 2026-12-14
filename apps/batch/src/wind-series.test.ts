@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { seriesPrefix, windSeriesSchema } from '@av/contracts/wind-series';
 import { TerrainTestStorage } from '../../../tests/terrain-fixtures.js';
-import { seriesKept, writeWindSeries } from './wind-series.js';
+import { SERIES_SWEEP_GRACE_MS, seriesKept, sweepWindSeries, writeWindSeries } from './wind-series.js';
 
 // Two chunks a part, so a three-chunk page splits; lift windows are half as long as fine's.
 vi.mock('@av/contracts/wind-series', async importOriginal => ({ ...await importOriginal<typeof import('@av/contracts/wind-series')>(), seriesPartSlots: () => 2, seriesWindow: (chunkBytes: number) => chunkBytes === 4 ? 6 : 12 }));
@@ -11,13 +11,19 @@ const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('he
 const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 class Store extends TerrainTestStorage {
   metadata = new Map<string, Record<string, string>>();
+  modified = new Map<string, Date>();
   deletedBatches: string[][] = [];
   onPut?: (key: string) => void;
+  onList?: (prefix: string) => void;
   override async head(key: string) { const item = await super.head(key); return item ? { ...item, metadata: this.metadata.get(key) } : null; }
   override async put(key: string, bytes: Uint8Array, condition: { ifMatch?: string; ifNoneMatch?: '*' }, _type?: string, _md5?: string, metadata?: Record<string, string>) {
     await super.put(key, bytes, condition);
     if (metadata) this.metadata.set(key, metadata);
     this.onPut?.(key);
+  }
+  override async list(prefix: string) {
+    this.onList?.(prefix);
+    return (await super.list(prefix)).map(object => ({ ...object, lastModified: this.modified.get(object.key) ?? object.lastModified }));
   }
   override async delete(keys: string[]) {
     this.deletedBatches.push([...keys]);
@@ -238,4 +244,175 @@ it('re-reads latest.json before sweeping so concurrent publish, rollback, or poi
   expect(await writeWindSeries(removed, 'gfs')).toMatchObject({ status: 'written', buildId: B, deleted: 0 });
   expect([held(removed, Z), held(removed, B)]).toEqual([3, 17]);
   expect(removed.deletedBatches).toEqual([]);
+});
+
+const SWEEP_NOW = Date.parse('2026-12-06T12:00:00.000Z');
+const OLD_TIME = new Date(SWEEP_NOW - SERIES_SWEEP_GRACE_MS - 60_000);
+const RECENT_TIME = new Date(SWEEP_NOW - 5 * 60_000);
+
+function seedSeriesCopy(store: Store, model: string, id: string, options: { indexed?: boolean; lastModified?: Date; recentChunk?: boolean } = {}) {
+  const { indexed = true, lastModified = OLD_TIME, recentChunk = false } = options;
+  const prefix = `series/v1/${model}/${id}`;
+  const entries: [string, Uint8Array, Date][] = [
+    ...(indexed ? [[`${prefix}/index.json`, Uint8Array.of(1, 2), lastModified] as [string, Uint8Array, Date]] : []),
+    [`${prefix}/fine/0/0.idx`, Uint8Array.of(3, 4, 5), lastModified],
+    [`${prefix}/fine/0/0-0.bin`, Uint8Array.of(6, 7, 8, 9), recentChunk ? RECENT_TIME : lastModified]
+  ];
+  for (const [key, bytes, modified] of entries) {
+    store.objects.set(key, bytes);
+    store.modified.set(key, modified);
+  }
+}
+
+function setPointer(store: Store, model: string, latestBuildId: string, retained: string[]) {
+  const entry = (buildId: string) => ({ buildId, manifestKey: `builds/${model}/${buildId}/manifest.json`, cycle: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-09T00:00:00.000Z' });
+  store.objects.set(`catalog/${model}/latest.json`, json({ version: 1, model, latestBuildId, retained: retained.map(entry) }));
+}
+
+it('sweepWindSeries removes old interrupted copies, skips active writes in the grace window, protects latestBuildId, and supports dry-run', async () => {
+  const store = new Store();
+  setPointer(store, 'gfs', C, [C, B]);
+  // Active latestBuildId (even unindexed and old) is never deleted.
+  seedSeriesCopy(store, 'gfs', C, { indexed: false, lastModified: OLD_TIME });
+  // Previous retained build kept by seriesKept.
+  seedSeriesCopy(store, 'gfs', B, { indexed: true, lastModified: OLD_TIME });
+  // Interrupted copy older than the grace window: eligible for deletion.
+  seedSeriesCopy(store, 'gfs', Z, { indexed: false, lastModified: OLD_TIME });
+  // Resumed/in-progress copy with one recent chunk younger than the grace window: skipped.
+  seedSeriesCopy(store, 'gfs', A, { indexed: false, lastModified: OLD_TIME, recentChunk: true });
+  // Completed old orphaned copy: eligible, with index.json deleted first.
+  const OLDER = '20261130T120000Z-y';
+  seedSeriesCopy(store, 'gfs', OLDER, { indexed: true, lastModified: OLD_TIME });
+
+  const snapshot = new Map(store.objects);
+  const dry = await sweepWindSeries(store, 'gfs', { dryRun: true, now: SWEEP_NOW });
+  expect(dry).toEqual({
+    model: 'gfs',
+    dryRun: true,
+    observedAt: new Date(SWEEP_NOW).toISOString(),
+    graceMs: SERIES_SWEEP_GRACE_MS,
+    latestBuildId: C,
+    kept: [B, C],
+    skippedActive: [A],
+    eligible: { builds: [OLDER, Z], objects: 5, bytes: 16 },
+    deleted: 0
+  });
+  expect(store.deletedBatches).toEqual([]);
+  expect(store.objects).toEqual(snapshot);
+
+  const live = await sweepWindSeries(store, 'gfs', { now: SWEEP_NOW });
+  expect(live).toEqual({ ...dry, dryRun: false, deleted: 5 });
+  expect(store.deletedBatches).toEqual([
+    [`series/v1/gfs/${OLDER}/index.json`],
+    expect.arrayContaining([
+      `series/v1/gfs/${OLDER}/fine/0/0.idx`,
+      `series/v1/gfs/${OLDER}/fine/0/0-0.bin`,
+      `series/v1/gfs/${Z}/fine/0/0.idx`,
+      `series/v1/gfs/${Z}/fine/0/0-0.bin`
+    ])
+  ]);
+  expect(store.deletedBatches[1]).toHaveLength(4);
+  const held = (id: string) => [...store.objects.keys()].filter(key => key.startsWith(`series/v1/gfs/${id}/`)).length;
+  expect([held(OLDER), held(Z), held(A), held(B), held(C)]).toEqual([0, 0, 2, 3, 2]);
+});
+
+it('sweepWindSeries sweeps orphaned prefixes for a retired model with no live pointer while respecting the grace window', async () => {
+  const store = new Store();
+  seedSeriesCopy(store, 'retired-model', Z, { indexed: true, lastModified: OLD_TIME });
+  seedSeriesCopy(store, 'retired-model', A, { indexed: false, lastModified: OLD_TIME });
+  seedSeriesCopy(store, 'retired-model', B, { indexed: false, lastModified: RECENT_TIME });
+
+  const outcome = await sweepWindSeries(store, 'retired-model', { now: SWEEP_NOW });
+  expect(outcome).toEqual({
+    model: 'retired-model',
+    dryRun: false,
+    observedAt: new Date(SWEEP_NOW).toISOString(),
+    graceMs: SERIES_SWEEP_GRACE_MS,
+    latestBuildId: null,
+    kept: [],
+    skippedActive: [B],
+    eligible: { builds: [Z, A], objects: 5, bytes: 16 },
+    deleted: 5
+  });
+  expect(store.deletedBatches).toEqual([
+    [`series/v1/retired-model/${Z}/index.json`],
+    expect.arrayContaining([
+      `series/v1/retired-model/${Z}/fine/0/0.idx`,
+      `series/v1/retired-model/${Z}/fine/0/0-0.bin`,
+      `series/v1/retired-model/${A}/fine/0/0.idx`,
+      `series/v1/retired-model/${A}/fine/0/0-0.bin`
+    ])
+  ]);
+  expect([...store.objects.keys()].filter(key => key.startsWith('series/v1/retired-model/'))).toEqual([
+    `series/v1/retired-model/${B}/fine/0/0.idx`,
+    `series/v1/retired-model/${B}/fine/0/0-0.bin`
+  ]);
+});
+
+it('sweepWindSeries preserves active copies across concurrent publication, pointer creation, and pointer disappearance', async () => {
+  const held = (store: Store, id: string) => [...store.objects.keys()].filter(key => key.startsWith(`series/v1/gfs/${id}/`)).length;
+
+  // Concurrent forward publication B -> D during listing.
+  const forward = new Store();
+  setPointer(forward, 'gfs', B, [B, A]);
+  for (const id of [Z, A, B, D]) seedSeriesCopy(forward, 'gfs', id, { indexed: true, lastModified: OLD_TIME });
+  forward.onList = () => setPointer(forward, 'gfs', D, [D, B, A]);
+  const forwardOutcome = await sweepWindSeries(forward, 'gfs', { now: SWEEP_NOW });
+  expect(forwardOutcome).toMatchObject({ latestBuildId: D, kept: [A, B, D], eligible: { builds: [Z], objects: 3 }, deleted: 3 });
+  expect([held(forward, Z), held(forward, A), held(forward, B), held(forward, D)]).toEqual([0, 3, 3, 3]);
+  expect(forward.deletedBatches[0]).toEqual([`series/v1/gfs/${Z}/index.json`]);
+
+  // Pointer created mid-sweep (null -> B): newly active build is preserved.
+  const created = new Store();
+  seedSeriesCopy(created, 'gfs', Z, { indexed: true, lastModified: OLD_TIME });
+  seedSeriesCopy(created, 'gfs', B, { indexed: true, lastModified: OLD_TIME });
+  created.onList = () => setPointer(created, 'gfs', B, [B]);
+  const createdOutcome = await sweepWindSeries(created, 'gfs', { now: SWEEP_NOW });
+  expect(createdOutcome).toMatchObject({ latestBuildId: B, kept: [B], eligible: { builds: [Z], objects: 3 }, deleted: 3 });
+  expect([held(created, Z), held(created, B)]).toEqual([0, 3]);
+
+  // Pointer disappears mid-sweep (B -> null): skips deletion.
+  const removed = new Store();
+  setPointer(removed, 'gfs', B, [B, A]);
+  seedSeriesCopy(removed, 'gfs', Z, { indexed: true, lastModified: OLD_TIME });
+  seedSeriesCopy(removed, 'gfs', B, { indexed: true, lastModified: OLD_TIME });
+  removed.onList = () => { removed.objects.delete('catalog/gfs/latest.json'); };
+  const removedOutcome = await sweepWindSeries(removed, 'gfs', { now: SWEEP_NOW });
+  expect(removedOutcome).toMatchObject({ latestBuildId: null, eligible: { builds: [], objects: 0, bytes: 0 }, deleted: 0 });
+  expect(removed.deletedBatches).toEqual([]);
+  expect([held(removed, Z), held(removed, B)]).toEqual([3, 3]);
+});
+
+it('sweepWindSeries preserves active latestBuildId across steady-state and concurrent rollbacks', async () => {
+  const held = (store: Store, id: string) => [...store.objects.keys()].filter(key => key.startsWith(`series/v1/gfs/${id}/`)).length;
+
+  // Steady-state rollback: latestBuildId is A with C and B retained -> keeps A and C, sweeps old B and Z.
+  const steady = new Store();
+  setPointer(steady, 'gfs', A, [C, B, A]);
+  for (const id of [Z, A, B, C]) seedSeriesCopy(steady, 'gfs', id, { indexed: true, lastModified: OLD_TIME });
+  const steadyOutcome = await sweepWindSeries(steady, 'gfs', { now: SWEEP_NOW });
+  expect(steadyOutcome).toMatchObject({ latestBuildId: A, kept: [A, C], eligible: { builds: [Z, B], objects: 6 }, deleted: 6 });
+  expect([held(steady, Z), held(steady, A), held(steady, B), held(steady, C)]).toEqual([0, 3, 0, 3]);
+  expect(steady.deletedBatches[0]).toEqual(expect.arrayContaining([`series/v1/gfs/${Z}/index.json`, `series/v1/gfs/${B}/index.json`]));
+  expect(steady.deletedBatches[0]).toHaveLength(2);
+  expect(steady.deletedBatches[1]).toHaveLength(4);
+
+  // Concurrent rollback C -> A during listing: preserves C, B, and A; sweeps only Z with index.json first.
+  const concurrent = new Store();
+  setPointer(concurrent, 'gfs', C, [C, B, A]);
+  for (const id of [Z, A, B, C]) seedSeriesCopy(concurrent, 'gfs', id, { indexed: true, lastModified: OLD_TIME });
+  concurrent.onList = () => setPointer(concurrent, 'gfs', A, [C, B, A]);
+  const concurrentOutcome = await sweepWindSeries(concurrent, 'gfs', { now: SWEEP_NOW });
+  expect(concurrentOutcome).toMatchObject({ latestBuildId: A, kept: [A, B, C], eligible: { builds: [Z], objects: 3 }, deleted: 3 });
+  expect([held(concurrent, Z), held(concurrent, A), held(concurrent, B), held(concurrent, C)]).toEqual([0, 3, 3, 3]);
+  expect(concurrent.deletedBatches[0]).toEqual([`series/v1/gfs/${Z}/index.json`]);
+  expect(concurrent.deletedBatches[1]).toHaveLength(2);
+});
+
+it('sweepWindSeries rejects invalid model slugs and negative grace windows', async () => {
+  const store = new Store();
+  await expect(sweepWindSeries(store, '../other')).rejects.toThrow('Invalid model ID');
+  await expect(sweepWindSeries(store, 'GFS')).rejects.toThrow('Invalid model ID');
+  await expect(sweepWindSeries(store, 'gfs', { graceMs: -1 })).rejects.toThrow('Invalid grace window');
+  await expect(sweepWindSeries(store, 'gfs', { graceMs: Number.NaN })).rejects.toThrow('Invalid grace window');
 });
