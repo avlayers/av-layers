@@ -45,16 +45,27 @@ combined work across all grids selected by a request.
   Preview retains up to four source handles using
   [viewport memory admission](../apps/preview/src/features/raster/raster-budget.ts), charging 24
   pan tiles and each uploaded 256² RGBA8 mipmapped tile at 349,524 B plus 16,384 B
-  transient decode per source, and a once-per-map 50-texture pool at 16.67 MiB. Devices that report at most 4 GiB keep MapLibre's
-  forecast tile cache at 16 entries; other devices leave that cache at MapLibre's
-  default. A rested view keeps every map frame of numeric wind in a 128 MiB,
-  4,096-entry cache. Devices that report at most 4 GiB keep the 8 MiB, 256-entry
-  cache, and one view's detail admission stays inside that 8 MiB reserve.
-  Preview's 120 MiB forecast envelope reserves 8 MiB for numeric wind,
-  32 MiB for wind images, and 80 MiB for rasters. Wind draws in MapLibre's
-  WebGL2 context with no canvas of its own; its GPU display holds one
+  transient decode per source, and a once-per-map 50-texture pool at 16.67 MiB.
+  MapLibre keeps a 24-entry tile cache across two zoom levels (`RASTER_PAN_TILES`).
+  The shared [preparation budget](../apps/preview/src/app/memory-budget.ts) is
+  128 MiB for devices reporting at most 4 GiB, 256 MiB when `deviceMemory` is
+  unknown or unvalidated, and 512 MiB for validated high-memory devices, with a
+  24 MiB foreground reserve. Numeric wind uses a 32 MiB, 4,096-entry cache
+  (`WIND_CACHE_CAPACITY_BYTES`), launch gusts use a 2 MiB, 256-entry cache
+  (`GUST_CACHE_BYTES`), and one view's wind detail admission stays inside the
+  8 MiB `WIND_NUMERIC_BYTES` reserve.
+  Preview's 120 MiB viewport envelope (`VIEWPORT_BYTES`) reserves 16.67 MiB for
+  the map texture pool, 8 MiB for numeric wind, and 8 MiB for the wind display
+  (`WIND_DISPLAY_BYTES`), leaving the remainder (~87.33 MiB) for rasters. Wind
+  draws in MapLibre's WebGL2 context; its GPU display holds one
   [lease](../apps/preview/src/features/wind/wind-deck.ts) in the preparation
   budget, and hiding wind keeps any warm 8 MiB numeric cache charged until cleared.
+  Sky weather bitmaps in [cloud-layer.ts](../apps/preview/src/features/sky/cloud-layer.ts)
+  (up to 48 × 352×256 RGBA8, 16.5 MiB) and
+  [rain-cuff-layer.ts](../apps/preview/src/features/sky/rain-cuff-layer.ts)
+  (up to 48 × 224×224 RGBA8, 9.19 MiB) lease their pixel bytes from the
+  preparation budget at background priority with LRU eviction under pressure, and
+  offscreen sky bitmaps evict before active visible fields.
   Numeric wind skips outside tiles via `windMask`/`fineMask` before admission,
   aligns multi-tile span requests to canonical 64-tile stripes (`<= 1 MiB`), keeps
   up to 12 foreground or 4 background requests in flight per load, and

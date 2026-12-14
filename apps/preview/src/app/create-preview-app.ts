@@ -169,6 +169,7 @@ export function createPreviewApp(options: {
       root, map, store, preferences: startup.preferences, apiBaseUrl, scheduler: forecastScheduler, cache: services.windCache, budget: preparationBudget,
       lowMemory: preparationBudget.limit <= 128 * 1024 * 1024,
       raster: () => live.overlay,
+      sky: () => live.sky,
       shownHour: (): ShownHour | null => clock.displayed,
       selectedPending: pending => { state.windPending = pending; ops.syncSelectedAdmission(); },
       syncChannels: () => ops.syncChannels(), preparationChanged: () => ops.updatePreparation(), pointWindChanged: () => { if (view.wind.value.displayed) revealTerrain(); live.point?.feature.syncWind(); sites?.refit(); reticle?.refresh(); },
@@ -256,6 +257,7 @@ export function createPreviewApp(options: {
       onDeviceUnavailable: () => dropFields(null, () => { markNumericUnavailable(); return true; })
     }, ({ onState, beforeReveal, onSelectedPending }) => new LiftMapOverlay(map, [liftKind(new LiftMapSource(liftSource)), fieldKind(new FieldMapSource(fieldSource))], onState, {
       budget: preparationBudget, theme: ctx.intent().theme, opacity: ctx.intent().opacity, beforeReveal, onSelectedPending, onPreviewsChanged,
+      relieveExternal: bytes => live.sky?.relievePressure(bytes) ?? false,
       // The GPU failed the numeric map shader: counted as a `device` fallback, then coloured on the CPU.
       cpuHost: () => {
         const build = ctx.build(), layer = ctx.layer();
@@ -265,7 +267,8 @@ export function createPreviewApp(options: {
     }),
     ({ onState, beforeReveal, onSelectedPending }) => new RasterOverlay(map, apiBaseUrl, ctx.intent().opacity, onState, forecastScheduler.fetch, spec => forecastScheduler.request(spec), {
       budget: preparationBudget, requestLimits: services.requestLimits, theme: ctx.intent().theme,
-      protectedBytes: wind.protectedBytes, beforeReveal, onSelectedPending, onPreviewsChanged
+      protectedBytes: wind.protectedBytes, beforeReveal, onSelectedPending, onPreviewsChanged,
+      relieveExternal: bytes => live.sky?.relievePressure(bytes) ?? false
     }), preparationBudget);
     fieldScene = () => overlay.scene();
     const cur = ctx.intent();

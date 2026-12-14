@@ -28,6 +28,7 @@ interface WindWiringOptions {
   readonly cache: WindDataCache;
   readonly budget: PreparationBudget;
   readonly raster: () => LiftSurface | null;
+  readonly sky?: () => { relievePressure(requiredBytes?: number): boolean } | null;
   readonly shownHour: () => { build: PinnedBuild; frame: string } | null;
   readonly selectedPending: (pending: boolean) => void;
   readonly syncChannels: () => void;
@@ -72,7 +73,14 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
   let controls: WindControls | null = null;
   let horizonPrepared = false;
 
-  const overlay = new WindOverlay(options.map, { budget: options.budget, relieve: bytes => { options.raster()?.relievePressure(bytes); } });
+  const relieve = (bytes: number): boolean => {
+    const before = options.budget.used;
+    const sky = Boolean(options.sky?.()?.relievePressure(bytes));
+    const freed = before - options.budget.used;
+    if (sky && freed >= bytes) return true;
+    return Boolean(options.raster()?.relievePressure(Math.max(1, bytes - freed))) || sky;
+  };
+  const overlay = new WindOverlay(options.map, { budget: options.budget, relieve: bytes => { relieve(bytes); } });
   const readyAtHeight = (): Set<string> => new Set([...session.ready].filter(([, heights]) => heights.has(intent().windHeight)).map(([frame]) => frame));
   const wanted = () => Boolean(build()?.manifest.mapData) && intent().windVisible;
   const allReady = (): boolean => {
@@ -111,7 +119,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
   const session = createWindSession({
     apiBaseUrl: options.apiBaseUrl, map: options.map, lowMemory: options.lowMemory, scheduler: options.scheduler, cache, budget: options.budget,
     selectedPending: options.selectedPending,
-    relieveDisplay: () => Boolean(options.raster()?.relievePressure(Math.max(1, protectedBytes()))) || overlay.relievePressure(),
+    relieveDisplay: () => relieve(Math.max(1, protectedBytes())) || overlay.relievePressure(),
     overlay: { setWindActive: (active, resident) => options.raster()?.setWindActive(active, resident) },
     field: {
       install: (field, prepared, mode, frame) => overlay.install(field, prepared, mode, frame),

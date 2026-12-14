@@ -27,14 +27,14 @@ const sampler = {
   },
   current: null, pauseWarming() {}, warmHorizon() {}, resetActive() {}, dispose() {}
 };
-const clouds = { painted: [] as string[], ids: [] as string[], visible: false, fade: 1, setFade(fade: number) { this.fade = fade; }, paint(field: SynopticField) { this.painted.push(field.frame); this.ids.push(field.id); }, syncVisibilityAndStyle(_s: unknown, _o: number, visible: boolean) { this.visible = visible; }, clear() {} };
+const clouds = { painted: [] as string[], ids: [] as string[], visible: false, fade: 1, setFade(fade: number) { this.fade = fade; }, paint(field: SynopticField) { this.painted.push(field.frame); this.ids.push(field.id); }, syncVisibilityAndStyle(_s: unknown, _o: number, visible: boolean) { this.visible = visible; }, relievePressure() { return 0; }, clear() {} };
 const isobars = { painted: [] as string[], visible: false, paint(field: SynopticField) { this.painted.push(field.frame); }, syncStyleAndVisibility(_s: unknown, visible: boolean) { this.visible = visible; }, clear() {} };
 const rain = {
   cached: new Set<string>(), refreshes: [] as Deferred<boolean>[], visible: false, fill: 1, setFill(fill: number) { rain.fill = fill; },
   tryPaintCached: (build: PinnedBuild, frame: string) => rain.cached.has(`${build.manifest.buildId}:${frame}`),
   refresh() { const d = deferred<boolean>(); rain.refreshes.push(d); return d.promise; },
   findCachedField: () => null, syncStyleAndVisibility(_s: unknown, _o: number, visible: boolean) { rain.visible = visible; },
-  repaintCurrent() {}, pauseWarming() {}, warmHorizon() {}, clear() {}, dispose() {}
+  repaintCurrent() {}, pauseWarming() {}, warmHorizon() {}, relievePressure() { return 0; }, clear() {}, dispose() {}
 };
 
 let remapSupported = true;
@@ -656,5 +656,19 @@ describe('SkyComposite without 2D canvas support', () => {
     expect(statuses.at(-1)).toEqual({ clouds: 'unavailable', rain: 'unavailable' });
     expect(sampler.loadNeeds).toEqual([]);
     expect(rain.refreshes).toHaveLength(0);
+  });
+
+  it('delegates relievePressure to clouds first and rain for remaining bytes', () => {
+    const { sky } = create({ clouds: true, rain: true, isobars: false });
+    const cloudsRelieve = vi.spyOn(clouds, 'relievePressure').mockReturnValueOnce(400);
+    const rainRelieve = vi.spyOn(rain, 'relievePressure').mockReturnValueOnce(600);
+    expect(sky.relievePressure(1000)).toBe(true);
+    expect(cloudsRelieve).toHaveBeenCalledWith(1000);
+    expect(rainRelieve).toHaveBeenCalledWith(600);
+    cloudsRelieve.mockReturnValueOnce(1000);
+    expect(sky.relievePressure(500)).toBe(true);
+    expect(rainRelieve).toHaveBeenCalledTimes(1);
+    cloudsRelieve.mockRestore();
+    rainRelieve.mockRestore();
   });
 });

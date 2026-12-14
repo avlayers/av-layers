@@ -109,7 +109,7 @@ export class SkyComposite implements MapChannel {
 
     this.supported = canRemapTiles();
     this.sampler = new SynopticSampler(api);
-    this.clouds = new CloudLayerController(map, this.supported);
+    this.clouds = new CloudLayerController(map, this.supported, options.budget);
     this.isobars = new IsobarLayerController(map);
     this.rain = new RainLayerController(map, this.supported, {
       styles: this.styles,
@@ -223,6 +223,14 @@ export class SkyComposite implements MapChannel {
         this.scheduleHorizonWarm({ synoptic: true, rain: false });
       }
     }
+  }
+
+  /** Evicts offscreen cached cloud and rain cuff bitmaps to free at least `requiredBytes`. */
+  relievePressure(requiredBytes = 1): boolean {
+    const freedClouds = this.clouds.relievePressure(requiredBytes);
+    const remaining = Math.max(0, requiredBytes - freedClouds);
+    const freedRain = remaining > 0 ? this.rain.relievePressure(remaining) : 0;
+    return freedClouds + freedRain > 0;
   }
 
   /** Hides every sky channel; `release` also drops retained rain fields (page suspension). */

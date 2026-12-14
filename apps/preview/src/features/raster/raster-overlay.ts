@@ -20,7 +20,7 @@ import { RasterBudgetError, releaseAll, SlotPool, type Slot } from './raster-slo
 import { SelectionTrace } from '../../platform/trace';
 
 type Selection = RasterSelection;
-export interface RasterOverlayOptions { budget?: PreparationBudget; protectedBytes?: () => number; canExpandNative?: () => boolean; beforeReveal?: (selection: RasterSelection) => void; onSelectedPending?: (pending: boolean, selection: RasterSelection | null) => void; requestLimits?: { maxActive: number; maxPrefetchActive: number }; theme?: MapTheme; /** An overview frame finished, failed or was dropped, so day previews may draw differently. */ onPreviewsChanged?: () => void }
+export interface RasterOverlayOptions { budget?: PreparationBudget; protectedBytes?: () => number; canExpandNative?: () => boolean; beforeReveal?: (selection: RasterSelection) => void; onSelectedPending?: (pending: boolean, selection: RasterSelection | null) => void; requestLimits?: { maxActive: number; maxPrefetchActive: number }; theme?: MapTheme; /** An overview frame finished, failed or was dropped, so day previews may draw differently. */ onPreviewsChanged?: () => void; /** Evicts lower-priority offscreen caches (such as sky bitmaps) before dropping active fields. */ relieveExternal?: (bytes: number) => boolean }
 
 /**
  * Owns the displayed raster and a bounded prepared window; dispose with the map.
@@ -551,7 +551,12 @@ export class RasterOverlay implements LiftSurface {
     if (this.options.budget) {
       this.pool.fitStandby(() => { this.limited = true; });
       const active = this.active;
-      if (active?.lease && !this.pool.fitActive(active, bytes => this.overview?.relievePressure?.(bytes))) {
+      if (active?.lease && !this.pool.fitActive(active, bytes => {
+        const before = this.options.budget?.used ?? 0;
+        const relieved = Boolean(this.options.relieveExternal?.(bytes));
+        const freed = this.options.budget ? before - this.options.budget.used : 0;
+        if (!relieved || freed < bytes) this.overview?.relievePressure?.(Math.max(1, bytes - freed));
+      })) {
         this.limited = true;
         if (this.overview?.ready(active.build, active.layer, active.frame) && this.overview.show(active.build, active.layer, active.frame, this.effectiveOpacity(active.layer))) {
           this.paint.coarse = { build: active.build, layer: active.layer, frame: active.frame };
