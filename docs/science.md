@@ -345,7 +345,9 @@ Caps can only lower quality, and the lowest names the reason:
   ([`starRatingModel`](../packages/forecast/src/star-rating.ts)).
 - Rain: on grids up to 4.5 km apart, the wettest cell within 5 km and the
   adjacent cells, capped harder since rain there sits in cells.
-- Missing CAPE, gust or rain caps at 3 stars.
+- Missing CAPE, gust, rain or wind caps at 3 stars. A wind band whose wind is
+  unknown (a profile that stops inside it) is missing; a band with no depth is
+  empty and adds nothing.
 
 A hazard makes the hour `hazard` with no stars: rain from 1 mm/h,
 storms (deep cumulus, CAPE and rain, or a storm bolt at the cell, see
@@ -355,7 +357,10 @@ to the thermal or cloud top from 45 km/h (40 km/h at full relief), or 38 km/h
 both in the low band and above it. Each storm or showers cell from the rules
 above (a bolt alone seeds nothing) makes every cell within 15 km a
 `storm-nearby` hazard and caps cells within 30 km and the adjacent ones at
-1 star.
+1 star. A daylight cell without usable lift (`no-thermals`, `cloud-too-low`)
+is a `wind-aloft` hazard where its own wind reaches the clear-band gale below
+the highest hazard top of rated cells within 12 km: the band its neighbours
+climb into, so a calm-looking hole never opens inside a wind hazard.
 
 By day, hazards come from whatever inputs exist, so a daylight hour without
 thermal or wind inputs is still a hazard on known rain, gust or wind and
@@ -365,7 +370,10 @@ hour gets at least ½ star. Stars are stored in 0.05 steps rounded down, and
 shown as the half star at or below.
 
 `star-rating-reason` holds the factor index from `STAR_FACTORS` in the low 5
-bits and the flags storm nearby (1), unstable (2) and wet (4) above them.
+bits, the flags storm nearby (1), unstable (2) and wet (4) in bits 5–7, and
+from star method v8 the checks in bits 8–11: wind-low (1), gusts (2),
+wind-aloft (4), every wind hazard the hour meets, and wind profile missing (8).
+Builds before v8 carry no checks, so there 0 means unknown.
 Zoomed-out tiles show the second-best star value under each cell, with the
 share of hazard cells in the flag bits; a cell that is mostly hazard is drawn
 as hazard, and any other share draws the hazard hatch over the cell.

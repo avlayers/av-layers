@@ -21,7 +21,7 @@ function input(c: Case): StarRatingInput {
     surfaceLclM: top - c.cuPot, mixedLayerLclM: top - (c.odPot ?? -300), saturatedLayerM: null,
     thermalTopRhPercent: c.rhTop ?? 60, surfacePressureHpa: 950,
     wind10mMps: kmh(c.w10 ?? 10), gust10mMps: c.g10 === null ? null : kmh(c.g10 ?? 18), blMeanWindMps: kmh(c.wair ?? 12),
-    crestWindMps: kmh(c.crest ?? 0), lowWindMps: kmh(c.wlow ?? 0), nearWindMps: c.near === undefined ? null : kmh(c.near),
+    crestWindMps: kmh(c.crest ?? 0), lowWindMps: kmh(c.wlow ?? 0), nearWindMps: c.near === undefined ? 0 : kmh(c.near),
     clearWindMps: kmh(c.wair ?? 12), clearHazardWindMps: kmh(Math.max(c.wair ?? 12, c.climb ?? 0)), capeJkg: c.cape === undefined ? 150 : c.cape, lowCloudPercent: c.low ?? 10
   };
 }

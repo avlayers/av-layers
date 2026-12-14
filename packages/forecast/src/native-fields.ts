@@ -71,6 +71,32 @@ const speed = (u: number | null | undefined, v: number | null | undefined): numb
   u === null || u === undefined || v === null || v === undefined || !Number.isFinite(u) || !Number.isFinite(v) ? null : Math.hypot(u, v);
 const LOW_WIND_DEPTH_M = 500, CREST_HEIGHT_M = 1000;
 
+/**
+ * The lowest height at or above `from` where the column's wind reaches `thresholdMps`, between levels where the wind
+ * runs linearly in height (as `nativeColumnWindAtHeight`); Infinity where it never does, null without wind data.
+ */
+function windReach(input: NativeDiagnosticInput, count: number, from: number, thresholdMps: number): number | null {
+  const start = nativeColumnWindAtHeight(input, from, count);
+  if (start.blTopWindU === null || start.blTopWindV === null) return null;
+  let z = from, u = start.blTopWindU, v = start.blTopWindV;
+  const t2 = thresholdMps * thresholdMps;
+  if (u * u + v * v >= t2) return from;
+  for (let j = 0; j < count; j++) {
+    const level = input.levels[j]!;
+    if (level.heightM <= z) continue;
+    const lu = level.uMps, lv = level.vMps;
+    if (lu === null || lu === undefined || lv === null || lv === undefined || !Number.isFinite(lu) || !Number.isFinite(lv)) return null;
+    // Smallest t in (0, 1] with |p + t d| = threshold.
+    if (lu * lu + lv * lv >= t2) {
+      const du = lu - u, dv = lv - v, a = du * du + dv * dv, b = 2 * (u * du + v * dv), c = u * u + v * v - t2;
+      const t = a === 0 ? 1 : (-b + Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a);
+      return z + Math.min(1, Math.max(0, t)) * (level.heightM - z);
+    }
+    z = level.heightM; u = lu; v = lv;
+  }
+  return Infinity;
+}
+
 /** The star rating's inputs from one read column, its diagnostics and the cell's terrain reference. */
 function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInput, count: number, diagnostic: NativeColumnDiagnostics, terrain: StarTerrain, daylight: boolean): StarRatingInput {
   const aux = (layer: LayerId, id: AuxSurfaceId) => acceptDirectScalar(layer, at(frame.auxSurface?.[id], i)).value;
@@ -84,8 +110,9 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     const s = speed(level.uMps, level.vMps);
     if (s !== null && (low === null || s > low)) low = s;
   }
+  // A profile that does not reach 500 m above the ground leaves the low band without data.
   const lowTop = windAt(ground + LOW_WIND_DEPTH_M);
-  if (lowTop !== null && (low === null || lowTop > low)) low = lowTop;
+  low = lowTop === null ? null : low === null || lowTop > low ? lowTop : low;
   // Above 500 m: wind near the terrain up to the ridge clearance, whatever the climb top (it drives rotor), and wind
   // clear of the terrain up to where the pilot climbs (usable top) for the cap, or the thermal or cloud top for the hazard.
   const ridgeM = Number.isFinite(terrain.ridgeM) ? terrain.ridgeM : ground;
@@ -93,9 +120,12 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
   const hazardTop = top === null ? null : limit === null ? top : Math.min(top, limit);
   const view = { terrainM: ground, thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit };
   const usable = starLiftTopM(view);
+  // A band with no depth is empty (0); one whose top wind is unknown has no data (null). `windAt` is null when any
+  // level from the ground up is, so a gap inside the band reads as no data too.
   const strongest = (from: number, to: number | null): number | null => {
-    if (to === null || !(to > from)) return null;
+    if (to === null || !(to > from)) return 0;
     let best = windAt(to);
+    if (best === null) return null;
     for (let j = 0; j < count; j++) {
       const level = input.levels[j]!;
       if (level.heightM <= from) continue;
@@ -114,7 +144,9 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     blMeanWindMps: speed(diagnostic.blMeanWindU, diagnostic.blMeanWindV),
     crestWindMps: windAt(ground + CREST_HEIGHT_M), lowWindMps: low,
     nearWindMps: strongest(ground + LOW_WIND_DEPTH_M, clearance),
-    clearWindMps: strongest(clearance, usable), clearHazardWindMps: strongest(clearance, hazardTop),
+    // No usable top: the cap band is empty. No hazard top comes only from an unknown parcel depth: no data.
+    clearWindMps: strongest(clearance, usable), clearHazardWindMps: hazardTop === null ? null : strongest(clearance, hazardTop),
+    clearWindReachM: thresholdMps => windReach(input, count, clearance, thresholdMps),
     capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct')
   };
 }

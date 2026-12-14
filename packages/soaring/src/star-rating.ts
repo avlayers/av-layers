@@ -57,7 +57,10 @@ export interface StarRatingInput {
   readonly blMeanWindMps: number | null;
   /** Terrain reference: high terrain around the cell, m MSL (`terrainReference`). */
   readonly ridgeM: number;
-  /** At model terrain + 1000 m. */
+  /**
+   * Wind bands: 0 for a band with no depth, null for a band whose wind is unknown (a check bit and the missing-data cap).
+   * At model terrain + 1000 m.
+   */
   readonly crestWindMps: number | null;
   /** Strongest from the ground to 500 m above it. */
   readonly lowWindMps: number | null;
@@ -67,6 +70,11 @@ export interface StarRatingInput {
   readonly clearWindMps: number | null;
   /** The same band up to min(thermal top, cloud limit), for the hazard. */
   readonly clearHazardWindMps: number | null;
+  /**
+   * The lowest height from the clear band's base where the wind reaches a speed (m/s): Infinity if never, null without
+   * wind data. A column without thermals reads it so a windy band its neighbours climb into is its hazard too.
+   */
+  readonly clearWindReachM?: (thresholdMps: number) => number | null;
   readonly capeJkg: number | null;
   readonly lowCloudPercent: number | null;
 }
@@ -85,6 +93,11 @@ export interface StarColumn {
   windHazard: number;
   /** `STAR_CHECK_*` bits. */
   checks: number;
+  /**
+   * By day, a rated column's hazard top (min of thermal top and cloud limit), m MSL; a column without usable lift, the
+   * height its wind reaches the clear-gale threshold (Infinity if never); else NaN. Read by `windHole`.
+   */
+  reachM: number;
 }
 
 export interface StarRating {
@@ -134,7 +147,7 @@ const rainCap = (rainMmPerHour: number, resolving: boolean): number =>
  * inputs exist before the thermal inputs gate the quality, so a known hazard survives a missing w*.
  */
 export function rateStarColumn(input: StarRatingInput, model: StarModel): StarColumn {
-  const out: StarColumn = { bits: KIND_UNAVAILABLE | (model.convectionResolving ? RESOLVING : 0), stars: 0, factor: factorIndex('no-thermals'), windHazard: -1, checks: 0 };
+  const out: StarColumn = { bits: KIND_UNAVAILABLE | (model.convectionResolving ? RESOLVING : 0), stars: 0, factor: factorIndex('no-thermals'), windHazard: -1, checks: 0, reachM: NaN };
   const { terrainM: zM, thermalTopM: zT, thermalVelocityMps: w, wind10mMps, blMeanWindMps } = input;
   const rated = finite(zM) && finite(zT) && finite(w) && finite(wind10mMps) && finite(blMeanWindMps);
   if (!input.daylight) {
@@ -158,11 +171,17 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   // The hazard reads the source gust as published; the cap allows for an interval maximum's excess.
   const gust = finite(input.gust10mMps) ? input.gust10mMps * KMH : null;
   const gale = P.galeKmh - P.mountainGaleReductionKmh * m;
+  // A band whose wind is unknown is missing data, like CAPE and gust: a check bit and the missing-data cap.
+  const windMissing = input.lowWindMps === null || input.nearWindMps === null || input.clearWindMps === null
+    || input.clearHazardWindMps === null || (m > 0 && input.crestWindMps === null);
   // Every wind hazard is a check bit; the factor names the first in this order.
   const gustHazard = gust !== null && gust >= P.gustHazardKmh;
   const aloftHazard = wridge >= gale || wclearHazard >= P.clearGaleKmh - P.mountainClearGaleReductionKmh * m
     || (wlow >= P.columnGaleKmh && Math.max(wridge, wclearHazard) >= P.columnGaleKmh);
-  out.checks = (wlow >= P.lowWindHazardKmh || wlow >= gale ? STAR_CHECK_WIND_LOW : 0) | (gustHazard ? STAR_CHECK_GUSTS : 0) | (aloftHazard ? STAR_CHECK_WIND_ALOFT : 0);
+  out.checks = (wlow >= P.lowWindHazardKmh || wlow >= gale ? STAR_CHECK_WIND_LOW : 0) | (gustHazard ? STAR_CHECK_GUSTS : 0)
+    | (aloftHazard ? STAR_CHECK_WIND_ALOFT : 0) | (windMissing ? STAR_CHECK_WIND_PROFILE_MISSING : 0);
+  // The clear-band speed that makes a gale aloft (the column gale once the low band has one).
+  const aloftGaleKmh = Math.min(P.clearGaleKmh - P.mountainClearGaleReductionKmh * m, wlow >= P.columnGaleKmh ? P.columnGaleKmh : Infinity);
   if (wlow >= P.lowWindHazardKmh) out.windHazard = factorIndex('wind-low');
   else if (gustHazard) out.windHazard = factorIndex('gusts');
   else if (wlow >= gale) out.windHazard = factorIndex('wind-low');
@@ -209,12 +228,17 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   // Cover and a low saturated layer corroborate a deck even under strong thermals.
   const capF = Math.min(5 - f * (5 - Math.min(f1, f2)), Math.max(f1, f2));
   // Missing CAPE or gust never reads as calm, stable air.
-  const capG = capeEff === null || gs === null ? P.missingHazardDataStars : 5;
+  const capG = capeEff === null || gs === null || windMissing ? P.missingHazardDataStars : 5;
 
   // Quality: climb and usable height above the terrain pilots fly from, part way from model ground to the ridges as
   // relief rises; whether there is usable lift at all is read above model ground.
   if (top === null || top <= zM) {
     out.bits |= KIND_NONE;
+    if (!aloftHazard && input.clearWindReachM) {
+      const reach = input.clearWindReachM(aloftGaleKmh / KMH);
+      if (reach === null) out.checks |= STAR_CHECK_WIND_PROFILE_MISSING;
+      else out.reachM = reach;
+    }
     out.factor = factorIndex(w > 0 && usableLiftTopM(view, P.sinkRateMps, false) !== null ? 'cloud-too-low' : 'no-thermals');
     return out;
   }
@@ -234,6 +258,7 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   let best: [number, StarFactor] = [quality, qualityFactor];
   for (const cap of caps) if (cap[0] < best[0]) best = cap;
   out.bits |= KIND_RATED;
+  out.reachM = finite(input.effectiveCloudLimitM) ? Math.min(zT, input.effectiveCloudLimitM) : zT;
   out.stars = best[0];
   out.factor = factorIndex(best[1]);
   return out;
@@ -242,6 +267,19 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
 /** Top of usable lift for stars (sink-rate climb, cloud-capped), or null without thermals; also ends the clear wind band. */
 export function starLiftTopM(view: SoaringViewInput): number | null {
   return (view.thermalVelocityMps ?? 0) > 0 ? usableLiftTopM(view, P.sinkRateMps, true) : null;
+}
+
+/** A rated daylight column's hazard top (m MSL), which neighbours without lift test their windy height against; else NaN. */
+export const windHoleTop = (column: StarColumn): number => (column.bits & 3) === KIND_RATED && column.bits & DAY ? column.reachM : NaN;
+
+/**
+ * A daylight column without usable lift whose wind reaches the clear gale below `neighbourTopM`, the highest hazard top
+ * of the rated columns around it, takes the `wind-aloft` hazard they climb into. Changes `column` in place.
+ */
+export function windHole(column: StarColumn, neighbourTopM: number): void {
+  if ((column.bits & 3) !== KIND_NONE || !(column.bits & DAY) || !(column.reachM <= neighbourTopM)) return;
+  column.checks |= STAR_CHECK_WIND_ALOFT;
+  if (column.windHazard < 0) column.windHazard = factorIndex('wind-aloft');
 }
 
 /** Storm, showers or rain hazard from the rain at the cell, or null. */
