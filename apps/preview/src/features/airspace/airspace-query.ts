@@ -155,7 +155,7 @@ export async function airspaceAt(lat: number, lon: number): Promise<ChartAirspac
 const READ_STEP_M = 100, MAX_READS = 4000, JOIN_M = 500;
 
 /** Airspace along a route: the zones in the tiles that loaded, and the stretches (`[fromM, toM]`) whose tile failed. */
-export interface RouteAirspaceRead {
+interface RouteAirspaceRead {
   readonly zones: RouteAirspace[];
   readonly unknown: [number, number][];
 }
