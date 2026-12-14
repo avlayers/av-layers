@@ -511,8 +511,9 @@ export function LaunchPage({
       setTimeout(() => setCopied(false), 1800);
     }, () => {});
   };
+  const refTag = reference === 'msl' ? 'MSL' : 'AGL';
   const ceilingMetres = reference === 'msl' ? cardValues?.liftMslM ?? null : cardValues?.liftAglM ?? null;
-  const ceilingLabel = ceilingMetres === null ? '–' : signedAltitude(ceilingMetres, units);
+  const ceilingLabel = ceilingMetres === null ? '–' : `${signedAltitude(ceilingMetres, units)} ${refTag}`;
   const climbLabel = formatClimbRate(cardValues?.climbMps ?? null, units).replace('—', '–');
   const windSpd = cardValues?.windMps != null ? displayedWindSpeed(cardValues.windMps, units) : null;
   const windGust = cardValues?.gustMps != null ? displayedGustSpeed(cardValues.gustMps, units) : null;
