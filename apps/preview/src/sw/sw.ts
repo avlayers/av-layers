@@ -21,7 +21,7 @@ new BroadcastChannel(PACK_CHANNEL).onmessage = () => held.refresh();
 
 self.addEventListener('activate', event => {
   // Claiming lets the page that installed the worker download packs without a reload.
-  event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.disable()]));
+  event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.disable().catch(() => {})]));
 });
 
 // The page asks a waiting worker to take over while it is hidden (worker-control.ts), then reloads into the new shell.

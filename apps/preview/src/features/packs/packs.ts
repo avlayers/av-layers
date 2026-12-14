@@ -4,7 +4,7 @@ import { estimateAssetBytes } from './pack-assets';
 import { flagPacks } from './pack-flag';
 import { launchPack, ROUTE_PACK, routePackBounds } from './pack-ids';
 import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
-import { clearPackStore, openPackStore, PackQuotaError, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { clearPackStore, openPackStore, PackQuotaError, pointKey, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
 import { PACK_CHANNEL } from '../../platform/discovery';
 import { lonNear } from '../map/mercator';
 
@@ -185,7 +185,7 @@ export function createPacks(env: Environment): Packs {
     for (const pack of next) {
       const seen = new Set<string>(), points: PackPoint[] = [];
       const add = ({ lat, lon }: PackPoint): boolean => {
-        const key = `${lat},${lon}`;
+        const key = pointKey({ lat, lon });
         if (seen.has(key)) return false;
         seen.add(key);
         points.push({ lat, lon });

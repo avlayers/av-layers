@@ -190,25 +190,26 @@ export async function storedTiles(db: PackStore, buildId: string): Promise<Set<s
 }
 export const tileKey = (frame: string, kind: string, tile: number): string => `${frame}/${kind}/${tile}`;
 
-const at = (point: PackPoint): string => `${point.lat},${point.lon}`;
+const round5 = (value: number): number => Math.round(value * 1e5) / 1e5;
+export const pointKey = (point: PackPoint): string => `${round5(point.lat)},${round5(point.lon)}`;
 
 /** Stores the frames of one point response of `route`, and the response around them. */
 export async function writePoint(db: PackStore, buildId: string, route: PointRoute, point: PackPoint, body: { frames: ReadonlyArray<{ id: string }> }): Promise<void> {
-  const { frames, ...rest } = body, tx = db.transaction('points', 'readwrite');
-  await Promise.all([tx.store.put(JSON.stringify(rest), [buildId, route, at(point), '']),
-    ...frames.map(frame => tx.store.put(JSON.stringify(frame), [buildId, route, at(point), frame.id])), tx.done]);
+  const { frames, ...rest } = body, key = pointKey(point), tx = db.transaction('points', 'readwrite');
+  await Promise.all([tx.store.put(JSON.stringify(rest), [buildId, route, key, '']),
+    ...frames.map(frame => tx.store.put(JSON.stringify(frame), [buildId, route, key, frame.id])), tx.done]);
 }
 
 /** Marks every point response of `point` stored, and tells whether it is: a download that stopped half way starts the point over. */
-export const markPoint = async (db: PackStore, buildId: string, point: PackPoint): Promise<void> => { await db.put('points', '', [buildId, 'done', at(point), '']); };
-export const hasPoint = async (db: PackStore, buildId: string, point: PackPoint): Promise<boolean> => await db.getKey('points', [buildId, 'done', at(point), '']) !== undefined;
+export const markPoint = async (db: PackStore, buildId: string, point: PackPoint): Promise<void> => { await db.put('points', '', [buildId, 'done', pointKey(point), '']); };
+export const hasPoint = async (db: PackStore, buildId: string, point: PackPoint): Promise<boolean> => await db.getKey('points', [buildId, 'done', pointKey(point), '']) !== undefined;
 
 /**
  * The response of `route` for `point` with the frames `frames`, each reduced to `layers`, as the API
  * sends it; null unless every one of those frames is stored.
  */
 export async function readPoint(db: PackStore, buildId: string, route: PointRoute, point: PackPoint, frames: readonly string[], layers: readonly string[]): Promise<string | null> {
-  const tx = db.transaction('points'), [rest, ...stored] = await Promise.all(['', ...frames].map(frame => tx.store.get([buildId, route, at(point), frame])));
+  const key = pointKey(point), tx = db.transaction('points'), [rest, ...stored] = await Promise.all(['', ...frames].map(frame => tx.store.get([buildId, route, key, frame])));
   if (rest === undefined || stored.includes(undefined)) return null;
   const picked = stored.map(text => {
     const frame = JSON.parse(text!) as { layers: Record<string, unknown> };

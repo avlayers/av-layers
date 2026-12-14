@@ -829,7 +829,8 @@ it('downloads route turnpoint forecasts so /sample and /profile resolve offline 
   const buildId = pinned.manifest.buildId, prev = manifests.get(buildId);
   const manifest = manifests.set(buildId, { ...pinned.manifest, mapData: { sha256: sha, bytes: 100 } }).get(buildId)!;
   const root = `${API}/v1/models/gfs/runs/${buildId}`;
-  const route = [{ lat: 45.2, lon: 6.2 }, { lat: 45.5, lon: 6.5 }, { lat: 45.8, lon: 6.8 }];
+  const rawRoute = [{ lat: 45.23456789123, lon: 6.23456789123 }, { lat: 45.51234567891, lon: 6.51234567891 }, { lat: 45.84321098765, lon: 6.84321098765 }];
+  const route = rawRoute.map(({ lat, lon }) => ({ lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5 }));
   const caches = cacheStorage();
   const net = network({ buildId, area: { bounds: [5.5, 44.5, 7.5, 46.5], detail: route.map(({ lat, lon }) => [lon - 0.1, lat - 0.1, lon + 0.1, lat + 0.1]) } });
 
@@ -849,18 +850,21 @@ it('downloads route turnpoint forecasts so /sample and /profile resolve offline 
     const profileLayers = new URL(profileAsked).searchParams.get('layers')!.split(',').slice(0, 2);
     const frames = manifest.frames.slice(0, 2).map(frame => frame.id);
 
-    // Offline: every route turnpoint resolves both /sample and /profile with 200 (not 404).
+    // Offline: querying at the original unrounded RouteEditor floats resolves both /sample and /profile with 200 (not 404).
     const held = createHeldResponder({ store: async () => db, caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => NOW });
-    for (const tp of route) {
+    for (const [index, tp] of rawRoute.entries()) {
+      const storedTp = route[index]!;
       const sampleUrl = `${root}/sample?lat=${tp.lat}&lon=${tp.lon}&frame=${frames.join('%2C')}&layers=${sampleLayers.join('%2C')}`;
       const sampleRes = await held.respond(new Request(sampleUrl), new URL(sampleUrl));
       expect(sampleRes.status).toBe(200);
-      expect(await sampleRes.json()).toEqual(fixturePointSample({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, sampleUrl));
+      const expectedSampleUrl = `${root}/sample?lat=${storedTp.lat}&lon=${storedTp.lon}&frame=${frames.join('%2C')}&layers=${sampleLayers.join('%2C')}`;
+      expect(await sampleRes.json()).toEqual(fixturePointSample({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, expectedSampleUrl));
 
       const profileUrl = `${root}/profile?lat=${tp.lat}&lon=${tp.lon}&frame=${frames.join('%2C')}&layers=${profileLayers.join('%2C')}`;
       const profileRes = await held.respond(new Request(profileUrl), new URL(profileUrl));
       expect(profileRes.status).toBe(200);
-      expect(await profileRes.json()).toEqual(fixtureProfileResponse({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, profileUrl));
+      const expectedProfileUrl = `${root}/profile?lat=${storedTp.lat}&lon=${storedTp.lon}&frame=${frames.join('%2C')}&layers=${profileLayers.join('%2C')}`;
+      expect(await profileRes.json()).toEqual(fixtureProfileResponse({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, expectedProfileUrl));
     }
     // An unstored point off the route still returns 404 offline.
     const offRoute = `${root}/sample?lat=45.9&lon=6.9&frame=${frames.join('%2C')}&layers=${sampleLayers.join('%2C')}`;
