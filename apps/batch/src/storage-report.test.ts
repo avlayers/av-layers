@@ -19,7 +19,8 @@ it('measures builds by part and both sweeps without deleting', async () => {
   store.objects.set('catalog/gfs/latest.json', new TextEncoder().encode(JSON.stringify({ version: 1, model: 'gfs', latestBuildId: LATEST, retained: [entry(LATEST), entry(PREVIOUS)] })));
   for (const [key, size] of [
     [`builds/gfs/${LATEST}/manifest.json`, 10], [`builds/gfs/${LATEST}/map-data/f1/fine-0.bin`, 100], [`builds/gfs/${LATEST}/usable-lift-msl/f001.pmtiles`, 50],
-    [`builds/gfs/${PREVIOUS}/surfaces/native/s0.bin`, 30], [`builds/gfs/${OLD}/manifest.json`, 5], [`builds/gfs/${OLD}/map-data/f1.json`, 7],
+    [`builds/gfs/${PREVIOUS}/manifest.json`, 1], [`builds/gfs/${PREVIOUS}/surfaces/native/t/g0-b0.bin`, 30],
+    [`builds/gfs/${PREVIOUS}/surfaces/native/t/src-g0-b0.bin`, 20], [`builds/gfs/${PREVIOUS}/surfaces/native/profiles/p0.bin`, 8], [`builds/gfs/${OLD}/manifest.json`, 5], [`builds/gfs/${OLD}/map-data/f1.json`, 7],
     [`series/v1/gfs/${LATEST}/index.json`, 2], [`series/v1/gfs/${LATEST}/fine/0.bin`, 40], [`series/v1/gfs/${PREVIOUS}/index.json`, 2],
     [`series/v1/gfs/${OLD}/index.json`, 2], [`series/v1/gfs/${OLD}/fine/0.bin`, 40], [`series/v1/gfs/${STALLED}/fine/0.bin`, 9]
   ] as const) store.objects.set(key, bytes(size));
@@ -29,9 +30,9 @@ it('measures builds by part and both sweeps without deleting', async () => {
   const report = await storageReport(store, 'gfs', NOW);
   expect(store.objects).toEqual(before);
   expect(report.builds).toEqual({
-    retained: { objects: 4, bytes: 190, parts: { root: 10, 'map-data': 100, raster: 50, surfaces: 30 } },
+    retained: { objects: 7, bytes: 219, parts: { root: 11, 'map-data': 100, raster: 50, samples: 30, inputs: 20, profiles: 8 } },
     unreferenced: { objects: 2, bytes: 12, parts: { root: 5, 'map-data': 7 } },
-    cleanupEligible: { objects: 2, bytes: 12 }
+    cleanupEligible: { objects: 2, bytes: 12 }, unknownSizes: 0
   });
   // The next copy keeps the latest and the retained build before it; the old copy and a stalled one go.
   expect(report.series).toEqual({
@@ -46,4 +47,17 @@ it('keeps an unreferenced build younger than the bucket lock', async () => {
     retained: [{ buildId: LATEST, manifestKey: `builds/gfs/${LATEST}/manifest.json`, cycle: '2026-12-06T00:00:00.000Z', expiresAt: '2026-12-08T00:00:00.000Z' }] })));
   store.objects.set(`builds/gfs/${STALLED}/manifest.json`, new Uint8Array(3));
   expect((await storageReport(store, 'gfs', NOW)).builds.cleanupEligible).toEqual({ objects: 0, bytes: 0 });
+});
+
+it('counts what cleanup counts: a pointer row without its manifest is unreferenced; no pointer, no deletes', async () => {
+  const store = new Store();
+  store.objects.set(`builds/gfs/${OLD}/manifest.json`, new Uint8Array(4));
+  store.objects.set(`series/v1/gfs/${OLD}/index.json`, new Uint8Array(2));
+  store.modified.set(`builds/gfs/${OLD}/manifest.json`, new Date('2026-12-01T01:00:00Z'));
+  const none = await storageReport(store, 'gfs', NOW);
+  expect(none).toMatchObject({ latestBuildId: null, builds: { cleanupEligible: { objects: 0 } }, series: { removable: { builds: 0 } } });
+  store.objects.set('catalog/gfs/latest.json', new TextEncoder().encode(JSON.stringify({ version: 1, model: 'gfs', latestBuildId: LATEST, retained: [LATEST, OLD].map(buildId =>
+    ({ buildId, manifestKey: `builds/gfs/${buildId}/manifest.json`, cycle: '2026-12-01T00:00:00.000Z', expiresAt: buildId === OLD ? '2026-12-03T00:00:00.000Z' : '2026-12-08T00:00:00.000Z' })) })));
+  // OLD's row has expired, so cleanup drops it and deletes the build.
+  expect((await storageReport(store, 'gfs', NOW)).builds).toMatchObject({ retained: { objects: 0 }, cleanupEligible: { objects: 1, bytes: 4 } });
 });

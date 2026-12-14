@@ -64,7 +64,7 @@ export async function runBatch(args = process.argv.slice(2)): Promise<void> {
     const plan = wholeDomainPlan(product);
     if (!plan) throw new Error('Model requires a configured whole-domain grid');
     const { violations: retentionViolations, ...retention } = estimateRetention(product.expectedRunsPerDay, retentionScenario);
-    const numericWind = process.env.AV_NUMERIC_WIND !== 'false'; // Hosted builds publish numeric wind.
+    const numericWind = (process.env.AV_NUMERIC_WIND ?? 'true') === 'true'; // Hosted builds publish numeric wind.
     const provider = getForecastProvider(product.modelId, { numericWind }), fine = await loadBundledFineCoverage(product, plan);
     const { active } = acquisitionSupport(plan, fine.mask.coverage, mask);
     const { packedTerrainColumnBudget } = await import('@av/forecast/refinement');
