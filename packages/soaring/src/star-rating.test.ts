@@ -177,6 +177,8 @@ describe('star rating states', () => {
     expect(rate({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15, near: 0 })).toMatchObject({ stars: 5, checks: 0 });
     // Crest wind only counts in relief.
     expect(finishStarRating(rateStarColumn({ ...input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 }), crestWindMps: null }, PARAMETERISED), 0, 0).checks).toBe(0);
+    expect(finishStarRating(rateStarColumn({ ...input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15, relief: 2000 }), crestWindMps: null }, PARAMETERISED), 0, 0).checks)
+      .toBe(STAR_CHECK_WIND_PROFILE_MISSING);
   });
   it('fills a wind hole: a daylight cell without lift whose wind is a gale below a wind-aloft neighbour\'s top', () => {
     const reach = (r: number | null) => rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, wair: 10 }), clearWindReachM: () => r }, PARAMETERISED);
