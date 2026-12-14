@@ -14,8 +14,8 @@ export interface StorageReport {
   builds: { retained: Bytes & { parts: Record<string, number> }; unreferenced: Bytes & { parts: Record<string, number> }; cleanupEligible: Bytes; unknownSizes: number };
   /** Why cleanup would delete nothing: no pointer, or the latest manifest is missing (cleanup refuses). */
   cleanupBlocked?: 'no pointer' | 'latest manifest missing';
-  /** `series/v1/{model}/`: the copies the next series run of the latest build keeps, and the ones it removes (`unindexed`: never finished). */
-  series: { kept: (Bytes & { buildId: string; indexed: boolean })[]; removable: Bytes & { builds: number; unindexed: number } };
+  /** `series/v1/{model}/`: the copies the next series run of the latest build keeps, the ones it removes (`unindexed`: never finished), and any copies present without a pointer (`unreferenced`). */
+  series: { kept: (Bytes & { buildId: string; indexed: boolean })[]; removable: Bytes & { builds: number; unindexed: number }; unreferenced?: Bytes & { builds: number; unindexed: number }; unknownSizes: number };
 }
 
 const empty = (): Bytes => ({ objects: 0, bytes: 0 });
@@ -61,32 +61,43 @@ export async function storageReport(store: ObjectStorage, model: ModelId, now = 
   // Read again: a build published during the listing is the one the next series run copies.
   const current = (await readPointer(store, model, signal)).pointer, kept = current ? seriesKept(current, current.latestBuildId) : new Set<string>();
   const root = `series/v1/${model}/`, copies = new Map<string, Bytes & { indexed: boolean }>();
+  let seriesUnknownSizes = 0;
   for (const object of await store.list(root, signal)) {
     const id = object.key.slice(root.length).split('/')[0]!, copy = copies.get(id) ?? { ...empty(), indexed: false };
-    add(copy, object.size); copy.indexed ||= object.key.endsWith('/index.json'); copies.set(id, copy);
+    if (object.size === undefined) seriesUnknownSizes++;
+    add(copy, object.size); copy.indexed ||= object.key === `${root}${id}/index.json`; copies.set(id, copy);
   }
   const removable = { ...empty(), builds: 0, unindexed: 0 };
+  const unreferenced = { ...empty(), builds: 0, unindexed: 0 };
   for (const [id, copy] of copies) {
-    if (!current || kept.has(id)) continue;
-    removable.builds++; removable.objects += copy.objects; removable.bytes += copy.bytes; if (!copy.indexed) removable.unindexed++;
+    if (kept.has(id)) continue;
+    const bucket = current ? removable : unreferenced;
+    bucket.builds++; bucket.objects += copy.objects; bucket.bytes += copy.bytes; if (!copy.indexed) bucket.unindexed++;
   }
-  return { model, observedAt: new Date(now).toISOString(), latestBuildId: pointer?.latestBuildId ?? null, builds, ...cleanupBlocked && { cleanupBlocked },
-    series: { kept: [...copies].filter(([id]) => kept.has(id)).map(([buildId, copy]) => ({ buildId, ...copy })), removable } };
+  return {
+    model, observedAt: new Date(now).toISOString(), latestBuildId: pointer?.latestBuildId ?? null, builds, ...cleanupBlocked && { cleanupBlocked },
+    series: {
+      kept: [...copies].filter(([id]) => kept.has(id)).map(([buildId, copy]) => ({ buildId, ...copy })),
+      removable, ...unreferenced.builds && { unreferenced }, unknownSizes: seriesUnknownSizes
+    }
+  };
 }
 
 /** The report as a Markdown table for a job summary, in GiB. */
 export function storageSummary(report: StorageReport): string {
   const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(2), { builds, series } = report;
+  const unknownSizes = builds.unknownSizes + series.unknownSizes;
   const rows: [string, number, number][] = [
     ...Object.entries(builds.retained.parts).sort().map(([part, bytes]) => [`Retained builds: ${part}`, NaN, bytes] as [string, number, number]),
     ['Retained builds', builds.retained.objects, builds.retained.bytes],
     ...Object.entries(builds.unreferenced.parts).sort().map(([part, bytes]) => [`Unreferenced builds: ${part}`, NaN, bytes] as [string, number, number]),
     ['Unreferenced builds', builds.unreferenced.objects, builds.unreferenced.bytes],
     ['Cleanup would delete', builds.cleanupEligible.objects, builds.cleanupEligible.bytes],
-    ...series.kept.map(copy => [`Series copy kept${copy.indexed ? '' : ', unfinished'}`, copy.objects, copy.bytes] as [string, number, number]),
+    ...series.kept.map(copy => [`Series copy kept (${copy.buildId}${copy.indexed ? '' : ', unfinished'})`, copy.objects, copy.bytes] as [string, number, number]),
+    ...series.unreferenced ? [[`Unreferenced series copies (${series.unreferenced.builds} copies, ${series.unreferenced.unindexed} unfinished)`, series.unreferenced.objects, series.unreferenced.bytes] as [string, number, number]] : [],
     [`Series run would delete (${series.removable.builds} copies, ${series.removable.unindexed} unfinished)`, series.removable.objects, series.removable.bytes]
   ];
   return [`### Storage, ${report.model}, ${report.observedAt}`, '', ...report.cleanupBlocked ? [`Cleanup deletes nothing: ${report.cleanupBlocked}.`, ''] : [],
-    ...builds.unknownSizes ? [`${builds.unknownSizes} objects listed without a size count as 0 B.`, ''] : [], '| | Objects | GiB |', '| --- | ---: | ---: |',
+    ...unknownSizes ? [`${unknownSizes} objects listed without a size count as 0 B.`, ''] : [], '| | Objects | GiB |', '| --- | ---: | ---: |',
     ...rows.map(([label, objects, bytes]) => `| ${label} | ${Number.isNaN(objects) ? '' : objects} | ${gib(bytes)} |`), ''].join('\n');
 }

@@ -77,7 +77,9 @@ it('accepts explicit operations without ceremonial confirmation and rejects ambi
   const maintenance = { ...inputs, ACTION: 'rollback', BUILD_ID: '20261030T000000Z-00000000-0000-4000-8000-000000000000' };
   expect(() => validateOperationInputs('maintenance', maintenance)).not.toThrow();
   expect(() => validateOperationInputs('maintenance', { ...maintenance, ACTION: 'cleanup', BUILD_ID: '' })).not.toThrow();
-  for (const patch of [{ ACTION: 'unknown' }, { ACTION: 'cleanup' }, { MODEL: 'unknown' }, { MODEL: 'constructor' }, { TARGET_ENV: 'preview' }, { BUILD_ID: '../other' }]) expect(() => validateOperationInputs('maintenance', { ...maintenance, ...patch })).toThrow();
+  expect(() => validateOperationInputs('maintenance', { ...inputs, ACTION: 'report' })).not.toThrow();
+  expect(() => validateOperationInputs('maintenance', { ...maintenance, ACTION: 'report', BUILD_ID: '' })).not.toThrow();
+  for (const patch of [{ ACTION: 'unknown' }, { ACTION: 'cleanup' }, { ACTION: 'report' }, { MODEL: 'unknown' }, { MODEL: 'constructor' }, { TARGET_ENV: 'preview' }, { BUILD_ID: '../other' }]) expect(() => validateOperationInputs('maintenance', { ...maintenance, ...patch })).toThrow();
   expect(() => validateOperationInputs('forecast', { ...inputs, RESUME_RUN_ID: '123' })).not.toThrow();
   expect(() => validateOperationInputs('forecast', { ...inputs, RESUME_RUN_ID: '123; command' })).toThrow();
   expect(() => validateOperationInputs('bootstrap', inputs)).toThrow('Usage');

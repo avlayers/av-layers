@@ -364,8 +364,10 @@ The job summary lists retained and unreferenced builds by part (`map-data`,
 `raster` for PMTiles, `samples`, `profiles`, `inputs` for the hour-group
 compute inputs, ...), what cleanup would delete, the series copies the next copy
 keeps, and the copies it would delete, unfinished ones (no `index.json`) counted
-apart. The receipt artifact holds the same numbers. `pnpm capacity` estimates
-one build before it runs; this report measures what is stored.
+apart. The receipt artifact holds the same numbers. `report` runs on its own
+concurrency lock (`report-<env>-<model>`) rather than the model's forecast lock,
+so it never blocks or replaces a queued forecast or rollback. `pnpm capacity`
+estimates one build before it runs; this report measures what is stored.
 
 ## Terrain data
 
