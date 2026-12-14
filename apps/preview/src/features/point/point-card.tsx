@@ -177,8 +177,8 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
             <div class="point-more-body pop-body">
               {POINT_ACTIONS.filter(action => action.inMenu).map(actionButton)}
               <button type="button" id="point-copy" class="point-action" data-dismiss onClick={commands.copyPointCoords}><Glyph id="copy" width={13} height={13} />Copy</button>
-              {links ? Object.entries(links).map(([name, href]) => (
-                <a key={name} class="point-action" href={href} target="_blank" rel="noopener" data-dismiss><Glyph id="external" width={13} height={13} />{name}</a>
+              {links ? Object.entries(links).map(([name, link]) => (
+                <a key={name} class="point-action" href={link.url} title={link.target} target="_blank" rel="noopener" data-dismiss><Glyph id="external" width={13} height={13} />{name}</a>
               )) : null}
               {saved && pack?.status === 'stopped' ? (
                 <button type="button" id="point-unsave" class="point-action" data-dismiss onClick={commands.toggleSaved}><Glyph id="star-outline" width={13} height={13} />Unsave</button>

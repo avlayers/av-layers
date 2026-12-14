@@ -15,7 +15,7 @@ import { defaultName, sameSavedSpot, type SavedPlace } from '../features/sites/s
 import { lonNear } from '../features/map/mercator';
 import { prefersReducedMotion } from '../platform/layout';
 // Eager: a lazy link builder saved 690 B gzip but left the ⋯ rows dead until its chunk loaded.
-import { googleMapsUrl, meteoblueUrl, windyUrl, type ElsewhereView } from '../features/point/elsewhere';
+import { googleMapsLink, meteoblueLink, windyLink, type ElsewhereView } from '../features/point/elsewhere';
 
 /**
  * Opacity slider writes: a drag saves and writes the URL once, on release; a tap or key step at
@@ -162,7 +162,7 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
         model: ctx.build()?.manifest.model ?? intent.model, layer: intent.customLayer, wind: intent.windVisible ? intent.windHeight : null,
         groundM: point.elevationM ?? null, liftMslM: point.card?.liftMslM ?? null, isobars: intent.isobarsVisible
       };
-      return { Windy: windyUrl(view), Meteoblue: meteoblueUrl(view), 'Google Maps': googleMapsUrl(view) };
+      return { Windy: windyLink(view), Meteoblue: meteoblueLink(view), 'Google Maps': googleMapsLink(view) };
     },
     selectPreviousField() {
       const previous = state.previousField;

@@ -9,6 +9,7 @@ import type { MapTheme } from '../themes/registry';
 import type { AltitudeReference } from '../layers/registry';
 import type { WindHeight, WindStyle } from '../features/wind/wind-model';
 import type { PointActionId } from '../features/point/point-actions';
+import type { ElsewhereLink } from '../features/point/elsewhere';
 
 type WeatherChannel = WeatherChannelKey;
 
@@ -33,7 +34,7 @@ export interface PreviewCommands {
   /** Copies the open point's coordinates as `lat, lon` decimal degrees, which other map apps paste. */
   copyPointCoords(): void;
   /** Links that open the open point's view on Windy, Meteoblue and Google Maps, or null without a point. */
-  pointElsewhere(): { readonly Windy: string; readonly Meteoblue: string; readonly 'Google Maps': string } | null;
+  pointElsewhere(): { readonly Windy: ElsewhereLink; readonly Meteoblue: ElsewhereLink; readonly 'Google Maps': ElsewhereLink } | null;
   /** Back to the Field shown before this one. */
   selectPreviousField(): void;
   prepareLayer(layer: 'lift' | LayerId): void;
