@@ -1,4 +1,4 @@
-import { formatAltitude, shortTimeZoneNameAt, type UnitSystem } from '@av/client';
+import { formatAltitude, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type UnitSystem } from '@av/client';
 import { displayedWindSpeed, shownClearanceM, windSpeedUnitLabel } from '@av/contracts/units';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -37,6 +37,8 @@ export interface RouteActions {
   sheet(next: Sheet): void;
   /** Starts the route at frame `id`. */
   startAt(id: string): void;
+  /** Shifts an out-of-horizon departure to `ms` on `frame` after explicit pilot confirmation. */
+  shiftDeparture(ms: number, frame: string): void;
   close(): void;
   hint(text: string): void;
   /** Keeps or drops the route's offline pack. */
@@ -84,6 +86,8 @@ interface StripProps {
   readonly failed?: 'forecast' | 'terrain' | null;
   /** Coarsest scheduled frame cadence (hours) spanned by the route's samples; shown when > 1. */
   readonly stepHours?: number;
+  /** Set when the asked departure lies outside the selected model's forecast horizon. */
+  readonly outOfHorizon?: { readonly askedMs: number; readonly suggested: { readonly frame: string; readonly ms: number } } | null;
   readonly actions: RouteActions;
 }
 
@@ -93,6 +97,13 @@ interface Hours {
   readonly hours: readonly { frame: string; hour: number; minute: number }[];
 }
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Short local date (`Apr 3`) on the clock of `timeZone`. */
+function shortDate(ms: number, timeZone: string): string {
+  const clock = new Date(ms + timeZoneOffsetMinutesAt(ms, timeZone) * 60_000);
+  return `${MONTHS[clock.getUTCMonth()]} ${clock.getUTCDate()}`;
+}
 
 /** A task carries every turnpoint's height. */
 const TASK_FORMATS: ReadonlySet<RouteFormat> = new Set(['xctsk', 'cup']);
@@ -164,6 +175,15 @@ export function RouteStrip(props: StripProps) {
   const retryLabel = props.failed === 'forecast' ? 'Forecast didn\'t load: retry' : 'Terrain didn\'t load: retry';
   // A read that failed has no verdict to give: its ↻ stands in the badge's place, next to the missing arrival.
   const badge = fresh && props.verdict && props.failed !== 'forecast' ? verdictBadge(props.verdict, units) : null;
+  const ooh = props.outOfHorizon ?? null;
+  const askedDate = ooh ? shortDate(ooh.askedMs, props.timeZone) : '';
+  const askedClock = ooh ? cardHour(ooh.askedMs, props.timeZone) : '';
+  const askedTz = ooh ? shortTimeZoneNameAt(ooh.askedMs, props.timeZone) : '';
+  const askedLabel = ooh ? `${askedDate} ${askedClock}${askedTz ? ` ${askedTz}` : ''}` : '';
+  const suggestedDate = ooh ? shortDate(ooh.suggested.ms, props.timeZone) : '';
+  const suggestedClock = ooh ? cardHour(ooh.suggested.ms, props.timeZone) : '';
+  const suggestedTz = ooh ? shortTimeZoneNameAt(ooh.suggested.ms, props.timeZone) : '';
+  const suggestedLabel = ooh ? `${suggestedDate} ${suggestedClock}${suggestedTz ? ` ${suggestedTz}` : ''}` : '';
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
   // Recent routes are read and named only while ⋯ is open.
@@ -180,13 +200,21 @@ export function RouteStrip(props: StripProps) {
       </div>
       <div id="route-profile" class="route-body" hidden={sheet === 'peek'}>
         {profile ? <RouteProfileChart profile={profile} units={units} theme={props.theme} airspace={props.airspace} timeZone={props.timeZone} loading={props.loading && !fresh?.pending} noArrival={unknownEnd} onScrub={actions.scrub} />
+          : ooh ? (
+            <div class="route-profile route-out-of-horizon" data-empty role="status">
+              <span class="route-ooh-label">{`${askedLabel} · Outside coverage`}</span>
+              <button type="button" class="route-ooh-action" onClick={() => actions.shiftDeparture(ooh.suggested.ms, ooh.suggested.frame)}>
+                {`Switch to ${suggestedLabel}`}
+              </button>
+            </div>
+          )
           : <div class="route-profile" data-empty aria-busy="true"><span class="route-progress" data-run /></div>}
         {props.drawing ? <button type="button" class="route-note" aria-label="Stop drawing" title="Stop drawing" onClick={actions.draw}><Glyph id="draw" width={28} height={28} /><Glyph id="close" width={12} height={12} /></button> : null}
         <HourRow hours={props.hours} selected={props.selectedFrame} conditions={props.hourConditions} stale={props.hoursStale} onStart={actions.startAt} />
       </div>
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
-          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replace('≈', '')}`}${tzAbbr ? ` ${tzAbbr}` : ''}${props.timeZoneFallback ? ' (UTC fallback)' : ''}` : ''}${badge ? `, ${badge.label}` : ''}`}
+          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replace('≈', '')}`}${tzAbbr ? ` ${tzAbbr}` : ''}${props.timeZoneFallback ? ' (UTC fallback)' : ''}` : ''}${badge ? `, ${badge.label}` : ''}${ooh ? `, ${askedLabel} outside coverage` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
           {start ? <span class="route-times" title={timesTitle}><span class="route-start">{`${start} → `}</span>{end}{tzAbbr ? <span class="route-tz" data-fallback={props.timeZoneFallback ? '' : undefined} title={tzTitle}>{tzAbbr}</span> : null}</span> : null}
@@ -195,7 +223,9 @@ export function RouteStrip(props: StripProps) {
               instead of toggling the sheet (the rest of the head still does, and keys reach the head's label). */}
           {badge ? <span class="route-verdict" data-tone={badge.tone} title={badge.label} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}
             onClick={event => { event.stopPropagation(); actions.hint(badge.label); }}><Glyph id={badge.glyph} width={16} height={16} />{badge.figure}</span> : null}
+          {!badge && ooh ? <span class="route-verdict" data-tone="warn" title={`${askedLabel} outside coverage`}><Glyph id="warn" width={16} height={16} />{askedDate}</span> : null}
         </button>
+        {ooh ? <button type="button" class="route-shift" aria-label={`Switch to ${suggestedLabel}`} title={`Switch to ${suggestedLabel}`} onClick={() => actions.shiftDeparture(ooh.suggested.ms, ooh.suggested.frame)}>{`→ ${suggestedDate} ${suggestedClock}`}</button> : null}
         {fresh && props.failed ? <button type="button" class="route-tool route-retry" data-tone="warn" aria-label={retryLabel} title={retryLabel} onClick={actions.retry}><Glyph id="retry" width={18} height={18} /></button> : null}
         <span class="route-tools">
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
