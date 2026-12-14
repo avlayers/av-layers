@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
-import { fallbackCycle, KEEP_TEXT, KeepNote, keepNoted, keepToasted, RowState } from './pack-panel';
+import { fallbackCycle, hasRoom, KEEP_TEXT, KeepNote, keepNoted, keepToasted, RowState, StorageStatus } from './pack-panel';
 import type { Pack, PackBuild } from './pack-store';
 import type { Packs } from './packs';
 
@@ -85,7 +85,8 @@ describe('RowState', () => {
     busy: false,
     failed: null,
     usage: null,
-    quota: null
+    quota: null,
+    persisted: null
   });
 
   it('shows actual run age and retained badge after a 6 h clock advance with an unavailable model', () => {
@@ -152,5 +153,38 @@ describe('RowState', () => {
     expect(stoppedHtml).toContain('Retained');
     expect(stoppedHtml).toContain('12Z · 6 h ago');
     expect(stoppedHtml).toContain('Retry Alps');
+  });
+});
+
+describe('space check and persistence reporting', () => {
+  it('accounts for map, weather, and overlapping-run headroom in hasRoom and allows unknown quota', () => {
+    const size = { map: 10_000_000, weather: 20_000_000, headroom: 20_000_000 };
+    // Fits with headroom (50 MB < 60 MB free).
+    expect(hasRoom(size, 40_000_000, 100_000_000)).toBe(true);
+    // Steady-state (30 MB) would fit in 40 MB free, but overlapping-run headroom (50 MB) does not.
+    expect(hasRoom(size, 60_000_000, 100_000_000)).toBe(false);
+    // Safari < 17 without storage.estimate (null usage/quota) does not block downloads.
+    expect(hasRoom(size, null, null)).toBe(true);
+    expect(hasRoom(null, 99_000_000, 100_000_000)).toBe(true);
+  });
+
+  it('renders storage bar and persistence status, including when usage is unavailable', () => {
+    expect(renderToString(<StorageStatus usage={null} quota={null} persisted={null} failed={null} />)).toBe('');
+
+    const persistentHtml = renderToString(<StorageStatus usage={12_000_000} quota={100_000_000} persisted={true} failed={null} />);
+    expect(persistentHtml).toContain('12 MB');
+    expect(persistentHtml).toContain('Persistent');
+    expect(persistentHtml).toContain('data-persisted');
+    expect(persistentHtml).not.toContain('data-tone="warn"');
+
+    const temporaryHtml = renderToString(<StorageStatus usage={12_000_000} quota={100_000_000} persisted={false} failed={null} />);
+    expect(temporaryHtml).toContain('12 MB');
+    expect(temporaryHtml).toContain('Temporary');
+    expect(temporaryHtml).toContain('data-tone="warn"');
+
+    // Safari < 17 missing storage.estimate still surfaces persistence status without a progress bar.
+    const noEstimateHtml = renderToString(<StorageStatus usage={null} quota={null} persisted={false} failed={null} />);
+    expect(noEstimateHtml).toContain('Temporary');
+    expect(noEstimateHtml).not.toContain('<progress');
   });
 });

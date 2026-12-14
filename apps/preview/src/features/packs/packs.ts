@@ -1,11 +1,12 @@
 import { signal, type ReadonlySignal } from '@preact/signals';
 import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
-import { estimateAssetBytes } from './pack-assets';
+import { airspaceIndexUrl, estimateAssetBytes, type AssetEstimateOptions } from './pack-assets';
 import { flagPacks } from './pack-flag';
 import { launchPack, ROUTE_PACK, routePackBounds } from './pack-ids';
 import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
-import { clearPackStore, openPackStore, PackQuotaError, pointKey, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, clearPackStore, openPackStore, PackQuotaError, pointKey, sweepPackStore, type Pack, type PackPoint, type PackStore } from './pack-store';
 import { PACK_CHANNEL } from '../../platform/discovery';
+import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { lonNear } from '../map/mercator';
 
 /** How often the stored bytes are measured while a download runs, and how often its progress is redrawn. */
@@ -26,6 +27,18 @@ interface PacksState {
   /** Bytes the app stores on the device, and the browser's limit; null where the browser does not say. */
   readonly usage: number | null;
   readonly quota: number | null;
+  /** Whether the browser granted persistent storage; null when unknown or unsupported. */
+  readonly persisted: boolean | null;
+}
+
+/** Incremental storage estimate for downloading an area. */
+export interface PackEstimate {
+  /** Incremental map, terrain, site, airspace, font, and sprite bytes not yet cached. */
+  readonly map: number;
+  /** Incremental forecast bytes not yet cached: map tiles, route packs, and point forecasts. */
+  readonly weather: number;
+  /** Overlapping-run headroom reserved while old and new runs coexist during refresh. */
+  readonly headroom: number;
 }
 
 /** What the pilot saved: each saved launch and the route get a pack of their own, kept as long as they stay saved. */
@@ -68,10 +81,28 @@ function savedPacks(saved: SavedPlaces): SavedPack[] {
   return packs;
 }
 
+function pointsInBounds(bounds: GeographicBounds, launches: readonly PackPoint[], line?: readonly PackPoint[]): PackPoint[] {
+  const seen = new Set<string>(), points: PackPoint[] = [];
+  const add = ({ lat, lon }: PackPoint): boolean => {
+    const key = pointKey({ lat, lon });
+    if (seen.has(key)) return false;
+    seen.add(key);
+    points.push({ lat, lon });
+    return true;
+  };
+  for (const point of launches) if (withinGeographicBounds(point.lat, point.lon, bounds)) add(point);
+  let routeAdded = 0;
+  for (const point of line ?? []) {
+    if (routeAdded >= MAX_ROUTE_POINTS) break;
+    if (withinGeographicBounds(point.lat, point.lon, bounds) && add(point)) routeAdded++;
+  }
+  return points;
+}
+
 export interface Packs {
   readonly state: ReadonlySignal<PacksState>;
-  /** Bytes a download of `bounds` takes: the map, stored once, and the forecasts, stored again at each refresh. */
-  estimate(bounds: GeographicBounds, signal: AbortSignal): Promise<{ map: number; weather: number }>;
+  /** Incremental bytes a download takes: uncached map assets, uncached forecasts, and overlapping-run headroom. */
+  estimate(area: GeographicBounds | (Pick<Pack, 'bounds'> & Partial<Pick<Pack, 'detail' | 'line' | 'points'>>), signal: AbortSignal, saved?: SavedPlaces): Promise<PackEstimate>;
   /** Records a new pack and downloads it. With `saved`, the same job then brings the other packs up to date, as `sync` does. */
   add(area: Pick<Pack, 'name' | 'bounds'> & Partial<Pick<Pack, 'id'>>, saved?: SavedPlaces): Promise<void>;
   /** The fraction of the running work done, across the packs of a pass; null when nothing runs. */
@@ -90,7 +121,7 @@ export interface Packs {
 type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' | 'now'> & {
   readonly store?: () => Promise<PackStore>;
   readonly locks?: Pick<LockManager, 'request'>;
-  readonly storage?: Pick<StorageManager, 'estimate' | 'persist'>;
+  readonly storage?: Partial<Pick<StorageManager, 'estimate' | 'persist' | 'persisted'>>;
   /** Keeps the screen on while a download the pilot started runs; resolves to its release. */
   readonly awake?: () => Promise<() => void>;
   /** Called when the device holds its first pack, and when it holds none again. */
@@ -103,8 +134,8 @@ type Environment = Pick<PackDownloadDeps, 'api' | 'origin' | 'fetch' | 'caches' 
 
 /** The device's packs: the list, and the one download that runs at a time. */
 export function createPacks(env: Environment): Packs {
-  const state = signal<PacksState>({ packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null });
-  let jobs = 0, measured = 0;
+  const state = signal<PacksState>({ packs: [], active: null, pass: null, busy: false, failed: null, usage: null, quota: null, persisted: null });
+  let jobs = 0, measured = 0, persistedState: boolean | null = null;
   const patch = (next: Partial<PacksState>) => { state.value = { ...state.value, ...next }; };
   let store: Promise<PackStore> | undefined, running: AbortController | null = null, pass: AbortController | null = null, wanted: SavedPlaces | undefined, current: AbortController | null = null, queue: Promise<void> = Promise.resolve();
   const open = () => store ??= env.store ? env.store() : openPackStore(() => { store = undefined; });
@@ -117,11 +148,41 @@ export function createPacks(env: Environment): Packs {
     flagPacks(packs.length > 0);
     patch({ packs, ...await room() });
   }
-  /** Bytes stored and the browser's limit; Safari before 17 has no estimate. */
-  async function room(): Promise<Pick<PacksState, 'usage' | 'quota'>> {
+  /** Bytes stored, the browser's limit, and persistence status; Safari before 17 has no estimate. */
+  async function room(): Promise<Pick<PacksState, 'usage' | 'quota' | 'persisted'>> {
     measured = (env.now ?? Date.now)();
-    const { usage = null, quota = null } = await env.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? {};
-    return { usage, quota };
+    const [{ usage = null, quota = null }, persisted] = await Promise.all([
+      env.storage?.estimate?.().catch(() => ({} as StorageEstimate)) ?? Promise.resolve({} as StorageEstimate),
+      env.storage?.persisted ? env.storage.persisted().then(Boolean, () => null) : Promise.resolve(persistedState)
+    ]);
+    if (persisted !== null) persistedState = persisted;
+    return { usage, quota, persisted: persistedState };
+  }
+  /** Asks the browser for persistent storage and records whether it granted it. */
+  async function requestPersistence(): Promise<void> {
+    if (!env.storage?.persist) return;
+    const granted = await env.storage.persist().then(Boolean, () => null);
+    if (granted !== null) { persistedState = granted; patch({ persisted: granted }); }
+  }
+  /** Local asset cache state used for deduping static asset estimates without network calls. */
+  async function cachedAssets(): Promise<AssetEstimateOptions> {
+    const names = await env.caches.keys().catch(() => [] as string[]);
+    if (!names.includes(ASSET_CACHE)) return { origin: env.origin };
+    const cache = await env.caches.open(ASSET_CACHE);
+    const keys = await cache.keys();
+    const cached = new Set(keys.map(({ url }) => assetKey(url)));
+    const tileJson = await (await cache.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[] } | undefined;
+    const indexUrl = airspaceIndexUrl(env.origin);
+    const airspaceRaw = indexUrl ? await (await cache.match(assetKey(indexUrl)))?.json().catch(() => undefined) : undefined;
+    const airspaceTiles = Array.isArray(airspaceRaw) && airspaceRaw.every(item => typeof item === 'number' && Number.isInteger(item))
+      ? new Set<number>(airspaceRaw)
+      : undefined;
+    return {
+      cached,
+      vectorTemplate: tileJson?.tiles?.[0],
+      origin: env.origin,
+      ...(airspaceTiles ? { airspaceTiles } : {})
+    };
   }
   if (channel) channel.onmessage = () => { void list(); };
 
@@ -159,7 +220,7 @@ export function createPacks(env: Environment): Packs {
     } finally { current = null; }
     return true;
   }
-  const estimate = createEstimator(env);
+  const estimate = createEstimator({ ...env, store: open });
 
   /** Whether packs are switched off; the device then forgets the ones it holds. */
   async function switchedOff(db: PackStore): Promise<boolean> {
@@ -183,25 +244,12 @@ export function createPacks(env: Environment): Packs {
     for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: (env.now ?? Date.now)(), builds: [], whole: false, map: false });
     for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) await tx.store.delete(pack.id);
     for (const pack of next) {
-      const seen = new Set<string>(), points: PackPoint[] = [];
-      const add = ({ lat, lon }: PackPoint): boolean => {
-        const key = pointKey({ lat, lon });
-        if (seen.has(key)) return false;
-        seen.add(key);
-        points.push({ lat, lon });
-        return true;
-      };
-      for (const point of launches) if (withinGeographicBounds(point.lat, point.lon, pack.bounds)) add(point);
-      let routeAdded = 0;
-      for (const point of pack.line ?? []) {
-        if (routeAdded >= MAX_ROUTE_POINTS) break;
-        if (withinGeographicBounds(point.lat, point.lon, pack.bounds) && add(point)) routeAdded++;
-      }
+      const points = pointsInBounds(pack.bounds, launches, pack.line);
       const kept = { ...pack, points };
       if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) await tx.store.put(kept);
     }
     await tx.done;
-    if (next.length) { void env.storage?.persist?.().catch(() => false); await worker(true); }
+    if (next.length) { void requestPersistence(); await worker(true); }
     else if (!env.keepWorker?.()) await worker(false);
   }
 
@@ -219,14 +267,27 @@ export function createPacks(env: Environment): Packs {
   void list().catch(() => {});
   return {
     state,
-    async estimate(bounds, signal) { return { map: estimateAssetBytes(bounds), weather: await estimate({ bounds, detail: [] }, signal) }; },
+    async estimate(area, signal, saved) {
+      const target = 'bounds' in area ? area : { bounds: area };
+      const points = target.points ?? (saved ? pointsInBounds(target.bounds, [...saved.launches, ...saved.recent], target.line) : []);
+      const [assetOptions, forecast] = await Promise.all([
+        cachedAssets(),
+        estimate({
+          bounds: target.bounds,
+          detail: target.detail ?? [],
+          ...(target.line ? { line: target.line } : {}),
+          ...(points.length ? { points } : {})
+        }, signal)
+      ]);
+      return { map: estimateAssetBytes(target.bounds, assetOptions), weather: forecast.weather, headroom: forecast.headroom };
+    },
     async add(area, saved) {
       // A pass that waits behind this download follows what is saved now.
       if (saved) wanted = saved;
       const db = await open();
       if (await switchedOff(db)) return;
       const pack = await createPack(db, area, (env.now ?? Date.now)());
-      void env.storage?.persist?.().catch(() => false);
+      void requestPersistence();
       await worker(true);
       await list();
       return serial(async signal => {

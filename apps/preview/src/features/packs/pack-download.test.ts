@@ -15,8 +15,8 @@ import { GLYPHS_URL, SPRITE_URL, VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
 import { tileKey as airspaceTileKey } from '../airspace/airspace-format';
 import { SITE_TILES } from '../sites/site-tiles';
-import { packAssetUrls, vectorMaxZoom } from './pack-assets';
-import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
+import { estimateAssetBytes, packAssetUrls, vectorMaxZoom } from './pack-assets';
+import { createEstimator, createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { routePackBounds } from './pack-ids';
 import { createPacks } from './packs';
 import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packAge, packMap, PackQuotaError, packRetained, packWhole, readTiles, type PackStore } from './pack-store';
@@ -1600,4 +1600,65 @@ it('splits wrapping area route-pack blocks across a +-180 grid seam without fetc
   expect(blockCols.has(maxBlockCol)).toBe(true);
   expect(blockCols.size).toBeLessThanOrEqual(4);
   expect(frames.length).toBeGreaterThan(0);
+});
+
+it('estimates incremental weather deltas (tiles, route extras, points, headroom) and dedupes cached data with zero extra network calls on pan', async () => {
+  const caches = cacheStorage();
+  const net = network({ buildId: A, routePacks: true });
+  const pointA = { lat: 45.5, lon: 6.5 };
+  const pointB = { lat: 45.6, lon: 6.6 };
+  const estimate = createEstimator({ api: API, fetch: net.fetchImpl, caches, store: db, now: () => NOW });
+
+  // Fresh estimate includes map tiles, route extras, deduplicated points, and overlapping-run headroom.
+  const fresh = await estimate({ bounds: BOUNDS, detail: [], points: [pointA, pointA] }, live);
+  expect(fresh.tiles).toBeGreaterThan(0);
+  expect(fresh.route).toBeGreaterThan(0);
+  expect(fresh.points).toBeGreaterThan(0);
+  expect(fresh.weather).toBe(fresh.tiles + fresh.route + fresh.points);
+  expect(fresh.headroom).toBe(fresh.weather);
+
+  // Route line packs also include route extras and points.
+  const routeEstimate = await estimate({ bounds: BOUNDS, detail: [], line: [pointA, pointB], points: [pointA, pointB] }, live);
+  expect(routeEstimate.route).toBeGreaterThan(0);
+  expect(routeEstimate.points).toBe(fresh.points * 2);
+
+  // Panning within the same model makes zero extra network calls.
+  const requestsBeforePan = net.seen.length;
+  const shiftedBounds: GeographicBounds = [6.1, 45.1, 7.1, 46.1];
+  const panned = await estimate({ bounds: shiftedBounds, detail: [] }, live);
+  expect(panned.weather).toBeGreaterThan(0);
+  expect(net.seen.length).toBe(requestsBeforePan);
+
+  // Sync the pack (tiles, route packs, and pointA) into local storage, then re-estimate.
+  const pack = await createPack(db, { id: 'est-alps', name: 'Alps', bounds: BOUNDS, points: [pointA] }, NOW);
+  await syncPack(deps(network({ buildId: A, routePacks: true }).fetchImpl, caches), pack.id, live);
+
+  const afterSync = await estimate({ bounds: BOUNDS, detail: [], points: [pointA] }, live);
+  expect(afterSync).toEqual({ tiles: 0, route: 0, points: 0, weather: 0, headroom: 0 });
+
+  // Adding an uncached point reports only the incremental point delta and its headroom.
+  const withNewPoint = await estimate({ bounds: BOUNDS, detail: [], points: [pointA, pointB] }, live);
+  expect(withNewPoint.tiles).toBe(0);
+  expect(withNewPoint.route).toBe(0);
+  expect(withNewPoint.points).toBe(fresh.points);
+  expect(withNewPoint.weather).toBe(fresh.points);
+  expect(withNewPoint.headroom).toBe(fresh.points);
+});
+
+it('estimates static assets including airspace, sites, fonts, and sprites, and dedupes cached assets', () => {
+  const origin = 'https://app.test', template = 'https://tiles.test/v1/{z}/{x}/{y}.pbf';
+  const withoutAirspace = estimateAssetBytes(BOUNDS, { origin, vectorTemplate: template });
+  airspaceRelease.tag = 'airspace-v1';
+  const withAirspace = estimateAssetBytes(BOUNDS, { origin, vectorTemplate: template });
+  expect(withAirspace).toBeGreaterThan(withoutAirspace);
+
+  // Caching all assets for the area reduces the incremental estimate to zero.
+  const allUrls = packAssetUrls(BOUNDS, template, origin);
+  expect(estimateAssetBytes(BOUNDS, { cached: new Set(allUrls), origin, vectorTemplate: template })).toBe(0);
+
+  // Caching only shared assets (sites index, airspace index, fonts, sprites) still leaves tiles to download.
+  const sharedOnly = new Set(allUrls.filter(url => url.includes('/index.json') || url.includes('/tiles.json') || url.includes('/fonts/') || url.includes('/sprites/')));
+  const delta = estimateAssetBytes(BOUNDS, { cached: sharedOnly, origin, vectorTemplate: template });
+  expect(delta).toBeGreaterThan(0);
+  expect(delta).toBeLessThan(withAirspace);
 });
