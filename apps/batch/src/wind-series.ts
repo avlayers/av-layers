@@ -82,16 +82,16 @@ async function copy(store: ObjectStorage, model: ModelId, entry: Entry & { mapDa
   return { objects: objects + 1, bytes: bytes + index.length };
 }
 
-/** The series copies a copy of `buildId` keeps: its own and the retained build before it (build ids begin with their time). */
+/** The series copies a copy of `buildId` keeps: its own, the pointer's latest build, and the retained build before it (build ids begin with their time). */
 export function seriesKept(pointer: StoredModelPointer, buildId: string): Set<string> {
-  return new Set([buildId, ...pointer.retained.map(item => item.buildId).filter(id => id !== buildId).sort().slice(-1)]);
+  return new Set([buildId, pointer.latestBuildId, ...pointer.retained.map(item => item.buildId).filter(id => id !== buildId).sort().slice(-1)]);
 }
 
 /**
  * Writes the series copy (`@av/contracts/wind-series`) of `options.buildId` when the pointer retains it, otherwise the
- * model's latest published build, unless that copy is there. Then removes the copies of every build but that one and
- * the retained one before it, which downloads begun before the switch still read. Reads the pointer and the build's
- * published map data; writes only under `series/`.
+ * model's latest published build, unless that copy is there. Then re-reads the pointer and removes the copies of every
+ * build outside the union of what the starting and current pointers keep. Reads the pointer and the build's published
+ * map data; writes only under `series/`.
  */
 export async function writeWindSeries(store: ObjectStorage, model: ModelId, options: { buildId?: string; signal?: AbortSignal } = {}): Promise<WindSeriesOutcome> {
   const { signal } = options;
@@ -106,7 +106,11 @@ export async function writeWindSeries(store: ObjectStorage, model: ModelId, opti
     const written = await copy(store, model, { ...entry, mapData: entry.mapData }, signal);
     outcome = typeof written === 'string' ? { status: 'unavailable', buildId, reason: written, objects: 0, bytes: 0 } : { status: 'written', buildId, ...written };
   }
-  const keep = seriesKept(pointer, buildId);
+  const { pointer: current } = await readPointer(store, model, signal);
+  if (!current) return { ...outcome, deleted: 0 };
+  const keep = current.latestBuildId === pointer.latestBuildId
+    ? seriesKept(current, buildId)
+    : new Set([...seriesKept(pointer, buildId), ...seriesKept(current, current.latestBuildId)]);
   const root = `series/v1/${model}/`, old = (await store.list(root, signal)).map(object => object.key).filter(key => !keep.has(key.slice(root.length).split('/')[0]!));
   // The index goes first: a copy without one is not served.
   const indexes = old.filter(key => key.endsWith('/index.json'));
