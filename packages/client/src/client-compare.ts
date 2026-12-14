@@ -208,6 +208,10 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
 export const isPeakHazard = (peak: Pick<ModelDayPeak, 'assessment'> | null | undefined): boolean =>
   Boolean(peak?.assessment && (peak.assessment.status === 'hazard' || peak.assessment.hazards.length > 0));
 
+/** Whether a peak's hour has a complete, non-hazard assessment eligible to win strongest climb. */
+export const isCleanPeak = (peak: Pick<ModelDayPeak, 'assessment'> | null | undefined): boolean =>
+  peak?.assessment?.status === 'valid' && peak.assessment.hazards.length === 0 && peak.assessment.missing.length === 0;
+
 /** Exact UTC-instant lookup in a ready row's retained hourly samples; returns null when absent (e.g. 3-hourly off-hour). */
 export function hourSampleAt(row: ModelDaysRow, validTime: string | number): ModelHourSample | null {
   if (row.state !== 'ready' || !row.hours) return null;
@@ -237,16 +241,16 @@ export function forcingLineage(row: ModelDaysRow): { readonly parentModel: Model
 }
 
 function maxCleanClimb(samples: readonly (Pick<ModelDayPeak, 'climbMps' | 'assessment'> | null | undefined)[]): number | null {
-  const values = samples.flatMap(sample => sample && sample.climbMps !== null && !isPeakHazard(sample) ? [sample.climbMps] : []);
+  const values = samples.flatMap(sample => sample && sample.climbMps !== null && isCleanPeak(sample) ? [sample.climbMps] : []);
   return values.length ? Math.max(...values) : null;
 }
 
-/** The strongest non-hazard climb of `day` across ready rows, or null with none; the table marks it. */
+/** The strongest completely assessed, non-hazard climb of `day` across ready rows, or null with none; the table marks it. */
 export function strongestClimb(rows: readonly ModelDaysRow[], day: string): number | null {
   return maxCleanClimb(rows.map(row => row.state === 'ready' ? row.days[day] : null));
 }
 
-/** The strongest non-hazard climb at exact UTC instant `validTime` across ready rows, or null with none. */
+/** The strongest completely assessed, non-hazard climb at exact UTC instant `validTime` across ready rows, or null with none. */
 export function strongestHourClimb(rows: readonly ModelDaysRow[], validTime: string | number): number | null {
   return maxCleanClimb(rows.map(row => hourSampleAt(row, validTime)));
 }
