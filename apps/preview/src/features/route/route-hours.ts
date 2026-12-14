@@ -1,9 +1,12 @@
-import { timeZoneOffsetMinutesAt, type RouteSampleValues } from '@av/client';
+import { isHazard, timeZoneOffsetMinutesAt, type RouteSampleValues } from '@av/client';
 import { cumulativeM, flightMs, nearestFrame, sampleAt, type RouteFrame as Frame, type RouteSample, type Turnpoint } from './route-model';
 import { condition, CONDITIONS, legSpeeds, type Condition, type Verdict } from './route-reading';
 
 /** Points read per start hour: turnpoints and leg middles, thinned to this many. */
 const POINTS = 16;
+/** Default spacing (m) and cap for dense intermediate hazard scans per departure. */
+const HAZARD_SPACING_M = 2000;
+const MAX_HAZARD_POINTS = 64;
 /** An hour takes the worst condition over at least this share of its route. */
 const HOUR_SHARE = 0.25;
 const HOUR_MS = 3_600_000;
@@ -77,6 +80,27 @@ export function startHours(frames: readonly Frame[], selected: string, timeZone:
   return { day, days, hours };
 }
 
+/** Samples `along` (m) at their ETA from each start, deduplicating `(frame, atM)` across starts; -1 past the run or a stall. */
+function sampleAlong(points: readonly Turnpoint[], cumulative: readonly number[], along: readonly number[], starts: readonly string[], frames: readonly Frame[], speedMps: number, legSpeedMps?: readonly (readonly (number | null)[])[]): {
+  samples: RouteSample[]; byStart: number[][]; along: number[];
+} {
+  const length = cumulative.at(-1) ?? 0;
+  const samples: RouteSample[] = [], seen = new Map<string, number>();
+  const byStart = starts.map((id, s) => {
+    const start = frames.find(frame => frame.id === id);
+    if (!start || length <= 0) return [];
+    return along.map(atM => {
+      const etaMs = start.validMs + flightMs(cumulative, atM, speedMps, legSpeedMps?.[s]), frame = nearestFrame(frames, etaMs);
+      if (!frame) return -1;
+      const key = `${frame}|${atM}`;
+      let index = seen.get(key);
+      if (index === undefined) seen.set(key, index = samples.push(sampleAt(points, cumulative, atM, etaMs, frame)) - 1);
+      return index;
+    });
+  });
+  return { samples, byStart, along: [...along] };
+}
+
 /**
  * A few points along the route (`along`, m) at their ETA from each start (each at its own leg ground speeds, else
  * `speedMps`), sharing samples across starts: `byStart` holds each start's sample per point, -1 where the pilot is
@@ -85,23 +109,25 @@ export function startHours(frames: readonly Frame[], selected: string, timeZone:
 export function hourSamples(points: readonly Turnpoint[], starts: readonly string[], frames: readonly Frame[], speedMps: number, legSpeedMps?: readonly (readonly (number | null)[])[]): {
   samples: RouteSample[]; byStart: number[][]; along: number[];
 } {
-  const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
+  const cumulative = cumulativeM(points);
   const along = [...cumulative, ...cumulative.slice(1).map((m, i) => (m + cumulative[i]!) / 2)].sort((a, b) => a - b);
   const kept = along.length <= POINTS ? along : Array.from({ length: POINTS }, (_, i) => along[Math.round(i * (along.length - 1) / (POINTS - 1))]!);
-  const samples: RouteSample[] = [], seen = new Map<string, number>();
-  const byStart = starts.map((id, s) => {
-    const start = frames.find(frame => frame.id === id);
-    if (!start || length <= 0) return [];
-    return kept.flatMap(atM => {
-      const etaMs = start.validMs + flightMs(cumulative, atM, speedMps, legSpeedMps?.[s]), frame = nearestFrame(frames, etaMs);
-      if (!frame) return [-1];
-      const key = `${frame}|${atM}`;
-      let index = seen.get(key);
-      if (index === undefined) seen.set(key, index = samples.push(sampleAt(points, cumulative, atM, etaMs, frame)) - 1);
-      return [index];
-    });
-  });
-  return { samples, byStart, along: kept };
+  return sampleAlong(points, cumulative, kept, starts, frames, speedMps, legSpeedMps);
+}
+
+/**
+ * Dense evenly-spaced points along the route at each start's ETA for scanning intermediate hazards from already-loaded
+ * route packs, bounded to `MAX_HAZARD_POINTS` per departure.
+ */
+export function hourHazardSamples(points: readonly Turnpoint[], starts: readonly string[], frames: readonly Frame[], speedMps: number, legSpeedMps?: readonly (readonly (number | null)[])[], minSpacingM = HAZARD_SPACING_M): {
+  samples: RouteSample[]; byStart: number[][]; along: number[];
+} {
+  const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
+  if (length <= 0) return { samples: [], byStart: starts.map(() => []), along: [] };
+  const spacing = Math.max(1000, minSpacingM);
+  const count = Math.max(2, Math.min(Math.floor(length / spacing) + 1, MAX_HAZARD_POINTS));
+  const along = Array.from({ length: count }, (_, i) => (length * i) / (count - 1));
+  return sampleAlong(points, cumulative, along, starts, frames, speedMps, legSpeedMps);
 }
 
 /**
@@ -122,9 +148,17 @@ export function hourLegSpeeds(points: readonly Turnpoint[], still: { samples: re
  * Each start's condition: the worst one that it, or worse, meets over at least a quarter of its points with data, each
  * point weighted by the distance it stands for (halfway to its neighbours along `along`, m; equal without it); missing
  * points keep a favourable hour unknown (a point past the run has none); at least a low ceiling's warning for a start
- * that `stalled` on a leg; and whether any point meets a hazard. `ground` is what each point's ceiling must clear (`clearedGround`).
+ * that `stalled` on a leg; and whether any point (including any dense `hazardScan` sample) meets a hazard. `ground` is
+ * what each point's ceiling must clear (`clearedGround`).
  */
-export function hourConditions(byStart: readonly number[][], values: readonly (RouteSampleValues | null)[], ground: readonly (number | null)[], stalled: readonly boolean[] = [], along?: readonly number[]): { condition: Condition; hazard: boolean }[] {
+export function hourConditions(
+  byStart: readonly number[][],
+  values: readonly (RouteSampleValues | null)[],
+  ground: readonly (number | null)[],
+  stalled: readonly boolean[] = [],
+  along?: readonly number[],
+  hazardScan?: { readonly byStart: readonly number[][]; readonly values: readonly (RouteSampleValues | null)[] }
+): { condition: Condition; hazard: boolean }[] {
   const weight = (k: number) => along ? ((along[k + 1] ?? along[k]!) - (along[k - 1] ?? along[k]!)) / 2 : 1;
   return byStart.map((indices, s) => {
     const met = indices.map((i, k) => i >= 0 ? condition(values[i], ground[k] === undefined ? NaN : ground[k]!) : 'none');
@@ -134,7 +168,8 @@ export function hourConditions(byStart: readonly number[][], values: readonly (R
     let worse = 0;
     const rated = known > 0 ? CONDITIONS.find(kind => (worse += at.get(kind) ?? 0) >= HOUR_SHARE * known) ?? 'good' : 'none';
     const found = known > 0 && met.every(item => item !== 'none') || rated === 'hazard' || rated === 'nolift' || rated === 'low' || rated === 'unstable' ? rated : 'none';
-    return { condition: stalled[s] ? worseOf(found, 'low') : found, hazard: met.includes('hazard') };
+    const denseHazard = hazardScan?.byStart[s]?.some(i => i >= 0 && isHazard(hazardScan.values[i])) ?? false;
+    return { condition: stalled[s] ? worseOf(found, 'low') : found, hazard: met.includes('hazard') || denseHazard };
   });
 }
 
