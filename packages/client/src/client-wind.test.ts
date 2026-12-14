@@ -2173,3 +2173,189 @@ it('keeps the grid on screen and the height just left when warm grids fill the s
   expect(source.hasPrepared(750)).toBe(true);
   shown();
 });
+
+it('feathers core-box detail smoothly into cached overview for map rendering without altering numeric sample()', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const grid = { kind: 'regular-latlon' as const, width: 144, height: 128, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  pinned.manifest.descriptors.bounds = [0, 0, 143, 80];
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.overview = overviewLevels(grid, [2, 4, 8]);
+  const detailColumn = { surface: { u: 10, v: 4 }, levels: [{ height: 100, wind: { u: 12, v: 6 } }, { height: 1000, wind: { u: 14, v: 8 } }] };
+  const detailWind = encodeWindColumns(Array.from({ length: 256 }, () => detailColumn));
+  const detailFine = fineTile(100, 550);
+  const overviewTile = scratchTile(() => [2, -4, STATUS_VALID]);
+  const fetcher = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    if (path.includes('/overview-')) return overviewReply(path, grid, () => overviewTile);
+    return reply(path.includes('/wind/') ? detailWind : detailFine);
+  });
+  const cache = new WindDataCache();
+  // Seed the shared cache via an overview load first (as when zooming in or upgrading from overview).
+  const overviewSource = src({ fetchImpl: fetcher, cache });
+  expect(await overviewSource.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], overview: true })).toBe('ready');
+  expect(overviewSource.isOverview).toBe(true);
+  overviewSource.dispose();
+  fetcher.mockClear();
+
+  // Load a view whose padded bounds exceed detail budget while the core box fits in detail.
+  const core: [number, number, number, number] = [10, 10, 20, 20];
+  const source = src({ fetchImpl: fetcher, cache });
+  expect(await source.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], core })).toBe('ready');
+  expect(source.isOverview).toBe(false);
+  expect(source.admitted).toEqual(core);
+  // Zero extra overview network requests are issued when core detail is admitted.
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/overview-'))).toBe(false);
+
+  const field = source.field('surface');
+  // Core interior (beyond the 10% feather band) stays pure detail for both field() and sample().
+  expect(field.sample(15, 15)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
+  expect(source.sample(15, 15, 'surface')).toEqual({ status: 'valid', u: 10, v: 4 });
+
+  // Traverse across the east core seam from interior (lon 18.5) through feather band (19..20) into overview (20.5).
+  const eastLons = [18.5, 19.0, 19.25, 19.5, 19.75, 20.0, 20.25, 20.5];
+  const eastU = eastLons.map(lon => field.sample(15, lon).u!);
+  const eastV = eastLons.map(lon => field.sample(15, lon).v!);
+  expect(eastU[0]).toBeCloseTo(10, 4);
+  expect(eastU[1]).toBeCloseTo(10, 4);
+  expect(eastU[3]).toBeCloseTo(6, 4); // midpoint of smoothstep feather: 0.5 * 10 + 0.5 * 2
+  expect(eastV[3]).toBeCloseTo(0, 4); // 0.5 * 4 + 0.5 * (-4)
+  expect(eastU[5]).toBeCloseTo(2, 4); // exact match with overview right on the core edge
+  expect(eastU[6]).toBeCloseTo(2, 4); // seamless overview outside core
+  expect(eastU[7]).toBeCloseTo(2, 4);
+  // Strictly non-increasing across the seam with zero step discontinuity across the boundary (19.75 -> 20.0 -> 20.25).
+  for (let i = 1; i < eastU.length; i++) {
+    expect(eastU[i]).toBeLessThanOrEqual(eastU[i - 1]! + 1e-6);
+    expect(eastV[i]).toBeLessThanOrEqual(eastV[i - 1]! + 1e-6);
+  }
+  expect(Math.abs(eastU[5]! - eastU[4]!)).toBeLessThan(2);
+  expect(Math.abs(eastU[6]! - eastU[5]!)).toBeLessThan(1e-5);
+
+  // Verify the other three seams (west, south, north) also feather smoothly to overview at the core edges.
+  expect(field.sample(15, 10.5).u!).toBeCloseTo(6, 4);
+  expect(field.sample(15, 10.0).u!).toBeCloseTo(2, 4);
+  expect(field.sample(15, 9.5).u!).toBeCloseTo(2, 4);
+  expect(field.sample(10.5, 15).u!).toBeCloseTo(6, 4);
+  expect(field.sample(10.0, 15).u!).toBeCloseTo(2, 4);
+  expect(field.sample(19.5, 15).u!).toBeCloseTo(6, 4);
+  expect(field.sample(20.0, 15).u!).toBeCloseTo(2, 4);
+
+  // Guardrail: numeric point/launch/route sampling via sample() is NEVER altered inside the feather band or at the edge.
+  for (const [lat, lon] of [[15, 19.25], [15, 19.5], [15, 19.75], [15, 20.0], [15, 10.5], [10.5, 15], [19.5, 15]] as const) {
+    expect(source.sample(lat, lon, 'surface')).toEqual({ status: 'valid', u: 10, v: 4 });
+  }
+  expect(source.sample(15, 20.5, 'surface')).toEqual({ status: 'outside', u: null, v: null });
+
+  // Prepared particle grid (sync and async) carries the same smooth feathering at edges and pure detail in the interior.
+  const prepared = source.prepare('surface', 64)!;
+  const decodeU = (row: number, col: number) => (prepared.data[(row * 64 + col) * 4]! - 128) / 127 * 100;
+  const centerU = decodeU(32, 32);
+  const midFeatherU = decodeU(32, 60);
+  const edgeU = decodeU(32, 63);
+  expect(centerU).toBeCloseTo(10, 0);
+  expect(midFeatherU).toBeGreaterThan(edgeU);
+  expect(midFeatherU).toBeLessThan(centerU);
+  expect(edgeU).toBeCloseTo(2, 0);
+  // Adjacent texels across the feather band never jump by a full step (8 m/s).
+  for (let col = 55; col < 63; col++) {
+    expect(decodeU(32, col + 1)).toBeLessThanOrEqual(decodeU(32, col) + 0.01);
+    expect(decodeU(32, col) - decodeU(32, col + 1)).toBeLessThan(2.5);
+  }
+  // Uncached overview height (e.g. non-overview AGL 450 m) falls back cleanly to pure detail in both field() and sample().
+  expect(source.field(450).sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 13, v: 7 });
+  expect(source.sample(15, 19.5, 450)).toEqual({ status: 'valid', u: 13, v: 7 });
+});
+
+it('feathers an antimeridian-crossing core box smoothly without altering numeric sample()', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const grid = { kind: 'regular-latlon' as const, width: 360, height: 128, lon0: -180, lat0: -64, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: true };
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  pinned.manifest.descriptors.bounds = [-180, -64, 180, 63];
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.overview = overviewLevels(grid, [2, 4, 8]);
+  const detailWind = encodeWindColumns(Array.from({ length: 256 }, () => ({ surface: { u: 12, v: 0 }, levels: [{ height: 100, wind: { u: 12, v: 0 } }, { height: 1000, wind: { u: 12, v: 0 } }] })));
+  const detailFine = fineTile(100, 550);
+  const overviewTile = scratchTile(() => [4, 0, STATUS_VALID]);
+  const fetcher = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    if (path.includes('/overview-')) return overviewReply(path, grid, () => overviewTile);
+    return reply(path.includes('/wind/') ? detailWind : detailFine);
+  });
+  const cache = new WindDataCache();
+  const overviewSource = src({ fetchImpl: fetcher, cache });
+  expect(await overviewSource.load({ build: pinned, frame, bounds: [-180, -20, 180, 20], overview: true })).toBe('ready');
+  overviewSource.dispose();
+
+  const core: [number, number, number, number] = [175, -5, -175, 5];
+  const source = src({ fetchImpl: fetcher, cache });
+  expect(await source.load({ build: pinned, frame, bounds: [-180, -20, 180, 20], core })).toBe('ready');
+  expect(source.admitted).toEqual(core);
+  const field = source.field('surface');
+  // Center right on the antimeridian (180°) is pure interior detail (12).
+  expect(field.sample(0, 179.9).u!).toBeCloseTo(12, 4);
+  expect(field.sample(0, -179.9).u!).toBeCloseTo(12, 4);
+  // Feather band near east edge (-175°) and west edge (175°) blends smoothly to overview (4).
+  expect(field.sample(0, -175.5).u!).toBeCloseTo(8, 4);
+  expect(field.sample(0, -175.0).u!).toBeCloseTo(4, 4);
+  expect(field.sample(0, -174.5).u!).toBeCloseTo(4, 4);
+  expect(field.sample(0, 175.5).u!).toBeCloseTo(8, 4);
+  expect(field.sample(0, 175.0).u!).toBeCloseTo(4, 4);
+  // Numeric sample() remains pure detail in the feather band and outside beyond core.
+  expect(source.sample(0, -175.5, 'surface')).toEqual({ status: 'valid', u: 12, v: 0 });
+  expect(source.sample(0, 175.5, 'surface')).toEqual({ status: 'valid', u: 12, v: 0 });
+  expect(source.sample(0, -174.5, 'surface')).toEqual({ status: 'outside', u: null, v: null });
+});
+
+it('does not retain or serve evicted/cleared seam overview chunks and picks up later-cached heights', async () => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id;
+  const grid = { kind: 'regular-latlon' as const, width: 144, height: 128, lon0: 0, lat0: 0, dx: 1, dy: 1, earthRadiusM: 6371000, wrapLongitude: false };
+  for (const surface of pinned.manifest.surfaces) surface.grid = grid;
+  pinned.manifest.descriptors.bounds = [0, 0, 143, 80];
+  const metadata = JSON.parse(descriptor(frame));
+  metadata.overview = overviewLevels(grid, [2, 4, 8]);
+  const detailColumn = { surface: { u: 10, v: 4 }, levels: [{ height: 100, wind: { u: 12, v: 6 } }, { height: 1000, wind: { u: 14, v: 8 } }] };
+  const detailWind = encodeWindColumns(Array.from({ length: 256 }, () => detailColumn));
+  const detailFine = fineTile(100, 550);
+  const overviewTile = scratchTile(() => [2, -4, STATUS_VALID]);
+  const fetcher = fakeFetch(path => {
+    if (path.endsWith(`/data/${frame}`)) return jsonResponse(layoutDescriptor(pinned, metadata));
+    if (path.includes('/overview-')) return overviewReply(path, grid, () => overviewTile);
+    return reply(path.includes('/wind/') ? detailWind : detailFine);
+  });
+  const cache = new WindDataCache();
+  const core: [number, number, number, number] = [10, 10, 20, 20];
+  // Load core detail BEFORE any overview is cached: field() serves pure detail and records no permanent null miss.
+  const source = src({ fetchImpl: fetcher, cache });
+  expect(await source.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], core })).toBe('ready');
+  const detailBytes = cache.allocatedBytes;
+  const surfaceField = source.field('surface');
+  expect(surfaceField.sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
+  expect(surfaceField.sample(15, 20.5).status).toBe(STATUS_OUTSIDE);
+
+  // Later caching overview chunks is immediately picked up by the existing field() sampler and prepare().
+  const lateOverview = src({ fetchImpl: fetcher, cache });
+  expect(await lateOverview.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], overview: true })).toBe('ready');
+  lateOverview.dispose();
+  expect(cache.allocatedBytes).toBeGreaterThan(detailBytes);
+  expect(surfaceField.sample(15, 19.5).u!).toBeCloseTo(6, 4);
+  expect(surfaceField.sample(15, 20.5).u!).toBeCloseTo(2, 4);
+
+  // Evicting unreferenced overview entries frees all overview bytes and immediately stops serving them.
+  const freed = cache.evictUnreferenced();
+  expect(freed).toBeGreaterThan(0);
+  expect(cache.allocatedBytes).toBe(detailBytes);
+  expect(surfaceField.sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
+  expect(surfaceField.sample(15, 20.5).status).toBe(STATUS_OUTSIDE);
+  const preparedAfterEvict = source.prepare('surface', 32)!;
+  const edgeU = (preparedAfterEvict.data[(16 * 32 + 31) * 4]! - 128) / 127 * 100;
+  expect(edgeU).toBeCloseTo(10, 0);
+
+  // Re-seeding overview and calling cache.clear() also stops serving cleared overview entries immediately.
+  const secondOverview = src({ fetchImpl: fetcher, cache });
+  expect(await secondOverview.load({ build: pinned, frame, bounds: [-180, -10, 180, 80], overview: true })).toBe('ready');
+  secondOverview.dispose();
+  expect(surfaceField.sample(15, 19.5).u!).toBeCloseTo(6, 4);
+  cache.clear();
+  expect(surfaceField.sample(15, 19.5)).toEqual({ status: STATUS_VALID, u: 10, v: 4 });
+  expect(surfaceField.sample(15, 20.5).status).toBe(STATUS_OUTSIDE);
+});
