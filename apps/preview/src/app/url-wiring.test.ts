@@ -120,7 +120,7 @@ it('drops a restored launch when a model choice moves to another region', async 
   await vi.waitFor(() => expect(test.load).toHaveBeenCalledOnce());
   test.ops.inView = () => false;
   test.ops.focusRegion = vi.fn();
-  test.commands.selectModel('icon');
+  await test.commands.selectModel('icon');
   expect(test.ops.focusRegion).toHaveBeenCalledWith('icon');
   test.zone.resolve();
   await restoring;

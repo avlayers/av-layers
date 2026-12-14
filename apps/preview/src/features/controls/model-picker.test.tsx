@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import type { PinnedBuild } from '@av/client';
 import type { PreviewCommands } from '../../app/preview-commands';
+import { heldModels } from '../../app/pack-wiring';
 import { createStartup } from '../../app/startup';
 import { DEVICE_HEADER, discoveryFetch } from '../../platform/discovery';
 import { createPreviewStore } from '../../stores/app-store';
@@ -23,6 +24,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  heldModels.value = new Set();
   render(null, host);
   host.remove();
   vi.useRealTimers();
@@ -159,5 +161,43 @@ it('distinguishes pinned vs latest and forcing cycle vs build cycle in tooltip a
     expect(runMeta().hasAttribute('data-pinned')).toBe(true);
     expect(runMeta().querySelector('.model-run-status')?.textContent).toBe('Pinned run');
     expect(runMeta().querySelector('.model-run-cycles')?.textContent).toBe('Forcing 00Z · Build 06Z');
+  });
+});
+
+it('indicates device-held models in the picker and dims unheld models offline without disabling retry', async () => {
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const selectModel = vi.fn();
+  const commands = { modelInView: () => true, selectModel } as unknown as PreviewCommands;
+  const gfsDevice = fakeBuild('gfs', '2026-12-14T00:00:00.000Z', true);
+
+  store.writer.intent({ model: 'gfs', requestedRun: null });
+  store.writer.forecast({ build: gfsDevice, expired: false });
+  heldModels.value = new Set(['gfs', 'wrf-nz-alps-1p5km']);
+  render(<ModelPicker store={store} commands={commands} />, host);
+
+  const button = (id: string) => host.querySelector<HTMLButtonElement>(`.model-button[value="${id}"]`)!;
+  for (const id of ['auto', 'gfs', 'wrf-nz-alps-1p5km']) {
+    expect(button(id).hasAttribute('data-held')).toBe(true);
+    expect(button(id).hasAttribute('data-unavailable')).toBe(false);
+    expect(button(id).querySelector('.model-held')?.getAttribute('aria-label')).toBe('On device');
+  }
+  for (const id of ['icon-eu', 'rrfs']) {
+    expect(button(id).hasAttribute('data-held')).toBe(false);
+    expect(button(id).hasAttribute('data-unavailable')).toBe(true);
+    expect(button(id).querySelector('.model-held')).toBeNull();
+    expect(button(id).disabled).toBe(false);
+  }
+
+  // Clicking an unheld model still invokes selectModel; if the switch fails and preserves GFS, the chip keeps GFS.
+  button('icon-eu').click();
+  expect(selectModel).toHaveBeenCalledWith('icon-eu');
+  expect(host.querySelector('.model-name')?.textContent).toBe('GFS');
+
+  // Even before the packs chunk populates heldModels, an active fromDevice build marks itself and Auto as held.
+  heldModels.value = new Set();
+  await vi.waitFor(() => {
+    expect(button('gfs').hasAttribute('data-held')).toBe(true);
+    expect(button('auto').hasAttribute('data-held')).toBe(true);
+    expect(button('wrf-nz-alps-1p5km').hasAttribute('data-held')).toBe(false);
   });
 });

@@ -107,13 +107,17 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       live.timeline?.cancelGesture();
       history.cancelRestore();
       state.routeRun = false;
-      // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region.
+      // A model that draws in the camera keeps the view and redraws the open point; one that doesn't takes the map to its region once its build commits.
       const away = !ops.inView(model), release = live.point?.hold(away ? null : model);
+      const prevPendingSite = state.pendingSite, prevArriving = state.arriving;
       if (away) { state.pendingSite = null; state.arriving = false; }
       // Auto's hold lasts until a build ends it, since a map move restarts its resolve.
-      const loading = ctx.forecastSession.load(model, undefined, !temporary).finally(model === AUTO_MODEL_ID ? undefined : release);
-      if (away) ops.focusRegion(model);
-      await loading;
+      const switched = await ctx.forecastSession.load(model, undefined, !temporary).finally(model === AUTO_MODEL_ID ? undefined : release);
+      const committed = switched === true || (switched === undefined && ctx.intent().model === model);
+      if (away) {
+        if (committed) ops.focusRegion(model);
+        else if (state.pendingSite === null) { state.pendingSite = prevPendingSite; state.arriving = prevArriving; }
+      }
       await live.point?.settled();
     },
     modelInView: model => ops.inView(model),

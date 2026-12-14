@@ -162,8 +162,14 @@
     align-items: center;
     gap: 5px;
   }
-  /* A model with nothing in the camera: dimmed, with the arrow to its region. */
-  .model-button[data-away] .model-choice-lead, .model-button[data-away] .model-choice-km { opacity: 0.55; }
+  /* A model with nothing in the camera, or unavailable offline: dimmed. */
+  .model-button:is([data-away], [data-unavailable]) .model-choice-lead,
+  .model-button:is([data-away], [data-unavailable]) .model-choice-km { opacity: 0.55; }
+  .model-held {
+    flex: none;
+    display: inline-flex;
+    color: var(--av-text-soft);
+  }
   .model-go-to {
     color: var(--av-text-soft);
     font-size: 0.81rem;
@@ -172,6 +178,7 @@
   }
   .model-button[aria-pressed="true"] { background: var(--av-accent); color: var(--av-accent-on); }
   .model-button[aria-pressed="true"] .model-emblem { opacity: 1; }
+  .model-button[aria-pressed="true"] .model-held { color: var(--av-accent-on); }
   .model-button[aria-pressed="true"] .model-choice-sub { color: color-mix(in srgb, var(--av-accent-on) 80%, var(--av-accent)); }
   .model-button[aria-pressed="true"] .model-choice-km { background: color-mix(in srgb, var(--av-accent-on) 14%, transparent); color: var(--av-accent-on); }
 }

@@ -2,12 +2,13 @@ import { computed, effect, signal, type Signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { render } from 'preact';
 import type { GeographicBounds } from '@av/contracts/geometry';
+import type { ModelId } from '@av/contracts/publication';
 import { offlineRoute, type PackPanelModule, type PackSessionDeps, type PackState, type PackStatus } from '../../app/pack-wiring';
 import { apiBaseUrl } from '../../app/services';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import { homeScreenBrowser } from '../install/install-offer';
-import { keptUntil, packAge, packCoverage, packMap, packRetained, packWhole, servedBuilds, type Pack } from './pack-store';
+import { keptUntil, packAge, packCoverage, packMap, packRetained, packWhole, selectHeldBuilds, servedBuilds, type Pack } from './pack-store';
 import { coverage, covers, uncovered } from './pack-cover';
 import { hasPacks, installedApp } from './pack-flag';
 import { ensureWorker, removeWorker, switchedOff } from './worker-control';
@@ -319,11 +320,13 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
         ? { status, percent: active!.total ? Math.floor(active!.done / active!.total * 100) : 0 }
         : { status });
     }
+    const models = served ? new Set(selectHeldBuilds(held, now).latest.keys()) as ReadonlySet<ModelId> : new Set<ModelId>();
     deps.progress(
       fraction === null ? (busy ? 0 : null) : Math.floor(fraction * 100) / 100,
       !busy && (failed !== null || (held.length > 0 && !served) || held.some(pack => !ready(pack, held, now))),
       served && held.length > 0 && held.every(pack => ready(pack, held, now)),
-      states
+      states,
+      models
     );
   });
   // A pilot who pressed Download and filled the device is told once; the storage line shows it after.

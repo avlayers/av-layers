@@ -573,3 +573,72 @@ it('consumes discovery only when its exact run matches the briefing', async () =
   expect(controller.signal.aborted).toBe(true);
   expect(stale.run).toHaveBeenCalledTimes(1);
 });
+
+describe('staged model switches', () => {
+  it('preserves the committed build, label, and frame when switching to an unavailable model fails offline or on a weak link', async () => {
+    const { ApiError } = await import('@av/client');
+    const test = harness();
+    await test.session.load('gfs');
+    const committed = test.session.build, frame = test.session.selectedFrame;
+    test.calls.length = 0;
+
+    // Network/weak-link failure while online or offline leaves the committed build intact and surfaces a brief reason.
+    test.latest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await test.session.load('icon-eu', undefined, true)).toBe(false);
+    expect(test.session.build).toBe(committed);
+    expect(test.session.selectedFrame).toBe(frame);
+    expect(test.current().model).toBe('gfs');
+    expect(test.session.pendingModel).toBeNull();
+    expect(test.calls).not.toContain('forecast:{"build":null,"selectedFrame":null}');
+    expect(test.calls).not.toContain('timer:stop');
+    expect(test.calls).not.toContain('loading:icon-eu');
+    expect(test.calls.some(call => call.startsWith('cleared:'))).toBe(false);
+    expect(test.calls).toContain('notices:{"hint":"ICON-EU unavailable — server unreachable"}');
+
+    // Missing model (404) also preserves the committed build and surfaces a brief reason.
+    test.calls.length = 0;
+    test.latest.mockRejectedValueOnce(new ApiError(404, 'not_found', 'Not found'));
+    expect(await test.session.load('rrfs', undefined, true)).toBe(false);
+    expect(test.session.build).toBe(committed);
+    expect(test.current().model).toBe('gfs');
+    expect(test.calls).toContain('notices:{"hint":"RRFS unavailable"}');
+
+    // A later reachable switch commits normally and clears the previous hint.
+    const next = build('20261030T060000Z-00000000-0000-4000-8000-000000000005');
+    test.latest.mockResolvedValueOnce(next);
+    test.calls.length = 0;
+    expect(await test.session.load('icon-eu', undefined, true)).toBe(true);
+    expect(test.session.build).toBe(next);
+    expect(test.current().model).toBe('icon-eu');
+    expect(test.calls).toContain('loading:icon-eu');
+    expect(test.calls).toContain('url:push');
+    expect(test.calls).toContain('notices:{"hint":""}');
+    test.session.dispose();
+  });
+
+  it('preserves a manual committed build when switching to Auto fails offline, then commits when Auto resolves', async () => {
+    const test = harness();
+    await test.session.load('gfs');
+    const committed = test.session.build, frame = test.session.selectedFrame;
+    test.calls.length = 0;
+
+    test.latest.mockRejectedValue(new TypeError('Failed to fetch'));
+    mocks.resolveAutoBuild.mockReset().mockImplementation(async (api: Pick<ApiClient, 'latest'>) => api.latest('icon-eu').then(() => null, () => null));
+    expect(await test.session.load('auto', undefined, true)).toBe(false);
+    expect(test.session.build).toBe(committed);
+    expect(test.session.selectedFrame).toBe(frame);
+    expect(test.current().model).toBe('gfs');
+    expect(test.calls).not.toContain('forecast:{"build":null,"selectedFrame":null}');
+    expect(test.calls.some(call => call.startsWith('cleared:'))).toBe(false);
+    expect(test.calls).toContain('notices:{"hint":"Auto unavailable — server unreachable"}');
+
+    const next = build('20261030T060000Z-00000000-0000-4000-8000-000000000006');
+    mocks.resolveAutoBuild.mockReset().mockResolvedValueOnce({ build: next, frame: next.manifest.frames[0]! });
+    test.calls.length = 0;
+    expect(await test.session.load('auto', undefined, true)).toBe(true);
+    expect(test.session.build).toBe(next);
+    expect(test.current().model).toBe('auto');
+    expect(test.calls).toContain('url:push');
+    test.session.dispose();
+  });
+});
