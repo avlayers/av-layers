@@ -49,7 +49,8 @@ export function paintWeatherCell(
     (inConvectiveTower || inCuColumn || (useTol && Boolean(reading.cloudCapped))) &&
     cuDepthM >= 1000 &&
     (reading.peakClimbMps ?? 0) >= 1.8;
-  const highCape = reading.capeJkg !== null && reading.capeJkg >= HIGH_INSTABILITY_CAPE_JKG;
+  const capeEff = (reading.capeJkg ?? 0) * (reading.capeFactor ?? 1);
+  const highCape = capeEff >= HIGH_INSTABILITY_CAPE_JKG;
   const capeRounded = highCape ? Math.round(reading.capeJkg!) : 0, capeText = formatNumber(capeRounded);
   const highShear = reading.windShear !== null && reading.windShear.perKmMps >= 6;
   if (effectiveAlert !== 'pennant' && cloudSuckRisk) {
@@ -111,7 +112,7 @@ export function paintWeatherCell(
       setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
     } else if (highCape) {
       setText(hazardEl, `CAPE ${capeText}`);
-      setAttr(hazardEl, 'class', capeRounded >= 1800 ? 'wg-tile-sub is-danger' : 'wg-tile-sub is-caution');
+      setAttr(hazardEl, 'class', capeEff >= 1800 ? 'wg-tile-sub is-danger' : 'wg-tile-sub is-caution');
     } else if (highShear && reading.windShear !== null) {
       const shearLabel = unitSystem === 'imperial'
         ? `Shear ${((reading.windShear.perKmMps * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/kft`

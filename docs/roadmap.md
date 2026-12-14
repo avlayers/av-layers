@@ -26,8 +26,7 @@ Shipped behaviour lives in [science](science.md), [data](data.md),
   deploys again; time tail shards' terrain staging before writing a terrain
   reference at plan time.
 - **Small fixes from the December push** (several areas, [#335](https://github.com/avlayers/av-layers/issues/335)): a checklist of
-  low findings left by reviews, each a few lines. The legacy
-  `EARLIER_COVERAGE_IDS` entry goes on 2026-12-20.
+  low findings left by reviews, each a few lines.
 
 ## Later
 

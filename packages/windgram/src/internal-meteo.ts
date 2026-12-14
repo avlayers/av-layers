@@ -75,6 +75,8 @@ export interface SiteForecast {
   };
   readonly semantics: {
     readonly capeLabel?: string;
+    /** Multiplies source CAPE before comparing against surface-based instability thresholds (1.5 for mixed-layer CAPE, 1 otherwise). */
+    readonly capeFactor?: number;
     readonly gust: 'hourMax' | 'instant' | null;
     readonly precipitation: 'instantRate' | 'windowMeanRate' | null;
   };

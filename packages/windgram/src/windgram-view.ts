@@ -116,6 +116,7 @@ export interface WindgramHour extends PublicHour {
 export interface WindgramView extends WindgramLayout {
   gustLabel: string;
   capeLabel: string;
+  capeFactor?: number;
   precipitationSemantics: 'instantRate' | 'windowMeanRate' | null;
   sourceHours: readonly ProfileHour[];
   offsetMinutes: number;
@@ -400,6 +401,7 @@ export function buildWindgramView(profile: SiteForecast, options: WindgramOption
     ...(options.airspace?.length ? { airspace: options.airspace } : {}),
     gustLabel: gustNoun(profile.semantics.gust),
     capeLabel: profile.semantics.capeLabel ?? 'CAPE',
+    capeFactor: profile.semantics.capeFactor,
     precipitationSemantics: profile.semantics.precipitation,
     sourceHours: hours,
     offsetMinutes,

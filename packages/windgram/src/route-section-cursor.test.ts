@@ -148,4 +148,22 @@ describe('route section cursor', () => {
     nogo.paint(nogo.near({ atM: 20_000, heightM: 600, snap: null })!, false);
     expect(host.querySelector('[data-cursor-box]')!.hasAttribute('data-nogo')).toBe(true);
   });
+
+  it('notes the conservative 960 hPa floor on Route FL airspace tooltips and cursor description', () => {
+    const host = document.createElement('div');
+    const columns = [column(0), column(20_000), column(40_000)];
+    const airspace = [
+      { tag: 'TMA ANNECY C FL65', kind: 'ctl' as const, boxed: true, fromM: 0, toM: 40_000, floorM: 1400, ceilingM: 4110, flFloor: true },
+      { tag: 'CTR ANNECY D SFC–FL65', kind: 'ctl' as const, boxed: true, fromM: 0, toM: 40_000, floorM: null, ceilingM: 1400 }
+    ];
+    const cursor = mountRouteSection(host, { ...input(columns), airspace });
+    const pick = cursor.near({ atM: 20_000, heightM: 1600, snap: null })!;
+    cursor.paint(pick, false);
+    const titles = [...host.querySelectorAll('[data-cursor-airspace] title')].map(node => node.textContent);
+    expect(titles).toEqual(['conservative floor (960 hPa)']);
+    const description = cursor.describe(pick);
+    expect(description).toContain('TMA ANNECY C FL65, conservative floor (960 hPa)');
+    expect(description).toContain('CTR ANNECY D SFC–FL65');
+    expect(description).not.toContain('CTR ANNECY D SFC–FL65, conservative floor');
+  });
 });

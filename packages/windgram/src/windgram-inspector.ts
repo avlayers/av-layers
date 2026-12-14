@@ -242,6 +242,7 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
     surfaceWindDirectionDeg: finiteScalar(surface?.windDirectionDeg),
     precipitationMmHr: precipMmHr,
     capeJkg: finiteScalar(surface?.capeJkg),
+    capeFactor: view.capeFactor,
     cloudCoverTotalPercent: clampCloudPercent(surface?.cloudCoverTotalPercent),
     cloudCoverLowPercent: clampCloudPercent(surface?.cloudCoverLowPercent),
     estimatedClimbMps: climb.estimatedClimbMps,

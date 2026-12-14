@@ -165,7 +165,7 @@ describe('Windgram scene', () => {
 
   it('reads gust and precipitation classes from the published descriptors', () => {
     const { build, profile, forecast } = fixture([15]);
-    expect(forecast(profile.frames).semantics).toEqual({ capeLabel: 'CAPE', gust: 'instant', precipitation: 'windowMeanRate' });
+    expect(forecast(profile.frames).semantics).toEqual({ capeLabel: 'CAPE', capeFactor: 1, gust: 'instant', precipitation: 'windowMeanRate' });
     if (build.manifest.version !== 5) throw new Error('Expected v5');
     build.manifest.descriptors.layers['wind-gust-10m']!.timeSupport = 'interval-maximum';
     expect(forecast(profile.frames).semantics.gust).toBe('hourMax');

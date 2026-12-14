@@ -241,6 +241,7 @@ export function buildStitchedWindgramView(
     ...(options.airspace?.length ? { airspace: options.airspace } : {}),
     gustLabel: gustNoun(profile.semantics.gust),
     capeLabel: profile.semantics.capeLabel ?? 'CAPE',
+    capeFactor: profile.semantics.capeFactor,
     precipitationSemantics: profile.semantics.precipitation,
     sourceHours,
     offsetMinutes,

@@ -605,6 +605,7 @@ function createPointWindgram(
       const drawn = module.renderSounding({
         hours: present, index, width, height, system: units, southern, theme, label,
         daylight: daylightForDate(data.forecast, dayKey, timeZone),
+        capeFactor: data.forecast.semantics.capeFactor,
       });
       soundingDom.chart.innerHTML = drawn.svg;
       soundingRead = drawn.readAt;

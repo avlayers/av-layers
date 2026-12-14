@@ -33,11 +33,7 @@ function earlierMethodIds(expected: ManifestV5['descriptors'], published: Manife
  * Earlier coverage ids each current coverage id still reads, so retained builds stay readable across a coverage change.
  * Delete an entry once every build published under its earlier ids has expired.
  */
-export const EARLIER_COVERAGE_IDS: Readonly<Record<string, readonly string[]>> = {
-  // GFS before African countries were admitted. Remove after 2026-12-20: v1 builds expire 2 days after the last v1
-  // publish, which precedes the merge (planned by 2026-12-18; if later, use merge day + 2 days).
-  'soaring-land-v2': ['soaring-land-v1']
-};
+export const EARLIER_COVERAGE_IDS: Readonly<Record<string, readonly string[]>> = {};
 export const readsCoverage = (product: ProductDefinition, id: string) => id === product.coverageId || !!EARLIER_COVERAGE_IDS[product.coverageId]?.includes(id);
 
 /**
