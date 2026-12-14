@@ -7,14 +7,14 @@ import { frameSchema, modelIdSchema, sampleResponseV5Schema } from './publicatio
 export const MAX_SAMPLE_POINTS = 64;
 export const MAX_POINT_RESPONSE_BYTES = 1024 * 1024;
 /**
- * Decimal places the API may round point coordinates to for its cache key (roadmap #401): it shifts a point at most
- * 55 m, a twentieth of the finest grid. The API must round to nearest and never wrap longitude, or clients reject the echo.
+ * The API may round point coordinates to 3 decimals for its cache key (roadmap #401), moving each coordinate at most
+ * 0.0005° (about 56 m). It must round to nearest and never wrap longitude, or clients reject the echo.
  */
-const SAMPLE_POINT_SCALE = 10 ** 3;
+const SAMPLE_POINT_DECIMALS = 3;
 
 /** True when an echoed point is the requested one or its rounding; the epsilon absorbs binary floating point at half steps. */
 export function sampleEchoMatches(echo: { lat: number; lon: number }, asked: { lat: number; lon: number }): boolean {
-  const near = (a: number, b: number) => Math.abs(a - b) <= 0.5 / SAMPLE_POINT_SCALE + 1e-12;
+  const near = (a: number, b: number) => Math.abs(a - b) <= 0.5 * 10 ** -SAMPLE_POINT_DECIMALS + 1e-12;
   return near(echo.lat, asked.lat) && near(echo.lon, asked.lon);
 }
 
