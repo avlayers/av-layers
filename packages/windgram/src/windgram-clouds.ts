@@ -1,7 +1,7 @@
 // Multi-layer mixed-phase cloud segmentation: 3-tier RH decks (83% SCT / 89% BKN / 94% OVC), Cu/OD tower depth,
 // resolved cloud-top temperature, high-cirrus separation, and top-of-plot sky-cover spans.
 
-import { SKY_COVER_TIERS } from '@av/contracts/layers';
+import { CLOUD_SUPPORT_MASK, SKY_COVER_TIERS } from '@av/contracts/layers';
 import { pilotCeiling } from '@av/contracts/units';
 import type { HourSampling, PublishedForecastHour } from './internal-meteo.ts';
 import type { SkyCoverageCode, WindgramCloudLayerSummary } from './scene-types.ts';
@@ -65,6 +65,22 @@ export function convectiveCloudBaseM(hour: PublishedForecastHour, regime = class
 }
 
 /**
+ * Native column cloud-support check aligned with `PointCard`'s `CLOUD_SUPPORT_MASK`
+ * (`cumulus: cuPotentialM >= 0 && w* > 0`, `overdeveloped`, `cloudCapped`).
+ */
+function hasNativeCloudSupport(hour: PublishedForecastHour): boolean {
+  if (hour.cloudCapped === true || hour.overdeveloped === true) return true;
+  if (hour.cloudSupport !== undefined && (hour.cloudSupport & CLOUD_SUPPORT_MASK) !== 0) return true;
+  const wStar = finiteScalar(hour.thermalVelocityMps);
+  if (wStar === null || wStar <= 0) return false;
+  const cuPotential = finiteScalar(hour.cuPotentialM);
+  if (cuPotential !== null) return cuPotential >= 0;
+  const topM = finiteScalar(hour.thermalTopM);
+  const lclM = finiteScalar(hour.surfaceLclM);
+  return topM !== null && lclM !== null && topM >= lclM;
+}
+
+/**
  * Pilot ceiling for a forecast hour via `@av/contracts/units`'s `pilotCeiling`:
  * the map usable lift top held under the hour's cloud base (`surfaceLclM` when cloud-bearing).
  */
@@ -73,12 +89,11 @@ export function hourPilotCeiling(
 ): { readonly m: number; readonly cloudBase: boolean; readonly dryTopM: number; readonly baseM: number | null } | null {
   const dryTopM = hour.mapLift.mslM;
   if (dryTopM === null) return null;
-  const regime = classifyConvectiveCloudRegime(hour);
-  const hasCloud = hour.cloudCapped === true || hour.overdeveloped === true || regime !== 'none';
+  const hasCloud = hasNativeCloudSupport(hour);
   const baseM = hasCloud
     ? (hour.surfaceLclM !== null && Number.isFinite(hour.surfaceLclM)
         ? hour.surfaceLclM
-        : convectiveCloudBaseM(hour, regime))
+        : convectiveCloudBaseM(hour))
     : null;
   const ceiling = pilotCeiling(dryTopM, baseM);
   return ceiling ? { ...ceiling, dryTopM, baseM } : null;

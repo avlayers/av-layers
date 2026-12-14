@@ -259,7 +259,7 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
     nearestCloudBaseAboveM,
     nearestCloudTopBelowM,
     highCloudOnly,
-    cloudBaseM: source ? convectiveCloudBaseM(source) ?? source.surfaceLclM : null,
+    cloudBaseM: ceiling?.cloudBase ? ceiling.baseM : (source ? convectiveCloudBaseM(source) ?? source.surfaceLclM : null),
     overdeveloped: source?.overdeveloped ?? null,
     cloudCapped: ceiling?.cloudBase ? true : (source?.cloudCapped ?? null),
     modelTerrainM,

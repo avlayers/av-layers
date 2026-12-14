@@ -1,4 +1,4 @@
-import { cloudBandTops, type LayerId } from '@av/contracts/layers';
+import { CLOUD_SUPPORT_MASK, cloudBandTops, type LayerId } from '@av/contracts/layers';
 import {
   isUtcZone,
   pointMapLift,
@@ -120,6 +120,7 @@ function chartHour(
   const mapLift = pointMapLift(frame, build);
   const thermalTopM = read('thermal-top-msl');
   const thermalVelocityMps = read('thermal-velocity');
+  const thermalSupport = (frame?.layers['thermal-velocity']?.support ?? 0) & CLOUD_SUPPORT_MASK;
   const pblHeightM = read('pbl-height-agl');
   const effectiveCloudLimitM = diagnostics?.effectiveCloudLimitM ?? null;
   const levels = profile?.status === 'valid' ? profile.levels : [];
@@ -175,6 +176,7 @@ function chartHour(
     buoyancyShearRatio: diagnostics?.buoyancyShearRatio ?? null,
     overdeveloped: diagnostics?.overdeveloped ?? null,
     cloudCapped: diagnostics?.cloudCapped ?? null,
+    ...(thermalSupport ? { cloudSupport: thermalSupport } : {}),
     ...(diagnostics?.belowGroundBridgeExceeded !== undefined ? { belowGroundBridgeExceeded: diagnostics.belowGroundBridgeExceeded } : {}),
     stormLevel: frame ? boltLevel(assessHour(frame, build)) : null,
     layerWind: diagnostics
