@@ -1,3 +1,4 @@
+import { retryDelayMs } from '@av/client/retry';
 import { packTileUnder } from '../features/map/dem';
 import { DEVICE_HEADER, deviceMiss } from '../platform/discovery';
 import { ASSET_CACHE, assetKey, buildCache, heldBuilds, keptUntil, readPoint, readTiles, REVALIDATE_HEADER, selectHeldBuilds, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
@@ -31,6 +32,24 @@ function target(url: URL): Target | null {
   if (!tiles) return { type: 'build', model, buildId };
   const first = +tiles[3]!, last = tiles[4] === undefined ? first : +tiles[4];
   return last < first ? null : { type: 'tiles', model, buildId, frame: dec(tiles[1]!), kind: tiles[2]!, first, last };
+}
+
+/** Reads `response` as UTF-8 text, cancelling the stream if `signal` aborts before it finishes. */
+async function readText(response: Response, signal: AbortSignal): Promise<string> {
+  if (!response.body) return response.text();
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  const stop = () => { void reader.cancel(signal.reason).catch(() => {}); };
+  signal.addEventListener('abort', stop, { once: true });
+  if (signal.aborted) stop();
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (signal.aborted) throw signal.reason;
+      if (done) return text + decoder.decode();
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally { signal.removeEventListener('abort', stop); }
 }
 
 /** A stored discovery copy, marked so the page knows the API did not give it. */
@@ -92,21 +111,48 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
   };
 
   /**
-   * `request` from the network within `wait`; `stored` when it fails, takes longer, answers 5xx
-   * (or any non-2xx when `okOnly`), or its host failed within the last `NETWORK_DOWN_MS`. A timeout marks the host
-   * down when `downOnTimeout`.
+   * `request` from the network within `wait`; `stored` when it fails, takes longer, answers 429 or 5xx
+   * (or any non-2xx when `okOnly`), or its host failed within the last `NETWORK_DOWN_MS` (or `Retry-After` on 429).
+   * When `json` is set, 2xx bodies are buffered and validated as a JSON object before the timeout is cleared.
+   * A timeout marks the host down when `downOnTimeout`.
    */
-  async function network(request: Request, stored: () => Promise<Response>, wait = DISCOVERY_WAIT_MS, okOnly = false, downOnTimeout = wait > DISCOVERY_WAIT_MS): Promise<Response> {
+  async function network(
+    request: Request,
+    stored: () => Promise<Response>,
+    options: { wait?: number; okOnly?: boolean; downOnTimeout?: boolean; json?: boolean } = {}
+  ): Promise<Response> {
+    if (request.signal.aborted) throw request.signal.reason;
+    const wait = options.wait ?? DISCOVERY_WAIT_MS, okOnly = options.okOnly ?? false;
+    const downOnTimeout = options.downOnTimeout ?? wait > DISCOVERY_WAIT_MS, json = options.json ?? false;
     const host = new URL(request.url).origin;
     if (now() < (down.get(host) ?? 0)) return stored();
     const controller = new AbortController();
     let timedOut = false;
-    const abort = () => controller.abort(), timer = setTimeout(() => { timedOut = true; abort(); }, wait);
+    const abort = () => controller.abort(request.signal.reason), timer = setTimeout(() => { timedOut = true; controller.abort(); }, wait);
     request.signal.addEventListener('abort', abort, { once: true });
     try {
       const response = await deps.fetch(request, { signal: controller.signal });
-      down.delete(host);
-      if (okOnly ? response.ok : response.status < 500) return response;
+      if (response.status === 429) {
+        void response.body?.cancel().catch(() => {});
+        const at = now(), retry = retryDelayMs(response.headers.get('retry-after'), 0, at);
+        down.set(host, at + (retry > 0 ? retry : NETWORK_DOWN_MS));
+      } else if (okOnly ? response.ok : response.status < 500) {
+        if (json && response.ok) {
+          const text = await readText(response, controller.signal);
+          const parsed: unknown = JSON.parse(text);
+          if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new SyntaxError('Expected JSON object');
+          down.delete(host);
+          const headers = new Headers(response.headers);
+          headers.delete('content-encoding');
+          headers.delete('content-length');
+          return new Response(text, { status: response.status, statusText: response.statusText, headers });
+        }
+        down.delete(host);
+        return response;
+      } else {
+        void response.body?.cancel().catch(() => {});
+        down.delete(host);
+      }
     } catch (error) {
       if (request.signal.aborted) throw error;
       // A long wait, or a terrain stall, is paid once: after it the stored copies answer first for a while, as after a failure.
@@ -172,14 +218,14 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       await loading;
       const item = target(url), at = now(), state = current(at)!;
       if (item?.type === 'catalog' && state.latest.size > 0) {
-        return network(request, catalog, [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS);
+        return network(request, catalog, { wait: [...state.latest.values()].every(build => build.held) ? undefined : BEGUN_WAIT_MS, json: true });
       }
       if (item?.type === 'latest') {
         const build = state.latest.get(item.model);
         if (build) return network(request, async () => {
           const live = current()!.latest.get(item.model);
           return live ? heldLatest(await cached(live, url), live) : deviceMiss();
-        }, build.held ? undefined : BEGUN_WAIT_MS);
+        }, { wait: build.held ? undefined : BEGUN_WAIT_MS, json: true });
       }
       const build = item && 'buildId' in item ? activeBuild(state, item, at) : undefined;
       if (!build || !item) return deps.fetch(request);
@@ -195,7 +241,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
           const hit = await cached(build, url);
           if (hit) return hit;
           const legacy = await legacyRoutePack(build, url);
-          if (legacy) return network(request, async () => legacy, undefined, true);
+          if (legacy) return network(request, async () => legacy, { okOnly: true });
         }
       } catch { /* fall through */ }
       // What the device lacks is the network's to answer, however slowly; its failure reads as the API's 404, which the loaders draw as no data.
@@ -208,7 +254,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       const stored = assets!.get(assetKey(request.url)), hit = stored ? await (await deps.caches.open(ASSET_CACHE)).match(stored, { ignoreVary: true }).catch(() => undefined) : undefined;
       // Terrain over a held tile reads as missing when the network fails or stalls, so the map climbs to the held one;
       // a stall marks the host down, or each finer zoom pays the wait in turn.
-      if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), DISCOVERY_WAIT_MS, false, true) : deps.fetch(request);
+      if (!hit) return heldUnder(request.url) ? network(request, async () => new Response(null, { status: 404 }), { downOnTimeout: true }) : deps.fetch(request);
       return hit.headers.has(REVALIDATE_HEADER) ? network(request, async () => hit) : hit;
     },
     refresh: () => loading = load().catch(() => {})
