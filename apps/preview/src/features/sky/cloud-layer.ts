@@ -2,6 +2,7 @@ import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
 import { clampOpacity, previewRasterLayer } from '@av/client';
 import type { ChannelStyles, CloudStyleId } from '../../themes/theme';
 import { contourLines, type GeoPt } from './contours';
+import { CLOUD_CONTOUR_HALO_OPACITY, CLOUD_CONTOUR_STROKE as STROKE } from './cloud-contour-style';
 import {
   cloudRasterBeforeId,
   removeStyle,
@@ -382,8 +383,8 @@ export class CloudLayerController {
       layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
       paint: {
         'line-color': cc.haloColor,
-        'line-width': ['case', ['==', ['get', 'tier'], 'overcast'], 2.8, 2.0],
-        'line-opacity': 0.65
+        'line-width': ['case', ['==', ['get', 'tier'], 'overcast'], STROKE.overcast.halo, STROKE.broken.halo],
+        'line-opacity': CLOUD_CONTOUR_HALO_OPACITY
       }
     }, beforeId);
     this.map.addLayer({
@@ -394,8 +395,8 @@ export class CloudLayerController {
       layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
       paint: {
         'line-color': cc.brokenColor,
-        'line-width': 1.05,
-        'line-dasharray': [3, 2.5]
+        'line-width': STROKE.broken.width,
+        'line-dasharray': [...STROKE.broken.dash]
       }
     }, beforeId);
     this.map.addLayer({
@@ -406,8 +407,8 @@ export class CloudLayerController {
       layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
       paint: {
         'line-color': cc.overcastColor,
-        'line-width': 1.35,
-        'line-dasharray': [5, 2]
+        'line-width': STROKE.overcast.width,
+        'line-dasharray': [...STROKE.overcast.dash]
       }
     }, beforeId);
   }

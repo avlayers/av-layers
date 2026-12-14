@@ -30,8 +30,9 @@
   .mini-bolt { fill: var(--swatch-bg); stroke: var(--swatch-ink); stroke-width: 0.09; stroke-linejoin: round; paint-order: stroke; }
   .mini-chip[data-lightning] svg { width: 14px; height: 14px; }
   .mini-chip i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; border: 1px solid var(--av-swatch-edge); background: var(--swatch-bg); }
-  .mini-chip i.mini-line { width: 16px; height: 0; border: 0; border-radius: 0; border-top: 1.5px dashed var(--swatch-bg); background: none; }
-  .mini-chip i.mini-line[data-overcast] { border-top-width: 2.5px; }
+  .mini-line { width: 18px; height: 4px; overflow: visible; }
+  .mini-line line { stroke: var(--swatch-bg); stroke-linecap: round; }
+  .mini-line .mini-line-halo { stroke: var(--swatch-ink); }
   .key-action {
     padding: 3px 6px;
     border: 1px solid var(--av-border);
