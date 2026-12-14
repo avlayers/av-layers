@@ -4,6 +4,7 @@ import type { PrecipField } from './precip-field';
 import { RainAnimator } from './rain-animator';
 import { RainContourLayer } from './rain-contour-layer';
 import { RainCuffLayer } from './rain-cuff-layer';
+// Eager: loading the bolt layer lazily saved 457 B gzip of first forecast but added 1,309 B of lazy chunks.
 import { StormBoltLayer } from './storm-bolt-layer';
 import { hasRain, RainFieldSource, type CancellableLoad } from './rain-field-source';
 import { pilotHorizonFrameOrder, type ViewportBounds } from './synoptic-sampler';

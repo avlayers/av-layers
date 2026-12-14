@@ -33,14 +33,16 @@ interface BundleLimits {
 let summaryStarted = false;
 
 /**
- * With `AV_BUNDLE_REPORT` set, logs measured gzip bytes against their limits and, in GitHub Actions, adds them to the
- * job summary: CI's run history is the record of bundle sizes. Call before failing a budget so the numbers still show.
+ * With `AV_BUNDLE_REPORT` set, prints measured gzip bytes against their limits and, in GitHub Actions, adds them to the
+ * job summary, where each CI run keeps them. Called before a budget fails, so a failing build still shows its numbers.
  */
 export function reportBundle(rows: readonly (readonly [group: string, bytes: number, limit: number])[]): void {
   if (!process.env.AV_BUNDLE_REPORT) return;
+  const n = (bytes: number) => bytes.toLocaleString('en-US');
+  for (const [group, bytes, limit] of rows) console.log(`BUNDLE ${group}: ${n(bytes)} / ${n(limit)} B`);
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (!summary) return;
-  const lines = rows.map(([group, bytes, limit]) => `| ${group} | ${bytes.toLocaleString('en-US')} | ${limit.toLocaleString('en-US')} | ${(limit - bytes).toLocaleString('en-US')} |`);
+  const lines = rows.map(([group, bytes, limit]) => `| ${group} | ${n(bytes)} | ${n(limit)} | ${n(limit - bytes)} |`);
   if (!summaryStarted) lines.unshift('### Preview bundle (B gzip)', '', '| Group | Measured | Limit | Headroom |', '| --- | ---: | ---: | ---: |');
   summaryStarted = true;
   appendFileSync(summary, `${lines.join('\n')}\n`);
@@ -101,11 +103,10 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
         return sum + (asset?.type === 'asset' ? gzipSync(asset.source).byteLength : 0);
       }, 0);
       const sizes = { entry: cssBytes(css.entry), firstForecast: cssBytes(css.firstForecast), lazy: cssBytes(css.lazy) };
-      if (process.env.AV_BUNDLE_REPORT) console.log('BUNDLE', JSON.stringify({ entryBytes, firstBytes, lazyBytes, css: sizes, workerBytes }));
       reportBundle([
         ['Entry JS', entryBytes, limits.entry], ['First-forecast JS', firstBytes, limits.firstForecast], ['Lazy JS', lazyBytes, limits.lazy],
         ...limits.css ? [['Entry CSS', sizes.entry, limits.css.entry], ['First-forecast CSS', sizes.firstForecast, limits.css.firstForecast], ['Lazy CSS', sizes.lazy, limits.css.lazy]] as const : [],
-        ...limits.worker ? [['MapLibre worker', workerBytes, limits.worker.limit]] as const : []
+        ...limits.worker ? [['Worker', workerBytes, limits.worker.limit]] as const : []
       ]);
       if (entryBytes > limits.entry || firstBytes > limits.firstForecast || lazyBytes > limits.lazy || (limits.lazy > 0 && lazyBytes === 0)) {
         this.error(`Browser JS budget exceeded or lazy chunk missing: entry ${entryBytes}/${limits.entry}, first-forecast ${firstBytes}/${limits.firstForecast}, lazy ${lazyBytes}/${limits.lazy} B gzip`);

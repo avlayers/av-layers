@@ -31,7 +31,6 @@ jobs:
       - name: Verify foundation
         run: pnpm verify:ci
         # Builds against production's API address and with an airspace release, so budgets and the preconnect check what deploy ships.
-        # The bundle report puts measured sizes against their limits in the job summary.
         env:
           AV_BUNDLE_REPORT: '1'
           AV_API_BASE: https://windy-av-api-production.jdorrance.workers.dev

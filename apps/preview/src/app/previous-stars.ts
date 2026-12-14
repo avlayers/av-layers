@@ -32,7 +32,8 @@ const span = (frame: PinnedBuild['manifest']['frames'][number]) => `${Date.parse
  * The previous run is `previousRun`'s pick, or a later-listed build of the same cycle when only that one rates stars
  * alike (`comparableRuns`: a hand re-run after a science merge). Its manifest is read once, a build the rail showed (the
  * outgoing one after Update) is reused. Offline nothing is read; a failed read (a 5xx, or a pack's build) marks nothing
- * at that place and is tried again a minute later, at the next paint.
+ * at that place and is tried again a minute later, at the next paint. Its chunk (with `outlookShifts`) loads only for
+ * GFS: keep other models from importing it.
  */
 export function createPreviousStars(options: PreviousStarsOptions): PreviousStarsSource & { get(build: PinnedBuild, at: GeoPoint): PreviousStars | undefined; cancel(): void } {
   const now = options.now ?? Date.now, online = options.online ?? (() => globalThis.navigator?.onLine !== false);

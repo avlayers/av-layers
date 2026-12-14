@@ -297,18 +297,24 @@ pinned `@deck.gl/*`/`@luma.gl/*` renderer set), and the lazy chunks (the
 panel). The HTML preloads only the first forecast's chunks; the rest load on use.
 The service worker has its own cap; only devices that hold a pack load it.
 
-The caps are a release's limits, not a running record. `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build`
-prints the measured sizes; CI's verify job builds as deploy does and lists each
-group's measured bytes, limit and headroom in its job summary, so the run history
-on `main` is the size history. A change states its measured delta in its pull
-request. A limit moves only in a pull request of its own that says why, and the
-step is listed here (earlier steps are in the history of
-[vite.config.ts](../apps/preview/vite.config.ts)):
+Each cap holds until a step below moves it. `AV_BUNDLE_REPORT=1 pnpm --filter @av/preview build`
+prints each group's measured bytes against its cap; CI's verify job builds as
+deploy does and lists them, with the headroom, in its job summary (kept as long
+as the run's logs). A change states its measured delta in its pull request. A
+cap moves only in a pull request of its own that says why, and adds a row here.
 
-| Date | Step | Why |
-| --- | --- | --- |
-| 13 Dec 2026 | First forecast 760,000 B, lazy 217,000 B (#397) | Headroom for the audit fix batches |
-| 13 Dec 2026 | Entry 71,400 B, lazy 221,400 B (#403) | Headroom for the audit fix batches, first visit and About |
+| Cap (B gzip) | Group | Set by | Why |
+| ---: | --- | --- | --- |
+| 71,400 | Entry JS | #403, 13 Dec 2026 | Headroom for the audit fix batches |
+| 760,000 | First-forecast JS | #397, 13 Dec 2026 | Headroom for the audit fix batches |
+| 221,400 | Lazy JS | #403, 13 Dec 2026 | Headroom for the audit fixes, first visit and About |
+| 13,000 | Entry CSS | before 11 Dec 2026 | |
+| 16,000 | First-forecast CSS | before 11 Dec 2026 | |
+| 15,700 | Lazy CSS | #409, 13 Dec 2026 | The route's airspace boxes |
+| 148,000 | MapLibre worker | before 11 Dec 2026 | MapLibre GL 6.16 worker, 146,670 B |
+| 10,150 | Service worker | #399, 13 Dec 2026 | The precache list names every chunk; B6's offline fixes added chunks |
+
+Earlier steps are in the history of [vite.config.ts](../apps/preview/vite.config.ts).
 
 ## Render quality and readiness marks
 
