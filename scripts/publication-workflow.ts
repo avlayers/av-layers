@@ -10,7 +10,7 @@ import { localPath, readLocalFile, sha256 } from '../apps/batch/src/local-file.j
 import { checkPerformance, MAX_FORECAST_RECEIPT_ENTRIES } from '../apps/batch/src/capacity.js';
 import { workflowAuthority, workflowContext, type PublicationAuthority } from '../apps/batch/src/authority.js';
 import { failureReason } from '../apps/batch/src/failure.js';
-import { cleanup, publish, readPointer, type CleanupSummary } from '../apps/batch/src/publication.js';
+import { assertUsefulHorizon, cleanup, publish, readPointer, SMOKE_VERIFY_RESERVE_MS, type CleanupSummary } from '../apps/batch/src/publication.js';
 import { buildObjects } from '../apps/batch/src/publication-objects.js';
 import { getForecastProvider } from '../apps/batch/src/providers.js';
 import { isPrivateUpstreamKey, pinnedSourcePrefix } from '../apps/batch/src/source.js';
@@ -258,7 +258,7 @@ async function apiHasCapability(baseUrl: URL, capability: string, signal: AbortS
 }
 
 /** Resolve the cycle once before independent workers receive the immutable plan. */
-export async function planForecast(store?: ObjectStorage): Promise<BuildPlan | null> {
+export async function planForecast(store?: ObjectStorage, nowMs = Date.now()): Promise<BuildPlan | null> {
   return publicationWorkflow('plan', async ({ root, signal, store, model, identifyBuild }) => {
     const cacheDir = `.cache/${model}`;
     console.error(JSON.stringify({ phase: 'cycle-discovery', model, state: 'started' }));
@@ -277,6 +277,14 @@ export async function planForecast(store?: ObjectStorage): Promise<BuildPlan | n
         return null;
       }
     }
+    const product = getProduct(model);
+    if (!product) throw new Error(`No forecast product for ${model}`);
+    const renderedEndHour = product.mapEndHour ?? product.frameHours.at(-1)!;
+    const renderedEndValidTime = new Date(Date.parse(cycle) + renderedEndHour * 3_600_000).toISOString();
+    assertUsefulHorizon(
+      { model, cycle, frames: [{ id: `f${String(renderedEndHour).padStart(3, '0')}`, validTime: renderedEndValidTime, intervalStart: renderedEndValidTime, intervalEnd: renderedEndValidTime }] },
+      nowMs + SMOKE_VERIFY_RESERVE_MS
+    );
     const { createForecastPlan } = await import('../apps/batch/src/parallel.js');
     const wholeDomain = configuredWholeDomain(model, process.env, store);
     const numericWind = parseWorkflowEnv(['AV_NUMERIC_WIND']).AV_NUMERIC_WIND;

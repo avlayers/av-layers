@@ -23,7 +23,7 @@ const manifestKey = (model: ModelId, id: string): string => `builds/${model}/${i
 export const safeId = (id: string): boolean => /^\d{8}T\d{6}Z-[a-f0-9-]{36}$/.test(id);
 export const MAX_UPLOAD_ARTIFACT_BYTES = BUILD_BUDGETS.samplePackBytes;
 const MAX_UPLOAD_RESERVED_BYTES = 2 * MAX_UPLOAD_ARTIFACT_BYTES;
-const SMOKE_VERIFY_RESERVE_MS = 60_000;
+export const SMOKE_VERIFY_RESERVE_MS = 60_000;
 
 export function buildIdTime(id: string): number {
   if (!safeId(id)) throw new Error('Invalid build ID');

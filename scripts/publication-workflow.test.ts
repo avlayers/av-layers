@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import { beforeEach, expect, it, vi, type Mock } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { getProduct, MODEL_IDS } from '@av/contracts/models';
 import { canonicalGridJson, createSparseCoverage, decodeSparseCoverage, encodePagedSparseCoverage, readerDigest, encodeSparseCoverage, MANIFEST_FORMAT_CAPABILITY, expectedTiles, manifestV5Schema, type ManifestV5, type ModelPointer } from '@av/contracts';
 import { fixtureManifestV5 } from '../tests/forecast-fixture.js';
@@ -23,7 +23,7 @@ vi.mock('../apps/batch/src/providers.js', async () => {
     return sourceCycle(cycle || (await fake.discover(options)).cycle, Array.from({ length: 24 }, (_, hour) => hour)).replace('.000Z', 'Z');
   }, ...(fake.pinnedRun ? { resolveRun: fake.pinnedRun } : {}) }) };
 });
-vi.mock('../apps/batch/src/publication.js', () => ({ publish: fake.publish, cleanup: fake.cleanup, readPointer: fake.pointer, verifyV5Dependencies: fake.verifyDependencies }));
+vi.mock('../apps/batch/src/publication.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/publication.js')>(), publish: fake.publish, cleanup: fake.cleanup, readPointer: fake.pointer, verifyV5Dependencies: fake.verifyDependencies }));
 vi.mock('../apps/batch/src/local-file.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/local-file.js')>(), readLocalFile: fake.readLocal }));
 vi.mock('../apps/batch/src/identity.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/identity.js')>(), buildIdentity: fake.identity }));
 vi.mock('../apps/batch/src/storage.js', async importOriginal => ({ ...await importOriginal<typeof import('../apps/batch/src/storage.js')>(), r2Storage: fake.storage }));
@@ -116,10 +116,11 @@ for (const { model, event, explicit, name } of [...MODEL_IDS.flatMap(model => ['
     none(fake.plan, fake.publish, fake.cleanup, fake.verifyServing, fake.write, ...(explicit ? [fake.discover] : []));
   });
 }
+const planFresh = () => planForecast(undefined, Date.parse(manifest.cycle) + 3_600_000);
 it.each(['repository_dispatch', 'workflow_dispatch'])('permits an intentional same-cycle replacement for %s', async event => {
   vi.stubEnv('GITHUB_EVENT_NAME', event); vi.stubEnv('ALLOW_SAME_CYCLE', 'true'); vi.stubEnv('CYCLE', manifest.cycle);
   fake.pointer.mockResolvedValue({ pointer: retainedPointer([manifest.cycle]) });
-  await planForecast();
+  await planFresh();
   expect(fake.discover).not.toHaveBeenCalled();
   expect(fake.plan).toHaveBeenCalledWith('gfs', expect.objectContaining({ cycle: manifest.cycle.replace('.000Z', 'Z') }));
   await finalizeAndPublish();
@@ -127,7 +128,7 @@ it.each(['repository_dispatch', 'workflow_dispatch'])('permits an intentional sa
 });
 it.each([null, retainedPointer(['2026-10-29T18:00:00Z'])])('plans a discovered new cycle once using the inventory cache', async pointer => {
   fake.pointer.mockResolvedValue({ pointer });
-  await expect(planForecast()).resolves.toEqual({ model: 'gfs', cycle: manifest.cycle, groups: [[1, 2], [3, 4], [5, 6], [7, 8]] });
+  await expect(planFresh()).resolves.toEqual({ model: 'gfs', cycle: manifest.cycle, groups: [[1, 2], [3, 4], [5, 6], [7, 8]] });
   expect(fake.discover).toHaveBeenCalledExactlyOnceWith({ cacheDir: '.cache/gfs', signal: expect.any(AbortSignal) });
   expect(fake.pointer).toHaveBeenCalledWith({}, 'gfs', expect.any(AbortSignal));
   expect(fake.plan).toHaveBeenCalledWith('gfs', { out: 'output', cycle: manifest.cycle.replace('.000Z', 'Z'), signal: expect.any(AbortSignal), store: {}, wholeDomain: { catalogRef, storage: {}, cacheOnly: true } });
@@ -137,7 +138,7 @@ it.each([undefined, '2026-10-29T18:00:00Z'])('plans a pinned regional run with i
   fake.pinnedRun = async () => ({ cycle: manifest.cycle, sourcePin, ...(forcingCycle ? { forcingCycle } : {}) });
   try {
     fake.pointer.mockResolvedValue({ pointer: null });
-    await planForecast();
+    await planFresh();
     const options = fake.plan.mock.calls[0]![1];
     expect(options).toMatchObject({ cycle: manifest.cycle, sourcePin });
     if (forcingCycle) expect(options.forcingCycle).toBe(forcingCycle);
@@ -148,10 +149,10 @@ it('uses all retained cycles after rollback, including expired entries', async (
   fake.pointer.mockResolvedValue({ pointer: retainedPointer(['2026-10-29T18:00:00Z', manifest.cycle]) });
   vi.stubEnv('GITHUB_EVENT_NAME', 'repository_dispatch');
   quiet('log');
-  await planForecast();
+  await planFresh();
   expect(fake.plan).not.toHaveBeenCalled();
   vi.stubEnv('CYCLE', '2026-10-29T18:00:00Z'); vi.stubEnv('ALLOW_SAME_CYCLE', 'true');
-  await expect(planForecast()).rejects.toThrow('Older cycle cannot be published');
+  await expect(planFresh()).rejects.toThrow('Older cycle cannot be published');
   none(fake.plan, fake.publish);
 });
 it.each([
@@ -162,11 +163,70 @@ it.each([
 ])('plans a coarse raster for numeric builds the API serves ($wind/$health)', async ({ wind, health, expected, probed }) => {
   vi.stubEnv('AV_NUMERIC_WIND', wind);
   if (health instanceof Error) { quiet('warn'); fake.health.mockReset().mockRejectedValue(health); } else fake.health.mockReset().mockResolvedValue(health);
-  await planForecast();
+  await planFresh();
   const options = fake.plan.mock.calls.at(-1)![1];
   expect({ numericWind: options.numericWind, coarseRaster: options.coarseRaster }).toEqual({ numericWind: undefined, coarseRaster: undefined, ...expected });
   expect(fake.health).toHaveBeenCalledTimes(probed ? 1 : 0);
   if (probed) expect(fake.health).toHaveBeenCalledWith(new URL('https://api.example'), { signal: expect.any(AbortSignal), retries: 11, delayMs: 5000 });
+});
+
+describe('planForecast rejects unpublishable cycle before shard scheduling', () => {
+  const hourMs = 3_600_000, minuteMs = 60_000, secondMs = 1_000;
+  it.each([
+    { model: 'wrf-va-1km', cycle: '2026-10-30T12:00:00Z', maxAgeHours: 6 },
+    { model: 'wrf-nz-alps-1p5km', cycle: '2026-10-30T12:00:00Z', maxAgeHours: 18 },
+    { model: 'av-wrf', cycle: '2026-10-30T00:00:00Z', maxAgeHours: 36 }
+  ])('$model admits at +$maxAgeHours h minus 60 s and rejects at +59 s reserve crossing or +1 m past limit', async ({ model, cycle, maxAgeHours }) => {
+    vi.stubEnv('MODEL', model);
+    vi.stubEnv('CYCLE', cycle);
+    const origin = Date.parse(cycle);
+    const boundary = origin + maxAgeHours * hourMs;
+    await expect(planForecast(undefined, boundary - minuteMs)).resolves.toBeTruthy();
+    expect(fake.plan).toHaveBeenCalledOnce();
+    fake.plan.mockClear();
+
+    for (const nowMs of [boundary - minuteMs + secondMs, boundary + minuteMs]) {
+      await expect(planForecast(undefined, nowMs)).rejects.toThrow('Build lacks the required useful forecast horizon');
+      none(fake.plan, fake.publish, fake.health);
+      wrote(F, 'Build lacks the required useful forecast horizon');
+    }
+  });
+
+  it('admits early-valid pre-12Z wrf-va-1km prepared at 10:30Z forced by 06Z', async () => {
+    const cycle = '2026-10-30T12:00:00Z';
+    const sourcePin = { key: 'upstream/wrf-va-1km/ready.json', bytes: 1, sha256: 'a'.repeat(64) };
+    vi.stubEnv('MODEL', 'wrf-va-1km');
+    fake.pinnedRun = async () => ({ cycle, sourcePin, forcingCycle: '2026-10-30T06:00:00Z' });
+    try {
+      await expect(planForecast(undefined, Date.parse('2026-10-30T10:30:00Z'))).resolves.toBeTruthy();
+      expect(fake.plan).toHaveBeenCalledWith('wrf-va-1km', expect.objectContaining({ cycle, sourcePin, forcingCycle: '2026-10-30T06:00:00Z' }));
+    } finally { fake.pinnedRun = undefined; }
+  });
+
+  it('permits same-cycle ALLOW_SAME_CYCLE=true while fresh and rejects it when expired', async () => {
+    const cycle = '2026-10-30T12:00:00Z';
+    vi.stubEnv('MODEL', 'wrf-va-1km');
+    vi.stubEnv('CYCLE', cycle);
+    vi.stubEnv('ALLOW_SAME_CYCLE', 'true');
+    fake.pointer.mockResolvedValue({ pointer: retainedPointer([cycle], 'wrf-va-1km') });
+
+    await expect(planForecast(undefined, Date.parse(cycle) + 2 * hourMs)).resolves.toBeTruthy();
+    expect(fake.plan).toHaveBeenCalledOnce();
+    fake.plan.mockClear();
+
+    await expect(planForecast(undefined, Date.parse(cycle) + 6 * hourMs + minuteMs)).rejects.toThrow('Build lacks the required useful forecast horizon');
+    expect(fake.plan).not.toHaveBeenCalled();
+  });
+
+  it('keeps committed-only smoke recheck working for an already-committed expired build', async () => {
+    const { manifest: committedManifest, plan } = resume();
+    const expiredNow = Date.parse(committedManifest.cycle) + 48 * hourMs;
+    mockResumePlan(plan, expiredNow);
+    fake.pointer.mockResolvedValueOnce({ etag: 'committed', pointer: published(committedManifest) });
+    await resumePublication(revision);
+    expect(fake.publish).toHaveBeenCalledWith({}, 'output', expect.anything(), expect.objectContaining({ committedOnly: true }));
+    expect(fake.verifyServing).toHaveBeenCalledWith({ baseUrl: 'https://api.example', manifest: expect.objectContaining({ buildId: committedManifest.buildId }), signal: expect.any(AbortSignal) });
+  });
 });
 it.each([[undefined, 'reports no reader for gfs'], ['f'.repeat(64), 'reads gfs builds differently from this publisher']])('refuses to move the pointer while the deployed API would read the build differently (%s)', async (digest, message) => {
   validated(manifest); fake.health.mockReset().mockResolvedValue(healthy(digest));
@@ -181,7 +241,7 @@ it.each([[undefined, 'reports no reader for gfs'], ['f'.repeat(64), 'reads gfs b
 
 it.each(MODEL_IDS)('passes the same global catalog pin for configured %s zones', async model => {
   vi.stubEnv('MODEL', model);
-  await planForecast();
+  await planFresh();
   expect(fake.plan).toHaveBeenCalledWith(model, expect.objectContaining({ wholeDomain: { catalogRef, storage: {}, cacheOnly: true } }));
 });
 it.each(MODEL_IDS)('prepares reusable %s terrain before any forecast cycle is selected', async model => {
@@ -314,7 +374,7 @@ it.each(MODEL_IDS)('requires a pinned catalog for configured %s dispatched and m
   for (const event of ['repository_dispatch', 'workflow_dispatch']) {
     vi.stubEnv('GITHUB_EVENT_NAME', event);
     vi.stubEnv('TERRAIN_CATALOG_REF', '');
-    await expect(planForecast()).rejects.toThrow('TERRAIN_CATALOG_REF: missing');
+    await expect(planFresh()).rejects.toThrow('TERRAIN_CATALOG_REF: missing');
     expect(fake.plan).not.toHaveBeenCalled();
   }
 });
@@ -336,7 +396,7 @@ for (const row of [
       vi.stubEnv('GITHUB_EVENT_NAME', 'repository_dispatch');
       fake.pointer.mockImplementationOnce(async () => { sigterm(); return { pointer: retainedPointer([manifest.cycle]) }; });
     } }
-] satisfies Refusal[]) it(row.name, () => refuses(planForecast, row));
+] satisfies Refusal[]) it(row.name, () => refuses(planFresh, row));
 
 const cleanupSummary = { version: 1, prefix: 'builds/gfs/', observedAt: '2026-11-01T00:00:00Z', status: 'failed',
   listed: { objects: 30, knownBytes: 1000, unknownSizeObjects: 1 }, protected: null, unreferenced: null, eligible: null, deleted: null };
