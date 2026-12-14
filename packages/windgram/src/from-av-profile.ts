@@ -110,6 +110,12 @@ function chartHour(
   const diagnostics = frame?.derived;
   const u10 = read('wind-10m-u'), v10 = read('wind-10m-v');
   const wind = windFromComponents(u10, v10);
+  // Prefer the sampled (4-donor bilinear) 10 m wind components over the single-donor profile diagnostic.
+  const surfaceWind = wind.speedMps !== null
+    ? wind
+    : diagnostics?.wind10mSpeedMps != null
+      ? { speedMps: diagnostics.wind10mSpeedMps, directionDeg: diagnostics.wind10mDirDeg ?? null }
+      : wind;
   const modelTerrainM = profile?.modelTerrainM ?? null;
   const mapLift = pointMapLift(frame, build);
   const thermalTopM = read('thermal-top-msl');
@@ -144,8 +150,8 @@ function chartHour(
     surface: {
       temperatureC: read('sfc-temp-c'),
       dewPointC: read('sfc-dewpoint-c'),
-      windSpeedMps: diagnostics?.wind10mSpeedMps ?? wind.speedMps,
-      windDirectionDeg: diagnostics?.wind10mDirDeg ?? wind.directionDeg,
+      windSpeedMps: surfaceWind.speedMps,
+      windDirectionDeg: surfaceWind.directionDeg,
       windU: u10,
       windV: v10,
       windGustMps: read('wind-gust-10m'),
