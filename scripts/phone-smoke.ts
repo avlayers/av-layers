@@ -13,7 +13,7 @@ const checks: Array<{ name: string; ok: boolean; detail?: string }> = [];
 const check = (name: string, ok: boolean, detail?: string) => { checks.push({ name, ok, ...(detail ? { detail } : {}) }); };
 
 /** The UTC time the readout states, as `HH:MM`, and the readout's text. */
-const readout = (page: Page) => page.locator('#compact-timeline').innerText().then(text => ({ text: text.split('\n').slice(0, 3).join(' '), utc: /\((\d\d:\d\d) UTC\)/.exec(text)?.[1] }));
+const readout = (page: Page) => page.locator('#compact-timeline').innerText().then(text => ({ text: text.split('\n').slice(0, 3).join(' '), utc: /\((\d\d:\d\d) UTC(?:, [A-Z][a-z]{2} \d+)?\)/.exec(text)?.[1] }));
 const linkUtc = (page: Page) => new URL(page.url()).searchParams.get('t')?.slice(11, 16);
 /** Waits up to `ms` for `test`, polling. */
 async function eventually(test: () => Promise<boolean>, ms = 15_000): Promise<boolean> {
@@ -43,7 +43,17 @@ try {
 
   const first = await readout(page);
   check('the readout shows the linked time', !!first.utc && first.utc === linkUtc(page), `${first.text} | t=${linkUtc(page)}`);
-  await page.locator('#compact-timeline').getByText(secondLabel, { exact: true }).tap();
+  // The hour row labels only some hours (the selected day, wide enough cells, daylight): tap the label when it shows,
+  // else step there with the arrow key.
+  const label = page.locator('#compact-timeline').getByText(secondLabel, { exact: true });
+  if (await label.count() === 1 && await label.isVisible()) await label.tap();
+  const linkTime = () => Date.parse(new URL(page.url()).searchParams.get('t') ?? '');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); // The focused map takes arrow keys as pans.
+  for (let step = 0; step < 4 && linkTime() !== second.getTime(); step++) {
+    const before = linkTime();
+    await page.keyboard.press(before < second.getTime() ? 'ArrowRight' : 'ArrowLeft');
+    await eventually(async () => linkTime() !== before, 3_000);
+  }
   const failed = await eventually(async () => (await page.locator('#tile-error').innerText()).includes('Couldn\'t load this time'));
   const held = await readout(page);
   check('a failed hour keeps the hour before on screen, marked unavailable', failed && held.text.includes('unavailable') && linkUtc(page) === secondUtc, held.text);
