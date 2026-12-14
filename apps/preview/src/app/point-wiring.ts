@@ -192,7 +192,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   let wanted: ChartView | null = null;
   /** The next open restores a held point: the camera stays, and the Models view if it showed. */
   let reopen: { point: Coords; comparing: boolean } | null = null;
-  let shown: { host: HTMLElement; days: readonly string[]; timeZone: string } | null = null;
+  let shown: Parameters<PointCompareView['show']> | null = null;
   let held: { point: Coords; model: ModelId; comparing: boolean; waiting: boolean } | null = null;
   const stopComparing = (): void => {
     comparing = false; shown = null;
@@ -202,9 +202,9 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   const compareView: PointCompareView | undefined = api && {
     isOpen: () => comparing,
     close: stopComparing,
-    show(host, days, timeZone) {
-      comparing = true; shown = { host, days, timeZone };
-      if (comparison) { comparison.show(host, days, timeZone); return; }
+    show(...args) {
+      comparing = true; shown = args;
+      if (comparison) { comparison.show(...args); return; }
       void import('../features/lazy').then(({ createModelComparison }) => {
         comparison ??= createModelComparison({
           api,
@@ -217,7 +217,7 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
             if (model !== options.build()?.manifest.model) options.selectModel(model);
           }
         });
-        if (comparing && shown && !options.destroyed()) comparison.show(shown.host, shown.days, shown.timeZone);
+        if (comparing && shown && !options.destroyed()) comparison.show(...shown);
       }, () => { /* A later show retries the lazy import. */ });
     }
   };

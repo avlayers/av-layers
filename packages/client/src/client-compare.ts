@@ -2,33 +2,28 @@ import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geo
 import type { LayerId } from '@av/contracts/layers';
 import { MODEL_OPTIONS } from '@av/contracts/model-options';
 import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
-import { pilotCeiling } from '@av/contracts/units';
 import { windFromComponents } from '@av/soaring';
 import type { ApiClient } from './client-api.js';
-import { pointCardValues } from './client-view.ts';
-import type { FrameSample, GeoPoint, PinnedBuild } from './client-types.js';
+import { pointCardValues, type PointCardValues } from './client-view.ts';
+import type { FrameSample, GeoPoint, PinnedBuild, PointFrame } from './client-types.js';
 
-/** Layers one comparison reads, when the model publishes them. */
-const COMPARE_LAYERS = ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const satisfies readonly LayerId[];
+/** Layers one comparison reads, when the model publishes them: lift and wind, and what `assessHour` judges hazards on. */
+const COMPARE_LAYERS = ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v',
+  'star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate'] as const satisfies readonly LayerId[];
 
 /** Local hours counted as the flying day: 09:00 through 18:00 at the point. */
-export const COMPARE_DAY_HOURS = { first: 9, last: 18 } as const;
+const COMPARE_DAY_HOURS = { first: 9, last: 18 } as const;
+/** Local hours sampled, so stepping the selected hour through the day needs no further request. */
+const SAMPLED_HOURS = { first: 6, last: 21 } as const;
+/** The latest a later frame may be valid and still stand for the selected hour. */
+const MAX_OFFSET_MS = 2 * 3_600_000;
 
-/** One model's best hour of one local day at the point: the hour of strongest climb and what it holds. */
-export interface ModelDayPeak {
-  /** Peak net climb (`peakNetClimbMps`) of the day's strongest flying hour; null without a value or at or below zero. */
-  readonly climbMps: number | null;
-  /** Valid time of the strongest climb. */
-  readonly climbAt: string | null;
-  /** The ceiling (`pilotCeiling`) at the strongest climb's hour. */
-  readonly liftTopMslM: number | null;
-  /** Cloud base sets that ceiling. */
-  readonly cloudBase: boolean;
-  /** Every flying hour with a lift value says there is no usable lift. */
+/** One model's best hour of one local day at the point. */
+interface ModelDayPeak {
+  /** The flying hour of strongest climb (`peakNetClimbMps` above zero) outside hazard hours; null without one. */
+  readonly hour: ModelHour | null;
+  /** Every flying hour says there is no usable lift. */
   readonly noLift: boolean;
-  /** Boundary-layer wind at the strongest climb's hour. */
-  readonly windSpeedMps: number | null;
-  readonly windDirectionDeg: number | null;
 }
 
 interface RowBase { readonly model: ModelId; readonly label: string; readonly spacingM: number | null }
@@ -39,7 +34,36 @@ export type ModelDaysRow =
   /** No live build, or the build or its samples could not be read. */
   | RowBase & { readonly state: 'unavailable' }
   /** Each requested day maps to that day's peak, or null when the run has no flying hour that day. */
-  | RowBase & { readonly state: 'ready'; readonly build: PinnedBuild; readonly days: Readonly<Record<string, ModelDayPeak | null>> };
+  | RowBase & { readonly state: 'ready'; readonly build: PinnedBuild; readonly days: Readonly<Record<string, ModelDayPeak | null>>; readonly hours: readonly SampledHour[] };
+type ReadyRow = Extract<ModelDaysRow, { state: 'ready' }>;
+
+/** One model at the selected hour (`modelHour`). */
+export interface ModelHour {
+  /** The frame valid at the hour, or else the next one within 2 h. */
+  readonly frame: PointFrame;
+  /** The point card's values at `frame`: stars and hazards (`assessHour`), climb, ceiling and gust. */
+  readonly card: PointCardValues;
+  /** Boundary-layer mean wind. */
+  readonly wind: { readonly speedMps: number | null; readonly directionDeg: number | null };
+  /** The gust is the maximum over `frame`'s interval (the build's descriptor); otherwise an instant. */
+  readonly gustMax: boolean;
+  /** Mean over `frame`'s interval. */
+  readonly rainMmPerHour: number | null;
+  /** The climb outside a hazard hour: what the strongest-climb mark ranks. */
+  readonly flyableClimbMps: number | null;
+}
+/** A sampled frame read once, with its local day when it is a flying hour (`COMPARE_DAY_HOURS`). */
+type SampledHour = ModelHour & { readonly day: string | null };
+
+function readHour(frame: PointFrame, build: PinnedBuild, day: string | null): SampledHour {
+  const read = (layer: LayerId) => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
+  const card = pointCardValues(frame, build);
+  return {
+    // A hazard hour's climb is no climb to fly.
+    frame, day, card, flyableClimbMps: card.stars?.status === 'hazard' ? null : card.climbMps, wind: windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v')),
+    gustMax: build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport === 'interval-maximum', rainMmPerHour: read('precip-rate')
+  };
+}
 
 interface CompareDaysOptions {
   readonly point: GeoPoint;
@@ -68,9 +92,9 @@ function localDayHour(iso: string, format: Intl.DateTimeFormat): { day: string; 
 
 /**
  * Every published model at one point over a few local days: the models whose domain holds the
- * point each load their live build and one sample of `COMPARE_LAYERS` over the days' flying
- * hours, and report each day's strongest climb with its hour, top of lift and boundary-layer wind.
- * The rest are reported as outside without a request. Rejects only when `signal` aborts.
+ * point each load their live build and one sample of `COMPARE_LAYERS` over the days' `SAMPLED_HOURS`,
+ * and report every sampled hour (`modelHour` picks one) and each day's strongest climb outside hazard
+ * hours. The rest are reported as outside without a request. Rejects only when `signal` aborts.
  */
 export async function compareModelDays(api: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>, options: CompareDaysOptions): Promise<ModelDaysRow[]> {
   const { point, signal, now = Date.now } = options;
@@ -110,49 +134,49 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
     const format = new Intl.DateTimeFormat('en-CA', { timeZone: options.timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
     const wanted = new Set(options.days);
     const hours = build.manifest.frames.flatMap(frame => {
-      const local = localDayHour(frame.validTime, format);
-      return wanted.has(local.day) && local.hour >= COMPARE_DAY_HOURS.first && local.hour <= COMPARE_DAY_HOURS.last ? [{ frame, day: local.day }] : [];
+      const { day, hour } = localDayHour(frame.validTime, format);
+      return wanted.has(day) && hour >= SAMPLED_HOURS.first && hour <= SAMPLED_HOURS.last ? [{ frame, day: hour >= COMPARE_DAY_HOURS.first && hour <= COMPARE_DAY_HOURS.last ? day : null }] : [];
     });
-    const days: Record<string, ModelDayPeak | null> = Object.fromEntries(options.days.map(day => [day, null]));
-    if (hours.length) {
-      // Usually one request per model; longer spans split to stay within the API's per-request value limit.
-      const limit = Math.max(1, Math.floor(build.manifest.descriptors.maxSampleValues / layers.length));
-      const frames = new Map<string, FrameSample>();
-      for (let start = 0; start < hours.length; start += limit) {
-        const sample = await api.sample(build, { lat: point.lat, lon: point.lon, frames: hours.slice(start, start + limit).map(hour => hour.frame.id), layers, signal });
-        for (const frame of sample.frames) frames.set(frame.id, frame);
-      }
-      const values = [...frames.values()].flatMap(frame => Object.values(frame.layers));
-      if (values.length && values.every(value => value.status === 'outside-domain')) return { ...base, state: 'outside' };
-      for (const day of options.days) {
-        const dayHours = hours.filter(hour => hour.day === day);
-        if (!dayHours.length) continue;
-        let climb: number | null = null, climbAt: string | null = null, top: ReturnType<typeof pilotCeiling> = null, lifts = 0, noLift = 0, wind = windFromComponents(null, null);
-        for (const { frame } of dayHours) {
-          const hour = frames.get(frame.id), layers = hour?.layers ?? {};
-          const card = hour && pointCardValues(hour);
-          const read = (layer: LayerId) => layers[layer]?.status === 'valid' ? layers[layer].value : null;
-          const rate = card?.climbMps ?? null;
-          if (rate !== null && (climb === null || rate > climb)) {
-            climb = rate; climbAt = frame.validTime;
-            top = card?.liftMslM == null ? null : { m: card.liftMslM, cloudBase: card.cloudBase };
-            wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
-          }
-          if (layers['usable-lift-msl']) { lifts++; if (layers['usable-lift-msl'].status === 'no-usable-lift') noLift++; }
-        }
-        const dayNoLift = lifts > 0 && noLift === lifts;
-        days[day] = { climbMps: climb, climbAt, liftTopMslM: top?.m ?? null, cloudBase: top?.cloudBase ?? false, noLift: dayNoLift, windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg };
-      }
+    // Usually one request per model; longer spans split to stay within the API's per-request value limit.
+    const limit = Math.max(1, Math.floor(build.manifest.descriptors.maxSampleValues / layers.length));
+    const frames = new Map<string, FrameSample>();
+    for (let start = 0; start < hours.length; start += limit) {
+      const sample = await api.sample(build, { lat: point.lat, lon: point.lon, frames: hours.slice(start, start + limit).map(hour => hour.frame.id), layers, signal });
+      for (const frame of sample.frames) frames.set(frame.id, frame);
     }
-    return { ...base, state: 'ready', build, days };
+    const sampled = hours.flatMap(({ frame, day }) => {
+      const hour = frames.get(frame.id);
+      return hour ? [readHour({ ...frame, layers: hour.layers }, build, day)] : [];
+    });
+    const values = sampled.flatMap(hour => Object.values(hour.frame.layers));
+    if (values.length && values.every(value => value.status === 'outside-domain')) return { ...base, state: 'outside' };
+    const days = Object.fromEntries(options.days.map((day): [string, ModelDayPeak | null] => {
+      const dayHours = sampled.filter(hour => hour.day === day);
+      return [day, dayHours.length ? {
+        // Climbs are above zero; the first of equal climbs stays.
+        hour: dayHours.reduce<ModelHour | null>((best, hour) => (hour.flyableClimbMps ?? 0) > (best?.flyableClimbMps ?? 0) ? hour : best, null),
+        noLift: dayHours.every(hour => hour.card.noLift)
+      } : null];
+    }));
+    return { ...base, state: 'ready', build, days, hours: sampled };
   } catch {
     signal.throwIfAborted();
     return { ...base, state: 'unavailable' };
   }
 }
 
-/** The strongest climb of `day` across ready rows, or null with none; the table marks it. */
-export function strongestClimb(rows: readonly ModelDaysRow[], day: string): number | null {
-  const values = rows.flatMap(row => row.state === 'ready' ? [row.days[day]?.climbMps ?? null] : []).filter((value): value is number => value !== null);
-  return values.length ? Math.max(...values) : null;
+/**
+ * `row` at `validAt`: the frame valid then, or else the next one within 2 h (3-hourly frames are valid at the end of
+ * their interval, or carry a 1 h interval of their own); null without one.
+ */
+export function modelHour(row: ReadyRow, validAt: string): ModelHour | null {
+  const t = Date.parse(validAt), after = (hour: ModelHour) => Date.parse(hour.frame.validTime) - t;
+  // Hours run in time order.
+  return row.hours.find(hour => after(hour) >= 0 && after(hour) <= MAX_OFFSET_MS) ?? null;
+}
+
+/** The strongest of `climbs` (`flyableClimbMps`) where at least two models give one, or null; the table marks it. */
+export function strongestClimb(climbs: readonly (number | null | undefined)[]): number | null {
+  const values = climbs.filter(value => value != null);
+  return values.length > 1 ? Math.max(...values) : null;
 }

@@ -88,8 +88,11 @@ function soundingHourLabel(validAt: string, timeZone: string): string {
 export interface PointCompareView {
   /** Whether the view was left open; a new panel for the point opens on it. */
   isOpen(): boolean;
-  /** Shows the comparison of `days` (YYYY-MM-DD in `timeZone`) in `host`; called again whenever they or the host change. */
-  show(host: HTMLElement, days: readonly string[], timeZone: string): void;
+  /**
+   * Shows the comparison of `days` (YYYY-MM-DD in `timeZone`) at the selected hour `validAt` in `host`; called again
+   * whenever they or the host change.
+   */
+  show(host: HTMLElement, days: readonly string[], timeZone: string, validAt: string | null): void;
   /** The pilot picked another view. */
   close(): void;
 }
@@ -479,7 +482,7 @@ function createPointWindgram(
       // A panel that opened on Models has no drawn height yet: the cap stands in.
       const keptPx = fit ? 0 : chartHeightPx || chartHeight() || 0;
       if (compareHost.style) compareHost.style.minHeight = keptPx > 0 ? `${keptPx}px` : '';
-      compare!.show(compareHost, days, timeZone);
+      compare!.show(compareHost, days, timeZone, selectedValidAt);
     };
 
     const hostWidth = chartWidth(fit);

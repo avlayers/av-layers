@@ -330,7 +330,8 @@ describe('Point windgram Models view', () => {
     view.button('models').click();
     // Models reads the 3-day window but keeps 1-Day as the pilot's day view.
     expect(view.onViewModeChange).not.toHaveBeenCalled();
-    expect(compare.show).toHaveBeenLastCalledWith(view.models, win.windowDays, 'America/New_York');
+    // The selected hour goes with the days.
+    expect(compare.show).toHaveBeenLastCalledWith(view.models, win.windowDays, 'America/New_York', expect.stringMatching(/^\d{4}-/));
     expect([view.chart.hidden, view.models.hidden]).toEqual([true, false]);
     expect(view.button('models').ariaPressed).toBe('true');
     // Models toggles: a second press brings the chart back.

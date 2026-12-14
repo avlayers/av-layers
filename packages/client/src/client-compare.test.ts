@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CatalogModelEntry } from '@av/contracts/publication';
 import { SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { peakNetClimbMps } from '@av/contracts/units';
-import { compareModelDays, strongestClimb, type ModelDaysRow } from './client-compare.ts';
+import { compareModelDays, modelHour, strongestClimb, type ModelDaysRow } from './client-compare.ts';
 import type { PinnedBuild } from './client-types.ts';
 
 // The Alps: inside GFS and ICON-EU, outside every North American model. Local time is UTC+1.
@@ -16,7 +16,7 @@ const hourly = (from: string, count: number) => Array.from({ length: count }, (_
 
 function build(model: string, layers: readonly string[], frames = hourly('2026-12-01T00:00:00Z', 48)): PinnedBuild {
   return {
-    manifest: { model, buildId: `${model}-b`, cycle: '2026-12-01T00:00:00Z', layers, frames, descriptors: { bounds: [-180, -90, 180, 90], maxSampleValues: 256 } },
+    manifest: { model, buildId: `${model}-b`, cycle: '2026-12-01T00:00:00Z', layers, frames, descriptors: { bounds: [-180, -90, 180, 90], maxSampleValues: 256, layers: {} } },
     templates: {}, expiresAtMs: Date.now() + 3_600_000
   } as unknown as PinnedBuild;
 }
@@ -46,6 +46,13 @@ function api(options: { catalog?: CatalogModelEntry[] | Error; builds: Record<st
 }
 
 const states = (rows: readonly ModelDaysRow[]) => Object.fromEntries(rows.map(row => [row.model, row.state]));
+type Ready = Extract<ModelDaysRow, { state: 'ready' }>;
+/** A day's peak as the table reads it. */
+function peak(row: Ready, day: string) {
+  const found = row.days[day], hour = found?.hour, card = hour?.card;
+  return found && { climbMps: card?.climbMps ?? null, climbAt: hour?.frame.validTime ?? null, liftTopMslM: card?.liftMslM ?? null, cloudBase: card?.cloudBase ?? false,
+    noLift: found.noLift, windSpeedMps: hour?.wind.speedMps ?? null, windDirectionDeg: hour?.wind.directionDeg ?? null };
+}
 
 describe('compareModelDays', () => {
   it('reads each covering model over the days\' flying hours and reports each day\'s peak', async () => {
@@ -54,17 +61,18 @@ describe('compareModelDays', () => {
     const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal, onRows: next => seen.push(next.map(row => row.state)) });
     expect(states(rows)).toEqual({ gfs: 'ready', 'icon-eu': 'ready', icon: 'outside', rrfs: 'outside', 'av-wrf': 'outside', 'wrf-va-1km': 'outside', 'wrf-nz-alps-1p5km': 'outside', hrdps: 'outside' });
     expect(seen[0]).toContain('loading');
-    // 09:00–18:00 local on two days is 20 hours, sampled once per model without cape.
+    // 06:00–21:00 local on two days is 32 hours, sampled once per model without cape; the peaks read 09:00–18:00.
     expect(client.sample).toHaveBeenCalledTimes(2);
-    expect(client.sample.mock.calls[0]![1].frames).toHaveLength(20);
+    expect(client.sample.mock.calls[0]![1].frames).toHaveLength(32);
     expect(client.sample.mock.calls.every(call => !(call[1].layers as string[]).includes('cape-jkg'))).toBe(true);
     const icon = rows.find(row => row.model === 'icon-eu')!, gfs = rows.find(row => row.model === 'gfs')!;
     if (icon.state !== 'ready' || gfs.state !== 'ready') throw new Error('not ready');
     // Climb is the peak net climb of the strongest w* hour.
-    expect(icon.days['2026-12-01']).toEqual({ climbMps: peakNetClimbMps(3), climbAt: '2026-12-01T13:00:00.000Z', liftTopMslM: 2400, cloudBase: false, noLift: false, windSpeedMps: 5, windDirectionDeg: 90 });
-    expect(icon.days['2026-12-02']).toMatchObject({ climbMps: peakNetClimbMps(1), liftTopMslM: 1800 });
-    expect(gfs.days['2026-12-01']).toMatchObject({ climbMps: null, liftTopMslM: null, noLift: true });
-    expect(strongestClimb(rows, '2026-12-01')).toBe(peakNetClimbMps(3));
+    expect(peak(icon, '2026-12-01')).toEqual({ climbMps: peakNetClimbMps(3), climbAt: '2026-12-01T13:00:00.000Z', liftTopMslM: 2400, cloudBase: false, noLift: false, windSpeedMps: 5, windDirectionDeg: 90 });
+    expect(peak(icon, '2026-12-02')).toMatchObject({ climbMps: peakNetClimbMps(1), liftTopMslM: 1800 });
+    expect(peak(gfs, '2026-12-01')).toMatchObject({ climbMps: null, liftTopMslM: null, noLift: true });
+    expect(strongestClimb([gfs, icon].map(row => row.days['2026-12-01']?.hour?.flyableClimbMps))).toBeNull();
+    expect(strongestClimb([peakNetClimbMps(3), null, peakNetClimbMps(1)])).toBe(peakNetClimbMps(3));
   });
 
   it('takes the top and wind from the strongest climb\'s hour, and gives no climb at or below zero net', async () => {
@@ -80,8 +88,8 @@ describe('compareModelDays', () => {
     const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal });
     const icon = rows.find(row => row.model === 'icon-eu')!;
     if (icon.state !== 'ready') throw new Error('not ready');
-    expect(icon.days['2026-12-01']).toMatchObject({ climbAt: '2026-12-01T11:00:00.000Z', liftTopMslM: 2100, windSpeedMps: 4 });
-    expect(icon.days['2026-12-02']).toMatchObject({ climbMps: null, climbAt: null });
+    expect(peak(icon, '2026-12-01')).toMatchObject({ climbAt: '2026-12-01T11:00:00.000Z', liftTopMslM: 2100, windSpeedMps: 4 });
+    expect(peak(icon, '2026-12-02')).toMatchObject({ climbMps: null, climbAt: null });
   });
 
   it('holds the top under cloud base where the column makes cumulus, as the card and route do', async () => {
@@ -97,9 +105,9 @@ describe('compareModelDays', () => {
     const icon = rows.find(row => row.model === 'icon-eu')!;
     if (icon.state !== 'ready') throw new Error('not ready');
     expect(client.sample.mock.calls[0]![1].layers).toContain('surface-lcl-msl');
-    expect(icon.days['2026-12-01']).toMatchObject({ liftTopMslM: 2500, cloudBase: true });
+    expect(peak(icon, '2026-12-01')).toMatchObject({ liftTopMslM: 2500, cloudBase: true });
     // A blue day keeps the top of lift.
-    expect(icon.days['2026-12-02']).toMatchObject({ liftTopMslM: 3100, cloudBase: false });
+    expect(peak(icon, '2026-12-02')).toMatchObject({ liftTopMslM: 3100, cloudBase: false });
   });
 
   it('gives null for a day the run does not reach and splits long spans to the value limit', async () => {
@@ -110,8 +118,8 @@ describe('compareModelDays', () => {
     expect(states(rows)).toMatchObject({ gfs: 'ready', 'icon-eu': 'unavailable' });
     const gfs = rows.find(row => row.model === 'gfs')!;
     expect(gfs.state === 'ready' && gfs.days['2026-12-02']).toBeNull();
-    // 09:00–18:00 local is 08:00–17:00 UTC, 10 frames; 32 values over 4 layers allows 8 per request.
-    expect(client.sample.mock.calls.map(call => (call[1].frames as string[]).length)).toEqual([8, 2]);
+    // 06:00–21:00 local is 05:00–20:00 UTC; the 20-hour run holds 05:00–19:00, 15 frames. 32 values over 4 layers allows 8 per request.
+    expect(client.sample.mock.calls.map(call => (call[1].frames as string[]).length)).toEqual([8, 7]);
   });
 
   it('says which models have no live build and reuses pinned builds', async () => {
@@ -157,5 +165,63 @@ it('chooses a supported lift hour over stronger no-lift or missing-lift hours', 
   } })) }));
   const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal });
   const row = rows.find(row => row.model === 'icon-eu')!;
-  expect(row.state === 'ready' && row.days[days[0]!]).toMatchObject({ climbMps: peakNetClimbMps(2), climbAt: frames[1]!.validTime, liftTopMslM: 1800, windSpeedMps: 1 });
+  if (row.state !== 'ready') throw new Error('not ready');
+  expect(peak(row, days[0]!)).toMatchObject({ climbMps: peakNetClimbMps(2), climbAt: frames[1]!.validTime, liftTopMslM: 1800, windSpeedMps: 1 });
+});
+
+describe('the selected hour', () => {
+  // Hourly to 12:00 UTC, then 3-hourly frames valid at the end of their interval (15:00 covers 12:00–15:00).
+  const frames = [...hourly('2026-12-01T08:00:00Z', 5), ...[15, 18].map((hour, i) => {
+    const end = `2026-12-01T${hour}:00:00.000Z`;
+    return { id: `g${i}`, validTime: end, intervalStart: new Date(Date.parse(end) - 3 * 3_600_000).toISOString(), intervalEnd: end };
+  })];
+  /** Climb rises through the day; 11:00 and 18:00 UTC are hazard hours (gusts) with the strongest climb. */
+  async function rows(gustSupport?: string) {
+    const pinned = build('icon-eu', [...all, 'star-rating', 'wind-gust-10m', 'precip-rate'], frames);
+    (pinned.manifest.descriptors as { layers: object }).layers = gustSupport ? { 'wind-gust-10m': { timeSupport: gustSupport } } : {};
+    const client = api({ builds: { 'icon-eu': pinned, gfs: new Error('404') } });
+    client.sample.mockImplementation(async (_pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
+      frames: (request.frames as string[]).map(id => {
+        const frame = frames.find(item => item.id === id)!, hour = new Date(frame.validTime).getUTCHours(), hazard = hour === 11 || hour === 18;
+        const read: Record<string, ReturnType<typeof value>> = {
+          'thermal-velocity': value(hazard ? 5 : hour / 4), 'usable-lift-msl': value(2000), 'bl-mean-wind-u': value(-3), 'bl-mean-wind-v': value(0),
+          'star-rating': hazard ? value(null, 'hazard') : value(3), 'wind-gust-10m': value(10), 'precip-rate': value(hour === 15 ? 1.2 : 0)
+        };
+        return { ...frame, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]])) };
+      })
+    }));
+    const found = (await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal })).find(row => row.model === 'icon-eu')!;
+    if (found.state !== 'ready') throw new Error('not ready');
+    return found;
+  }
+
+  it('reads the exact frame, or else the next frame within 2 h', async () => {
+    const row = await rows('interval-maximum');
+    expect(modelHour(row, '2026-12-01T10:00:00Z')).toMatchObject({ frame: { validTime: '2026-12-01T10:00:00.000Z' }, gustMax: true, rainMmPerHour: 0 });
+    // 13:00 and 14:00 read the 15:00 frame, valid 2 h and 1 h later.
+    expect(modelHour(row, '2026-12-01T13:00:00.000Z')).toMatchObject({ frame: { id: 'g0' }, rainMmPerHour: 1.2 });
+    expect(modelHour(row, '2026-12-01T14:00:00Z')?.frame.id).toBe('g0');
+    expect(modelHour(row, '2026-12-01T15:00:00Z')?.frame.id).toBe('g0');
+    expect(modelHour(row, '2026-12-01T16:00:00Z')?.frame.id).toBe('g1');
+    expect((await rows('instant')).hours[0]!.gustMax).toBe(false);
+  });
+
+  it('has no hour where the run has no frame within 2 h after it', async () => {
+    const row = await rows();
+    // An hour before the first frame reads it; three hours before, after the last, and on another day read nothing.
+    expect(modelHour(row, '2026-12-01T07:00:00Z')?.frame.id).toBe('f000');
+    for (const at of ['2026-12-01T05:00:00Z', '2026-12-01T19:00:00Z', '2026-12-03T12:00:00Z']) expect(modelHour(row, at)).toBeNull();
+  });
+
+  it('keeps hazard hours out of the peak and the strongest climb', async () => {
+    const row = await rows();
+    const hazard = modelHour(row, '2026-12-01T11:00:00Z')!;
+    // The hazard hour holds the day's strongest climb, and its glyphs: it ranks nothing.
+    expect(hazard.card.stars?.status).toBe('hazard');
+    expect(hazard.card.climbMps).toBeGreaterThan(modelHour(row, '2026-12-01T12:00:00Z')!.card.climbMps!);
+    expect(hazard.flyableClimbMps).toBeNull();
+    // The peak is the best flying hour (09:00–18:00 local) outside the 11:00 UTC hazard: 15:00 UTC.
+    expect(row.days['2026-12-01']?.hour?.frame.validTime).toBe('2026-12-01T15:00:00.000Z');
+    expect(strongestClimb([hazard.flyableClimbMps, modelHour(row, '2026-12-01T12:00:00Z')!.flyableClimbMps])).toBeNull();
+  });
 });
