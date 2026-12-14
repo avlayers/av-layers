@@ -1,6 +1,6 @@
 ## Change
 
-What changes for users, operators or contributors.
+What changes for users, operators or contributors. Link tracked issues with `Closes #<n>` (or `Part of #<n>`).
 
 ## Checks
 
