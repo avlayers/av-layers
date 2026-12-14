@@ -11,7 +11,8 @@
     "./wind-barb": "./src/wind-barb.ts",
     "./glyphs": "./src/windgram-glyphs.ts",
     "./route-section": "./src/route-section.ts",
-    "./airspace": "./src/airspace-limit.ts"
+    "./airspace": "./src/airspace-limit.ts",
+    "./launch-deck": "./src/launch-deck.ts"
   },
   "dependencies": {
     "@av/client": "workspace:*",

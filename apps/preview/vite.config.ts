@@ -153,6 +153,50 @@ function swBudget(limit: number): Plugin {
   };
 }
 
+/**
+ * Builds `launches.html` in its own Rollup graph into `dist` so `index.html`'s chunk split and service-worker
+ * precache stay untouched, while `launches.html` ships zero MapLibre/deck.gl code under its own gzip budget.
+ */
+function launchesBundle(base: string | undefined): Plugin {
+  let config: ResolvedConfig;
+  return {
+    name: 'launches-bundle',
+    apply: 'build',
+    configResolved(resolved) { config = resolved; },
+    async writeBundle() {
+      const dist = resolve(config.root, config.build.outDir);
+      await build({
+        configFile: false, root: config.root, mode: config.mode, envPrefix: config.envPrefix, publicDir: false, logLevel: 'warn',
+        plugins: [
+          preact(),
+          apiPreconnect(base),
+          browserBundleBudget({ entry: 65_000, firstForecast: 65_000, lazy: 140_000, css: { entry: 5_500, firstForecast: 5_500, lazy: 12_500 } })
+        ],
+        build: {
+          outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: true,
+          rollupOptions: { input: fileURLToPath(new URL('launches.html', import.meta.url)) }
+        }
+      });
+    }
+  };
+}
+
+/** Mirrors Cloudflare Pages `public/_redirects` for `/launches` during Vite dev and preview. */
+function launchesRewrite(): Plugin {
+  const rewrite = (req: { url?: string }, _res: unknown, next: () => void) => {
+    if (req.url && /^\/launches(?:\/[^?]*)?(?:\?.*)?$/.test(req.url)) {
+      const query = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+      req.url = `/launches.html${query}`;
+    }
+    next();
+  };
+  return {
+    name: 'launches-rewrite',
+    configureServer(server) { server.middlewares.use(rewrite); },
+    configurePreviewServer(server) { server.middlewares.use(rewrite); }
+  };
+}
+
 const apiBase = (mode: string): string | undefined => process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE;
 
 export default defineConfig(({ mode }) => ({
@@ -160,14 +204,14 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 71_400, firstForecast: 762_000, lazy: 225_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_300, lazy: 15_800 } }), {
+  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 71_400, firstForecast: 762_000, lazy: 225_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_300, lazy: 15_800 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'MapLibre-LICENSE.txt', source: await readFile(join(require.resolve('maplibre-gl/package.json'), '..', 'LICENSE.txt')) });
       this.emitFile({ type: 'asset', fileName: 'THIRD_PARTY_NOTICES.txt', source: await readFile(new URL('../../THIRD_PARTY_NOTICES.txt', import.meta.url)) });
     }
-  }, serviceWorker()],
+  }, launchesBundle(apiBase(mode)), serviceWorker()],
   build: {
     minify: 'terser',
     // The browser floor in README.md; CSS is lowered to it too.

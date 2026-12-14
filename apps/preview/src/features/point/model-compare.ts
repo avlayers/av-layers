@@ -130,7 +130,7 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
       const label = row.state === 'ready' && row.model !== current ? element('button', row.label, 'model-compare-name') : element('span', row.label, 'model-compare-name');
       if (label instanceof HTMLButtonElement) {
         label.type = 'button';
-        label.title = `Show ${row.label} on the map`;
+        label.title = `Switch to ${row.label}`;
         label.addEventListener('click', () => options.selectModel(row.model));
       }
       const detail = [kmText(row.spacingM), row.state === 'ready' ? formatRunAge(runCycle(row.build.manifest), now) : ''].filter(Boolean).join(' · ');

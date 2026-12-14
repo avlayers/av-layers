@@ -3,11 +3,20 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { formatWind } from '../sites/site-search';
+import { launchSpotUrl } from '../launches/launch-link';
 import { SaveStar } from './point-card';
 
 /** The open point's Windgram host (`#point-body`), its status and its details popover. */
 export function PointPanel({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value;
+  const intent = store.view.intent.value;
+  const launchHref = point.site ? launchSpotUrl(point.site, {
+    model: intent.model,
+    reference: intent.reference,
+    theme: intent.theme,
+    wgTheme: intent.windgramTheme,
+    units: intent.units
+  }) : null;
   return (
     <section
       id="point-card"
@@ -40,9 +49,10 @@ export function PointPanel({ store, commands }: { store: PreviewStore; commands:
         <div class="point-settings-body pop-body">
           <p class="point-location">{point.detailLocation ?? point.location}</p>
           <p id="point-wind" class="point-wind" role="status" hidden={!point.wind}>{point.wind}</p>
-          {point.site && (point.site.wind || point.site.ref) ? (
+          {point.site ? (
             <p class="point-site">
               {point.site.wind ? <span>{formatWind(point.site.wind, point.site.windEstimated)}</span> : null}
+              {launchHref ? <a href={launchHref}>Launch page</a> : null}
               {point.site.ref ? <a href={`https://www.paraglidingearth.com/?site=${point.site.ref}`} target="_blank" rel="noopener noreferrer">ParaglidingEarth</a> : null}
             </p>
           ) : null}

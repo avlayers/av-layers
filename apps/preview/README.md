@@ -31,6 +31,14 @@ the run covers them
 `/windgram-fixtures.html` draws every windgram fixture scenario; its query
 (`?field=lapse&units=imperial`) picks the display variant to compare.
 
+`/launches` serves a standalone launch directory (by country, region and search)
+and `/launches/<slug>` (or `/launches/@lat,lon`) renders a zero-MapLibre
+forecast page for one launch with synchronized Windgram, Meteogram, Sounding
+(Skew-T), Models comparison, nearby launches, and a floating bottom day/hour
+dock. Cloudflare Pages routes `/launches/*` via [public/_redirects](public/_redirects),
+and [vite.config.ts](vite.config.ts) builds [launches.html](launches.html) in an
+isolated bundle so `index.html` and `sw.js` budgets stay untouched.
+
 Keyboard: **F** (or the first Tab stop, *Forecast at map centre*) opens the
 Windgram at the map center. Escape closes the top popover, then goes back one
 level (full screen to Windgram, Windgram to card, card to closed) and returns focus.
@@ -170,7 +178,7 @@ scalar chart covers builds that publish no native profiles.
 
 ## Source layout
 
-- [src/index.tsx](src/index.tsx): the only production bootstrap.
+- [src/index.tsx](src/index.tsx): the map bootstrap; [src/launches.tsx](src/launches.tsx) bootstraps the standalone `/launches` directory and launch pages ([src/features/launches/](src/features/launches/launch-page.tsx)).
 - [src/ui/](src/ui/glyphs.ts): primitives (glyphs, toast, popover, switch, pill) ([DESIGN.md](DESIGN.md)).
 - [src/app.tsx](src/app.tsx): the page layout; each view reads its own store slice and calls `PreviewCommands`. Labels, notes and toasts come from tested `*-model.ts` modules beside the views.
 - [src/app/create-preview-app.ts](src/app/create-preview-app.ts): composition root. Builds the [context](src/app/context.ts) (store, services, live parts) and the wiring modules, then creates the map channels on `start`. Wiring modules call each other through the shared `PreviewOps` table in [display-ops.ts](src/app/display-ops.ts); views that derive purely from store signals (root chrome, frame status, tile notice) are `effect`s installed by `installDerivedViews`.

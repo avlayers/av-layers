@@ -83,7 +83,7 @@ const CLIMB_SHORT_LABELS = ['Marginal', 'Light', 'Moderate', 'Good', 'Strong', '
 
 /** Opens the preview's fixtures page, which draws every sample weather situation in the key's units. */
 const examplesLink = (system: UnitSystem) =>
-  `<a class="wg-key-examples" href="windgram-fixtures.html?units=${system}" target="_blank" rel="noopener">Examples</a>`;
+  `<a class="wg-key-examples" href="/windgram-fixtures.html?units=${system}" target="_blank" rel="noopener">Examples</a>`;
 
 export function renderWindgramKey(
   system: UnitSystem,
