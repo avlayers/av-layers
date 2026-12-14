@@ -5,7 +5,7 @@ import { launchPack, ROUTE_PACK, routePackBounds } from '../features/packs/pack-
 import { meteredNetwork, online } from '../platform/network';
 import { ROUTE_KEY } from '../features/route/route-key';
 import { readStored, writeStored } from '../platform/storage';
-import { whenPresented } from '../platform/trace';
+import { PRESENTED_WAIT_MS, whenPresented } from '../platform/trace';
 
 export { launchPack, ROUTE_PACK, routePackBounds };
 
@@ -100,7 +100,12 @@ export interface PackWiring extends Pick<PackSession, 'toggle' | 'escape' | 'ret
  * pressed, or on a device that holds packs, has a saved launch or keeps the route offline: shortly
  * after start, and when the app comes back to the front `REFRESH_MS` after the last check, to fetch new runs.
  */
-export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progress'> & { readonly load: () => Promise<PackPanelModule>; readonly signal: AbortSignal }): PackWiring {
+export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progress'> & {
+  readonly load: () => Promise<PackPanelModule>;
+  readonly signal: AbortSignal;
+  /** Resolves once the first forecast is visible, or after the startup fallback timeout. */
+  readonly whenReady?: (signal: AbortSignal) => Promise<void>;
+}): PackWiring {
   let session: PackSession | null = null, loading: Promise<PackSession> | null = null, checked = Date.now();
   const ready = (): Promise<PackSession> => loading ??= deps.load().then(module => session = module.createPackSession({
     ...deps,
@@ -127,7 +132,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   const quiet = () => passes === 0 && packsProgress.peek() === null;
   const autoSync = () => { if (quiet() && follows() && online.peek()) runSync(); };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  if (tracked()) void whenPresented(deps.signal).then(() => {
+  if (tracked()) void (deps.whenReady ? deps.whenReady(deps.signal) : whenPresented(deps.signal, PRESENTED_WAIT_MS)).then(() => {
     if (deps.signal.aborted) return;
     // A device that holds packs draws its outlines, scrim and per-pack states right after first paint, including offline.
     if (hasPacks()) void ready().catch(() => {});

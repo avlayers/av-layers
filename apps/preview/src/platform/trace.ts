@@ -25,11 +25,14 @@ export function traceMark(name: TraceMark, detail: TraceDetail): void {
   if (name === 'av:uploaded' && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(() => traceMark('av:painted', detail)));
 }
 
+/** Longest wait for the first forecast on screen before deferred startup work proceeds anyway. */
+export const PRESENTED_WAIT_MS = 15_000;
+
 /** Resolves once the first forecast is on screen (`av:presented`, marked before or after the call), or after `timeoutMs`; never after `signal` aborts. */
 export function whenPresented(signal?: AbortSignal, timeoutMs?: number): Promise<void> {
   return new Promise(resolve => {
     if (signal?.aborted) return;
-    const stop = () => { observer.disconnect(); clearTimeout(timer); };
+    const stop = () => { observer.disconnect(); clearTimeout(timer); signal?.removeEventListener('abort', stop); };
     const done = () => { stop(); resolve(); };
     const observer = new PerformanceObserver(list => { if (list.getEntriesByName('av:presented').length) done(); });
     const timer = timeoutMs === undefined ? undefined : setTimeout(done, timeoutMs);

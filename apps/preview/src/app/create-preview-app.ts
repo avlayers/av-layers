@@ -29,7 +29,7 @@ import { bandSwatches } from '../features/controls/legend-model';
 import { createRailStars } from './rail-stars';
 import { reloadOnDeploy } from '../platform/deploy-reload';
 import { constrainedNetwork, online } from '../platform/network';
-import { whenPresented } from '../platform/trace';
+import { PRESENTED_WAIT_MS } from '../platform/trace';
 import type { PreviewStore } from '../stores/app-store';
 import { createCommands, RECENT_SITES, withSite } from './command-handlers';
 import { createPreviewContext } from './context';
@@ -96,13 +96,38 @@ export function createPreviewApp(options: {
 
   function start(root: HTMLElement): void {
     if (live.map || state.destroyed) return;
-    registerWorkerWhenPresented();
+    // First visible forecast picture (Field — coarse or detail — or wind, including field=0), or PRESENTED_WAIT_MS if none lands.
+    let forecastVisible = false;
+    const onForecastVisible = new Set<() => void>();
+    const markForecastVisible = () => {
+      if (forecastVisible) return;
+      forecastVisible = true;
+      const listeners = [...onForecastVisible];
+      onForecastVisible.clear();
+      for (const listener of listeners) listener();
+    };
+    const stopForecastWatch = effect(() => {
+      if (forecastVisible) return;
+      if (view.overlay.value.displayed || view.wind.value.displayed) markForecastVisible();
+    });
+    ctx.lifecycle.signal.addEventListener('abort', () => { stopForecastWatch(); onForecastVisible.clear(); }, { once: true });
+    const whenFirstForecast = (waitSignal: AbortSignal = ctx.lifecycle.signal): Promise<void> => new Promise(resolve => {
+      if (waitSignal.aborted) return;
+      if (forecastVisible) { resolve(); return; }
+      const stop = () => { onForecastVisible.delete(done); clearTimeout(timer); waitSignal.removeEventListener('abort', stop); };
+      const done = () => { stop(); resolve(); };
+      const timer = setTimeout(done, PRESENTED_WAIT_MS);
+      onForecastVisible.add(done);
+      waitSignal.addEventListener('abort', stop, { once: true });
+    });
+    registerWorkerWhenPresented(() => whenFirstForecast());
     reloadOnDeploy(ctx.lifecycle.signal, () => packsProgress.peek() !== null);
     const installHost = root.querySelector<HTMLElement>('#install-host');
     if (installHost) {
-      void whenPresented(ctx.lifecycle.signal).then(async () => {
+      void whenFirstForecast().then(async () => {
+        if (ctx.lifecycle.signal.aborted) return;
         const { startInstallOffer } = await import('../features/install/install-offer');
-        startInstallOffer(installHost, ctx.lifecycle.signal);
+        if (!ctx.lifecycle.signal.aborted) startInstallOffer(installHost, ctx.lifecycle.signal);
       }).catch(() => {});
     }
     installDerivedViews(ctx, root, ctx.lifecycle.signal);
@@ -489,7 +514,7 @@ export function createPreviewApp(options: {
     }
     // Imported here so the page does not preload the chunk: Vite preloads what the entry imports.
     if (packsSupported()) live.packs = createPackWiring({ root, map, hint: commands.hint, launch: (at, radiusM) => sites?.launch(at, radiusM) ?? null,
-      launches: () => ({ saved: ctx.savedPlaces.list.peek(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal });
+      launches: () => ({ saved: ctx.savedPlaces.list.peek(), recent: startup.preferences.recentSites() }), load: () => import('../features/packs/pack-panel').then(({ createPackSession }) => ({ createPackSession })), signal, whenReady: whenFirstForecast });
     let savedReady = false, packKey = '', packNames = '';
     window.addEventListener('storage', event => { if (event.key === SAVED_PLACES_KEY) ctx.savedPlaces.reload(); }, { signal });
     signal.addEventListener('abort', effect(() => {
