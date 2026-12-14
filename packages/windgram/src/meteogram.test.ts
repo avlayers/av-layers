@@ -414,9 +414,78 @@ describe('Meteogram', () => {
       const cx = cursorX(drawn, h.validAt), here = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx);
       expect(Math.max(0, ...here.map(shade))).toBeGreaterThanOrEqual(0.06 + 0.84 * 0.8 - 0.01);
     }
-    // A band above the total (sources disagree) reads as the total.
+    // A band above the total (sources disagree) reads as the total — including profile-derived low cover when low is null.
     const readout = render(withTops({ ...fc, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: 50, cloudCoverLowPercent: 60, cloudCoverMidPercent: 0, cloudCoverHighPercent: 90 } })) })).readout(lows[0]!.validAt);
     expect(readout).toContain('cloud 50% (low 50, mid 0, high 50)');
+    const lowBandHour = fc.hours.find(h => analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.altitudeBand === 'low' && l.coverPercent > 20))!;
+    expect(lowBandHour).toBeDefined();
+    const lowFromProfile = render(withTops({ ...fc, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: 20, cloudCoverLowPercent: null, cloudCoverMidPercent: 0, cloudCoverHighPercent: 0 } })) })).readout(lowBandHour.validAt);
+    expect(lowFromProfile).toContain('cloud 20% (low 20, mid 0, high 0)');
+  });
+
+  it('skips capped-out stratiform layers before merging so they neither stretch a cumulus top nor drag an upper base down', () => {
+    const level = (pressureHpa: number, heightM: number, temperatureC: number, moist: boolean) => ({
+      ...base.hours[0]!.levels[0]!, pressureHpa, heightM, temperatureC, dewPointC: moist ? temperatureC : temperatureC - 20,
+    });
+    const makeHour = (hour: PublishedForecastHour, levels: PublishedForecastHour['levels'], cuBaseM: number, cuTopM: number, midCover = 0): PublishedForecastHour => ({
+      ...hour, modelTerrainM: 0, surfacePressureHpa: 1013, cloudBandTops: GFS_TOPS, levels,
+      thermalVelocityMps: 2, thermalTopM: cuTopM, effectiveCloudLimitM: cuBaseM, surfaceLclM: cuBaseM, mixedLayerLclM: cuBaseM,
+      cuPotentialM: cuTopM - cuBaseM, cloudCapped: true, overdeveloped: false,
+      surface: { ...hour.surface, cloudCoverTotalPercent: 100, cloudCoverLowPercent: 0, cloudCoverMidPercent: midCover, cloudCoverHighPercent: 0 },
+    });
+    const column = (moistAt: (h: number) => boolean) => [
+      [1000, 100, 20], [850, 1500, 12], [750, 2500, 6], [650, 3600, 0], [580, 4400, -5], [520, 5200, -11], [450, 6300, -18], [350, 8100, -32], [300, 9200, -42],
+    ].map(([p, z, t]) => level(p!, z!, t!, moistAt(z!)));
+    const shapeAt13 = (hours: PublishedForecastHour[]) => {
+      const drawn = draw({ ...base, hours });
+      const cx = cursorX(drawn, at(13));
+      const here = [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx);
+      expect(here).toHaveLength(1);
+      return box(here[0]!);
+    };
+    // Case 1: cumulus (2000–4000 m) overlapping a moist middle-band stratiform layer (3600–5200 m) with mid cover 0%.
+    const dryCu = base.hours.map(h => makeHour(h, column(() => false), 2000, 4000));
+    const withCappedMidAbove = base.hours.map(h => makeHour(h, column(z => z >= 3600 && z <= 5200), 2000, 4000, 0));
+    const withUncappedMidAbove = base.hours.map(h => makeHour(h, column(z => z >= 3600 && z <= 5200), 2000, 4000, 100));
+    const upperLayers = analyzeHourCloudLayers(withCappedMidAbove[13]!, hourSampling(withCappedMidAbove[13]!)).layers;
+    expect(upperLayers.some(l => l.kind !== 'stratiform') && upperLayers.some(l => l.kind === 'stratiform' && l.topM > 5000)).toBe(true);
+    expect(shapeAt13(withCappedMidAbove).y0).toBeCloseTo(shapeAt13(dryCu).y0, 2);
+    expect(shapeAt13(withUncappedMidAbove).y0).toBeLessThan(shapeAt13(dryCu).y0 - 5);
+
+    // Case 2: capped-to-0 middle-band stratiform layer (3600–4400 m) below an overlapping upper cumulus layer (4200–5400 m).
+    const dryUpperCu = base.hours.map(h => makeHour(h, column(() => false), 4200, 5400));
+    const withCappedMidBelow = base.hours.map(h => makeHour(h, column(z => z >= 3600 && z <= 4400), 4200, 5400, 0));
+    const withUncappedMidBelow = base.hours.map(h => makeHour(h, column(z => z >= 3600 && z <= 4400), 4200, 5400, 100));
+    const lowerLayers = analyzeHourCloudLayers(withCappedMidBelow[13]!, hourSampling(withCappedMidBelow[13]!)).layers;
+    expect(lowerLayers.some(l => l.kind === 'stratiform' && l.baseM < 4000 && l.topM > 4200)).toBe(true);
+    expect(shapeAt13(withCappedMidBelow).y1).toBeCloseTo(shapeAt13(dryUpperCu).y1, 2);
+    expect(shapeAt13(withUncappedMidBelow).y1).toBeGreaterThan(shapeAt13(dryUpperCu).y1 + 5);
+  });
+
+  it('caps a high-band stratiform layer at cloudCoverHighPercent (ICON sigma 0.4 * Ps over sea level)', () => {
+    const ICON_TOPS = { lowTop: 0.8, midTop: 0.4, ofSurface: true } as const;
+    const level = (pressureHpa: number, heightM: number, temperatureC: number, moist: boolean) => ({
+      ...base.hours[0]!.levels[0]!, pressureHpa, heightM, temperatureC, dewPointC: moist ? temperatureC : temperatureC - 20,
+    });
+    // Ps = 1020 hPa => midTop = 0.4 * 1020 = 408 hPa (~7,100 m); moist layer at 400–300 hPa (~7,300–9,200 m) sits in the high band.
+    const levels = [
+      [1000, 100, 15, false], [850, 1500, 8, false], [700, 3100, -2, false], [500, 5600, -18, false],
+      [420, 6900, -28, false], [380, 7600, -34, true], [340, 8300, -40, true], [300, 9200, -46, false],
+    ].map(([p, z, t, m]) => level(p as number, z as number, t as number, m as boolean));
+    const hoursFor = (high: number, mid: number) => base.hours.map(h => ({
+      ...h, modelTerrainM: 0, surfacePressureHpa: 1020, cloudBandTops: ICON_TOPS, levels,
+      thermalVelocityMps: 0, thermalTopM: null, effectiveCloudLimitM: null, surfaceLclM: null, mixedLayerLclM: null,
+      cloudCapped: false, overdeveloped: false,
+      surface: { ...h.surface, cloudCoverTotalPercent: 100, cloudCoverLowPercent: 0, cloudCoverMidPercent: mid, cloudCoverHighPercent: high },
+    }));
+    const drawnClearHigh = draw({ ...base, hours: hoursFor(0, 100) });
+    const drawnOvercastHigh = draw({ ...base, hours: hoursFor(80, 0) });
+    const stratusAt13 = (drawn: ReturnType<typeof draw>) => {
+      const cx = cursorX(drawn, at(13));
+      return [...svg(drawn).querySelectorAll('.wg-mg-cloud:not(.is-cirrus):not(.is-cumulus)')].filter(c => box(c).x0 < cx && box(c).x1 > cx);
+    };
+    expect(stratusAt13(drawnClearHigh)).toHaveLength(0);
+    expect(stratusAt13(drawnOvercastHigh)).toHaveLength(1);
   });
 
   it('leaves cumulus reaching into the middle band as its regime draws it: instant middle cover leaves out subgrid cumulus', async () => {

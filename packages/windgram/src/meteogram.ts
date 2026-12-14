@@ -321,9 +321,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const bandCap = modelBandCap(h);
     const merged: { base: number; top: number; cover: number; cumulus: boolean }[] = [];
     for (const l of [...h.layers].sort((p, q) => p.baseM - q.baseM)) {
-      // The model's middle band caps a stratiform layer it holds; the model's low cover then still raises the lowest layer.
+      // The model's middle and high bands cap a stratiform layer they hold; the model's low cover then still raises the lowest layer.
       const capped = l.kind === 'stratiform' ? Math.min(l.coverPercent, bandCap((l.baseM + l.topM) / 2)) : l.coverPercent;
       const cover = l === low ? Math.max(capped, h.clouds[2] ?? 0) : capped, last = merged.at(-1);
+      if (cover < CLEAR_SKY_MAX_PERCENT) continue;
       if (last && l.baseM < last.top) Object.assign(last, { top: Math.max(last.top, l.topM), cover: Math.max(last.cover, cover), cumulus: cover > last.cover ? l.kind !== 'stratiform' : last.cumulus });
       else merged.push({ base: l.baseM, top: l.topM, cover, cumulus: l.kind !== 'stratiform' });
     }
@@ -604,21 +605,21 @@ function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layer
   const layers = hour.levels.length ? analyzeHourCloudLayers(hour, hourSampling(hour)).layers : [];
   const lowLayers = layers.reduce<number | null>((m, l) => l.altitudeBand === 'low' ? Math.max(m ?? 0, l.coverPercent) : m, null);
   const model = (cover: number | null | undefined) => cover == null ? null : total === null ? cover : Math.min(cover, total);
-  return { clouds: [model(s.cloudCoverHighPercent), model(s.cloudCoverMidPercent), model(s.cloudCoverLowPercent) ?? lowLayers], layers };
+  return { clouds: [model(s.cloudCoverHighPercent), model(s.cloudCoverMidPercent), model(s.cloudCoverLowPercent ?? lowLayers)], layers };
 }
 
 /**
- * The cap the model's middle band puts on a stratiform layer at height `m` (MSL): its cover between the band's pressure
- * bounds (fractions of surface pressure where the model defines them so); no cap elsewhere, without the band, or without a
- * profile to place it.
+ * The cap the model's middle and high bands put on a stratiform layer at height `m` (MSL): each band's cover above its
+ * pressure base (fractions of surface pressure where the model defines them so); no cap below, without the band, or
+ * without a profile to place it.
  */
 function modelBandCap(h: Ready): (m: number) => number {
-  const mid = h.clouds[1], tops = h.hour.cloudBandTops, ps = h.hour.surfacePressureHpa;
-  if (mid === null || !tops || (tops.ofSurface && !ps)) return () => 100;
+  const [high, mid] = h.clouds, tops = h.hour.cloudBandTops, ps = h.hour.surfacePressureHpa;
+  if ((mid === null && high === null) || !tops || (tops.ofSurface && !(ps && ps > 0))) return () => 100;
   const scale = tops.ofSurface ? ps! : 1;
   const lowTopM = heightAtPressureM(h.hour.levels, tops.lowTop * scale), midTopM = heightAtPressureM(h.hour.levels, tops.midTop * scale);
   if (lowTopM === null || midTopM === null) return () => 100;
-  return m => m >= lowTopM && m < midTopM ? mid : 100;
+  return m => m >= midTopM ? (high ?? 100) : m >= lowTopM ? (mid ?? 100) : 100;
 }
 
 /** Height (m MSL) of `hPa` by log-pressure through the hour's levels, extrapolated past the end levels; null under two levels. */
