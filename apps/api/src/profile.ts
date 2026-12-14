@@ -14,7 +14,7 @@ import {
   nativeColumnHumidityAtHeight, nativeColumnWindAtHeight
 } from '@av/soaring';
 import { openPointCoverage, type ResolvedSparseCoverage } from './coverage';
-import { ByteCache, countCacheHit, estimateJsonBytes, ISOLATE_CACHE_BUDGETS, perBucket, reserveAllocation, waitFor, type WaitContext } from './resources';
+import { ByteCache, countCacheHit, ISOLATE_CACHE_BUDGETS, perBucket, reserveAllocation, waitFor, type WaitContext } from './resources';
 import { cached, canonicalRequest, response } from './http';
 import { fail } from './problem';
 import { readPackedRanges, type PackedRange } from './packed-ranges';
@@ -31,7 +31,15 @@ interface CachedDonorFrame {
 }
 const PROFILE_DIAGNOSTIC_VERSION = 'profile-v7';
 const PROFILE_CACHE_ENTRIES = 64;
-const donorProfiles = new WeakMap<R2Bucket, ByteCache<string, readonly CachedDonorFrame[]>>();
+const donorProfiles = new WeakMap<R2Bucket, ByteCache<string, Uint8Array>>();
+function decodeDonorFrames(bytes: Uint8Array, expectedFrames: number): CachedDonorFrame[] | undefined {
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    return Array.isArray(parsed) && parsed.length === expectedFrames ? parsed as CachedDonorFrame[] : undefined;
+  } catch {
+    return undefined;
+  }
+}
 const DERIVED_LAYERS: readonly LayerId[] = [
   'sfc-temp-c', 'sfc-dewpoint-c', 'pbl-height-agl', 'wind-10m-u', 'wind-10m-v',
   'thermal-top-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'
@@ -180,7 +188,8 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
         const until = Date.parse(m.expiresAt);
         const cache = perBucket(donorProfiles, bucket, () => new ByteCache(PROFILE_CACHE_ENTRIES, ISOLATE_CACHE_BUDGETS.profile));
         const donorKey = `${m.model}:${m.buildId}:${surface.id}:${donor.index}:${PROFILE_DIAGNOSTIC_VERSION}:${frameKey}:${layerKey}`;
-        const hit = cache.get(donorKey);
+        const hitBytes = cache.get(donorKey);
+        const hit = hitBytes ? decodeDonorFrames(hitBytes, frames.length) : undefined;
         if (hit) {
           countCacheHit(ctx);
           donorFrames = hit;
@@ -193,22 +202,19 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
             if (storageKey) {
               const shared = await matchStorageBytes(storageKey, MAX_POINT_RESPONSE_BYTES, ctx, request.signal);
               if (shared && shared.until === until) {
-                try {
-                  const parsed = JSON.parse(new TextDecoder().decode(shared.bytes)) as unknown;
-                  if (Array.isArray(parsed) && parsed.length === frames.length) {
-                    const loaded = parsed as CachedDonorFrame[];
-                    cache.set(donorKey, loaded, estimateJsonBytes(loaded), until);
-                    countCacheHit(ctx);
-                    return loaded;
-                  }
-                } catch { /* Treat malformed shared cache bytes as a miss. */ }
+                const parsed = decodeDonorFrames(shared.bytes, frames.length);
+                if (parsed) {
+                  cache.set(donorKey, shared.bytes, shared.bytes.byteLength, until);
+                  countCacheHit(ctx);
+                  return parsed;
+                }
               }
             }
             const loaded = await readDonorFrames(bucket, ctx, request.signal, m, surface, coverage, frames, layers, plan);
-            cache.set(donorKey, loaded, estimateJsonBytes(loaded), until);
-            if (storageKey) {
-              const bytes = new TextEncoder().encode(JSON.stringify(loaded));
-              if (bytes.byteLength <= MAX_POINT_RESPONSE_BYTES) ctx.waitUntil(storeStorageBytes(storageKey, { bytes, until }, ctx));
+            const bytes = new TextEncoder().encode(JSON.stringify(loaded));
+            cache.set(donorKey, bytes, bytes.byteLength, until);
+            if (storageKey && bytes.byteLength <= MAX_POINT_RESPONSE_BYTES) {
+              ctx.waitUntil(storeStorageBytes(storageKey, { bytes, until }, ctx));
             }
             return loaded;
           };

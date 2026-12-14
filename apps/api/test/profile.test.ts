@@ -865,4 +865,35 @@ describe('native profile API', () => {
 
     assertReleased(f);
   });
+
+  it('caches realistic 24-frame 21-level pages in the 512 KiB isolate donor cache with AV_RESPONSE_CACHE=off', async () => {
+    const frameHours = Array.from({ length: 24 }, (_, index) => index + 1);
+    const f = attachNativeProfiles(createV5Fixture({ nativeLayers: layers, nativeValue, frameHours }), { levels: 21, groupSize: 6 });
+    const selection = f.manifest.frames.map(frame => frame.id).join(',');
+    const origin = nativePoint(6, 8);
+    const env = workerEnv(f.bucket, { AV_RESPONSE_CACHE: 'off' });
+
+    const firstRes = await fetchApi(f.app, path(f, `lat=${origin.lat}&lon=${origin.lon}&frame=${selection}`), env);
+    const firstEtag = firstRes.headers.get('etag');
+    const first = await read(firstRes);
+    expect(first.frames).toHaveLength(24);
+    expect(first.frames[0]!.profile.levels).toHaveLength(21);
+    expect(ranges(f).length).toBeGreaterThan(0);
+
+    const callsAfterFirst = f.get.mock.calls.length;
+    const shiftedLat = origin.lat - 0.001, shiftedLon = origin.lon + 0.001;
+    const shiftedRes = await fetchApi(f.app, path(f, `lat=${shiftedLat}&lon=${shiftedLon}&frame=${selection}`), env);
+    expect(shiftedRes.headers.get('x-av-response-cache')).toBe('bypass');
+    expect(shiftedRes.headers.get('x-av-r2-reads')).toBe('0');
+    expect(f.get.mock.calls).toHaveLength(callsAfterFirst);
+    const shiftedEtag = shiftedRes.headers.get('etag');
+    const shifted = await read(shiftedRes);
+    expect(shifted.lat).toBe(shiftedLat);
+    expect(shifted.lon).toBe(shiftedLon);
+    expect(shifted.cell).toEqual(first.cell);
+    expect(shifted.frames).toEqual(first.frames);
+    expect(shiftedEtag).not.toBe(firstEtag);
+
+    assertReleased(f);
+  });
 });
