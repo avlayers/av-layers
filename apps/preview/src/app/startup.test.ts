@@ -73,13 +73,16 @@ describe('resolveDisplay', () => {
     for (const zone of ['America/Indiana/Indianapolis', 'America/Indianapolis', 'America/Adak', 'America/Sitka', 'Pacific/Honolulu', 'US/Mountain']) expect(localeUnits('en-US', zone), zone).toBe('imperial');
   });
 
-  it('prefers the URL, then the stored preference, then the default', () => {
+  it('prefers the URL, then the stored preference, then the default — except saved units always win over shared URL units', () => {
     const { preferences } = createStartup('', stored, true);
-    expect(resolveDisplay(previewQuery('?units=metric&wstyle=hybrid', true), preferences)).toMatchObject({ units: 'metric', windStyle: 'hybrid' });
+    // Recipient's saved units preference (`imperial`) is preserved even if a shared URL carries `units=metric`.
+    expect(resolveDisplay(previewQuery('?units=metric&wstyle=hybrid', true), preferences)).toMatchObject({ units: 'imperial', windStyle: 'hybrid' });
     expect(resolveDisplay(previewQuery('', true), preferences)).toMatchObject({ units: 'imperial', opacityChoices: { 'slate:lift': 0.4 }, theme: 'slate', windStyle: 'barbs', windVisible: false });
     const { preferences: empty } = createStartup('', memoryStorage({}), true, { language: 'de-CH' });
     expect(createStartup('', memoryStorage({ 'preview-units': 'metric' }), true).preferences.units()).toBeNull();
     expect(createStartup('', memoryStorage({ 'preview-units': 'imperial' }), true).preferences.units()).toBe('imperial');
+    // Without a saved preference, explicit URL units still apply; otherwise locale default.
+    expect(resolveDisplay(previewQuery('?units=imperial', true), empty)).toMatchObject({ units: 'imperial' });
     expect(resolveDisplay(previewQuery('', true), empty)).toMatchObject({ units: 'metric', opacityChoices: {}, windStyle: 'trails', windVisible: true, windHeight: 'surface' });
   });
 

@@ -1,4 +1,4 @@
-import { formatAltitude, type UnitSystem } from '@av/client';
+import { formatAltitude, shortTimeZoneNameAt, type UnitSystem } from '@av/client';
 import { displayedWindSpeed, shownClearanceM, windSpeedUnitLabel } from '@av/contracts/units';
 import type { WindgramTheme } from '@av/windgram';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -62,6 +62,10 @@ interface StripProps {
   /** Airspace along the route on the chart: the map's airspace switch. */
   readonly airspace: boolean;
   readonly timeZone: string;
+  /** True when the route's timezone lookup failed and fell back to UTC. */
+  readonly timeZoneFallback?: boolean;
+  /** Route departure time (ISO string), used for XCTrack `.xctsk` `sss.timeGates`. */
+  readonly routeAt?: string | null;
   readonly drawing: boolean;
   /** Add mode: the aim is over the map. */
   readonly adding: boolean;
@@ -97,10 +101,10 @@ const TASK_FORMATS: ReadonlySet<RouteFormat> = new Set(['xctsk', 'cup']);
 const NO_HEIGHTS = 'No ground heights';
 
 /** Downloads the route as `format`, loading the export chunk on first use. */
-async function saveAs(format: RouteFormat, actions: RouteActions): Promise<void> {
+async function saveAs(format: RouteFormat, actions: RouteActions, routeAt?: string | null): Promise<void> {
   const points = actions.waypoints(TASK_FORMATS.has(format)), { download, routeFile } = await import('./route-export');
   const ready = await points;
-  if (ready) download(routeFile(format, ready)); else actions.hint(NO_HEIGHTS);
+  if (ready) download(routeFile(format, ready, { routeAt })); else actions.hint(NO_HEIGHTS);
 }
 const MPH = 1.609344;
 const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / MPH)} mph` : `${kmh} km/h`;
@@ -154,6 +158,8 @@ export function RouteStrip(props: StripProps) {
   const unknownEnd = props.failed === 'forecast' || unforecast > (length ?? 0) / 2, rough = !unknownEnd && roughArrival(unforecast, length ?? 0);
   const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : unknownEnd ? '—'
     : `${rough ? '≈' : ''}${clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone, fresh.startMs)}`] : ['', ''];
+  const tzAbbr = fresh ? shortTimeZoneNameAt(fresh.startMs, props.timeZone) : '';
+  const tzTitle = props.timeZoneFallback ? 'Timezone unavailable — showing UTC' : `Route start time zone (${props.timeZone})`;
   const timesTitle = unforecast && (rough || unknownEnd) ? `Start → arrival (${rough ? '≈: ' : ''}no forecast for ${distanceText(unforecast, units)} of it)` : 'Start → arrival';
   const retryLabel = props.failed === 'forecast' ? 'Forecast didn\'t load: retry' : 'Terrain didn\'t load: retry';
   // A read that failed has no verdict to give: its ↻ stands in the badge's place, next to the missing arrival.
@@ -180,10 +186,10 @@ export function RouteStrip(props: StripProps) {
       </div>
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
-          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replace('≈', '')}`}` : ''}${badge ? `, ${badge.label}` : ''}`}
+          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replace('≈', '')}`}${tzAbbr ? ` ${tzAbbr}` : ''}${props.timeZoneFallback ? ' (UTC fallback)' : ''}` : ''}${badge ? `, ${badge.label}` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
-          {start ? <span class="route-times" title={timesTitle}><span class="route-start">{`${start} → `}</span>{end}</span> : null}
+          {start ? <span class="route-times" title={timesTitle}><span class="route-start">{`${start} → `}</span>{end}{tzAbbr ? <span class="route-tz" data-fallback={props.timeZoneFallback ? '' : undefined} title={tzTitle}>{tzAbbr}</span> : null}</span> : null}
           {fresh && (props.stepHours ?? 0) > 1 ? <span class="route-step" title={`${props.stepHours}-hourly frames`}>{`${props.stepHours}h step`}</span> : null}
           {/* The badge carries no words at rest: a mouse reads them in its title, and a tap shows them as a hint
               instead of toggling the sheet (the rest of the head still does, and keys reach the head's label). */}
@@ -195,7 +201,7 @@ export function RouteStrip(props: StripProps) {
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
           {clear}
-          <Download actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
+          <Download actions={actions} routeAt={props.routeAt} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
           <SizeButton sheet={sheet} onSheet={actions.sheet} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
@@ -324,15 +330,15 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
 const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', weak: 'weak lift', good: 'workable lift' };
 
 /** One download button: the route's Offline switch, each file format, the page link, its QR code to hand the route over at launch, and XCTrack. */
-function Download({ actions, taskBlocked, offlineSupported, offline, packable, offlinePack }: {
-  actions: RouteActions; taskBlocked: boolean; offlineSupported: boolean; offline: boolean; packable: boolean; offlinePack: PackState | null;
+function Download({ actions, routeAt, taskBlocked, offlineSupported, offline, packable, offlinePack }: {
+  actions: RouteActions; routeAt?: string | null; taskBlocked: boolean; offlineSupported: boolean; offline: boolean; packable: boolean; offlinePack: PackState | null;
 }) {
   const [qr, setQr] = useState<string | null>(null);
   // A task waits for the turnpoint heights after the pop closes: the button runs the progress bar meanwhile.
   const [waiting, setWaiting] = useState(false);
   const save = (format: RouteFormat) => {
     if (TASK_FORMATS.has(format)) setWaiting(true);
-    void saveAs(format, actions).finally(() => setWaiting(false));
+    void saveAs(format, actions, routeAt).finally(() => setWaiting(false));
   };
   const opened = (event: Event) => {
     if (!(event.currentTarget as HTMLDetailsElement).open) return;
@@ -385,7 +391,7 @@ function Download({ actions, taskBlocked, offlineSupported, offline, packable, o
           void navigator.clipboard?.writeText(location.href).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
         }}><Glyph id="copy" width={16} height={16} />Copy link</button>
         <hr />
-        <XcTrack actions={actions} blocked={taskBlocked} />
+        <XcTrack actions={actions} routeAt={routeAt} blocked={taskBlocked} />
       </div>
     </details>
   );
@@ -409,7 +415,7 @@ function SizeButton({ sheet, onSheet }: { sheet: Sheet; onSheet(next: Sheet): vo
  * Send to XCTrack, at the top of ⋯: a QR to scan on a desktop or an iPhone (XCTrack runs on Android); the app
  * link, the file to share and the QR on request on Android.
  */
-function XcTrack({ actions, blocked }: { actions: RouteActions; blocked: boolean }) {
+function XcTrack({ actions, routeAt, blocked }: { actions: RouteActions; routeAt?: string | null; blocked: boolean }) {
   const [open, setOpen] = useState(false), [qr, setQr] = useState<string | null>(null), [link, setLink] = useState<string | null>(null);
   // The task waits for the turnpoint heights, under the existing progress bar.
   const [waiting, setWaiting] = useState(false);
@@ -429,12 +435,12 @@ function XcTrack({ actions, blocked }: { actions: RouteActions; blocked: boolean
   const share = async () => {
     const [{ routeFile }, points] = await Promise.all([import('./route-export'), actions.waypoints(true)]);
     if (!points) { setOpen(false); actions.hint(NO_HEIGHTS); return; }
-    const file = routeFile('xctsk', points), shared = new File([file.text], file.name, { type: file.type });
+    const file = routeFile('xctsk', points, { routeAt }), shared = new File([file.text], file.name, { type: file.type });
     // A wait for the heights can outlast the tap's activation, which share needs: download instead.
     if (navigator.canShare?.({ files: [shared] })) await navigator.share({ files: [shared] }).catch((error: unknown) => {
-      if ((error as Error | null)?.name === 'NotAllowedError') void saveAs('xctsk', actions);
+      if ((error as Error | null)?.name === 'NotAllowedError') void saveAs('xctsk', actions, routeAt);
     });
-    else void saveAs('xctsk', actions);
+    else void saveAs('xctsk', actions, routeAt);
   };
   return (
     <>

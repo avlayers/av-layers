@@ -21,6 +21,41 @@ describe('route waypoints', () => {
     expect(routeFile('gpx', unknown).text).toContain('<wpt lat="-45.000000" lon="168.600000"><name>TP02</name></wpt>');
     expect(routeFile('kml', unknown).text).toContain('<coordinates>168.253010,-44.784120,1180 168.600000,-45.000000 168.100000,-44.900000,640</coordinates>');
   });
+
+  it('preserves the start launch name on the closing turnpoint of a closed loop', () => {
+    const loop = waypoints(
+      [
+        { lat: 46.41, lon: 8.13, name: 'Fiesch' },
+        { lat: 46.55, lon: 8.35 },
+        { lat: 46.48, lon: 8.42 },
+        { lat: 46.41, lon: 8.13, name: 'Fiesch' }
+      ],
+      [2200, 1800, 1950, 2200]
+    );
+    expect(loop.map(p => p.name)).toEqual(['Fiesch', 'TP02', 'TP03', 'Fiesch']);
+    // Even if the closing point has no name property, it inherits the start launch name.
+    const unnamedClose = waypoints(
+      [
+        { lat: 46.41, lon: 8.13, name: 'Fiesch' },
+        { lat: 46.55, lon: 8.35 },
+        { lat: 46.41, lon: 8.13 }
+      ],
+      [2200, 1800, 2200]
+    );
+    expect(unnamedClose.map(p => p.name)).toEqual(['Fiesch', 'TP02', 'Fiesch']);
+  });
+
+  it('falls back to catalog elevation then 0 m when offline task fallback is enabled', () => {
+    const offline = waypoints(
+      [{ lat: 46.41, lon: 8.13, name: 'Fiesch' }, { lat: 46.55, lon: 8.35 }, { lat: 46.48, lon: 8.42 }],
+      [Number.NaN, 1800, Number.NaN],
+      { fallbackAltM: [2212.4, undefined, null], zeroFallback: true }
+    );
+    expect(offline.map(p => p.altM)).toEqual([2212, 1800, 0]);
+    expect(xctrackQrText(offline)).toMatch(/^XCTSK:/);
+    expect(JSON.parse(routeFile('xctsk', offline).text).turnpoints.map((tp: { waypoint: { altSmoothed: number } }) => tp.waypoint.altSmoothed)).toEqual([2212, 1800, 0]);
+    expect(routeFile('cup', offline).text).toContain(',0m,');
+  });
 });
 
 it('gives an unnamed turnpoint a fallback name no other turnpoint carries', () => {
@@ -43,16 +78,22 @@ describe('XCTrack', () => {
     expect(xctrackLink(route)).toBe('https://xctrack.org/xcplanner?route=-44.78412%2C168.25301%3A-45.00000%2C168.60000%3A-44.90000%2C168.10000');
   });
 
-  it('writes a version 1 task file', () => {
-    const file = routeFile('xctsk', route);
+  it('writes a version 1 task file with TAKEOFF/SSS/ESS turnpoint types and sss.timeGates', () => {
+    const file = routeFile('xctsk', route, { routeAt: '2026-12-08T13:00:00Z' });
     expect(file.name).toBe('route.xctsk');
     expect(JSON.parse(file.text)).toEqual({
-      taskType: 'CLASSIC', version: 1, turnpoints: [
-        { radius: 400, waypoint: { name: 'Coronet Peak', lat: -44.78412, lon: 168.25301, altSmoothed: 1180 } },
-        { radius: 400, waypoint: { name: 'TP02', lat: -45, lon: 168.6, altSmoothed: 230 } },
-        { radius: 400, waypoint: { name: 'TP03', lat: -44.9, lon: 168.1, altSmoothed: 640 } }
-      ]
+      taskType: 'CLASSIC', version: 1,
+      turnpoints: [
+        { radius: 400, type: 'TAKEOFF', waypoint: { name: 'Coronet Peak', lat: -44.78412, lon: 168.25301, altSmoothed: 1180 } },
+        { radius: 400, type: 'SSS', waypoint: { name: 'TP02', lat: -45, lon: 168.6, altSmoothed: 230 } },
+        { radius: 400, type: 'ESS', waypoint: { name: 'TP03', lat: -44.9, lon: 168.1, altSmoothed: 640 } }
+      ],
+      sss: { type: 'RACE', direction: 'EXIT', timeGates: ['13:00:00Z'] }
     });
+    // A 2-point route uses SSS -> ESS and omits sss when routeAt is absent.
+    const two = JSON.parse(routeFile('xctsk', route.slice(0, 2)).text);
+    expect(two.turnpoints.map((tp: { type?: string }) => tp.type)).toEqual(['SSS', 'ESS']);
+    expect(two.sss).toBeUndefined();
   });
 });
 

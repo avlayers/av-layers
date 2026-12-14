@@ -14,25 +14,46 @@ export type RouteFormat = 'xctsk' | 'cup' | 'gpx' | 'kml';
 /** Cylinder radius of every turnpoint, as XC planning tools use it. */
 const RADIUS_M = 400;
 
+interface WaypointOptions {
+  /** Catalog launch elevations (m MSL) used per turnpoint when DEM ground height is absent. */
+  readonly fallbackAltM?: readonly (number | null | undefined)[];
+  /** Fall back to 0 m when neither DEM nor catalog elevation is available (offline task export). */
+  readonly zeroFallback?: boolean;
+}
+
+interface RouteExportOptions {
+  /** Route departure time (ISO string or epoch ms) emitted as XCTrack `sss.timeGates`. */
+  readonly routeAt?: string | number | null;
+}
+
 /** Each turnpoint named after its launch (12 characters, unique ignoring case) or an unused `TP01`…, with its ground height rounded. @internal */
-export function waypoints(points: readonly Turnpoint[], groundM: readonly number[]): Waypoint[] {
+export function waypoints(points: readonly Turnpoint[], groundM: readonly number[], options?: WaypointOptions): Waypoint[] {
   const used = new Set<string>();
+  const isClosedLoop = points.length > 2 && points[0]!.lat === points.at(-1)!.lat && points[0]!.lon === points.at(-1)!.lon;
   // Launch names claim theirs first, so a fallback never repeats one.
-  const named = points.map(point => {
+  // In a closed loop, the closing turnpoint shares the start launch's name rather than getting a TP fallback.
+  const named = points.map((point, i) => {
+    if (isClosedLoop && i === points.length - 1) return '';
     const name = point.name ? point.name.replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 12).trim() : '';
     if (!name || used.has(name.toLowerCase())) return '';
     used.add(name.toLowerCase());
     return name;
   });
-  return points.map((point, i) => {
-    let name = named[i]!;
+  const out: Waypoint[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i]!;
+    let name = isClosedLoop && i === points.length - 1 ? out[0]!.name : named[i]!;
     for (let n = i + 1; !name; n++) {
       const fallback = `TP${String(n).padStart(2, '0')}`;
       if (!used.has(fallback.toLowerCase())) { name = fallback; used.add(fallback.toLowerCase()); }
     }
-    const alt = groundM[i];
-    return { name, lat: point.lat, lon: point.lon, altM: alt !== undefined && Number.isFinite(alt) ? Math.round(alt) : null };
-  });
+    const alt = groundM[i], catalog = options?.fallbackAltM?.[i];
+    const altM = alt !== undefined && Number.isFinite(alt) ? Math.round(alt)
+      : catalog !== undefined && catalog !== null && Number.isFinite(catalog) ? Math.round(catalog)
+      : options?.zeroFallback ? 0 : null;
+    out.push({ name, lat: point.lat, lon: point.lon, altM });
+  }
+  return out;
 }
 
 /** The XCTrack task a QR code carries (task format 2); null without every turnpoint's height, which it needs. */
@@ -53,13 +74,45 @@ export function xctrackLink(points: readonly Waypoint[]): string {
   return `https://xctrack.org/xcplanner?${params}`;
 }
 
+/** Turnpoint role in an XCTrack CLASSIC task: TAKEOFF -> SSS -> ... -> ESS (or SSS -> ESS for 2 points). */
+function xctskTurnpointType(index: number, count: number): 'TAKEOFF' | 'SSS' | 'ESS' | undefined {
+  if (count < 2) return undefined;
+  if (index === count - 1) return 'ESS';
+  if (count === 2) return index === 0 ? 'SSS' : undefined;
+  if (index === 0) return 'TAKEOFF';
+  if (index === 1) return 'SSS';
+  return undefined;
+}
+
+/** UTC `HH:MM:SSZ` gate string from `routeAt`, or null when absent/invalid. */
+function xctskTimeGate(routeAt: string | number | null | undefined): string | null {
+  if (routeAt == null) return null;
+  const ms = typeof routeAt === 'number' ? routeAt : Date.parse(routeAt);
+  if (!Number.isFinite(ms)) return null;
+  return `${new Date(ms).toISOString().slice(11, 19)}Z`;
+}
+
 /** The route as a file in `format`; an unknown height is left out. */
-export function routeFile(format: RouteFormat, points: readonly Waypoint[]): { name: string; type: string; text: string } {
+export function routeFile(format: RouteFormat, points: readonly Waypoint[], options?: RouteExportOptions): { name: string; type: string; text: string } {
   switch (format) {
-    case 'xctsk': return {
-      name: 'route.xctsk', type: 'application/xctsk',
-      text: JSON.stringify({ taskType: 'CLASSIC', version: 1, turnpoints: points.map(p => ({ radius: RADIUS_M, waypoint: { name: p.name, lat: round6(p.lat), lon: round6(p.lon), ...p.altM === null ? {} : { altSmoothed: p.altM } } })) })
-    };
+    case 'xctsk': {
+      const gate = xctskTimeGate(options?.routeAt);
+      return {
+        name: 'route.xctsk', type: 'application/xctsk',
+        text: JSON.stringify({
+          taskType: 'CLASSIC', version: 1,
+          turnpoints: points.map((p, i) => {
+            const type = xctskTurnpointType(i, points.length);
+            return {
+              radius: RADIUS_M,
+              waypoint: { name: p.name, lat: round6(p.lat), lon: round6(p.lon), ...p.altM === null ? {} : { altSmoothed: p.altM } },
+              ...(type ? { type } : {})
+            };
+          }),
+          ...(gate ? { sss: { type: 'RACE', direction: 'EXIT', timeGates: [gate] } } : {})
+        })
+      };
+    }
     case 'cup': return { name: 'route.cup', type: 'application/x-cup', text: cup(points) };
     case 'gpx': return { name: 'route.gpx', type: 'application/gpx+xml', text: gpx(points) };
     case 'kml': return { name: 'route.kml', type: 'application/vnd.google-earth.kml+xml', text: kml(points) };

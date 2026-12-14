@@ -235,7 +235,7 @@ export function buildAgeMs(createdAt: string, now = Date.now()): number {
 /** True for the zones the preview treats as plain UTC. */
 export const isUtcZone = (timeZone: string): boolean => timeZone === 'UTC' || timeZone === 'Etc/UTC';
 
-export function cachedFormatter(
+function cachedFormatter(
   cache: Map<string, Intl.DateTimeFormat>,
   timeZone: string,
   options: Intl.DateTimeFormatOptions,
@@ -300,4 +300,14 @@ export function zoneClock(ms: number, timeZone: string): { readonly day: string;
 /** `formatPlaceTime` in IANA `timeZone`, with that instant's own UTC offset (DST-correct). */
 export function formatZoneTime(utcMs: number, timeZone: string, style: PlaceTimeStyle = 'stamp'): string {
   return formatPlaceTime(utcMs, timeZoneOffsetMinutesAt(utcMs, timeZone), style);
+}
+
+const shortZoneFormatters = new Map<string, Intl.DateTimeFormat>();
+const SHORT_ZONE_OPTIONS: Intl.DateTimeFormatOptions = { timeZoneName: 'short' };
+
+/** Short time-zone abbreviation (such as `EDT`, `EST`, `CEST`, `UTC+4`) at `validMs`. */
+export function shortTimeZoneNameAt(validMs: number, timeZone: string): string {
+  if (!Number.isFinite(validMs) || isUtcZone(timeZone)) return 'UTC';
+  const formatter = cachedFormatter(shortZoneFormatters, timeZone, SHORT_ZONE_OPTIONS);
+  return formatter?.formatToParts(new Date(validMs)).find(p => p.type === 'timeZoneName')?.value ?? 'UTC';
 }

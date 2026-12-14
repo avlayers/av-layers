@@ -220,7 +220,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
     syncTimeZone(point) {
       if (!live.camera?.sync(true, point).changed) return;
       const timeZone = live.camera.timeZone();
-      writer.forecast({ timeZone });
+      writer.forecast({ timeZone, timeZoneFallback: live.camera.zoneFallback() });
       live.timeline?.setTimeZone(timeZone);
       ops.updateTimeUi(); ops.paintMapHorizon(); live.point?.feature.syncSelection();
     },

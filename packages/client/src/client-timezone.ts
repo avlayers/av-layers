@@ -1,8 +1,8 @@
 import tzLookup from '@photostructure/tz-lookup';
 import { normalizeLon } from '@av/contracts/geometry';
-import { cachedFormatter, formatPlaceTime, isUtcZone, longitudeOffsetHours, timeZoneOffsetMinutesAt, type PlaceTimeStyle } from './client-time.ts';
+import { formatPlaceTime, isUtcZone, longitudeOffsetHours, shortTimeZoneNameAt, timeZoneOffsetMinutesAt, type PlaceTimeStyle } from './client-time.ts';
 
-export { timeZoneOffsetMinutesAt };
+export { shortTimeZoneNameAt, timeZoneOffsetMinutesAt };
 import type { GeoPoint } from './client-types.ts';
 
 interface SiteTimeZoneResolution {
@@ -34,16 +34,6 @@ function civilZone(lat: number, lon: number): string | null {
 export function mapClockTimeZone(lat: number, lon: number): string {
   const timeZone = civilZone(lat, lon);
   return timeZone?.startsWith('Etc/') ? timeZoneForLongitude(lon) : timeZone ?? 'UTC';
-}
-
-const shortZoneFormatters = new Map<string, Intl.DateTimeFormat>();
-const SHORT_ZONE_OPTIONS: Intl.DateTimeFormatOptions = { timeZoneName: 'short' };
-
-/** Short time-zone abbreviation (such as `EDT`, `EST`, `CEST`, `UTC+4`) at `validMs`. */
-export function shortTimeZoneNameAt(validMs: number, timeZone: string): string {
-  if (!Number.isFinite(validMs) || isUtcZone(timeZone)) return 'UTC';
-  const formatter = cachedFormatter(shortZoneFormatters, timeZone, SHORT_ZONE_OPTIONS);
-  return formatter?.formatToParts(new Date(validMs)).find(p => p.type === 'timeZoneName')?.value ?? 'UTC';
 }
 
 /** Per-instant civil UTC offset and fallback metadata for a geographic point. */

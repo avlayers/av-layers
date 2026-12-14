@@ -117,6 +117,10 @@ export interface MapCamera {
   readonly home: { lat: number; lng: number };
   /** IANA zone of the map centre (the nautical longitude zone offshore), or the browser zone before the camera follows a place. */
   timeZone(): string;
+  /** True when the last zone lookup fell back to UTC (e.g. offline `tz-lookup` chunk failure or lookup error). */
+  zoneFallback(): boolean;
+  /** Resolves the IANA zone for `(lat, lon)`, or null while the zone lookup chunk is still loading. */
+  zoneAt(lat: number, lon: number): { readonly timeZone: string; readonly fallback: boolean } | null;
   /** Settles once the zone lookup has loaded (or failed); `sync` then resolves place zones. */
   readonly zoneReady: Promise<void>;
   followsPlace(): boolean;
@@ -130,14 +134,26 @@ const ZONE_LOOKUP_STEP_DEG = 0.05;
 
 /** Camera-derived clock, regional focus and scale for the preview map. */
 export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions): MapCamera {
-  let follows = options.followsPlace, zone = options.browserTimeZone;
+  let follows = options.followsPlace, zone = options.browserTimeZone, fallback = false;
   let lookup: ((lat: number, lng: number) => string) | null = null, lookedUp: { lat: number; lng: number } | null = null;
   let ready = !options.loadZoneLookup;
   const zoneReady = options.loadZoneLookup?.().then(fn => { lookup = fn; }, () => {}).finally(() => { ready = true; }) ?? Promise.resolve();
+  const resolveAt = (lat: number, lon: number): { readonly timeZone: string; readonly fallback: boolean } | null => {
+    if (!ready) return null;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return { timeZone: 'UTC', fallback: true };
+    try {
+      const found = lookup?.(lat, lon);
+      return found ? { timeZone: found, fallback: false } : { timeZone: 'UTC', fallback: true };
+    } catch {
+      return { timeZone: 'UTC', fallback: true };
+    }
+  };
   return {
     home: options.home,
     zoneReady,
     timeZone: () => zone,
+    zoneFallback: () => fallback,
+    zoneAt: resolveAt,
     followsPlace: () => follows,
     sync(settled = false, point) {
       const center = map.getCenter(), at = point ? { lat: point.lat, lng: point.lon } : center;
@@ -146,18 +162,21 @@ export function createMapCamera(map: maplibregl.Map, options: MapCameraOptions):
         const moved = Math.abs(center.lat - options.home.lat) > 1e-4 || Math.abs(lonNear(center.lng - options.home.lng, 0)) > 1e-4;
         if (moved) follows = true;
       }
-      let next = zone;
-      if (!follows) next = options.browserTimeZone;
+      let next = zone, nextFallback = fallback;
+      if (!follows) { next = options.browserTimeZone; nextFallback = false; }
       else if (Number.isFinite(at.lat) && Number.isFinite(at.lng)) {
         const stale = settled || !lookedUp || Math.abs(at.lat - lookedUp.lat) >= ZONE_LOOKUP_STEP_DEG || Math.abs(at.lng - lookedUp.lng) >= ZONE_LOOKUP_STEP_DEG;
         // Until the lookup has loaded or failed, the clock keeps its zone; `zoneReady` then resolves it.
         if (stale && ready) {
-          try { next = lookup?.(at.lat, at.lng) || 'UTC'; } catch { next = 'UTC'; }
+          const resolved = resolveAt(at.lat, at.lng)!;
+          next = resolved.timeZone;
+          nextFallback = resolved.fallback;
           lookedUp = { lat: at.lat, lng: at.lng };
         }
       }
-      const changed = next !== zone;
+      const changed = next !== zone || nextFallback !== fallback;
       zone = next;
+      fallback = nextFallback;
       return { changed, center: { lat: center.lat, lng: center.lng } };
     },
     focusRegion(bounds) {

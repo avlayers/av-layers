@@ -49,7 +49,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     }
     if (!next.changed) return;
     const timeZone = camera.timeZone();
-    writer.forecast({ timeZone });
+    writer.forecast({ timeZone, timeZoneFallback: camera.zoneFallback() });
     live.timeline?.setTimeZone(timeZone);
     ops.updateTimeUi(); ops.paintMapHorizon(); live.point?.feature.syncSelection();
   }

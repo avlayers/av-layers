@@ -111,6 +111,9 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   let buildFromAuto = false, lastRunCheck = Number.NEGATIVE_INFINITY;
   /** The run the notice offers, such as `New GFS run`, and whether Update is loading it. */
   let offered: string | null = null, updating = false;
+  /** The model whose pinned `run=` returned 410 and fell back to latest; cleared once its fallback build commits. */
+  let fallbackRunModel: ModelId | null = null, fallbackHintTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearFallbackHint = () => { if (fallbackHintTimer !== null) { clearTimeout(fallbackHintTimer); fallbackHintTimer = null; } };
   let loadAbort: AbortController | null = null, autoAbort: AbortController | null = null, resumeModel: ModelId | null = null;
   let disposeExpiry = (): void => {}, destroyed = false;
   /** The last load could not reach the server and left no forecast; `retry` loads again. */
@@ -186,7 +189,14 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     }
     writer.forecast({ build: next, selectedFrame: frame, expired: false });
     traceMark('av:metadata-ready', { frame, layer: null, buildId: next.manifest.buildId });
-    offered = null; writer.notices({ newRun: '', newRunState: 'offered' }); lastRunCheck = now;
+    offered = null; writer.notices({ newRun: '', newRunState: 'offered' });
+    lastRunCheck = intent().requestedRun ? Number.NEGATIVE_INFINITY : now;
+    if (fallbackRunModel === next.manifest.model) {
+      fallbackRunModel = null;
+      clearFallbackHint();
+      writer.notices({ hint: `Linked ${modelLabel(next.manifest.model)} run expired — showing latest` });
+      fallbackHintTimer = setTimeout(() => { fallbackHintTimer = null; if (!destroyed) writer.notices({ hint: '' }); }, 6000);
+    }
   }
   function clearBuild(): void {
     build = null; selectedFrame = null; buildFromAuto = false;
@@ -286,6 +296,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   async function load(model: ModelId, resolved?: AutoForecastSelection, chosen = false): Promise<void> {
     if (options.mapFailed() || destroyed) return;
     resumeModel = null;
+    if (chosen || model !== fallbackRunModel) fallbackRunModel = null;
     if (chosen) writer.intent({ requestedRun: null });
     if (model === AUTO_MODEL_ID && intent().requestedRun) {
       loadAbort?.abort(); autoAbort?.abort(); clearBuild(); setPending(null); hooks.onCleared('Run unavailable'); return;
@@ -340,7 +351,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     } catch (error) {
       if (request.signal.aborted || loadAbort !== request || (error instanceof DOMException && error.name === 'AbortError')) return;
       // A linked run that has gone opens the model's latest; the link's route and hour stay.
-      if (intent().requestedRun && isGoneRun(error)) { writer.intent({ requestedRun: null }); void load(model); return; }
+      if (intent().requestedRun && isGoneRun(error)) { fallbackRunModel = model; writer.intent({ requestedRun: null }); void load(model); return; }
       failed = !answered && unreachable(error);
       clearBuild(); hooks.onCleared(failureText(error, !answered));
     } finally {
@@ -357,7 +368,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       if (destroyed || build !== current || updating) return true;
       // Only a later run is offered: a catalog that lags or comes from the device names the run on screen or an older one.
       const kind = entry?.available ? laterRun({ cycle: entry.cycle, buildId: entry.latestBuildId }, current.manifest) : null;
-      offered = kind && `${kind} ${modelLabel(current.manifest.model)} run`;
+      offered = kind && (intent().requestedRun ? `Linked ${modelLabel(current.manifest.model)} run superseded` : `${kind} ${modelLabel(current.manifest.model)} run`);
       writer.notices({ newRun: offered ?? '', newRunState: 'offered' });
       return true;
     } catch {
@@ -420,6 +431,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       options.handoff?.controller.abort(); handoff = null;
       if (destroyed) return;
       destroyed = true;
+      clearFallbackHint();
       loadAbort?.abort(); autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); disposeExpiry(); hooks.stopTimer();
     },
     get build() { return build; },
