@@ -69,6 +69,13 @@ export interface RouteFrame {
   readonly stepMs?: number;
 }
 
+/** A contiguous distance span along a route flown at `speedMps` (m/s), or null when it makes no progress. */
+export interface SpeedSpan {
+  readonly startM: number;
+  readonly endM: number;
+  readonly speedMps: number | null;
+}
+
 /** Turnpoints within this distance (m) of an even sample or earlier turnpoint reuse one sample. */
 const TURNPOINT_DEDUPE_M = 50;
 
@@ -83,6 +90,8 @@ export function planSamples(points: readonly Turnpoint[], options: {
   readonly frames: readonly RouteFrame[];
   /** Each leg's ground speed (m/s), null where the pilot makes no progress; still air at `speedMps` where absent. The sample spacing stays the still-air one. */
   readonly legSpeedMps?: readonly (number | null)[];
+  /** Per-span ground speeds along the route, taking precedence over `legSpeedMps` for intermediate sample ETAs. */
+  readonly speedSpans?: readonly SpeedSpan[];
 }): RouteSample[] {
   const cumulative = cumulativeM(points), length = cumulative.at(-1) ?? 0;
   if (points.length < 2 || length <= 0 || !options.frames.length) return [];
@@ -103,7 +112,7 @@ export function planSamples(points: readonly Turnpoint[], options: {
     return end - begin >= options.minSpacingM / 2 && !along.some(atM => atM > begin && atM < end) ? [(begin + end) / 2] : [];
   });
   return [...even, ...turnpoints, ...middles].sort((a, b) => a - b).map(atM => {
-    const etaMs = options.startMs + flightMs(cumulative, atM, options.speedMps, options.legSpeedMps);
+    const etaMs = options.startMs + flightMs(cumulative, atM, options.speedMps, options.legSpeedMps, options.speedSpans);
     return sampleAt(points, cumulative, atM, etaMs, nearestFrame(options.frames, etaMs));
   });
 }
@@ -115,10 +124,29 @@ export function sampleAt(points: readonly Turnpoint[], cumulative: readonly numb
 }
 
 /**
- * Time (ms) to fly `atM` along a route with legs ending at `cumulative`, each at its `legSpeedMps` or `speedMps`;
- * Infinity once `atM` lies past the start of a leg with no progress (a null speed).
+ * Time (ms) to fly `atM` along a route: across `speedSpans` when given, else legs ending at `cumulative`, each at its
+ * `legSpeedMps` or `speedMps`; Infinity once `atM` lies past the start of a span or leg with no progress (a null speed).
  */
-export function flightMs(cumulative: readonly number[], atM: number, speedMps: number, legSpeedMps?: readonly (number | null)[]): number {
+export function flightMs(
+  cumulative: readonly number[],
+  atM: number,
+  speedMps: number,
+  legSpeedMps?: readonly (number | null)[],
+  speedSpans?: readonly SpeedSpan[]
+): number {
+  if (speedSpans?.length) {
+    let ms = 0, covered = 0;
+    for (const span of speedSpans) {
+      if (span.startM >= atM) break;
+      if (span.startM > covered) ms += (Math.min(atM, span.startM) - covered) / speedMps * 1000;
+      if (span.speedMps === null) return Infinity;
+      const end = Math.min(atM, span.endM);
+      if (end > span.startM) ms += (end - span.startM) / span.speedMps * 1000;
+      covered = Math.max(covered, end);
+    }
+    if (atM > covered) ms += (atM - covered) / speedMps * 1000;
+    return ms;
+  }
   if (!legSpeedMps) return atM / speedMps * 1000;
   let ms = 0;
   for (let leg = 0; leg + 1 < cumulative.length && cumulative[leg]! < atM; leg++) {

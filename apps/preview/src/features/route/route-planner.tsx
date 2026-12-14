@@ -14,7 +14,7 @@ import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from 
 import { ROUTE_KEY } from './route-key';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, unwrapped, type RouteSample, type Turnpoint } from './route-model';
 import { hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
-import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, hazardRuns, arrivalLegs, legSpeed, legWinds, retimed, verdict as routeVerdict, type Condition } from './route-reading';
+import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, hazardRuns, arrivalLegs, legSpeed, legSpeedSpans, legWinds, retimed, verdict as routeVerdict, type Condition } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
 import { loadSection, type RouteProfile } from './route-profile';
@@ -347,7 +347,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const groundSpeed = async (part: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void) => {
       const stillValues = await forecast.read(build, still, signal, 'foreground', part, lost);
       const stillLegs = legWinds(p, still, stillValues);
-      const samples = planSamples(p, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) }), values = await forecast.read(build, samples, signal, 'foreground', undefined, lost);
+      const samples = planSamples(p, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)), speedSpans: legSpeedSpans(cumulative, stillLegs, speedMps) }), values = await forecast.read(build, samples, signal, 'foreground', undefined, lost);
       return retimed(p, plan, arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), samples, values, moved => forecast.read(build, moved, signal, 'foreground', undefined, lost), { samples: still, values: stillValues });
     };
     let ground: GroundEnvelope | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;

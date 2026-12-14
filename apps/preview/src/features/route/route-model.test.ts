@@ -172,6 +172,31 @@ describe('ground speed and ETAs', () => {
     expect(flightMs([0, 1000, 2000], 1500, 10)).toBe(150_000);
   });
 
+  it('integrates per-span travel times across wind-span boundaries', () => {
+    // 40 km split-wind leg at 20 km/h airspeed: 10 km/h ground speed first 20 km, 30 km/h second 20 km.
+    const spans = [
+      { startM: 0, endM: 20_000, speedMps: 10 / 3.6 },
+      { startM: 20_000, endM: 40_000, speedMps: 30 / 3.6 }
+    ];
+    expect(flightMs([0, 40_000], 0, 20 / 3.6, [15 / 3.6], spans)).toBe(0);
+    expect(flightMs([0, 40_000], 20_000, 20 / 3.6, [15 / 3.6], spans)).toBeCloseTo(120 * 60_000, 6);
+    expect(flightMs([0, 40_000], 30_000, 20 / 3.6, [15 / 3.6], spans)).toBeCloseTo(140 * 60_000, 6);
+    expect(flightMs([0, 40_000], 40_000, 20 / 3.6, [15 / 3.6], spans)).toBeCloseTo(160 * 60_000, 6);
+    // A null-speed span stops progress past its start while keeping distances up to its start finite.
+    const stalled = [{ startM: 0, endM: 20_000, speedMps: 10 }, { startM: 20_000, endM: 40_000, speedMps: null }];
+    expect(flightMs([0, 40_000], 20_000, 10, undefined, stalled)).toBe(2_000_000);
+    expect(flightMs([0, 40_000], 20_001, 10, undefined, stalled)).toBe(Infinity);
+    // Gaps between explicit spans fall back to still-air speedMps.
+    expect(flightMs([0, 3000], 3000, 10, undefined, [{ startM: 1000, endM: 2000, speedMps: 5 }])).toBe(400_000);
+    // planSamples uses speedSpans for intermediate sample ETAs and frame selection.
+    const DEG = 111_194.92664455873;
+    const leg = [{ lat: 0, lon: 0 }, { lat: 0, lon: 40_000 / DEG }];
+    const planned = planSamples(leg, { startMs: 0, speedMps: 20 / 3.6, minSpacingM: 5000, perFrame: 16, frames, legSpeedMps: [15 / 3.6], speedSpans: spans });
+    const mid = planned.find(s => Math.abs(s.atM - 20_000) < 1)!;
+    expect(mid.etaMs / 60_000).toBeCloseTo(120, 3);
+    expect(mid.frame).toBe('f2');
+  });
+
   it('never reaches past the start of a leg with no progress, nor falls back to still air there', () => {
     expect(flightMs([0, 1000, 2000], 1000, 10, [10, null])).toBe(100_000);
     expect(flightMs([0, 1000, 2000], 1500, 10, [10, null])).toBe(Infinity);
