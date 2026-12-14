@@ -1,4 +1,4 @@
-import { decodeStarReason, stormLevel, type ApiClient, type PinnedBuild } from '@av/client';
+import { assessHour, type ApiClient, type PinnedBuild } from '@av/client';
 import type { GlyphId } from '../../ui/glyphs';
 import { hazardGlyphs } from './hazard-items';
 import type { NumericReadout } from '../lift-map/lift-map-overlay';
@@ -54,9 +54,7 @@ export class StarHazards {
     this.api.samples(build, { points: [{ lat: cell.lat, lon: cell.lon }], frames: [frame], layers, priority: 'background', signal: this.signal })
       .then(response => {
         const hour = response.points[0]?.sample.frames.find(item => item.id === frame);
-        const reason = hour?.layers['star-rating-reason'];
-        const decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
-        lruSet(this.cache, key, hazardGlyphs(decoded?.factor ?? null, decoded?.flags ?? 0, hour?.layers['star-rating']?.status === 'hazard', hour ? stormLevel(hour) : null), CACHE_SIZE);
+        lruSet(this.cache, key, hour ? hazardGlyphs(assessHour(hour, build)) : [], CACHE_SIZE);
         if (!this.signal.aborted) this.onChange();
       })
       // A failed ask stays uncached, so the next rest on the cell asks again.

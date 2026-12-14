@@ -1,32 +1,38 @@
-import { STAR_FLAG_STORM, STAR_FLAG_WET, STORM_FACTORS, stormWord, type StarFactor } from '@av/client';
+import { boltLevel, STORM_WORD_FACTORS, stormWord, type HazardId, type HourAssessment, type StarFactor } from '@av/client';
 import type { GlyphId } from '../../ui/glyphs';
 
 const STORM_NEARBY = 'Storm nearby';
+/** A hazard named by its factor: each has its own glyph and word, so a new hazard id fails to compile until it has both. */
+type FactorHazard = Exclude<HazardId, 'storm' | 'storm-ring'>;
 /** Each hazard's own glyph, so a storm and wind aloft read apart at a glance: the route planner, the readout and the reticle. */
-export const HAZARD_GLYPH: Partial<Record<StarFactor, GlyphId>> = {
+export const HAZARD_GLYPH: Record<FactorHazard, GlyphId> & Partial<Record<StarFactor, GlyphId>> = {
   storm: 'storm', storms: 'storm', 'storm-nearby': 'storm', showers: 'rain', rain: 'rain', gusts: 'gust', 'wind-low': 'wind-low', 'wind-aloft': 'wind-aloft'
 };
 /** Star factors that are a hazard to fly in, as the card's short badge. */
-export const HAZARD_WORD: Partial<Record<StarFactor, string>> = {
+export const HAZARD_WORD: Record<FactorHazard | 'hazard-data-missing', string> & Partial<Record<StarFactor, string>> = {
   storm: 'Storm', storms: 'Storm', 'storm-nearby': STORM_NEARBY, showers: 'Showers', rain: 'Rain', gusts: 'Gusts',
   'wind-low': 'Low-level wind', 'wind-aloft': 'Wind aloft', 'hazard-data-missing': 'Missing data'
 };
-const STORMY: ReadonlySet<StarFactor> = new Set(['storm', 'storms', 'storm-nearby', 'showers']);
+
+type Item = { glyph: GlyphId; word: string };
 
 /**
- * A cell's hazards, glyph and word: its hazard on a `hazard` cell, then a storm nearby and rain from the weather flags
- * when the hazard is not already one; the storm's cloud carries its rain. A rated cell shows only its flags.
- * `storm`, the cell's storm level (null on a build without it), makes one storm item: "Storm", or "Storm, model lightning"
- * at level 3, in place of a storm factor's word, or else after the hazard, standing for the storm nearby and the rain.
+ * An hour's hazards (`assessHour`), glyph and word: a hazard hour's factor first, then the bolt ("Storm", or "Storm, model
+ * lightning" at level 3, in place of a storm factor's word), a storm nearby and any further hazard, then rain from the
+ * wet advisory when no storm or rain glyph shows; the storm's cloud carries its rain.
  */
-export function hazardItems(factor: StarFactor | null, flags: number, hazard = true, storm: number | null = null): { glyph: GlyphId; word: string }[] {
-  const bolt = stormWord(storm);
-  const named = hazard && bolt !== null && STORM_FACTORS.has(factor);
-  const items = hazard ? [{ glyph: (factor && HAZARD_GLYPH[factor]) || 'warn', word: named ? bolt : (factor && HAZARD_WORD[factor]) || 'Hazard' }] : [];
+export function hazardItems(hour: Pick<HourAssessment, 'status' | 'limit' | 'hazards' | 'advisories'>): Item[] {
+  const factor = hour.limit, hazard = hour.status === 'hazard', bolt = stormWord(boltLevel(hour));
+  const named = hazard && bolt !== null && STORM_WORD_FACTORS.has(factor);
+  const items: Item[] = hazard ? [{ glyph: (factor && HAZARD_GLYPH[factor]) || 'warn', word: named ? bolt : (factor && HAZARD_WORD[factor]) || 'Hazard' }] : [];
   const has = (glyph: GlyphId) => items.some(item => item.glyph === glyph);
   if (bolt && !named) items.push({ glyph: 'storm', word: bolt });
-  else if (flags & STAR_FLAG_STORM && !(factor && STORMY.has(factor))) items.push({ glyph: 'storm', word: STORM_NEARBY });
-  if (flags & STAR_FLAG_WET && !has('rain') && !has('storm')) items.push({ glyph: 'rain', word: 'Rain' });
+  for (const { id } of hour.hazards) {
+    if (id === 'storm' || (hazard && id === factor)) continue;
+    const item = id === 'storm-ring' ? { glyph: 'storm' as const, word: STORM_NEARBY } : { glyph: HAZARD_GLYPH[id], word: HAZARD_WORD[id] };
+    if (!has(item.glyph)) items.push(item);
+  }
+  if (hour.advisories.includes('wet') && !has('rain') && !has('storm')) items.push({ glyph: 'rain', word: 'Rain' });
   return items;
 }
-export const hazardGlyphs = (factor: StarFactor | null, flags: number, hazard = true, storm: number | null = null): GlyphId[] => hazardItems(factor, flags, hazard, storm).map(item => item.glyph);
+export const hazardGlyphs = (hour: Pick<HourAssessment, 'status' | 'limit' | 'hazards' | 'advisories'>): GlyphId[] => hazardItems(hour).map(item => item.glyph);

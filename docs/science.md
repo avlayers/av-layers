@@ -473,11 +473,14 @@ The samples layer `storm-level` (method `native-storm-level-v1`, sampled at the
 nearest cell) publishes the same level for every cell at every forecast hour,
 past the map frames too: 0, 2 or 3, unavailable where rain is missing or where
 rain enough for a bolt has no CAPE within reach. GFS frames from 75 h are
-3-hourly means, at leads nobody scored. The point views read it:
+3-hourly means, at leads nobody scored. The point views read it through one
+hour record, [`assessHour`](../packages/client/src/client-assessment.ts), which
+also turns the storm flag on a rated cell into a `storm-ring` hazard:
 
 - the point card says "Storm", or "Storm, model lightning" at level 3, once: in
   place of a storm factor's word, or else after the hazard, standing for the
-  storm-nearby and rain flags;
+  storm-nearby and rain flags; a ring hour shows the storm glyph beside its
+  capped stars, and an unavailable level shows the no-data glyph;
 - the Meteogram draws its storm symbol for either level or a storm factor;
 - the Windgram draws a small bolt in its top sky strip on each daylight hour
   with either level, and the Sounding draws it in its plot's top-left corner;
