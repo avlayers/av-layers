@@ -5,7 +5,7 @@ import { mountRouteSection, routeSectionLayout, type RouteSectionColumn, type Ro
 
 const column = (atM: number, over: Partial<RouteSectionColumn> = {}): RouteSectionColumn => ({
   atM, groundM: 600, covered: true, liftMslM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false, lowCloud: false,
-  noLift: false, liftAglM: null, climbMps: null, wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: null, advisories: [],
+  noLift: false, night: false, liftAglM: null, climbMps: null, wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: null, advisories: [],
   cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, time: '13:00', surfaceTempC: 28, dewPointC: 12, ...over
 });
 const input = (columns: RouteSectionColumn[]): RouteSectionInput => ({

@@ -3,7 +3,7 @@ import { routeSectionLayout, routeSectionSvg, type RouteSectionColumn, type Rout
 
 const column = (atM: number, over: Partial<RouteSectionColumn> = {}): RouteSectionColumn => ({
   atM, groundM: 600, covered: true, liftMslM: 2200, thermalTopM: 2400, lclM: 2300, cloudBaseM: null, overdeveloped: false, lowCloud: false,
-  noLift: false, liftAglM: null, climbMps: null, wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: null, advisories: [],
+  noLift: false, night: false, liftAglM: null, climbMps: null, wStarMps: 2.5, windFromDeg: 270, windMps: 6, hazard: null, advisories: [],
   surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
 });
 const input = (columns: RouteSectionColumn[], over: Partial<RouteSectionInput> = {}): RouteSectionInput => ({

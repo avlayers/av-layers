@@ -10,7 +10,7 @@ import { arrivalLegs, clearedGround, retimed, condition, conditionRuns, crux, gr
 import { cumulativeM, flightMs, planSamples, type RouteFrame, type RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
-  covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
+  covered: true, noLift: false, night: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
 });
 const sample = (atM: number, leg = 0): RouteSample => ({ atM, lat: 0, lon: atM / 111_000, leg, etaMs: 0, frame: 'f' });
 /** The verdict over `line`, or over one ground height per sample. */
@@ -894,6 +894,32 @@ describe('route reading', () => {
     const many = Array.from({ length: 41 }, (_, i) => sample(i * 1000));
     const shortNoLift = many.map((_, i) => i === 20 ? value({ ...stormRisk, noLift: true, liftMslM: null }) : unstableOnly);
     expect(verdict(many, shortNoLift, many.map(() => 500), calm, 40_000, 20 / 3.6)).toEqual({ kind: 'unstable', advisory: 'unstable' });
+  });
+
+  it('downgrades post-sunset night samples with positive lift to nolift while preserving hazard precedence (#562)', () => {
+    const calm = [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }];
+    const two = [sample(0), sample(10_000)];
+
+    // Final daylight flux interval ending after sunset: factor === 'night' with positive w* and climb never rates 'good'.
+    const postSunset = value({ night: true, liftMslM: 2500, liftAglM: 2000, wStarMps: 2.5, climbMps: 2.0 });
+    expect(condition(postSunset, 500)).toBe('nolift');
+    expect(condition(postSunset, null)).toBe('nolift');
+    expect(condition(postSunset, Number.NaN)).toBe('nolift');
+    expect(verdict(two, [postSunset, postSunset], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'nolift' });
+    expect(verdict(two, [value(), postSunset], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'nolift' });
+
+    // Guardrail: underlying hazards always outrank night/nolift.
+    expect(condition(value({ ...postSunset, hazard: 'storm' }), 500)).toBe('hazard');
+    expect(condition(value({ ...postSunset, hazard: 'storm-nearby' }), 500)).toBe('hazard');
+    expect(condition(value({ ...postSunset, hazard: 'gusts' }), 500)).toBe('hazard');
+    expect(verdict(two, [postSunset, value({ ...postSunset, hazard: 'storm' })], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'hazard', factor: 'storm' });
+
+    // Uncovered / missing hazard data still rates 'none' ahead of night.
+    expect(condition(value({ ...postSunset, covered: false }), 500)).toBe('none');
+    expect(condition(value({ ...postSunset, hazard: 'hazard-data-missing' }), 500)).toBe('none');
+
+    // Daylight control rates 'good'.
+    expect(condition(value({ night: false, liftMslM: 2500, liftAglM: 2000, wStarMps: 2.5, climbMps: 2.0 }), 500)).toBe('good');
   });
 
   it('accumulates per-span travel times on a 40 km split-wind leg and re-reads moved frames (#559)', async () => {

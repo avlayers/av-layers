@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { STATUS_NO_LIFT } from '@av/contracts';
+import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { decodeRoutePack, encodeRoutePack, routePackCells, routePackDays, routePackNativeCells, routePackSurface, ROUTE_PACK_NULL } from '@av/contracts/route-pack';
-import { frameStepMs, routePackReads } from '@av/client';
-import { starReasonCode } from '@av/soaring';
+import { frameStepMs, routePackReads, routeSampleValues } from '@av/client';
+import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { previewQuery, previewUrl } from '../navigation/url-state';
 import { RouteForecast, PER_FRAME } from './route-forecast';
@@ -53,7 +54,7 @@ describe('route start hours', () => {
     const still = hourSamples(points, ['f10', 'f11'], frames, 10), wind = (windFromDeg: number) => ({ covered: true, windMps: 5, windFromDeg }) as never;
     expect(hourLegSpeeds(points, still, still.samples.map((_, i) => wind(still.byStart[0]!.includes(i) ? 270 : 90)), 10).map(legs => legs.map(speed => Math.round(speed!)))).toEqual([[15], [5]]);
     expect(hourSamples(points, ['f10', 'f11'], frames, 10, [[10], [5]]).samples.map(sample => sample.frame)).toEqual(['f10', 'f11', 'f11', 'f11', 'f12', 'f13']);
-    const value = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
+    const value = { covered: true, noLift: false, night: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
     const values = samples.map((_, i) => i === 5 ? { ...value, hazard: 'storm' as const } : value);
     expect(hourConditions(byStart, values, [0, 0, null])).toEqual([{ condition: 'good', hazard: false }, { condition: 'hazard', hazard: true }]);
     // Any missing arrival keeps a favourable departure unknown.
@@ -65,7 +66,7 @@ describe('route start hours', () => {
   });
 
   it('rates a start by the share of route at a condition or worse, each point weighted by its stretch', () => {
-    const good = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
+    const good = { covered: true, noLift: false, night: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
     const values = [{ ...good, noLift: true, liftMslM: null }, { ...good, liftMslM: 400 }, { ...good, climbMps: 0.5 }, good, good];
     // No lift, low, weak, good, good: no class alone reaches a quarter, but low or worse is two fifths.
     expect(hourConditions([[0, 1, 2, 3, 4]], values, [0, 0, 0, 0, 0])).toEqual([{ condition: 'low', hazard: false }]);
@@ -151,7 +152,7 @@ describe('route start hours', () => {
     const { samples, byStart } = hourSamples(points, ['f10'], frames, 10, [[null]]);
     expect(byStart).toEqual([[0, -1, -1]]);
     expect(samples).toHaveLength(1);
-    const value = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
+    const value = { covered: true, noLift: false, night: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
     expect(hourConditions(byStart, [value], [0, 0, null], [true])).toEqual([{ condition: 'low', hazard: false }]);
     // Stalling late, with most points known and good, is still no green start.
     expect(hourConditions([[0, 0, -1]], [value], [0, 0, null], [true])).toEqual([{ condition: 'low', hazard: false }]);
@@ -169,7 +170,7 @@ describe('route start hours', () => {
     const cumulative = cumulativeM(points), length = cumulative.at(-1)!, speedMps = 20 / 3.6;
     const routeFrames: RouteFrame[] = Array.from({ length: 12 }, (_, i) => ({ id: `f${10 + i}`, validMs: (10 + i) * HOUR }));
     const flatLine: GroundLine = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500, 500, 500] };
-    const base = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: 90, windMps: 0, hazard: null as 'rain' | 'storm' | null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
+    const base = { covered: true, noLift: false, night: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: 90, windMps: 0, hazard: null as 'rain' | 'storm' | null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
 
     const sampleValue = (atM: number, frame: string | null) => {
       if (!frame) return null;
@@ -473,7 +474,7 @@ describe('route start hours', () => {
 
   it('surfaces instability advisories on hour chips without conflating them with hazards (#557)', () => {
     const base = {
-      covered: true, noLift: false, liftMslM: 2600, liftAglM: 2100, climbMps: 2.6, cloudBaseM: null, overdeveloped: false, lowCloud: false,
+      covered: true, noLift: false, night: false, liftMslM: 2600, liftAglM: 2100, climbMps: 2.6, cloudBaseM: null, overdeveloped: false, lowCloud: false,
       thermalTopM: null, lclM: null, wStarMps: 3.1, windFromDeg: null, windMps: null, hazard: null as 'storm' | null,
       advisories: [] as ('unstable' | 'storm-risk' | 'wet')[], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: 0
     };
@@ -629,5 +630,50 @@ describe('route start hours', () => {
       if (atM > cumulative[1]!) expect(idx).toBe(-1);
       else expect(idx).toBeGreaterThanOrEqual(0);
     });
+  });
+
+  it('downgrades departure chips when final daylight interval rates night with positive w* (#562)', () => {
+    const build = fixtureBuild();
+    const cell = (value: number | null, status: 'valid' | 'hazard' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+    const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
+    const wStar = thermalVelocityForNetClimb(2.0);
+    const baseColumn = {
+      daylight: false, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2500, thermalVelocityMps: wStar,
+      effectiveCloudLimitM: 2500, surfaceLclM: 2500, mixedLayerLclM: 2700, saturatedLayerM: 0, thermalTopRhPercent: 45,
+      surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
+      nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
+    };
+
+    const nightRating = finishStarRating(rateStarColumn(baseColumn, model), 0, 0);
+    expect(nightRating).toMatchObject({ status: 'valid', stars: 0, factor: 'night' });
+    const nightVal = routeSampleValues({ layers: {
+      'usable-lift-msl': cell(2500), 'usable-lift-agl': cell(2000), 'thermal-velocity': cell(wStar),
+      'star-rating': cell(nightRating.stars), 'star-rating-reason': cell(starReasonCode(nightRating)!)
+    } } as never, build);
+
+    const dayRating = finishStarRating(rateStarColumn({ ...baseColumn, daylight: true }, model), 0, 0);
+    const dayVal = routeSampleValues({ layers: {
+      'usable-lift-msl': cell(2500), 'usable-lift-agl': cell(2000), 'thermal-velocity': cell(wStar),
+      'star-rating': cell(dayRating.stars), 'star-rating-reason': cell(starReasonCode(dayRating)!)
+    } } as never, build);
+
+    const nightGale = finishStarRating(rateStarColumn({ ...baseColumn, gust10mMps: 15 }, model), 0, 0);
+    const nightHazardVal = routeSampleValues({ layers: {
+      'usable-lift-msl': cell(2500), 'usable-lift-agl': cell(2000), 'thermal-velocity': cell(wStar),
+      'star-rating': cell(null, 'hazard'), 'star-rating-reason': cell(starReasonCode(nightGale)!)
+    } } as never, build);
+
+    // Full post-sunset departure and trailing post-sunset segment (< 25% of route) both downgrade to 'nolift' (never 'good').
+    expect(hourConditions([[0, 0]], [nightVal], [500, 500])).toEqual([{ condition: 'nolift', hazard: false }]);
+    expect(hourConditions([[1, 1, 1, 1, 0]], [nightVal, dayVal], [500, 500, 500, 500, 500], [], [0, 25_000, 50_000, 75_000, 100_000]))
+      .toEqual([{ condition: 'nolift', hazard: false }]);
+
+    // Guardrail: underlying hazards outrank night on departure chips.
+    expect(hourConditions([[0, 2]], [nightVal, dayVal, nightHazardVal], [500, 500])).toEqual([{ condition: 'hazard', hazard: true }]);
+    // Daylight control still rates 'good'.
+    expect(hourConditions([[1, 1]], [nightVal, dayVal], [500, 500])).toEqual([{ condition: 'good', hazard: false }]);
+    // ownHour never rates a post-sunset departure 'good'.
+    expect(ownHour({ condition: 'nolift', hazard: false }, { kind: 'nolift' }, false)).toEqual({ condition: 'nolift', hazard: false });
+    expect(ownHour({ condition: 'nolift', hazard: false }, { kind: 'ceiling', m: 2500, cloudBase: false }, false)).toEqual({ condition: 'weak', hazard: false });
   });
 });
