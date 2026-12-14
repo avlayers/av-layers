@@ -451,3 +451,72 @@ it('prefers a covering run over future-only WRF on Auto open without an explicit
   expect(offlineFutureOnly?.build.manifest.model).toBe('wrf-va-1km');
   expect(offlineFutureOnly?.frame.id).toBe('f013');
 });
+
+it('does not re-attempt failed covering models on Auto open when Pass 1 fails or falls back to deferred future-only runs', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(10)));
+  const virginia = { lat: 38.7, lon: -78.5 };
+  const vaBounds = [-79.405534, 38.183827, -77.594466, 39.212755] as const;
+  const wrfVa = autoBuild('wrf-va-1km', vaBounds, [13, 14, 15, 16]);
+  wrfVa.manifest.cycle = autoTime(12);
+  const rrfsVa = autoBuild('rrfs', [-134.121428, 21.122192, -60.891244, 52.628704], [10, 11, 12, 13, 14, 15]);
+  rrfsVa.manifest.cycle = autoTime(10);
+  const gfsVa = autoBuild('gfs', [-180, -55, 180, 65], [6, 12, 18, 24]);
+  gfsVa.manifest.cycle = autoTime(6);
+  const oneMinBeforeMs = Date.parse(autoTime(13)) - 60_000;
+
+  // 1. No future-only models deferred + covering models fail /latest: Pass 2 does not run, each /latest is attempted once.
+  const coveringRows = [autoCatalogRow(rrfsVa.manifest, 2999), autoCatalogRow(gfsVa.manifest, 27_800)];
+  const failingLatest = vi.fn<typeof fetch>(async input => {
+    if (pathOf(input).endsWith('/catalog')) return Response.json({ models: coveringRows });
+    return new Response(null, { status: 404 });
+  });
+  const empty = await resolveAutoBuild(new ApiClient({ baseUrl: 'https://api.test', fetchImpl: failingLatest, retryDelayMs: 0 }), {
+    ...virginia, layers: ['usable-lift-agl'], now: () => oneMinBeforeMs, signal: new AbortController().signal,
+  });
+  expect(empty).toBeNull();
+  expect(failingLatest.mock.calls.map(([input]) => pathOf(input))).toEqual([
+    '/v1/catalog', '/v1/models/rrfs/latest', '/v1/models/gfs/latest',
+  ]);
+
+  // 2. Covering RRFS fails /sample with unavailable + future-only WRF-VA deferred via catalog freshness:
+  // Pass 2 tries only WRF-VA and does not re-probe RRFS.
+  const mixedRows = [autoCatalogRow(wrfVa.manifest, 1000), autoCatalogRow(rrfsVa.manifest, 2999)];
+  const byModel = new Map([wrfVa, rrfsVa].map(build => [build.manifest.model, build]));
+  const mixed = autoFetch(mixedRows, model => byModel.get(model)!, (payload, model) => {
+    if (model === 'rrfs') blank('unavailable')(payload);
+  });
+  const fallback = await resolveAutoBuild(mixed.api, {
+    ...virginia, layers: ['usable-lift-agl'], now: () => oneMinBeforeMs, signal: new AbortController().signal,
+  });
+  expect(fallback?.build.manifest.model).toBe('wrf-va-1km');
+  expect(fallback?.frame.id).toBe('f013');
+  expect(mixed.paths()).toEqual([
+    '/v1/catalog',
+    '/v1/models/rrfs/latest',
+    `/v1/models/rrfs/runs/${rrfsVa.manifest.buildId}/sample`,
+    '/v1/models/wrf-va-1km/latest',
+    `/v1/models/wrf-va-1km/runs/${wrfVa.manifest.buildId}/sample`,
+  ]);
+
+  // 3. Same when catalog omits freshness (WRF-VA deferred after fetching manifest) and RRFS fails /latest:
+  // Pass 2 reuses cached WRF-VA build and does not re-fetch RRFS /latest.
+  const noFreshnessRows = mixedRows.map(({ freshness: _freshness, ...row }) => row);
+  const noFreshnessFetch = vi.fn<typeof fetch>(async input => {
+    const path = pathOf(input), model = path.split('/')[3]!;
+    if (path.endsWith('/catalog')) return Response.json({ models: noFreshnessRows });
+    if (model === 'rrfs') return new Response(null, { status: 404 });
+    if (path.endsWith('/latest')) return Response.json(fixtureLatest(wrfVa.manifest));
+    return Response.json(fixturePointSample(wrfVa, String(input)));
+  });
+  const noFreshnessSel = await resolveAutoBuild(new ApiClient({ baseUrl: 'https://api.test', fetchImpl: noFreshnessFetch, retryDelayMs: 0 }), {
+    ...virginia, layers: ['usable-lift-agl'], now: () => oneMinBeforeMs, signal: new AbortController().signal,
+  });
+  expect(noFreshnessSel?.build.manifest.model).toBe('wrf-va-1km');
+  expect(noFreshnessSel?.frame.id).toBe('f013');
+  expect(noFreshnessFetch.mock.calls.map(([input]) => pathOf(input))).toEqual([
+    '/v1/catalog',
+    '/v1/models/wrf-va-1km/latest',
+    '/v1/models/rrfs/latest',
+    `/v1/models/wrf-va-1km/runs/${wrfVa.manifest.buildId}/sample`,
+  ]);
+});

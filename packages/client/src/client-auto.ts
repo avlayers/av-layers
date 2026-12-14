@@ -154,8 +154,9 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   if (currentBuild && currentBuild.expiresAtMs > clock()) {
     fetchedBuilds.set(currentBuild.manifest.model, currentBuild);
   }
+  const deferredFutureOnly = new Set<string>();
 
-  const runPass = async (clampTime: boolean): Promise<AutoForecastSelection | null> => {
+  const runPass = async (clampTime: boolean, onlyModels?: ReadonlySet<string>): Promise<AutoForecastSelection | null> => {
     const candidates = rankCatalogModels({ models, lat, lon, bounds: viewBounds, validTimeMs, nowMs: clock(), globe, clampTime });
     const tried = new Set<string>();
     let fallbackSelection: AutoForecastSelection | null = null;
@@ -176,7 +177,11 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
       const { model: entry, spacing, tier, futureOnly, late } = candidates[index]!;
       const model = entry.model;
       signal.throwIfAborted();
-      if (!clampTime && futureOnly && !(globe && model === DEFAULT_MODEL)) continue;
+      if (onlyModels && !onlyModels.has(model)) continue;
+      if (!clampTime && futureOnly && !(globe && model === DEFAULT_MODEL)) {
+        deferredFutureOnly.add(model);
+        continue;
+      }
       if (held && (tier > heldTier || Number(late) > Number(heldLate) || spacing > 2 * heldSpacing)) break;
       if (tried.has(model)) continue;
       tried.add(model);
@@ -194,7 +199,10 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         const layer = field && build.manifest.layers.includes(field) ? field : liftLayer(build);
         const frames = renderedFrames(build.manifest);
         if (validTimeMs === undefined && frames.every(frame => Date.parse(frame.validTime) < now)) continue;
-        if (!clampTime && validTimeMs === undefined && !(globe && model === DEFAULT_MODEL) && frames.every(frame => Date.parse(frame.validTime) > now)) continue;
+        if (!clampTime && validTimeMs === undefined && !(globe && model === DEFAULT_MODEL) && frames.every(frame => Date.parse(frame.validTime) > now)) {
+          deferredFutureOnly.add(model);
+          continue;
+        }
         const frame = validTimeMs === undefined
           ? selectHostFrame(frames, now)
           : (selectAutoFrame(frames, validTimeMs) ?? (clampTime ? selectHostFrame(frames, validTimeMs) : null));
@@ -243,6 +251,9 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
   };
 
   const primary = await runPass(false);
-  if (primary || (validTimeMs !== undefined && !hasViewport)) return primary;
-  return runPass(true);
+  if (primary) return primary;
+  if (validTimeMs === undefined) {
+    return deferredFutureOnly.size > 0 ? runPass(true, deferredFutureOnly) : null;
+  }
+  return hasViewport ? runPass(true) : null;
 }
