@@ -213,9 +213,9 @@ export default defineConfig(({ mode }) => ({
   // Launch polish B9 (#402: first visit by zone and hour, About in ⋯, model credits, locale units), as CI builds on main a9efda7: entry 69,428 B to 69,497 B (+69 B);
   // first forecast 756,656 B to 757,852 B (+1,196 B); lazy chunks 217,165 B to 219,325 B (+2,160 B: the first-visit table and About load only when used); entry CSS +174 B.
   // Route and airspace follow-ups (#398/#405: terrain envelope, rough arrival and retry, unknown airspace on the route, card and map, sky retry,
-  // rain edge smoothing), as CI builds on main 8454aff: entry +1 B (69,677 B); first forecast 758,271 B to 758,730 B (+459 B: the retry hook,
-  // the Airspace row's failed-tile notice, sky retry, rain smoothing); lazy chunks 219,991 B to 222,406 B (+2,415 B: route terrain walk,
-  // failed-read state, unknown airspace), limit to 222,500 B; lazy CSS +5 B.
+  // rain edge smoothing), as CI builds on main 8454aff: entry 69,678 B to 69,675 B (−3 B); first forecast 758,275 B to 758,783 B (+508 B: the
+  // retry hook, the Airspace row's failed-tile notice, sky retry, rain smoothing); lazy chunks 220,049 B to 222,417 B (+2,368 B: route terrain
+  // walk, failed-read state, unknown airspace), limit to 222,500 B; lazy CSS 15,661 B to 15,690 B (+29 B).
   plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 71_400, firstForecast: 760_000, lazy: 222_500, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_700 } }), {
     name: 'emit-notices',
     apply: 'build',
