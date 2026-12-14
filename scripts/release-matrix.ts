@@ -85,7 +85,7 @@ export function packDaysFor(models: readonly Pick<CatalogModel, 'model'>[]): num
   return Math.max(0, Math.ceil((longest + 1) / 24 - RETENTION_DAYS));
 }
 
-export function parseApiBase(args: readonly string[], envBase = process.env.AV_API_BASE): string {
+export function parseApiBase(args: readonly string[], env: Readonly<{ AV_API_BASE?: string }> = process.env): string {
   let raw: string | undefined;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -99,7 +99,7 @@ export function parseApiBase(args: readonly string[], envBase = process.env.AV_A
       if (!raw) throw new Error('--api requires a URL');
     }
   }
-  const base = (raw ?? envBase)?.replace(/\/$/, '');
+  const base = (raw ?? env.AV_API_BASE)?.replace(/\/$/, '');
   if (!base) throw new Error('Set --api <url> or AV_API_BASE');
   return base;
 }

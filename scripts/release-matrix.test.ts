@@ -93,13 +93,13 @@ it('guards packDays against empty catalogs and short horizons', () => {
 });
 
 it('parses --api flags cleanly', () => {
-  expect(parseApiBase(['--api', 'https://api.example.com/'], undefined)).toBe('https://api.example.com');
-  expect(parseApiBase(['--api=https://api.example.com/'], undefined)).toBe('https://api.example.com');
-  expect(parseApiBase([], 'https://env.example.com/')).toBe('https://env.example.com');
-  expect(() => parseApiBase(['--api'], 'https://env.example.com')).toThrow('--api requires a URL');
-  expect(() => parseApiBase(['--api', '--help'], 'https://env.example.com')).toThrow('--api requires a URL');
-  expect(() => parseApiBase(['--api='], 'https://env.example.com')).toThrow('--api requires a URL');
-  expect(() => parseApiBase([], undefined)).toThrow('Set --api <url> or AV_API_BASE');
+  expect(parseApiBase(['--api', 'https://api.example.com/'], {})).toBe('https://api.example.com');
+  expect(parseApiBase(['--api=https://api.example.com/'], {})).toBe('https://api.example.com');
+  expect(parseApiBase([], { AV_API_BASE: 'https://env.example.com/' })).toBe('https://env.example.com');
+  expect(() => parseApiBase(['--api'], { AV_API_BASE: 'https://env.example.com' })).toThrow('--api requires a URL');
+  expect(() => parseApiBase(['--api', '--help'], { AV_API_BASE: 'https://env.example.com' })).toThrow('--api requires a URL');
+  expect(() => parseApiBase(['--api='], { AV_API_BASE: 'https://env.example.com' })).toThrow('--api requires a URL');
+  expect(() => parseApiBase([], {})).toThrow('Set --api <url> or AV_API_BASE');
 });
 
 it('handles catalog unavailability: skips publication-unavailable, checks not-retained runs, and aborts on invalid/incomplete', async () => {
