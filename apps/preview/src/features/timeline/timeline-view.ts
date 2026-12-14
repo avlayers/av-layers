@@ -93,6 +93,8 @@ function inkOn(color: string): string | null {
 
 export function createTimelineView(host: HTMLElement, win: FrameWindow, resized: () => void): TimelineView {
   const doc = host.ownerDocument;
+  // Label widths grow with the reader's text size (Android font scaling, minimum font size): thin labels out sooner.
+  const textScale = Math.max(1, (parseFloat(doc.defaultView?.getComputedStyle?.(doc.documentElement).fontSize ?? '') || 16) / 16);
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
     const node = doc.createElement(tag);
     node.className = cls;
@@ -107,6 +109,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   const dateLabel = el('span', 'ct-date');
   const timeLabel = el('time', 'ct-time');
   const localLabel = el('span', 'ct-time-local', '--:--'), utcLabel = el('span', 'ct-time-utc');
+  // The slider's value text carries the full stamp; this cue is for the eye.
+  utcLabel.setAttribute('aria-hidden', 'true');
   timeLabel.append(localLabel, utcLabel);
   const note = el('span', 'ct-note');
   note.setAttribute('hidden', '');
@@ -228,9 +232,10 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     const open = indices.filter(index => { const span = spanAtMs(scale, win.framesMs[index]!); return span && !span.folded; }).length;
     const width = scale.spans.filter(span => !span.folded).reduce((sum, span) => sum + span.x1 - span.x0, 0);
     const cell = open ? width / open : 0;
-    if (cell >= LABEL_PX) return 1;
-    if (cell * 2 >= LABEL_PX) return 2;
-    if (cell * 3 >= LABEL_PX) return 3;
+    const label = LABEL_PX * textScale;
+    if (cell >= label) return 1;
+    if (cell * 2 >= label) return 2;
+    if (cell * 3 >= label) return 3;
     return 6;
   }
 
@@ -245,11 +250,11 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     const seen = new Set<string>();
     return win.chips.map(({ day, link }) => {
       if (link) return 'GFS';
-      if (slot >= CHIP_DAY_PX) return shortDay(day);
-      if (slot < CHIP_NUM_PX) return '';
+      if (slot >= CHIP_DAY_PX * textScale) return shortDay(day);
+      if (slot < CHIP_NUM_PX * textScale) return '';
       const short = weekday(day).slice(0, 2), repeat = seen.has(short);
       seen.add(short);
-      return !repeat ? short : slot >= CHIP_REPEAT_PX ? `${short} ${Number(day.slice(8))}` : String(Number(day.slice(8)));
+      return !repeat ? short : slot >= CHIP_REPEAT_PX * textScale ? `${short} ${Number(day.slice(8))}` : String(Number(day.slice(8)));
     });
   }
 
@@ -314,7 +319,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       cell.style.width = percent((x1 - x0) / width);
       paintSwatch(cell, starPaint?.stars.get(win.frames[index]!.id) ?? null);
       const local = localTimeFromMs(ms, win.timeZone);
-      if (local && local.hour % step === 0 && x1 - x0 >= 14) cell.textContent = String(local.hour).padStart(2, '0');
+      if (local && local.hour % step === 0 && x1 - x0 >= 14 * textScale) cell.textContent = String(local.hour).padStart(2, '0');
       nodes.push(cell);
     }
     cells.replaceChildren(...nodes);
@@ -381,7 +386,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     paintNote();
     const local = frame ? localTimeFromMs(ms, win.timeZone) : null;
     if (!frame || !local) {
-      localLabel.textContent = '--:--'; utcLabel.textContent = ''; dateLabel.textContent = '';
+      localLabel.textContent = '--:--'; utcLabel.textContent = ''; utcLabel.dataset.short = ''; dateLabel.textContent = '';
       timeLabel.removeAttribute('dateTime');
       track.setAttribute('aria-valuetext', 'No forecast time');
       loupe.setAttribute('hidden', '');
@@ -392,6 +397,9 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     localLabel.textContent = localClock;
     dateLabel.textContent = readoutDate(local.day);
     utcLabel.textContent = split < 0 ? '' : clock.slice(split);
+    // `04Z` (`0415Z` off the hour) where the screen is too narrow for `(04:00 UTC)` (compact-timeline.css).
+    const minutes = clock.slice(split + 5, split + 7);
+    utcLabel.dataset.short = split < 0 ? '' : `${clock.slice(split + 2, split + 4)}${minutes === '00' ? '' : minutes}Z`;
     timeLabel.setAttribute('dateTime', new Date(ms).toISOString());
     const stars = starsText(starPaint?.stars.get(frame.id));
     track.setAttribute('aria-valuetext', `${formatZoneTime(ms, win.timeZone, 'stamp')}${stars ? `, ${stars.replace('★', ' stars')}` : ''}`);
