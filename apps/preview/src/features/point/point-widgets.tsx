@@ -159,11 +159,28 @@ export function roseLabel(values: PointCardValues | null, units: UnitSystem, sec
   return `${wind}${leeText}${sectors ? `. ${formatWind(sectors, sectorsEstimated)}` : ''}`;
 }
 
+/** Shared WindRose and verdict presentation for an assessed hour across PointCard and LaunchPage. */
+export function assessedHourPresentation(options: {
+  readonly values: PointCardValues | null;
+  readonly units: UnitSystem;
+  readonly sectors?: number;
+  readonly sectorsEstimated?: boolean;
+  readonly suppressAssessment?: boolean;
+}) {
+  const { values, units, sectors, sectorsEstimated = false, suppressAssessment = false } = options;
+  const stars = suppressAssessment ? null : values?.stars ?? null;
+  const status = stars?.status ?? null;
+  const lee = leeSide({ wind: sectors, windEstimated: sectorsEstimated }, values?.aloft);
+  const hazard = Boolean(stars && (stars.status === 'hazard' || stars.hazards.length > 0)) || lee;
+  const ariaLabel = roseLabel(values, units, sectors, sectorsEstimated);
+  return { stars, status, hazard, ariaLabel } as const;
+}
+
 /** The ground-wind dial with launch good/possible sectors around the rim. */
-export function WindRose({ values, units, sectors, sectorsEstimated, hazard }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean }) {
+export function WindRose({ values, units, sectors, sectorsEstimated, hazard, ariaLabel }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean; ariaLabel?: string }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
   const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
-  const label = roseLabel(values, units, sectors, sectorsEstimated);
+  const label = ariaLabel ?? roseLabel(values, units, sectors, sectorsEstimated);
   const site = { wind: sectors, windEstimated: sectorsEstimated };
   const lee = leeSide(site, values?.aloft);
   const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
