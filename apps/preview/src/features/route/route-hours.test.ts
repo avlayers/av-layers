@@ -73,34 +73,64 @@ describe('route start hours', () => {
     expect(hourConditions([[0, 1, 2, 3, 4]], values, [0, 0, 0, 0, 0], [], [0, 1000, 2000, 3000, 100_000])).toEqual([{ condition: 'good', hazard: false }]);
   });
 
-  it('flies the asked start where the run has it, else the same clock time moved by whole days into the run', () => {
+  it('flies the asked start where the run has it, and marks out-of-horizon starts with a whole-day suggestion', () => {
     // Frames from 00:00 day 0 to 23:00 day 1.
-    expect(departure(frames, 13 * HOUR + 20 * 60_000)).toEqual({ frame: 'f13', ms: 13 * HOUR + 20 * 60_000 });
-    expect(departure(frames, 13 * HOUR - 3 * 24 * HOUR)).toEqual({ frame: 'f13', ms: 13 * HOUR });
-    expect(departure(frames, 13 * HOUR + 5 * 24 * HOUR)).toEqual({ frame: 'f37', ms: 37 * HOUR });
+    expect(departure(frames, 13 * HOUR + 20 * 60_000)).toEqual({ covered: true, frame: 'f13', ms: 13 * HOUR + 20 * 60_000 });
+    expect(departure(frames, 13 * HOUR - 3 * 24 * HOUR)).toEqual({ covered: false, askedMs: 13 * HOUR - 3 * 24 * HOUR, suggested: { frame: 'f13', ms: 13 * HOUR } });
+    expect(departure(frames, 13 * HOUR + 5 * 24 * HOUR)).toEqual({ covered: false, askedMs: 13 * HOUR + 5 * 24 * HOUR, suggested: { frame: 'f37', ms: 37 * HOUR } });
     // An interior outage gap (1h cadence without stepMs) stays at the asked time, anchored to the nearest frame.
-    expect(departure([{ id: 'a', validMs: 0 }, { id: 'b', validMs: 3 * HOUR }], 2 * HOUR)).toEqual({ frame: 'b', ms: 2 * HOUR });
-    // Day-rollover preserves a supported custom minute offset.
-    expect(departure(frames, 13 * HOUR + 30 * 60_000 - 3 * 24 * HOUR)).toEqual({ frame: 'f13', ms: 13 * HOUR + 30 * 60_000 });
+    expect(departure([{ id: 'a', validMs: 0 }, { id: 'b', validMs: 3 * HOUR }], 2 * HOUR)).toEqual({ covered: true, frame: 'b', ms: 2 * HOUR });
+    // Out-of-horizon suggestion preserves a supported custom minute offset.
+    expect(departure(frames, 13 * HOUR + 30 * 60_000 - 3 * 24 * HOUR)).toEqual({
+      covered: false, askedMs: 13 * HOUR + 30 * 60_000 - 3 * 24 * HOUR, suggested: { frame: 'f13', ms: 13 * HOUR + 30 * 60_000 }
+    });
     expect(departure([], 0)).toBeNull();
   });
 
-  it('moves a start by whole days on the map\'s clock, so a DST change keeps its clock time', () => {
+  it('keeps an out-of-horizon date unshifted when switching to a shorter-horizon model, restores it on switch-back, and preserves DST clock on explicit shift', () => {
     const run = (fromIso: string, hours: number) => Array.from({ length: hours }, (_, h) => ({ id: `h${h}`, validMs: Date.parse(fromIso) + h * HOUR }));
+    // Longer-horizon model (Mar 30 .. Apr 4) -> shorter-horizon model (Mar 30 .. Mar 31) -> back to longer-horizon.
+    const longHorizon = run('2026-03-30T00:00:00Z', 6 * 24);
+    const shortHorizon = run('2026-03-30T00:00:00Z', 48);
+    const apr3 = Date.parse('2026-04-03T09:00:00Z'); // Apr 3 11:00 CEST (Europe/Paris)
+    expect(departure(longHorizon, apr3, 'Europe/Paris')).toEqual({ covered: true, frame: 'h105', ms: apr3 });
+    const onShort = departure(shortHorizon, apr3, 'Europe/Paris');
+    expect(onShort).toEqual({ covered: false, askedMs: apr3, suggested: { frame: 'h33', ms: Date.parse('2026-03-31T09:00:00Z') } });
+    // Switching back to the longer-horizon model restores Apr 3 untouched.
+    expect(departure(longHorizon, apr3, 'Europe/Paris')).toEqual({ covered: true, frame: 'h105', ms: apr3 });
+    // Explicitly accepting the suggested shift lands on Mar 31 11:00 CEST as a covered departure.
+    expect(onShort && !onShort.covered ? departure(shortHorizon, onShort.suggested.ms, 'Europe/Paris') : null)
+      .toEqual({ covered: true, frame: 'h33', ms: Date.parse('2026-03-31T09:00:00Z') });
+
+    // DST transitions: suggestions move by whole days on the local clock so accepting keeps wall-clock time.
     // Paris goes to summer time on 29 March 2026: 11:00 CET on the 27th is 10:00Z, 11:00 CEST on the 30th is 09:00Z.
     const spring = run('2026-03-30T00:00:00Z', 48);
-    expect(departure(spring, Date.parse('2026-03-27T10:00:00Z'), 'Europe/Paris')?.ms).toBe(Date.parse('2026-03-30T09:00:00Z'));
+    const springDep = departure(spring, Date.parse('2026-03-27T10:00:00Z'), 'Europe/Paris');
+    expect(springDep).toEqual({ covered: false, askedMs: Date.parse('2026-03-27T10:00:00Z'), suggested: { frame: 'h9', ms: Date.parse('2026-03-30T09:00:00Z') } });
+    expect(springDep && !springDep.covered ? departure(spring, springDep.suggested.ms, 'Europe/Paris') : null)
+      .toEqual({ covered: true, frame: 'h9', ms: Date.parse('2026-03-30T09:00:00Z') });
+    // Backward across spring-forward (Apr 3 11:00 CEST -> Mar 28 11:00 CET = 10:00Z).
+    const preSpring = run('2026-03-27T00:00:00Z', 48);
+    expect(departure(preSpring, apr3, 'Europe/Paris')).toEqual({
+      covered: false, askedMs: apr3, suggested: { frame: 'h34', ms: Date.parse('2026-03-28T10:00:00Z') }
+    });
     // And back on 25 October: 11:00 CEST on the 23rd is 09:00Z, 11:00 CET on the 26th is 10:00Z.
     const autumn = run('2026-10-26T00:00:00Z', 48);
-    expect(departure(autumn, Date.parse('2026-10-23T09:00:00Z'), 'Europe/Paris')?.ms).toBe(Date.parse('2026-10-26T10:00:00Z'));
+    expect(departure(autumn, Date.parse('2026-10-23T09:00:00Z'), 'Europe/Paris')).toEqual({
+      covered: false, askedMs: Date.parse('2026-10-23T09:00:00Z'), suggested: { frame: 'h10', ms: Date.parse('2026-10-26T10:00:00Z') }
+    });
     // Sydney leaves summer time on 5 April 2026: 11:00 AEDT on the 3rd is 00:00Z, 11:00 AEST on the 6th is 01:00Z.
     const sydney = run('2026-04-05T12:00:00Z', 48);
-    expect(departure(sydney, Date.parse('2026-04-03T00:00:00Z'), 'Australia/Sydney')?.ms).toBe(Date.parse('2026-04-06T01:00:00Z'));
-    // A later asked start moves back the same way.
-    expect(departure(spring, Date.parse('2026-04-03T09:00:00Z'), 'Europe/Paris')?.ms).toBe(Date.parse('2026-03-31T09:00:00Z'));
-    // UTC and an asked time the run holds are never corrected.
-    expect(departure(spring, Date.parse('2026-03-27T10:00:00Z'), 'UTC')?.ms).toBe(Date.parse('2026-03-30T10:00:00Z'));
-    expect(departure(spring, Date.parse('2026-03-30T09:20:00Z'), 'Europe/Paris')?.ms).toBe(Date.parse('2026-03-30T09:20:00Z'));
+    expect(departure(sydney, Date.parse('2026-04-03T00:00:00Z'), 'Australia/Sydney')).toEqual({
+      covered: false, askedMs: Date.parse('2026-04-03T00:00:00Z'), suggested: { frame: 'h13', ms: Date.parse('2026-04-06T01:00:00Z') }
+    });
+    // UTC and an asked time the run holds are never shifted.
+    expect(departure(spring, Date.parse('2026-03-27T10:00:00Z'), 'UTC')).toEqual({
+      covered: false, askedMs: Date.parse('2026-03-27T10:00:00Z'), suggested: { frame: 'h10', ms: Date.parse('2026-03-30T10:00:00Z') }
+    });
+    expect(departure(spring, Date.parse('2026-03-30T09:20:00Z'), 'Europe/Paris')).toEqual({
+      covered: true, frame: 'h9', ms: Date.parse('2026-03-30T09:20:00Z')
+    });
   });
 
   it('gives the profile\'s own start the head\'s word', () => {
@@ -360,69 +390,84 @@ describe('route start hours', () => {
 
     // Scheduled 3h tail: +24:30 (06:30Z), +25:30 (07:30Z), +25:45 (07:45Z), +27:00 (09:00Z).
     expect(startFrame(gfs, atLead(24.5))).toBe('f024');
-    expect(departure(gfs, atLead(24.5))).toEqual({ frame: 'f024', ms: atLead(24.5) });
+    expect(departure(gfs, atLead(24.5))).toEqual({ covered: true, frame: 'f024', ms: atLead(24.5) });
     expect(startFrame(gfs, atLead(25.5))).toBe('f024');
-    expect(departure(gfs, atLead(25.5))).toEqual({ frame: 'f024', ms: atLead(25.5) });
+    expect(departure(gfs, atLead(25.5))).toEqual({ covered: true, frame: 'f024', ms: atLead(25.5) });
     expect(startFrame(gfs, atLead(25.75))).toBe('f027');
-    expect(departure(gfs, atLead(25.75))).toEqual({ frame: 'f027', ms: atLead(25.75) });
+    expect(departure(gfs, atLead(25.75))).toEqual({ covered: true, frame: 'f027', ms: atLead(25.75) });
     expect(startFrame(gfs, atLead(27))).toBe('f027');
-    expect(departure(gfs, atLead(27))).toEqual({ frame: 'f027', ms: atLead(27) });
+    expect(departure(gfs, atLead(27))).toEqual({ covered: true, frame: 'f027', ms: atLead(27) });
 
     // Off-chip selection indicator (Option A): on-frame selects chip, custom minute yields null.
     const onFrame = departure(gfs, atLead(27))!;
     const offFrame = departure(gfs, atLead(25.5))!;
-    expect(msOf(gfs, onFrame.frame) === onFrame.ms ? onFrame.frame : null).toBe('f027');
-    expect(msOf(gfs, offFrame.frame) === offFrame.ms ? offFrame.frame : null).toBeNull();
+    expect(onFrame.covered && msOf(gfs, onFrame.frame) === onFrame.ms ? onFrame.frame : null).toBe('f027');
+    expect(offFrame.covered && msOf(gfs, offFrame.frame) === offFrame.ms ? offFrame.frame : null).toBeNull();
 
     // Missing f027 (09:00Z) outage gap: stays at 09:00Z (not 06:00Z), anchors day hours, leaves start samples unforecast.
     const noF027 = gfs.filter(f => f.id !== 'f027');
     expect(startFrame(noF027, atLead(27))).toBeNull();
     const gapDep = departure(noF027, atLead(27))!;
-    expect(gapDep).toEqual({ frame: 'f024', ms: atLead(27) });
-    expect(startHours(noF027, gapDep.frame, 'UTC', () => true).day).toBe('2026-07-11');
+    expect(gapDep).toEqual({ covered: true, frame: 'f024', ms: atLead(27) });
+    expect(gapDep.covered ? startHours(noF027, gapDep.frame, 'UTC', () => true).day : null).toBe('2026-07-11');
     const route = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.9 }];
-    const gapSamples = planSamples(route, { startMs: gapDep.ms, speedMps: 20 / 3.6, minSpacingM: 10_000, perFrame: PER_FRAME, frames: noF027 });
+    const gapSamples = planSamples(route, { startMs: gapDep.covered ? gapDep.ms : 0, speedMps: 20 / 3.6, minSpacingM: 10_000, perFrame: PER_FRAME, frames: noF027 });
     expect(gapSamples[0]!.frame).toBeNull();
 
     // Default 1h outage gap (missing f010): stays at asked time with unforecast start sample.
     const noF010 = gfs.filter(f => f.id !== 'f010');
     expect(startFrame(noF010, atLead(10))).toBeNull();
     const hourlyGap = departure(noF010, atLead(10))!;
-    expect(hourlyGap).toEqual({ frame: 'f009', ms: atLead(10) });
-    expect(planSamples(route, { startMs: hourlyGap.ms, speedMps: 20 / 3.6, minSpacingM: 10_000, perFrame: PER_FRAME, frames: noF010 })[0]!.frame).toBeNull();
+    expect(hourlyGap).toEqual({ covered: true, frame: 'f009', ms: atLead(10) });
+    expect(planSamples(route, { startMs: hourlyGap.covered ? hourlyGap.ms : 0, speedMps: 20 / 3.6, minSpacingM: 10_000, perFrame: PER_FRAME, frames: noF010 })[0]!.frame).toBeNull();
 
     // Run start/end boundaries: 1h first frame (±30m), 3h first/last frame (±90m).
     const first = gfs[0]!, last = gfs.at(-1)!;
     expect(frameHalfStepMs(first)).toBe(30 * 60_000);
     expect(frameHalfStepMs(last)).toBe(90 * 60_000);
-    expect(departure(gfs, first.validMs - 30 * 60_000)).toEqual({ frame: 'f001', ms: first.validMs - 30 * 60_000 });
-    expect(departure(gfs, first.validMs - 31 * 60_000)).toEqual({ frame: 'f024', ms: first.validMs - 31 * 60_000 + 24 * HOUR });
+    expect(departure(gfs, first.validMs - 30 * 60_000)).toEqual({ covered: true, frame: 'f001', ms: first.validMs - 30 * 60_000 });
+    expect(departure(gfs, first.validMs - 31 * 60_000)).toEqual({
+      covered: false, askedMs: first.validMs - 31 * 60_000, suggested: { frame: 'f024', ms: first.validMs - 31 * 60_000 + 24 * HOUR }
+    });
     const tailOnly = gfs.filter(f => f.validMs >= atLead(27));
     expect(frameHalfStepMs(tailOnly[0]!)).toBe(90 * 60_000);
-    expect(departure(tailOnly, atLead(27) - 90 * 60_000)).toEqual({ frame: 'f027', ms: atLead(27) - 90 * 60_000 });
-    expect(departure(gfs, last.validMs + 90 * 60_000)).toEqual({ frame: 'f072', ms: last.validMs + 90 * 60_000 });
-    expect(departure(gfs, last.validMs + 91 * 60_000)).toEqual({ frame: 'f051', ms: last.validMs + 91 * 60_000 - 24 * HOUR });
+    expect(departure(tailOnly, atLead(27) - 90 * 60_000)).toEqual({ covered: true, frame: 'f027', ms: atLead(27) - 90 * 60_000 });
+    expect(departure(gfs, last.validMs + 90 * 60_000)).toEqual({ covered: true, frame: 'f072', ms: last.validMs + 90 * 60_000 });
+    expect(departure(gfs, last.validMs + 91 * 60_000)).toEqual({
+      covered: false, askedMs: last.validMs + 91 * 60_000, suggested: { frame: 'f051', ms: last.validMs + 91 * 60_000 - 24 * HOUR }
+    });
 
-    // Expired day-rollover preserves supported custom minute offsets (:30, :15) and falls back when rolled outside run.
+    // Out-of-horizon suggestion preserves supported custom minute offsets (:30, :15) and falls back when rolled outside run.
     const jul13 = Array.from({ length: 48 }, (_, h) => ({ id: `h${h}`, validMs: Date.parse('2026-07-13T00:00:00Z') + h * HOUR }));
-    expect(departure(jul13, Date.parse('2026-07-11T10:30:00Z'))).toEqual({ frame: 'h10', ms: Date.parse('2026-07-13T10:30:00Z') });
-    expect(departure(jul13, Date.parse('2026-07-11T10:15:00Z'))).toEqual({ frame: 'h10', ms: Date.parse('2026-07-13T10:15:00Z') });
+    expect(departure(jul13, Date.parse('2026-07-11T10:30:00Z'))).toEqual({
+      covered: false, askedMs: Date.parse('2026-07-11T10:30:00Z'), suggested: { frame: 'h10', ms: Date.parse('2026-07-13T10:30:00Z') }
+    });
+    expect(departure(jul13, Date.parse('2026-07-11T10:15:00Z'))).toEqual({
+      covered: false, askedMs: Date.parse('2026-07-11T10:15:00Z'), suggested: { frame: 'h10', ms: Date.parse('2026-07-13T10:15:00Z') }
+    });
     const shortRun = Array.from({ length: 7 }, (_, h) => ({ id: `h${12 + h}`, validMs: Date.parse('2026-07-13T12:00:00Z') + h * HOUR }));
-    expect(departure(shortRun, Date.parse('2026-07-11T10:30:00Z'))).toEqual({ frame: 'h18', ms: Date.parse('2026-07-13T18:00:00Z') });
+    expect(departure(shortRun, Date.parse('2026-07-11T10:30:00Z'))).toEqual({
+      covered: false, askedMs: Date.parse('2026-07-11T10:30:00Z'), suggested: { frame: 'h18', ms: Date.parse('2026-07-13T18:00:00Z') }
+    });
 
-    // DST transitions preserve custom minute offsets across day-rollover.
+    // DST transitions preserve custom minute offsets in the explicit shift suggestion.
     const spring = Array.from({ length: 48 }, (_, h) => ({ id: `h${h}`, validMs: Date.parse('2026-03-30T00:00:00Z') + h * HOUR }));
-    expect(departure(spring, Date.parse('2026-03-27T10:30:00Z'), 'Europe/Paris')).toEqual({ frame: 'h9', ms: Date.parse('2026-03-30T09:30:00Z') });
+    expect(departure(spring, Date.parse('2026-03-27T10:30:00Z'), 'Europe/Paris')).toEqual({
+      covered: false, askedMs: Date.parse('2026-03-27T10:30:00Z'), suggested: { frame: 'h9', ms: Date.parse('2026-03-30T09:30:00Z') }
+    });
     const autumn = Array.from({ length: 48 }, (_, h) => ({ id: `h${h}`, validMs: Date.parse('2026-10-26T00:00:00Z') + h * HOUR }));
-    expect(departure(autumn, Date.parse('2026-10-23T09:15:00Z'), 'Europe/Paris')).toEqual({ frame: 'h10', ms: Date.parse('2026-10-26T10:15:00Z') });
+    expect(departure(autumn, Date.parse('2026-10-23T09:15:00Z'), 'Europe/Paris')).toEqual({
+      covered: false, askedMs: Date.parse('2026-10-23T09:15:00Z'), suggested: { frame: 'h10', ms: Date.parse('2026-10-26T10:15:00Z') }
+    });
 
-    // URL reload round-trip preserves custom 3h-tail, rolled-over, and outage-gap routeAt timestamps.
+    // URL reload round-trip preserves custom 3h-tail, confirmed, and outage-gap routeAt timestamps.
     for (const [list, ms] of [[gfs, atLead(25.5)], [gfs, atLead(25.75)], [noF027, atLead(27)], [jul13, Date.parse('2026-07-13T10:30:00Z')]] as const) {
       const iso = new Date(ms).toISOString();
       const url = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 46, lon: 7, zoom: 8, route: '??????', routeAt: iso });
       const parsed = previewQuery(url.slice(1), false);
       expect(parsed.routeAt).toBe(iso);
-      expect(departure(list, Date.parse(parsed.routeAt!))?.ms).toBe(ms);
+      const resolved = departure(list, Date.parse(parsed.routeAt!));
+      expect(resolved?.covered ? resolved.ms : null).toBe(ms);
     }
   });
 });

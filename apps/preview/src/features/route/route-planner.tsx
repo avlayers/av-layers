@@ -13,7 +13,7 @@ import { apiBaseUrl } from '../../app/services';
 import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from './route-ground';
 import { ROUTE_KEY } from './route-key';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, unwrapped, type RouteSample, type Turnpoint } from './route-model';
-import { frameHalfStepMs, hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
+import { hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
 import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, hazardRuns, arrivalLegs, legSpeed, legWinds, retimed, verdict as routeVerdict, type Condition } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
@@ -102,10 +102,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   // follows a scrub along the profile; a time picked elsewhere inside the flight moves the cursor there, and one
   // outside it starts the route then.
   const startMs = signal(briefing.routeAt ? Date.parse(briefing.routeAt) : msOf(frame.peek()));
-  // A start the run has no frame for (an old link, another model's hours) flies the same clock time on the nearest day
-  // the run holds; the asked time stays, so switching back to a model that has it restores it.
+  // An out-of-horizon start stays unshifted so switching back to a longer-horizon model restores it;
+  // the strip flags it outside coverage and offers an explicit dated action to switch dates.
   const flown = computed(() => startMs.value === null ? null : departure(runFrames.value, startMs.value, timeZone.value));
-  const start = computed(() => flown.value?.frame ?? null), departureMs = computed(() => flown.value?.ms ?? null);
+  const start = computed(() => flown.value?.covered ? flown.value.frame : null);
+  const departureMs = computed(() => flown.value?.covered ? flown.value.ms : null);
+  const outOfHorizon = computed(() => flown.value && !flown.value.covered ? { askedMs: flown.value.askedMs, suggested: flown.value.suggested } : null);
   // A linked departure stays fixed until the pilot selects another start.
   let followedMs: number | null = null, shownMs = msOf(frame.peek()), shownBuild = build.peek()?.manifest.buildId, shownRequested = briefing.validTime ?? view.intent.peek().requestedTime;
   // Daylight at the start: a whole degree of the route moves sunset by minutes, so it reads once per start point.
@@ -211,6 +213,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     retryOffline() { host.retryOffline?.(); },
     // The new start's own frame: the cursor stays off until the pilot scrubs.
     startAt(id: string) { startMs.value = msOf(id); host.selectFrame(id); host.changed(); },
+    // Explicit pilot confirmation of a date shift when the asked start is outside the selected model's horizon.
+    shiftDeparture(ms: number, id: string) { startMs.value = ms; followedMs = msOf(id); host.selectFrame(id); host.changed(); },
     async waypoints(task) {
       const p = points.value, held = profile.value?.points === p ? profile.value.turnpointGround : null;
       const module = import('./route-export');
@@ -400,6 +404,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
         hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
         hoursStale={!current.value || (!!hourScores.value && hourScores.value.run !== hourWanted.value)}
+        outOfHorizon={outOfHorizon.value}
         offline={offline} offlineSupported={offlineSupported} packable={routePackBounds(points.value) !== null}
         offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value} stepHours={stepHours.value}
       />
@@ -416,9 +421,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   return {
     points: () => points.value,
     briefing: () => {
-      // A start before the run never comes back: the link carries the departure flown instead.
-      const asked = startMs.peek(), first = runFrames.peek()[0];
-      const at = asked !== null && first && asked < first.validMs - frameHalfStepMs(first) ? departureMs.peek() : asked;
+      const at = startMs.peek();
       return { routeAt: at === null ? null : new Date(at).toISOString(), routeSpeed: speedKmh.peek() };
     },
     restoreBriefing(briefing) {

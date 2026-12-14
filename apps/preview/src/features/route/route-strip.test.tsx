@@ -453,3 +453,62 @@ it('leaves hour chips unpressed when selectedFrame is null for an off-frame depa
   expect(onChip).toContain('10:00 → ');
   expect(onChip).toContain('class="route-hour-chip" aria-pressed="true"');
 });
+
+it('flags an out-of-horizon departure and offers an explicit dated action without showing shifted forecast times', () => {
+  const points = [{ lat: 46.41, lon: 8.13 }, { lat: 46.55, lon: 8.35 }];
+  const askedMs = Date.parse('2026-04-03T09:00:00Z'); // Apr 3 11:00 CEST (Europe/Paris)
+  const suggested = { frame: 'h33', ms: Date.parse('2026-03-31T09:00:00Z') }; // Mar 31 11:00 CEST
+  const html = renderToString(<RouteStrip
+    points={points} profile={null} verdict={null} current={false}
+    taskBlocked={false} loading={false} speedKmh={25} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="Europe/Paris" drawing={false} adding={false} canUndo={false} sheet="half"
+    selectedFrame={null} hours={{ day: null, days: [], hours: [] }} hourConditions={null} hoursStale
+    outOfHorizon={{ askedMs, suggested }} actions={{} as RouteActions}
+  />);
+  expect(html).toContain('Apr 3');
+  expect(html).toContain('Outside coverage');
+  expect(html).toContain('Switch to Mar 31 11:00');
+  expect(html).toContain('→ Mar 31 11:00');
+  expect(html).not.toContain('route-times');
+  expect(html).not.toContain('aria-busy="true"');
+
+  // DST transition label (Sydney AEDT -> AEST) keeps the local clock time across the shift.
+  const dstHtml = renderToString(<RouteStrip
+    points={points} profile={null} verdict={null} current={false}
+    taskBlocked={false} loading={false} speedKmh={25} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="Australia/Sydney" drawing={false} adding={false} canUndo={false} sheet="half"
+    selectedFrame={null} hours={{ day: null, days: [], hours: [] }} hourConditions={null} hoursStale
+    outOfHorizon={{ askedMs: Date.parse('2026-04-03T00:00:00Z'), suggested: { frame: 'h13', ms: Date.parse('2026-04-06T01:00:00Z') } }}
+    actions={{} as RouteActions}
+  />);
+  expect(dstHtml).toContain('Apr 3 11:00');
+  expect(dstHtml).toContain('Switch to Apr 6 11:00');
+
+  // Clicking either dated switch button confirms the shift with the exact suggested timestamp and frame.
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const actions = { shiftDeparture: vi.fn(), sheet: vi.fn() } as unknown as RouteActions;
+  try {
+    render(<RouteStrip
+      points={points} profile={null} verdict={null} current={false}
+      taskBlocked={false} loading={false} speedKmh={25} units="metric"
+      theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+      timeZone="Europe/Paris" drawing={false} adding={false} canUndo={false} sheet="half"
+      selectedFrame={null} hours={{ day: null, days: [], hours: [] }} hourConditions={null} hoursStale
+      outOfHorizon={{ askedMs, suggested }} actions={actions}
+    />, host);
+    host.querySelector<HTMLButtonElement>('.route-shift')!.click();
+    host.querySelector<HTMLButtonElement>('.route-ooh-action')!.click();
+    expect(actions.shiftDeparture).toHaveBeenNthCalledWith(1, suggested.ms, suggested.frame);
+    expect(actions.shiftDeparture).toHaveBeenNthCalledWith(2, suggested.ms, suggested.frame);
+    expect(actions.sheet).not.toHaveBeenCalled();
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});

@@ -21,18 +21,28 @@ export function startFrame(frames: readonly Frame[], ms: number): string | null 
 }
 
 /**
- * The departure a profile flies for the asked start `askedMs`: the asked time where a frame supports it or inside the
- * run's span (keeping missing-frame gaps unforecast rather than shifting hours), else the same clock time moved by
- * whole days into the run (preserving any supported minute offset, or snapping to the nearest frame); null without frames.
+ * Resolution of an asked route departure against a model run's frames: either covered within the run's span
+ * (preserving interior outage gaps as unforecast rather than shifting hours), or outside the run's horizon with
+ * a DST-aware same-clock suggestion for an explicit date switch.
  */
-export function departure(frames: readonly Frame[], askedMs: number, timeZone = 'UTC'): { frame: string; ms: number } | null {
+type Departure =
+  | { readonly covered: true; readonly frame: string; readonly ms: number }
+  | { readonly covered: false; readonly askedMs: number; readonly suggested: { readonly frame: string; readonly ms: number } };
+
+/**
+ * Resolves `askedMs` against `frames`: returns a covered departure where a frame supports it or inside the run's span
+ * (keeping missing-frame gaps unforecast rather than shifting hours); outside the run's horizon, marks it uncovered
+ * and computes a suggested same-clock departure moved by whole days on `timeZone`'s clock (preserving any supported
+ * minute offset, or snapping to the nearest frame); null without frames.
+ */
+export function departure(frames: readonly Frame[], askedMs: number, timeZone = 'UTC'): Departure | null {
   const firstFrame = frames[0], lastFrame = frames.at(-1);
   if (!firstFrame || !lastFrame) return null;
   const matched = startFrame(frames, askedMs);
-  if (matched) return { frame: matched, ms: askedMs };
+  if (matched) return { covered: true, frame: matched, ms: askedMs };
   const first = firstFrame.validMs, last = lastFrame.validMs;
   if (askedMs >= first - frameHalfStepMs(firstFrame) && askedMs <= last + frameHalfStepMs(lastFrame)) {
-    return { frame: closestFrame(frames, askedMs).id, ms: askedMs };
+    return { covered: true, frame: closestFrame(frames, askedMs).id, ms: askedMs };
   }
   const day = 86_400_000, moved = askedMs < first ? askedMs + Math.ceil((first - askedMs) / day) * day : askedMs > last ? askedMs - Math.ceil((askedMs - last) / day) * day : askedMs;
   // Whole days on the clock of `timeZone`, not 24 h: across a DST change the start keeps its clock time. A second pass
@@ -41,9 +51,8 @@ export function departure(frames: readonly Frame[], askedMs: number, timeZone = 
   let at = moved + offset(askedMs) - offset(moved);
   at = moved + offset(askedMs) - offset(at);
   const rolled = startFrame(frames, at);
-  if (rolled) return { frame: rolled, ms: at };
-  const near = closestFrame(frames, at);
-  return { frame: near.id, ms: near.validMs };
+  const suggested = rolled ? { frame: rolled, ms: at } : (() => { const near = closestFrame(frames, at); return { frame: near.id, ms: near.validMs }; })();
+  return { covered: false, askedMs, suggested };
 }
 
 /** The days of the run and the start times of the selected frame's day with the sun up (`daylight`), on the clock of `timeZone`. */
