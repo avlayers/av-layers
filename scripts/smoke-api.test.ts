@@ -167,6 +167,7 @@ it('bounds the complete publication check even when nested readiness retries kee
 
 it.each([
   ['a dropped connection', true, () => { throw new TypeError('fetch failed', { cause: new Error('Connect Timeout Error') }); }],
+  ['a catalog behind a dropped route', true, (path: string) => { if (path === '/healthz') return Response.json({ ok: true }); throw new TypeError('fetch failed'); }],
   ['a /healthz 404', false, (path: string) => new Response('missing', { status: path === '/healthz' ? 404 : 200 })],
   ['a 503 publication-invalid', false, (path: string) => path === '/healthz' ? Response.json({ ok: true })
     : Response.json({ type: 'about:blank', title: 'publication-invalid', status: 503 }, { status: 503, headers: { 'content-type': 'application/problem+json' } })]
