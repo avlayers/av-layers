@@ -54,12 +54,22 @@ export function mmhWeight(v: number): number {
   return pow092Lut[idx]!;
 }
 
+/** The 1-2-1 average of `centre` and its neighbours over the known ones (NaN unknown); an unknown centre stays unknown. */
+function smooth121(before: number, centre: number, after: number): number {
+  if (Number.isNaN(centre)) return centre;
+  // All known: the plain sum, in the same order as ever.
+  if (before === before && after === after) return (before + 2 * centre + after) * 0.25;
+  const b = before === before ? before : 0, a = after === after ? after : 0;
+  return (b + 2 * centre + a) / (2 + (before === before ? 1 : 0) + (after === after ? 1 : 0));
+}
+
 /**
- * A smoothed `mm/h` field from `cols × rows` rates in Web Mercator Y (row 0 at `bounds.north`),
+ * A smoothed `mm/h` field from `cols × rows` rates in Web Mercator Y (row 0 at `bounds.north`; NaN unknown),
  * with a precomputed `cellWeights` (`mmh^0.92`) CDF so heavy rain cores concentrate drops realistically.
  */
 export function precipFieldFromRates(raw: Float32Array, cols: number, rows: number, bounds: PrecipBounds, key = ''): PrecipField {
-  // Two-pass separable 1-2-1 smoothing for organic storm boundaries & smooth inward cuffs
+  // Two-pass separable 1-2-1 smoothing for organic storm boundaries & smooth inward cuffs. Unknown cells (NaN, outside
+  // the model's grid) stay out of every average, so a wet edge at the grid boundary is not diluted, and stay unknown.
   const tmp = new Float32Array(cols * rows);
   const mmh = new Float32Array(cols * rows);
   let src = raw;
@@ -70,7 +80,7 @@ export function precipFieldFromRates(raw: Float32Array, cols: number, rows: numb
         const i = row + c;
         const l = c > 0 ? i - 1 : i;
         const rt = c + 1 < cols ? i + 1 : i;
-        tmp[i] = (src[l]! + 2 * src[i]! + src[rt]!) * 0.25;
+        tmp[i] = smooth121(src[l]!, src[i]!, src[rt]!);
       }
     }
     for (let r = 0; r < rows; r++) {
@@ -79,13 +89,15 @@ export function precipFieldFromRates(raw: Float32Array, cols: number, rows: numb
       const dn = r + 1 < rows ? row + cols : row;
       for (let c = 0; c < cols; c++) {
         const i = row + c;
-        mmh[i] = (tmp[up + c]! + 2 * tmp[i]! + tmp[dn + c]!) * 0.25;
+        mmh[i] = smooth121(tmp[up + c]!, tmp[i]!, tmp[dn + c]!);
       }
     }
     src = mmh;
   }
   // Smoothing never takes a showery cell below the shower floor, so a lone shower survives; heavier edges stay soft.
   for (let i = 0; i < mmh.length; i++) {
+    // Unknown draws dry.
+    if (Number.isNaN(mmh[i]!)) { mmh[i] = 0; continue; }
     const floor = Math.min(raw[i]!, SHOWER_FLOOR_MMH);
     if (floor > mmh[i]!) mmh[i] = floor;
   }

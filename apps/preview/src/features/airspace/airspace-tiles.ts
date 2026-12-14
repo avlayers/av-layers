@@ -1,12 +1,19 @@
 import { tileKey, TILE_ZOOM } from './airspace-format';
 import { AIRSPACE_TAG } from './airspace-release';
 
-let presence: Promise<ReadonlySet<number>> | null = null;
-/** Tiles the release holds (`tiles.json`); a tile it lacks is empty sea. A failed read is retried after 30 s. */
+let presence: Promise<ReadonlySet<number>> | null = null, presenceFailed = false, forget: ReturnType<typeof setTimeout> | undefined;
+/** Tiles the release holds (`tiles.json`); a tile it lacks is empty sea. A failed read is retried after 30 s, or at once after `resetAirspacePresence`. */
 const held = () => presence ??= fetch(`/airspace/${AIRSPACE_TAG}/tiles.json`).then(response => {
   if (!response.ok) throw new Error(`airspace tiles.json ${response.status}`);
   return response.json() as Promise<number[]>;
-}).then(keys => new Set(keys), error => { setTimeout(() => { presence = null; }, 30_000); throw error; });
+}).then(keys => new Set(keys), error => { presenceFailed = true; clearTimeout(forget); forget = setTimeout(resetAirspacePresence, 30_000); throw error; });
+
+/** Lets the next read fetch `tiles.json` again if the last one failed (the network is back). */
+export function resetAirspacePresence(): void {
+  if (!presenceFailed) return;
+  clearTimeout(forget);
+  presence = null; presenceFailed = false;
+}
 
 /** The z7 tile `x`/`y` of the deployed release, or null where it holds none. */
 export async function airspaceTile(x: number, y: number, signal?: AbortSignal): Promise<ArrayBuffer | null> {

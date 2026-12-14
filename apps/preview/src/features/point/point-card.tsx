@@ -110,6 +110,14 @@ export function Verdict({ stars }: { stars: PointCardStars | null | undefined })
  */
 function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspace; theme: MapTheme; onOpen: (() => void) | null }) {
   const { kind, cls, inside, top, bottom, tags } = airspace, { airspaceControl, airspaceNoGo } = themeOption(theme).basemap;
+  if (airspace.unknown) {
+    return (
+      <button type="button" class="point-airspace" title="Airspace didn't load" aria-label="Airspace didn't load" aria-disabled={onOpen ? undefined : 'true'}
+        style={{ '--swatch-bg': 'var(--av-text-muted)' }} onClick={event => { event.stopPropagation(); onOpen?.(); }}>
+        <span class="point-airspace-badge">?</span>
+      </button>
+    );
+  }
   return (
     <button type="button" class="point-airspace" title={tags.join('\n')} aria-label={`Airspace ${top} over ${bottom}: ${tags.join(', ')}`} aria-disabled={onOpen ? undefined : 'true'}
       style={{ '--swatch-bg': kind === 'ctl' ? airspaceControl : airspaceNoGo }} onClick={event => { event.stopPropagation(); onOpen?.(); }}>

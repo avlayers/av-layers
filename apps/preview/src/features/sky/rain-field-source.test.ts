@@ -32,13 +32,16 @@ describe('RainFieldSource', () => {
   const source = (load: (...args: never[]) => unknown, budget?: import('@av/client').PreparationBudget) =>
     new RainFieldSource(map, { fields: { load, dispose: vi.fn() } as never, ...(budget ? { budget } : {}) });
 
-  it('samples the texel nearest each Mercator cell centre and leaves invalid or uncovered cells dry', async () => {
+  it('samples the texel nearest each Mercator cell centre and leaves invalid or uncovered cells unknown', async () => {
     const { prepareGridGeometry } = await import('@av/contracts/geometry');
-    const rates = ratesFromMosaic(mosaic(), grid, prepareGridGeometry(grid), { west: -180, east: -45, south: 0, north: 60 }, 135, 60)!;
+    const gappy = mosaic();
+    for (let y = 0; y < 180; y++) gappy.flags.fill(2, y * 360 + 100, y * 360 + 110);
+    const rates = ratesFromMosaic(gappy, grid, prepareGridGeometry(grid), { west: -180, east: -45, south: 0, north: 60 }, 135, 60)!;
     expect(rates[30 * 135 + 0]).toBe(2);
     expect(rates[30 * 135 + 78]).toBe(2);
     expect(rates[30 * 135 + 81]).toBe(0);
-    expect(Array.from(rates).filter(value => value !== 0 && value !== 2)).toEqual([]);
+    expect(rates[30 * 135 + 105]).toBeNaN();
+    expect(Array.from(rates).filter(value => value !== 0 && value !== 2 && !Number.isNaN(value))).toEqual([]);
   });
 
   it('reads a crop with no valid rain texel as unknown rain, not dry', async () => {
