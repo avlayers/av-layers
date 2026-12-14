@@ -4,8 +4,10 @@ import { pathToFileURL } from 'node:url';
 import { activationConfirmationSchema, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson, type ActivationConfirmation, type ModelId } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
 import { archiveGenerationManifestSchema, decodeLayerState, decodePointsZst, extractBuildPoints } from './extract.js';
+import { archiveBuildGrid, restoreGridSample } from './grids.js';
 import { drainLedger, ledgerSegmentSchema, resolveAsOf, type LedgerSegment } from './ledger.js';
 import { joinAsIssuedStationForecast, type ForecastDescriptorsSnapshot, type ObservationRecord } from './matchup.js';
+import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles } from './profiles.js';
 import { compileRightsClearedRoster, type StationEpochInput, type StationEpochMapping } from './roster.js';
 import { sha256Hex, type ArchiveWriteStore } from './storage.js';
 
@@ -17,22 +19,34 @@ function createLocalDirStore(rootDir: string): ArchiveWriteStore {
     return full;
   };
   return {
-    async get(key, range) {
+    async get(key, range, maxBytes, signal) {
+      signal?.throwIfAborted();
       try {
-        const bytes = await readFile(safePath(key));
+        const filePath = safePath(key);
+        const file = await stat(filePath);
+        if (!file.isFile()) return null;
+        if (!range && maxBytes !== undefined && file.size > maxBytes) {
+          throw new Error(`Object exceeds maxBytes (${file.size} > ${maxBytes}): ${key}`);
+        }
+        const bytes = await readFile(filePath);
         const slice = range ? bytes.subarray(range.offset, range.offset + range.length) : bytes;
+        if (maxBytes !== undefined && slice.byteLength > maxBytes) {
+          throw new Error(`Object slice exceeds maxBytes (${slice.byteLength} > ${maxBytes}): ${key}`);
+        }
         return { bytes: new Uint8Array(slice), etag: sha256Hex(bytes) };
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
         throw error;
       }
     },
-    async head(key) {
+    async head(key, signal) {
+      signal?.throwIfAborted();
       try {
-        const file = await stat(safePath(key));
+        const filePath = safePath(key);
+        const file = await stat(filePath);
         if (!file.isFile()) return null;
-        const bytes = await readFile(safePath(key));
-        return { size: file.size, etag: sha256Hex(bytes), metadata: { sha256: sha256Hex(bytes) } };
+        const digest = sha256Hex(await readFile(filePath));
+        return { size: file.size, etag: digest, metadata: { sha256: digest } };
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
         throw error;
@@ -84,7 +98,22 @@ function flagValue(args: readonly string[], name: string): string {
 async function main(args: readonly string[]): Promise<void> {
   const command = args[0] ?? 'help';
   if (command === 'help' || command === '--help') {
-    console.log('Usage: pnpm --filter @av/archive run archive -- <drain|extract|resolve|inspect> --live <dir> --archive <dir> --env <staging|production> --model <id>');
+    console.log('Usage: pnpm --filter @av/archive run archive -- <drain|extract|resolve|compile-roster|matchup|archive-grid|restore-grid|extract-profiles|benchmark-profiles|inspect-profiles|inspect> ...');
+    return;
+  }
+  if (command === 'benchmark-profiles') {
+    const liveStore = createLocalDirStore(flagValue(args, 'live'));
+    const rosterBytes = await readFile(flagValue(args, 'roster'));
+    const roster = JSON.parse(rosterBytes.toString('utf8'));
+    const report = await benchmarkProfileReads({
+      liveStore,
+      environment: flagValue(args, 'env') as Environment,
+      model: flagValue(args, 'model') as ModelId,
+      buildId: flagValue(args, 'build'),
+      roster,
+      rosterHash: sha256Hex(rosterBytes)
+    });
+    console.log(JSON.stringify(report, null, 2));
     return;
   }
   const archiveDir = flagValue(args, 'archive');
@@ -153,6 +182,49 @@ async function main(args: readonly string[]): Promise<void> {
     }
     const result = joinAsIssuedStationForecast({ ...input, builds });
     console.log(JSON.stringify(result, null, 2));
+  } else if (command === 'archive-grid') {
+    const liveStore = createLocalDirStore(flagValue(args, 'live'));
+    const manifest = await archiveBuildGrid({
+      liveStore, archiveStore,
+      environment: flagValue(args, 'env') as Environment,
+      model: flagValue(args, 'model') as ModelId,
+      buildId: flagValue(args, 'build')
+    });
+    console.log(JSON.stringify(manifest, null, 2));
+  } else if (command === 'restore-grid') {
+    const sample = await restoreGridSample({
+      archiveStore,
+      environment: flagValue(args, 'env') as Environment,
+      model: flagValue(args, 'model') as ModelId,
+      buildId: flagValue(args, 'build'),
+      lat: Number(flagValue(args, 'lat')),
+      lon: Number(flagValue(args, 'lon'))
+    });
+    console.log(JSON.stringify(sample, null, 2));
+  } else if (command === 'extract-profiles') {
+    const liveStore = createLocalDirStore(flagValue(args, 'live'));
+    const rosterBytes = await readFile(flagValue(args, 'roster'));
+    const roster = JSON.parse(rosterBytes.toString('utf8'));
+    const modeIdx = args.indexOf('--read-mode');
+    const rawMode = modeIdx >= 0 ? args[modeIdx + 1] : 'whole';
+    if (rawMode !== 'whole' && rawMode !== 'range') {
+      throw new Error(`Invalid --read-mode: ${String(rawMode)} (expected "whole" or "range")`);
+    }
+    const manifest = await extractBuildProfiles({
+      liveStore, archiveStore,
+      environment: flagValue(args, 'env') as Environment,
+      model: flagValue(args, 'model') as ModelId,
+      buildId: flagValue(args, 'build'),
+      roster,
+      rosterHash: sha256Hex(rosterBytes),
+      readMode: rawMode
+    });
+    console.log(JSON.stringify(manifest, null, 2));
+  } else if (command === 'inspect-profiles') {
+    const obj = await archiveStore.get(flagValue(args, 'profiles'));
+    if (!obj) throw new Error('Profiles object not found');
+    const payload = decodeProfilesZst(obj.bytes);
+    console.log(JSON.stringify({ model: payload.model, buildId: payload.buildId, donors: payload.rosterDonors.length, rows: payload.rows.length }, null, 2));
   } else if (command === 'inspect') {
     const obj = await archiveStore.get(flagValue(args, 'points'));
     if (!obj) throw new Error('Points object not found');

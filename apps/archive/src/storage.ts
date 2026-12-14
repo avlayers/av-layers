@@ -48,3 +48,44 @@ export async function putImmutableVerified(
     return { written: false, sha256: digest, bytes: bytes.byteLength };
   }
 }
+
+interface MemoryArchiveStore extends ArchiveWriteStore {
+  readonly raw: Map<string, { bytes: Uint8Array; etag: string; metadata?: Record<string, string> }>;
+}
+
+/** In-memory append-only archive store for benchmarks and clean-room verification. */
+export function createMemoryArchiveStore(): MemoryArchiveStore {
+  const raw = new Map<string, { bytes: Uint8Array; etag: string; metadata?: Record<string, string> }>();
+  return {
+    raw,
+    async get(key, range, maxBytes) {
+      const entry = raw.get(key);
+      if (!entry) return null;
+      const bytes = range ? entry.bytes.subarray(range.offset, range.offset + range.length) : entry.bytes;
+      if (maxBytes !== undefined && bytes.byteLength > maxBytes) {
+        throw new Error(`Object exceeds maxBytes (${bytes.byteLength} > ${maxBytes}): ${key}`);
+      }
+      return { bytes: new Uint8Array(bytes), etag: entry.etag };
+    },
+    async head(key) {
+      const entry = raw.get(key);
+      if (!entry) return null;
+      return { size: entry.bytes.byteLength, etag: entry.etag, metadata: entry.metadata };
+    },
+    async list(prefix) {
+      return [...raw.entries()]
+        .filter(([k]) => k.startsWith(prefix))
+        .map(([key, v]) => ({ key, size: v.bytes.byteLength }))
+        .sort((a, b) => a.key.localeCompare(b.key));
+    },
+    async put(key, bytes, condition, _contentType, metadata) {
+      if (condition.ifNoneMatch === '*' && raw.has(key)) {
+        const err = new Error(`PreconditionFailed: ${key}`) as Error & { name: string };
+        err.name = 'PreconditionFailed';
+        throw err;
+      }
+      const copy = new Uint8Array(bytes);
+      raw.set(key, { bytes: copy, etag: sha256Hex(copy), metadata });
+    }
+  };
+}

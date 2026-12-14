@@ -21,7 +21,7 @@ const DEFAULT_MAX_POINTS_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
 const environmentSchema = z.enum(['staging', 'production']);
 const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
 
-interface RosterCoordinate {
+export interface RosterCoordinate {
   /** Lossless 64-bit coordinate identifier serialized as decimal/hex string at JSON boundaries. */
   readonly coordId: string;
   readonly latE5: number;
