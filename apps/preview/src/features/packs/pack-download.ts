@@ -3,6 +3,7 @@ import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
 import { decodeRoutePack, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDay, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
 import { parseFrameLayout, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
+import { selectHostFrame } from '@av/client';
 import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
 import { pool } from './pack-pool';
@@ -170,9 +171,10 @@ function routePackUrls(root: string, manifest: Run['manifest'], pack: Pick<Pack,
       const at = block.split(',').map(Number) as [number, number], [across, down] = routePackCells(grid, at);
       return [block, routePackDataBytes(layers - categorical, 1, across * down) + (native && categorical ? routePackDataBytes(categorical, 1, routePackNativeCells(grid, native.grid, at).length) : 0)];
     }));
-    const frames = renderedFrames(manifest);
+    const frames = renderedFrames(manifest), host = selectHostFrame(frames, now), hostIndex = host ? frames.indexOf(host) : -1;
     routePackDays(frames, grid).forEach(([first, count], day) => {
-      if (Date.parse(frames[first + count - 1]!.validTime) < now - PAST_FRAME_MS || urls.length + blocks.size > MAX_ROUTE_PACKS) return;
+      const hasHost = hostIndex >= first && hostIndex < first + count;
+      if ((!hasHost && Date.parse(frames[first + count - 1]!.validTime) < now - PAST_FRAME_MS) || urls.length + blocks.size > MAX_ROUTE_PACKS) return;
       for (const block of blocks) {
         urls.push({ url: `${root}/route-pack?block=${block}&day=${day}&version=2`, block, day, bytes: bytesPerFrame.get(block)! * count });
       }
@@ -187,8 +189,10 @@ function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: 
   const native = manifest.surfaces.find(surface => surface.kind === 'native')?.grid, fine = manifest.surfaces.find(surface => surface.kind === 'fine')?.grid;
   if (!native || !fine || !layout) return null;
   const tiles = packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail });
-  const allFrames = renderedFrames(manifest), shown = allFrames.filter(frame => Date.parse(frame.validTime) >= now - PAST_FRAME_MS);
-  if (!tiles.length || !shown.length) return null;
+  const allFrames = renderedFrames(manifest), upcoming = allFrames.filter(frame => Date.parse(frame.validTime) >= now - PAST_FRAME_MS);
+  if (!tiles.length || !upcoming.length) return null;
+  const host = selectHostFrame(allFrames, now);
+  const shown = host && !upcoming.includes(host) ? allFrames.filter(frame => frame === host || Date.parse(frame.validTime) >= now - PAST_FRAME_MS) : upcoming;
   const frames = shown.map(frame => frame.id), routeGrid = routePackSurface(manifest.surfaces)?.grid;
   const day0 = routeGrid && allFrames[0] ? routePackDay(allFrames[0].validTime, routeGrid) : undefined;
   return {
@@ -577,9 +581,27 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   const { text, models } = await catalogOf(deps, signal);
   const wanted = packModels(models, pack.bounds);
   // A moved pack's runs lack the new area: each is planned again, and only its missing chunks download.
-  const holds = (buildId: string | undefined) => !first.moved && pack.builds.some(build => build.held && build.buildId === buildId && keptUntil(build) > now());
-  const runs = await Promise.all(wanted.filter(entry => !holds(entry.latestBuildId)).map(entry => loadRun(deps, entry, signal)));
-  const plans = runs.map(run => planRun(run, pack, now())).filter((plan): plan is BuildPlan => plan !== null && !holds(plan.build.buildId));
+  const holdsBuild = (buildId: string | undefined) => !first.moved && pack.builds.some(build => build.held && build.buildId === buildId && keptUntil(build) > now());
+  const holds = async (model: string, buildId: string | undefined, manifest?: Run['manifest']): Promise<boolean> => {
+    if (!buildId || !holdsBuild(buildId)) return false;
+    const cache = await deps.caches.open(buildCache(buildId));
+    let resolved = manifest;
+    if (!resolved) {
+      const stored = await cache.match(`${deps.api}/v1/models/${encodeURIComponent(model)}/latest?expand=manifest`);
+      if (!stored?.ok) return false;
+      try { resolved = projectClientManifest(((await stored.json()) as { manifest: unknown }).manifest).manifest; } catch { return false; }
+    }
+    const host = selectHostFrame(renderedFrames(resolved), now());
+    if (!host) return true;
+    const root = `${deps.api}/v1/models/${encodeURIComponent(model)}/runs/${encodeURIComponent(buildId)}`;
+    return Boolean(await cache.match(`${root}/data/${encodeURIComponent(host.id)}`));
+  };
+  const missing = (await Promise.all(wanted.map(async entry => await holds(entry.model, entry.latestBuildId) ? null : entry))).filter((entry): entry is CatalogEntry => entry !== null);
+  const runs = await Promise.all(missing.map(entry => loadRun(deps, entry, signal)));
+  const plans = (await Promise.all(runs.map(async run => {
+    const plan = planRun(run, pack, now());
+    return plan && !await holds(run.entry.model, plan.build.buildId, run.manifest) ? plan : null;
+  }))).filter((plan): plan is BuildPlan => plan !== null);
   // Listed before the first chunk lands, so a sweep keeps what an interrupted download stored. The first run a model began stays
   // where it is, served, until a run of the model is whole: a download resumed on a newer run does not blank what the last one stored.
   await save(current => {

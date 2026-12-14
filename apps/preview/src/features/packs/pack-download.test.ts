@@ -3,7 +3,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { encodeRoutePack, joinRoutePacks, ROUTE_LAYERS, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackSurface } from '@av/contracts/route-pack';
 import { fieldStrides, liftOverviewStrides, overviewStrides, type FrameLayout } from '@av/contracts/wind-data';
+import { selectHostFrame } from '@av/client';
 import { packSpans, packTiles } from '@av/client/pack-plan';
+import { frameIndexFor } from '../timeline/timeline-model';
 import { routePackReads } from '../../../../../packages/client/src/client-route';
 import { renderedFrames } from '@av/contracts/publication';
 import { fixturePointSample, fixtureProfileBuild, fixtureProfileResponse, outlookPointBuild } from '../../../../../tests/client-point-fixture';
@@ -873,5 +875,146 @@ it('downloads route turnpoint forecasts so /sample and /profile resolve offline 
     packs.dispose();
     if (prev) manifests.set(buildId, prev);
     else manifests.delete(buildId);
+  }
+});
+
+it('late 3-hourly run includes selected cold host frame', async () => {
+  const LATE = '20261030T000000Z-33333333-3333-4333-8333-333333333333';
+  const cycle = '2026-10-30T00:00:00.000Z', cycleMs = Date.parse(cycle);
+  const frameAt = (hour: number, stepHours: number) => ({
+    id: `f${String(hour).padStart(3, '0')}`,
+    validTime: new Date(cycleMs + hour * 3_600_000).toISOString(),
+    intervalStart: new Date(cycleMs + Math.max(0, hour - stepHours) * 3_600_000).toISOString(),
+    intervalEnd: new Date(cycleMs + hour * 3_600_000).toISOString()
+  });
+  const hourly = Array.from({ length: 25 }, (_, hour) => frameAt(hour, 1));
+  const threeHourly = [27, 30, 33, 36].map(hour => frameAt(hour, 3));
+  const outlookTail = [75, 78].map(hour => frameAt(hour, 3));
+  const manifest = manifests.set(LATE, fixtureManifestV5({
+    buildId: LATE,
+    cycle,
+    expiresAt: '2026-11-02T00:00:00.000Z',
+    mapData: { sha256: sha, bytes: 100 },
+    frames: [...hourly, ...threeHourly, ...outlookTail],
+    mapFrameCount: hourly.length + threeHourly.length
+  })).get(LATE)!;
+  const rendered = renderedFrames(manifest);
+  const root = `${API}/v1/models/gfs/runs/${LATE}`;
+  const tiles = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS);
+  const routeGrid = routePackSurface(manifest.surfaces)!.grid;
+  const dayRanges = routePackDays(rendered, routeGrid);
+  const dayOf = (frameId: string) => {
+    const index = rendered.findIndex(frame => frame.id === frameId);
+    return dayRanges.findIndex(([first, count]) => index >= first && index < first + count);
+  };
+  const routeBlock = routePackReads({ manifest, templates: {}, expiresAtMs: Date.parse(manifest.expiresAt) }, [{ lat: 45.5, lon: 6.5, frame: 'f024' }]).packs[0]!.block.join(',');
+
+  try {
+    const t2430 = cycleMs + 24.5 * 3_600_000;
+    const t2530 = cycleMs + 25.5 * 3_600_000;
+    const t2700 = cycleMs + 27 * 3_600_000;
+
+    // Fresh sync at +24:30, +25:30, and +27:00 stores and serves the cold host frame (Auto and explicit GFS)
+    // without downloading historical frames prior to host or star-only outlook tail frames.
+    for (const [at, expectedHostId] of [[t2430, 'f024'], [t2530, 'f024'], [t2700, 'f027']] as const) {
+      const autoHost = selectHostFrame(rendered, at);
+      const explicitHost = rendered[frameIndexFor(rendered, null, at)];
+      expect(autoHost?.id).toBe(expectedHostId);
+      expect(explicitHost?.id).toBe(expectedHostId);
+
+      const net = network({ buildId: LATE, cycle, routePacks: true });
+      const env = { ...deps(net.fetchImpl), now: () => at };
+      const pack = await createPack(db, { id: `late-${expectedHostId}-${at}`, name: 'Alps', bounds: BOUNDS }, at);
+      expect((await syncPack(env, pack.id, live)).whole).toBe(true);
+
+      // Historical frames prior to host and outlook tail frames are never downloaded.
+      const hostIdx = rendered.findIndex(frame => frame.id === expectedHostId);
+      for (const prior of rendered.slice(0, hostIdx)) {
+        expect(net.seen.some(url => url.includes(`/data/${prior.id}`))).toBe(false);
+      }
+      for (const tail of outlookTail) {
+        expect(net.seen.some(url => url.includes(`/data/${tail.id}`))).toBe(false);
+      }
+
+      // Cold offline open via sw/held.ts serves manifest, host frame descriptor, map tiles, and route-pack day.
+      const held = createHeldResponder({ store: async () => db, caches: env.caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => at });
+      const latestRes = await held.respond(new Request(`${API}/v1/models/gfs/latest?expand=manifest`), new URL(`${API}/v1/models/gfs/latest?expand=manifest`));
+      expect(latestRes.status).toBe(200);
+      expect(((await latestRes.json()) as { manifest: { buildId: string } }).manifest.buildId).toBe(LATE);
+
+      const descUrl = `${root}/data/${expectedHostId}`;
+      expect((await held.respond(new Request(descUrl), new URL(descUrl))).status).toBe(200);
+
+      for (const tile of tiles) {
+        const tileUrl = `${root}/data/${expectedHostId}/${tile.kind}/${tile.tile}`;
+        const tileRes = await held.respond(new Request(tileUrl), new URL(tileUrl));
+        expect(tileRes.status).toBe(200);
+        expect((await tileRes.arrayBuffer()).byteLength).toBe(tile.bytes);
+      }
+
+      const hostDay = dayOf(expectedHostId);
+      const rpUrl = `${root}/route-pack?block=${routeBlock}&day=${hostDay}&version=2`;
+      expect((await held.respond(new Request(rpUrl), new URL(rpUrl))).status).toBe(200);
+
+      await deletePack(env, pack.id);
+    }
+
+    // Pre-fix partial save at +25:30 lacking f024 self-repairs online without wiping healthy f027+ data.
+    const initialNet = network({ buildId: LATE, cycle, routePacks: true });
+    const caches = cacheStorage();
+    const pack = await createPack(db, { id: 'repair', name: 'Alps', bounds: BOUNDS }, t2530);
+    await syncPack({ ...deps(initialNet.fetchImpl, caches), now: () => t2530 }, pack.id, live);
+
+    // Strip f024 descriptor, f024 tiles, and day-1 route packs to simulate a pre-fix save.
+    const cache = await caches.open(buildCache(LATE));
+    await cache.delete(`${root}/data/f024`);
+    const f024Day = dayOf('f024');
+    for (const { url } of await cache.keys()) {
+      if (url.includes(`/route-pack?`) && url.includes(`&day=${f024Day}&`)) await cache.delete(url);
+    }
+    const tx = db.transaction('tiles', 'readwrite');
+    for (const tile of tiles) await tx.store.delete([LATE, 'f024', tile.kind, tile.tile]);
+    await tx.done;
+
+    // Online sync at +25:30 must NOT short-circuit holds(); it repairs f024 without re-fetching f027+.
+    const repairNet = network({ buildId: LATE, cycle, routePacks: true });
+    expect((await syncPack({ ...deps(repairNet.fetchImpl, caches), now: () => t2530 }, pack.id, live)).whole).toBe(true);
+    expect(repairNet.seen).toContain(`${root}/data/f024`);
+    expect(repairNet.seen.some(url => url.includes('/data/f024/'))).toBe(true);
+    expect(repairNet.seen.some(url => url.includes(`/data/f027`))).toBe(false);
+    expect(repairNet.seen.some(url => url.includes(`day=${f024Day}`))).toBe(true);
+
+    // Offline responder now serves f024 descriptor, tiles, and route-pack day, as well as f027 at +27:00.
+    for (const [checkAt, frameId] of [[t2530, 'f024'], [t2700, 'f027']] as const) {
+      const held = createHeldResponder({ store: async () => db, caches, fetch: async () => { throw new TypeError('Failed to fetch'); }, now: () => checkAt });
+      expect((await held.respond(new Request(`${root}/data/${frameId}`), new URL(`${root}/data/${frameId}`))).status).toBe(200);
+      const tile = tiles[0]!;
+      expect((await held.respond(new Request(`${root}/data/${frameId}/${tile.kind}/${tile.tile}`), new URL(`${root}/data/${frameId}/${tile.kind}/${tile.tile}`))).status).toBe(200);
+      const rpUrl = `${root}/route-pack?block=${routeBlock}&day=${dayOf(frameId)}&version=2`;
+      expect((await held.respond(new Request(rpUrl), new URL(rpUrl))).status).toBe(200);
+    }
+
+    // Subsequent online sync at +25:30 short-circuits cleanly once f024 is present.
+    const idleNet = network({ buildId: LATE, cycle, routePacks: true });
+    await syncPack({ ...deps(idleNet.fetchImpl, caches), now: () => t2530 }, pack.id, live);
+    expect(idleNet.seen).toEqual([`${API}/v1/catalog`, VECTOR_TILEJSON_URL]);
+    await deletePack({ ...deps(idleNet.fetchImpl, caches), now: () => t2530 }, pack.id);
+
+    // Expired run (> 1h past last rendered frame) is not planned or held.
+    const expiredAt = Date.parse(rendered.at(-1)!.validTime) + 3_600_001;
+    const expiredNet = network({ buildId: LATE, cycle, routePacks: true });
+    const expiredPack = await createPack(db, { id: 'expired', name: 'Alps', bounds: BOUNDS }, expiredAt);
+    const syncedExpired = await syncPack({ ...deps(expiredNet.fetchImpl), now: () => expiredAt }, expiredPack.id, live);
+    expect(syncedExpired.builds).toEqual([]);
+    expect(expiredNet.seen.some(url => url.includes('/data/'))).toBe(false);
+    await deletePack({ ...deps(expiredNet.fetchImpl), now: () => expiredAt }, expiredPack.id);
+
+    // Quota failure during late-run download still rejects with PackQuotaError.
+    const full = cacheStorage();
+    full.open = async () => ({ match: async () => undefined, keys: async () => [], put: async () => { throw new DOMException('full', 'QuotaExceededError'); } }) as unknown as Cache;
+    const fullPack = await createPack(db, { id: 'late-full', name: 'Alps', bounds: BOUNDS }, t2530);
+    await expect(syncPack({ ...deps(network({ buildId: LATE, cycle, routePacks: true }).fetchImpl, full), now: () => t2530 }, fullPack.id, live)).rejects.toBeInstanceOf(PackQuotaError);
+  } finally {
+    manifests.delete(LATE);
   }
 });
