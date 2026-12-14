@@ -1,4 +1,5 @@
-import { usableCeilingM, type RouteSampleValues } from '@av/client';
+import { formatAltitude, usableCeilingM, type RouteSampleValues } from '@av/client';
+import { shownClearanceM } from '@av/contracts/units';
 import { describe, expect, it } from 'vitest';
 import { arrivalLegs, clearedGround, retimed, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, legSpeeds, legWinds, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
 import { cumulativeM, flightMs, planSamples, type RouteSample } from './route-model';
@@ -372,5 +373,71 @@ describe('route reading', () => {
     // A tiny < 2 km landing-field gap at the very end stays tolerated.
     const tinyLanding = many.map((_, i) => i === 150 ? value({ noLift: true, liftMslM: null }) : value());
     expect(verdict(many, tinyLanding, ground, calm, 150_000, 25 / 3.6).kind).toBe('ceiling');
+  });
+
+  it('drawn crux below 500 m triggers low summary even when nearest spans clear', () => {
+    const calm = [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }];
+    const groundAt = Array.from({ length: 11 }, (_, i) => i * 1000);
+    const flat = groundAt.map(() => 1500);
+    const two = [sample(0), sample(10_000)];
+    const ceilings = [value({ liftMslM: 4200 }), value({ liftMslM: 2200 })];
+    const lineWithRidge = (atM: number, ridgeM: number): GroundLine => ({
+      groundAt, ground: flat, cumulative: [0, atM, 10_000], turnpointGround: [1500, ridgeM, 1500]
+    });
+
+    // Interpolated ceiling at 3,819.1 m is 3,436.18 m over a 3,500 m ridge (-63.82 m clearance), while both nearest spans keep +700 m margin.
+    const collisionLine = lineWithRidge(3819.1, 3500);
+    const collisionGround = clearedGround(collisionLine, [0, 10_000]);
+    expect(ceilings.map((v, i) => condition(v, collisionGround[i]!))).toEqual(['good', 'good']);
+    const collisionVerdict = verdict(two, ceilings, collisionGround, calm, 10_000, 25 / 3.6, collisionLine);
+    expect(collisionVerdict).toEqual({ kind: 'low', clearanceM: expect.closeTo(-63.82, 6) });
+
+    // Drawn clearance of 499 m (3,400 m interpolated ceiling at 4,000 m over 2,901 m ridge) triggers low; 500 m clears to ceiling.
+    const tightLine = lineWithRidge(4000, 2901);
+    const tightGround = clearedGround(tightLine, [0, 10_000]);
+    expect(ceilings.map((v, i) => condition(v, tightGround[i]!))).toEqual(['good', 'good']);
+    const tightVerdict = verdict(two, ceilings, tightGround, calm, 10_000, 25 / 3.6, tightLine);
+    expect(tightVerdict).toEqual({ kind: 'low', clearanceM: expect.closeTo(499, 6) });
+
+    const clearLine = lineWithRidge(4000, 2900);
+    const clearGround = clearedGround(clearLine, [0, 10_000]);
+    expect(ceilings.map((v, i) => condition(v, clearGround[i]!))).toEqual(['good', 'good']);
+    expect(verdict(two, ceilings, clearGround, calm, 10_000, 25 / 3.6, clearLine)).toEqual({ kind: 'ceiling', m: 2200, cloudBase: false });
+
+    // Metric and imperial clearance formatting matches shownClearanceM rounding.
+    const shownText = (clearanceM: number, units: 'metric' | 'imperial') => formatAltitude(shownClearanceM(clearanceM, units), units).replace('-', '−');
+    expect(shownText((collisionVerdict as { clearanceM: number }).clearanceM, 'metric')).toBe('−100 m');
+    expect(shownText((collisionVerdict as { clearanceM: number }).clearanceM, 'imperial')).toBe('−300 ft');
+    expect(shownText((tightVerdict as { clearanceM: number }).clearanceM, 'metric')).toBe('450 m');
+    expect(shownText((tightVerdict as { clearanceM: number }).clearanceM, 'imperial')).toBe('1,600 ft');
+
+    // Converse: span.low > 0 with drawn crux >= 500 m still returns low with null clearanceM.
+    const spanOnlySamples = [sample(0), sample(8000), sample(16_000)];
+    const spanOnlyValues = [3300, 1800, 2500].map(liftMslM => value({ liftMslM }));
+    const spanOnlyLine: GroundLine = { groundAt: [0, 4000, 8000, 12_000, 16_000], ground: [1000, 1740, 1100, 1000, 1000], cumulative: [0, 16_000], turnpointGround: [1000, 1000] };
+    expect(crux(spanOnlyLine, spanOnlySamples, spanOnlyValues)!.clearanceM).toBeGreaterThanOrEqual(500);
+    expect(verdict(spanOnlySamples, spanOnlyValues, clearedGround(spanOnlyLine, [0, 8000, 16_000]), calm, 16_000, 25 / 3.6, spanOnlyLine)).toEqual({ kind: 'low', clearanceM: null });
+
+    // Missing DEM (NaN) at the ridge leaves clearance unknown rather than fabricating a low verdict.
+    const missingRidgeLine = lineWithRidge(3819.1, Number.NaN);
+    expect(verdict(two, ceilings, clearedGround(missingRidgeLine, [0, 10_000]), calm, 10_000, 25 / 3.6, missingRidgeLine)).toEqual({ kind: 'partial', coveredM: 5000 });
+    const allMissingLine: GroundLine = { groundAt, ground: groundAt.map(() => Number.NaN), cumulative: [0, 10_000], turnpointGround: [Number.NaN, Number.NaN] };
+    expect(verdict(two, ceilings, clearedGround(allMissingLine, [0, 10_000]), calm, 10_000, 25 / 3.6, allMissingLine)).toEqual({ kind: 'none' });
+
+    // Final landing ridge at atM === length stays exempt from both crux and clearedGround.
+    const landingRidgeLine: GroundLine = { groundAt, ground: groundAt.map((_, i) => i === 10 ? 3500 : 1500), cumulative: [0, 10_000], turnpointGround: [1500, 3500] };
+    expect(verdict(two, ceilings, clearedGround(landingRidgeLine, [0, 10_000]), calm, 10_000, 25 / 3.6, landingRidgeLine)).toEqual({ kind: 'ceiling', m: 2200, cloudBase: false });
+
+    // Higher-priority hazard and prolonged noLift still outrank a low drawn crux.
+    expect(verdict(two, [ceilings[0]!, value({ liftMslM: 2200, hazard: 'storm' })], collisionGround, calm, 10_000, 25 / 3.6, collisionLine)).toEqual({ kind: 'hazard', factor: 'storm' });
+    const three = [sample(0), sample(10_000), sample(20_000)];
+    const noLiftLine: GroundLine = {
+      groundAt: Array.from({ length: 21 }, (_, i) => i * 1000),
+      ground: Array.from({ length: 21 }, () => 1500),
+      cumulative: [0, 3819.1, 20_000],
+      turnpointGround: [1500, 3500, 1500]
+    };
+    const noLiftValues = [value({ liftMslM: 4200 }), value({ liftMslM: 2200 }), value({ noLift: true, liftMslM: null })];
+    expect(verdict(three, noLiftValues, clearedGround(noLiftLine, [0, 10_000, 20_000]), calm, 20_000, 25 / 3.6, noLiftLine)).toEqual({ kind: 'nolift' });
   });
 });
