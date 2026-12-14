@@ -9,6 +9,7 @@ import type { WindField } from './wind-overlay';
 import { WIND_STOPS, type WindHeight, type WindStatus } from './wind-model';
 import { SelectionTrace, traceMark } from '../../platform/trace';
 import { constrainedNetwork } from '../../platform/network';
+import { windDetailMissed } from '../../platform/discovery';
 
 interface WindSchedulerPort {
   fetch: typeof fetch;
@@ -414,7 +415,9 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     });
     const job: WindJob = { zoom: map.getZoom(), build: s.build, frame, bounds, controller, source, status: 'loading', heights: new Set(), done: Promise.resolve() };
     jobs.set(frame, job); inflight.add(job);
-    job.done = source.load({ build: job.build, frame, bounds, core, height: state().height, signal: controller.signal }).then(status => {
+    // Every pan restarts the background hours: offline, away from saved launches, each would ask for detail the device lacks first.
+    const overview = !foreground && windDetailMissed(s.build.manifest.buildId);
+    job.done = source.load({ build: job.build, frame, bounds, core, height: state().height, signal: controller.signal, overview }).then(status => {
       if (jobs.get(frame) !== job || controller.signal.aborted || destroyed) return;
       if (status === 'ready') {
         if (source.admitted) job.bounds = [...source.admitted] as Bounds;

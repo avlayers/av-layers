@@ -1,5 +1,5 @@
 import { packTileUnder } from '../features/map/dem';
-import { DEVICE_HEADER, MISS_HEADER } from '../platform/discovery';
+import { DEVICE_HEADER, deviceMiss } from '../platform/discovery';
 import { ASSET_CACHE, assetKey, buildCache, heldBuilds, keptUntil, readPoint, readTiles, REVALIDATE_HEADER, type PackBuild, type PackStore, type PointRoute } from '../features/packs/pack-store';
 
 /** What an API URL asks for, as far as held builds are concerned. */
@@ -30,11 +30,9 @@ function target(url: URL): Target | null {
   return last < first ? null : { type: 'tiles', model, buildId, frame: decodeURIComponent(tiles[1]!), kind: tiles[2]!, first, last };
 }
 
-/** A response the device made, marked with `header` so the page knows the API did not give it: a stored discovery copy by default. */
-const fromDevice = (body: unknown, header = DEVICE_HEADER, status = 200): Response =>
-  Response.json(body, { status, headers: { 'cache-control': 'no-store', [header]: '1', 'access-control-expose-headers': header } });
-/** The API's answer for a resource it does not have; the app's loaders already handle it. */
-const notFound = (): Response => fromDevice({ type: 'urn:windy-av:unknown-resource', title: 'unknown-resource', status: 404, detail: 'Not held on this device' }, MISS_HEADER, 404);
+/** A stored discovery copy, marked so the page knows the API did not give it. */
+const fromDevice = (body: unknown): Response =>
+  Response.json(body, { headers: { 'cache-control': 'no-store', [DEVICE_HEADER]: '1', 'access-control-expose-headers': DEVICE_HEADER } });
 
 /** How long discovery waits for the network before the stored copy answers, and how long one failure of a host answers for. */
 const DISCOVERY_WAIT_MS = 3_000, NETWORK_DOWN_MS = 30_000;
@@ -129,7 +127,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
 
   /** The stored `latest` with the run's expiry moved to its last stored hour, which the app checks before drawing. */
   async function heldLatest(response: Response | undefined, build: PackBuild): Promise<Response> {
-    if (!response?.ok) return response ?? notFound();
+    if (!response?.ok) return response ?? deviceMiss();
     const body = await response.json() as { pointer: { retained: Array<{ buildId: string; expiresAt: string }> }; manifest: { expiresAt: string } };
     const expiresAt = body.manifest.expiresAt = new Date(keptUntil(build)).toISOString();
     for (const entry of body.pointer.retained) if (entry.buildId === build.buildId) entry.expiresAt = expiresAt;
@@ -138,7 +136,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
 
   async function catalog(): Promise<Response> {
     const text = await (await deps.store()).get('meta', 'catalog');
-    if (text === undefined) return notFound();
+    if (text === undefined) return deviceMiss();
     const body = JSON.parse(text) as { models: Array<{ model: string }> };
     // Only models with a held run, each naming that run: it is available here whatever the API said of the model when the catalog was stored.
     const models = body.models.flatMap(entry => {
@@ -187,7 +185,7 @@ export function createHeldResponder(deps: { store: () => Promise<PackStore>; cac
       } catch { /* fall through */ }
       // What the device lacks is the network's to answer, however slowly; its failure reads as the API's 404, which the loaders draw as no data.
       try { return await deps.fetch(request); }
-      catch (error) { if (request.signal.aborted) throw error; return notFound(); }
+      catch (error) { if (request.signal.aborted) throw error; return deviceMiss(); }
     },
     holdsAsset: url => !assets || assets.has(assetKey(url)) || heldUnder(url),
     async asset(request) {
