@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STATUS_VALID, type ActivationConfirmation } from '@av/contracts';
+import { STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type ActivationConfirmation } from '@av/contracts';
 import { encodeLayerState, type PointSampleRow } from './extract.js';
 import type { LedgerSegment } from './ledger.js';
 import { joinAsIssuedStationForecast, type ObservationRecord } from './matchup.js';
@@ -139,5 +139,76 @@ describe('as-issued station-epoch verification matchup', () => {
       decisionUtc: '2026-12-14T08:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
       truthCutoffUtc: '2026-12-14T11:00:00.000Z', epoch: 1, stationEpoch, observations, segments, confirmations, builds
     })).toThrow('truthCutoffUtc must be >= validUtc');
+
+    // Outlook frame past mapFrameCount (fine lift STATUS_UNAVAILABLE, native verification layers STATUS_OUTSIDE) classifies as outside-domain
+    const outlookOutsideBuilds = new Map([[BUILD_WRF, {
+      descriptors: {
+        ...builds.get(BUILD_WRF)!.descriptors,
+        frames: [{ id: 'f075', validTime: '2026-12-14T12:00:00.000Z' }]
+      },
+      rows: [{
+        coordId: stationEpoch.coordId,
+        frameIndex: 0,
+        frameId: 'f075',
+        validTime: '2026-12-14T12:00:00.000Z',
+        donorCellIndex: null,
+        values: { 'usable-lift-agl': null, 'wind-10m-u': null, 'wind-10m-v': null, 'wind-gust-10m': null, 'sfc-temp-c': null, 'sfc-dewpoint-c': null },
+        states: {
+          'usable-lift-agl': encodeLayerState(STATUS_UNAVAILABLE, false, false),
+          'wind-10m-u': encodeLayerState(STATUS_OUTSIDE, false, false),
+          'wind-10m-v': encodeLayerState(STATUS_OUTSIDE, false, false),
+          'wind-gust-10m': encodeLayerState(STATUS_OUTSIDE, false, false),
+          'sfc-temp-c': encodeLayerState(STATUS_OUTSIDE, false, false),
+          'sfc-dewpoint-c': encodeLayerState(STATUS_OUTSIDE, false, false)
+        }
+      }]
+    }]]);
+    expect(joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T08:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations, segments, confirmations, builds: outlookOutsideBuilds
+    }).status).toBe('outside-domain');
+
+    // Missing row with omitUncoveredPoints distinguishes in-roster outside-domain from newly-added unarchived station
+    const omittedRosterBuilds = new Map([[BUILD_WRF, {
+      descriptors: {
+        ...builds.get(BUILD_WRF)!.descriptors,
+        frames: [{ id: 'f006', validTime: '2026-12-14T12:00:00.000Z' }]
+      },
+      rows: [],
+      omitUncoveredPoints: true,
+      rosterCoordIds: new Set([stationEpoch.coordId])
+    }]]);
+    expect(joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T08:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations, segments, confirmations, builds: omittedRosterBuilds
+    }).status).toBe('outside-domain');
+
+    const unarchivedStationBuilds = new Map([[BUILD_WRF, {
+      descriptors: {
+        ...builds.get(BUILD_WRF)!.descriptors,
+        frames: [{ id: 'f006', validTime: '2026-12-14T12:00:00.000Z' }]
+      },
+      rows: [],
+      omitUncoveredPoints: true,
+      rosterCoordIds: new Set(['other-coord'])
+    }]]);
+    expect(joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T08:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations, segments, confirmations, builds: unarchivedStationBuilds
+    }).status).toBe('forecast-unarchived');
+
+    // Fail-closed: omitUncoveredPoints without rosterCoordIds must NEVER assume outside-domain
+    const missingRosterSetBuilds = new Map([[BUILD_WRF, {
+      descriptors: {
+        ...builds.get(BUILD_WRF)!.descriptors,
+        frames: [{ id: 'f006', validTime: '2026-12-14T12:00:00.000Z' }]
+      },
+      rows: [],
+      omitUncoveredPoints: true
+    }]]);
+    expect(joinAsIssuedStationForecast({
+      decisionUtc: '2026-12-14T08:00:00.000Z', validUtc: '2026-12-14T12:00:00.000Z',
+      truthCutoffUtc: '2026-12-14T14:00:00.000Z', epoch: 1, stationEpoch, observations, segments, confirmations, builds: missingRosterSetBuilds
+    }).status).toBe('forecast-unarchived');
   });
 });

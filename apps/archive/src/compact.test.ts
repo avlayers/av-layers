@@ -11,7 +11,7 @@ function seedPointGeneration(
   genHash: string,
   coords: readonly { coordId: string; value: number }[]
 ): string {
-  const prefix = `points/v1/production/gfs/${buildId}/gen-${genHash}`;
+  const prefix = `runs/production/gfs/${buildId}/${genHash}`;
   const rows = coords.map(c => ({
     coordId: c.coordId,
     frameIndex: 0,

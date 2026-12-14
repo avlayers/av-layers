@@ -1,4 +1,4 @@
-import { STATUS_VALID, type ActivationConfirmation } from '@av/contracts';
+import { STATUS_OUTSIDE, STATUS_VALID, type ActivationConfirmation } from '@av/contracts';
 import * as z from 'zod';
 import { decodeLayerState, type PointSampleRow } from './extract.js';
 import { resolveAsOf, type LedgerSegment } from './ledger.js';
@@ -27,10 +27,20 @@ export interface ForecastDescriptorsSnapshot {
   readonly buildId: string;
   readonly cycle: string;
   readonly forcingCycle?: string;
+  readonly frames?: readonly { readonly id: string; readonly validTime: string }[];
   readonly descriptors: {
     readonly layers: Readonly<Record<string, { readonly timeSupport?: string; readonly definition?: unknown }>>;
   };
 }
+
+export interface MatchupBuildInput {
+  readonly descriptors: ForecastDescriptorsSnapshot;
+  readonly rows: readonly PointSampleRow[];
+  readonly omitUncoveredPoints?: boolean;
+  readonly rosterCoordIds?: ReadonlySet<string>;
+}
+
+const VERIFICATION_LAYERS = ['wind-10m-u', 'wind-10m-v', 'wind-gust-10m', 'sfc-temp-c', 'sfc-dewpoint-c'] as const;
 
 interface MatchupResult {
   readonly decisionUtc: string;
@@ -39,7 +49,7 @@ interface MatchupResult {
   readonly stationId: string;
   readonly epochId: string;
   readonly coordId: string;
-  readonly status: 'matched' | 'sensor-silent' | 'forecast-unconfirmed' | 'forecast-gap' | 'forecast-missing-lead' | 'epoch-inactive' | 'license-disallowed';
+  readonly status: 'matched' | 'sensor-silent' | 'forecast-unconfirmed' | 'forecast-unarchived' | 'forecast-gap' | 'forecast-missing-lead' | 'outside-domain' | 'epoch-inactive' | 'license-disallowed';
   readonly buildId: string | null;
   readonly cycle: string | null;
   readonly forcingCycle: string | null;
@@ -145,7 +155,7 @@ export function joinAsIssuedStationForecast(options: {
   observations: readonly ObservationRecord[];
   segments: readonly LedgerSegment[];
   confirmations: readonly ActivationConfirmation[];
-  builds: ReadonlyMap<string, { readonly descriptors: ForecastDescriptorsSnapshot; readonly rows: readonly PointSampleRow[] }>;
+  builds: ReadonlyMap<string, MatchupBuildInput>;
   timeToleranceMs?: number;
 }): MatchupResult {
   const { decisionUtc, validUtc, truthCutoffUtc, epoch, stationEpoch, observations, segments, confirmations, builds } = options;
@@ -199,9 +209,32 @@ export function joinAsIssuedStationForecast(options: {
   }
 
   const build = builds.get(active.buildId);
-  const row = build?.rows.find(r => r.coordId === stationEpoch.coordId && Date.parse(r.validTime) === validMs);
-  if (!build || !row) {
-    return { ...base, status: 'forecast-missing-lead', buildId: active.buildId, cycle: build?.descriptors.cycle ?? null, forcingCycle: build?.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, forecast: null, gustComparable: false, gustExclusionReason: 'forecast-missing-lead' };
+  if (!build) {
+    return { ...base, status: 'forecast-unarchived', buildId: active.buildId, cycle: null, forcingCycle: null, confirmedAt: active.confirmedAt, forecast: null, gustComparable: false, gustExclusionReason: 'forecast-unarchived' };
+  }
+  const hasFrameInManifest = build.descriptors.frames
+    ? build.descriptors.frames.some(f => Date.parse(f.validTime) === validMs)
+    : undefined;
+  const row = build.rows.find(r => r.coordId === stationEpoch.coordId && Date.parse(r.validTime) === validMs);
+  if (!row) {
+    let missingStatus: 'forecast-missing-lead' | 'outside-domain' | 'forecast-unarchived';
+    if (hasFrameInManifest === false || hasFrameInManifest === undefined) {
+      missingStatus = 'forecast-missing-lead';
+    } else if (
+      build.omitUncoveredPoints === true
+      && build.rosterCoordIds !== undefined
+      && build.rosterCoordIds.has(stationEpoch.coordId)
+    ) {
+      missingStatus = 'outside-domain';
+    } else {
+      missingStatus = 'forecast-unarchived';
+    }
+    return { ...base, status: missingStatus, buildId: active.buildId, cycle: build.descriptors.cycle, forcingCycle: build.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, forecast: null, gustComparable: false, gustExclusionReason: missingStatus };
+  }
+  const evalStates = VERIFICATION_LAYERS.map(l => row.states[l]).filter((s): s is number => s !== undefined);
+  const statesToCheck = evalStates.length > 0 ? evalStates : Object.values(row.states);
+  if (statesToCheck.length > 0 && statesToCheck.every(s => decodeLayerState(s).status === STATUS_OUTSIDE)) {
+    return { ...base, status: 'outside-domain', buildId: active.buildId, cycle: build.descriptors.cycle, forcingCycle: build.descriptors.forcingCycle ?? null, confirmedAt: active.confirmedAt, forecast: null, gustComparable: false, gustExclusionReason: 'outside-domain' };
   }
 
   const forecast = {

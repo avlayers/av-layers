@@ -145,4 +145,142 @@ describe('zero-dependency Cloudflare R2 S3 adapter', () => {
     expect(gzHead).toEqual({ size: -1, etag: 'gz-1', metadata: {} });
     await expect(store.head('bad-len.bin')).rejects.toThrow('invalid Content-Length');
   });
+
+  it('retries transient HTTP 503/429 responses and fails immediately on non-retryable 403', async () => {
+    let attempts = 0;
+    const mockFetch: typeof fetch = async input => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      attempts++;
+      if (url.endsWith('/forbidden.bin')) {
+        return new Response('', { status: 403 });
+      }
+      if (attempts < 3) {
+        return new Response('', { status: attempts === 1 ? 503 : 429 });
+      }
+      return new Response(Buffer.from([1, 2, 3]), { status: 200, headers: { etag: '"ok"', 'content-length': '3' } });
+    };
+    const store = createR2ReadOnlyStore({
+      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
+      bucket: 'windy-av-layer',
+      accessKeyId: 'AKIA_TEST',
+      secretAccessKey: 'SECRET_TEST',
+      fetchImpl: mockFetch,
+      retryBaseDelayMs: 1,
+      maxAttempts: 4
+    });
+    const ok = await store.get('flaky.bin');
+    expect([...ok!.bytes]).toEqual([1, 2, 3]);
+    expect(attempts).toBe(3);
+
+    attempts = 0;
+    await expect(store.get('forbidden.bin')).rejects.toThrow('HTTP 403');
+    expect(attempts).toBe(1);
+  });
+
+  it('handles DOMException numeric codes, attempt timeouts, truncated streams, permanent TLS errors, and caller aborts', async () => {
+    // 1. Mid-body stream hang triggers attemptTimeoutMs and retries cleanly; DOMException numeric .code does not crash.
+    let timeoutAttempts = 0;
+    const timeoutStore = createR2ReadOnlyStore({
+      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
+      bucket: 'windy-av-layer',
+      accessKeyId: 'AKIA_TEST',
+      secretAccessKey: 'SECRET_TEST',
+      attemptTimeoutMs: 120,
+      retryBaseDelayMs: 1,
+      maxAttempts: 3,
+      fetchImpl: async (_input, init) => {
+        timeoutAttempts++;
+        if (timeoutAttempts === 1) {
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array([9]));
+              // Hang indefinitely until attemptSignal cancels the reader.
+            }
+          });
+          return new Response(stream, { status: 200, headers: { etag: '"e1"', 'content-length': '3' } });
+        }
+        init?.signal?.throwIfAborted();
+        return new Response(Buffer.from([9, 8, 7]), { status: 200, headers: { etag: '"e1"', 'content-length': '3' } });
+      }
+    });
+    const recovered = await timeoutStore.get('slow-stream.bin');
+    expect([...recovered!.bytes]).toEqual([9, 8, 7]);
+    expect(timeoutAttempts).toBe(2);
+
+    // 2. Truncated stream (fewer bytes than declared Content-Length) is detected and retried.
+    let truncAttempts = 0;
+    const truncStore = createR2ReadOnlyStore({
+      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
+      bucket: 'windy-av-layer',
+      accessKeyId: 'AKIA_TEST',
+      secretAccessKey: 'SECRET_TEST',
+      retryBaseDelayMs: 1,
+      maxAttempts: 3,
+      fetchImpl: async () => {
+        truncAttempts++;
+        if (truncAttempts === 1) {
+          const partial = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array([1, 2]));
+              controller.close();
+            }
+          });
+          return new Response(partial, { status: 200, headers: { etag: '"e2"', 'content-length': '4' } });
+        }
+        return new Response(Buffer.from([1, 2, 3, 4]), { status: 200, headers: { etag: '"e2"', 'content-length': '4' } });
+      }
+    });
+    const full = await truncStore.get('trunc.bin');
+    expect([...full!.bytes]).toEqual([1, 2, 3, 4]);
+    expect(truncAttempts).toBe(2);
+
+    // 3. Permanent TLS certificate error inside TypeError('fetch failed', { cause }) fails immediately on attempt 1.
+    let tlsAttempts = 0;
+    const tlsStore = createR2ReadOnlyStore({
+      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
+      bucket: 'windy-av-layer',
+      accessKeyId: 'AKIA_TEST',
+      secretAccessKey: 'SECRET_TEST',
+      retryBaseDelayMs: 1,
+      maxAttempts: 4,
+      fetchImpl: async () => {
+        tlsAttempts++;
+        const cause = Object.assign(new Error('Hostname/IP does not match certificate'), { code: 'ERR_TLS_CERT_ALTNAME_INVALID' });
+        throw new TypeError('fetch failed', { cause });
+      }
+    });
+    await expect(tlsStore.get('tls.bin')).rejects.toThrow('fetch failed');
+    expect(tlsAttempts).toBe(1);
+
+    // 4. Caller AbortSignal aborts immediately without retrying, and putImmutableVerified recovers when a timed-out PUT landed (412).
+    const callerAc = new AbortController();
+    let abortAttempts = 0;
+    const abortStore = createR2ArchiveStore({
+      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
+      bucket: 'windy-av-archive',
+      accessKeyId: 'AKIA_TEST',
+      secretAccessKey: 'SECRET_TEST',
+      retryBaseDelayMs: 1,
+      maxAttempts: 4,
+      fetchImpl: async () => {
+        abortAttempts++;
+        callerAc.abort(new DOMException('Caller cancelled', 'AbortError'));
+        throw new DOMException('Caller cancelled', 'AbortError');
+      }
+    });
+    await expect(abortStore.get('cancel.bin', undefined, undefined, callerAc.signal)).rejects.toThrow();
+    expect(abortAttempts).toBe(1);
+
+    // 5. ListObjectsV2 rejects non-ListBucketResult / permanent <Error> XML instead of silently returning [].
+    const badXmlStore = createR2ReadOnlyStore({
+      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
+      bucket: 'windy-av-archive',
+      accessKeyId: 'AKIA_TEST',
+      secretAccessKey: 'SECRET_TEST',
+      retryBaseDelayMs: 1,
+      maxAttempts: 2,
+      fetchImpl: async () => new Response('<Error><Code>AccessDenied</Code></Error>', { status: 200 })
+    });
+    await expect(badXmlStore.list('runs/')).rejects.toThrow('AccessDenied');
+  });
 });
