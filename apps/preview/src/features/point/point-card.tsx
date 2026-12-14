@@ -1,4 +1,4 @@
-import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
+import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, uncheckedText, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
@@ -84,19 +84,11 @@ const gustSpeed = (mps: number, units: UnitSystem): string => String(displayedGu
 const signed = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
 
 
-/** An undecided storm level, in its own words (the missing-data cap's word names other checks too). */
-const NO_STORM_DATA = 'No storm data';
-
-/** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
+/** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs, then the checks it could not make. */
 export function Verdict({ stars }: { stars: PointCardStars | null | undefined }) {
   if (!stars) return null;
-  // Unrated hours keep only the cell's storm, so a red ring always has its reason; a storm level the build could not decide shows as missing.
-  const hazard = stars.status === 'hazard', items = hazardItems(stars);
-  // Interim: "No storm data" borrows the hazard `warn` glyph until A2 brings a muted `unchecked` glyph for a check that could not be made.
-  // Not at night, when no storm is rated.
-  if (stars.missing.includes('storm') && stars.factor !== 'night'
-    && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: NO_STORM_DATA });
-  const words = items.map(item => item.word).join(' · ');
+  // Unrated hours keep only the cell's storm, so a red ring always has its reason.
+  const hazard = stars.status === 'hazard', items = hazardItems(stars), words = items.map(item => item.word).join(' · '), unchecked = uncheckedText(stars);
   return (
     <>
       {/* What limits the stars, in words, in the title and the label; a tap on the line hints the hour's text. */}
@@ -106,6 +98,7 @@ export function Verdict({ stars }: { stars: PointCardStars | null | undefined })
           {items.map(item => <Glyph key={item.glyph} id={item.glyph} width={14} height={14} stroke-width="2.2" />)}
         </span>
       ) : null}
+      {unchecked ? <span class="point-stars" role="img" aria-label={unchecked} title={unchecked}><Glyph id="unchecked" width={14} height={14} /></span> : null}
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { assessHour, type ApiClient, type PinnedBuild } from '@av/client';
+import { assessHour, uncheckedText, type ApiClient, type PinnedBuild } from '@av/client';
 import type { GlyphId } from '../../ui/glyphs';
 import { hazardGlyphs } from './hazard-items';
 import type { NumericReadout } from '../lift-map/lift-map-overlay';
@@ -10,9 +10,9 @@ const CACHE_SIZE = 256;
 const LAYERS = ['star-rating', 'star-rating-reason'] as const, STORM_LAYERS = [...LAYERS, 'storm-level'] as const;
 
 /**
- * Which hazards a hatched star cell holds. The map's star field carries only the hazard share, so the reason comes
- * from `/samples` at the cell's centre once the pointer rests on it, cached per build, hour and cell; `onChange`
- * repaints the readout and the reticle when one lands.
+ * Which hazards a hatched star cell holds, then the `unchecked` glyph where a check could not be made (the storm level).
+ * The map's star field carries only the hazard share, so the reason comes from `/samples` at the cell's centre once the
+ * pointer rests on it, cached per build, hour and cell; `onChange` repaints the readout and the reticle when one lands.
  */
 export class StarHazards {
   private readonly cache = new Map<string, readonly GlyphId[]>();
@@ -54,7 +54,8 @@ export class StarHazards {
     this.api.samples(build, { points: [{ lat: cell.lat, lon: cell.lon }], frames: [frame], layers, priority: 'background', signal: this.signal })
       .then(response => {
         const hour = response.points[0]?.sample.frames.find(item => item.id === frame);
-        lruSet(this.cache, key, hour ? hazardGlyphs(assessHour(hour, build)) : [], CACHE_SIZE);
+        const assessed = hour && assessHour(hour, build);
+        lruSet(this.cache, key, assessed ? [...hazardGlyphs(assessed), ...uncheckedText(assessed) ? ['unchecked' as const] : []] : [], CACHE_SIZE);
         if (!this.signal.aborted) this.onChange();
       })
       // A failed ask stays uncached, so the next rest on the cell asks again.

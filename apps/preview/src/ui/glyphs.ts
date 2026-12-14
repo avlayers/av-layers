@@ -123,6 +123,8 @@ const GLYPHS = {
   info: glyph('0 0 16 16', stroke('1.8'), circle('8', '8', '6.5'), path('M8 7.2v3.6M8 5h.01')),
   warn: glyph('0 0 16 16', stroke('1.8'), path('M8 1.8 15 14H1zM8 6.5v3.2M8 11.8h.01')),
   error: glyph('0 0 16 16', stroke('1.8'), circle('8', '8', '6.5'), path('m5.6 5.6 4.8 4.8m0-4.8-4.8 4.8')),
+  // A check the hour could not make (no gust, rain, CAPE or storm data): muted, beside the hazards.
+  unchecked: glyph('0 0 16 16', { ...stroke('1.8'), opacity: '.6' }, circle('8', '8', '6.5'), path('M6 6.2a2 2 0 1 1 2 2v1M8 11.8h.01')),
   busy: glyph('0 0 16 16', stroke('1.8'), path('M8 1.5a6.5 6.5 0 1 0 6.5 6.5')),
   // Model picker: Auto's crosshair and spark, and a model's ridge line.
   'model-auto': glyph('0 0 24 24', stroke('1.75'),

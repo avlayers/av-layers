@@ -3,7 +3,7 @@ import { STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET } from '@av/soaring'
 import { fixtureBuild } from '../../../tests/forecast-fixture';
 import { starHour } from '../../../tests/hour-fixture';
 import type { PinnedBuild } from './client-types';
-import { assessHour, boltLevel, hourStars } from './client-assessment';
+import { assessHour, boltLevel, hourStars, uncheckedText } from './client-assessment';
 
 const build = fixtureBuild({ layers: ['usable-lift-msl', 'star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'storm-level'] });
 /** The same build as a star method v8 writer publishes it. */
@@ -67,4 +67,19 @@ it('reads every wind hazard and the wind-profile check from reason bits 8-11 on 
   for (const id of ['native-star-rating-v9', 'native-star-rating-model-levels-v8']) expect(assessHour(winds, withStarMethod(id)).windChecks).toBe('read');
   for (const id of ['native-star-rating-v7', 'native-star-rating-model-levels-v7', 'star-rating-v8', 'native-star-rating-v8-beta'])
     expect(assessHour(winds, withStarMethod(id)).windChecks).toBe('unknown');
+});
+
+it('names the checks an hour could not make, less a storm level a storm hazard already names and every check at night', () => {
+  const text = (stars: Parameters<typeof starHour>[0], factor: Parameters<typeof starHour>[1], flags: number, layers: Record<string, number | null>) => uncheckedText(assessHour(starHour(stars, factor, flags, layers), build));
+  expect(text(3, 'climb', 0, { 'wind-gust-10m': 5, 'precip-rate': 0, 'storm-level': 0 })).toBeNull();
+  expect(text(3, 'hazard-data-missing', 0, { 'wind-gust-10m': null })).toBe('No gust data');
+  expect(text(3, 'hazard-data-missing', 0, { 'wind-gust-10m': null, 'precip-rate': null })).toBe('No gust or rain data');
+  expect(text(2, 'climb', 0, { 'precip-rate': 0.5, 'cape-jkg': null, 'storm-level': null })).toBe('No CAPE or storm data');
+  expect(text(2, 'climb', 0, { 'wind-gust-10m': null, 'precip-rate': null, 'cape-jkg': null, 'storm-level': null })).toBe('No gust, rain, CAPE or storm data');
+  // A ring or a storm already shows the storm; the other checks stay.
+  expect(text(1, 'storm-nearby', STAR_FLAG_STORM, { 'storm-level': null, 'wind-gust-10m': null })).toBe('No gust data');
+  expect(text('hazard', 'storm', 0, { 'storm-level': null })).toBeNull();
+  expect(text(0, 'night', 0, { 'storm-level': null, 'wind-gust-10m': null })).toBeNull();
+  // An unreadable reason has its own word ("Missing data" on the card).
+  expect(text(3, 31, 0, {})).toBeNull();
 });

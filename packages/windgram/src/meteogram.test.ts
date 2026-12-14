@@ -528,6 +528,20 @@ describe('Meteogram', () => {
     expect(narrow.hours.at(-1)).toBe(last);
   });
 
+  it('marks an hour with a check it could not make with a muted ? and names the checks in its readout', () => {
+    // Hour 13 rated 3 stars (climb, factor 3) with its storm level undecided; hour 14 also without its gust; night hour 2 the same.
+    const frames = (h: number): Record<string, Cell> => h === 13 || h === 14 || h === 2
+      ? { 'star-rating': valid(h === 2 ? 0 : 3), 'star-rating-reason': valid(h === 2 ? 0 : 3), 'storm-level': { status: 'unavailable', value: null }, ...h === 14 ? { 'wind-gust-10m': { status: 'unavailable', value: null } } : {} }
+      : { 'storm-level': valid(0) };
+    const drawn = draw(forecast(), { frames });
+    expect(svg(drawn).querySelectorAll('.wg-mg-unchecked').length).toBeGreaterThan(0);
+    expect(drawn.readout(at(13))).toMatch(/, no storm data$/);
+    expect(drawn.readout(at(14))).toMatch(/, no gust or storm data$/);
+    expect(drawn.readout(at(2))).not.toMatch(/data$/);
+    expect(svg(draw(forecast(), { frames: () => ({ 'storm-level': valid(0) }) })).querySelectorAll('.wg-mg-unchecked')).toHaveLength(0);
+    expect(meteogramKeyMarkup({ gust: null, precipitation: null }, 'metric', false)).toContain('>?</text></svg>Missing check');
+  });
+
   it('draws a day without sun times (polar) as day', () => {
     const drawn = draw(forecast(), { days: [{ key: day, daylight: null }] });
     expect(svg(drawn).querySelectorAll('.wg-mg-night')).toHaveLength(0);

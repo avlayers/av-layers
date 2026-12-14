@@ -24,7 +24,8 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 
 `assessHour(frame, build)` (from [`@av/client`](src/client-assessment.ts)) reads
 one sampled hour into the record every hazard view projects: status, stars,
-limit, hazards (storm first), advisories and missing checks.
+limit, hazards (storm first), advisories and missing checks; `uncheckedText(hour)`
+names the missing checks for the `unchecked` glyph's tooltip.
 
 [`@av/client/edge`](src/client-edge.ts) says whether a point's storm search
 reaches its grid's edge, and on a WRF nest whether its check model's own point

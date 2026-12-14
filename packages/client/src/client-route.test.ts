@@ -37,6 +37,10 @@ it('reads a route sample: lift, net climb, cloud base only under cumulus, BL win
   expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(1), 'star-rating-reason': cell(12 + (STAR_FLAG_STORM << 5)) })).toMatchObject({ hazard: 'storm-nearby' });
   // A hazard holds where the lift top is missing: the profile shows it red, not as no data.
   expect(sample({ 'star-rating': cell(0, 0, 'hazard') })).toMatchObject({ covered: false, hazard: 'unknown' });
+  // A rated sample whose raw rain is asked for without a value is incomplete; a hazard stays one.
+  const rated = { 'usable-lift-msl': cell(2100), 'star-rating': cell(3), 'star-rating-reason': cell(3) };
+  expect([sample(rated), sample({ ...rated, 'precip-rate': cell(0) }), sample({ ...rated, 'precip-rate': cell(null) })].map(value => value.hazard)).toEqual([null, null, 'hazard-data-missing']);
+  expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(0, 0, 'hazard'), 'star-rating-reason': cell(7), 'precip-rate': cell(null) })).toMatchObject({ hazard: 'gusts' });
 });
 
 it('negotiates native categories and only falls back for an unsupported version query', async () => {

@@ -39,6 +39,11 @@ export interface HazardCase {
   readonly raw: Raw;
   readonly views: HazardViews;
   /**
+   * The checks the hour could not make (`uncheckedText`): the card's `unchecked` glyph and tooltip, the Meteogram's `?` and,
+   * on a hatched cell, the readout's `unchecked` glyph; absent where every named check was made.
+   */
+  readonly unchecked?: string;
+  /**
    * On a build without the storm level (its frame drops the level): the launch mark, whose layer set then holds CAPE,
    * and the Meteogram's storm, from the CAPE-with-rain rule where the rating has no say. The Windgram draws no bolt.
    */
@@ -65,18 +70,35 @@ export const HAZARD_CASES: readonly HazardCase[] = [
     views: { card: '', strip: 3, launch: 'hazard', route: null, readout: null, windgram: null, meteogram: false },
     cape: { launch: 'hazard', meteogram: false } },
   // On a storm-level build the launch reads no CAPE, so missing CAPE under the cap reads as the stars read it; with CAPE in its set it is unknown.
-  { name: 'missing CAPE below the 3-star cap', stars: 2, factor: 'climb', flags: 0, raw: { ...calm, 'cape-jkg': null },
+  { name: 'missing CAPE below the 3-star cap', stars: 2, factor: 'climb', flags: 0, raw: { ...calm, 'cape-jkg': null }, unchecked: 'No CAPE data',
     views: { card: '', strip: 2, launch: 'clear', route: null, readout: null, windgram: null, meteogram: false },
     cape: { launch: 'unknown', meteogram: false } },
-  { name: 'missing CAPE at the 3-star cap', stars: 3, factor: 'climb', flags: 0, raw: { ...calm, 'cape-jkg': null },
+  { name: 'missing CAPE at the 3-star cap', stars: 3, factor: 'climb', flags: 0, raw: { ...calm, 'cape-jkg': null }, unchecked: 'No CAPE data',
     views: { card: '', strip: 3, launch: 'clear', route: null, readout: null, windgram: null, meteogram: false },
     cape: { launch: 'unknown', meteogram: false } },
-  { name: 'missing CAPE above the 3-star cap', stars: 3, factor: 'hazard-data-missing', flags: 0, raw: { ...calm, 'cape-jkg': null },
+  { name: 'missing CAPE above the 3-star cap', stars: 3, factor: 'hazard-data-missing', flags: 0, raw: { ...calm, 'cape-jkg': null }, unchecked: 'No CAPE data',
     views: { card: '', strip: 3, launch: 'unknown', route: 'hazard-data-missing', readout: null, windgram: null, meteogram: false },
     cape: { launch: 'unknown', meteogram: false } },
-  { name: 'unavailable storm level', stars: 3, factor: 'climb', flags: 0, raw: { ...calm, 'storm-level': null },
-    views: { card: 'No storm data', strip: 3, launch: 'unknown', route: null, readout: null, windgram: null, meteogram: false },
+  { name: 'unavailable storm level', stars: 3, factor: 'climb', flags: 0, raw: { ...calm, 'storm-level': null }, unchecked: 'No storm data',
+    views: { card: '', strip: 3, launch: 'unknown', route: null, readout: null, windgram: null, meteogram: false },
     cape: { launch: 'clear', meteogram: false } },
+  // A2's missing checks. Wet: rain enough for a bolt with no CAPE leaves the storm level unknown too.
+  { name: 'missing CAPE on a wet hour', stars: 2, factor: 'climb', flags: 0, raw: { ...calm, 'precip-rate': 0.5, 'cape-jkg': null, 'storm-level': null }, unchecked: 'No CAPE or storm data',
+    views: { card: '', strip: 2, launch: 'unknown', route: null, readout: null, windgram: null, meteogram: false },
+    cape: { launch: 'unknown', meteogram: false } },
+  { name: 'missing gust', stars: 3, factor: 'hazard-data-missing', flags: 0, raw: { ...calm, 'wind-gust-10m': null }, unchecked: 'No gust data',
+    views: { card: '', strip: 3, launch: 'unknown', route: 'hazard-data-missing', readout: null, windgram: null, meteogram: false },
+    cape: { launch: 'unknown', meteogram: false } },
+  // The route reads raw rain: a rated sample without it is incomplete.
+  { name: 'missing rain', stars: 2, factor: 'climb', flags: 0, raw: { ...calm, 'precip-rate': null }, unchecked: 'No rain data',
+    views: { card: '', strip: 2, launch: 'unknown', route: 'hazard-data-missing', readout: null, windgram: null, meteogram: false },
+    cape: { launch: 'unknown', meteogram: false } },
+  { name: 'missing gust and rain', stars: 3, factor: 'hazard-data-missing', flags: 0, raw: { ...calm, 'wind-gust-10m': null, 'precip-rate': null }, unchecked: 'No gust or rain data',
+    views: { card: '', strip: 3, launch: 'unknown', route: 'hazard-data-missing', readout: null, windgram: null, meteogram: false },
+    cape: { launch: 'unknown', meteogram: false } },
+  { name: 'hazard hour with its storm level unknown', stars: 'hazard', factor: 'gusts', flags: 0, raw: { ...calm, 'wind-gust-10m': 15, 'storm-level': null }, unchecked: 'No storm data',
+    views: { card: 'Gusts', strip: 'hazard', launch: 'hazard', route: 'gusts', readout: ['gust', 'unchecked'], windgram: null, meteogram: false },
+    cape: { launch: 'hazard', meteogram: false } },
   { name: 'daytime bolt', stars: 'hazard', factor: 'storm', flags: 1 | 4, raw: { ...calm, 'precip-rate': 5, 'cape-jkg': 1500, 'storm-level': 3 },
     views: { card: 'Storm, model lightning', strip: 'hazard', launch: 'hazard', route: 'storm', readout: ['storm'], windgram: 3, meteogram: true },
     cape: { launch: 'hazard', meteogram: true } },

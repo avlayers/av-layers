@@ -259,7 +259,7 @@ it('names the storm level once: a storm factor takes its word, any other hour ga
   expect(verdict({ status: 'unavailable', stars: null, storm: 0 })).toBe('');
 });
 
-it('gives a ring hour its storm glyph and an undecided storm level the no-data glyph', () => {
+it('gives a ring hour its storm glyph and an undecided storm level the muted unchecked glyph', () => {
   // The ring caps a rated hour at 1 star: the card now shows the storm the launch and route already show.
   const ring = verdict({ stars: 1, factor: 'storm-nearby', flags: STAR_FLAG_STORM, text: '1★ (storm nearby)' });
   expect(ring).toContain('1★');
@@ -269,7 +269,11 @@ it('gives a ring hour its storm glyph and an undecided storm level the no-data g
   // A storm level the build could not decide reads as missing; a decided level 0 reads as before.
   expect(verdict({ storm: null, ...{ factor: 'climb' } })).not.toContain('No storm data');
   const unknown = stars({});
-  expect(renderToString(<Verdict stars={{ ...unknown, stormLevel: { kind: 'unknown' }, missing: ['storm'] }} />)).toContain('aria-label="No storm data"');
+  // Beside the hazards in its own muted glyph, which no hazard pill holds.
+  expect(renderToString(<Verdict stars={{ ...unknown, stormLevel: { kind: 'unknown' }, missing: ['storm'] }} />))
+    .toMatch(/^<span class="point-stars"[^>]*>3½★<\/span><span class="point-stars" role="img" aria-label="No storm data" title="No storm data"><svg[^>]*opacity="\.6"/);
+  expect(renderToString(<Verdict stars={{ ...stars({ status: 'hazard', stars: null, factor: 'gusts' }), missing: ['gust', 'rain', 'storm', 'reason'] }} />))
+    .toMatch(/aria-label="Gusts".*aria-label="No gust, rain or storm data"/);
   expect(renderToString(<Verdict stars={{ ...stars({ status: 'hazard', stars: null, factor: 'storm' }), missing: ['storm'] }} />)).not.toContain('No storm data');
   // Not at night; still on an hour capped for missing data, which may name other checks.
   expect(renderToString(<Verdict stars={{ ...stars({ stars: 0, factor: 'night' }), missing: ['storm'] }} />)).not.toContain('No storm data');

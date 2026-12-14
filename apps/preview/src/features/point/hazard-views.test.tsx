@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
-import { assessHour, pointCardValues, pointHourStars, routePackReads, routePackValues, type FrameSample, type FrameSampleLayer, type PinnedBuild } from '@av/client';
+import { assessHour, pointCardValues, pointHourStars, routePackReads, routePackValues, uncheckedText, type FrameSample, type FrameSampleLayer, type PinnedBuild } from '@av/client';
 import { LAYERS, sampleStatusName, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { publishedReduction, sampleCells } from '@av/contracts/sample-reduction';
@@ -53,7 +53,7 @@ function routed(c: HazardCase): string | null | undefined {
   const native = (['star-rating', 'star-rating-reason'] as const).map(layer => cells[layer]!), scales = native.map(cell => routePackScale([cell.value]));
   const pack = decodeRoutePack(encodeRoutePack({
     version: 2, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: [frameId],
-    layers: ['usable-lift-msl', 'precip-rate'], scales: [1, 100], values: new Int16Array([2000, (c.raw['precip-rate'] ?? 0) * 100]), flags: new Uint8Array(2),
+    layers: ['usable-lift-msl', 'precip-rate'], scales: [1, 100], values: new Int16Array([2000, c.raw['precip-rate'] === null ? ROUTE_PACK_NULL : c.raw['precip-rate'] * 100]), flags: Uint8Array.of(STATUS_VALID, c.raw['precip-rate'] === null ? STATUS_UNAVAILABLE : STATUS_VALID),
     native: { cells: [reads[0]!.nativeCell!], layers: ['star-rating', 'star-rating-reason'], scales,
       values: new Int16Array(native.map((cell, i) => Number.isNaN(cell.value) ? ROUTE_PACK_NULL : Math.round(cell.value * scales[i]!))), flags: new Uint8Array(native.map(cell => cell.flags)) }
   }));
@@ -78,23 +78,27 @@ async function launched(frame: FrameSample, from: PinnedBuild = build): Promise<
  * The Windgram's and Sounding's bolt (the chart hour's storm level, as `createPointForecast` builds it) and whether the
  * Meteogram draws the hour's storm symbol, from the frame as the point session loads it.
  */
-function charted(frame: FrameSample, from: PinnedBuild): { windgram: number | null; meteogram: boolean } {
+function charted(frame: FrameSample, from: PinnedBuild): { windgram: number | null; meteogram: boolean; meteogramUnchecked: boolean } {
   const forecast = createPointForecast(from, { lat: 40, lon: -105 }, { timeZone: 'UTC' })([{ id: frameId, validTime }], new Map([[frameId, frame]]));
   const { svg } = renderMeteogram({
     hours: forecast.hours, axis: [validTime], days: [{ key: validTime.slice(0, 10), daylight: null }], timeZone: 'UTC',
     width: 600, height: 320, system: 'metric', theme: 'paper', southernHemisphere: false, frame: () => frame, build: from, idPrefix: 'h'
   });
-  return { windgram: forecast.hours[0]!.stormLevel ?? null, meteogram: /data-sky="storm"/.test(svg) };
+  return { windgram: forecast.hours[0]!.stormLevel ?? null, meteogram: /data-sky="storm"/.test(svg), meteogramUnchecked: /wg-mg-unchecked/.test(svg) };
 }
 
 describe('one hour, every view', () => {
   it.each(HAZARD_CASES.map(c => [c.name, c] as const))('%s', async (_name, c) => {
     const frame = sampled(c), hour = assessHour(frame, build), card = pointCardValues(frame, build).stars!;
-    const words = /class="point-hazard"[^>]*aria-label="([^"]*)"/.exec(renderToString(<Verdict stars={card} />))?.[1] ?? '';
+    const verdict = renderToString(<Verdict stars={card} />), words = /class="point-hazard"[^>]*aria-label="([^"]*)"/.exec(verdict)?.[1] ?? '';
+    const { meteogramUnchecked, ...charts } = charted(frame, build), unchecked = uncheckedText(hour);
     expect({
       card: words, strip: pointHourStars(frame), launch: await launched(frame), route: routed(c),
-      readout: c.stars === 'hazard' ? hazardGlyphs(hour) : null, ...charted(frame, build)
+      readout: c.stars === 'hazard' ? [...hazardGlyphs(hour), ...unchecked ? ['unchecked'] : []] : null, ...charts
     }).toEqual(c.views);
+    // The same checks on the card's `unchecked` glyph and the Meteogram's `?`.
+    expect([unchecked, /class="point-stars" role="img" aria-label="([^"]*)" title="[^"]*"><svg/.exec(verdict)?.[1] ?? null, meteogramUnchecked])
+      .toEqual([c.unchecked ?? null, c.unchecked ?? null, !!c.unchecked]);
   });
 
   it.each(HAZARD_CASES.map(c => [c.name, c] as const))('%s, on a build without the storm level', async (_name, c) => {
@@ -104,7 +108,7 @@ describe('one hour, every view', () => {
     expect({ launch: await launched(frame, capeBuild), meteogram, windgram }).toEqual({ ...c.cape, windgram: null });
   });
 
-  it('keeps the missing checks on the record for the views that show them later', () => {
+  it('keeps the missing checks on the record', () => {
     const missing = (name: string) => assessHour(sampled(HAZARD_CASES.find(c => c.name === name)!), build).missing;
     expect(['missing CAPE below the 3-star cap', 'missing CAPE at the 3-star cap', 'missing CAPE above the 3-star cap'].map(missing)).toEqual([['cape'], ['cape'], ['cape']]);
     expect(missing('unavailable storm level')).toEqual(['storm']);

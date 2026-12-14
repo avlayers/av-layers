@@ -139,6 +139,17 @@ export function assessHour(frame: Frame, build: PinnedBuild | null): HourAssessm
   };
 }
 
+/**
+ * The checks the hour could not make, as the `unchecked` glyph's tooltip ("No gust or rain data"): every missing check
+ * but the reason, which has its own word, less the storm level where a storm hazard already shows; null at night, which
+ * rates none.
+ */
+export function uncheckedText(hour: Pick<HourAssessment, 'factor' | 'missing' | 'hazards'>): string | null {
+  const words = hour.factor === 'night' ? [] : hour.missing.flatMap(check => check === 'reason' || check === 'storm' && hour.hazards.some(hazard => hazard.id.startsWith('storm')) ? []
+    : check === 'cape' ? 'CAPE' : check.replace('-', ' '));
+  return words.length ? `No ${new Intl.ListFormat('en-GB', { type: 'disjunction' }).format(words)} data` : null;
+}
+
 /** The map's bolt at the point (`PRECIP_STORM` or `PRECIP_LIGHTNING`), or null. */
 export const boltLevel = (assessment: Pick<HourAssessment, 'hazards'>): 2 | 3 | null => {
   const storm = assessment.hazards.find(hazard => hazard.id === 'storm');

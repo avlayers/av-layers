@@ -2,7 +2,7 @@
 // hour (or every few, as width allows); below, the temperature curve over precipitation bars, cloud drawn at its heights,
 // and the wind and gust curves with wind barbs. Nights are shaded; hours not loaded yet are hatched.
 
-import { assessHour, formatNumber, type HourAssessment, type PinnedBuild, type PointFrame } from '@av/client';
+import { assessHour, formatNumber, uncheckedText, type HourAssessment, type PinnedBuild, type PointFrame } from '@av/client';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { localInstantMs } from './internal-meteo.ts';
 import { KNOTS_PER_MPS } from '@av/contracts/units';
@@ -75,6 +75,8 @@ interface Hour {
   readonly gapBefore: boolean;
   readonly hour: PublishedForecastHour | null;
   readonly storm: boolean;
+  /** The checks the hour could not make (`uncheckedText`), or null. */
+  readonly unchecked: string | null;
   /** High, mid and low cover, %; null where unknown. */
   readonly clouds: readonly [number | null, number | null, number | null];
   /** The profile's cloud layers (heights MSL). */
@@ -113,10 +115,10 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (ms < t0 || ms >= t1) return [];
     const back = step(i) !== null && !gapBefore[i] ? step(i) : null, fwd = step(i + 1) !== null && !gapBefore[i + 1] ? step(i + 1) : null;
     const own = Math.min(back ?? fwd ?? HOUR_MS, fwd ?? back ?? HOUR_MS);
-    const hour = loaded.get(validAt) ?? null, point = hour ? input.frame(validAt) : undefined;
+    const hour = loaded.get(validAt) ?? null, point = hour ? input.frame(validAt) : undefined, assessed = point ? assessHour(point, input.build) : null;
     return [{
       validAt, ms, gapBefore: gapBefore[i]!, a: Math.max(t0, ms - (back ?? own) / 2), b: Math.min(t1, ms + (fwd ?? own) / 2), hour,
-      storm: hour ? thundery(hour, point ? assessHour(point, input.build) : null) : false,
+      storm: hour ? thundery(hour, assessed) : false, unchecked: hour && assessed ? uncheckedText(assessed) : null,
       ...(hour ? cloudRowsOf(hour) : { clouds: [null, null, null] as const, layers: [] }),
     }];
   });
@@ -200,6 +202,8 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const inSlot = ready.filter(o => day ? o.ms >= day.sun.sunrise && o.ms <= day.sun.sunset : o.ms > h.ms - half && o.ms <= h.ms + half);
     const sky = slotSky(inSlot, inSlot.some(o => o.storm));
     if (sky) parts.push(symbol(sky, isDay(h.ms), x(h.ms), symY + symH / 2, scale));
+    // A check an hour could not make: a muted `?` at the symbol's foot, unless the slot already shows a storm.
+    if (sky !== 'storm' && inSlot.some(o => o.unchecked)) parts.push(label(x(h.ms) + 9 * scale, symY + symH - 2, '?', 'middle', 'wg-mg-label wg-mg-unchecked'));
   }
   for (const h of marks(stepOf(BARB_PX), BARB_PX)) if (h.hour) barbHours.push(h as Ready);
 
@@ -514,6 +518,7 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
       if (s.windGustMps !== null) said.push(`gusts ${speed(Math.max(s.windGustMps, s.windSpeedMps))}`);
     }
     if (c.storm) said.push('thunderstorm');
+    if (c.unchecked) said.push(c.unchecked.replace('No', 'no'));
     return said.join(', ');
   };
 
@@ -659,5 +664,6 @@ export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system:
     row('<path class="wg-mg-gust-line" d="M1 6H21"/>', gust),
     row(`<g class="wg-mg-barb wg-barb-ok" transform="translate(19 ${southernHemisphere ? 2 : 10})">${barbShapeMarkup(barbGeometry(15, 270, 11, southernHemisphere))}</g>`, 'Wind barbs, kt'),
     row('<rect class="wg-mg-night" x="1" y="1" width="20" height="10"/>', 'Night'),
+    row('<text class="wg-mg-label" x="11" y="10" text-anchor="middle">?</text>', 'Missing check'),
   ].join('')}</ul>`;
 }

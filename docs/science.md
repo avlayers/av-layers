@@ -394,6 +394,19 @@ Zoomed-out tiles show the second-best star value under each cell, with the
 share of hazard cells in the flag bits; a cell that is mostly hazard is drawn
 as hazard, and any other share draws the hazard hatch over the cell.
 
+### Missing checks
+
+A check an hour could not make (gust, rain, CAPE or storm level asked for
+without a value, or a v8 reason's missing wind profile) shows as the muted
+`unchecked` glyph, its tooltip naming the checks ("No gust or rain data"), on
+the point card, the map readout of a hatched cell and the Meteogram (a `?` at
+the hour's symbol, and in its hover line); never at night, and the storm level
+not where a storm hazard already shows
+([`uncheckedText`](../packages/client/src/client-assessment.ts)). The launch
+mark reads unknown where gust, rain or the storm level is missing; on a build
+with the storm level the launch reads no CAPE, which the storm level covers on
+wet hours. A route sample whose rain is missing is incomplete.
+
 ### Grid edge
 
 [`stormSearchEdge`](../packages/client/src/client-edge.ts) says whether a
@@ -514,7 +527,7 @@ also turns the storm flag on a rated cell into a `storm-ring` hazard:
 - the point card says "Storm", or "Storm, model lightning" at level 3, once: in
   place of a storm factor's word, or else after the hazard, standing for the
   storm-nearby and rain flags; a ring hour shows the storm glyph beside its
-  capped stars, and an unavailable level shows the no-data glyph;
+  capped stars, and an unavailable level shows the `unchecked` glyph;
 - the Meteogram draws its storm symbol for either level or a storm factor;
 - the Windgram draws a small bolt in its top sky strip on each daylight hour
   with either level, and the Sounding draws it in its plot's top-left corner;

@@ -33,7 +33,7 @@ export interface RouteSampleValues {
   readonly windMps: number | null;
   /**
    * The hour's first hazard (`assessHour`; a storm in the ring reads `storm-nearby`), else a hazard's factor (`unknown`
-   * when its reason is unreadable), `hazard-data-missing` without a complete rating, or null.
+   * when its reason is unreadable), `hazard-data-missing` without a complete rating or with its raw rain missing, or null.
    */
   readonly hazard: StarFactor | 'unknown' | null;
   /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
@@ -53,7 +53,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
   const hour = assessHour(frame, build), first = hour.hazards[0]?.id;
   const hazard = first ? (first === 'storm-ring' ? 'storm-nearby' : first)
     : hour.factor === 'hazard-data-missing' ? hour.factor : hour.status === 'hazard' ? hour.factor ?? 'unknown'
-    : hour.status === 'valid' && hour.factor !== null ? null : 'hazard-data-missing';
+    : hour.status === 'valid' && hour.factor !== null && !hour.missing.includes('rain') ? null : 'hazard-data-missing';
   return {
     covered: msl?.status === 'valid' || noLift, noLift,
     liftMslM: noLift ? null : read('usable-lift-msl'), liftAglM: noLift ? null : read('usable-lift-agl'),
