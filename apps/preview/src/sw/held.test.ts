@@ -530,3 +530,188 @@ it('reselects a live held build for catalog and latest when the served majority 
   expect(held.handles(new URL(`${API}/v1/models/gfs/runs/build-12z/data-layout`))).toBe(false);
   await expect(get(held, latestUrl)).rejects.toThrow('Failed to fetch');
 });
+
+it('falls back to stored catalog and latest on truncated, invalid, or stalled 200 JSON bodies (#598)', async () => {
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, catalogUrl = `${API}/v1/catalog`;
+  const stored = (expiresAt: string) => ({ pointer: { retained: [{ buildId: 'build-a', expiresAt }] }, manifest: { expiresAt } });
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify(stored('2026-12-03T12:00:00.000Z')) } });
+  const heldLatest = stored(new Date(EXPIRES + 3_600_000).toISOString());
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }] }), 'catalog');
+
+  const encoder = new TextEncoder();
+  const brokenBodies: Array<() => Response> = [
+    () => new Response('{"models":[{"model":"gfs"', { status: 200, headers: { 'content-type': 'application/json' } }),
+    () => new Response('<html>captive portal</html>', { status: 200, headers: { 'content-type': 'text/html' } }),
+    () => new Response('null', { status: 200, headers: { 'content-type': 'application/json' } }),
+    () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }),
+    () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('{"models":'));
+        controller.error(new TypeError('connection reset'));
+      }
+    }), { status: 200 })
+  ];
+  for (const makeResponse of brokenBodies) {
+    for (const url of [catalogUrl, latestUrl]) {
+      const res = await get(responder(async () => makeResponse(), caches), url);
+      expect(res.headers.get(DEVICE_HEADER)).toBe('1');
+      if (url === latestUrl) expect(await res.json()).toEqual(heldLatest);
+      else expect(((await res.json()) as { models: Array<{ latestBuildId: string }> }).models[0]!.latestBuildId).toBe('build-a');
+    }
+  }
+
+  // Headers arrive immediately, then the body stream stalls past DISCOVERY_WAIT_MS: cancels stream and serves stored().
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let cancelled = 0;
+  const stalledFetch = vi.fn<typeof fetch>(async () => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(encoder.encode('{"models":')); },
+    cancel() { cancelled++; }
+  }), { status: 200, headers: { 'content-type': 'application/json' } }));
+  const held = responder(stalledFetch, caches);
+  await held.refresh();
+  const pendingCatalog = get(held, catalogUrl);
+  await vi.waitFor(() => expect(stalledFetch).toHaveBeenCalledTimes(1));
+  await vi.advanceTimersByTimeAsync(3_000);
+  const resCatalog = await pendingCatalog;
+  expect(resCatalog.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(((await resCatalog.json()) as { models: Array<{ latestBuildId: string }> }).models[0]!.latestBuildId).toBe('build-a');
+  expect(cancelled).toBe(1);
+
+  const pendingLatest = get(held, latestUrl);
+  await vi.waitFor(() => expect(stalledFetch).toHaveBeenCalledTimes(2));
+  await vi.advanceTimersByTimeAsync(3_000);
+  const resLatest = await pendingLatest;
+  expect(resLatest.headers.get(DEVICE_HEADER)).toBe('1');
+  expect(await resLatest.json()).toEqual(heldLatest);
+  expect(cancelled).toBe(2);
+
+  // Valid 200 JSON passes through with its headers (stripping content-encoding / content-length after buffering).
+  const valid = await get(responder(async () => new Response('{"live":true}', {
+    status: 200,
+    headers: { 'content-type': 'application/json', 'etag': '"v1"', 'content-encoding': 'gzip', 'content-length': '999' }
+  }), caches), latestUrl);
+  expect(valid.headers.has(DEVICE_HEADER)).toBe(false);
+  expect(valid.headers.get('etag')).toBe('"v1"');
+  expect(valid.headers.get('content-encoding')).toBeNull();
+  expect(valid.headers.get('content-length')).toBeNull();
+  expect(await valid.json()).toEqual({ live: true });
+});
+
+it('falls back to stored() on HTTP 429 and honours Retry-After backoff (#598)', async () => {
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, catalogUrl = `${API}/v1/catalog`;
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify({ pointer: { retained: [{ buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' }] }, manifest: { expiresAt: '2026-12-03T12:00:00.000Z' } }) } });
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }] }), 'catalog');
+
+  // Numeric Retry-After > NETWORK_DOWN_MS (60 s): falls back to stored() and suppresses fetch for the full 60 s.
+  let clock = Date.UTC(2026, 11, 3, 12, 0, 0);
+  const fetchLong = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response('slow down', { status: 429, headers: { 'retry-after': '60' } }))
+    .mockResolvedValueOnce(new Response('{"live":true}', { status: 200 }));
+  const heldLong = responder(fetchLong, caches, () => clock);
+  expect((await get(heldLong, catalogUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchLong).toHaveBeenCalledTimes(1);
+  clock += 30_000;
+  expect((await get(heldLong, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchLong).toHaveBeenCalledTimes(1);
+  clock += 29_999;
+  expect((await get(heldLong, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchLong).toHaveBeenCalledTimes(1);
+  clock += 1;
+  const recovered = await get(heldLong, latestUrl);
+  expect(recovered.headers.has(DEVICE_HEADER)).toBe(false);
+  expect(await recovered.json()).toEqual({ live: true });
+  expect(fetchLong).toHaveBeenCalledTimes(2);
+
+  // Numeric Retry-After < NETWORK_DOWN_MS (5 s) and HTTP-date Retry-After: honours exact advertised delay.
+  const fetchShort = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'retry-after': '5' } }))
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'retry-after': new Date(clock + 12_000).toUTCString() } }))
+    .mockResolvedValueOnce(new Response('{"ok":1}', { status: 200 }));
+  const heldShort = responder(fetchShort, caches, () => clock);
+  expect((await get(heldShort, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  clock += 4_999;
+  expect((await get(heldShort, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchShort).toHaveBeenCalledTimes(1);
+  clock += 1;
+  expect((await get(heldShort, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchShort).toHaveBeenCalledTimes(2);
+  clock += 6_999;
+  expect((await get(heldShort, latestUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchShort).toHaveBeenCalledTimes(2);
+  clock += 1;
+  expect(await (await get(heldShort, latestUrl)).json()).toEqual({ ok: 1 });
+  expect(fetchShort).toHaveBeenCalledTimes(3);
+
+  // 429 without Retry-After defaults to NETWORK_DOWN_MS (30 s).
+  const fetchDefault = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(new Response('{"ok":2}', { status: 200 }));
+  const heldDefault = responder(fetchDefault, caches, () => clock);
+  expect((await get(heldDefault, catalogUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  clock += 29_999;
+  expect((await get(heldDefault, catalogUrl)).headers.get(DEVICE_HEADER)).toBe('1');
+  expect(fetchDefault).toHaveBeenCalledTimes(1);
+  clock += 1;
+  expect(await (await get(heldDefault, catalogUrl)).json()).toEqual({ ok: 2 });
+  expect(fetchDefault).toHaveBeenCalledTimes(2);
+});
+
+it('preserves caller AbortSignal, 400/404/410 client errors, and unbuffered binary streams (#598)', async () => {
+  const latestUrl = `${API}/v1/models/gfs/latest?expand=manifest`, catalogUrl = `${API}/v1/catalog`;
+  const caches = cacheStorage({ [buildCache('build-a')]: { [latestUrl]: JSON.stringify({ pointer: { retained: [{ buildId: 'build-a', expiresAt: '2026-12-03T12:00:00.000Z' }] }, manifest: { expiresAt: '2026-12-03T12:00:00.000Z' } }) } });
+  await db.put('meta', JSON.stringify({ deploymentId: 'd', models: [{ model: 'gfs', label: 'GFS' }] }), 'catalog');
+
+  // Genuine 400, 404, 410 client errors propagate untouched.
+  for (const status of [400, 404, 410]) {
+    for (const url of [catalogUrl, latestUrl]) {
+      const res = await get(responder(async () => new Response(`err-${status}`, { status }), caches), url);
+      expect(res.status).toBe(status);
+      expect(res.headers.has(DEVICE_HEADER)).toBe(false);
+      expect(await res.text()).toBe(`err-${status}`);
+    }
+  }
+
+  // Caller abort during body read cancels the stream, rethrows, and does not mark the host down.
+  const encoder = new TextEncoder();
+  let streamCancelled = false;
+  const bodyFetch = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(new ReadableStream({
+      start(controller) { controller.enqueue(encoder.encode('{"partial":')); },
+      cancel() { streamCancelled = true; }
+    }), { status: 200 }))
+    .mockResolvedValueOnce(new Response('{"live":true}', { status: 200 }));
+  const held = responder(bodyFetch, caches);
+  await held.refresh();
+  const abort = new AbortController();
+  const pending = held.respond(new Request(latestUrl, { signal: abort.signal }), new URL(latestUrl));
+  await vi.waitFor(() => expect(bodyFetch).toHaveBeenCalledTimes(1));
+  abort.abort(new DOMException('caller cancelled', 'AbortError'));
+  await expect(pending).rejects.toThrow('caller cancelled');
+  expect(streamCancelled).toBe(true);
+  // Host was not marked down by caller abort.
+  expect(await (await get(held, latestUrl)).json()).toEqual({ live: true });
+  expect(bodyFetch).toHaveBeenCalledTimes(2);
+
+  // Pre-aborted caller signal rejects without calling fetch or returning stored().
+  const preAbort = new AbortController();
+  preAbort.abort(new DOMException('already aborted', 'AbortError'));
+  const neverCalled = vi.fn<typeof fetch>();
+  await expect(responder(neverCalled, caches).respond(new Request(catalogUrl, { signal: preAbort.signal }), new URL(catalogUrl))).rejects.toThrow('already aborted');
+  expect(neverCalled).not.toHaveBeenCalled();
+
+  // Binary terrain tiles over a held tile return their stream unbuffered as soon as headers resolve.
+  const dem = (z: number, x: number, y: number) => DEM_TILES[0]!.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
+  let releaseChunk!: () => void;
+  const demStream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1, 2, 3]));
+      releaseChunk = () => { controller.enqueue(new Uint8Array([4, 5])); controller.close(); };
+    }
+  });
+  const demHeld = responder(async () => new Response(demStream, { status: 200, headers: { 'content-type': 'image/png' } }), cacheStorage({ 'av-assets-v1': { [dem(10, 1, 2)]: 'stored' } }));
+  const demRes = await demHeld.asset(new Request(dem(12, 4, 8)));
+  expect(demRes.status).toBe(200);
+  // Response resolved before the stream closed; closing it now yields all bytes.
+  releaseChunk();
+  expect(new Uint8Array(await demRes.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4, 5]));
+});
