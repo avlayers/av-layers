@@ -2,6 +2,7 @@ import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
 import { clampOpacity, previewRasterLayer } from '@av/client';
 import type { ChannelStyles, CloudStyleId } from '../../themes/theme';
 import { contourLines, type GeoPt } from './contours';
+import { cloudContourOpacity, CLOUD_CONTOUR_STROKE as STROKE } from './cloud-contour-style';
 import {
   cloudRasterBeforeId,
   removeStyle,
@@ -312,10 +313,9 @@ export class CloudLayerController {
   syncVisibilityAndStyle(styles: ChannelStyles, opacity: number, visible: boolean): void {
     const effOpacity = this.effectiveOpacity(opacity, visible);
     const cc = styles.cloudContours;
-    const isNeph = styles.cloudStyle === 'nephanalysis';
     const hasRaster = Boolean(this.map.getLayer(CLOUD_SOURCE_ID));
     const hasContours = Boolean(this.map.getLayer(CLOUD_CONTOUR_HALO_ID));
-    const sig = `${hasRaster}:${hasContours}:${visible}:${effOpacity.toFixed(3)}:${isNeph}:${cc.haloColor}:${cc.brokenColor}:${cc.overcastColor}`;
+    const sig = `${hasRaster}:${hasContours}:${visible}:${effOpacity.toFixed(3)}:${styles.cloudStyle}:${cc.haloColor}:${cc.brokenColor}:${cc.overcastColor}`;
     if (sig === this.lastStyleKey) return;
     this.lastStyleKey = sig;
 
@@ -328,14 +328,14 @@ export class CloudLayerController {
     }
     if (hasContours) {
       this.map.setPaintProperty(CLOUD_CONTOUR_HALO_ID, 'line-color', cc.haloColor);
-      this.map.setPaintProperty(CLOUD_CONTOUR_HALO_ID, 'line-opacity', isNeph ? 0.80 : 0.58);
+      this.map.setPaintProperty(CLOUD_CONTOUR_HALO_ID, 'line-opacity', cloudContourOpacity(styles.cloudStyle).halo);
     }
     if (this.map.getLayer(CLOUD_CONTOUR_BROKEN_ID)) {
       this.map.setPaintProperty(CLOUD_CONTOUR_BROKEN_ID, 'line-color', cc.brokenColor);
     }
     if (this.map.getLayer(CLOUD_CONTOUR_OVERCAST_ID)) {
       this.map.setPaintProperty(CLOUD_CONTOUR_OVERCAST_ID, 'line-color', cc.overcastColor);
-      this.map.setPaintProperty(CLOUD_CONTOUR_OVERCAST_ID, 'line-opacity', isNeph ? 0.94 : 0.66);
+      this.map.setPaintProperty(CLOUD_CONTOUR_OVERCAST_ID, 'line-opacity', cloudContourOpacity(styles.cloudStyle).overcast);
     }
   }
 
@@ -382,8 +382,8 @@ export class CloudLayerController {
       layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
       paint: {
         'line-color': cc.haloColor,
-        'line-width': ['case', ['==', ['get', 'tier'], 'overcast'], 2.8, 2.0],
-        'line-opacity': 0.65
+        'line-width': ['case', ['==', ['get', 'tier'], 'overcast'], STROKE.overcast.halo, STROKE.broken.halo],
+        'line-opacity': cloudContourOpacity(styles.cloudStyle).halo
       }
     }, beforeId);
     this.map.addLayer({
@@ -394,8 +394,8 @@ export class CloudLayerController {
       layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
       paint: {
         'line-color': cc.brokenColor,
-        'line-width': 1.05,
-        'line-dasharray': [3, 2.5]
+        'line-width': STROKE.broken.width,
+        'line-dasharray': [...STROKE.broken.dash]
       }
     }, beforeId);
     this.map.addLayer({
@@ -406,8 +406,8 @@ export class CloudLayerController {
       layout: { 'line-cap': 'round', 'line-join': 'round', visibility: vis },
       paint: {
         'line-color': cc.overcastColor,
-        'line-width': 1.35,
-        'line-dasharray': [5, 2]
+        'line-width': STROKE.overcast.width,
+        'line-dasharray': [...STROKE.overcast.dash]
       }
     }, beforeId);
   }

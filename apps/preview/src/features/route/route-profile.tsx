@@ -2,6 +2,7 @@ import { routeSampleValues, type RouteSampleValues, type UnitSystem } from '@av/
 import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { online } from '../../platform/network';
 import { cardHour, cardWeekday } from '../point/point-card';
 import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from './route-model';
 import { solarPosition } from '@av/solar';
@@ -26,7 +27,12 @@ export interface RouteProfile {
   readonly unreached?: readonly (RouteSampleValues | null)[];
   /** Ground (m MSL, NaN unknown) at `groundAt` metres along the route. */
   readonly groundAt: readonly number[];
+  /** The highest ground the line crosses within half a spacing of each entry: the chart's ground, what ceilings must clear. */
   readonly ground: Float32Array;
+  /** The lowest ground there: airspace floors AGL count from it. */
+  readonly groundLow: Float32Array;
+  /** Ground under each entry's own point: winds pick their level from it. */
+  readonly groundMid: Float32Array;
   /** Ground at each turnpoint, for export. */
   readonly turnpointGround: readonly number[];
   /** Samples still loading: the chart shows them filling in. */
@@ -57,8 +63,10 @@ const KEYS: Record<string, 'left' | 'right' | 'up' | 'down'> = { ArrowLeft: 'lef
  * The Windgram's cursor steps column to column and snaps to the ground, top of lift and cloud base; a drag on touch
  * or a click leaves it pinned. The scrubbed point shows on the map.
  */
-export function RouteProfileChart({ profile, units, timeZone, theme, airspace, loading, onScrub }: {
-  profile: RouteProfile; units: UnitSystem; timeZone: string; theme: WindgramTheme; airspace: boolean; loading: boolean; onScrub(atM: number | null): void;
+export function RouteProfileChart({ profile, units, timeZone, theme, airspace, loading, noArrival = false, onScrub }: {
+  profile: RouteProfile; units: UnitSystem; timeZone: string; theme: WindgramTheme; airspace: boolean; loading: boolean;
+  /** The head shows no arrival (the read failed, or most of the route has no forecast): times past the start are `—`. */
+  noArrival?: boolean; onScrub(atM: number | null): void;
 }) {
   const host = useRef<HTMLDivElement>(null), chart = useRef<HTMLDivElement>(null), said = useRef<HTMLSpanElement>(null);
   const mounted = useRef<Mounted | null>(null), cursor = useRef<{ pick: RoutePick; pinned: boolean; touch: boolean } | null>(null);
@@ -73,19 +81,32 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     return () => { live = false; observer.disconnect(); };
   }, []);
 
-  // Airspace along the route, read once per route while the switch is on; a failed read tries again after 30 s.
-  const [zones, setZones] = useState<{ points: RouteProfile['points']; list: readonly RouteAirspace[] } | null>(null);
-  const [retry, setRetry] = useState(0);
+  // Airspace along the route, read once per route while the switch is on, and again once terrain that failed comes in.
+  // A read with tiles that failed shows them as unknown and tries again after 30 s, or when the network is back.
+  const [zones, setZones] = useState<{ points: RouteProfile['points']; list: readonly RouteAirspace[]; unknown: readonly (readonly [number, number])[] } | null>(null);
+  const [retry, setRetry] = useState(0), groundKnown = profile.ground.every(Number.isFinite);
   useEffect(() => {
     if (!airspace) { setZones(null); return; }
-    let live = true, timer = 0;
-    const { points } = profile;
+    let live = true, timer = 0, stopOnline = () => {};
+    const { points } = profile, again = () => { if (live) setRetry(n => n + 1); };
+    const shown = () => { if (document.visibilityState === 'visible' && online.peek()) again(); };
+    const later = () => {
+      if (!live) return;
+      timer = window.setTimeout(again, 30_000);
+      let was = online.peek();
+      stopOnline = online.subscribe(on => { if (on && !was) again(); was = on; });
+      document.addEventListener('visibilitychange', shown);
+    };
     void import('../airspace/airspace-query').then(module => module.airspaceAlong(profile, profile))
-      .then(list => { if (live) setZones({ points, list }); }, () => { timer = window.setTimeout(() => setRetry(n => n + 1), 30_000); });
-    return () => { live = false; clearTimeout(timer); };
+      .then(({ zones: list, unknown }) => {
+        if (!live) return;
+        setZones({ points, list, unknown });
+        if (unknown.length) later();
+      }, later);
+    return () => { live = false; clearTimeout(timer); stopOnline(); document.removeEventListener('visibilitychange', shown); };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per route: a new hour or speed keeps its points and ground
-  }, [airspace, profile.points, retry]);
-  const shownZones = zones?.points === profile.points ? zones.list : null;
+  }, [airspace, profile.points, groundKnown, retry]);
+  const shownZones = zones?.points === profile.points ? zones : null;
 
   // The latest callback, read by effects that must not re-run when the parent passes a new closure.
   const scrub = useRef(onScrub);
@@ -107,22 +128,24 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       columns: samples.map((sample, i) => ({
         ...values[i] ?? profile.unreached?.[i] ?? NO_VALUES, atM: sample.atM, groundM: groundNear(profile.groundAt, profile.ground, sample.atM),
         // Times wait for the ground-speed read: until then they are still-air guesses.
-        ...Number.isFinite(sample.etaMs) && !profile.pending ? { time: cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
+        ...Number.isFinite(sample.etaMs) && !profile.pending ? { time: noArrival && i > 0 ? '—' : cardHour(sample.etaMs, timeZone) } : {}, pending: !!profile.pending?.has(i)
       })),
       ...(profile.winds ? { winds: profile.winds } : {}),
       sunsetAtM: profile.pending ? null : sunsetAlong(profile),
       unreachedAtM: stallAlong(profile),
       crux: least?.drawn ? least : null,
       theme,
-      ...(shownZones?.length ? { airspace: shownZones } : {}),
+      ...(shownZones?.list.length ? { airspace: shownZones.list } : {}),
+      ...(shownZones?.unknown.length ? { airspaceUnknown: shownZones.unknown } : {}),
       ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
-      turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: profile.pending ? '' : clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone, profile.startMs) }))
+      groundLow: profile.groundAt.map((atM, i) => ({ atM, m: profile.groundLow[i] ?? NaN })),
+      turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: profile.pending || (noArrival && i > 0) ? '' : clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone, profile.startMs) }))
     });
     // The cursor stays where it was as the chart redraws: same distance, same level.
     const held = cursor.current, again = held ? made.near(held.pick) : null;
     if (held && again) { cursor.current = { ...held, pick: again }; made.paint(again, held.touch); onScrub(again.atM); }
     else if (held) { cursor.current = null; onScrub(null); }
-  }, [section, profile, width, height, units, timeZone, theme, shownZones]);
+  }, [section, profile, width, height, units, timeZone, theme, shownZones, noArrival]);
   useEffect(() => () => { if (cursor.current) scrub.current(null); }, []);
 
   const show = (pick: RoutePick | null, touch: boolean, pinned: boolean, announce = false) => {

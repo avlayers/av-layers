@@ -29,9 +29,10 @@ export class RouteForecast {
 
   /**
    * Values for every sample once their packs settle (null where a pack failed or the sample lies past the run);
-   * rejects only on abort. `onPart` gets the values so far and the columns whose packs have all settled.
+   * rejects only on abort. `onPart` gets the values so far and the columns whose packs have all settled; `lost` gets
+   * the key of each pack that failed to load for this read (the next read tries it again).
    */
-  async read(build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal, priority: 'foreground' | 'background' = 'foreground', onPart?: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void): Promise<(RouteSampleValues | null)[]> {
+  async read(build: PinnedBuild, samples: readonly RouteSample[], signal: AbortSignal, priority: 'foreground' | 'background' = 'foreground', onPart?: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void, lost?: Set<string>): Promise<(RouteSampleValues | null)[]> {
     const { reads, packs } = routePackReads(build, samples), id = build.manifest.buildId, keys = packs.map(({ key }) => `${id}|${key}`);
     const settled = new Set(packs.flatMap(({ key }, i) => this.loaded.has(keys[i]!) ? [key] : []));
     // The packs this read uses become the most recently used.
@@ -40,6 +41,8 @@ export class RouteForecast {
     try {
       const waits = packs.filter(({ key }) => !settled.has(key)).map(async ({ key, block, day }) => {
         await this.pack(build, `${id}|${key}`, block, day, priority);
+        // A pack that settled without loading failed (a pack this read needs is never evicted meanwhile).
+        if (!this.loaded.has(`${id}|${key}`)) lost?.add(key);
         settled.add(key);
         if (!onPart || signal.aborted) return;
         const byKey = this.inMemory(build, packs);

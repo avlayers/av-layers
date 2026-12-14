@@ -158,17 +158,20 @@ export function createPointWiring(options: PointWiringOptions): PointWiring {
   /** The last reopen of a held point on a new build. */
   let reopening = Promise.resolve();
 
-  /** Airspace over the open point while the switch is on; the Windgram redraws when it lands. */
-  let airspace: { readonly at: Coords; readonly list: readonly ChartAirspace[] } | null = null;
+  /** Airspace over the open point while the switch is on; the Windgram redraws when it lands. A tile that failed gives
+   *  `UNKNOWN_AIRSPACE` (the card and the cursor show `?`), read again when the network is back. */
+  let airspace: { readonly at: Coords; readonly list: readonly ChartAirspace[] } | null = null, airspaceRead = 0;
   const syncAirspace = (): void => {
     const at = coords;
     if (!at || !AIRSPACE_TAG || !view.intent.value.airspaceVisible) { if (airspace) { airspace = null; feature.syncViewMode?.(); } return; }
-    if (airspace && samePoint(airspace.at, at)) return;
-    void import('../features/airspace/airspace-query').then(module => module.airspaceAt(at.lat, at.lon)).then(list => {
-      if (coords !== at || !view.intent.value.airspaceVisible || options.destroyed()) return;
+    if (airspace && samePoint(airspace.at, at) && !airspace.list[0]?.unknown) return;
+    const ticket = ++airspaceRead;
+    void import('../features/airspace/airspace-query').then(module => module.airspaceAt(at.lat, at.lon).catch(() => [module.UNKNOWN_AIRSPACE])).then(list => {
+      if (ticket !== airspaceRead || coords !== at || !view.intent.value.airspaceVisible || options.destroyed()) return;
+      if (airspace && samePoint(airspace.at, at) && JSON.stringify(airspace.list) === JSON.stringify(list)) return;
       airspace = { at, list };
       feature.syncViewMode?.();
-    }, () => { /* Without its tile the Windgram draws no airspace. */ });
+    }, () => { /* Without the airspace code (offline, not cached) the Windgram draws no airspace. */ });
   };
   const relabel = (units: UnitSystem): void => {
     comparison?.refresh();

@@ -19,11 +19,16 @@ export function startFrame(frames: readonly Frame[], ms: number): string | null 
  * it, else the frame nearest the same clock time moved by whole days into the run (an old link, another model's
  * hours); null without frames.
  */
-export function departure(frames: readonly Frame[], askedMs: number): { frame: string; ms: number } | null {
+export function departure(frames: readonly Frame[], askedMs: number, timeZone = 'UTC'): { frame: string; ms: number } | null {
   const first = frames[0]?.validMs, last = frames.at(-1)?.validMs, matched = startFrame(frames, askedMs);
   if (matched) return { frame: matched, ms: askedMs };
   if (first === undefined || last === undefined) return null;
-  const day = 86_400_000, at = askedMs < first ? askedMs + Math.ceil((first - askedMs) / day) * day : askedMs > last ? askedMs - Math.ceil((askedMs - last) / day) * day : askedMs;
+  const day = 86_400_000, moved = askedMs < first ? askedMs + Math.ceil((first - askedMs) / day) * day : askedMs > last ? askedMs - Math.ceil((askedMs - last) / day) * day : askedMs;
+  // Whole days on the clock of `timeZone`, not 24 h: across a DST change the start keeps its clock time. A second pass
+  // settles a time that lands next to the change itself.
+  const offset = (ms: number) => timeZoneOffsetMinutesAt(ms, timeZone) * 60_000;
+  let at = moved + offset(askedMs) - offset(moved);
+  at = moved + offset(askedMs) - offset(at);
   const near = frames.reduce((best, frame) => Math.abs(frame.validMs - at) < Math.abs(best.validMs - at) ? frame : best);
   return { frame: near.id, ms: near.validMs };
 }

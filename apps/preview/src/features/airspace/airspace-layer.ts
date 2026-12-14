@@ -2,7 +2,7 @@ import { addProtocol, type ExpressionSpecification, type FilterSpecification, ty
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { AIRSPACE_BAND_ID, airspaceBeforeId, airspaceLabelBeforeId, removeStyle } from '../sky/sky-layer-order';
 import { limitKey, TILE_ZOOM } from './airspace-format';
-import { airspaceTile } from './airspace-tiles';
+import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
 import { AIRSPACE_MIN_ZOOM, AIRSPACE_TAG } from './airspace-release';
 
 const SCHEME = 'av-airspace', SOURCE = 'av-airspace';
@@ -38,10 +38,39 @@ function colours(theme: MapTheme) {
   return { hue: ['match', kind, ['nogo', 'danger'], airspaceNoGo, airspaceControl] as ExpressionSpecification, halo: textHalo };
 }
 
+/** z7 tiles whose last load failed (not those dropped as they left the view), and who to tell when that changes. */
+const failed = new Set<string>(), watchers = new Set<() => void>();
+const failedChanged = (key: string, now: boolean) => {
+  if (failed.has(key) === now) return;
+  if (now) failed.add(key); else failed.delete(key);
+  for (const watcher of watchers) watcher();
+};
+
 addProtocol(SCHEME, async ({ url }, controller) => {
   const [x, y] = url.slice(SCHEME.length + 3).split('/').slice(1).map(Number) as [number, number];
-  return { data: await airspaceTile(x, y, controller.signal) ?? new ArrayBuffer(0) };
+  try {
+    const data = await airspaceTile(x, y, controller.signal) ?? new ArrayBuffer(0);
+    failedChanged(`${x}/${y}`, false);
+    return { data };
+  } catch (error) {
+    if (!controller.signal.aborted) failedChanged(`${x}/${y}`, true);
+    throw error;
+  }
 });
+
+/** Whether a z7 tile over `bounds` (degrees, west may exceed east across ±180°) failed to load. */
+export function airspaceFailedIn({ west, south, east, north }: { west: number; south: number; east: number; north: number }): boolean {
+  if (!failed.size) return false;
+  const n = 2 ** TILE_ZOOM, tileY = (lat: number) => {
+    const sin = Math.sin(Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180);
+    return Math.min(n - 1, Math.max(0, Math.floor((0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * n)));
+  };
+  const x0 = Math.floor((west + 180) / 360 * n), x1 = Math.floor((east + 180) / 360 * n), wide = east < west ? x1 + n : x1;
+  for (let x = x0; x <= Math.min(wide, x0 + n - 1); x++) {
+    for (let y = tileY(north); y <= tileY(south); y++) if (failed.has(`${((x % n) + n) % n}/${y}`)) return true;
+  }
+  return false;
+}
 
 /**
  * Airspace from the deployed openAIP release (see README): edges from z8, a tint band inside strong areas, and floor labels
@@ -59,6 +88,21 @@ export class AirspaceLayer {
     if (on === this.shown) return;
     this.shown = on;
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  }
+
+  /** Calls `onChange` when the tiles that failed change; returns the unsubscribe. */
+  watchFailed(onChange: () => void): () => void {
+    watchers.add(onChange);
+    return () => watchers.delete(onChange);
+  }
+
+  /** Loads the tiles that failed again (the network is back); a no-op when none did. */
+  retry(): void {
+    const view = this.map.getBounds();
+    if (this.map.getZoom() < AIRSPACE_MIN_ZOOM || !airspaceFailedIn({ west: view.getWest(), south: view.getSouth(), east: view.getEast(), north: view.getNorth() })) return;
+    resetAirspacePresence();
+    const source = this.map.getSource(SOURCE) as { setTiles?: (tiles: string[]) => void } | undefined;
+    source?.setTiles?.([`${SCHEME}://{z}/{x}/{y}`]);
   }
 
   setTheme(theme: MapTheme): void {

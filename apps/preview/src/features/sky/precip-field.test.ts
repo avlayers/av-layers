@@ -62,3 +62,31 @@ describe('samplePrecipMmh', () => {
     expect(samplePrecipMmh(field, 13, 41)).toBe(0);
   });
 });
+
+describe('precipFieldFromRates with unknown cells', () => {
+  const bounds = { west: 0, south: 0, east: 1, north: 1 };
+  it('does not dilute a wet edge with cells outside the grid, and draws those dry', () => {
+    // One row: known rain 0, 2, 2, 2 then unknown past the model's edge.
+    const known = precipFieldFromRates(new Float32Array([0, 2, 2, 2, 0, 0]), 6, 1, bounds).mmh;
+    const edge = precipFieldFromRates(new Float32Array([0, 2, 2, 2, NaN, NaN]), 6, 1, bounds).mmh;
+    expect(edge[3]!).toBeGreaterThan(known[3]!);
+    expect(edge[3]!).toBeCloseTo(2, 5);
+    expect([edge[4], edge[5]]).toEqual([0, 0]);
+    expect(Array.from(edge).every(Number.isFinite)).toBe(true);
+  });
+
+  it('leaves a field without unknown cells exactly as before', () => {
+    const rates = Float32Array.from({ length: 64 }, (_, i) => (i * 37 % 11) / 3);
+    const a = precipFieldFromRates(rates, 8, 8, bounds).mmh;
+    // The old kernel, inline.
+    const tmp = new Float32Array(64), mmh = new Float32Array(64);
+    let src = rates;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < 64; i++) { const c = i % 8; tmp[i] = (src[c > 0 ? i - 1 : i]! + 2 * src[i]! + src[c < 7 ? i + 1 : i]!) * 0.25; }
+      for (let i = 0; i < 64; i++) { const r = Math.floor(i / 8); mmh[i] = (tmp[r > 0 ? i - 8 : i]! + 2 * tmp[i]! + tmp[r < 7 ? i + 8 : i]!) * 0.25; }
+      src = mmh;
+    }
+    for (let i = 0; i < 64; i++) mmh[i] = Math.max(mmh[i]!, Math.min(rates[i]!, SHOWER_FLOOR_MMH));
+    expect(Array.from(a)).toEqual(Array.from(mmh));
+  });
+});

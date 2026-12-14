@@ -307,10 +307,10 @@ logs). Any other change states its measured delta in its pull request.
 | --- | --- | --- |
 | Entry JS | #403, 13 Dec 2026 | Headroom for the audit fixes |
 | First-forecast JS | #397, 13 Dec 2026 | Headroom for the audit fixes |
-| Lazy JS | #403, 13 Dec 2026 | Headroom for the audit fixes, first visit and About |
+| Lazy JS | #418, 14 Dec 2026 | Route and airspace follow-ups; the old cap left under 10 B |
 | Entry CSS | #291, 8 Dec 2026 | Raised with #291's JS caps; 11,684 B then |
 | First-forecast CSS | #291, 8 Dec 2026 | Raised with #291's JS caps; 14,447 B then |
-| Lazy CSS | #409, 13 Dec 2026 | The route's airspace boxes |
+| Lazy CSS | #418, 14 Dec 2026 | Route and airspace follow-ups; the old cap left under 10 B |
 | Worker | #291, 8 Dec 2026 | The MapLibre GL worker, 146,670 B then |
 | Service worker | #399, 13 Dec 2026 | Its precache list names every chunk; the offline fixes added chunks |
 
