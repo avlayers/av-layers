@@ -172,6 +172,23 @@ export function lateRun(model: string, cycle: string | undefined, now = Date.now
   return hours !== undefined && Number.isFinite(cycleMs) && now - cycleMs > hours * 3_600_000;
 }
 
+const HOUR_MS = 3_600_000;
+
+/**
+ * Scheduled cadence (ms) of `frame` in `manifest`: the larger of the frame's own interval and the model's
+ * configured tail step past its hourly prefix, floored at one hour.
+ */
+export function frameStepMs(
+  manifest: Pick<ManifestV5, 'model' | 'cycle'>,
+  frame: Pick<FrameLike, 'validTime' | 'intervalStart' | 'intervalEnd'>
+): number {
+  const span = Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart);
+  const opt = MODEL_OPTIONS.find(item => item.modelId === manifest.model);
+  const tail = opt && 'tail' in opt ? opt.tail : undefined;
+  const tailMs = tail && Date.parse(frame.validTime) - Date.parse(manifest.cycle) > tail[0] * HOUR_MS ? tail[1] * HOUR_MS : HOUR_MS;
+  return Math.max(HOUR_MS, span || 0, tailMs);
+}
+
 export function watchBuildExpiry(expiresAtMs: number, expire: () => void, targets: EventTarget[]): () => void {
   if (!Number.isFinite(expiresAtMs)) throw new RangeError('Invalid expiry deadline');
   let fired = false;

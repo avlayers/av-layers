@@ -11,7 +11,11 @@ export const MODEL_OPTIONS = [
       180,
       65
     ],
-    "lateAfterHours": 18
+    "lateAfterHours": 18,
+    "tail": [
+      24,
+      3
+    ]
   },
   {
     "modelId": "icon-eu",
@@ -23,7 +27,11 @@ export const MODEL_OPTIONS = [
       62.5,
       70.5
     ],
-    "lateAfterHours": 18
+    "lateAfterHours": 18,
+    "tail": [
+      24,
+      3
+    ]
   },
   {
     "modelId": "icon",
@@ -35,7 +43,11 @@ export const MODEL_OPTIONS = [
       179,
       -34
     ],
-    "lateAfterHours": 30
+    "lateAfterHours": 30,
+    "tail": [
+      48,
+      3
+    ]
   },
   {
     "modelId": "rrfs",
@@ -95,7 +107,11 @@ export const MODEL_OPTIONS = [
       -52,
       65
     ],
-    "lateAfterHours": 12
+    "lateAfterHours": 12,
+    "tail": [
+      24,
+      3
+    ]
   }
 ] as const;
 /** Models whose map-data storms can reach `PRECIP_LIGHTNING` (a `lightningThreat` source). */

@@ -1,6 +1,6 @@
 import { computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
-import type { PinnedBuild, RouteSampleValues, UnitSystem } from '@av/client';
+import { frameStepMs, type PinnedBuild, type RouteSampleValues, type UnitSystem } from '@av/client';
 import { renderedFrames } from '@av/contracts/publication';
 import { solarPosition } from '@av/solar';
 import type { Map } from 'maplibre-gl';
@@ -81,7 +81,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const airspaceShown = computed(() => AIRSPACE_TAG !== '' && view.intent.value.airspaceVisible);
   const runFrames = computed(() => {
     const pinned = build.value;
-    return pinned ? renderedFrames(pinned.manifest).flatMap(item => item.id ? [{ id: item.id, validMs: Date.parse(item.validTime) }] : []) : [];
+    return pinned ? renderedFrames(pinned.manifest).flatMap(item => item.id ? [{ id: item.id, validMs: Date.parse(item.validTime), stepMs: frameStepMs(pinned.manifest, item) }] : []) : [];
   });
   const msOf = (id: string | null) => runFrames.peek().find(item => item.id === id)?.validMs ?? null;
   // The route's start time; frame ids are lead hours, so a new run gives the same time another id. The app's time
@@ -113,6 +113,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const current = computed(() => {
     const p = profile.value, startAt = departureMs.value, pinned = build.value;
     return !!p && startAt !== null && !!pinned && answers(p, { points: points.value, startMs: startAt, speedMps: speedKmh.value / 3.6, buildId: pinned.manifest.buildId });
+  });
+  const stepHours = computed(() => {
+    const p = profile.value, frames = runFrames.value;
+    const max = p && current.value ? Math.max(3_600_000, ...p.samples.map(s => frames.find(f => f.id === s.frame)?.stepMs ?? 0)) : 3_600_000;
+    return max > 3_600_000 ? Math.round(max / 3_600_000) : undefined;
   });
   // Send must work on a weak connection: the export code loads with the planner.
   // It loads once the first profile is under way, so it never competes with it.
@@ -379,7 +384,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         hours={hours.value} selectedFrame={start.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
         hoursStale={!current.value || (!!hourScores.value && hourScores.value.run !== hourWanted.value)}
         offline={offline} offlineSupported={offlineSupported} packable={routePackBounds(points.value) !== null}
-        offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value}
+        offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value} stepHours={stepHours.value}
       />
     );
   };

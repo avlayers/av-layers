@@ -80,6 +80,8 @@ interface StripProps {
   readonly offlinePack?: PackState | null;
   /** The last read lost forecast or terrain tiles: the head offers to read again. */
   readonly failed?: 'forecast' | 'terrain' | null;
+  /** Coarsest scheduled frame cadence (hours) spanned by the route's samples; shown when > 1. */
+  readonly stepHours?: number;
   readonly actions: RouteActions;
 }
 
@@ -182,6 +184,7 @@ export function RouteStrip(props: StripProps) {
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
           {start ? <span class="route-times" title={timesTitle}><span class="route-start">{`${start} → `}</span>{end}</span> : null}
+          {fresh && (props.stepHours ?? 0) > 1 ? <span class="route-step" title={`${props.stepHours}-hourly frames`}>{`${props.stepHours}h step`}</span> : null}
           {/* The badge carries no words at rest: a mouse reads them in its title, and a tap shows them as a hint
               instead of toggling the sheet (the rest of the head still does, and keys reach the head's label). */}
           {badge ? <span class="route-verdict" data-tone={badge.tone} title={badge.label} style={badge.tone === 'good' ? { '--swatch-bg': CONDITION_COLOUR.good } : undefined}
