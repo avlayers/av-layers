@@ -334,3 +334,20 @@ it('prefetches and retains 750 m overview wind alongside surface when launches a
   expect(first.trimHeights).toHaveBeenCalledWith('surface', 750);
   expect(first.heights.has(750)).toBe(true);
 });
+
+it('does not retry a rejected 750 m overview prefetch across subsequent reconcile/update calls on the same job', async () => {
+  wind.overview = true;
+  const test = harness(5);
+  await ready(test);
+  show(test);
+  const first = wind.sources[0]!;
+  first.loadHeight.mockRejectedValueOnce(new Error('offline miss'));
+  test.setZoom(6);
+  test.session.update();
+  await until(() => expect(first.loadHeight).toHaveBeenCalledTimes(1));
+  await Promise.resolve();
+  test.session.reconcile();
+  test.session.update();
+  await Promise.resolve();
+  expect(first.loadHeight).toHaveBeenCalledTimes(1);
+});

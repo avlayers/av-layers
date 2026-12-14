@@ -178,7 +178,7 @@ function WindRose({ values, units, sectors, sectorsEstimated, hazard }: { values
       <text x="32" y={gust === null ? 34 : 30.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
       {mps === null ? null : <text x="32" y={gust === null ? 42 : 37.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
       {gust === null ? null : <text x="32" y="48" class="rose-num" font-size="11">G{gustSpeed(gust, units)}</text>}
-      {lee ? <text x="32" y="62" class="rose-num rose-lee" font-size="8" style={{ fill: HAZARD_SWATCH.bg }}>LEE</text> : null}
+      {lee ? <text x="32" y="62" class="rose-num rose-lee" font-size="8" style={{ '--swatch-ink': HAZARD_SWATCH.bg }}>LEE</text> : null}
     </svg>
   );
 }

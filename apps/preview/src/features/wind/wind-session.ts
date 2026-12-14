@@ -59,6 +59,7 @@ interface WindJob extends WindView {
   status: 'loading' | 'ready';
   heights: Set<WindHeight>;
   done: Promise<void>;
+  aloftFailed?: boolean;
 }
 interface Failure { attempts: number; retryAt: number | null }
 /** How long the pilot stays on an hour and height before its neighbouring heights warm. */
@@ -240,8 +241,8 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   /** When launches are active (`z >= 6`), prefetch and retain `ALOFT_M` (750 m) on overview sources alongside surface so lee rotors are detected. */
   function ensureAloft(): void {
     const job = installed;
-    if (!destroyed && active() && !blocked() && job?.source.isOverview && map.getZoom() >= 6 && job.source.hasHeight?.('surface') && !job.source.hasHeight(ALOFT_M)) {
-      void job.source.loadHeight?.(ALOFT_M, undefined, false).then(() => { if (!destroyed && installed === job) publish.pointWind(); }, () => {});
+    if (!destroyed && active() && !blocked() && job?.source.isOverview && !job.aloftFailed && map.getZoom() >= 6 && job.source.hasHeight?.('surface') && !job.source.hasHeight(ALOFT_M)) {
+      void job.source.loadHeight?.(ALOFT_M, undefined, false).then(() => { if (!destroyed && installed === job) publish.pointWind(); }, () => { job.aloftFailed = true; });
     }
   }
   /** Once the hour on screen shows at this height and the pilot dwells, ready the heights next to it so a switch is instant. */
