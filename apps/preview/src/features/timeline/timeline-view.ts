@@ -110,7 +110,6 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   })();
 
   const root = el('div', 'compact-timeline');
-  if (textScale > 1) root.style.setProperty('--ct-text-scale', String(textScale));
   root.setAttribute('role', 'group');
   root.setAttribute('aria-label', 'Forecast timeline');
   const readout = el('div', 'ct-readout');
@@ -162,6 +161,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   let highlighted: readonly string[] = [], starPaint: StarPaint | null = null, starRevision = 0;
   let paintedWidth = -1, layoutKey = '', destroyed = false, showing = '';
   let lastScale: HourScale | null = null;
+  /** The width and date the UTC cue's fit was measured at: its text keeps one length, so only these move it. */
+  let utcFitKey = '';
   /** The outlook chip holding the tab stop. */
   let rovingDay = '';
 
@@ -388,6 +389,15 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     if (showing) note.removeAttribute('hidden'); else note.setAttribute('hidden', '');
   }
 
+  // Measured, not guessed from the width: text scaling and the readout's neighbours decide whether `(04:00 UTC)` fits.
+  function fitUtc(): void {
+    if (destroyed || typeof utcLabel.getClientRects !== 'function' || !utcLabel.getClientRects().length) return;
+    timeLabel.removeAttribute('data-short');
+    // Wrapped onto the clipped second line, or cut at the right edge.
+    const cue = utcLabel.getBoundingClientRect(), box = timeLabel.getBoundingClientRect();
+    timeLabel.toggleAttribute('data-short', cue.top >= box.bottom - 1 || cue.right > box.right + 1);
+  }
+
   function paintTime({ scale, width, loupeX }: ViewPaint): void {
     const frame = win.selectedIndex >= 0 ? win.frames[win.selectedIndex] : undefined;
     const ms = frame ? win.framesMs[win.selectedIndex]! : Number.NaN;
@@ -408,6 +418,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     // `04Z` (`0415Z` off the hour) where the screen is too narrow for `(04:00 UTC)` (compact-timeline.css).
     const minutes = clock.slice(split + 5, split + 7);
     utcLabel.dataset.short = split < 0 ? '' : `${clock.slice(split + 2, split + 4)}${minutes === '00' ? '' : minutes}Z`;
+    const fitKey = `${dateLabel.textContent}|${localClock.length}|${utcLabel.textContent.length}`;
+    if (fitKey !== utcFitKey) { utcFitKey = fitKey; fitUtc(); }
     timeLabel.setAttribute('dateTime', new Date(ms).toISOString());
     const stars = starsText(starPaint?.stars.get(frame.id));
     track.setAttribute('aria-valuetext', `${formatZoneTime(ms, win.timeZone, 'stamp')}${stars ? `, ${stars.replace('★', ' stars')}` : ''}`);
@@ -449,6 +461,9 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     if (!destroyed && Math.abs(trackWidth() - paintedWidth) >= 0.5) resized();
   }) : null;
   resizeObserver?.observe(track);
+  const readoutObserver = typeof ResizeObserver === 'function' && readout.nodeType === 1 ? new ResizeObserver(fitUtc) : null;
+  readoutObserver?.observe(readout);
+  if (typeof document !== 'undefined') void document.fonts?.ready.then(fitUtc);
 
   return {
     root, days, track, render, trackWidth, loupeCanvas,
@@ -505,6 +520,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     destroy() {
       destroyed = true;
       resizeObserver?.disconnect();
+      readoutObserver?.disconnect();
       root.remove();
     }
   };

@@ -125,9 +125,13 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     basemap.ok(Date.now());
     if (ctx.store.view.notices.peek().basemapDown) writer.notices({ basemapDown: false });
   });
-  // MapLibre retries a failed tile only when the camera moves, so the network's return reloads them (offline, the toast hides).
+  // MapLibre retries a failed tile only when the camera moves, so the network's return reloads the basemap: tiles that
+  // failed offline as well as online. Offline, the toast hides.
+  let wasOnline = online.peek();
   ctx.lifecycle.signal.addEventListener('abort', effect(() => {
-    if (online.value && ctx.store.view.notices.peek().basemapDown) for (const id of BASEMAP_SOURCES) map.refreshTiles(id);
+    const up = online.value;
+    if (up && !wasOnline) for (const id of BASEMAP_SOURCES) map.refreshTiles(id);
+    wasOnline = up;
   }), { once: true });
   map.once('style.load', () => {
     if (ctx.aborted() || ctx.mapFailed()) return;
