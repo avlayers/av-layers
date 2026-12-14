@@ -238,7 +238,7 @@ async function checkProduct(m: ManifestV5, product: ProductDefinition): Promise<
     sameJsonValue(m.descriptors, withPublishedPresentation(createWholeDomainDescriptors(admitted, { legacyConvergence, legacyStar }), m));
   // Legacy convergence and stars: delete each legacy branch once builds published before that change have expired.
   if (product.terrainSubdivisionFactor === undefined || !([undefined, 'v2', 'v1', 'pre-upfit'] as const).some(convergence =>
-    ([undefined, 'v7', 'v6', 'v5', 'v3'] as const).some(star => matches(convergence, star)))) fail(503, 'publication-invalid', 'Publication does not match admitted product');
+    ([undefined, 'v8', 'v7', 'v6', 'v5', 'v3'] as const).some(star => matches(convergence, star)))) fail(503, 'publication-invalid', 'Publication does not match admitted product');
   let plan: ReturnType<typeof planWholeDomainGrid>;
   try { plan = planWholeDomainGrid(product.grid, product.terrainSubdivisionFactor); }
   catch { return fail(503, 'publication-invalid', 'Invalid product grid'); }

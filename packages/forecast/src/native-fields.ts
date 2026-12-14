@@ -166,7 +166,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     const index = frame.activeIndices[i]!;
     return coverage ? sparseCoverageLookup(coverage, index % mask.grid.width, Math.floor(index / mask.grid.width))?.offset : index;
   };
-  function write(i: number, daylight: boolean) {
+  function write(i: number, daylight: boolean, sunUp = daylight) {
     const slot = slotOf(i);
     if (slot === undefined) return;
     if (slots) slots[i] = slot;
@@ -176,7 +176,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     convergence?.column(i, input, count);
     const terrain = stars ? stars.pass.terrain(i) : undefined;
     if (cloud && diagnostic) cloud[slot] = cloudBaseBits(diagnostic, daylight, input.terrainM, terrain!.ridgeM);
-    if (stars && diagnostic) stars.pass.record(i, rateStarColumn(starInput(frame, i, input, count, diagnostic, terrain!, daylight), stars.model));
+    if (stars && diagnostic) stars.pass.record(i, rateStarColumn(starInput(frame, i, input, count, diagnostic, terrain!, daylight), stars.model, sunUp));
     const support = diagnostic ? (diagnostic.cumulus ? SUPPORT_CUMULUS : 0) | (diagnostic.overdeveloped ? SUPPORT_OVERDEVELOPED : 0) | (diagnostic.cloudCapped ? SUPPORT_CLOUD_CAPPED : 0) : 0;
     values['sfc-temp-c'] = number(input.surfaceTemperatureC); values['sfc-dewpoint-c'] = input.surfaceDewPointC ?? null;
     values['sensible-heat-flux'] = input.sensibleHeatFluxWm2 ?? null; values['latent-heat-flux'] = input.latentHeatFluxWm2 ?? null;

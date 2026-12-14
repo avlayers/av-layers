@@ -162,6 +162,16 @@ describe('star rating states', () => {
     expect(finishStarRating(noLift(day), 0, 2)).toMatchObject({ status: 'hazard', factor: 'storm-nearby' });
     expect(finishStarRating(noLift(day), 0.2, 1)).toEqual({ status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 });
   });
+  it('after sunset inside a daylight interval keeps hazards and is otherwise night', () => {
+    const dusk = (c: Case, rain: number | null = 0, bolt = false) => finishStarRating(rateStarColumn(input(c), PARAMETERISED, false), rain, 0, bolt);
+    expect(dusk({ w: 3.4, h: 2400, cuPot: 400 })).toEqual({ status: 'valid', stars: 0, factor: 'night', flags: 0, checks: 0 });
+    expect(dusk({ w: 3.4, h: 2400, cuPot: 400, climb: 80 })).toMatchObject({ status: 'hazard', factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT });
+    expect(dusk({ w: 3.4, h: 2400, cuPot: 400 }, 0, true)).toMatchObject({ status: 'hazard', factor: 'storm' });
+    expect(dusk({ w: 0, h: 0, cuPot: -400 }, 5)).toMatchObject({ status: 'hazard', factor: 'rain' });
+    // Never a wind-hole source or hole.
+    const column = rateStarColumn(input({ w: 3, h: 2000, cuPot: 400, climb: 80 }), PARAMETERISED, false);
+    expect(windHoleTop(column.bits, column.checks, column.reachM)).toBeNaN();
+  });
   it('evaluates no hazard at night without core inputs', () => {
     const column = rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, g10: 60, cape: 3000, daylight: false }), thermalVelocityMps: null }, PARAMETERISED);
     expect([rainHazard(column, 5), finishStarRating(column, 5, 2)]).toEqual([null, { status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 }]);

@@ -181,6 +181,8 @@ export function deriveFrame(
   const column = createNativeColumnScratch(totalLevels);
 
   const isDaylight = createMaskDaylightTester(mask.grid, timestampsMs);
+  // Stars also need the sun up at the valid time: after sunset inside a daylight interval they keep only hazards.
+  const isSunUp = timestampsMs.length > 1 ? createMaskDaylightTester(mask.grid, timestampsMs.slice(-1)) : isDaylight;
 
   for (let i = 0; i < frame.activeIndices.length; i++) {
     const index = frame.activeIndices[i];
@@ -189,7 +191,7 @@ export function deriveFrame(
     }
     const terrain = read(frame.terrainM, frame.missing.terrain, i);
     const daylight = isDaylight(index);
-    const cloudSupport = native?.write(i, daylight) ?? 0;
+    const cloudSupport = native?.write(i, daylight, daylight && isSunUp(index)) ?? 0;
     if (precipitation) {
       const rain = read(frame.precipitationMmPerHour!, frame.missing.precipitation!, i);
       const rainStatus = precipitationRateStatus(rain);
