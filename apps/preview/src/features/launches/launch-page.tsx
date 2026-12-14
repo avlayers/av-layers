@@ -14,6 +14,7 @@ import {
   runCycle,
   selectHostFrame,
   setNumberLanguage,
+  watchBuildExpiry,
   type GeoPoint,
   type PinnedBuild,
   type PointCardValues,
@@ -64,6 +65,7 @@ export interface LaunchPageProps {
   readonly onWgThemeChange: (theme: WindgramTheme) => void;
   readonly onUnitsChange: (units: UnitSystem) => void;
   readonly onNavigate: (url: string) => void;
+  readonly now?: () => number;
 }
 
 const MODEL_LABELS = new Map<string, string>(MODEL_OPTIONS.map(option => [option.modelId, option.label]));
@@ -93,9 +95,10 @@ export function LaunchPage({
   onThemeChange,
   onWgThemeChange,
   onUnitsChange,
-  onNavigate
+  onNavigate,
+  now = Date.now
 }: LaunchPageProps) {
-  const api = useMemo(() => new ApiClient({ baseUrl: apiBaseUrl }), [apiBaseUrl]);
+  const api = useMemo(() => new ApiClient({ baseUrl: apiBaseUrl, now }), [apiBaseUrl, now]);
   const [site, setSite] = useState<Site | null>(null);
   const [siteState, setSiteState] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [worldLoaded, setWorldLoaded] = useState(catalog.worldLoaded);
@@ -107,6 +110,7 @@ export function LaunchPage({
   const [catalogModels, setCatalogModels] = useState<readonly CatalogModelEntry[]>([]);
   const [build, setBuild] = useState<PinnedBuild | null>(null);
   const [buildStatus, setBuildStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [expired, setExpired] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const [series, setSeries] = useState<PointSeries | null>(null);
   const [totalFrames, setTotalFrames] = useState<number | undefined>(undefined);
@@ -137,6 +141,10 @@ export function LaunchPage({
   spanRef.current = span;
   const frameIdRef = useRef(frameId);
   frameIdRef.current = frameId;
+  const expiredRef = useRef(expired);
+  expiredRef.current = expired;
+  const pinnedRunRef = useRef(pinnedRun);
+  pinnedRunRef.current = pinnedRun;
   const validIsoRef = useRef<string | null>(route.validTime);
   const fallbackRunModelRef = useRef<ModelId | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -165,8 +173,8 @@ export function LaunchPage({
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-      if (event.key === 'ArrowLeft') { event.preventDefault(); deckRef.current?.stepHour(-1); }
-      else if (event.key === 'ArrowRight') { event.preventDefault(); deckRef.current?.stepHour(1); }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); if (!expiredRef.current) deckRef.current?.stepHour(-1); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); if (!expiredRef.current) deckRef.current?.stepHour(1); }
       else if (event.key === '1') setSpan('1d');
       else if (event.key === '3') setSpan('3d');
     };
@@ -183,6 +191,7 @@ export function LaunchPage({
     setSiteState('loading');
     setSite(null);
     setBuild(null);
+    setExpired(false);
     setSeries(null);
     setTotalFrames(undefined);
     setFrameId(null);
@@ -268,7 +277,7 @@ export function LaunchPage({
     setSeriesError(null);
     fullHorizonLoaded.current = false;
 
-    const nowMs = Date.now();
+    const nowMs = now();
     const targetIso = validIsoRef.current ?? route.validTime ?? firstVisitTime(siteLat, siteLon, timeZone, nowMs);
     const targetMs = targetIso ? Date.parse(targetIso) : nowMs;
 
@@ -282,6 +291,7 @@ export function LaunchPage({
             lon: siteLon,
             validTimeMs: Number.isFinite(targetMs) ? targetMs : undefined,
             layers: ['usable-lift-agl', 'usable-lift-msl'],
+            now,
             signal: ac.signal
           });
           if (picked) {
@@ -308,6 +318,13 @@ export function LaunchPage({
           setBuildStatus('error');
           return;
         }
+        const parsedExpiry = Date.parse(nextBuild.manifest.expiresAt);
+        const expiresAtMs = Number.isFinite(parsedExpiry) ? parsedExpiry : nextBuild.expiresAtMs;
+        if (expiresAtMs <= now()) {
+          setExpired(true);
+          setBuildStatus('error');
+          return;
+        }
         if (fallbackRunModelRef.current === nextBuild.manifest.model) {
           fallbackRunModelRef.current = null;
           setRunFallbackNotice(`Linked ${modelLabel(nextBuild.manifest.model)} run expired — showing latest`);
@@ -318,6 +335,7 @@ export function LaunchPage({
           : selectHostFrame(frames, Number.isFinite(targetMs) ? targetMs : nowMs)?.id ?? nextBuild.manifest.frames[0]?.id ?? null;
         setBuild(nextBuild);
         setFrameId(pickedFrame);
+        setExpired(false);
         setBuildStatus('ready');
       } catch {
         if (!ac.signal.aborted) setBuildStatus('error');
@@ -325,7 +343,21 @@ export function LaunchPage({
     };
     loadBuild();
     return () => ac.abort();
-  }, [api, pinnedRun, retryCount, route.validTime, selectedModel, siteLat, siteLon, timeZone]);
+  }, [api, now, pinnedRun, retryCount, route.validTime, selectedModel, siteLat, siteLon, timeZone]);
+
+  // 3b. Watch active build expiry via timer plus visibilitychange, pageshow, and focus resume events
+  useEffect(() => {
+    if (!build || expired) return;
+    const parsedExpiry = Date.parse(build.manifest.expiresAt);
+    const expiresAtMs = Number.isFinite(parsedExpiry) ? parsedExpiry : build.expiresAtMs;
+    return watchBuildExpiry(expiresAtMs, () => {
+      setExpired(true);
+      if (!pinnedRunRef.current) {
+        setSeries(null);
+        setRetryCount(n => n + 1);
+      }
+    }, [document, window], now);
+  }, [build, expired, now]);
 
   // 4. Stream point series for the pinned build
   const loadFullHorizon = useMemo(() => () => {
@@ -348,7 +380,7 @@ export function LaunchPage({
   }, []);
 
   useEffect(() => {
-    if (!build || siteLat === null || siteLon === null) return;
+    if (!build || expired || siteLat === null || siteLon === null) return;
     const ctrl = new PointSeriesController(api);
     seriesCtrlRef.current = ctrl;
     ctrl.open(build, { lat: siteLat, lon: siteLon });
@@ -370,7 +402,7 @@ export function LaunchPage({
       ctrl.dispose();
       seriesCtrlRef.current = null;
     };
-  }, [api, build, loadFullHorizon, retryCount, siteLat, siteLon]);
+  }, [api, build, expired, loadFullHorizon, retryCount, siteLat, siteLon]);
 
   // Keep controller prioritized on the currently focused hour
   useEffect(() => {
@@ -384,7 +416,7 @@ export function LaunchPage({
 
   // 5. Mount & refresh the synchronized Windgram + Meteogram + Skew-T deck
   useEffect(() => {
-    if (!build || siteLat === null || siteLon === null || !series || !windgramHost.current || !meteogramHost.current || !soundingHost.current) return;
+    if (!build || expired || siteLat === null || siteLon === null || !series || !windgramHost.current || !meteogramHost.current || !soundingHost.current) return;
     const opts = {
       point: { lat: siteLat, lon: siteLon },
       frameId,
@@ -417,13 +449,13 @@ export function LaunchPage({
     } else {
       deckRef.current.refresh({ frames: series.frames, siteTerrain: series.siteTerrain }, opts);
     }
-  }, [airspace, build, frameId, loadFullHorizon, series, seriesLoading, site?.altitude, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
+  }, [airspace, build, expired, frameId, loadFullHorizon, series, seriesLoading, site?.altitude, siteLat, siteLon, span, timeZone, totalFrames, units, wgTheme]);
 
-  // Dispose deck when build or coordinates change
+  // Dispose deck when build, expiry, or coordinates change
   useEffect(() => () => {
     deckRef.current?.dispose();
     deckRef.current = null;
-  }, [build, siteLat, siteLon]);
+  }, [build, expired, siteLat, siteLon]);
 
   // 6. Mount & update Model Comparison table
   const currentModelRef = useRef<ModelId | null>(null);
@@ -439,7 +471,7 @@ export function LaunchPage({
     const compare = createModelComparison({
       api,
       point: () => pointRef.current,
-      builds: () => (buildRef.current ? [buildRef.current] : []),
+      builds: () => (buildRef.current && !expiredRef.current ? [buildRef.current] : []),
       units: () => unitsRef.current,
       currentModel: () => currentModelRef.current,
       selectedValidTime: () => validIsoRef.current,
@@ -458,9 +490,9 @@ export function LaunchPage({
   }, [api]);
 
   useEffect(() => {
-    if (!modelsHost.current || siteLat === null || siteLon === null || !visibleDays?.length) return;
+    if (!modelsHost.current || siteLat === null || siteLon === null || !visibleDays?.length || expired) return;
     compareRef.current?.show(modelsHost.current, visibleDays, timeZone);
-  }, [siteLat, siteLon, timeZone, visibleDays]);
+  }, [expired, siteLat, siteLon, timeZone, visibleDays]);
 
   // Derived point card summary values for the selected hour
   const framesById = useMemo(() => new Map<string, PointFrame>((series?.frames ?? []).map(f => [f.id, f])), [series]);
@@ -552,7 +584,7 @@ export function LaunchPage({
 
   // Debounced URL sync (upgrading @lat,lon to its canonical slug once the world index loads, preserving ?t= while loading)
   useEffect(() => {
-    if (!site || !route.slug) return;
+    if (!site || !route.slug || expired) return;
     const timer = window.setTimeout(() => {
       const canonicalSlug = worldLoaded ? catalogSlugIndex(catalog)?.slugFor(site) ?? site : route.spot ? site : route.slug!;
       const nextUrl = launchPageUrl(canonicalSlug, {
@@ -570,7 +602,7 @@ export function LaunchPage({
       }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [catalog, pinnedRun, reference, route.slug, route.spot, route.validTime, selectedModel, site, span, theme, units, validIso, wgTheme, worldLoaded]);
+  }, [catalog, expired, pinnedRun, reference, route.slug, route.spot, route.validTime, selectedModel, site, span, theme, units, validIso, wgTheme, worldLoaded]);
 
   if (siteState === 'loading') {
     const dirUrl = launchDirectoryUrl({ theme, wgTheme, units });
@@ -615,6 +647,7 @@ export function LaunchPage({
   });
   const backUrl = launchDirectoryUrl({ country: site.country, theme, wgTheme, units });
   const copyLink = () => {
+    if (expired) return;
     navigator.clipboard?.writeText(window.location.href).then(() => {
       setCopied(true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
@@ -642,6 +675,8 @@ export function LaunchPage({
   const hourStamp = validMs !== null ? `${cardWeekday(validMs, timeZone)} ${cardHour(validMs, timeZone)}` : '–';
   const starSwatches = bandSwatches('star-rating', theme);
   const hasForecastError = buildStatus === 'error' || Boolean(seriesError);
+  const showSeries = !expired && Boolean(series);
+  const showLoadingSkeleton = !showSeries && !hasForecastError && (!expired || buildStatus === 'loading');
 
   return (
     <>
@@ -666,10 +701,17 @@ export function LaunchPage({
             >
               <Glyph id={isSaved ? 'star' : 'star-outline'} width={15} height={15} />
             </button>
-            <button type="button" class="launch-icon-btn" aria-label={copied ? 'Link copied' : 'Copy link'} title={copied ? 'Link copied' : 'Copy link'} onClick={copyLink}>
-              <Glyph id={copied ? 'check' : 'copy'} width={15} height={15} />
+            <button
+              type="button"
+              class="launch-icon-btn"
+              disabled={expired}
+              aria-label={expired ? 'Forecast expired' : copied ? 'Link copied' : 'Copy link'}
+              title={expired ? 'Forecast expired' : copied ? 'Link copied' : 'Copy link'}
+              onClick={copyLink}
+            >
+              <Glyph id={copied && !expired ? 'check' : 'copy'} width={15} height={15} />
             </button>
-            <span class="sr-only" role="status">{copied ? 'Link copied' : ''}</span>
+            <span class="sr-only" role="status">{copied && !expired ? 'Link copied' : ''}</span>
             <DisplaySettingsPopover
               theme={theme}
               wgTheme={wgTheme}
@@ -678,7 +720,14 @@ export function LaunchPage({
               onWgThemeChange={onWgThemeChange}
               onUnitsChange={onUnitsChange}
             />
-            <a class="launch-btn launch-map-btn" href={mapHref} title="Open on map">
+            <a
+              class="launch-btn launch-map-btn"
+              href={expired ? undefined : mapHref}
+              aria-disabled={expired ? 'true' : undefined}
+              tabIndex={expired ? -1 : undefined}
+              title={expired ? 'Forecast expired' : 'Open on map'}
+              onClick={expired ? event => event.preventDefault() : undefined}
+            >
               <Glyph id="map" width={15} height={15} />
               <span>Map</span>
             </a>
@@ -693,7 +742,7 @@ export function LaunchPage({
               <h1 class="launches-h1">{displayName}</h1>
               {subParts.length ? <p class="launch-sub">{subParts.join(' · ')}</p> : null}
               <p class="launch-meta">
-                {build ? <span>{`${modelLabel(build.manifest.model)} · ${formatRunAge(runCycle(build.manifest))}`}</span> : null}
+                {build ? <span>{expired ? `${modelLabel(build.manifest.model)} · Expired` : `${modelLabel(build.manifest.model)} · ${formatRunAge(runCycle(build.manifest), now())}`}</span> : null}
                 {daylightStamp ? <span>{daylightStamp}</span> : null}
                 {site.ref ? (
                   <a href={`https://www.paraglidingearth.com/?site=${site.ref}`} target="_blank" rel="noopener noreferrer">
@@ -731,40 +780,51 @@ export function LaunchPage({
             </div>
           </div>
 
-          <section class="launch-summary" aria-label="Selected hour">
-            <div class="launch-summary-hero">
-              <div class="launch-compass-wrap">
-                <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hazard} />
-              </div>
-              <div class="launch-summary-metrics">
-                <div class="launch-summary-hour">
-                  <span>{hourStamp}</span>
-                  <Verdict stars={cardValues?.stars} />
-                  {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
+          {!expired ? (
+            <section class="launch-summary" aria-label="Selected hour">
+              <div class="launch-summary-hero">
+                <div class="launch-compass-wrap">
+                  <WindRose values={cardValues} units={units} sectors={site.wind} sectorsEstimated={site.windEstimated} hazard={hazard} />
                 </div>
-                <div class="launch-kpi-grid">
-                  <div class="launch-kpi">
-                    <span class="launch-kpi-label">Wind</span>
-                    <span class="launch-kpi-val">{windReadout}</span>
+                <div class="launch-summary-metrics">
+                  <div class="launch-summary-hour">
+                    <span>{hourStamp}</span>
+                    <Verdict stars={cardValues?.stars} />
+                    {boxAirspace ? <AirspaceBox airspace={boxAirspace} theme={theme} onOpen={null} /> : null}
                   </div>
-                  <div class="launch-kpi">
-                    <span class="launch-kpi-label">{cardValues?.cloudBase ? 'Cloud base' : 'Top of lift'}</span>
-                    <span class="launch-kpi-val">
-                      <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
-                      <span>{ceilingLabel}</span>
-                    </span>
-                  </div>
-                  <div class="launch-kpi">
-                    <span class="launch-kpi-label">Climb</span>
-                    <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
+                  <div class="launch-kpi-grid">
+                    <div class="launch-kpi">
+                      <span class="launch-kpi-label">Wind</span>
+                      <span class="launch-kpi-val">{windReadout}</span>
+                    </div>
+                    <div class="launch-kpi">
+                      <span class="launch-kpi-label">{cardValues?.cloudBase ? 'Cloud base' : 'Top of lift'}</span>
+                      <span class="launch-kpi-val">
+                        <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
+                        <span>{ceilingLabel}</span>
+                      </span>
+                    </div>
+                    <div class="launch-kpi">
+                      <span class="launch-kpi-label">Climb</span>
+                      <TierPill text={climbLabel} swatch={climbSwatch(cardValues?.climbMps ?? null)} />
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          </section>
+            </section>
+          ) : null}
         </header>
 
-        {hasForecastError ? (
+        {expired ? (
+          <div class="launches-error-row" role="alert">
+            <span>{buildStatus === 'loading' ? 'Forecast expired · Refreshing…' : 'Forecast expired'}</span>
+            {pinnedRun ? (
+              <button type="button" class="launch-chip" onClick={() => setPinnedRun(null)}>Latest</button>
+            ) : buildStatus !== 'loading' ? (
+              <button type="button" class="launch-chip" onClick={() => setRetryCount(n => n + 1)}>Reload</button>
+            ) : null}
+          </div>
+        ) : hasForecastError ? (
           <div class="launches-error-row" role="alert">
             <span>{seriesError ?? 'Forecast unavailable'}</span>
             <button type="button" class="launch-chip" onClick={() => setRetryCount(n => n + 1)}>Retry</button>
@@ -789,8 +849,8 @@ export function LaunchPage({
               </details>
             </div>
           </div>
-          {!series && !hasForecastError ? <div class="launch-chart-skeleton" role="status">Loading Windgram…</div> : null}
-          <div class="launch-chart-host av-windgram-host" ref={windgramHost} hidden={!series} />
+          {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Windgram…</div> : null}
+          <div class="launch-chart-host av-windgram-host" ref={windgramHost} hidden={!showSeries} />
         </section>
 
         <section class="launch-card-panel launch-mg-panel" aria-labelledby="launch-mg-heading">
@@ -803,8 +863,8 @@ export function LaunchPage({
               </details>
             </div>
           </div>
-          {!series && !hasForecastError ? <div class="launch-chart-skeleton" role="status">Loading Meteogram…</div> : null}
-          <div class="launch-chart-host av-windgram-meteogram" role="region" aria-label="Meteogram" tabIndex={0} ref={meteogramHost} hidden={!series} />
+          {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Meteogram…</div> : null}
+          <div class="launch-chart-host av-windgram-meteogram" role="region" aria-label="Meteogram" tabIndex={0} ref={meteogramHost} hidden={!showSeries} />
         </section>
 
         <div class="launch-lower-grid">
@@ -819,8 +879,8 @@ export function LaunchPage({
                 </details>
               </div>
             </div>
-            {!series && !hasForecastError ? <div class="launch-chart-skeleton" role="status">Loading Sounding…</div> : null}
-            <div class="launch-chart-host launch-sounding-host" ref={soundingHost} hidden={!series} />
+            {showLoadingSkeleton ? <div class="launch-chart-skeleton" role="status">Loading Sounding…</div> : null}
+            <div class="launch-chart-host launch-sounding-host" ref={soundingHost} hidden={!showSeries} />
             <p class="wg-sounding-read launch-sounding-read" ref={soundingReadoutHost} aria-hidden="true" />
           </section>
 
@@ -828,10 +888,12 @@ export function LaunchPage({
             <div class="launch-panel-head">
               <h2 id="launch-models-heading" class="launch-panel-title">Models</h2>
             </div>
-            {!visibleDays?.length ? (
-              <div class="launch-chart-skeleton" role="status">{hasForecastError ? 'Models unavailable' : 'Loading models…'}</div>
+            {!visibleDays?.length || expired ? (
+              <div class="launch-chart-skeleton" role="status">
+                {expired ? (buildStatus === 'loading' ? 'Loading models…' : 'Forecast expired') : hasForecastError ? 'Models unavailable' : 'Loading models…'}
+              </div>
             ) : null}
-            <div class="launch-models-host" ref={modelsHost} hidden={!visibleDays?.length} />
+            <div class="launch-models-host" ref={modelsHost} hidden={!visibleDays?.length || expired} />
           </section>
         </div>
 
@@ -869,7 +931,7 @@ export function LaunchPage({
         ) : null}
       </main>
 
-      {availableDays.length > 0 && validMs !== null && pointHours.length > 0 ? (
+      {!expired && availableDays.length > 0 && validMs !== null && pointHours.length > 0 ? (
         <aside class="launch-time-dock glass" aria-label="Forecast time">
           <div class="launch-dock-top">
             <div class="launch-dock-now">

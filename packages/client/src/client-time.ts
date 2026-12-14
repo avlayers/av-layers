@@ -189,13 +189,13 @@ export function frameStepMs(
   return Math.max(HOUR_MS, span || 0, tailMs);
 }
 
-export function watchBuildExpiry(expiresAtMs: number, expire: () => void, targets: EventTarget[]): () => void {
+export function watchBuildExpiry(expiresAtMs: number, expire: () => void, targets: EventTarget[], now: () => number = Date.now): () => void {
   if (!Number.isFinite(expiresAtMs)) throw new RangeError('Invalid expiry deadline');
   let fired = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const check = () => {
     if (fired) return;
-    const remaining = expiresAtMs - Date.now();
+    const remaining = expiresAtMs - now();
     if (remaining <= 0) {
       fired = true;
       expire();

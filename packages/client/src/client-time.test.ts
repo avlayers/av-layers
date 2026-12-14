@@ -52,6 +52,17 @@ it('cancels expiry timers and resume listeners on build replacement or teardown'
   expect(expire).not.toHaveBeenCalled();
 });
 
+it('supports an injected clock for expiry checks on resume', () => {
+  vi.useFakeTimers();
+  let clock = 0;
+  const target = new EventTarget(), expire = vi.fn();
+  const dispose = watchBuildExpiry(1000, expire, [target], () => clock);
+  clock = 1001;
+  target.dispatchEvent(new Event('visibilitychange'));
+  expect(expire).toHaveBeenCalledTimes(1);
+  dispose();
+});
+
 const frames = [
   { id: 'f003', validTime: '2026-10-30T03:00:00.000Z', intervalStart: '2026-10-30T00:00:00.000Z', intervalEnd: '2026-10-30T06:00:00.000Z' },
   { id: 'f006', validTime: '2026-10-30T06:00:00.000Z', intervalStart: '2026-10-30T03:00:00.000Z', intervalEnd: '2026-10-30T09:00:00.000Z' },
