@@ -6,7 +6,7 @@ import { starReasonCode } from '@av/soaring';
 import { describe, expect, it } from 'vitest';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { PER_FRAME, RouteForecast } from './route-forecast';
-import { arrivalLegs, clearedGround, retimed, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, legSpeed, legSpeeds, legWinds, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
+import { arrivalLegs, clearedGround, retimed, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, legSpeed, legSpeeds, legSpeedSpans, legWinds, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
 import { cumulativeM, flightMs, planSamples, type RouteFrame, type RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
@@ -894,5 +894,98 @@ describe('route reading', () => {
     const many = Array.from({ length: 41 }, (_, i) => sample(i * 1000));
     const shortNoLift = many.map((_, i) => i === 20 ? value({ ...stormRisk, noLift: true, liftMslM: null }) : unstableOnly);
     expect(verdict(many, shortNoLift, many.map(() => 500), calm, 40_000, 20 / 3.6)).toEqual({ kind: 'unstable', advisory: 'unstable' });
+  });
+
+  it('accumulates per-span travel times on a 40 km split-wind leg and re-reads moved frames (#559)', async () => {
+    const HOUR = 3_600_000;
+    const MIN = 60_000;
+    const DEG = 111_194.92664455873;
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 40_000 / DEG }];
+    const cumulative = cumulativeM(points), length = cumulative[1]!;
+    const speedMps = 20 / 3.6;
+    const frames: RouteFrame[] = Array.from({ length: 6 }, (_, h) => ({ id: `h${h}`, validMs: h * HOUR }));
+    const plan = { startMs: 0, speedMps, minSpacingM: 5000, perFrame: 16, frames };
+
+    // 1. Exact 20 km +10 km/h headwind then 20 km +10 km/h tailwind at 20 km/h airspeed:
+    //    ground speeds 10 km/h then 30 km/h -> midpoint ETA 120 min (h2), endpoint ETA 160 min (h3),
+    //    unlike harmonic mean 15 km/h which mis-times the midpoint at 80 min (h1).
+    const splitLeg: LegWind = {
+      along: 0, cross: 0, towardDeg: null, speedMps: 0,
+      parts: [[-10 / 3.6, 0, length / 2], [10 / 3.6, 0, length / 2]]
+    };
+    const harmonicSpeed = legSpeed(splitLeg, speedMps)!;
+    expect(harmonicSpeed * 3.6).toBeCloseTo(15, 6);
+    const harmonicRead = planSamples(points, { ...plan, legSpeedMps: [harmonicSpeed] });
+    const midIdx = harmonicRead.findIndex(s => Math.abs(s.atM - length / 2) < 1);
+    expect(midIdx).toBeGreaterThan(0);
+    expect(harmonicRead[midIdx]!.etaMs / MIN).toBeCloseTo(80, 3);
+    expect(harmonicRead[midIdx]!.frame).toBe('h1');
+
+    const forecastAt = (s: RouteSample) => value({
+      windFromDeg: s.atM <= length / 2 ? 90 : 270,
+      windMps: 10 / 3.6,
+      climbMps: s.frame ? Number(s.frame.slice(1)) + 1 : null
+    });
+    const asked: RouteSample[] = [];
+    let againCalls = 0;
+    const shown = await retimed(
+      points,
+      plan,
+      { legs: [splitLeg], legSpeedMps: [harmonicSpeed] },
+      harmonicRead,
+      harmonicRead.map(forecastAt),
+      async moved => { againCalls++; asked.push(...moved); return moved.map(forecastAt); }
+    );
+    expect(againCalls).toBe(1);
+    expect(shown.samples[midIdx]!.etaMs / MIN).toBeCloseTo(120, 3);
+    expect(shown.samples[midIdx]!.frame).toBe('h2');
+    expect(shown.samples.at(-1)!.etaMs / MIN).toBeCloseTo(160, 3);
+    expect(shown.samples.at(-1)!.frame).toBe('h3');
+    expect(asked.some(s => Math.abs(s.atM - length / 2) < 1 && s.frame === 'h2')).toBe(true);
+    expect(shown.values[midIdx]!.climbMps).toBe(3); // h2 forecast, not h1's 2.
+
+    // 2. End-to-end 3-pass pipeline with legWinds() partBounds and opposing frame winds:
+    //    midpoint reaches 120 min (h2), moved frames re-read once (bounded, no frame-boundary oscillation).
+    const oscillatingAt = (s: RouteSample) => {
+      const h = s.frame ? Number(s.frame.slice(1)) : 0;
+      const head = s.atM <= length / 2;
+      // At h2 the midpoint switches to tailwind, which would oscillate back to h1 if retiming looped unboundedly.
+      const windFromDeg = head && h < 2 ? 90 : head && s.atM === length / 2 ? 270 : head ? 90 : 270;
+      return value({ windFromDeg, windMps: 10 / 3.6, climbMps: h + 1 });
+    };
+    const still = planSamples(points, plan), stillValues = still.map(oscillatingAt);
+    const stillLegs = legWinds(points, still, stillValues);
+    const pass2 = planSamples(points, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
+    const pass2Values = pass2.map(oscillatingAt);
+    let boundedCalls = 0;
+    const final = await retimed(
+      points,
+      plan,
+      arrivalLegs(stillLegs, legWinds(points, pass2, pass2Values), speedMps),
+      pass2,
+      pass2Values,
+      async moved => { boundedCalls++; return moved.map(oscillatingAt); },
+      { samples: still, values: stillValues }
+    );
+    expect(boundedCalls).toBe(1);
+    expect(final.samples[midIdx]!.etaMs / MIN).toBeCloseTo(120, 3);
+    expect(final.samples[midIdx]!.frame).toBe('h2');
+    expect(final.values[midIdx]!.climbMps).toBe(3);
+    expect(final.stallAtM).toBeNull();
+
+    // 3. Missing-wind interior span flies at the leg's harmonic mean while known spans keep their own speeds,
+    //    preserving exact leg-end ETA equality with flightMs(..., legSpeedMps).
+    const three = [sample(0), sample(length / 2), sample(length)];
+    const gapped = legWinds(points, three, [
+      value({ windFromDeg: 90, windMps: 10 / 3.6 }),
+      value({ windFromDeg: null, windMps: null }),
+      value({ windFromDeg: 270, windMps: 10 / 3.6 })
+    ]);
+    const gappedSpeed = legSpeed(gapped[0]!, speedMps)!;
+    const gappedSpans = legSpeedSpans(cumulative, gapped, speedMps, [gappedSpeed]);
+    expect(flightMs(cumulative, length, speedMps, [gappedSpeed], gappedSpans))
+      .toBeCloseTo(flightMs(cumulative, length, speedMps, [gappedSpeed]), 6);
+    expect(flightMs(cumulative, length / 4, speedMps, [gappedSpeed], gappedSpans))
+      .toBeCloseTo((length / 4) / (10 / 3.6) * 1000, 6);
   });
 });
