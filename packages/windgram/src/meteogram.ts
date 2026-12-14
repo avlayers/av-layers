@@ -579,10 +579,10 @@ function label(x: number, y: number, text: string, anchor: 'start' | 'middle' | 
 
 /**
  * A thunderstorm: a storm in the hour's hazards (the star rating's storm or the map's bolt at the point, both levels
- * alike) or its storm-risk cap; on a build without the storm level, where the rating has no say, high CAPE with rain.
+ * alike); on a build without the storm level, where the rating has no say, high CAPE with rain.
  */
 function thundery(hour: PublishedForecastHour, assessed: HourAssessment | null): boolean {
-  if (assessed?.hazards.some(hazard => hazard.id === 'storm') || assessed?.advisories.includes('storm-risk')) return true;
+  if (assessed?.hazards.some(hazard => hazard.id === 'storm')) return true;
   if (assessed && assessed.stormLevel.kind !== 'absent') return false;
   // Delete from here once `pnpm release:matrix` dates its `no storm level` row on both environments.
   if (assessed && assessed.factor !== null && assessed.factor !== 'night') return false;
