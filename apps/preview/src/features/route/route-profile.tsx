@@ -1,4 +1,4 @@
-import { inFeet, routeSampleValues, type RouteSampleValues, type UnitSystem } from '@av/client';
+import { routeSampleValues, type RouteSampleValues, type UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -216,6 +216,6 @@ function stallAlong({ legSpeedMps, cumulative }: RouteProfile): number | null {
 
 /** `m` rounded to 100 m or 500 ft as shown, so axis labels read as round figures. */
 export function roundShown(m: number, units: UnitSystem): number {
-  const step = inFeet(units) ? 500 * 0.3048 : 100;
+  const step = units === 'imperial' ? 500 * 0.3048 : 100;
   return Math.round(m / step) * step;
 }

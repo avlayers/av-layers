@@ -1,9 +1,9 @@
 // Unit conversions and formatting shared by the charts and readouts.
 
 export type { UnitSystem } from '@av/client';
-import { formatNumber, inFeet, type UnitSystem } from '@av/client';
+import { formatNumber, type UnitSystem } from '@av/client';
 import { FEET_PER_MINUTE_TO_MPS, KNOTS_PER_MPS } from '@av/soaring';
-import { compassPoint, DISPLAY_KNOTS_PER_MPS, KPH_PER_MPS, MPH_PER_MPS } from '@av/contracts/units';
+import { compassPoint, KPH_PER_MPS, MPH_PER_MPS } from '@av/contracts/units';
 import type { SiteForecast } from './internal-meteo.ts';
 
 const METRES_PER_FOOT = 0.3048;
@@ -30,13 +30,13 @@ export function finiteScalar(value: number | null | undefined): number | null {
 const quantityDefinitions = {
   // Inputs remain physical values: metres, kilometres, Celsius, m/s, mm, hPa,
   // and the source windgram lapse gradient in Celsius per 1,000 feet.
-  elevation: { imperial: [FEET_PER_METRE, 0, 'ft', 0], metric: [1, 0, 'm', 0], knots: [FEET_PER_METRE, 0, 'ft', 0] },
-  temperature: { imperial: [1.8, 32, '°F', 0], metric: [1, 0, '°C', 0], knots: [1, 0, '°C', 0] },
-  wind: { imperial: [MPH_PER_MPS, 0, 'mph', 1], metric: [KPH_PER_MPS, 0, 'km/h', 1], knots: [DISPLAY_KNOTS_PER_MPS, 0, 'kt', 0] },
-  lift: { imperial: [FPM_PER_MPS, 0, 'ft/min', 0], metric: [1, 0, 'm/s', 2], knots: [FPM_PER_MPS, 0, 'ft/min', 0] },
-  rainRate: { imperial: [1 / 25.4, 0, 'in/h', 2], metric: [1, 0, 'mm/h', 1], knots: [1, 0, 'mm/h', 1] },
-  pressure: { imperial: [1 / 33.8638866667, 0, 'inHg', 2], metric: [1, 0, 'hPa', 0], knots: [1, 0, 'hPa', 0] },
-  lapseRate: { imperial: [1.8, 0, '°F/kft', 1], metric: [1000 / METRES_PER_THOUSAND_FEET, 0, '°C/km', 1], knots: [1, 0, '°C/kft', 1] },
+  elevation: { imperial: [FEET_PER_METRE, 0, 'ft', 0], metric: [1, 0, 'm', 0] },
+  temperature: { imperial: [1.8, 32, '°F', 0], metric: [1, 0, '°C', 0] },
+  wind: { imperial: [MPH_PER_MPS, 0, 'mph', 1], metric: [KPH_PER_MPS, 0, 'km/h', 1] },
+  lift: { imperial: [FPM_PER_MPS, 0, 'ft/min', 0], metric: [1, 0, 'm/s', 2] },
+  rainRate: { imperial: [1 / 25.4, 0, 'in/h', 2], metric: [1, 0, 'mm/h', 1] },
+  pressure: { imperial: [1 / 33.8638866667, 0, 'inHg', 2], metric: [1, 0, 'hPa', 0] },
+  lapseRate: { imperial: [1.8, 0, '°F/1,000 ft', 1], metric: [1000 / METRES_PER_THOUSAND_FEET, 0, '°C/km', 1] },
 } as const;
 
 type QuantityKind = keyof typeof quantityDefinitions;
@@ -79,12 +79,12 @@ export function elevationTickMeters(floorM: number, topM: number, system: UnitSy
 
 /** An outlook hour's climb: on 0.5 m/s or 100 ft/min, never -0. */
 export function outlookClimbMps(mps: number, system: UnitSystem): number {
-  const perStep = inFeet(system) ? FPM_PER_MPS / 100 : 2;
+  const perStep = system === 'metric' ? 2 : FPM_PER_MPS / 100;
   return Math.round(mps * perStep) / perStep + 0;
 }
 
 /** An outlook hour's height step: 250 m, or 1,000 ft. */
-export const outlookStepM = (system: UnitSystem) => inFeet(system) ? 1000 * METRES_PER_FOOT : 250;
+export const outlookStepM = (system: UnitSystem) => system === 'metric' ? 250 : 1000 * METRES_PER_FOOT;
 
 /** An outlook hour's height: on 250 m or 1,000 ft; `floor` keeps a clearance from growing. */
 export function outlookHeightM(metres: number, system: UnitSystem, floor = false): number {
@@ -95,8 +95,8 @@ export function outlookHeightM(metres: number, system: UnitSystem, floor = false
 /** Signed climb rate: ft/min rounded to 5, or m/s to one decimal. */
 export function formatClimbRate(mps: number, system: UnitSystem): string {
   const sign = mps < 0 ? '-' : '+';
-  const value = inFeet(system) ? Math.round(Math.abs(mps) * FPM_PER_MPS / 5) * 5 : Math.round(Math.abs(mps) * 10) / 10;
-  const digits = inFeet(system) ? 0 : 1;
+  const value = system === 'imperial' ? Math.round(Math.abs(mps) * FPM_PER_MPS / 5) * 5 : Math.round(Math.abs(mps) * 10) / 10;
+  const digits = system === 'imperial' ? 0 : 1;
   return `${value > 0 ? sign : ''}${formatNumber(value, digits)} ${unitLabel('lift', system)}`;
 }
 
@@ -116,6 +116,6 @@ export function gustNoun(semantics: SiteForecast['semantics']['gust']): string {
 
 /** The hourly climb row: one decimal in m/s only when it is not whole (`2.5`, `1`), whole ft/min grouped (`1,020`). */
 export function compactLift(value: number, system: UnitSystem): string {
-  const rounded = inFeet(system) ? Math.round(value) : Math.round(value * 10) / 10;
+  const rounded = system === 'metric' ? Math.round(value * 10) / 10 : Math.round(value);
   return formatNumber(rounded, Number.isInteger(rounded) ? 0 : 1);
 }

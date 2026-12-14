@@ -410,7 +410,3 @@ it('groups thousands with a comma where the decimal mark is a point, else a narr
     expect(formatNumber(1503)).toBe('1,503');
   } finally { setNumberLanguage('en-US'); }
 });
-
-it('shows heights and climb in feet under knots', () => {
-  expect([formatAltitude(1000, 'knots'), formatClimbRate(2, 'knots')]).toEqual(['3,281 ft', '394 ft/min']);
-});

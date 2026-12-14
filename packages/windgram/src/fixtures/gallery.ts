@@ -1,6 +1,6 @@
 // Windgram fixtures gallery: every scenario, then every real day, as a one-day chart under display variants chosen from the URL query.
 
-import { inFeet, type UnitSystem } from '@av/client';
+import type { UnitSystem } from '@av/client';
 import type { SiteForecast } from '../internal-meteo.ts';
 import { convectiveCloudBaseM } from '../windgram-clouds.ts';
 import { mountWindgram, type WindgramMount } from '../windgram-dom.ts';
@@ -15,7 +15,7 @@ import { scenarioForecast } from './sounding.ts';
 
 /** Display axes to compare; the first option of each is the default. */
 const VARIANTS = {
-  units: ['metric', 'imperial', 'knots'] as const satisfies readonly UnitSystem[],
+  units: ['metric', 'imperial'] as const satisfies readonly UnitSystem[],
   height: ['soaring', 'full'] as const,
   theme: WINDGRAM_THEMES,
 };
@@ -38,7 +38,7 @@ function selectedFacts(view: WindgramView, timeZone: string, units: UnitSystem):
   const time = new Date(hour.validAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone });
   const cuBase = convectiveCloudBaseM(hour);
   return [
-    `${time}: lift ${hour.mapLift.mslM === null ? 'none' : msl(hour.mapLift.mslM)}`, `w* ${formatQuantity(hour.thermalVelocityMps, 'lift', inFeet(units) ? 0 : 1, units)}`,
+    `${time}: lift ${hour.mapLift.mslM === null ? 'none' : msl(hour.mapLift.mslM)}`, `w* ${formatQuantity(hour.thermalVelocityMps, 'lift', units === 'metric' ? 1 : 0, units)}`,
     cuBase === null ? 'no cumulus' : `Cu base ${msl(cuBase)}`,
     `CAPE ${Math.round((hour.surface.capeJkg ?? 0) / 10) * 10} J/kg`,
     `10 m wind ${formatQuantity(hour.surface.windSpeedMps, 'wind', 0, units)}, gust ${formatQuantity(hour.surface.windGustMps, 'wind', 0, units)}`,

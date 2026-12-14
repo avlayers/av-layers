@@ -2,7 +2,6 @@
 // with their connected components and label candidates.
 
 import type { HourSampling } from './internal-meteo.ts';
-import { inUsUnits } from '@av/client';
 import {
   celsiusToFahrenheit,
   convertQuantity,
@@ -341,7 +340,8 @@ export function temperatureContours(
   }
   if (!Number.isFinite(minTempC)) return [];
 
-  const metric = !inUsUnits(system), step = metric ? 5 : 8;
+  const metric = system === 'metric';
+  const step = metric ? 5 : 8;
   const low = Math.floor(convertQuantity(minTempC, 'temperature', system)! / step) * step;
   const high = Math.ceil(convertQuantity(maxTempC, 'temperature', system)! / step) * step;
   const cols = Math.max(2, (hourCount - 1) * 8);

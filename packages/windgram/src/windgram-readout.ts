@@ -1,6 +1,6 @@
 // Format inspector readings; DOM interaction lives in windgram-interaction.ts.
-import { formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift, inFeet } from '@av/client';
-import { displaySpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift } from '@av/client';
+import { MPH_PER_MPS } from '@av/contracts/units';
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt } from '@av/client/timezone';
 import { clamp, compassDegrees, fahrenheitToCelsius, formatClimbRate, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, type UnitSystem } from './windgram-format.ts';
 import { visibleTolM } from './windgram-hit-test.ts';
@@ -188,8 +188,8 @@ export function formatWindgramReading(view: WindgramView, reading: WindgramReadi
     reading.windSource === null ? null : windSources[reading.windSource],
     reading.windShear === null
       ? 'Layer wind shear unavailable'
-      : inFeet(system)
-        ? `Layer wind shear ${displaySpeed(reading.windShear.perKmMps * METRES_PER_THOUSAND_FEET / 1000, system).toFixed(1)} ${windSpeedUnitLabel(system)}/kft (${formatQuantity(reading.windShear.lowerM, 'elevation', undefined, system)}–${formatQuantity(reading.windShear.upperM, 'elevation', undefined, system)} MSL)`
+      : system === 'imperial'
+        ? `Layer wind shear ${((reading.windShear.perKmMps * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/1,000 ft (${formatQuantity(reading.windShear.lowerM, 'elevation', undefined, system)}–${formatQuantity(reading.windShear.upperM, 'elevation', undefined, system)} MSL)`
         : `Layer wind shear ${reading.windShear.perKmMps.toFixed(1)} m/s per km (${formatQuantity(reading.windShear.lowerM, 'elevation', undefined, system)}–${formatQuantity(reading.windShear.upperM, 'elevation', undefined, system)} MSL)`,
     reading.dewPointC === null ? 'Dew point unavailable' : `Dew point ${formatQuantity(reading.dewPointC, 'temperature', 1, system)}`,
     reading.relativeHumidityPercent === null

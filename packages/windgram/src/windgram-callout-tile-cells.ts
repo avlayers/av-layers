@@ -1,6 +1,6 @@
 // Hover-tile cell content for quadrants 1-3: wind, climb, and sky for one reading.
 
-import { formatNumber, inFeet } from '@av/client';
+import { formatNumber } from '@av/client';
 import type { WindgramReading } from './scene-types.ts';
 import { CLEAR_SKY_MAX_PERCENT, skyCoverageCode } from './windgram-clouds.ts';
 import {
@@ -66,7 +66,7 @@ function formatClearance(metres: number, system: UnitSystem, outlook: boolean | 
 function formatCompactSpan(metres: number, system: UnitSystem, outlook = false, clearance = false): string {
   if (outlook) return `${formatNumber(convertQuantity(outlookHeightM(metres, system, clearance), 'elevation', system)!)} ${unitLabel('elevation', system)}`;
   const converted = convertQuantity(Math.max(10, metres), 'elevation', system) ?? metres;
-  if (!inFeet(system)) {
+  if (system === 'metric') {
     const rounded = converted >= 100 ? Math.round(converted / 10) * 10 : Math.max(10, Math.round(converted / 5) * 5);
     return `${formatNumber(rounded)} m`;
   }

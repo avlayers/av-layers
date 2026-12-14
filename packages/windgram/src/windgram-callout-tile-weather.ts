@@ -1,7 +1,7 @@
 // Hover-tile quadrant 4: temperature, dewpoint, and the single highest-priority hazard cue.
 
-import { formatNumber, inFeet } from '@av/client';
-import { displaySpeed, windSpeedUnitLabel } from '@av/contracts/units';
+import { formatNumber } from '@av/client';
+import { MPH_PER_MPS } from '@av/contracts/units';
 import type { WindgramReading } from './scene-types.ts';
 import type { paintSkyCell, paintWindCell, TileConditions, TileElements } from './windgram-callout-tile-cells.ts';
 import { HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
@@ -113,8 +113,8 @@ export function paintWeatherCell(
       setText(hazardEl, `CAPE ${capeText}`);
       setAttr(hazardEl, 'class', capeRounded >= 1800 ? 'wg-tile-sub is-danger' : 'wg-tile-sub is-caution');
     } else if (highShear && reading.windShear !== null) {
-      const shearLabel = inFeet(unitSystem)
-        ? `Shear ${displaySpeed(reading.windShear.perKmMps * METRES_PER_THOUSAND_FEET / 1000, unitSystem).toFixed(1)} ${windSpeedUnitLabel(unitSystem)}/kft`
+      const shearLabel = unitSystem === 'imperial'
+        ? `Shear ${((reading.windShear.perKmMps * MPH_PER_MPS * METRES_PER_THOUSAND_FEET) / 1000).toFixed(1)} mph/kft`
         : `Shear ${reading.windShear.perKmMps.toFixed(1)}/km`;
       setText(hazardEl, shearLabel);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-caution');

@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { type PinnedBuild, type PreparationBudget, type UnitSystem, windFromComponents } from '@av/client';
+import { windFromComponents, type PinnedBuild, type PreparationBudget } from '@av/client';
 import type { WindDataCache } from '@av/client/wind';
 import { renderedFrames } from '@av/contracts/publication';
 import type { LiftSurface } from '../channels/lift-surface';
@@ -57,7 +57,7 @@ export interface WindWiring {
   set(state: WindState, commit?: boolean): void;
   /** Applies wind state restored from history. */
   restore(state: Pick<WindState, 'style' | 'visible' | 'height'>): void;
-  setUnits(units: UnitSystem): void;
+  setUnits(units: 'metric' | 'imperial'): void;
   /** The installed wind field when it matches the displayed raster frame. */
   pointWind(): PointWind | null;
   /** The installed wind at any height it holds, while the layer is on and shows the displayed raster frame. */

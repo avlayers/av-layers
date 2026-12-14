@@ -1,4 +1,4 @@
-import { activePalettes, formatNumber, inFeet, type PinnedBuild, type UnitSystem } from '@av/client';
+import { activePalettes, formatNumber, type PinnedBuild, type UnitSystem } from '@av/client';
 import { gridSpacingM } from '@av/contracts/geometry';
 import { CONVERGENCE_LINE_MAX_SPACING_M, type LayerId } from '@av/contracts/layers';
 import type { ModelId } from '@av/contracts/publication';
@@ -44,13 +44,13 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
   const palette = activePalettes(build.manifest.descriptors.palettes, layer, build.manifest.descriptors.layers)[0];
   if (!palette) return null;
   const descriptor = build.manifest.descriptors.layers[layer], lift = layerRecord(layer).lift;
-  const altitudeUnit = inFeet(units) ? 'ft' : 'm';
+  const altitudeUnit = units === 'imperial' ? 'ft' : 'm';
   const colors = lift ? themeLiftLegendColors(theme, palette.edges, palette.colors.length) : palette.colors;
   const colorCount = colors.length;
   const stops = colors.map((color, index) => {
     const edge = index === colorCount - 1 && palette.edges.length > colorCount ? palette.edges[colorCount] : palette.edges[index];
     const showTick = edge !== undefined && (index === 0 || index === colorCount - 1 || index === Math.floor(colorCount / 3) || index === Math.floor(colorCount * 2 / 3));
-    const value = edge === undefined ? 0 : lift ? Math.round(edge * (inFeet(units) ? 3.280839895 : 1)) : edge;
+    const value = edge === undefined ? 0 : lift ? Math.round(edge * (units === 'imperial' ? 3.280839895 : 1)) : edge;
     const label = !showTick ? '' : !lift ? (value >= 100 ? formatNumber(value) : String(Number(value.toFixed(1)))) : value >= 1000 ? `${Number((value / 1000).toFixed(1))}k` : String(value);
     return { color, label };
   });
@@ -81,9 +81,9 @@ export function legendModel(build: PinnedBuild, layer: LayerId, units: UnitSyste
 
 /** A descriptor unit as the user's unit system shows it: climb in ft/min and heights in ft for imperial. */
 function displayUnit(unit: string, units: UnitSystem): { unit: string; factor: number; digits: number } {
-  if (inFeet(units) && unit === 'm/s') return { unit: 'ft/min', factor: 1 / 0.00508, digits: -1 };
-  if (inFeet(units) && unit === 'm') return { unit: 'ft', factor: 1 / 0.3048, digits: -1 };
-  if (unit === 'm MSL') return inFeet(units) ? { unit: 'ft MSL', factor: 1 / 0.3048, digits: -1 } : { unit, factor: 1, digits: 0 };
+  if (units === 'imperial' && unit === 'm/s') return { unit: 'ft/min', factor: 1 / 0.00508, digits: -1 };
+  if (units === 'imperial' && unit === 'm') return { unit: 'ft', factor: 1 / 0.3048, digits: -1 };
+  if (unit === 'm MSL') return units === 'imperial' ? { unit: 'ft MSL', factor: 1 / 0.3048, digits: -1 } : { unit, factor: 1, digits: 0 };
   return { unit, factor: 1, digits: 1 };
 }
 

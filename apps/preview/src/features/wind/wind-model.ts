@@ -1,8 +1,9 @@
-import { formatNumber, inFeet, type UnitSystem } from '@av/client';
+import { formatNumber } from '@av/client';
 import { WIND_HEIGHTS } from '@av/contracts/wind-data';
 
 export type WindStyle = 'trails' | 'barbs' | 'hybrid';
 export type WindHeight = 'surface' | number | 'lift';
+export type WindUnits = 'metric' | 'imperial';
 export type WindStatus = 'ready' | 'loading' | 'unavailable';
 
 export interface WindControlState {
@@ -62,18 +63,18 @@ export function serializeWindPreferences(state: WindControlState, fixedHeight: n
 }
 
 /** The sampled height in display units: metres as published, or its real conversion to feet (nearest 10 ft below 1,000, else 100 ft). */
-export function windStopValue(metres: number, units: UnitSystem): number {
-  if (!inFeet(units)) return metres;
+export function windStopValue(metres: number, units: WindUnits): number {
+  if (units !== 'imperial') return metres;
   const feet = metres / METRES_PER_FOOT, step = feet < 1000 ? 10 : 100;
   return Math.round(feet / step) * step;
 }
 
-export function windStopLabel(metres: number, units: UnitSystem): string {
+export function windStopLabel(metres: number, units: WindUnits): string {
   return formatNumber(windStopValue(metres, units));
 }
 
 /** A height in a few characters for a small badge: "TOL", "ground", "500" or "1k". */
-export function compactWindHeight(height: WindHeight, units: UnitSystem): string {
+export function compactWindHeight(height: WindHeight, units: WindUnits): string {
   if (height === 'surface') return 'ground';
   if (height === 'lift') return 'TOL';
   const value = windStopValue(height, units);

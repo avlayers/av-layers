@@ -1,7 +1,7 @@
 // The Sounding: a skew-T of one hour at the point, on axes fixed for its day so stepping hours shows the air change.
 // Height runs up the page; isotherms lean 45°, so a dry-adiabatic layer stands upright.
 
-import { formatNumber, inUsUnits } from '@av/client';
+import { formatNumber } from '@av/client';
 import { KNOTS_PER_MPS } from '@av/contracts/units';
 import { PRECIP_STORM } from '@av/contracts/wind-data';
 import { windFromComponents } from '@av/soaring';
@@ -145,7 +145,7 @@ export function renderSounding(input: SoundingInput): Sounding {
   const ticks = elevationTickMeters(floorM, topM, system, plotH);
   for (const m of ticks) parts.push(`<path class="wg-grid" d="M${left} ${fmt(y(m))}H${right}"/>`);
   const leftC = rightC - spanC - SKEW_C_PER_KM * (topM - floorM) / 1000;
-  const [scale, offset] = inUsUnits(system) ? [1.8, 32] : [1, 0], step = inUsUnits(system) ? 20 : 10;
+  const [scale, offset] = system === 'imperial' ? [1.8, 32] : [1, 0], step = system === 'imperial' ? 20 : 10;
   const isotherms: { c: number; label: number }[] = [];
   for (let v = Math.ceil((leftC * scale + offset) / step) * step; (v - offset) / scale <= rightC; v += step) isotherms.push({ c: (v - offset) / scale, label: v });
   for (const { c } of isotherms) if (Math.abs(c) > 1e-9) parts.push(`<path class="wg-sounding-isotherm" d="M${pt(c, floorM)}L${pt(c, topM)}"/>`);

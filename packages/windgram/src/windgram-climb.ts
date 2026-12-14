@@ -1,6 +1,5 @@
 // Lenschow & Stephens (1980) net thermal climb-rate dome inside usable lift (ground -> TOL / native fallback).
 
-import { inFeet } from '@av/client';
 import {
   LENSCHOW_F_MAX,
   LENSCHOW_PEAK_ZETA,
@@ -26,7 +25,7 @@ export function climbBandRange(index: number, system: UnitSystem): string {
   const band = CLIMB_BANDS[index]!;
   const fmt = (mps: number) => {
     const val = convertQuantity(mps, 'lift', system)!;
-    return inFeet(system) ? String(Math.round(val / 5) * 5) : String(Number(val.toFixed(2)));
+    return system === 'metric' ? String(Number(val.toFixed(2))) : String(Math.round(val / 5) * 5);
   };
   if (!Number.isFinite(band.maxMps)) return `≥ ${fmt(band.minMps)}`;
   if (index === 0) return `< ${fmt(band.maxMps)}`;

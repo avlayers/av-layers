@@ -1,6 +1,6 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
-import { cloudBaseM, displaySpeed, inFeet, METRES_PER_FOOT, peakNetClimbMps, pilotCeiling, windSpeedUnitLabel, type UnitSystem } from '@av/contracts/units';
+import { cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, pilotCeiling, windSpeedUnitLabel } from '@av/contracts/units';
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
@@ -11,7 +11,7 @@ import { decodeStarReason, FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, shownSta
 /** Highest zoom of the layer's raster tiles; below `layerMaxZoom` on builds whose numeric map-data draws the detail. */
 export { layerRasterMaxZoom };
 
-export { inFeet, inUsUnits, parseUnitSystem, type UnitSystem } from '@av/contracts/units';
+export type UnitSystem = 'metric' | 'imperial';
 export { pointSeriesSelection } from './client-point.ts';
 
 const numberFormats = new Map<number, Intl.NumberFormat>();
@@ -36,13 +36,13 @@ export function formatNumber(value: number, digits = 0): string {
 }
 
 export function formatAltitude(meters: number | null, unitSystem: UnitSystem): string {
-  return meters === null || !Number.isFinite(meters) ? '—' : `${formatNumber(inFeet(unitSystem) ? meters / METRES_PER_FOOT : meters)} ${inFeet(unitSystem) ? 'ft' : 'm'}`;
+  return meters === null || !Number.isFinite(meters) ? '—' : `${formatNumber(unitSystem === 'imperial' ? meters / METRES_PER_FOOT : meters)} ${unitSystem === 'imperial' ? 'ft' : 'm'}`;
 }
 
-/** A climb rate in m/s, or ft/min with feet; '—' without one. */
+/** A climb rate in m/s, or ft/min in imperial; '—' without one. */
 export function formatClimbRate(mps: number | null, unitSystem: UnitSystem, digits = 1): string {
   if (mps === null || !Number.isFinite(mps)) return '—';
-  return inFeet(unitSystem) ? `${formatNumber(mps / FEET_PER_MINUTE_TO_MPS)} ft/min` : `${formatNumber(mps, digits)} m/s`;
+  return unitSystem === 'imperial' ? `${formatNumber(mps / FEET_PER_MINUTE_TO_MPS)} ft/min` : `${formatNumber(mps, digits)} m/s`;
 }
 
 /** Recover fine terrain only from two valid values with the same sampled surface. */
@@ -273,7 +273,8 @@ export function pointFrameView(frame: FrameSample, build: PinnedBuild, units: Un
   const read = (layer: LayerId) => validValue(frame, layer);
   const lift = pointMapLift(frame, build), lclM = read('surface-lcl-msl'), thermalTopM = read('thermal-top-msl');
   const w10 = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), bl = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
-  const windText = (speed: number | null, direction: number | null) => speed === null ? '—' : `${displaySpeed(speed, units).toFixed(1)} ${windSpeedUnitLabel(units)}${direction === null ? '' : ` ${Math.round(direction)}°`}`;
+  const windFactor = units === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS;
+  const windText = (speed: number | null, direction: number | null) => speed === null ? '—' : `${(speed * windFactor).toFixed(1)} ${windSpeedUnitLabel(units)}${direction === null ? '' : ` ${Math.round(direction)}°`}`;
   const thermal = read('thermal-velocity'), cloud = read('cloud-cover-total');
   const convergenceMethodId = build.manifest.descriptors.layers['bl-convergence']?.methodId ?? '';
   const nativeSupport = liftSupport(frame.layers['thermal-velocity']) | liftSupport(frame.layers['thermal-top-msl']);

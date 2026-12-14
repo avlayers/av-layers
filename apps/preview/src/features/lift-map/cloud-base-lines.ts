@@ -17,11 +17,9 @@ const SOURCE = 'av-cloud-base-lines', HALO = 'av-cloud-base-halo', LINE = 'av-cl
 const EMPTY: LineCollection = { type: 'FeatureCollection', features: [] };
 const FOOT = 0.3048;
 /** Line levels in metres: every 500 m, or every 1,500 ft, labelled in the display unit. */
-const FEET_LEVELS = Array.from({ length: 17 }, (_, i) => ({ metres: 1500 * (i + 1) * FOOT, label: String(1500 * (i + 1)) }));
 const LEVELS: Readonly<Record<UnitSystem, readonly { metres: number; label: string }[]>> = {
   metric: Array.from({ length: 16 }, (_, i) => ({ metres: 500 * (i + 1), label: String(500 * (i + 1)) })),
-  imperial: FEET_LEVELS,
-  knots: FEET_LEVELS
+  imperial: Array.from({ length: 17 }, (_, i) => ({ metres: 1500 * (i + 1) * FOOT, label: String(1500 * (i + 1)) }))
 };
 
 /** A traced line spans at least this many texels: shorter rings and stubs on a speckled cumulus edge are noise. */

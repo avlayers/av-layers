@@ -1,4 +1,3 @@
-import { inUsUnits } from '@av/client';
 import type { UnitSystem } from '@av/client';
 import { distanceM, lonNear } from '../map/mercator';
 
@@ -230,8 +229,8 @@ export function simplify(points: readonly (readonly [number, number])[], toleran
 
 /** A distance as the planner shows it: one decimal under 100, whole above. */
 export function distanceText(m: number, units: UnitSystem): string {
-  const value = inUsUnits(units) ? m / 1609.344 : m / 1000;
-  return `${value < 100 ? value.toFixed(1) : Math.round(value)} ${inUsUnits(units) ? 'mi' : 'km'}`;
+  const value = units === 'imperial' ? m / 1609.344 : m / 1000;
+  return `${value < 100 ? value.toFixed(1) : Math.round(value)} ${units === 'imperial' ? 'mi' : 'km'}`;
 }
 
 /** The newest route first, without repeats, at most `max`. */
