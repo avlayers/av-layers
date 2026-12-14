@@ -744,10 +744,13 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
           const hasKind = async (kind: string, ids: readonly number[]): Promise<boolean> => {
             const keys = await Promise.all(ids.map(tile => deps.store.getKey('tiles', [buildId, host.id, kind, tile])));
             if (keys.some(key => key !== undefined)) return true;
-            // A single sparse chunk on the host frame is valid when another frame of the build holds that kind.
+            // A single sparse chunk on the host frame is valid when another frame of the build holds one of this pack's tiles of that kind.
             allStored ??= await storedTiles(deps.store, buildId);
-            const marker = `/${kind}/`;
-            for (const key of allStored) if (key.includes(marker)) return true;
+            const idSet = new Set(ids), marker = `/${kind}/`;
+            for (const key of allStored) {
+              const at = key.indexOf(marker);
+              if (at > 0 && idSet.has(Number(key.slice(at + marker.length)))) return true;
+            }
             return false;
           };
           for (const [kind, ids] of liftByKind) if (!await hasKind(kind, ids)) return false;
@@ -823,8 +826,10 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       const held = await basemap;
       throw held instanceof PackQuotaError && !signal.aborted ? held : error;
     }
-    // A launch forecast that failed, a moved pack waiting on a model, or missing chunks/route blocks leaves the pack short of whole.
-    const incomplete = pack.builds.some(build => build.held && keptUntil(build) > now() && buildMissing(build));
+    // A launch forecast that failed, a moved pack waiting on a model, or missing chunks/route blocks on a model's newest live build leaves the pack short of whole.
+    const latestByModel = new Map<string, PackBuild>();
+    for (const build of pack.builds) if (build.held && keptUntil(build) > now()) latestByModel.set(build.model, build);
+    const incomplete = [...latestByModel.values()].some(build => buildMissing(build));
     await save(current => current, { whole: !pointsMissed && !stale && !incomplete, map: true, syncedAt: now() });
     await sweepPackStore(deps.store, deps.caches, now());
     // `covered` stays while the device still serves the pre-move run. It goes once this pack's newest run is that run.

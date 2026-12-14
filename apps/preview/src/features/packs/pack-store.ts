@@ -3,7 +3,7 @@ import type { GeographicBounds } from '@av/contracts/geometry';
 import { MISS_HEADER } from '../../platform/discovery';
 
 /** Forecast chunk and route-block classes whose absence leaves a stored build incomplete. */
-export type PackMissingClass = 'lift' | 'fine' | 'route';
+type PackMissingClass = 'lift' | 'fine' | 'route';
 /** Unresolved keys by class on a stored build; omitted when complete. */
 export type PackBuildMissing = Readonly<Partial<Record<PackMissingClass, readonly string[]>>>;
 

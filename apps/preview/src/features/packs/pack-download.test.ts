@@ -1281,3 +1281,54 @@ it('withholds whole when route blocks 404 or exceed MAX_ROUTE_PACKS, and repairs
     manifests.delete(CAPPED);
   }
 });
+
+it('marks pack whole when upgrading from an incomplete build A to a complete build B', async () => {
+  const caches = cacheStorage();
+  const incompleteNet = network({ buildId: A, status: url => /\/lift-\d+\//.test(url) ? 404 : undefined });
+  const pack = await createPack(db, { id: 'upgrade', name: 'Alps', bounds: BOUNDS }, NOW);
+  const first = await syncPack(deps(incompleteNet.fetchImpl, caches), pack.id, live);
+  expect(first.whole).toBe(false);
+  expect(packWhole(first, NOW)).toBe(false);
+  expect(first.builds[0]!.missing?.lift?.length).toBeGreaterThan(0);
+
+  // Upgrading directly to newer complete build B clears whole: false and sweeps superseded A.
+  const completeNet = network({ buildId: B, cycle: '2026-10-30T06:00:00.000Z' });
+  const upgraded = await syncPack(deps(completeNet.fetchImpl, caches), pack.id, live);
+  expect(upgraded.whole).toBe(true);
+  expect(packWhole(upgraded, NOW)).toBe(true);
+  expect(upgraded.builds).toHaveLength(1);
+  expect(upgraded.builds[0]).toMatchObject({ buildId: B, held: true });
+  expect(upgraded.builds[0]!.missing).toBeUndefined();
+});
+
+it('does not let another disjoint pack\'s stored tiles satisfy holds() on a shared buildId', async () => {
+  const manifest = manifestOf(A), layout = layoutOf(manifest), grids = gridsOf(manifest);
+  const farBounds: GeographicBounds = [100, 10, 101, 11];
+  const alpsLift = packTiles(layout, grids, BOUNDS).filter(tile => tile.kind.startsWith('lift-'));
+  const farLift = packTiles(layout, grids, farBounds).filter(tile => tile.kind.startsWith('lift-'));
+  const alpsSet = new Set(alpsLift.map(tile => `${tile.kind}/${tile.tile}`));
+  // Ensure the two packs have disjoint lift-* tiles on the shared global GFS build.
+  expect(farLift.length).toBeGreaterThan(0);
+  expect(farLift.some(tile => !alpsSet.has(`${tile.kind}/${tile.tile}`))).toBe(true);
+
+  const caches = cacheStorage();
+  const alpsPack = await createPack(db, { id: 'alps-shared', name: 'Alps', bounds: BOUNDS }, NOW);
+  const farPack = await createPack(db, { id: 'far-shared', name: 'Far', bounds: farBounds }, NOW);
+  await syncPack(deps(network({ buildId: A }).fetchImpl, caches), alpsPack.id, live);
+  await syncPack(deps(network({ buildId: A, area: { bounds: farBounds, detail: [] } }).fetchImpl, caches), farPack.id, live);
+
+  // Strip every lift-* tile belonging to farPack across all frames while alpsPack's tiles remain in IDB.
+  const tx = db.transaction('tiles', 'readwrite');
+  for (const frame of manifest.frames) {
+    for (const tile of farLift) await tx.store.delete([A, frame.id, tile.kind, tile.tile]);
+  }
+  await tx.done;
+
+  // Re-syncing farPack must NOT short-circuit holds() due to alpsPack's lift-* tiles; it must repair farPack's tiles.
+  const repairNet = network({ buildId: A, area: { bounds: farBounds, detail: [] } });
+  const repaired = await syncPack(deps(repairNet.fetchImpl, caches), farPack.id, live);
+  expect(repaired.whole).toBe(true);
+  expect(repairNet.seen.some(url => /lift-\d+/.test(url))).toBe(true);
+  const frame0 = manifest.frames[0]!.id;
+  for (const tile of farLift) expect((await readTiles(db, A, frame0, tile.kind, tile.tile, tile.tile))?.length).toBe(tile.bytes);
+});
