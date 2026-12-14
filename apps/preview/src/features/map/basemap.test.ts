@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { WEATHER_CEILING_ID } from '@av/client';
-import { applyBasemapTheme, compositeBasemapStyle, showTerrain } from './basemap';
+import { applyBasemapTheme, basemapEvent, basemapHealth, compositeBasemapStyle, showTerrain } from './basemap';
 import { MAP_THEMES } from '../../themes/registry';
 
 it('builds OpenFreeMap vector overlays and DEM terrain relief across all 8 soaring themes', () => {
@@ -78,4 +78,20 @@ it('can hide every DEM layer until showTerrain, leaving the rest of the style un
   expect(showTerrain({ getLayer: () => undefined, setLayoutProperty })).toBe(false);
   expect(showTerrain({ getLayer: id => hidden.layers.find(layer => layer.id === id), setLayoutProperty })).toBe(true);
   expect(setLayoutProperty.mock.calls).toEqual(dem.map(id => [id, 'visibility', 'visible']));
+});
+
+it('tells basemap failures from forecast tiles and judges the basemap down only with nothing loading', () => {
+  expect(basemapEvent({ sourceId: 'openmaptiles' })).toBe(true);
+  expect(basemapEvent({ sourceId: 'terrain-dem' })).toBe(true);
+  expect(basemapEvent({ sourceId: 'lift-raster' })).toBe(false);
+  expect(basemapEvent({ error: { url: 'https://tiles.openfreemap.org/fonts/Noto/0-255.pbf', status: 503 } })).toBe(true);
+  expect(basemapEvent({ error: { url: 'https://tiles.openfreemap.org/sprites/ofm_f384/ofm.json', status: 404 } })).toBe(false);
+  expect(basemapEvent({ error: new Error('style') })).toBe(false);
+  const health = basemapHealth(30_000, 3);
+  expect([health.fail(0), health.fail(1_000), health.fail(2_000)]).toEqual([false, false, true]);
+  health.ok(3_000);
+  expect([health.fail(4_000), health.fail(5_000), health.fail(6_000)]).toEqual([false, false, false]);
+  // Failures spread past the window never add up.
+  expect([health.fail(40_000), health.fail(71_000), health.fail(102_000)]).toEqual([false, false, false]);
+  expect([health.fail(103_000), health.fail(104_000)]).toEqual([false, true]);
 });

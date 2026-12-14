@@ -478,6 +478,26 @@ const THEME_PAINT_KEYS = [
   'text-halo-color'
 ] as const;
 
+/** The basemap's sources, which `map.refreshTiles` reloads once the network returns. */
+export const BASEMAP_SOURCES: readonly string[] = [TERRAIN_SOURCE_ID, VECTOR_SOURCE_ID];
+const BASEMAP_HOST = new URL(VECTOR_TILEJSON_URL).origin;
+
+/** A map `error` or `sourcedata` event from the basemap: its terrain or vector source, sprite or glyphs. */
+export function basemapEvent(event: { sourceId?: string; error?: unknown }): boolean {
+  if (event.sourceId !== undefined) return BASEMAP_SOURCES.includes(event.sourceId);
+  const { url, status } = (event.error ?? {}) as { url?: unknown; status?: unknown };
+  return status !== 404 && typeof url === 'string' && url.startsWith(BASEMAP_HOST);
+}
+
+/** Basemap health: down after `threshold` failures within `windowMs` with no tile loaded in that window. */
+export function basemapHealth(windowMs = 30_000, threshold = 3): { fail(at: number): boolean; ok(at: number): void } {
+  let fails: number[] = [], okAt = -Infinity;
+  return {
+    fail(at) { fails = [...fails.filter(t => at - t < windowMs), at]; return fails.length >= threshold && at - okAt >= windowMs; },
+    ok(at) { okAt = at; fails = []; }
+  };
+}
+
 /**
  * Builds the MapLibre style specification for a soaring theme over DEM terrain and OpenFreeMap vectors.
  * `terrainHidden` leaves the DEM layers hidden, so no DEM tile loads until `showTerrain`.

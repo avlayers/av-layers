@@ -238,6 +238,9 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
    * `Sa`, or for a weekday an earlier chip already shows, `Sa 19` (`19` under `CHIP_REPEAT_PX`). The link chip reads
    * `GFS` (`›` comes from CSS) and takes no date: it opens GFS's later days, not a day of this build.
    */
+  /** A name that starts with the chip's visible label as a whole word ('Th' is not 'Thursday'), so voice control finds it. */
+  const spoken = (label: string, name: string): string => !label || name.startsWith(label) && !/\w/.test(name.charAt(label.length)) ? name : `${label}, ${name}`;
+
   function chipLabels(slot: number): string[] {
     const seen = new Set<string>();
     return win.chips.map(({ day, link }) => {
@@ -273,7 +276,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       chip.disabled = win.off();
       chip.tabIndex = group.day === rovingDay ? 0 : -1;
       const { name, title, mark, description } = win.outlookLabel(group, starPaint);
-      chip.setAttribute('aria-label', name);
+      chip.setAttribute('aria-label', spoken(labels[index]!, name));
       chip.title = title;
       // Marked, its title's change is already in the name: the description stays the plain title, read once without `★`.
       if (mark) { chip.dataset.shift = mark; chip.setAttribute('aria-description', description!); }
@@ -327,7 +330,8 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       more.textContent = free < 2 * MORE_PX ? 'Outlook' : 'Afternoon: outlook';
       const label = win.outlookLabel(chip!, null);
       more.title = label.title;
-      more.setAttribute('aria-label', label.name.replace(',', ' afternoon,'));
+      const day = label.name.split(',')[0]!;
+      more.setAttribute('aria-label', more.textContent === 'Outlook' ? `Outlook, ${day} afternoon` : `${more.textContent}, ${day}`);
     }
     cells.toggleAttribute('data-stale', starPaint?.state === 'loading');
   }

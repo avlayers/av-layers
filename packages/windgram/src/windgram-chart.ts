@@ -31,6 +31,7 @@ import { visibleWindgramHourIndices } from './windgram-time-axis.ts';
 import type { WindgramView } from './windgram-view.ts';
 import { windBarbTierClass } from './windgram-wind-tiers.ts';
 
+const DAY_BANNER_HIT = 24;
 const identifier = (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, '-');
 const temperature = (f: number, system: UnitSystem) => convertQuantity(fahrenheitToCelsius(f), 'temperature', system)!;
 const barbSpeed = (knots: number, system: UnitSystem) => `${displayedWindSpeed(knotsToMps(knots), system)} ${unitLabel('wind', system)}`;
@@ -275,6 +276,8 @@ export function renderWindgramSvg(
       parts.push(
         `<g class="${classes}" data-windgram-day="${escape(panel.dateKey)}" role="button" tabindex="0" aria-label="${escape(`Zoom to ${name}`)}">` +
         `<title>${escape(name)}</title>` +
+        // The pill is 14 tall; its column's top 24 (WCAG 2.5.8) takes its taps.
+        `<rect x="${fmt(panel.left)}" y="0" width="${fmt(panel.width)}" height="${DAY_BANNER_HIT}" fill="transparent" class="wg-day-banner-hit"/>` +
         `<rect x="${fmt(pillX)}" y="2.5" width="${fmt(pillW)}" height="14" rx="4.5" class="wg-day-banner-pill"/>` +
         `<text x="${fmt(pillCx)}" y="12.2" text-anchor="middle" class="wg-day-banner-label">${escape(pillTitle)}${change && `<tspan class="wg-day-banner-change">${escape(change)}</tspan>`}</text>` +
         `</g>`,
