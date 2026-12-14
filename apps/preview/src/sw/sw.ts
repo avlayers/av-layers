@@ -9,7 +9,7 @@ import { createHeldResponder } from './held';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> };
 
-const SHELL = '/index.html', SHELL_WAIT_MS = 2_500, KILL_DELAY_MS = 2_000;
+const SHELL = '/index.html', KILL_DELAY_MS = 2_000;
 setCacheNameDetails(SHELL_CACHE_PARTS);
 precache(self.__WB_MANIFEST);
 
@@ -21,7 +21,7 @@ new BroadcastChannel(PACK_CHANNEL).onmessage = () => held.refresh();
 
 self.addEventListener('activate', event => {
   // Claiming lets the page that installed the worker download packs without a reload.
-  event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.enable()]));
+  event.waitUntil(Promise.all([self.clients.claim(), self.registration.navigationPreload?.disable()]));
 });
 
 // The page asks a waiting worker to take over while it is hidden (worker-control.ts), then reloads into the new shell.
@@ -59,17 +59,13 @@ async function killSwitch(): Promise<void> {
   } catch { /* unreachable or not JSON: the worker stays */ }
 }
 
-/** The page from the network, so a deploy shows on the next load; the precached shell on a network failure, a 5xx or after `SHELL_WAIT_MS`. */
-async function shell(event: FetchEvent): Promise<Response> {
-  const network = (async () => (await event.preloadResponse as Response | undefined) ?? fetch(event.request))();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const response = await Promise.race([network, new Promise<null>(resolve => { timer = setTimeout(resolve, SHELL_WAIT_MS, null); })]);
-    // Redirects (opaque to the worker) and client errors are the server's answer.
-    if (response && (response.type === 'opaqueredirect' || response.status < 500)) return response;
-  } catch { /* offline or unreachable */ }
-  finally { clearTimeout(timer); }
-  return (await matchPrecache(SHELL).catch(() => undefined)) ?? network;
+/**
+ * The precached shell matched to this worker's hashed assets, falling back to the network only on a precache miss.
+ * New deploys install a new worker in the background and activate via `worker-control.ts`, never overwriting this
+ * worker's precached page in place.
+ */
+async function shell(request: Request): Promise<Response> {
+  return (await matchPrecache(SHELL).catch(() => undefined)) ?? fetch(request);
 }
 
 self.addEventListener('fetch', event => {
@@ -88,7 +84,7 @@ self.addEventListener('fetch', event => {
   }
   if (request.mode === 'navigate') {
     if (url.pathname !== '/' && url.pathname !== SHELL) return;
-    const page = shell(event);
+    const page = shell(request);
     event.respondWith(page);
     // After the page has committed: unregistering while its navigation is in flight leaves the registration in place.
     event.waitUntil(page.then(() => new Promise(resolve => setTimeout(resolve, KILL_DELAY_MS)), () => {}).then(killSwitch));

@@ -23,7 +23,10 @@ it('keeps a pack for each saved launch and the route, and drops them when they a
   const verbier = held.find(pack => pack.name === 'Verbier')!;
   // Full wind detail close to the launch, and the forecasts of the launches inside the pack.
   expect(verbier.detail).toHaveLength(1);
-  expect(held.find(pack => pack.name === 'Route')).toMatchObject({ line: [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }] });
+  expect(held.find(pack => pack.name === 'Route')).toMatchObject({
+    line: [{ lat: 46.2, lon: 7.1 }, { lat: 46.5, lon: 7.6 }],
+    points: [{ lat: 46.2, lon: 7.1 }, { lat: 46.21, lon: 7.12 }, { lat: 46.5, lon: 7.6 }]
+  });
   expect(verbier.bounds[3] - verbier.bounds[1]).toBeCloseTo(0.5);
   expect(verbier.points).toEqual([{ lat: 46.2, lon: 7.1 }, { lat: 46.21, lon: 7.12 }]);
   expect(packs.state.value.failed).toBe('network');
@@ -176,4 +179,23 @@ it('says how old what a pack holds is, from its last sync or else its newest run
   expect(packAge({ createdAt: at - 3 * 86_400_000, builds: [{ ...run(0), heldAt: undefined }] }, at)).toBe('3 d ago');
   expect(packAge({ createdAt: at, syncedAt: at, builds: [run(at, false)] }, at)).toBeNull();
   expect(packAge({ createdAt: at, syncedAt: at + 5_000, builds: [run(at)] }, at)).toBe('just now');
+});
+
+it('includes route turnpoints in pack.points, deduplicated against saved/recent launches and bounded on long routes', async () => {
+  const { packs } = device();
+  const tp1 = { lat: 46.2, lon: 7.1 }; // matches saved `launch`
+  const tp2 = { lat: 46.25, lon: 7.2 };
+  const tp3 = { lat: 46.3, lon: 7.3 };
+  // Closed loop returning to tp1 + a recent point inside the route box.
+  await packs.sync({ launches: [launch], recent: [{ lat: 46.22, lon: 7.15 }], route: [tp1, tp2, tp3, tp1] });
+  const routePack = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  expect(routePack.points).toEqual([tp1, { lat: 46.22, lon: 7.15 }, tp2, tp3]);
+
+  // Long route with 20 unique turnpoints inside ROUTE_MAX bounds: capped at 12 route turnpoints (plus any saved/recent launches).
+  const longRoute = Array.from({ length: 20 }, (_, i) => ({ lat: 46 + i * 0.05, lon: 7 + i * 0.05 }));
+  await packs.sync({ launches: [], recent: [], route: longRoute });
+  const capped = packs.state.value.packs.find(pack => pack.id === 'route')!;
+  expect(capped.line).toHaveLength(20);
+  expect(capped.points).toEqual(longRoute.slice(0, 12));
+  packs.dispose();
 });

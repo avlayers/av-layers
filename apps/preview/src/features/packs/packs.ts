@@ -41,6 +41,8 @@ export interface SavedPlaces {
 const LAUNCH_HALF = 0.25, DETAIL_HALF = 0.06;
 /** Saved launches that get a pack, the last saved first: eight launch packs stay near the basemap host's limit for one download (pack-assets.ts). */
 const MAX_LAUNCH_PACKS = 8;
+/** At most this many unique route turnpoints join a route pack's point forecasts, so long routes stay within storage quota. */
+const MAX_ROUTE_POINTS = 12;
 /** Whether the pack follows something saved, so it is not the pilot's to delete here. */
 export const followsSaved = (pack: Pick<Pack, 'id'>): boolean => pack.id === ROUTE_PACK || pack.id.startsWith('site:');
 
@@ -181,8 +183,20 @@ export function createPacks(env: Environment): Packs {
     for (const area of wanted.values()) if (!stored.some(pack => pack.id === area.id)) next.push({ ...area, points: [], createdAt: (env.now ?? Date.now)(), builds: [], whole: false, map: false });
     for (const pack of stored) if (!next.some(kept => kept.id === pack.id)) await tx.store.delete(pack.id);
     for (const pack of next) {
-      const points = launches.filter(({ lat, lon }) => withinGeographicBounds(lat, lon, pack.bounds)).map(({ lat, lon }) => ({ lat, lon }))
-        .filter((point, index, all) => all.findIndex(other => other.lat === point.lat && other.lon === point.lon) === index);
+      const seen = new Set<string>(), points: PackPoint[] = [];
+      const add = ({ lat, lon }: PackPoint): boolean => {
+        const key = `${lat},${lon}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        points.push({ lat, lon });
+        return true;
+      };
+      for (const point of launches) if (withinGeographicBounds(point.lat, point.lon, pack.bounds)) add(point);
+      let routeAdded = 0;
+      for (const point of pack.line ?? []) {
+        if (routeAdded >= MAX_ROUTE_POINTS) break;
+        if (withinGeographicBounds(point.lat, point.lon, pack.bounds) && add(point)) routeAdded++;
+      }
       const kept = { ...pack, points };
       if (JSON.stringify(kept) !== JSON.stringify(stored.find(old => old.id === pack.id))) await tx.store.put(kept);
     }

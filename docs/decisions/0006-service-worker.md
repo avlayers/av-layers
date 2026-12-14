@@ -20,9 +20,11 @@ repository's patched `minimatch` override.
 - The `serviceWorker` plugin in [vite.config.ts](../../apps/preview/vite.config.ts)
   builds it after the app and passes the precache list: the page, web manifest
   and icons by content hash, and every hashed script and stylesheet.
-- The page comes from the network, so a deploy shows on the next load, and
-  from the precache on a network failure, a 5xx or after 2.5 s. Hashed assets
-  come from the precache.
+- The page and hashed assets come from the precache (precache-first), so the
+  active worker always serves its own `index.html` matched to its hashed
+  assets and falls back to the network only on a precache miss. New deploys
+  install a new worker in the background and activate cleanly via
+  `worker-control.ts`.
 - A new worker waits while a page of the old one is in front. Each return to
   the front checks for one; a waiting worker takes over once the page is
   hidden, and the page reloads into the new shell when it is next shown, so a

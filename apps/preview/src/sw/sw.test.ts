@@ -1,0 +1,221 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const ORIGIN = 'https://app.test';
+const OLD_CHUNK = '/assets/index-OLDHASH1.js';
+const NEW_CHUNK = '/assets/index-NEWHASH2.js';
+const OLD_SHELL = `<!doctype html><script type="module" src="${OLD_CHUNK}"></script>`;
+const NEW_SHELL = `<!doctype html><script type="module" src="${NEW_CHUNK}"></script>`;
+
+type Listener = (event: unknown) => void;
+
+const precacheStore = new Map<string, string>();
+const precacheSpy = vi.fn();
+const setCacheNameDetailsSpy = vi.fn();
+
+vi.mock('workbox-core', () => ({
+  setCacheNameDetails: setCacheNameDetailsSpy
+}));
+
+vi.mock('workbox-precaching', () => ({
+  precache: precacheSpy,
+  getCacheKeyForURL: (url: string) => precacheStore.has(url) ? `${url}?__WB_REVISION__=1` : undefined,
+  matchPrecache: async (url: string) => {
+    const body = precacheStore.get(url);
+    return body === undefined ? undefined : new Response(body, { headers: { 'content-type': url.endsWith('.js') ? 'text/javascript' : 'text/html' } });
+  }
+}));
+
+interface SwHarness {
+  listeners: Map<string, Listener[]>;
+  fetchSpy: ReturnType<typeof vi.fn<typeof fetch>>;
+  claimSpy: ReturnType<typeof vi.fn>;
+  disablePreloadSpy: ReturnType<typeof vi.fn>;
+  unregisterSpy: ReturnType<typeof vi.fn>;
+  deletedCaches: string[];
+  dispatchFetch(request: Request): { response: Promise<Response> | undefined; waitUntil: Promise<unknown>[] };
+  dispatchActivate(): Promise<unknown>[];
+}
+
+async function bootWorker(fetchImpl: typeof fetch, cacheNames: string[] = ['av-shell-v1', 'av-build-a', 'other-cache']): Promise<SwHarness> {
+  vi.resetModules();
+  const listeners = new Map<string, Listener[]>();
+  const fetchSpy = vi.fn<typeof fetch>(fetchImpl);
+  const claimSpy = vi.fn(async () => {});
+  const disablePreloadSpy = vi.fn(async () => {});
+  const unregisterSpy = vi.fn(async () => true);
+  const deletedCaches: string[] = [];
+
+  const mockCaches = {
+    keys: async () => [...cacheNames],
+    delete: async (name: string) => { deletedCaches.push(name); return true; },
+    open: async () => ({ match: async () => undefined, keys: async () => [], put: async () => {}, delete: async () => true })
+  };
+
+  class MockBroadcastChannel {
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    close() {}
+  }
+
+  const swSelf = {
+    __WB_MANIFEST: [
+      { url: '/index.html', revision: 'rev-old' },
+      { url: OLD_CHUNK, revision: null }
+    ],
+    location: new URL(ORIGIN),
+    clients: {
+      claim: claimSpy,
+      matchAll: vi.fn(async () => [])
+    },
+    registration: {
+      navigationPreload: { disable: disablePreloadSpy },
+      unregister: unregisterSpy
+    },
+    skipWaiting: vi.fn(async () => {}),
+    addEventListener: (type: string, fn: Listener) => {
+      const list = listeners.get(type) ?? [];
+      list.push(fn);
+      listeners.set(type, list);
+    }
+  };
+
+  vi.stubGlobal('self', swSelf);
+  vi.stubGlobal('caches', mockCaches);
+  vi.stubGlobal('fetch', fetchSpy);
+  vi.stubGlobal('BroadcastChannel', MockBroadcastChannel);
+
+  await import('./sw');
+
+  return {
+    listeners,
+    fetchSpy,
+    claimSpy,
+    disablePreloadSpy,
+    unregisterSpy,
+    deletedCaches,
+    dispatchFetch(request: Request) {
+      let response: Promise<Response> | undefined;
+      const waitUntil: Promise<unknown>[] = [];
+      const event = {
+        request,
+        respondWith(promise: Promise<Response>) { response = promise; },
+        waitUntil(promise: Promise<unknown>) { waitUntil.push(promise); }
+      };
+      for (const fn of listeners.get('fetch') ?? []) fn(event);
+      return { response, waitUntil };
+    },
+    dispatchActivate() {
+      const waitUntil: Promise<unknown>[] = [];
+      const event = { waitUntil(promise: Promise<unknown>) { waitUntil.push(promise); } };
+      for (const fn of listeners.get('activate') ?? []) fn(event);
+      return waitUntil;
+    }
+  };
+}
+
+function navigateRequest(path = '/'): Request {
+  const req = new Request(`${ORIGIN}${path}`);
+  Object.defineProperty(req, 'mode', { value: 'navigate' });
+  return req;
+}
+
+describe('service worker shell() precache-first', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    precacheStore.clear();
+    precacheStore.set('/index.html', OLD_SHELL);
+    precacheStore.set(OLD_CHUNK, 'console.log("old-chunk");');
+    precacheSpy.mockClear();
+    setCacheNameDetailsSpy.mockClear();
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; });
+  });
+
+  it('serves matched precache on navigation even when network returns a new deploy or fails mid-disconnect, and still runs killSwitch', async () => {
+    // Simulate a new deploy on the network returning index.html with different chunk hashes.
+    let offline = false;
+    const harness = await bootWorker(async input => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === '/sw-off.json') return Response.json({ off: false });
+      if (offline) throw new TypeError('Failed to fetch');
+      return new Response(NEW_SHELL, { headers: { 'content-type': 'text/html' } });
+    });
+
+    // 1. Online navigation during a new deploy: serves active SW's precached shell (never overwrites precache with NEW_SHELL).
+    const onlineNav = harness.dispatchFetch(navigateRequest('/'));
+    expect(onlineNav.response).toBeDefined();
+    const onlineHtml = await (await onlineNav.response!).text();
+    expect(onlineHtml).toBe(OLD_SHELL);
+    expect(onlineHtml).not.toContain(NEW_CHUNK);
+    // Network was not called for the navigation document itself.
+    expect(harness.fetchSpy).not.toHaveBeenCalled();
+
+    // killSwitch() still fires via event.waitUntil after KILL_DELAY_MS on a precache hit.
+    await vi.advanceTimersByTimeAsync(2_000);
+    await Promise.all(onlineNav.waitUntil);
+    expect(harness.fetchSpy).toHaveBeenCalledWith('/sw-off.json', { cache: 'no-store' });
+
+    // 2. Cold offline restart after disconnect: network fails, active SW still serves matched precache shell + chunk.
+    offline = true;
+    const offlineNav = harness.dispatchFetch(navigateRequest('/index.html'));
+    const offlineHtml = await (await offlineNav.response!).text();
+    expect(offlineHtml).toBe(OLD_SHELL);
+
+    const chunkReq = harness.dispatchFetch(new Request(`${ORIGIN}${OLD_CHUNK}`));
+    expect(await (await chunkReq.response!).text()).toBe('console.log("old-chunk");');
+    // Precache was never overwritten by the earlier online deploy response.
+    expect(precacheStore.get('/index.html')).toBe(OLD_SHELL);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await Promise.all(offlineNav.waitUntil);
+  });
+
+  it('runs killSwitch on precache hit and unregisters + clears caches when /sw-off.json says off: true', async () => {
+    const harness = await bootWorker(async input => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === '/sw-off.json') return Response.json({ off: true });
+      return new Response(NEW_SHELL);
+    });
+
+    const nav = harness.dispatchFetch(navigateRequest('/'));
+    expect(await (await nav.response!).text()).toBe(OLD_SHELL);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await Promise.all(nav.waitUntil);
+
+    expect(harness.unregisterSpy).toHaveBeenCalledOnce();
+    expect(harness.deletedCaches).toEqual(['av-shell-v1', 'av-build-a']);
+    // Once switched off, subsequent navigations are no longer intercepted.
+    expect(harness.dispatchFetch(navigateRequest('/')).response).toBeUndefined();
+  });
+
+  it('falls back to network only when precache misses', async () => {
+    precacheStore.delete('/index.html');
+    const harness = await bootWorker(async input => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === '/sw-off.json') return Response.json({ off: false });
+      return new Response(NEW_SHELL, { headers: { 'content-type': 'text/html' } });
+    });
+
+    const nav = harness.dispatchFetch(navigateRequest('/'));
+    expect(await (await nav.response!).text()).toBe(NEW_SHELL);
+    expect(harness.fetchSpy).toHaveBeenCalledTimes(1);
+    // Network fallback does not overwrite precache.
+    expect(precacheStore.has('/index.html')).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await Promise.all(nav.waitUntil);
+    expect(harness.fetchSpy).toHaveBeenCalledWith('/sw-off.json', { cache: 'no-store' });
+  });
+
+  it('claims clients and disables navigation preload on activate', async () => {
+    const harness = await bootWorker(async () => new Response('ok'));
+    await Promise.all(harness.dispatchActivate());
+    expect(harness.claimSpy).toHaveBeenCalledOnce();
+    expect(harness.disablePreloadSpy).toHaveBeenCalledOnce();
+  });
+});
