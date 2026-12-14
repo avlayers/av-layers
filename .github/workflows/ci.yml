@@ -69,8 +69,12 @@ jobs:
           uv run --python 3.12 --with shapely==2.1.2 --with pyproj==3.7.2 --with pyshp==2.3.1 python scripts/masks/test_fine_masks.py
           uv run --python 3.12 --with rasterio==1.4.3 --with numpy==2.2.6 python apps/batch/src/terrain/test_repack.py
           wait $SMOKE_PID
-      - name: Smoke the service worker on a built preview
-        run: pnpm smoke:packs
+      - name: Smoke the service worker on a built preview, and a phone-sized visit
+        run: |
+          pnpm smoke:phone &
+          PHONE_PID=$!
+          pnpm smoke:packs
+          wait $PHONE_PID
   integration:
     # Fork and Dependabot pull requests run untrusted code; keep them off the AWS runners.
     runs-on: >-

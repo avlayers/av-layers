@@ -564,7 +564,9 @@ export function createPreviewApp(options: {
     const retry = (): void => {
       if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
       ctx.forecastSession.retry();
-      // Airspace over the open point, and map tiles in view, that failed to load (no-ops otherwise).
+      services.clearFailures();
+      // The hour on the map, airspace over the open point, and map tiles in view, that failed to load (no-ops otherwise).
+      overlay.retry();
       live.point?.syncAirspace();
       airspaceChannel?.retry();
       live.sky?.retry();

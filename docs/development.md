@@ -129,12 +129,16 @@ an already-running preview). `pnpm smoke:packs` builds the preview against the
 same fixture and checks offline packs in Chromium: no service worker without
 a pack, a framed area downloads, its forecast draws with the network cut, a
 warm reload is no slower with a pack held, and the `/sw-off.json` kill switch
-deletes everything stored. `pnpm pack:size --bbox west,south,east,north`
+deletes everything stored. `pnpm smoke:phone` opens the same fixture at a phone's
+size, touch and time zone: the readout states the linked time, an hour whose reads
+fail on the network holds the hour before as unavailable and loads once the
+network is back, and the route planner's download menu fits the screen.
+`pnpm pack:size --bbox west,south,east,north`
 measures what a pack of that box takes per model against the production API.
 
 `pnpm verify` checks the PMTiles version before lint, workflow lint, typecheck, both test projects,
 `docs:check`, and app builds; workflow lint installs the pinned
-[actionlint](../scripts/actionlint.json) into `.tools/`. CI also runs `pnpm smoke:wind --fixture` and `pnpm smoke:packs`. After changing API schemas, product configs, or
+[actionlint](../scripts/actionlint.json) into `.tools/`. CI also runs `pnpm smoke:wind --fixture`, `pnpm smoke:packs` and `pnpm smoke:phone`. After changing API schemas, product configs, or
 CLI flags, regenerate the reference docs:
 
 ```sh
