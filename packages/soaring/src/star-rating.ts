@@ -235,9 +235,9 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   if (top === null || top <= zM) {
     out.bits |= KIND_NONE;
     if (!aloftHazard && input.clearWindReachM) {
+      // A gap in the profile leaves the hole unknown: it stays as it is.
       const reach = input.clearWindReachM(aloftGaleKmh / KMH);
-      if (reach === null) out.checks |= STAR_CHECK_WIND_PROFILE_MISSING;
-      else out.reachM = reach;
+      if (reach !== null) out.reachM = reach;
     }
     out.factor = factorIndex(w > 0 && usableLiftTopM(view, P.sinkRateMps, false) !== null ? 'cloud-too-low' : 'no-thermals');
     return out;
@@ -269,12 +269,16 @@ export function starLiftTopM(view: SoaringViewInput): number | null {
   return (view.thermalVelocityMps ?? 0) > 0 ? usableLiftTopM(view, P.sinkRateMps, true) : null;
 }
 
-/** A rated daylight column's hazard top (m MSL), which neighbours without lift test their windy height against; else NaN. */
-export const windHoleTop = (column: StarColumn): number => (column.bits & 3) === KIND_RATED && column.bits & DAY ? column.reachM : NaN;
+/**
+ * A rated daylight column with a wind-aloft hazard: its hazard top (m MSL), which neighbours without lift test their
+ * windy height against; else NaN. Reads a pass's stored `bits`, `checks` and `reachM`.
+ */
+export const windHoleTop = (bits: number, checks: number, reachM: number): number =>
+  (bits & 3) === KIND_RATED && bits & DAY && checks & STAR_CHECK_WIND_ALOFT ? reachM : NaN;
 
 /**
- * A daylight column without usable lift whose wind reaches the clear gale below `neighbourTopM`, the highest hazard top
- * of the rated columns around it, takes the `wind-aloft` hazard they climb into. Changes `column` in place.
+ * A daylight column without usable lift whose own wind reaches the gale aloft below `neighbourTopM`, the highest hazard
+ * top of the wind-aloft columns around it, takes their `wind-aloft` hazard: the band they climb into. Changes `column`.
  */
 export function windHole(column: StarColumn, neighbourTopM: number): void {
   if ((column.bits & 3) !== KIND_NONE || !(column.bits & DAY) || !(column.reachM <= neighbourTopM)) return;

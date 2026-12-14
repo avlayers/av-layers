@@ -2,7 +2,7 @@
 export { deriveLift, ReconstructedProfileWorkspace, reconstructedKnotsPerDonor } from './column.js';
 export type { ColumnInput, DepthBranch, LiftResult } from './column.js';
 export * from './velocity.js';
-export { deriveNativeColumnDiagnostics, nativeColumnHumidityAtHeight, nativeColumnWindAtHeight, nativeColumnCloudDiagnostics } from './native.js';
+export { deriveNativeColumnDiagnostics, nativeColumnHumidityAtHeight, nativeColumnWindAtHeight, nativeColumnWindReach, nativeColumnCloudDiagnostics } from './native.js';
 export type { NativeDiagnosticInput, NativeDiagnosticLevel, NativeColumnDiagnostics } from './native.js';
 export { deriveSoaringViews, usableLiftTopM, windFromComponents } from './views.js';
 export {

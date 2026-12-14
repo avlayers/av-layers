@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeStarReason, finishStarRating, STAR_CHECK_GUSTS, STAR_CHECK_WIND_LOW, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
+  decodeStarReason, finishStarRating, STAR_CHECK_GUSTS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_LOW, STAR_CHECK_WIND_PROFILE_MISSING, windHole, windHoleTop, gustWindowExcessKmh, rainHazard, rateStarColumn, shownStars, starLiftTopM, starReasonCode, storedStars, stormBolt,
   STAR_FLAG_STORM, STAR_FLAG_UNSTABLE, STAR_FLAG_WET, type StarModel, type StarRatingInput
 } from './star-rating.js';
 
@@ -170,6 +170,32 @@ describe('star rating states', () => {
     expect([rate({ w: 3.4, h: 2400, cuPot: 400 }, null), rate({ w: 3.4, h: 2400, cuPot: 400, cape: null })])
       .toMatchObject(Array(2).fill({ stars: 3, factor: 'hazard-data-missing' }));
     expect(rainHazard(rateStarColumn(input({ w: 3, h: 2000, cuPot: 400 }), PARAMETERISED), null)).toBeNull();
+  });
+  it('caps an unknown wind band at 3 stars with its check bit, and reads an empty band as calm', () => {
+    const missing = finishStarRating(rateStarColumn({ ...input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 }), clearHazardWindMps: null }, PARAMETERISED), 0, 0);
+    expect(missing).toMatchObject({ stars: 3, factor: 'hazard-data-missing', checks: STAR_CHECK_WIND_PROFILE_MISSING });
+    expect(rate({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15, near: 0 })).toMatchObject({ stars: 5, checks: 0 });
+    // Crest wind only counts in relief.
+    expect(finishStarRating(rateStarColumn({ ...input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 }), crestWindMps: null }, PARAMETERISED), 0, 0).checks).toBe(0);
+  });
+  it('fills a wind hole: a daylight cell without lift whose wind is a gale below a wind-aloft neighbour\'s top', () => {
+    const reach = (r: number | null) => rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, wair: 10 }), clearWindReachM: () => r }, PARAMETERISED);
+    const hole = reach(GROUND + 1200);
+    expect([hole.reachM, hole.checks]).toEqual([GROUND + 1200, 0]);
+    windHole(hole, GROUND + 1000);
+    expect(finishStarRating(hole, 0, 0)).toMatchObject({ status: 'valid', stars: 0, factor: 'no-thermals', checks: 0 });
+    windHole(hole, GROUND + 1200);
+    expect(finishStarRating(hole, 0, 0)).toMatchObject({ status: 'hazard', factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT });
+    // No neighbour top, or a profile gap: the cell stays as it is.
+    for (const [r, top] of [[GROUND + 1200, Number.NaN], [null, GROUND + 3000]] as const) {
+      const column = reach(r); windHole(column, top);
+      expect(column.checks).toBe(0);
+    }
+    // Rated cells give their reach as a top only with the wind-aloft check.
+    const rated = rateStarColumn(input({ w: 3, h: 2000, cuPot: 400, climb: 80 }), PARAMETERISED);
+    expect(windHoleTop(rated.bits, rated.checks, rated.reachM)).toBe(rated.reachM);
+    const calm = rateStarColumn(input({ w: 3, h: 2000, cuPot: 400 }), PARAMETERISED);
+    expect(windHoleTop(calm.bits, calm.checks, calm.reachM)).toBeNaN();
   });
   it('names quality, never a cap at 5, on a 5 star hour', () => {
     expect(rate({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 })).toMatchObject({ stars: 5, factor: 'climb' });

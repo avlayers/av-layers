@@ -3,7 +3,7 @@ import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_L
 import { PRODUCTS } from '@av/contracts/models';
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
-import { decodeStarReason, STAR_FLAG_STORM, type StarModel } from '@av/soaring';
+import { decodeStarReason, STAR_CHECK_WIND_ALOFT, STAR_FLAG_STORM, type StarModel } from '@av/soaring';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame } from './frame.js';
 import { starRatingModel } from './star-rating.js';
@@ -45,6 +45,22 @@ describe('star rating pass', () => {
     const night = row(3);
     night.frame.precipitationMmPerHour![0] = 5;
     for (const cell of night.derive()) expect(cell).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'night' } });
+  });
+
+  it('gives a cell without lift the wind-aloft hazard of its neighbours where its own wind is a gale below their top', () => {
+    const { frame, derive } = row();
+    frame.auxLevels!.uWindMps = [3, 16, 16].map(value => ({ values: new Float32Array(6).fill(value), missing: new Uint8Array(6) }));
+    frame.sensibleHeatFluxWm2[3] = -20; frame.latentHeatFluxWm2[3] = 0;
+    const cells = derive();
+    expect(cells[2]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft' } });
+    expect(cells[2]!.reason.checks & STAR_CHECK_WIND_ALOFT).toBe(STAR_CHECK_WIND_ALOFT);
+    expect(cells[3]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft' } });
+    // Lighter wind over the cell than the gale: it keeps its 0 stars.
+    frame.auxLevels!.uWindMps![1]!.values[3] = 6; frame.auxLevels!.uWindMps![2]!.values[3] = 6;
+    expect(derive()[3]).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: 0 } });
+    // Without wind-aloft neighbours there is no hole to fill.
+    frame.auxLevels!.uWindMps![1]!.values.fill(6); frame.auxLevels!.uWindMps![2]!.values.fill(6);
+    expect(derive().map(cell => cell.reason.checks & STAR_CHECK_WIND_ALOFT)).toEqual([0, 0, 0, 0, 0, 0]);
   });
 
   it('dilates showers within 15 km and rings them to 30 km; a bolt cell is itself a storm', () => {

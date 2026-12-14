@@ -347,7 +347,8 @@ Caps can only lower quality, and the lowest names the reason:
   adjacent cells, capped harder since rain there sits in cells.
 - Missing CAPE, gust, rain or wind caps at 3 stars. A wind band whose wind is
   unknown (a profile that stops inside it) is missing; a band with no depth is
-  empty and adds nothing.
+  empty and adds nothing. A cell without lift stays 0 stars with the missing
+  wind check.
 
 A hazard makes the hour `hazard` with no stars: rain from 1 mm/h,
 storms (deep cumulus, CAPE and rain, or a storm bolt at the cell, see
@@ -358,9 +359,13 @@ both in the low band and above it. Each storm or showers cell from the rules
 above (a bolt alone seeds nothing) makes every cell within 15 km a
 `storm-nearby` hazard and caps cells within 30 km and the adjacent ones at
 1 star. A daylight cell without usable lift (`no-thermals`, `cloud-too-low`)
-is a `wind-aloft` hazard where its own wind reaches the clear-band gale below
-the highest hazard top of rated cells within 12 km: the band its neighbours
-climb into, so a calm-looking hole never opens inside a wind hazard.
+takes the `wind-aloft` hazard of the rated cells within 12 km (the adjacent
+ones on coarser grids) that have one, where its own wind would be a hazard at
+the height they climb to: the clear-band gale, or the column gale once its low
+band has one, below their highest thermal or cloud top. So a calm-looking hole
+does not open in a wind-aloft area unless the wind above that cell is lighter.
+The band starts at the ridge clearance, so a ridge site below a gale that far
+above the ridges is hatched too. A profile gap leaves the cell as it is.
 
 By day, hazards come from whatever inputs exist, so a daylight hour without
 thermal or wind inputs is still a hazard on known rain, gust or wind and

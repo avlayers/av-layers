@@ -5,7 +5,7 @@ import {
   type CoverageMask, type LayerId, type SparseCoverage
 } from '@av/contracts';
 import {
-  deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, rateStarColumn, starLiftTopM, starReasonCode, STAR_RATING_PARAMETERS as STAR,
+  deriveNativeColumnDiagnostics, nativeColumnWindAtHeight, nativeColumnWindReach, rateStarColumn, starLiftTopM, starReasonCode, STAR_RATING_PARAMETERS as STAR,
   type NativeColumnDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel, type StarModel, type StarRatingInput
 } from '@av/soaring';
 import { dewpointFromGfsV16RhC, dewPointFromSpecificHumidityC, dewpointFromTempAndRhC, THERMODYNAMIC_CONSTANTS } from '@av/thermodynamics';
@@ -71,32 +71,6 @@ const speed = (u: number | null | undefined, v: number | null | undefined): numb
   u === null || u === undefined || v === null || v === undefined || !Number.isFinite(u) || !Number.isFinite(v) ? null : Math.hypot(u, v);
 const LOW_WIND_DEPTH_M = 500, CREST_HEIGHT_M = 1000;
 
-/**
- * The lowest height at or above `from` where the column's wind reaches `thresholdMps`, between levels where the wind
- * runs linearly in height (as `nativeColumnWindAtHeight`); Infinity where it never does, null without wind data.
- */
-function windReach(input: NativeDiagnosticInput, count: number, from: number, thresholdMps: number): number | null {
-  const start = nativeColumnWindAtHeight(input, from, count);
-  if (start.blTopWindU === null || start.blTopWindV === null) return null;
-  let z = from, u = start.blTopWindU, v = start.blTopWindV;
-  const t2 = thresholdMps * thresholdMps;
-  if (u * u + v * v >= t2) return from;
-  for (let j = 0; j < count; j++) {
-    const level = input.levels[j]!;
-    if (level.heightM <= z) continue;
-    const lu = level.uMps, lv = level.vMps;
-    if (lu === null || lu === undefined || lv === null || lv === undefined || !Number.isFinite(lu) || !Number.isFinite(lv)) return null;
-    // Smallest t in (0, 1] with |p + t d| = threshold.
-    if (lu * lu + lv * lv >= t2) {
-      const du = lu - u, dv = lv - v, a = du * du + dv * dv, b = 2 * (u * du + v * dv), c = u * u + v * v - t2;
-      const t = a === 0 ? 1 : (-b + Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a);
-      return z + Math.min(1, Math.max(0, t)) * (level.heightM - z);
-    }
-    z = level.heightM; u = lu; v = lv;
-  }
-  return Infinity;
-}
-
 /** The star rating's inputs from one read column, its diagnostics and the cell's terrain reference. */
 function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInput, count: number, diagnostic: NativeColumnDiagnostics, terrain: StarTerrain, daylight: boolean): StarRatingInput {
   const aux = (layer: LayerId, id: AuxSurfaceId) => acceptDirectScalar(layer, at(frame.auxSurface?.[id], i)).value;
@@ -144,9 +118,9 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     blMeanWindMps: speed(diagnostic.blMeanWindU, diagnostic.blMeanWindV),
     crestWindMps: windAt(ground + CREST_HEIGHT_M), lowWindMps: low,
     nearWindMps: strongest(ground + LOW_WIND_DEPTH_M, clearance),
-    // No usable top: the cap band is empty. No hazard top comes only from an unknown parcel depth: no data.
-    clearWindMps: strongest(clearance, usable), clearHazardWindMps: hazardTop === null ? null : strongest(clearance, hazardTop),
-    clearWindReachM: thresholdMps => windReach(input, count, clearance, thresholdMps),
+    // No usable or hazard top (no thermals, or an unknown parcel depth): the band is empty.
+    clearWindMps: strongest(clearance, usable), clearHazardWindMps: strongest(clearance, hazardTop),
+    clearWindReachM: thresholdMps => nativeColumnWindReach(input, clearance, thresholdMps, count),
     capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct')
   };
 }

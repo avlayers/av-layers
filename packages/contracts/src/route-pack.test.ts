@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { gridSchema } from './grid-schema.js';
-import { routePackDays } from './route-pack.js';
+import { routePackDays, routePackScale } from './route-pack.js';
 
 const hourly = (count: number, first: string, stepMs = 3_600_000) => Array.from({ length: count }, (_, i) => ({ validTime: new Date(Date.parse(first) + i * stepMs).toISOString() }));
 const grid = (lon0: number, wrapLongitude = false) => gridSchema.parse({ kind: 'regular-latlon', width: wrapLongitude ? 360 : 21, height: 11, lon0, lat0: -40, dx: 1, dy: -1, wrapLongitude, earthRadiusM: 6371229 });
 
 describe('routePackDays', () => {
+  it('keeps every star reason code, check bits included, exact in 16 bits', () => {
+    const scale = routePackScale([4095, 12]);
+    expect([4095, 12].map(code => Math.round(code * scale) / scale)).toEqual([4095, 12]);
+    expect(4095 * scale).toBeLessThanOrEqual(32767);
+  });
   it('ends a pack where solar time at the grid centre passes 03:00', () => {
     // Centre 170°E runs 11 h 20 min ahead of UTC: 03:00 there is 15:40 UTC.
     expect(routePackDays(hourly(48, '2026-12-03T13:00:00Z'), grid(160))).toEqual([[0, 3], [3, 24], [27, 21]]);

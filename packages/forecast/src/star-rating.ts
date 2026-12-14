@@ -2,7 +2,8 @@
  * Star rating over one native frame: each column's rain-independent rating (`rateStarColumn`), then the
  * neighbourhood work: rain as the maximum within `rainRadiusM` on convection-resolving grids; storm bolts (`stormBolt`)
  * from the same rain and most-unstable CAPE (the declared parcel × `capeFactor` where a cell has none); storm and
- * showers hazards dilated to `stormDilationRadiusM` and ringed to `stormRingRadiusM` plus adjacent cells; and
+ * showers hazards dilated to `stormDilationRadiusM` and ringed to `stormRingRadiusM` plus adjacent cells;
+ * a daylight cell without lift inside a wind-aloft area taking that hazard where its own wind would be one (`windHole`); and
  * `finishStarRating`, where a bolt by day is the cell's storm. The storm level marks the bolts at any hour, level 3 with
  * model lightning nearby. Used by `prepareNativeFields`.
  */
@@ -150,14 +151,13 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
       around(i, ringM, true, j => { if (near[j]! < 1) near[j] = 1; });
       around(i, P.stormDilationRadiusM, false, j => { near[j] = 2; });
     }
-    // A column without lift whose wind turns to a gale below where its neighbours climb takes their wind-aloft hazard.
-    // Reads only rated neighbours' tops, which never change, so the order does not matter.
-    const tops = new Float32Array(n).fill(NaN);
-    for (let i = 0; i < n; i++) if (state[i] === READY) tops[i] = windHoleTop(load(i));
+    // A column without lift whose wind turns to a gale below where its wind-aloft neighbours climb takes their hazard.
+    // Reads only rated neighbours, which never change here, so the order does not matter.
+    const top = (j: number) => state[j] === READY ? windHoleTop(bits[j]!, checks[j]!, reach[j]!) : NaN;
     for (let i = 0; i < n; i++) {
-      if (state[i] !== READY || !(reach[i]! < Infinity) || !Number.isNaN(tops[i]!)) continue;
+      if (state[i] !== READY || !(reach[i]! < Infinity) || (bits[i]! & 3) === 3) continue;
       let highest = -Infinity;
-      around(i, P.windHoleRadiusM, true, j => { if (tops[j]! > highest) highest = tops[j]!; });
+      around(i, P.windHoleRadiusM, true, j => { const t = top(j); if (t > highest) highest = t; });
       const column = load(i);
       windHole(column, highest);
       windHazard[i] = column.windHazard; checks[i] = column.checks;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveLift, deriveNativeColumnDiagnostics, deriveSoaringViews, nativeColumnWindAtHeight, nativeColumnCloudDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel } from './index.js';
+import { deriveLift, deriveNativeColumnDiagnostics, deriveSoaringViews, nativeColumnWindAtHeight, nativeColumnWindReach, nativeColumnCloudDiagnostics, type NativeDiagnosticInput, type NativeDiagnosticLevel } from './index.js';
 import { boltonLclHeightMetersAgl, dewPointFromMixingRatioC, mixingRatioFromDewPointKgKg } from '@av/thermodynamics';
 import { deriveCloudRegime } from './views.js';
 
@@ -14,6 +14,21 @@ const column = (): NativeDiagnosticInput & { levels: NativeDiagnosticLevel[] } =
 });
 
 describe('native diagnostics', () => {
+  it('finds the height where the wind first reaches a speed, along the straight wind between levels', () => {
+    const input = column(), speed = (z: number) => { const w = nativeColumnWindAtHeight(input, z); return Math.hypot(w.blTopWindU!, w.blTopWindV!); };
+    const z = nativeColumnWindReach(input, 200, 7)!;
+    expect(z).toBeGreaterThan(600); expect(z).toBeLessThan(1100);
+    expect(speed(z)).toBeCloseTo(7, 5);
+    expect(nativeColumnWindReach(input, 600, Math.hypot(2, 6))).toBeCloseTo(600, 6);
+    expect(nativeColumnWindReach(input, 200, 4)).toBe(200);
+    expect(nativeColumnWindReach(input, 200, 20)).toBe(Infinity);
+    input.levels[2]!.uMps = Number.NaN;
+    expect(nativeColumnWindReach(input, 200, 7)).toBeNull();
+    expect(nativeColumnWindReach(input, 200, 6)).toBeCloseTo(nativeColumnWindReach(column(), 200, 6)!, 6);
+    input.levels[2]!.uMps = 4; input.levels[2]!.heightM = Number.NaN;
+    expect(nativeColumnWindReach(input, 200, 7)).toBeNull();
+  });
+
   it('retains resolved depth and positive convection below the map sink threshold', () => {
     const input = column(), out = deriveNativeColumnDiagnostics(input);
     expect([out.thermalDepthM, out.thermalTopM]).toEqual([expect.closeTo(750), expect.closeTo(850)]);
