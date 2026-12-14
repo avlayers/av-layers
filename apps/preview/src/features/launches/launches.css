@@ -28,7 +28,6 @@
   }
 
   .launch-sticky-left,
-  .launch-sticky-center,
   .launch-sticky-right {
     display: flex;
     align-items: center;
@@ -50,15 +49,6 @@
     white-space: nowrap;
   }
 
-  .launch-sticky-hour {
-    min-width: 76px;
-    text-align: center;
-    font-size: 13px;
-    font-weight: var(--av-weight-strong);
-    color: var(--av-text-strong);
-    font-variant-numeric: tabular-nums;
-  }
-
   .launches-main {
     max-width: 1080px;
     margin: 0 auto;
@@ -66,6 +56,10 @@
     display: flex;
     flex-direction: column;
     gap: var(--av-space-4);
+  }
+
+  .launch-page {
+    padding-bottom: 120px;
   }
 
   .launches-hero,
@@ -242,7 +236,6 @@
   .launch-icon-btn,
   .launch-btn,
   .launch-chip,
-  .launch-step-btn,
   .launch-day-btn,
   .launch-seg-btn {
     position: relative;
@@ -267,17 +260,8 @@
     padding: 5px 9px;
   }
 
-  .launch-step-btn {
-    min-width: 30px;
-    min-height: 30px;
-    padding: 4px 8px;
-    font-size: 15px;
-    line-height: 1;
-  }
-
   .launch-icon-btn:hover,
   .launch-chip:hover,
-  .launch-step-btn:hover,
   .launch-day-btn:hover,
   .launch-seg-btn:hover {
     background: var(--av-surface-hover);
@@ -359,10 +343,6 @@
     margin-top: 14px;
     padding-top: 16px;
     border-top: 1px solid var(--av-border-subtle);
-    display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(260px, 1fr);
-    align-items: center;
-    gap: 20px;
   }
 
   .launch-summary-hero {
@@ -439,31 +419,58 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .launch-summary-right {
-    min-width: 0;
+  .launch-time-dock {
+    position: fixed;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    width: min(760px, calc(100vw - 24px));
+    z-index: var(--av-z-chrome);
+    padding: 10px 14px 12px;
+    border: 1px solid var(--av-border);
+    border-radius: 14px;
+    box-shadow: var(--av-shadow-popover);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
   }
 
-  .launch-day-bar {
+  .launch-dock-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
     flex-wrap: wrap;
   }
 
-  .launch-days {
+  .launch-dock-now {
     display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+
+  .launch-dock-hour {
+    font-size: 14px;
+    font-weight: var(--av-weight-strong);
+    color: var(--av-text-strong);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .launch-dock-days {
+    display: flex;
+    align-items: center;
+    gap: 5px;
     flex-wrap: wrap;
-    gap: 6px;
+    min-width: 0;
   }
 
   .launch-day-btn {
-    min-height: 30px;
-    padding: 4px 10px;
+    min-height: 28px;
+    padding: 3px 9px;
     font-size: 12px;
+    white-space: nowrap;
   }
 
   .launch-day-dot {
@@ -497,28 +504,12 @@
     background: var(--av-surface-hover);
   }
 
-  .launch-scrubber {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .launch-scrubber-track {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .launch-scrubber-track .point-day {
+  .launch-dock-track .point-day {
     margin-top: 0;
   }
 
-  .launch-scrubber-track .point-day-cells {
-    height: 16px;
-  }
-
-  .launch-step-btn:disabled {
-    opacity: var(--av-disabled);
-    cursor: default;
+  .launch-dock-track .point-day-cells {
+    height: 22px;
   }
 
   .launch-nearby-grid {
@@ -668,12 +659,12 @@
       padding: 6px var(--av-space-3);
     }
 
-    .launch-sticky-center {
-      display: none;
-    }
-
     .launches-main {
       padding: var(--av-space-3);
+    }
+
+    .launch-page {
+      padding-bottom: 132px;
     }
 
     .launches-hero,
@@ -682,18 +673,21 @@
       padding: 12px;
     }
 
-    .launch-summary {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 14px;
-    }
-
     .launch-compass-wrap .point-rose {
       width: 88px;
       height: 88px;
     }
 
-    .launch-summary-right {
-      width: 100%;
+    .launch-time-dock {
+      bottom: 8px;
+      width: calc(100vw - 16px);
+      padding: 8px 10px 10px;
+    }
+
+    .launch-dock-days {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
 
     .launch-lower-grid {

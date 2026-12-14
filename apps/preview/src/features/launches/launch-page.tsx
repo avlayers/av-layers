@@ -526,12 +526,6 @@ export function LaunchPage({
   const modelChoices: ModelId[] = [AUTO_MODEL_ID, ...coveringModels];
   const hourStamp = validMs !== null ? `${cardWeekday(validMs, timeZone)} ${cardHour(validMs, timeZone)}` : '–';
   const starSwatches = bandSwatches('star-rating', theme);
-  const stepDay = (delta: -1 | 1) => {
-    if (!activeDayKey || availableDays.length < 2) return;
-    const idx = availableDays.indexOf(activeDayKey);
-    const next = availableDays[idx + delta];
-    if (next) deckRef.current?.selectDay(next);
-  };
 
   return (
     <>
@@ -543,13 +537,6 @@ export function LaunchPage({
             </a>
             <span class="launch-sticky-sep" aria-hidden="true">/</span>
             <span class="launch-sticky-name">{displayName}</span>
-          </div>
-
-          <div class="launch-sticky-center">
-            <button type="button" class="launch-step-btn" aria-label="Previous hour" title="Previous hour" onClick={() => deckRef.current?.stepHour(-1)}>‹</button>
-            <span class="launch-sticky-hour">{hourStamp}</span>
-            <button type="button" class="launch-step-btn" aria-label="Next hour" title="Next hour" onClick={() => deckRef.current?.stepHour(1)}>›</button>
-            <Verdict stars={cardValues?.stars} />
           </div>
 
           <div class="launch-sticky-right">
@@ -670,49 +657,6 @@ export function LaunchPage({
                 </div>
               </div>
             </div>
-
-            <div class="launch-summary-right">
-              <div class="launch-day-bar">
-                {availableDays.length > 0 ? (
-                  <div class="launch-days" role="group" aria-label="Forecast day">
-                    {availableDays.map(day => {
-                      const summary = daySummaries.get(day);
-                      const swatch = summary?.peak ? starSwatch(summary.peak, starSwatches) : undefined;
-                      const starsNum = typeof summary?.peak === 'number' && summary.peak >= 0.5 ? `${starFigure(summary.peak)}★` : null;
-                      return (
-                        <button
-                          key={day}
-                          type="button"
-                          class="launch-day-btn"
-                          aria-pressed={day === activeDayKey ? 'true' : 'false'}
-                          onClick={() => deckRef.current?.selectDay(day)}
-                        >
-                          {swatch ? <span class="launch-day-dot" style={{ '--swatch-bg': swatch }} aria-hidden="true" /> : null}
-                          <span>{formatShortDayLabel(day)}</span>
-                          {starsNum ? <span class="launch-day-stars">{starsNum}</span> : null}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : null}
-                {activeDayPeakId && activeDayPeakId !== frameId ? (
-                  <button type="button" class="launch-peak-btn" title="Jump to peak hour" onClick={() => setFrameId(activeDayPeakId)}>
-                    Peak
-                  </button>
-                ) : null}
-              </div>
-              {validMs !== null && pointHours.length > 0 ? (
-                <div class="launch-scrubber">
-                  <button type="button" class="launch-step-btn" aria-label="Previous day" title="Previous day" disabled={availableDays.indexOf(activeDayKey ?? '') <= 0} onClick={() => stepDay(-1)}>«</button>
-                  <button type="button" class="launch-step-btn" aria-label="Previous hour" title="Previous hour (←)" onClick={() => deckRef.current?.stepHour(-1)}>‹</button>
-                  <div class="launch-scrubber-track">
-                    <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={id => setFrameId(id)} />
-                  </div>
-                  <button type="button" class="launch-step-btn" aria-label="Next hour" title="Next hour (→)" onClick={() => deckRef.current?.stepHour(1)}>›</button>
-                  <button type="button" class="launch-step-btn" aria-label="Next day" title="Next day" disabled={availableDays.indexOf(activeDayKey ?? '') >= availableDays.length - 1} onClick={() => stepDay(1)}>»</button>
-                </div>
-              ) : null}
-            </div>
           </section>
         </header>
 
@@ -758,9 +702,7 @@ export function LaunchPage({
             <div class="launch-panel-head">
               <h2 id="launch-snd-heading" class="launch-panel-title">Sounding (Skew-T)</h2>
               <div class="launch-panel-tools">
-                <button type="button" class="launch-step-btn" aria-label="Previous hour" onClick={() => deckRef.current?.stepHour(-1)}>‹</button>
                 <span class="launch-sounding-hour" ref={soundingHourHost} />
-                <button type="button" class="launch-step-btn" aria-label="Next hour" onClick={() => deckRef.current?.stepHour(1)}>›</button>
                 <details class="launch-pop launch-key-pop">
                   <summary class="launch-chip" aria-label="Sounding key">Key</summary>
                   <div class="launch-key-body av-windgram-key" ref={soundingKeyHost} />
@@ -805,6 +747,47 @@ export function LaunchPage({
           </section>
         ) : null}
       </main>
+
+      {availableDays.length > 0 || (validMs !== null && pointHours.length > 0) ? (
+        <aside class="launch-time-dock glass" aria-label="Forecast time">
+          <div class="launch-dock-top">
+            <div class="launch-dock-now">
+              <span class="launch-dock-hour">{hourStamp}</span>
+              <Verdict stars={cardValues?.stars} />
+            </div>
+            <div class="launch-dock-days" role="group" aria-label="Forecast day">
+              {availableDays.map(day => {
+                const summary = daySummaries.get(day);
+                const swatch = summary?.peak ? starSwatch(summary.peak, starSwatches) : undefined;
+                const starsNum = typeof summary?.peak === 'number' && summary.peak >= 0.5 ? `${starFigure(summary.peak)}★` : null;
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    class="launch-day-btn"
+                    aria-pressed={day === activeDayKey ? 'true' : 'false'}
+                    onClick={() => deckRef.current?.selectDay(day)}
+                  >
+                    {swatch ? <span class="launch-day-dot" style={{ '--swatch-bg': swatch }} aria-hidden="true" /> : null}
+                    <span>{formatShortDayLabel(day)}</span>
+                    {starsNum ? <span class="launch-day-stars">{starsNum}</span> : null}
+                  </button>
+                );
+              })}
+              {activeDayPeakId && activeDayPeakId !== frameId ? (
+                <button type="button" class="launch-peak-btn" title="Jump to peak hour" onClick={() => setFrameId(activeDayPeakId)}>
+                  Peak
+                </button>
+              ) : null}
+            </div>
+          </div>
+          {validMs !== null && pointHours.length > 0 ? (
+            <div class="launch-dock-track">
+              <DayStrip hours={pointHours} validMs={validMs} timeZone={timeZone} theme={theme} onHour={id => setFrameId(id)} />
+            </div>
+          ) : null}
+        </aside>
+      ) : null}
     </>
   );
 }
