@@ -405,7 +405,10 @@ not where a storm hazard already shows
 ([`uncheckedText`](../packages/client/src/client-assessment.ts)). The launch
 mark reads unknown where gust, rain or the storm level is missing; on a build
 with the storm level the launch reads no CAPE, which the storm level covers on
-wet hours. A route sample whose rain is missing is incomplete.
+wet hours. A daytime route sample whose rain is missing is incomplete.
+The model comparison reads no CAPE (the selected hour's day would take a
+second request per model), so its glyph never names CAPE and its Stars column
+says so in its title.
 
 ### Grid edge
 

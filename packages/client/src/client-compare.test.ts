@@ -61,9 +61,9 @@ describe('compareModelDays', () => {
     const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal, onRows: next => seen.push(next.map(row => row.state)) });
     expect(states(rows)).toEqual({ gfs: 'ready', 'icon-eu': 'ready', icon: 'outside', rrfs: 'outside', 'av-wrf': 'outside', 'wrf-va-1km': 'outside', 'wrf-nz-alps-1p5km': 'outside', hrdps: 'outside' });
     expect(seen[0]).toContain('loading');
-    // 06:00–21:00 local on two days is 32 hours, sampled once per model without cape; the peaks read 09:00–18:00.
+    // 09:00–18:00 local on two days is 20 hours, sampled once per model without cape; no selected day samples nothing more.
     expect(client.sample).toHaveBeenCalledTimes(2);
-    expect(client.sample.mock.calls[0]![1].frames).toHaveLength(32);
+    expect(client.sample.mock.calls[0]![1].frames).toHaveLength(20);
     expect(client.sample.mock.calls.every(call => !(call[1].layers as string[]).includes('cape-jkg'))).toBe(true);
     const icon = rows.find(row => row.model === 'icon-eu')!, gfs = rows.find(row => row.model === 'gfs')!;
     if (icon.state !== 'ready' || gfs.state !== 'ready') throw new Error('not ready');
@@ -118,8 +118,8 @@ describe('compareModelDays', () => {
     expect(states(rows)).toMatchObject({ gfs: 'ready', 'icon-eu': 'unavailable' });
     const gfs = rows.find(row => row.model === 'gfs')!;
     expect(gfs.state === 'ready' && gfs.days['2026-12-02']).toBeNull();
-    // 06:00–21:00 local is 05:00–20:00 UTC; the 20-hour run holds 05:00–19:00, 15 frames. 32 values over 4 layers allows 8 per request.
-    expect(client.sample.mock.calls.map(call => (call[1].frames as string[]).length)).toEqual([8, 7]);
+    // 09:00–18:00 local is 08:00–17:00 UTC, 10 frames of the 20-hour run. 32 values over 4 layers allows 8 per request.
+    expect(client.sample.mock.calls.map(call => (call[1].frames as string[]).length)).toEqual([8, 2]);
   });
 
   it('says which models have no live build and reuses pinned builds', async () => {
@@ -144,6 +144,27 @@ describe('compareModelDays', () => {
     const offline = api({ catalog: new Error('503'), builds: { gfs: build('gfs', ['usable-lift-msl']) } });
     await compareModelDays(offline as never, { point, days, timeZone, signal: new AbortController().signal, builds: [earlier] });
     expect(offline.latest.mock.calls.some(([model]) => model === 'gfs')).toBe(false);
+  });
+
+  it('samples the peaks once and the selected day once per model, and a new day alone after that', async () => {
+    const layers = [...all, 'surface-lcl-msl', 'star-rating', 'star-rating-reason', 'storm-level', 'wind-gust-10m', 'precip-rate', 'cape-jkg'];
+    const builds = { gfs: build('gfs', layers, hourly('2026-12-01T00:00:00Z', 96)), 'icon-eu': build('icon-eu', layers, hourly('2026-12-01T00:00:00Z', 96)) };
+    const three = ['2026-12-01', '2026-12-02', '2026-12-03'], client = api({ builds });
+    const calls = () => client.sample.mock.calls.splice(0).map(([pinned, request]) => [pinned.manifest.model, (request.frames as string[]).length, request.layers!.length]);
+    const rows = await compareModelDays(client as never, { point, days: three, timeZone, day: '2026-12-02', signal: new AbortController().signal });
+    // Main sampled each hourly model once over three days; the selected hour adds one request: a local day of 10 layers, no CAPE.
+    expect(calls().sort()).toEqual([['gfs', 24, 10], ['gfs', 30, 6], ['icon-eu', 24, 10], ['icon-eu', 30, 6]]);
+    expect(client.sample.mock.calls.every(call => !(call[1].layers as string[]).includes('cape-jkg'))).toBe(true);
+    const icon = rows.find(row => row.model === 'icon-eu')!;
+    if (icon.state !== 'ready') throw new Error('not ready');
+    expect([icon.day, icon.hours.length, icon.hours[0]!.frame.validTime]).toEqual(['2026-12-02', 24, '2026-12-01T23:00:00.000Z']);
+    // Another selected day on the same builds samples that day alone and keeps the peaks; the same day samples nothing.
+    const next = await compareModelDays(client as never, { point, days: three, timeZone, day: '2026-12-03', earlier: rows, pinned: Object.values(builds), signal: new AbortController().signal });
+    expect(calls().sort()).toEqual([['gfs', 24, 10], ['icon-eu', 24, 10]]);
+    const kept = next.find(row => row.model === 'icon-eu')!;
+    expect(kept.state === 'ready' && [kept.day, kept.days]).toEqual(['2026-12-03', icon.days]);
+    await compareModelDays(client as never, { point, days: three, timeZone, day: '2026-12-03', earlier: next, pinned: Object.values(builds), signal: new AbortController().signal });
+    expect(calls()).toEqual([]);
   });
 
   it('rejects when cancelled and publishes nothing after that', async () => {
@@ -190,7 +211,7 @@ describe('the selected hour', () => {
         return { ...frame, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]])) };
       })
     }));
-    const found = (await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, signal: new AbortController().signal })).find(row => row.model === 'icon-eu')!;
+    const found = (await compareModelDays(client as never, { point, days: ['2026-12-01'], timeZone, day: '2026-12-01', signal: new AbortController().signal })).find(row => row.model === 'icon-eu')!;
     if (found.state !== 'ready') throw new Error('not ready');
     return found;
   }

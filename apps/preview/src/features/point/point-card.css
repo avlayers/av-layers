@@ -241,6 +241,9 @@
   .model-compare-table tbody tr + tr { border-top: 1px solid var(--av-border-subtle); }
   .model-compare-name { font: inherit; font-weight: 600; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
   button.model-compare-name { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  .model-compare-view { font: inherit; font-size: 10.5px; padding: 0 4px; border: 1px solid var(--av-border); border-radius: 4px; background: none; color: inherit; cursor: pointer; }
+  .model-compare-view + .model-compare-view { margin-left: 2px; }
+  .model-compare-view[aria-pressed="true"] { background: var(--av-accent); border-color: var(--av-accent); color: var(--av-accent-on); cursor: default; }
   .model-compare-detail, .model-compare-climb, .model-compare-sub { display: block; }
   .model-compare-detail, .model-compare-sub { font-size: 10.5px; color: var(--av-text-muted); }
   .model-compare-climb { font-weight: 600; font-variant-numeric: tabular-nums; }
