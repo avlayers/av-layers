@@ -14,8 +14,8 @@ import { prepareShardedSamplePackLayout, profileRecordBytes } from '@av/forecast
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
 import { createApp } from '../src/index';
-import { apiRequest, bodyOf, fetchApi, gate, limiter, rangeCalls, sha256Hex, storeManifest, waitContext, workerEnv, wrapGet } from './api-env';
-import { NOW, attachNativeProfiles, createGroupedV5Fixture, createV5Fixture, nativePoint } from './v5-fixture';
+import { apiRequest, bodyOf, fetchApi, gate, limiter, MemoryCache, rangeCalls, sha256Hex, storeManifest, waitContext, workerEnv, wrapGet } from './api-env';
+import { NOW, attachNativeProfiles, createGroupedV5Fixture, createV5Fixture, finePoint, nativePoint } from './v5-fixture';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW); });
 afterEach(() => { vi.useRealTimers(); });
@@ -683,6 +683,186 @@ describe('native profile API', () => {
 
     // Fine coverage mask is never opened by /profile.
     expect(f.get.mock.calls.some(([key]) => key.startsWith('coverage/') && key.includes(f.fine.surface.coverage.hash))).toBe(false);
+    assertReleased(f);
+  });
+
+  it('reuses cached donor-cell profile payloads across shifted coordinates with 0 repeat R2 reads while preserving lat/lon, ETags, and sparse-mask edges', async () => {
+    const f = attachNativeProfiles(createGroupedV5Fixture({ groups: [[1], [2]], nativeLayers: layers, nativeValue }), { groupSize: 1 });
+    const cache = new MemoryCache();
+    vi.stubGlobal('caches', { default: cache });
+    try {
+      const origin = nativePoint(6, 8);
+      const firstRes = await fetchApi(f.app, path(f, `lat=${origin.lat}&lon=${origin.lon}&frame=all`), workerEnv(f.bucket));
+      const firstEtag = firstRes.headers.get('etag');
+      const first = await read(firstRes);
+      expect(first.cell?.index).toBe(8 * 32 + 6);
+      expect(ranges(f).length).toBeGreaterThan(0);
+
+      const callsAfterFirst = f.get.mock.calls.length;
+      const shiftedLat = origin.lat - 0.001, shiftedLon = origin.lon + 0.001;
+      const shiftedRes = await fetchApi(f.app, path(f, `lat=${shiftedLat}&lon=${shiftedLon}&frame=all`), workerEnv(f.bucket));
+      const shiftedEtag = shiftedRes.headers.get('etag');
+      expect(shiftedRes.headers.get('x-av-r2-reads')).toBe('0');
+      expect(shiftedRes.headers.get('x-av-response-cache')).toBe('miss');
+      expect(f.get.mock.calls).toHaveLength(callsAfterFirst);
+      const shifted = await read(shiftedRes);
+      expect(shifted.lat).toBe(shiftedLat);
+      expect(shifted.lon).toBe(shiftedLon);
+      expect(shifted.cell).toEqual(first.cell);
+      expect(shifted.frames).toEqual(first.frames);
+      expect(shiftedEtag).not.toBe(firstEtag);
+
+      // Revalidation preserves exact per-coordinate ETag.
+      const revalidated = await fetchApi(f.app, path(f, `lat=${shiftedLat}&lon=${shiftedLon}&frame=all`), workerEnv(f.bucket), {
+        init: { headers: { 'if-none-match': shiftedEtag! } }
+      });
+      expect(revalidated.status).toBe(304);
+      expect(f.get.mock.calls).toHaveLength(callsAfterFirst);
+
+      // Cold isolate (fresh bucket object with empty ByteCaches) reuses shared storage cache for another shifted point on the same donor.
+      const coldGet = vi.fn(f.get.getMockImplementation()!);
+      const coldBucket = { get: coldGet } as unknown as R2Bucket;
+      const crossIsolateLat = origin.lat - 0.002, crossIsolateLon = origin.lon - 0.001;
+      const crossRes = await fetchApi(f.app, path(f, `lat=${crossIsolateLat}&lon=${crossIsolateLon}&frame=all`), workerEnv(coldBucket));
+      const cross = await read(crossRes);
+      expect(cross.lat).toBe(crossIsolateLat);
+      expect(cross.lon).toBe(crossIsolateLon);
+      expect(cross.cell).toEqual(first.cell);
+      expect(cross.frames).toEqual(first.frames);
+      expect(rangeCalls(coldGet)).toHaveLength(0);
+
+      // Sparse-mask edge: a point outside the sparse mask never receives the cached edge donor payload.
+      const outsideRes = await fetchApi(f.app, path(f, `lat=10.5&lon=${origin.lon}&frame=all`), workerEnv(f.bucket));
+      const outside = await read(outsideRes);
+      expect(outside.cell).toBeNull();
+      expect(outside.frames.every(frame => frame.profile.status === 'outside-domain')).toBe(true);
+      expect(f.get.mock.calls).toHaveLength(callsAfterFirst);
+
+      // A point resolving to a different native donor cell reads that donor's own data.
+      const neighbor = nativePoint(7, 8);
+      const neighborRes = await fetchApi(f.app, path(f, `lat=${neighbor.lat}&lon=${neighbor.lon}&frame=all`), workerEnv(f.bucket));
+      const neighborBody = await read(neighborRes);
+      expect(neighborBody.cell?.index).toBe(8 * 32 + 7);
+      expect(neighborBody.frames[0]!.layers['sfc-temp-c']!.value).not.toBe(first.frames[0]!.layers['sfc-temp-c']!.value);
+      expect(f.get.mock.calls.length).toBeGreaterThan(callsAfterFirst);
+
+      assertReleased(f);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('recomputes per-point fineTerrainM and belowGroundBridgeExceeded with 0 repeat R2 reads on shifted coordinates hitting the same donor', async () => {
+    const f = attachNativeProfiles(createV5Fixture({ nativeLayers: layers, nativeValue }), {
+      levels: 2,
+      profile: () => ({
+        modelTerrainM: 2000, surfacePressureHpa: 800, status: 'valid',
+        levels: [
+          { pressureHpa: 750, heightM: 2500, temperatureC: 10, dewPointC: 4, uWindMps: 3, vWindMps: 4, omegaPaS: null },
+          { pressureHpa: 650, heightM: 3600, temperatureC: 2, dewPointC: -4, uWindMps: 5, vWindMps: 6, omegaPaS: null }
+        ]
+      })
+    });
+    const native = f.manifest.surfaces.find(s => s.kind === 'native')!;
+    const fine = f.manifest.surfaces.find(s => s.kind === 'fine')!;
+    const prefix = `builds/gfs/${f.buildId}/map-data`;
+    const putObj = (key: string, bytes: Uint8Array) => {
+      const digest = sha256Hex(bytes);
+      f.objects.set(key, bytes);
+      f.shardSha.set(key, digest);
+      return { bytes: bytes.byteLength, sha256: digest };
+    };
+    const fineLayout = windLayout(fine.grid.width, fine.grid.height, WIND_FINE_TILE_SIZE);
+    const fineTilesAcross = Math.ceil(fine.grid.width / WIND_FINE_TILE_SIZE);
+    const fineChunks = Array.from({ length: fineLayout.count }, () => new Uint8Array(fineLayout.chunkBytes));
+    const setFineCell = (col: number, row: number, elevationM: number, output = true) => {
+      const tile = Math.floor(row / WIND_FINE_TILE_SIZE) * fineTilesAcross + Math.floor(col / WIND_FINE_TILE_SIZE);
+      const pos = ((row % WIND_FINE_TILE_SIZE) * WIND_FINE_TILE_SIZE + (col % WIND_FINE_TILE_SIZE)) * WIND_FINE_CELL_BYTES;
+      const view = new DataView(fineChunks[tile]!.buffer);
+      view.setInt16(pos + FINE_CELL.terrain, elevationM, true);
+      view.setUint8(pos + FINE_CELL.mslFlags, output ? STATUS_VALID : STATUS_OUTSIDE);
+      view.setUint8(pos + FINE_CELL.aglFlags, output ? STATUS_VALID : STATUS_OUTSIDE);
+      view.setUint8(pos + FINE_CELL.packed, output ? (STATUS_VALID | FINE_CELL_OUTPUT) : STATUS_OUTSIDE);
+    };
+    for (let r = 0; r < fine.grid.height; r++) for (let c = 0; c < fine.grid.width; c++) setFineCell(c, r, 2000, true);
+    // Fine cell (12, 16) sits at native cell (6, 8) center with 999 m valley terrain;
+    // fine cell (13, 16) sits 0.5 native cells east with 2000 m terrain, and (12, 17) is outside fine DEM.
+    setFineCell(12, 16, 999, true);
+    setFineCell(13, 16, 2000, true);
+    setFineCell(12, 17, 0, false);
+
+    const finePlanes = fineChunks.map(chunk => toBytePlanes(chunk, WIND_FINE_CELL_BYTES));
+    const fineBin = new Uint8Array(finePlanes.reduce((sum, c) => sum + c.byteLength, 0));
+    const fineIdx = new Uint8Array(finePlanes.length * 32);
+    for (let i = 0, off = 0; i < finePlanes.length; i++) {
+      fineBin.set(finePlanes[i]!, off);
+      off += finePlanes[i]!.byteLength;
+      fineIdx.set(Buffer.from(sha256Hex(finePlanes[i]!), 'hex'), i * 32);
+    }
+    const windTileSize = 16;
+    const windLayoutInfo = windLayout(native.grid.width, native.grid.height, windTileSize, 2);
+    const dummyWind = new Uint8Array(windLayoutInfo.count * windLayoutInfo.chunkBytes);
+    const dummyWindIdx = new Uint8Array(windLayoutInfo.count * 32);
+    const liftStride = 2;
+    const liftTiles = Math.ceil(Math.ceil(fine.grid.width / liftStride) / LIFT_OVERVIEW_TILE_SIZE) * Math.ceil(Math.ceil(fine.grid.height / liftStride) / LIFT_OVERVIEW_TILE_SIZE);
+    const liftChunkBytes = LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES;
+    const dummyLift = new Uint8Array(liftTiles * liftChunkBytes);
+    const dummyLiftIdx = new Uint8Array(liftTiles * 32);
+
+    const frameRefs = f.manifest.frames.map(frame => {
+      const fineBinRef = putObj(`${prefix}/${frame.id}/fine-0.bin`, fineBin);
+      const fineIdxRef = putObj(`${prefix}/${frame.id}/fine-0.idx`, fineIdx);
+      const windBinRef = putObj(`${prefix}/${frame.id}/wind-0.bin`, dummyWind);
+      const windIdxRef = putObj(`${prefix}/${frame.id}/wind-0.idx`, dummyWindIdx);
+      const liftBinRef = putObj(`${prefix}/${frame.id}/lift-0.bin`, dummyLift);
+      const liftIdxRef = putObj(`${prefix}/${frame.id}/lift-0.idx`, dummyLiftIdx);
+      const descBytes = new TextEncoder().encode(JSON.stringify({
+        version: 5, frame: frame.id, levels: 2, tileSize: windTileSize, fineTileSize: WIND_FINE_TILE_SIZE,
+        wind: [{ ...windBinRef, indexSha256: windIdxRef.sha256, count: windLayoutInfo.count }],
+        fine: [{ ...fineBinRef, indexSha256: fineIdxRef.sha256, count: fineLayout.count }],
+        lift: [{ stride: liftStride, shards: [{ ...liftBinRef, indexSha256: liftIdxRef.sha256, count: liftTiles }] }]
+      }));
+      const descRef = putObj(`${prefix}/${frame.id}.json`, descBytes);
+      return { id: frame.id, ...descRef };
+    });
+    const rootBytes = new TextEncoder().encode(JSON.stringify({ version: 1, model: 'gfs', buildId: f.buildId, frames: frameRefs }));
+    f.manifest.mapData = putObj(`${prefix}.json`, rootBytes);
+    storeManifest(f);
+
+    // 1. Valley fine cell (12, 16) -> native donor (6, 8), fineTerrainM = 999 m -> belowGroundBridgeExceeded = true
+    const valleyPt = finePoint(12, 16);
+    const valleyRes = await fetchApi(f.app, path(f, `lat=${valleyPt.lat}&lon=${valleyPt.lon}&frame=h001,h002`), workerEnv(f.bucket));
+    const valleyEtag = valleyRes.headers.get('etag');
+    const valley = await read(valleyRes);
+    expect(valley.cell?.index).toBe(8 * 32 + 6);
+    expect(valley.frames.map(fr => fr.derived.belowGroundBridgeExceeded)).toEqual([true, true]);
+
+    const callsAfterFirst = f.get.mock.calls.length;
+
+    // 2. Shifted point still in native donor (6, 8), blended fineTerrainM = 0.8*999 + 0.2*2000 = 1199.2 m -> false
+    const slopePt = finePoint(12.2, 16);
+    const slopeRes = await fetchApi(f.app, path(f, `lat=${slopePt.lat}&lon=${slopePt.lon}&frame=h001,h002`), workerEnv(f.bucket));
+    expect(slopeRes.headers.get('x-av-r2-reads')).toBe('0');
+    expect(f.get.mock.calls).toHaveLength(callsAfterFirst);
+    const slopeEtag = slopeRes.headers.get('etag');
+    const slope = await read(slopeRes);
+    expect(slope.lat).toBe(slopePt.lat);
+    expect(slope.lon).toBe(slopePt.lon);
+    expect(slope.cell).toEqual(valley.cell);
+    expect(slope.frames.map(fr => fr.derived.belowGroundBridgeExceeded)).toEqual([false, false]);
+    expect(slopeEtag).not.toBe(valleyEtag);
+
+    // 3. Shifted point still in native donor (6, 8), nearest fine cell (12, 17) outside fine DEM -> omitted (undefined)
+    const oceanPt = finePoint(12, 16.8);
+    const oceanRes = await fetchApi(f.app, path(f, `lat=${oceanPt.lat}&lon=${oceanPt.lon}&frame=h001,h002`), workerEnv(f.bucket));
+    expect(oceanRes.headers.get('x-av-r2-reads')).toBe('0');
+    expect(f.get.mock.calls).toHaveLength(callsAfterFirst);
+    const ocean = await read(oceanRes);
+    expect(ocean.lat).toBe(oceanPt.lat);
+    expect(ocean.lon).toBe(oceanPt.lon);
+    expect(ocean.cell).toEqual(valley.cell);
+    expect(ocean.frames.map(fr => fr.derived.belowGroundBridgeExceeded)).toEqual([undefined, undefined]);
+
     assertReleased(f);
   });
 });
