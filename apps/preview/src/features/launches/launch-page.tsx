@@ -160,8 +160,6 @@ export function LaunchPage({
   expiredRef.current = expired;
   const committedRef = useRef(committed);
   committedRef.current = committed;
-  const requestRef = useRef(request);
-  requestRef.current = request;
   const pinnedRunRef = useRef<string | null>(committed?.run ?? request.run);
   pinnedRunRef.current = committed?.run ?? request.run;
   const validIsoRef = useRef<string | null>(route.validTime);
@@ -173,7 +171,7 @@ export function LaunchPage({
   const totalFrames = committed?.totalFrames;
   const isSwitching = !expired && requestStatus === 'loading' && committed !== null
     && (request.model !== committed.model || request.run !== committed.run);
-  const isSwitchError = !expired && requestStatus === 'error' && committed !== null
+  const isSwitchError = requestStatus === 'error' && committed !== null
     && (request.model !== committed.model || request.run !== committed.run);
   const displayedModel = isSwitchError ? committed.model : request.model;
   const committedModel = committed?.model ?? displayedModel;
@@ -197,6 +195,8 @@ export function LaunchPage({
 
   useEffect(() => () => {
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    seriesCtrlRef.current?.dispose();
+    seriesCtrlRef.current = null;
   }, []);
 
   // Sync query-driven view state on Back/Forward navigation on the same slug
@@ -298,6 +298,8 @@ export function LaunchPage({
 
   const siteLat = site?.lat ?? null;
   const siteLon = site?.lon ?? null;
+  const pointRef = useRef<GeoPoint | null>(null);
+  pointRef.current = siteLat !== null && siteLon !== null ? { lat: siteLat, lon: siteLon } : null;
 
   const timeZone = useMemo(
     () => (siteLat !== null && siteLon !== null ? resolveSiteTimeZone(siteLat, siteLon).timeZone : 'UTC'),
@@ -321,37 +323,46 @@ export function LaunchPage({
 
   // 3. Stream full horizon for the active committed controller
   const loadFullHorizon = useMemo(() => (expectedGen = loadGenRef.current) => {
-    const ctrl = seriesCtrlRef.current;
-    if (!ctrl || !ctrl.current || fullHorizonLoaded.current || loadGenRef.current !== expectedGen) return;
-    const buildForLoad = ctrl.current.build;
-    const targetModel = requestRef.current.model;
-    const targetRun = requestRef.current.run;
+    const current = committedRef.current;
+    const point = pointRef.current;
+    if (!current || !point || expiredRef.current || fullHorizonLoaded.current || loadGenRef.current !== expectedGen) return;
+    let ctrl = seriesCtrlRef.current;
+    if (!ctrl || !ctrl.current || ctrl.current.build.manifest.buildId !== current.build.manifest.buildId) {
+      ctrl?.dispose();
+      ctrl = new PointSeriesController(api);
+      ctrl.open(current.build, point);
+      seriesCtrlRef.current = ctrl;
+    }
+    const activeCtrl = ctrl;
+    const { model: targetModel, run: targetRun, build: buildForLoad } = current;
     fullHorizonLoaded.current = true;
-    void ctrl.load('forecast', frameIdRef.current ?? ctrl.frameId, {
+    void activeCtrl.load('forecast', frameIdRef.current ?? activeCtrl.frameId, {
       onLoading: () => {
-        if (loadGenRef.current !== expectedGen || seriesCtrlRef.current !== ctrl) return;
+        if (loadGenRef.current !== expectedGen || seriesCtrlRef.current !== activeCtrl) return;
         setSeriesLoading(true);
       },
       onProgress: (next, total, loading) => {
-        if (loadGenRef.current !== expectedGen || seriesCtrlRef.current !== ctrl) return;
-        setCommitted({
+        if (loadGenRef.current !== expectedGen || seriesCtrlRef.current !== activeCtrl) return;
+        const nextCommitted: CommittedForecast = {
           model: targetModel,
           run: targetRun,
           build: buildForLoad,
           series: next,
           totalFrames: total
-        });
+        };
+        committedRef.current = nextCommitted;
+        setCommitted(nextCommitted);
         setSeriesLoading(loading);
       },
       onError: msg => {
-        if (loadGenRef.current !== expectedGen || seriesCtrlRef.current !== ctrl) return;
+        if (loadGenRef.current !== expectedGen || seriesCtrlRef.current !== activeCtrl) return;
         fullHorizonLoaded.current = false;
         setRequestError(msg);
         setRequestStatus('error');
         setSeriesLoading(false);
       }
     });
-  }, []);
+  }, [api]);
 
   // 4. Resolve forecast build and initial day series atomically — keyed on coordinates, not enriched site object
   useEffect(() => {
@@ -362,6 +373,8 @@ export function LaunchPage({
     let committedThisLoad = false;
     let failedThisLoad = false;
 
+    seriesCtrlRef.current?.dispose();
+    seriesCtrlRef.current = null;
     setRequestStatus('loading');
     setRequestError(null);
     fullHorizonLoaded.current = false;
@@ -457,13 +470,15 @@ export function LaunchPage({
               setRequestStatus('ready');
               setRequestError(null);
             }
-            setCommitted({
+            const nextCommitted: CommittedForecast = {
               model: request.model,
               run: request.run,
               build: buildForLoad,
               series: nextSeries,
               totalFrames: total
-            });
+            };
+            committedRef.current = nextCommitted;
+            setCommitted(nextCommitted);
             setSeriesLoading(loading);
             if (!loading && spanRef.current === '3d') loadFullHorizon(gen);
           },
@@ -516,8 +531,8 @@ export function LaunchPage({
 
   // Trigger full horizon if user switches to 3d after day loaded
   useEffect(() => {
-    if (span === '3d' && series && !seriesLoading && !isSwitching) loadFullHorizon();
-  }, [isSwitching, loadFullHorizon, series, seriesLoading, span]);
+    if (span === '3d' && series && !seriesLoading && !isSwitching && !expired) loadFullHorizon();
+  }, [expired, isSwitching, loadFullHorizon, series, seriesLoading, span]);
 
   // 5. Mount & refresh the synchronized Windgram + Meteogram + Skew-T deck
   useEffect(() => {
@@ -567,8 +582,6 @@ export function LaunchPage({
   currentModelRef.current = build?.manifest.model ?? null;
   const unitsRef = useRef<UnitSystem>(units);
   unitsRef.current = units;
-  const pointRef = useRef<GeoPoint | null>(null);
-  pointRef.current = siteLat !== null && siteLon !== null ? { lat: siteLat, lon: siteLon } : null;
   const buildRef = useRef<PinnedBuild | null>(build);
   buildRef.current = build;
 
@@ -920,8 +933,10 @@ export function LaunchPage({
 
         {expired ? (
           <div class="launches-error-row" role="alert">
-            <span>{requestStatus === 'loading' ? 'Forecast expired · Refreshing…' : 'Forecast expired'}</span>
-            {committedRun ? (
+            <span>{requestStatus === 'loading' ? 'Forecast expired · Refreshing…' : isSwitchError ? `Forecast expired · ${errorMessage}` : 'Forecast expired'}</span>
+            {isSwitchError ? (
+              <button type="button" class="launch-chip" onClick={retryForecast}>Retry</button>
+            ) : committedRun ? (
               <button type="button" class="launch-chip" onClick={() => setRequest(prev => ({ ...prev, run: null, attempt: prev.attempt + 1 }))}>Latest</button>
             ) : requestStatus !== 'loading' ? (
               <button type="button" class="launch-chip" onClick={retryForecast}>Reload</button>

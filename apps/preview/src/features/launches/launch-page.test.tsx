@@ -32,9 +32,9 @@ vi.mock('@av/client', async importOriginal => {
     run = mocks.run;
   }
   class MockPointSeriesController {
-    current: PinnedBuild | null = null;
+    current: { build: PinnedBuild; point: { lat: number; lon: number } } | null = null;
     frameId: string | null = null;
-    open(build: PinnedBuild) { this.current = build; }
+    open(build: PinnedBuild, point: { lat: number; lon: number }) { this.current = { build, point }; }
     followMapFrame(frameId: string | null) { this.frameId = frameId; }
     load(
       horizon: string,
@@ -45,9 +45,9 @@ vi.mock('@av/client', async importOriginal => {
         onError?: (message: string) => void;
       }
     ) {
-      return mocks.seriesLoad(this.current, frameId, callbacks, horizon);
+      return mocks.seriesLoad(this.current?.build ?? null, frameId, callbacks, horizon);
     }
-    dispose() { mocks.seriesDispose(); }
+    dispose() { this.current = null; mocks.seriesDispose(); }
   }
   return {
     ...actual,
@@ -721,6 +721,102 @@ describe('LaunchPage model switching', () => {
     // Delayed A series progress and error arrive AFTER B is committed -> ignored
     capturedACallbacks!.onProgress(delayedSeriesA, buildA.manifest.frames.length, false);
     capturedACallbacks!.onError?.('Late GFS failure');
+    await flushEffects();
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,400 m AGL', liftAglM: 2400 });
+  });
+
+  it('1d -> A -> B (fail) -> 3d: restores full-horizon loading for reverted A without committing under B', async () => {
+    const buildA = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000001', BASE_TIME_MS + 300_000, 'gfs');
+    const buildB = makeBuild('20261030T000000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
+    let failB = true;
+
+    mocks.latest.mockImplementation((model: ModelId) => {
+      if (model === 'gfs') return Promise.resolve(buildA);
+      if (model === 'icon-eu') return failB ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(buildB);
+      return Promise.reject(new Error(`unexpected model ${model}`));
+    });
+    mocks.seriesLoad.mockImplementation((build: PinnedBuild | null, _frameId: string | null, callbacks: { onProgress: (series: PointSeries, total: number, loading: boolean) => void }, horizon: string) => {
+      if (!build) return Promise.resolve();
+      const model = build.manifest.model as keyof typeof METRICS;
+      const metrics = model === 'gfs' && horizon === 'forecast'
+        ? { ...METRICS.gfs, liftAglM: 1650 }
+        : METRICS[model];
+      callbacks.onProgress(makeSeries(build, metrics), build.manifest.frames.length, false);
+      return Promise.resolve();
+    });
+
+    mountPage({ route: makeRoute({ model: 'gfs', span: '1d' }) });
+    await flushEffects();
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,500 m AGL', liftAglM: 1500 });
+
+    // Switch A -> B (fail) -> reverts to A
+    switchModel('icon-eu');
+    await flushEffects();
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,500 m AGL', liftAglM: 1500 });
+
+    // Switch reverted A from 1d to 3d -> must load full horizon for A and stay under model A (not B)
+    host.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="3"]')!.click();
+    await flushEffects();
+
+    const forecastCalls = mocks.seriesLoad.mock.calls.filter(([, , , horizon]) => horizon === 'forecast');
+    expect(forecastCalls).toHaveLength(1);
+    expect((forecastCalls[0]![0] as PinnedBuild).manifest.model).toBe('gfs');
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,650 m AGL', liftAglM: 1650 });
+
+    // Retry still targets failed model B and commits B on success
+    failB = false;
+    const retryBtn = host.querySelector<HTMLButtonElement>('[role="alert"] button.launch-chip');
+    expect(retryBtn?.textContent).toBe('Retry');
+    retryBtn!.click();
+    await flushEffects();
+
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expectCommittedView({ model: 'icon-eu', label: 'ICON-EU', stars: '4★', ceiling: '2,400 m AGL', liftAglM: 2400 });
+  });
+
+  it('A (expired) -> B (fail): reverts selector to A so selector and expired header agree, and Retry retries B', async () => {
+    let clock = BASE_TIME_MS;
+    const pinnedId = '20261030T000000Z-00000000-0000-4000-8000-000000000001';
+    const buildA = makeBuild(pinnedId, BASE_TIME_MS + 60_000, 'gfs');
+    const buildB = makeBuild('20261030T060000Z-00000000-0000-4000-8000-000000000002', BASE_TIME_MS + 300_000, 'icon-eu');
+    let failB = true;
+
+    mocks.run.mockResolvedValueOnce(buildA);
+    mocks.latest.mockImplementation((model: ModelId) => {
+      if (model === 'icon-eu') return failB ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(buildB);
+      return Promise.reject(new Error(`unexpected model ${model}`));
+    });
+
+    mountPage({ route: makeRoute({ model: 'gfs', run: pinnedId, span: '1d' }), now: () => clock });
+    await flushEffects();
+    expectCommittedView({ model: 'gfs', label: 'GFS', stars: '3½★', ceiling: '1,500 m AGL', liftAglM: 1500 });
+
+    // Expire pinned A
+    clock = BASE_TIME_MS + 120_000;
+    vi.setSystemTime(clock);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+
+    expect(host.querySelector('.launch-meta')?.textContent).toContain('GFS · Expired');
+    expect(modelSelect().value).toBe('gfs');
+
+    // Switch expired A -> B (fail): selector must revert to gfs to agree with GFS · Expired header
+    switchModel('icon-eu');
+    await flushEffects();
+
+    expect(modelSelect().value).toBe('gfs');
+    expect(host.querySelector('.launch-meta')?.textContent).toContain('GFS · Expired');
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('Forecast expired');
+    expect(alert?.textContent).toContain('ICON-EU unavailable');
+    const retryBtn = alert?.querySelector<HTMLButtonElement>('button.launch-chip');
+    expect(retryBtn?.textContent).toBe('Retry');
+
+    // Clicking Retry retries B and restores live ICON-EU view
+    failB = false;
+    retryBtn!.click();
     await flushEffects();
 
     expect(host.querySelector('[role="alert"]')).toBeNull();
