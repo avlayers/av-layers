@@ -783,6 +783,31 @@
     padding: 6px;
   }
 
+  .launch-chart-skeleton {
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    background: var(--av-surface-subtle);
+    color: var(--av-text-muted);
+    font-size: 13px;
+  }
+
+  .launch-wg-panel .launch-chart-skeleton {
+    min-height: 320px;
+  }
+
+  .launch-mg-panel .launch-chart-skeleton {
+    min-height: 400px;
+  }
+
+  .launch-snd-panel .launch-chart-skeleton {
+    min-height: 340px;
+  }
+
+  .launch-models-panel .launch-chart-skeleton {
+    min-height: 180px;
+  }
+
   .launch-chart-host.av-windgram-host {
     max-height: none;
     overflow-y: visible;

@@ -544,7 +544,21 @@ export function LaunchPage({
   }, [catalog, reference, route.slug, route.spot, route.validTime, selectedModel, site, span, theme, units, validIso, wgTheme, worldLoaded]);
 
   if (siteState === 'loading') {
-    return <main class="launches-main"><p class="launches-status" role="status">Loading launch…</p></main>;
+    const dirUrl = launchDirectoryUrl({ theme, wgTheme, units });
+    return (
+      <>
+        <nav class="launch-sticky-bar glass" aria-label="Launch controls">
+          <div class="launch-sticky-inner">
+            <div class="launch-sticky-left">
+              <a class="launch-back" href={dirUrl} onClick={event => { if (shouldHandleNav(event)) { event.preventDefault(); onNavigate(dirUrl); } }}>
+                <span>← Launches</span>
+              </a>
+            </div>
+          </div>
+        </nav>
+        <main class="launches-main"><p class="launches-status" role="status">Loading launch…</p></main>
+      </>
+    );
   }
   if (siteState === 'missing' || !site) {
     const dirUrl = launchDirectoryUrl({ theme, wgTheme, units });
@@ -722,7 +736,7 @@ export function LaunchPage({
           </div>
         ) : null}
 
-        <section class="launch-card-panel" aria-labelledby="launch-wg-heading">
+        <section class="launch-card-panel launch-wg-panel" aria-labelledby="launch-wg-heading">
           <div class="launch-panel-head">
             <h2 id="launch-wg-heading" class="launch-panel-title">Windgram</h2>
             <div class="launch-panel-tools">
@@ -735,11 +749,11 @@ export function LaunchPage({
               </details>
             </div>
           </div>
-          {!series && !hasForecastError ? <p class="launches-status">Loading Windgram…</p> : null}
+          {!series && !hasForecastError ? <div class="launch-chart-skeleton" role="status">Loading Windgram…</div> : null}
           <div class="launch-chart-host av-windgram-host" ref={windgramHost} hidden={!series} />
         </section>
 
-        <section class="launch-card-panel" aria-labelledby="launch-mg-heading">
+        <section class="launch-card-panel launch-mg-panel" aria-labelledby="launch-mg-heading">
           <div class="launch-panel-head">
             <h2 id="launch-mg-heading" class="launch-panel-title">Meteogram</h2>
             <div class="launch-panel-tools">
@@ -749,12 +763,12 @@ export function LaunchPage({
               </details>
             </div>
           </div>
-          {!series && !hasForecastError ? <p class="launches-status">Loading Meteogram…</p> : null}
+          {!series && !hasForecastError ? <div class="launch-chart-skeleton" role="status">Loading Meteogram…</div> : null}
           <div class="launch-chart-host av-windgram-meteogram" role="region" aria-label="Meteogram" tabIndex={0} ref={meteogramHost} hidden={!series} />
         </section>
 
         <div class="launch-lower-grid">
-          <section class="launch-card-panel" aria-labelledby="launch-snd-heading" hidden={!hasSounding && series !== null}>
+          <section class="launch-card-panel launch-snd-panel" aria-labelledby="launch-snd-heading" hidden={!hasSounding && series !== null}>
             <div class="launch-panel-head">
               <h2 id="launch-snd-heading" class="launch-panel-title">Sounding (Skew-T)</h2>
               <div class="launch-panel-tools">
@@ -765,7 +779,7 @@ export function LaunchPage({
                 </details>
               </div>
             </div>
-            {!series && !hasForecastError ? <p class="launches-status">Loading Sounding…</p> : null}
+            {!series && !hasForecastError ? <div class="launch-chart-skeleton" role="status">Loading Sounding…</div> : null}
             <div class="launch-chart-host launch-sounding-host" ref={soundingHost} hidden={!series} />
             <p class="wg-sounding-read launch-sounding-read" ref={soundingReadoutHost} aria-hidden="true" />
           </section>
@@ -775,7 +789,7 @@ export function LaunchPage({
               <h2 id="launch-models-heading" class="launch-panel-title">Models</h2>
             </div>
             {!visibleDays?.length ? (
-              <p class="launches-status">{hasForecastError ? 'Models unavailable' : 'Loading models…'}</p>
+              <div class="launch-chart-skeleton" role="status">{hasForecastError ? 'Models unavailable' : 'Loading models…'}</div>
             ) : null}
             <div class="launch-models-host" ref={modelsHost} hidden={!visibleDays?.length} />
           </section>
@@ -806,7 +820,7 @@ export function LaunchPage({
         ) : null}
       </main>
 
-      {availableDays.length > 0 || (validMs !== null && pointHours.length > 0) ? (
+      {availableDays.length > 0 && validMs !== null && pointHours.length > 0 ? (
         <aside class="launch-time-dock glass" aria-label="Forecast time">
           <div class="launch-dock-top">
             <div class="launch-dock-now">

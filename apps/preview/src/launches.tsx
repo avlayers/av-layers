@@ -82,6 +82,13 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     return () => ac.abort();
   }, []);
 
+  // Start world catalog fetch in parallel with the lazy LaunchPage chunk on named slugs
+  useEffect(() => {
+    if (route.kind === 'launch' && !route.spot && !catalog.worldLoaded) {
+      void catalog.loadWorld();
+    }
+  }, [catalog, route.kind, route.spot]);
+
   useEffect(() => {
     if (route.kind !== 'launch' || LaunchPageComp) return;
     let active = true;
@@ -152,7 +159,20 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
         </main>
       );
     }
-    if (!LaunchPageComp) return <main class="launches-main"><p class="launches-status" role="status">Loading launch…</p></main>;
+    if (!LaunchPageComp) {
+      return (
+        <>
+          <nav class="launch-sticky-bar glass" aria-label="Launch controls">
+            <div class="launch-sticky-inner">
+              <div class="launch-sticky-left">
+                <span class="launch-back">← Launches</span>
+              </div>
+            </div>
+          </nav>
+          <main class="launches-main"><p class="launches-status" role="status">Loading launch…</p></main>
+        </>
+      );
+    }
     return (
       <LaunchPageComp
         key={route.slug ?? ''}
@@ -193,5 +213,10 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
 const root = document.getElementById('app');
 if (root) {
   root.classList.add('launches-shell');
+  const initialRoute = readRoute();
+  const initialTheme = initialRoute.theme ?? parseMapTheme(readStorage(THEME_STORAGE_KEY)) ?? DEFAULT_THEME;
+  if (themeOption(initialTheme).darkChrome) root.setAttribute('data-chrome', 'dark');
+  const initialWg = initialRoute.wgTheme ?? parseChartTheme(readStorage(WG_THEME_STORAGE_KEY)) ?? DEFAULT_CHART_THEME;
+  root.setAttribute('data-wg-theme', initialWg);
   render(<LaunchesApp root={root} />, root);
 }
