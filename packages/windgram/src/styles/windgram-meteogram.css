@@ -95,6 +95,7 @@
   .windgram.wg-meteogram .wg-mg-val-wind { fill: currentColor; }
   .windgram .wg-mg-dot-temp { fill: var(--mg-warm); stroke: var(--wg-plot); }
   .windgram .wg-mg-dot-wind { fill: currentColor; stroke: var(--wg-plot); }
-  .wg-mg-key { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-  .wg-mg-key li { display: flex; align-items: center; gap: 6px; }
+  .wg-mg-key { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+  .wg-mg-key li { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .wg-mg-key svg { width: 22px; height: 12px; flex: none; }
 }

@@ -469,14 +469,23 @@
     position: absolute;
     right: 0;
     top: calc(100% + 6px);
-    width: min(440px, calc(100vw - 32px));
-    padding: 12px 14px;
+    width: max-content;
+    min-width: 190px;
+    max-width: min(440px, calc(100vw - 32px));
+    padding: 10px 12px;
     border: 1px solid var(--av-wg-key-border);
     border-radius: 10px;
     background: var(--av-wg-key-bg);
     color: var(--av-wg-key-fg);
+    font-size: 12px;
+    line-height: 1.4;
     box-shadow: var(--av-wg-key-shadow);
     z-index: var(--av-z-pop);
+  }
+
+  .launch-key-body:has(.wg-key-spectrum) {
+    width: min(440px, calc(100vw - 32px));
+    padding: 12px 14px;
   }
 
   .launch-chart-host {
