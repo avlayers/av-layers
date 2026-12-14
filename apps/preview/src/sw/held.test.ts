@@ -6,7 +6,7 @@ import { fixtureBuild, fixtureLatest } from '../../../../tests/forecast-fixture'
 import { buildCache, heldBuilds, openPackStore, packCoverage, packWhole, readTiles, servedBuilds, storedTiles, sweepPackStore, writePoint, writeTiles, type Pack, type PackBuild, type PackStore } from '../features/packs/pack-store';
 import { DEM_TILES } from '../features/map/dem';
 import { createHeldResponder } from './held';
-import { DEVICE_HEADER } from '../platform/discovery';
+import { DEVICE_HEADER, MISS_HEADER } from '../platform/discovery';
 
 const API = 'https://api.test', RUN = `${API}/v1/models/gfs/runs/build-a`;
 const EXPIRES = Date.now() + 3_600_000;
@@ -382,93 +382,71 @@ it('opens the exact retained run from an older held latest response and verifies
   await expect(get(held, `${API}/v1/models/gfs/runs/missing`)).rejects.toThrow('Failed to fetch');
 });
 
-it('keeps a newly downloaded 12Z route pack covered offline and serves its tiles when 00Z wins majority (REPRO-07)', async () => {
+it('never substitutes tiles or route packs across builds on offline, 503, or timeout misses (#542)', async () => {
   const now = Date.now();
-  const b00 = build({ buildId: 'build-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000 });
-  const b12 = build({ buildId: 'build-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000 });
+  const b00 = build({ buildId: 'build-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000, day0: 20789 });
+  const b12 = build({ buildId: 'build-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000, day0: 20790 });
+  const b12b = build({ buildId: 'build-12z-b', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000, day0: 20790 });
   const launchA = { ...pack([b00], 'site:a'), bounds: [6, 45, 6.5, 45.5] as Pack['bounds'], whole: true };
   const launchB = { ...pack([b00], 'site:b'), bounds: [7, 45, 7.5, 45.5] as Pack['bounds'], whole: true };
   const route = { ...pack([b12], 'route'), bounds: [8, 46, 9, 47] as Pack['bounds'], whole: true };
+  const rerun = { ...pack([b12b], 'rerun'), bounds: [9, 46, 10, 47] as Pack['bounds'], whole: true };
   await db.clear('packs');
-  for (const item of [launchA, launchB, route]) await db.put('packs', item);
-  // 00Z wins majority (2 vs 1), yet the 12Z route pack stays covered offline rather than dropping to null.
+  for (const item of [launchA, launchB, route, rerun]) await db.put('packs', item);
   const served = servedBuilds([launchA, launchB, route], now);
   expect(served.get('gfs')).toBe('build-00z');
   expect(packCoverage(route, served, now)).toEqual(route.bounds);
   expect(packCoverage({ ...route, builds: [] }, served, now)).toBeNull();
-  // Store launch tiles under 00Z f012 (12:00Z valid) and route tiles under 12Z f000 (also 12:00Z valid).
-  await writeTiles(db, 'build-00z', 'f012', 'lift-2', 1, chunk(11), 64);
-  await writeTiles(db, 'build-12z', 'f000', 'lift-2', 20, new Uint8Array([...chunk(20), ...chunk(21)]), 64);
-  const held = responder(offline, cacheStorage(), () => now);
-  // Launch tile comes directly from 00Z; route tile falls back from 00Z f012 -> 12Z f000 offline.
-  expect(new Uint8Array(await (await get(held, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/1`)).arrayBuffer())).toEqual(chunk(11));
-  const routeSpan = await get(held, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/20-21`);
-  expect(routeSpan.status).toBe(200);
-  expect(new Uint8Array(await routeSpan.arrayBuffer())).toEqual(new Uint8Array([...chunk(20), ...chunk(21)]));
-  // A 00Z frame before 12Z started (f003 -> -9h) never serves shifted 12Z data.
-  expect((await get(held, `${API}/v1/models/gfs/runs/build-00z/data/f003/lift-2/20`)).status).toBe(404);
-  // Online, a 200 OK from the API still wins over the cross-build fallback; 503 falls back.
-  const live = responder(async () => new Response('live-00z'), cacheStorage(), () => now);
-  expect(await (await get(live, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/20-21`)).text()).toBe('live-00z');
-  const degraded = responder(async () => new Response('down', { status: 503 }), cacheStorage(), () => now);
-  expect(new Uint8Array(await (await get(degraded, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/20-21`)).arrayBuffer())).toEqual(new Uint8Array([...chunk(20), ...chunk(21)]));
-  // Route-pack requests for 00Z day=1 (Dec 3 solar day) fall back to 12Z day=0 (Dec 3 solar day) offline with cycle metadata; 00Z day=0 (Dec 2 solar day, altDay=-1) skips 12Z cleanly.
-  const rp00Day1 = `${API}/v1/models/gfs/runs/build-00z/route-pack?block=1,2&day=1&version=2`;
-  const rp00Day0 = `${API}/v1/models/gfs/runs/build-00z/route-pack?block=1,2&day=0&version=2`;
-  const rp12Day0 = `${API}/v1/models/gfs/runs/build-12z/route-pack?block=1,2&day=0&version=2`;
-  const rpCaches = cacheStorage({ [buildCache('build-12z')]: { [rp12Day0]: 'route-pack-12z' } });
-  const rpOffline = await get(responder(offline, rpCaches, () => now), rp00Day1);
-  expect(rpOffline.status).toBe(200);
-  expect(await rpOffline.text()).toBe('route-pack-12z');
-  expect(rpOffline.headers.get(DEVICE_HEADER)).toBe('1');
-  expect(rpOffline.headers.get('x-av-cycle')).toBe(b12.cycle);
-  expect((await get(responder(offline, rpCaches, () => now), rp00Day0)).status).toBe(404);
-  expect(await (await get(responder(async () => new Response('live-rp-00z'), rpCaches, () => now), rp00Day1)).text()).toBe('live-rp-00z');
-  expect(await (await get(responder(async () => new Response('down', { status: 503 }), rpCaches, () => now), rp00Day1)).text()).toBe('route-pack-12z');
-  // A hanging network marks the host down on the first 3 s timeout so subsequent fallback tiles and route-packs answer immediately.
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const stall = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => { init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }));
-  const stalled = responder(stall, rpCaches, () => now);
-  const firstTile = get(stalled, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/20`);
-  await vi.waitFor(() => expect(stall).toHaveBeenCalled());
-  await vi.advanceTimersByTimeAsync(3_000);
-  expect(new Uint8Array(await (await firstTile).arrayBuffer())).toEqual(chunk(20));
-  expect(new Uint8Array(await (await get(stalled, `${API}/v1/models/gfs/runs/build-00z/data/f012/lift-2/21`)).arrayBuffer())).toEqual(chunk(21));
-  expect(await (await get(stalled, rp00Day1)).text()).toBe('route-pack-12z');
-  expect(stall).toHaveBeenCalledTimes(1);
-});
-
-it('remaps route-pack day indices across cycles in reverse and for non-UTC regional grids using day0', async () => {
-  const now = Date.now();
-  // Reverse REPRO-07: 12Z served, 00Z held -> 12Z day=0 (Dec 3) resolves to 00Z day=1 (Dec 3).
-  const b00 = build({ buildId: 'build-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000, day0: 20789 });
-  const b12 = build({ buildId: 'build-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000, day0: 20790 });
-  await db.clear('packs');
-  await db.put('packs', pack([b12], 'site:12z'));
-  await db.put('packs', pack([b00], 'route:00z'));
+  // Store 00Z f015 (15:00Z valid), 12Z f003 (15:00Z valid) on a different tile, and same-cycle 12Z-b f003.
+  await writeTiles(db, 'build-00z', 'f015', 'lift-2', 20, new Uint8Array([...chunk(20), ...chunk(21)]), 64);
+  await writeTiles(db, 'build-12z', 'f003', 'lift-2', 1, chunk(11), 64);
+  await writeTiles(db, 'build-12z-b', 'f003', 'lift-2', 20, new Uint8Array([...chunk(30), ...chunk(31)]), 64);
+  const tile12Miss = `${API}/v1/models/gfs/runs/build-12z/data/f003/lift-2/20-21`;
+  const tile12Hit = `${API}/v1/models/gfs/runs/build-12z/data/f003/lift-2/1`;
+  const tile00Miss = `${API}/v1/models/gfs/runs/build-00z/data/f015/lift-2/1`;
   const rp00Day1 = `${API}/v1/models/gfs/runs/build-00z/route-pack?block=1,2&day=1&version=2`;
   const rp12Day0 = `${API}/v1/models/gfs/runs/build-12z/route-pack?block=1,2&day=0&version=2`;
-  const revCaches = cacheStorage({ [buildCache('build-00z')]: { [rp00Day1]: 'route-pack-00z-day1' } });
-  const rev = await get(responder(offline, revCaches, () => now), rp12Day0);
-  expect(rev.status).toBe(200);
-  expect(await rev.text()).toBe('route-pack-00z-day1');
-  expect(rev.headers.get(DEVICE_HEADER)).toBe('1');
-  expect(rev.headers.get('x-av-cycle')).toBe(b00.cycle);
-
-  // Non-UTC regional grid (e.g. US West Coast, lon=-120°, local 03:00 = 11:00Z):
-  // 06Z (22:00 local Dec 2 -> day0=20789) and 12Z (04:00 local Dec 3 -> day0=20790) share the same UTC solar day,
-  // so only stored day0 maps 06Z day=1 -> 12Z day=0 and skips 06Z day=0 (altDay=-1).
-  const reg06 = build({ model: 'hrrr', buildId: 'hrrr-06z', cycle: '2026-12-03T06:00:00.000Z', throughMs: now + 86_400_000, day0: 20789 });
-  const reg12 = build({ model: 'hrrr', buildId: 'hrrr-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000, day0: 20790 });
-  await db.put('packs', pack([reg06], 'west:06z'));
-  await db.put('packs', pack([reg12], 'west:12z'));
-  const reg06Day1 = `${API}/v1/models/hrrr/runs/hrrr-06z/route-pack?block=3,4&day=1&version=2`;
-  const reg06Day0 = `${API}/v1/models/hrrr/runs/hrrr-06z/route-pack?block=3,4&day=0&version=2`;
-  const reg12Day0 = `${API}/v1/models/hrrr/runs/hrrr-12z/route-pack?block=3,4&day=0&version=2`;
-  const regCaches = cacheStorage({ [buildCache('hrrr-12z')]: { [reg12Day0]: 'hrrr-12z-day0' } });
-  const regHit = await get(responder(offline, regCaches, () => now), reg06Day1);
-  expect(regHit.status).toBe(200);
-  expect(await regHit.text()).toBe('hrrr-12z-day0');
-  expect(regHit.headers.get('x-av-cycle')).toBe(reg12.cycle);
-  expect((await get(responder(offline, regCaches, () => now), reg06Day0)).status).toBe(404);
+  const rp12bDay0 = `${API}/v1/models/gfs/runs/build-12z-b/route-pack?block=1,2&day=0&version=2`;
+  const rpCaches = cacheStorage({
+    [buildCache('build-00z')]: { [rp00Day1]: 'route-pack-00z-day1' },
+    [buildCache('build-12z-b')]: { [rp12bDay0]: 'route-pack-12z-b-day0' }
+  });
+  // Same-build tiles and route-packs continue to serve offline.
+  expect(new Uint8Array(await (await get(responder(offline, rpCaches, () => now), tile12Hit)).arrayBuffer())).toEqual(chunk(11));
+  expect(await (await get(responder(offline, rpCaches, () => now), rp00Day1)).text()).toBe('route-pack-00z-day1');
+  // Offline misses on pinned 12Z (or 00Z) return deviceMiss 404, never another build's or same-cycle rerun's bytes.
+  for (const url of [tile12Miss, tile00Miss, rp12Day0]) {
+    const res = await get(responder(offline, rpCaches, () => now), url);
+    expect(res.status).toBe(404);
+    expect(res.headers.get(MISS_HEADER)).toBe('1');
+  }
+  // 503 responses propagate as 503 rather than substituting 00Z or 12Z-b bytes.
+  const down503: typeof fetch = async () => new Response('down', { status: 503 });
+  for (const url of [tile12Miss, rp12Day0]) {
+    const res = await get(responder(down503, rpCaches, () => now), url);
+    expect(res.status).toBe(503);
+    expect(await res.text()).toBe('down');
+  }
+  // Online 200 OK from the API still serves normally.
+  const live: typeof fetch = async () => new Response('live-12z');
+  expect(await (await get(responder(live, rpCaches, () => now), tile12Miss)).text()).toBe('live-12z');
+  expect(await (await get(responder(live, rpCaches, () => now), rp12Day0)).text()).toBe('live-12z');
+  // Network timeout/abort never substitutes another build's bytes: fetch rejection yields deviceMiss 404, caller abort rethrows.
+  const timedOut: typeof fetch = async () => { throw new DOMException('timeout', 'TimeoutError'); };
+  for (const url of [tile12Miss, rp12Day0]) {
+    const res = await get(responder(timedOut, rpCaches, () => now), url);
+    expect(res.status).toBe(404);
+    expect(res.headers.get(MISS_HEADER)).toBe('1');
+  }
+  const abort = new AbortController();
+  const fetchStalled = vi.fn<typeof fetch>(async (input, init) => new Promise((_resolve, reject) => {
+    const signal = init?.signal ?? (input as Request).signal;
+    if (signal.aborted) { reject(new DOMException('aborted', 'AbortError')); return; }
+    signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+  }));
+  const stalled = responder(fetchStalled, rpCaches, () => now);
+  const pending = stalled.respond(new Request(tile12Miss, { signal: abort.signal }), new URL(tile12Miss));
+  await vi.waitFor(() => expect(fetchStalled).toHaveBeenCalled());
+  abort.abort();
+  await expect(pending).rejects.toThrow('aborted');
 });
