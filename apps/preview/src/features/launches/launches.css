@@ -53,11 +53,11 @@
 
   .launch-sticky-sep {
     color: var(--av-text-faint);
-    font-size: 13px;
+    font-size: 0.81rem;
   }
 
   .launch-sticky-name {
-    font-size: 14px;
+    font-size: 0.88rem;
     font-weight: var(--av-weight-strong);
     color: var(--av-text-strong);
     overflow: hidden;
@@ -113,7 +113,7 @@
 
   .launches-h1 {
     margin: 0;
-    font-size: 22px;
+    font-size: 1.38rem;
     font-weight: var(--av-weight-strong);
     color: var(--av-text-strong);
     line-height: 1.2;
@@ -121,7 +121,7 @@
   }
 
   .launches-hero-stat {
-    font-size: 13px;
+    font-size: 0.81rem;
     color: var(--av-text-muted);
     font-variant-numeric: tabular-nums;
   }
@@ -155,7 +155,7 @@
     background: transparent;
     color: var(--av-text);
     font: inherit;
-    font-size: 14px;
+    font-size: 0.88rem;
     outline: none;
   }
 
@@ -189,7 +189,7 @@
     background: var(--av-surface-subtle);
     color: var(--av-text);
     font: inherit;
-    font-size: 13px;
+    font-size: 0.81rem;
   }
 
   .launches-region-bar {
@@ -210,7 +210,7 @@
     background: var(--av-surface-subtle);
     color: var(--av-text);
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     cursor: pointer;
   }
@@ -226,7 +226,7 @@
   }
 
   .launches-region-count {
-    font-size: 11px;
+    font-size: 0.69rem;
     opacity: 0.75;
     font-variant-numeric: tabular-nums;
   }
@@ -244,13 +244,13 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
-    font-size: 15px;
+    font-size: 0.94rem;
     font-weight: var(--av-weight-strong);
     color: var(--av-text-strong);
   }
 
   .launches-count {
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     color: var(--av-text-muted);
     font-variant-numeric: tabular-nums;
@@ -298,7 +298,7 @@
   }
 
   .launch-card-name {
-    font-size: 14px;
+    font-size: 0.88rem;
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -314,7 +314,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--av-text-muted);
     font-variant-numeric: tabular-nums;
   }
@@ -343,7 +343,7 @@
     border-radius: 7px;
     background: var(--av-surface-subtle);
     color: var(--av-text-soft);
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     text-decoration: none;
   }
@@ -357,7 +357,7 @@
   .launches-status {
     margin: 0;
     padding: 12px;
-    font-size: 13px;
+    font-size: 0.81rem;
     color: var(--av-text-muted);
   }
 
@@ -371,14 +371,14 @@
     border-radius: 10px;
     background: var(--av-surface);
     color: var(--av-text-error);
-    font-size: 13px;
+    font-size: 0.81rem;
     font-weight: 600;
   }
 
   .launch-back {
     color: var(--av-link);
     text-decoration: none;
-    font-size: 13px;
+    font-size: 0.81rem;
     font-weight: 600;
     white-space: nowrap;
   }
@@ -404,7 +404,7 @@
     background: var(--av-surface-subtle);
     color: var(--av-text);
     font: inherit;
-    font-size: 13px;
+    font-size: 0.81rem;
     font-weight: 600;
     text-decoration: none;
     cursor: pointer;
@@ -452,7 +452,7 @@
   }
 
   .launch-display-label {
-    font-size: 13px;
+    font-size: 0.81rem;
     font-weight: 600;
     color: var(--av-text-soft);
   }
@@ -467,7 +467,7 @@
   .launch-sub,
   .launch-meta {
     margin: 0;
-    font-size: 13px;
+    font-size: 0.81rem;
     color: var(--av-text-muted);
     display: flex;
     flex-wrap: wrap;
@@ -531,7 +531,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 10px;
-    font-size: 17px;
+    font-size: 1.06rem;
     font-weight: var(--av-weight-strong);
     color: var(--av-text-strong);
     font-variant-numeric: tabular-nums;
@@ -557,7 +557,7 @@
   }
 
   .launch-kpi-label {
-    font-size: 11px;
+    font-size: 0.69rem;
     font-weight: 600;
     color: var(--av-text-muted);
     letter-spacing: 0.02em;
@@ -567,7 +567,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 13px;
+    font-size: 0.81rem;
     font-weight: var(--av-weight-strong);
     color: var(--av-text-strong);
     font-variant-numeric: tabular-nums;
@@ -606,7 +606,7 @@
   }
 
   .launch-dock-hour {
-    font-size: 14px;
+    font-size: 0.88rem;
     font-weight: var(--av-weight-strong);
     color: var(--av-text-strong);
     font-variant-numeric: tabular-nums;
@@ -624,7 +624,7 @@
   .launch-day-btn {
     min-height: 28px;
     padding: 3px 9px;
-    font-size: 12px;
+    font-size: 0.75rem;
     white-space: nowrap;
   }
 
@@ -638,7 +638,7 @@
   }
 
   .launch-day-stars {
-    font-size: 11px;
+    font-size: 0.69rem;
     opacity: 0.85;
   }
 
@@ -650,7 +650,7 @@
     background: var(--av-surface-subtle);
     color: var(--av-text-strong);
     font: inherit;
-    font-size: 11px;
+    font-size: 0.69rem;
     font-weight: var(--av-weight-strong);
     cursor: pointer;
   }
@@ -694,7 +694,7 @@
     background: var(--av-surface-subtle);
     color: var(--av-text-strong);
     text-decoration: none;
-    font-size: 13px;
+    font-size: 0.81rem;
   }
 
   .launch-nearby-chip:hover {
@@ -707,7 +707,7 @@
   }
 
   .launch-nearby-dist {
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--av-text-muted);
     font-variant-numeric: tabular-nums;
   }
@@ -718,7 +718,7 @@
 
   .launch-panel-title {
     margin: 0;
-    font-size: 15px;
+    font-size: 0.94rem;
     font-weight: var(--av-weight-strong);
     color: var(--av-text-strong);
   }
@@ -732,7 +732,7 @@
   .launch-sounding-hour {
     min-width: 74px;
     text-align: center;
-    font-size: 13px;
+    font-size: 0.81rem;
     font-weight: 600;
     color: var(--av-text-strong);
     font-variant-numeric: tabular-nums;
@@ -764,7 +764,7 @@
     border-radius: 10px;
     background: var(--av-wg-key-bg);
     color: var(--av-wg-key-fg);
-    font-size: 12px;
+    font-size: 0.75rem;
     line-height: 1.4;
     box-shadow: var(--av-wg-key-shadow);
     z-index: var(--av-z-pop);
@@ -789,7 +789,7 @@
     border-radius: 8px;
     background: var(--av-surface-subtle);
     color: var(--av-text-muted);
-    font-size: 13px;
+    font-size: 0.81rem;
   }
 
   .launch-wg-panel .launch-chart-skeleton {
@@ -827,7 +827,7 @@
   .launch-sounding-read {
     margin: 8px 0 0;
     min-height: 18px;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--av-text-muted);
   }
 

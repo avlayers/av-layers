@@ -16,15 +16,15 @@
     background: transparent;
     color: inherit;
     font: inherit;
-    font-size: 16px;
+    font-size: 1rem;
   }
   .site-search-panel input::-webkit-search-cancel-button { display: none; }
   .site-search-results { max-height: min(420px, calc(100dvh - 140px)); overflow-y: auto; }
   .site-search-results:has(*) { border-top: 1px solid var(--av-border-subtle); padding-bottom: 4px; }
-  .site-search-title { margin: 0; padding: 8px 12px 2px; color: var(--av-text-muted); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .site-search-title { margin: 0; padding: 8px 12px 2px; color: var(--av-text-muted); font-size: 0.63rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
   .site-search-hour { white-space: nowrap; }
   .site-search-none[hidden] { display: none; }
-  .site-search-none { margin: 0; border-top: 1px solid var(--av-border-subtle); padding: 10px 12px; color: var(--av-text-muted); font-size: 13px; }
+  .site-search-none { margin: 0; border-top: 1px solid var(--av-border-subtle); padding: 10px 12px; color: var(--av-text-muted); font-size: 0.81rem; }
   .site-result {
     display: flex;
     align-items: center;
@@ -37,7 +37,7 @@
     background: transparent;
     color: inherit;
     font: inherit;
-    font-size: 13.5px;
+    font-size: 0.84rem;
     text-align: left;
     cursor: pointer;
   }
@@ -49,8 +49,8 @@
   .site-result-mark[data-mark="on"] { background: var(--swatch-bg); color: var(--swatch-ink); }
   .site-result-mark[data-mark="cross"] { box-shadow: inset 0 0 0 1.75px var(--swatch-bg); }
   .site-result-mark[data-mark="off"] { opacity: 0.4; }
-  .site-result-name small { display: block; color: var(--av-text-muted); font-size: 11.5px; font-weight: 400; }
-  .site-result-away { flex: none; color: var(--av-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .site-result-name small { display: block; color: var(--av-text-muted); font-size: 0.72rem; font-weight: 400; }
+  .site-result-away { flex: none; color: var(--av-text-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
   .site-search-panel :focus-visible { outline-offset: var(--av-focus-inset); }
   .site-search-retry { margin-left: 8px; padding: 2px 10px; border: 0; border-radius: var(--av-radius-pill); background: var(--av-accent); color: var(--av-accent-on); font: inherit; font-weight: 700; cursor: pointer; }
 }

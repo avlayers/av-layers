@@ -4,7 +4,7 @@
     position: relative;
     width: 48px;
     color: var(--av-text);
-    font: 12px/1 var(--av-font-sans);
+    font: 0.75rem/1 var(--av-font-sans);
     user-select: none;
   }
 
@@ -19,7 +19,7 @@
     background: var(--av-surface-glass);
     box-shadow: var(--av-shadow-card);
     color: var(--av-text-muted);
-    font-size: 10.5px;
+    font-size: 0.66rem;
     font-weight: 600;
     line-height: 1.25;
     white-space: nowrap;
@@ -58,7 +58,7 @@
     opacity: 0.9;
   }
   .wind-controls-rail-tag {
-    font-size: 7.5px;
+    font-size: 0.47rem;
     font-weight: 750;
     letter-spacing: 0.05em;
   }
@@ -103,14 +103,14 @@
   .wind-controls-surface-icon { display: grid; place-items: center; }
   .wind-controls-lift-title,
   .wind-controls-surface-title {
-    font-size: 9px;
+    font-size: 0.56rem;
     font-weight: 750;
     letter-spacing: 0.03em;
   }
   .wind-controls-lift-auto {
     display: block;
     color: var(--av-text-muted);
-    font-size: 7.5px;
+    font-size: 0.47rem;
     font-weight: 650;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -137,7 +137,7 @@
   }
   .wind-controls-unit {
     flex: none;
-    font-size: 7.5px;
+    font-size: 0.47rem;
     font-weight: 650;
     letter-spacing: 0.02em;
     line-height: 1.1;
@@ -187,7 +187,7 @@
     transform: translateY(50%);
     padding-right: 4px;
     color: var(--av-text-muted);
-    font-size: 8.5px;
+    font-size: 0.53rem;
     font-weight: 600;
     line-height: 1;
     text-align: right;
@@ -273,7 +273,7 @@
     background: var(--av-accent);
     color: var(--av-accent-on);
     box-shadow: var(--av-shadow-raised);
-    font-size: 10px;
+    font-size: 0.63rem;
     font-weight: 700;
     line-height: 1.1;
     text-align: center;

@@ -52,7 +52,7 @@
       width: calc(100% - max(12px, env(safe-area-inset-left)) - 150px - min(var(--card-beside), var(--rail-inset) + 8px));
     }
     /* A hint alone sits just above an open point card, by the finger that tapped it; other notices stay up top. */
-    .app:has(.point-summary:not([hidden])) .toasts:has(> [id="shortcut-hint"]:not([hidden])):not(:has(> .toast:not([hidden], [id="shortcut-hint"]))) { top: auto; bottom: calc(var(--row-clearance) + var(--summary-height) + 12px); }
+    .app:has(.point-summary:not([hidden])) .toasts:has(> [id="shortcut-hint"]:not([hidden])):not(:has(> .toast:not([hidden], [id="shortcut-hint"]))) { top: auto; bottom: calc(var(--row-clearance) + var(--summary-clearance, var(--summary-height)) + 12px); }
   }
   /* The same just above the route strip, where a tap on its badge shows the hint, unless a strip menu is open over that
      spot; a phone on its side has the strip up top. */

@@ -16,16 +16,17 @@
   }
   /* Zero-Header-Row Point Windgram Card + Compact Bottom-Right Info Tooltip */
   /* The wide card's width; toasts move beside it. */
-  .app { --card-width: min(650px, 100% - 76px); }
+  .app { --card-width: min(650px, 100% - var(--rail-inset) - 24px); }
   .point-card {
-    --av-wg-chart-max-height: min(520px, max(140px, calc(100dvh - 206px)));
+    --card-max: calc(100dvh - var(--dock-clearance, 98px) - 82px);
+    --av-wg-chart-max-height: min(520px, max(140px, var(--card-max) - 52px));
     position: absolute;
     z-index: var(--av-z-card);
     /* Its ⓘ and ✕ ride on its top edge, their 44 px targets clear of the top bar's. */
     top: 74px;
     left: max(12px, env(safe-area-inset-left));
     width: var(--card-width);
-    max-height: calc(100dvh - 148px);
+    max-height: var(--card-max);
     overflow: visible;
     border-radius: 12px;
     border: 1px solid var(--av-border);
@@ -50,7 +51,7 @@
     left: 0;
     top: 0;
     width: 350px;
-    height: 150px;
+    min-height: 150px;
     box-sizing: border-box;
     /* Beside the point: point-anchor.ts writes the offset. */
     transform: var(--card-at, none);
@@ -75,16 +76,18 @@
   .point-summary[data-side="right"] .point-summary-tail { left: -7px; }
   .point-summary[data-side="left"] .point-summary-tail { right: -7px; box-shadow: 2px -2px 3px color-mix(in srgb, var(--av-scrim) 16%, transparent); }
   .point-summary:not([data-side]) .point-summary-tail { display: none; }
-  .point-summary-head { position: relative; display: flex; align-items: center; gap: 6px; height: 26px; min-width: 0; }
+  .point-summary-head { position: relative; display: flex; align-items: center; gap: 6px; min-height: 30px; min-width: 0; }
+  .point-summary-title { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; line-height: 1.15; }
+  .point-summary-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .point-launch { flex: none; }
-  .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 14px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
-  .point-place-edit { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 3px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+  .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 0.88rem; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+  .point-place-edit { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 3px; min-width: 0; max-width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
   .point-place-edit:hover .point-summary-place { text-decoration: underline; text-underline-offset: 2px; }
-  .point-place-input { flex: 1 1 80px; min-width: 60px; height: 24px; padding: 0 6px; border: 1px solid var(--av-focus); border-radius: 6px; background: var(--av-surface-subtle); color: inherit; font: inherit; font-size: 14px; font-weight: 700; }
-  .point-summary-elev { flex: none; color: var(--av-text-muted); font-size: 12px; white-space: nowrap; }
-  .point-summary-elev[data-lead] { color: inherit; font-size: 13px; font-weight: 700; }
-  .point-summary-time { flex: none; margin-left: auto; font-size: 13px; font-weight: 750; white-space: nowrap; }
-  .point-head-tools { display: flex; gap: 4px; }
+  .point-place-input { flex: 1 1 80px; min-width: 60px; min-height: 24px; padding: 0 6px; border: 1px solid var(--av-focus); border-radius: 6px; background: var(--av-surface-subtle); color: inherit; font: inherit; font-size: 0.88rem; font-weight: 700; }
+  .point-summary-elev { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--av-text-muted); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
+  .point-summary-elev[data-lead] { color: inherit; font-size: 0.81rem; font-weight: 700; }
+  .point-summary-time { flex: none; margin-left: auto; font-size: 0.81rem; font-weight: 750; white-space: nowrap; }
+  .point-head-tools { display: flex; flex: none; gap: 4px; }
   .point-more { position: relative; }
   /* Under ⋯, right-aligned to it, so it opens over the card wherever the card sits. */
   .point-more-body { top: calc(100% + 4px); right: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px; }
@@ -93,7 +96,7 @@
     border: 0; border-radius: 50%; background: var(--av-surface-hover); color: var(--av-text); cursor: pointer;
   }
   .point-star { display: inline-flex; align-items: center; justify-content: center; gap: 2px; padding: 0; }
-  .point-star[data-status] { width: auto; min-width: 30px; padding: 0 7px; border-radius: var(--av-radius-pill); font-size: 11px; font-weight: 750; }
+  .point-star[data-status] { width: auto; min-width: 30px; padding: 0 7px; border-radius: var(--av-radius-pill); font-size: 0.69rem; font-weight: 750; }
   .point-star[data-status="waiting"] .point-star-mark { color: var(--av-text-muted); }
   .point-star[data-status="whole"] .point-star-mark { color: var(--av-accent); }
   .point-star[data-status="stopped"] { color: var(--av-text-warn); }
@@ -142,14 +145,14 @@
   .rose-wedge { stroke: var(--av-surface); }
   .rose-num { font-weight: 800; text-anchor: middle; }
   .point-summary-lines { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
-  .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; height: 20px; overflow: hidden; color: var(--av-text-soft); font-size: 13px; white-space: nowrap; }
-  .point-ref, .point-muted { color: var(--av-text-muted); font-size: 11.5px; font-weight: 650; }
-  .point-ref { font-size: 10.5px; }
+  .point-line { display: flex; align-items: center; gap: 5px; min-width: 0; min-height: 20px; overflow: hidden; color: var(--av-text-soft); font-size: 0.81rem; white-space: nowrap; }
+  .point-ref, .point-muted { color: var(--av-text-muted); font-size: 0.72rem; font-weight: 650; }
+  .point-ref { font-size: 0.66rem; }
   .point-line-lead { flex: none; display: grid; place-items: center; width: 36px; color: var(--av-text-muted); }
   /* A value on the Windgram's colour for it; white and yellow tiers keep an edge on a light card. */
   .tier-pill { display: inline-block; padding: 1px 7px; border-radius: var(--av-radius-pill); background: var(--swatch-bg, var(--av-surface-hover)); color: var(--swatch-ink, var(--av-text)); box-shadow: inset 0 0 0 1px var(--av-swatch-edge); font-weight: 750; line-height: 17px; }
   /* The Windgram inspection tile's lift badge. */
-  .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 8.5px; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
+  .tol-badge { flex: none; min-width: 30px; padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-accent-inverse) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-accent-inverse) 60%, transparent); color: var(--av-text-warn); font-size: 0.53rem; font-weight: 800; letter-spacing: 0; line-height: 14px; text-align: center; }
   /* At least the lead glyph's width, so the ceiling value stays put when cloud base takes the lead; larger reader text widens it rather than spilling. */
   .point-line > .tol-badge { box-sizing: border-box; min-width: 36px; }
   .point-stars { flex: none; font-weight: 800; }
@@ -171,27 +174,27 @@
   .point-airspace:not([aria-disabled="true"]):hover { background: var(--av-surface-track); }
   .point-airspace-badge {
     display: inline-grid; place-items: center; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
-    box-shadow: inset 0 0 0 1.4px var(--swatch-bg); font-size: 10.5px; font-weight: 800; line-height: 1;
+    box-shadow: inset 0 0 0 1.4px var(--swatch-bg); font-size: 0.66rem; font-weight: 800; line-height: 1;
   }
   .point-airspace-badge[data-inside] { background: var(--swatch-bg); color: var(--av-surface); }
   .point-airspace-badge[data-kind="danger"] { box-shadow: none; outline: 1.4px dashed var(--swatch-bg); outline-offset: -1.4px; }
   .point-airspace-badge[data-kind="danger"][data-inside] { outline-color: var(--av-surface); outline-offset: -3px; }
-  .point-airspace-box { display: inline-grid; justify-items: center; font-size: 10.5px; line-height: 12px; }
+  .point-airspace-box { display: inline-grid; justify-items: center; font-size: 0.66rem; line-height: 12px; }
   .point-airspace-box > :first-child { border-bottom: 1.2px solid currentcolor; }
-  .point-airspace-more { color: var(--av-text-muted); font-size: 12px; }
+  .point-airspace-more { color: var(--av-text-muted); font-size: 0.75rem; }
   /* The day strip: 16 hour cells under a bracket per window, hour labels below; drags select the hour. */
   .point-day { position: relative; flex: none; height: 32px; margin-top: 4px; touch-action: none; cursor: pointer; }
   .point-day-cells { position: absolute; inset: 5px 0 auto; display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; height: 14px; }
   .point-day-cell { border-radius: 3px; background: var(--swatch-bg, var(--av-surface-hover)); }
   .point-day-cell[data-selected] { box-shadow: 0 0 0 2px var(--av-playhead); }
   .point-day-window { position: absolute; top: 0; left: var(--at); width: var(--span); height: 4px; border-color: var(--swatch-bg); box-sizing: border-box; border-width: 2px 2px 0; border-style: solid; border-radius: 3px 3px 0 0; }
-  .point-day-hours { position: absolute; inset: 21px 0 auto; height: 11px; color: var(--av-text-muted); font-size: 9px; font-weight: 600; line-height: 11px; }
+  .point-day-hours { position: absolute; inset: 21px 0 auto; height: 11px; color: var(--av-text-muted); font-size: 0.56rem; font-weight: 600; line-height: 11px; }
   .point-day-hours > span { position: absolute; left: var(--at); transform: translateX(-50%); }
-  .point-summary-failed { margin: 0; color: var(--av-text-muted); font-size: 13px; }
+  .point-summary-failed { margin: 0; color: var(--av-text-muted); font-size: 0.81rem; }
   .point-actions { display: flex; flex: none; flex-direction: column; gap: 6px; }
   .point-action {
-    position: relative; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px;
-    border: 0; border-radius: 8px; background: var(--av-surface-hover); color: var(--av-text); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; text-decoration: none;
+    position: relative; display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 9px;
+    border: 0; border-radius: 8px; background: var(--av-surface-hover); color: var(--av-text); font: inherit; font-size: 0.75rem; font-weight: 700; cursor: pointer; text-decoration: none;
   }
   /* Stacked 6 px apart: neighbours split the gap. The first sits 1 px under the head tools and leaves them their pad; the last pads outward. */
   .point-action::before { top: -3px; bottom: -3px; }
@@ -212,7 +215,7 @@
     flex: none;
     margin: 4px 2px 0;
     color: var(--av-text-muted);
-    font-size: 11.5px;
+    font-size: 0.72rem;
     line-height: 1.35;
     overflow-wrap: anywhere;
   }
@@ -233,9 +236,9 @@
     margin-top: calc(-1 * var(--point-wait));
   }
   /* The Models view of the point card: one row per model, one column per day shown. */
-  .model-compare-body { font-size: 11.5px; color: var(--av-text-muted); }
+  .model-compare-body { font-size: 0.72rem; color: var(--av-text-muted); }
   .model-compare-modes { display: inline-flex; gap: 2px; margin: 0 5px 4px; padding: 2px; border: 1px solid var(--av-border); border-radius: 6px; }
-  .model-compare-mode { font: inherit; font-size: 10.5px; font-weight: 600; padding: 2px 7px; border: 0; border-radius: 4px; background: none; color: var(--av-text-muted); cursor: pointer; }
+  .model-compare-mode { font: inherit; font-size: 0.66rem; font-weight: 600; padding: 2px 7px; border: 0; border-radius: 4px; background: none; color: var(--av-text-muted); cursor: pointer; }
   .model-compare-mode[aria-pressed="true"] { background: var(--av-surface-subtle); color: var(--av-text); }
   .model-compare-mode:disabled { opacity: 0.45; cursor: default; }
   .model-compare-table { width: 100%; table-layout: fixed; border-collapse: collapse; color: var(--av-text); }
@@ -247,13 +250,13 @@
   .model-compare-name { font: inherit; font-weight: 600; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
   button.model-compare-name { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
   .model-compare-detail, .model-compare-lineage, .model-compare-climb, .model-compare-sub { display: block; }
-  .model-compare-detail, .model-compare-lineage, .model-compare-sub { font-size: 10.5px; color: var(--av-text-muted); }
+  .model-compare-detail, .model-compare-lineage, .model-compare-sub { font-size: 0.66rem; color: var(--av-text-muted); }
   .model-compare-climb { font-weight: 600; font-variant-numeric: tabular-nums; }
   .model-compare-day[data-best] { background: color-mix(in srgb, var(--av-warn) 18%, transparent); }
   .model-compare-day[data-best] .model-compare-climb::after { content: " ★"; color: var(--av-text-warn); }
   .model-compare-hazard { color: var(--av-hazard); }
   .model-compare-status { color: var(--av-text-muted); }
-  .model-compare-body .model-compare-note { margin: 4px 5px 2px; font-size: 10.5px; line-height: 1.35; }
+  .model-compare-body .model-compare-note { margin: 4px 5px 2px; font-size: 0.66rem; line-height: 1.35; }
   /* Point details: on the card's top edge beside the action buttons, so the Windgram keeps every row. */
   .point-settings.point-info-tip {
     position: absolute;
@@ -272,7 +275,7 @@
     background: var(--av-surface);
     box-shadow: var(--av-shadow-raised), inset 0 0 0 1px var(--av-border);
     color: var(--av-text-muted);
-    font-size: 11px;
+    font-size: 0.69rem;
     font-weight: 600;
     line-height: 26px;
     font-variant-numeric: tabular-nums;
@@ -287,7 +290,7 @@
     color: var(--av-text-strong);
   }
   .point-info-glyph {
-    font-size: 13px;
+    font-size: 0.81rem;
     opacity: 0.85;
   }
   .point-settings-body {
@@ -296,17 +299,17 @@
     width: min(252px, calc(100vw - 28px));
     max-height: min(320px, 46dvh);
     padding: 9px 10px;
-    font-size: 11.5px;
+    font-size: 0.72rem;
   }
   .point-settings-body > details > summary { cursor: pointer; font-weight: 600; }
 
   .point-location { margin: 0 0 5px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--av-text-soft); }
-  .point-wind { margin: 0 0 6px; color: var(--av-text-muted); font-size: 11px; line-height: 1.35; }
+  .point-wind { margin: 0 0 6px; color: var(--av-text-muted); font-size: 0.69rem; line-height: 1.35; }
   .point-wind[hidden], .point-wind:empty { display: none; }
-  .point-site { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: var(--av-text-muted); font-size: 11px; line-height: 1.35; }
+  .point-site { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: var(--av-text-muted); font-size: 0.69rem; line-height: 1.35; }
   .point-site a { color: inherit; }
 
-  .meta { display: grid; grid-template-columns: 88px 1fr; gap: 3px 8px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--av-border-subtle); font-size: 10.5px; }
+  .meta { display: grid; grid-template-columns: 88px 1fr; gap: 3px 8px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--av-border-subtle); font-size: 0.66rem; }
   .meta dt { color: var(--av-text-muted); }
   .meta dd { margin: 0; overflow-wrap: anywhere; }
 
@@ -336,11 +339,11 @@
     .point-summary {
       left: max(8px, env(safe-area-inset-left));
       /* In from the right edge where its top would reach the right column. */
-      right: max(8px, env(safe-area-inset-right), min((var(--rail-clearance, 0px) + var(--summary-height) + 12px + var(--row-clearance) - 100dvh) * 1000, var(--rail-inset)));
+      right: max(8px, env(safe-area-inset-right), min((var(--rail-clearance, 0px) + var(--summary-clearance, var(--summary-height)) + 12px + var(--row-clearance) - 100dvh) * 1000, var(--rail-inset)));
       top: auto;
       bottom: calc(var(--row-clearance) + 4px);
       width: auto;
-      height: var(--summary-height);
+      min-height: var(--summary-height);
       padding-top: 6px;
       transform: none;
     }
@@ -376,7 +379,19 @@
       display: none;
     }
   }
-  /* A short phone screen keeps the card at its old height, under the right column: the day strip gives way. */
+  /* Narrow phones (320-400 px): actions sit as a row below wind rose + lines so the lines column keeps >= 150 px. */
+  @media (max-width: 400px) {
+    .app { --summary-height: 186px; }
+    .point-summary { padding-inline: 8px; }
+    .point-summary-head { gap: 4px; }
+    .point-summary-body { flex-wrap: wrap; gap: 6px 8px; }
+    .point-actions { flex: 1 0 100%; flex-direction: row; }
+    .point-actions > .point-action { flex: 1; justify-content: center; }
+    .point-action-icons { display: contents; }
+    .point-action-icons > .point-action { flex: none; width: 40px; }
+    .point-actions .point-action::before { inset: -8px -3px; }
+  }
+  /* A short phone screen keeps the card compact, under the right column: the day strip gives way. */
   @media (max-width: 760px) and (max-height: 560px) {
     .app { --summary-height: 108px; }
     .point-summary .point-day { display: none; }

@@ -39,7 +39,7 @@
   @keyframes location-search { to { transform: rotate(360deg); } }
 
   .wind-chip { height: 46px; align-content: center; gap: 2px; }
-  .wind-chip-height { font-size: 10.5px; font-weight: 750; letter-spacing: 0.02em; line-height: 1; }
+  .wind-chip-height { font-size: 0.66rem; font-weight: 750; letter-spacing: 0.02em; line-height: 1; }
   .wind-height { position: relative; }
   .wind-height[hidden] { display: none; }
   .wind-height[data-dimmed] > .wind-chip { color: var(--av-text-muted); }
@@ -72,7 +72,7 @@
   @media (hover: none) and (pointer: coarse) { .shortcut-help { display: none; } }
   .shortcut-help-body {
     right: calc(100% + 8px); top: 0; width: min(300px, calc(100vw - 80px));
-    max-height: min(520px, calc(100dvh + 22px - var(--rail-clearance, 0px))); padding: 10px 12px; font-size: 12px;
+    max-height: min(520px, calc(100dvh + 22px - var(--rail-clearance, 0px))); padding: 10px 12px; font-size: 0.75rem;
   }
   .shortcut-help-title { margin: 0 0 6px; font-weight: 700; }
   .shortcut-help-body dl { margin: 6px 0 0; display: grid; gap: 3px; }

@@ -21,7 +21,7 @@
     color: var(--av-text-control);
     min-height: 28px;
     padding: 4px 7px 6px;
-    font-size: 11px;
+    font-size: 0.69rem;
     font-weight: 650;
     white-space: nowrap;
     cursor: pointer;
@@ -74,7 +74,7 @@
     gap: 6px;
   }
   .hover-card-title {
-    font-size: 11.5px;
+    font-size: 0.72rem;
     font-weight: 700;
   }
   .hover-card-kbd {
@@ -82,13 +82,13 @@
     padding: 1px 4px;
     border-radius: 3px;
     color: var(--av-text-soft);
-    font: 9.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+    font: 0.59rem ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   /* A key means nothing on a phone. */
   @media (pointer: coarse) { .hover-card-kbd { display: none; } }
   .hover-card-detail {
     margin: 0;
-    font-size: 10.5px;
+    font-size: 0.66rem;
     line-height: 1.32;
     color: var(--av-text-muted);
   }
@@ -120,7 +120,7 @@
   .field-row-card { top: calc(100% + 6px); }
   /* A download that stopped short marks ⋯ until it is retried. */
   .packs-badge { position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border: 2px solid var(--av-surface-popover); border-radius: 50%; background: var(--av-text-warn); }
-  .packs-row-state { color: var(--av-accent); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .packs-row-state { color: var(--av-accent); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
   [data-tone] > .packs-row-state { color: var(--av-text-warn); }
 
   /* ⋯ drops down from its right edge toward the map, stopping above the dock; on a phone it opens upward from the row. */
@@ -131,7 +131,7 @@
   .more-row {
     display: flex; align-items: center; gap: 9px; width: 100%; min-height: 42px; padding: 0;
     border: 0; border-bottom: 1px solid var(--av-border-subtle); background: none;
-    color: var(--av-text-strong); font-size: 13px; font-weight: 650; text-align: left; cursor: pointer;
+    color: var(--av-text-strong); font-size: 0.81rem; font-weight: 650; text-align: left; cursor: pointer;
   }
   .more-row:last-child { border-bottom: 0; }
   .more-about > summary { list-style: none; }
@@ -152,7 +152,7 @@
   .more-choices { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--av-surface-subtle); }
   .more-choices button, .more-pause {
     height: 26px; padding: 0 8px; border: 0; border-radius: 5px; background: none;
-    color: var(--av-text); font-size: 12px; font-weight: 650; cursor: pointer;
+    color: var(--av-text); font-size: 0.75rem; font-weight: 650; cursor: pointer;
   }
   /* Touching choices and swatches 4 px apart split the gap; the ends pad outward. */
   .more-choices > :not(:first-child)::before { left: 0; }
@@ -202,7 +202,7 @@
     .field-row .row-toggle { width: 36px; }
   }
   /* About, inside ⋯ (about.tsx). */
-  .about { padding: 6px 0 8px; font-size: 12px; color: var(--av-text); }
+  .about { padding: 6px 0 8px; font-size: 0.75rem; color: var(--av-text); }
   .about p { margin: 0; }
   .about-models { width: 100%; margin: 6px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   .about-models th, .about-models td { padding: 1px 0; text-align: left; font-weight: 400; }
