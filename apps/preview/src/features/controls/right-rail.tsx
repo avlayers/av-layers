@@ -1,6 +1,5 @@
 import type { PreviewCommands } from '../../app/preview-commands';
 import { routeOpen } from '../../app/route-wiring';
-import { fixture } from '../../app/services';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { controlsDisabled } from '../forecast/forecast-model';
@@ -16,7 +15,7 @@ export function RightRail({ store, commands }: { store: PreviewStore; commands: 
       <button id="north-compass" class="north-compass glass" type="button" aria-label="Reset to north up" title="North up">
         <Glyph id="compass" width={22} height={22} />
       </button>
-      {fixture ? null : <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />}
+      <SiteSearch units={intent.units} disabled={forecast.mapFailed} onPrepare={commands.prepareSiteSearch} onFind={commands.findSites} onMarks={commands.searchMarks} onLocate={commands.locateForSearch} onOpen={commands.openSite} />
       <button class="locate rail-button glass" type="button" aria-label="Go to current location"
         aria-busy={location.busy} disabled={location.busy || forecast.mapFailed} onClick={commands.locate}
       >
