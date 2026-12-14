@@ -124,6 +124,20 @@ describe('charts', () => {
       expect(routeBoxAt(scale, [zone('RMZ', 'radio', 0, 9000, null, null, false)], 2000, 800)).toBeUndefined();
     });
 
+    it('finds no box in a gap the drawing joins over, only on the stretches read inside it', () => {
+      const weave = { ...zone('R', 'nogo', 0, 5000, null, 2000), spans: [[0, 2000], [2400, 5000]] as const };
+      expect(routeBoxAt(scale, [weave], 2200, 800)).toBeUndefined();
+      expect(routeBoxAt(scale, [weave], 2500, 800)?.tag).toBe('R');
+    });
+
+    it('marks airspace that failed to load with its own strip, not the no-forecast hatch, and a ? under the cursor', () => {
+      const input = { width: 360, height: 124, lengthM: 40_000, columns: [], ground: [{ atM: 0, m: 300 }, { atM: 40_000, m: 300 }], turnpoints: [], system: 'metric' as const, southern: false, airspaceUnknown: [[0, 10_000]] as const };
+      const svg = routeSectionSvg(input);
+      expect(svg).toMatch(/<rect x="[\d.]+" y="[\d.]+" width="[\d.]+" height="6" class="wg-as route-section-airspace-unknown" fill="url\(#route-section-airspace-unknown\)"\/>/);
+      expect(svg.indexOf('route-section-ground')).toBeLessThan(svg.indexOf('class="wg-as route-section-airspace-unknown"'));
+      expect(routeSectionSvg({ ...input, airspaceUnknown: [] })).not.toContain('class="wg-as route-section-airspace-unknown"');
+    });
+
     it('draws boxes under the forecast and the line under the ground', () => {
       const svg = routeSectionSvg({ width: 360, height: 124, lengthM: 40_000, columns: [], ground: [{ atM: 0, m: 300 }, { atM: 40_000, m: 300 }], turnpoints: [], system: 'metric', southern: false, airspace: [ctr] });
       expect(svg.indexOf('wg-as-shade')).toBeLessThan(svg.indexOf('class="wg-as-line"'));

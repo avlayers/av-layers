@@ -109,6 +109,9 @@ function routeReading(column: RouteSectionColumn, heightM: number, winds: readon
   };
 }
 
+/** The chip for airspace that failed to load. */
+const UNKNOWN_TAG = '?';
+
 /** `showRows` puts the airspace rows' markup under the tile (route-section.ts owns that HTML sink). */
 export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSectionInput, layout: RouteSectionLayout, showRows?: (markup: string) => void): RouteCursor {
   const { columns, system } = input, { x, y, scale } = layout;
@@ -118,7 +121,13 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
   const zones = new Map<number, ReturnType<typeof routeZonesAt>>();
   const zonesAt = (index: number) => {
     let found = zones.get(index);
-    if (!found) zones.set(index, found = routeZonesAt(scale, input.airspace ?? [], ...layout.span(index)));
+    if (!found) {
+      const [from, to] = layout.span(index);
+      found = routeZonesAt(scale, input.airspace ?? [], from, to);
+      // Airspace that failed to load over the column: a `?` chip, the words in the description.
+      if (input.airspaceUnknown?.some(([a, b]) => a < to && from < b)) found.push({ tag: UNKNOWN_TAG, nogo: false, floor: null, ceiling: null, above: false });
+      zones.set(index, found);
+    }
     return found;
   };
   const ceilingSamples = columns.map(column => ({ x: x(column.atM), ceilingY: column.liftMslM === null ? null : y(column.liftMslM) }));
@@ -212,7 +221,7 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     const column = columns[p.index]!, reading = routeReading(column, p.heightM, input.winds, p.index);
     const climb = reading.estimatedClimbMps;
     const hot = routeBoxAt(scale, input.airspace ?? [], column.atM, p.heightM)?.tag;
-    const airspace = zonesAt(p.index).filter(zone => !zone.above).map(zone => zone.tag).sort((a, b) => Number(b === hot) - Number(a === hot));
+    const airspace = zonesAt(p.index).filter(zone => !zone.above).map(zone => zone.tag === UNKNOWN_TAG ? 'airspace unknown' : zone.tag).sort((a, b) => Number(b === hot) - Number(a === hot));
     const unreached = input.unreachedAtM != null && column.atM > input.unreachedAtM;
     return [unreached ? 'Not reached' : column.time, p.snap === 'tol' && !(column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) ? `Top of lift ${header(p)}` : header(p), `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
       climb ? `Climb ${formatQuantity(climb, 'lift', 1, system)}` : null, ...airspace].filter(Boolean).join(', ');

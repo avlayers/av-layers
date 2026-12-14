@@ -83,6 +83,17 @@ describe('route section cursor', () => {
     expect(tower.layout.scale.topM).toBe(4000);
   });
 
+  it('shows ? under the tile over airspace that failed to load, with the words in the description', () => {
+    const host = document.createElement('div');
+    const cursor = mountRouteSection(host, { ...input([column(0), column(20_000), column(40_000)]), airspaceUnknown: [[15_000, 25_000]] });
+    const rows = () => [...host.querySelectorAll('[data-cursor-airspace] text')].map(node => node.textContent);
+    cursor.paint(cursor.near({ atM: 20_000, heightM: 1500, snap: null })!, false);
+    expect(rows()).toEqual(['?']);
+    expect(cursor.describe(cursor.near({ atM: 20_000, heightM: 1500, snap: null })!)).toMatch(/, airspace unknown$/);
+    cursor.paint(cursor.near({ atM: 40_000, heightM: 1500, snap: null })!, false);
+    expect(rows()).toEqual([]);
+  });
+
   it('names the airspace over the cursor column under its tile, a zone between columns too, and hides it with the cursor', () => {
     const host = document.createElement('div');
     const columns = [column(0), column(20_000), column(40_000)];

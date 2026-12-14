@@ -6,7 +6,7 @@ import {
   boxText, ceilingHighM, floorLowM, isSurface, limitMetres, parseLimitKey, tagText, tileKey, TILE_EXTENT, TILE_ZOOM,
   type AirspaceLimit, type AreaProps
 } from './airspace-format';
-import { airspaceTile } from './airspace-tiles';
+import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
 import { pathBetween, pointAlong, type Turnpoint } from '../route/route-model';
 
 /** One part of an airspace in its z7 tile: properties, rings and their bounds, tile units. */
@@ -139,6 +139,7 @@ const limits = (props: AreaProps) => ({ floor: parseLimitKey(props.f), ceiling: 
 
 /** Airspace over the point for the Windgram, lowest floor first: flight levels drawn on each hour's pressure, AGL on the chart's ground. */
 export async function airspaceAt(lat: number, lon: number): Promise<ChartAirspace[]> {
+  resetAirspacePresence();
   const chartLimit = (limit: AirspaceLimit, high: boolean) => limit.u === 'UNL' ? null
     : limit.u === 'FL' ? { m: high ? ceilingHighM(limit, 0) : floorLowM(limit), fl: limit.v, text: boxText(limit) }
       : { m: limitMetres(limit), ...limit.d === 'GND' ? { agl: true } : {}, text: boxText(limit) };
@@ -151,38 +152,56 @@ export async function airspaceAt(lat: number, lon: number): Promise<ChartAirspac
 /** Route reads at least this often, m (at most `MAX_READS`); same-airspace stretches this close join. */
 const READ_STEP_M = 100, MAX_READS = 4000, JOIN_M = 500;
 
+/** Airspace along a route: the zones in the tiles that loaded, and the stretches (`[fromM, toM]`) whose tile failed. */
+export interface RouteAirspaceRead {
+  readonly zones: RouteAirspace[];
+  readonly unknown: [number, number][];
+}
+
 /**
  * Airspace along a route, one entry per stretch an airspace covers, read every ~100 m so a small zone between ground
  * samples shows; a stretch reaches halfway to the neighbouring reads, a zone the line only clips between two reads covers
- * the span between them, and stretches of one airspace under 500 m apart join.
+ * the span between them, and stretches of one airspace under 500 m apart join for drawing (never across a stretch whose
+ * tile failed); `spans` keeps the stretches as read, for the cursor.
  * Limits are m MSL drawn at least as thick as the airspace: flight-level floors low and ceilings high, AGL floors
  * over the lowest ground in reach of the stretch (`groundLow`) and ceilings over the highest (`ground`; open where none
- * is known).
+ * is known). A tile that fails leaves its reads unknown rather than empty.
  */
 export async function airspaceAlong(
   route: { readonly points: readonly Turnpoint[]; readonly cumulative: readonly number[] },
   { groundAt, ground, groundLow = ground }: { readonly groundAt: readonly number[]; readonly ground: ArrayLike<number>; readonly groundLow?: ArrayLike<number> }
-): Promise<RouteAirspace[]> {
+): Promise<RouteAirspaceRead> {
+  resetAirspacePresence();
   const length = route.cumulative.at(-1) ?? 0, count = Math.ceil(length / Math.max(READ_STEP_M, length / MAX_READS)) + 1;
   const reads = Array.from({ length: count }, (_, i) => length * i / Math.max(1, count - 1));
   const at = reads.map(atM => pointAlong(route.points, route.cumulative, atM)), cells = at.map(({ lat, lon }) => inTile(lat, lon));
   // Each tile the route crosses, loaded once before any read, so a long route can't push its first tiles out of the cache.
   const keys = [...new Set(cells.map(cell => tileKey(cell.x, cell.y)))];
-  const loaded = await Promise.all(keys.map(key => partsIn(Math.floor(key / TILES), key % TILES)));
+  const loaded = await Promise.all(keys.map(key => partsIn(Math.floor(key / TILES), key % TILES).catch(() => null)));
   const tileParts = new Map(keys.map((key, i) => [key, loaded[i]!]));
   const partsAt = (i: number) => tileParts.get(tileKey(cells[i]!.x, cells[i]!.y))!;
-  const over = cells.map((cell, i) => overIn(partsAt(i), cell.px, cell.py));
+  const over = cells.map((cell, i) => overIn(partsAt(i) ?? [], cell.px, cell.py));
   // Airspace the line crosses between two reads with neither inside covers the span between them; the line follows any
-  // turnpoint between the two.
+  // turnpoint between the two. Not where either read's tile failed: that stretch is unknown.
   const turns = route.cumulative.slice(1, -1);
-  const between = at.slice(1).map((next, i) => airspaceBetween(cells[i]!, partsAt(i),
+  const between = at.slice(1).map((next, i) => !partsAt(i) || !partsAt(i + 1) ? [] : airspaceBetween(cells[i]!, partsAt(i)!,
     turns.some(m => m > reads[i]! && m < reads[i + 1]!) ? pathBetween(route.points, route.cumulative, reads[i]!, reads[i + 1]!).map(([lon, lat]) => ({ lat, lon })) : [at[i]!, next],
     over[i]!, over[i + 1]!));
   const half = (reads[1] ?? 0) / 2, groundStep = (groundAt[1] ?? 0) - (groundAt[0] ?? 0);
-  const runs = new Map<string, { props: AreaProps; fromM: number; toM: number }[]>();
+  const unknown: [number, number][] = [];
+  reads.forEach((atM, i) => {
+    if (partsAt(i)) return;
+    const fromM = Math.max(0, atM - half), toM = Math.min(length, atM + half), last = unknown.at(-1);
+    if (last && fromM <= last[1]) last[1] = toM; else unknown.push([fromM, toM]);
+  });
+  const runs = new Map<string, { props: AreaProps; fromM: number; toM: number; spans: [number, number][] }[]>();
   const add = (props: AreaProps, fromM: number, toM: number) => {
     const own = runs.get(props.id) ?? [], last = own.at(-1);
-    if (last && fromM - last.toM <= JOIN_M) last.toM = Math.max(last.toM, toM); else own.push({ props, fromM, toM });
+    if (last && fromM - last.toM <= JOIN_M && !unknown.some(([a, b]) => a < fromM && b > last.toM)) {
+      last.toM = Math.max(last.toM, toM);
+      const span = last.spans.at(-1)!;
+      if (fromM <= span[1]) span[1] = Math.max(span[1], toM); else last.spans.push([fromM, toM]);
+    } else own.push({ props, fromM, toM, spans: [[fromM, toM]] });
     runs.set(props.id, own);
   };
   over.forEach((list, i) => {
@@ -194,14 +213,15 @@ export async function airspaceAlong(
     const lows = inReach(groundLow), highs = inReach(ground);
     return { low: lows.length ? Math.min(...lows) : 0, high: highs.length ? Math.max(...highs) : null };
   };
-  return [...runs.values()].flat().map(({ props, fromM, toM }) => {
+  const zones = [...runs.values()].flat().map(({ props, fromM, toM, spans }) => {
     const { floor, ceiling } = limits(props), { low, high } = groundIn(fromM, toM), kind = props.k as ChartAirspace['kind'];
     const agl = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.d === 'GND', unknownTop = agl(ceiling) && high === null;
     return {
-      tag: tagText(props.s, props.c, floor, ceiling), kind, fromM, toM,
+      tag: tagText(props.s, props.c, floor, ceiling), kind, fromM, toM, ...spans.length > 1 ? { spans } : {},
       floorM: isSurface(floor) ? null : agl(floor) ? limitMetres(floor) + low : floorLowM(floor),
       ceilingM: unknownTop || ceiling.u === 'UNL' ? null : ceilingHighM(ceiling, high ?? 0),
       boxed: limitsFlight(kind, props.c, ceiling.u === 'UNL') && !unknownTop
     };
   }).sort((a, b) => a.fromM - b.fromM);
+  return { zones, unknown };
 }

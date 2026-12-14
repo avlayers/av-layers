@@ -3,8 +3,12 @@ import { build, tiles, type OpenAipAirspace } from '../../../../../scripts/airsp
 import { cumulativeM } from '../route/route-model';
 import { airspaceAlong, airspaceAt } from './airspace-query';
 
-const served = vi.hoisted(() => new Map<string, Uint8Array>());
-vi.mock('./airspace-tiles', () => ({ airspaceTile: async (x: number, y: number) => served.get(`${x}/${y}`)?.slice().buffer ?? null }));
+
+const served = vi.hoisted(() => new Map<string, Uint8Array>()), failing = vi.hoisted(() => new Set<string>());
+vi.mock('./airspace-tiles', () => ({
+  airspaceTile: async (x: number, y: number) => { if (failing.has(`${x}/${y}`)) throw new Error('offline'); return served.get(`${x}/${y}`)?.slice().buffer ?? null; },
+  resetAirspacePresence: () => undefined
+}));
 
 const FT = (value: number, datum = 1) => ({ value, unit: 1, referenceDatum: datum });
 const FL = (value: number) => ({ value, unit: 6, referenceDatum: 2 });
@@ -42,11 +46,12 @@ describe('airspace query', () => {
     expect(await airspaceAt(40, 6.1)).toEqual([]);
   });
 
-  const along = (points: { lat: number; lon: number }[], ground: number[]) => {
+  const read = (points: { lat: number; lon: number }[], ground: number[], low?: number[]) => {
     const cumulative = cumulativeM(points), length = cumulative.at(-1)!;
-    return airspaceAlong({ points, cumulative }, { groundAt: ground.map((_, i) => length * i / (ground.length - 1)), ground: new Float32Array(ground) });
+    return airspaceAlong({ points, cumulative }, { groundAt: ground.map((_, i) => length * i / (ground.length - 1)), ground: new Float32Array(ground), ...low ? { groundLow: new Float32Array(low) } : {} });
   };
-  const rounded = (list: Awaited<ReturnType<typeof airspaceAlong>>) => list.map(({ tag, fromM, toM, floorM, ceilingM }) =>
+  const along = async (points: { lat: number; lon: number }[], ground: number[]) => (await read(points, ground)).zones;
+  const rounded = (list: Awaited<ReturnType<typeof along>>) => list.map(({ tag, fromM, toM, floorM, ceilingM }) =>
     [tag, Math.round(fromM / 100) / 10, Math.round(toM / 100) / 10, floorM && Math.round(floorM), ceilingM && Math.round(ceilingM)]);
 
   it('reads a route every ~100 m into stretches, AGL limits over the ground in reach of each, open over unknown ground', async () => {
@@ -60,6 +65,33 @@ describe('airspace query', () => {
     ]);
     const [r99] = await along([{ lat: 45.9, lon: 6.38 }, { lat: 45.9, lon: 6.42 }], [NaN, NaN]);
     expect(r99).toMatchObject({ floorM: 152.4, ceilingM: null, boxed: false });
+  });
+
+  it('counts AGL floors from the lowest ground and ceilings from the highest', async () => {
+    const [r99] = await read([{ lat: 45.9, lon: 6.38 }, { lat: 45.9, lon: 6.42 }], [900, 900], [300, 300]);
+    expect(r99).toMatchObject({ floorM: expect.closeTo(452.4, 3), ceilingM: expect.closeTo(1204.8, 3) });
+  });
+
+  it('marks the stretch of a tile that failed unknown, keeps the zones of the tiles that loaded, and never joins across it', async () => {
+    // 5.6 → 6.2 E along 45.9 crosses the z7 tile edge at 5.625 E; the western tile fails.
+    try {
+      failing.add('66/45');
+      const { zones, unknown } = await read([{ lat: 45.9, lon: 5.6 }, { lat: 45.9, lon: 6.2 }], [500, 500]);
+      expect(unknown).toHaveLength(1);
+      expect(unknown[0]![0]).toBe(0);
+      expect(unknown[0]![1]).toBeCloseTo(1945, -2);
+      expect(zones.map(zone => zone.tag)).toEqual(['TMA ANNECY C FL65', 'CTR ANNECY D SFC–4000ft', 'CTR ANNECY D SFC–4000ft']);
+    } finally { failing.clear(); }
+    expect((await read([{ lat: 45.9, lon: 5.6 }, { lat: 45.9, lon: 6.2 }], [500, 500])).unknown).toEqual([]);
+  });
+
+  it('keeps the stretches a join bridges, so the cursor in the gap finds nothing', async () => {
+    const weave = Array.from({ length: 12 }, (_, i) => ({ lat: 45.88 + i * 0.0036, lon: i % 2 ? 6.364 : 6.360 }));
+    const [r99] = (await along(weave, [500, 500])).filter(zone => zone.tag.startsWith('R 99'));
+    expect(r99!.spans!.length).toBeGreaterThan(1);
+    const gap = r99!.spans![0]![1] + 1;
+    expect(gap).toBeLessThan(r99!.spans![1]![0]);
+    expect([r99!.spans![0]![0], r99!.spans!.at(-1)![1]]).toEqual([r99!.fromM, r99!.toM]);
   });
 
   it('finds a zone smaller than the ground step, edges within a read step, and joins a route weaving along an edge', async () => {

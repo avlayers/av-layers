@@ -19,6 +19,8 @@ export interface RouteAirspace {
   readonly toM: number;
   readonly floorM: number | null;
   readonly ceilingM: number | null;
+  /** The stretches read inside it, where the joined `fromM`–`toM` bridges short gaps: the cursor tests these. */
+  readonly spans?: readonly (readonly [number, number])[];
 }
 
 /** Tag type size and capital width, px. */
@@ -134,7 +136,8 @@ export function routeAirspaceMarkup(scale: WindgramScale, x: (atM: number) => nu
 
 /** The box holding the cursor at `atM`, `heightM` m MSL, by rank (no-go, controlled, danger), then the lowest floor, if any. */
 export function routeBoxAt(scale: WindgramScale, airspace: readonly RouteAirspace[], atM: number, heightM: number): RouteAirspace | undefined {
-  return shown(scale, airspace).filter(zone => zone.fromM <= atM && atM <= zone.toM && (zone.floorM ?? -Infinity) <= heightM && heightM < (zone.ceilingM ?? Infinity))
+  const over = (zone: RouteAirspace) => (zone.spans ?? [[zone.fromM, zone.toM]]).some(([from, to]) => from <= atM && atM <= to);
+  return shown(scale, airspace).filter(zone => over(zone) && (zone.floorM ?? -Infinity) <= heightM && heightM < (zone.ceilingM ?? Infinity))
     .sort((a, b) => byRank(a.kind, b.kind) || (a.floorM ?? -Infinity) - (b.floorM ?? -Infinity))[0];
 }
 
