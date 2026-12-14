@@ -145,6 +145,7 @@ export const STAR_RATING_PARAMETERS = /* @__PURE__ */ Object.freeze({
   stormDilationRadiusM: 15000,
   stormRingRadiusM: 30000,
   stormRingStars: 1,
+  windHoleRadiusM: 12000,
   mixedLayerCapeFactor: 1.5
 } as const);
 

@@ -3,7 +3,7 @@ import { sparseCoverageFromDense, sparseCoverageLookup, STATUS_MASK, STATUS_NO_L
 import { PRODUCTS } from '@av/contracts/models';
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
-import { decodeStarReason, STAR_FLAG_STORM, type StarModel } from '@av/soaring';
+import { decodeStarReason, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, type StarModel } from '@av/soaring';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { deriveFrame } from './frame.js';
 import { starRatingModel } from './star-rating.js';
@@ -45,6 +45,38 @@ describe('star rating pass', () => {
     const night = row(3);
     night.frame.precipitationMmPerHour![0] = 5;
     for (const cell of night.derive()) expect(cell).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'night' } });
+  });
+
+  it('gives a cell without lift the wind-aloft hazard of its neighbours where its own wind is a gale below their top', () => {
+    const { frame, derive } = row();
+    const u = (levels: number[], cell?: number) => levels.forEach((value, k) => {
+      const field = frame.auxLevels!.uWindMps![k]!.values;
+      if (cell === undefined) field.fill(value); else field[cell] = value;
+    });
+    // Cell 3 has no lift and a cool, shallow parcel, so its own hazard band ends low; its gale starts above it.
+    frame.sensibleHeatFluxWm2[3] = -20; frame.latentHeatFluxWm2[3] = 0; frame.temp2mK[3] = 285;
+    u([3, 16, 16]);
+    const cells = derive();
+    expect(cells[2]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT } });
+    expect(cells[3]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT } });
+    // Lighter wind over the cell than the gale: it keeps its 0 stars.
+    u([3, 6, 6], 3);
+    expect(derive()[3]).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: 0 } });
+    // Windy neighbours without the wind-aloft hazard leave the cell as it is.
+    u([3, 10, 16]); u([3, 16, 16], 3);
+    const calm = derive();
+    expect(calm[2]!.reason.checks & STAR_CHECK_WIND_ALOFT).toBe(0);
+    expect(calm[3]).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'no-thermals', checks: 0 } });
+  });
+
+  it('reads a wind band the profile does not reach as missing data', () => {
+    const { frame, derive } = row();
+    // A 1200 m ridge in cell 1 lifts its neighbours' ridge clearance to 1700 m, above the 1600 m profile top.
+    frame.terrainM[1] = 1200; frame.surfacePressurePa[1] = 88000;
+    const cells = derive();
+    // The 3★ cap itself is tested on the column (soaring); these cells rate below it.
+    for (const cell of [cells[0]!, cells[2]!]) expect(cell.reason.checks & STAR_CHECK_WIND_PROFILE_MISSING).toBe(STAR_CHECK_WIND_PROFILE_MISSING);
+    expect(cells[4]!.reason.checks).toBe(0);
   });
 
   it('dilates showers within 15 km and rings them to 30 km; a bolt cell is itself a storm', () => {
@@ -153,7 +185,7 @@ describe('star rating pass', () => {
     expect(levels(resolving)).toEqual([PRECIP_LIGHTNING, PRECIP_LIGHTNING, 0, null, PRECIP_STORM, PRECIP_STORM]);
     frame.auxSurface!.capeJkg!.values.fill(0);
     expect(levels(resolving)).toEqual([0, 0, 0, null, 0, 0]);
-    // Rain enough for a bolt with no CAPE within reach, or none in the frame, is unknown, as the stars' "No storm data".
+    // Rain enough for a bolt with no CAPE within reach, or none in the frame, is unknown, as the stars' "Missing data".
     frame.auxSurface!.capeJkg!.missing.fill(1);
     expect(levels(resolving)).toEqual([null, null, 0, null, null, null]);
     delete frame.auxSurface!.capeJkg;
