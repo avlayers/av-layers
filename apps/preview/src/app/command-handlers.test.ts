@@ -82,18 +82,22 @@ function setupFieldSwitch() {
     forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value,
     selectedFrame: () => store.view.forecast.value.selectedFrame,
-    forecastSession: { loadAuto: vi.fn() }
+    forecastSession: { load: vi.fn(async () => true), loadAuto: vi.fn() }
   } as unknown as PreviewContext;
 
   const displayOps = createDisplayOps(ctx, ops);
   const syncChannels = vi.fn(() => displayOps.syncChannels());
+  const focusRegion = vi.fn();
+  const inView = vi.fn(() => true);
   Object.assign(ops, displayOps, createUrlWiring(ctx, ops), {
     updateOverlay: vi.fn(),
-    syncChannels
+    syncChannels,
+    focusRegion,
+    inView
   });
 
   return {
-    store, startup, storage, writes, location, skyUpdates, windSet, windControlStates, syncChannels, cancelRestore, mapZoomIn, mapZoomOut, locationClear,
+    ctx, ops, store, startup, storage, writes, location, skyUpdates, windSet, windControlStates, syncChannels, focusRegion, inView, cancelRestore, mapZoomIn, mapZoomOut, locationClear,
     commands: createCommands(ctx, ops)
   };
 }
@@ -233,4 +237,36 @@ it('clearLocationData clears saved location, camera, and recent places without d
   expect(test.storage.getItem('av.places.v1')).not.toBeNull();
   expect(test.storage.getItem('av.units')).toBe('imperial');
   expect(test.store.view.notices.value.hint).toBe('Location data cleared');
+});
+
+it('stages focusRegion on regional model switches so a failed load keeps camera and pending site intact', async () => {
+  const test = setupFieldSwitch();
+  const committed = test.store.view.forecast.value.build;
+  test.inView.mockReturnValue(false);
+  test.ctx.state.pendingSite = { lat: -45.03, lon: 168.66 };
+  test.ctx.state.arriving = true;
+
+  // Failed switch: camera never moves, pending site stays, committed build and model stay intact.
+  const load = vi.spyOn(test.ctx.forecastSession, 'load').mockResolvedValueOnce(false);
+  await test.commands.selectModel('icon-eu');
+  expect(load).toHaveBeenCalledWith('icon-eu', undefined, true);
+  expect(test.focusRegion).not.toHaveBeenCalled();
+  expect(test.ctx.state.pendingSite).toEqual({ lat: -45.03, lon: 168.66 });
+  expect(test.ctx.state.arriving).toBe(true);
+  expect(test.store.view.forecast.value.build).toBe(committed);
+  expect(test.store.view.intent.value.model).toBe('gfs');
+
+  // Successful switch: focusRegion waits until load resolves, then pans to the target model's region.
+  let finishLoad!: (committed: boolean) => void;
+  load.mockImplementationOnce(() => new Promise<boolean>(resolve => { finishLoad = resolve; }));
+  const switching = test.commands.selectModel('icon-eu');
+  await Promise.resolve();
+  expect(test.focusRegion).not.toHaveBeenCalled();
+
+  finishLoad(true);
+  await switching;
+  expect(test.focusRegion).toHaveBeenCalledTimes(1);
+  expect(test.focusRegion).toHaveBeenCalledWith('icon-eu');
+  expect(test.ctx.state.pendingSite).toBeNull();
+  expect(test.ctx.state.arriving).toBe(false);
 });

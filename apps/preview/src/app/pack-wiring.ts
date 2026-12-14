@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import type { ModelId } from '@av/contracts/publication';
 import type { maplibregl } from '../features/map/map-controller';
 import { hasPacks } from '../features/packs/pack-flag';
 import { launchPack, ROUTE_PACK, routePackBounds } from '../features/packs/pack-ids';
@@ -16,6 +17,8 @@ export interface PackState { readonly status: PackStatus; readonly percent?: num
 /** For the rail button and per-pack controls: open state, running progress (0–1), failure, whole flag, and per-pack states. */
 export const packsOpen = signal(false), packsProgress = signal<number | null>(null), packsFailed = signal(false), packsHeld = signal(false);
 export const packStates = signal<ReadonlyMap<string, PackState>>(new Map());
+/** Models with a live run held on the device, updated by the packs chunk once loaded. */
+export const heldModels = signal<ReadonlySet<ModelId>>(new Set());
 
 /**
  * The route kept offline, encoded as the planner stores routes: its pack follows this route, not the one on screen.
@@ -52,6 +55,12 @@ function sameStates(a: ReadonlyMap<string, PackState>, b: ReadonlyMap<string, Pa
   return true;
 }
 
+function sameSet<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
+  if (a.size !== b.size) return false;
+  for (const item of b) if (!a.has(item)) return false;
+  return true;
+}
+
 /** How long after the first forecast is on screen a device with packs waits before it checks them for new runs. */
 const SYNC_DELAY_MS = 4_000;
 /** How long after a check the app, brought back to the front, checks again: models publish hours apart. */
@@ -79,7 +88,7 @@ export interface PackSessionDeps {
   /** The launches the pilot saved and the ones opened lately. */
   readonly launches: () => { readonly saved: ReadonlyArray<{ lat: number; lon: number; name: string }>; readonly recent: ReadonlyArray<{ lat: number; lon: number }> };
   readonly opened: (open: boolean) => void;
-  readonly progress: (fraction: number | null, stopped: boolean, held: boolean, states: ReadonlyMap<string, PackState>) => void;
+  readonly progress: (fraction: number | null, stopped: boolean, held: boolean, states: ReadonlyMap<string, PackState>, models: ReadonlySet<ModelId>) => void;
   readonly hint: (text: string) => void;
 }
 
@@ -110,9 +119,10 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   const ready = (): Promise<PackSession> => loading ??= deps.load().then(module => session = module.createPackSession({
     ...deps,
     opened: open => { packsOpen.value = open; deps.root.toggleAttribute('data-packs', open); },
-    progress: (fraction, stopped, held, states) => {
+    progress: (fraction, stopped, held, states, models) => {
       packsProgress.value = fraction; packsFailed.value = stopped; packsHeld.value = held;
       if (!sameStates(packStates.peek(), states)) packStates.value = states;
+      if (!sameSet(heldModels.peek(), models)) heldModels.value = models;
     }
   }), (error: unknown) => { loading = null; throw error; });
   // New runs download on their own, except on a constrained or cellular link; explicit actions still run there.
@@ -147,7 +157,7 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   // A start while offline never armed the delayed check, and the session that would resume it was never loaded.
   // Once that session exists it resumes on `online` itself, including a check for new runs.
   window.addEventListener('online', () => { if (quiet() && !session && follows()) runSync(); }, { signal: deps.signal });
-  deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); }, { once: true });
+  deps.signal.addEventListener('abort', () => { clearTimeout(timer); packStates.value = new Map(); heldModels.value = new Set(); }, { once: true });
   return {
     toggle: () => { void ready().then(packs => { if (!deps.signal.aborted) packs.toggle(); }, () => deps.hint('Couldn\'t load downloads')); },
     escape: () => session?.escape() ?? false,

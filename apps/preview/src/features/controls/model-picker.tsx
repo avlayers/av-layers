@@ -1,12 +1,13 @@
 import { useState } from 'preact/hooks';
 import type { ModelId } from '@av/contracts/publication';
 import type { PreviewCommands } from '../../app/preview-commands';
+import { heldModels } from '../../app/pack-wiring';
 import { fixture } from '../../app/services';
 import { lateRun } from '@av/client';
 import { online } from '../../platform/network';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
-import { modelChip, modelChoices, modelRunInfo } from './topbar-model';
+import { deviceHeldModels, modelChip, modelChoices, modelRunInfo } from './topbar-model';
 
 /** The model chip and its list of models; choosing one closes the list. A model with nothing in the camera shows the go-to arrow. */
 export function ModelPicker({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
@@ -14,7 +15,7 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
   const build = forecast.build && !forecast.expired ? forecast.build : null;
   const offline = !online.value || Boolean(build?.fromDevice);
   const chip = modelChip(intent.model, build, fixture);
-  const choices = modelChoices(chip, fixture);
+  const choices = modelChoices(chip, fixture, deviceHeldModels(heldModels.value, build));
   const pinned = Boolean(intent.requestedRun);
   // Show late state past lateAfterHours on both latest and pinned runs; forcing vs build cycle is named in the tooltip and popover.
   const late = Boolean(runAge && build && lateRun(build.manifest.model, build.manifest.cycle));
@@ -50,6 +51,8 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
           <button
             key={choice.modelId} type="button" class="model-button" value={choice.modelId} data-dismiss
             data-away={away.has(choice.modelId) ? '' : undefined}
+            data-held={choice.held ? '' : undefined}
+            data-unavailable={offline && !choice.held ? '' : undefined}
             aria-pressed={fixture !== null || choice.modelId === intent.model}
             disabled={forecast.mapFailed || forecast.pendingModel !== null}
             onClick={() => commands.selectModel(choice.modelId)}
@@ -62,6 +65,7 @@ export function ModelPicker({ store, commands }: { store: PreviewStore; commands
               </span>
             </span>
             <span class="model-choice-end">
+              {choice.held ? <span class="model-held" role="img" aria-label="On device" title="On device"><Glyph id="offline" width={12} height={12} /></span> : null}
               {away.has(choice.modelId) ? <span class="model-go-to" role="img" aria-label="Go there">↗</span> : null}
               {choice.km ? <span class="model-choice-km">{choice.km}</span> : null}
             </span>

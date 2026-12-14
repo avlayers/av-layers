@@ -44,8 +44,8 @@ interface ForecastSessionOptions {
 }
 
 interface ForecastSession {
-  /** Loads `model`; `chosen` (the pilot picked it) adds a history entry once its build commits. */
-  load(model: ModelId, resolved?: AutoForecastSelection, chosen?: boolean): Promise<void>;
+  /** Loads `model`; `chosen` (the pilot picked it) adds a history entry once its build commits. Resolves true once committed. */
+  load(model: ModelId, resolved?: AutoForecastSelection, chosen?: boolean): Promise<boolean>;
   /** Resolves true once settled, false when cancelled. */
   loadAuto(): Promise<boolean>;
   cancelAuto(): void;
@@ -81,6 +81,17 @@ function failureText(error: unknown, fetched = true): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Brief reason shown when a staged switch fails while preserving the active forecast. */
+function switchFailureText(model: ModelId, error: unknown, fetched: boolean): string {
+  const name = model === AUTO_MODEL_ID ? 'Auto' : modelLabel(model);
+  const kind = fetched ? failureKind(error) : null;
+  if (kind === 'unreachable') return `${name} unavailable — server unreachable`;
+  if (kind === 'missing') return `${name} unavailable`;
+  if (kind === 'expired') return `${name} forecast expired`;
+  const detail = error instanceof Error ? error.message : String(error);
+  return detail ? `${name} unavailable — ${detail}` : `${name} unavailable`;
+}
+
 function unreachable(error: unknown): boolean { return failureKind(error) === 'unreachable'; }
 
 /**
@@ -112,8 +123,13 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
   /** The run the notice offers, such as `New GFS run`, and whether Update is loading it. */
   let offered: string | null = null, updating = false;
   /** The model whose pinned `run=` returned 410 and fell back to latest; cleared once its fallback build commits. */
-  let fallbackRunModel: ModelId | null = null, fallbackHintTimer: ReturnType<typeof setTimeout> | null = null;
-  const clearFallbackHint = () => { if (fallbackHintTimer !== null) { clearTimeout(fallbackHintTimer); fallbackHintTimer = null; } };
+  let fallbackRunModel: ModelId | null = null, hintTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearHintTimer = () => { if (hintTimer !== null) { clearTimeout(hintTimer); hintTimer = null; } };
+  function showHint(text: string, durationMs = 5000): void {
+    clearHintTimer();
+    writer.notices({ hint: text });
+    hintTimer = setTimeout(() => { hintTimer = null; if (!destroyed) writer.notices({ hint: '' }); }, durationMs);
+  }
   let loadAbort: AbortController | null = null, autoAbort: AbortController | null = null, resumeModel: ModelId | null = null;
   let disposeExpiry = (): void => {}, destroyed = false;
   /** The last load could not reach the server and left no forecast; `retry` loads again. */
@@ -193,9 +209,10 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     lastRunCheck = intent().requestedRun ? Number.NEGATIVE_INFINITY : now;
     if (fallbackRunModel === next.manifest.model) {
       fallbackRunModel = null;
-      clearFallbackHint();
-      writer.notices({ hint: `Linked ${modelLabel(next.manifest.model)} run expired — showing latest` });
-      fallbackHintTimer = setTimeout(() => { fallbackHintTimer = null; if (!destroyed) writer.notices({ hint: '' }); }, 6000);
+      showHint(`Linked ${modelLabel(next.manifest.model)} run expired — showing latest`, 6000);
+    } else if (hintTimer !== null) {
+      clearHintTimer();
+      writer.notices({ hint: '' });
     }
   }
   function clearBuild(): void {
@@ -227,9 +244,9 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     if (!intent().requestedRun) void (intent().model === AUTO_MODEL_ID ? loadAuto() : load(intent().model));
   }
 
-  /** `fresh` resolves without the pinned build, for an explicit update to a later run; resolves true once settled, false when cancelled. */
-  async function loadAuto(fresh = false): Promise<boolean> {
-    if (intent().model !== AUTO_MODEL_ID || options.mapFailed() || options.aborted() || destroyed) return false;
+  /** `fresh` resolves without the pinned build, for an explicit update to a later run; `staging` keeps an active manual build intact until Auto commits. */
+  async function loadAuto(fresh = false, staging = false, chosen = false): Promise<boolean> {
+    if ((!staging && intent().model !== AUTO_MODEL_ID) || options.mapFailed() || options.aborted() || destroyed) return false;
     autoAbort?.abort();
     const request = new AbortController(); autoAbort = request;
     const raw = options.center();
@@ -257,10 +274,11 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
         now: options.now,
         layers, field: intent().requestedLayer, mapDataLift: numericAvailable(), signal: request.signal, ...(Number.isFinite(time) ? { validTimeMs: time } : {})
       });
-      if (destroyed || request.signal.aborted || autoAbort !== request || intent().model !== AUTO_MODEL_ID) return false;
+      if (destroyed || request.signal.aborted || autoAbort !== request || (!staging && intent().model !== AUTO_MODEL_ID)) return false;
       if (next) {
         const sameModel = !expired && build?.manifest.model === next.build.manifest.model;
         if (sameModel && build!.manifest.buildId === next.build.manifest.buildId) {
+          if (staging) writer.intent({ model: AUTO_MODEL_ID, ...(chosen ? { requestedRun: null } : {}) });
           buildFromAuto = true;
           if (selectedFrame !== null && selectedFrame !== next.frame.id) hooks.onSameBuild(next.frame.id);
           selectedFrame = next.frame.id;
@@ -269,11 +287,15 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
           if (requested !== null && next.frame.validTime) writer.intent({ requestedTime: keptRequest(requested, next.frame.validTime) });
           hooks.onBuild(next.build, next.frame.id, true);
           hooks.startTimer();
-          hooks.onUrl('replace');
+          hooks.onUrl(staging && chosen ? 'push' : 'replace');
         } else if (fresh && sameModel && !laterRun(next.build.manifest, build!.manifest)) {
           // An older run of the model shown, such as one held on the device: Update keeps the run on screen.
-        } else await load(AUTO_MODEL_ID, next);
+        } else return await load(AUTO_MODEL_ID, next, staging && chosen);
         return true;
+      }
+      if (staging && !expired && build) {
+        showHint(lost && !reached ? 'Auto unavailable — server unreachable' : 'Auto unavailable here');
+        return false;
       }
       if (!expired && buildFromAuto && build && build.expiresAtMs > options.now()) {
         hooks.onUrl('replace');
@@ -287,35 +309,39 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
     } catch (error) {
       if (request.signal.aborted) return false;
       const fetched = error === requestError;
+      if (staging && !expired && build) {
+        showHint(switchFailureText(AUTO_MODEL_ID, error, fetched));
+        return false;
+      }
       failed = fetched && !build && unreachable(error);
       writer.notices({ error: failureText(error, fetched) });
       return true;
     } finally { if (autoAbort === request) { autoAbort = null; writer.forecast({ resolving: false }); } }
   }
 
-  async function load(model: ModelId, resolved?: AutoForecastSelection, chosen = false): Promise<void> {
-    if (options.mapFailed() || destroyed) return;
+  async function load(model: ModelId, resolved?: AutoForecastSelection, chosen = false): Promise<boolean> {
+    if (options.mapFailed() || destroyed) return false;
     resumeModel = null;
     if (chosen || model !== fallbackRunModel) fallbackRunModel = null;
-    if (chosen) writer.intent({ requestedRun: null });
-    if (model === AUTO_MODEL_ID && intent().requestedRun) {
-      loadAbort?.abort(); autoAbort?.abort(); clearBuild(); setPending(null); hooks.onCleared('Run unavailable'); return;
+    if (model === AUTO_MODEL_ID && intent().requestedRun && !chosen) {
+      loadAbort?.abort(); autoAbort?.abort(); clearBuild(); setPending(null); hooks.onCleared('Run unavailable'); return false;
     }
     if (model === AUTO_MODEL_ID && !resolved) {
       loadAbort?.abort(); loadAbort = null;
-      if (!buildFromAuto && build !== null) {
-        hooks.stopTimer(); disposeExpiry(); clearBuild();
-      }
-      setPending(null); writer.intent({ model });
+      const staging = !buildFromAuto && build !== null && !expired;
+      setPending(null);
+      if (staging) return await loadAuto(false, true, chosen);
+      if (chosen) writer.intent({ requestedRun: null });
+      writer.intent({ model });
       if (chosen) hooks.onUrl('push');
-      await loadAuto(); return;
+      return await loadAuto();
     }
     if (model !== AUTO_MODEL_ID) autoAbort?.abort();
-    hooks.stopTimer(); disposeExpiry();
     loadAbort?.abort();
     if (resolved) {
+      hooks.stopTimer(); disposeExpiry();
       loadAbort = null;
-      writer.intent({ model });
+      writer.intent({ model, ...(chosen ? { requestedRun: null } : {}) });
       setPending(null);
       commitBuild(resolved.build, resolved.frame.id, model === AUTO_MODEL_ID);
       const requested = intent().requestedTime;
@@ -325,35 +351,52 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       disposeExpiry = hooks.watchExpiry(resolved.build, expire);
       hooks.startTimer();
       hooks.onUrl(chosen ? 'push' : 'replace');
-      return;
+      return true;
     }
     const request = new AbortController(); loadAbort = request;
     let answered = false;
-    writer.intent({ model });
-    setPending(model); clearBuild(); writer.forecast({ expired: false });
-    hooks.onLoading(model);
+    const run = chosen ? null : intent().requestedRun;
+    const staging = Boolean(build && !expired && !run);
+    if (!staging) {
+      hooks.stopTimer(); disposeExpiry();
+      writer.intent({ model, ...(chosen ? { requestedRun: null } : {}) });
+      setPending(model); clearBuild(); writer.forecast({ expired: false });
+      hooks.onLoading(model);
+    } else {
+      setPending(model);
+    }
     try {
-      const run = intent().requestedRun;
       const handed = takeHandoff(model, run ?? undefined) as Promise<PinnedBuild> | null;
       // The handed request belongs to this load alone; cancelling the load cancels it.
       if (handed) request.signal.addEventListener('abort', () => options.handoff?.controller.abort(), { once: true });
       const next = await (handed ? untilAborted(handed, request.signal) : run ? api.run(model, run, { signal: request.signal }) : api.latest(model, { signal: request.signal }));
       answered = true;
-      if (destroyed || request.signal.aborted || loadAbort !== request) return;
+      if (destroyed || request.signal.aborted || loadAbort !== request) return false;
+      if (staging) {
+        hooks.stopTimer(); disposeExpiry();
+        writer.intent({ model, ...(chosen ? { requestedRun: null } : {}) });
+      }
       const requested = intent().requestedTime, committed = committedFrame(next, requested, options.now());
       commitBuild(next, committed.id, false);
       if (committed.validTime) writer.intent({ requestedTime: keptRequest(requested, committed.validTime) });
+      if (staging) hooks.onLoading(model);
       hooks.onBuild(next, committed.id, false);
       disposeExpiry = hooks.watchExpiry(next, expire);
       hooks.startTimer();
       setPending(null);
       hooks.onUrl(chosen ? 'push' : 'replace');
+      return true;
     } catch (error) {
-      if (request.signal.aborted || loadAbort !== request || (error instanceof DOMException && error.name === 'AbortError')) return;
+      if (request.signal.aborted || loadAbort !== request || (error instanceof DOMException && error.name === 'AbortError')) return false;
       // A linked run that has gone opens the model's latest; the link's route and hour stay.
-      if (intent().requestedRun && isGoneRun(error)) { fallbackRunModel = model; writer.intent({ requestedRun: null }); void load(model); return; }
+      if (run && isGoneRun(error)) { fallbackRunModel = model; writer.intent({ requestedRun: null }); return await load(model); }
+      if (staging && build && !expired) {
+        showHint(switchFailureText(model, error, !answered));
+        return false;
+      }
       failed = !answered && unreachable(error);
       clearBuild(); hooks.onCleared(failureText(error, !answered));
+      return false;
     } finally {
       if (loadAbort === request) { loadAbort = null; setPending(null); }
     }
@@ -431,7 +474,7 @@ export function createForecastSession(options: ForecastSessionOptions): Forecast
       options.handoff?.controller.abort(); handoff = null;
       if (destroyed) return;
       destroyed = true;
-      clearFallbackHint();
+      clearHintTimer();
       loadAbort?.abort(); autoAbort?.abort(); dropCatalog(); catalogAbort?.abort(); disposeExpiry(); hooks.stopTimer();
     },
     get build() { return build; },

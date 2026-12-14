@@ -89,6 +89,7 @@ interface ModelChoice {
   readonly subtitle?: string;
   readonly km: string | null;
   readonly auto?: true;
+  readonly held?: true;
 }
 
 interface ModelRunInfo {
@@ -116,11 +117,22 @@ export function modelRunInfo(build: PinnedBuild | null, pinned: boolean, late: b
   return { status, cycles, title: cycles ? `${status} · ${cycles}` : status };
 }
 
+/** Models known to be held on this device: the pack store's live models plus the displayed build when served from device. */
+export function deviceHeldModels(held: ReadonlySet<ModelId>, active: PinnedBuild | null): ReadonlySet<ModelId> {
+  if (!active?.fromDevice || held.has(active.manifest.model)) return held;
+  const next = new Set(held);
+  next.add(active.manifest.model);
+  return next;
+}
+
 /** The model picker's choices: Auto first, badged with the model it resolved to, then every configured model. */
-export function modelChoices(chip: ModelChip, fixture: ModelId | null): readonly ModelChoice[] {
+export function modelChoices(chip: ModelChip, fixture: ModelId | null, held?: ReadonlySet<ModelId>): readonly ModelChoice[] {
   if (fixture) return [{ modelId: fixture, label: 'Synthetic fixture', km: null }];
   return [
-    { modelId: AUTO_MODEL_ID as ModelId, label: 'Auto', subtitle: 'Finest grid', km: chip.auto && chip.km ? chip.km : 'Finest', auto: true },
-    ...MODEL_OPTIONS.map(option => ({ modelId: option.modelId, label: option.label, subtitle: modelRegionSubtitle(option.modelId), km: formatModelResolutionKm(option.modelId) }))
+    { modelId: AUTO_MODEL_ID as ModelId, label: 'Auto', subtitle: 'Finest grid', km: chip.auto && chip.km ? chip.km : 'Finest', auto: true, ...(held && held.size > 0 ? { held: true as const } : {}) },
+    ...MODEL_OPTIONS.map(option => ({
+      modelId: option.modelId, label: option.label, subtitle: modelRegionSubtitle(option.modelId), km: formatModelResolutionKm(option.modelId),
+      ...(held?.has(option.modelId) ? { held: true as const } : {})
+    }))
   ];
 }
