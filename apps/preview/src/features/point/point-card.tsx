@@ -93,8 +93,8 @@ export function Verdict({ stars }: { stars: PointCardStars | null | undefined })
   // Unrated hours keep only the cell's storm, so a red ring always has its reason; a storm level the build could not decide shows as missing.
   const hazard = stars.status === 'hazard', items = hazardItems(stars);
   // Interim: "No storm data" borrows the hazard `warn` glyph until A2 brings a muted `unchecked` glyph for a check that could not be made.
-  // Not at night or on an hour already capped for missing data, where it would only repeat.
-  if (stars.missing.includes('storm') && stars.factor !== 'night' && stars.factor !== 'hazard-data-missing'
+  // Not at night, when no storm is rated.
+  if (stars.missing.includes('storm') && stars.factor !== 'night'
     && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: NO_STORM_DATA });
   const words = items.map(item => item.word).join(' · ');
   return (

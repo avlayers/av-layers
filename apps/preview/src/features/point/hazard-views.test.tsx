@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
 import { assessHour, pointCardValues, pointHourStars, routePackReads, routePackValues, type FrameSample, type FrameSampleLayer, type PinnedBuild } from '@av/client';
-import { starReasonCode } from '@av/soaring';
 import { LAYERS, sampleStatusName, STATUS_NO_LIFT, STATUS_UNAVAILABLE, STATUS_VALID, type LayerId } from '@av/contracts/layers';
 import { prepareGridGeometry } from '@av/contracts/geometry';
 import { publishedReduction, sampleCells } from '@av/contracts/sample-reduction';
 import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackScale, routePackSurface } from '@av/contracts/route-pack';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
-import { HAZARD_CASES, type HazardCase } from '../../../../../tests/hour-fixture';
+import { HAZARD_CASES, reasonCode, type HazardCase } from '../../../../../tests/hour-fixture';
 import { SiteHazards } from '../sites/site-hazards';
 import { hazardGlyphs } from './hazard-items';
 import { Verdict } from './point-card';
@@ -27,7 +26,7 @@ function stored(c: HazardCase): Partial<Record<LayerId, { value: number; flags: 
   const value = (v: number | null) => v === null ? { value: NaN, flags: STATUS_UNAVAILABLE } : { value: v, flags: STATUS_VALID };
   return {
     'star-rating': c.stars === 'hazard' ? { value: 0, flags: STATUS_NO_LIFT } : value(c.stars === 'unavailable' ? null : c.stars),
-    'star-rating-reason': value(typeof c.factor === 'number' ? c.factor : starReasonCode({ status: 'valid', stars: 0, factor: c.factor, flags: c.flags })),
+    'star-rating-reason': value(typeof c.factor === 'number' ? c.factor : reasonCode(c.factor, c.flags)),
     ...Object.fromEntries(Object.entries(c.raw).map(([layer, v]) => [layer, value(v)]))
   };
 }

@@ -57,16 +57,15 @@ it('names the raw reads and the checks it could not make', () => {
 });
 
 it('reads every wind hazard and the wind-profile check from reason bits 8-11 on star method v8 only', () => {
-  // Bits 8-11 sit at flags 8, 16, 32 and 64 above the reason's factor.
-  const winds = starHour('hazard', 'rain', STAR_FLAG_WET | 8 | 16 | 32 | 64);
+  const winds = starHour('hazard', 'rain', STAR_FLAG_WET, {}, 1 | 2 | 4 | 8);
   expect(assessHour(winds, v8)).toMatchObject({ windChecks: 'read', missing: ['wind-profile'] });
   expect(ids(assessHour(winds, v8))).toEqual(['rain', 'wind-low', 'gusts', 'wind-aloft']);
   // The writer's first wind hazard keeps its place after the storm.
-  expect(ids(assessHour(starHour('hazard', 'gusts', STAR_FLAG_STORM | 8 | 16), v8))).toEqual(['storm-ring', 'gusts', 'wind-low']);
+  expect(ids(assessHour(starHour('hazard', 'gusts', STAR_FLAG_STORM, {}, 1 | 2), v8))).toEqual(['storm-ring', 'gusts', 'wind-low']);
   // On v7 the bits are absent, so the set and the profile check are unknown.
   expect(assessHour(winds, v7)).toMatchObject({ windChecks: 'unknown', missing: [] });
   expect(ids(assessHour(winds, v7))).toEqual(['rain']);
-  expect(assessHour(starHour(3, 'climb', 64), v8).missing).toEqual(['wind-profile']);
+  expect(assessHour(starHour(3, 'climb', 0, {}, 8), v8).missing).toEqual(['wind-profile']);
   // The version is parsed from the star method's id; later versions and the model-levels id read too, any other shape does not.
   for (const id of ['native-star-rating-v9', 'native-star-rating-model-levels-v8']) expect(assessHour(winds, withStarMethod(id)).windChecks).toBe('read');
   for (const id of ['native-star-rating-v7', 'native-star-rating-model-levels-v7', 'star-rating-v8', 'native-star-rating-v8-beta'])

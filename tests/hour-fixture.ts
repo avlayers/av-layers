@@ -1,5 +1,9 @@
-import { starReasonCode, type StarFactor } from '@av/soaring';
+import { starReasonCode, type StarFactor, type StarRating } from '@av/soaring';
 import type { FrameSample } from '@av/client';
+
+/** A reason code from its factor, flags and v8 checks, whichever star method's `StarRating` shape is current. */
+export const reasonCode = (factor: StarFactor, flags: number, checks = 0): number =>
+  ((starReasonCode({ status: 'valid', stars: 0, factor, flags } as StarRating) ?? 0) & 0xff) | checks << 8;
 
 /** One sampled layer: a value, or null for an unavailable one. */
 const sampled = (value: number | null, status: 'valid' | 'hazard' = 'valid') =>
@@ -7,10 +11,11 @@ const sampled = (value: number | null, status: 'valid' | 'hazard' = 'valid') =>
 
 /**
  * A sampled hour: its stars (stored value, `hazard` or `unavailable`), the reason's factor and flags (no reason layer for
- * a null factor; a number is the raw reason code, flags ignored) and any further layers (null for unavailable).
+ * a null factor; a number is the raw reason code, flags ignored), any further layers (null for unavailable) and the star
+ * method v8 checks (reason bits 8-11: 1 low-level wind, 2 gusts, 4 wind aloft, 8 missing wind profile).
  */
-export function starHour(stars: number | 'hazard' | 'unavailable', factor: StarFactor | number | null, flags = 0, layers: Record<string, number | null> = {}): FrameSample {
-  const code = factor === null || typeof factor === 'number' ? factor : starReasonCode({ status: 'valid', stars: 0, factor, flags });
+export function starHour(stars: number | 'hazard' | 'unavailable', factor: StarFactor | number | null, flags = 0, layers: Record<string, number | null> = {}, checks = 0): FrameSample {
+  const code = factor === null || typeof factor === 'number' ? factor : reasonCode(factor, flags, checks);
   return {
     id: 'f003', validTime: '2026-07-01T12:00:00Z', intervalStart: '2026-07-01T11:00:00Z', intervalEnd: '2026-07-01T12:00:00Z',
     layers: {

@@ -51,7 +51,7 @@ export interface HourAssessment {
 
 /**
  * The first star method whose reason code holds bits 8-11 (W2's writer): every wind hazard the column met (8 low-level
- * wind, 9 gusts, 10 wind aloft) and a missing wind profile (11). They sit at flags 8, 16, 32 and 64 above the factor.
+ * wind, 9 gusts, 10 wind aloft) and a missing wind profile (11). Read as `(code >> 8) & 15`.
  */
 const WIND_CHECKS_STAR_METHOD_VERSION = 8;
 /** Star method v8 checks, read straight from reason code bits 8-11 (`(code >> 8) & 15`) whatever `decodeStarReason` masks. */
