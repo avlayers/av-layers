@@ -6,6 +6,7 @@ import {
   formatClimbRate,
   formatRunAge,
   frameStepMs,
+  isGoneRun,
   pointCardValues,
   pointHourStars,
   PointSeriesController,
@@ -99,6 +100,8 @@ export function LaunchPage({
   const [siteState, setSiteState] = useState<'loading' | 'ready' | 'missing'>('loading');
   const [worldLoaded, setWorldLoaded] = useState(catalog.worldLoaded);
   const [selectedModel, setSelectedModel] = useState<ModelId>(route.model ?? AUTO_MODEL_ID);
+  const [pinnedRun, setPinnedRun] = useState<string | null>(route.run);
+  const [runFallbackNotice, setRunFallbackNotice] = useState<string | null>(null);
   const [reference, setReference] = useState<AltitudeReference>(route.reference);
   const [span, setSpan] = useState<PointViewMode>(route.span ?? '3d');
   const [catalogModels, setCatalogModels] = useState<readonly CatalogModelEntry[]>([]);
@@ -135,6 +138,7 @@ export function LaunchPage({
   const frameIdRef = useRef(frameId);
   frameIdRef.current = frameId;
   const validIsoRef = useRef<string | null>(route.validTime);
+  const fallbackRunModelRef = useRef<ModelId | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -147,10 +151,13 @@ export function LaunchPage({
 
   // Sync query-driven view state on Back/Forward navigation on the same slug
   useEffect(() => {
+    fallbackRunModelRef.current = null;
     setSelectedModel(route.model ?? AUTO_MODEL_ID);
+    setPinnedRun(route.run);
+    setRunFallbackNotice(null);
     setReference(route.reference);
     setSpan(route.span ?? '3d');
-  }, [route.model, route.reference, route.span]);
+  }, [route.model, route.reference, route.run, route.span]);
 
   // Global keyboard shortcuts (`←`/`→` step hour, `1`/`3` switch span)
   useEffect(() => {
@@ -281,6 +288,18 @@ export function LaunchPage({
             nextBuild = picked.build;
             preferredFrameId = picked.frame.id;
           }
+        } else if (pinnedRun) {
+          try {
+            nextBuild = await api.run(selectedModel, pinnedRun, { signal: ac.signal });
+          } catch (error) {
+            if (ac.signal.aborted) return;
+            if (isGoneRun(error)) {
+              fallbackRunModelRef.current = selectedModel;
+              setPinnedRun(null);
+              return;
+            }
+            throw error;
+          }
         } else {
           nextBuild = await api.latest(selectedModel, { signal: ac.signal });
         }
@@ -288,6 +307,10 @@ export function LaunchPage({
         if (!nextBuild) {
           setBuildStatus('error');
           return;
+        }
+        if (fallbackRunModelRef.current === nextBuild.manifest.model) {
+          fallbackRunModelRef.current = null;
+          setRunFallbackNotice(`Linked ${modelLabel(nextBuild.manifest.model)} run expired — showing latest`);
         }
         const frames = renderedFrames(nextBuild.manifest);
         const pickedFrame = preferredFrameId && frames.some(f => f.id === preferredFrameId)
@@ -302,7 +325,7 @@ export function LaunchPage({
     };
     loadBuild();
     return () => ac.abort();
-  }, [api, retryCount, route.validTime, selectedModel, siteLat, siteLon, timeZone]);
+  }, [api, pinnedRun, retryCount, route.validTime, selectedModel, siteLat, siteLon, timeZone]);
 
   // 4. Stream point series for the pinned build
   const loadFullHorizon = useMemo(() => () => {
@@ -420,7 +443,12 @@ export function LaunchPage({
       units: () => unitsRef.current,
       currentModel: () => currentModelRef.current,
       selectedValidTime: () => validIsoRef.current,
-      selectModel: model => setSelectedModel(model)
+      selectModel: model => {
+        fallbackRunModelRef.current = null;
+        setRunFallbackNotice(null);
+        setPinnedRun(null);
+        setSelectedModel(model);
+      }
     });
     compareRef.current = compare;
     return () => {
@@ -529,6 +557,7 @@ export function LaunchPage({
       const canonicalSlug = worldLoaded ? catalogSlugIndex(catalog)?.slugFor(site) ?? site : route.spot ? site : route.slug!;
       const nextUrl = launchPageUrl(canonicalSlug, {
         model: selectedModel,
+        run: pinnedRun,
         reference,
         validTime: validIso ?? route.validTime,
         span,
@@ -541,7 +570,7 @@ export function LaunchPage({
       }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [catalog, reference, route.slug, route.spot, route.validTime, selectedModel, site, span, theme, units, validIso, wgTheme, worldLoaded]);
+  }, [catalog, pinnedRun, reference, route.slug, route.spot, route.validTime, selectedModel, site, span, theme, units, validIso, wgTheme, worldLoaded]);
 
   if (siteState === 'loading') {
     const dirUrl = launchDirectoryUrl({ theme, wgTheme, units });
@@ -578,8 +607,9 @@ export function LaunchPage({
   const subParts = [site.regionEnglish || site.region, site.country, site.altitude ? formatAltitude(site.altitude, units) : null].filter(Boolean);
   const mapHref = mapUrlForLaunch(site, {
     model: selectedModel,
+    run: pinnedRun,
     reference,
-    validTime: validIso ?? undefined,
+    validTime: validIso ?? route.validTime ?? undefined,
     theme,
     units
   });
@@ -680,7 +710,12 @@ export function LaunchPage({
                   class="launches-select"
                   aria-label="Forecast model"
                   value={selectedModel}
-                  onChange={event => setSelectedModel((event.currentTarget as HTMLSelectElement).value as ModelId)}
+                  onChange={event => {
+                    fallbackRunModelRef.current = null;
+                    setRunFallbackNotice(null);
+                    setPinnedRun(null);
+                    setSelectedModel((event.currentTarget as HTMLSelectElement).value as ModelId);
+                  }}
                 >
                   {modelChoices.map(id => (
                     <option key={id} value={id}>
@@ -733,6 +768,11 @@ export function LaunchPage({
           <div class="launches-error-row" role="alert">
             <span>{seriesError ?? 'Forecast unavailable'}</span>
             <button type="button" class="launch-chip" onClick={() => setRetryCount(n => n + 1)}>Retry</button>
+          </div>
+        ) : runFallbackNotice ? (
+          <div class="launches-notice-row" role="status">
+            <span>{runFallbackNotice}</span>
+            <button type="button" class="launch-chip" onClick={() => setRunFallbackNotice(null)}>Dismiss</button>
           </div>
         ) : null}
 
@@ -802,7 +842,16 @@ export function LaunchPage({
             </div>
             <div class="launch-nearby-grid">
               {nearbyLaunches.map(({ hit, slug }) => {
-                const href = launchPageUrl(slug, { model: selectedModel, reference, span, theme, wgTheme, units });
+                const href = launchPageUrl(slug, {
+                  model: selectedModel,
+                  run: pinnedRun,
+                  reference,
+                  validTime: validIso ?? route.validTime,
+                  span,
+                  theme,
+                  wgTheme,
+                  units
+                });
                 return (
                   <a
                     key={`${hit.lat},${hit.lon}`}

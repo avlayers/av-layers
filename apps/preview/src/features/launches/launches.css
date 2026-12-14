@@ -361,7 +361,8 @@
     color: var(--av-text-muted);
   }
 
-  .launches-error-row {
+  .launches-error-row,
+  .launches-notice-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -370,9 +371,16 @@
     border: 1px solid var(--av-border);
     border-radius: 10px;
     background: var(--av-surface);
-    color: var(--av-text-error);
     font-size: 0.81rem;
     font-weight: 600;
+  }
+
+  .launches-error-row {
+    color: var(--av-text-error);
+  }
+
+  .launches-notice-row {
+    color: var(--av-text-soft);
   }
 
   .launch-back {
