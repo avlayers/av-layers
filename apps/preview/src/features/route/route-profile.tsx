@@ -26,7 +26,12 @@ export interface RouteProfile {
   readonly unreached?: readonly (RouteSampleValues | null)[];
   /** Ground (m MSL, NaN unknown) at `groundAt` metres along the route. */
   readonly groundAt: readonly number[];
+  /** The highest ground the line crosses within half a spacing of each entry: the chart's ground, what ceilings must clear. */
   readonly ground: Float32Array;
+  /** The lowest ground there: airspace floors AGL count from it. */
+  readonly groundLow: Float32Array;
+  /** Ground under each entry's own point: winds pick their level from it. */
+  readonly groundMid: Float32Array;
   /** Ground at each turnpoint, for export. */
   readonly turnpointGround: readonly number[];
   /** Samples still loading: the chart shows them filling in. */
@@ -116,6 +121,7 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       theme,
       ...(shownZones?.length ? { airspace: shownZones } : {}),
       ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
+      groundLow: profile.groundAt.map((atM, i) => ({ atM, m: profile.groundLow[i] ?? NaN })),
       turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: profile.pending ? '' : clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone, profile.startMs) }))
     });
     // The cursor stays where it was as the chart redraws: same distance, same level.

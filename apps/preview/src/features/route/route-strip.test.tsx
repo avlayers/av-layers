@@ -13,7 +13,7 @@ it('removes stale times, verdict and hour scores from visible and accessible sum
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
   const profile: RouteProfile = {
     points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'old',
-    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: []
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   const draw = (current: boolean) => renderToString(<RouteStrip
     points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current={current}
@@ -36,7 +36,7 @@ it('holds the arrival back while the profile still reads its ground speeds', () 
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
   const profile: RouteProfile = {
     points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: [], pending: new Set([0])
+    legSpeedMps: [], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: [], pending: new Set([0])
   };
   const html = renderToString(<RouteStrip
     points={points} profile={profile} verdict={null} current taskBlocked={false} loading speedKmh={36} units="metric"
@@ -52,7 +52,7 @@ it('shows the least clearance rounded down, red and signed where the ground stan
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
   const profile: RouteProfile = {
     points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: []
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   const badge = (clearanceM: number, units: 'metric' | 'imperial') => {
     const verdict: Verdict = { kind: 'low', clearanceM };
@@ -85,7 +85,7 @@ it('draws a crosswind as the wind and its speed, and a headwind with a minus', (
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
   const profile: RouteProfile = {
     points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [null], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: []
+    legSpeedMps: [null], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   const badge = (verdict: Verdict) => {
     const html = renderToString(<RouteStrip
@@ -115,7 +115,7 @@ it('shows the verdict\'s words as a hint on a tap of its badge, without toggling
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
   const profile: RouteProfile = {
     points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), turnpointGround: []
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   try {
     render(<RouteStrip
@@ -144,7 +144,7 @@ it('prints the same least clearance in the head and on the chart, at the gap the
   const values = [2600, 2600, 2600, 2300, 2300].map(liftMslM => ({ ...routeSampleValues({ layers: {} }), covered: true, hazard: null, liftMslM, climbMps: 2, wStarMps: 2.5 }));
   const profile: RouteProfile = {
     points, cumulative: [0, 40_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
-    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values, groundAt, ground, turnpointGround: [600, 600]
+    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values, groundAt, ground, groundLow: ground, groundMid: ground, turnpointGround: [600, 600]
   };
   const least = crux(profile, samples, values)!, verdict = routeVerdict(samples, values, clearedGround(profile, samples.map(item => item.atM)), profile.legs, 40_000, 10, least);
   expect(least).toEqual({ atM: 26_000, groundM: 2430, clearanceM: -10, drawn: true });
@@ -178,7 +178,7 @@ it('draws the folded handle from the route\'s ground, broken where it is unknown
   const profile: RouteProfile = {
     points, cumulative: [0, 1000], startMs: 0, speedMps: 10, buildId: 'b', legSpeedMps: [10], legs: [],
     samples: [sample(0), sample(500), sample(1000)], values: [covered, { ...covered, hazard: 'gusts' } as never, covered],
-    groundAt: [0, 250, 500, 750, 1000], ground: new Float32Array([1000, 1200, NaN, 1100, 1300]), turnpointGround: [],
+    groundAt: [0, 250, 500, 750, 1000], ground: new Float32Array([1000, 1200, NaN, 1100, 1300]), groundLow: new Float32Array(5), groundMid: new Float32Array(5), turnpointGround: [],
   };
   const shape = peekShape(profile)!;
   expect(shape.ground.match(/M/g)).toHaveLength(2);

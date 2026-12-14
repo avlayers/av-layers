@@ -10,7 +10,7 @@ import { RouteWinds } from './route-winds';
 import { offlineAfter, offlineRoute, packStates, ROUTE_PACK, routeOffline, routeOfflineEnabled, routePackBounds, setOfflineRoute } from '../../app/pack-wiring';
 import { packsSupported } from '../packs/pack-flag';
 import { apiBaseUrl } from '../../app/services';
-import { groundAlong, releaseGround } from './route-ground';
+import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from './route-ground';
 import { ROUTE_KEY } from './route-key';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, unwrapped, type RouteSample, type Turnpoint } from './route-model';
 import { hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
@@ -306,7 +306,6 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const plan = { startMs: departure, speedMps, minSpacingM: RouteForecast.minSpacingM(build), perFrame: PER_FRAME, frames };
     const cumulative = cumulativeM(p), length = cumulative.at(-1) ?? 0;
     const groundAt = Array.from({ length: GROUND_SAMPLES }, (_, i) => length * i / (GROUND_SAMPLES - 1));
-    const groundPoints = [...groundAt.map(atM => pointAlong(p, cumulative, atM)), ...p];
     const base = { points: p, cumulative, startMs: departure, speedMps, buildId: build.manifest.buildId, groundAt };
     // The pilot flies at ground speed: each leg's wind along it from a still-air read gives the leg times, and the
     // columns are read again at those times. Both reads come from route packs, so the second is in memory unless
@@ -318,7 +317,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       const samples = planSamples(p, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) }), values = await forecast.read(build, samples, signal);
       return retimed(p, plan, arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), samples, values, moved => forecast.read(build, moved, signal), { samples: still, values: stillValues });
     };
-    let ground: Float32Array | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
+    let ground: GroundEnvelope | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
     // A route with nothing on screen yet shows its ground at once and fills in as each pack lands.
     const fill = () => {
       const shown = profile.peek();
@@ -326,17 +325,16 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       // The ground alone already draws the chart: every column shimmers until its hour lands.
       const done = part?.done ?? new Set<number>();
       profile.value = {
-        ...base, legSpeedMps: [], legs: legWinds(p, still, part?.values ?? []), samples: still, values: part?.values ?? still.map(() => null), ground: ground.subarray(0, GROUND_SAMPLES),
-        turnpointGround: Array.from(ground.subarray(GROUND_SAMPLES)), pending: new Set(still.map((_, i) => i).filter(i => !done.has(i)))
+        ...base, legSpeedMps: [], legs: legWinds(p, still, part?.values ?? []), samples: still, values: part?.values ?? still.map(() => null), ...grounds(ground), pending: new Set(still.map((_, i) => i).filter(i => !done.has(i)))
       };
     };
     try {
       const [read, groundRead] = await Promise.all([
         groundSpeed((values, done) => { part = { values, done }; fill(); }),
-        groundAlong(groundPoints, signal).then(heights => { ground = heights; fill(); return heights; })
+        groundEnvelope(p, cumulative, groundAt, signal).then(heights => { ground = heights; fill(); return heights; })
       ]);
       if (signal.aborted) return;
-      const made: RouteProfile = { ...base, ...read, ground: groundRead.subarray(0, GROUND_SAMPLES), turnpointGround: Array.from(groundRead.subarray(GROUND_SAMPLES)) };
+      const made: RouteProfile = { ...base, ...read, ...grounds(groundRead) };
       profile.value = made;
       mark('av:route-profile');
       void readWinds(made, build, signal);
@@ -350,13 +348,14 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   /** Wind by height along `made`, every `WIND_STEP_M` from the lowest ground to above the highest lift; the chart thins it. */
   async function readWinds(made: RouteProfile, build: PinnedBuild, signal: AbortSignal): Promise<void> {
     let low = Infinity, high = -Infinity;
-    for (const m of made.ground) if (Number.isFinite(m)) { low = Math.min(low, m); high = Math.max(high, m); }
+    // Winds pick their model level by height above the ground under each column, not the highest ground near it.
+    for (const m of made.groundMid) if (Number.isFinite(m)) { low = Math.min(low, m); high = Math.max(high, m); }
     for (const value of made.values) for (const m of [value?.liftMslM, value?.cloudBaseM, value?.thermalTopM]) if (m != null) high = Math.max(high, m);
     if (!Number.isFinite(low)) return;
     const heights: number[] = [];
     for (let m = Math.ceil(low / WIND_STEP_M) * WIND_STEP_M; m <= high + WIND_ABOVE_M; m += WIND_STEP_M) heights.push(m);
     try {
-      const winds = await host.winds.read(build, made.samples, atM => groundNear(made.groundAt, made.ground, atM), heights, signal);
+      const winds = await host.winds.read(build, made.samples, atM => groundNear(made.groundAt, made.groundMid, atM), heights, signal);
       if (!signal.aborted && profile.peek() === made && winds.length) { profile.value = { ...made, winds }; mark('av:route-winds'); }
     } catch { /* the chart keeps its boundary-layer barbs */ }
   }
@@ -426,6 +425,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     }
   };
 }
+
+/** A profile's ground fields from its envelope read. */
+const grounds = ({ high, low, mid, turnpoints }: GroundEnvelope) => ({ ground: high, groundLow: low, groundMid: mid, turnpointGround: Array.from(turnpoints) });
 
 /** The opening route: across the map left free by the top bar and the strip, a fifth of its width each side of its centre. */
 function defaultLine(map: Map, scale = 1): Turnpoint[] {

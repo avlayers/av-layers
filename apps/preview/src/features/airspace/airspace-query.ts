@@ -156,11 +156,12 @@ const READ_STEP_M = 100, MAX_READS = 4000, JOIN_M = 500;
  * samples shows; a stretch reaches halfway to the neighbouring reads, a zone the line only clips between two reads covers
  * the span between them, and stretches of one airspace under 500 m apart join.
  * Limits are m MSL drawn at least as thick as the airspace: flight-level floors low and ceilings high, AGL floors
- * over the lowest ground sample in reach of the stretch and ceilings over the highest (open where none is known).
+ * over the lowest ground in reach of the stretch (`groundLow`) and ceilings over the highest (`ground`; open where none
+ * is known).
  */
 export async function airspaceAlong(
   route: { readonly points: readonly Turnpoint[]; readonly cumulative: readonly number[] },
-  { groundAt, ground }: { readonly groundAt: readonly number[]; readonly ground: ArrayLike<number> }
+  { groundAt, ground, groundLow = ground }: { readonly groundAt: readonly number[]; readonly ground: ArrayLike<number>; readonly groundLow?: ArrayLike<number> }
 ): Promise<RouteAirspace[]> {
   const length = route.cumulative.at(-1) ?? 0, count = Math.ceil(length / Math.max(READ_STEP_M, length / MAX_READS)) + 1;
   const reads = Array.from({ length: count }, (_, i) => length * i / Math.max(1, count - 1));
@@ -189,8 +190,9 @@ export async function airspaceAlong(
     for (const props of between[i] ?? []) add(props, reads[i]!, reads[i + 1]!);
   });
   const groundIn = (fromM: number, toM: number) => {
-    const near = Array.from(ground).filter((m, i) => Number.isFinite(m) && groundAt[i]! >= fromM - groundStep && groundAt[i]! <= toM + groundStep);
-    return { low: near.length ? Math.min(...near) : 0, high: near.length ? Math.max(...near) : null };
+    const inReach = (heights: ArrayLike<number>) => Array.from(heights).filter((m, i) => Number.isFinite(m) && groundAt[i]! >= fromM - groundStep && groundAt[i]! <= toM + groundStep);
+    const lows = inReach(groundLow), highs = inReach(ground);
+    return { low: lows.length ? Math.min(...lows) : 0, high: highs.length ? Math.max(...highs) : null };
   };
   return [...runs.values()].flat().map(({ props, fromM, toM }) => {
     const { floor, ceiling } = limits(props), { low, high } = groundIn(fromM, toM), kind = props.k as ChartAirspace['kind'];

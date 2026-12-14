@@ -43,6 +43,8 @@ export interface RouteSectionInput {
   readonly columns: readonly RouteSectionColumn[];
   /** Ground along the route: m MSL (NaN unknown) at `atM`. */
   readonly ground: readonly { readonly atM: number; readonly m: number }[];
+  /** The lowest ground near each `ground` entry, where it differs (the ground drawn is the highest): airspace reach and surface tests read it. */
+  readonly groundLow?: readonly { readonly atM: number; readonly m: number }[];
   /** Turnpoints with their arrival time, e.g. "14:10". */
   readonly turnpoints: readonly { readonly atM: number; readonly time: string }[];
   readonly system: UnitSystem;
@@ -239,8 +241,13 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   for (const heightM of ticks) parts.push(`<line x1="${left}" x2="${fmt(right)}" y1="${fmt(y(heightM))}" y2="${fmt(y(heightM))}" class="wg-grid"/>`);
   for (const turnpoint of input.turnpoints) parts.push(`<line x1="${fmt(x(turnpoint.atM))}" x2="${fmt(x(turnpoint.atM))}" y1="${scale.top}" y2="${scale.bottom}" class="wg-hourline"/>`);
   // Airspace: boxes under the forecast, their limit line over it (below the ground, which hides what reaches into it).
-  const lowestGround = (fromM: number, toM: number) => Math.min(layout.groundAt(fromM), layout.groundAt(toM),
-    ...input.ground.filter(point => point.atM > fromM && point.atM < toM && Number.isFinite(point.m)).map(point => point.m));
+  // The lowest ground the stretch flies over, each end's neighbours included: a zone under the highest crest there may
+  // still sit over the valley flown.
+  const under = input.groundLow ?? input.ground, known = under.filter(point => Number.isFinite(point.m));
+  const lowestGround = (fromM: number, toM: number) => {
+    const near = known.filter((point, i) => (known[i - 1]?.atM ?? point.atM) <= toM && (known[i + 1]?.atM ?? point.atM) >= fromM);
+    return near.length ? Math.min(...near.map(point => point.m)) : NaN;
+  };
   const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround) : null;
   if (airspace) parts.push(airspace.shade);
 
