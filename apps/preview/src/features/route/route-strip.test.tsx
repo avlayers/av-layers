@@ -239,3 +239,22 @@ it('marks an arrival timed over a long stretch without forecast, and offers a re
   expect(draw('terrain')).toContain("Terrain didn't load: retry");
   expect(draw('terrain')).toContain('≈15:46');
 });
+
+it('renders a 3h step cadence cue when spanning 3-hourly frames and omits it on hourly-only or stale routes', () => {
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const profile: RouteProfile = {
+    points, cumulative: [0, 10000], startMs: Date.parse('2026-12-09T12:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
+  };
+  const draw = (stepHours?: number, current = true) => renderToString(<RouteStrip
+    points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current={current}
+    taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f036"
+    hours={{ day: '2026-12-09', days: [], hours: [] }} hourConditions={null} hoursStale={false} stepHours={stepHours} actions={{} as RouteActions}
+  />);
+  expect(draw(3)).toContain('class="route-step"');
+  expect(draw(3)).toContain('3h step');
+  expect(draw(1)).not.toContain('route-step');
+  expect(draw(undefined)).not.toContain('route-step');
+  expect(draw(3, false)).not.toContain('route-step');
+});

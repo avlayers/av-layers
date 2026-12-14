@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { frameStepMs } from '@av/client';
 import { clockText } from './route-profile';
 import {
   alongTrackMps, bearingDeg, cumulativeM, decodeRoute, encodeIntegers, encodeRoute, MAX_TURNPOINTS,
@@ -194,4 +195,61 @@ it('leaves interior gaps and pre-run arrivals without weather', () => {
   const frames = [{ id: 'a', validMs: 3_600_000 }, { id: 'b', validMs: 7_200_000 }, { id: 'c', validMs: 18_000_000 }];
   for (const ms of [0, 10_800_000, 14_400_000, 21_600_000, Infinity]) expect(nearestFrame(frames, ms)).toBeNull();
   expect(nearestFrame(frames, 5_400_000)).toBe('a');
+});
+
+describe('scheduled 3-hourly tail frames', () => {
+  const cycle = '2026-07-10T00:00:00.000Z', cycleMs = Date.parse(cycle);
+  const buildSchedule = (model: string, hourlyThrough: number, endHour: number) => {
+    const manifest = { model, cycle };
+    const hours: number[] = [];
+    for (let h = 1; h <= hourlyThrough; h++) hours.push(h);
+    for (let h = hourlyThrough + 3; h <= endHour; h += 3) hours.push(h);
+    return hours.map(h => {
+      const validMs = cycleMs + h * HOUR;
+      const validTime = new Date(validMs).toISOString();
+      const intervalStart = new Date(validMs - HOUR).toISOString();
+      return { id: `f${String(h).padStart(3, '0')}`, validMs, stepMs: frameStepMs(manifest, { validTime, intervalStart, intervalEnd: validTime }) };
+    });
+  };
+
+  it('matches 37/37 route samples across scheduled 3-hourly Day 2-3 frames for GFS, ICON-EU, HRDPS and ICON-NZ', () => {
+    // 120 km at 20 km/h (6 h flight) with 36 intervals = 37 samples.
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 120_000 / 111_195 }];
+    const cases: readonly { model: string; hourlyThrough: number; endHour: number; startHour: number }[] = [
+      { model: 'gfs', hourlyThrough: 24, endHour: 72, startHour: 30 },
+      { model: 'icon-eu', hourlyThrough: 24, endHour: 72, startHour: 30 },
+      { model: 'hrdps', hourlyThrough: 24, endHour: 48, startHour: 30 },
+      { model: 'icon', hourlyThrough: 48, endHour: 72, startHour: 54 }
+    ];
+    for (const { model, hourlyThrough, endHour, startHour } of cases) {
+      const schedule = buildSchedule(model, hourlyThrough, endHour);
+      const tailFrame = schedule.find(f => f.id === `f${String(startHour).padStart(3, '0')}`)!;
+      expect(tailFrame.stepMs).toBe(3 * HOUR);
+      const samples = planSamples(points, {
+        startMs: cycleMs + startHour * HOUR, speedMps: 20 / 3.6, minSpacingM: 120_000 / 36, perFrame: 16, frames: schedule
+      });
+      expect(samples).toHaveLength(37);
+      expect(samples.filter(s => s.frame !== null)).toHaveLength(37);
+    }
+    // Across the hourly -> 3-hourly boundary (f024 -> f027 on GFS): all 37 samples still match.
+    const gfs = buildSchedule('gfs', 24, 72);
+    const boundary = planSamples(points, {
+      startMs: cycleMs + 24 * HOUR, speedMps: 20 / 3.6, minSpacingM: 120_000 / 36, perFrame: 16, frames: gfs
+    });
+    expect(boundary).toHaveLength(37);
+    expect(boundary.filter(s => s.frame !== null)).toHaveLength(37);
+  });
+
+  it('still rejects genuine missing-frame gaps in a 3-hourly tail and honours frame intervals', () => {
+    const gfs = buildSchedule('gfs', 24, 48).filter(frame => frame.id !== 'f033');
+    // f030 -> f036 (f033 dropped): 33h is 3h from both, well outside ±90 min.
+    expect(nearestFrame(gfs, cycleMs + 33 * HOUR)).toBeNull();
+    expect(nearestFrame(gfs, cycleMs + 31.5 * HOUR)).toBe('f030');
+    expect(nearestFrame(gfs, cycleMs + 34.5 * HOUR)).toBe('f036');
+    // Past the last 3-hourly frame (>90 min after f048): null.
+    expect(nearestFrame(gfs, cycleMs + 50 * HOUR)).toBeNull();
+    // Explicit 3h intervalEnd - intervalStart on any model gives 3h step; hourly-only RRFS stays 1h.
+    expect(frameStepMs({ model: 'custom', cycle }, { validTime: '2026-07-10T03:00:00Z', intervalStart: '2026-07-10T00:00:00Z', intervalEnd: '2026-07-10T03:00:00Z' })).toBe(3 * HOUR);
+    expect(frameStepMs({ model: 'rrfs', cycle }, { validTime: '2026-07-11T12:00:00Z', intervalStart: '2026-07-11T11:00:00Z', intervalEnd: '2026-07-11T12:00:00Z' })).toBe(HOUR);
+  });
 });

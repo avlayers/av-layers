@@ -145,7 +145,7 @@ function DayStrip({ hours, validMs, timeZone, theme, onHour }: { hours: readonly
   const strip = dayStrip(hours, validMs, timeZone), swatches = bandSwatches('star-rating', theme), { colors } = swatches;
   const pick = (event: PointerEvent, history: 'push' | 'replace') => {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const id = strip.cells[Math.min(STRIP_HOURS - 1, Math.max(0, Math.floor((event.clientX - box.left) / box.width * STRIP_HOURS)))]?.id;
+    const id = strip.picks[Math.min(STRIP_HOURS - 1, Math.max(0, Math.floor((event.clientX - box.left) / box.width * STRIP_HOURS)))];
     if (id) onHour(id, history);
   };
   const step = (event: KeyboardEvent) => {

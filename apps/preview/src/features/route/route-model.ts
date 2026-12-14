@@ -62,13 +62,20 @@ export interface RouteSample {
   readonly frame: string | null;
 }
 
+/** A forecast frame along the route timeline; `stepMs` is its scheduled cadence (defaults to one hour). */
+export interface RouteFrame {
+  readonly id: string;
+  readonly validMs: number;
+  readonly stepMs?: number;
+}
+
 /**
  * Samples evenly along the route, at least `minSpacingM` apart and at most `perFrame` read at one hour, plus the
  * middle of any leg at least half that spacing long with no sample inside it; each read at its still-air ETA (start plus distance over speed) from the frame nearest that time.
  */
 export function planSamples(points: readonly Turnpoint[], options: {
   readonly startMs: number; readonly speedMps: number; readonly minSpacingM: number; readonly perFrame: number;
-  readonly frames: readonly { readonly id: string; readonly validMs: number }[];
+  readonly frames: readonly RouteFrame[];
   /** Each leg's ground speed (m/s), null where the pilot makes no progress; still air at `speedMps` where absent. The sample spacing stays the still-air one. */
   readonly legSpeedMps?: readonly (number | null)[];
 }): RouteSample[] {
@@ -143,12 +150,20 @@ interface RouteRequest {
 export const answers = (read: RouteRequest, shown: RouteRequest): boolean =>
   read.points === shown.points && read.startMs === shown.startMs && read.speedMps === shown.speedMps && read.buildId === shown.buildId;
 
-/** The frame within half an hour of `ms`; gaps and times outside that support stay unknown. */
-export function nearestFrame(frames: readonly { readonly id: string; readonly validMs: number }[], ms: number): string | null {
+const HOUR_MS = 3_600_000;
+
+/**
+ * The frame within half its scheduled step of `ms` (±30 min for hourly frames, ±90 min for scheduled 3-hourly frames);
+ * missing-frame gaps and times outside that support stay unknown.
+ */
+export function nearestFrame(frames: readonly RouteFrame[], ms: number): string | null {
   if (!frames.length || !Number.isFinite(ms)) return null;
-  let best = frames[0]!;
-  for (const frame of frames) if (Math.abs(frame.validMs - ms) < Math.abs(best.validMs - ms)) best = frame;
-  return Math.abs(best.validMs - ms) <= 1_800_000 ? best.id : null;
+  let bestIndex = 0;
+  for (let i = 1; i < frames.length; i++) if (Math.abs(frames[i]!.validMs - ms) < Math.abs(frames[bestIndex]!.validMs - ms)) bestIndex = i;
+  const best = frames[bestIndex]!, next = frames[bestIndex + 1];
+  const own = Math.max(HOUR_MS, best.stepMs ?? HOUR_MS), after = Math.max(HOUR_MS, next?.stepMs ?? HOUR_MS);
+  const step = ms > best.validMs && next && after > own && next.validMs - best.validMs <= after ? after : own;
+  return Math.abs(best.validMs - ms) <= step / 2 ? best.id : null;
 }
 
 /** The component of a wind (blowing from `fromDeg`) along a course: positive is a tailwind. */

@@ -1,8 +1,7 @@
 import { timeZoneOffsetMinutesAt, type RouteSampleValues } from '@av/client';
-import { cumulativeM, flightMs, nearestFrame, sampleAt, type RouteSample, type Turnpoint } from './route-model';
+import { cumulativeM, flightMs, nearestFrame, sampleAt, type RouteFrame as Frame, type RouteSample, type Turnpoint } from './route-model';
 import { condition, CONDITIONS, legSpeeds, type Condition, type Verdict } from './route-reading';
 
-interface Frame { readonly id: string; readonly validMs: number }
 /** Points read per start hour: turnpoints and leg middles, thinned to this many. */
 const POINTS = 16;
 /** An hour takes the worst condition over at least this share of its route. */

@@ -116,7 +116,13 @@ export async function referenceArtifacts(): Promise<Record<string, string>> {
     if (['get', 'head', 'post', 'put', 'patch', 'delete', 'options'].includes(method)) lines.push(`- ${code(`${method.toUpperCase()} ${path}`)}.`);
   }
   // `lateAfterHours`: past this cycle age a run is late (the chip warns, Auto ranks it behind fresh ones), the threshold monitoring alerts on.
-  const modelOptions = PRODUCTS.map(({ modelId, label, nominalDxMeters, bounds, monitoring }) => ({ modelId, label, nominalDxMeters, bounds, lateAfterHours: monitoring.maxCycleAgeHours }));
+  const tailStep = (hours: readonly number[]) => {
+    const i = hours.findIndex((hour, idx) => idx > 0 && hour - hours[idx - 1]! > 1);
+    return i > 0 ? { tail: [hours[i - 1]!, hours[i]! - hours[i - 1]!] as const } : {};
+  };
+  const modelOptions = PRODUCTS.map(({ modelId, label, nominalDxMeters, bounds, monitoring, frameHours }) => ({
+    modelId, label, nominalDxMeters, bounds, lateAfterHours: monitoring.maxCycleAgeHours, ...tailStep(frameHours)
+  }));
   const lightningModels = PRODUCTS.filter(({ upstream }) => Object.hasOwn(Object(upstream.auxSurface), 'lightningThreat')).map(({ modelId }) => modelId);
   return {
     'docs/reference.md': `${lines.join('\n')}\n`,
