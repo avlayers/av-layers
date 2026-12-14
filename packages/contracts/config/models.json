@@ -475,7 +475,7 @@
         "cycleHoursUtc": [0, 6, 12, 18],
         "expectedRunsPerDay": 4,
         "statisticsResetHours": 1,
-        "window": {"hourlyThrough": 84, "endHour": 84, "tailStepHours": 1, "minHorizonHours": 48, "framesPerShard": 1}
+        "window": {"hourlyThrough": 84, "endHour": 84, "tailStepHours": 1, "minHorizonHours": 48, "framesPerShard": 3}
       },
       "freshness": {"maxCycleAgeHours": 12},
       "monitoring": {"environments": ["staging", "production"], "maxCycleAgeHours": 12, "minHorizonHours": 48},
@@ -571,7 +571,7 @@
         }
       },
       "terrainSubdivisionFactor": 2,
-      "execution": {"zoom": 10, "parallelism": 84}
+      "execution": {"zoom": 10, "parallelism": 28}
     },
     {
       "modelId": "av-wrf",
