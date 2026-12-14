@@ -82,10 +82,8 @@ export function createPreviewContext(given?: Services, first: FirstVisitArea | n
     urlReady: false, selectingOverlay: false, destroyed: false,
     /** A flying site from a link or the search, opened once a build for its view is in. */
     pendingSite: null as GeoPoint | null,
-    /** The pending site came from a search or saved-launch pick, so opening it moves the clock to midday. */
+    /** The pending site came from a search or saved-launch pick: omit `site=` on replace writes so opening it pushes a Back entry. */
     arriving: false,
-    /** An explicit linked or selected instant survives opening another launch. */
-    hourSet: startup.query.validTime !== null,
     /** The run pin came from a shared route link, so closing the route returns to the live run. */
     routeRun: Boolean(startup.query.route && startup.query.run),
     /** The Field shown before this one, for V. */

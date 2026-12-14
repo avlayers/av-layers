@@ -370,7 +370,15 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       const at = { lat: site.lat, lon: site.lon };
       // The download view only frames the site: no forecast opens over it.
       const downloading = packsOpen.peek();
-      if (!downloading) { live.point.close(); state.pendingSite = at; state.arriving = true; }
+      if (!downloading) {
+        if (!ctx.intent().requestedTime) {
+          const validTime = ctx.build()?.manifest.frames.find(frame => frame.id === ctx.selectedFrame())?.validTime;
+          if (validTime) writer.intent({ requestedTime: validTime });
+        }
+        live.point.close();
+        state.pendingSite = at;
+        state.arriving = true;
+      }
       // Under Auto the move loads the build for the new view, and the site opens when that settles.
       map.jumpTo({ center: [at.lon, at.lat], zoom: Math.max(map.getZoom(), SITE_ZOOM) });
       if (!downloading && ctx.intent().model !== AUTO_MODEL_ID) ops.openPendingSite();

@@ -3,6 +3,7 @@ import type { GeoPoint } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { fixtureBuild } from '../../../../tests/forecast-fixture';
 import { createHistoryController } from '../features/navigation/history-controller';
+import { committedFrame, keptRequest } from '../features/forecast/forecast-model';
 import { createPreviewStore } from '../stores/app-store';
 import { createCommands } from './command-handlers';
 import type { PreviewContext } from './context';
@@ -45,7 +46,7 @@ function setup(shown: GeoPoint | null = null, center = site) {
   const ctx = {
     store, startup, history,
     live: { point, map: { getCenter: () => ({ lat: center.lat, lng: center.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: zone.promise } },
-    state: { pendingSite: null, arriving: false, hourSet: false, urlReady: true },
+    state: { pendingSite: null, arriving: false, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -142,7 +143,7 @@ it('preserves Auto and unpinned live runs across route history entries without r
   const ctx = {
     store: test.store, startup: createStartup('', null, false), history: test.history,
     live: { route, point: test.point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
-    state: { pendingSite: null, arriving: false, hourSet: false, routeRun: false, urlReady: true },
+    state: { pendingSite: null, arriving: false, routeRun: false, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => test.store.view.forecast.value.build, forecast: () => test.store.view.forecast.value,
     intent: () => test.store.view.intent.value, selectedFrame: () => test.store.view.forecast.value.selectedFrame,
@@ -178,7 +179,7 @@ it('omits units= from default shared URLs even after the sender toggles or saves
   const ctx = {
     store, startup, history: test.history,
     live: { point: test.point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
-    state: { pendingSite: null, arriving: false, hourSet: false, urlReady: true },
+    state: { pendingSite: null, arriving: false, urlReady: true },
     aborted: () => false, mapFailed: () => false,
     build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
     intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
@@ -189,4 +190,166 @@ it('omits units= from default shared URLs even after the sender toggles or saves
 
   ops.writeUrl('replace');
   expect(new URLSearchParams(test.location.search).has('units')).toBe(false);
+});
+
+function framesFor(model: ModelId, times: readonly string[]) {
+  const build = fixtureBuild();
+  build.manifest.model = model;
+  build.manifest.frames = times.map((validTime, index) => ({ id: `f${index}`, validTime, intervalStart: validTime, intervalEnd: validTime }));
+  build.manifest.mapFrameCount = times.length;
+  return build;
+}
+
+it('keeps the evaluated UTC instant when opening a launch before manual scrubbing on a fixed model and across model switches', async () => {
+  const evaluated = '2026-12-01T06:00:00Z';
+  const gfs = framesFor('gfs', [evaluated, '2026-12-01T09:00:00Z', '2026-12-01T12:00:00Z', '2026-12-01T13:00:00Z']);
+  const iconEu = framesFor('icon-eu', ['2026-12-01T05:00:00Z', '2026-12-01T08:00:00Z', '2026-12-01T13:00:00Z']);
+  const location = { search: '?model=gfs' };
+  vi.stubGlobal('window', { location });
+  const startup = createStartup(location.search, null, false), store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build: gfs, selectedFrame: 'f0', mapReady: true, timeZone: 'UTC' });
+  const write = (url: string) => { location.search = new URL(url, 'https://preview.test').search; };
+  const history = createHistoryController({ pathname: () => '/', search: () => location.search, push: write, replace: write }, false);
+  const ops = {} as PreviewOps;
+  let shown: GeoPoint | null = null;
+  const point = {
+    site: () => shown,
+    close: () => { shown = null; },
+    open: vi.fn((at: GeoPoint, _mode?: string, opened?: () => void) => { shown = at; ops.writeUrl('push'); opened?.(); return Promise.resolve(); }),
+    hold: () => () => {},
+    settled: () => Promise.resolve(),
+    feature: { followMapFrame() {}, syncSelection() {} }
+  };
+  const autoSeenTimes: (string | null)[] = [];
+  const load = vi.fn(async (model: ModelId) => {
+    store.writer.intent({ model });
+    if (model === 'auto') {
+      autoSeenTimes.push(store.view.intent.value.requestedTime);
+      const next = gfs, requested = store.view.intent.value.requestedTime;
+      const committed = committedFrame(next, requested, Date.parse('2026-12-01T05:00:00Z'));
+      store.writer.forecast({ build: next, selectedFrame: committed.id });
+      if (committed.validTime) store.writer.intent({ requestedTime: keptRequest(requested, committed.validTime) });
+      ops.writeUrl('push');
+      return;
+    }
+    const next = model === 'icon-eu' ? iconEu : gfs;
+    const requested = store.view.intent.value.requestedTime;
+    const committed = committedFrame(next, requested, Date.parse('2026-12-01T05:00:00Z'));
+    store.writer.forecast({ build: next, selectedFrame: committed.id });
+    if (committed.validTime) store.writer.intent({ requestedTime: keptRequest(requested, committed.validTime) });
+    ops.writeUrl('push');
+  });
+  const ctx = {
+    store, startup, history,
+    live: { point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
+    state: { pendingSite: null, arriving: false, urlReady: true },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load, loadAuto: vi.fn(), cancelAuto: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
+  } as unknown as PreviewContext;
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+  ops.selectIndex = createDisplayOps(ctx, ops).selectIndex;
+  const commands = createCommands(ctx, ops);
+
+  // Before any manual timeline scrub, requestedTime is unset and the map is evaluated at 06:00Z.
+  expect(store.view.intent.value.requestedTime).toBeNull();
+  commands.openSite({ name: 'Early launch', lat: site.lat, lon: site.lon });
+  await ops.openPendingSite();
+
+  expect(point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function));
+  expect(store.view.forecast.value.selectedFrame).toBe('f0');
+  expect(store.view.intent.value.requestedTime).toBe(evaluated);
+  expect(new URLSearchParams(location.search).get('t')).toBe(evaluated);
+  expect(new URLSearchParams(location.search).get('site')).toBe('46.00000,7.00000');
+
+  // Switching to a model lacking 06:00Z selects its nearest frame (05:00Z) while keeping requestedTime frozen at 06:00Z.
+  await commands.selectModel('icon-eu');
+  expect(store.view.forecast.value.selectedFrame).toBe('f0');
+  expect(iconEu.manifest.frames[0]!.validTime).toBe('2026-12-01T05:00:00Z');
+  expect(store.view.intent.value.requestedTime).toBe(evaluated);
+
+  // Switching to Auto preserves the frozen 06:00Z instant rather than jumping to 13:00Z.
+  await commands.selectModel('auto');
+  expect(autoSeenTimes).toEqual([evaluated]);
+  expect(store.view.forecast.value.selectedFrame).toBe('f0');
+  expect(store.view.intent.value.requestedTime).toBe(evaluated);
+});
+
+it('freezes the evaluated UTC instant before Auto resolves on openSite and keeps it across Auto/fixed model switches', async () => {
+  const evaluated = '2026-12-01T06:00:00Z';
+  const initialBuild = framesFor('gfs', [evaluated, '2026-12-01T09:00:00Z', '2026-12-01T13:00:00Z']);
+  const regionalBuild = framesFor('icon-eu', ['2026-12-01T05:00:00Z', '2026-12-01T08:00:00Z', '2026-12-01T13:00:00Z']);
+  const location = { search: '?model=auto' };
+  vi.stubGlobal('window', { location });
+  const startup = createStartup(location.search, null, false), store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build: initialBuild, selectedFrame: 'f0', mapReady: true, timeZone: 'UTC' });
+  const writes: { mode: string; search: string }[] = [];
+  const write = (mode: string, url: string) => { location.search = new URL(url, 'https://preview.test').search; writes.push({ mode, search: location.search }); };
+  const history = createHistoryController({ pathname: () => '/', search: () => location.search, push: url => write('push', url), replace: url => write('replace', url) }, false);
+  const ops = {} as PreviewOps;
+  let shown: GeoPoint | null = null;
+  let requestedOnJump: string | null = null;
+  const point = {
+    site: () => shown,
+    close: () => { shown = null; },
+    open: vi.fn((at: GeoPoint, _mode?: string, opened?: () => void) => { shown = at; ops.writeUrl('push'); opened?.(); return Promise.resolve(); }),
+    hold: () => () => {},
+    settled: () => Promise.resolve(),
+    feature: { followMapFrame() {}, syncSelection() {} }
+  };
+  const load = vi.fn(async (model: ModelId) => {
+    store.writer.intent({ model });
+    const next = model === 'gfs' ? initialBuild : regionalBuild;
+    const requested = store.view.intent.value.requestedTime;
+    const committed = committedFrame(next, requested, Date.parse('2026-12-01T05:00:00Z'));
+    store.writer.forecast({ build: next, selectedFrame: committed.id });
+    if (committed.validTime) store.writer.intent({ requestedTime: keptRequest(requested, committed.validTime) });
+    ops.writeUrl('push');
+  });
+  const ctx = {
+    store, startup, history,
+    live: {
+      point,
+      map: {
+        getCenter: () => ({ lat: site.lat, lng: site.lon }),
+        getZoom: () => 10,
+        jumpTo() { requestedOnJump = store.view.intent.value.requestedTime; }
+      },
+      camera: { zoneReady: Promise.resolve() }
+    },
+    state: { pendingSite: null, arriving: false, urlReady: true },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load, loadAuto: vi.fn(), cancelAuto: vi.fn(), commitFrame: (selectedFrame: string, requestedTime: string) => { store.writer.forecast({ selectedFrame }); store.writer.intent({ requestedTime }); } }
+  } as unknown as PreviewContext;
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+  ops.selectIndex = createDisplayOps(ctx, ops).selectIndex;
+  const commands = createCommands(ctx, ops);
+
+  commands.openSite({ name: 'Early launch', lat: site.lat, lon: site.lon });
+  // Auto's moveend -> loadAuto sees the frozen UTC instant immediately upon jumpTo.
+  expect(requestedOnJump).toBe(evaluated);
+
+  // While arriving, Auto's replace write carries t= but leaves site= out so point.open pushes Back.
+  const committed = committedFrame(regionalBuild, store.view.intent.value.requestedTime, Date.parse('2026-12-01T05:00:00Z'));
+  store.writer.forecast({ build: regionalBuild, selectedFrame: committed.id });
+  if (committed.validTime) store.writer.intent({ requestedTime: keptRequest(store.view.intent.value.requestedTime, committed.validTime) });
+  ops.writeUrl('replace');
+  expect(new URLSearchParams(location.search).has('site')).toBe(false);
+  expect(new URLSearchParams(location.search).get('t')).toBe(evaluated);
+
+  await ops.openPendingSite();
+  expect(point.open).toHaveBeenCalledWith(site, 'card', expect.any(Function));
+  expect(store.view.forecast.value.selectedFrame).toBe('f0');
+  expect(store.view.intent.value.requestedTime).toBe(evaluated);
+  expect(writes.at(-1)?.mode).toBe('push');
+  expect(new URLSearchParams(location.search).get('site')).toBe('46.00000,7.00000');
+  expect(new URLSearchParams(location.search).get('t')).toBe(evaluated);
+
+  // Switching from Auto to fixed GFS recovers the exact 06:00Z frame without jumping to 13:00Z.
+  await commands.selectModel('gfs');
+  expect(store.view.forecast.value.selectedFrame).toBe('f0');
+  expect(store.view.intent.value.requestedTime).toBe(evaluated);
 });

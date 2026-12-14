@@ -76,7 +76,7 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
   const latest = vi.fn((model: ModelId) => model === 'gfs' ? gfsLatest.promise : Promise.resolve(iconEu));
   let gfsLatest = deferred<PinnedBuild>();
   const ops = {} as PreviewOps;
-  const state = { urlReady: true, pendingSite: null, arriving: false, hourSet: false, routeRun: false, outlook: null } as unknown as PreviewContext['state'];
+  const state = { urlReady: true, pendingSite: null, arriving: false, routeRun: false, outlook: null } as unknown as PreviewContext['state'];
   const live = { point: null as unknown as ReturnType<typeof createPointWiring>, map: { getCenter: () => ({ lat: ZURICH.lat, lng: ZURICH.lon }), getZoom: () => zoom, jumpTo() {} }, camera: { zoneReady: Promise.resolve() }, sites: null, timeline: null,
     route: route ? { encoded: () => '_p~iF~ps|U', briefing: () => ({}) } : null };
   const ctx = {

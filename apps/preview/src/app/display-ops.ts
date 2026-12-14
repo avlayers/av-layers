@@ -197,7 +197,6 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       if (fromTimeline || mode !== 'none') ctx.history.cancelRestore();
       if (!fromTimeline) live.timeline?.cancelGesture();
       const previous = frames.findIndex(item => item.id === ctx.selectedFrame());
-      state.hourSet = true;
       if (previous >= 0 && previous !== index) state.scrubDirection = index > previous ? 1 : -1;
       if (ctx.intent().model === AUTO_MODEL_ID && ctx.intent().requestedTime !== frame.validTime) ctx.forecastSession.cancelAuto();
       ctx.forecastSession.commitFrame(frame.id, frame.validTime);
