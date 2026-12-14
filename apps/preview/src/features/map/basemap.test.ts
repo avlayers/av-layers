@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { WEATHER_CEILING_ID } from '@av/client';
-import { applyBasemapTheme, basemapEvent, basemapHealth, compositeBasemapStyle, showTerrain } from './basemap';
+import { applyBasemapTheme, basemapEvent, basemapHealth, basemapReconnect, compositeBasemapStyle, showTerrain } from './basemap';
 import { MAP_THEMES } from '../../themes/registry';
 
 it('builds OpenFreeMap vector overlays and DEM terrain relief across all 8 soaring themes', () => {
@@ -94,4 +94,30 @@ it('tells basemap failures from forecast tiles and judges the basemap down only 
   // Failures spread past the window never add up.
   expect([health.fail(40_000), health.fail(71_000), health.fail(102_000)]).toEqual([false, false, false]);
   expect([health.fail(103_000), health.fail(104_000)]).toEqual([false, true]);
+});
+
+it('reloads the basemap only when the network comes back', () => {
+  const loaded = { 'terrain-dem': true, openmaptiles: false };
+  const setUrl = vi.fn();
+  const map = {
+    getSource: (id: string) => id in loaded ? { loaded: () => loaded[id as keyof typeof loaded], setUrl } : undefined,
+    refreshTiles: vi.fn()
+  };
+  const reconnect = basemapReconnect(map, true);
+  reconnect(true);
+  expect(map.refreshTiles).not.toHaveBeenCalled();
+  reconnect(false);
+  reconnect(true);
+  // The vector source whose TileJSON never arrived fetches it again; the loaded terrain refreshes its tiles.
+  expect(map.refreshTiles.mock.calls).toEqual([['terrain-dem']]);
+  expect(setUrl).toHaveBeenCalledWith('https://tiles.openfreemap.org/planet');
+  loaded.openmaptiles = true;
+  reconnect(false);
+  reconnect(true);
+  expect(map.refreshTiles.mock.calls).toEqual([['terrain-dem'], ['terrain-dem'], ['openmaptiles']]);
+  // A style without the basemap (offline fixture) has nothing to refresh.
+  const bare = { getSource: () => undefined, refreshTiles: vi.fn() };
+  const bareReconnect = basemapReconnect(bare, false);
+  bareReconnect(true);
+  expect(bare.refreshTiles).not.toHaveBeenCalled();
 });

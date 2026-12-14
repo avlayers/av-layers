@@ -336,12 +336,12 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     // frames to fold into a night cap); the rest of the track stays the track's.
     const chip = win.chips[scale.day], last = chip?.indices.at(-1), x = last === undefined ? width : msToX(scale, coverage(last)[1]);
     const free = width - x;
-    if (!more.toggleAttribute('hidden', !chip?.afternoon || free < MORE_PX)) {
+    if (!more.toggleAttribute('hidden', !chip?.afternoon || free < MORE_PX * textScale)) {
       more.dataset.day = chip!.day;
       more.disabled = win.off();
       more.style.left = percent(x / width);
       more.style.maxWidth = percent(free / width);
-      more.textContent = free < 2 * MORE_PX ? 'Outlook' : 'Afternoon: outlook';
+      more.textContent = free < 2 * MORE_PX * textScale ? 'Outlook' : 'Afternoon: outlook';
       const label = win.outlookLabel(chip!, null);
       more.title = label.title;
       const day = label.name.split(',')[0]!;
@@ -391,11 +391,12 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
 
   // Measured, not guessed from the width: text scaling and the readout's neighbours decide whether `(04:00 UTC)` fits.
   function fitUtc(): void {
-    if (destroyed || typeof utcLabel.getClientRects !== 'function' || !utcLabel.getClientRects().length) return;
-    timeLabel.removeAttribute('data-short');
+    // Hidden (the note holds its place): measure again once it shows.
+    if (destroyed || typeof utcLabel.getClientRects !== 'function' || !utcLabel.getClientRects().length) { utcFitKey = ''; return; }
+    timeLabel.removeAttribute('data-utc-short');
     // Wrapped onto the clipped second line, or cut at the right edge.
     const cue = utcLabel.getBoundingClientRect(), box = timeLabel.getBoundingClientRect();
-    timeLabel.toggleAttribute('data-short', cue.top >= box.bottom - 1 || cue.right > box.right + 1);
+    timeLabel.toggleAttribute('data-utc-short', cue.top >= box.bottom - 1 || cue.right > box.right + 1);
   }
 
   function paintTime({ scale, width, loupeX }: ViewPaint): void {
@@ -418,7 +419,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
     // `04Z` (`0415Z` off the hour) where the screen is too narrow for `(04:00 UTC)` (compact-timeline.css).
     const minutes = clock.slice(split + 5, split + 7);
     utcLabel.dataset.short = split < 0 ? '' : `${clock.slice(split + 2, split + 4)}${minutes === '00' ? '' : minutes}Z`;
-    const fitKey = `${dateLabel.textContent}|${localClock.length}|${utcLabel.textContent.length}`;
+    const fitKey = `${dateLabel.textContent}|${utcLabel.textContent.length}`;
     if (fitKey !== utcFitKey) { utcFitKey = fitKey; fitUtc(); }
     timeLabel.setAttribute('dateTime', new Date(ms).toISOString());
     const stars = starsText(starPaint?.stars.get(frame.id));
@@ -463,7 +464,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
   resizeObserver?.observe(track);
   const readoutObserver = typeof ResizeObserver === 'function' && readout.nodeType === 1 ? new ResizeObserver(fitUtc) : null;
   readoutObserver?.observe(readout);
-  if (typeof document !== 'undefined') void document.fonts?.ready.then(fitUtc);
+  void doc.fonts?.ready.then(fitUtc);
 
   return {
     root, days, track, render, trackWidth, loupeCanvas,
@@ -472,6 +473,7 @@ export function createTimelineView(host: HTMLElement, win: FrameWindow, resized:
       if (text === showing) return;
       showing = text;
       paintNote();
+      if (!text) fitUtc();
     },
     setStars(next) {
       starPaint = next && next.state === 'ready' ? next : next && { ...next, stars: new Map() };

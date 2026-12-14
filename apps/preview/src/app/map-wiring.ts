@@ -2,7 +2,7 @@ import { effect } from '@preact/signals';
 import { packsOpen, packsProgress } from './pack-wiring';
 import { routeOpen } from './route-wiring';
 import { AUTO_MODEL_ID, normalizePoint, type GeoPoint } from '@av/client';
-import { basemapEvent, basemapHealth, BASEMAP_SOURCES } from '../features/map/basemap';
+import { basemapEvent, basemapHealth, basemapReconnect } from '../features/map/basemap';
 import { maplibregl } from '../features/map/map-controller';
 import { online } from '../platform/network';
 import { onSettle } from '../features/map/settle';
@@ -125,14 +125,8 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     basemap.ok(Date.now());
     if (ctx.store.view.notices.peek().basemapDown) writer.notices({ basemapDown: false });
   });
-  // MapLibre retries a failed tile only when the camera moves, so the network's return reloads the basemap: tiles that
-  // failed offline as well as online. Offline, the toast hides.
-  let wasOnline = online.peek();
-  ctx.lifecycle.signal.addEventListener('abort', effect(() => {
-    const up = online.value;
-    if (up && !wasOnline) for (const id of BASEMAP_SOURCES) map.refreshTiles(id);
-    wasOnline = up;
-  }), { once: true });
+  const reconnect = basemapReconnect(map, online.peek());
+  ctx.lifecycle.signal.addEventListener('abort', effect(() => reconnect(online.value)), { once: true });
   map.once('style.load', () => {
     if (ctx.aborted() || ctx.mapFailed()) return;
     if (!ctx.startup.camera) ops.focusRegion(ctx.intent().model);

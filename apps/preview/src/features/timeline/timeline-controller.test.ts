@@ -806,3 +806,25 @@ it('ends a regional rail in one link chip, after a Saturday the map leaves at 13
   expect(chips(desktop.root).at(-1)!.getAttribute('aria-label')).toBe('GFS: more days from Sunday 13, switches the map to GFS');
   desktop.timeline.destroy();
 });
+
+it('shortens the UTC cue only where the long form wraps out of sight, measuring again once the note hides', () => {
+  const t = mount();
+  const time = byClass(t.root, 'ct-time'), utc = byClass(t.root, 'ct-time-utc');
+  let wraps = true, hidden = false;
+  Object.assign(time, { getBoundingClientRect: () => ({ top: 0, bottom: 22, right: 140 }) });
+  Object.assign(utc, {
+    getClientRects: () => hidden ? [] : [{}],
+    getBoundingClientRect: () => wraps ? { top: 22, right: 80 } : { top: 6, right: 130 }
+  });
+  t.timeline.update(hours, 'h0');
+  expect(time.hasAttribute('data-utc-short')).toBe(true);
+  // The note covers the cue while the next day loads; the fit waits for it to hide.
+  hidden = true; wraps = false;
+  t.timeline.setShowing?.('Showing 06:00');
+  t.timeline.update(hourFrames([0, 6], '2026-11-15'), 'h0');
+  expect(time.hasAttribute('data-utc-short')).toBe(true);
+  hidden = false;
+  t.timeline.setShowing?.('');
+  expect(time.hasAttribute('data-utc-short')).toBe(false);
+  t.timeline.destroy();
+});

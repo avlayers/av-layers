@@ -490,6 +490,29 @@ export function basemapEvent(event: { sourceId?: string; error?: unknown }): boo
 }
 
 /** Basemap health: down after `threshold` failures within `windowMs` with no tile loaded in that window. */
+type ReconnectMap = {
+  getSource(id: string): { loaded(): boolean; setUrl?(url: string): unknown } | undefined;
+  refreshTiles(id: string): void;
+};
+/**
+ * MapLibre retries a failed tile only when the camera moves, so the network's return reloads the basemap: tiles that failed
+ * offline as well as online, and the vector TileJSON when it never arrived. Call with each online reading.
+ */
+export function basemapReconnect(map: ReconnectMap, online: boolean): (online: boolean) => void {
+  let was = online;
+  return (up) => {
+    const back = up && !was;
+    was = up;
+    if (!back) return;
+    for (const id of BASEMAP_SOURCES) {
+      const source = map.getSource(id);
+      if (!source) continue;
+      if (!source.loaded() && id === VECTOR_SOURCE_ID && source.setUrl) source.setUrl(VECTOR_TILEJSON_URL);
+      else map.refreshTiles(id);
+    }
+  };
+}
+
 export function basemapHealth(windowMs = 30_000, threshold = 3): { fail(at: number): boolean; ok(at: number): void } {
   let fails: number[] = [], okAt = -Infinity;
   return {
