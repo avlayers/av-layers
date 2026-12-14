@@ -5,9 +5,11 @@ import {
   type LambertConformalGrid, type RotatedLatLonGrid
 } from './geometry.js';
 import {
-  CONVERGENCE_LAYER_IDS, LAYERS, STAR_RATING_LAYER_IDS, STATUS_MASK, STATUS_NO_LIFT,
+  CLOUD_SUPPORT_MASK, CONVERGENCE_LAYER_IDS, LAYERS, STAR_RATING_LAYER_IDS, STATUS_MASK, STATUS_NO_LIFT,
   STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK, type LayerId, type LayerSpec
 } from './layers.js';
+
+const NON_CLOUD_SUPPORT_MASK = SUPPORT_MASK & ~CLOUD_SUPPORT_MASK;
 
 /**
  * `noLiftUnknown`: no-lift marks a cell that was not evaluated, so it has no value to blend and a mixed sample takes its nearest cell.
@@ -56,7 +58,7 @@ export function reductionBuffer(length: number) {
 
 export function reduceCells(cells: ReturnType<typeof reductionBuffer>, count: number, spec: ReductionSpec, out: Sample, retainNoLiftValue = false): void {
   const { values, flags, weights, rows, columns } = cells;
-  let takeNearest = false, finite = true, allNoLift = true, support = 0, noLiftWeight = 0;
+  let takeNearest = false, finite = true, allNoLift = true, support = 0, noLiftWeight = 0, nearest = 0;
   for (let i = 0; i < count; i++) {
     const flag = flags[i]!, status = flag & STATUS_MASK;
     if ((!spec.supportsNoLift && status === STATUS_NO_LIFT) || (!spec.supportsLiftFlags && (flag & SUPPORT_MASK) !== 0)) {
@@ -66,13 +68,10 @@ export function reduceCells(cells: ReturnType<typeof reductionBuffer>, count: nu
     finite &&= Number.isFinite(values[i]);
     allNoLift &&= status === STATUS_NO_LIFT;
     if (status === STATUS_NO_LIFT) noLiftWeight += weights[i]!;
-    support |= flag & SUPPORT_MASK;
+    if (i > 0 && nearerContributor(weights[i]!, rows[i]!, columns[i]!, weights[nearest]!, rows[nearest]!, columns[nearest]!)) nearest = i;
+    support |= flag & NON_CLOUD_SUPPORT_MASK;
   }
   if (takeNearest) {
-    let nearest = 0;
-    for (let i = 1; i < count; i++) {
-      if (nearerContributor(weights[i]!, rows[i]!, columns[i]!, weights[nearest]!, rows[nearest]!, columns[nearest]!)) nearest = i;
-    }
     const flag = flags[nearest]!, status = flag & STATUS_MASK;
     const retain = status === STATUS_VALID || (retainNoLiftValue && status === STATUS_NO_LIFT);
     if (retain && !Number.isFinite(values[nearest])) throw new RangeError('known cell has non-finite value');
@@ -84,10 +83,10 @@ export function reduceCells(cells: ReturnType<typeof reductionBuffer>, count: nu
   if (count === 1) {
     const status = flags[0]! & STATUS_MASK;
     out.value = status === STATUS_VALID || retainNoLiftValue ? values[0]! : spec.noLiftSampleValue;
-    out.status = status; out.support = support; out.interpolated = false;
+    out.status = status; out.support = flags[0]! & SUPPORT_MASK; out.interpolated = false;
     return;
   }
-  out.support = support; out.interpolated = true;
+  out.support = support | (flags[nearest]! & CLOUD_SUPPORT_MASK); out.interpolated = true;
   const noLift = spec.supportsNoLift && (allNoLift || noLiftWeight > 0.5);
   if (noLift && !retainNoLiftValue) { out.value = spec.noLiftSampleValue; out.status = STATUS_NO_LIFT; return; }
   let value = 0;
