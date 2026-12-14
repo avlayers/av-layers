@@ -53,6 +53,7 @@
     "visual-check": "node --import tsx scripts/visual-check.ts",
     "preview:screens": "node --import tsx scripts/visual-check.ts --screens",
     "api-golden": "node --import tsx scripts/api-golden.ts",
+    "release:matrix": "node --import tsx scripts/release-matrix.ts",
     "windgram:example": "node --import tsx scripts/windgram-example.ts"
   },
   "devDependencies": {

@@ -369,6 +369,26 @@ concurrency lock (`report-<env>-<model>`) rather than the model's forecast lock,
 so it never blocks or replaces a queued forecast or rollback. `pnpm capacity`
 estimates one build before it runs; this report measures what is stored.
 
+## Retire compatibility code
+
+List the compatibility code retained builds still need, and when each can go:
+
+```sh
+pnpm release:matrix --api https://windy-av-api-production.jdorrance.workers.dev
+```
+
+Run it from the revision you will deploy, against staging and production. Each
+row of [release-matrix.ts](../scripts/release-matrix.ts) names a capability,
+its code, the retained builds that use it, the revision that wrote the newest
+of them, and when its code can go. Code that runs on the device waits for
+offline packs, which keep a build after the API drops it: a device row that no
+retained build uses can go a stated number of days after it first reads so, so
+note that date. Delete the code, the
+[retained-writer fixtures](../tests/fixtures/retained-writers/README.md) only it
+needed, and its date comment together, with the retained-writer test still
+passing. Client request formats (version-1 route packs, older PWAs) leave no
+trace in builds and need client counts first.
+
 ## Terrain data
 
 Run the [Global terrain workflow](../.github/workflows/terrain.yml) from `main`
