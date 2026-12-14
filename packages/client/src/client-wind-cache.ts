@@ -188,7 +188,12 @@ export class WindDataCache {
   get failedResources(): number { return this.failures.size; }
 
   hasReady(url: string, limit: number, now = Date.now()): boolean {
-    return !!this.byUrl.get(url)?.some(e => e.used !== null && e.expiresAt > now && e.capacity === limit);
+    return !!this.peekReady(url, limit, now);
+  }
+
+  /** Returns a ready, unexpired cached entry for `url` without pinning or mutating it. */
+  peekReady(url: string, limit: number, now = Date.now()): CachedBytes | undefined {
+    return this.byUrl.get(url)?.find(e => e.used !== null && e.expiresAt > now && e.capacity === limit);
   }
 
   /**

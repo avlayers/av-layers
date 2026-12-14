@@ -23,6 +23,32 @@ type WindHeight = 'surface' | number | 'lift';
  * so `modes` fills as heights are asked for: mode → tile → chunk.
  */
 interface Overview { stride: number; width: number; height: number; tilesAcross: number; tileCount: number; tiles: number[]; root: string; modes: Map<number, Map<number, DataView>>; loading: Map<number, Promise<void>>; /** Mode asked for last. */ wanted?: number }
+/** Cached overview levels available to feather a core-narrowed detail view for map rendering only. */
+interface SeamOverviewLevel { stride: number; width: number; height: number; tilesAcross: number; tileCount: number; chunkBytes: number; coreTiles: number[]; outerTiles: number[] }
+interface SeamOverviewState { root: string; outerBounds: GeographicBounds; levels: SeamOverviewLevel[]; modes: Map<number, Overview | null> }
+const CORE_FEATHER_FRACTION = 0.1;
+const smoothstep = (t: number) => t * t * (3 - 2 * t);
+
+/** C1-smooth detail weight inside `core`: 0 on the boundary, 1 beyond the edge feather band. */
+function coreFeatherWeight(lat: number, lon: number, core: GeographicBounds): number {
+  const [west, south, east, north] = core;
+  const spanLat = north - south;
+  const spanLon = east >= west ? east - west : east + 360 - west;
+  if (spanLat <= 0 || spanLon <= 0 || lat <= south || lat >= north) return 0;
+  const distLat = Math.min(lat - south, north - lat);
+  const featherLat = spanLat * CORE_FEATHER_FRACTION;
+  const tLat = featherLat > 0 ? Math.min(1, distLat / featherLat) : 1;
+  let tLon = 1;
+  if (spanLon < 360 - 1e-9) {
+    let relLon = (normalizeLon(lon) - normalizeLon(west)) % 360;
+    if (relLon < 0) relLon += 360;
+    if (relLon <= 0 || relLon >= spanLon) return 0;
+    const distLon = Math.min(relLon, spanLon - relLon);
+    const featherLon = spanLon * CORE_FEATHER_FRACTION;
+    tLon = featherLon > 0 ? Math.min(1, distLon / featherLon) : 1;
+  }
+  return smoothstep(tLon) * smoothstep(tLat);
+}
 const empty = (status: WindStatus): WindSample => ({ status, u: null, v: null });
 const emptyStatus = (status: number) => empty(status === STATUS_NO_LIFT ? 'no-lift' : status === STATUS_OUTSIDE ? 'outside' : 'unavailable');
 const statusCode = (status: WindStatus) => status === 'valid' ? STATUS_VALID : status === 'no-lift' ? STATUS_NO_LIFT : status === 'outside' ? STATUS_OUTSIDE : STATUS_UNAVAILABLE;
@@ -45,7 +71,7 @@ interface WindSourceOptions extends WindTransportOptions {
  */
 export class WindDataSource {
   private controller?: AbortController;
-  private current?: { build: PinnedBuild; bounds: GeographicBounds; tileSize: number; fineTileSize: number; native: Grid; fineGrid: Grid; nativeGeometry: GridGeometry; fineGeometry: GridGeometry; wind: Map<number, PackedWindChunk>; fine: Map<number, DataView>; windMask?: TileMask; fineMask?: TileMask; overview?: Overview };
+  private current?: { build: PinnedBuild; bounds: GeographicBounds; tileSize: number; fineTileSize: number; native: Grid; fineGrid: Grid; nativeGeometry: GridGeometry; fineGeometry: GridGeometry; wind: Map<number, PackedWindChunk>; fine: Map<number, DataView>; windMask?: TileMask; fineMask?: TileMask; overview?: Overview; seam?: SeamOverviewState };
   private generation = 0;
   private disposed = false;
   private pending: Promise<unknown> = Promise.resolve();
@@ -120,7 +146,7 @@ export class WindDataSource {
           this.current = undefined; out.status = STATUS_UNAVAILABLE; out.u = out.v = null; return out;
         }
         if (!storage) {
-          const sample = this.sample(lat, lon, height);
+          const sample = this.sampleRender(lat, lon, height);
           out.status = statusCode(sample.status);
           out.u = sample.u; out.v = sample.v; return out;
         }
@@ -134,7 +160,7 @@ export class WindDataSource {
           out.status = st; out.u = st === STATUS_VALID ? uv[slot * 2] : null; out.v = st === STATUS_VALID ? uv[slot * 2 + 1] : null;
           return out;
         }
-        const s = this.sample(lat, wrapped, height), st = statusCode(s.status);
+        const s = this.sampleRender(lat, wrapped, height), st = statusCode(s.status);
         keys[slot] = tag; statuses[slot] = st;
         uv[slot * 2] = s.u ?? 0; uv[slot * 2 + 1] = s.v ?? 0;
         out.status = st; out.u = s.u; out.v = s.v;
@@ -206,7 +232,7 @@ export class WindDataSource {
       }
       if (this.hasPrepared(height) || this.prepared.busy) return;
       const generation = this.generation;
-      const task = this.prepared.begin(`${generation}:${height}:${DEFAULT_PREPARED_GRID_SIZE}`, height, DEFAULT_PREPARED_GRID_SIZE, current.bounds, 'background', (lat, lon) => this.sample(lat, lon, height),
+      const task = this.prepared.begin(`${generation}:${height}:${DEFAULT_PREPARED_GRID_SIZE}`, height, DEFAULT_PREPARED_GRID_SIZE, current.bounds, 'background', (lat, lon) => this.sampleRender(lat, lon, height),
         () => this.current === current && this.generation === generation && current.build.expiresAtMs > Date.now());
       if ('step' in task) await finishPreparationSliced(task, signal);
     } catch { /* Warming is best effort: a capacity limit, failure or abort leaves the switch to load as before. */ }
@@ -255,7 +281,7 @@ export class WindDataSource {
     // An overview height still to be fetched has nothing to sample yet; `prepareAsync` fetches it first.
     if (overviewMode(height) >= 0 && !this.hasHeight(height)) return null;
     const generation = this.generation;
-    return this.prepared.begin(`${generation}:${height}:${size}`, height, size, current.bounds, this.priority, (lat, lon) => this.sample(lat, lon, height),
+    return this.prepared.begin(`${generation}:${height}:${size}`, height, size, current.bounds, this.priority, (lat, lon) => this.sampleRender(lat, lon, height),
       () => this.current === current && this.generation === generation && current.build.expiresAtMs > Date.now(),
       (bounds, lattice) => this.overviewRows(current, height, bounds, lattice));
   }
@@ -445,7 +471,7 @@ export class WindDataSource {
       }
     };
 
-    let overview: Overview | undefined;
+    let overview: Overview | undefined, coreNarrowed = false;
     const detailBudget = descriptor.overview?.length ? DETAIL_MAX_BYTES : SINGLE_VIEW_MAX_BYTES;
     const admits = (windTiles: number[] | null, fineTiles: number[] | null) => !!windTiles && !!fineTiles
       && windTiles.length + fineTiles.length <= MAX_CHUNKS && windBytes <= WIND_CHUNK_LIMIT
@@ -454,7 +480,7 @@ export class WindDataSource {
     if (!admits(winds, fines) && validExtent(core)) {
       const coreWinds = tilesForBounds(native.grid, core, descriptor.tileSize, 2, windMask);
       const coreFines = tilesForBounds(fine.grid, core, descriptor.fineTileSize, 2, fineMask);
-      if (admits(coreWinds, coreFines)) { box = core; winds = coreWinds; fines = coreFines; }
+      if (admits(coreWinds, coreFines)) { box = core; winds = coreWinds; fines = coreFines; coreNarrowed = true; }
     }
     if ((!overviewOnly || !descriptor.overview?.length) && winds && fines && admits(winds, fines)) {
       const detailTasks = [...winds.map(tile => ({ kind: 'wind', tile, bytes: windBytes })), ...fines.map(tile => ({ kind: 'fine', tile, bytes: fineBytes }))];
@@ -480,9 +506,20 @@ export class WindDataSource {
 
     baseSignal.throwIfAborted();
     if (this.controller !== controller || build.expiresAtMs <= Date.now()) return 'unavailable';
+    let seam: SeamOverviewState | undefined;
+    if (coreNarrowed && !overview && descriptor.overview?.length) {
+      const levels = [...descriptor.overview].sort((a, b) => a.stride - b.stride).flatMap(level => {
+        const layout = windOverviewLayout(native.grid, level.stride);
+        const coreTiles = tilesForBounds(native.grid, box, WIND_OVERVIEW_TILE_SIZE * level.stride, level.stride * 2);
+        if (!coreTiles?.length) return [];
+        const outerTiles = tilesForBounds(native.grid, bounds, WIND_OVERVIEW_TILE_SIZE * level.stride, level.stride * 2) ?? coreTiles;
+        return [{ stride: level.stride, width: layout.width, height: layout.height, tilesAcross: Math.ceil(layout.width / WIND_OVERVIEW_TILE_SIZE), tileCount: layout.tiles, chunkBytes: layout.chunkBytes, coreTiles, outerTiles }];
+      });
+      if (levels.length) seam = { root, outerBounds: bounds, levels, modes: new Map() };
+    }
     this.generation++;
     this.admitted = box;
-    this.current = { build, bounds: box, tileSize: descriptor.tileSize, fineTileSize: descriptor.fineTileSize, native: native.grid, fineGrid: fine.grid, nativeGeometry: prepareGridGeometry(native.grid), fineGeometry: prepareGridGeometry(fine.grid), wind, fine: fineData, windMask, fineMask, overview };
+    this.current = { build, bounds: box, tileSize: descriptor.tileSize, fineTileSize: descriptor.fineTileSize, native: native.grid, fineGrid: fine.grid, nativeGeometry: prepareGridGeometry(native.grid), fineGeometry: prepareGridGeometry(fine.grid), wind, fine: fineData, windMask, fineMask, overview, seam };
     return 'ready';
   }
 
@@ -490,7 +527,7 @@ export class WindDataSource {
     const current = this.current;
     if (!current || current.build.expiresAtMs <= Date.now()) { this.current = undefined; return empty('unavailable'); }
     if (!withinGeographicBounds(lat, lon, current.bounds) || !withinGeographicBounds(lat, lon, current.build.manifest.descriptors.bounds)) return empty('outside');
-    if (current.overview) return this.sampleOverview(current, lat, lon, height);
+    if (current.overview) return this.sampleOverview(current, current.overview, lat, lon, height);
     const windPlan = samplingPlan(current.native, current.nativeGeometry, lat, lon, 0), finePlan = samplingPlan(current.fineGrid, current.fineGeometry, lat, lon, 1);
     if (!windPlan || !finePlan) return empty('outside');
     let nearest = 0, nearestOutput = 0;
@@ -533,8 +570,79 @@ export class WindDataSource {
     return { u: result.u, v: result.v, status: result.status === STATUS_VALID ? 'valid' : result.status === STATUS_OUTSIDE ? 'outside' : 'unavailable' };
   }
 
-  private sampleOverview(current: NonNullable<WindDataSource['current']>, lat: number, lon: number, height: WindHeight): WindSample {
-    const { stride, modes, width, height: rows, tilesAcross } = current.overview!, point = current.nativeGeometry.geographicToGrid(lat, lon);
+  /**
+   * Visual-only sampler for `field()` and prepared particle grids. Feathers the core-box detail
+   * boundary smoothly into cached overview wind while leaving numeric `sample()` untouched.
+   */
+  private sampleRender(lat: number, lon: number, height: WindHeight): WindSample {
+    const current = this.current;
+    if (!current || current.build.expiresAtMs <= Date.now()) { this.current = undefined; return empty('unavailable'); }
+    const seam = current.seam;
+    if (!seam) return this.sample(lat, lon, height);
+    const mode = overviewMode(height);
+    const overview = mode >= 0 ? this.resolveSeamOverview(current, seam, mode) : null;
+    if (!overview) return this.sample(lat, lon, height);
+    if (!withinGeographicBounds(lat, lon, current.build.manifest.descriptors.bounds)) return empty('outside');
+    if (!withinGeographicBounds(lat, lon, current.bounds)) {
+      if (!withinGeographicBounds(lat, lon, seam.outerBounds)) return empty('outside');
+      const over = this.sampleOverview(current, overview, lat, lon, height);
+      return over.status === 'valid' ? over : empty('outside');
+    }
+    const weight = coreFeatherWeight(lat, lon, current.bounds);
+    if (weight >= 1) return this.sample(lat, lon, height);
+    const over = this.sampleOverview(current, overview, lat, lon, height);
+    if (weight <= 0) return over.status === 'valid' ? over : this.sample(lat, lon, height);
+    const detail = this.sample(lat, lon, height);
+    if (detail.status !== 'valid' || detail.u === null || detail.v === null) {
+      return over.status === 'valid' ? over : detail;
+    }
+    if (over.status !== 'valid' || over.u === null || over.v === null) return detail;
+    const inv = 1 - weight;
+    return { status: 'valid', u: detail.u * weight + over.u * inv, v: detail.v * weight + over.v * inv };
+  }
+
+  private resolveSeamOverview(current: NonNullable<WindDataSource['current']>, seam: SeamOverviewState, mode: number): Overview | null {
+    if (seam.modes.has(mode)) return seam.modes.get(mode)!;
+    const now = Date.now();
+    for (const level of seam.levels) {
+      const data = new Map<number, DataView>();
+      let complete = true;
+      for (const tile of level.coreTiles) {
+        const entry = this.cache.peekReady(`${seam.root}/overview-${level.stride}/${overviewChunkId(mode, tile, level.tileCount)}`, level.chunkBytes, now);
+        if (!entry) { complete = false; break; }
+        let view = entry.decoded;
+        if (!(view instanceof DataView)) {
+          try { view = validateChunk(`overview-${level.stride}`, entry.bytes, current.tileSize, 0, true); entry.decoded = view; }
+          catch { complete = false; break; }
+        }
+        data.set(tile, view as DataView);
+      }
+      if (!complete) continue;
+      for (const tile of level.outerTiles) {
+        if (data.has(tile)) continue;
+        const entry = this.cache.peekReady(`${seam.root}/overview-${level.stride}/${overviewChunkId(mode, tile, level.tileCount)}`, level.chunkBytes, now);
+        if (!entry) continue;
+        let view = entry.decoded;
+        if (!(view instanceof DataView)) {
+          try { view = validateChunk(`overview-${level.stride}`, entry.bytes, current.tileSize, 0, true); entry.decoded = view; }
+          catch { continue; }
+        }
+        data.set(tile, view as DataView);
+      }
+      const overview: Overview = {
+        stride: level.stride, width: level.width, height: level.height, tilesAcross: level.tilesAcross,
+        tileCount: level.tileCount, tiles: level.outerTiles, root: seam.root,
+        modes: new Map([[mode, data]]), loading: new Map()
+      };
+      seam.modes.set(mode, overview);
+      return overview;
+    }
+    seam.modes.set(mode, null);
+    return null;
+  }
+
+  private sampleOverview(current: NonNullable<WindDataSource['current']>, overview: Overview, lat: number, lon: number, height: WindHeight): WindSample {
+    const { stride, modes, width, height: rows, tilesAcross } = overview, point = current.nativeGeometry.geographicToGrid(lat, lon);
     if (!point || point.x < 0 || point.y < 0 || (!current.native.wrapLongitude && point.x > current.native.width - 1) || point.y > current.native.height - 1) return empty('outside');
     const data = modes.get(overviewMode(height));
     if (!data) return empty('unavailable');
