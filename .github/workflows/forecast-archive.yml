@@ -1,0 +1,61 @@
+name: Forecast archive
+run-name: Archive ${{ inputs.environment || 'production' }} ${{ inputs.models || 'all' }}
+on:
+  schedule:
+    # Off-burst at :35 past the hour, avoiding :00 forecast ingest bursts.
+    - cron: '35 * * * *'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target Cloudflare environment
+        type: choice
+        options:
+          - staging
+          - production
+        default: production
+        required: true
+      models:
+        description: Comma-separated model IDs (empty = all active models)
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: forecast-archive-${{ inputs.environment || 'production' }}
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: ${{ inputs.environment || 'production' }}
+    env:
+      TARGET_ENV: ${{ inputs.environment || 'production' }}
+      ARCHIVE_MODELS: ${{ inputs.models || '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Drain publication ledgers and archive active builds
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ARCHIVE_ACCESS_KEY_ID: ${{ secrets.R2_ARCHIVE_ACCESS_KEY_ID }}
+          R2_ARCHIVE_SECRET_ACCESS_KEY: ${{ secrets.R2_ARCHIVE_SECRET_ACCESS_KEY }}
+        run: |
+          if [ -z "${R2_ARCHIVE_ACCESS_KEY_ID:-}" ] || [ -z "${R2_ARCHIVE_SECRET_ACCESS_KEY:-}" ]; then
+            echo "R2_ARCHIVE_ACCESS_KEY_ID / R2_ARCHIVE_SECRET_ACCESS_KEY not configured for ${TARGET_ENV}; skipping live archive run."
+            exit 0
+          fi
+          LIVE_BUCKET="windy-av-layer"
+          ARCHIVE_BUCKET="windy-av-archive"
+          if [ "${TARGET_ENV}" = "staging" ]; then
+            LIVE_BUCKET="windy-av-layer-staging"
+            ARCHIVE_BUCKET="windy-av-archive-staging"
+          fi
+          pnpm --filter @av/archive run archive -- run-cycle \
+            --live "r2://${LIVE_BUCKET}" \
+            --archive "r2://${ARCHIVE_BUCKET}" \
+            --env "${TARGET_ENV}" \
+            ${ARCHIVE_MODELS:+--models "${ARCHIVE_MODELS}"}
