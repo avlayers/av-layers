@@ -11,7 +11,8 @@ import { downloadPoints } from './pack-points';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
 import { packAssetUrls, vectorMaxZoom } from './pack-assets';
-import { ASSET_CACHE, assetKey, buildCache, fromApi, keptUntil, PACK_CHANNEL, PackQuotaError, releaseCovered, REVALIDATE_HEADER, servedBuilds, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
+import { PACK_CHANNEL } from '../../platform/discovery';
+import { ASSET_CACHE, assetKey, buildCache, fromApi, keptUntil, PackQuotaError, releaseCovered, REVALIDATE_HEADER, servedBuilds, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackStore } from './pack-store';
 import { lonNear } from '../map/mercator';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */

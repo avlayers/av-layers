@@ -3,7 +3,7 @@ import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import type { WindHeight, WindStatus } from './wind-model';
 
-const wind = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable', loads: [] as string[], unavailable: new Set<string>(), capacity: new Set<string>(), sources: [] as Array<{ frame: string; prepared: Set<WindHeight>; keepHeights: (heights: WindHeight[]) => void }>, warmed: [] as Array<{ frame: string; height: WindHeight; signal: AbortSignal }>, gate: null as Promise<void> | null, stride: null as number | null, detailMissing: false, overviews: new Map<string, boolean>() }));
+const wind = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable', loads: [] as string[], unavailable: new Set<string>(), capacity: new Set<string>(), sources: [] as Array<{ frame: string; prepared: Set<WindHeight>; keepHeights: (heights: WindHeight[]) => void }>, warmed: [] as Array<{ frame: string; height: WindHeight; signal: AbortSignal }>, gate: null as Promise<void> | null, stride: null as number | null, detailMissing: false, detailChecked: [] as string[], overviews: new Map<string, boolean>() }));
 
 vi.mock('@av/client/wind', () => ({
   WindCapacityError: class extends Error { readonly code = 'capacity'; },
@@ -31,7 +31,7 @@ vi.mock('@av/client/wind', () => ({
   }
 }));
 
-vi.mock('../../platform/discovery', () => ({ windDetailMissed: () => wind.detailMissing }));
+vi.mock('../../platform/discovery', () => ({ windDetailMissed: (buildId: string) => { wind.detailChecked.push(buildId); return wind.detailMissing; } }));
 
 import { createWindSession, warmOrder } from './wind-session';
 
@@ -39,7 +39,7 @@ const opened: Array<{ destroy(): void }> = [];
 afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.stride = null; });
 
 function harness() {
-  wind.status = 'ready'; wind.loads.length = 0; wind.unavailable.clear(); wind.capacity.clear(); wind.detailMissing = false; wind.overviews.clear();
+  wind.status = 'ready'; wind.loads.length = 0; wind.unavailable.clear(); wind.capacity.clear(); wind.detailMissing = false; wind.detailChecked.length = 0; wind.overviews.clear();
   const withWind = (suffix: string) => {
     const build = fixtureBuild({ buildId: `20260101T000000Z-${suffix.repeat(36)}` });
     (build as { expiresAtMs: number }).expiresAtMs = Date.now() + 86_400_000;
@@ -106,6 +106,8 @@ describe('wind session acquisition and presentation status', () => {
     const [shown, ...others] = [...wind.overviews];
     expect(shown).toEqual([test.framesA[0]!.id, false]);
     expect(others.every(([, overview]) => overview)).toBe(true);
+    expect(wind.detailChecked.length).toBeGreaterThan(0);
+    expect(wind.detailChecked.every(id => id === test.buildA.manifest.buildId)).toBe(true);
   });
 
   it('keeps a retained source usable after raster replacement recovers', async () => {
