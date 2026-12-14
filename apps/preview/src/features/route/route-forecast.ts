@@ -58,6 +58,14 @@ export class RouteForecast {
     }
   }
 
+  /** Values for `samples` from packs already in memory (null where a pack is not loaded or the sample lies past the run); makes no network requests. */
+  readLoaded(build: PinnedBuild, samples: readonly RouteSample[]): (RouteSampleValues | null)[] {
+    if (!samples.length) return [];
+    const { reads, packs } = routePackReads(build, samples);
+    const byKey = this.inMemory(build, packs);
+    return reads.map(read => routePackValues(build, read, byKey));
+  }
+
   /** Stops every pack in flight; the planner is closing. */
   dispose(): void {
     this.controller.abort();

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { STATUS_NO_LIFT } from '@av/contracts';
 import { decodeRoutePack, encodeRoutePack, routePackCells, routePackDays, routePackNativeCells, routePackSurface, ROUTE_PACK_NULL } from '@av/contracts/route-pack';
 import { frameStepMs, routePackReads } from '@av/client';
@@ -6,7 +6,7 @@ import { starReasonCode } from '@av/soaring';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { previewQuery, previewUrl } from '../navigation/url-state';
 import { RouteForecast, PER_FRAME } from './route-forecast';
-import { departure, frameHalfStepMs, hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, startFrame, startHours } from './route-hours';
+import { departure, frameHalfStepMs, hourConditions, hourHazardSamples, hourLegSpeeds, hourSamples, ownHour, profileStart, startFrame, startHours } from './route-hours';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
 import { arrivalLegs, clearedGround, crux, legSpeed, legWinds, retimed, verdict as routeVerdict, type GroundLine } from './route-reading';
 
@@ -489,5 +489,145 @@ describe('route start hours', () => {
     // ownHour carries an unstable head verdict onto the profile's start chip without setting hazard: true.
     expect(ownHour({ condition: 'good', hazard: false }, { kind: 'unstable', advisory: 'storm-risk' }, false)).toEqual({ condition: 'unstable', hazard: false });
     expect(ownHour({ condition: 'unstable', hazard: false }, { kind: 'hazard', factor: 'storm' }, false)).toEqual({ condition: 'hazard', hazard: true });
+  });
+
+  it('flags intermediate storm at km 8.5-11.5 on a 60 km leg before selection using in-memory packs (#558)', async () => {
+    // 60 km north-south leg inside av-wrf (Armenia): 40.3 -> 40.8396 N along 44.7 E.
+    const route = [{ lat: 40.3, lon: 44.7 }, { lat: 40.8396, lon: 44.7 }];
+    const cumulative = cumulativeM(route), length = cumulative.at(-1)!, speedMps = 20 / 3.6;
+    expect(length).toBeGreaterThan(59_500);
+    expect(length).toBeLessThan(60_500);
+
+    const cycleMs = Date.parse('2026-10-30T00:00:00.000Z');
+    const wrfFrames = Array.from({ length: 12 }, (_, i) => {
+      const h = i + 5;
+      const validTime = new Date(cycleMs + h * HOUR).toISOString();
+      return { id: `f${String(h).padStart(3, '0')}`, validTime, intervalStart: new Date(cycleMs + (h - 1) * HOUR).toISOString(), intervalEnd: validTime };
+    });
+    const build = fixtureBuild({
+      model: 'av-wrf',
+      frames: wrfFrames,
+      layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason']
+    });
+    const routeFrames: RouteFrame[] = wrfFrames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    const fine = routePackSurface(build.manifest.surfaces)!.grid;
+    const native = build.manifest.surfaces.find(s => s.kind === 'native')!.grid;
+    const days = routePackDays(build.manifest.frames, fine);
+    const stormReason = starReasonCode({ status: 'hazard', stars: 0, factor: 'storm', checks: 0, flags: 0 })!;
+    const climbReason = starReasonCode({ status: 'valid', stars: 4, factor: 'climb', checks: 0, flags: 0 })!;
+
+    // Collect every native cell intersected by km 8.5-11.5 along the 60 km leg.
+    const stormCells = new Set<number>();
+    for (let m = 8_500; m <= 11_500; m += 250) {
+      const lat = route[0]!.lat + (route[1]!.lat - route[0]!.lat) * (m / length);
+      const cell = routePackReads(build, [{ lat, lon: 44.7, frame: 'f007' }]).reads[0]?.nativeCell;
+      if (cell != null) stormCells.add(cell);
+    }
+    expect(stormCells.size).toBeGreaterThan(0);
+
+    // Storm sits at km 8.5-11.5 during f007 (reached ~30 min after f006 departure, or at departure+30m from f007).
+    // Departure at f006 (selected) is clean at f006/km 0..10? At 20 km/h, km 10 is reached at +30 min -> f006/f007 boundary;
+    // put the storm in f008 so f006 (selected) is clean, f008 (unselected, reaches km 10 at +30m = f008) hits it, and f010 is clean.
+    const makePack = (block: readonly [number, number], day: number) => {
+      const [first, count] = days[day]!;
+      const frameIds = build.manifest.frames.slice(first, first + count).map(f => f.id);
+      const [columns, rows] = routePackCells(fine, block), size = columns * rows;
+      const layers = ['usable-lift-msl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const;
+      const scales = [1, 100, 100, 100];
+      const values = new Int16Array(layers.length * frameIds.length * size);
+      const flags = new Uint8Array(values.length);
+      for (let f = 0; f < frameIds.length; f++) {
+        for (let idx = 0; idx < size; idx++) {
+          values[(0 * frameIds.length + f) * size + idx] = 2400;
+          values[(1 * frameIds.length + f) * size + idx] = 250;
+        }
+      }
+      const cells = routePackNativeCells(fine, native, block);
+      const nLayers = ['star-rating', 'star-rating-reason'] as const;
+      const nValues = new Int16Array(nLayers.length * frameIds.length * cells.length);
+      const nFlags = new Uint8Array(nValues.length);
+      for (let f = 0; f < frameIds.length; f++) {
+        const frameId = frameIds[f]!;
+        for (let c = 0; c < cells.length; c++) {
+          const starIdx = (0 * frameIds.length + f) * cells.length + c;
+          const reasonIdx = (1 * frameIds.length + f) * cells.length + c;
+          if (frameId === 'f008' && stormCells.has(cells[c]!)) {
+            nValues[starIdx] = 0;
+            nFlags[starIdx] = STATUS_NO_LIFT;
+            nValues[reasonIdx] = stormReason * 100;
+          } else {
+            nValues[starIdx] = 400;
+            nValues[reasonIdx] = climbReason * 100;
+          }
+        }
+      }
+      return decodeRoutePack(encodeRoutePack({
+        version: 2, buildId: build.manifest.buildId, block: [block[0], block[1]], columns, rows, frames: frameIds,
+        layers: [...layers], scales, values, flags,
+        native: { cells, layers: [...nLayers], scales: [100, 100], values: nValues, flags: nFlags }
+      }));
+    };
+
+    const routePack = vi.fn(async (_b: typeof build, block: readonly [number, number], day: number) => makePack(block, day));
+    const forecast = new RouteForecast({ routePack });
+    const signal = new AbortController().signal;
+    const flatLine: GroundLine = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500] };
+
+    // 1. Load the selected profile at f006 first (populates in-memory route packs along the 60 km leg).
+    const minSpacingM = RouteForecast.minSpacingM(build);
+    const selectedPlan = { startMs: Date.parse(wrfFrames.find(f => f.id === 'f006')!.validTime), speedMps, minSpacingM, perFrame: PER_FRAME, frames: routeFrames };
+    const selectedSamples = planSamples(route, selectedPlan);
+    await forecast.read(build, selectedSamples, signal, 'foreground');
+    const packsLoadedForProfile = routePack.mock.calls.length;
+    expect(packsLoadedForProfile).toBeGreaterThan(0);
+
+    // 2. Evaluate unselected departure chips (f006, f008, f010) before selecting f008.
+    const starts = ['f006', 'f008', 'f010'];
+    const hStill = hourSamples(route, starts, routeFrames, speedMps);
+    expect(hStill.along).toEqual([0, length / 2, length]);
+    const hStillValues = await forecast.read(build, hStill.samples, signal, 'background');
+    const hSpeeds = hourLegSpeeds(route, hStill, hStillValues, speedMps);
+    const hRetimed = hourSamples(route, starts, routeFrames, speedMps, hSpeeds);
+    const hValues = await forecast.read(build, hRetimed.samples, signal, 'background');
+    const hGround = clearedGround(flatLine, hStill.along);
+
+    // Sparse 3-point check alone misses the km 8.5-11.5 storm at f008.
+    const sparseOnly = hourConditions(hRetimed.byStart, hValues, hGround, hSpeeds.map(l => l.includes(null)), hStill.along);
+    expect(sparseOnly[1]!.hazard).toBe(false);
+
+    // Dense intermediate scan reads from already-loaded packs (zero extra network requests) and flags hazard: true before selection.
+    const dense = hourHazardSamples(route, starts, routeFrames, speedMps, hSpeeds, minSpacingM);
+    const denseValues = forecast.readLoaded(build, dense.samples);
+    const withDense = hourConditions(hRetimed.byStart, hValues, hGround, hSpeeds.map(l => l.includes(null)), hStill.along, { byStart: dense.byStart, values: denseValues });
+    expect(routePack).toHaveBeenCalledTimes(packsLoadedForProfile);
+    expect(withDense[0]).toEqual({ condition: 'good', hazard: false });
+    expect(withDense[1]!.hazard).toBe(true);
+    expect(withDense[2]).toEqual({ condition: 'good', hazard: false });
+
+    // 3. Selecting f008 agrees via ownHour.
+    const f008Plan = { startMs: Date.parse(wrfFrames.find(f => f.id === 'f008')!.validTime), speedMps, minSpacingM, perFrame: PER_FRAME, frames: routeFrames };
+    const f008Samples = planSamples(route, f008Plan);
+    const f008Values = await forecast.read(build, f008Samples, signal, 'foreground');
+    const f008Shown = routeVerdict(f008Samples, f008Values, clearedGround(flatLine, f008Samples.map(s => s.atM)), legWinds(route, f008Samples, f008Values), length, speedMps, crux(flatLine, f008Samples, f008Values));
+    expect(f008Shown).toEqual({ kind: 'hazard', factor: 'storm' });
+    expect(ownHour(withDense[1]!, f008Shown, false)).toEqual({ condition: 'hazard', hazard: true });
+  });
+
+  it('bounds dense hazard scan points on long routes and ignores post-stall unreached hazards (#558)', () => {
+    const DEG = 111_194.92664455873;
+    // 500 km route stays bounded at <= 64 points per start.
+    const longRoute = [{ lat: 0, lon: 0 }, { lat: 0, lon: 500_000 / DEG }];
+    const bounded = hourHazardSamples(longRoute, ['f10', 'f11'], frames, 10, undefined, 2000);
+    expect(bounded.along.length).toBeLessThanOrEqual(64);
+
+    // 2-leg route where leg 1 stalls: dense scan skips post-stall samples (-1) so unreached hazards never leak.
+    const twoLeg = [{ lat: 0, lon: 0 }, { lat: 0, lon: 30_000 / DEG }, { lat: 0, lon: 60_000 / DEG }];
+    const stalledDense = hourHazardSamples(twoLeg, ['f10'], frames, 10, [[10, null]], 2000);
+    const cumulative = cumulativeM(twoLeg);
+    stalledDense.along.forEach((atM, k) => {
+      const idx = stalledDense.byStart[0]![k]!;
+      if (atM > cumulative[1]!) expect(idx).toBe(-1);
+      else expect(idx).toBeGreaterThanOrEqual(0);
+    });
   });
 });

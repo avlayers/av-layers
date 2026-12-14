@@ -18,4 +18,7 @@ it('tells a read that lost a pack from one past the run, and reads the pack agai
   expect(await read([past])).toBe(0);
   expect(await read([sample])).toBe(0);
   expect(routePack).toHaveBeenCalledTimes(2);
+  // readLoaded never triggers network requests, returning null for unloaded packs.
+  expect(forecast.readLoaded(build, [sample])).toEqual([null]);
+  expect(routePack).toHaveBeenCalledTimes(2);
 });
