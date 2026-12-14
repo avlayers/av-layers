@@ -1,0 +1,398 @@
+@layer features {
+  .launches-shell {
+    min-height: 100dvh;
+    background: var(--av-surface-sunken);
+    color: var(--av-text);
+    font-family: var(--av-font-sans);
+  }
+
+  .launches-main {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: var(--av-space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--av-space-4);
+  }
+
+  .launches-hero,
+  .launch-head,
+  .launch-card-panel,
+  .launch-missing {
+    background: var(--av-surface);
+    border: 1px solid var(--av-border);
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: var(--av-shadow-raised);
+  }
+
+  .launches-title-row,
+  .launch-head-top,
+  .launch-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .launches-h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: var(--av-weight-strong);
+    color: var(--av-text-strong);
+    line-height: 1.2;
+  }
+
+  .launches-search-wrap {
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    min-height: var(--av-hit);
+    background: var(--av-surface-subtle);
+    border: 1px solid var(--av-border);
+    border-radius: 10px;
+    color: var(--av-text-muted);
+  }
+
+  .launches-search {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--av-text);
+    font: inherit;
+    font-size: 14px;
+    outline: none;
+  }
+
+  .launches-select {
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid var(--av-border);
+    border-radius: 8px;
+    background: var(--av-surface-subtle);
+    color: var(--av-text);
+    font: inherit;
+    font-size: 13px;
+  }
+
+  .launches-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .launches-group-title {
+    margin: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: var(--av-weight-strong);
+    color: var(--av-text-strong);
+  }
+
+  .launches-count {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--av-text-muted);
+  }
+
+  .launches-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 8px;
+  }
+
+  .launch-card {
+    display: flex;
+    align-items: stretch;
+    background: var(--av-surface);
+    border: 1px solid var(--av-border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .launch-card-link {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--av-hit);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    text-decoration: none;
+    color: var(--av-text-strong);
+  }
+
+  .launch-card-link:hover {
+    background: var(--av-surface-hover);
+  }
+
+  .launch-card-name {
+    font-size: 14px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .launch-card-sub {
+    font-size: 12px;
+    color: var(--av-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .launch-card-map {
+    width: var(--av-hit);
+    display: grid;
+    place-items: center;
+    border-left: 1px solid var(--av-border-subtle);
+    color: var(--av-text-control);
+    text-decoration: none;
+  }
+
+  .launch-card-map:hover {
+    background: var(--av-surface-hover);
+    color: var(--av-text-strong);
+  }
+
+  .launches-status {
+    margin: 0;
+    padding: 12px;
+    font-size: 13px;
+    color: var(--av-text-muted);
+  }
+
+  .launch-back {
+    color: var(--av-link);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .launch-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .launch-icon-btn,
+  .launch-btn,
+  .launch-chip,
+  .launch-day-btn,
+  .launch-seg-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 12px;
+    border: 1px solid var(--av-border);
+    border-radius: 8px;
+    background: var(--av-surface-subtle);
+    color: var(--av-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .launch-icon-btn {
+    padding: 6px 10px;
+  }
+
+  .launch-map-btn,
+  .launch-seg-btn[aria-pressed="true"],
+  .launch-day-btn[aria-pressed="true"] {
+    background: var(--av-accent);
+    border-color: var(--av-accent-border);
+    color: var(--av-accent-on);
+  }
+
+  .launch-identity {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .launch-sub,
+  .launch-meta {
+    margin: 0;
+    font-size: 13px;
+    color: var(--av-text-muted);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .launch-meta a {
+    color: var(--av-link);
+  }
+
+  .launch-controls {
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .launch-seg {
+    display: inline-flex;
+    gap: 4px;
+  }
+
+  .launch-summary {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--av-border-subtle);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+
+  .launch-summary-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .launch-summary-metrics {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .launch-summary-hour {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: var(--av-weight-strong);
+    color: var(--av-text-strong);
+  }
+
+  .launch-summary-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .launch-metric {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--av-text-strong);
+  }
+
+  .launch-summary-right {
+    flex: 1;
+    min-width: 240px;
+    max-width: 460px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .launch-days {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .launch-day-btn {
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+
+  .launch-panel-head {
+    margin-bottom: 10px;
+  }
+
+  .launch-panel-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: var(--av-weight-strong);
+    color: var(--av-text-strong);
+  }
+
+  .launch-panel-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .launch-sounding-hour {
+    min-width: 78px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--av-text-strong);
+  }
+
+  .launch-key-pop {
+    position: relative;
+  }
+
+  .launch-key-body {
+    right: 0;
+    top: calc(100% + 6px);
+    min-width: 260px;
+    max-width: min(360px, 90vw);
+    z-index: var(--av-z-pop);
+  }
+
+  .launch-chart-host {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .launch-sounding-host {
+    max-width: 680px;
+  }
+
+  .launch-sounding-read {
+    margin: 8px 0 0;
+    min-height: 18px;
+    font-size: 12px;
+    color: var(--av-text-muted);
+  }
+
+  .launch-models-host {
+    overflow-x: auto;
+  }
+
+  @media (max-width: 760px) {
+    .launches-main {
+      padding: var(--av-space-3);
+    }
+
+    .launches-hero,
+    .launch-head,
+    .launch-card-panel {
+      padding: 12px;
+    }
+
+    .launch-summary-right {
+      max-width: none;
+      width: 100%;
+    }
+  }
+}

@@ -2,6 +2,7 @@ import type { GeoPoint } from '@av/client';
 import { SITE_TILES } from './site-tiles';
 import { distanceM, EARTH_RADIUS_M, lonNear, worldY } from '../map/mercator';
 import { sameSavedSpot, spotKey, type SavedPlace } from './saved-places';
+import { createSiteSlugIndex, type SiteSlugIndex } from './site-slug';
 
 /** One source's launches in a file written by `pnpm sites:build` (see README); the optional columns are absent where no row has a value. */
 interface SiteSection {
@@ -147,8 +148,9 @@ function* sitesIn(tile: SiteTile): Generator<Site> {
  */
 export class SiteCatalog {
   /** A number is when a failed tile may be asked for again. */
-  private readonly tiles = new Map<number, SiteTile | 'loading' | number>();
+  private readonly tiles = new Map<number, SiteTile | Promise<readonly Site[]> | number>();
   private world: { readonly sites: readonly Site[]; readonly places: readonly Site[] } | null = null;
+  private slugs: SiteSlugIndex | null = null;
   private worldLoad: Promise<void> | null = null;
   private saved: readonly Site[] = [];
 
@@ -168,18 +170,18 @@ export class SiteCatalog {
     for (const key of keys) {
       const known = this.tiles.get(key);
       if (known !== undefined && !(typeof known === 'number' && known <= this.now())) continue;
-      this.tiles.set(key, 'loading');
       // A body that will not decode counts as a failed fetch.
-      this.fetcher(`/sites/${SITE_TILES.version}/${key}.json`).then(body => decodeTile(body as Pick<SiteIndex, 'pge' | 'osm'>)).then(
-        tile => { this.tiles.set(key, tile); onTile([...sitesIn(tile)]); },
-        () => { this.tiles.set(key, this.now() + RETRY_MS); });
+      const pending = this.fetcher(`/sites/${SITE_TILES.version}/${key}.json`).then(body => decodeTile(body as Pick<SiteIndex, 'pge' | 'osm'>)).then(
+        tile => { this.tiles.set(key, tile); const list = [...sitesIn(tile)]; onTile(list); return list; },
+        () => { this.tiles.set(key, this.now() + RETRY_MS); return [] as Site[]; });
+      this.tiles.set(key, pending);
     }
   }
 
   /** Loads the search index (`index.json`) once; a failed load is retried by the next call. */
   loadWorld(): Promise<void> {
     return this.worldLoad ??= this.fetcher(`/sites/${SITE_TILES.version}/index.json`).then(body => decodeIndex(body as SiteIndex)).then(
-      world => { this.world = world; },
+      world => { this.world = world; this.slugs = null; },
       () => { this.worldLoad = null; });
   }
 
@@ -191,13 +193,29 @@ export class SiteCatalog {
   /** Whether the search index has arrived. */
   get worldLoaded(): boolean { return this.world !== null; }
 
+  /** Bijective slug index over the world launch index, built lazily once `loadWorld()` has resolved. */
+  slugIndex(): SiteSlugIndex | null {
+    return this.world ? this.slugs ??= createSiteSlugIndex(this.world.sites) : null;
+  }
+
+  /** Resolves one tile asynchronously, returning its launches (or empty on failure). */
+  loadTile(key: number): Promise<readonly Site[]> {
+    const known = this.tiles.get(key);
+    if (known && typeof known === 'object' && 'name' in known) return Promise.resolve([...sitesIn(known)]);
+    if (known instanceof Promise) return known;
+    if (typeof known === 'number' && known > this.now()) return Promise.resolve([]);
+    this.want([key], () => {});
+    const started = this.tiles.get(key);
+    return started instanceof Promise ? started : Promise.resolve([]);
+  }
+
   /** Towns with a launch nearby, once the search index has loaded. */
   places(): readonly Site[] {
     return this.world?.places ?? [];
   }
 
   private *tileSites(): Generator<Site> {
-    for (const tile of this.tiles.values()) if (typeof tile === 'object') yield* sitesIn(tile);
+    for (const tile of this.tiles.values()) if (tile && typeof tile === 'object' && 'name' in tile) yield* sitesIn(tile);
   }
 
   /** Every launch of the loaded tiles, plus saved places not already in a loaded tile. */
@@ -220,7 +238,7 @@ export class SiteCatalog {
     let best: Site | null = null, bestD2 = (radiusM / EARTH_RADIUS_M) ** 2;
     for (const key of new Set([-1, 1].flatMap(sy => [-1, 1].map(sx => tileKey(point.lat + sy * latSpan, point.lon + sx * lonSpan))))) {
       const tile = this.tiles.get(key);
-      if (typeof tile !== 'object') continue;
+      if (!tile || typeof tile !== 'object' || !('name' in tile)) continue;
       for (let i = 0; i < tile.name.length; i++) {
         const dLat = tile.lat[i]! - point.lat;
         if (dLat > latSpan || dLat < -latSpan) continue;

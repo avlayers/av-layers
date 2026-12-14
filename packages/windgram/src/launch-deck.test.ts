@@ -1,0 +1,58 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from 'vitest';
+import { mountLaunchDeck } from './launch-deck.ts';
+import { fixture, point } from './windgram-test-fixture.ts';
+import { merged } from '../../../tests/windgram-harness.ts';
+
+function createHosts() {
+  const root = document.createElement('div');
+  const windgram = document.createElement('div');
+  const windgramKey = document.createElement('div');
+  const meteogram = document.createElement('div');
+  const meteogramKey = document.createElement('div');
+  const sounding = document.createElement('div');
+  const soundingHour = document.createElement('span');
+  const soundingReadout = document.createElement('p');
+  const soundingKey = document.createElement('div');
+  root.append(windgram, windgramKey, meteogram, meteogramKey, sounding, soundingHour, soundingReadout, soundingKey);
+  return { root, windgram, windgramKey, meteogram, meteogramKey, sounding, soundingHour, soundingReadout, soundingKey };
+}
+
+describe('mountLaunchDeck', () => {
+  it('mounts Windgram, Meteogram and Skew-T Sounding together and steps hours in lockstep', () => {
+    const hosts = createHosts();
+    const { build, sample, profile } = fixture([14, 15, 16]);
+    const frames = merged({ sample, profile });
+    const onFrame = vi.fn();
+    const onVisibleDaysChange = vi.fn();
+    const onSoundingAvailable = vi.fn();
+
+    const deck = mountLaunchDeck(hosts, { frames }, build, {
+      point, frameId: 'f014', unitSystem: 'metric', theme: 'paper', viewMode: '1d',
+      totalFrames: frames.length, onFrame, onVisibleDaysChange, onSoundingAvailable,
+    });
+
+    expect(hosts.windgram.querySelector('svg.windgram')).not.toBeNull();
+    expect(hosts.meteogram.querySelector('svg')).not.toBeNull();
+    expect(hosts.sounding.querySelector('svg')).not.toBeNull();
+    expect(hosts.windgramKey.innerHTML).not.toBe('');
+    expect(hosts.meteogramKey.innerHTML).not.toBe('');
+    expect(hosts.soundingKey.innerHTML).not.toBe('');
+    expect(hosts.soundingHour.textContent).not.toBe('');
+    expect(onSoundingAvailable).toHaveBeenCalledWith(true);
+    expect(onVisibleDaysChange).toHaveBeenCalledWith([expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)]);
+
+    deck.stepHour(1);
+    expect(onFrame).toHaveBeenCalledWith('f015');
+
+    deck.refresh({ frames }, {
+      point, frameId: 'f015', unitSystem: 'imperial', theme: 'navy', viewMode: '1d',
+      totalFrames: frames.length, onFrame, onVisibleDaysChange, onSoundingAvailable,
+    });
+    expect(hosts.windgram.querySelector('svg.windgram')?.getAttribute('data-wg-theme')).toBe('navy');
+    expect(hosts.meteogram.querySelector('svg')?.getAttribute('data-wg-theme')).toBe('navy');
+    expect(hosts.sounding.querySelector('svg')?.getAttribute('data-wg-theme')).toBe('navy');
+
+    deck.dispose();
+  });
+});

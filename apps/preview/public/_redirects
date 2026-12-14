@@ -1,0 +1,2 @@
+/launches /launches.html 200
+/launches/* /launches.html 200

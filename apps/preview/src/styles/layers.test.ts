@@ -8,7 +8,7 @@ const order = firstRule(read('./index.css')).replace('@layer', '').split(',').ma
 describe('cascade layers', () => {
   it('declares the order first, from the first stylesheet of both pages', () => {
     expect(order).toEqual(['reset', 'vendor', 'tokens', 'base', 'ui', 'features', 'utilities']);
-    for (const entry of ['../index.tsx', '../windgram-fixtures.ts']) expect(read(entry).match(/import '[^']+\.css'/)?.[0]).toBe("import './styles/index.css'");
+    for (const entry of ['../index.tsx', '../launches.tsx', '../windgram-fixtures.ts']) expect(read(entry).match(/import '[^']+\.css'/)?.[0]).toBe("import './styles/index.css'");
   });
 
   it('layers every sheet', () => {
