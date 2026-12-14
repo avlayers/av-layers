@@ -7,7 +7,7 @@ import { apiBaseUrl } from '../../app/services';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import { homeScreenBrowser } from '../install/install-offer';
-import { keptUntil, packAge, packCoverage, packMap, packWhole, servedBuilds, type Pack } from './pack-store';
+import { keptUntil, packAge, packCoverage, packMap, packRetained, packWhole, servedBuilds, type Pack } from './pack-store';
 import { coverage, covers, uncovered } from './pack-cover';
 import { hasPacks, installedApp } from './pack-flag';
 import { ensureWorker, removeWorker, switchedOff } from './worker-control';
@@ -67,10 +67,26 @@ const placeName = (bounds: GeographicBounds, launch: PackSessionDeps['launch']):
   return name ?? `${Math.abs(lat).toFixed(1)}°${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(1)}°${lon < 0 ? 'W' : 'E'}`;
 };
 
-/** How old what a pack holds is, and whether its last forecast hour has passed. */
-const age = (pack: Pack, now: number): { text: string; past: boolean } | null => {
+const formatCycle = (cycle: string): string | null => {
+  const hour = new Date(cycle).getUTCHours();
+  return Number.isFinite(hour) ? `${String(hour).padStart(2, '0')}Z` : null;
+};
+
+/** How old what a pack holds is, whether its last forecast hour has passed, and whether any held run was retained. */
+const age = (pack: Pack, now: number): { text: string; past: boolean; retained: boolean; cycle: string | null } | null => {
   const text = packAge(pack, now);
-  return text === null ? null : { text, past: Math.max(...pack.builds.filter(build => build.held).map(build => build.throughMs)) < now };
+  if (text === null) return null;
+  const held = pack.builds.filter(build => build.held);
+  const retained = packRetained(pack);
+  const oldestRetained = retained
+    ? held.filter(build => build.retained).reduce((oldest, build) => ((build.heldAt ?? 0) < (oldest.heldAt ?? 0) ? build : oldest))
+    : null;
+  return {
+    text,
+    past: Math.max(...held.map(build => build.throughMs)) < now,
+    retained,
+    cycle: oldestRetained ? formatCycle(oldestRetained.cycle) : null
+  };
 };
 
 /** How far a pack reaches, under its name: `62 × 48 km`. */
@@ -131,13 +147,14 @@ export const fallbackCycle = (pack: Pack, packs: readonly Pack[], now: number): 
   const fallback = live.filter(build => !satisfied.has(build.model));
   if (!fallback.length) return null;
   const newest = fallback.reduce((best, build) => (build.cycle > best.cycle || (build.cycle === best.cycle && (build.heldAt ?? 0) > (best.heldAt ?? 0)) ? build : best));
-  const hour = new Date(newest.cycle).getUTCHours();
-  return Number.isFinite(hour) ? `${String(hour).padStart(2, '0')}Z` : null;
+  return formatCycle(newest.cycle);
 };
 
 /** A row's state, in the slot beside its name: the percent over a bar, a waiting mark, the age of what it holds, or retry. */
-function RowState({ pack, state, onRetry }: { pack: Pack; state: Packs['state']['value']; onRetry(): void }) {
-  const now = Date.now(), status = statusOf(pack, state, now), last = age(pack, now);
+export function RowState({ pack, state, onRetry, now = Date.now(), status = statusOf(pack, state, now) }: {
+  pack: Pack; state: Packs['state']['value']; onRetry(): void; now?: number; status?: PackStatus;
+}) {
+  const last = age(pack, now);
   if (status === 'active') return (
     <span class="packs-state" data-status="active">
       <span>{percent(state.active!)}</span>
@@ -145,17 +162,28 @@ function RowState({ pack, state, onRetry }: { pack: Pack; state: Packs['state'][
     </span>
   );
   if (status === 'waiting') return <span class="packs-state" data-status="waiting" role="img" aria-label="Waiting"><Glyph id="busy" width={16} height={16} /></span>;
+  const label = (cycle: string | null) => cycle ? `${cycle} · ${last!.text}` : last!.text;
   // Stopped short: the forecasts it holds still say how old they are (and their own cycle when using per-pack fallback), beside the retry.
   if (status === 'stopped') {
-    const cycle = fallbackCycle(pack, state.packs, now);
+    const cycle = fallbackCycle(pack, state.packs, now) ?? last?.cycle ?? null;
     return (
       <>
-        {last ? <span class="packs-state" data-tone={last.past ? 'warn' : undefined}>{cycle ? `${cycle} · ${last.text}` : last.text}</span> : null}
+        {last ? (
+          <span class="packs-state" data-retained={last.retained ? '' : undefined} data-tone={last.past ? 'warn' : undefined}>
+            {last.retained ? <span class="packs-retained" data-tone="warn">Retained</span> : null}
+            <span>{label(cycle)}</span>
+          </span>
+        ) : null}
         <button type="button" class="packs-tool packs-state" data-tone="warn" aria-label={`Retry ${pack.name}`} onClick={event => { event.stopPropagation(); onRetry(); }}><Glyph id="retry" width={18} height={18} /></button>
       </>
     );
   }
-  return <span class="packs-state" data-status="whole" data-tone={last?.past ? 'warn' : undefined}>{last?.text}</span>;
+  return (
+    <span class="packs-state" data-status="whole" data-retained={last?.retained ? '' : undefined} data-tone={last?.past ? 'warn' : undefined}>
+      {last?.retained ? <span class="packs-retained" data-tone="warn">Retained</span> : null}
+      {last ? <span>{label(last.cycle)}</span> : null}
+    </span>
+  );
 }
 
 /** A pack's state at its corner on the map, so each area says where it stands with the panel closed: percent, waiting, held, or retry. */

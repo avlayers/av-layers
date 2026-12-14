@@ -699,7 +699,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   if (!first) throw new PackChangedError(`No pack ${id}`);
   let pack = first;
   /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
-  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'syncedAt'> = {}) => {
+  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'syncedAt' | 'checkedAt'> = {}) => {
     const tx = deps.store.transaction('packs', 'readwrite'), current = await tx.store.get(id);
     if (!current || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)) { tx.abort(); await tx.done.catch(() => {}); throw new PackChangedError(`Pack ${id} changed`); }
     pack = { ...current, builds: builds(current.builds), ...patch };
@@ -808,9 +808,17 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       }
       // Every planned run is whole: the area is filled. Runs of models the pack no longer takes go; a model the catalog lists as unavailable keeps the run the device holds.
       const takes = (build: PackBuild) => wanted.some(entry => entry.model === build.model), kept = (build: PackBuild) => takes(build) || !models.some(entry => entry.model === build.model && entry.available);
+      const markRetained = (build: PackBuild): PackBuild => {
+        if (takes(build)) {
+          if (!build.retained) return build;
+          const { retained: _retained, ...fresh } = build;
+          return fresh;
+        }
+        return build.held ? { ...build, retained: true } : build;
+      };
       // A moved pack that keeps such a run stays moved: that run holds the old area, which it goes on serving (`covered`).
       stale = Boolean(first.moved) && pack.builds.some(build => kept(build) && !takes(build) && build.held && keptUntil(build) > now());
-      await save(current => current.filter(kept), { moved: stale });
+      await save(current => current.filter(kept).map(markRetained), { moved: stale });
       // The launches' forecasts, for every run the pack holds: a launch saved since the last sync joins here. Only a model's latest run can leave the pack short.
       for (const build of pack.builds) if (build.held && points.length) pointsMissed = !(await downloadPoints(deps, build, points, signal, () => { if (pointSteps-- > 0) step(); }).catch((error: unknown) => { signal.throwIfAborted(); if (error instanceof PackQuotaError) throw error; return false; })) && wanted.some(entry => entry.latestBuildId === build.buildId) || pointsMissed;
       while (pointSteps-- > 0) step();
@@ -827,10 +835,17 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
       throw held instanceof PackQuotaError && !signal.aborted ? held : error;
     }
     // A launch forecast that failed, a moved pack waiting on a model, or missing chunks/route blocks on a model's newest live build leaves the pack short of whole.
+    const checked = now();
     const latestByModel = new Map<string, PackBuild>();
-    for (const build of pack.builds) if (build.held && keptUntil(build) > now()) latestByModel.set(build.model, build);
+    for (const build of pack.builds) if (build.held && keptUntil(build) > checked) latestByModel.set(build.model, build);
     const incomplete = [...latestByModel.values()].some(build => buildMissing(build));
-    await save(current => current, { whole: !pointsMissed && !stale && !incomplete, map: true, syncedAt: now() });
+    const hasRetained = [...latestByModel.values()].some(build => Boolean(build.retained));
+    await save(current => current, {
+      whole: !pointsMissed && !stale && !incomplete,
+      map: true,
+      checkedAt: checked,
+      ...(hasRetained ? {} : { syncedAt: checked })
+    });
     await sweepPackStore(deps.store, deps.caches, now());
     // `covered` stays while the device still serves the pre-move run. It goes once this pack's newest run is that run.
     const all = await deps.store.getAll('packs'), served = servedBuilds(all, now()), current = all.find(item => item.id === id) ?? pack;

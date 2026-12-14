@@ -18,7 +18,7 @@ import { SITE_TILES } from '../sites/site-tiles';
 import { packAssetUrls, vectorMaxZoom } from './pack-assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { createPacks } from './packs';
-import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, readTiles, type PackStore } from './pack-store';
+import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packAge, packMap, PackQuotaError, packRetained, packWhole, readTiles, type PackStore } from './pack-store';
 
 const airspaceRelease = vi.hoisted(() => ({ tag: '' }));
 vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return airspaceRelease.tag; }, AIRSPACE_MIN_ZOOM: 8 }));
@@ -756,11 +756,31 @@ it('holds the planner\'s data under a route, and keeps serving a moved pack whil
 
 it('keeps the held run of a model the catalog lists as unavailable', async () => {
   const env = deps(network({ buildId: A }).fetchImpl), pack = await createPack(db, { id: 'alps', name: 'Alps', bounds: BOUNDS }, NOW);
-  await syncPack(env, pack.id, live);
+  const initial = await syncPack(env, pack.id, live);
+  expect(initial.syncedAt).toBe(NOW);
+  expect(initial.checkedAt).toBe(NOW);
+  expect(packRetained(initial)).toBe(false);
+
+  // 6 h later the model drops out of the catalog: keep the last good run usable, record checkedAt, and preserve run age.
+  const later = NOW + 6 * 3_600_000;
   const down = network({ buildId: A, catalog: [{ model: 'gfs', available: false, bounds: [-180, -55, 180, 65] }] });
-  await syncPack({ ...env, fetch: down.fetchImpl }, pack.id, live);
-  expect([...(await heldBuilds(db, NOW)).builds.keys()]).toEqual([A]);
+  const retained = await syncPack({ ...env, fetch: down.fetchImpl, now: () => later }, pack.id, live);
+  expect([...(await heldBuilds(db, later)).builds.keys()]).toEqual([A]);
   expect(await db.count('tiles')).toBeGreaterThan(0);
+  expect(retained.whole).toBe(true);
+  expect(retained.checkedAt).toBe(later);
+  expect(retained.syncedAt).toBe(NOW);
+  expect(retained.builds).toEqual([expect.objectContaining({ model: 'gfs', buildId: A, held: true, heldAt: NOW, retained: true })]);
+  expect(packRetained(retained)).toBe(true);
+  expect(packAge(retained, later)).toBe('6 h ago');
+
+  // Once the model returns to the catalog (even with the same build), retained clears and syncedAt advances.
+  const backAt = later + 3_600_000;
+  const recovered = await syncPack({ ...env, fetch: network({ buildId: A }).fetchImpl, now: () => backAt }, pack.id, live);
+  expect(recovered.checkedAt).toBe(backAt);
+  expect(recovered.syncedAt).toBe(backAt);
+  expect(recovered.builds[0]!.retained).toBeUndefined();
+  expect(packRetained(recovered)).toBe(false);
 });
 
 it('keeps a moved pack moved, on its old box, while the run it holds is of a model the catalog lists as unavailable', async () => {

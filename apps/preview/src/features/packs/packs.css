@@ -60,6 +60,11 @@
   .packs-state[data-status="active"] { flex-direction: column; align-items: stretch; gap: 3px; color: var(--av-text); font-weight: 750; text-align: right; }
   .packs-state[data-status="active"] > progress { width: 64px; height: 5px; }
   .packs-state[data-tone="warn"] { color: var(--av-text-warn); }
+  .packs-state[data-retained] { flex-direction: column; align-items: flex-end; gap: 2px; }
+  .packs-retained {
+    padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--av-text-warn) 14%, transparent);
+    color: var(--av-text-warn); font-size: 0.625rem; font-weight: 700; letter-spacing: 0.02em; line-height: 1.2;
+  }
   .packs-menu { position: relative; }
   /* No area yet: the slot stays, so nothing moves when the first lands. */
   .packs-menu[data-empty] { visibility: hidden; }

@@ -21,6 +21,8 @@ export interface PackBuild {
   readonly day0?: number;
   /** Unresolved chunk or route-block keys by class when required data was absent; omitted when complete. */
   readonly missing?: PackBuildMissing;
+  /** Set when the catalog listed this model unavailable and the device kept its last held run. */
+  readonly retained?: boolean;
 }
 
 /** Whether a stored build still lacks required forecast chunks or route blocks. */
@@ -55,8 +57,10 @@ export interface Pack {
   /** Set once the area's basemap and terrain are stored; cleared when the area changes. Unlike the runs, they do not expire. */
   readonly map?: boolean;
   readonly createdAt: number;
-  /** When a sync last finished: what the pack holds was then the newest the API had for its area. */
+  /** When a sync last finished with every held model available in the catalog. */
   readonly syncedAt?: number;
+  /** When a sync last checked the catalog and finished, including when an unavailable model kept an older run. */
+  readonly checkedAt?: number;
   readonly builds: readonly PackBuild[];
 }
 
@@ -97,15 +101,30 @@ export const assetKey = (url: string): string => url.replace(/(\/planet\/)\d{8}_
 export const REVALIDATE_HEADER = 'x-av-revalidate';
 /** The API's answer to a download, or a failure when the worker answered for it (a browser may not tell the worker a request was `no-store`). */
 export const fromApi = (response: Response): Response => { if (response.headers.has(MISS_HEADER)) throw new TypeError('Failed to fetch'); return response; };
+/** Whether any held run on the pack was retained because its model was unavailable in the catalog. */
+export const packRetained = (pack: Pick<Pack, 'builds'>): boolean =>
+  pack.builds.some(build => build.held && Boolean(build.retained));
+
+const buildStoredAt = (build: PackBuild, fallback: number): number => {
+  if (build.heldAt) return build.heldAt;
+  const cycleMs = Date.parse(build.cycle);
+  return Number.isFinite(cycleMs) ? cycleMs : fallback;
+};
+
 /**
- * How old what a pack holds is, as the list says it (`just now`, `12 min ago`, `3 h ago`, `2 d ago`): the time since its last sync finished
- * or its newest run was stored, whichever is later (a sync that stored a run and then failed leaves the first behind), or since it
- * was made, for a record older than both. Null when it holds no run.
+ * How old what a pack holds is, as the list says it (`just now`, `12 min ago`, `3 h ago`, `2 d ago`).
+ * When any held run was retained because its model was unavailable, reports the oldest retained run's age
+ * instead of the last check time; otherwise uses the later of `syncedAt` and the newest held run, or `createdAt`
+ * for older records. Null when it holds no run.
  */
 export function packAge(pack: Pick<Pack, 'syncedAt' | 'createdAt' | 'builds'>, now: number): string | null {
   const held = pack.builds.filter(build => build.held);
   if (!held.length) return null;
-  const minutes = Math.max(0, now - (Math.max(pack.syncedAt ?? 0, ...held.map(build => build.heldAt ?? 0)) || pack.createdAt)) / 60_000;
+  const retained = held.filter(build => build.retained);
+  const reference = retained.length
+    ? Math.min(...retained.map(build => buildStoredAt(build, pack.createdAt)))
+    : (Math.max(pack.syncedAt ?? 0, ...held.map(build => build.heldAt ?? 0)) || pack.createdAt);
+  const minutes = Math.max(0, now - reference) / 60_000;
   return minutes < 1 ? 'just now' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
 }
 /**
