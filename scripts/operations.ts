@@ -82,7 +82,7 @@ export function deploymentMarker(expectedDeploymentId: string): string {
   return `name="build-deployment" content="${expectedDeploymentId}"`;
 }
 export async function verifyPagesRevision(options: RetryOptions & {
-  url: string; expectedDeploymentId: string; fetchImpl?: typeof fetch; timeoutMs?: number;
+  url: string; expectedDeploymentId: string; apiBaseUrl: string; fetchImpl?: typeof fetch; timeoutMs?: number;
 }): Promise<void> {
   const marker = deploymentMarker(options.expectedDeploymentId);
   await retryProbe('Pages revision', async () => {
@@ -90,6 +90,12 @@ export async function verifyPagesRevision(options: RetryOptions & {
     if (!response.ok) { await response.body?.cancel(); throw new Error(`status ${response.status}`); }
     const html = new TextDecoder().decode(await readResponseBytes(response));
     if (!html.includes(marker)) throw new Error('served HTML does not contain the expected revision marker');
+    // The policy vite.config.ts writes into _headers: no framing, and reads allowed from this environment's API.
+    const policy = response.headers.get('content-security-policy') ?? '';
+    const connect = /(?:^|;)\s*connect-src ([^;]*)/.exec(policy)?.[1].split(/\s+/) ?? [];
+    if (!/(?:^|;)\s*frame-ancestors 'none'/.test(policy) || !connect.includes(new URL(options.apiBaseUrl).origin)) {
+      throw new Error('served HTML lacks the Content-Security-Policy for this API');
+    }
     const script = /\/assets\/[^"'\s]+\.js/.exec(html)?.[0];
     if (!script) throw new Error('served HTML references no /assets/*.js bundle');
     const asset = await (options.fetchImpl ?? fetch)(new URL(script, options.url), { signal: AbortSignal.timeout(options.timeoutMs ?? 30_000) });
@@ -313,7 +319,7 @@ export async function runOperation(command: string): Promise<void> {
     }
   });
   await pnpm(['exec', 'wrangler', 'pages', 'deploy', 'apps/preview/dist', '--project-name', cloud.pagesProjectName, '--branch', 'main']);
-  await verifyPagesRevision({ url: pages.url, expectedDeploymentId: deploymentId });
+  await verifyPagesRevision({ url: pages.url, expectedDeploymentId: deploymentId, apiBaseUrl: cloud.apiBaseUrl });
   console.log(`Deployed ${cloud.targetEnv}: ${cloud.apiBaseUrl} and ${pages.url}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `Deployed ${cloud.targetEnv}\n\nAPI: ${cloud.apiBaseUrl}\n\nPages: ${pages.url}\n`);
 }

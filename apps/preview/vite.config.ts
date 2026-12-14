@@ -2,7 +2,8 @@ import preact from '@preact/preset-vite';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
 import { build, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { gzipSync } from 'node:zlib';
@@ -19,6 +20,36 @@ function apiPreconnect(base: string | undefined) {
     name: 'api-preconnect',
     transformIndexHtml: () => origin && !['localhost', '127.0.0.1'].includes(new URL(origin).hostname)
       ? [{ tag: 'link', attrs: { rel: 'preconnect', href: origin, crossorigin: true }, injectTo: 'head' as const }] : []
+  };
+}
+
+/**
+ * The site's Content-Security-Policy, added to `/*` in the built `_headers` (Cloudflare Pages) and served by `vite preview`,
+ * so the smoke run reads the app under it. It names the API origin the build reads (`AV_API_BASE`, the app's same
+ * localhost fallback) and the basemap hosts in features/map (basemap.ts, dem.ts; OpenFreeMap's tile index names its tile
+ * host at runtime). A new host, or a Cloudflare script injection such as Web Analytics, goes here too.
+ */
+function contentSecurityPolicy(base: string | undefined): Plugin {
+  const api = new URL(base ?? 'http://localhost:8787').origin, hosts = `${api} https://tiles.openfreemap.org https://tiles.mapterhorn.com`;
+  const policy = [
+    "default-src 'self'", "style-src 'self' 'unsafe-inline'", `connect-src 'self' ${hosts}`, `img-src 'self' data: blob: ${hosts}`,
+    "font-src 'self' data:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"
+  ].join('; ');
+  let outDir = 'dist', building = false;
+  return {
+    name: 'content-security-policy',
+    configResolved: config => { outDir = resolve(config.root, config.build.outDir); building = config.command === 'build'; },
+    // The policy the served build was written with, so a preview without `AV_API_BASE` still matches its API.
+    configurePreviewServer: server => {
+      const headers = join(outDir, '_headers'), served = existsSync(headers) ? /^ {2}Content-Security-Policy: (.+)$/m.exec(readFileSync(headers, 'utf8'))?.[1] : undefined;
+      server.middlewares.use((_request, response, next) => { response.setHeader('Content-Security-Policy', served ?? policy); next(); });
+    },
+    async closeBundle() {
+      if (!building) return;
+      const path = join(outDir, '_headers'), headers = await readFile(path, 'utf8');
+      if (!/^\/\*\r?\n/.test(headers)) throw new Error('_headers must open with the /* rule');
+      await writeFile(path, headers.replace(/^\/\*\r?\n/, `/*\n  Content-Security-Policy: ${policy}\n`));
+    }
   };
 }
 
@@ -122,6 +153,8 @@ function swBudget(limit: number): Plugin {
   };
 }
 
+const apiBase = (mode: string): string | undefined => process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE;
+
 export default defineConfig(({ mode }) => ({
   envPrefix: ['VITE_', 'AV_API_BASE'],
   // First-forecast budget includes MapLibre GL plus the pinned @deck.gl/* and @luma.gl/* wind renderer. The MapLibre
@@ -219,7 +252,7 @@ export default defineConfig(({ mode }) => ({
   // retry hook, the Airspace row's failed-tile notice, sky retry, rain smoothing); lazy chunks 220,049 B to 222,417 B (+2,368 B: route terrain
   // walk, failed-read state, unknown airspace); lazy CSS 15,661 B to 15,690 B (+29 B). Merged with main 286fb6b: entry 69,776 B, first forecast
   // 758,928 B, lazy 222,492 B, lazy CSS 15,700 B; limits lazy 222,800 B and lazy CSS 15,800 B (the old ones would leave under 10 B).
-  plugins: [preact(), preloadFirstForecast(), apiPreconnect(process.env.AV_API_BASE ?? loadEnv(mode, process.cwd(), 'AV_API_BASE').AV_API_BASE), browserBundleBudget({ entry: 71_400, firstForecast: 760_000, lazy: 222_800, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_800 } }), {
+  plugins: [preact(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 71_400, firstForecast: 760_000, lazy: 222_800, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_000, firstForecast: 16_000, lazy: 15_800 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
