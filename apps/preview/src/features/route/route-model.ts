@@ -1,11 +1,12 @@
 import type { UnitSystem } from '@av/client';
 import { distanceM, lonNear } from '../map/mercator';
 
-/** A turnpoint; `name` is a launch's name when the point snapped to one. */
+/** A turnpoint; `name` and `launchAltM` (m MSL) are carried when the point is an explicitly selected launch. */
 export interface Turnpoint {
   readonly lat: number;
   readonly lon: number;
   readonly name?: string;
+  readonly launchAltM?: number;
 }
 
 export const MAX_TURNPOINTS = 30;

@@ -5,6 +5,8 @@ import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import type { PreviewContext } from '../../app/context';
 import { encodeRoute } from './route-model';
+import * as routeExport from './route-export';
+import * as routeGround from './route-ground';
 import { createRouteSession } from './route-planner';
 
 const HOUR = 3_600_000;
@@ -151,6 +153,114 @@ describe('route planner model switch and date shift', () => {
       session.restore(null, false);
       await flush();
     } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
+      globalThis.requestAnimationFrame = prevRaf;
+      globalThis.cancelAnimationFrame = prevCancelRaf;
+      void win.happyDOM.close();
+    }
+  });
+});
+
+describe('route planner export elevation provenance', () => {
+  it('blocks task export and omits elevation for a valley waypoint 300 m from a cliff launch when DEM is missing, while keeping exact launches', async () => {
+    const flush = () => new Promise<void>(resolve => setTimeout(resolve, 20));
+    const win = new Window();
+    const prevDoc = globalThis.document, prevWin = globalThis.window, prevNav = globalThis.navigator;
+    const prevRaf = globalThis.requestAnimationFrame, prevCancelRaf = globalThis.cancelAnimationFrame;
+    globalThis.document = win.document as unknown as Document;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+    globalThis.requestAnimationFrame = cb => setTimeout(() => cb(Date.now()), 0) as unknown as number;
+    globalThis.cancelAnimationFrame = id => clearTimeout(id);
+    const groundSpy = vi.spyOn(routeGround, 'groundAlong').mockImplementation(async points => new Float32Array(points.length).fill(Number.NaN));
+    const downloadSpy = vi.spyOn(routeExport, 'download').mockImplementation(() => {});
+    try {
+      const root = document.createElement('div');
+      const host = document.createElement('div');
+      host.id = 'route-host';
+      root.appendChild(host);
+      document.body.appendChild(root);
+
+      const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000003');
+      const startup = createStartup('', null, false);
+      const store = createPreviewStore(startup.initial);
+      store.writer.forecast({ build, selectedFrame: 'h12', timeZone: 'Europe/Paris' });
+
+      const map = mockMap(root);
+      const hint = vi.fn();
+      const cliffLaunch = { lat: 45.8427, lon: 6.23, name: 'Cliff Launch', altitude: 1570 };
+      const goalLaunch = { lat: 45.9, lon: 6.3, name: 'Goal Launch', altitude: 900 };
+      const launch = vi.fn((at: { lat: number; lon: number }, radiusM: number) => {
+        const dLat = (cliffLaunch.lat - at.lat) * 111_320;
+        const dLon = (cliffLaunch.lon - at.lon) * 111_320 * Math.cos(at.lat * Math.PI / 180);
+        if (Math.hypot(dLat, dLon) <= radiusM) return cliffLaunch;
+        const gLat = (goalLaunch.lat - at.lat) * 111_320;
+        const gLon = (goalLaunch.lon - at.lon) * 111_320 * Math.cos(at.lat * Math.PI / 180);
+        if (Math.hypot(gLat, gLon) <= radiusM) return goalLaunch;
+        return null;
+      });
+
+      const ctx = {
+        store,
+        aborted: () => false,
+        intent: () => store.view.intent.peek(),
+        state: { routeRun: false },
+        services: {
+          api: { routePack: () => new Promise(() => {}) },
+          windCache: {},
+          forecastScheduler: { fetch: () => new Promise(() => {}) }
+        },
+        live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'Europe/Paris', fallback: false }) } }
+      } as unknown as PreviewContext;
+
+      const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+        root, hint, snap: () => null, launch,
+        selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+      });
+
+      // Valley waypoint ~300 m south of cliffLaunch, plus goalLaunch; DEM missing.
+      const valleyRoute = encodeRoute([{ lat: 45.84, lon: 6.23 }, { lat: goalLaunch.lat, lon: goalLaunch.lon }]);
+      session.restore(valleyRoute, false);
+      await flush();
+
+      const button = (label: string) => [...host.querySelectorAll('button')].find(el => el.textContent === label) as HTMLButtonElement;
+
+      // Task export (.xctsk) must block (#526) instead of substituting the 300 m cliff launch's 1570 m altitude.
+      button('.xctsk').click();
+      await flush();
+      expect(downloadSpy).not.toHaveBeenCalled();
+      expect(hint).toHaveBeenCalledWith('No ground heights');
+      expect(button('.xctsk').disabled).toBe(true);
+
+      // GPX export proceeds without fabricating <ele>1570</ele> for the valley waypoint.
+      button('.gpx').click();
+      await flush();
+      expect(downloadSpy).toHaveBeenCalledTimes(1);
+      const gpxText = downloadSpy.mock.calls[0]![0].text;
+      expect(gpxText).toContain('<wpt lat="45.840000" lon="6.230000"><name>TP01</name></wpt>');
+      expect(gpxText).not.toContain('<ele>1570</ele>');
+      expect(gpxText).toContain('<ele>900</ele>');
+
+      // Exact-launch turnpoints explicitly selected still export task heights when DEM is missing.
+      downloadSpy.mockClear();
+      hint.mockClear();
+      session.restore(encodeRoute([{ lat: cliffLaunch.lat, lon: cliffLaunch.lon }, { lat: goalLaunch.lat, lon: goalLaunch.lon }]), false);
+      await flush();
+      expect(button('.xctsk').disabled).toBe(false);
+      button('.xctsk').click();
+      await flush();
+      expect(hint).not.toHaveBeenCalledWith('No ground heights');
+      expect(downloadSpy).toHaveBeenCalledTimes(1);
+      const xctsk = JSON.parse(downloadSpy.mock.calls[0]![0].text);
+      expect(xctsk.turnpoints.map((tp: { waypoint: { altSmoothed?: number } }) => tp.waypoint.altSmoothed)).toEqual([1570, 900]);
+
+      session.restore(null, false);
+      await flush();
+    } finally {
+      groundSpy.mockRestore();
+      downloadSpy.mockRestore();
       globalThis.document = prevDoc;
       globalThis.window = prevWin;
       Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });

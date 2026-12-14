@@ -17,7 +17,7 @@ export interface RouteHost {
   /** Wind at several heights along the route. */
   readonly winds: RouteWinds;
   /** The launch at a dropped point, or null. */
-  snap(at: { lat: number; lon: number }, zoom: number): Turnpoint | null;
+  snap(at: { lat: number; lon: number }, zoom: number): At | null;
   /** The known launch nearest `at` within `radiusM` metres (including catalog altitude when available). */
   launch?(at: { lat: number; lon: number }, radiusM: number): At | null;
   /** Resolves the IANA time zone for `(lat, lon)`, or null while the lookup chunk is still loading. */

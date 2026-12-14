@@ -23,7 +23,7 @@ interface EditorOptions {
   readonly map: Map;
   readonly theme: MapTheme;
   /** The launch a drop at `at` lands on, or null. */
-  snap(at: { lat: number; lon: number }, zoom: number): Turnpoint | null;
+  snap(at: { lat: number; lon: number }, zoom: number): (Turnpoint & { readonly altitude?: number }) | null;
   /** A finished edit: the whole new route. */
   onEdit(points: Turnpoint[]): void;
   /** A tap selected a turnpoint, or cleared the selection. */
@@ -552,7 +552,11 @@ export class RouteEditor implements MapChannel {
 
   private snapped(point: Turnpoint): Turnpoint {
     const site = this.options.snap(point, this.options.map.getZoom());
-    return site ? { lat: site.lat, lon: site.lon, ...(site.name ? { name: site.name } : {}) } : { lat: point.lat, lon: point.lon };
+    return site ? {
+      lat: site.lat, lon: site.lon,
+      ...(site.name ? { name: site.name } : {}),
+      ...(site.altitude !== undefined && Number.isFinite(site.altitude) ? { launchAltM: site.altitude } : {})
+    } : { lat: point.lat, lon: point.lon };
   }
 
   private readonly rightPress = (event: MouseEvent): void => {

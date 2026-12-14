@@ -1,22 +1,41 @@
 import { renderSVG } from 'uqr';
+import { distanceM } from '../map/mercator';
 import { encodeIntegers, type Turnpoint } from './route-model';
 
-/** A turnpoint ready to export: its name and ground height (m MSL, null unknown). */
+/** Provenance of a waypoint's exported elevation. */
+export type ElevationSource = 'dem' | 'launch' | 'unknown';
+
+/** A turnpoint ready to export: its name, ground height (m MSL, null unknown), and elevation provenance. */
 export interface Waypoint {
   readonly name: string;
   readonly lat: number;
   readonly lon: number;
   readonly altM: number | null;
+  readonly altSource: ElevationSource;
 }
 
 export type RouteFormat = 'xctsk' | 'cup' | 'gpx' | 'kml';
 
 /** Cylinder radius of every turnpoint, as XC planning tools use it. */
 const RADIUS_M = 400;
+/** Maximum horizontal distance (m) for a turnpoint to match a catalog launch as that exact launch (covers 1e-5° route encoding). */
+const EXACT_LAUNCH_M = 2;
+
+type LaunchLookup = (at: { lat: number; lon: number }, radiusM: number) => { readonly lat: number; readonly lon: number; readonly altitude?: number } | null;
 
 interface WaypointOptions {
-  /** Catalog launch elevations (m MSL) used per turnpoint when DEM ground height is absent. */
-  readonly fallbackAltM?: readonly (number | null | undefined)[];
+  /** Explicitly confirmed launch elevations (m MSL) per turnpoint, used when DEM ground height is absent. */
+  readonly launchAltM?: readonly (number | null | undefined)[];
+  /** Launch lookup used only for exact-coordinate matches (within `EXACT_LAUNCH_M`), never nearby neighbors. */
+  readonly launch?: LaunchLookup;
+}
+
+/** Catalog altitude (m MSL) only when `point` IS that launch (explicitly selected or coinciding within `EXACT_LAUNCH_M`). */
+function exactLaunchAltitude(point: Turnpoint, launch?: LaunchLookup): number | undefined {
+  if (point.launchAltM !== undefined && Number.isFinite(point.launchAltM)) return point.launchAltM;
+  const site = launch?.(point, EXACT_LAUNCH_M);
+  if (!site || site.altitude === undefined || !Number.isFinite(site.altitude)) return undefined;
+  return distanceM(point, site) <= EXACT_LAUNCH_M ? site.altitude : undefined;
 }
 
 /** Each turnpoint named after its launch (12 characters, unique ignoring case) or an unused `TP01`…, with its ground height rounded. @internal */
@@ -40,11 +59,23 @@ export function waypoints(points: readonly Turnpoint[], groundM: readonly number
       const fallback = `TP${String(n).padStart(2, '0')}`;
       if (!used.has(fallback.toLowerCase())) { name = fallback; used.add(fallback.toLowerCase()); }
     }
-    const alt = groundM[i], catalog = options?.fallbackAltM?.[i];
-    const altM = alt !== undefined && Number.isFinite(alt) ? Math.round(alt)
-      : catalog !== undefined && catalog !== null && Number.isFinite(catalog) ? Math.round(catalog)
-      : null;
-    out.push({ name, lat: point.lat, lon: point.lon, altM });
+    const alt = groundM[i];
+    let altM: number | null = null;
+    let altSource: ElevationSource = 'unknown';
+    if (alt !== undefined && Number.isFinite(alt)) {
+      altM = Math.round(alt);
+      altSource = 'dem';
+    } else {
+      const confirmed = options?.launchAltM?.[i];
+      const launch = confirmed !== undefined && confirmed !== null && Number.isFinite(confirmed)
+        ? confirmed
+        : exactLaunchAltitude(point, options?.launch);
+      if (launch !== undefined) {
+        altM = Math.round(launch);
+        altSource = 'launch';
+      }
+    }
+    out.push({ name, lat: point.lat, lon: point.lon, altM, altSource });
   }
   return out;
 }
