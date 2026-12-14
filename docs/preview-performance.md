@@ -308,13 +308,14 @@ logs). Any other change states its measured delta in its pull request.
 | Entry JS | #403, 13 Dec 2026 | Headroom for the audit fixes |
 | First-forecast JS | #397, 13 Dec 2026 | Headroom for the audit fixes |
 | Lazy JS | #403, 13 Dec 2026 | Headroom for the audit fixes, first visit and About |
-| Entry CSS | #291, 8 Dec 2026 | Headroom with the online series warmer |
-| First-forecast CSS | #291, 8 Dec 2026 | Headroom with the online series warmer |
+| Entry CSS | #291, 8 Dec 2026 | Raised with #291's JS caps; 11,684 B then |
+| First-forecast CSS | #291, 8 Dec 2026 | Raised with #291's JS caps; 14,447 B then |
 | Lazy CSS | #409, 13 Dec 2026 | The route's airspace boxes |
 | Worker | #291, 8 Dec 2026 | The MapLibre GL worker, 146,670 B then |
 | Service worker | #399, 13 Dec 2026 | Its precache list names every chunk; the offline fixes added chunks |
 
-Earlier steps are in the history of [vite.config.ts](../apps/preview/vite.config.ts).
+Earlier steps are in the history of [vite.config.ts](../apps/preview/vite.config.ts)
+and this file.
 
 ## Render quality and readiness marks
 
