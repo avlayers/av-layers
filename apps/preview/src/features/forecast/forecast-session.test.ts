@@ -527,7 +527,7 @@ it('restores an exact run and keeps an unavailable run empty until the pilot cho
   expect(test.latest).toHaveBeenCalledTimes(1);
 });
 
-it('opens the latest run in place of a linked run that has gone, directly or through discovery', async () => {
+it('opens the latest run in place of a linked run that has gone, directly or through discovery, with a subtle notice', async () => {
   const { ExpiredBuildError } = await import('@av/client');
   const test = harness(), id = test.builds[0]!.manifest.buildId;
   test.setRun(id);
@@ -537,11 +537,26 @@ it('opens the latest run in place of a linked run that has gone, directly or thr
   expect(test.current().requestedRun).toBeNull();
   expect(test.latest).toHaveBeenCalledTimes(1);
   expect(test.calls.some(call => call.startsWith('cleared:'))).toBe(false);
+  expect(test.calls).toContain('notices:{"hint":"Linked GFS run expired — showing latest"}');
   const handed = harness({ model: 'gfs', run: 'gone', result: Promise.reject(new ExpiredBuildError('2026-12-01T00:00:00Z')), controller: new AbortController() });
   handed.setRun('gone');
   await handed.session.load('gfs');
   await vi.waitFor(() => expect(handed.session.build).toBe(handed.builds[0]));
   expect(handed.current().requestedRun).toBeNull();
+  expect(handed.calls).toContain('notices:{"hint":"Linked GFS run expired — showing latest"}');
+  test.session.dispose();
+  handed.session.dispose();
+});
+
+it('shows a superseded notice when a shared pinned run is older than the catalog latest', async () => {
+  const test = harness();
+  const pinned = test.builds[0]!, newer = build('20261030T060000Z-00000000-0000-4000-8000-000000000009');
+  (newer.manifest as { cycle: string }).cycle = '2026-10-30T06:00:00.000Z';
+  test.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: newer.manifest.cycle, latestBuildId: newer.manifest.buildId }]);
+  test.setRun(pinned.manifest.buildId);
+  await test.session.load('gfs');
+  await test.session.checkNewRun();
+  expect(test.calls).toContain('notices:{"newRun":"Linked GFS run superseded","newRunState":"offered"}');
 });
 
 it('consumes discovery only when its exact run matches the briefing', async () => {

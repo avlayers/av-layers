@@ -306,8 +306,8 @@ logs). Any other change states its measured delta in its pull request.
 | Group | Cap set by | Why |
 | --- | --- | --- |
 | Entry JS | #403, 13 Dec 2026 | Headroom for the audit fixes |
-| First-forecast JS | #444, 14 Dec 2026 | Desktop-only +/- map zoom buttons, reduced-motion zoom commands, and zoom-limit tracking |
-| Lazy JS | #454, 14 Dec 2026 | Route FL conservative floor label, Sounding/Windgram capeFactor, and #452/#453 lazy additions |
+| First-forecast JS | #436, 14 Dec 2026 | Pinned-run superseded/410 fallback notices and `MapCamera.zoneAt`/`zoneFallback` |
+| Lazy JS | #436, 14 Dec 2026 | Route-start TZ badge/fallback, `.xctsk` `TAKEOFF`/`SSS`/`ESS`/`timeGates`, closed-loop naming, and offline task elevation fallback |
 | Entry CSS | #291, 8 Dec 2026 | Raised with #291's JS caps; 11,684 B then |
 | First-forecast CSS | #444, 14 Dec 2026 | Desktop-only +/- map zoom buttons in right rail; the old cap left 2 B |
 | Lazy CSS | #418, 14 Dec 2026 | Route and airspace follow-ups; the old cap left under 10 B |

@@ -95,7 +95,8 @@ export function resolveDisplay(query: PreviewQuery, preferences: Pick<Preference
   const storedWind = preferences.wind(), theme = query.theme ?? preferences.theme() ?? DEFAULT_THEME, opacityChoices = preferences.opacityChoices();
   const overlays = resolveOverlays(query, preferences);
   return {
-    units: query.units ?? preferences.units() ?? preferences.defaultUnits(),
+    // A pilot's saved unit preference takes precedence over shared URL units; explicit URL units apply when none is saved.
+    units: preferences.units() ?? query.units ?? preferences.defaultUnits(),
     // A linked opacity holds for the linked theme (a link leaves out the default one) and field; every other view
     // keeps the pilot's choice or its default.
     opacityChoices: query.opacity === null ? opacityChoices : { ...opacityChoices, [opacityKey(query.theme ?? DEFAULT_THEME, visibleCustomLayer(query.layer))]: query.opacity },

@@ -18,6 +18,12 @@ export interface RouteHost {
   readonly winds: RouteWinds;
   /** The launch at a dropped point, or null. */
   snap(at: { lat: number; lon: number }, zoom: number): Turnpoint | null;
+  /** The known launch nearest `at` within `radiusM` metres (including catalog altitude when available). */
+  launch?(at: { lat: number; lon: number }, radiusM: number): At | null;
+  /** Resolves the IANA time zone for `(lat, lon)`, or null while the lookup chunk is still loading. */
+  zoneAt?(lat: number, lon: number): { readonly timeZone: string; readonly fallback: boolean } | null;
+  /** Resolves once `zoneAt` is ready to answer. */
+  readonly zoneReady?: Promise<void>;
   hint(text: string): void;
   /** A fresh route for the map in view: from the launch nearest its middle where one is in view. */
   fresh(): Turnpoint[];
@@ -62,7 +68,7 @@ export interface RoutePlanner extends MapChannel {
   key(event: KeyboardEvent): boolean;
 }
 
-type At = { readonly lat: number; readonly lon: number; readonly name?: string };
+type At = { readonly lat: number; readonly lon: number; readonly name?: string; readonly altitude?: number };
 
 /** The route in the startup bundle: the Route button, **X**, the point card, links and Back reach the planner through it. */
 export interface RouteWiring {

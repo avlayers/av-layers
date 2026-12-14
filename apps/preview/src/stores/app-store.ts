@@ -69,6 +69,8 @@ interface ForecastView {
   readonly layers: readonly LayerOption[];
   /** IANA zone of the map clock: the map centre's civil zone, or the browser's before the camera follows a place. */
   readonly timeZone: string;
+  /** True when the map clock fell back to UTC because timezone lookup was unavailable. */
+  readonly timeZoneFallback?: boolean;
   readonly mapCenter: { readonly lat: number; readonly lng: number } | null;
 }
 

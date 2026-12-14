@@ -61,12 +61,6 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const drawing = signal(false), adding = signal(false), profile = signal<RouteProfile | null>(null), loading = signal(false);
   /** What the last read lost, and a count the pilot (or the network coming back) bumps to read again. */
   const failed = signal<'forecast' | 'terrain' | null>(null), retries = signal(0);
-  /** The route whose turnpoint heights a task last waited for in vain: tasks stay off until a profile brings them. */
-  const heightless = signal<readonly Turnpoint[] | null>(null);
-  const taskBlocked = computed(() => {
-    const p = profile.value;
-    return heightless.value === points.value && !(p?.points === points.value && p.turnpointGround.every(Number.isFinite));
-  });
   // A new route opens as the slim bar, leaving the map to the line; the size button brings up the profile.
   const sheet = signal<Sheet>(fresh ? 'peek' : readSheet());
   void loadSection();
@@ -75,7 +69,21 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const { view } = host.store;
   // Narrow reads: a pan rewrites the forecast state's map centre, which must not reload the profile.
   const build = computed(() => view.forecast.value.build), frame = computed(() => view.forecast.value.selectedFrame);
-  const timeZone = computed(() => view.forecast.value.timeZone);
+  // Anchor route time formatting to the route start coordinate's TZ rather than map.getCenter().
+  const zoneLoaded = signal(0);
+  let disposed = false;
+  void host.zoneReady?.then(() => { if (!disposed) zoneLoaded.value++; });
+  const routeZone = computed(() => {
+    void zoneLoaded.value;
+    const first = points.value[0];
+    if (first && host.zoneAt) {
+      const resolved = host.zoneAt(first.lat, first.lon);
+      if (resolved) return resolved;
+    }
+    return { timeZone: view.forecast.value.timeZone, fallback: view.forecast.value.timeZoneFallback ?? false };
+  });
+  const timeZone = computed(() => routeZone.value.timeZone);
+  const timeZoneFallback = computed(() => routeZone.value.fallback);
   const unitSystem = computed(() => view.intent.value.units as UnitSystem);
   const chartTheme = computed(() => view.intent.value.windgramTheme);
   const airspaceShown = computed(() => AIRSPACE_TAG !== '' && view.intent.value.airspaceVisible);
@@ -203,16 +211,21 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       let heights: readonly number[] | null = held;
       // Ground heights already loaded, else (or for a task, any still missing) what a fresh read brings in time.
       if (!heights || (task && !heights.every(Number.isFinite))) {
-        const waitMs = task ? TASK_GROUND_WAIT_MS : GROUND_WAIT_MS;
+        const waitMs = task && online.peek() ? TASK_GROUND_WAIT_MS : GROUND_WAIT_MS;
         const read = await Promise.race([
           groundAlong(p, AbortSignal.timeout(waitMs)).catch(() => null),
           new Promise<null>(resolve => setTimeout(resolve, waitMs, null))
         ]);
         heights = p.map((_, i) => Number.isFinite(held?.[i]) ? held![i]! : read?.[i] ?? NaN);
       }
-      const out = (await module).waypoints(p, heights);
-      if (task && out.some(point => point.altM === null)) { heightless.value = p; return null; }
-      return out;
+      if (task && !heights.every(Number.isFinite)) {
+        const catalogAlts = p.map((point, i) => Number.isFinite(heights![i]) ? undefined : host.launch?.(point, 500)?.altitude);
+        const usedZero = p.some((_, i) => !Number.isFinite(heights![i]) && !Number.isFinite(catalogAlts[i]));
+        const out = (await module).waypoints(p, heights, { fallbackAltM: catalogAlts, zeroFallback: true });
+        if (usedZero) host.hint('No terrain elevation — exported with 0 m fallback');
+        return out;
+      }
+      return (await module).waypoints(p, heights);
     }
   };
 
@@ -376,10 +389,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const offlineSupported = packsSupported();
   const Strip = () => {
     const offline = routeOffline.value;
+    const atMs = departureMs.value ?? startMs.value;
     return (
       <RouteStrip
-        points={points.value} profile={profile.value} verdict={verdict.value} current={current.value} taskBlocked={taskBlocked.value} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
-        units={unitSystem.value} theme={chartTheme.value} airspace={airspaceShown.value} timeZone={timeZone.value}
+        points={points.value} profile={profile.value} verdict={verdict.value} current={current.value} taskBlocked={false} loading={loading.value} speedKmh={speedKmh.value} sheet={sheet.value}
+        units={unitSystem.value} theme={chartTheme.value} airspace={airspaceShown.value} timeZone={timeZone.value} timeZoneFallback={timeZoneFallback.value}
+        routeAt={atMs === null ? null : new Date(atMs).toISOString()}
         drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
         hours={hours.value} selectedFrame={start.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
         hoursStale={!current.value || (!!hourScores.value && hourScores.value.run !== hourWanted.value)}
@@ -434,6 +449,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     update: viewState => editor.update(viewState),
     clear() {},
     destroy() {
+      disposed = true;
       clearTimeout(timer); controller?.abort(); hourController?.abort(); cancelAnimationFrame(scrubFrame);
       stopEditor(); stopReading(); stopFollow(); stopProfile(); stopHours(); stopHintPlace(); stopNetwork();
       document.removeEventListener('visibilitychange', shown);
@@ -510,7 +526,9 @@ export const createRouteSession: RoutePlannerModule['createRouteSession'] = (ctx
     if (!map || !host || planner || ctx.aborted() || (!given && !orDefault)) return;
     const points = given ?? defaultLine(map);
     planner = createRoutePlanner({
-      map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, hint: deps.hint,
+      map, root: host, store: ctx.store, api: ctx.services.api, snap: deps.snap, launch: deps.launch, hint: deps.hint,
+      zoneAt: ctx.live.camera ? (lat, lon) => ctx.live.camera!.zoneAt(lat, lon) : undefined,
+      zoneReady: ctx.live.camera?.zoneReady,
       winds: new RouteWinds(apiBaseUrl, ctx.services.windCache, ctx.services.forecastScheduler.fetch),
       fresh: () => { const line = defaultLine(map); return atLaunch(map, line, deps.launch) ?? line; },
       changed: (edited = true) => { settling(); remember(planner?.points() ?? points, edited); ops.writeUrl('replace'); },

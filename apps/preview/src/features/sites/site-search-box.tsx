@@ -102,7 +102,7 @@ export function SiteSearch({ units, disabled, onPrepare, onFind, onMarks, onLoca
           <input
             ref={input} type="search" role="combobox" aria-label="Search launches" aria-expanded="true" aria-controls="site-search-results"
             aria-activedescendant={rows ? `site-result-${chosen}` : undefined} autocomplete="off" spellcheck={false} enterkeyhint="go"
-            placeholder="Launch or place" value={query}
+            placeholder="Launch, city, or lat, lon" value={query}
             onInput={event => { setQuery((event.currentTarget as HTMLInputElement).value); setActive(0); setMine(null); asked.current++; }}
             onKeyDown={event => {
               if (event.isComposing) return;

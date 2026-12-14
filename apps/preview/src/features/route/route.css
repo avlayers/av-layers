@@ -31,6 +31,8 @@
 .route-verdict[data-tone="good"] { background: var(--swatch-bg); color: var(--av-ink); }
 .route-distance { flex: none; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums; }
 .route-times { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
+.route-tz { margin-left: 4px; padding: 1px 4px; border-radius: 4px; background: var(--av-surface-subtle); color: var(--av-text-muted); font-size: 10px; font-weight: 700; vertical-align: 1px; }
+.route-tz[data-fallback] { background: var(--av-warn); color: var(--av-ink); }
 .route-step { flex: none; padding: 1px 5px; border-radius: 5px; background: var(--av-surface-subtle); color: var(--av-text-muted); font-size: 10.5px; font-weight: 650; }
 /* A verdict and times for the start, speed or build before the last change fade, as the hour row does, until the read lands. */
 .route-verdict[data-stale], .route-times[data-stale] { opacity: 0.55; transition: opacity 0.2s 0.15s; }

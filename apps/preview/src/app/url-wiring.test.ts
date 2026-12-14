@@ -167,3 +167,26 @@ it('preserves Auto and unpinned live runs across route history entries without r
   expect(test.store.view.intent.value.requestedRun).toBe('older-build');
   expect(ctx.state.routeRun).toBe(true);
 });
+
+it('omits units= from default shared URLs even after the sender toggles or saves units', () => {
+  const test = setup();
+  const storage = new Map<string, string>([['av.units', 'imperial']]);
+  const startup = createStartup('', { getItem: k => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } }, false);
+  const store = createPreviewStore(startup.initial);
+  store.writer.forecast({ build: test.build, selectedFrame: test.build.manifest.frames[0]!.id, mapReady: true });
+  store.writer.intent({ units: 'imperial' });
+  const ctx = {
+    store, startup, history: test.history,
+    live: { point: test.point, map: { getCenter: () => ({ lat: site.lat, lng: site.lon }), getZoom: () => 10, jumpTo() {} }, camera: { zoneReady: Promise.resolve() } },
+    state: { pendingSite: null, arriving: false, hourSet: false, urlReady: true },
+    aborted: () => false, mapFailed: () => false,
+    build: () => store.view.forecast.value.build, forecast: () => store.view.forecast.value,
+    intent: () => store.view.intent.value, selectedFrame: () => store.view.forecast.value.selectedFrame,
+    forecastSession: { load: test.load, commitFrame() {} }
+  } as unknown as PreviewContext;
+  const ops = {} as PreviewOps;
+  Object.assign(ops, { syncChannels() {}, syncTimeZone() {}, updateTimeUi() {}, updateOverlay() {}, inView: () => true }, createUrlWiring(ctx, ops));
+
+  ops.writeUrl('replace');
+  expect(new URLSearchParams(test.location.search).has('units')).toBe(false);
+});

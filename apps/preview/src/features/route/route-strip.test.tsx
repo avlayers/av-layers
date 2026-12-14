@@ -261,3 +261,28 @@ it('renders a 3h step cadence cue when spanning 3-hourly frames and omits it on 
   expect(draw(undefined)).not.toContain('route-step');
   expect(draw(3, false)).not.toContain('route-step');
 });
+
+it('shows an explicit route-start timezone badge and warns on UTC fallback', () => {
+  const points = [{ lat: 46.41, lon: 8.13 }, { lat: 46.55, lon: 8.35 }];
+  const profile: RouteProfile = {
+    points, cumulative: [0, 10000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
+  };
+  const draw = (timeZone: string, timeZoneFallback = false) => renderToString(<RouteStrip
+    points={points} profile={profile} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current
+    taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone={timeZone} timeZoneFallback={timeZoneFallback} drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f13"
+    hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={null} hoursStale={false} actions={{} as RouteActions}
+  />);
+  const zurich = draw('America/Denver', false);
+  expect(zurich).toContain('class="route-tz"');
+  expect(zurich).toContain('MST');
+  expect(zurich).toContain('Route start time zone (America/Denver)');
+  expect(zurich).not.toContain('data-fallback');
+
+  const fallback = draw('UTC', true);
+  expect(fallback).toContain('class="route-tz" data-fallback');
+  expect(fallback).toContain('UTC');
+  expect(fallback).toContain('Timezone unavailable — showing UTC');
+  expect(fallback).toContain('(UTC fallback)');
+});
