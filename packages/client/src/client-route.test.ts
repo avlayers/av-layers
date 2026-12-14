@@ -220,3 +220,42 @@ it('clips route sample climb to the subcloud LCL envelope with terrain-datum saf
     'thermal-top-msl': cell(2548, 0, 'gfs-native'), 'surface-lcl-msl': cell(1727, 0, 'gfs-native'),
   } }).climbMps).toBeCloseTo(2.395 * LENSCHOW_F_MAX - SINK_RATE_MPS, 6);
 });
+
+it('exposes lowCloud from star-rating factor without fabricating a cloud base (#474)', () => {
+  const build = fixtureBuild();
+  const cell = (value: number | null, support = 0, status: 'valid' | 'no-usable-lift' | 'hazard' = 'valid') => ({ value, status, support, interpolated: false, surfaceId: 'gfs-native' });
+  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
+  const wStar = thermalVelocityForNetClimb(2.6);
+
+  // Trapped stratus deck (100% low cloud, 262 m saturated layer) beneath a dry 2,600 m convective profile (+2.6 m/s).
+  const stratus = finishStarRating(rateStarColumn({
+    daylight: true, terrainM: 350, reliefM: 0, ridgeM: 350, thermalTopM: 2600, thermalVelocityMps: wStar,
+    effectiveCloudLimitM: 2600, surfaceLclM: 2600, mixedLayerLclM: 2800, saturatedLayerM: 262, thermalTopRhPercent: 45,
+    surfacePressureHpa: 975, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 100
+  }, model), 0, 0);
+  expect(stratus).toMatchObject({ status: 'valid', stars: 1, factor: 'low-cloud' });
+  const stratusSample = routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2600), 'usable-lift-agl': cell(2250), 'thermal-velocity': cell(wStar),
+    'thermal-top-msl': cell(2600), 'surface-lcl-msl': cell(2600), 'cloud-cover-low': cell(100),
+    'star-rating': cell(stratus.stars), 'star-rating-reason': cell(starReasonCode(stratus)!)
+  } } as never, build);
+  expect(stratusSample).toMatchObject({ covered: true, noLift: false, liftMslM: 2600, cloudBaseM: null, overdeveloped: false, lowCloud: true, hazard: null });
+  expect(stratusSample.climbMps).toBeCloseTo(2.6, 4);
+
+  // Blue-thermal control (4★, factor: 'climb') leaves lowCloud false.
+  const blueReason = starReasonCode({ status: 'valid', stars: 4, factor: 'climb', checks: 0, flags: 0 })!;
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2600), 'usable-lift-agl': cell(2250), 'thermal-velocity': cell(wStar),
+    'star-rating': cell(4), 'star-rating-reason': cell(blueReason)
+  } } as never, build)).toMatchObject({ lowCloud: false, hazard: null });
+
+  // Near-saturation low LCL (204 m MSL) carries its parcel cloud base with lowCloud false.
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(204, SUPPORT_CLOUD_CAPPED), 'usable-lift-agl': cell(104), 'thermal-velocity': cell(wStar, SUPPORT_CLOUD_CAPPED),
+    'surface-lcl-msl': cell(204), 'star-rating': cell(2), 'star-rating-reason': cell(blueReason)
+  } } as never, build)).toMatchObject({ cloudBaseM: 204, lowCloud: false, hazard: null });
+
+  // Missing or unrated star reason keeps lowCloud false.
+  expect(routeSampleValues({ layers: { 'usable-lift-msl': cell(2600) } } as never, build)).toMatchObject({ lowCloud: false, hazard: 'hazard-data-missing' });
+});

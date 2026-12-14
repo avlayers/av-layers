@@ -10,7 +10,7 @@ import { arrivalLegs, clearedGround, retimed, condition, conditionRuns, crux, gr
 import { cumulativeM, flightMs, planSamples, type RouteFrame, type RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
-  covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
+  covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
 });
 const sample = (atM: number, leg = 0): RouteSample => ({ atM, lat: 0, lon: atM / 111_000, leg, etaMs: 0, frame: 'f' });
 /** The verdict over `line`, or over one ground height per sample. */
@@ -827,5 +827,33 @@ describe('route reading', () => {
     expect(mixed.along).toBeCloseTo(3, 6);
     expect(mixed.speedMps).toBeCloseTo(3, 6);
     expect(mixed.towardDeg).toBeCloseTo(90, 6);
+  });
+
+  it('degrades low-cloud capped samples to weak while preserving precedence and controls (#474)', () => {
+    const calm = [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }];
+    const two = [sample(0), sample(10_000)];
+
+    // Trapped stratus column (1★, factor: 'low-cloud', 2,600 m dry top, +2.6 m/s) degrades 'good' to 'weak' without fabricating a low ceiling.
+    const stratus = value({ liftMslM: 2600, liftAglM: 2250, climbMps: 2.6, cloudBaseM: null, lowCloud: true });
+    expect(usableCeilingM(stratus)).toBe(2600);
+    expect(condition(stratus, 350)).toBe('weak');
+    expect(verdict(two, [stratus, stratus], [350, 350], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'weak' });
+
+    // Precedence: hazard > none (uncovered / hazard-data-missing / NaN ground) > nolift > terrain low (< 500 m) outrank lowCloud.
+    expect(condition(value({ ...stratus, hazard: 'gusts' }), 350)).toBe('hazard');
+    expect(condition(value({ ...stratus, covered: false }), 350)).toBe('none');
+    expect(condition(value({ ...stratus, hazard: 'hazard-data-missing' }), 350)).toBe('none');
+    expect(condition(stratus, Number.NaN)).toBe('none');
+    expect(condition(value({ ...stratus, noLift: true, liftMslM: null }), 350)).toBe('nolift');
+    expect(condition(stratus, 2200)).toBe('low');
+
+    // Controls: blue-thermal (4★), near-saturation low LCL (204 m MSL), and overdeveloped behave unchanged.
+    const blue = value({ liftMslM: 2600, liftAglM: 2250, climbMps: 2.6, cloudBaseM: null, lowCloud: false });
+    expect(condition(blue, 350)).toBe('good');
+    expect(verdict(two, [blue, blue], [350, 350], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'ceiling', m: 2600, cloudBase: false });
+    const lowLcl = value({ liftMslM: 204, liftAglM: 104, cloudBaseM: 204, climbMps: 1.5, lowCloud: false });
+    expect(condition(lowLcl, 100)).toBe('low');
+    expect(condition(value({ ...lowLcl, lowCloud: true }), 100)).toBe('low');
+    expect(condition(value({ liftMslM: 2600, climbMps: 2.6, overdeveloped: true, lowCloud: false }), 350)).toBe('weak');
   });
 });
