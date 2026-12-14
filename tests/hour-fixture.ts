@@ -47,9 +47,9 @@ export interface HazardCase {
 
 const calm: Raw = { 'wind-gust-10m': 5, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
 /**
- * TEST-01 part 1: one hour per case and what each view shows. Named footprint exceptions: the route reads no storm
- * level; the launch also reads raw gust and rain at its point and drops CAPE where the build has a storm level; the
- * readout and the day strip show status only; the Windgram and Meteogram show storms only.
+ * TEST-01 part 1: one hour per case and what each view shows. Named footprint exceptions: the launch also reads raw
+ * gust and rain at its point and drops CAPE where the build has a storm level; the readout and the day strip show
+ * status only; the Windgram and Meteogram show storms only.
  */
 export const HAZARD_CASES: readonly HazardCase[] = [
   { name: 'ring hour', stars: 1, factor: 'storm-nearby', flags: 1, raw: calm,
@@ -82,7 +82,7 @@ export const HAZARD_CASES: readonly HazardCase[] = [
     cape: { launch: 'hazard', meteogram: true } },
   // Without the storm level there is no bolt: its CAPE and rain stay under the Meteogram's rule.
   { name: 'night bolt', night: true, stars: 0, factor: 'night', flags: 0, raw: { ...calm, 'precip-rate': 0.5, 'cape-jkg': 800, 'storm-level': 2 },
-    views: { card: 'Storm', strip: 0, launch: 'hazard', route: null, readout: null, windgram: 2, meteogram: true },
+    views: { card: 'Storm', strip: 0, launch: 'hazard', route: 'storm', readout: null, windgram: 2, meteogram: true },
     cape: { launch: 'clear', meteogram: false } },
   { name: 'night storm by the CAPE rule', night: true, stars: 0, factor: 'night', flags: 0, raw: { ...calm, 'precip-rate': 2, 'cape-jkg': 1500 },
     views: { card: '', strip: 0, launch: 'hazard', route: null, readout: null, windgram: null, meteogram: false },

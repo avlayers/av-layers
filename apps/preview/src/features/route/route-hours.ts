@@ -1,4 +1,4 @@
-import { timeZoneOffsetMinutesAt, type RouteSampleValues } from '@av/client';
+import { isHazard, timeZoneOffsetMinutesAt, type RouteSampleValues } from '@av/client';
 import { cumulativeM, flightMs, nearestFrame, sampleAt, type RouteFrame as Frame, type RouteSample, type Turnpoint } from './route-model';
 import { condition, CONDITIONS, legSpeeds, type Condition, type Verdict } from './route-reading';
 
@@ -101,10 +101,14 @@ export function hourLegSpeeds(points: readonly Turnpoint[], still: { samples: re
  * points keep a favourable hour unknown (a point past the run has none); at least a low ceiling's warning for a start
  * that `stalled` on a leg; and whether any point meets a hazard. `ground` is what each point's ceiling must clear (`clearedGround`).
  */
-export function hourConditions(byStart: readonly number[][], values: readonly (RouteSampleValues | null)[], ground: readonly (number | null)[], stalled: readonly boolean[] = [], along?: readonly number[]): { condition: Condition; hazard: boolean }[] {
+export function hourConditions(byStart: readonly number[][], values: readonly (RouteSampleValues | null)[], ground: readonly (number | null)[], stalled: readonly boolean[] = [], along?: readonly number[], unreached?: { readonly byStart: readonly number[][]; readonly values: readonly (RouteSampleValues | null)[] }): { condition: Condition; hazard: boolean }[] {
   const weight = (k: number) => along ? ((along[k + 1] ?? along[k]!) - (along[k - 1] ?? along[k]!)) / 2 : 1;
   return byStart.map((indices, s) => {
-    const met = indices.map((i, k) => i < 0 ? 'none' : condition(values[i], ground[k] === undefined ? NaN : ground[k]!));
+    const met = indices.map((i, k) => {
+      if (i >= 0) return condition(values[i], ground[k] === undefined ? NaN : ground[k]!);
+      const u = stalled[s] ? unreached?.byStart[s]?.[k] ?? -1 : -1;
+      return u >= 0 && isHazard(unreached!.values[u]) ? 'hazard' : 'none';
+    });
     let known = 0;
     const at = new Map<Condition, number>();
     met.forEach((kind, k) => { if (kind !== 'none') { known += weight(k); at.set(kind, (at.get(kind) ?? 0) + weight(k)); } });

@@ -1,10 +1,10 @@
-import { sampleStatusName, STAR_RATING_LAYER_IDS, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
+import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { cloudBaseM, peakNetClimbMps, pilotCeiling } from '@av/contracts/units';
 import { windFromComponents, type StarFactor } from '@av/soaring';
 import { nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
 import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
 import { renderedFrames } from '@av/contracts/publication';
-import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
+import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
 import { assessHour } from './client-assessment.ts';
 
@@ -126,7 +126,7 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
   const layers: Record<string, FrameSampleLayer> = {};
   for (const layer of ROUTE_LAYERS) {
     let neighbours = read.neighbours;
-    const categorical = (STAR_RATING_LAYER_IDS as readonly string[]).includes(layer), fine = routePackSurface(build.manifest.surfaces)?.kind === 'fine';
+    const categorical = (ROUTE_NATIVE_LAYERS as readonly string[]).includes(layer), fine = routePackSurface(build.manifest.surfaces)?.kind === 'fine';
     if (categorical && fine && read.neighbours.some(n => packs.get(n.pack)?.version === 2)) {
       for (const neighbour of read.neighbours) {
         const pack = packs.get(neighbour.pack)!, native = pack.native, cell = read.nativeCell === null ? -1 : native?.cells.indexOf(read.nativeCell) ?? -1;

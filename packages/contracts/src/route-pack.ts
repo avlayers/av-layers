@@ -6,16 +6,19 @@
  */
 import { SAMPLE_BLOCK_SIZE } from './format.js';
 import { locateSampleCell, prepareGridGeometry, type Grid } from './geometry.js';
-import type { LayerId } from './layers.js';
+import { STAR_RATING_LAYER_IDS, type LayerId } from './layers.js';
 
 /**
- * The layers a route reads: lift, the Windgram's dome inputs, boundary-layer wind, the star rating's hazard, and
- * the surface weather the profile shows.
+ * The layers a route reads: lift, the Windgram's dome inputs, boundary-layer wind, the star rating's hazard and storm
+ * level, and the surface weather the profile shows.
  */
 export const ROUTE_LAYERS = [
-  'usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason',
+  'usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'thermal-top-msl', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason', 'storm-level',
   'sfc-temp-c', 'sfc-dewpoint-c', 'cloud-cover-total', 'cloud-cover-low', 'precip-rate'
 ] as const satisfies readonly LayerId[];
+
+/** Categorical route layers kept on their native cells in v2 packs. */
+export const ROUTE_NATIVE_LAYERS = [...STAR_RATING_LAYER_IDS, 'storm-level'] as const satisfies readonly LayerId[];
 
 /** Grid cells along each side of a pack: one sample block, so a pack reads one stored block per shard. */
 export const ROUTE_PACK_SIDE = SAMPLE_BLOCK_SIZE;

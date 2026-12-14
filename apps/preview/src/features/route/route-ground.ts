@@ -160,8 +160,11 @@ function tile(key: string, signal: AbortSignal): Promise<Int16Array | null> {
     context.drawImage(bitmap, 0, 0);
     bitmap.close();
     const rgba = context.getImageData(0, 0, SIZE, SIZE).data, heights = new Int16Array(SIZE * SIZE);
-    // Whole metres; the sea floor reads as the sea surface: a pilot's ground is never below 0 m.
-    for (let i = 0; i < heights.length; i++) heights[i] = Math.max(0, rgba[i * 4]! * 256 + rgba[i * 4 + 1]! - 32768);
+    // Whole metres; preserves below-sea-level land basins (e.g. Death Valley, Dead Sea) while reading ocean bathymetry as 0 m.
+    for (let i = 0; i < heights.length; i++) {
+      const m = rgba[i * 4]! * 256 + rgba[i * 4 + 1]! - 32768;
+      heights[i] = m < -500 ? 0 : m;
+    }
     return heights;
   }).catch(() => { tiles.delete(key); return null; });
   lruSet(tiles, key, load, MAX_TILES);

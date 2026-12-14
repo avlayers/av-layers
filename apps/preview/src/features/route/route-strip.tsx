@@ -9,7 +9,7 @@ import { FINE_MEDIA } from '../../platform/layout';
 import { Glyph } from '../../ui/glyphs';
 import { cumulativeM, distanceText, flightMs, type Turnpoint } from './route-model';
 import { clockText, roundShown, RouteProfileChart, type RouteProfile } from './route-profile';
-import { condition, CONDITION_COLOUR, conditionRuns, roughArrival, unforecastM, type Condition, type Verdict } from './route-reading';
+import { CONDITION_COLOUR, hazardRuns, roughArrival, unforecastM, type Condition, type Verdict } from './route-reading';
 import type { RouteFormat, Waypoint } from './route-export';
 import type { RecentRoute } from './route-types';
 
@@ -242,8 +242,7 @@ export function peekShape(profile: RouteProfile): { ground: string; hazards: [nu
   }
   close();
   if (!path) return null;
-  const hazards = conditionRuns(samples, values.map(value => condition(value, null) === 'hazard' ? 'hazard' : 'none'), length)
-    .filter(([, , kind]) => kind === 'hazard').map(([start, end]): [number, number] => [x(start), x(end)]);
+  const hazards = hazardRuns(samples, values, length, profile.unreached).map(([start, end]): [number, number] => [x(start), x(end)]);
   return { ground: path, hazards };
 }
 

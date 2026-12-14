@@ -250,13 +250,14 @@ const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
  * speed when it makes no progress or its wind costs much of the airspeed (a headwind or a crosswind), a long stretch
  * without forecast or ground, mostly weak lift, else the lowest ceiling.
  */
-export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly (number | null)[], legs: readonly LegWind[], lengthM: number, speedMps: number, least: Crux | null): Verdict {
-  const hazard = values.find(isHazard)?.hazard;
+export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly (number | null)[], legs: readonly LegWind[], lengthM: number, speedMps: number, least: Crux | null, unreached?: readonly (RouteSampleValues | null)[]): Verdict {
+  const hazard = values.find(isHazard)?.hazard ?? unreached?.find(isHazard)?.hazard;
   if (hazard) return { kind: 'hazard', factor: hazard };
   const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, weak: 0, good: 0, none: 0 };
-  for (const [start, end, kind] of conditionRuns(samples, values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!)), lengthM)) span[kind] += end - start;
-  const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM);
-  if (span.nolift >= named) return { kind: 'nolift' };
+  const runs = conditionRuns(samples, values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!)), lengthM);
+  for (const [start, end, kind] of runs) span[kind] += end - start;
+  const named = Math.max(NAMED_MIN_M, NAMED_SHARE * lengthM), trailing = runs.at(-1);
+  if (span.nolift >= named || (trailing?.[2] === 'nolift' && trailing[1] - trailing[0] >= NAMED_MIN_M)) return { kind: 'nolift' };
   if (span.low > 0 && least) return { kind: 'low', clearanceM: least.clearanceM < LOW_CLEARANCE_M ? least.clearanceM : null };
   // The slowest leg with wind, a leg with no progress first, named when its wind costs enough.
   let worst = -1, worstMps = Infinity;
@@ -282,6 +283,12 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
     if (ceiling && groundM[i] !== null && (!lowest || ceiling.m < lowest.m)) lowest = ceiling;
   }
   return lowest ? { kind: 'ceiling', ...lowest } : { kind: 'weak' };
+}
+
+/** Stretches of the route with an evaluated hazard, including still-air hazards downstream of a stall. */
+export function hazardRuns(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], lengthM: number, unreached?: readonly (RouteSampleValues | null)[]): [number, number][] {
+  return conditionRuns(samples, values.map((value, i) => isHazard(value) || isHazard(unreached?.[i]) ? 'hazard' : 'none'), lengthM)
+    .filter(([, , kind]) => kind === 'hazard').map(([start, end]) => [start, end]);
 }
 
 /** The route split into runs of one condition, as `[startM, endM, condition]`: each sample owns the span halfway to its neighbours. */
