@@ -2,6 +2,7 @@ import preact from '@preact/preset-vite';
 import { browserBundleBudget } from '../../scripts/browser-bundle.js';
 import { build, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -23,26 +24,31 @@ function apiPreconnect(base: string | undefined) {
 }
 
 /**
- * The site's Content-Security-Policy, added to `/*` in the built `_headers` (Cloudflare Pages). It names the API origin
- * the build reads (`AV_API_BASE`) and the basemap hosts in features/map (basemap.ts, dem.ts); a new host goes here too.
+ * The site's Content-Security-Policy, added to `/*` in the built `_headers` (Cloudflare Pages) and served by `vite preview`,
+ * so the smoke run reads the app under it. It names the API origin the build reads (`AV_API_BASE`, the app's same
+ * localhost fallback) and the basemap hosts in features/map (basemap.ts, dem.ts; OpenFreeMap's tile index names its tile
+ * host at runtime). A new host, or a Cloudflare script injection such as Web Analytics, goes here too.
  */
 function contentSecurityPolicy(base: string | undefined): Plugin {
-  const api = base ? ` ${new URL(base).origin}` : '';
-  const hosts = 'https://tiles.openfreemap.org https://tiles.mapterhorn.com';
+  const api = new URL(base ?? 'http://localhost:8787').origin, hosts = `${api} https://tiles.openfreemap.org https://tiles.mapterhorn.com`;
   const policy = [
-    "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "worker-src 'self' blob:", "style-src 'self' 'unsafe-inline'",
-    `connect-src 'self' data: blob:${api} ${hosts}`, `img-src 'self' data: blob:${api} ${hosts}`, "font-src 'self' data:",
-    "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"
+    "default-src 'self'", "style-src 'self' 'unsafe-inline'", `connect-src 'self' ${hosts}`, `img-src 'self' data: blob: ${hosts}`,
+    "font-src 'self' data:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"
   ].join('; ');
-  let outDir = 'dist';
+  let outDir = 'dist', building = false;
   return {
     name: 'content-security-policy',
-    apply: 'build',
-    configResolved: config => { outDir = resolve(config.root, config.build.outDir); },
+    configResolved: config => { outDir = resolve(config.root, config.build.outDir); building = config.command === 'build'; },
+    // The policy the served build was written with, so a preview without `AV_API_BASE` still matches its API.
+    configurePreviewServer: server => {
+      const headers = join(outDir, '_headers'), served = existsSync(headers) ? /^ {2}Content-Security-Policy: (.+)$/m.exec(readFileSync(headers, 'utf8'))?.[1] : undefined;
+      server.middlewares.use((_request, response, next) => { response.setHeader('Content-Security-Policy', served ?? policy); next(); });
+    },
     async closeBundle() {
+      if (!building) return;
       const path = join(outDir, '_headers'), headers = await readFile(path, 'utf8');
-      if (!headers.startsWith('/*\n')) throw new Error('_headers must open with the /* rule');
-      await writeFile(path, headers.replace('/*\n', `/*\n  Content-Security-Policy: ${policy}\n`));
+      if (!/^\/\*\r?\n/.test(headers)) throw new Error('_headers must open with the /* rule');
+      await writeFile(path, headers.replace(/^\/\*\r?\n/, `/*\n  Content-Security-Policy: ${policy}\n`));
     }
   };
 }

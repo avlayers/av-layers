@@ -85,6 +85,8 @@ try {
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
+  // `vite preview` serves the deploy's Content-Security-Policy (vite.config.ts): a blocked read fails the smoke.
+  page.on('console', message => { if (message.text().includes('Content Security Policy')) errors.push(message.text()); });
   if (process.env.SMOKE_DEBUG) page.on('requestfailed', request => console.log('failed:', request.url(), request.failure()?.errorText));
 
   await page.goto(stack.baseUrl);
