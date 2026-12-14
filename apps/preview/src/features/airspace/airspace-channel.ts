@@ -1,6 +1,7 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { ChannelView, MapChannel } from '../../channels/channel';
 import type { AirspaceLayer } from './airspace-layer';
+import { AIRSPACE_MIN_ZOOM } from './airspace-release';
 
 /**
  * The ⋯ Airspace switch on the map: loads the layer module on the first show, then shows and hides it (hidden while
@@ -49,7 +50,7 @@ export class AirspaceChannel implements MapChannel {
 
   private readonly check = (): void => {
     const view = this.map.getBounds?.();
-    const now = !!(this.failedIn && view && this.view?.airspaceVisible && !this.view.peeking
+    const now = !!(this.failedIn && view && this.view?.airspaceVisible && !this.view.peeking && this.map.getZoom() >= AIRSPACE_MIN_ZOOM
       && this.failedIn({ west: view.getWest(), south: view.getSouth(), east: view.getEast(), north: view.getNorth() }));
     if (now !== this.failed) { this.failed = now; this.onFailed(now); }
   };

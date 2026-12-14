@@ -3,7 +3,6 @@ import { build, tiles, type OpenAipAirspace } from '../../../../../scripts/airsp
 import { cumulativeM } from '../route/route-model';
 import { airspaceAlong, airspaceAt } from './airspace-query';
 
-
 const { served, failing } = vi.hoisted(() => ({ served: new Map<string, Uint8Array>(), failing: new Set<string>() }));
 vi.mock('./airspace-tiles', () => ({
   airspaceTile: async (x: number, y: number) => { if (failing.has(`${x}/${y}`)) throw new Error('offline'); return served.get(`${x}/${y}`)?.slice().buffer ?? null; },

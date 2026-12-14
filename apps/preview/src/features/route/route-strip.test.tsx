@@ -201,7 +201,7 @@ it('marks an arrival timed over a long stretch without forecast, and offers a re
     legSpeedMps: [10], legs: [], samples, values, groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
   };
   const draw = (failed: 'forecast' | 'terrain' | null, shown = profile) => renderToString(<RouteStrip
-    points={points} profile={shown} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current
+    points={shown.points} profile={shown} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current
     taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
     timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek" selectedFrame="f13"
     hours={{ day: '2026-12-08', days: [], hours: [] }} hourConditions={null} hoursStale={false} actions={{} as RouteActions} failed={failed}
@@ -215,9 +215,27 @@ it('marks an arrival timed over a long stretch without forecast, and offers a re
   // Under 5 % of the route: no mark.
   const known = { ...profile, samples: samples.map(sample => ({ ...sample, frame: 'f13' })), values: samples.map(() => ({ ...routeSampleValues({ layers: {} }), windMps: 3, windFromDeg: 270 })) };
   expect(draw(null, known)).not.toContain('≈');
+  // A route of `km` sampled each kilometre, its last `gapKm` past the run: 2 km, or 5 % up to 10 km, marks it
+  // rough, and past half of it there is no arrival.
+  const gap = (km: number, gapKm: number) => {
+    const at = Array.from({ length: km + 1 }, (_, i) => i * 1000);
+    const spaced = at.map((atM, i) => ({ atM, lat: 0, lon: atM / 111_320, leg: 0, etaMs: profile.startMs + i * 100_000, frame: atM < (km - gapKm) * 1000 ? 'f13' : null }));
+    return draw(null, { ...profile, points: [{ lat: 0, lon: 0 }, { lat: 0, lon: km * 1000 / 111_320 }], cumulative: [0, km * 1000], samples: spaced, values: spaced.map(sample => sample.frame ? values[0]! : null) });
+  };
+  expect(gap(100, 3)).not.toContain('≈');
+  expect(gap(100, 6)).toContain('≈');
+  expect(gap(30, 1)).not.toContain('≈');
+  expect(gap(30, 2)).toContain('≈');
+  expect(gap(300, 9)).not.toContain('≈');
+  expect(gap(300, 11)).toContain('≈');
+  expect(gap(100, 60)).toMatch(/→ <\/span>—/);
+  expect(gap(100, 60)).toMatch(/no forecast for 60\.\d km of it/);
   // A forecast that failed has no arrival; terrain that failed keeps it. Both offer the retry.
   expect(draw('forecast')).toContain("Forecast didn't load: retry");
   expect(draw('forecast')).toMatch(/→ <\/span>—/);
+  // …and in place of the verdict, which a failed read does not have.
+  expect(draw('forecast')).not.toContain('route-verdict');
+  expect(draw('terrain')).toContain('route-verdict');
   expect(draw('terrain')).toContain("Terrain didn't load: retry");
   expect(draw('terrain')).toContain('≈15:46');
 });

@@ -66,9 +66,9 @@ export interface RouteSectionInput {
 
 /** Plot margins, as the Windgram lays them out: heights and the row names left, times and Lift w* above, distance and ground temperature below. */
 const ROUTE_SECTION_MARGIN = { left: 54, right: 8, top: 46, bottom: 33 } as const;
-/** Barbs at most this close across, and wind rows this close up the chart, px. */
 /** Height of the strip marking airspace that failed to load, px. */
-const UNKNOWN_BAND = 6;
+const UNKNOWN_BAND = 8;
+/** Barbs at most this close across, and wind rows this close up the chart, px. */
 const BARB_SPACING = 40, ROW_SPACING = 22, CLOUD_SPACING = 30, CLOUD_SCALE = 0.42, LABEL_SPACING = 46;
 /** The goal's chequered flag on its pole, 4 × 3 squares, to sit on the dark end mark. */
 const GOAL_FLAG = '<path d="M-3.6-4.6V4.8" stroke="#fff" stroke-width="1.2" stroke-linecap="round"/><rect x="-3" y="-4.2" width="7.2" height="5.4" fill="#fff"/>'
@@ -223,7 +223,8 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     `<clipPath id="route-section-plot"><rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}"/></clipPath>`,
     missingDataPattern('route-section-missing'),
     '<pattern id="route-section-hazard" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ef4444"/><rect width="2.4" height="6" fill="#7f1d1d"/></pattern>',
-    '<pattern id="route-section-airspace-unknown" class="wg-as" width="5" height="6" patternUnits="userSpaceOnUse"><rect width="5" height="6" fill="var(--wg-plot)"/><circle cx="2.5" cy="3" r="1.2" fill="var(--wg-as)"/></pattern>',
+    // Grey dots on the paper, in the no-data hatch's ink: unknown, not a zone (whose lines are airspace blue).
+    '<pattern id="route-section-airspace-unknown" width="5" height="8" patternUnits="userSpaceOnUse"><rect width="5" height="8" fill="var(--wg-plot)"/><circle cx="2.5" cy="4" r="1.4" fill="#77758f"/></pattern>',
     '<pattern id="route-section-rain" width="5" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(12)"><path d="M2.5 0v3.6" stroke="#7dd3fc" stroke-width="1.1" stroke-linecap="round"/></pattern>',
     '</defs>',
     `<rect class="wg-frame" width="${fmt(width)}" height="${fmt(height)}" rx="6" fill="var(--wg-frame)"/>`,
@@ -256,7 +257,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround) : null;
   if (airspace) parts.push(airspace.shade);
   // Airspace that failed to load: a strip of airspace-coloured dots on the chart's paper along the foot of the plot, over the ground.
-  const unknownAirspace = (input.airspaceUnknown ?? []).map(([fromM, toM]) => `<rect x="${fmt(x(fromM))}" y="${fmt(scale.bottom - UNKNOWN_BAND)}" width="${fmt(Math.max(2, x(toM) - x(fromM)))}" height="${UNKNOWN_BAND}" class="wg-as route-section-airspace-unknown" fill="url(#route-section-airspace-unknown)"/>`).join('');
+  const unknownAirspace = (input.airspaceUnknown ?? []).map(([fromM, toM]) => `<rect x="${fmt(x(fromM))}" y="${fmt(scale.bottom - UNKNOWN_BAND)}" width="${fmt(Math.max(2, x(toM) - x(fromM)))}" height="${UNKNOWN_BAND}" class="route-section-airspace-unknown" fill="url(#route-section-airspace-unknown)"/>`).join('');
 
   // The climb dome, in the Windgram's bands.
   const envelopes = columns.map(column => Number.isFinite(column.groundM)

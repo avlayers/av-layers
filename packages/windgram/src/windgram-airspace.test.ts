@@ -130,12 +130,12 @@ describe('charts', () => {
       expect(routeBoxAt(scale, [weave], 2500, 800)?.tag).toBe('R');
     });
 
-    it('marks airspace that failed to load with its own strip, not the no-forecast hatch, and a ? under the cursor', () => {
+    it('marks airspace that failed to load with its own strip, over the ground, not the no-forecast hatch', () => {
       const input = { width: 360, height: 124, lengthM: 40_000, columns: [], ground: [{ atM: 0, m: 300 }, { atM: 40_000, m: 300 }], turnpoints: [], system: 'metric' as const, southern: false, airspaceUnknown: [[0, 10_000]] as const };
       const svg = routeSectionSvg(input);
-      expect(svg).toMatch(/<rect x="[\d.]+" y="[\d.]+" width="[\d.]+" height="6" class="wg-as route-section-airspace-unknown" fill="url\(#route-section-airspace-unknown\)"\/>/);
-      expect(svg.indexOf('route-section-ground')).toBeLessThan(svg.indexOf('class="wg-as route-section-airspace-unknown"'));
-      expect(routeSectionSvg({ ...input, airspaceUnknown: [] })).not.toContain('class="wg-as route-section-airspace-unknown"');
+      expect(svg).toMatch(/<rect x="[\d.]+" y="[\d.]+" width="[\d.]+" height="8" class="route-section-airspace-unknown" fill="url\(#route-section-airspace-unknown\)"\/>/);
+      expect(svg.indexOf('route-section-ground')).toBeLessThan(svg.indexOf('class="route-section-airspace-unknown"'));
+      expect(routeSectionSvg({ ...input, airspaceUnknown: [] })).not.toContain('class="route-section-airspace-unknown"');
     });
 
     it('draws boxes under the forecast and the line under the ground', () => {

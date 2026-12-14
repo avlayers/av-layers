@@ -113,8 +113,8 @@ function AirspaceBox({ airspace, theme, onOpen }: { airspace: CardAirspace; them
   if (airspace.unknown) {
     return (
       <button type="button" class="point-airspace" title="Airspace didn't load" aria-label="Airspace didn't load" aria-disabled={onOpen ? undefined : 'true'}
-        style={{ '--swatch-bg': airspaceControl }} onClick={event => { event.stopPropagation(); onOpen?.(); }}>
-        <span class="point-airspace-badge" data-kind="ctl">?</span>
+        style={{ '--swatch-bg': 'var(--av-text-muted)' }} onClick={event => { event.stopPropagation(); onOpen?.(); }}>
+        <span class="point-airspace-badge">?</span>
       </button>
     );
   }

@@ -2,6 +2,7 @@ import { routeSampleValues, type RouteSampleValues, type UnitSystem } from '@av/
 import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { online } from '../../platform/network';
 import { cardHour, cardWeekday } from '../point/point-card';
 import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from './route-model';
 import { solarPosition } from '@av/solar';
@@ -81,22 +82,26 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
   // Airspace along the route, read once per route while the switch is on, and again once terrain that failed comes in.
   // A read with tiles that failed shows them as unknown and tries again after 30 s, or when the network is back.
   const [zones, setZones] = useState<{ points: RouteProfile['points']; list: readonly RouteAirspace[]; unknown: readonly (readonly [number, number])[] } | null>(null);
-  const [retry, setRetry] = useState(0), groundKnown = !profile.pending && profile.ground.every(Number.isFinite);
+  const [retry, setRetry] = useState(0), groundKnown = profile.ground.every(Number.isFinite);
   useEffect(() => {
     if (!airspace) { setZones(null); return; }
-    let live = true, timer = 0;
-    const { points } = profile, again = () => setRetry(n => n + 1);
-    const back = () => { if (document.visibilityState === 'visible' && navigator.onLine !== false) again(); };
+    let live = true, timer = 0, stopOnline = () => {};
+    const { points } = profile, again = () => { if (live) setRetry(n => n + 1); };
+    const shown = () => { if (document.visibilityState === 'visible' && online.peek()) again(); };
+    const later = () => {
+      if (!live) return;
+      timer = window.setTimeout(again, 30_000);
+      let was = online.peek();
+      stopOnline = online.subscribe(on => { if (on && !was) again(); was = on; });
+      document.addEventListener('visibilitychange', shown);
+    };
     void import('../airspace/airspace-query').then(module => module.airspaceAlong(profile, profile))
       .then(({ zones: list, unknown }) => {
         if (!live) return;
         setZones({ points, list, unknown });
-        if (unknown.length) {
-          timer = window.setTimeout(again, 30_000);
-          window.addEventListener('online', back); document.addEventListener('visibilitychange', back);
-        }
-      }, () => { timer = window.setTimeout(again, 30_000); });
-    return () => { live = false; clearTimeout(timer); window.removeEventListener('online', back); document.removeEventListener('visibilitychange', back); };
+        if (unknown.length) later();
+      }, later);
+    return () => { live = false; clearTimeout(timer); stopOnline(); document.removeEventListener('visibilitychange', shown); };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per route: a new hour or speed keeps its points and ground
   }, [airspace, profile.points, groundKnown, retry]);
   const shownZones = zones?.points === profile.points ? zones : null;

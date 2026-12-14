@@ -45,6 +45,7 @@ describe('route section cursor', () => {
     const text = cursor.describe(cursor.near({ atM: 0, heightM: 1100, snap: null })!);
     expect(text).toContain('13:00');
     expect(text).toContain('Climb');
+    expect(text).toMatch(/ above the highest ground, /);
   });
 
   it('says a column past a stall is not reached', () => {
@@ -89,7 +90,7 @@ describe('route section cursor', () => {
     const rows = () => [...host.querySelectorAll('[data-cursor-airspace] text')].map(node => node.textContent);
     cursor.paint(cursor.near({ atM: 20_000, heightM: 1500, snap: null })!, false);
     expect(rows()).toEqual(['?']);
-    expect(cursor.describe(cursor.near({ atM: 20_000, heightM: 1500, snap: null })!)).toMatch(/, airspace unknown$/);
+    expect(cursor.describe(cursor.near({ atM: 20_000, heightM: 1500, snap: null })!)).toMatch(/, airspace didn't load$/);
     cursor.paint(cursor.near({ atM: 40_000, heightM: 1500, snap: null })!, false);
     expect(rows()).toEqual([]);
   });

@@ -2,6 +2,7 @@ import type { Map } from 'maplibre-gl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { weatherContourBeforeId } from '../sky/sky-layer-order';
 import { AirspaceChannel } from './airspace-channel';
+import { airspaceFailedIn } from './airspace-layer';
 import type { ChannelView } from '../../channels/channel';
 
 const protocol = vi.hoisted(() => ({ handler: null as null | ((params: { url: string }, controller: AbortController) => Promise<{ data: ArrayBuffer }>) }));
@@ -117,8 +118,8 @@ describe('AirspaceChannel', () => {
 
   it('tells a tile that failed from an empty one: the switch hears it for the view, and a retry loads it again', async () => {
     const map = fakeMap(BASEMAP), heard: boolean[] = [];
-    let bounds = { getWest: () => 6, getSouth: () => 45.5, getEast: () => 6.5, getNorth: () => 46 };
-    Object.assign(map, { getBounds: () => bounds });
+    let bounds = { getWest: () => 6, getSouth: () => 45.5, getEast: () => 6.5, getNorth: () => 46 }, zoom = 9;
+    Object.assign(map, { getBounds: () => bounds, getZoom: () => zoom });
     const channel = new AirspaceChannel(map as unknown as Map, failed => heard.push(failed));
     channel.update(view());
     await vi.waitFor(() => expect(map.order).toContain('av-airspace-point-label'));
@@ -130,6 +131,9 @@ describe('AirspaceChannel', () => {
     gone.abort();
     await expect(tile(66, 45, gone)).rejects.toThrow();
     expect(heard).toEqual([]);
+    // A tile the release lacks is empty, not failed.
+    expect((await tile(0, 0)).data.byteLength).toBe(0);
+    expect(airspaceFailedIn({ west: -180, south: 84, east: -178, north: 85 })).toBe(false);
     await expect(tile(66, 45)).rejects.toThrow();
     expect(heard).toEqual([true]);
     // Out of view it doesn't count.
@@ -139,6 +143,11 @@ describe('AirspaceChannel', () => {
     bounds = { getWest: () => 6, getSouth: () => 45.5, getEast: () => 6.5, getNorth: () => 46 };
     const setTiles = vi.fn();
     (map.sources['av-airspace'] as Record<string, unknown>).setTiles = setTiles;
+    // Zoomed out past the airspace, there is nothing to retry.
+    zoom = 7;
+    channel.retry();
+    expect(setTiles).not.toHaveBeenCalled();
+    zoom = 9;
     channel.retry();
     expect(setTiles).toHaveBeenCalledWith(['av-airspace://{z}/{x}/{y}']);
     up = true;

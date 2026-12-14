@@ -1,8 +1,6 @@
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { limitsFlight, type ChartAirspace } from '@av/windgram/airspace';
-
-export { UNKNOWN_AIRSPACE } from '@av/windgram/airspace';
 import type { RouteAirspace } from '@av/windgram/route-section';
 import {
   boxText, ceilingHighM, floorLowM, isSurface, limitMetres, parseLimitKey, tagText, tileKey, TILE_EXTENT, TILE_ZOOM,
@@ -10,6 +8,8 @@ import {
 } from './airspace-format';
 import { airspaceTile, resetAirspacePresence } from './airspace-tiles';
 import { pathBetween, pointAlong, type Turnpoint } from '../route/route-model';
+
+export { UNKNOWN_AIRSPACE } from '@av/windgram/airspace';
 
 /** One part of an airspace in its z7 tile: properties, rings and their bounds, tile units. */
 interface Part {

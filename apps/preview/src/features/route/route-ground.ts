@@ -1,6 +1,7 @@
 import { DEM_PACK_ZOOM, DEM_TILE_SIZE as SIZE, DEM_TILES } from '../map/dem';
 import { lruSet } from '../../platform/lru';
 import { lonNear } from '../map/mercator';
+import { pointAlong } from './route-model';
 
 /** Decoded tiles kept between edits; each is 512 KB. Dropped with `releaseGround`. */
 const MAX_TILES = 8;
@@ -45,70 +46,67 @@ export interface GroundEnvelope {
   readonly failed: boolean;
 }
 
-interface Visit { readonly key: string; readonly x: number; readonly y: number; readonly atM: number }
-
 /**
  * The ground along a route from every terrain pixel its line crosses (legs linear in degrees, as drawn), so a crest
- * between two entries still counts, at the finest zoom whose pixels fall in at most `MAX_TILES` tiles.
+ * between two entries still counts, at the finest zoom whose crossed tiles number at most `MAX_TILES`. `groundAt` must
+ * be evenly spaced from 0 to the route's length (as `planSamples` lays it out): each entry holds the pixels within
+ * half a spacing of it, plus its own point.
  */
 export async function groundEnvelope(points: readonly { lat: number; lon: number }[], cumulative: readonly number[], groundAt: readonly number[], signal: AbortSignal): Promise<GroundEnvelope> {
-  const length = cumulative.at(-1) ?? 0, along = (atM: number) => pointOn(points, cumulative, atM);
-  let zoom = DEM_PACK_ZOOM, plan = envelopePlan(points, cumulative, groundAt, along, zoom);
-  while (zoom > 0 && plan.keys.size > MAX_TILES) plan = envelopePlan(points, cumulative, groundAt, along, --zoom);
-  const decoded = new Map(await Promise.all([...plan.keys].map(async key => [key, await tile(key, signal)] as const)));
+  let zoom = DEM_PACK_ZOOM;
+  // The tiles a line crosses are the "pixels" it crosses on a grid of tiles: cheap to count before any pixel walk.
+  while (zoom > 0 && tilesCrossed(points, zoom) > MAX_TILES) zoom--;
+  const n = 2 ** zoom * SIZE, keys = new Set<string>(), length = cumulative.at(-1) ?? 0;
+  const read = (point: { lat: number; lon: number }) => { const at = pixelAt(point, zoom); keys.add(at.key); return at; };
+  const midPixels = groundAt.map(atM => read(pointAlong(points, cumulative, atM))), turnpointPixels = points.map(read);
+  const visits: { key: string; x: number; y: number; atM: number }[] = [];
+  walk(points, cumulative, n, (px, py, atM) => { const at = pixelIn(px, py, n); keys.add(at.key); visits.push({ ...at, atM }); });
+  const decoded = new Map(await Promise.all([...keys].map(async key => [key, await tile(key, signal)] as const)));
   let failed = false;
   const height = ({ key, x, y }: { key: string; x: number; y: number }) => {
     const data = decoded.get(key);
     if (!data) { failed = true; return NaN; }
     return data === SEA ? 0 : data[y * SIZE + x]!;
   };
-  const count = groundAt.length, high = new Float32Array(count).fill(-Infinity), low = new Float32Array(count).fill(Infinity), unknown = new Uint8Array(count);
+  const mid = Float32Array.from(midPixels, height), high = Float32Array.from(mid), low = Float32Array.from(mid), count = groundAt.length;
   const step = count > 1 ? length / (count - 1) : 0;
-  for (const visit of plan.visits) {
+  for (const visit of visits) {
     const m = height(visit);
     // The entries whose half-spacing holds this pixel; one on a boundary counts for both, a route with no length for all.
     const from = step > 0 ? Math.max(0, Math.ceil(visit.atM / step - 0.5 - 1e-9)) : 0, to = step > 0 ? Math.min(count - 1, Math.floor(visit.atM / step + 0.5 + 1e-9)) : count - 1;
     for (let j = from; j <= to; j++) {
-      if (Number.isNaN(m)) { unknown[j] = 1; continue; }
+      // NaN sticks: an entry with any unknown pixel is unknown.
+      if (Number.isNaN(m) || Number.isNaN(high[j]!)) { high[j] = low[j] = NaN; continue; }
       if (m > high[j]!) high[j] = m;
       if (m < low[j]!) low[j] = m;
     }
   }
-  for (let j = 0; j < count; j++) if (unknown[j] || high[j] === -Infinity) high[j] = low[j] = NaN;
-  return { high, low, mid: Float32Array.from(plan.mid, height), turnpoints: Float32Array.from(plan.turnpoints, height), failed };
+  return { high, low, mid, turnpoints: Float32Array.from(turnpointPixels, height), failed };
 }
 
-/** The point `atM` along the route, as `pointAlong` places it, with its longitude unwrapped from the leg's start. */
-function pointOn(points: readonly { lat: number; lon: number }[], cumulative: readonly number[], atM: number) {
-  const last = points.length - 1;
-  let leg = 0;
-  while (leg < last - 1 && cumulative[leg + 1]! < atM) leg++;
-  const a = points[leg]!, b = points[Math.min(leg + 1, last)]!, span = (cumulative[leg + 1] ?? 0) - cumulative[leg]!;
-  const t = span > 0 ? Math.min(1, Math.max(0, (atM - cumulative[leg]!) / span)) : 0;
-  return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (lonNear(b.lon, a.lon) - a.lon) * t };
+/** How many tiles the route's line crosses at `zoom`. */
+function tilesCrossed(points: readonly { lat: number; lon: number }[], zoom: number): number {
+  const n = 2 ** zoom, seen = new Set<number>();
+  walk(points, null, n, (px, py) => seen.add(((px % n) + n) % n * n + Math.min(n - 1, Math.max(0, py))));
+  return seen.size;
 }
 
 /**
- * Every pixel the line crosses at `zoom`: each leg stepped at most a pixel at a time in Mercator pixels, and on a step
- * that moves both ways the two corner pixels too, so a corner the line clips counts. The entries' own points and the
- * turnpoints are read at the same zoom from the same tiles.
+ * Every cell the line crosses on a world grid `n` cells wide (Mercator): each leg stepped at most a cell at a time,
+ * and on a step that moves both ways the two corner cells too, so a corner the line clips counts. `atM` is the
+ * distance along the route of each visit (0 when `cumulative` is null).
  */
-function envelopePlan(points: readonly { lat: number; lon: number }[], cumulative: readonly number[], groundAt: readonly number[], along: (atM: number) => { lat: number; lon: number }, zoom: number) {
-  const visits: Visit[] = [], keys = new Set<string>(), n = 2 ** zoom * SIZE;
-  const visit = (px: number, py: number, atM: number) => {
-    const at = pixelIn(px, py, n);
-    keys.add(at.key);
-    visits.push({ ...at, atM });
-  };
+function walk(points: readonly { lat: number; lon: number }[], cumulative: readonly number[] | null, n: number, visit: (px: number, py: number, atM: number) => void) {
   for (let leg = 0; leg + 1 < points.length; leg++) {
-    const a = points[leg]!, b = { lat: points[leg + 1]!.lat, lon: lonNear(points[leg + 1]!.lon, a.lon) }, from = cumulative[leg]!, span = cumulative[leg + 1]! - from;
+    const a = points[leg]!, b = { lat: points[leg + 1]!.lat, lon: lonNear(points[leg + 1]!.lon, a.lon) };
+    const from = cumulative?.[leg] ?? 0, span = cumulative ? cumulative[leg + 1]! - from : 0;
     const at = (t: number) => ({ px: Math.floor(worldX(a.lon + (b.lon - a.lon) * t, n)), py: Math.floor(worldY(a.lat + (b.lat - a.lat) * t, n)) });
     let t0 = 0, p0 = at(0);
     visit(p0.px, p0.py, from);
-    if (span <= 0) continue;
-    const start = at(0), end = at(1), steps = Math.max(1, 2 * Math.max(Math.abs(end.px - start.px), Math.abs(end.py - start.py)));
+    const end = at(1), steps = 2 * Math.max(Math.abs(end.px - p0.px), Math.abs(end.py - p0.py));
+    if (steps === 0) { if (span > 0) visit(p0.px, p0.py, from + span); continue; }
     for (let k = 1; k <= steps; k++) {
-      // Mercator y is not linear in latitude: a step that still jumps more than a pixel is halved until it doesn't.
+      // Mercator y is not linear in latitude: a step that still jumps more than a cell is halved until it doesn't.
       let t1 = k / steps, p1 = at(t1);
       while (Math.max(Math.abs(p1.px - p0.px), Math.abs(p1.py - p0.py)) > 1 && t1 - t0 > 1e-9) { t1 = (t0 + t1) / 2; p1 = at(t1); }
       const atM = from + span * t1;
@@ -118,8 +116,6 @@ function envelopePlan(points: readonly { lat: number; lon: number }[], cumulativ
       if (t1 < k / steps) k--;
     }
   }
-  const read = (point: { lat: number; lon: number }) => { const at = pixelAt(point, zoom); keys.add(at.key); return at; };
-  return { visits, keys, mid: groundAt.map(atM => read(along(atM))), turnpoints: points.map(read) };
 }
 
 const worldX = (lon: number, n: number) => ((lon + 180) / 360) * n;
@@ -148,6 +144,7 @@ function pixelAt({ lat, lon }: { lat: number; lon: number }, zoom: number) {
 function tile(key: string, signal: AbortSignal): Promise<Int16Array | null> {
   const cached = tiles.get(key);
   if (cached) { lruSet(tiles, key, cached, MAX_TILES); return cached; }
+  if (signal.aborted) return Promise.resolve(null);
   const [z, x, y] = key.split('/');
   const url = DEM_TILES[0]!.replace('{z}', z!).replace('{x}', x!).replace('{y}', y!);
   // A shared tile outlives the edit that asked for it, so it is not tied to that edit's signal.
@@ -168,6 +165,5 @@ function tile(key: string, signal: AbortSignal): Promise<Int16Array | null> {
     return heights;
   }).catch(() => { tiles.delete(key); return null; });
   lruSet(tiles, key, load, MAX_TILES);
-  if (signal.aborted) return Promise.resolve(null);
   return load;
 }

@@ -98,6 +98,10 @@ describe('SkyComposite selection identity', () => {
     expect(clouds.visible).toBe(true);
     expect(isobars.visible).toBe(false);
     expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'unavailable' });
+    // Data the model lacks is not a failure: a retry leaves it alone.
+    const said = statuses.length;
+    sky.retry();
+    expect(statuses).toHaveLength(said);
   });
 
   it('asks again when a prefetch evicts the selected hour, and stays loading', async () => {

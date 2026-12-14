@@ -72,7 +72,6 @@ export function airspaceFailedIn({ west, south, east, north }: { west: number; s
   return false;
 }
 
-
 /**
  * Airspace from the deployed openAIP release (see README): edges from z8, a tint band inside strong areas, and floor labels
  * from z10. Installed on the first show and after each style load; hidden while off or peeking, when MapLibre loads none of its tiles.
@@ -100,7 +99,7 @@ export class AirspaceLayer {
   /** Loads the tiles that failed again (the network is back); a no-op when none did. */
   retry(): void {
     const view = this.map.getBounds();
-    if (!airspaceFailedIn({ west: view.getWest(), south: view.getSouth(), east: view.getEast(), north: view.getNorth() })) return;
+    if (this.map.getZoom() < AIRSPACE_MIN_ZOOM || !airspaceFailedIn({ west: view.getWest(), south: view.getSouth(), east: view.getEast(), north: view.getNorth() })) return;
     resetAirspacePresence();
     const source = this.map.getSource(SOURCE) as { setTiles?: (tiles: string[]) => void } | undefined;
     source?.setTiles?.([`${SCHEME}://{z}/{x}/{y}`]);

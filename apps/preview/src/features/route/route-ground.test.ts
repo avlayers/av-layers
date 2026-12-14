@@ -75,6 +75,19 @@ describe('groundEnvelope', () => {
     expect(Array.from(turnpoints)).toEqual([100, 100]);
   });
 
+  it('gives every entry of a short route a height, and still catches a crest between two', async () => {
+    // 2 km at z10 is about 40 pixels for 200 entries: most entries have no pixel step of their own.
+    const short = [{ lat: 45.9, lon: 6.9 }, { lat: 45.9, lon: 6.9258 }], along = cumulativeM(short);
+    const at = Array.from({ length: 200 }, (_, i) => along[1]! * i / 199);
+    const top = pointAlong(short, along, along[1]! / 2), crest = pixel(top.lat, top.lon, DEM_PACK_ZOOM);
+    serve({ [`${crest.key} ${crest.px} ${crest.py}`]: 1800 });
+    const { high, low } = await groundEnvelope(short, along, at, new AbortController().signal);
+    expect(Array.from(high).filter(Number.isNaN)).toHaveLength(0);
+    expect(Array.from(low).filter(Number.isNaN)).toHaveLength(0);
+    expect(high[99]).toBe(1800);
+    expect(high[0]).toBe(100);
+  });
+
   it('counts a pixel the line only clips at a corner', async () => {
     // In pixels of one z10 tile: from (0.4, 0.92) to (1.6, 1.12). The line clips pixel (0, 1) at x 0.88-1 while its
     // steps go from (0, 0) straight to (1, 1).

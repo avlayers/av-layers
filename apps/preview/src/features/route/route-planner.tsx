@@ -316,12 +316,13 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     // The pilot flies at ground speed: each leg's wind along it from a still-air read gives the leg times, and the
     // columns are read again at those times. Both reads come from route packs, so the second is in memory unless
     // the flight runs into the next day's pack.
-    const still = planSamples(p, plan);
+    // Packs that failed to load for this read: their columns read as no data.
+    const still = planSamples(p, plan), lost = new Set<string>();
     const groundSpeed = async (part: (values: readonly (RouteSampleValues | null)[], done: ReadonlySet<number>) => void) => {
-      const stillValues = await forecast.read(build, still, signal, 'foreground', part);
+      const stillValues = await forecast.read(build, still, signal, 'foreground', part, lost);
       const stillLegs = legWinds(p, still, stillValues);
-      const samples = planSamples(p, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) }), values = await forecast.read(build, samples, signal);
-      return retimed(p, plan, arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), samples, values, moved => forecast.read(build, moved, signal), { samples: still, values: stillValues });
+      const samples = planSamples(p, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) }), values = await forecast.read(build, samples, signal, 'foreground', undefined, lost);
+      return retimed(p, plan, arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), samples, values, moved => forecast.read(build, moved, signal, 'foreground', undefined, lost), { samples: still, values: stillValues });
     };
     let ground: GroundEnvelope | null = null, part: { values: readonly (RouteSampleValues | null)[]; done: ReadonlySet<number> } | null = null;
     // A route with nothing on screen yet shows its ground at once and fills in as each pack lands.
@@ -341,8 +342,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       ]);
       if (signal.aborted) return;
       const made: RouteProfile = { ...base, ...read, ...grounds(groundRead) };
-      // A pack that failed leaves its columns without data; the arrival needs every one the flight crosses.
-      failed.value = forecast.failed(build, still) || forecast.failed(build, read.samples) ? 'forecast' : groundRead.failed ? 'terrain' : null;
+      failed.value = lost.size ? 'forecast' : groundRead.failed ? 'terrain' : null;
       profile.value = made;
       mark('av:route-profile');
       void readWinds(made, build, signal);

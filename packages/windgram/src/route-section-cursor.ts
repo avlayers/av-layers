@@ -10,7 +10,7 @@ import { skyCoverageCode } from './windgram-clouds.ts';
 import { formatQuantity, mpsToKnots } from './windgram-format.ts';
 import { TOL_SNAP_PX } from './windgram-hit-test.ts';
 import type { RouteSectionColumn, RouteSectionInput, RouteSectionLayout, RouteSectionWind } from './route-section.ts';
-import { isNoGo } from './airspace-limit.ts';
+import { isNoGo, UNKNOWN_TAG, zoneName } from './airspace-limit.ts';
 import { airspaceRows, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
 
 /** A level the cursor snaps to. */
@@ -110,7 +110,6 @@ function routeReading(column: RouteSectionColumn, heightM: number, winds: readon
 }
 
 /** The chip for airspace that failed to load. */
-const UNKNOWN_TAG = '?';
 
 /** `showRows` puts the airspace rows' markup under the tile (route-section.ts owns that HTML sink). */
 export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSectionInput, layout: RouteSectionLayout, showRows?: (markup: string) => void): RouteCursor {
@@ -124,8 +123,8 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     if (!found) {
       const [from, to] = layout.span(index);
       found = routeZonesAt(scale, input.airspace ?? [], from, to);
-      // Airspace that failed to load over the column: a `?` chip, the words in the description.
-      if (input.airspaceUnknown?.some(([a, b]) => a < to && from < b)) found.push({ tag: UNKNOWN_TAG, nogo: false, floor: null, ceiling: null, above: false });
+      // Airspace that failed to load over the column: a `?` chip first (as on the point's Windgram), the words in the description.
+      if (input.airspaceUnknown?.some(([a, b]) => a < to && from < b)) found.unshift({ tag: UNKNOWN_TAG, nogo: false, floor: null, ceiling: null, above: false });
       zones.set(index, found);
     }
     return found;
@@ -221,9 +220,11 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     const column = columns[p.index]!, reading = routeReading(column, p.heightM, input.winds, p.index);
     const climb = reading.estimatedClimbMps;
     const hot = routeBoxAt(scale, input.airspace ?? [], column.atM, p.heightM)?.tag;
-    const airspace = zonesAt(p.index).filter(zone => !zone.above).map(zone => zone.tag === UNKNOWN_TAG ? 'airspace unknown' : zone.tag).sort((a, b) => Number(b === hot) - Number(a === hot));
+    const airspace = zonesAt(p.index).filter(zone => !zone.above).map(zone => zoneName(zone.tag)).sort((a, b) => Number(b === hot) - Number(a === hot));
     const unreached = input.unreachedAtM != null && column.atM > input.unreachedAtM;
-    return [unreached ? 'Not reached' : column.time, p.snap === 'tol' && !(column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) ? `Top of lift ${header(p)}` : header(p), `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
+    // AGL counts from the highest ground in the column's stretch: said in full, as the tile has no room for it.
+    const said = header(p).replace(/ AGL$/, ' above the highest ground');
+    return [unreached ? 'Not reached' : column.time, p.snap === 'tol' && !(column.cloudBaseM !== null && column.liftMslM !== null && column.cloudBaseM < column.liftMslM) ? `Top of lift ${said}` : said, `${formatQuantity(p.heightM, 'elevation', undefined, system)} MSL`,
       climb ? `Climb ${formatQuantity(climb, 'lift', 1, system)}` : null, ...airspace].filter(Boolean).join(', ');
   };
 

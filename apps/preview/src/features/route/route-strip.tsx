@@ -146,13 +146,16 @@ export function RouteStrip(props: StripProps) {
   // Geometry follows edits immediately; times and verdict wait for the current request.
   const length = props.points.length > 1 ? cumulativeM(props.points).at(-1) ?? null : null;
   // The arrival waits for the ground-speed read: until then it would be a still-air guess.
-  // Without the forecast there is no arrival; one timed over a long stretch without forecast is rough (≈).
-  const unforecast = fresh && !fresh.pending && props.failed !== 'forecast' ? unforecastM(fresh.samples, fresh.values, length ?? 0) : 0, rough = roughArrival(unforecast, length ?? 0);
-  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : props.failed === 'forecast' ? '—'
+  // Without the forecast there is no arrival; one timed over a long stretch without forecast is rough (≈), and one
+  // mostly without it is no arrival at all.
+  const unforecast = fresh && !fresh.pending && props.failed !== 'forecast' ? unforecastM(fresh.samples, fresh.values, length ?? 0) : 0;
+  const unknownEnd = props.failed === 'forecast' || unforecast > (length ?? 0) / 2, rough = !unknownEnd && roughArrival(unforecast, length ?? 0);
+  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : unknownEnd ? '—'
     : `${rough ? '≈' : ''}${clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone, fresh.startMs)}`] : ['', ''];
-  const timesTitle = rough ? `Start → arrival (≈: no forecast for ${distanceText(unforecast, units)} of it)` : 'Start → arrival';
+  const timesTitle = unforecast && (rough || unknownEnd) ? `Start → arrival (${rough ? '≈: ' : ''}no forecast for ${distanceText(unforecast, units)} of it)` : 'Start → arrival';
   const retryLabel = props.failed === 'forecast' ? 'Forecast didn\'t load: retry' : 'Terrain didn\'t load: retry';
-  const badge = fresh && props.verdict ? verdictBadge(props.verdict, units) : null;
+  // A read that failed has no verdict to give: its ↻ stands in the badge's place, next to the missing arrival.
+  const badge = fresh && props.verdict && props.failed !== 'forecast' ? verdictBadge(props.verdict, units) : null;
   // The last open height, so the head's tap brings back what the pilot chose.
   const opened = useRef<Sheet>(sheet === 'peek' ? 'half' : sheet);
   // Recent routes are read and named only while ⋯ is open.
@@ -175,7 +178,7 @@ export function RouteStrip(props: StripProps) {
       </div>
       <header class="route-head">
         <button type="button" class="route-summary" aria-expanded={sheet !== 'peek'} aria-controls="route-profile"
-          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : props.failed === 'forecast' ? 'unknown' : `${rough ? 'about ' : ''}${end.replace('≈', '')}`}` : ''}${badge ? `, ${badge.label}` : ''}`}
+          aria-label={`${sheet === 'peek' ? 'Show' : 'Hide'} the profile: ${length === null ? 'loading' : distanceText(length, units)}${start ? `, ${start} to ${fresh?.pending ? 'loading' : unknownEnd ? 'unknown' : `${rough ? 'about ' : ''}${end.replace('≈', '')}`}` : ''}${badge ? `, ${badge.label}` : ''}`}
           title={sheet === 'peek' ? 'Show the profile' : 'Hide the profile'} onClick={() => actions.sheet(sheet === 'peek' ? opened.current : 'peek')}>
           <span class="route-distance">{length === null ? '…' : distanceText(length, units)}</span>
           {start ? <span class="route-times" title={timesTitle}><span class="route-start">{`${start} → `}</span>{end}</span> : null}
