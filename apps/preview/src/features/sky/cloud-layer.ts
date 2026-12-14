@@ -1,6 +1,7 @@
 import type { ImageSource, Map as MapLibreMap } from 'maplibre-gl';
-import { clampOpacity, previewRasterLayer } from '@av/client';
+import { clampOpacity, previewRasterLayer, type PreparationBudget } from '@av/client';
 import type { ChannelStyles, CloudStyleId } from '../../themes/theme';
+import { BudgetedBitmapCache } from './bitmap-cache';
 import { contourLines, type GeoPt } from './contours';
 import { cloudContourOpacity, CLOUD_CONTOUR_STROKE as STROKE } from './cloud-contour-style';
 import {
@@ -267,7 +268,7 @@ export function buildCloudContourGeoJson(field: SynopticField): CloudContourGeoJ
  * with razor-sharp WebGL vector nephanalysis/overcast contours placed strictly below map labels.
  */
 export class CloudLayerController {
-  private readonly images = new Map<string, { image: ImageData; coordinates: Coordinates }>();
+  private readonly images: BudgetedBitmapCache<{ image: ImageData; coordinates: Coordinates }>;
   private readonly contours = new Map<string, CloudContourGeoJson>();
   private shownBitmapKey = '';
   private shownContourKey = '';
@@ -275,7 +276,9 @@ export class CloudLayerController {
   /** Over a Field the veil draws lighter (`skyOverField`). */
   private fade = 1;
 
-  constructor(private readonly map: MapLibreMap, private readonly supported: boolean) {}
+  constructor(private readonly map: MapLibreMap, private readonly supported: boolean, budget?: PreparationBudget) {
+    this.images = new BudgetedBitmapCache(MAX_IMAGE_CACHE, 'sky-cloud-bitmap', budget);
+  }
 
   paint(field: SynopticField, styles: ChannelStyles, opacity: number, visible: boolean): void {
     if (!this.supported || !field.hasClouds) {
@@ -283,13 +286,15 @@ export class CloudLayerController {
       return;
     }
     const bmpKey = `${field.id}:${styles.cloudStyle}:${styles.darkChrome ? 'd' : 'l'}`;
-    // MapLibre uploads the pixels and keeps its own reference, so an evicted entry needs no release.
-    const entry = lruGet(this.images, bmpKey, MAX_IMAGE_CACHE, () => {
+    // MapLibre uploads the pixels and keeps its own reference, so an evicted entry only releases its budget lease.
+    let entry = this.images.get(bmpKey);
+    if (!entry) {
       const image = new ImageData(CLOUD_CANVAS_W, CLOUD_CANVAS_H);
       renderSmoothCloudRgba(field, styles.cloudStyle, styles.darkChrome, image.data, CLOUD_CANVAS_W, CLOUD_CANVAS_H);
       const coordinates: Coordinates = [[field.west, field.north], [field.east, field.north], [field.east, field.south], [field.west, field.south]];
-      return { image, coordinates };
-    });
+      entry = { image, coordinates };
+      this.images.set(bmpKey, entry, this.shownBitmapKey);
+    }
 
     if (!this.map.getSource(CLOUD_SOURCE_ID)) {
       this.shownBitmapKey = '';
@@ -337,6 +342,11 @@ export class CloudLayerController {
       this.map.setPaintProperty(CLOUD_CONTOUR_OVERCAST_ID, 'line-color', cc.overcastColor);
       this.map.setPaintProperty(CLOUD_CONTOUR_OVERCAST_ID, 'line-opacity', cloudContourOpacity(styles.cloudStyle).overcast);
     }
+  }
+
+  /** Evicts offscreen cached cloud bitmaps to free at least `requiredBytes`, keeping the shown bitmap. */
+  relievePressure(requiredBytes = 1): number {
+    return this.images.relievePressure(requiredBytes, this.shownBitmapKey);
   }
 
   clear(): void {

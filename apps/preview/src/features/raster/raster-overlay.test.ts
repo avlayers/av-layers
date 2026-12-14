@@ -753,3 +753,65 @@ it('replaces the displayed frame in an unsupported browser even when steady-stat
   expect(f.state()?.displayed?.frame).toBe(second.id);
   expect(f.sources.size).toBe(1);
 });
+
+it('relieves external offscreen sky bitmaps in loadDetail before dropping the active raster or failing', async () => {
+  const mib = 1024 * 1024, budget = createPreparationBudget(40 * mib);
+  // 16.67 MiB texture pool + ~9.15 MiB per slot (coveringCount=1 + 24 pan tiles = 25 tiles).
+  // Two slots + pool = ~34.97 MiB; holding 12 MiB of offscreen sky bitmaps makes the second slot fail until relieved.
+  const skyLeases = Array.from({ length: 12 }, () => budget.reserve('sky-cloud-bitmap', 1 * mib, 'background')!);
+  const relieveExternal = vi.fn((requiredBytes: number) => {
+    let freed = 0;
+    while (freed < requiredBytes && skyLeases.length) {
+      const lease = skyLeases.shift()!;
+      freed += lease.bytes;
+      lease.release();
+    }
+    return freed > 0;
+  });
+
+  const f = fixture(1, false, { budget, relieveExternal }), b = build(), [first, second] = b.manifest.frames;
+  f.overlay.select(b, AGL, first.id);
+  await f.complete();
+  expect(f.state()?.displayed?.frame).toBe(first.id);
+  expect(f.sources.size).toBe(1);
+  expect(relieveExternal).not.toHaveBeenCalled();
+
+  // Selecting the second frame hits RasterBudgetError on addSlot; loadDetail relieves external sky bitmaps
+  // first so the active raster stays mounted during handoff and the replacement succeeds without limited/failed state.
+  f.overlay.select(b, AGL, second.id);
+  expect(relieveExternal).toHaveBeenCalledOnce();
+  expect(f.sources.size).toBe(2);
+  expect(f.state()).toMatchObject({ displayed: { frame: first.id }, replacementFailed: false, limited: false });
+  expect(budget.snapshot()['sky-cloud-bitmap'] ?? 0).toBeLessThan(12 * mib);
+
+  await f.complete();
+  expect(f.state()).toMatchObject({ displayed: { frame: second.id }, replacementFailed: false, limited: false });
+  expect(budget.used).toBeLessThanOrEqual(40 * mib);
+  for (const lease of skyLeases) lease.release();
+});
+
+it('relieves external offscreen sky bitmaps in loadDetail for initial texture pool plus slot allocation', async () => {
+  const mib = 1024 * 1024, budget = createPreparationBudget(30 * mib);
+  // Initial load needs ~16.67 MiB texture pool + ~9.15 MiB slot = ~25.82 MiB; holding 12 MiB of sky bitmaps blocks it.
+  const skyLeases = Array.from({ length: 12 }, () => budget.reserve('sky-cloud-bitmap', 1 * mib, 'background')!);
+  const relieveExternal = vi.fn((requiredBytes: number) => {
+    let freed = 0;
+    while (freed < requiredBytes && skyLeases.length) {
+      const lease = skyLeases.shift()!;
+      freed += lease.bytes;
+      lease.release();
+    }
+    return freed > 0;
+  });
+
+  const f = fixture(1, false, { budget, relieveExternal }), b = build(), [first] = b.manifest.frames;
+  f.overlay.select(b, AGL, first.id);
+  expect(relieveExternal).toHaveBeenCalledOnce();
+  expect(relieveExternal.mock.calls[0]![0]).toBeGreaterThan(25 * mib);
+  expect(f.sources.size).toBe(1);
+  expect(f.state()).toMatchObject({ replacementFailed: false, limited: false });
+
+  await f.complete();
+  expect(f.state()).toMatchObject({ displayed: { frame: first.id }, replacementFailed: false, limited: false });
+  for (const lease of skyLeases) lease.release();
+});
