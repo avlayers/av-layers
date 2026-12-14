@@ -367,7 +367,7 @@ describe('Meteogram', () => {
     const day = REAL_DAYS.find(d => d.id === 'roldanillo')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const render = (forecast: SiteForecast) => renderMeteogram({
       hours: forecast.hours, axis: forecast.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(forecast, day.date, tz) }], timeZone: tz,
-      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: false, idPrefix: 'r',
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: false, idPrefix: 'r',
     });
     // Mid level (2.5 to 6 km over the ground: about 750 to 450 hPa here) stratiform layers, and the hours with one and no convective layer.
     const midLayer = (h: PublishedForecastHour) => analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => {
@@ -403,7 +403,7 @@ describe('Meteogram', () => {
     const day = REAL_DAYS.find(d => d.id === 'roldanillo')!, fc = await loadRealDay(day), tz = fc.site.timeZone;
     const render = (forecast: SiteForecast) => renderMeteogram({
       hours: forecast.hours, axis: forecast.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(forecast, day.date, tz) }], timeZone: tz,
-      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: false, idPrefix: 'k',
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: false, idPrefix: 'k',
     });
     // Tops that put every layer in the middle band: a deck from under 2 km reaching up into it.
     const lows = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.baseM < (h.modelTerrainM ?? 0) + 2000 && l.topM > (h.modelTerrainM ?? 0) + 100));
@@ -423,7 +423,7 @@ describe('Meteogram', () => {
     const day = REAL_DAYS.find(d => d.id === 'wanaka')!, fc = await loadRealDay(day), tz = fc.site.timeZone, ICON_TOPS = { lowTop: 0.8, midTop: 0.4, ofSurface: true } as const;
     const render = (forecast: SiteForecast) => renderMeteogram({
       hours: forecast.hours, axis: forecast.hours.map(h => h.validAt), days: [{ key: day.date, daylight: daylightForDate(forecast, day.date, tz) }], timeZone: tz,
-      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), southernHemisphere: true, idPrefix: 'w',
+      width: 600, height: 320, system: 'metric', theme: 'paper', frame: () => pointFrame({}), build, southernHemisphere: true, idPrefix: 'w',
     });
     // Cumulus whose middle is above 0.8 of surface pressure (about 1,900 m here), where ICON's middle band starts.
     const towers = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && analyzeHourCloudLayers(h, hourSampling(h)).layers.some(l => l.kind !== 'stratiform' && (l.baseM + l.topM) / 2 > 1900));
