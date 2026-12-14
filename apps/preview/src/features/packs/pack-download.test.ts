@@ -63,7 +63,7 @@ const chunkFill = (frame: number, tile: number): number => (frame * 37 + tile) %
 const routePackBytes = (buildId: string, block: string, day: string): Uint8Array<ArrayBuffer> => encodeRoutePack({ version: 1, buildId, block: block.split(',').map(Number) as [number, number], columns: 1, rows: 1, frames: [`day-${day}`], layers: [], scales: [], values: new Int16Array(0), flags: new Uint8Array(0) }) as Uint8Array<ArrayBuffer>;
 
 /** An API with one model whose latest run is `buildId`, and the basemap hosts. Counts requests by URL. */
-function network(state: { buildId: string; packs?: boolean; series?: number; routePacks?: boolean | 'swapped'; area?: { bounds: GeographicBounds; detail: GeographicBounds[] }; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
+function network(state: { buildId: string; packs?: boolean; series?: number; routePacks?: boolean | 'swapped' | 'none'; area?: { bounds: GeographicBounds; detail: GeographicBounds[] }; cycle?: string; catalog?: unknown[]; fail?: (url: string) => boolean; status?: (url: string) => number | undefined }) {
   const seen: string[] = [], past: string[] = [];
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
@@ -115,8 +115,8 @@ function network(state: { buildId: string; packs?: boolean; series?: number; rou
     // Route packs, alone and (`state.routePacks`) several of a day together, at most 8, each as its length and its bytes.
     const routePack = (block: string, day: string) => routePackBytes(state.buildId, block, day);
     const alone = /\/route-pack\?block=(\d+,\d+)&day=(\d+)(?:&version=2)?$/.exec(url), together = /\/route-packs\?blocks=([\d,;]+)&day=(\d+)(?:&version=2)?$/.exec(url);
-    if (state.routePacks !== undefined && url.startsWith(root) && alone) return new Response(routePack(alone[1]!, alone[2]!));
-    if (state.routePacks && url.startsWith(root) && together) {
+    if (state.routePacks !== 'none' && url.startsWith(root) && alone) return new Response(routePack(alone[1]!, alone[2]!));
+    if (state.routePacks && state.routePacks !== 'none' && url.startsWith(root) && together) {
       const blocks = together[1]!.split(';');
       // The API's limits: 8 different blocks, of 512 KiB of values together.
       const grid = routePackSurface(manifest.surfaces)!.grid, count = routePackDays(renderedFrames(manifest), grid)[Number(together[2])]![1], layers = ROUTE_LAYERS.filter(layer => manifest.layers.includes(layer)).length;
@@ -1191,4 +1191,93 @@ it('allows 404 and 204 on open-sea vector, terrain, and glyph assets while skipp
   const noAirspaceDone = await syncPack(deps(noAirspaceNet.fetchImpl), noAirspacePack.id, live);
   expect(noAirspaceDone.whole).toBe(true);
   expect(noAirspaceNet.seen.some(url => url.includes('/airspace/'))).toBe(false);
+});
+
+it('withholds whole when all lift-* chunks 404, keeps partial valid data usable, and repairs only missing lift keys on resync', async () => {
+  const manifest = manifestOf(A), tiles = packTiles(layoutOf(manifest), gridsOf(manifest), BOUNDS), frame = manifest.frames[0]!.id;
+  const liftTiles = tiles.filter(tile => tile.kind.startsWith('lift-'));
+  const fineTile = tiles.find(tile => tile.kind === 'fine')!;
+  expect(liftTiles.length).toBeGreaterThan(0);
+
+  const caches = cacheStorage();
+  const missingLiftNet = network({ buildId: A, status: url => /\/lift-\d+\//.test(url) ? 404 : undefined });
+  const pack = await createPack(db, { id: 'missing-lift', name: 'Alps', bounds: BOUNDS }, NOW);
+  const incomplete = await syncPack(deps(missingLiftNet.fetchImpl, caches), pack.id, live);
+
+  // Partial valid data (fine, overview, field, route packs) is stored and usable, while whole is withheld.
+  expect(incomplete.whole).toBe(false);
+  expect(packWhole(incomplete, NOW)).toBe(false);
+  expect(incomplete.builds).toHaveLength(1);
+  expect(incomplete.builds[0]!.held).toBe(true);
+  expect(incomplete.builds[0]!.missing?.lift?.length).toBe(liftTiles.length * manifest.frames.length);
+  expect(incomplete.builds[0]!.missing?.route).toBeUndefined();
+  expect((await readTiles(db, A, frame, fineTile.kind, fineTile.tile, fineTile.tile))?.length).toBe(fineTile.bytes);
+  expect(await readTiles(db, A, frame, liftTiles[0]!.kind, liftTiles[0]!.tile, liftTiles[0]!.tile)).toBeNull();
+
+  // Re-syncing the same buildId repairs ONLY the missing lift-* chunks without re-fetching fine, overview, field, or route packs.
+  const repairNet = network({ buildId: A });
+  const repaired = await syncPack(deps(repairNet.fetchImpl, caches), pack.id, live);
+  expect(repaired.whole).toBe(true);
+  expect(packWhole(repaired, NOW)).toBe(true);
+  expect(repaired.builds[0]!.missing).toBeUndefined();
+  const dataRequests = repairNet.seen.filter(url => /\/data\/[^/]+\/(?:pack\?|[a-z0-9-]+\/\d)/.test(url));
+  expect(dataRequests.length).toBeGreaterThan(0);
+  expect(dataRequests.every(url => /lift-\d+/.test(url) && !/(?:^|[,/])(?:fine|overview-|field-|wind)/.test(url))).toBe(true);
+  expect(repairNet.seen.some(url => url.includes('/route-pack'))).toBe(false);
+  expect(repairNet.seen.some(url => url.endsWith('/data-layout'))).toBe(false);
+  for (const tile of liftTiles) expect((await readTiles(db, A, frame, tile.kind, tile.tile, tile.tile))?.length).toBe(tile.bytes);
+
+  // Subsequent idle sync short-circuits cleanly.
+  const idleNet = network({ buildId: A });
+  await syncPack(deps(idleNet.fetchImpl, caches), pack.id, live);
+  expect(idleNet.seen).toEqual([`${API}/v1/catalog`, VECTOR_TILEJSON_URL]);
+});
+
+it('withholds whole when route blocks 404 or exceed MAX_ROUTE_PACKS, and repairs only missing route blocks on resync', async () => {
+  const caches = cacheStorage();
+  const line = [{ lat: 45.2, lon: 6.2 }, { lat: 45.8, lon: 6.8 }];
+  const missingRouteNet = network({ buildId: A, routePacks: 'none' });
+  const pack = await createPack(db, { id: 'route', name: 'Route', bounds: BOUNDS, line }, NOW);
+  const incomplete = await syncPack(deps(missingRouteNet.fetchImpl, caches), pack.id, live);
+
+  expect(incomplete.whole).toBe(false);
+  expect(packWhole(incomplete, NOW)).toBe(false);
+  expect(incomplete.builds[0]!.held).toBe(true);
+  expect(incomplete.builds[0]!.missing?.route?.length).toBeGreaterThan(0);
+  expect(incomplete.builds[0]!.missing?.lift).toBeUndefined();
+
+  // Re-syncing the same buildId fetches ONLY the missing route blocks (zero tile, /series, or descriptor requests).
+  const repairNet = network({ buildId: A, routePacks: true });
+  const repaired = await syncPack(deps(repairNet.fetchImpl, caches), pack.id, live);
+  expect(repaired.whole).toBe(true);
+  expect(packWhole(repaired, NOW)).toBe(true);
+  expect(repaired.builds[0]!.missing).toBeUndefined();
+  expect(repairNet.seen.some(url => url.includes('/route-pack'))).toBe(true);
+  expect(repairNet.seen.some(url => /\/data\/[^/]+/.test(url))).toBe(false);
+  expect(repairNet.seen.some(url => url.includes('/series'))).toBe(false);
+  await deletePack(deps(repairNet.fetchImpl, caches), pack.id);
+
+  // Route days exceeding MAX_ROUTE_PACKS (240) record omitted route blocks and withhold whole: true.
+  const CAPPED = '20261030T000000Z-44444444-4444-4444-8444-444444444444';
+  const cycle = '2026-10-30T00:00:00.000Z', cycleMs = Date.parse(cycle);
+  const manyDays = Array.from({ length: 12 }, (_, day) => ({
+    id: `f${String(day * 24).padStart(3, '0')}`,
+    validTime: new Date(cycleMs + day * 24 * 3_600_000).toISOString(),
+    intervalStart: new Date(cycleMs + Math.max(0, day * 24 - 1) * 3_600_000).toISOString(),
+    intervalEnd: new Date(cycleMs + day * 24 * 3_600_000).toISOString()
+  }));
+  const wideBounds: GeographicBounds = [0, 35, 30, 55];
+  manifests.set(CAPPED, fixtureManifestV5({ buildId: CAPPED, cycle, expiresAt: '2026-11-15T00:00:00.000Z', mapData: { sha256: sha, bytes: 100 }, frames: manyDays }));
+  try {
+    const cappedNet = network({ buildId: CAPPED, cycle, routePacks: true, area: { bounds: wideBounds, detail: [] } });
+    const cappedPack = await createPack(db, { id: 'capped-route', name: 'Wide', bounds: wideBounds }, NOW);
+    const capped = await syncPack(deps(cappedNet.fetchImpl), cappedPack.id, live);
+    expect(capped.whole).toBe(false);
+    expect(packWhole(capped, NOW)).toBe(false);
+    expect(capped.builds[0]!.held).toBe(true);
+    expect(capped.builds[0]!.missing?.route?.length).toBeGreaterThan(0);
+    await deletePack(deps(cappedNet.fetchImpl), cappedPack.id);
+  } finally {
+    manifests.delete(CAPPED);
+  }
 });

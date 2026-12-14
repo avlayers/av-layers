@@ -3,6 +3,7 @@ import { render } from 'preact';
 import { Window } from 'happy-dom';
 import { renderToString } from 'preact-render-to-string';
 import { createStartup } from '../../app/startup';
+import { packWhole, servedBuilds, type Pack } from '../packs/pack-store';
 import { peekShape, RouteStrip, type RouteActions } from './route-strip';
 import { routeSampleValues } from '@av/client';
 import { mountRouteSection, routeSectionLayout, routeSectionSvg } from '@av/windgram/route-section';
@@ -582,4 +583,47 @@ it('renders instability advisory cue and never unqualified good for zero-rain CA
     hourConditions={[{ condition: 'hazard', hazard: true }]} hoursStale={false} actions={{} as RouteActions}
   />);
   expect(hazardHtml).toContain('class="route-verdict" data-tone="hazard" title="Storm"');
+});
+
+it('withholds the green offline check when route blocks are missing and shows it once complete', () => {
+  const now = Date.UTC(2026, 11, 8, 12, 0, 0);
+  const points = [{ lat: 46.41, lon: 8.13 }, { lat: 46.55, lon: 8.35 }];
+  const completePack: Pack = {
+    id: 'route',
+    name: 'Route',
+    bounds: [8, 46, 9, 47],
+    detail: [],
+    line: points,
+    createdAt: now - 60_000,
+    whole: true,
+    builds: [{ model: 'gfs', buildId: 'gfs-1', cycle: '2026-12-08T06:00:00.000Z', throughMs: now + 86_400_000, held: true, heldAt: now - 60_000 }]
+  };
+  const missingRoutePack: Pack = {
+    ...completePack,
+    whole: false,
+    builds: [{ ...completePack.builds[0]!, missing: { route: ['0,0@0'] } }]
+  };
+  const statusFor = (pack: Pack) => packWhole(pack, now, servedBuilds([pack], now)) ? 'whole' as const : 'stopped' as const;
+  const renderOffline = (pack: Pack) => renderToString(<RouteStrip
+    points={points} profile={null} verdict={null} current={false}
+    taskBlocked={false} loading={false} speedKmh={25} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame={null} hours={{ day: null, days: [], hours: [] }} hourConditions={null} hoursStale={false}
+    offlineSupported offline packable offlinePack={{ status: statusFor(pack) }}
+    actions={{} as RouteActions}
+  />);
+
+  const incompleteHtml = renderOffline(missingRoutePack);
+  expect(statusFor(missingRoutePack)).toBe('stopped');
+  expect(incompleteHtml).not.toContain('data-status="whole"');
+  expect(incompleteHtml).not.toContain('aria-label="Downloaded"');
+  expect(incompleteHtml).toContain('data-status="stopped"');
+  expect(incompleteHtml).toContain('Retry offline download');
+
+  const completeHtml = renderOffline(completePack);
+  expect(statusFor(completePack)).toBe('whole');
+  expect(completeHtml).toContain('data-status="whole"');
+  expect(completeHtml).toContain('aria-label="Downloaded"');
+  expect(completeHtml).not.toContain('Retry offline download');
 });
