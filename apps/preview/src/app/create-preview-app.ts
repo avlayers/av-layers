@@ -567,6 +567,7 @@ export function createPreviewApp(options: {
       // Airspace over the open point, and map tiles in view, that failed to load (no-ops otherwise).
       live.point?.syncAirspace();
       airspaceChannel?.retry();
+      live.sky?.retry();
     };
     document.addEventListener('visibilitychange', () => { ops.updateFreshness(); retry(); }, { signal });
     window.addEventListener('online', retry, { signal });

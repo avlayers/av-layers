@@ -233,6 +233,14 @@ export class SkyComposite implements MapChannel {
     this.sampler.dispose();
   }
 
+  /**
+   * Loads again a wanted channel left unavailable (the network is back). One the model lacks settles without a fetch,
+   * so a no-op apart from its status.
+   */
+  retry(): void {
+    if (this.supported && SKY_CHANNELS.some(channel => this.wanted(channel) && this.pending[channel] === 'unavailable')) this.syncActiveFrame();
+  }
+
   private selection(): string | null {
     return this.build && this.frame ? `${this.build.manifest.buildId}:${this.frame}` : null;
   }
