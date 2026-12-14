@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { gzipSync } from 'node:zlib';
 import type { Plugin } from 'vite';
@@ -27,6 +28,22 @@ interface BundleLimits {
   css?: { entry: number; firstForecast: number; lazy: number };
   /** gzip budget for a worker script the bundle emits as an asset, which no chunk counts; the build must emit it. */
   worker?: { file: RegExp; limit: number };
+}
+
+let summaryStarted = false;
+
+/**
+ * With `AV_BUNDLE_REPORT` set, logs measured gzip bytes against their limits and, in GitHub Actions, adds them to the
+ * job summary: CI's run history is the record of bundle sizes. Call before failing a budget so the numbers still show.
+ */
+export function reportBundle(rows: readonly (readonly [group: string, bytes: number, limit: number])[]): void {
+  if (!process.env.AV_BUNDLE_REPORT) return;
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (!summary) return;
+  const lines = rows.map(([group, bytes, limit]) => `| ${group} | ${bytes.toLocaleString('en-US')} | ${limit.toLocaleString('en-US')} | ${(limit - bytes).toLocaleString('en-US')} |`);
+  if (!summaryStarted) lines.unshift('### Preview bundle (B gzip)', '', '| Group | Measured | Limit | Headroom |', '| --- | ---: | ---: | ---: |');
+  summaryStarted = true;
+  appendFileSync(summary, `${lines.join('\n')}\n`);
 }
 
 /** gzip budgets for the preview bundle's JS and CSS; the entry may not reach MapLibre GL. @public (Vite config) */
@@ -77,25 +94,25 @@ export function browserBundleBudget(limits: BundleLimits): Plugin {
         else lazyBytes += bytes;
       }
       if (limits.firstForecastModules && first.size === entry.size) this.error('No first-forecast chunk matched; the entry must load the app dynamically');
+      const worker = limits.worker && Object.values(bundle).find(output => output.type === 'asset' && limits.worker!.file.test(`/${output.fileName}`));
+      const workerBytes = worker?.type === 'asset' ? gzipSync(worker.source).byteLength : 0;
+      const cssBytes = (files: Set<string>) => [...files].reduce((sum, file) => {
+        const asset = bundle[file];
+        return sum + (asset?.type === 'asset' ? gzipSync(asset.source).byteLength : 0);
+      }, 0);
+      const sizes = { entry: cssBytes(css.entry), firstForecast: cssBytes(css.firstForecast), lazy: cssBytes(css.lazy) };
+      if (process.env.AV_BUNDLE_REPORT) console.log('BUNDLE', JSON.stringify({ entryBytes, firstBytes, lazyBytes, css: sizes, workerBytes }));
+      reportBundle([
+        ['Entry JS', entryBytes, limits.entry], ['First-forecast JS', firstBytes, limits.firstForecast], ['Lazy JS', lazyBytes, limits.lazy],
+        ...limits.css ? [['Entry CSS', sizes.entry, limits.css.entry], ['First-forecast CSS', sizes.firstForecast, limits.css.firstForecast], ['Lazy CSS', sizes.lazy, limits.css.lazy]] as const : [],
+        ...limits.worker ? [['MapLibre worker', workerBytes, limits.worker.limit]] as const : []
+      ]);
       if (entryBytes > limits.entry || firstBytes > limits.firstForecast || lazyBytes > limits.lazy || (limits.lazy > 0 && lazyBytes === 0)) {
         this.error(`Browser JS budget exceeded or lazy chunk missing: entry ${entryBytes}/${limits.entry}, first-forecast ${firstBytes}/${limits.firstForecast}, lazy ${lazyBytes}/${limits.lazy} B gzip`);
       }
-      if (limits.worker) {
-        const { file, limit } = limits.worker, asset = Object.values(bundle).find(output => output.type === 'asset' && file.test(`/${output.fileName}`));
-        const workerBytes = asset?.type === 'asset' ? gzipSync(asset.source).byteLength : 0;
-        if (process.env.AV_BUNDLE_REPORT) console.log('BUNDLE worker', workerBytes);
-        if (!workerBytes || workerBytes > limit) this.error(`Browser worker budget exceeded or worker missing: ${workerBytes}/${limit} B gzip`);
-      }
-      if (limits.css) {
-        const cssBytes = (files: Set<string>) => [...files].reduce((sum, file) => {
-          const asset = bundle[file];
-          return sum + (asset?.type === 'asset' ? gzipSync(asset.source).byteLength : 0);
-        }, 0);
-        const sizes = { entry: cssBytes(css.entry), firstForecast: cssBytes(css.firstForecast), lazy: cssBytes(css.lazy) };
-        if (process.env.AV_BUNDLE_REPORT) console.log("BUNDLE", JSON.stringify({ entryBytes, firstBytes, lazyBytes, css: sizes }));
-        if (sizes.entry > limits.css.entry || sizes.firstForecast > limits.css.firstForecast || sizes.lazy > limits.css.lazy) {
-          this.error(`Browser CSS budget exceeded: entry ${sizes.entry}/${limits.css.entry}, first-forecast ${sizes.firstForecast}/${limits.css.firstForecast}, lazy ${sizes.lazy}/${limits.css.lazy} B gzip`);
-        }
+      if (limits.worker && (!workerBytes || workerBytes > limits.worker.limit)) this.error(`Browser worker budget exceeded or worker missing: ${workerBytes}/${limits.worker.limit} B gzip`);
+      if (limits.css && (sizes.entry > limits.css.entry || sizes.firstForecast > limits.css.firstForecast || sizes.lazy > limits.css.lazy)) {
+        this.error(`Browser CSS budget exceeded: entry ${sizes.entry}/${limits.css.entry}, first-forecast ${sizes.firstForecast}/${limits.css.firstForecast}, lazy ${sizes.lazy}/${limits.css.lazy} B gzip`);
       }
     }
   };
