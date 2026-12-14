@@ -47,13 +47,13 @@ it('flags a wet rated hour and keeps a hazard\'s own glyph, its words only in th
   // The audit's wet 3½★ hour: the rain flag shows beside the stars.
   const wet = verdict({ flags: STAR_FLAG_WET });
   expect(wet).toContain('3½★');
-  expect(wet).toContain('aria-label="Rain"');
+  expect(wet).toContain('aria-label="Precip"');
   expect(wet).not.toContain('data-hazard');
   expect(verdict({ flags: STAR_FLAG_STORM })).toContain('aria-label="Storm nearby"');
   const hazard = verdict({ status: 'hazard', stars: null, factor: 'wind-aloft', flags: STAR_FLAG_WET });
   expect(hazard).not.toContain('★');
   expect(hazard).toContain('data-hazard');
-  expect(hazard).toContain('aria-label="Wind aloft · Rain"');
+  expect(hazard).toContain('aria-label="Wind aloft · Precip"');
   expect(verdict({ status: 'hazard', stars: null, factor: null })).toContain('aria-label="Hazard"');
 });
 
@@ -129,15 +129,15 @@ it('shows the verdict line\'s words as a hint on a tap anywhere along it', () =>
   };
   try {
     // The hour's text already carries the flags: the hint says each once.
-    expect(show({ flags: STAR_FLAG_WET, text: '3.5★ (limited by climb) · rain' })).toEqual(['3.5★ (limited by climb) · rain', 'Rain']);
-    expect(hint).toHaveBeenLastCalledWith('3.5★ (limited by climb) · rain');
+    expect(show({ flags: STAR_FLAG_WET, text: '3.5★ (limited by climb) · precip' })).toEqual(['3.5★ (limited by climb) · precip', 'Precip']);
+    expect(hint).toHaveBeenLastCalledWith('3.5★ (limited by climb) · precip');
     expect(show({ status: 'hazard', stars: null, factor: 'wind-aloft', flags: STAR_FLAG_STORM, text: 'Hazard: strong wind aloft · storm nearby' })).toEqual(['Wind aloft · Storm nearby']);
     expect(hint).toHaveBeenLastCalledWith('Hazard: strong wind aloft · storm nearby');
     // A 0★ hour draws nothing, yet a tap says why it is zero, before any flag.
     expect(show({ stars: 0, factor: 'no-thermals', text: '0★ (no thermals)' })).toEqual([]);
     expect(hint).toHaveBeenLastCalledWith('0★ (no thermals)');
-    expect(show({ stars: 0, factor: 'night', text: '0★ (night) · rain', flags: STAR_FLAG_WET })).toEqual(['Rain']);
-    expect(hint).toHaveBeenLastCalledWith('0★ (night) · rain');
+    expect(show({ stars: 0, factor: 'night', text: '0★ (night) · precip', flags: STAR_FLAG_WET })).toEqual(['Precip']);
+    expect(hint).toHaveBeenLastCalledWith('0★ (night) · precip');
     hint.mockClear();
     // An empty line has nothing to say.
     show(null);
@@ -535,9 +535,20 @@ it('builds hazard cue details for wind level/speed, gust window, rain, and missi
   expect(hazardCue(gustStars, { ...values, gustMps: 45 / 3.6, gustWindowH: 1 } as PointCardValues, 'metric').details).toEqual(['Gusts 45 km/h (1 h max)']);
   expect(hazardCue(gustStars, { ...values, gustMps: 45 / 3.6, gustWindowH: 0 } as PointCardValues, 'metric').details).toEqual(['Gusts 45 km/h (instant)']);
   expect(hazardCue(gustStars, { ...values, gustMps: 45 / 3.6, gustWindowH: null } as PointCardValues, 'metric').details).toEqual(['Gusts 45 km/h']);
-  // Rain hazard and wet advisory surface >= 0.05 mm/h; trace precip (< 0.05 mm/h) and non-rain hours omit it.
-  expect(hazardCue({ ...stars({ status: 'hazard', stars: null, factor: 'rain', text: 'Hazard: rain' }), rain: { state: 'value', mmPerHour: 2.4 } }, values, 'metric').details).toEqual(['Rain 2.4 mm/h']);
-  expect(hazardCue({ ...stars({ flags: STAR_FLAG_WET, text: '3.5★ (limited by climb) · rain' }), rain: { state: 'value', mmPerHour: 0.02 } }, values, 'metric').details).toEqual([]);
+  // Liquid-equivalent precip hazard and wet advisory surface >= 0.05 mm/h with interval length & total; trace (< 0.05 mm/h) and non-wet hours omit it.
+  expect(hazardCue({ ...stars({ status: 'hazard', stars: null, factor: 'rain', text: 'Hazard: precip' }), rain: { state: 'value', mmPerHour: 2.4 } }, values, 'metric').details).toEqual(['Precip 2.4 mm/h']);
+  // Frozen-precipitation case: sub-freezing precip uses "Precip" (never claims "Rain") and reports 1h mean + total.
+  expect(hazardCue(
+    { ...stars({ status: 'hazard', stars: null, factor: 'rain', text: 'Hazard: precip' }), rain: { state: 'value', mmPerHour: 2.0 } },
+    { ...values, precipWindowH: 1 },
+    'metric'
+  ).details).toEqual(['Precip 2.0 mm/h (1h mean, 2.0 mm)']);
+  // Concentrated shower spanning GFS hours 72-75 (9.0 mm total -> 3.0 mm/h 3h outlook mean): distinct from 1h rate and surfaces total in metric & imperial.
+  const showerStars = { ...stars({ status: 'hazard', stars: null, factor: 'showers', text: 'Hazard: showers' }), rain: { state: 'value' as const, mmPerHour: 3.0 } };
+  expect(hazardCue(showerStars, { ...values, precipWindowH: 3, precipOutlook: true }, 'metric').details).toEqual(['Precip 3.0 mm/h (3h outlook mean, 9.0 mm)']);
+  expect(hazardCue(showerStars, { ...values, precipWindowH: 3, precipOutlook: true }, 'imperial').details).toEqual(['Precip 0.12 in/h (3h outlook mean, 0.35 in)']);
+  expect(hazardCue(showerStars, { ...values, precipWindowH: 1 }, 'metric').details).toEqual(['Precip 3.0 mm/h (1h mean, 3.0 mm)']);
+  expect(hazardCue({ ...stars({ flags: STAR_FLAG_WET, text: '3.5★ (limited by climb) · precip' }), rain: { state: 'value', mmPerHour: 0.02 } }, values, 'metric').details).toEqual([]);
   expect(hazardCue({ ...stars({ factor: 'climb', text: '3.5★ (limited by climb)' }), rain: { state: 'value', mmPerHour: 0.3 } }, values, 'metric').details).toEqual([]);
   // Missing checks.
   const missingStars: PointCardStars = { ...stars({ stars: 3, factor: 'hazard-data-missing', text: '3★ (missing data)' }), missing: ['cape', 'storm', 'wind-profile'] };

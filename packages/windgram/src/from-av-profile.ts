@@ -2,6 +2,7 @@ import { CLOUD_SUPPORT_MASK, cloudBandTops, type LayerId } from '@av/contracts/l
 import {
   isUtcZone,
   pointMapLift,
+  precipWindowHours,
   assessHour,
   boltLevel,
   type GeoPoint,
@@ -178,6 +179,7 @@ function chartHour(
     cloudCapped: diagnostics?.cloudCapped ?? null,
     ...(thermalSupport ? { cloudSupport: thermalSupport } : {}),
     ...(diagnostics?.belowGroundBridgeExceeded !== undefined ? { belowGroundBridgeExceeded: diagnostics.belowGroundBridgeExceeded } : {}),
+    ...(frame && precipWindowHours(build, frame) !== null ? { precipWindowH: precipWindowHours(build, frame) } : {}),
     stormLevel: frame ? boltLevel(assessHour(frame, build)) : null,
     layerWind: diagnostics
       ? {

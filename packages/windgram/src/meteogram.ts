@@ -10,7 +10,7 @@ import { barbGeometry } from './wind-barb.ts';
 import type { WindgramCloudLayerSummary } from './scene-types.ts';
 import { analyzeHourCloudLayers, CLEAR_SKY_MAX_PERCENT, HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
 import { effectiveHourGroundM } from './windgram-climb.ts';
-import { compass16, convertQuantity, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { compass16, convertQuantity, precipIntervalDetail, roundedElevationLabel, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { barbShapeMarkup } from './windgram-glyphs.ts';
 import { escapeMarkup as escape } from './windgram-markup.ts';
 import { hourSampling } from './windgram-sampling.ts';
@@ -476,7 +476,11 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     if (t !== null) dot(ty(t), 'wg-mg-dot-temp');
     // A high or low named beside the cursor already reads its temperature.
     if (t !== null && !named.some(n => n.t === Math.round(t) && Math.abs(n.x - cx) < Math.max(34, 2 * HOUR_MS * pxPerMs))) { tags.push({ y: Math.max(ty(t) - 7, tempY[0] + 5), text: `${formatNumber(Math.round(t))}°`, className: 'wg-mg-val-temp' }); }
-    if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) tags.push({ y: tempY[1] - 6, text: `${rainText(s.precipitationMmHr!)} ${unitLabel('rainRate', system)}`, className: 'wg-mg-val-rain' });
+    if ((s.precipitationMmHr ?? 0) >= RAIN_MIN_MM) {
+      const rateStr = `${rainText(s.precipitationMmHr!)} ${unitLabel('rainRate', system)}`;
+      const interval = precipIntervalDetail(s.precipitationMmHr!, c.hour.precipWindowH, c.hour.outlook, system);
+      tags.push({ y: tempY[1] - 6, text: interval ? `${rateStr} (${interval.totalText} / ${interval.compactWindow})` : rateStr, className: 'wg-mg-val-rain' });
+    }
     if (w !== null) {
       dot(wy(w), 'wg-mg-dot-wind');
       const dir = s.windDirectionDeg === null || s.windSpeedMps! * 3.6 < CALM_KMH ? '' : `${compass16(s.windDirectionDeg)} `;
@@ -508,7 +512,11 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     const t = temp(s.temperatureC), td = temp(s.dewPointC);
     if (t !== null) said.push(`temperature ${formatNumber(Math.round(t))} ${tUnit}`);
     if (td !== null) said.push(`dew point ${formatNumber(Math.round(td))} ${tUnit}`);
-    if (s.precipitationMmHr !== null) said.push(`precipitation ${s.precipitationMmHr < RAIN_MIN_MM ? '0' : rainText(s.precipitationMmHr)} ${unitLabel('rainRate', system)}`);
+    if (s.precipitationMmHr !== null) {
+      const rateStr = `${s.precipitationMmHr < RAIN_MIN_MM ? '0' : rainText(s.precipitationMmHr)} ${unitLabel('rainRate', system)}`;
+      const interval = precipIntervalDetail(s.precipitationMmHr, c.hour.precipWindowH, c.hour.outlook, system);
+      said.push(interval ? `precipitation ${rateStr} (${interval.windowTag}, ${interval.totalText})` : `precipitation ${rateStr}`);
+    }
     if (s.cloudCoverTotalPercent !== null) {
       const [high, mid, low] = c.clouds, bands = high !== null && mid !== null ? ` (${low === null ? '' : `low ${Math.round(low)}, `}mid ${Math.round(mid)}, high ${Math.round(high)})` : '';
       said.push(`cloud ${Math.round(s.cloudCoverTotalPercent)}%${bands}`);
@@ -675,7 +683,7 @@ function symbol(sky: Sky, day: boolean, cx: number, cy: number, scale: number): 
 export function meteogramKeyMarkup(semantics: SiteForecast['semantics'], system: UnitSystem, southernHemisphere: boolean): string {
   const row = (swatch: string, text: string) =>
     `<li><svg viewBox="0 0 22 12" width="22" height="12" aria-hidden="true" class="windgram wg-meteogram">${swatch}</svg>${escape(text)}</li>`;
-  const rain = semantics.precipitation === 'windowMeanRate' ? 'Precipitation, hour mean' : 'Precipitation';
+  const rain = semantics.precipitation === 'windowMeanRate' ? 'Precipitation, interval mean' : 'Precipitation';
   const gust = semantics.gust === 'hourMax' ? 'Gust, hour max' : semantics.gust === 'instant' ? 'Gust, instant' : 'Gust';
   return `<ul class="wg-mg-key">${[
     row('<path class="wg-mg-temp" d="M1 6H21"/>', 'Temperature'),

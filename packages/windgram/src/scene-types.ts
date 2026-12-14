@@ -87,6 +87,8 @@ export interface WindgramReading {
   surfaceWindSpeedMps: number | null;
   surfaceWindDirectionDeg: number | null;
   precipitationMmHr: number | null;
+  /** Precipitation time support in hours: interval span for interval-mean (e.g. 1 or 3), 0 for valid-time, null/absent when unknown. */
+  precipWindowH?: number | null;
   capeJkg: number | null;
   /** Multiplies source CAPE before comparing against instability thresholds (1.5 for mixed-layer CAPE, 1 otherwise). */
   capeFactor?: number;

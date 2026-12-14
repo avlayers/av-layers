@@ -2,7 +2,7 @@
 import { formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt } from '@av/client/timezone';
-import { clamp, compassDegrees, fahrenheitToCelsius, formatClimbRate, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, type UnitSystem } from './windgram-format.ts';
+import { clamp, compassDegrees, fahrenheitToCelsius, formatClimbRate, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, precipIntervalDetail, type UnitSystem } from './windgram-format.ts';
 import { visibleTolM } from './windgram-hit-test.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
@@ -152,6 +152,15 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
   const system = view.unitSystem;
   const rainLabel = view.precipitationSemantics === 'instantRate' ? 'Precipitation rate sample'
     : view.precipitationSemantics === 'windowMeanRate' ? 'Mean precipitation rate (preceding interval)' : 'Precipitation rate (timing unspecified)';
+  const precipDetail = reading.precipitationMmHr === null
+    ? 'Precipitation rate unavailable'
+    : (() => {
+      const rate = formatQuantity(reading.precipitationMmHr, 'rainRate', undefined, system);
+      const interval = precipIntervalDetail(reading.precipitationMmHr, reading.precipWindowH, reading.outlook, system);
+      if (interval) return `Precip (${interval.windowTag}) ${rate} (${interval.totalText} total)`;
+      if (reading.precipWindowH === 0) return `Precip (instant) ${rate}`;
+      return `${rainLabel} ${rate}`;
+    })();
   const layer = reading.publishedLayerWind;
   const wind = (speed: number | null, direction: number | null) => speed === null ? 'unavailable'
     : `${formatQuantity(speed, 'wind', undefined, system)}${direction === null || speed === 0 ? '' : ` from ${compassDegrees(direction)}`}`;
@@ -169,7 +178,7 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
     `Model surface wind ${wind(reading.surfaceWindSpeedMps, reading.surfaceWindDirectionDeg)}`,
     reading.gustKt === null ? null : `${view.gustLabel} ${barbSpeed(reading.gustKt, system)}`,
     shiftDetail,
-    reading.precipitationMmHr === null ? 'Precipitation rate unavailable' : `${rainLabel} ${formatQuantity(reading.precipitationMmHr, 'rainRate', undefined, system)}`,
+    precipDetail,
     reading.warmLayerAloft ? 'Warm layer aloft (>0.5 °C above sub-freezing layer)' : null,
     `${view.capeLabel} ${reading.capeJkg === null ? 'unavailable' : `${formatNumber(reading.capeJkg)} J/kg`}`,
     fineTerrainDetail,

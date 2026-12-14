@@ -356,7 +356,7 @@ it('leads the point summary with the hour\'s stars and their reason, or the haza
   expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32) })).toMatch(/^Hazard: storm nearby · (?!storm)/);
   expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(16) })).toMatch(/^Hazard: strong wind near the ground · /);
   // Wind aloft (6) with storm, unstable and wet flags.
-  expect(summary({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)) })).toMatch(/^0\.5★ \(strong wind aloft\) · storm nearby · unstable air · rain · /);
+  expect(summary({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)) })).toMatch(/^0\.5★ \(strong wind aloft\) · storm nearby · unstable air · precip · /);
   expect(summary({ 'star-rating': cell(5), 'star-rating-reason': cell(3) })).toMatch(/^5★ · /);
   expect(summary({ 'star-rating': cell(null, 'unavailable') })).toMatch(/^Stars unavailable · /);
   expect(summary({})).not.toContain('★');
@@ -364,7 +364,7 @@ it('leads the point summary with the hour\'s stars and their reason, or the haza
   expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32), 'storm-level': cell(3) })).toMatch(/^Hazard: storm, model lightning · (?!storm)/);
   expect(summary({ 'star-rating': cell(0, 'hazard'), 'star-rating-reason': cell(13 + 32), 'storm-level': cell(2) })).toMatch(/^Hazard: storm · (?!storm)/);
   expect(summary({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)), 'storm-level': cell(2) })).toMatch(/^0\.5★ \(strong wind aloft\) · storm · unstable air · (?!rain)/);
-  expect(summary({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)), 'storm-level': cell(0) })).toMatch(/^0\.5★ \(strong wind aloft\) · storm nearby · unstable air · rain · /);
+  expect(summary({ 'star-rating': cell(0.5), 'star-rating-reason': cell(6 + (7 << 5)), 'storm-level': cell(0) })).toMatch(/^0\.5★ \(strong wind aloft\) · storm nearby · unstable air · precip · /);
   // An unrated hour still names its storm, as the map's bolt does.
   expect(summary({ 'star-rating': cell(null, 'unavailable'), 'storm-level': cell(3) })).toMatch(/^Stars unavailable · storm, model lightning · /);
 });
@@ -404,6 +404,57 @@ it('gives the point card the raw published launch gust in km/h and records the i
   expect(pointCardValues(frame1h, withSupport('interval-maximum'))).toMatchObject({ launchGustKmh: expect.closeTo(36, 9), gustWindowH: 1 });
   expect(pointCardValues(frame3h, withSupport('interval-maximum'))).toMatchObject({ launchGustKmh: expect.closeTo(36, 9), gustWindowH: 3 });
   expect(pointCardValues({ ...frame3h, layers: {} }, withSupport('interval-maximum'))).toMatchObject({ launchGustKmh: null, gustWindowH: null });
+});
+
+it('records liquid-equivalent precip interval length and marks 3h GFS outlook frames (hours 72-75) (#587)', () => {
+  const base = fixtureBuild();
+  const runStartMs = Date.parse('2026-10-30T00:00:00Z');
+  const iso = (h: number) => new Date(runStartMs + h * 3_600_000).toISOString();
+  const f072 = { id: 'f072', validTime: iso(72), intervalStart: iso(71), intervalEnd: iso(72) };
+  const f075 = { id: 'f075', validTime: iso(75), intervalStart: iso(72), intervalEnd: iso(75) };
+  const build = {
+    ...base,
+    manifest: {
+      ...base.manifest,
+      model: 'gfs',
+      frames: [f072, f075],
+      mapFrameCount: 1,
+    },
+  } as typeof base;
+  const cell = (value: number, status: 'valid' | 'hazard' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  // 1h frozen-precipitation case: sub-freezing surface air with liquid-equivalent precip rate; never claims "rain".
+  const frozenFrame = {
+    ...f072,
+    layers: {
+      'precip-rate': cell(2.0),
+      'sfc-temp-c': cell(-4.0),
+      'star-rating': cell(0, 'hazard'),
+      'star-rating-reason': cell(10), // rain factor
+    },
+  };
+  const frozenCard = pointCardValues(frozenFrame, build);
+  expect(frozenCard.precipWindowH).toBe(1);
+  expect(frozenCard.precipOutlook).toBeUndefined();
+  expect(frozenCard.stars?.text).toBe('Hazard: precip');
+  // Concentrated shower spanning GFS hours 72-75 (9.0 mm total -> 3.0 mm/h 3h outlook mean).
+  const shower72to75 = {
+    ...f075,
+    layers: { 'precip-rate': cell(3.0) },
+  };
+  expect(pointCardValues(shower72to75, build)).toMatchObject({ precipWindowH: 3, precipOutlook: true });
+  // Instantaneous support reports 0; missing precip value reports null.
+  const instantBuild = {
+    ...build,
+    manifest: {
+      ...build.manifest,
+      descriptors: {
+        ...build.manifest.descriptors,
+        layers: { ...build.manifest.descriptors.layers, 'precip-rate': { ...build.manifest.descriptors.layers['precip-rate'], timeSupport: 'valid-time' } },
+      },
+    },
+  } as typeof build;
+  expect(pointCardValues(shower72to75, instantBuild).precipWindowH).toBe(0);
+  expect(pointCardValues({ ...f075, layers: {} }, build).precipWindowH).toBeNull();
 });
 
 it('interpolates the 750 m AGL wind from the hour profile for PointCard lee checks', () => {
