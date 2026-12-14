@@ -476,7 +476,7 @@ describe('SkyComposite selection identity', () => {
 });
 
 describe('SkyComposite rain warming', () => {
-  afterEach(() => { vi.useRealTimers(); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
   it('warms only the hour asked for, and stops the old hour\'s walk when the hour changes', () => {
     vi.useFakeTimers();
@@ -500,6 +500,106 @@ describe('SkyComposite rain warming', () => {
     expect(pause).not.toHaveBeenCalled();
     sky.select(b1, 'f3');
     expect(pause).toHaveBeenCalledOnce();
+  });
+
+  it('cancels warmTimer and pauses warming with zero new calls after hiding the last visible sky channel', () => {
+    vi.useFakeTimers();
+    const warmSampler = vi.spyOn(sampler, 'warmHorizon'), pauseSampler = vi.spyOn(sampler, 'pauseWarming');
+    const warmRain = vi.spyOn(rain, 'warmHorizon'), pauseRain = vi.spyOn(rain, 'pauseWarming');
+    const { sky } = create({ clouds: true, isobars: false, rain: true }), b1 = build('b1');
+    sampler.cache.set('b1:f0', field('b1', 'f0'));
+    rain.cached.add('b1:f0');
+    sky.select(b1, 'f0');
+    pauseSampler.mockClear(); pauseRain.mockClear();
+
+    // Hide both channels before warmTimer fires: zero warming calls should start.
+    sky.setVisibility({ cloudsVisible: false, rainVisible: false });
+    expect(pauseSampler).toHaveBeenCalledOnce();
+    expect(pauseRain).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1_000);
+    expect(warmSampler).not.toHaveBeenCalled();
+    expect(warmRain).not.toHaveBeenCalled();
+  });
+
+  it('pauses sampler and rain warming while peeking and resumes when peeking ends', () => {
+    vi.useFakeTimers();
+    const warmSampler = vi.spyOn(sampler, 'warmHorizon'), pauseSampler = vi.spyOn(sampler, 'pauseWarming');
+    const warmRain = vi.spyOn(rain, 'warmHorizon'), pauseRain = vi.spyOn(rain, 'pauseWarming');
+    const { sky } = create({ clouds: true, isobars: true, rain: true }), b1 = build('b1');
+    sampler.cache.set('b1:f0', field('b1', 'f0'));
+    rain.cached.add('b1:f0');
+    sky.select(b1, 'f0');
+    vi.advanceTimersByTime(1_000);
+    expect(warmSampler).toHaveBeenCalledOnce();
+    expect(warmRain).toHaveBeenCalledOnce();
+    warmSampler.mockClear(); warmRain.mockClear();
+    pauseSampler.mockClear(); pauseRain.mockClear();
+
+    sky.setVisibility({ peeking: true });
+    expect(pauseSampler).toHaveBeenCalledOnce();
+    expect(pauseRain).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1_000);
+    expect(warmSampler).not.toHaveBeenCalled();
+    expect(warmRain).not.toHaveBeenCalled();
+
+    sky.setVisibility({ peeking: false });
+    vi.advanceTimersByTime(1_000);
+    expect(warmSampler).toHaveBeenCalledOnce();
+    expect(warmRain).toHaveBeenCalledOnce();
+  });
+
+  it('replans synoptic warming for mslp-hpa alone when hiding clouds while isobars stays visible', () => {
+    vi.useFakeTimers();
+    const warmSampler = vi.spyOn(sampler, 'warmHorizon'), pauseSampler = vi.spyOn(sampler, 'pauseWarming');
+    const warmRain = vi.spyOn(rain, 'warmHorizon'), pauseRain = vi.spyOn(rain, 'pauseWarming');
+    const { sky, statuses } = create({ clouds: true, isobars: true, rain: true }), b1 = build('b1');
+    sampler.cache.set('b1:f0', field('b1', 'f0'));
+    rain.cached.add('b1:f0');
+    sky.select(b1, 'f0');
+    vi.advanceTimersByTime(1_000);
+    expect(warmSampler).toHaveBeenCalledWith(b1, 'f0', expect.anything(), { needClouds: true, needMslp: true });
+    expect(warmRain).toHaveBeenCalledOnce();
+    warmSampler.mockClear(); warmRain.mockClear();
+    pauseSampler.mockClear(); pauseRain.mockClear();
+
+    sky.setVisibility({ cloudsVisible: false });
+    expect(pauseSampler).toHaveBeenCalledOnce();
+    expect(pauseRain).not.toHaveBeenCalled();
+    expect(clouds.visible).toBe(false);
+    expect(isobars.visible).toBe(true);
+    expect(statuses.at(-1)).toEqual({ isobars: 'ready', rain: 'ready' });
+
+    vi.advanceTimersByTime(1_000);
+    expect(warmSampler).toHaveBeenCalledOnce();
+    expect(warmSampler).toHaveBeenCalledWith(b1, 'f0', expect.anything(), { needClouds: false, needMslp: true });
+    expect(warmRain).not.toHaveBeenCalled();
+
+    // Hiding the remaining channels cancels any further warming.
+    warmSampler.mockClear(); pauseSampler.mockClear();
+    sky.setVisibility({ isobarsVisible: false, rainVisible: false });
+    expect(pauseSampler).toHaveBeenCalledOnce();
+    expect(pauseRain).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1_000);
+    expect(warmSampler).not.toHaveBeenCalled();
+    expect(warmRain).not.toHaveBeenCalled();
+  });
+
+  it('keeps pending synoptic warming alive when rain is hidden before warmTimer fires', () => {
+    vi.useFakeTimers();
+    const warmSampler = vi.spyOn(sampler, 'warmHorizon');
+    const warmRain = vi.spyOn(rain, 'warmHorizon'), pauseRain = vi.spyOn(rain, 'pauseWarming');
+    const { sky } = create({ clouds: false, isobars: true, rain: true }), b1 = build('b1');
+    sampler.cache.set('b1:f0', field('b1', 'f0'));
+    rain.cached.add('b1:f0');
+    sky.select(b1, 'f0');
+    pauseRain.mockClear();
+
+    sky.setVisibility({ rainVisible: false });
+    expect(pauseRain).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1_000);
+    expect(warmRain).not.toHaveBeenCalled();
+    expect(warmSampler).toHaveBeenCalledOnce();
+    expect(warmSampler).toHaveBeenCalledWith(b1, 'f0', expect.anything(), { needClouds: false, needMslp: true });
   });
 });
 
