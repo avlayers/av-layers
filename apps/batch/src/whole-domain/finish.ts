@@ -19,7 +19,7 @@ export interface FinishWholeDomainOptions extends ForecastInputs, BuildStamp {
   out: string; signal?: AbortSignal;
   prepared: WholeDomainPrepared;
   result: Omit<WholeDomainFrameResult, 'metrics'> & {
-    metrics: Pick<WholeDomainFrameResult['metrics'], 'phasesMs' | 'renderer' | 'peakRssBytes'> & Partial<Pick<WholeDomainFrameResult['metrics'], 'frames'>>;
+    metrics: Pick<WholeDomainFrameResult['metrics'], 'phasesMs' | 'renderer' | 'peakRssBytes'>;
   };
   identity: { recipe: ManifestV5['recipe']; scienceHash: string; components: Record<string, string> };
   preparation?: { elapsedMs: number; peakRssBytes: number };
@@ -103,13 +103,6 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
     const tValidate = Date.now();
     phase = 'validate';
     const validated = await validateBuild(root, manifestV5Schema.parse(base), options.mask, product, options.remote);
-    const belowGroundBridgeExceeded: Record<string, number> = {};
-    for (const [frameId, summary] of Object.entries(result.metrics.frames ?? {})) {
-      const tc = summary.terrainColumn;
-      if (!tc || typeof tc !== 'object' || Array.isArray(tc)) continue;
-      const observed = (tc as { belowGroundBridgeExceeded?: unknown }).belowGroundBridgeExceeded;
-      if (typeof observed === 'number' && Number.isSafeInteger(observed) && observed >= 0) belowGroundBridgeExceeded[frameId] = observed;
-    }
     const completed = finalizeValidatedMetrics(root, validated, {
       elapsedMs: Date.now() - started,
       renderer: rendererTotals(result.metrics.renderer),
@@ -117,8 +110,7 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       phasesMs: { ...result.metrics.phasesMs, ...(options.preparation ? { preparationMs: options.preparation.elapsedMs } : {}), assemblyMs: tValidate - assemblyStartedAt, validateMs: Date.now() - tValidate },
       active: prepared.acquisitionActive.length, capacity: result.capacity,
       packing: { nativeIndexBytes: result.surfaces.find(s => s.kind === 'native')?.layout.indexBytes ?? 0,
-        fineIndexBytes: result.surfaces.find(s => s.kind === 'fine')?.layout.indexBytes ?? 0 },
-      ...(Object.keys(belowGroundBridgeExceeded).length ? { terrainColumn: { belowGroundBridgeExceeded } } : {})
+        fineIndexBytes: result.surfaces.find(s => s.kind === 'fine')?.layout.indexBytes ?? 0 }
     });
     const performance = checkPerformance(completed.manifest);
     if (!performance.passed) throw new Error(`Whole-domain build exceeds performance budget: ${performance.failures.join('; ')}`);

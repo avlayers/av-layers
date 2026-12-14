@@ -2,7 +2,7 @@
 import {
   CELL_BYTES, MAX_SAMPLE_RANGE_BYTES, sampleStatusName, MAX_POINT_RESPONSE_BYTES, estimateProfileResponseBytes,
   prepareGridGeometry, sha256Hex, sparseCoverageLookup, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
-  type LayerId, type ManifestV5
+  TERRAIN_COLUMN_PARAMETERS, type LayerId, type ManifestV5
 } from '@av/contracts';
 import {
   packedCellsFromRange, packedRecordsFromRange, planSample, planShardedPackedSample,
@@ -20,6 +20,7 @@ import { fail } from './problem';
 import { readPackedRanges, type PackedRange } from './packed-ranges';
 import { servedSource } from './publication';
 import { readPointCoordinates, sampleChannelGroups, selectSampleFields } from './point-query';
+import { readPointFineTerrainM } from './wind-data';
 
 interface ReadJob extends PackedRange { apply(bytes: Uint8Array): void }
 const DERIVED_LAYERS: readonly LayerId[] = [
@@ -31,14 +32,6 @@ function usesStoredCloudFlags(m: ManifestV5): boolean {
   const layer = m.descriptors.layers['thermal-velocity'];
   const match = NATIVE_SOARING_METHOD_VERSION.exec(layer?.methodId ?? '');
   return !!layer?.supportsLiftFlags && match !== null && Number(match[1]) >= 3;
-}
-function frameBelowGroundBridgeExceeded(m: ManifestV5, frameId: string): boolean | undefined {
-  const tc = m.metrics?.terrainColumn;
-  if (!tc || typeof tc !== 'object' || Array.isArray(tc)) return undefined;
-  const byFrame = (tc as { belowGroundBridgeExceeded?: unknown }).belowGroundBridgeExceeded;
-  if (!byFrame || typeof byFrame !== 'object' || Array.isArray(byFrame)) return undefined;
-  const observed = (byFrame as Record<string, unknown>)[frameId];
-  return typeof observed === 'number' && Number.isSafeInteger(observed) && observed >= 0 ? observed > 0 : undefined;
 }
 
 export async function serveProfile(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, url: URL): Promise<Response> {
@@ -109,7 +102,10 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
         }
         jobs.push(...profileJobs);
       }
-      await readPackedRanges(bucket, ctx, request.signal, m.expiresAt, 'profile', jobs, (job, bytes) => job.apply(bytes));
+      const [, fineTerrainM] = await Promise.all([
+        readPackedRanges(bucket, ctx, request.signal, m.expiresAt, 'profile', jobs, (job, bytes) => job.apply(bytes)),
+        plan ? readPointFineTerrainM(bucket, m, lat, lon, ctx, request.signal) : Promise.resolve(null)
+      ]);
       const result = { version: 1, model: m.model, buildId: m.buildId, cycle: m.cycle, createdAt: m.createdAt, expiresAt: m.expiresAt,
         lat, lon, cell, method: m.method, source: servedSource(m, url.origin), frames: frames.map(frame => {
           const column = columns.get(frame.id)!, fields = values.get(frame.id)!, fullFields = allValues.get(frame.id)!;
@@ -147,7 +143,9 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
                 cloudCapped: flag(derived.cloudCapped, SUPPORT_CLOUD_CAPPED)
               }
             : {};
-          const belowGroundBridgeExceeded = cell !== null ? frameBelowGroundBridgeExceeded(m, frame.id) : undefined;
+          const belowGroundBridgeExceeded = fineTerrainM !== null && terrainM !== null
+            ? terrainM - fineTerrainM > TERRAIN_COLUMN_PARAMETERS.maximumBelowGroundExtrapolationM
+            : undefined;
           return { ...frame, layers: fields, profile: column,
             derived: { ...derived, ...cloudFlags, mixedLayerLclM: cloud.mixedLayerLclM, effectiveCloudLimitM: cloud.effectiveCloudLimitM,
               ...(belowGroundBridgeExceeded !== undefined ? { belowGroundBridgeExceeded } : {}) } };

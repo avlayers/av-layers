@@ -166,13 +166,22 @@ describe('Sounding scene', () => {
     expect(soundingKeyMarkup(true)).toMatch(/Storm CAPE.*wg-storm-bolt.*Storm<\/li>/);
   });
 
-  it('surfaces a subtle Valley ceiling note in Sounding and Windgram readout when belowGroundBridgeExceeded holds', () => {
+  it('surfaces a subtle Valley ceiling note in Sounding and Windgram readout only on per-point belowGroundBridgeExceeded', () => {
     const base = scenario(SCENARIOS[0]!.id);
     const h0 = base.hours[14]!.modelTerrainM!;
-    // Normal floor: no note even if /profile carries a frame-level flag, because local fine terrain is within 1,000 m.
-    const normal = base.hours.map(hour => ({ ...hour, fineTerrainM: h0 - 200, belowGroundBridgeExceeded: true }));
+    // Normal floor with fineTerrainM within 1,000 m: parcel intact, no note.
+    const normal = base.hours.map(hour => ({ ...hour, fineTerrainM: h0 - 200, belowGroundBridgeExceeded: false }));
     expect(isBelowGroundBridgeExceeded(normal[14]!)).toBe(false);
+    expect(soundingColumn(normal[14]!)!.parcel).not.toBeNull();
     expect(draw(normal, 14).svg).not.toContain('Valley ceiling');
+
+    // Absent fineTerrainM on plains/coasts/retained builds (/profile false or omitted): parcel intact, no note.
+    for (const flag of [false, undefined] as const) {
+      const noFine = base.hours.map(hour => ({ ...hour, fineTerrainM: null, ...(flag !== undefined ? { belowGroundBridgeExceeded: flag } : {}) }));
+      expect(isBelowGroundBridgeExceeded(noFine[14]!)).toBe(false);
+      expect(soundingColumn(noFine[14]!)!.parcel).not.toBeNull();
+      expect(draw(noFine, 14).svg).not.toContain('Valley ceiling');
+    }
 
     // Deep valley >1,000 m below model ground: Sounding and Windgram readout surface the note.
     const valley = base.hours.map(hour => ({ ...hour, fineTerrainM: h0 - 1001 }));
@@ -181,7 +190,7 @@ describe('Sounding scene', () => {
     expect(valleySvg).toContain('Valley ceiling');
     expect(valleySvg).toContain('aria-label="Sounding, Sat 14:00, valley ceiling"');
 
-    // Without fineTerrainM, /profile's belowGroundBridgeExceeded flag still triggers the note and suppresses the parcel.
+    // Per-point /profile belowGroundBridgeExceeded: true (before siteTerrain loads) suppresses the parcel and shows the note.
     const fromProfile = base.hours.map(hour => ({ ...hour, fineTerrainM: null, belowGroundBridgeExceeded: true }));
     expect(isBelowGroundBridgeExceeded(fromProfile[14]!)).toBe(true);
     expect(soundingColumn(fromProfile[14]!)!.parcel).toBeNull();

@@ -550,10 +550,9 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
   const phasesMs = { acquireMs: 0, deriveMs: 0, packMs: 0, renderMs: 0, uploadMs: 0 };
   for (const receipt of receipts) for (const key of Object.keys(phasesMs) as (keyof typeof phasesMs)[]) phasesMs[key] += receipt.metrics.phasesMs[key];
   const frames = plan.groups.flat().map(hour => forecastFrame(plan.cycle, hour, sourceIntervalHours(options.product, hour)));
-  const frameSummaries = Object.assign({}, ...receipts.map(receipt => receipt.metrics.frames)) as Record<string, Record<string, unknown>>;
   const result: FinishWholeDomainOptions['result'] = { cycle: plan.cycle, frames, artifacts: receipts.flatMap(receipt => receipt.artifacts),
     receipts: receipts.flatMap(receipt => receipt.provenance), surfaces, capacity,
-    metrics: { frames: frameSummaries, phasesMs: { ...phasesMs, ...scalarPhasesMs }, renderer: { shards: receipts.map(receipt => receipt.metrics.renderer) },
+    metrics: { phasesMs: { ...phasesMs, ...scalarPhasesMs }, renderer: { shards: receipts.map(receipt => receipt.metrics.renderer) },
       peakRssBytes: Math.max(plan.preparation.peakRssBytes, process.resourceUsage().maxRSS * 1024, ...receipts.map(receipt => receipt.metrics.peakRssBytes)) } };
   const hourObjects = options.store ? receipts.flatMap(receipt => {
     if (!receipt.objects) throw new Error('Forecast shard lacks remote object receipts');

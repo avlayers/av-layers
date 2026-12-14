@@ -1,5 +1,5 @@
-import { WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, parseFrameLayout, windFrameLayout, windFrameParts, windDataSchema, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
-import { sha256Hex, type ManifestV5, type StoredModelPointer } from '@av/contracts';
+import { FINE_CELL, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, WIND_SPAN_MAX_BYTES, assertWindFrameLayout, decodeTileMask, interleaveBytePlanesInPlace, parseFrameLayout, planarChunks, windFrameLayout, windFrameParts, windDataSchema, windLayout, parseWindFrame, type WindFrame } from '@av/contracts/wind-data';
+import { locateSampleCell, nearerContributor, prepareGridGeometry, sha256Hex, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type ManifestV5, type StoredModelPointer } from '@av/contracts';
 import { renderedFrames } from '@av/contracts/publication';
 import { ensureLive } from './http';
 import { fail } from './problem';
@@ -211,4 +211,90 @@ export async function windSpans(bucket: R2Bucket, m: ManifestV5, entry: Entry, f
     return into.body.subarray(into.at, into.at + bytes.length) as Uint8Array<ArrayBuffer>;
   }
   return Object.assign(bytes.slice(), spans.length === 1 ? { etag: wanted.length === 1 ? expected[0]! : `${shard.sha256}-${first.start}-${last.start + last.count - 1}` } : {});
+}
+
+/** Static fine-grid DEM elevation (m MSL) at `(lat, lon)` from the build's numeric fine companion tiles, or null when absent or outside fine DEM coverage. */
+export async function readPointFineTerrainM(
+  bucket: R2Bucket, m: ManifestV5, lat: number, lon: number, ctx: WaitContext, signal: AbortSignal
+): Promise<number | null> {
+  if (!m.mapData) return null;
+  const fine = m.surfaces.find(surface => surface.kind === 'fine');
+  const firstFrame = renderedFrames(m)[0]?.id;
+  if (!fine || !firstFrame) return null;
+  const located = locateSampleCell(fine.grid, lat, lon, prepareGridGeometry(fine.grid));
+  if (!located) return null;
+  const { column: x0, row: y0, fractionX: fx, fractionY: fy } = located;
+  const contributors: Array<{ row: number; column: number; weight: number }> = [];
+  for (let dy = 0; dy <= 1; dy++) {
+    for (let dx = 0; dx <= 1; dx++) {
+      if ((dx && fx === 0) || (dy && fy === 0)) continue;
+      contributors.push({
+        row: y0 + dy,
+        column: (x0 + dx) % fine.grid.width,
+        weight: (dy ? fy : 1 - fy) * (dx ? fx : 1 - fx)
+      });
+    }
+  }
+  if (!contributors.length) return null;
+  const entry: Entry = { buildId: m.buildId, manifestKey: `builds/${m.model}/${m.buildId}/manifest.json`, cycle: m.cycle, expiresAt: m.expiresAt, mapData: m.mapData };
+  const { descriptor } = await loadFrame(bucket, m, entry, firstFrame, ctx, signal);
+  if (!descriptor.fine?.length) return null;
+  const { fineTileSize } = descriptor;
+  const fineTotal = windLayout(fine.grid.width, fine.grid.height, fineTileSize);
+  const tilesAcross = Math.ceil(fine.grid.width / fineTileSize);
+  const mask = decodeTileMask(descriptor.fineMask, fineTotal.count);
+  const resolveSlot = mask ? (logical: number) => mask.slot(logical) : (logical: number) => logical;
+  const slotByLogical = new Map<number, number>();
+  const neededSlots = new Set<number>();
+  for (const item of contributors) {
+    const logical = Math.floor(item.row / fineTileSize) * tilesAcross + Math.floor(item.column / fineTileSize);
+    if (!slotByLogical.has(logical)) {
+      const slot = resolveSlot(logical);
+      slotByLogical.set(logical, slot);
+      if (slot >= 0) neededSlots.add(slot);
+    }
+  }
+  const tileBytes = fineTileSize * fineTileSize * WIND_FINE_CELL_BYTES;
+  const planar = planarChunks(descriptor);
+  const views = new Map<number, DataView>();
+  await Promise.all([...neededSlots].map(async slot => {
+    const raw = await windChunk(bucket, m, entry, firstFrame, 'fine', slot, ctx, signal);
+    if (raw.byteLength !== tileBytes) fail(503, 'publication-invalid', 'Invalid fine terrain chunk length');
+    const bytes = planar ? interleaveBytePlanesInPlace(raw, WIND_FINE_CELL_BYTES) : raw;
+    views.set(slot, new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  }));
+  const elevations = new Float64Array(contributors.length);
+  const statuses = new Uint8Array(contributors.length);
+  let nearest = 0, nearestOutput = 0;
+  for (let i = 0; i < contributors.length; i++) {
+    const item = contributors[i]!, best = contributors[nearest]!;
+    const logical = Math.floor(item.row / fineTileSize) * tilesAcross + Math.floor(item.column / fineTileSize);
+    const slot = slotByLogical.get(logical) ?? -1;
+    let packed = STATUS_OUTSIDE, elevation = 0;
+    if (slot >= 0) {
+      const view = views.get(slot)!;
+      const pos = ((item.row % fineTileSize) * fineTileSize + (item.column % fineTileSize)) * WIND_FINE_CELL_BYTES;
+      packed = view.getUint8(pos + FINE_CELL.packed);
+      if ((packed & ~(STATUS_MASK | 16)) !== 0 || (packed & STATUS_MASK) === STATUS_NO_LIFT || view.getUint8(pos + 9) !== 0) {
+        fail(503, 'publication-invalid', 'Invalid fine terrain cell');
+      }
+      elevation = view.getInt16(pos + FINE_CELL.terrain, true);
+    }
+    elevations[i] = elevation;
+    statuses[i] = packed & STATUS_MASK;
+    if (i === 0 || nearerContributor(item.weight, item.row, item.column, best.weight, best.row, best.column)) {
+      nearest = i;
+      nearestOutput = (packed >> 4) & 1;
+    }
+  }
+  if (!nearestOutput) return null;
+  let anyMissing = false;
+  for (let i = 0; i < contributors.length; i++) if (statuses[i]! >= STATUS_UNAVAILABLE) anyMissing = true;
+  if (anyMissing || contributors.length === 1) {
+    const idx = anyMissing ? nearest : 0;
+    return statuses[idx] === STATUS_VALID ? elevations[idx]! : null;
+  }
+  let blended = 0;
+  for (let i = 0; i < contributors.length; i++) blended += elevations[i]! * contributors[i]!.weight;
+  return blended;
 }
