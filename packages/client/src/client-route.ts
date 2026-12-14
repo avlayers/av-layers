@@ -1,5 +1,5 @@
 import { sampleStatusName, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
-import { cloudBaseM, peakNetClimbMps, pilotCeiling } from '@av/contracts/units';
+import { cappedPeakNetClimbMps, cloudBaseM, pilotCeiling } from '@av/contracts/units';
 import { windFromComponents, type StarFactor } from '@av/soaring';
 import { nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
 import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
@@ -19,7 +19,7 @@ export interface RouteSampleValues {
   readonly liftAglM: number | null;
   /** Convective velocity w*, as the Windgram reads it. */
   readonly wStarMps: number | null;
-  /** Peak net paraglider climb of the Windgram's dome: Lenschow peak of w* less the 1.2 m/s sink; null at or below zero. */
+  /** Peak net paraglider climb of the Windgram's dome (`cappedPeakNetClimbMps`): Lenschow peak of w* below cloud base less the 1.2 m/s sink; null at or below zero. */
   readonly climbMps: number | null;
   /** Cloud base where the column forms cumulus, is capped by cloud or spreads out, else null. */
   readonly cloudBaseM: number | null;
@@ -54,12 +54,14 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
   const hazard = first ? (first === 'storm-ring' ? 'storm-nearby' : first)
     : hour.factor === 'hazard-data-missing' ? hour.factor : hour.status === 'hazard' ? hour.factor ?? 'unknown'
     : hour.status === 'valid' && hour.factor !== null ? null : 'hazard-data-missing';
+  const liftMslM = noLift ? null : read('usable-lift-msl'), liftAglM = noLift ? null : read('usable-lift-agl');
+  const baseM = cloudBaseM(read('surface-lcl-msl'), support);
   return {
     covered: msl?.status === 'valid' || noLift, noLift,
-    liftMslM: noLift ? null : read('usable-lift-msl'), liftAglM: noLift ? null : read('usable-lift-agl'),
+    liftMslM, liftAglM,
     wStarMps: noLift ? null : wStar,
-    climbMps: noLift ? null : peakNetClimbMps(wStar),
-    cloudBaseM: cloudBaseM(read('surface-lcl-msl'), support),
+    climbMps: noLift ? null : cappedPeakNetClimbMps(wStar, liftMslM, liftAglM, baseM),
+    cloudBaseM: baseM,
     overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0,
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard,

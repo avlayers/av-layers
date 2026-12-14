@@ -1,6 +1,6 @@
 import { RASTER_TILE_SIZE } from '@av/contracts/format';
 import { PRECIP_LIGHTNING, PRECIP_STORM } from '@av/contracts/wind-data';
-import { cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, peakNetClimbMps, pilotCeiling, windSpeedUnitLabel } from '@av/contracts/units';
+import { cappedPeakNetClimbMps, cloudBaseM, KPH_PER_MPS, METRES_PER_FOOT, MPH_PER_MPS, pilotCeiling, windSpeedUnitLabel } from '@av/contracts/units';
 import { gridSpacingM, normalizeLon, type Grid } from '@av/contracts/geometry';
 import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_PBL_CLOSURE, SUPPORT_CUMULUS,
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
@@ -193,7 +193,7 @@ export interface PointCardValues {
   readonly dryTopAglM?: number;
   /** Cloud base sets the ceiling. */
   readonly cloudBase: boolean;
-  /** Peak net climb (`peakNetClimbMps`); null at or below zero, or with no depth under the ceiling. */
+  /** Peak net climb (`cappedPeakNetClimbMps`); null at or below zero, or when cloud base leaves no climbable subcloud depth. */
   readonly climbMps: number | null;
   /** The model finds no usable lift here: a forecast, not missing data. */
   readonly noLift: boolean;
@@ -250,7 +250,8 @@ export function pointCardValues(
   const cell = frame.layers['star-rating'], hour = cell && cell.status !== 'outside-domain' ? assessHour(frame, build ?? null) : null;
   const stars: PointCardStars | null = hour && { ...hour, text: starText(hour) };
   const liftMslM = read('usable-lift-msl'), liftAglM = read('usable-lift-agl');
-  const ceiling = pilotCeiling(liftMslM, cloudBaseM(read('surface-lcl-msl'), liftSupport(frame.layers['thermal-velocity'])));
+  const baseM = cloudBaseM(read('surface-lcl-msl'), liftSupport(frame.layers['thermal-velocity']));
+  const ceiling = pilotCeiling(liftMslM, baseM);
   const noLift = frame.layers['usable-lift-agl']?.status === 'no-usable-lift' || frame.layers['usable-lift-msl']?.status === 'no-usable-lift';
   const ceilingAglM = ceiling && liftAglM !== null ? Math.max(0, liftAglM - (liftMslM! - ceiling.m)) : liftAglM;
   // A ceiling at the ground (cloud base there) leaves no depth to climb in.
@@ -259,7 +260,8 @@ export function pointCardValues(
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps, launchGustKmh: build && gustMps !== null ? launchGustKmh(gustMps, build, frame) : null,
     aloft: options?.aloft !== undefined ? options.aloft : profileWindAtAgl(frame.profile, 750),
     liftAglM: ceilingAglM,
-    liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false, climbMps: usable ? peakNetClimbMps(read('thermal-velocity')) : null,
+    liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false,
+    climbMps: usable ? cappedPeakNetClimbMps(read('thermal-velocity'), liftMslM, liftAglM, baseM) : null,
     ...(ceiling && liftMslM !== null && Math.round(liftMslM) !== Math.round(ceiling.m) ? { dryTopMslM: liftMslM, ...(liftAglM !== null ? { dryTopAglM: liftAglM } : {}) } : {}),
     noLift, stars
   };

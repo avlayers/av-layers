@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { SUPPORT_CUMULUS } from '@av/contracts';
-import { LENSCHOW_F_MAX, SINK_RATE_MPS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
+import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS } from '@av/contracts';
+import { thermalVelocityForNetClimb } from '@av/contracts/units';
+import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { fixtureBuild } from '../../../tests/forecast-fixture';
 import { outlookPointBuild } from '../../../tests/client-point-fixture';
 import { renderedFrames } from '@av/contracts/publication';
@@ -184,4 +185,38 @@ it('aligns fallback route packs from another cycle by valid time without misalig
     fetchImpl: async () => new Response(bytes12z as Uint8Array<ArrayBuffer>)
   });
   await expect(onlineApi.routePack(pinned, packKey.block, packKey.day)).rejects.toThrow('route pack does not match pinned build or block');
+});
+
+it('clips route sample climb to the subcloud LCL envelope with terrain-datum safety (#486)', () => {
+  const cell = (value: number, support = 0, surfaceId = 'gfs-fine') => ({ value, status: 'valid' as const, support, interpolated: false, surfaceId });
+  const wStar = thermalVelocityForNetClimb(2.44), groundM = 500;
+  // Shallow cap: 3.83 m AGL LCL beneath 2,400 m dry depth clips subcloud net climb to null.
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(groundM + 2400), 'usable-lift-agl': cell(2400),
+    'thermal-velocity': cell(wStar, SUPPORT_CLOUD_CAPPED, 'gfs-native'),
+    'surface-lcl-msl': cell(groundM + 3.83, 0, 'gfs-native'),
+  } })).toMatchObject({ covered: true, noLift: false, cloudBaseM: groundM + 3.83, climbMps: null });
+  // Intermediate 150 m AGL LCL clips climb below the unconstrained +2.44 m/s peak.
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(groundM + 2400), 'usable-lift-agl': cell(2400),
+    'thermal-velocity': cell(wStar, SUPPORT_CUMULUS, 'gfs-native'),
+    'surface-lcl-msl': cell(groundM + 150, 0, 'gfs-native'),
+  } }).climbMps).toBeCloseTo(wStar * lenschowNormalizedUpdraft(150 / 2400) - SINK_RATE_MPS, 6);
+  // Deep cap: 1,009 m AGL LCL (> 750 m peak height) preserves the full +2.44 m/s peak.
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(groundM + 2400), 'usable-lift-agl': cell(2400),
+    'thermal-velocity': cell(wStar, SUPPORT_CUMULUS, 'gfs-native'),
+    'surface-lcl-msl': cell(groundM + 1009, 0, 'gfs-native'),
+  } }).climbMps).toBeCloseTo(2.44, 6);
+  // Unequal model/fine terrain controls (Coronet / Wānaka saved-column ratios) avoid false cross-datum clipping.
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(1890), 'usable-lift-agl': cell(816.6),
+    'thermal-velocity': cell(1.637, SUPPORT_CUMULUS | SUPPORT_CLOUD_CAPPED, 'gfs-native'),
+    'thermal-top-msl': cell(1871, 0, 'gfs-native'), 'surface-lcl-msl': cell(1630, 0, 'gfs-native'),
+  } }).climbMps).toBeCloseTo(1.637 * LENSCHOW_F_MAX - SINK_RATE_MPS, 6);
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2437), 'usable-lift-agl': cell(2096),
+    'thermal-velocity': cell(2.395, SUPPORT_CUMULUS | SUPPORT_CLOUD_CAPPED, 'gfs-native'),
+    'thermal-top-msl': cell(2548, 0, 'gfs-native'), 'surface-lcl-msl': cell(1727, 0, 'gfs-native'),
+  } }).climbMps).toBeCloseTo(2.395 * LENSCHOW_F_MAX - SINK_RATE_MPS, 6);
 });

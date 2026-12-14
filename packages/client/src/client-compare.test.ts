@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CatalogModelEntry } from '@av/contracts/publication';
-import { SUPPORT_CUMULUS } from '@av/contracts/layers';
-import { peakNetClimbMps } from '@av/contracts/units';
+import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS } from '@av/contracts/layers';
+import { peakNetClimbMps, thermalVelocityForNetClimb } from '@av/contracts/units';
 import { compareModelDays, isPeakHazard, strongestClimb, type ModelDaysRow } from './client-compare.ts';
 import type { PinnedBuild } from './client-types.ts';
 
@@ -195,4 +195,33 @@ it('assesses star-rating and storm-level layers and excludes hazard peaks from s
   expect(strongestClimb(rows, days[0]!)).toBe(iconPeak.climbMps);
   // If every model is a hazard, strongestClimb returns null.
   expect(strongestClimb([gfs], days[0]!)).toBeNull();
+});
+
+it('clips Models Compare peak climb to the subcloud LCL envelope (#486)', async () => {
+  const layers = [...all, 'usable-lift-agl', 'surface-lcl-msl'];
+  const wStar = thermalVelocityForNetClimb(2.44), groundM = 500;
+  const client = api({ builds: { gfs: new Error('404'), 'icon-eu': build('icon-eu', layers) } });
+  client.sample.mockImplementation(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
+    frames: (request.frames as string[]).map(id => {
+      const first = pinned.manifest.frames.find(item => item.id === id)!.validTime < '2026-12-02';
+      // Day 1: shallow 3.83 m AGL LCL beneath 2,400 m dry depth -> clipped to null.
+      // Day 2: deep 1,009 m AGL LCL (> 750 m peak) -> preserves full +2.44 m/s peak.
+      const read: Record<string, ReturnType<typeof value>> = {
+        'usable-lift-msl': value(groundM + 2400),
+        'usable-lift-agl': value(2400),
+        'thermal-velocity': { ...value(wStar), support: first ? SUPPORT_CLOUD_CAPPED : SUPPORT_CUMULUS },
+        'surface-lcl-msl': value(groundM + (first ? 3.83 : 1009)),
+        'bl-mean-wind-u': value(-3),
+        'bl-mean-wind-v': value(0),
+      };
+      return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
+    })
+  }));
+  const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal });
+  expect(client.sample.mock.calls[0]![1].layers).toContain('usable-lift-agl');
+  const icon = rows.find(row => row.model === 'icon-eu')!;
+  if (icon.state !== 'ready') throw new Error('not ready');
+  expect(icon.days['2026-12-01']).toMatchObject({ climbMps: null, climbAt: null });
+  expect(icon.days['2026-12-02']?.climbMps).toBeCloseTo(2.44, 6);
+  expect(icon.days['2026-12-02']).toMatchObject({ liftTopMslM: groundM + 1009, cloudBase: true });
 });
