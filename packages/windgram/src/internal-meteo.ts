@@ -55,7 +55,7 @@ export interface PublishedForecastHour {
   readonly layerWind: WindgramReading['publishedLayerWind'];
   /** A point-only frame past the build's map (GFS 7-day outlook): the hover tile rounds, and lift chips hide. */
   readonly outlook?: boolean;
-  /** The map's storm level at the point (`stormLevel`: 0, 2 or 3); null or absent on a build without it. */
+  /** The map's bolt at the point (`boltLevel`: 2 or 3); null or absent without one. */
   readonly stormLevel?: number | null;
 }
 

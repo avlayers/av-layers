@@ -368,10 +368,11 @@ it('leads the point summary with the hour\'s stars and their reason, or the haza
   expect(summary({ 'star-rating': cell(null, 'unavailable'), 'storm-level': cell(3) })).toMatch(/^Stars unavailable · storm, model lightning · /);
 });
 
-it('gives the point card the storm level, null on a build without it', () => {
+it('gives the point card the storm level: unknown where the build could not decide, absent on a build without it', () => {
   const build = fixtureBuild(), cell = (value: number | null, status = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
-  const storm = (layers: Record<string, ReturnType<typeof cell>>) => pointCardValues({ ...build.manifest.frames[0]!, layers: { 'star-rating': cell(2), 'star-rating-reason': cell(3), ...layers } } as never).stars?.storm;
-  expect([storm({ 'storm-level': cell(3) }), storm({ 'storm-level': cell(0) }), storm({ 'storm-level': cell(null, 'unavailable') }), storm({})]).toEqual([3, 0, 0, null]);
+  const storm = (layers: Record<string, ReturnType<typeof cell>>) => pointCardValues({ ...build.manifest.frames[0]!, layers: { 'star-rating': cell(2), 'star-rating-reason': cell(3), ...layers } } as never).stars?.stormLevel;
+  expect([storm({ 'storm-level': cell(3) }), storm({ 'storm-level': cell(0) }), storm({ 'storm-level': cell(null, 'unavailable') }), storm({})])
+    .toEqual([{ kind: 'level', level: 3 }, { kind: 'level', level: 0 }, { kind: 'unknown' }, { kind: 'absent' }]);
 });
 
 

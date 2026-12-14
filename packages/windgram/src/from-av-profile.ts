@@ -2,7 +2,8 @@ import type { LayerId } from '@av/contracts/layers';
 import {
   isUtcZone,
   pointMapLift,
-  stormLevel,
+  assessHour,
+  boltLevel,
   type GeoPoint,
   type PinnedBuild,
   type PointFrame,
@@ -164,7 +165,7 @@ function chartHour(
     buoyancyShearRatio: diagnostics?.buoyancyShearRatio ?? null,
     overdeveloped: diagnostics?.overdeveloped ?? null,
     cloudCapped: diagnostics?.cloudCapped ?? null,
-    stormLevel: frame ? stormLevel(frame) : null,
+    stormLevel: frame ? boltLevel(assessHour(frame, build)) : null,
     layerWind: diagnostics
       ? {
           meanSpeedMps: diagnostics.blMeanWindSpeedMps,

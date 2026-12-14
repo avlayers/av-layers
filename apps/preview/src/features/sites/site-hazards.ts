@@ -1,8 +1,6 @@
-import { decodeStarReason, launchGustKmh, STAR_FLAG_STORM, type ApiClient, type FrameSample, type GeoPoint, type PinnedBuild } from '@av/client';
+import { assessHour, launchGustKmh, type ApiClient, type FrameSample, type GeoPoint, type PinnedBuild } from '@av/client';
 import { STAR_RATING_PARAMETERS } from '@av/soaring';
 import { MAX_SAMPLE_POINTS } from '@av/contracts/point-products';
-import { PRECIP_STORM } from '@av/contracts/wind-data';
-import type { LayerId } from '@av/contracts/layers';
 import type { LiftView } from '../lift-map/lift-map-overlay';
 import { spotKey } from './saved-places';
 
@@ -44,19 +42,16 @@ export interface GustReader {
 
 function read(frame: FrameSample | undefined, build: PinnedBuild): LaunchRead {
   const gust = frame?.layers[GUST];
-  return [hazard(frame, layersOf(build)), gust?.status === 'valid' && gust.value !== null ? launchGustKmh(gust.value, build, frame!) : undefined];
+  return [frame ? hazard(frame, build) : 'unknown', gust?.status === 'valid' && gust.value !== null ? launchGustKmh(gust.value, build, frame!) : undefined];
 }
 
-function hazard(frame: FrameSample | undefined, layers: readonly LayerId[]): LaunchHazard {
-  const stars = frame?.layers['star-rating'], reason = frame?.layers['star-rating-reason'];
-  const decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null;
-  const gust = frame?.layers[GUST], rain = frame?.layers['precip-rate'], storm = frame?.layers['storm-level'];
-  if (gust?.status === 'valid' && gust.value !== null && gust.value * 3.6 >= STAR_RATING_PARAMETERS.gustHazardKmh
-    || rain?.status === 'valid' && rain.value !== null && rain.value >= STAR_RATING_PARAMETERS.rainHazardMmPerHour
-    || storm?.status === 'valid' && storm.value !== null && storm.value >= PRECIP_STORM) return 'hazard';
-  if (stars?.status === 'hazard' || decoded && (decoded.flags & STAR_FLAG_STORM)) return 'hazard';
-  if (decoded?.factor === 'hazard-data-missing' || !layers.every(layer => {
-    const value = frame?.layers[layer];
+/** The hour's hazards (`assessHour`), and the raw gust and rain at the launch past the stars' hazard thresholds. */
+function hazard(frame: FrameSample, build: PinnedBuild): LaunchHazard {
+  const hour = assessHour(frame, build), { gust, rain } = hour;
+  if (hour.status === 'hazard' || hour.hazards.length || gust.state === 'value' && gust.kmh >= STAR_RATING_PARAMETERS.gustHazardKmh
+    || rain.state === 'value' && rain.mmPerHour >= STAR_RATING_PARAMETERS.rainHazardMmPerHour) return 'hazard';
+  if (hour.limit === 'hazard-data-missing' || !layersOf(build).every(layer => {
+    const value = frame.layers[layer];
     return value?.status === 'valid' && value.value !== null;
   })) return 'unknown';
   return 'clear';

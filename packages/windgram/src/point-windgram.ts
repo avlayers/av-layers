@@ -643,7 +643,7 @@ function createPointWindgram(
           axis: hours.map(hour => hour.validAt),
           days: span.map(day => ({ key: day.key, daylight: daylightForDate(data.forecast, day.key, timeZone) })),
           timeZone, width, height, system: units, theme, southernHemisphere,
-          frame: validAt => data.loaded.get(data.frameIdByValidTime.get(validAt) ?? ''),
+          frame: validAt => data.loaded.get(data.frameIdByValidTime.get(validAt) ?? ''), build,
           idPrefix,
         });
         meteogramDom.host.innerHTML = drawn.svg;

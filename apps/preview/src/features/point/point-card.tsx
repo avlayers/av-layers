@@ -1,6 +1,5 @@
-import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, STAR_FLAG_STORM, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
+import { formatAltitude, formatClimbRate, timeZoneOffsetMinutesAt, type PointCardStars, type PointCardValues, type UnitSystem } from '@av/client';
 import { compassPoint, displayedGustSpeed, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
-import { PRECIP_STORM } from '@av/contracts/wind-data';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { launchPack, packStates, type PackState } from '../../app/pack-wiring';
 import type { PreviewCommands } from '../../app/preview-commands';
@@ -11,7 +10,7 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
 import { POINT_ACTIONS, type PointActionId } from './point-actions';
 import { climbSwatch, windSwatch, type Swatch } from './tier-colours';
-import { hazardItems } from './hazard-items';
+import { HAZARD_WORD, hazardItems } from './hazard-items';
 import { dayStrip, mapHours, STRIP_FIRST_HOUR, STRIP_HOURS } from './day-strip';
 import type { PointHour } from './point-session';
 import type { CardAirspace } from '@av/windgram/airspace';
@@ -88,8 +87,10 @@ const signed = (metres: number | null, units: UnitSystem): string => formatAltit
 /** The hour's verdict line: its stars, or its hazard, and the weather flags as glyphs. */
 export function Verdict({ stars }: { stars: PointCardStars | null | undefined }) {
   if (!stars) return null;
-  // Unrated hours keep only the cell's storm, so a red ring always has its reason.
-  const hazard = stars.status === 'hazard', items = stars.status === 'unavailable' ? hazardItems(null, 0, false, stars.storm) : hazardItems(stars.factor, stars.flags, hazard, stars.storm), words = items.map(item => item.word).join(' · ');
+  // Unrated hours keep only the cell's storm, so a red ring always has its reason; a storm level the build could not decide shows as missing.
+  const hazard = stars.status === 'hazard', items = hazardItems(stars);
+  if (stars.missing.includes('storm') && !items.some(item => item.glyph === 'storm' || item.glyph === 'warn')) items.push({ glyph: 'warn', word: HAZARD_WORD['hazard-data-missing']! });
+  const words = items.map(item => item.word).join(' · ');
   return (
     <>
       {/* What limits the stars, in words, in the title and the label; a tap on the line hints the hour's text. */}
@@ -298,7 +299,7 @@ function Card(props: PointCardProps) {
   // In MSL the ceiling's height over the launch is its colour and its title.
   const overLaunch = agl || clearance === null ? null : over(clearance);
   const elevation = props.launchM ?? props.elevationM;
-  const stars = values?.stars, ringHazard = stars ? stars.status === 'hazard' || (stars.flags & STAR_FLAG_STORM) !== 0 || (stars.storm ?? 0) >= PRECIP_STORM : false;
+  const stars = values?.stars, ringHazard = !!stars && (stars.status === 'hazard' || stars.hazards.length > 0);
   // Rebuilt with each render, so the links follow the hour, model and wind height.
   const links = props.open ? props.elsewhere() : null;
   // A long press on an icon action names it; the click after it is dropped.

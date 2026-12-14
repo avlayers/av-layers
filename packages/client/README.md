@@ -22,6 +22,10 @@ descriptors. [`@av/windgram`](../windgram/README.md) owns point presentation.
 - [`@av/client/wind`](src/client-wind.ts) loads one bounded wind viewport and
   samples Surface, AGL or Top-of-lift vectors. Dispose it when its view closes.
 
+`assessHour(frame, build)` (from [`@av/client`](src/client-assessment.ts)) reads
+one sampled hour into the record every hazard view projects: status, stars,
+limit, hazards (storm first), advisories, missing checks and source.
+
 `LiftMapSource` (from [`@av/client`](src/client-lift-map.ts)) loads one view of
 stored MSL and AGL lift as a mosaic: fine cells or a `lift-{stride}` pyramid
 level, chosen so a cell is at most two screen pixels and the fetched set stays

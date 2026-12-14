@@ -1,11 +1,12 @@
 import { sampleStatusName, STAR_RATING_LAYER_IDS, SUPPORT_OVERDEVELOPED, type LayerId } from '@av/contracts/layers';
 import { cloudBaseM, peakNetClimbMps, pilotCeiling } from '@av/contracts/units';
-import { decodeStarReason, STAR_FLAG_STORM, windFromComponents, type StarFactor } from '@av/soaring';
+import { windFromComponents, type StarFactor } from '@av/soaring';
 import { nearerContributor, prepareGridGeometry, type GridGeometry } from '@av/contracts/geometry';
 import { planSample, publishedReduction, sampleCells, type Cell } from '@av/contracts/sample-reduction';
 import { renderedFrames } from '@av/contracts/publication';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
+import { assessHour, type Footprint } from './client-assessment.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
 
@@ -30,7 +31,10 @@ export interface RouteSampleValues {
   /** Boundary-layer mean wind. */
   readonly windFromDeg: number | null;
   readonly windMps: number | null;
-  /** The star rating's hazard at this hour (`storm-nearby` for a rated hour with the storm flag, `unknown` when its reason is unreadable), or null. */
+  /**
+   * The hour's first hazard (`assessHour`; a storm in the ring reads `storm-nearby`), else a hazard's factor (`unknown`
+   * when its reason is unreadable), `hazard-data-missing` without a complete rating, or null.
+   */
   readonly hazard: StarFactor | 'unknown' | null;
   /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
   readonly surfaceTempC: number | null;
@@ -40,18 +44,16 @@ export interface RouteSampleValues {
   readonly precipMmHr: number | null;
 }
 
-export function routeSampleValues(frame: Pick<FrameSample, 'layers'>): RouteSampleValues {
+export function routeSampleValues(frame: Pick<FrameSample, 'layers'> & Partial<Pick<FrameSample, 'id'>>, build: PinnedBuild | null = null, footprint?: Footprint): RouteSampleValues {
   const read = (layer: LayerId) => frame.layers[layer]?.status === 'valid' ? frame.layers[layer].value : null;
   const msl = frame.layers['usable-lift-msl'], wStar = read('thermal-velocity'), thermal = frame.layers['thermal-velocity'];
   const support = thermal?.status === 'valid' || thermal?.status === 'no-usable-lift' ? thermal.support : 0;
   const noLift = msl?.status === 'no-usable-lift' || frame.layers['usable-lift-agl']?.status === 'no-usable-lift';
   const wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
-  const star = frame.layers['star-rating'], reason = frame.layers['star-rating-reason'];
-  const decoded = reason?.status === 'valid' && reason.value !== null ? decodeStarReason(reason.value) : null, factor = decoded?.factor ?? null;
-  // A rated hour inside a storm's ring carries the storm flag: a hazard, as the launch marks read it.
-  const hazard = star?.status === 'valid' && decoded && decoded.flags & STAR_FLAG_STORM ? 'storm-nearby'
-    : factor === 'hazard-data-missing' ? factor : star?.status === 'hazard' ? factor ?? 'unknown'
-    : star?.status === 'valid' && factor !== null ? null : 'hazard-data-missing';
+  const hour = assessHour(frame, build, footprint), first = hour.hazards[0]?.id;
+  const hazard = first ? (first === 'storm-ring' ? 'storm-nearby' : first)
+    : hour.limit === 'hazard-data-missing' ? hour.limit : hour.status === 'hazard' ? hour.limit ?? 'unknown'
+    : hour.status === 'valid' && !hour.missing.includes('reason') ? null : 'hazard-data-missing';
   return {
     covered: msl?.status === 'valid' || noLift, noLift,
     liftMslM: noLift ? null : read('usable-lift-msl'), liftAglM: noLift ? null : read('usable-lift-agl'),
@@ -154,8 +156,9 @@ export function routePackValues(build: PinnedBuild, read: RoutePackRead, packs: 
     catch { continue; }
     layers[layer] = { ...sample, status: sampleStatusName(sample.status, layer) } as FrameSampleLayer;
   }
-  const value = routeSampleValues({ layers });
   // Version 1 fine packs resampled categorical donors. Preserve a warning; completeness requires native data.
-  if (routePackSurface(build.manifest.surfaces)?.kind === 'fine' && read.neighbours.some(n => packs.get(n.pack)?.version === 1)) return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing' };
+  const fine = routePackSurface(build.manifest.surfaces)?.kind === 'fine', resampled = fine && read.neighbours.some(n => packs.get(n.pack)?.version === 1);
+  const value = routeSampleValues({ id: read.frameId, layers }, build, resampled ? 'bilinear' : fine ? 'pack-donor' : 'nearest-native');
+  if (resampled) return { ...value, hazard: isHazard(value) ? 'unknown' : 'hazard-data-missing' };
   return value;
 }
