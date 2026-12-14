@@ -78,14 +78,19 @@ async function waitForFinalRequestedPaint(page: Page, firstPressAt: number, time
 }
 
 const options = parseScrubOptions(process.argv.slice(2));
-const fixtureData = options.fixture ? await prepareFixtureData() : null;
-const fixtureStack = fixtureData ? await startFixtureStack(fixtureData) : null;
-const expectedBuildId = fixtureData?.buildId ?? null;
-const baseUrl = fixtureStack ? `${fixtureStack.baseUrl}/?lat=40&lon=-100&z=3` : options.url!;
-const targetUrl = scrubUrl(baseUrl, options.profile);
-
-const browser = await launchBrowser();
+let fixtureData: Awaited<ReturnType<typeof prepareFixtureData>> | null = null;
+let fixtureStack: Awaited<ReturnType<typeof startFixtureStack>> | null = null;
+let browser: Browser | null = null;
 try {
+  if (options.fixture) {
+    fixtureData = await prepareFixtureData();
+    fixtureStack = await startFixtureStack(fixtureData);
+  }
+  const expectedBuildId = fixtureData?.buildId ?? null;
+  const baseUrl = fixtureStack ? `${fixtureStack.baseUrl}/?lat=40&lon=-100&z=3` : options.url!;
+  const targetUrl = scrubUrl(baseUrl, options.profile);
+
+  browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const tracker = createRequestTracker();
   page.on('request', request => tracker.onStart(request, request.url()));
@@ -255,7 +260,7 @@ try {
     process.exitCode = 1;
   }
 } finally {
-  await browser.close();
+  await browser?.close();
   await fixtureStack?.close();
   await fixtureData?.dispose();
 }

@@ -144,15 +144,14 @@ export function checkFinalScrubPaint(
   for (const mark of marks) {
     if (mark.name !== 'av:painted' || mark.layer === null || mark.at < finalReq.at || mark.at >= until) continue;
     if (mark.frame !== finalReq.frame) continue;
+    const isWrongBuild = (targetBuild !== null && mark.buildId !== targetBuild) || mark.buildId !== finalReq.buildId;
+    if (isWrongBuild) {
+      if (mark.generation === 0 || mark.generation === finalReq.generation || mark.generation === undefined) {
+        wrongBuilds.add(mark.buildId ?? 'none');
+      }
+      continue;
+    }
     if (mark.generation !== finalReq.generation) continue;
-    if (targetBuild !== null && mark.buildId !== targetBuild) {
-      wrongBuilds.add(mark.buildId ?? 'none');
-      continue;
-    }
-    if (mark.buildId !== finalReq.buildId) {
-      wrongBuilds.add(mark.buildId ?? 'none');
-      continue;
-    }
     paintedLayers.add(mark.layer);
   }
   if (wrongBuilds.size > 0) {

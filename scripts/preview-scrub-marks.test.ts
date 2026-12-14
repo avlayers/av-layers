@@ -104,15 +104,27 @@ it('verifies that the final selected hour paints with the expected build', () =>
   expect(neverResult.ok).toBe(false);
   expect(neverResult.errors[0]).toContain('never painted');
 
-  // Painted wrong build:
+  // Painted wrong build (SelectionTrace emits generation: 0 when buildId mismatches requested):
   const wrongBuildMarks = [
     mark('requested', 200, { frame: 'f002', buildId: 'b1', generation: 2 }),
-    mark('painted', 240, { frame: 'f002', buildId: 'b-stale', generation: 2, layer: 'wind' })
+    mark('painted', 240, { frame: 'f002', buildId: 'b-stale', generation: 0, layer: 'wind' })
   ];
   const wrongBuildResult = checkFinalScrubPaint(wrongBuildMarks, [200], Infinity, 'b1');
   expect(wrongBuildResult.ok).toBe(false);
   expect(wrongBuildResult.wrongBuilds).toEqual(['b-stale']);
   expect(wrongBuildResult.errors.some(e => e.includes('wrong build'))).toBe(true);
+
+  // Mixed-layer case: one layer paints expected build, another paints a wrong build with generation: 0:
+  const mixedBuildMarks = [
+    mark('requested', 200, { frame: 'f002', buildId: 'b1', generation: 2 }),
+    mark('painted', 230, { frame: 'f002', buildId: 'b1', generation: 2, layer: 'lift' }),
+    mark('painted', 245, { frame: 'f002', buildId: 'b-stale', generation: 0, layer: 'wind' })
+  ];
+  const mixedBuildResult = checkFinalScrubPaint(mixedBuildMarks, [200], Infinity, 'b1');
+  expect(mixedBuildResult.ok).toBe(false);
+  expect(mixedBuildResult.paintedLayers).toEqual(['lift']);
+  expect(mixedBuildResult.wrongBuilds).toEqual(['b-stale']);
+  expect(mixedBuildResult.errors).toEqual(['Final selected hour f002 painted wrong build (b-stale; expected b1)']);
 
   // Requested build mismatches expected fixture build:
   const mismatchReq = [
