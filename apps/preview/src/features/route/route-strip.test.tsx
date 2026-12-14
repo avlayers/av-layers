@@ -6,8 +6,10 @@ import { createStartup } from '../../app/startup';
 import { peekShape, RouteStrip, type RouteActions } from './route-strip';
 import { routeSampleValues } from '@av/client';
 import { routeSectionSvg } from '@av/windgram/route-section';
-import { clearedGround, crux, verdict as routeVerdict, type Verdict } from './route-reading';
-import type { RouteProfile } from './route-profile';
+import { arrivalLegs, clearedGround, condition, conditionRuns, crux, legSpeed, legWinds, retimed, verdict as routeVerdict, type Verdict } from './route-reading';
+import { cumulativeM, planSamples, type RouteFrame } from './route-model';
+import { ownHour } from './route-hours';
+import { clockText, stallAlong, turnpointEtaMs, type RouteProfile } from './route-profile';
 
 it('removes stale times, verdict and hour scores from visible and accessible summaries', () => {
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
@@ -285,4 +287,103 @@ it('shows an explicit route-start timezone badge and warns on UTC fallback', () 
   expect(fallback).toContain('UTC');
   expect(fallback).toContain('Timezone unavailable — showing UTC');
   expect(fallback).toContain('(UTC fallback)');
+});
+
+it('terminal retime detects later headwind stall across summary head, map line, profile strip, and ownHour', async () => {
+  const HOUR = 3_600_000;
+  const points = [{ lat: 40.3, lon: 44.7 }, { lat: 40.8395, lon: 44.7 }, { lat: 40.3, lon: 44.7 }];
+  const cumulative = cumulativeM(points), length = cumulative.at(-1)!;
+  const cycleMs = Date.parse('2026-10-30T00:00:00.000Z');
+  const startMs = Date.parse('2026-10-30T06:30:00.000Z'); // 10:30 AMT (Asia/Yerevan, UTC+4)
+  const frames: RouteFrame[] = Array.from({ length: 12 }, (_, i) => {
+    const h = i + 6;
+    return { id: `f${String(h).padStart(3, '0')}`, validMs: cycleMs + h * HOUR };
+  });
+  const baseSample = { ...routeSampleValues({ layers: {} }), covered: true, hazard: null, liftMslM: 2200, climbMps: 2, wStarMps: 2.5 };
+  const sampleValue = (frame: string | null) => {
+    if (!frame) return null;
+    const h = Number(frame.slice(1));
+    const windMps = h <= 9 ? 0.1 : h <= 12 ? 1 : h === 13 ? 4 : 5;
+    return { ...baseSample, windFromDeg: 180, windMps };
+  };
+
+  const buildProfile = async (speedKmh: number) => {
+    const speedMps = speedKmh / 3.6;
+    const plan = { startMs, speedMps, minSpacingM: 3000, perFrame: 40, frames };
+    const still = planSamples(points, plan), stillValues = still.map(s => sampleValue(s.frame));
+    const stillLegs = legWinds(points, still, stillValues);
+    const pass2 = planSamples(points, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
+    const pass2Values = pass2.map(s => sampleValue(s.frame));
+    const final = await retimed(
+      points, plan, arrivalLegs(stillLegs, legWinds(points, pass2, pass2Values), speedMps),
+      pass2, pass2Values,
+      async moved => moved.map(s => sampleValue(s.frame)),
+      { samples: still, values: stillValues }
+    );
+    const groundAt = [0, length], ground = new Float32Array([500, 500]);
+    const profile: RouteProfile = {
+      points, cumulative, startMs, speedMps, buildId: 'b', ...final,
+      groundAt, ground, groundLow: ground, groundMid: ground, turnpointGround: [500, 500, 500]
+    };
+    const cleared = clearedGround(profile, profile.samples.map(s => s.atM));
+    const verdict = routeVerdict(profile.samples, profile.values, cleared, profile.legs, length, speedMps, crux(profile, profile.samples, profile.values), profile.unreached);
+    return { profile, verdict, cleared };
+  };
+
+  const { profile, verdict, cleared } = await buildProfile(20);
+  expect(profile.stallAtM).not.toBeNull();
+  expect(verdict).toEqual({ kind: 'headwind', leg: 1, mps: expect.closeTo(-5, 3) });
+
+  // 1. Summary head suppresses 18:13 arrival (-> —) and renders the headwind badge.
+  const html = renderToString(<RouteStrip
+    points={points} profile={profile} verdict={verdict} current taskBlocked={false} loading={false} speedKmh={20} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="Asia/Yerevan" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame="f006" hours={{ day: '2026-10-30', days: [], hours: [{ frame: 'f006', hour: 10, minute: 0 }] }}
+    hourConditions={[{ condition: 'low', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
+  />);
+  expect(html).toContain('10:30 → </span>—');
+  expect(html).not.toContain('18:13');
+  expect(html).toContain('Headwind 18 km/h on leg 2');
+  expect(html).toContain('−18');
+
+  // 2. Profile strip: stallAlong starts at stallAtM, upstream turnpoint keeps its clock, goal turnpoint clock is —.
+  expect(stallAlong(profile)).toBe(profile.stallAtM);
+  const tpClocks = points.map((_, i) => clockText(turnpointEtaMs(profile, i), 'Asia/Yerevan', startMs));
+  expect(tpClocks[0]).toBe('10:30');
+  expect(tpClocks[1]).not.toBe('—');
+  expect(tpClocks[2]).toBe('—');
+  const svg = routeSectionSvg({
+    width: 600, height: 260, lengthM: length, system: 'metric', southern: false,
+    unreachedAtM: stallAlong(profile),
+    columns: profile.samples.map((s, i) => ({
+      ...(profile.values[i] ?? profile.unreached?.[i] ?? baseSample), atM: s.atM, groundM: 500,
+      ...(Number.isFinite(s.etaMs) ? { time: clockText(s.etaMs, 'Asia/Yerevan', startMs) } : {})
+    })),
+    ground: [{ atM: 0, m: 500 }, { atM: length, m: 500 }],
+    turnpoints: points.map((_, i) => ({ atM: cumulative[i]!, time: tpClocks[i]! }))
+  });
+  expect(svg).not.toContain('18:13');
+  expect(svg).toContain(tpClocks[1]!);
+
+  // 3. Map line: climb runs and wind barbs stop before stallAtM.
+  const met = profile.values.map((v, i) => condition(v, cleared[i]!));
+  const climbRuns = conditionRuns(profile.samples, met.map((k, i) => k === 'none' && !profile.values[i]?.covered ? 'none' : k), length);
+  expect(climbRuns.at(-1)?.[2]).toBe('none');
+  expect(profile.samples.every((s, i) => s.atM < profile.stallAtM! || profile.values[i] === null)).toBe(true);
+
+  // 4. ownHour rates the profile's own start hour as 'low' when stalled mid-leg.
+  expect(ownHour({ condition: 'good', hazard: false }, verdict, profile.legSpeedMps.includes(null) || profile.stallAtM != null))
+    .toEqual({ condition: 'low', hazard: false });
+
+  // 5. Airspeed edit 20 -> 25 km/h restores arrival cleanly in summary head and profile strip.
+  const faster = await buildProfile(25);
+  expect(faster.profile.stallAtM).toBeNull();
+  const fasterHtml = renderToString(<RouteStrip
+    points={points} profile={faster.profile} verdict={faster.verdict} current taskBlocked={false} loading={false} speedKmh={25} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="Asia/Yerevan" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame="f006" hours={{ day: '2026-10-30', days: [], hours: [{ frame: 'f006', hour: 10, minute: 0 }] }}
+    hourConditions={[{ condition: 'good', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
+  />);
+  expect(fasterHtml).not.toContain('10:30 → </span>—');
+  expect(clockText(turnpointEtaMs(faster.profile, 2), 'Asia/Yerevan', startMs)).not.toBe('—');
 });

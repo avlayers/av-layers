@@ -319,7 +319,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       if (controller.signal.aborted) return;
       const conditions = hourConditions(byStart, values, ground, speeds.map(legs => legs.includes(null)), still.along, { byStart: still.byStart, values: stillValues });
       // The profile's own start says what the head says.
-      if (own >= 0) conditions[own] = ownHour(conditions[own]!, routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values), p.unreached), p.legSpeedMps.includes(null));
+      if (own >= 0) conditions[own] = ownHour(conditions[own]!, routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values), p.unreached), p.legSpeedMps.includes(null) || p.stallAtM != null);
       hourScores.value = { frames: key, run, conditions };
       mark('av:route-hours');
     }).catch(() => { if (hourController === controller) hourRun = ''; /* this run failed: the next one reads again */ });

@@ -155,8 +155,10 @@ export function RouteStrip(props: StripProps) {
   // Without the forecast there is no arrival; one timed over a long stretch without forecast is rough (≈), and one
   // mostly without it is no arrival at all.
   const unforecast = fresh && !fresh.pending && props.failed !== 'forecast' ? unforecastM(fresh.samples, fresh.values, length ?? 0) : 0;
-  const unknownEnd = props.failed === 'forecast' || unforecast > (length ?? 0) / 2, rough = !unknownEnd && roughArrival(unforecast, length ?? 0);
-  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : unknownEnd ? '—'
+  const unknownEnd = props.failed === 'forecast' || unforecast > (length ?? 0) / 2;
+  const stalled = !!fresh && !fresh.pending && (fresh.stallAtM != null || fresh.legSpeedMps.includes(null));
+  const rough = !unknownEnd && !stalled && roughArrival(unforecast, length ?? 0);
+  const [start, end] = fresh ? [cardHour(fresh.startMs, props.timeZone), fresh.pending ? '…' : unknownEnd || stalled ? '—'
     : `${rough ? '≈' : ''}${clockText(fresh.startMs + flightMs(fresh.cumulative, length ?? 0, fresh.speedMps, fresh.legSpeedMps), props.timeZone, fresh.startMs)}`] : ['', ''];
   const tzAbbr = fresh ? shortTimeZoneNameAt(fresh.startMs, props.timeZone) : '';
   const tzTitle = props.timeZoneFallback ? 'Timezone unavailable — showing UTC' : `Route start time zone (${props.timeZone})`;

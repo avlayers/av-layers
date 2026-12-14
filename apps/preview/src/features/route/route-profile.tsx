@@ -25,6 +25,8 @@ export interface RouteProfile {
   readonly values: readonly (RouteSampleValues | null)[];
   /** Past a leg with no progress, each column's forecast as read before the stall: the chart shows it; the head names the stall. */
   readonly unreached?: readonly (RouteSampleValues | null)[];
+  /** Distance (m) of the first Pass-3 retimed sample failing progress, or null when unblocked mid-leg. */
+  readonly stallAtM?: number | null;
   /** Ground (m MSL, NaN unknown) at `groundAt` metres along the route. */
   readonly groundAt: readonly number[];
   /** The highest ground the line crosses within half a spacing of each entry: the chart's ground, what ceilings must clear. */
@@ -139,7 +141,10 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       ...(shownZones?.unknown.length ? { airspaceUnknown: shownZones.unknown } : {}),
       ground: profile.groundAt.map((atM, i) => ({ atM, m: profile.ground[i] ?? NaN })),
       groundLow: profile.groundAt.map((atM, i) => ({ atM, m: profile.groundLow[i] ?? NaN })),
-      turnpoints: profile.points.map((_, i) => ({ atM: cumulative[i]!, time: profile.pending || (noArrival && i > 0) ? '' : clockText(profile.startMs + flightMs(cumulative, cumulative[i]!, profile.speedMps, profile.legSpeedMps), timeZone, profile.startMs) }))
+      turnpoints: profile.points.map((_, i) => ({
+        atM: cumulative[i]!,
+        time: profile.pending || (noArrival && i > 0) ? '' : clockText(turnpointEtaMs(profile, i), timeZone, profile.startMs)
+      }))
     });
     // The cursor stays where it was as the chart redraws: same distance, same level.
     const held = cursor.current, again = held ? made.near(held.pick) : null;
@@ -231,10 +236,22 @@ function sunsetAlong({ samples, points, cumulative }: RouteProfile): number | nu
   return hi;
 }
 
-/** Where the first leg with no progress starts, or null. */
-function stallAlong({ legSpeedMps, cumulative }: RouteProfile): number | null {
+/** Where the pilot first stops making progress (a stalled leg's start, or a mid-leg retimed stall), or null. */
+export function stallAlong({ legSpeedMps, cumulative, stallAtM }: RouteProfile): number | null {
   const leg = legSpeedMps.indexOf(null);
-  return leg < 0 ? null : cumulative[leg] ?? null;
+  const legAt = leg < 0 ? null : cumulative[leg] ?? null;
+  if (legAt === null) return stallAtM ?? null;
+  return stallAtM != null ? Math.min(legAt, stallAtM) : legAt;
+}
+
+/** Turnpoint `i` ETA (ms), or `Infinity` when cut off by a stalled leg or mid-leg `stallAtM`. */
+export function turnpointEtaMs(profile: RouteProfile, i: number): number {
+  const atM = profile.cumulative[i]!;
+  if (profile.stallAtM != null && i > 0) {
+    if (atM > profile.stallAtM) return Infinity;
+    if (atM === profile.stallAtM && (profile.samples.length === 0 || etaAt(profile.samples, atM) === null)) return Infinity;
+  }
+  return profile.startMs + flightMs(profile.cumulative, atM, profile.speedMps, profile.legSpeedMps);
 }
 
 /** `m` rounded to 100 m or 500 ft as shown, so axis labels read as round figures. */
