@@ -613,7 +613,7 @@ function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layer
  * profile to place it.
  */
 function modelBandCap(h: Ready): (m: number) => number {
-  const mid = h.clouds[1], tops = h.hour.cloudBandTopsHpa, ps = h.hour.surfacePressureHpa;
+  const mid = h.clouds[1], tops = h.hour.cloudBandTops, ps = h.hour.surfacePressureHpa;
   if (mid === null || !tops || (tops.ofSurface && !ps)) return () => 100;
   const scale = tops.ofSurface ? ps! : 1;
   const lowTopM = heightAtPressureM(h.hour.levels, tops.lowTop * scale), midTopM = heightAtPressureM(h.hour.levels, tops.midTop * scale);

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { createWholeDomainDescriptors, type LegacyConvergence, type LegacyStar } from './descriptors.js';
-import { cloudBandTopsHpa, CONVERGENCE_LAYER_IDS } from './layers.js';
+import { cloudBandTops, CONVERGENCE_LAYER_IDS } from './layers.js';
 import { weatherFieldDefinition } from './field-definitions.js';
 import { methodDescriptorSchema } from './method-schemas.js';
 import { getProduct, PRODUCTS } from './products.js';
@@ -73,7 +73,7 @@ it('describes the cloud bands with their own method, leaving every other method 
     expect(Object.keys(createWholeDomainDescriptors(getProduct(model)!).methods).some(id => id.includes('cloud-bands'))).toBe(false);
   }
   // The Meteogram places the bands by these tops: a model has them exactly where it publishes and defines the bands.
-  expect(PRODUCTS.map(product => [product.modelId, cloudBandTopsHpa(product.modelId) !== null, product.layers.includes('cloud-cover-high'), !!weatherFieldDefinition(product.modelId, 'cloud-cover-mid')]))
+  expect(PRODUCTS.map(product => [product.modelId, cloudBandTops(product.modelId) !== null, product.layers.includes('cloud-cover-high'), !!weatherFieldDefinition(product.modelId, 'cloud-cover-mid')]))
     .toEqual(PRODUCTS.map(product => { const has = ['gfs', 'icon-eu', 'icon'].includes(product.modelId); return [product.modelId, has, has, has]; }));
 });
 

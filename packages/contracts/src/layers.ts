@@ -84,7 +84,7 @@ export interface CloudBandTops { readonly lowTop: number; readonly midTop: numbe
 const CLOUD_BAND_TOPS: Readonly<Record<string, CloudBandTops>> = {
   gfs: { lowTop: 642, midTop: 350 }, 'icon-eu': { lowTop: 0.8, midTop: 0.4, ofSurface: true }, icon: { lowTop: 0.8, midTop: 0.4, ofSurface: true }
 };
-export const cloudBandTopsHpa = (modelId: string): CloudBandTops | null => CLOUD_BAND_TOPS[modelId] ?? null;
+export const cloudBandTops = (modelId: string): CloudBandTops | null => CLOUD_BAND_TOPS[modelId] ?? null;
 
 export const LIFT_METHOD_ID = 'dry-lenschow-1p2-v2';
 export const ALL_HOURS_PRECIP_METHOD_ID = 'trailing-precipitation-rate-v2';

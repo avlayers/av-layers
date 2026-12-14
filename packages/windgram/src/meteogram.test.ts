@@ -48,7 +48,7 @@ const cursorX = (drawn: ReturnType<typeof draw>, validAt: string) => Number(/M([
 const at = (h: number) => base.hours[h]!.validAt;
 const GFS_TOPS = { lowTop: 642, midTop: 350 };
 /** The forecast as a model with its own middle and high bands (`tops`) or without them (null) publishes it. */
-const withTops = (fc: SiteForecast, tops: PublishedForecastHour['cloudBandTopsHpa'] = GFS_TOPS): SiteForecast => ({ ...fc, hours: fc.hours.map(hour => ({ ...hour, cloudBandTopsHpa: tops })) });
+const withTops = (fc: SiteForecast, tops: PublishedForecastHour['cloudBandTops'] = GFS_TOPS): SiteForecast => ({ ...fc, hours: fc.hours.map(hour => ({ ...hour, cloudBandTops: tops })) });
 
 describe('Meteogram', () => {
   it('spans the day midnight to midnight with the night shaded; hourAt finds the hour', () => {
@@ -129,7 +129,7 @@ describe('Meteogram', () => {
   });
 
   it('draws cloud at its height, hour by hour, thicker cover more opaque; the model\'s own high cloud streaks the top', () => {
-    const clouds = (surface: (h: number) => Surface, tops: PublishedForecastHour['cloudBandTopsHpa'] = GFS_TOPS) =>
+    const clouds = (surface: (h: number) => Surface, tops: PublishedForecastHour['cloudBandTops'] = GFS_TOPS) =>
       [...svg(draw(withTops(forecast(surface), tops))).querySelectorAll('.wg-mg-cloud')].filter(e => e.classList.contains('is-cirrus'));
     const high = clouds(() => ({ cloudCoverTotalPercent: 80, cloudCoverLowPercent: 0, cloudCoverMidPercent: 0, cloudCoverHighPercent: 80 }));
     expect(high.length).toBeGreaterThanOrEqual(20);
@@ -376,7 +376,7 @@ describe('Meteogram', () => {
     });
     const hours = fc.hours.filter(h => localDateKey(h.validAt, tz) === day.date && h.levels.length && midLayer(h));
     expect(hours.length).toBeGreaterThan(0);
-    const banded = (mid: number, tops: PublishedForecastHour['cloudBandTopsHpa'] = GFS_TOPS) =>
+    const banded = (mid: number, tops: PublishedForecastHour['cloudBandTops'] = GFS_TOPS) =>
       withTops({ ...fc, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverMidPercent: mid, cloudCoverHighPercent: 60, cloudCoverTotalPercent: 100 } })) }, tops);
     const asIs = render({ ...fc, hours: fc.hours.map(h => ({ ...h, surface: { ...h.surface, cloudCoverTotalPercent: 100 } })) }), clear = render(banded(0)), full = render(banded(100));
     const crossing = (d: ReturnType<typeof render>, cx: number, kind: string) => [...svg(d).querySelectorAll(`.wg-mg-cloud${kind}`)].filter(c => box(c).x0 < cx && box(c).x1 > cx).length;

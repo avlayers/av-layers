@@ -46,7 +46,7 @@ export interface PublishedForecastHour {
     readonly cloudCoverHighPercent?: number | null;
   };
   /** Pressure tops of the model's low and middle cloud layers, hPa or (`ofSurface`) fractions of surface pressure; null without them. */
-  readonly cloudBandTopsHpa?: CloudBandTops | null;
+  readonly cloudBandTops?: CloudBandTops | null;
   readonly levels: Readonly<NonNullable<PointFrame['profile']>['levels']>;
   readonly thermalTopM: number | null;
   readonly nativeUsableLiftTopM?: number | null;
