@@ -166,7 +166,7 @@ export function prepareNativeFields(frame: NormalizedFrame, mask: CoverageMask, 
     const index = frame.activeIndices[i]!;
     return coverage ? sparseCoverageLookup(coverage, index % mask.grid.width, Math.floor(index / mask.grid.width))?.offset : index;
   };
-  function write(i: number, daylight: boolean, sunUp = daylight) {
+  function write(i: number, daylight: boolean, sunUp: boolean) {
     const slot = slotOf(i);
     if (slot === undefined) return;
     if (slots) slots[i] = slot;

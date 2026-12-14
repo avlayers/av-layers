@@ -182,7 +182,7 @@ export function deriveFrame(
 
   const isDaylight = createMaskDaylightTester(mask.grid, timestampsMs);
   // Stars also need the sun up at the valid time: after sunset inside a daylight interval they keep only hazards.
-  const isSunUp = timestampsMs.length > 1 ? createMaskDaylightTester(mask.grid, timestampsMs.slice(-1)) : isDaylight;
+  const isSunUp = timestampsMs.length > 1 ? createMaskDaylightTester(mask.grid, [Date.parse(frame.validAt)]) : isDaylight;
 
   for (let i = 0; i < frame.activeIndices.length; i++) {
     const index = frame.activeIndices[i];

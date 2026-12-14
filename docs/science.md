@@ -372,11 +372,14 @@ blows 500 m above its ridges, even if the wind at the ridge itself is soarable.
 By day, hazards come from whatever inputs exist, so a daylight hour without
 thermal or wind inputs is still a hazard on known rain, gust or wind and
 otherwise unavailable. Night is 0 stars with factor `night` and no hazards.
-Daylight means the sun is up somewhere in the trailing flux interval, but stars
-also need it up at the valid time: when it set inside the interval (common on
-3-hourly GFS frames from hour 75), the cell keeps its rain, storm and wind
-hazards and is otherwise `night` (before version 9 about 3% of rated GFS
-cells on such frames showed stars after sunset, some above 3). A daylight hour without
+Daylight means the sun is up at the start, middle or end of the trailing flux
+interval, but stars also need it up at the valid time: when it set inside the
+interval (a thin strip on every evening frame, wide on 3-hourly GFS frames from
+hour 75), the cell keeps its rain, storm and wind hazards and weather flags and
+is otherwise `night`, and it is never a wind hole (before version 9 about 3% of
+rated GFS cells on such frames showed stars after sunset, some above 3). The
+lift, thermal, convergence and cloud base layers still follow the interval, so
+at such an hour they can show climb under a `night` star. A daylight hour without
 usable lift above model terrain is 0 stars (`no-thermals` or `cloud-too-low`); any other rated
 hour gets at least ½ star. Stars are stored in 0.05 steps rounded down, and
 shown as the half star at or below.

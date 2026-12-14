@@ -51,11 +51,16 @@ describe('star rating pass', () => {
     // 16-19 UTC on the equator at 0-0.6° E: the sun sets near 18:07, so the interval has daylight and the valid time none.
     const dusk = row(19, 0.1, 3);
     for (const cell of dusk.derive()) expect(cell).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', checks: 0 } });
-    // The same interval ending in daylight still rates.
+    // The same interval ending in daylight still rates, and so does a 3-hour window ending just after sunrise.
     expect(row(18, 0.1, 3).derive()[0]!.stars).toBeGreaterThan(0);
-    // A storm at dusk stays a storm.
+    expect(row(6, 0.1, 3).derive()[0]!.stars).toBeGreaterThan(0);
+    // An hourly window across sunset (18-19) is night too.
+    for (const cell of row(19).derive()) expect(cell.reason.factor).toBe('night');
+    // A storm at dusk stays a storm and makes its neighbour a hazard.
     dusk.frame.precipitationMmPerHour![0] = 0.6;
-    expect(dusk.derive()[0]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'storm' } });
+    const stormy = dusk.derive();
+    expect(stormy[0]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'storm' } });
+    expect(stormy[1]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'storm-nearby' } });
     // And so does a gale aloft.
     dusk.frame.precipitationMmPerHour![0] = 0;
     dusk.frame.auxLevels!.uWindMps = [3, 16, 16].map(value => ({ values: new Float32Array(6).fill(value), missing: new Uint8Array(6) }));
