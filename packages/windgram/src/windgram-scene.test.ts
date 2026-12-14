@@ -197,6 +197,52 @@ describe('Windgram scene', () => {
     for (const text of ['Retained CAPE 500 J/kg', 'hour-max gust']) expect(read()).toContain(text);
   });
 
+  it('surfaces precip interval length, total amount, and 3h GFS outlook means in Windgram inspection (#587)', () => {
+    const runStartMs = Date.parse('2026-10-30T00:00:00Z');
+    const iso = (h: number) => new Date(runStartMs + h * 3_600_000).toISOString();
+    const { build, sample, profile } = fixture([12, 15], 2);
+    build.manifest.model = 'gfs';
+    build.manifest.mapFrameCount = 1;
+    build.manifest.frames = [
+      { id: 'f072', validTime: iso(72), intervalStart: iso(71), intervalEnd: iso(72) },
+      { id: 'f075', validTime: iso(75), intervalStart: iso(72), intervalEnd: iso(75) },
+    ];
+    const baseCell = { status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' };
+    const frozenFrame: PointFrame = {
+      ...sample.frames[0]!,
+      ...build.manifest.frames[0]!,
+      profile: profile.frames[0]!.profile,
+      layers: { ...sample.frames[0]!.layers, 'sfc-temp-c': { ...baseCell, value: -4.0 }, 'precip-rate': { ...baseCell, value: 2.0 } },
+    };
+    const showerFrame: PointFrame = {
+      ...sample.frames[1]!,
+      ...build.manifest.frames[1]!,
+      profile: profile.frames[1]!.profile,
+      layers: { ...sample.frames[1]!.layers, 'sfc-temp-c': { ...baseCell, value: 16.0 }, 'precip-rate': { ...baseCell, value: 3.0 } },
+    };
+    const convert = createPointForecast(build, point);
+    const site = convert(build.manifest.frames, new Map([['f072', frozenFrame], ['f075', showerFrame]]));
+    expect(site.hours[0]!.precipWindowH).toBe(1);
+    expect(site.hours[0]!.outlook).toBeUndefined();
+    expect(site.hours[1]!.precipWindowH).toBe(3);
+    expect(site.hours[1]!.outlook).toBe(true);
+
+    const metricScene = buildWindgramView(site, { unitSystem: 'metric', timeZone: site.site.timeZone });
+    const frozenReading = readWindgram(metricScene, 0, 1800);
+    const showerReading = readWindgram(metricScene, 1, 1800);
+    const frozenSurface = formatWindgramReading(metricScene, frozenReading, 'surface').join(' · ');
+    const showerSurface = formatWindgramReading(metricScene, showerReading, 'surface').join(' · ');
+    // Frozen precipitation (1h mean, -4 °C): labeled Precip with 1h mean and 2.0 mm total, never Rain.
+    expect(frozenSurface).toContain('Precip (1h mean) 2.0 mm/h (2.0 mm total)');
+    expect(frozenSurface).not.toMatch(/\bRain\b/);
+    // Concentrated shower spanning GFS hours 72-75 (9.0 mm total -> 3.0 mm/h 3h outlook mean).
+    expect(showerSurface).toContain('Precip (3h outlook mean) 3.0 mm/h (9.0 mm total)');
+
+    const imperialScene = buildWindgramView(site, { unitSystem: 'imperial', timeZone: site.site.timeZone });
+    const showerImperial = formatWindgramReading(imperialScene, readWindgram(imperialScene, 1, 1800), 'surface').join(' · ');
+    expect(showerImperial).toContain('Precip (3h outlook mean) 0.12 in/h (0.35 in total)');
+  });
+
   it('converts only changed hours as sample and profile pages arrive', () => {
     const { build, sample, profile } = fixture(Array.from({ length: 120 }, (_, i) => i + 1), 24);
     const convert = createPointForecast(build, point);

@@ -31,10 +31,10 @@ describe('bottom-dock-model', () => {
 
 describe('BottomDock capsule view', () => {
   /** The dock for `build` showing `layer`, with `intent` over the startup defaults. */
-  function dock(build: PinnedBuild, layer: LayerId, intent: Partial<PreviewIntent> = {}): string {
+  function dock(build: PinnedBuild, layer: LayerId, intent: Partial<PreviewIntent> = {}, frameId = build.manifest.frames[0]!.id!): string {
     const store = createPreviewStore(createStartup('', null, false).initial);
-    store.writer.forecast({ build, selectedFrame: build.manifest.frames[0]!.id! });
-    store.writer.overlay({ ...emptyOverlay, displayed: { build, layer, frame: build.manifest.frames[0]!.id! } });
+    store.writer.forecast({ build, selectedFrame: frameId });
+    store.writer.overlay({ ...emptyOverlay, displayed: { build, layer, frame: frameId } });
     store.writer.intent(intent);
     return renderToString(<BottomDock store={store} commands={{} as PreviewCommands} />);
   }
@@ -108,5 +108,42 @@ describe('BottomDock capsule view', () => {
       expect(key).toMatch(/data-tier="overcast"[^>]*>[\s\S]*?stroke-dasharray="6.75 2.7"/);
     }
     expect(dock(fixtureBuild(), 'usable-lift-agl', { cloudsVisible: false })).not.toContain('Total cover');
+  });
+
+  it('labels liquid-equivalent precip without claiming phase and marks 3h GFS outlook means distinctly from 1h rates (#587)', () => {
+    const runStartMs = Date.parse('2026-10-30T00:00:00Z');
+    const iso = (h: number) => new Date(runStartMs + h * 3_600_000).toISOString();
+    const gfs = fixtureBuild();
+    gfs.manifest.model = 'gfs';
+    gfs.manifest.frames = [
+      { id: 'f072', validTime: iso(72), intervalStart: iso(71), intervalEnd: iso(72) },
+      { id: 'f075', validTime: iso(75), intervalStart: iso(72), intervalEnd: iso(75) },
+    ];
+    gfs.manifest.mapFrameCount = 1;
+
+    // 1h map frame: says Precip · 1h mean, never claims Rain.
+    const hourly = dock(gfs, 'usable-lift-agl', { rainVisible: true }, 'f072');
+    expect(hourly).toContain('data-precip-window="1h"');
+    expect(hourly).toContain('>Precip · 1h mean</p>');
+    expect(hourly).toContain('Precip edge');
+    expect(hourly).toContain('8+ mm/h');
+    expect(hourly).not.toContain('>Rain</p>');
+    expect(hourly).not.toContain('Falling rain');
+    expect(hourly).not.toContain('Rain edge');
+
+    // 3h GFS outlook frame (hours 72-75): marked distinctly from 1h rates and shows 3h total on the 8+ mm/h stop.
+    const outlook = dock(gfs, 'usable-lift-agl', { rainVisible: true }, 'f075');
+    expect(outlook).toContain('data-precip-window="3h-outlook"');
+    expect(outlook).toContain('>Precip · 3h outlook mean</p>');
+    expect(outlook).toContain('8+ mm/h (24+ mm / 3h)');
+
+    // 3h non-outlook map frame (e.g. ICON global >78h): marked as 3h mean without outlook.
+    const icon3h = fixtureBuild();
+    icon3h.manifest.model = 'icon';
+    icon3h.manifest.frames = [{ id: 'f081', validTime: iso(81), intervalStart: iso(78), intervalEnd: iso(81) }];
+    const map3h = dock(icon3h, 'usable-lift-agl', { rainVisible: true }, 'f081');
+    expect(map3h).toContain('data-precip-window="3h"');
+    expect(map3h).toContain('>Precip · 3h mean</p>');
+    expect(map3h).toContain('8+ mm/h (24+ mm / 3h)');
   });
 });

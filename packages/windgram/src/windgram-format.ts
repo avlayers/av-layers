@@ -35,6 +35,7 @@ const quantityDefinitions = {
   wind: { imperial: [MPH_PER_MPS, 0, 'mph', 1], metric: [KPH_PER_MPS, 0, 'km/h', 1] },
   lift: { imperial: [FPM_PER_MPS, 0, 'ft/min', 0], metric: [1, 0, 'm/s', 2] },
   rainRate: { imperial: [1 / 25.4, 0, 'in/h', 2], metric: [1, 0, 'mm/h', 1] },
+  precipAmount: { imperial: [1 / 25.4, 0, 'in', 2], metric: [1, 0, 'mm', 1] },
   pressure: { imperial: [1 / 33.8638866667, 0, 'inHg', 2], metric: [1, 0, 'hPa', 0] },
   lapseRate: { imperial: [1.8, 0, '°F/1,000 ft', 1], metric: [1000 / METRES_PER_THOUSAND_FEET, 0, '°C/km', 1] },
 } as const;
@@ -118,4 +119,28 @@ export function gustNoun(semantics: SiteForecast['semantics']['gust']): string {
 export function compactLift(value: number, system: UnitSystem): string {
   const rounded = system === 'metric' ? Math.round(value * 10) / 10 : Math.round(value);
   return formatNumber(rounded, Number.isInteger(rounded) ? 0 : 1);
+}
+
+/** Compact hour span string (`1`, `3`, `1.5`) for interval labels. */
+function formatWindowHours(hours: number): string {
+  const rounded = Math.round(hours * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/** Precipitation interval summary (`windowTag` and total amount) when a positive interval length is known. */
+export function precipIntervalDetail(
+  rateMmHr: number,
+  windowH: number | null | undefined,
+  outlook: boolean | undefined,
+  system: UnitSystem,
+): { readonly hoursText: string; readonly windowTag: string; readonly compactWindow: string; readonly totalText: string } | null {
+  if (windowH == null || !Number.isFinite(windowH) || windowH <= 0) return null;
+  const hoursText = formatWindowHours(windowH);
+  const isOutlookMean = windowH > 1 && Boolean(outlook);
+  return {
+    hoursText,
+    windowTag: isOutlookMean ? `${hoursText}h outlook mean` : `${hoursText}h mean`,
+    compactWindow: isOutlookMean ? `${hoursText}h outlook` : `${hoursText}h`,
+    totalText: formatQuantity(rateMmHr * windowH, 'precipAmount', undefined, system),
+  };
 }

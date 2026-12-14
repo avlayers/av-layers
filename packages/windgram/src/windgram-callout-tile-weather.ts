@@ -5,7 +5,7 @@ import { MPH_PER_MPS } from '@av/contracts/units';
 import type { WindgramReading } from './scene-types.ts';
 import type { paintSkyCell, paintWindCell, TileConditions, TileElements } from './windgram-callout-tile-cells.ts';
 import { HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
-import { convertQuantity, formatQuantity, METRES_PER_THOUSAND_FEET, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { convertQuantity, formatQuantity, METRES_PER_THOUSAND_FEET, precipIntervalDetail, unitLabel, type UnitSystem } from './windgram-format.ts';
 import { isAtCuBase } from './windgram-readout.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
 
@@ -63,29 +63,31 @@ export function paintWeatherCell(
     setAttr(rainIcon, 'visibility', 'visible');
     setAttr(hazardEl, 'x', '118.5');
     const rateLabel = formatQuantity(precipMm, 'rainRate', undefined, unitSystem);
+    const interval = precipMm !== null ? precipIntervalDetail(precipMm, reading.precipWindowH, reading.outlook, unitSystem) : null;
+    const rateWithWindow = interval && (reading.precipWindowH ?? 0) > 1 ? `${rateLabel} (${interval.compactWindow})` : rateLabel;
     if (icingRisk && cloudSuckRisk) {
-      setText(hazardEl, `${rateLabel} · ❄ Ice · Suck`);
+      setText(hazardEl, `${rateWithWindow} · ❄ Ice · Suck`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
     } else if (icingRisk) {
-      setText(hazardEl, `${rateLabel} · ❄ Icing risk`);
+      setText(hazardEl, `${rateWithWindow} · ❄ Icing risk`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
     } else if (cloudSuckRisk) {
-      setText(hazardEl, `${rateLabel} · ⚠ Suck`);
+      setText(hazardEl, `${rateWithWindow} · ⚠ Suck`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
     } else if (highCape && highShear) {
-      setText(hazardEl, `${rateLabel} · CAPE ${capeText} · Shr`);
+      setText(hazardEl, `${rateWithWindow} · CAPE ${capeText} · Shr`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
     } else if (highCape) {
-      setText(hazardEl, `${rateLabel} · CAPE ${capeText}`);
+      setText(hazardEl, `${rateWithWindow} · CAPE ${capeText}`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-danger');
     } else if (highShear) {
-      setText(hazardEl, `${rateLabel} · Shear`);
+      setText(hazardEl, `${rateWithWindow} · Shear`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-caution');
     } else if (reading.warmLayerAloft) {
-      setText(hazardEl, `${rateLabel} · Warm aloft`);
+      setText(hazardEl, `${rateWithWindow} · Warm aloft`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-caution');
     } else {
-      setText(hazardEl, `Precip ${rateLabel}`);
+      setText(hazardEl, interval ? `Precip ${rateLabel} · ${interval.compactWindow} (${interval.totalText})` : `Precip ${rateLabel}`);
       setAttr(hazardEl, 'class', 'wg-tile-sub is-rain');
     }
   } else {

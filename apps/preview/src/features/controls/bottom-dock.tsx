@@ -1,5 +1,6 @@
 import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
-import type { PinnedBuild, UnitSystem } from '@av/client';
+import { renderedFrames } from '@av/contracts/publication';
+import { precipWindowHours, type PinnedBuild, type UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { Glyph } from '../../ui/glyphs';
@@ -19,6 +20,7 @@ import { fieldNotes, legendModel, linesNote, type LegendModel } from './legend-m
 
 interface DockProps {
   readonly build: PinnedBuild | null;
+  readonly frame: string | null;
   readonly layer: LayerId | null;
   readonly theme: MapTheme;
   readonly liftVisible: boolean;
@@ -121,10 +123,30 @@ function ContourChip(props: { tier: keyof typeof CLOUD_CONTOUR_STROKE; color: st
   );
 }
 
+function precipLegendMeta(build: PinnedBuild | null, frameId: string | null): {
+  readonly label: string;
+  readonly windowH: number | null;
+  readonly windowTag: string | undefined;
+} {
+  const activeFrame = build && frameId ? build.manifest.frames.find(f => f.id === frameId) ?? null : null;
+  const windowH = build && activeFrame ? precipWindowHours(build, activeFrame) : null;
+  if (windowH == null) return { label: 'Precip', windowH: null, windowTag: undefined };
+  if (windowH === 0) return { label: 'Precip · instant', windowH: 0, windowTag: 'instant' };
+  const rounded = Math.round(windowH * 10) / 10;
+  const h = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  const outlook = windowH > 1 && build !== null && activeFrame !== null && !renderedFrames(build.manifest).some(f => f.id === activeFrame.id);
+  return {
+    label: outlook ? `Precip · ${h}h outlook mean` : `Precip · ${h}h mean`,
+    windowH,
+    windowTag: outlook ? `${h}h-outlook` : `${h}h`,
+  };
+}
+
 function LayerKeyBody(props: ResolvedDockProps) {
   const cloudTheme = themeOption(props.theme), cloudStops = cloudTheme.cloudLegend, contours = cloudTheme.cloudContours;
   const contourOpacity = cloudContourOpacity(cloudTheme.cloudStyle);
   const rainStops = themeOption(props.theme).rainLegend;
+  const precip = precipLegendMeta(props.build, props.frame);
   // Products that can mark model lightning key both storm symbols, larger.
   const lightning = props.build !== null && LIGHTNING_MODELS.includes(props.build.manifest.model);
   const opacityPct = `${Math.round(props.opacity * 100)}%`;
@@ -203,15 +225,20 @@ function LayerKeyBody(props: ResolvedDockProps) {
         </div>
       ) : null}
       {props.rainVisible ? (
-        <div class="mini-scale-block">
-          <p class="mini-scale-label">Rain</p>
+        <div class="mini-scale-block" data-precip-window={precip.windowTag}>
+          <p class="mini-scale-label">{precip.label}</p>
           <div class="mini-scale-row">
-            {rainStops.map(stop => (
-              <span key={stop.label} class="mini-chip">
-                <i style={{ '--swatch-bg': stop.color }} />
-                {stop.label}
-              </span>
-            ))}
+            {rainStops.map(stop => {
+              const label = precip.windowH != null && precip.windowH > 1 && stop.label === '8+ mm/h'
+                ? `8+ mm/h (${Math.round(8 * precip.windowH)}+ mm / ${Math.round(precip.windowH)}h)`
+                : stop.label;
+              return (
+                <span key={stop.label} class="mini-chip">
+                  <i style={{ '--swatch-bg': stop.color }} />
+                  {label}
+                </span>
+              );
+            })}
             <span class="mini-chip" data-lightning={lightning ? '' : undefined}>
               <svg class="mini-bolt" viewBox="0 0 1 1" aria-hidden="true" style={{ '--swatch-bg': BOLT_FILL, '--swatch-ink': BOLT_RIM }}><polygon points={BOLT_SVG} /></svg>
               Storm
@@ -351,7 +378,7 @@ export function BottomDock({ store, commands }: { store: PreviewStore; commands:
   const notices = store.view.notices.value, displayed = overlay.displayed;
   const notes = fieldNotes(intent, forecast.build, fixture), cloudNote = displayed?.layer === 'surface-lcl-msl' && intent.liftVisible ? notices.cloudNote : '';
   const props: DockProps = {
-    build: displayed?.build ?? null, layer: displayed?.layer ?? null, theme: intent.theme,
+    build: displayed?.build ?? null, frame: displayed?.frame ?? forecast.selectedFrame ?? null, layer: displayed?.layer ?? null, theme: intent.theme,
     liftVisible: intent.liftVisible, cloudsVisible: intent.cloudsVisible, rainVisible: intent.rainVisible, isobarsVisible: intent.isobarsVisible,
     linesNote: linesNote(intent, notes, displayed),
     // Offered over another Field only; Convergence draws the same layer again, as Terrain and wave says.

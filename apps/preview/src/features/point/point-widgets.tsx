@@ -33,6 +33,25 @@ export function gustWindowLabel(hours: number | null | undefined): string | null
   const rounded = Math.round(hours * 10) / 10;
   return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}h max`;
 }
+
+/** Liquid-equivalent precipitation rate with interval length and total amount when known. */
+function precipCueText(
+  mmPerHour: number,
+  windowH: number | null | undefined,
+  outlook: boolean | undefined,
+  units: UnitSystem,
+): string {
+  const rate = units === 'imperial' ? `${(mmPerHour / 25.4).toFixed(2)} in/h` : `${mmPerHour.toFixed(1)} mm/h`;
+  if (windowH == null || !Number.isFinite(windowH)) return `Precip ${rate}`;
+  if (windowH === 0) return `Precip ${rate} (instant)`;
+  if (windowH <= 0) return `Precip ${rate}`;
+  const roundedH = Math.round(windowH * 10) / 10;
+  const h = Number.isInteger(roundedH) ? String(roundedH) : roundedH.toFixed(1);
+  const totalMm = mmPerHour * windowH;
+  const total = units === 'imperial' ? `${(totalMm / 25.4).toFixed(2)} in` : `${totalMm.toFixed(1)} mm`;
+  const kind = windowH > 1 && outlook ? `${h}h outlook mean` : `${h}h mean`;
+  return `Precip ${rate} (${kind}, ${total})`;
+}
 /** A height that may sit below its reference, with a true minus. */
 export const signedAltitude = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
 
@@ -51,7 +70,9 @@ export function hazardCue(stars: PointCardStars, values: PointCardValues | null,
     details.push(`Gusts ${gustSpeed(values.gustMps, units)} ${unit}${w == null ? '' : w === 0 ? ' (instant)' : ` (${+w.toFixed(1)} h max)`}`);
   }
   const mm = stars.rain.state === 'value' ? stars.rain.mmPerHour : 0;
-  if (mm >= 0.05 && (has('rain') || has('showers') || stars.advisories.includes('wet'))) details.push(`Rain ${mm.toFixed(1)} mm/h`);
+  if (mm >= 0.05 && (has('rain') || has('showers') || stars.advisories.includes('wet'))) {
+    details.push(precipCueText(mm, values?.precipWindowH, values?.precipOutlook, units));
+  }
   if (stars.missing.length) details.push(`Missing: ${stars.missing.map(c => MISSING_LABEL[c] ?? c.replace('-', ' ')).join(', ')}`);
   return { lead: stars.text, details, text: [stars.text, ...details].join(' · ') };
 }

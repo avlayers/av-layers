@@ -88,7 +88,7 @@ export const HAZARD_CASES: readonly HazardCase[] = [
     views: { card: '', strip: 0, launch: 'hazard', route: null, readout: null, windgram: null, meteogram: false },
     cape: { launch: 'hazard', meteogram: true } },
   { name: 'WET drizzle', stars: 3, factor: 'climb', flags: 4, raw: { ...calm, 'precip-rate': 0.8 },
-    views: { card: 'Rain', strip: 3, launch: 'clear', route: null, readout: null, windgram: null, meteogram: false },
+    views: { card: 'Precip', strip: 3, launch: 'clear', route: null, readout: null, windgram: null, meteogram: false },
     cape: { launch: 'clear', meteogram: false } },
   // Five stars show no limit, but the factor still decides: the route and launch read missing data, the Meteogram no CAPE storm.
   { name: '5 stars with hazard data missing', stars: 5, factor: 'hazard-data-missing', flags: 0, raw: calm,

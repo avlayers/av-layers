@@ -735,8 +735,31 @@ describe('Meteogram', () => {
 
   it('keys every mark and prefixes its ids', () => {
     expect(meteogramKeyMarkup({ gust: 'hourMax', precipitation: 'windowMeanRate' }, 'metric', false)).toContain('Gust, hour max');
+    expect(meteogramKeyMarkup({ gust: 'hourMax', precipitation: 'windowMeanRate' }, 'metric', false)).toContain('Precipitation, interval mean, mm/h');
     expect(meteogramKeyMarkup({ gust: null, precipitation: null }, 'imperial', false)).toContain('Precipitation, in/h');
     expect(meteogramKeyMarkup({ gust: null, precipitation: null }, 'metric', true)).toContain('Wind barbs, kt');
     expect(draw(forecast(), { idPrefix: 'p7' }).svg).toContain('id="p7-mg-clip"');
+  });
+
+  it('surfaces precip interval length, total amount, and 3h outlook distinction on inspection (#587)', () => {
+    const fc = {
+      ...base,
+      hours: base.hours.map((hour, i) => ({
+        ...hour,
+        ...(i === 12 ? { precipWindowH: 1 } : i === 13 ? { precipWindowH: 3, outlook: true } : {}),
+        surface: {
+          ...hour.surface,
+          temperatureC: i === 12 ? -3 : 14,
+          precipitationMmHr: i === 12 ? 2.0 : i === 13 ? 3.0 : 0,
+        },
+      })),
+    };
+    const drawn = draw(fc);
+    // 1h frozen-precipitation hour: shows 1h mean and 2.0 mm total without claiming rain.
+    expect([...parse(drawn.cursor(at(12))).querySelectorAll('.wg-mg-val-rain')].map(t => t.textContent)).toEqual(['2.0 mm/h (2.0 mm / 1h)']);
+    expect(drawn.readout(at(12))).toContain('precipitation 2.0 mm/h (1h mean, 2.0 mm)');
+    // 3h GFS outlook shower (9.0 mm over 3h = 3.0 mm/h): clearly distinguished as 3h outlook mean with 9.0 mm total.
+    expect([...parse(drawn.cursor(at(13))).querySelectorAll('.wg-mg-val-rain')].map(t => t.textContent)).toEqual(['3.0 mm/h (9.0 mm / 3h outlook)']);
+    expect(drawn.readout(at(13))).toContain('precipitation 3.0 mm/h (3h outlook mean, 9.0 mm)');
   });
 });

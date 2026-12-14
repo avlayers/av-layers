@@ -35,8 +35,8 @@ export const stone: ThemeRecord<'stone'> = {
     { color: 'rgba(51, 65, 85, 0.64)', label: `${SKY_COVER_TIERS.overcast}%+` }
   ],
   rainLegend: [
-    { color: 'linear-gradient(90deg, #ffffff 0 22%, rgba(20,29,44,0.48) 55%, transparent 100%)', label: 'Rain edge' },
-    { color: 'repeating-linear-gradient(115deg, #f8fafc 0 2px, #0f172a 2px 4px)', label: 'Falling rain' },
+    { color: 'linear-gradient(90deg, #ffffff 0 22%, rgba(20,29,44,0.48) 55%, transparent 100%)', label: 'Precip edge' },
+    { color: 'repeating-linear-gradient(115deg, #f8fafc 0 2px, #0f172a 2px 4px)', label: 'Precip' },
     { color: 'rgba(15, 23, 42, 0.94)', label: '8+ mm/h' }
   ],
   basemap: {

@@ -145,7 +145,7 @@ function convergenceText(frame: FrameSample, units: UnitSystem, spacingM: number
 const STAR_WHY: Readonly<Record<StarFactor, string>> = {
   night: 'night', 'no-thermals': 'no thermals', 'cloud-too-low': 'cloud too low', climb: 'limited by climb', height: 'limited by height',
   'strong-thermals': 'strong, rough thermals', 'wind-aloft': 'strong wind aloft', gusts: 'gusts', storms: 'storm risk',
-  'spreading-out': 'spreading cloud', rain: 'rain', 'low-cloud': 'low cloud', 'hazard-data-missing': 'missing data',
+  'spreading-out': 'spreading cloud', rain: 'precip', 'low-cloud': 'low cloud', 'hazard-data-missing': 'missing data',
   'storm-nearby': 'storm nearby', storm: 'storm', showers: 'showers', 'wind-low': 'strong wind near the ground'
 };
 
@@ -161,7 +161,7 @@ function starText(hour: HourAssessment): string {
   const why = named ? bolt : factor ? STAR_WHY[factor] : null;
   const ring = hour.hazards.some(hazard => hazard.id === 'storm-ring') && !RING_SUPPRESSING_FACTORS.has(factor);
   const warnings = [...(bolt && !named ? [bolt] : ring ? ['storm nearby'] : []), ...(hour.advisories.includes('unstable') ? ['unstable air'] : []),
-    ...(hour.advisories.includes('wet') && factor !== 'rain' && !bolt ? ['rain'] : [])].map(text => ` · ${text}`).join('');
+    ...(hour.advisories.includes('wet') && factor !== 'rain' && !bolt ? ['precip'] : [])].map(text => ` · ${text}`).join('');
   if (hour.status === 'hazard') return `Hazard${why ? `: ${why}` : ''}${warnings}`;
   if (hour.stars === null) return `Stars unavailable${bolt ? ` · ${bolt}` : ''}`;
   // Nothing limits a 5 star hour.
@@ -185,6 +185,10 @@ export interface PointCardValues {
   readonly launchGustKmh: number | null;
   /** Gust time support in hours: interval span for interval-maximum, 0 for valid-time, null when unknown or without a build/gust. */
   readonly gustWindowH?: number | null;
+  /** Precipitation time support in hours: interval span for interval-mean, 0 for valid-time, null when unknown or without a build/precip value. */
+  readonly precipWindowH?: number | null;
+  /** True when the frame is a point-only outlook frame past the build's map horizon (e.g. GFS 3h outlook). */
+  readonly precipOutlook?: boolean;
   /** The 750 m AGL wind from the hour's profile, when loaded: used to flag lee-side launches. */
   readonly aloft?: { readonly mps: number; readonly fromDeg: number } | null;
   /** The ceiling (`pilotCeiling`, as the route reads it) above the card's ground, at least 0, and above sea level. */
@@ -225,6 +229,15 @@ function gustWindowHours(build: PinnedBuild, frame: { intervalStart: string; int
   return Number.isFinite(hours) && hours > 0 ? hours : null;
 }
 
+/** Precipitation time support in hours: interval span for `interval-mean`, `0` for `valid-time`, or null when unknown or invalid. */
+export function precipWindowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null {
+  const support = build.manifest.descriptors.layers['precip-rate']?.timeSupport;
+  if (support === 'valid-time') return 0;
+  if (support !== 'interval-mean') return null;
+  const hours = (Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000;
+  return Number.isFinite(hours) && hours > 0 ? hours : null;
+}
+
 /** Linearly interpolates the profile's wind at `aglM` above `modelTerrainM`, or null when unavailable, unbracketed, or split by a missing level. */
 function profileWindAtAgl(profile: PointFrame['profile'], aglM: number): { mps: number; fromDeg: number } | null {
   if (profile?.status !== 'valid' || profile.modelTerrainM === null || !Number.isFinite(profile.modelTerrainM)) return null;
@@ -260,7 +273,9 @@ export function pointCardValues(
   options?: { readonly aloft?: { readonly mps: number; readonly fromDeg: number } | null },
 ): PointCardValues {
   const read = (layer: LayerId) => validValue(frame, layer);
-  const gustMps = read('wind-gust-10m');
+  const gustMps = read('wind-gust-10m'), precipMmHr = read('precip-rate');
+  const precipWindowH = build && precipMmHr !== null ? precipWindowHours(build, frame) : null;
+  const precipOutlook = Boolean(build && precipWindowH !== null && precipWindowH > 1 && !renderedFrames(build.manifest).some(f => f.id === frame.id));
   // Prefer the sampled (4-donor bilinear) 10 m wind components over the single-donor profile diagnostic.
   const sampled = windFromComponents(read('wind-10m-u'), read('wind-10m-v')), derived = frame.derived;
   const wind = sampled.speedMps !== null ? sampled
@@ -279,6 +294,8 @@ export function pointCardValues(
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps,
     launchGustKmh: gustMps !== null ? launchGustKmh(gustMps) : null,
     gustWindowH: build && gustMps !== null ? gustWindowHours(build, frame) : null,
+    precipWindowH,
+    ...(precipOutlook ? { precipOutlook: true } : {}),
     aloft: options?.aloft !== undefined ? options.aloft : profileWindAtAgl(frame.profile, 750),
     liftAglM: ceilingAglM,
     liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false,
