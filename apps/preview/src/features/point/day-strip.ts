@@ -41,7 +41,12 @@ export function dayStrip(hours: readonly PointHour[], selectedMs: number, timeZo
     if (last && !gap && i - last[1] <= steps[i]!) last[1] = i; else windows.push([i, i]);
     gap = false;
   });
-  const picks = cells.map((cell, i) => cell.id ?? (steps[i - 1]! >= 2 ? cells[i - 1]!.id : steps[i + 1]! >= 2 ? cells[i + 1]!.id : null));
+  const picks = cells.map((cell, i) => {
+    if (cell.id) return cell.id;
+    const prev = cells[i - 1]?.id ?? null;
+    if (prev && ((steps[i - 1] ?? 1) >= 2 || (!cells[i + 1]?.id && (steps[i + 2] ?? 1) >= 3))) return prev;
+    return (steps[i + 1] ?? 1) >= 2 ? (cells[i + 1]?.id ?? null) : null;
+  });
   const selected = at >= 0 && at < STRIP_HOURS ? at : -1;
   return { cells, picks, selected, from: selected >= 0 ? selected : at >= STRIP_HOURS ? STRIP_HOURS : -1, windows };
 }

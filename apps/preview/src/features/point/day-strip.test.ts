@@ -74,4 +74,13 @@ it('bridges scheduled 3-hourly 3★+ runs into one window, makes intermediate ce
   const hourlyStrip = dayStrip(hourlyGap, at('2026-07-12T09:00:00Z'), 'UTC');
   expect(hourlyStrip.windows).toEqual([[3, 3], [6, 6]]);
   expect(hourlyStrip.picks[4]).toBeNull();
+
+  // Hourly -> 3-hourly transition (12:00 step=1 -> 15:00 step=3): intermediate cells map to 12:00 / 15:00 inside one window,
+  // while a missing hourly frame before the transition (10:00 -> 12:00, missing 11:00) still leaves null.
+  const transition = [atHour(10, 4, 3_600_000), atHour(12, 4, 3_600_000), atHour(15, 4, STEP_3H)];
+  const transitionStrip = dayStrip(transition, at('2026-07-12T12:00:00Z'), 'UTC');
+  expect(transitionStrip.windows).toEqual([[4, 4], [6, 9]]);
+  expect(transitionStrip.picks[5]).toBeNull();
+  expect(transitionStrip.picks[7]).toBe('2026-07-12T12:00:00Z');
+  expect(transitionStrip.picks[8]).toBe('2026-07-12T15:00:00Z');
 });
