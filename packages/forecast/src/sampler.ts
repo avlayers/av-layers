@@ -1,4 +1,4 @@
-import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
+import { CLOUD_SUPPORT_MASK, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK, type LayerId } from '@av/contracts/layers';
 import { isValidGridGeometry, locateSampleCell, snapGridCoordinate, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 export { nearerContributor } from '@av/contracts/geometry';
 import {
@@ -78,18 +78,22 @@ function quadOffsets(field: GridField, width: number) {
   };
 }
 
+const NON_CLOUD_SUPPORT_MASK = SUPPORT_MASK & ~CLOUD_SUPPORT_MASK;
+
 /** The common four-known-cell case avoids scratch-array writes and three loops.
  * Keep both the weight products and the accumulation order identical to reduceCells.
  * Missing contributors, invalid flags and non-finite values use that reference path.
  */
-function reduceKnownQuad(field: GridField, a: number, b: number, c: number, d: number, fx: number, fy: number, spec: ReductionSpec, out: Sample, retainNoLiftValue = false): boolean {
+function reduceKnownQuad(field: GridField, a: number, b: number, c: number, d: number, fx: number, fy: number, wrapped: boolean, spec: ReductionSpec, out: Sample, retainNoLiftValue = false): boolean {
   const { flags, values } = field;
   const fa = flags[a], fb = flags[b], fc = flags[c], fd = flags[d], combined = fa | fb | fc | fd;
   if (spec.nearest || (combined & STATUS_MASK) >= STATUS_UNAVAILABLE || ((!spec.supportsNoLift || spec.noLiftUnknown) && (combined & STATUS_NO_LIFT) !== 0)
       || (!spec.supportsLiftFlags && (combined & SUPPORT_MASK) !== 0)) return false;
   let va = values[a], vb = values[b], vc = values[c], vd = values[d];
   if (!Number.isFinite(va) || !Number.isFinite(vb) || !Number.isFinite(vc) || !Number.isFinite(vd)) return false;
-  out.support = combined & SUPPORT_MASK; out.interpolated = true;
+  const cloudSupport = (combined & CLOUD_SUPPORT_MASK) === 0 ? 0
+    : (fy > 0.5 ? (fx > 0.5 || (fx === 0.5 && wrapped) ? fd : fc) : (fx > 0.5 || (fx === 0.5 && wrapped) ? fb : fa)) & CLOUD_SUPPORT_MASK;
+  out.support = (combined & NON_CLOUD_SUPPORT_MASK) | cloudSupport; out.interpolated = true;
   if (!retainNoLiftValue && (fa & fb & fc & fd & STATUS_MASK) === STATUS_NO_LIFT) {
     out.value = spec.noLiftSampleValue; out.status = STATUS_NO_LIFT; return true;
   }
@@ -258,12 +262,13 @@ function prepareSeparableSampling(mask: SamplingMask, rows: PreparedGridAxis, co
         let cachedQuad = -1;
         if (fx !== 0 && fy !== 0) {
           const r0 = rows.lower[y] * grid.width, r1 = rows.upper[y] * grid.width, c0 = columns.lower[x], c1 = columns.upper[x];
+          const wrapped = c1 < c0;
           if (!packed) {
-            if (reduceKnownQuad(field, r0 + c0, r0 + c1, r1 + c0, r1 + c1, fx, fy, spec, out, retainNoLiftValue)) return;
+            if (reduceKnownQuad(field, r0 + c0, r0 + c1, r1 + c0, r1 + c1, fx, fy, wrapped, spec, out, retainNoLiftValue)) return;
           } else {
             const start = quads!.locate(r0, c0, r1, c1), offsets = quads!.offsets;
             cachedQuad = start;
-            if (start >= 0 && reduceKnownQuad(field, offsets[start], offsets[start + 1], offsets[start + 2], offsets[start + 3], fx, fy, spec, out, retainNoLiftValue)) return;
+            if (start >= 0 && reduceKnownQuad(field, offsets[start], offsets[start + 1], offsets[start + 2], offsets[start + 3], fx, fy, wrapped, spec, out, retainNoLiftValue)) return;
           }
         }
         let count = 0;
@@ -413,12 +418,13 @@ function preparedFromCells(mask: SamplingMask, width: number, lowerX: Uint32Arra
         let cachedQuad = -1;
         if (fx !== 0 && fy !== 0) {
           const r0 = row * grid.width, r1 = nextRow * grid.width;
+          const wrapped = nextColumn < column;
           if (!packed) {
-            if (reduceKnownQuad(field, r0 + column, r0 + nextColumn, r1 + column, r1 + nextColumn, fx, fy, spec, out, retainNoLiftValue)) return;
+            if (reduceKnownQuad(field, r0 + column, r0 + nextColumn, r1 + column, r1 + nextColumn, fx, fy, wrapped, spec, out, retainNoLiftValue)) return;
           } else {
             const start = quads!.locate(r0, column, r1, nextColumn), offsets = quads!.offsets;
             cachedQuad = start;
-            if (start >= 0 && reduceKnownQuad(field, offsets[start], offsets[start + 1], offsets[start + 2], offsets[start + 3], fx, fy, spec, out, retainNoLiftValue)) return;
+            if (start >= 0 && reduceKnownQuad(field, offsets[start], offsets[start + 1], offsets[start + 2], offsets[start + 3], fx, fy, wrapped, spec, out, retainNoLiftValue)) return;
           }
         }
         let count = 0;

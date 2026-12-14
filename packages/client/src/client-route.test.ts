@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS } from '@av/contracts';
+import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { fixtureBuild } from '../../../tests/forecast-fixture';
@@ -401,4 +401,75 @@ it('exposes night from star-rating factor while preserving positive lift fields 
     'star-rating': cell(dayRated.stars), 'star-rating-reason': cell(starReasonCode(dayRated)!)
   } } as never, build)).toMatchObject({ night: false, hazard: null });
   expect(routeSampleValues({ layers: { 'usable-lift-msl': cell(2500) } } as never, build)).toMatchObject({ night: false, hazard: 'hazard-data-missing' });
+});
+
+it('keeps local overdeveloped false at 0.1% OD weight across interior, domain-edge, and antimeridian route samples (#586)', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'surface-lcl-msl', 'star-rating', 'star-rating-reason'] });
+  const frame = build.manifest.frames[0]!.id;
+  const native = build.manifest.surfaces.find(s => s.kind === 'native')!;
+  const grid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 4, height: 2, lon0: 0, lat0: 45, dx: 1, dy: -1, wrapLongitude: false };
+  native.grid = grid;
+  build.manifest.surfaces.find(s => s.kind === 'fine')!.grid = grid;
+
+  const packWithFlags = (tvFlags: number[], lclValues = [2200, 2200, 2200, 2200, 2200, 2200, 2200, 2200]): RoutePack => {
+    const cells = grid.width * grid.height;
+    const layers = ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'surface-lcl-msl'] as const;
+    const values = new Int16Array(layers.length * cells);
+    const flags = new Uint8Array(layers.length * cells);
+    values.fill(2000, 0, cells);
+    values.fill(1000, cells, 2 * cells);
+    values.fill(200, 2 * cells, 3 * cells);
+    for (let i = 0; i < cells; i++) {
+      values[3 * cells + i] = lclValues[i]!;
+      flags[2 * cells + i] = tvFlags[i]!;
+    }
+    return decodeRoutePack(encodeRoutePack({
+      version: 2, buildId: build.manifest.buildId, block: [0, 0], columns: grid.width, rows: grid.height, frames: [frame],
+      layers: [...layers], scales: [1, 1, 100, 1], values, flags
+    }));
+  };
+
+  // Cell 0 is blue (0); cell 1 is Cu + OD + capped.
+  const interiorPack = packWithFlags([0, SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED | SUPPORT_CLOUD_CAPPED, 0, 0, 0, 0, 0, 0]);
+  const { reads, packs } = routePackReads(build, [
+    { lat: 45, lon: 0.001, frame },   // 99.9% blue + 0.1% OD/Cu
+    { lat: 45, lon: 0.999, frame },   // 0.1% blue + 99.9% OD/Cu
+    { lat: 44, lon: 3, frame },       // southeast domain corner (1 donor, blue)
+    { lat: 44, lon: 1.001, frame }    // south domain edge: 99.9% cell 5 (blue) + 0.1% cell 6 (blue)
+  ]);
+  const packMap = new Map([[packs[0]!.key, interiorPack]]);
+  expect(routePackValues(build, reads[0]!, packMap)).toMatchObject({ covered: true, overdeveloped: false, cloudBaseM: null });
+  expect(routePackValues(build, reads[1]!, packMap)).toMatchObject({ covered: true, overdeveloped: true, cloudBaseM: 2200 });
+  expect(routePackValues(build, reads[2]!, packMap)).toMatchObject({ covered: true, overdeveloped: false, cloudBaseM: null });
+  expect(routePackValues(build, reads[3]!, packMap)).toMatchObject({ covered: true, overdeveloped: false, cloudBaseM: null });
+
+  // Antimeridian wrapping: wrapLongitude = true, lon0 = -180, dx = 90 -> lon 90..180 wraps column 3 -> column 0.
+  const wrapBuild = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'surface-lcl-msl', 'star-rating', 'star-rating-reason'] });
+  const wrapGrid = { kind: 'regular-latlon' as const, earthRadiusM: 6371229, width: 4, height: 2, lon0: -180, lat0: 10, dx: 90, dy: -10, wrapLongitude: true };
+  wrapBuild.manifest.surfaces.find(s => s.kind === 'native')!.grid = wrapGrid;
+  wrapBuild.manifest.surfaces.find(s => s.kind === 'fine')!.grid = wrapGrid;
+  const wrapPack = decodeRoutePack(encodeRoutePack({
+    version: 2, buildId: wrapBuild.manifest.buildId, block: [0, 0], columns: 4, rows: 2, frames: [frame],
+    layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'surface-lcl-msl'], scales: [1, 1, 100, 1],
+    values: Int16Array.from([
+      2000, 2000, 2000, 2000, 2000, 2000, 2000, 2000,
+      1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000,
+      200, 200, 200, 200, 200, 200, 200, 200,
+      2200, 2200, 2200, 2200, 2200, 2200, 2200, 2200
+    ]),
+    flags: Uint8Array.from([
+      0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0,
+      // Column 0 is OD/Cu; column 3 is blue.
+      SUPPORT_CUMULUS | SUPPORT_OVERDEVELOPED, 0, 0, 0, SUPPORT_OVERDEVELOPED, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0
+    ])
+  }));
+  const { reads: wrapReads, packs: wrapPacks } = routePackReads(wrapBuild, [
+    { lat: 10, lon: 90 + 90 * 0.001, frame }, // 99.9% col 3 (blue) + 0.1% col 0 (OD/Cu)
+    { lat: 10, lon: 90 + 90 * 0.999, frame }  // 0.1% col 3 (blue) + 99.9% col 0 (OD/Cu)
+  ]);
+  const wrapMap = new Map([[wrapPacks[0]!.key, wrapPack]]);
+  expect(routePackValues(wrapBuild, wrapReads[0]!, wrapMap)).toMatchObject({ covered: true, overdeveloped: false, cloudBaseM: null });
+  expect(routePackValues(wrapBuild, wrapReads[1]!, wrapMap)).toMatchObject({ covered: true, overdeveloped: true, cloudBaseM: 2200 });
 });

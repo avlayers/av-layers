@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { canonicalGridJson, planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, CLOUD_SUPPORT_MASK, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
-  SUPPORT_CLOUD_CAPPED, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, type CoverageMask, type Grid, type SparseCoverage, type WholeDomainGrid } from '@av/contracts';
+  SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, type CoverageMask, type Grid, type SparseCoverage, type WholeDomainGrid } from '@av/contracts';
 import { cellMask, latlon } from '../../../tests/science-fixtures.js';
 import { normalizedFixtureFrame } from '../../../scripts/fixtures/normalized-provider.js';
 import { ReconstructedProfileWorkspace } from '@av/soaring';
+import { clearanceCell } from './clearance-cell.js';
 import { deriveFrame, FRAME_BRANCH } from './frame.js';
 import type { NormalizedFrame } from './inputs.js';
 import { preparePackedTerrainColumns, terrainColumnDaylightBufferBytes, type TerrainColumnNativeClearance, type TerrainColumnProbe } from './refinement.js';
@@ -12,26 +13,41 @@ import { preparePackedTerrainColumns, terrainColumnDaylightBufferBytes, type Ter
 const day = { intervalStart: '2026-03-20T11:00:00Z', validTime: '2026-03-20T12:00:00Z' };
 const gridHash = (grid: Grid) => createHash('sha256').update(canonicalGridJson(grid)).digest('hex');
 
-it('carries positive-weight native cloud support through fine columns without changing lift values', () => {
+it('carries dominant-donor native cloud support through fine columns without changing lift values (#586)', () => {
   const native = latlon({ width: 2, height: 2, lat0: 1, dx: 0.1, dy: -0.1 });
-  const plan = planWholeDomainGrid(native, 2), source = cellMask(native, () => 1), target = cellMask(plan.fine, () => 1);
+  const plan = planWholeDomainGrid(native, 4), source = cellMask(native, () => 1), target = cellMask(plan.fine, () => 1);
   const active = Uint32Array.of(0, 1, 2, 3), frame = normalizedFixtureFrame(native, active, '2026-03-20T00:00:00Z', 12, 1);
   const diagnostics = { ceilingMslM: new Float32Array(4), buoyancyM2S3: new Float32Array(4), branch: new Uint8Array(4) };
   const flags = deriveFrame(frame, source, { daylightOnly: false, diagnostics })['usable-lift-msl']!.flags;
   const nativeClearance = { validTime: day.validTime, grid: native, diagnostics, flags };
   const coverage = sparseCoverageFromDense({ ...plan.fine, gridHash: gridHash(plan.fine), output: target.output, halo: target.halo });
   const columns = preparePackedTerrainColumns(plan, coverage, active, 3, { maxBytes: 1_000_000, expectedGridHash: gridHash(plan.fine) });
-  const cells = coverage.offsets[coverage.blockIds.length]!, at = (i: number) => sparseCoverageLookup(coverage, i % 3, Math.floor(i / 3))!.offset;
+  const cells = coverage.offsets[coverage.blockIds.length]!, at = (x: number, y: number) => sparseCoverageLookup(coverage, x, y)!.offset;
   const terrain = { elevationM: new Float32Array(cells).fill(100), valid: new Uint8Array(cells).fill(1) };
   const baseline = columns.derive(frame, terrain, day, { daylightOnly: false, nativeClearance });
-  flags[0] |= SUPPORT_CUMULUS; flags[1] |= SUPPORT_OVERDEVELOPED; flags[2] |= SUPPORT_CLOUD_CAPPED;
+  // Donor 0 is blue; donor 1 is OD; donor 2 is cloud-capped; donor 3 is Cu.
+  flags[1] |= SUPPORT_OVERDEVELOPED; flags[2] |= SUPPORT_CLOUD_CAPPED; flags[3] |= SUPPORT_CUMULUS;
   const enriched = columns.derive(frame, terrain, day, { daylightOnly: false, nativeClearance });
   for (const layer of ['usable-lift-msl', 'usable-lift-agl'] as const) {
     expect(new Uint8Array(enriched.fields[layer].values.buffer)).toEqual(new Uint8Array(baseline.fields[layer].values.buffer));
-    expect(enriched.fields[layer].flags[at(0)]! & CLOUD_SUPPORT_MASK).toBe(SUPPORT_CUMULUS);
-    expect(enriched.fields[layer].flags[at(4)]! & CLOUD_SUPPORT_MASK).toBe(CLOUD_SUPPORT_MASK);
+    // Exact node on blue donor 0 and interior fine cell (1, 1) dominated by blue donor 0 (56.25% weight) stay blue.
+    expect(enriched.fields[layer].flags[at(0, 0)]! & CLOUD_SUPPORT_MASK).toBe(0);
+    expect(enriched.fields[layer].flags[at(1, 1)]! & CLOUD_SUPPORT_MASK).toBe(0);
+    // Fine cell (3, 1) dominated by OD donor 1 carries SUPPORT_OVERDEVELOPED only.
+    expect(enriched.fields[layer].flags[at(3, 1)]! & CLOUD_SUPPORT_MASK).toBe(SUPPORT_OVERDEVELOPED);
+    // Fine cell (3, 3) dominated by Cu donor 3 carries SUPPORT_CUMULUS only.
+    expect(enriched.fields[layer].flags[at(3, 3)]! & CLOUD_SUPPORT_MASK).toBe(SUPPORT_CUMULUS);
     expect(enriched.fields[layer].flags.map(flag => flag & ~CLOUD_SUPPORT_MASK)).toEqual(baseline.fields[layer].flags);
   }
+  // Clearance fallback also takes cloud support from the dominant donor while keeping non-cloud provenance.
+  const clearDiag = { ceilingMslM: Float32Array.of(2200, 2200), buoyancyM2S3: Float32Array.of(0.02, 0.02), branch: Uint8Array.of(FRAME_BRANCH.parcelCrossing, FRAME_BRANCH.profileTop) };
+  const clearFlags = Uint8Array.of(STATUS_VALID | SUPPORT_PARCEL_CROSSING, STATUS_VALID | SUPPORT_PROFILE_TOP | SUPPORT_OVERDEVELOPED);
+  const out = { msl: 0, agl: 0, flags: 0 };
+  expect(clearanceCell(clearDiag, clearFlags, Uint32Array.of(0, 1), Float64Array.of(0.999, 0.001), 0, 2, 100, out)).toBe(true);
+  expect(out.flags & CLOUD_SUPPORT_MASK).toBe(0);
+  expect(out.flags & (SUPPORT_PARCEL_CROSSING | SUPPORT_PROFILE_TOP)).toBe(SUPPORT_PARCEL_CROSSING | SUPPORT_PROFILE_TOP);
+  expect(clearanceCell(clearDiag, clearFlags, Uint32Array.of(0, 1), Float64Array.of(0.001, 0.999), 0, 2, 100, out)).toBe(true);
+  expect(out.flags & CLOUD_SUPPORT_MASK).toBe(SUPPORT_OVERDEVELOPED);
 });
 
 type LiftFields = Record<'usable-lift-msl' | 'usable-lift-agl', { values: Float32Array; flags: Uint8Array }>;

@@ -464,7 +464,16 @@ function columnDeriver(source: Grid, target: Grid, activeIndices: Uint32Array, m
           fail('solverRejected'); continue;
         }
         let cloudSupport = 0;
-        if (nativeClearance) for (let i = 0; i < count; i++) cloudSupport |= nativeClearance.flags[donorIndices[slots[offset + i]!]!]! & CLOUD_SUPPORT_MASK;
+        if (nativeClearance) {
+          let bestIndex = donorIndices[slots[offset]!]!, bestWeight = weights[offset]!;
+          for (let i = 1; i < count; i++) {
+            const donorIndex = donorIndices[slots[offset + i]!]!, weight = weights[offset + i]!;
+            if (weight > bestWeight || (weight === bestWeight && donorIndex < bestIndex)) {
+              bestIndex = donorIndex; bestWeight = weight;
+            }
+          }
+          cloudSupport = nativeClearance.flags[bestIndex]! & CLOUD_SUPPORT_MASK;
+        }
         agl.values[outputIndex] = result.agl.value; agl.flags[outputIndex] = result.agl.flags | cloudSupport;
         msl.values[outputIndex] = nativeGround ? result.msl.value : h + agl.values[outputIndex]!; msl.flags[outputIndex] = result.msl.flags | cloudSupport;
         metrics.column!++;
