@@ -313,10 +313,9 @@ export class CloudLayerController {
   syncVisibilityAndStyle(styles: ChannelStyles, opacity: number, visible: boolean): void {
     const effOpacity = this.effectiveOpacity(opacity, visible);
     const cc = styles.cloudContours;
-    const isNeph = styles.cloudStyle === 'nephanalysis';
     const hasRaster = Boolean(this.map.getLayer(CLOUD_SOURCE_ID));
     const hasContours = Boolean(this.map.getLayer(CLOUD_CONTOUR_HALO_ID));
-    const sig = `${hasRaster}:${hasContours}:${visible}:${effOpacity.toFixed(3)}:${isNeph}:${cc.haloColor}:${cc.brokenColor}:${cc.overcastColor}`;
+    const sig = `${hasRaster}:${hasContours}:${visible}:${effOpacity.toFixed(3)}:${styles.cloudStyle}:${cc.haloColor}:${cc.brokenColor}:${cc.overcastColor}`;
     if (sig === this.lastStyleKey) return;
     this.lastStyleKey = sig;
 

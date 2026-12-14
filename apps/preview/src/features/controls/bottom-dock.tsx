@@ -191,7 +191,7 @@ function LayerKeyBody(props: ResolvedDockProps) {
           <p class="mini-scale-label">Cloud</p>
           <div class="mini-scale-row">
             {/* A ramp without numbers: only the lines carry cover percentages. */}
-            <span class="mini-chip" role="img" aria-label="Thin to thick">
+            <span class="mini-chip" role="img" aria-label="Less to more cloud">
               {cloudStops.map(stop => <i key={stop.label} style={{ '--swatch-bg': stop.color }} />)}
             </span>
           </div>
