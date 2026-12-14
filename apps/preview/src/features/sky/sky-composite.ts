@@ -288,7 +288,7 @@ export class SkyComposite implements MapChannel {
 
   /** Marks a channel still waiting on the selection as unavailable once its load settles. */
   private settleChannel(channel: SkyChannel, selected: string): void {
-    if (this.selection() === selected && (this.painted[channel] !== selected || !this.covered[channel]) && this.pending[channel] === 'loading') {
+    if (this.selection() === selected && this.wanted(channel) && (this.painted[channel] !== selected || !this.covered[channel]) && this.pending[channel] === 'loading') {
       this.pending[channel] = 'unavailable';
     }
   }

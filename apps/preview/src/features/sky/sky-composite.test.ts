@@ -271,6 +271,41 @@ describe('SkyComposite selection identity', () => {
     }
   });
 
+  it('reports loading (not unavailable) when a channel hidden or peeking mid-pan-load is re-enabled on an uncovered view', async () => {
+    const { sky, statuses } = create();
+    sky.select(b1, 'f0');
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+
+    // Hide clouds while an uncovered same-hour pan load is in flight, then let that load settle.
+    sky.select(b1, 'f0');
+    expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading' });
+    sky.setVisibility({ cloudsVisible: false });
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await flush();
+    expect(statuses.at(-1)).toEqual({ isobars: 'ready' });
+
+    // Re-enabling clouds on an uncovered view starts a fresh load and reports loading, not unavailable.
+    sky.setVisibility({ cloudsVisible: true });
+    expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading' });
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+
+    // Same when peeking while an uncovered same-hour pan load settles.
+    sky.select(b1, 'f0');
+    expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading' });
+    sky.setVisibility({ peeking: true });
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await flush();
+    sky.setVisibility({ peeking: false });
+    expect(statuses.at(-1)).toEqual({ clouds: 'loading', isobars: 'loading' });
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0'));
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'ready', isobars: 'ready' });
+  });
+
   it('reports rain unavailable when a pan at the same hour fails, keeps the old picture, and ready again once a pan lands', async () => {
     const { sky, statuses } = create({ clouds: false, isobars: false, rain: true });
     rain.cached.add('b1:f0');
