@@ -40,6 +40,8 @@ it('reads a route sample: lift, net climb, cloud base only under cumulus, BL win
   // A rated sample whose raw rain is asked for without a value is incomplete; a hazard stays one.
   const rated = { 'usable-lift-msl': cell(2100), 'star-rating': cell(3), 'star-rating-reason': cell(3) };
   expect([sample(rated), sample({ ...rated, 'precip-rate': cell(0) }), sample({ ...rated, 'precip-rate': cell(null) })].map(value => value.hazard)).toEqual([null, null, 'hazard-data-missing']);
+  // At night (factor 0), which rates nothing, missing rain changes nothing.
+  expect(sample({ 'star-rating': cell(0), 'star-rating-reason': cell(0), 'precip-rate': cell(null) }).hazard).toBeNull();
   expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(0, 0, 'hazard'), 'star-rating-reason': cell(7), 'precip-rate': cell(null) })).toMatchObject({ hazard: 'gusts' });
 });
 

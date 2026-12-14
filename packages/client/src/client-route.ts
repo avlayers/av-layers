@@ -53,7 +53,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
   const hour = assessHour(frame, build), first = hour.hazards[0]?.id;
   const hazard = first ? (first === 'storm-ring' ? 'storm-nearby' : first)
     : hour.factor === 'hazard-data-missing' ? hour.factor : hour.status === 'hazard' ? hour.factor ?? 'unknown'
-    : hour.status === 'valid' && hour.factor !== null && !hour.missing.includes('rain') ? null : 'hazard-data-missing';
+    : hour.status === 'valid' && hour.factor !== null && (hour.factor === 'night' || !hour.missing.includes('rain')) ? null : 'hazard-data-missing';
   return {
     covered: msl?.status === 'valid' || noLift, noLift,
     liftMslM: noLift ? null : read('usable-lift-msl'), liftAglM: noLift ? null : read('usable-lift-agl'),
