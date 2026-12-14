@@ -379,3 +379,36 @@ it('raises .point-card z-index only when direct child .point-settings is open, n
     void win.happyDOM.close();
   }
 });
+
+it('shows a lee warning in WindRose when 750 m wind blows from behind the launch, and stays normal on-sector', () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const store = createPreviewStore(createStartup('', null).initial);
+  const east = 2 << 2 | 2 << 4 | 2 << 6;
+  const show = (fromDeg: number) => {
+    store.writer.point({ open: true, location: 'East Launch', site: { lat: 46, lon: 7, wind: east },
+      card: { windFromDeg: 90, windMps: 8 / 3.6, gustMps: null, launchGustKmh: null, aloft: { mps: 28 / 3.6, fromDeg }, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
+    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    return host.querySelector<SVGElement>('.point-rose')!;
+  };
+  try {
+    const lee = show(270);
+    expect(lee.hasAttribute('data-lee')).toBe(true);
+    expect(lee.querySelector('.rose-lee')?.textContent).toBe('LEE');
+    expect(lee.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
+    expect(lee.querySelector('.rose-ring')!.hasAttribute('data-hazard')).toBe(true);
+    expect(lee.getAttribute('aria-label')).toContain('Lee aloft 28 km/h W');
+
+    const on = show(90);
+    expect(on.hasAttribute('data-lee')).toBe(false);
+    expect(on.querySelector('.rose-lee')).toBeNull();
+    expect(on.querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(8 / 3.6)!.bg);
+    expect(on.querySelector('.rose-ring')!.hasAttribute('data-hazard')).toBe(false);
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});

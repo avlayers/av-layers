@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit } from './launch-fit';
+import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, leeSide } from './launch-fit';
 
 /** Good from the south-west (index 5), possible either side. */
 const sw = { wind: 2 << 10 | 1 << 8 | 1 << 12 };
@@ -18,7 +18,7 @@ describe('launchFit', () => {
     ['calm from the good sector', at(5, 225), calm, FIT_PLAIN],
     ['lee: wind over the back aloft', at(10, 225), at(20, 45), FIT_OFF],
     ['crosswind aloft is no lee', at(10, 225), at(30, 180), FIT_ON],
-    ['no wind aloft caps at cross', at(15, 225), null, FIT_CROSS],
+    ['no wind aloft gives no green verdict', at(15, 225), null, FIT_PLAIN],
     ['no wind', null, null, FIT_PLAIN]
   ] as const)('%s', (_, ground, aloft, fit) => {
     expect(launchFit(sw, ground, aloft)).toBe(fit);
@@ -46,6 +46,22 @@ describe('launchFit', () => {
     expect(launchFit(sw, at(15, 248), calm, null)).toBe(FIT_CROSS);
     expect(launchFit(sw, at(5, 225), calm, null)).toBe(FIT_PLAIN);
     expect(launchFit(sw, at(15, 45), calm, null)).toBe(FIT_OFF);
+  });
+
+  it('detects lee rotors on an east launch (045°–135°) and never promotes to green FIT_CROSS when aloft is null', () => {
+    const east = { wind: 2 << 2 | 2 << 4 | 2 << 6 };
+    expect(launchFit(east, at(8, 90), at(28, 270))).toBe(FIT_OFF);
+    expect(launchFit(east, at(8, 90), null)).toBe(FIT_PLAIN);
+    expect(launchFit(east, at(8, 90), at(28, 90))).toBe(FIT_ON);
+    // Ground-wind, gust and tailwind off checks stay intact when aloft is null.
+    expect(launchFit(east, at(28, 90), null)).toBe(FIT_OFF);
+    expect(launchFit(east, at(8, 90), null, 36)).toBe(FIT_OFF);
+    expect(launchFit(east, at(12, 270), null)).toBe(FIT_OFF);
+    // leeSide agrees with launchFit.
+    expect(leeSide(east, at(28, 270))).toBe(true);
+    expect(leeSide(east, at(28, 90))).toBe(false);
+    expect(leeSide(east, null)).toBe(false);
+    expect(leeSide({ ...east, windEstimated: true }, at(28, 270))).toBe(false);
   });
 
   it('leaves all-round and terrain-estimated launches unchanged by a 30-35 km/h gust, off from 36', () => {

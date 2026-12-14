@@ -716,18 +716,23 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
     // Two callers share one fetch.
     await Promise.all([source.loadHeight('lift'), source.loadHeight('lift')]);
     expect(ids()).toHaveLength(tiles * 3);
+    // Retaining a companion overview height (750 m for launches) keeps it alongside surface while dropping others.
+    await source.loadHeight(750, undefined, false);
+    source.trimHeights('surface', 750);
+    expect([source.hasHeight('surface'), source.hasHeight(750), source.hasHeight(500), source.hasHeight('lift')]).toEqual([true, true, false, false]);
+    expect(cache.evictUnreferenced()).toBe(tiles * 2 * layout.chunkBytes);
     const held = cache.allocatedBytes;
     source.trimHeights('surface');
-    expect(source.hasHeight(500)).toBe(false);
+    expect(source.hasHeight(750)).toBe(false);
     expect(source.hasHeight('surface')).toBe(true);
-    expect(cache.evictUnreferenced()).toBe(tiles * 2 * layout.chunkBytes);
-    expect(cache.allocatedBytes).toBe(held - tiles * 2 * layout.chunkBytes);
+    expect(cache.evictUnreferenced()).toBe(tiles * layout.chunkBytes);
+    expect(cache.allocatedBytes).toBe(held - tiles * layout.chunkBytes);
     // The horizon estimate follows the height in use, not the one fetched last.
     expect(source.memoryUsage().horizonNumericRemaining).toBe(0);
     // A height the overview does not carry never fetches.
     await source.loadHeight(123);
     expect(source.sample(0.5, 0, 123).status).toBe('unavailable');
-    expect(ids()).toHaveLength(tiles * 3);
+    expect(ids()).toHaveLength(tiles * 4);
     // A budget with room for one height gives the old one back to fetch the new one.
     const one = cache.allocatedBytes;
     source.dispose(); cache.clear();

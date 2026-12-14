@@ -3,19 +3,21 @@ import { renderedFrames } from '@av/contracts/publication';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import type { WindHeight, WindStatus } from './wind-model';
 
-const wind = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable', loads: [] as string[], unavailable: new Set<string>(), capacity: new Set<string>(), sources: [] as Array<{ frame: string; prepared: Set<WindHeight>; keepHeights: (heights: WindHeight[]) => void }>, warmed: [] as Array<{ frame: string; height: WindHeight; signal: AbortSignal }>, gate: null as Promise<void> | null, stride: null as number | null, detailMissing: false, detailChecked: [] as string[], overviews: new Map<string, boolean>() }));
+const wind = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'unavailable', loads: [] as string[], unavailable: new Set<string>(), capacity: new Set<string>(), sources: [] as Array<{ frame: string; prepared: Set<WindHeight>; heights: Set<WindHeight>; keepHeights: (heights: WindHeight[]) => void; loadHeight: ReturnType<typeof vi.fn>; trimHeights: ReturnType<typeof vi.fn> }>, warmed: [] as Array<{ frame: string; height: WindHeight; signal: AbortSignal }>, gate: null as Promise<void> | null, stride: null as number | null, overview: false, detailMissing: false, detailChecked: [] as string[], overviews: new Map<string, boolean>() }));
 
 vi.mock('@av/client/wind', () => ({
   WindCapacityError: class extends Error { readonly code = 'capacity'; },
   WindDataSource: class {
-    readonly isOverview = false;
+    get isOverview() { return wind.overview; }
     readonly overviewStride = wind.stride;
     readonly admitted = undefined;
     frame = '';
     readonly prepared = new Set<WindHeight>();
+    readonly heights = new Set<WindHeight>();
     constructor() { wind.sources.push(this); }
-    readonly load = vi.fn(async (request?: { frame?: string; overview?: boolean }) => {
+    readonly load = vi.fn(async (request?: { frame?: string; height?: WindHeight; overview?: boolean }) => {
       this.frame = request?.frame ?? '';
+      this.heights.add(request?.height ?? 'surface');
       wind.overviews.set(this.frame, request?.overview === true);
       wind.loads.push(this.frame);
       if (wind.capacity.has(this.frame)) throw new RangeError('Wind cache exceeds byte budget');
@@ -26,6 +28,11 @@ vi.mock('@av/client/wind', () => ({
     readonly prepare = vi.fn((height: WindHeight) => { this.prepared.add(height); return { bounds: [0, 0, 1, 1] as [number, number, number, number], data: new Uint8Array(4), size: 1, height, key: `prepared:${height}` }; });
     readonly prepareAsync = async (height: WindHeight) => this.prepare(height);
     readonly hasPrepared = (height: WindHeight) => this.prepared.has(height);
+    readonly hasHeight = (height: WindHeight) => !wind.overview || this.heights.has(height);
+    readonly loadHeight = vi.fn(async (height: WindHeight) => { this.heights.add(height); });
+    readonly trimHeights = vi.fn((height: WindHeight, retain?: WindHeight) => {
+      for (const item of [...this.heights]) if (item !== height && item !== retain) this.heights.delete(item);
+    });
     readonly keepHeights = vi.fn<(heights: WindHeight[]) => void>();
     readonly warmHeight = vi.fn(async (height: WindHeight, signal: AbortSignal) => { wind.warmed.push({ frame: this.frame, height, signal }); await wind.gate; });
   }
@@ -36,9 +43,9 @@ vi.mock('../../platform/discovery', () => ({ windDetailMissed: (buildId: string)
 import { createWindSession, warmOrder } from './wind-session';
 
 const opened: Array<{ destroy(): void }> = [];
-afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.stride = null; });
+afterEach(() => { for (const session of opened.splice(0)) session.destroy(); wind.sources.length = 0; wind.warmed.length = 0; wind.gate = null; wind.stride = null; wind.overview = false; });
 
-function harness() {
+function harness(initialZoom = 5) {
   wind.status = 'ready'; wind.loads.length = 0; wind.unavailable.clear(); wind.capacity.clear(); wind.detailMissing = false; wind.detailChecked.length = 0; wind.overviews.clear();
   const withWind = (suffix: string) => {
     const build = fixtureBuild({ buildId: `20260101T000000Z-${suffix.repeat(36)}` });
@@ -49,20 +56,20 @@ function harness() {
   const buildA = withWind('a'), buildB = withWind('b');
   const framesA = renderedFrames(buildA.manifest), framesB = renderedFrames(buildB.manifest);
   const statuses: WindStatus[] = [], qualities: boolean[] = [], fields: WindHeight[] = [], modes: string[] = [], displayed: boolean[] = [];
-  let build = buildA, frame = framesA[0]!.id, height: WindHeight = 'surface', failed = false;
+  let build = buildA, frame = framesA[0]!.id, height: WindHeight = 'surface', failed = false, zoom = initialZoom;
   let shownHour: { build: typeof buildA; frame: string } | null = null;
   let bounds = { west: 44.27798057856188, east: 44.72201942143812, south: 40.104612670852696, north: 40.29538732914732 };
-  const clear = vi.fn(), prepared = vi.fn(), install = vi.fn();
+  const clear = vi.fn(), prepared = vi.fn(), install = vi.fn(), pointWind = vi.fn();
   const session = createWindSession({
     apiBaseUrl: 'https://api.test', lowMemory: false,
-    map: { getZoom: () => 5, getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }) },
+    map: { getZoom: () => zoom, getBounds: () => ({ getWest: () => bounds.west, getEast: () => bounds.east, getSouth: () => bounds.south, getNorth: () => bounds.north }) },
     scheduler: { fetch: vi.fn() as unknown as typeof fetch },
     cache: { isBuildUnavailable: () => false, allocatedBytes: 0, clear: vi.fn() },
     overlay: { setWindActive: vi.fn() },
     field: { install: (_field, value, mode) => { fields.push(height); modes.push(mode); install(_field, value, mode); }, setField: (_field, mode) => { fields.push(height); modes.push(mode); }, setPrepared: prepared, clear },
     publish: {
       status: status => statuses.push(status), quality: overview => qualities.push(overview),
-      displayed: value => displayed.push(value), reservation: vi.fn(), pointWind: vi.fn()
+      displayed: value => displayed.push(value), reservation: vi.fn(), pointWind
     },
     state: () => ({ build, selectedFrame: frame, height, visible: true, mapReady: true, expired: false, mapFailed: false, aborted: false }),
     shownHour: () => shownHour,
@@ -70,10 +77,11 @@ function harness() {
   });
   opened.push(session);
   return {
-    session, buildA, buildB, framesA, framesB, statuses, fields, modes, displayed, clear, prepared, install,
+    session, buildA, buildB, framesA, framesB, statuses, fields, modes, displayed, clear, prepared, install, pointWind,
     setBuild: (value: typeof buildA) => { build = value; }, setFrame: (value: string) => { frame = value; },
     setDisplayed: (value: typeof shownHour) => { shownHour = value; }, setFailed: (value: boolean) => { failed = value; },
-    setHeight: (value: WindHeight) => { height = value; }, setBounds: (value: typeof bounds) => { bounds = value; }
+    setHeight: (value: WindHeight) => { height = value; }, setBounds: (value: typeof bounds) => { bounds = value; },
+    setZoom: (value: number) => { zoom = value; }
   };
 }
 
@@ -303,4 +311,26 @@ it('prepares every retained time for a changed height without another acquisitio
   await until(() => expect(test.session.preparation.ready).toBe(test.session.preparation.admitted), 50);
   expect(wind.sources.every(source => source.prepared.has(500))).toBe(true);
   expect(wind.loads.length).toBe(loads);
+});
+
+it('prefetches and retains 750 m overview wind alongside surface when launches are active (z >= 6)', async () => {
+  wind.overview = true;
+  const test = harness(5);
+  await ready(test);
+  show(test);
+  const first = wind.sources[0]!;
+  expect(first.loadHeight).not.toHaveBeenCalled();
+  // Zooming to z6 activates launches: 750 m overview prefetches without evicting surface and notifies pointWind.
+  const callsBefore = test.pointWind.mock.calls.length;
+  test.setZoom(6);
+  test.session.update();
+  await until(() => expect(first.loadHeight).toHaveBeenCalledWith(750, undefined, false));
+  await until(() => expect(test.pointWind.mock.calls.length).toBeGreaterThan(callsBefore));
+  expect(first.heights.has('surface')).toBe(true);
+  expect(first.heights.has(750)).toBe(true);
+  // Stepping to the next hour at z >= 6 retains 750 m on the left-behind overview source.
+  test.setFrame(test.framesA[1]!.id);
+  test.session.update();
+  expect(first.trimHeights).toHaveBeenCalledWith('surface', 750);
+  expect(first.heights.has(750)).toBe(true);
 });

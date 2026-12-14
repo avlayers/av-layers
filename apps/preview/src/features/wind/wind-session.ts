@@ -10,6 +10,7 @@ import { WIND_STOPS, type WindHeight, type WindStatus } from './wind-model';
 import { SelectionTrace, traceMark } from '../../platform/trace';
 import { constrainedNetwork } from '../../platform/network';
 import { windDetailMissed } from '../../platform/discovery';
+import { ALOFT_M } from '../sites/launch-fit';
 
 interface WindSchedulerPort {
   fetch: typeof fetch;
@@ -199,10 +200,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     timer = setTimeout(() => { timer = null; pump(); }, Math.max(0, delay));
   }
   function cancelTimers(): void {
-    if (timer !== null) clearTimeout(timer);
-    if (preparationTimer !== null) clearTimeout(preparationTimer);
-    if (expiryTimer !== null) clearTimeout(expiryTimer);
-    if (upgradeTimer !== null) clearTimeout(upgradeTimer);
+    for (const id of [timer, preparationTimer, expiryTimer, upgradeTimer]) if (id !== null) clearTimeout(id);
     timer = preparationTimer = expiryTimer = upgradeTimer = null;
   }
   function cancelPreparation(): void {
@@ -238,6 +236,13 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   function cancelWarm(): void {
     if (warmTimer !== null) clearTimeout(warmTimer);
     warmTimer = null; warm?.controller.abort(); warm = null;
+  }
+  /** When launches are active (`z >= 6`), prefetch and retain `ALOFT_M` (750 m) on overview sources alongside surface so lee rotors are detected. */
+  function ensureAloft(): void {
+    const job = installed;
+    if (!destroyed && active() && !blocked() && job?.source.isOverview && map.getZoom() >= 6 && job.source.hasHeight?.('surface') && !job.source.hasHeight(ALOFT_M)) {
+      void job.source.loadHeight?.(ALOFT_M, undefined, false).then(() => { if (!destroyed && installed === job) publish.pointWind(); }, () => {});
+    }
   }
   /** Once the hour on screen shows at this height and the pilot dwells, ready the heights next to it so a switch is instant. */
   function scheduleWarm(): void {
@@ -354,6 +359,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       displayFailure = null;
       trace.mark('av:uploaded', { build: job.build, layer: 'wind', frame: job.frame }, job.bounds.join());
       publish.displayed(true); publish.quality(job.source.isOverview === true); publish.pointWind();
+      ensureAloft();
       return true;
     } catch (error) {
       if (!current()) return false;
@@ -382,6 +388,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     publish.status(options.replacementFailed() || failure || displayFailed ? 'unavailable' : available ? 'ready' : active() ? 'loading' : 'unavailable');
     options.overlay.setWindActive(active(), jobs.size > 0);
     publish.reservation();
+    ensureAloft();
     scheduleWarm();
   }
   function schedulePreparation(): void {
@@ -401,18 +408,21 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     failures.set(frame, { attempts, retryAt });
     if (retryAt !== null) schedule(retryAt - Date.now());
   }
+  function makeSource(target: PinnedBuild, foreground: boolean, lowFetch = !foreground): WindDataSource {
+    return new WindDataSource(options.apiBaseUrl, {
+      fetchImpl: lowFetch ? (input, init) => options.scheduler.fetch(input, { ...init, priority: 'low' } as RequestInit) : options.scheduler.fetch,
+      ...(options.scheduler.request ? { request: options.scheduler.request } : {}),
+      cache: options.cache as WindDataCache, budget: options.budget, priority: foreground ? 'foreground' : 'background',
+      horizon: renderedFrames(target.manifest).length, overviewForHorizon: true, coalesceSpans: true
+    });
+  }
   function start(frame: string, foreground: boolean): void {
     const s = state();
     if (!s.build || inflight.size >= 8) return;
     const token = planToken(frame);
     if (narrowPlans.has(token)) return;
     const bounds = windBounds(map, options.lowMemory), core = cameraBounds(map), controller = new AbortController();
-    const source = new WindDataSource(options.apiBaseUrl, {
-      fetchImpl: foreground ? options.scheduler.fetch : (input, init) => options.scheduler.fetch(input, { ...init, priority: 'low' } as RequestInit),
-      ...(options.scheduler.request ? { request: (spec: ForecastRequestSpec) => options.scheduler.request!(spec) } : {}),
-      cache: options.cache as WindDataCache, budget: options.budget, priority: foreground ? 'foreground' : 'background',
-      horizon: renderedFrames(s.build.manifest).length, overviewForHorizon: true, coalesceSpans: true
-    });
+    const source = makeSource(s.build, foreground);
     const job: WindJob = { zoom: map.getZoom(), build: s.build, frame, bounds, controller, source, status: 'loading', heights: new Set(), done: Promise.resolve() };
     jobs.set(frame, job); inflight.add(job);
     // Every pan restarts the background hours: offline, away from saved launches, each would ask for detail the device lacks first.
@@ -456,12 +466,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (!current || current.source !== job.source) return;
       upgradeKey = key;
       const bounds = windBounds(map, options.lowMemory), core = cameraBounds(map);
-      const source = new WindDataSource(options.apiBaseUrl, {
-        fetchImpl: options.scheduler.fetch,
-        ...(options.scheduler.request ? { request: (spec: ForecastRequestSpec) => options.scheduler.request!(spec) } : {}),
-        cache: options.cache as WindDataCache, budget: options.budget, priority: 'background',
-        horizon: renderedFrames(job.build.manifest).length, overviewForHorizon: true, coalesceSpans: true
-      });
+      const source = makeSource(job.build, false, false);
       const attempt: WindUpgrade = { job, source, controller: new AbortController(), view: viewKey, height: state().height };
       upgrade = attempt;
       const relevant = () => upgrade === attempt && !destroyed && !attempt.controller.signal.aborted
@@ -570,10 +575,11 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (lastFrame !== s.selectedFrame) {
       cancelUpgrade();
       // The hour left behind, live or parked by a pan, goes to the background and gives its warmed heights back to the cache.
+      const keepAloft = map.getZoom() >= 6 ? ALOFT_M : undefined;
       for (const left of lastFrame ? [jobs.get(lastFrame), parked.get(lastFrame)] : []) {
         const previousSource = left?.source as (WindDataSource & { setPriority?: (priority: 'foreground' | 'background') => void }) | undefined;
         previousSource?.setPriority?.('background');
-        previousSource?.trimHeights?.(s.height);
+        previousSource?.trimHeights?.(s.height, keepAloft);
       }
       cancelWarm();
       const frames = renderedFrames(s.build.manifest).map(frame => frame.id), previous = lastFrame ? frames.indexOf(lastFrame) : -1, next = frames.indexOf(s.selectedFrame);
@@ -665,11 +671,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     get horizonNumericRemaining() { return selected()?.source.memoryUsage?.().horizonNumericRemaining ?? null; },
     get memory() {
       let preparedBytes = 0, fieldSamplerBytes = 0;
-      for (const job of jobs.values()) {
-        const memory = job.source.memoryUsage?.();
-        preparedBytes += memory?.preparedBytes ?? 0; fieldSamplerBytes += memory?.fieldSamplerBytes ?? 0;
-      }
-      for (const job of parked.values()) {
+      for (const job of [...jobs.values(), ...parked.values()]) {
         const memory = job.source.memoryUsage?.();
         preparedBytes += memory?.preparedBytes ?? 0; fieldSamplerBytes += memory?.fieldSamplerBytes ?? 0;
       }

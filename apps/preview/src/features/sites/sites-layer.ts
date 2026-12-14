@@ -19,6 +19,8 @@ const WING = 'av-site-wing', WING_ON = 'av-site-wing-on', STAR_IMG = 'av-site-st
 const OFF_OPACITY = 0.4;
 const FIT = ['coalesce', ['feature-state', 'fit'], FIT_PLAIN] as ExpressionSpecification;
 const byFit = (on: unknown, cross: unknown, off: unknown, plain: unknown) => ['match', FIT, FIT_ON, on, FIT_CROSS, cross, FIT_OFF, off, plain] as ExpressionSpecification;
+const byZoom = (...stops: unknown[]) => ['interpolate', ['linear'], ['zoom'], ...stops] as ExpressionSpecification;
+const ICON_OVERLAP = { 'icon-allow-overlap': true, 'icon-ignore-placement': true } as const;
 /** Dots draw, and show the wind's fit, from z6; clicks snap to launches from z8; wing icons replace the dots at z10. Tiles load from z5 so they are ready on the way in. */
 const DOT_MIN_ZOOM = 6, SITES_MIN_ZOOM = 8, ICON_MIN_ZOOM = 10, LOAD_MIN_ZOOM = 5;
 /** Dots and low-zoom saved launch stars fade out over this much zoom past z10, covering the icons' fade-in. */
@@ -168,12 +170,11 @@ export class SitesChannel implements MapChannel {
     if (!this.map.getLayer(DOT)) return;
     if (repaint) {
       const { marker, text, halo } = colours(this.theme);
-      this.map.setPaintProperty(DOT, 'circle-color', dotColour(marker));
-      this.map.setPaintProperty(DOT, 'circle-stroke-color', halo);
-      this.map.setPaintProperty(DISC, 'circle-color', discColour(halo));
-      this.map.setPaintProperty(DISC, 'circle-stroke-color', ringColour(halo));
-      this.map.setPaintProperty(LABEL, 'text-color', text);
-      this.map.setPaintProperty(LABEL, 'text-halo-color', halo);
+      for (const [layer, prop, value] of [
+        [DOT, 'circle-color', dotColour(marker)], [DOT, 'circle-stroke-color', halo],
+        [DISC, 'circle-color', discColour(halo)], [DISC, 'circle-stroke-color', ringColour(halo)],
+        [LABEL, 'text-color', text], [LABEL, 'text-halo-color', halo]
+      ] as const) this.map.setPaintProperty(layer, prop, value);
       this.map.updateImage(WING, wingIcon(marker, halo));
       this.map.updateImage(STAR_IMG, starIcon(marker, halo));
     }
@@ -303,67 +304,64 @@ export class SitesChannel implements MapChannel {
     const before = sitesBeforeId(this.map), { marker, text, halo } = colours(this.theme), visibility = this.peeking ? 'none' : 'visible';
     // Before the style has loaded this throws; `style.load` installs then.
     try { this.map.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features }, maxzoom: 12, buffer: 32, attribution: ATTRIBUTION }); } catch { return; }
-    this.map.addImage(WING, wingIcon(marker, halo), { pixelRatio: 4 });
-    this.map.addImage(WING_ON, wingIcon(LAUNCH_INK, LAUNCH_GREEN), { pixelRatio: 4 });
-    this.map.addImage(STAR_IMG, starIcon(marker, halo), { pixelRatio: 4 });
-    this.map.addImage(STAR_IMG_ON, starIcon(LAUNCH_INK, LAUNCH_GREEN), { pixelRatio: 4 });
+    for (const [id, img] of [[WING, wingIcon(marker, halo)], [WING_ON, wingIcon(LAUNCH_INK, LAUNCH_GREEN)], [STAR_IMG, starIcon(marker, halo)], [STAR_IMG_ON, starIcon(LAUNCH_INK, LAUNCH_GREEN)]] as const) this.map.addImage(id, img, { pixelRatio: 4 });
     const shown = byFit(1, 1, OFF_OPACITY, 1);
     this.map.addLayer({
       id: DOT, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, maxzoom: ICON_MIN_ZOOM + 1, filter: ['!=', ['get', 's'], true], layout: { visibility },
       paint: {
         'circle-color': dotColour(marker), 'circle-stroke-color': halo,
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], DOT_MIN_ZOOM, 2, SITES_MIN_ZOOM, 3, ICON_MIN_ZOOM, 3.75],
-        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], DOT_MIN_ZOOM, 1, SITES_MIN_ZOOM, 1.25],
-        'circle-opacity': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0],
-        'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0]
+        'circle-radius': byZoom(DOT_MIN_ZOOM, 2, SITES_MIN_ZOOM, 3, ICON_MIN_ZOOM, 3.75),
+        'circle-stroke-width': byZoom(DOT_MIN_ZOOM, 1, SITES_MIN_ZOOM, 1.25),
+        'circle-opacity': byZoom(ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0),
+        'circle-stroke-opacity': byZoom(ICON_MIN_ZOOM, shown, ICON_MIN_ZOOM + DOT_FADE, 0)
       }
     }, before);
     // On: a green disc behind a white wing or star. Cross: a green ring around the plain icon.
     this.map.addLayer({
       id: DISC, type: 'circle', source: SOURCE, minzoom: ICON_MIN_ZOOM, layout: { visibility },
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 10.5, 13, 15.5],
+        'circle-radius': byZoom(ICON_MIN_ZOOM, 10.5, 13, 15.5),
         'circle-color': discColour(halo), 'circle-opacity': byFit(1, 1, 0, 0),
         'circle-stroke-color': ringColour(halo), 'circle-stroke-width': byFit(1.5, 2.5, 0, 0), 'circle-stroke-opacity': byFit(1, 1, 0, 0)
       }
     }, before);
-    const iconSize = ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 1.15, 13, 1.6] as ExpressionSpecification;
+    const iconSize = byZoom(ICON_MIN_ZOOM, 1.15, 13, 1.6);
     this.map.addLayer({
       id: ICON, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM, filter: ['!=', ['get', 'o'], true],
-      layout: { visibility, 'icon-image': WING, 'icon-size': iconSize, 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      layout: { visibility, 'icon-image': WING, 'icon-size': iconSize, ...ICON_OVERLAP },
       paint: { 'icon-opacity': byFit(0, 1, OFF_OPACITY, 1) }
     }, before);
     this.map.addLayer({
       id: ICON_ON, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM, filter: ['!=', ['get', 'o'], true],
-      layout: { visibility, 'icon-image': WING_ON, 'icon-size': iconSize, 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      layout: { visibility, 'icon-image': WING_ON, 'icon-size': iconSize, ...ICON_OVERLAP },
       paint: { 'icon-opacity': byFit(1, 0, 0, 0) }
     }, before);
-    const starSize = ['interpolate', ['linear'], ['zoom'], 0, 0.65, DOT_MIN_ZOOM, 0.75, ICON_MIN_ZOOM, 1.1, 13, 1.5] as ExpressionSpecification;
+    const starSize = byZoom(0, 0.65, DOT_MIN_ZOOM, 0.75, ICON_MIN_ZOOM, 1.1, 13, 1.5);
     const starShown = byFit(0, 1, OFF_OPACITY, 1), starOn = byFit(1, 0, 0, 0);
     // Own points keep the star; a saved launch's star fades out as its wing fades in, then the corner badge takes over.
-    const starKeep = ['case', ['==', ['get', 'o'], true], 1, ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 1, ICON_MIN_ZOOM + DOT_FADE, 0]] as ExpressionSpecification;
+    const starKeep = ['case', ['==', ['get', 'o'], true], 1, byZoom(ICON_MIN_ZOOM, 1, ICON_MIN_ZOOM + DOT_FADE, 0)] as ExpressionSpecification;
     this.map.addLayer({
       id: STAR, type: 'symbol', source: SOURCE, filter: ['==', ['get', 's'], true],
-      layout: { visibility, 'icon-image': STAR_IMG, 'icon-size': starSize, 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      layout: { visibility, 'icon-image': STAR_IMG, 'icon-size': starSize, ...ICON_OVERLAP },
       paint: { 'icon-opacity': ['*', starShown, starKeep] }
     }, before);
     this.map.addLayer({
       id: STAR_ON, type: 'symbol', source: SOURCE, filter: ['==', ['get', 's'], true],
-      layout: { visibility, 'icon-image': STAR_IMG_ON, 'icon-size': starSize, 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+      layout: { visibility, 'icon-image': STAR_IMG_ON, 'icon-size': starSize, ...ICON_OVERLAP },
       paint: { 'icon-opacity': ['*', starOn, starKeep] }
     }, before);
     this.map.addLayer({
       id: BADGE, type: 'symbol', source: SOURCE, minzoom: ICON_MIN_ZOOM + DOT_FADE, filter: ['all', ['==', ['get', 's'], true], ['!=', ['get', 'o'], true]],
       layout: {
-        visibility, 'icon-image': STAR_IMG, 'icon-size': ['interpolate', ['linear'], ['zoom'], ICON_MIN_ZOOM, 0.58, 13, 0.8],
-        'icon-offset': [11, -11], 'icon-allow-overlap': true, 'icon-ignore-placement': true
+        visibility, 'icon-image': STAR_IMG, 'icon-size': byZoom(ICON_MIN_ZOOM, 0.58, 13, 0.8),
+        'icon-offset': [11, -11], ...ICON_OVERLAP
       },
       paint: { 'icon-opacity': byFit(1, 1, OFF_OPACITY, 1) }
     }, before);
     this.map.addLayer({
       id: HAZARD, type: 'circle', source: SOURCE, minzoom: DOT_MIN_ZOOM, layout: { visibility },
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], DOT_MIN_ZOOM, 4, ICON_MIN_ZOOM, 12, 13, 17],
+        'circle-radius': byZoom(DOT_MIN_ZOOM, 4, ICON_MIN_ZOOM, 12, 13, 17),
         'circle-opacity': 0, 'circle-stroke-width': 2,
         'circle-stroke-color': ['case', ['==', ['feature-state', 'hazard'], 'hazard'], '#d34f45', '#89929c'],
         'circle-stroke-opacity': ['match', ['coalesce', ['feature-state', 'hazard'], 'clear'], 'hazard', 1, 'unknown', 0.65, 0]
@@ -373,7 +371,7 @@ export class SitesChannel implements MapChannel {
       id: LABEL, type: 'symbol', source: SOURCE, minzoom: 11, filter: ['has', 'n'],
       layout: {
         visibility, 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 11, 10, 14, 11], 'text-anchor': 'top', 'text-offset': [0, 1.3]
+        'text-size': byZoom(11, 10, 14, 11), 'text-anchor': 'top', 'text-offset': [0, 1.3]
       },
       paint: { 'text-color': text, 'text-halo-color': halo, 'text-halo-width': 1.5, 'text-opacity': byFit(1, 1, 0.5, 1) }
     }, before);

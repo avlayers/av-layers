@@ -400,6 +400,26 @@ it('gives the point card the launch gust the stars and launch marks judge, less 
   expect(pointCardValues({ ...frame, layers: {} }, build).launchGustKmh).toBeNull();
 });
 
+it('interpolates the 750 m AGL wind from the hour profile for PointCard lee checks', () => {
+  const build = fixtureBuild();
+  const base = { ...build.manifest.frames[0]!, layers: {} };
+  const withProfile = {
+    ...base,
+    profile: {
+      modelTerrainM: 1000, surfacePressureHpa: 900, status: 'valid' as const,
+      levels: [
+        { pressureHpa: 850, heightM: 1500, temperatureC: 10, dewPointC: 2, uWindMps: 4, vWindMps: 0, omegaPaS: null },
+        { pressureHpa: 800, heightM: 2000, temperatureC: 6, dewPointC: -2, uWindMps: 12, vWindMps: 0, omegaPaS: null }
+      ]
+    }
+  };
+  // 750 m AGL = 1750 m MSL (midpoint between 1500 and 2000): u = 8 m/s westerly (270°).
+  const card = pointCardValues(withProfile, build);
+  expect(card.aloft?.mps).toBeCloseTo(8, 6);
+  expect(card.aloft?.fromDeg).toBeCloseTo(270, 6);
+  expect(pointCardValues(base, build).aloft).toBeNull();
+});
+
 it('groups thousands with a comma where the decimal mark is a point, else a narrow space, keeping the point', () => {
   try {
     expect(formatNumber(12500)).toBe('12,500');
