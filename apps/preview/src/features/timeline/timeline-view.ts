@@ -93,14 +93,21 @@ function inkOn(color: string): string | null {
 
 export function createTimelineView(host: HTMLElement, win: FrameWindow, resized: () => void): TimelineView {
   const doc = host.ownerDocument;
-  // Label widths grow with the reader's text size (Android font scaling, minimum font size): thin labels out sooner.
-  const textScale = Math.max(1, (parseFloat(doc.defaultView?.getComputedStyle?.(doc.documentElement).fontSize ?? '') || 16) / 16);
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
     const node = doc.createElement(tag);
     node.className = cls;
     if (text !== undefined) node.textContent = text;
     return node;
   };
+  // Label widths grow with the reader's text scaling (Android font size, a minimum font size): thin labels out sooner.
+  const textScale = (() => {
+    const probe = doc.createElement('span');
+    probe.style.cssText = 'position:absolute;visibility:hidden;font-size:16px';
+    host.append(probe);
+    const px = parseFloat(doc.defaultView?.getComputedStyle?.(probe).fontSize ?? '');
+    probe.remove();
+    return Math.max(1, (px || 16) / 16);
+  })();
 
   const root = el('div', 'compact-timeline');
   root.setAttribute('role', 'group');

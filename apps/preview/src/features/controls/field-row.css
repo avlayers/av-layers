@@ -188,6 +188,8 @@
   /* A phone on its side keeps the row up top beside the model chip, as on a desktop, so the map keeps its height. */
   @media (max-width: 760px) and (max-height: 560px) and (orientation: landscape) {
     .app { --row-clearance: var(--dock-clearance, 200px); }
+    /* One line however narrow (568 px): the row's buttons give way, never the map's height. */
+    .topbar-row { flex-wrap: nowrap; max-width: 100%; }
     .field-row { flex: 1 1 auto; min-width: 0; max-width: 420px; }
     .more-pop { max-height: calc(100dvh - var(--topbar-clearance, 58px) - 8px); }
   }

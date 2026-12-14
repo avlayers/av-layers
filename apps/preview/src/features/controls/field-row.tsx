@@ -20,8 +20,8 @@ import { WIND_ENCODING_OPTIONS } from './topbar-model';
 import { Glyph, type GlyphId } from '../../ui/glyphs';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 
-/** The ⋯ Units choices: id, label, spoken name. */
-const UNIT_CHOICES: readonly (readonly [UnitSystem, string, string])[] = [['metric', 'km', 'Metric'], ['imperial', 'mi', 'Imperial'], ['knots', 'kt', 'Knots and feet']];
+/** The ⋯ Units choices: id, label, spoken name (starting with the label). */
+const UNIT_CHOICES: readonly (readonly [UnitSystem, string, string])[] = [['metric', 'km', 'km, metric'], ['imperial', 'mi', 'mi, imperial'], ['knots', 'kt', 'kt, knots and feet']];
 
 type Choice = 'lift' | LayerId;
 /** The expert Fields, chosen from ⋯. */

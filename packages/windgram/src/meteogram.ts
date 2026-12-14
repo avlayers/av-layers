@@ -55,9 +55,9 @@ export interface Meteogram {
   readout(validAt: string): string;
 }
 
-/** An hour spans at most this far: a failed hour stays a gap. */
 /** The wind axis's least top, in the shown speed unit. */
 const WIND_FLOOR: Readonly<Record<UnitSystem, number>> = { metric: 20, imperial: 15, knots: 12 };
+/** An hour spans at most this far: a failed hour stays a gap. */
 const MAX_STEP_MS = 3 * 3_600_000;
 const HOUR_MS = 3_600_000;
 /** Weather symbols keep at least this far apart, px, so they draw at about 0.8 of full size or more (a phone day steps

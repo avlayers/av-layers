@@ -127,8 +127,9 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
   });
   // Offline, the model chip's glyph says it. MapLibre retries a failed tile only when the camera moves, so the network's return reloads them.
   ctx.lifecycle.signal.addEventListener('abort', effect(() => {
+    const up = online.value;
     if (!ctx.store.view.notices.peek().basemapDown) return;
-    if (!online.value) writer.notices({ basemapDown: false });
+    if (!up) writer.notices({ basemapDown: false });
     else for (const id of BASEMAP_SOURCES) map.refreshTiles(id);
   }), { once: true });
   map.once('style.load', () => {

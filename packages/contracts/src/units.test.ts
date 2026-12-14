@@ -22,7 +22,7 @@ it('reads the unit choice only through its predicates and tables', () => {
   // A ternary on one choice sends the third to the wrong branch; inFeet/inUsUnits or a Record<UnitSystem> say which.
   const root = fileURLToPath(new URL('../../../', import.meta.url));
   const sources = ['apps/preview/src', 'packages'].flatMap(dir => readdirSync(`${root}${dir}`, { recursive: true, encoding: 'utf8' })
-    .filter(name => /\.tsx?$/.test(name) && !/\.test\.|node_modules|fixtures/.test(name)).map(name => `${dir}/${name}`))
+    .filter(name => /\.tsx?$/.test(name) && !/\.test\.|node_modules/.test(name)).map(name => `${dir}/${name}`))
     .filter(path => path !== 'packages/contracts/src/units.ts');
   const compare = /[!=]==\s*'(metric|imperial|knots)'|'(metric|imperial|knots)'\s*[!=]==/;
   expect(sources.length).toBeGreaterThan(100);
