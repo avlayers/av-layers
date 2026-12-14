@@ -8,7 +8,7 @@ import { decodeRoutePack, encodeRoutePack, ROUTE_PACK_NULL, routePackScale, rout
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { HAZARD_CASES, reasonCode, type HazardCase } from '../../../../../tests/hour-fixture';
 import { SiteHazards } from '../sites/site-hazards';
-import { hazardGlyphs } from './hazard-items';
+import { StarHazards } from './star-hazards';
 import { Verdict } from './point-card';
 import { createPointForecast } from '../../../../../packages/windgram/src/from-av-profile';
 import { renderMeteogram } from '../../../../../packages/windgram/src/meteogram';
@@ -74,6 +74,20 @@ async function launched(frame: FrameSample, from: PinnedBuild = build): Promise<
   return hazards.mark(site);
 }
 
+/** The map readout's glyphs for a hatched cell, from a `/samples` answer holding only the layers `StarHazards` asks for. */
+async function readout(frame: FrameSample): Promise<readonly string[] | null> {
+  vi.useFakeTimers();
+  const samples = vi.fn(async (_build: unknown, { layers }: { layers: readonly string[] }) => ({ points: [{ index: 0, sample: { frames: [
+    { ...frame, layers: Object.fromEntries(layers.flatMap(layer => frame.layers[layer] ? [[layer, frame.layers[layer]]] : [])) }
+  ] } }] }));
+  const hazards = new StarHazards({ samples } as never, () => undefined, new AbortController().signal);
+  const reading = { build, frame: frameId, hazardCell: { key: 'cell', lat: 40, lon: -105 } } as never;
+  hazards.glyphs(reading);
+  await vi.advanceTimersByTimeAsync(200);
+  expect(samples.mock.calls[0]![1].layers).toEqual(['star-rating', 'star-rating-reason', 'storm-level']);
+  return hazards.glyphs(reading);
+}
+
 /**
  * The Windgram's and Sounding's bolt (the chart hour's storm level, as `createPointForecast` builds it) and whether the
  * Meteogram draws the hour's storm symbol, from the frame as the point session loads it.
@@ -94,7 +108,7 @@ describe('one hour, every view', () => {
     const { meteogramUnchecked, ...charts } = charted(frame, build), unchecked = uncheckedText(hour);
     expect({
       card: words, strip: pointHourStars(frame), launch: await launched(frame), route: routed(c),
-      readout: c.stars === 'hazard' ? [...hazardGlyphs(hour), ...unchecked ? ['unchecked'] : []] : null, ...charts
+      readout: c.stars === 'hazard' ? await readout(frame) : null, ...charts
     }).toEqual(c.views);
     // The same checks on the card's `unchecked` glyph and the Meteogram's `?`.
     expect([unchecked, /class="point-stars" role="img" aria-label="([^"]*)" title="[^"]*"><svg/.exec(verdict)?.[1] ?? null, meteogramUnchecked])
