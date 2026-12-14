@@ -309,8 +309,9 @@ it('uses the authenticated canonical Pages hostname and rejects wrong destinatio
 describe('Pages deployment revision verification', () => {
   const deploymentId = `${'a'.repeat(40)}-12345-2`, marker = deploymentMarker(deploymentId);
   const verify = (fetchImpl: typeof fetch, options: { retries?: number; delayMs?: number; timeoutMs?: number } = { retries: 0 }) =>
-    verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, fetchImpl, ...options });
-  const html = (meta: string) => new Response(`<meta ${meta} /><script type="module" src="/assets/index-abc123.js"></script>`);
+    verifyPagesRevision({ url: 'https://preview.example/', expectedDeploymentId: deploymentId, apiBaseUrl: 'https://api.example', fetchImpl, ...options });
+  const policy = "default-src 'self'; connect-src 'self' https://api.example https://tiles.openfreemap.org; frame-ancestors 'none'";
+  const html = (meta: string, csp = policy) => new Response(`<meta ${meta} /><script type="module" src="/assets/index-abc123.js"></script>`, { headers: { 'content-security-policy': csp } });
   const immutable = () => new Response('', { headers: { 'cache-control': 'public, max-age=31536000, immutable' } });
   const page = (meta: string, cacheControl = 'public, max-age=31536000, immutable') => vi.fn<typeof fetch>(async input => String(input).endsWith('.js')
     ? new Response('', { headers: { 'cache-control': cacheControl } }) : html(meta));
@@ -318,6 +319,12 @@ describe('Pages deployment revision verification', () => {
     const fetchImpl = page(marker);
     await expect(verify(fetchImpl, {})).resolves.toBeUndefined();
     expect(fetchImpl).toHaveBeenCalledWith(new URL('https://preview.example/assets/index-abc123.js'), expect.anything());
+  });
+
+  it.each([
+    ['no policy', ''], ['framing allowed', "connect-src https://api.example"], ['another API', "connect-src 'self' https://api-staging.example; frame-ancestors 'none'"]
+  ])('rejects HTML served with %s', async (_name, csp) => {
+    await expect(verify(vi.fn<typeof fetch>(async () => html(marker, csp)))).rejects.toThrow(/Content-Security-Policy/);
   });
 
   it('rejects hashed assets served without immutable caching', async () => {

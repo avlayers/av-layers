@@ -97,9 +97,9 @@ export function json(value: unknown, expiresAt?: string, etag?: string): Respons
   return response(encodeJson(value), JSON_TYPE, expiresAt, etag);
 }
 /** `json` with the SHA-256 of its body as ETag. */
-export async function taggedJson(value: unknown): Promise<Response> {
+export async function taggedJson(value: unknown, expiresAt?: string): Promise<Response> {
   const body = encodeJson(value);
-  return response(body, JSON_TYPE, undefined, await sha256Hex(body));
+  return response(body, JSON_TYPE, expiresAt, await sha256Hex(body));
 }
 
 export function finish(request: Request, res: Response, expiresAt?: string, edgeUntil?: number): Response {

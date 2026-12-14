@@ -13,9 +13,9 @@ import type { AuxField } from './inputs.js';
 const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
 
 /** One row of six cells `dx`° (0.1°, about 11 km) apart near the equator, at noon or night. */
-function row(hour = 12, dx = 0.1) {
+function row(hour = 12, dx = 0.1, intervalHours = 1) {
   const grid = latlon({ width: 6, lat0: 0.05, dx, dy: -dx });
-  const active = Uint32Array.of(0, 1, 2, 3, 4, 5), frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', hour, 1);
+  const active = Uint32Array.of(0, 1, 2, 3, 4, 5), frame = normalizedFixtureFrame(grid, active, '2026-06-21T00:00:00Z', hour, intervalHours);
   const aux = (value: number): AuxField => ({ values: new Float32Array(active.length).fill(value), missing: new Uint8Array(active.length) });
   const mask = cellMask(grid);
   const coverage = sparseCoverageFromDense({ ...grid, gridHash: 'a'.repeat(64), output: mask.output, halo: mask.halo });
@@ -45,6 +45,26 @@ describe('star rating pass', () => {
     const night = row(3);
     night.frame.precipitationMmPerHour![0] = 5;
     for (const cell of night.derive()) expect(cell).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'night' } });
+  });
+
+  it('rates no stars once the sun has set inside a daylight interval, and keeps its hazards', () => {
+    // 16-19 UTC on the equator at 0-0.6° E: the sun sets near 18:07, so the interval has daylight and the valid time none.
+    const dusk = row(19, 0.1, 3);
+    for (const cell of dusk.derive()) expect(cell).toMatchObject({ status: STATUS_VALID, stars: 0, reason: { factor: 'night', checks: 0 } });
+    // The same interval ending in daylight still rates, and so does a 3-hour window ending just after sunrise.
+    expect(row(18, 0.1, 3).derive()[0]!.stars).toBeGreaterThan(0);
+    expect(row(6, 0.1, 3).derive()[0]!.stars).toBeGreaterThan(0);
+    // An hourly window across sunset (18-19) is night too.
+    for (const cell of row(19).derive()) expect(cell.reason.factor).toBe('night');
+    // A storm at dusk stays a storm and makes its neighbour a hazard.
+    dusk.frame.precipitationMmPerHour![0] = 0.6;
+    const stormy = dusk.derive();
+    expect(stormy[0]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'storm' } });
+    expect(stormy[1]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'storm-nearby' } });
+    // And so does a gale aloft.
+    dusk.frame.precipitationMmPerHour![0] = 0;
+    dusk.frame.auxLevels!.uWindMps = [3, 16, 16].map(value => ({ values: new Float32Array(6).fill(value), missing: new Uint8Array(6) }));
+    expect(dusk.derive()[2]).toMatchObject({ status: STATUS_NO_LIFT, reason: { factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT } });
   });
 
   it('gives a cell without lift the wind-aloft hazard of its neighbours where its own wind is a gale below their top', () => {

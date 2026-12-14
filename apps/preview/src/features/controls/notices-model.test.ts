@@ -5,7 +5,7 @@ import type { OverlayState } from '../../channels/overlay-state';
 it('stacks the toasts in order, the fixture notice first', () => {
   const notices = { horizon: '', hint: 'Press ?', newRun: 'New run', error: 'Failed' };
   const toasts = toastList(notices as never, '', { message: 'Locating', detail: 'GPS', busy: true }, true);
-  expect(toasts.map(toast => toast.id ?? toast.text)).toEqual(['Synthetic fixture data', 'horizon-notice', 'shortcut-hint', 'location-status', 'new-run', 'tile-error', 'error']);
+  expect(toasts.map(toast => toast.id ?? toast.text)).toEqual(['Synthetic fixture data', 'horizon-notice', 'shortcut-hint', 'location-status', 'new-run', 'tile-error', 'basemap-down', 'error']);
   expect(toasts.find(toast => toast.id === 'location-status')).toMatchObject({ tone: 'busy', title: 'GPS' });
   expect(toasts.find(toast => toast.id === 'new-run')?.update).toBe(true);
   // While Update loads the run, the notice spins and offers no second Update; a run that did not load warns and offers it again.
@@ -13,6 +13,12 @@ it('stacks the toasts in order, the fixture notice first', () => {
   expect(newRun('loading')).toEqual({ id: 'new-run', tone: 'busy', text: 'New run' });
   expect(newRun('retry')).toMatchObject({ tone: 'warn', update: true });
   expect(toastList(notices as never, '', { message: '', detail: '', busy: false }, false)[0]!.id).toBe('horizon-notice');
+  // A forecast-tile failure speaks for a failing basemap too.
+  const basemap = (tileError: string) => toastList({ ...notices, basemapDown: true } as never, tileError, { message: '', detail: '', busy: false }, false).find(toast => toast.id === 'basemap-down')?.text;
+  expect(basemap('')).toBe('Map tiles unavailable');
+  expect(basemap('Some tiles failed to load')).toBe('');
+  // Offline, the model chip's glyph says it.
+  expect(toastList({ ...notices, basemapDown: true } as never, '', { message: '', detail: '', busy: false }, false, false).find(toast => toast.id === 'basemap-down')?.text).toBe('');
 });
 
 describe('overlayNotices', () => {

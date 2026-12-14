@@ -45,7 +45,8 @@ export function formatPlaceTime(utcMs: number, offsetMinutes: number, style: Pla
   const localClock = clockDigits(localMs);
   const utcClock = clockDigits(utcMs);
   const sameDay = placeDateKey(utcMs, offsetMinutes) === placeDateKey(utcMs, 0);
-  if (style === 'clock') return sameDay ? `${localClock} (${utcClock} UTC)` : `${localClock} (${utcClock} UTC, ${monthDay(utcMs)})`;
+  // The clock's UTC part leaves its date out, so it fits beside the local date; the stamp carries it.
+  if (style === 'clock') return `${localClock} (${utcClock} UTC)`;
   const localDate = monthDay(localMs);
   return sameDay ? `${localDate}, ${localClock} (${utcClock} UTC)` : `${localDate}, ${localClock} (${monthDay(utcMs)}, ${utcClock} UTC)`;
 }

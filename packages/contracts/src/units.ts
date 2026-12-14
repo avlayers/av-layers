@@ -18,13 +18,13 @@ export function shownClearanceM(clearanceM: number, system: 'metric' | 'imperial
   return Math.floor(clearanceM / step + 1e-9) * step;
 }
 
-export type WindSpeedSystem = 'metric' | 'imperial' | 'knots';
+export type WindSpeedSystem = 'metric' | 'imperial';
 
-export function windSpeedUnitLabel(system: WindSpeedSystem): 'km/h' | 'mph' | 'kt' {
-  return system === 'knots' ? 'kt' : system === 'imperial' ? 'mph' : 'km/h';
+export function windSpeedUnitLabel(system: WindSpeedSystem): 'km/h' | 'mph' {
+  return system === 'imperial' ? 'mph' : 'km/h';
 }
 
-const displaySpeed = (speedMps: number, system: WindSpeedSystem): number => speedMps * (system === 'knots' ? DISPLAY_KNOTS_PER_MPS : system === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS);
+const displaySpeed = (speedMps: number, system: WindSpeedSystem): number => speedMps * (system === 'imperial' ? MPH_PER_MPS : KPH_PER_MPS);
 /** Map and point labels round the converted display speed. */
 export function displayedWindSpeed(speedMps: number, system: WindSpeedSystem): number | null {
   const speed = displaySpeed(speedMps, system);
