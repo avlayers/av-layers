@@ -164,3 +164,16 @@ export function glyphHtml(id: GlyphId, attrs: Attrs = {}): string {
 export function Glyph({ id, ...attrs }: Attrs & { id: GlyphId }): VNode {
   return h('svg', svgAttrs(id, attrs), GLYPHS[id].shapes.map(shapeNode));
 }
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svgNode(doc: Document, tag: string, attrs: Readonly<Record<string, string | number>>, children?: readonly Shape[]): SVGElement {
+  const node = doc.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  if (children) for (const child of children) node.append(svgNode(doc, child.tag, child.attrs, child.children));
+  return node;
+}
+
+/** The same glyph as an SVG DOM element, for DOM builders outside Preact. */
+export function glyphElement(doc: Document, id: GlyphId, attrs: Attrs = {}): SVGElement {
+  return svgNode(doc, 'svg', svgAttrs(id, attrs), GLYPHS[id].shapes);
+}

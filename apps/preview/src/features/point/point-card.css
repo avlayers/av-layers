@@ -37,7 +37,7 @@
   }
   .point-card:not([hidden]) { display: flex; flex-direction: column; }
   /* Its open ⓘ shows over toasts. */
-  .point-card:has([open]) { z-index: var(--av-z-open); }
+  .point-card:has(> .point-settings[open]) { z-index: var(--av-z-open); }
   /* Behind the card the Windgram renders at its final size, unseen, so expanding only reveals it. */
   .point-card[data-collapsed] { visibility: hidden; opacity: 0; pointer-events: none; }
 
@@ -246,6 +246,7 @@
   .model-compare-climb { font-weight: 600; font-variant-numeric: tabular-nums; }
   .model-compare-day[data-best] { background: color-mix(in srgb, var(--av-warn) 18%, transparent); }
   .model-compare-day[data-best] .model-compare-climb::after { content: " ★"; color: var(--av-text-warn); }
+  .model-compare-hazard { color: var(--av-hazard); }
   .model-compare-status { color: var(--av-text-muted); }
   .model-compare-body .model-compare-note { margin: 4px 5px 2px; font-size: 10.5px; line-height: 1.35; }
   /* Point details: on the card's top edge beside the action buttons, so the Windgram keeps every row. */
@@ -379,8 +380,5 @@
   /* The ⓘ would sit on the open point card; it returns when the card closes. */
   .app:has(.point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
   @media (max-width: 760px) { .app:has(.point-summary:not([hidden])) .maplibregl-ctrl-bottom-right { visibility: hidden; } }
-}
-
-@layer features {
   .point-summary [data-below-launch] { color: var(--av-text-error); }
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { renderToString } from 'preact-render-to-string';
@@ -8,6 +9,7 @@ import { starHour } from '../../../../../tests/hour-fixture';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import { PlaceName, PointCard, roseLabel, SaveStar, Verdict } from './point-card';
+import { PointPanel } from './point-panel';
 import { hazardItems } from './hazard-items';
 import { windSwatch } from './tier-colours';
 
@@ -336,6 +338,41 @@ it('colours the dial face by the worse of wind and gust, and as a hazard once th
     // From the launch mark's off gust (36 km/h, less an interval maximum's excess) the face is the hazard.
     expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 36 })[0]).toBe('var(--av-hazard)');
     expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 35.9 })[0]).not.toBe('var(--av-hazard)');
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});
+
+it('raises .point-card z-index only when direct child .point-settings is open, not nested #point-build-details', () => {
+  const css = readFileSync(new URL('./point-card.css', import.meta.url), 'utf8');
+  const selector = '.point-card:has(> .point-settings[open])';
+  expect(css).toContain(`${selector} { z-index: var(--av-z-open); }`);
+  expect(css).not.toContain('.point-card:has([open])');
+
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const store = createPreviewStore(createStartup('', null).initial);
+  store.writer.point({ open: true, expanded: true, location: '46.500°, 10.000°' });
+  try {
+    render(<PointPanel store={store} commands={{ closePoint: () => {}, togglePointFull: () => {}, toggleSaved: () => {}, retryPacks: () => {}, refreshPointDiagnostics: () => {} } as never} />, host);
+    const card = host.querySelector<HTMLElement>('#point-card')!;
+    const settings = card.querySelector<HTMLDetailsElement>('#point-settings')!;
+    const buildDetails = card.querySelector<HTMLDetailsElement>('#point-build-details')!;
+
+    // Nested #point-build-details open inside closed #point-settings must NOT match (> .point-settings[open]),
+    // whereas the old :has([open]) selector falsely matched it.
+    settings.open = false;
+    buildDetails.open = true;
+    expect(card.matches('.point-card:has([open])')).toBe(true);
+    expect(card.querySelector(':scope > .point-settings[open]')).toBeNull();
+
+    // Direct child #point-settings open MUST match (> .point-settings[open]).
+    settings.open = true;
+    expect(card.querySelector(':scope > .point-settings[open]')).toBe(settings);
   } finally {
     render(null, host);
     globalThis.document = prevDoc;

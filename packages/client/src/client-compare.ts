@@ -5,11 +5,12 @@ import type { CatalogModelEntry, ModelId } from '@av/contracts/publication';
 import { pilotCeiling } from '@av/contracts/units';
 import { windFromComponents } from '@av/soaring';
 import type { ApiClient } from './client-api.js';
+import { assessHour, type HourAssessment } from './client-assessment.ts';
 import { pointCardValues } from './client-view.ts';
 import type { FrameSample, GeoPoint, PinnedBuild } from './client-types.js';
 
 /** Layers one comparison reads, when the model publishes them. */
-const COMPARE_LAYERS = ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const satisfies readonly LayerId[];
+const COMPARE_LAYERS = ['usable-lift-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason', 'storm-level'] as const satisfies readonly LayerId[];
 
 /** Local hours counted as the flying day: 09:00 through 18:00 at the point. */
 export const COMPARE_DAY_HOURS = { first: 9, last: 18 } as const;
@@ -29,6 +30,8 @@ export interface ModelDayPeak {
   /** Boundary-layer wind at the strongest climb's hour. */
   readonly windSpeedMps: number | null;
   readonly windDirectionDeg: number | null;
+  /** Star and hazard assessment (`assessHour`) at the strongest climb's hour, when available. */
+  readonly assessment?: HourAssessment | null;
 }
 
 interface RowBase { readonly model: ModelId; readonly label: string; readonly spacingM: number | null }
@@ -128,20 +131,28 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
         const dayHours = hours.filter(hour => hour.day === day);
         if (!dayHours.length) continue;
         let climb: number | null = null, climbAt: string | null = null, top: ReturnType<typeof pilotCeiling> = null, lifts = 0, noLift = 0, wind = windFromComponents(null, null);
+        let assessment: HourAssessment | null = null;
         for (const { frame } of dayHours) {
           const hour = frames.get(frame.id), layers = hour?.layers ?? {};
           const card = hour && pointCardValues(hour);
+          const hourAssessment = hour ? assessHour(hour, build) : null;
           const read = (layer: LayerId) => layers[layer]?.status === 'valid' ? layers[layer].value : null;
           const rate = card?.climbMps ?? null;
           if (rate !== null && (climb === null || rate > climb)) {
             climb = rate; climbAt = frame.validTime;
             top = card?.liftMslM == null ? null : { m: card.liftMslM, cloudBase: card.cloudBase };
             wind = windFromComponents(read('bl-mean-wind-u'), read('bl-mean-wind-v'));
+            assessment = hourAssessment;
           }
           if (layers['usable-lift-msl']) { lifts++; if (layers['usable-lift-msl'].status === 'no-usable-lift') noLift++; }
         }
         const dayNoLift = lifts > 0 && noLift === lifts;
-        days[day] = { climbMps: climb, climbAt, liftTopMslM: top?.m ?? null, cloudBase: top?.cloudBase ?? false, noLift: dayNoLift, windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg };
+        const hasAssessment = assessment !== null && (assessment.status !== 'unavailable' || assessment.hazards.length > 0);
+        days[day] = {
+          climbMps: climb, climbAt, liftTopMslM: top?.m ?? null, cloudBase: top?.cloudBase ?? false, noLift: dayNoLift,
+          windSpeedMps: wind.speedMps, windDirectionDeg: wind.directionDeg,
+          ...(hasAssessment ? { assessment } : {})
+        };
       }
     }
     return { ...base, state: 'ready', build, days };
@@ -151,8 +162,15 @@ async function compareOne(api: Pick<ApiClient, 'latest' | 'sample'>, row: RowBas
   }
 }
 
-/** The strongest climb of `day` across ready rows, or null with none; the table marks it. */
+/** Whether a peak's hour carries a flying hazard (star-rating hazard or storm/wind hazard). */
+export const isPeakHazard = (peak: Pick<ModelDayPeak, 'assessment'> | null | undefined): boolean =>
+  Boolean(peak?.assessment && (peak.assessment.status === 'hazard' || peak.assessment.hazards.length > 0));
+
+/** The strongest non-hazard climb of `day` across ready rows, or null with none; the table marks it. */
 export function strongestClimb(rows: readonly ModelDaysRow[], day: string): number | null {
-  const values = rows.flatMap(row => row.state === 'ready' ? [row.days[day]?.climbMps ?? null] : []).filter((value): value is number => value !== null);
+  const values = rows.flatMap(row => {
+    const peak = row.state === 'ready' ? row.days[day] : null;
+    return peak && peak.climbMps !== null && !isPeakHazard(peak) ? [peak.climbMps] : [];
+  });
   return values.length ? Math.max(...values) : null;
 }

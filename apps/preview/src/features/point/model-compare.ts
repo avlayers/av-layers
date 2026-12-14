@@ -1,11 +1,13 @@
 import {
-  COMPARE_DAY_HOURS, compareModelDays, formatAltitude, formatClimbRate, formatRunAge, runCycle, strongestClimb,
+  COMPARE_DAY_HOURS, compareModelDays, formatAltitude, formatClimbRate, formatRunAge, isPeakHazard, runCycle, strongestClimb,
   type ApiClient, type GeoPoint, type ModelDayPeak, type ModelDaysRow, type PinnedBuild, type UnitSystem
 } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { formatShortDayLabel } from '@av/windgram';
 import { CLIMB_DRAWN_MPS } from '../../layers/registry';
+import { glyphElement } from '../../ui/glyphs';
+import { hazardItems } from './hazard-items';
 
 interface ModelComparisonOptions {
   readonly api: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>;
@@ -67,8 +69,21 @@ export function createModelComparison(options: ModelComparisonOptions): ModelCom
     if (!peak) { td.textContent = NO_VALUE; td.title = 'Not in this run'; return td; }
     // A day with climb data but none above zero reads `–`, as the card and route do.
     const climb = element('span', peak.climbMps === null && peak.climbAt ? '–' : formatClimbRate(peak.climbMps, units), 'model-compare-climb');
-    // Below the map's lowest drawn climb the table marks no strongest day either.
-    if (peak.climbMps !== null && best !== null && peak.climbMps >= best && best >= CLIMB_DRAWN_MPS) td.dataset.best = '';
+    const hazard = isPeakHazard(peak);
+    // Below the map's lowest drawn climb the table marks no strongest day either; hazards never win.
+    if (peak.climbMps !== null && !hazard && best !== null && peak.climbMps >= best && best >= CLIMB_DRAWN_MPS) td.dataset.best = '';
+    if (hazard && peak.assessment) {
+      const items = hazardItems(peak.assessment);
+      const words = items.map(item => item.word).join(' · ') || 'Hazard';
+      const badge = element('span', undefined, 'model-compare-hazard');
+      badge.dataset.hazard = '';
+      badge.setAttribute('role', 'img');
+      badge.setAttribute('aria-label', words);
+      badge.title = words;
+      const doc = host?.ownerDocument ?? document;
+      badge.append(...items.map(item => glyphElement(doc, item.glyph, { width: 12, height: 12, 'stroke-width': 2.2 })));
+      climb.append(' ', badge);
+    }
     const at = peak.climbAt ? clock.format(new Date(peak.climbAt)) : null;
     const lines = [
       peak.noLift ? 'no usable lift' : peak.liftTopMslM === null ? null : `${peak.cloudBase ? 'base' : 'top'} ${formatAltitude(peak.liftTopMslM, units)}`,
