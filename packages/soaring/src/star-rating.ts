@@ -57,10 +57,7 @@ export interface StarRatingInput {
   readonly blMeanWindMps: number | null;
   /** Terrain reference: high terrain around the cell, m MSL (`terrainReference`). */
   readonly ridgeM: number;
-  /**
-   * Wind bands: 0 for a band with no depth, null for a band whose wind is unknown (a check bit and the missing-data cap).
-   * At model terrain + 1000 m.
-   */
+  /** At model terrain + 1000 m; null when unknown (missing data only with relief, where it counts). */
   readonly crestWindMps: number | null;
   /** Strongest from the ground to 500 m above it. */
   readonly lowWindMps: number | null;
@@ -227,7 +224,7 @@ export function rateStarColumn(input: StarRatingInput, model: StarModel): StarCo
   const f2 = finite(input.saturatedLayerM) ? lerpAnchors(input.saturatedLayerM - zM, A.saturatedLayer) : 5;
   // Cover and a low saturated layer corroborate a deck even under strong thermals.
   const capF = Math.min(5 - f * (5 - Math.min(f1, f2)), Math.max(f1, f2));
-  // Missing CAPE or gust never reads as calm, stable air.
+  // Missing CAPE, gust or wind never reads as calm, stable air.
   const capG = capeEff === null || gs === null || windMissing ? P.missingHazardDataStars : 5;
 
   // Quality: climb and usable height above the terrain pilots fly from, part way from model ground to the ridges as

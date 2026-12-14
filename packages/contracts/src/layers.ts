@@ -90,7 +90,9 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
  */
 const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
- * Bump with any change to the star rating's inputs, constants or outputs. Version 6 rates height above model
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 8 adds every wind hazard as a
+ * check bit in the reason code, reads an unknown wind band as missing data, and gives a column without lift the
+ * wind-aloft hazard of its neighbours (wind holes). Version 7 makes a daytime bolt the storm. Version 6 rates height above model
  * terrain raised, with relief, half way to the ridge reference. Version 5 caps corroborated low cloud through strong thermals.
  * Version 4 splits wind by height above a fine-terrain reference and eases it on strong days away from terrain.
  * Version 3 reads daylight hazards before the thermal inputs, tests the source gust undiscounted, caps the climb at

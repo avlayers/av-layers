@@ -186,6 +186,10 @@ describe('star rating states', () => {
     expect(finishStarRating(hole, 0, 0)).toMatchObject({ status: 'valid', stars: 0, factor: 'no-thermals', checks: 0 });
     windHole(hole, GROUND + 1200);
     expect(finishStarRating(hole, 0, 0)).toMatchObject({ status: 'hazard', factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT });
+    // It asks for the clear gale, lower in relief and the column gale once the low band has one.
+    const asked = (c: Partial<Case>) => { let t = NaN; rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, wair: 10, ...c }), clearWindReachM: x => { t = x * 3.6; return null; } }, PARAMETERISED); return t; };
+    expect([asked({}), asked({ relief: 2000 }), asked({ wlow: 39 })])
+      .toEqual([expect.closeTo(45), expect.closeTo(40), expect.closeTo(38)]);
     // No neighbour top, or a profile gap: the cell stays as it is.
     for (const [r, top] of [[GROUND + 1200, Number.NaN], [null, GROUND + 3000]] as const) {
       const column = reach(r); windHole(column, top);

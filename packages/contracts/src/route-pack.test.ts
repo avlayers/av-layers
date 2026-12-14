@@ -6,10 +6,10 @@ const hourly = (count: number, first: string, stepMs = 3_600_000) => Array.from(
 const grid = (lon0: number, wrapLongitude = false) => gridSchema.parse({ kind: 'regular-latlon', width: wrapLongitude ? 360 : 21, height: 11, lon0, lat0: -40, dx: 1, dy: -1, wrapLongitude, earthRadiusM: 6371229 });
 
 describe('routePackDays', () => {
-  it('keeps every star reason code, check bits included, exact in 16 bits', () => {
-    const scale = routePackScale([4095, 12]);
-    expect([4095, 12].map(code => Math.round(code * scale) / scale)).toEqual([4095, 12]);
-    expect(4095 * scale).toBeLessThanOrEqual(32767);
+  it('keeps every star reason code (4080: all checks and flags, the last factor) exact in 16 bits', () => {
+    const scale = routePackScale([4080, 12]);
+    expect([4080, 12].map(code => Math.round(code * scale) / scale)).toEqual([4080, 12]);
+    expect(4080 * scale).toBeLessThanOrEqual(32767);
   });
   it('ends a pack where solar time at the grid centre passes 03:00', () => {
     // Centre 170°E runs 11 h 20 min ahead of UTC: 03:00 there is 15:40 UTC.

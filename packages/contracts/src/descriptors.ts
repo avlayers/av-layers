@@ -40,8 +40,8 @@ interface DescriptorOptions {
    */
   readonly legacyConvergence?: LegacyConvergence;
   /**
-   * An earlier star rating as retained builds describe it: `v7` gave a column without lift no wind hazard from the
-   * band its neighbours climb into, `v6` rated the gust with a full convective allowance and a
+   * An earlier star rating as retained builds describe it: `v7` had no check bits, read an unknown wind band as calm
+   * and gave a column without lift no wind hazard from the band its neighbours climb into, `v6` rated the gust with a full convective allowance and a
    * 1.5★ floor and did not read the storm bolt, `v5` (and v4, the same content) rated height above model
    * terrain, and `v3` (and v2) also judged wind through the climb, before the wind bands and terrain reference.
    * Delete each with the API's legacy acceptance once those builds have expired.

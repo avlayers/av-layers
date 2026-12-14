@@ -9,7 +9,7 @@ export const HAZARD_GLYPH: Partial<Record<StarFactor, GlyphId>> = {
 /** Star factors that are a hazard to fly in, as the card's short badge. */
 export const HAZARD_WORD: Partial<Record<StarFactor, string>> = {
   storm: 'Storm', storms: 'Storm', 'storm-nearby': STORM_NEARBY, showers: 'Showers', rain: 'Rain', gusts: 'Gusts',
-  'wind-low': 'Low-level wind', 'wind-aloft': 'Wind aloft', 'hazard-data-missing': 'No storm data'
+  'wind-low': 'Low-level wind', 'wind-aloft': 'Wind aloft', 'hazard-data-missing': 'Missing data'
 };
 const STORMY: ReadonlySet<StarFactor> = new Set(['storm', 'storms', 'storm-nearby', 'showers']);
 

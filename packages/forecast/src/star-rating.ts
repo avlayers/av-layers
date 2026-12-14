@@ -153,9 +153,12 @@ export function starRatingPass(frame: NormalizedFrame, model: StarModel, referen
     }
     // A column without lift whose wind turns to a gale below where its wind-aloft neighbours climb takes their hazard.
     // Reads only rated neighbours, which never change here, so the order does not matter.
+    // A frame without wind-aloft tops skips the search, and so does a column whose wind is not a gale below the highest.
     const top = (j: number) => state[j] === READY ? windHoleTop(bits[j]!, checks[j]!, reach[j]!) : NaN;
+    let frameTop = -Infinity;
+    for (let i = 0; i < n; i++) { const t = top(i); if (t > frameTop) frameTop = t; }
     for (let i = 0; i < n; i++) {
-      if (state[i] !== READY || !(reach[i]! < Infinity) || (bits[i]! & 3) === 3) continue;
+      if (state[i] !== READY || !(reach[i]! <= frameTop) || (bits[i]! & 3) === 3 /* rated */) continue;
       let highest = -Infinity;
       around(i, P.windHoleRadiusM, true, j => { const t = top(j); if (t > highest) highest = t; });
       const column = load(i);
