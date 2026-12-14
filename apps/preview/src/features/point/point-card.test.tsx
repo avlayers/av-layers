@@ -21,6 +21,9 @@ it('says the ground wind and the launch sectors, and when the sectors come from 
   expect(roseLabel(values, 'metric', sectors)).toBe('Wind from the west, 18 km/h, gusts 33. Good wind N, NW · possible NE');
   expect(roseLabel(values, 'metric', sectors, true)).toBe('Wind from the west, 18 km/h, gusts 33. Good wind N, NW · possible NE (from terrain)');
   expect(roseLabel(null, 'metric', 2)).toBe('Ground wind unavailable. Good wind N');
+  expect(roseLabel({ ...values, gustWindowH: 1 }, 'metric')).toBe('Wind from the west, 18 km/h, gusts 33 (1h max)');
+  expect(roseLabel({ ...values, gustWindowH: 3 }, 'metric', sectors)).toBe('Wind from the west, 18 km/h, gusts 33 (3h max). Good wind N, NW · possible NE');
+  expect(roseLabel({ ...values, gustWindowH: null }, 'metric')).toBe('Wind from the west, 18 km/h, gusts 33');
 });
 
 /** An hour's assessment from its star status, reason and storm level, as the card reads it. */
@@ -346,8 +349,9 @@ it('colours the dial face by the worse of wind and gust, and as a hazard once th
     // The launch mark's strong ground wind (28 km/h) is off too, whatever the gust.
     expect(dial({ windMps: 28 / 3.6, gustMps: null })[0]).toBe('var(--av-hazard)');
     expect(dial({ windMps: 27.9 / 3.6, gustMps: null })[0]).toBe(windSwatch(27.9 / 3.6)!.bg);
-    // From the launch mark's off gust (36 km/h, less an interval maximum's excess) the face is the hazard.
-    expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 36 })[0]).toBe('var(--av-hazard)');
+    // From the launch mark's raw off gust (36 km/h) the face is the hazard, and interval-maximum gusts show their window.
+    expect(dial({ windMps: 1.4, gustMps: 10, launchGustKmh: 36, gustWindowH: 1 })).toEqual(['var(--av-hazard)', ['5', 'km/h', 'G36', '1h max']]);
+    expect(dial({ windMps: 1.4, gustMps: 9.7, launchGustKmh: 35.9, gustWindowH: 3 })[1]).toEqual(['5', 'km/h', 'G35', '3h max']);
     expect(dial({ windMps: 1.4, gustMps: 12.5, launchGustKmh: 35.9 })[0]).not.toBe('var(--av-hazard)');
   } finally {
     render(null, host);

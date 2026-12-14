@@ -19,11 +19,11 @@ export function launchGust(options: ConstructorParameters<typeof FieldMapSource>
   return gustReader(async (build, frame, view, sites, signal) => {
     const mosaic = await source.load({ build, frame, layer: 'wind-gust-10m', bounds: view.bounds, metresPerPixel: 1, priority: 'background', signal });
     if (mosaic === 'unavailable') return mosaic;
-    const hour = build.manifest.frames.find(item => item.id === frame)!, read = new Map<string, number>();
+    const read = new Map<string, number>();
     try {
       for (const site of sites) {
         const mps = withinGeographicBounds(site.lat, site.lon, view.bounds) ? sampleFieldAt(mosaic, build, site.lat, site.lon) : null;
-        if (mps !== null) read.set(spotKey(site), launchGustKmh(mps + 0.5 / mosaic.scale + 1e-9, build, hour));
+        if (mps !== null) read.set(spotKey(site), launchGustKmh(mps + 0.5 / mosaic.scale + 1e-9));
       }
     } finally { mosaic.release(); }
     return read;

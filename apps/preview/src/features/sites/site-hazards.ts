@@ -20,7 +20,7 @@ const SETTLE_MS = 600, RETRY_COOLDOWN_MS = 5_000, MAX_CACHED_SITES = 512;
  * (the background read goes out once the hour's own loads are done) and at most `GUST_CAP_MS` from the new hour.
  */
 const GUST_SETTLE_MS = 250, GUST_WAIT_MS = 2_500, GUST_CAP_MS = 8_000;
-/** A launch's hazard and its gust for `launchFit` (km/h less an interval maximum's excess), or no gust where unread. */
+/** A launch's hazard and its raw published gust for `launchFit` (km/h), or no gust where unread. */
 type LaunchRead = readonly [LaunchHazard, number?];
 
 /** What the map gust is read for: the view, the placed launches with wind sectors, those in view, and whether the map holds the hour's wind. */
@@ -42,7 +42,7 @@ export interface GustReader {
 
 function read(frame: FrameSample | undefined, build: PinnedBuild): LaunchRead {
   const gust = frame?.layers[GUST];
-  return [frame ? hazard(frame, build) : 'unknown', gust?.status === 'valid' && gust.value !== null ? launchGustKmh(gust.value, build, frame!) : undefined];
+  return [frame ? hazard(frame, build) : 'unknown', gust?.status === 'valid' && gust.value !== null ? launchGustKmh(gust.value) : undefined];
 }
 
 /** The hour's hazards (`assessHour`), and the raw gust and rain at the launch past the stars' hazard thresholds. */

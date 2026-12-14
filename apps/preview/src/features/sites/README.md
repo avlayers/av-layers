@@ -12,8 +12,7 @@ ground wind of the hour on screen ([launch-fit.ts](launch-fit.ts) holds the
 rules): a green disc for a good direction, a green ring for a possible or
 terrain-estimated one or a launch gust from 30 km/h, faded for a tailwind,
 strong wind, a launch gust from 36 km/h, rough air aloft or lee 750 m up. The
-launch gust is the star rating's: the hazard batch's `wind-gust-10m` less an
-interval maximum's excess; until it arrives a launch is at best a ring, so its
+launch gust is the raw published `wind-gust-10m` speed; until it arrives a launch is at best a ring, so its
 arrival can only promote a ring to a disc (builds without the hazard layers keep
 the mean-wind fit). Where the build stores the gust as a map field, every launch
 in view also reads it from the field's native cells ([launch-gust.ts](launch-gust.ts),

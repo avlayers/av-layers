@@ -32,7 +32,8 @@ export interface LegendModel {
   readonly marks?: readonly { readonly color: string; readonly label: string }[];
 }
 
-const timeNote = (descriptor: { timeSupport: string }): string => descriptor.timeSupport.startsWith('interval') ? 'Mean to this time' : '';
+const timeNote = (descriptor: { timeSupport: string }): string =>
+  descriptor.timeSupport === 'interval-maximum' ? 'Max to this time' : descriptor.timeSupport.startsWith('interval') ? 'Mean to this time' : '';
 
 /** Legend stops a scalar layer shows across its ramp range. */
 const SCALAR_LEGEND_STOPS = 6;

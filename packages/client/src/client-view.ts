@@ -6,7 +6,7 @@ import { renderedLayers, SUPPORT_PARCEL_CROSSING, SUPPORT_PROFILE_TOP, SUPPORT_P
   SUPPORT_OVERDEVELOPED, SUPPORT_CLOUD_CAPPED, CONVERGENCE_SWATCH_NEUTRAL, CONVERGENCE_SWATCH_TOP, convergenceTopMps, isWholeMotionConvergence, type LayerId } from '@av/contracts/layers';
 import { layerRasterMaxZoom, renderedFrames, type ManifestV5 } from '@av/contracts/publication';
 import type { PaletteSummary, PinnedBuild, FrameSample, FrameSampleLayer, GeoPoint, PointFrame } from './client-types.ts';
-import { FEET_PER_MINUTE_TO_MPS, gustWindowExcessKmh, windFromComponents, type StarFactor } from '@av/soaring';
+import { FEET_PER_MINUTE_TO_MPS, windFromComponents, type StarFactor } from '@av/soaring';
 import { assessHour, boltLevel, hourStars, RING_SUPPRESSING_FACTORS, STORM_WORD_FACTORS, type HourAssessment } from './client-assessment.ts';
 import { runCycle } from './client-time.ts';
 
@@ -181,8 +181,10 @@ export interface PointCardValues {
   readonly windFromDeg: number | null;
   readonly windMps: number | null;
   readonly gustMps: number | null;
-  /** The gust as the stars and the launch marks judge it (`launchGustKmh`); null without a build or a gust. */
+  /** The raw published launch gust in km/h (`launchGustKmh`); null without a gust. */
   readonly launchGustKmh: number | null;
+  /** Window length in hours when `wind-gust-10m` is an interval maximum; null for instantaneous gusts or without a build/gust. */
+  readonly gustWindowH?: number | null;
   /** The 750 m AGL wind from the hour's profile, when loaded: used to flag lee-side launches. */
   readonly aloft?: { readonly mps: number; readonly fromDeg: number } | null;
   /** The ceiling (`pilotCeiling`, as the route reads it) above the card's ground, at least 0, and above sea level. */
@@ -209,13 +211,16 @@ export function pointHourStars(frame: PointFrame): PointHourStars {
   return status === 'hazard' ? 'hazard' : stars;
 }
 
-/**
- * A gust of `mps` as the star rating's launch gust, in km/h: an interval-maximum gust (by the build's descriptor) spans
- * the frame's interval, whose excess comes off.
- */
-export function launchGustKmh(mps: number, build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number {
-  return mps * 3.6 - (build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport === 'interval-maximum'
-    ? gustWindowExcessKmh((Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000) : 0);
+/** Raw published launch gust speed in km/h (`mps * 3.6`). */
+export function launchGustKmh(mps: number): number {
+  return mps * 3.6;
+}
+
+/** Hours spanned by an `interval-maximum` gust frame, or null for instantaneous gusts or an invalid interval. */
+function gustWindowHours(build: PinnedBuild, frame: { intervalStart: string; intervalEnd: string }): number | null {
+  if (build.manifest.descriptors.layers['wind-gust-10m']?.timeSupport !== 'interval-maximum') return null;
+  const hours = (Date.parse(frame.intervalEnd) - Date.parse(frame.intervalStart)) / 3_600_000;
+  return Number.isFinite(hours) && hours > 0 ? hours : null;
 }
 
 /** Linearly interpolates the profile's wind at `aglM` above `modelTerrainM`, or null when unavailable, unbracketed, or split by a missing level. */
@@ -269,7 +274,9 @@ export function pointCardValues(
   // A ceiling at the ground (cloud base there) leaves no depth to climb in.
   const usable = !noLift && (liftMslM !== null || liftAglM !== null) && !(ceilingAglM !== null && ceilingAglM <= 0);
   return {
-    windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps, launchGustKmh: build && gustMps !== null ? launchGustKmh(gustMps, build, frame) : null,
+    windFromDeg: wind.directionDeg, windMps: wind.speedMps, gustMps,
+    launchGustKmh: gustMps !== null ? launchGustKmh(gustMps) : null,
+    gustWindowH: build && gustMps !== null ? gustWindowHours(build, frame) : null,
     aloft: options?.aloft !== undefined ? options.aloft : profileWindAtAgl(frame.profile, 750),
     liftAglM: ceilingAglM,
     liftMslM: ceiling?.m ?? null, cloudBase: ceiling?.cloudBase ?? false,
