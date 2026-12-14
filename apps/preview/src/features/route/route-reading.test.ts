@@ -703,4 +703,67 @@ describe('route reading', () => {
     expect(slower.final.legSpeedMps[1] === null || (slower.final.stallAtM ?? Infinity) < stalled.final.stallAtM!).toBe(true);
     expect(slower.final.samples.at(-1)!.etaMs).toBe(Infinity);
   });
+
+  it('mixed calm and headwind leg preserves calm span weight', () => {
+    // 120 km eastbound leg: 56.83 km true calm (windMps: 0, windFromDeg: null) followed by 3 m/s headwind.
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 120_000 / 111_194.92664455873 }];
+    const cumulative = cumulativeM(points), length = cumulative[1]!, calmM = 56_830, headM = length - calmM;
+    const samples = [sample(0), sample(2 * calmM)];
+    const calm = value({ windMps: 0, windFromDeg: null }), headwind = value({ windMps: 3, windFromDeg: 90 });
+    const speedMps = 25 / 3.6;
+
+    const leg = legWinds(points, samples, [calm, headwind])[0]!;
+    const control = legWinds(points, samples, [value({ windMps: 0, windFromDeg: 270 }), headwind])[0]!;
+    expect(leg.parts).toEqual([[0, 0, expect.closeTo(calmM, 6)], [expect.closeTo(-3, 6), expect.closeTo(0, 6), expect.closeTo(headM, 6)]]);
+    expect(leg.along).toBeCloseTo((-3 * headM) / length, 6);
+    expect(leg.speedMps).toBeCloseTo((3 * headM) / length, 6);
+    expect(leg.towardDeg).toBeCloseTo(270, 6);
+    expect(leg.along).toBeCloseTo(control.along!, 6);
+
+    const expectedSpeed = length / (calmM / speedMps + headM / (speedMps - 3));
+    const speed = legSpeed(leg, speedMps)!;
+    expect(speed).toBeCloseTo(expectedSpeed, 6);
+    expect(flightMs(cumulative, length, speedMps, [speed])).toBeCloseTo((calmM / speedMps + headM / (speedMps - 3)) * 1000, 1);
+    expect(flightMs(cumulative, length, speedMps, [speed])).toBeLessThan((length / (speedMps - 3)) * 1000);
+  });
+
+  it('all-calm evening leg overrides Pass-1 wind instead of falling back to still-air frame', () => {
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.5 }], length = cumulativeM(points)[1]!;
+    const samples = [sample(0), sample(length / 2), sample(length)];
+    const speedMps = 25 / 3.6;
+
+    // Pass 1 sees a 4 m/s daytime headwind; Pass 2 sees all-calm evening air (windMps: 0, windFromDeg: null).
+    const stillLegs = legWinds(points, samples, samples.map(() => value({ windMps: 4, windFromDeg: 90 })));
+    const calmLegs = legWinds(points, samples, samples.map(() => value({ windMps: 0, windFromDeg: null })));
+    expect(calmLegs[0]!.along).toBe(0);
+    expect(calmLegs[0]!.cross).toBe(0);
+    expect(calmLegs[0]!.speedMps).toBe(0);
+    expect(calmLegs[0]!.towardDeg).toBeNull();
+
+    const arrived = arrivalLegs(stillLegs, calmLegs, speedMps);
+    expect(arrived.legs[0]!.along).toBe(0);
+    expect(arrived.legs[0]!.towardDeg).toBeNull();
+    expect(arrived.legSpeedMps[0]).toBeCloseTo(speedMps, 6);
+
+    // Genuine post-horizon missing wind (windMps: null) still yields along: null and falls back to Pass 1.
+    const missingLegs = legWinds(points, samples, samples.map(() => value({ windMps: null, windFromDeg: null })));
+    expect(missingLegs[0]).toEqual({ along: null, cross: null, towardDeg: null, speedMps: null });
+    const fallback = arrivalLegs(stillLegs, missingLegs, speedMps);
+    expect(fallback.legs[0]!.along).toBeCloseTo(-4, 6);
+    expect(fallback.legSpeedMps[0]).toBeCloseTo(speedMps - 4, 6);
+  });
+
+  it('nonzero wind with null direction remains excluded as missing', () => {
+    const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.5 }], length = cumulativeM(points)[1]!;
+    const samples = [sample(0), sample(length)];
+    const invalid = value({ windMps: 5, windFromDeg: null });
+
+    expect(legWinds(points, samples, [invalid, invalid])[0]).toEqual({ along: null, cross: null, towardDeg: null, speedMps: null });
+
+    const mixed = legWinds(points, samples, [value({ windMps: 3, windFromDeg: 270 }), invalid])[0]!;
+    expect(mixed.parts).toHaveLength(1);
+    expect(mixed.along).toBeCloseTo(3, 6);
+    expect(mixed.speedMps).toBeCloseTo(3, 6);
+    expect(mixed.towardDeg).toBeCloseTo(90, 6);
+  });
 });
