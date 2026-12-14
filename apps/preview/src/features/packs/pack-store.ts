@@ -273,11 +273,11 @@ export function servedBuilds(packs: readonly Pick<Pack, 'builds'>[], now: number
 }
 
 /**
- * Runs the worker answers for, by build id, and the run of each model the device serves. A model with no whole run
- * is served the first run a download began and has not finished: what is stored of it draws without a connection, hour by hour.
+ * Runs the worker answers for, by build id, and the run of each model the device serves at `now`.
+ * A model with no whole run is served the first run a download began and has not finished: what is stored of it draws without a connection, hour by hour.
  */
-export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ builds: Map<string, PackBuild>; latest: Map<string, PackBuild> }> {
-  const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), packs = await db.getAll('packs'), served = servedBuilds(packs, now);
+export function selectHeldBuilds(packs: readonly Pick<Pack, 'builds'>[], now = Date.now()): { builds: Map<string, PackBuild>; latest: Map<string, PackBuild> } {
+  const builds = new Map<string, PackBuild>(), latest = new Map<string, PackBuild>(), served = servedBuilds(packs, now);
   for (const pack of packs) for (const build of pack.builds) {
     if (!live(build, now)) continue;
     builds.set(build.buildId, build);
@@ -286,6 +286,15 @@ export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ bui
   // Every run begun answers for what it has stored; of two, the first is the one served: a later one has stored less.
   for (const pack of packs) for (const build of pack.builds) if (!build.held && build.throughMs > now && !served.has(build.model)) { builds.set(build.buildId, build); if (!latest.has(build.model)) latest.set(build.model, build); }
   return { builds, latest };
+}
+
+/**
+ * Reads every pack from `db` and selects the live runs (`selectHeldBuilds`), keeping each pack's build list
+ * so the worker can reselect in memory when a served run expires.
+ */
+export async function heldBuilds(db: PackStore, now = Date.now()): Promise<{ builds: Map<string, PackBuild>; latest: Map<string, PackBuild>; packs: readonly Pick<Pack, 'builds'>[] }> {
+  const packs = (await db.getAll('packs')).map(pack => ({ builds: pack.builds }));
+  return { ...selectHeldBuilds(packs, now), packs };
 }
 
 /**
