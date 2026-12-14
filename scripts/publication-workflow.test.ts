@@ -133,9 +133,10 @@ it.each([null, retainedPointer(['2026-10-29T18:00:00Z'])])('plans a discovered n
   expect(fake.pointer).toHaveBeenCalledWith({}, 'gfs', expect.any(AbortSignal));
   expect(fake.plan).toHaveBeenCalledWith('gfs', { out: 'output', cycle: manifest.cycle.replace('.000Z', 'Z'), signal: expect.any(AbortSignal), store: {}, numericWind: true, wholeDomain: { catalogRef, storage: {}, cacheOnly: true } });
 });
-it.each([undefined, '2026-10-29T18:00:00Z'])('plans a pinned regional run with its forcing cycle %s', async forcingCycle => {
+it.each([undefined, '2026-10-29T18:00:00Z'])('plans a pinned regional run with its forcing cycle %s and forcing model', async forcingCycle => {
   const sourcePin = { key: 'upstream/gfs/ready.json', bytes: 1, sha256: 'a'.repeat(64) };
-  fake.pinnedRun = async () => ({ cycle: manifest.cycle, sourcePin, ...(forcingCycle ? { forcingCycle } : {}) });
+  const forcingModel = forcingCycle ? 'icon-eu' : undefined;
+  fake.pinnedRun = async () => ({ cycle: manifest.cycle, sourcePin, ...(forcingCycle ? { forcingCycle } : {}), ...(forcingModel ? { forcingModel } : {}) });
   try {
     fake.pointer.mockResolvedValue({ pointer: null });
     await planFresh();
@@ -143,6 +144,8 @@ it.each([undefined, '2026-10-29T18:00:00Z'])('plans a pinned regional run with i
     expect(options).toMatchObject({ cycle: manifest.cycle, sourcePin });
     if (forcingCycle) expect(options.forcingCycle).toBe(forcingCycle);
     else expect(options).not.toHaveProperty('forcingCycle');
+    if (forcingModel) expect(options.forcingModel).toBe(forcingModel);
+    else expect(options).not.toHaveProperty('forcingModel');
   } finally { fake.pinnedRun = undefined; }
 });
 it('uses all retained cycles after rollback, including expired entries', async () => {

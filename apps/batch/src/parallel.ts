@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import * as z from '@av/contracts/zod';
 import { profileRecordBytes, prepareShardedSamplePackLayout, resolveProductFrameHours } from '@av/forecast';
 import { getProduct } from '@av/contracts/models';
-import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, isForcingCycle, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5 } from '@av/contracts';
+import { artifactSchema, CELL_BYTES, coverageAtZoom, createWholeDomainDescriptors, encodeBoundedJson, encodePagedSparseCoverage, isForcingCycle, matchesFrameIntervals, provenanceFrameReferenceSchema, layerSurface, publishesNativeProfiles, renderedLayers, mapFrameCount, sameJsonValue, sourceIntervalHours, MAX_FORECAST_SHARDS, MAX_MANIFEST_BYTES, MAX_MODEL_WORKERS, MAX_NATIVE_ZOOM, MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, MAX_SAMPLE_VALUES, manifestV5Schema, parseBoundedJson, type ManifestV5, type ModelId } from '@av/contracts';
 import { assertForecastInputs, shardUploadCapacity, BUILD_BUDGETS, isForecastPlanDeadline, MAX_BUILD_LIFETIME_MS, MAX_V5_SHARD_BYTES, MAX_FORECAST_RECEIPT_ENTRIES } from './capacity.js';
 import { createBuildStamp, type BuildOptions } from './build.js';
 import { loadCoverage } from './coverage.js';
@@ -52,6 +52,8 @@ const buildPlanBase = z.strictObject({
   providerId: z.string().check(z.minLength(1)), wholeDomain: wholeDomainPlanSchema, sourcePin: z.optional(forecastSourcePinSchema),
   /** The parent run behind a regional model's `cycle`, from its pinned producer receipt; the run label pilots see. */
   forcingCycle: z.optional(timestampSchema),
+  /** The accepted parent model behind a regional model's `cycle`, from its pinned producer receipt. */
+  forcingModel: z.optional(manifestV5Schema.shape.model),
   dependencies: z.optional(z.array(objectReceiptSchema).check(z.minLength(1))),
   preparation: preparationSchema,
   recipe: z.strictObject({ ...manifestV5Schema.shape.recipe.shape, source: z.strictObject(manifestV5Schema.shape.recipe.shape.source.shape) }),
@@ -73,6 +75,7 @@ interface PlanOptions {
   store?: ObjectStorage;
   sourcePin?: ForecastSourcePin;
   forcingCycle?: string;
+  forcingModel?: ModelId;
   wholeDomain?: WholeDomainOptions;
   numericWind?: boolean;
   coarseRaster?: boolean;
@@ -264,6 +267,10 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   if (source && Date.parse(source.cycle) !== Date.parse(options.cycle)) throw new Error('Pinned upstream cycle differs from the planned cycle');
   const sourcePin = options.sourcePin ?? source?.sourcePin;
   const forcingCycle = options.forcingCycle ?? source?.forcingCycle;
+  const forcingModel = options.forcingModel ?? source?.forcingModel;
+  if (forcingModel !== undefined && forcingModel !== product.forcingModel) {
+    throw new Error(`Forecast plan forcingModel ${forcingModel} differs from configured forcingModel ${product.forcingModel ?? 'none'}`);
+  }
   if (!!provider.resolveRun !== !!sourcePin) throw new Error('Forecast plan must pin its private source');
   if (sourcePin) pinnedSourcePrefix(product, options.cycle, sourcePin.key);
   const frozen = frozenWholeDomain(prepared);
@@ -286,7 +293,7 @@ export async function createBuildPlan(options: PlanOptions & ForecastInputs): Pr
   }
   const plan = planSchema.parse({ version: 2, model: product.modelId, ...stamp, deadlineAt, cycle: new Date(options.cycle).toISOString(),
     coverageHash: prepared.native.hash, providerId: provider.id, recipe: identity.recipe, execution, groups, wholeDomain: frozen, preparation,
-    ...(sourcePin ? { sourcePin } : {}), ...(forcingCycle ? { forcingCycle: new Date(forcingCycle).toISOString() } : {}), ...(dependencies.length ? { dependencies } : {}), ...(numericWind ? { numericWind: true } : {}), ...(coarseRaster ? { coarseRaster: true } : {}) });
+    ...(sourcePin ? { sourcePin } : {}), ...(forcingCycle ? { forcingCycle: new Date(forcingCycle).toISOString() } : {}), ...(forcingModel ? { forcingModel } : {}), ...(dependencies.length ? { dependencies } : {}), ...(numericWind ? { numericWind: true } : {}), ...(coarseRaster ? { coarseRaster: true } : {}) });
   options.signal?.throwIfAborted();
   await writeFile(localPath(root, 'plan.json'), encodeBoundedJson(plan, MAX_MANIFEST_BYTES), { flag: 'wx' });
   return plan;
@@ -300,6 +307,9 @@ async function admitPlan(plan: BuildPlan, inputs: ForecastInputs & Pick<BuildOpt
   plan = parsed.data;
   if (!!provider.resolveRun !== !!plan.sourcePin) throw new Error('Forecast plan must pin its private source');
   if (plan.sourcePin) pinnedSourcePrefix(product, plan.cycle, plan.sourcePin.key);
+  if (plan.forcingModel !== undefined && plan.forcingModel !== product.forcingModel) {
+    throw new Error(`Forecast plan forcingModel ${plan.forcingModel} differs from configured forcingModel ${product.forcingModel ?? 'none'}`);
+  }
   product = { ...product, maxNativeZoom: plan.execution.zoom, execution: { ...product.execution, workers: plan.execution.workers } };
   assertForecastInputs(mask, product);
   if (plan.model !== product.modelId || plan.providerId !== provider.id
@@ -564,6 +574,7 @@ export async function finalizeBuild(options: ForecastInputs & { plan: BuildPlan;
   if (objects) await writeReceipt(localPath(root, `builds/${plan.model}/${plan.buildId}/serving-receipts.json`), { version: 1, planHash: planHash(plan), objects: servingObjects });
   return finishWholeDomain({ ...options, prepared: whole, result, identity, buildId: plan.buildId, createdAt: plan.createdAt, preparation: plan.preparation, assemblyStartedAt, sampleGroups, profileGroups, mapData,
     ...(plan.forcingCycle ? { forcingCycle: plan.forcingCycle } : {}),
+    ...(plan.forcingModel ? { forcingModel: plan.forcingModel } : {}),
     ...(objects ? { remote: { store: options.store!, objects, signal: options.signal } } : {}) });
 }
 
@@ -594,7 +605,8 @@ export async function verifyBuildReceipts(root: string, manifest: ManifestV5, st
   const inputs = trustedInputs ?? await inputsFor(plan.model, plan.numericWind === true), admitted = await admitPlan(plan, { ...inputs, out: root, signal }, true);
   if (manifest.model !== plan.model || manifest.buildId !== plan.buildId || manifest.cycle !== plan.cycle
       || manifest.createdAt !== plan.createdAt || !sameJsonValue(manifest.recipe, plan.recipe)
-      || manifest.source.forcingCycle !== plan.forcingCycle) throw new Error('Manifest forecast plan identity mismatch');
+      || manifest.source.forcingCycle !== plan.forcingCycle
+      || manifest.source.forcingModel !== plan.forcingModel) throw new Error('Manifest forecast plan identity mismatch');
   const whole = admitted.prepared;
   await stagePlanTerrain(root, plan, whole, store, signal);
   for (const [hash, reference] of Object.entries(manifest.tool.pagedCoverage ?? {})) {

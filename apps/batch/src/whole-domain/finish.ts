@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { createWholeDomainDescriptors, encodeBoundedJson, liftRenderStyle, PALETTES, manifestV5Schema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS,
   MAX_PROVENANCE_BYTES, MAX_PROVENANCE_JSON_TOKENS, PAGED_SPARSE_ROOT_LIMIT, PROFILE_PACK_FORMAT, RETENTION_DAYS, SAMPLE_BLOCK_SIZE, TERRAIN_CLEARANCE_METHOD, terrainColumnMethodForProduct,
-  type ManifestV5 } from '@av/contracts';
+  type ManifestV5, type ModelId } from '@av/contracts';
 import type { BuildStamp, ForecastInputs } from '../frame-build.js';
 import { failureReason } from '../failure.js';
 import { checkPerformance, rendererTotals } from '../capacity.js';
@@ -29,6 +29,8 @@ export interface FinishWholeDomainOptions extends ForecastInputs, BuildStamp {
   mapData?: ManifestV5['mapData'];
   /** The parent run behind a regional model's cycle (`BuildPlan.forcingCycle`). */
   forcingCycle?: string;
+  /** The accepted parent model behind a regional model's cycle (`BuildPlan.forcingModel`). */
+  forcingModel?: ModelId;
   remote?: { store: ObjectStorage; objects: ObjectReceipt[]; signal?: AbortSignal };
   onValidated?: (result: ValidatedBuild, path: string) => Promise<void>;
 }
@@ -51,6 +53,9 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
     await mkdir(dirname(provenancePath), { recursive: true });
     await writeFile(provenancePath, provenanceBytes, { flag: 'wx' });
     const mapFrames = result.frames.filter(frame => product.mapEndHour === undefined || Date.parse(frame.validTime) - Date.parse(result.cycle) <= product.mapEndHour * 3_600_000).length;
+    if (options.forcingModel !== undefined && options.forcingModel !== product.forcingModel) {
+      throw new Error(`Forecast build forcingModel ${options.forcingModel} differs from configured forcingModel ${product.forcingModel ?? 'none'}`);
+    }
     const refinementMethod = terrainColumnMethodForProduct(product);
     // A coarse raster pyramid is only publishable beside the numeric map-data that draws the detail.
     if (!options.mapData && result.artifacts.some(artifact => artifact.maxZoom !== undefined)) throw new Error('Coarse raster tiles require numeric map-data');
@@ -91,7 +96,9 @@ export async function finishWholeDomain(options: FinishWholeDomainOptions): Prom
       frames: result.frames, ...(product.mapEndHour === undefined ? {} : { mapFrameCount: mapFrames }),
       ...(options.mapData ? { mapData: options.mapData } : {}), layers: [...product.layers], artifacts: result.artifacts, surfaces,
       source: { provider: provider.provider, model: product.modelId, temporalApproximation,
-        frameCount: result.frames.length, provenanceKey, provenanceSha256: sha256(provenanceBytes), ...(options.forcingCycle ? { forcingCycle: options.forcingCycle } : {}),
+        frameCount: result.frames.length, provenanceKey, provenanceSha256: sha256(provenanceBytes),
+        ...(options.forcingModel ? { forcingModel: options.forcingModel } : {}),
+        ...(options.forcingCycle ? { forcingCycle: options.forcingCycle } : {}),
         terrain: { dataId: surfaces.find(surface => surface.terrain)?.terrain?.dataId ?? '', key: prepared.terrain.key, sha256: prepared.terrain.sha256, arrayBytes: prepared.terrain.arrayBytes } },
       tool: { pagedCoverage, components: options.identity.components, node: process.version,
         ...(result.artifacts.length ? { tileFormat: 'webp', liftRenderStyle: liftRenderStyle(PALETTES.lift.interpolation) } : {}),

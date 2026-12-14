@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { gridSchema, isForcingCycle, sameGrid, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SAMPLE_VALUES, parseBoundedJson, sourceIntervalHours, type ModelDefinition } from '@av/contracts';
+import { gridSchema, isForcingCycle, sameGrid, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, MAX_SAMPLE_VALUES, parseBoundedJson, sourceIntervalHours, type ModelDefinition, type ModelId } from '@av/contracts';
 import contract from '../../../../packages/contracts/schemas/wrf-zarr-v3.schema.json' with { type: 'json' };
 import { forecastSourcePinSchema, type ForecastSourcePin, type ForecastSourceStore } from '../provider.js';
 import { privateUpstreamPrefix, sourceCycle, sourceCycleParts, sourceModelId } from '../source.js';
@@ -22,6 +22,27 @@ const receiptSchema = z.strictObject({
 });
 const latestSchema = z.object({ model_id: z.string(), cycle_partition: z.string(), publish_origin_utc: timestamp, ready_key: z.string() });
 export const COORDINATES = ['time', 'valid_time_unix_s', 'window_start_unix_s', 'window_end_unix_s', 'level', 'y', 'x'] as const;
+/** Versioned table mapping av-wrf `forcing_profile_id` values to configured parent `ModelId`s. */
+const FORCING_PROFILE_TABLE = Object.freeze({
+  version: 1 as const,
+  models: new Map<string, ModelId>([
+    ['dwd-icon-eu-v1', 'icon-eu'],
+    ['dwd-icon-global-v1', 'icon'],
+    ['noaa-gfs-0p25-v1', 'gfs'],
+    ['noaa-rrfs-conus-3km-v1', 'rrfs']
+  ])
+});
+const FIXTURE_FORCING_PROFILES = new Set(['fixture', 'synthetic-fixture', '_fixture']);
+
+function resolveForcingModel(profileId: string, expectedForcingModel?: ModelId): ModelId | undefined {
+  if (FIXTURE_FORCING_PROFILES.has(profileId) || profileId.endsWith('_fixture')) return undefined;
+  const forcingModel = FORCING_PROFILE_TABLE.models.get(profileId);
+  if (!forcingModel) throw new Error(`WRF receipt forcing_profile_id is unknown: ${profileId}`);
+  if (forcingModel !== expectedForcingModel) {
+    throw new Error(`WRF receipt forcing_profile_id ${profileId} (${forcingModel}) differs from configured forcingModel ${expectedForcingModel ?? 'none'}`);
+  }
+  return forcingModel;
+}
 
 export function shardKey(field: typeof contract.fields[number], index: number): string {
   return `${field.name}/c/${field.dims.length === 2 ? '0/0' : field.dims.length === 3 ? `${index}/0/0` : `${index}/0/0/0`}`;
@@ -61,6 +82,7 @@ export async function readRun(model: ModelDefinition, options: {
       || !sameGrid(receipt.grid, model.grid) || receipt.exported_levels_k !== model.capabilities.maxVerticalLevels) {
     throw new Error('WRF receipt model, cycle, grid or vertical levels differ from configuration');
   }
+  const forcingModel = resolveForcingModel(receipt.forcing_profile_id, model.forcingModel);
   const forcingCycle = receipt.forcing_cycle_utc && new Date(receipt.forcing_cycle_utc).toISOString();
   if (forcingCycle && !isForcingCycle(forcingCycle, cycle)) throw new Error('WRF receipt forcing cycle is outside its origin day');
   const hours = receipt.lead_hours;
@@ -91,7 +113,7 @@ export async function readRun(model: ModelDefinition, options: {
     hashes.set(name, hash);
   }
   if (expected.size) throw new Error('WRF receipt has an incomplete object inventory');
-  return { cycle, forcingCycle, receipt, windowIndices, pin: { key, bytes, sha256: hash },
+  return { cycle, forcingCycle, forcingModel, receipt, windowIndices, pin: { key, bytes, sha256: hash },
     async read(name: string, maximum: number): Promise<Uint8Array> {
       signal?.throwIfAborted();
       const hash = hashes.get(name);
