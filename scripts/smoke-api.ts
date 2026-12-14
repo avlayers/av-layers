@@ -6,6 +6,7 @@ import { PRODUCTS } from '@av/contracts/models';
 import pRetry from 'p-retry';
 import * as z from 'zod';
 import { readBoundedBody } from '../apps/batch/src/http-body.js';
+import { connectFailure } from '../apps/batch/src/retriable.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
 function invariant(condition: unknown, message: string): asserts condition {
@@ -335,13 +336,13 @@ export async function availableModels(options: { baseUrl: string; signal?: Abort
   }
 }
 
-/** The serving check ran out of time and every finished try failed only on reach: a timeout, a refused connection or the API's rate limit. */
+/** The serving check ran out of time and every finished try failed only on reach: a timeout, a connection that never opened, or the sample rate limit. */
 export class ServingSlow extends Error {}
 function slowFailure(error: unknown): boolean {
   // retryProbe wraps each failure; the original sits on the cause chain.
   for (let link = error, depth = 0; depth < 5 && link instanceof Error; depth++, link = link.cause) {
     if (link instanceof ApiError) return link.status === 408 || link.code === 'rate-limit-exceeded';
-    if ((link instanceof TypeError && link.message === 'fetch failed') || link.name === 'TimeoutError' || link.name === 'AbortError') return true;
+    if ((link instanceof TypeError && connectFailure(link)) || link.name === 'TimeoutError' || link.name === 'AbortError') return true;
   }
   return false;
 }

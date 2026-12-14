@@ -165,12 +165,16 @@ it('bounds the complete publication check even when nested readiness retries kee
   expect(fetchImpl).toHaveBeenCalledTimes(calls);
 });
 
+const refused = () => new TypeError('fetch failed', { cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) });
+const problem = (status: number, title: string) => Response.json({ type: 'about:blank', title, status }, { status, headers: { 'content-type': 'application/problem+json' } });
 it.each([
-  ['a dropped connection', true, () => { throw new TypeError('fetch failed', { cause: new Error('Connect Timeout Error') }); }],
-  ['a catalog behind a dropped route', true, (path: string) => { if (path === '/healthz') return Response.json({ ok: true }); throw new TypeError('fetch failed'); }],
+  ['a connection that never opens', true, () => { throw refused(); }],
+  ['a catalog behind a lost route', true, (path: string) => { if (path === '/healthz') return Response.json({ ok: true }); throw refused(); }],
+  ['the rate limit', true, (path: string) => path === '/healthz' ? Response.json({ ok: true }) : problem(429, 'rate-limit-exceeded')],
+  ['a bad certificate', false, () => { throw new TypeError('fetch failed', { cause: Object.assign(new Error('certificate has expired'), { code: 'CERT_HAS_EXPIRED' }) }); }],
   ['a /healthz 404', false, (path: string) => new Response('missing', { status: path === '/healthz' ? 404 : 200 })],
-  ['a 503 publication-invalid', false, (path: string) => path === '/healthz' ? Response.json({ ok: true })
-    : Response.json({ type: 'about:blank', title: 'publication-invalid', status: 503 }, { status: 503, headers: { 'content-type': 'application/problem+json' } })]
+  ['a 429 sample-limit', false, (path: string) => path === '/healthz' ? Response.json({ ok: true }) : problem(429, 'sample-limit')],
+  ['a 503 publication-invalid', false, (path: string) => path === '/healthz' ? Response.json({ ok: true }) : problem(503, 'publication-invalid')]
 ] as const)('reports a serving check that ran out of time on %s as slow: %s', async (_name, slow, answer) => {
   vi.useFakeTimers();
   vi.spyOn(AbortSignal, 'timeout').mockImplementation(milliseconds => {
@@ -181,7 +185,7 @@ it.each([
   const manifest = fixtureManifestV5({ layers: ['usable-lift-msl'] });
   const fetchImpl = vi.fn<typeof fetch>(async input => answer(new URL(String(input)).pathname));
   const result = expect(verifyPublishedForecast({ baseUrl: 'https://api.example', manifest, fetchImpl }))
-    .rejects.toSatisfy(error => error instanceof ServingSlow === slow && /^Error: Published forecast verification timed out; last try: \S/.test(String(error)));
+    .rejects.toSatisfy(error => error instanceof ServingSlow === slow && /^Error: Published forecast verification timed out; last try: (?!.*aborted due to timeout)\S/.test(String(error)));
   await vi.advanceTimersByTimeAsync(60_000);
   await result;
   expect(fetchImpl.mock.calls.length).toBeGreaterThan(2);

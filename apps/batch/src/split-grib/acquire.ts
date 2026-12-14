@@ -6,7 +6,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import pRetry from 'p-retry';
 import { setTimeout as delay } from 'node:timers/promises';
-import { retriable } from '../retriable.js';
+import { connectFailure, retriable } from '../retriable.js';
 import { createNodeJ2kDecoderPool, type J2kDecoderPool } from '@azohra/meteo.grib/j2k-node';
 import { gridVectorToEarth, prepareGridGeometry, sourceIntervalHours } from '@av/contracts';
 import { bulkRichardsonBoundaryLayerHeightM, kelvinToCelsius, omegaFromGeometricWPaS, specificHumidityFromDewPointKgKg } from '@av/thermodynamics';
@@ -56,8 +56,6 @@ const OBJECT_DEADLINE_MS = 12 * 60_000;
  * spending the five tries in about 100 s.
  */
 const CONNECT_RETRY_MS = 30_000;
-/** Socket codes of a try that never connected: nothing was sent, so waiting and asking again is safe. */
-const CONNECT_FAILURE_CODES = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED', 'ETIMEDOUT', 'ENETDOWN', 'ENETUNREACH', 'EHOSTUNREACH', 'EAI_AGAIN']);
 
 interface SplitGribObjectReceipt {
   readonly field: string;
@@ -115,14 +113,6 @@ interface SplitGribAcquisitionOptions {
 
 interface TransferTiming { readonly stallMs: number; readonly timeoutMs: number; readonly deadlineMs: number; readonly backoffMs: number; readonly connectRetryMs: number }
 const TRANSFER_TIMING: TransferTiming = { stallMs: OBJECT_STALL_MS, timeoutMs: OBJECT_TIMEOUT_MS, deadlineMs: OBJECT_DEADLINE_MS, backoffMs: RETRY_BACKOFF_MS, connectRetryMs: CONNECT_RETRY_MS };
-
-/** Node's dual-stack connect reports an AggregateError of one failure per address. */
-function connectFailure(error: unknown, depth = 0): boolean {
-  if (!(error instanceof Error) || depth > 5) return false;
-  if ('code' in error && typeof error.code === 'string' && CONNECT_FAILURE_CODES.has(error.code)) return true;
-  if (error instanceof AggregateError && error.errors.some(inner => connectFailure(inner, depth + 1))) return true;
-  return connectFailure(error.cause, depth + 1);
-}
 
 /** The innermost cause's code and message: undici reports a reset socket as TypeError('fetch failed') with the code on its cause. */
 function transferFailure(error: unknown): string {
