@@ -10,9 +10,11 @@ import { pool } from './pack-pool';
 import { downloadPoints } from './pack-points';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
+import { SITE_TILES } from '../sites/site-tiles';
 import { airspaceIndexUrl, packAssets, packAssetUrls, vectorMaxZoom, type PackAsset } from './pack-assets';
 import { PACK_CHANNEL } from '../../platform/discovery';
-import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, PackQuotaError, releaseCovered, REVALIDATE_HEADER, servedBuilds, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
+import { ASSET_CACHE, assetKey, buildCache, buildMissing, fromApi, keptUntil, packAssetsCurrent, packMap, PackQuotaError, releaseCovered, REVALIDATE_HEADER, servedBuilds, storedTiles, sweepPackStore, tileKey, writeFrame, writeTiles, type Pack, type PackBuild, type PackBuildMissing, type PackStore } from './pack-store';
 import { lonNear } from '../map/mercator';
 
 /** Models a pack holds: the finest few that reach the area, and a global one behind them. */
@@ -620,7 +622,7 @@ async function loadAirspaceTiles(deps: PackDownloadDeps, cache: Cache, signal: A
  * all but the terrain, then the basemap document that names the tiles: small files from other hosts than
  * the forecasts', so it runs beside them. `terrain` stores the terrain and drops stored files no pack needs.
  */
-async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pack[], signal: AbortSignal): Promise<{ count: number; basemap(step: () => void, signal: AbortSignal): Promise<void>; terrain(step: () => void): Promise<void> }> {
+async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pack[], signal: AbortSignal): Promise<{ count: number; basemap(step: () => void, signal: AbortSignal): Promise<void>; terrain(step: () => void): Promise<void>; prune(): Promise<void> }> {
   const cache = await deps.caches.open(ASSET_CACHE);
   let tileJson: { tiles: string[]; maxzoom?: number }, fresh = false;
   try {
@@ -674,10 +676,14 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
     },
     async terrain(step) {
       await download(missing.filter(([, asset]) => isTerrain(asset.url)), step, signal);
-      // By the packs there are now: one deleted meanwhile frees its files. A moved pack still draws from its old area's
-      // files until a sync fills the new one, so nothing goes while one waits.
+    },
+    async prune() {
+      // By the packs there are now: one deleted meanwhile frees its files. A moved pack or one still on an older
+      // airspace/site generation draws from its old files until a sync fills the new ones, so nothing goes while one waits.
       const now = await deps.store.getAll('packs');
-      if (!now.some(pack => pack.moved)) await dropAssets(cache, new Set(now.flatMap(pack => packAssetUrls(pack.bounds, tileJson.tiles[0]!, deps.origin, airspaceTiles)).map(assetKey)));
+      if (!now.some(item => item.moved || (packMap(item) && !packAssetsCurrent(item)))) {
+        await dropAssets(cache, new Set(now.flatMap(item => packAssetUrls(item.bounds, tileJson.tiles[0]!, deps.origin, airspaceTiles)).map(assetKey)));
+      }
     }
   };
 }
@@ -699,7 +705,7 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
   if (!first) throw new PackChangedError(`No pack ${id}`);
   let pack = first;
   /** Rewrites the pack's runs in one transaction, unless another tab deleted or moved the pack meanwhile; `patch` records how far the area is filled. */
-  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'syncedAt' | 'checkedAt'> = {}) => {
+  const save = async (builds: (current: readonly PackBuild[]) => readonly PackBuild[], patch: Pick<Pack, 'moved' | 'whole' | 'map' | 'airspaceTag' | 'siteVersion' | 'syncedAt' | 'checkedAt'> = {}) => {
     const tx = deps.store.transaction('packs', 'readwrite'), current = await tx.store.get(id);
     if (!current || current.bounds.join() !== first.bounds.join() || JSON.stringify(current.detail) !== JSON.stringify(first.detail)) { tx.abort(); await tx.done.catch(() => {}); throw new PackChangedError(`Pack ${id} changed`); }
     pack = { ...current, builds: builds(current.builds), ...patch };
@@ -843,9 +849,12 @@ export async function syncPack(deps: PackDownloadDeps, id: string, signal: Abort
     await save(current => current, {
       whole: !pointsMissed && !stale && !incomplete,
       map: true,
+      airspaceTag: AIRSPACE_TAG,
+      siteVersion: SITE_TILES.version,
       checkedAt: checked,
       ...(hasRetained ? {} : { syncedAt: checked })
     });
+    await assets.prune();
     await sweepPackStore(deps.store, deps.caches, now());
     // `covered` stays while the device still serves the pre-move run. It goes once this pack's newest run is that run.
     const all = await deps.store.getAll('packs'), served = servedBuilds(all, now()), current = all.find(item => item.id === id) ?? pack;
@@ -882,7 +891,7 @@ export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches'
         await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(() => {});
       }
       const tiles = tileJson.tiles?.[0];
-      if (tiles && !packs.some(pack => pack.moved)) await dropAssets(cache, new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, deps.origin)).map(assetKey))).catch(() => {});
+      if (tiles && !packs.some(pack => pack.moved || (packMap(pack) && !packAssetsCurrent(pack)))) await dropAssets(cache, new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, deps.origin)).map(assetKey))).catch(() => {});
     }
   } finally { announce(); }
 }

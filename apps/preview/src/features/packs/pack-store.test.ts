@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   ASSET_CACHE,
   buildCache,
@@ -9,6 +9,7 @@ import {
   openPackStore,
   PACK_DATABASE,
   packAge,
+  packAssetsCurrent,
   packRetained,
   packWhole,
   pointKey,
@@ -24,10 +25,16 @@ import {
   type PackStore
 } from './pack-store';
 
+const release = vi.hoisted(() => ({ airspaceTag: '', siteVersion: 'site-v1' }));
+vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return release.airspaceTag; }, AIRSPACE_MIN_ZOOM: 8 }));
+vi.mock('../sites/site-tiles', () => ({ SITE_TILES: { get version() { return release.siteVersion; }, keys: [] } }));
+
 let db: PackStore;
 
 beforeEach(async () => { db = await openPackStore(); });
 afterEach(async () => {
+  release.airspaceTag = '';
+  release.siteVersion = 'site-v1';
   db.close();
   await new Promise(resolve => { indexedDB.deleteDatabase(PACK_DATABASE).onsuccess = resolve; });
 });
@@ -56,6 +63,8 @@ const makePack = (id: string, bounds: Pack['bounds'], points: readonly PackPoint
   bounds,
   detail: [],
   points,
+  airspaceTag: release.airspaceTag,
+  siteVersion: release.siteVersion,
   createdAt: now - 60_000,
   builds
 });
@@ -231,4 +240,49 @@ it('reports actual run age and retained status when a model drops out after 6 ho
   const legacyPack = makePack('legacy', [6, 45, 7, 46], [], [gfsBuild('gfs-legacy', sixHoursLater)], sixHoursLater);
   expect(packRetained(legacyPack)).toBe(false);
   expect(packAge(legacyPack, sixHoursLater)).toBe('1 min ago');
+});
+
+it('invalidates packWhole when AIRSPACE_TAG or SITE_TILES.version changes and handles empty AIRSPACE_TAG', () => {
+  const now = Date.UTC(2026, 11, 3, 18, 0, 0);
+  const complete = gfsBuild('gfs-20261203T120000Z', now);
+  release.airspaceTag = 'airspace-2026-12-14-7';
+  release.siteVersion = 'site-v1';
+
+  const currentPack: Pack = { ...makePack('alps', [6, 45, 7, 46], [], [complete], now), whole: true };
+  const served = servedBuilds([currentPack], now);
+  expect(packAssetsCurrent(currentPack)).toBe(true);
+  expect(packWhole(currentPack, now, served)).toBe(true);
+
+  // Changing AIRSPACE_TAG invalidates readiness.
+  release.airspaceTag = 'airspace-2026-12-20-1';
+  expect(packAssetsCurrent(currentPack)).toBe(false);
+  expect(packWhole(currentPack, now)).toBe(false);
+  expect(packWhole(currentPack, now, served)).toBe(false);
+
+  // Restoring AIRSPACE_TAG and changing SITE_TILES.version invalidates readiness.
+  release.airspaceTag = 'airspace-2026-12-14-7';
+  release.siteVersion = 'site-v2';
+  expect(packAssetsCurrent(currentPack)).toBe(false);
+  expect(packWhole(currentPack, now)).toBe(false);
+  expect(packWhole(currentPack, now, served)).toBe(false);
+
+  // Pre-upgrade packs missing siteVersion or airspaceTag are not whole.
+  release.siteVersion = 'site-v1';
+  const legacyNoIds: Pack = { ...currentPack, airspaceTag: undefined, siteVersion: undefined };
+  expect(packWhole(legacyNoIds, now, served)).toBe(false);
+  expect(packWhole({ ...currentPack, airspaceTag: undefined }, now, served)).toBe(false);
+  expect(packWhole({ ...currentPack, siteVersion: undefined }, now, served)).toBe(false);
+
+  // Empty AIRSPACE_TAG matches packs synced without airspace ('' or omitted) and rejects mismatched tags.
+  release.airspaceTag = '';
+  const noAirspacePack: Pack = { ...currentPack, airspaceTag: '' };
+  const omittedAirspacePack: Pack = { ...currentPack, airspaceTag: undefined };
+  expect(packWhole(noAirspacePack, now, served)).toBe(true);
+  expect(packWhole(omittedAirspacePack, now, served)).toBe(true);
+  expect(packWhole(currentPack, now, served)).toBe(false);
+
+  // Upgrading from empty AIRSPACE_TAG to a deployed tag invalidates readiness.
+  release.airspaceTag = 'airspace-2026-12-20-1';
+  expect(packWhole(noAirspacePack, now, served)).toBe(false);
+  expect(packWhole(omittedAirspacePack, now, served)).toBe(false);
 });

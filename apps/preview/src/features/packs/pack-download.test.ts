@@ -21,7 +21,14 @@ import { createPacks } from './packs';
 import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packAge, packMap, PackQuotaError, packRetained, packWhole, readTiles, type PackStore } from './pack-store';
 
 const airspaceRelease = vi.hoisted(() => ({ tag: '' }));
+const siteRelease = vi.hoisted(() => ({ version: '' }));
 vi.mock('../airspace/airspace-release', () => ({ get AIRSPACE_TAG() { return airspaceRelease.tag; }, AIRSPACE_MIN_ZOOM: 8 }));
+vi.mock('../sites/site-tiles', async () => {
+  const actual = await vi.importActual<{ SITE_TILES: { readonly version: string; readonly keys: readonly number[] } }>('../sites/site-tiles');
+  siteRelease.version = actual.SITE_TILES.version;
+  return { SITE_TILES: { get version() { return siteRelease.version; }, keys: actual.SITE_TILES.keys } };
+});
+const INITIAL_SITE_VERSION = SITE_TILES.version;
 
 const API = 'https://api.test', BOUNDS: GeographicBounds = [6, 45, 7, 46];
 const A = '20261030T000000Z-00000000-0000-4000-8000-000000000000', B = '20261030T060000Z-11111111-1111-4111-8111-111111111111';
@@ -136,7 +143,7 @@ function network(state: { buildId: string; packs?: boolean; series?: number; rou
 
 let db: PackStore;
 beforeEach(async () => { db = await openPackStore(); });
-afterEach(async () => { airspaceRelease.tag = ''; db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
+afterEach(async () => { airspaceRelease.tag = ''; siteRelease.version = INITIAL_SITE_VERSION; db.close(); await new Promise(resolve => { indexedDB.deleteDatabase('av-packs').onsuccess = resolve; }); });
 
 const NOW = Date.parse('2026-10-30T00:30:00.000Z');
 const deps = (fetchImpl: typeof fetch, caches = cacheStorage()): PackDownloadDeps & { caches: ReturnType<typeof cacheStorage> } => ({ api: API, origin: 'https://app.test', store: db, caches, fetch: fetchImpl, now: () => NOW });
@@ -1351,4 +1358,139 @@ it('does not let another disjoint pack\'s stored tiles satisfy holds() on a shar
   expect(repairNet.seen.some(url => /lift-\d+/.test(url))).toBe(true);
   const frame0 = manifest.frames[0]!.id;
   for (const tile of farLift) expect((await readTiles(db, A, frame0, tile.kind, tile.tile, tile.tile))?.length).toBe(tile.bytes);
+});
+
+it('re-fetches airspace assets on AIRSPACE_TAG change, preserves old cache on failed replacement, and prunes old cache after success', async () => {
+  const tagV1 = 'airspace-2026-12-14-7';
+  const tagV2 = 'airspace-2026-12-20-1';
+  const listedKeys = [airspaceTileKey(66, 45)];
+  const v1Index = `https://app.test/airspace/${tagV1}/tiles.json`;
+  const v1Tile = `https://app.test/airspace/${tagV1}/7/66/45.pbf`;
+  const v2Index = `https://app.test/airspace/${tagV2}/tiles.json`;
+  const v2Tile = `https://app.test/airspace/${tagV2}/7/66/45.pbf`;
+
+  const withAirspace = (status?: (url: string) => number | undefined) => {
+    const net = network({ buildId: A, status });
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if ((url === v1Index || url === v2Index) && !status?.(url)) {
+        net.seen.push(url);
+        return Response.json(listedKeys);
+      }
+      return net.fetchImpl(input, init);
+    }) as unknown as typeof fetch;
+    return { fetchImpl, seen: net.seen };
+  };
+
+  airspaceRelease.tag = tagV1;
+  const caches = cacheStorage();
+  const pack = await createPack(db, { id: 'airspace-upgrade', name: 'Alps', bounds: BOUNDS }, NOW);
+  const initial = await syncPack(deps(withAirspace().fetchImpl, caches), pack.id, live);
+  expect(initial.airspaceTag).toBe(tagV1);
+  expect(initial.siteVersion).toBe(INITIAL_SITE_VERSION);
+  expect(packWhole(initial, NOW)).toBe(true);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Tile)).toBe(true);
+
+  // Shell upgrades to a new AIRSPACE_TAG: stored pack is immediately no longer whole.
+  airspaceRelease.tag = tagV2;
+  expect(packWhole(initial, NOW)).toBe(false);
+
+  // Failed replacement (new tile 404): rejects, pack stays not whole, and v1 assets remain in ASSET_CACHE.
+  const failed = withAirspace(url => url === v2Tile ? 404 : undefined);
+  await expect(syncPack(deps(failed.fetchImpl, caches), pack.id, live)).rejects.toThrow('404');
+  const afterFail = (await db.get('packs', pack.id))!;
+  expect(afterFail.airspaceTag).toBe(tagV1);
+  expect(packWhole(afterFail, NOW)).toBe(false);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Tile)).toBe(true);
+
+  // Successful replacement sync fetches v2 tile, updates airspaceTag, restores readiness, and prunes v1 assets.
+  const upgradedNet = withAirspace();
+  const upgraded = await syncPack(deps(upgradedNet.fetchImpl, caches), pack.id, live);
+  expect(upgraded.airspaceTag).toBe(tagV2);
+  expect(packWhole(upgraded, NOW)).toBe(true);
+  expect(upgradedNet.seen).toContain(v2Tile);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v2Index)).toBe(true);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v2Tile)).toBe(true);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(false);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Tile)).toBe(false);
+
+  // Switching to empty AIRSPACE_TAG invalidates readiness, syncs without airspace requests, and prunes v2 assets.
+  airspaceRelease.tag = '';
+  expect(packWhole(upgraded, NOW)).toBe(false);
+  const emptyNet = withAirspace();
+  const cleared = await syncPack(deps(emptyNet.fetchImpl, caches), pack.id, live);
+  expect(cleared.airspaceTag).toBe('');
+  expect(packWhole(cleared, NOW)).toBe(true);
+  expect(emptyNet.seen.some(url => url.includes('/airspace/'))).toBe(false);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v2Index)).toBe(false);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v2Tile)).toBe(false);
+});
+
+it('re-fetches site assets on SITE_TILES.version change and preserves old cache on failed replacement', async () => {
+  const siteV1Urls = packAssetUrls(BOUNDS, 'https://tiles.test/v1/{z}/{x}/{y}.pbf', 'https://app.test')
+    .filter(url => url.startsWith(`https://app.test/sites/${INITIAL_SITE_VERSION}/`));
+  const v1Index = `https://app.test/sites/${INITIAL_SITE_VERSION}/index.json`;
+  const v1Tile = siteV1Urls.find(url => !url.endsWith('/index.json'))!;
+
+  const caches = cacheStorage();
+  const pack = await createPack(db, { id: 'site-upgrade', name: 'Alps', bounds: BOUNDS }, NOW);
+  const initial = await syncPack(deps(network({ buildId: A }).fetchImpl, caches), pack.id, live);
+  expect(initial.siteVersion).toBe(INITIAL_SITE_VERSION);
+  expect(initial.airspaceTag).toBe('');
+  expect(packWhole(initial, NOW)).toBe(true);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Tile)).toBe(true);
+
+  // Shell upgrades to a new SITE_TILES.version: stored pack is immediately no longer whole.
+  siteRelease.version = 'site-v2-next';
+  const v2Index = 'https://app.test/sites/site-v2-next/index.json';
+  const v2Tile = v1Tile.replace(INITIAL_SITE_VERSION, 'site-v2-next');
+  expect(packWhole(initial, NOW)).toBe(false);
+
+  // Failed replacement (new site index 404): rejects, pack stays not whole, and v1 site assets stay cached.
+  const failed = network({ buildId: A, status: url => url === v2Index ? 404 : undefined });
+  await expect(syncPack(deps(failed.fetchImpl, caches), pack.id, live)).rejects.toThrow('404');
+  const afterFail = (await db.get('packs', pack.id))!;
+  expect(afterFail.siteVersion).toBe(INITIAL_SITE_VERSION);
+  expect(packWhole(afterFail, NOW)).toBe(false);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Tile)).toBe(true);
+
+  // Successful replacement fetches the missing v2 site index, updates siteVersion, restores readiness, and prunes v1 site assets.
+  expect(failed.seen).toContain(v2Index);
+  expect(failed.seen).toContain(v2Tile);
+  const upgradedNet = network({ buildId: A });
+  const upgraded = await syncPack(deps(upgradedNet.fetchImpl, caches), pack.id, live);
+  expect(upgraded.siteVersion).toBe('site-v2-next');
+  expect(packWhole(upgraded, NOW)).toBe(true);
+  expect(upgradedNet.seen).toContain(v2Index);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v2Index)).toBe(true);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v2Tile)).toBe(true);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(false);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Tile)).toBe(false);
+});
+
+it('keeps old generation assets in ASSET_CACHE while another pack has not yet upgraded', async () => {
+  const farBounds: GeographicBounds = [100, 10, 101, 11];
+  const caches = cacheStorage();
+  const alps = await createPack(db, { id: 'gen-alps', name: 'Alps', bounds: BOUNDS }, NOW);
+  const far = await createPack(db, { id: 'gen-far', name: 'Far', bounds: farBounds }, NOW);
+
+  await syncPack(deps(network({ buildId: A }).fetchImpl, caches), alps.id, live);
+  await syncPack(deps(network({ buildId: A, area: { bounds: farBounds, detail: [] } }).fetchImpl, caches), far.id, live);
+  const v1Index = `https://app.test/sites/${INITIAL_SITE_VERSION}/index.json`;
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
+
+  // Upgrade SITE_TILES.version and sync only the first pack: v1 assets stay cached while the second pack lags.
+  siteRelease.version = 'site-v2-multi';
+  await syncPack(deps(network({ buildId: A }).fetchImpl, caches), alps.id, live);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(true);
+  expect(caches.stores.get(ASSET_CACHE)?.has('https://app.test/sites/site-v2-multi/index.json')).toBe(true);
+
+  // Once the second pack upgrades, v1 assets are pruned.
+  await syncPack(deps(network({ buildId: A, area: { bounds: farBounds, detail: [] } }).fetchImpl, caches), far.id, live);
+  expect(caches.stores.get(ASSET_CACHE)?.has(v1Index)).toBe(false);
+  expect(caches.stores.get(ASSET_CACHE)?.has('https://app.test/sites/site-v2-multi/index.json')).toBe(true);
 });

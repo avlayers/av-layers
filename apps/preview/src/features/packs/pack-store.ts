@@ -1,6 +1,8 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { GeographicBounds } from '@av/contracts/geometry';
 import { MISS_HEADER } from '../../platform/discovery';
+import { AIRSPACE_TAG } from '../airspace/airspace-release';
+import { SITE_TILES } from '../sites/site-tiles';
 
 /** Forecast chunk and route-block classes whose absence leaves a stored build incomplete. */
 type PackMissingClass = 'lift' | 'fine' | 'route';
@@ -56,6 +58,10 @@ export interface Pack {
   readonly whole?: boolean;
   /** Set once the area's basemap and terrain are stored; cleared when the area changes. Unlike the runs, they do not expire. */
   readonly map?: boolean;
+  /** Airspace release tag stored with this pack's assets; empty when built without airspace. */
+  readonly airspaceTag?: string;
+  /** Site tiles version stored with this pack's assets. */
+  readonly siteVersion?: string;
   readonly createdAt: number;
   /** When a sync last finished with every held model available in the catalog. */
   readonly syncedAt?: number;
@@ -127,13 +133,18 @@ export function packAge(pack: Pick<Pack, 'syncedAt' | 'createdAt' | 'builds'>, n
   const minutes = Math.max(0, now - reference) / 60_000;
   return minutes < 1 ? 'just now' : `${minutes < 60 ? `${Math.floor(minutes)} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`} ago`;
 }
+/** Whether the pack's stored airspace and site asset generations match the current shell. */
+export const packAssetsCurrent = (pack: Pick<Pack, 'airspaceTag' | 'siteVersion'>): boolean =>
+  (pack.airspaceTag ?? '') === AIRSPACE_TAG && pack.siteVersion === SITE_TILES.version;
+
 /**
- * Whether the pack holds everything its area needs and a run to draw. A pack stored before `whole` existed counts by its runs.
+ * Whether the pack holds everything its area needs (including current airspace and site asset generations)
+ * and a run to draw. A pack stored before `whole` existed counts by its runs.
  * With `served` (`servedBuilds`), the run it draws must also be the one the device serves of each of its models: an area
  * framed while the others hold an older run waits until they catch up.
  */
-export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds'>, now: number, served?: ReadonlyMap<string, string>): boolean =>
-  (pack.whole ?? !pack.moved) && pack.builds.some(build => live(build, now))
+export const packWhole = (pack: Pick<Pack, 'whole' | 'moved' | 'builds' | 'airspaceTag' | 'siteVersion'>, now: number, served?: ReadonlyMap<string, string>): boolean =>
+  (pack.whole ?? !pack.moved) && packAssetsCurrent(pack) && pack.builds.some(build => live(build, now))
   && pack.builds.every(build => !live(build, now) || !buildMissing(build))
   && (!served || pack.builds.every(build => !live(build, now) || pack.builds.some(other => other.buildId === served.get(build.model) && live(other, now))));
 
