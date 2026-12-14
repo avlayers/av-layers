@@ -13,7 +13,7 @@ import { apiBaseUrl } from '../../app/services';
 import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from './route-ground';
 import { ROUTE_KEY } from './route-key';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, unwrapped, type RouteSample, type Turnpoint } from './route-model';
-import { hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
+import { frameHalfStepMs, hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
 import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, hazardRuns, arrivalLegs, legSpeed, legWinds, retimed, verdict as routeVerdict, type Condition } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
@@ -397,7 +397,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
         units={unitSystem.value} theme={chartTheme.value} airspace={airspaceShown.value} timeZone={timeZone.value} timeZoneFallback={timeZoneFallback.value}
         routeAt={atMs === null ? null : new Date(atMs).toISOString()}
         drawing={drawing.value} adding={adding.value} canUndo={canUndo.value} actions={actions}
-        hours={hours.value} selectedFrame={start.value} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
+        hours={hours.value} selectedFrame={msOf(start.value) === departureMs.value ? start.value : null} hourConditions={hourScores.value?.frames === startKey.value ? hourScores.value.conditions : null}
         hoursStale={!current.value || (!!hourScores.value && hourScores.value.run !== hourWanted.value)}
         offline={offline} offlineSupported={offlineSupported} packable={routePackBounds(points.value) !== null}
         offlinePack={offline ? packStates.value.get(ROUTE_PACK) ?? null : null} failed={failed.value} stepHours={stepHours.value}
@@ -416,7 +416,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     points: () => points.value,
     briefing: () => {
       // A start before the run never comes back: the link carries the departure flown instead.
-      const asked = startMs.peek(), first = runFrames.peek()[0]?.validMs, at = asked !== null && first !== undefined && asked < first - 1_800_000 ? departureMs.peek() : asked;
+      const asked = startMs.peek(), first = runFrames.peek()[0];
+      const at = asked !== null && first && asked < first.validMs - frameHalfStepMs(first) ? departureMs.peek() : asked;
       return { routeAt: at === null ? null : new Date(at).toISOString(), routeSpeed: speedKmh.peek() };
     },
     restoreBriefing(briefing) {

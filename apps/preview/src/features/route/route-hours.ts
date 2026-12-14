@@ -6,29 +6,43 @@ import { condition, CONDITIONS, legSpeeds, type Condition, type Verdict } from '
 const POINTS = 16;
 /** An hour takes the worst condition over at least this share of its route. */
 const HOUR_SHARE = 0.25;
+const HOUR_MS = 3_600_000;
 
-/** The frame within half an hour of `ms`, or null when the run has none. */
+/** Half the scheduled cadence of `frame` (ms): 30 min for hourly frames, 90 min for 3-hourly frames. */
+export const frameHalfStepMs = (frame: Pick<Frame, 'stepMs'>): number => Math.max(HOUR_MS, frame.stepMs ?? HOUR_MS) / 2;
+
+/** The frame nearest `ms` in `frames` (caller ensures `frames` is non-empty). */
+const closestFrame = (frames: readonly Frame[], ms: number): Frame =>
+  frames.reduce((best, frame) => Math.abs(frame.validMs - ms) < Math.abs(best.validMs - ms) ? frame : best);
+
+/** The frame supporting `ms` (within half its scheduled step), or null when the run has none. */
 export function startFrame(frames: readonly Frame[], ms: number): string | null {
-  const id = nearestFrame(frames, ms), at = frames.find(frame => frame.id === id);
-  return at && Math.abs(at.validMs - ms) <= 1_800_000 ? id : null;
+  return nearestFrame(frames, ms);
 }
 
 /**
- * The departure a profile flies for the asked start `askedMs`: the asked time where a frame lies within half an hour of
- * it, else the frame nearest the same clock time moved by whole days into the run (an old link, another model's
- * hours); null without frames.
+ * The departure a profile flies for the asked start `askedMs`: the asked time where a frame supports it or inside the
+ * run's span (keeping missing-frame gaps unforecast rather than shifting hours), else the same clock time moved by
+ * whole days into the run (preserving any supported minute offset, or snapping to the nearest frame); null without frames.
  */
 export function departure(frames: readonly Frame[], askedMs: number, timeZone = 'UTC'): { frame: string; ms: number } | null {
-  const first = frames[0]?.validMs, last = frames.at(-1)?.validMs, matched = startFrame(frames, askedMs);
+  const firstFrame = frames[0], lastFrame = frames.at(-1);
+  if (!firstFrame || !lastFrame) return null;
+  const matched = startFrame(frames, askedMs);
   if (matched) return { frame: matched, ms: askedMs };
-  if (first === undefined || last === undefined) return null;
+  const first = firstFrame.validMs, last = lastFrame.validMs;
+  if (askedMs >= first - frameHalfStepMs(firstFrame) && askedMs <= last + frameHalfStepMs(lastFrame)) {
+    return { frame: closestFrame(frames, askedMs).id, ms: askedMs };
+  }
   const day = 86_400_000, moved = askedMs < first ? askedMs + Math.ceil((first - askedMs) / day) * day : askedMs > last ? askedMs - Math.ceil((askedMs - last) / day) * day : askedMs;
   // Whole days on the clock of `timeZone`, not 24 h: across a DST change the start keeps its clock time. A second pass
   // settles a time that lands next to the change itself.
   const offset = (ms: number) => timeZoneOffsetMinutesAt(ms, timeZone) * 60_000;
   let at = moved + offset(askedMs) - offset(moved);
   at = moved + offset(askedMs) - offset(at);
-  const near = frames.reduce((best, frame) => Math.abs(frame.validMs - at) < Math.abs(best.validMs - at) ? frame : best);
+  const rolled = startFrame(frames, at);
+  if (rolled) return { frame: rolled, ms: at };
+  const near = closestFrame(frames, at);
   return { frame: near.id, ms: near.validMs };
 }
 

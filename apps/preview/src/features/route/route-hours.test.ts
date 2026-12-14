@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { STATUS_NO_LIFT } from '@av/contracts';
 import { decodeRoutePack, encodeRoutePack, routePackCells, routePackDays, routePackNativeCells, routePackSurface, ROUTE_PACK_NULL } from '@av/contracts/route-pack';
-import { routePackReads } from '@av/client';
+import { frameStepMs, routePackReads } from '@av/client';
 import { starReasonCode } from '@av/soaring';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { previewQuery, previewUrl } from '../navigation/url-state';
 import { RouteForecast, PER_FRAME } from './route-forecast';
-import { departure, hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, startFrame, startHours } from './route-hours';
+import { departure, frameHalfStepMs, hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, startFrame, startHours } from './route-hours';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
 import { arrivalLegs, clearedGround, crux, legSpeed, legWinds, retimed, verdict as routeVerdict, type GroundLine } from './route-reading';
 
@@ -77,8 +78,10 @@ describe('route start hours', () => {
     expect(departure(frames, 13 * HOUR + 20 * 60_000)).toEqual({ frame: 'f13', ms: 13 * HOUR + 20 * 60_000 });
     expect(departure(frames, 13 * HOUR - 3 * 24 * HOUR)).toEqual({ frame: 'f13', ms: 13 * HOUR });
     expect(departure(frames, 13 * HOUR + 5 * 24 * HOUR)).toEqual({ frame: 'f37', ms: 37 * HOUR });
-    // A gap in the run (a three-hourly tail): the nearest frame, past half an hour.
-    expect(departure([{ id: 'a', validMs: 0 }, { id: 'b', validMs: 3 * HOUR }], 2 * HOUR)).toEqual({ frame: 'b', ms: 3 * HOUR });
+    // An interior outage gap (1h cadence without stepMs) stays at the asked time, anchored to the nearest frame.
+    expect(departure([{ id: 'a', validMs: 0 }, { id: 'b', validMs: 3 * HOUR }], 2 * HOUR)).toEqual({ frame: 'b', ms: 2 * HOUR });
+    // Day-rollover preserves a supported custom minute offset.
+    expect(departure(frames, 13 * HOUR + 30 * 60_000 - 3 * 24 * HOUR)).toEqual({ frame: 'f13', ms: 13 * HOUR + 30 * 60_000 });
     expect(departure([], 0)).toBeNull();
   });
 
@@ -338,5 +341,88 @@ describe('route start hours', () => {
     resolveStale(makePack(routePackReads(build, [tpSample]).packs[0]!.block, 0, { gustCells: new Set([TURNPOINT_CELL]), gustFrame: 'f009' }));
     expect(await staleError).toMatchObject({ name: 'AbortError' });
     expect(freshValues[0]!.hazard).toBeNull();
+  });
+
+  it('scheduled 3h tail preserves custom routeAt and keeps true gaps honest', () => {
+    const cycle = '2026-07-10T06:00:00.000Z', cycleMs = Date.parse(cycle);
+    const manifest = { model: 'gfs', cycle };
+    const leadHours: number[] = [];
+    for (let h = 1; h <= 24; h++) leadHours.push(h);
+    for (let h = 27; h <= 72; h += 3) leadHours.push(h);
+    const gfs: RouteFrame[] = leadHours.map(h => {
+      const validMs = cycleMs + h * HOUR;
+      const validTime = new Date(validMs).toISOString();
+      const intervalStart = new Date(validMs - HOUR).toISOString();
+      return { id: `f${String(h).padStart(3, '0')}`, validMs, stepMs: frameStepMs(manifest, { validTime, intervalStart, intervalEnd: validTime }) };
+    });
+    const atLead = (hours: number) => cycleMs + hours * HOUR;
+    const msOf = (list: readonly RouteFrame[], id: string | null) => list.find(f => f.id === id)?.validMs ?? null;
+
+    // Scheduled 3h tail: +24:30 (06:30Z), +25:30 (07:30Z), +25:45 (07:45Z), +27:00 (09:00Z).
+    expect(startFrame(gfs, atLead(24.5))).toBe('f024');
+    expect(departure(gfs, atLead(24.5))).toEqual({ frame: 'f024', ms: atLead(24.5) });
+    expect(startFrame(gfs, atLead(25.5))).toBe('f024');
+    expect(departure(gfs, atLead(25.5))).toEqual({ frame: 'f024', ms: atLead(25.5) });
+    expect(startFrame(gfs, atLead(25.75))).toBe('f027');
+    expect(departure(gfs, atLead(25.75))).toEqual({ frame: 'f027', ms: atLead(25.75) });
+    expect(startFrame(gfs, atLead(27))).toBe('f027');
+    expect(departure(gfs, atLead(27))).toEqual({ frame: 'f027', ms: atLead(27) });
+
+    // Off-chip selection indicator (Option A): on-frame selects chip, custom minute yields null.
+    const onFrame = departure(gfs, atLead(27))!;
+    const offFrame = departure(gfs, atLead(25.5))!;
+    expect(msOf(gfs, onFrame.frame) === onFrame.ms ? onFrame.frame : null).toBe('f027');
+    expect(msOf(gfs, offFrame.frame) === offFrame.ms ? offFrame.frame : null).toBeNull();
+
+    // Missing f027 (09:00Z) outage gap: stays at 09:00Z (not 06:00Z), anchors day hours, leaves start samples unforecast.
+    const noF027 = gfs.filter(f => f.id !== 'f027');
+    expect(startFrame(noF027, atLead(27))).toBeNull();
+    const gapDep = departure(noF027, atLead(27))!;
+    expect(gapDep).toEqual({ frame: 'f024', ms: atLead(27) });
+    expect(startHours(noF027, gapDep.frame, 'UTC', () => true).day).toBe('2026-07-11');
+    const route = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.9 }];
+    const gapSamples = planSamples(route, { startMs: gapDep.ms, speedMps: 20 / 3.6, minSpacingM: 10_000, perFrame: PER_FRAME, frames: noF027 });
+    expect(gapSamples[0]!.frame).toBeNull();
+
+    // Default 1h outage gap (missing f010): stays at asked time with unforecast start sample.
+    const noF010 = gfs.filter(f => f.id !== 'f010');
+    expect(startFrame(noF010, atLead(10))).toBeNull();
+    const hourlyGap = departure(noF010, atLead(10))!;
+    expect(hourlyGap).toEqual({ frame: 'f009', ms: atLead(10) });
+    expect(planSamples(route, { startMs: hourlyGap.ms, speedMps: 20 / 3.6, minSpacingM: 10_000, perFrame: PER_FRAME, frames: noF010 })[0]!.frame).toBeNull();
+
+    // Run start/end boundaries: 1h first frame (±30m), 3h first/last frame (±90m).
+    const first = gfs[0]!, last = gfs.at(-1)!;
+    expect(frameHalfStepMs(first)).toBe(30 * 60_000);
+    expect(frameHalfStepMs(last)).toBe(90 * 60_000);
+    expect(departure(gfs, first.validMs - 30 * 60_000)).toEqual({ frame: 'f001', ms: first.validMs - 30 * 60_000 });
+    expect(departure(gfs, first.validMs - 31 * 60_000)).toEqual({ frame: 'f024', ms: first.validMs - 31 * 60_000 + 24 * HOUR });
+    const tailOnly = gfs.filter(f => f.validMs >= atLead(27));
+    expect(frameHalfStepMs(tailOnly[0]!)).toBe(90 * 60_000);
+    expect(departure(tailOnly, atLead(27) - 90 * 60_000)).toEqual({ frame: 'f027', ms: atLead(27) - 90 * 60_000 });
+    expect(departure(gfs, last.validMs + 90 * 60_000)).toEqual({ frame: 'f072', ms: last.validMs + 90 * 60_000 });
+    expect(departure(gfs, last.validMs + 91 * 60_000)).toEqual({ frame: 'f051', ms: last.validMs + 91 * 60_000 - 24 * HOUR });
+
+    // Expired day-rollover preserves supported custom minute offsets (:30, :15) and falls back when rolled outside run.
+    const jul13 = Array.from({ length: 48 }, (_, h) => ({ id: `h${h}`, validMs: Date.parse('2026-07-13T00:00:00Z') + h * HOUR }));
+    expect(departure(jul13, Date.parse('2026-07-11T10:30:00Z'))).toEqual({ frame: 'h10', ms: Date.parse('2026-07-13T10:30:00Z') });
+    expect(departure(jul13, Date.parse('2026-07-11T10:15:00Z'))).toEqual({ frame: 'h10', ms: Date.parse('2026-07-13T10:15:00Z') });
+    const shortRun = Array.from({ length: 7 }, (_, h) => ({ id: `h${12 + h}`, validMs: Date.parse('2026-07-13T12:00:00Z') + h * HOUR }));
+    expect(departure(shortRun, Date.parse('2026-07-11T10:30:00Z'))).toEqual({ frame: 'h18', ms: Date.parse('2026-07-13T18:00:00Z') });
+
+    // DST transitions preserve custom minute offsets across day-rollover.
+    const spring = Array.from({ length: 48 }, (_, h) => ({ id: `h${h}`, validMs: Date.parse('2026-03-30T00:00:00Z') + h * HOUR }));
+    expect(departure(spring, Date.parse('2026-03-27T10:30:00Z'), 'Europe/Paris')).toEqual({ frame: 'h9', ms: Date.parse('2026-03-30T09:30:00Z') });
+    const autumn = Array.from({ length: 48 }, (_, h) => ({ id: `h${h}`, validMs: Date.parse('2026-10-26T00:00:00Z') + h * HOUR }));
+    expect(departure(autumn, Date.parse('2026-10-23T09:15:00Z'), 'Europe/Paris')).toEqual({ frame: 'h10', ms: Date.parse('2026-10-26T10:15:00Z') });
+
+    // URL reload round-trip preserves custom 3h-tail, rolled-over, and outage-gap routeAt timestamps.
+    for (const [list, ms] of [[gfs, atLead(25.5)], [gfs, atLead(25.75)], [noF027, atLead(27)], [jul13, Date.parse('2026-07-13T10:30:00Z')]] as const) {
+      const iso = new Date(ms).toISOString();
+      const url = previewUrl('/', { model: 'gfs', reference: 'agl', lat: 46, lon: 7, zoom: 8, route: '??????', routeAt: iso });
+      const parsed = previewQuery(url.slice(1), false);
+      expect(parsed.routeAt).toBe(iso);
+      expect(departure(list, Date.parse(parsed.routeAt!))?.ms).toBe(ms);
+    }
   });
 });

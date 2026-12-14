@@ -430,3 +430,26 @@ it('terminal retime detects later headwind stall across summary head, map line, 
   expect(fasterHtml).not.toContain('10:30 → </span>—');
   expect(clockText(turnpointEtaMs(faster.profile, 2), 'Asia/Yerevan', startMs)).not.toBe('—');
 });
+
+it('leaves hour chips unpressed when selectedFrame is null for an off-frame departure minute', () => {
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const makeProfile = (iso: string): RouteProfile => ({
+    points, cumulative: [0, 10000], startMs: Date.parse(iso), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [], samples: [], values: [], groundAt: [], ground: new Float32Array(), groundLow: new Float32Array(), groundMid: new Float32Array(), turnpointGround: []
+  });
+  const hours = { day: '2026-07-11', days: [{ key: '2026-07-11', weekday: 6, frame: 'f006' }], hours: [{ frame: 'f006', hour: 10, minute: 0 }, { frame: 'f007', hour: 11, minute: 0 }] };
+  const draw = (iso: string, selectedFrame: string | null) => renderToString(<RouteStrip
+    points={points} profile={makeProfile(iso)} verdict={{ kind: 'ceiling', m: 2000, cloudBase: false }} current
+    taskBlocked={false} loading={false} speedKmh={36} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false}
+    timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half" selectedFrame={selectedFrame}
+    hours={hours} hourConditions={[{ condition: 'good', hazard: false }, { condition: 'good', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
+  />);
+  const offChip = draw('2026-07-11T10:30:00Z', null);
+  expect(offChip).toContain('10:30 → ');
+  expect(offChip).toContain('class="route-hour-chip" aria-pressed="false"');
+  expect(offChip).not.toContain('class="route-hour-chip" aria-pressed="true"');
+
+  const onChip = draw('2026-07-11T10:00:00Z', 'f006');
+  expect(onChip).toContain('10:00 → ');
+  expect(onChip).toContain('class="route-hour-chip" aria-pressed="true"');
+});
