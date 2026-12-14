@@ -31,7 +31,7 @@ function snapshotFluxInputs(raw: unknown): unknown {
 }
 /** Earlier convergence and star descriptors retained builds may carry, newest first. */
 export const LEGACY_CONVERGENCES = ['v2', 'v1', 'pre-upfit'] as const;
-export const LEGACY_STARS = ['v9', 'v8', 'v7', 'v6', 'v5', 'v3'] as const;
+export const LEGACY_STARS = ['v10', 'v9', 'v8', 'v7', 'v6', 'v5', 'v3'] as const;
 export type LegacyConvergence = typeof LEGACY_CONVERGENCES[number];
 export type LegacyStar = typeof LEGACY_STARS[number];
 interface DescriptorOptions {
@@ -43,7 +43,8 @@ interface DescriptorOptions {
    */
   readonly legacyConvergence?: LegacyConvergence;
   /**
-   * An earlier star rating as retained builds describe it: `v9` discarded observed lower-band winds whenever a band
+   * An earlier star rating as retained builds describe it: `v10` dropped pressure-bounded low-cloud cover abruptly
+   * below 820 hPa, `v9` discarded observed lower-band winds whenever a band
    * was incomplete, `v8` rated by the trailing flux interval's daylight
    * even after sunset, `v7` had no check bits, read an unknown wind band as
    * calm and gave a column without lift no wind hazard from the band its neighbours climb into, `v6` rated the
@@ -88,7 +89,9 @@ function legacyConvergenceMethod(raw: unknown, generation: LegacyConvergence): u
     // Version 2's last caveat describes its removal; the one before it is version 1's method text.
     caveats: [...method.caveats.slice(0, preUpfit ? -2 : -1), ...(preUpfit ? [LEGACY_CONVERGENCE_CAVEAT] : [])] };
 }
-// Each star generation undone, newest first: version 10's incomplete-band maxima, version 9's valid-time sun, version 8's wind holes, version 7's bolt and gust, version 6's height reference, then version 4's wind bands.
+// Each star generation undone, newest first: version 11's provider low-cloud band ramp, version 10's incomplete-band maxima, version 9's valid-time sun, version 8's wind holes, version 7's bolt and gust, version 6's height reference, then version 4's wind bands.
+const V10_STAR_PARAMETERS = /^lowCloudPressureRampHpa$/;
+const V10_STAR_INCOMPLETE_BAND_CAVEAT = 'An incomplete wind band (a profile gap or truncated top) keeps the strongest observed in-column wind across its valid levels and bracket endpoints for wind caps and hazards while still setting the wind-profile-missing check and missing-data cap.';
 const V6_STAR_NEIGHBOURHOOD_CAVEAT = 'Rain on convection-resolving grids (spacing up to 4.5 km) is the maximum within rainRadiusM. A storm or showers hazard makes cells within stormDilationRadiusM a hazard and caps cells within stormRingRadiusM, and its adjacent cells, at stormRingStars.';
 const V8_STAR_PARAMETERS = /^windHoleRadiusM$/;
 const V7_STAR_PARAMETERS = /^gust3(X|Score)$/;
@@ -99,7 +102,11 @@ const legacyStarMethodId = (id: string, generation: LegacyStar): string => id.re
 /** Today's star rating method descriptor rewritten as an earlier generation published it. */
 function legacyStarMethod(raw: unknown, generation: LegacyStar): z.infer<typeof methodDescriptorSchema> {
   const current = methodDescriptorSchema.parse(raw);
-  const v9 = { ...current, id: legacyStarMethodId(current.id, 'v9'), caveats: current.caveats.slice(0, -1) };
+  const v10 = { ...current, id: legacyStarMethodId(current.id, 'v10'),
+    parameters: { ...Object.fromEntries(Object.entries(current.parameters).filter(([key]) => !V10_STAR_PARAMETERS.test(key))), lowCloudMinimumSurfacePressureHpa: 820 } as Record<string, number>,
+    caveats: [...current.caveats.slice(0, -1), V10_STAR_INCOMPLETE_BAND_CAVEAT] };
+  if (generation === 'v10') return v10;
+  const v9 = { ...v10, id: legacyStarMethodId(current.id, 'v9'), caveats: v10.caveats.slice(0, -1) };
   if (generation === 'v9') return v9;
   const v8 = { ...v9, id: legacyStarMethodId(current.id, 'v8'), caveats: v9.caveats.slice(0, -1) };
   if (generation === 'v8') return v8;
@@ -143,7 +150,7 @@ export function createProductDescriptors(product: ProductDefinition, options: De
   });
   const methods: Record<string, unknown> = Object.fromEntries(layers.map(layer => [layer.methodId, METHODS[layer.methodId as keyof typeof METHODS]]));
   // Stars read most-unstable CAPE since version 7.
-  if (!options.legacyStar || options.legacyStar === 'v9' || options.legacyStar === 'v8' || options.legacyStar === 'v7') {
+  if (!options.legacyStar || options.legacyStar === 'v10' || options.legacyStar === 'v9' || options.legacyStar === 'v8' || options.legacyStar === 'v7') {
     const star = layers.find(layer => isStarRatingLayer(layer.id));
     if (star) methods[star.methodId] = stormLevelInputs(methods[star.methodId], product, ['capeMostUnstableJkg']);
   }

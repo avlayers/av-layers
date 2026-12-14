@@ -124,7 +124,7 @@ describe('Meteogram', () => {
   });
 
   it('reserves the storm bolt and thunderstorm readout for direct storm hazards, never dry CAPE storm-risk advisories', () => {
-    const model: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
+    const model: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
     const rate = (gustKmh: number, rainMmHr: number) => {
       const colInput: StarRatingInput = {
         daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 3500, thermalVelocityMps: 2.4,

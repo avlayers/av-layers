@@ -75,16 +75,25 @@ export function paletteValueLut(colors: readonly string[], edges: readonly numbe
   return lut;
 }
 
+/** Top of a model's low-cloud layer: fixed pressure (hPa), or a fraction of surface pressure (`ofSurface`). */
+interface LowCloudBandTop { readonly lowTop: number; readonly ofSurface?: true }
 /** Pressure tops of a model's low and middle cloud layers (high is above `midTop`): hPa, or fractions of surface pressure (`ofSurface`). */
-export interface CloudBandTops { readonly lowTop: number; readonly midTop: number; readonly ofSurface?: true }
+export interface CloudBandTops extends LowCloudBandTop { readonly midTop: number }
 /**
- * Each model's own band tops, as its `cloud-cover-mid` and `cloud-cover-high` definitions state: NCEP UPP 642/350 hPa; DWD
- * 0.8/0.4 of surface pressure (encoded as 800/400 hPa, but ICON-EU has low cloud over ground above 800 hPa).
+ * Each model's own cloud-band tops: NCEP UPP 642/350 hPa (GFS publishes mid/high; RRFS low only); DWD 0.8/0.4 of
+ * surface pressure (encoded as 800/400 hPa, but ICON-EU has low cloud over ground above 800 hPa); av-wrf 0.8 of
+ * surface pressure (`sigma >= 0.8`, low only).
  */
-const CLOUD_BAND_TOPS: Readonly<Record<string, CloudBandTops>> = {
-  gfs: { lowTop: 642, midTop: 350 }, 'icon-eu': { lowTop: 0.8, midTop: 0.4, ofSurface: true }, icon: { lowTop: 0.8, midTop: 0.4, ofSurface: true }
+const CLOUD_BAND_TOPS: Readonly<Record<string, LowCloudBandTop | CloudBandTops>> = {
+  gfs: { lowTop: 642, midTop: 350 }, rrfs: { lowTop: 642 },
+  'icon-eu': { lowTop: 0.8, midTop: 0.4, ofSurface: true }, icon: { lowTop: 0.8, midTop: 0.4, ofSurface: true },
+  'av-wrf': { lowTop: 0.8, ofSurface: true }, 'wrf-va-1km': { lowTop: 0.8, ofSurface: true }, 'wrf-nz-alps-1p5km': { lowTop: 0.8, ofSurface: true }
 };
-export const cloudBandTops = (modelId: string): CloudBandTops | null => CLOUD_BAND_TOPS[modelId] ?? null;
+export const lowCloudBandTop = (modelId: string): LowCloudBandTop | null => CLOUD_BAND_TOPS[modelId] ?? null;
+export const cloudBandTops = (modelId: string): CloudBandTops | null => {
+  const tops = CLOUD_BAND_TOPS[modelId];
+  return tops && 'midTop' in tops ? tops : null;
+};
 
 export const LIFT_METHOD_ID = 'dry-lenschow-1p2-v2';
 export const ALL_HOURS_PRECIP_METHOD_ID = 'trailing-precipitation-rate-v2';
@@ -103,7 +112,10 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
  */
 const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
- * Bump with any change to the star rating's inputs, constants or outputs. Version 10 preserves observed in-column
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 11 replaces the shared 820 hPa
+ * low-cloud cutoff with each provider's low-band top (`lowCloudBandTop`, ramping smoothly over
+ * `lowCloudPressureRampHpa` above fixed-pressure tops and keeping terrain-following layers active) and withholds 5★
+ * when saturated-layer deck evidence conflicts with unconfirmed low-band cover. Version 10 preserves observed in-column
  * wind maxima across incomplete bands for wind caps and hazards while keeping the wind-profile-missing check and
  * missing-data cap. Version 9 rates stars only with the sun up
  * at valid time (hazards kept after sunset inside a daylight interval). Version 8 adds every wind hazard as a
@@ -117,7 +129,7 @@ const NATIVE_PARCEL_METHOD_VERSION = 3;
  * Version 2 caps a missing gust at 3 stars and counts the strongest level wind inside the climb; version 1 did
  * neither.
  */
-const STAR_RATING_METHOD_VERSION = 10;
+const STAR_RATING_METHOD_VERSION = 11;
 /**
  * Version 4 leaves a cell unknown where rain or heat flux in a convective 3×3 is unknown, filters across rows
  * without a column, and takes the exact mass-weighted layer mean. Version 3 removes terrain-forced motion and wave

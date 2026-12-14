@@ -41,7 +41,7 @@ it('reads a route sample: lift, net climb, cloud base only under cumulus, BL win
   // Post-sunset night hour (factor 'night', flags 0) still surfaces storm-level = 3 lightning.
   expect(sample({ 'usable-lift-msl': cell(null, 0, 'no-usable-lift'), 'star-rating': cell(0), 'star-rating-reason': cell(0), 'storm-level': cell(3) })).toMatchObject({ covered: true, noLift: true, hazard: 'storm' });
   // Incomplete wind band with a proven 16 m/s gale aloft remains a wind-aloft hazard in route samples even under a low-cloud cap.
-  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
+  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
   const gale = finishStarRating(rateStarColumn({
     daylight: true, terrainM: 100, reliefM: 0, ridgeM: 100, thermalTopM: 2100, thermalVelocityMps: 2.5,
     effectiveCloudLimitM: 2100, surfaceLclM: 2100, mixedLayerLclM: 2400, saturatedLayerM: 175, thermalTopRhPercent: 60,
@@ -224,7 +224,7 @@ it('clips route sample climb to the subcloud LCL envelope with terrain-datum saf
 it('exposes lowCloud from star-rating factor without fabricating a cloud base (#474)', () => {
   const build = fixtureBuild();
   const cell = (value: number | null, support = 0, status: 'valid' | 'no-usable-lift' | 'hazard' = 'valid') => ({ value, status, support, interpolated: false, surfaceId: 'gfs-native' });
-  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
+  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
   const wStar = thermalVelocityForNetClimb(2.6);
 
   // Trapped stratus deck (100% low cloud, 262 m saturated layer) beneath a dry 2,600 m convective profile (+2.6 m/s).

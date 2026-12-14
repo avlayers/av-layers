@@ -32,10 +32,10 @@ export interface StarModel {
   /** Hours the source gust maximum spans; 0 for an instantaneous gust. */
   readonly gustWindowH: number;
   /**
-   * Whether the low-cloud layer is bounded by pressure, so its cover counts only where surface pressure is at least
-   * `lowCloudMinimumSurfacePressureHpa`. False for a terrain-following layer, whose cover always counts.
+   * Fixed pressure top (hPa) of the model's low-cloud layer (e.g. 642 hPa for NCEP UPP), so its cover ramps out as
+   * surface pressure approaches that top; null for a terrain-following layer whose cover always counts.
    */
-  readonly lowCloudPressureBounded: boolean;
+  readonly lowCloudTopHpa: number | null;
 }
 
 /**
@@ -230,14 +230,19 @@ function rateDaylightColumn(input: StarRatingInput, model: StarModel): StarColum
   const d = odPot === null ? 0 : clamp01((odPot + P.spreadingOffsetM) / P.spreadingRampM);
   const capD = finite(rhTop) ? 5 - d * (5 - lerpAnchors(rhTop, A.spreadingHumidity)) : 5;
 
-  // Stratiform low cloud, weighted to blue and weak-thermal hours.
+  // Stratiform low cloud, weighted to blue and weak-thermal hours. A fixed-pressure low-cloud band thins out smoothly
+  // as surface pressure approaches its top; when low-band coverage is unconfirmed, saturated-layer deck evidence still
+  // withholds 5★.
   const f = Math.max(clamp01(-(cuPot ?? 0) / P.blueCuRampM), clamp01((P.weakThermalMps - w) / P.weakThermalRampMps));
-  const lowUsable = finite(input.lowCloudPercent)
-    && !(model.lowCloudPressureBounded && finite(input.surfacePressureHpa) && input.surfacePressureHpa < P.lowCloudMinimumSurfacePressureHpa);
-  const f1 = lowUsable ? lerpAnchors(input.lowCloudPercent!, A.lowCloud) : 5;
+  const lowWeight = model.lowCloudTopHpa !== null && finite(input.surfacePressureHpa)
+    ? clamp01((input.surfacePressureHpa - model.lowCloudTopHpa) / P.lowCloudPressureRampHpa) : 1;
+  const lowConfirmed = finite(input.lowCloudPercent) ? lowWeight : 0;
+  const rawF1 = finite(input.lowCloudPercent) ? lerpAnchors(input.lowCloudPercent, A.lowCloud) : 5;
+  const f1 = 5 - lowConfirmed * (5 - rawF1);
+  const f1Corroborate = lowConfirmed * rawF1 + (1 - lowConfirmed) * P.missingHazardDataStars;
   const f2 = finite(input.saturatedLayerM) ? lerpAnchors(input.saturatedLayerM - zM, A.saturatedLayer) : 5;
   // Cover and a low saturated layer corroborate a deck even under strong thermals.
-  const capF = Math.min(5 - f * (5 - Math.min(f1, f2)), Math.max(f1, f2));
+  const capF = Math.min(5 - f * (5 - Math.min(f1, f2)), Math.max(f1Corroborate, f2));
   // Missing CAPE, gust or wind never reads as calm, stable air.
   const capG = capeEff === null || gs === null || windMissing ? P.missingHazardDataStars : 5;
 

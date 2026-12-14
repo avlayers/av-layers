@@ -6,7 +6,7 @@ import {
 
 const kmh = (x: number) => x / 3.6;
 const GROUND = 500;
-const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudPressureBounded: true };
+const PARAMETERISED: StarModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
 const RESOLVING: StarModel = { ...PARAMETERISED, convectionResolving: true };
 
 /** Winds in km/h: `wair` clear of the terrain where the pilot climbs, `climb` higher up to the thermal top, `near` at ridge level. */
@@ -294,20 +294,27 @@ describe('star rating monotonicity', () => {
   });
 });
 
-describe('low cloud on high terrain (STAR-09)', () => {
+describe('low cloud on high terrain (STAR-09 / MET-01)', () => {
   // A blue, weak-thermal hour under full low cloud: the low-cloud cap leads wherever that cover counts.
   const column = (pressure: number): StarRatingInput => ({ ...input({ w: 1.2, h: 1500, cuPot: -300, low: 100 }), surfacePressureHpa: pressure });
   const stars = (pressure: number, model: StarModel) => finishStarRating(rateStarColumn(column(pressure), model), 0, 0);
-  const WRF: StarModel = { ...PARAMETERISED, lowCloudPressureBounded: false };
+  const TERRAIN_FOLLOWING: StarModel = { ...PARAMETERISED, lowCloudTopHpa: null };
 
-  it('drops ICON\'s pressure-layer cover above 820 hPa surface pressure and keeps it below', () => {
-    expect(stars(821, PARAMETERISED)).toMatchObject({ factor: 'low-cloud' });
-    expect(stars(819, PARAMETERISED).factor).not.toBe('low-cloud');
+  it('keeps NCEP fixed-pressure low cloud active across 820 -> 819 hPa and ramps it out smoothly to 642 hPa', () => {
+    expect(stars(820, PARAMETERISED)).toMatchObject({ factor: 'low-cloud', stars: 1 });
+    expect(stars(819, PARAMETERISED)).toMatchObject({ factor: 'low-cloud', stars: 1 });
+    // Smooth ramp from 692 hPa down to 642 hPa, then dropped below 642 hPa without a cliff.
+    const sweep = [700, 692, 680, 667, 650, 643, 642, 641, 620].map(p => stars(p, PARAMETERISED).stars!);
+    for (let i = 1; i < sweep.length; i++) expect(sweep[i]!).toBeGreaterThanOrEqual(sweep[i - 1]!);
+    expect(stars(692, PARAMETERISED)).toMatchObject({ factor: 'low-cloud', stars: 1 });
+    expect(stars(642, PARAMETERISED).factor).not.toBe('low-cloud');
+    expect(stars(641, PARAMETERISED).stars).toBe(stars(642, PARAMETERISED).stars);
   });
 
-  it('keeps av-wrf\'s terrain-following cover on high ground', () => {
-    expect(stars(819, WRF)).toMatchObject({ factor: 'low-cloud' });
-    expect(stars(819, WRF).stars).toBe(stars(821, PARAMETERISED).stars);
+  it('preserves terrain-following low cloud on high ground for ICON/WRF', () => {
+    for (const p of [820, 819, 642, 600]) {
+      expect(stars(p, TERRAIN_FOLLOWING)).toMatchObject({ factor: 'low-cloud', stars: 1 });
+    }
   });
 });
 
@@ -316,6 +323,7 @@ describe('strong thermals beneath a low deck', () => {
   const clear = input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 });
   const deck = { ...clear, lowCloudPercent: 100, saturatedLayerM: GROUND + 75 };
   const stars = (column: StarRatingInput, model = PARAMETERISED) => finishStarRating(rateStarColumn(column, model), 0, 0);
+  const TERRAIN_FOLLOWING: StarModel = { ...PARAMETERISED, lowCloudTopHpa: null };
 
   it('caps corroborated low cloud without lowering the LCL-only ceiling', () => {
     expect(stars(clear)).toMatchObject({ stars: 5 });
@@ -323,17 +331,49 @@ describe('strong thermals beneath a low deck', () => {
     expect(starLiftTopM(deck)).toBe(starLiftTopM(clear));
   });
 
-  it('keeps a single moist level or cloud amount from establishing a deck on a strong day', () => {
-    for (const column of [{ ...deck, saturatedLayerM: null }, { ...deck, lowCloudPercent: null },
-      { ...deck, lowCloudPercent: 10 }, { ...deck, saturatedLayerM: GROUND + 1200 }]) expect(stars(column).stars).toBe(5);
+  it('keeps a single moist level with confirmed clear low cloud or cloud amount alone from establishing a deck', () => {
+    for (const column of [{ ...deck, saturatedLayerM: null },
+      { ...deck, lowCloudPercent: 10 }, { ...deck, saturatedLayerM: GROUND + 1200 },
+      { ...clear, lowCloudPercent: null, saturatedLayerM: null }]) expect(stars(column).stars).toBe(5);
   });
 
-  it('uses the weaker evidence continuously and retains source low-cloud support', () => {
+  it('withholds 5★ when saturated-layer deck evidence conflicts with unconfirmed low-band coverage', () => {
+    expect(stars({ ...deck, lowCloudPercent: null })).toMatchObject({ status: 'valid', stars: 3, factor: 'low-cloud' });
+    expect(stars({ ...deck, lowCloudPercent: null }, TERRAIN_FOLLOWING)).toMatchObject({ status: 'valid', stars: 3, factor: 'low-cloud' });
+    expect(stars({ ...deck, surfacePressureHpa: 642 })).toMatchObject({ status: 'valid', stars: 3, factor: 'low-cloud' });
+    expect(stars({ ...deck, surfacePressureHpa: 641 })).toMatchObject({ status: 'valid', stars: 3, factor: 'low-cloud' });
+    expect(stars({ ...deck, surfacePressureHpa: 640, lowCloudPercent: 0 })).toMatchObject({ status: 'valid', stars: 3, factor: 'low-cloud' });
+    expect(stars({ ...clear, surfacePressureHpa: 640, lowCloudPercent: 100 })).toMatchObject({ status: 'valid', stars: 5 });
+  });
+
+  it('sweeps 820 -> 819 hPa and around 642 hPa smoothly on 1,800 m high terrain without a 1★ -> 5★ cliff', () => {
+    const highTerrainDeck: StarRatingInput = { ...deck, terrainM: 1800, ridgeM: 1800, thermalTopM: 4200,
+      effectiveCloudLimitM: 4200, surfaceLclM: 3800, mixedLayerLclM: 4500, saturatedLayerM: 1875 };
+    // No cliff across 820 -> 819 hPa for either fixed-pressure (GFS/RRFS) or terrain-following (ICON/WRF).
+    for (const model of [PARAMETERISED, TERRAIN_FOLLOWING]) {
+      expect(stars({ ...highTerrainDeck, surfacePressureHpa: 820 }, model)).toMatchObject({ stars: 1, factor: 'low-cloud' });
+      expect(stars({ ...highTerrainDeck, surfacePressureHpa: 819 }, model)).toMatchObject({ stars: 1, factor: 'low-cloud' });
+    }
+    // Smooth 1 hPa sweep across 700 -> 630 hPa for GFS/RRFS: monotonic, <= 0.05★ per hPa, never jumps to 5★.
+    let prev = stars({ ...highTerrainDeck, surfacePressureHpa: 700 }, PARAMETERISED).stars!;
+    expect(prev).toBe(1);
+    for (let p = 699; p >= 630; p--) {
+      const cur = stars({ ...highTerrainDeck, surfacePressureHpa: p }, PARAMETERISED);
+      expect(cur.factor).toBe('low-cloud');
+      expect(cur.stars!).toBeGreaterThanOrEqual(prev);
+      expect(cur.stars! - prev).toBeLessThanOrEqual(0.051);
+      expect(cur.stars!).toBeLessThanOrEqual(3);
+      prev = cur.stars!;
+    }
+    expect(prev).toBe(3);
+    // Terrain-following models keep 1★ across the entire sweep.
+    expect(stars({ ...highTerrainDeck, surfacePressureHpa: 642 }, TERRAIN_FOLLOWING)).toMatchObject({ stars: 1, factor: 'low-cloud' });
+    expect(stars({ ...highTerrainDeck, surfacePressureHpa: 630 }, TERRAIN_FOLLOWING)).toMatchObject({ stars: 1, factor: 'low-cloud' });
+  });
+
+  it('uses the weaker evidence continuously', () => {
     expect(stars({ ...deck, lowCloudPercent: 80 })).toMatchObject({ stars: 2, factor: 'low-cloud' });
     expect(stars({ ...deck, saturatedLayerM: GROUND + 650 })).toMatchObject({ stars: 3, factor: 'low-cloud' });
-    expect(stars({ ...deck, surfacePressureHpa: 819 }).stars).toBe(5);
-    expect(stars({ ...deck, surfacePressureHpa: 819 }, { ...PARAMETERISED, lowCloudPressureBounded: false }))
-      .toMatchObject({ stars: 1, factor: 'low-cloud' });
   });
 });
 
