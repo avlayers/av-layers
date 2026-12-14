@@ -8,7 +8,9 @@ import { routeSampleValues } from '@av/client';
 import { mountRouteSection, routeSectionLayout, routeSectionSvg } from '@av/windgram/route-section';
 import { arrivalLegs, clearedGround, condition, conditionRuns, crux, legSpeed, legWinds, retimed, verdict as routeVerdict, type Verdict } from './route-reading';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
-import { ownHour } from './route-hours';
+import { ownHour, hourConditions } from './route-hours';
+import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
+import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { clockText, stallAlong, stallInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
 
 it('removes stale times, verdict and hour scores from visible and accessible summaries', () => {
@@ -511,4 +513,73 @@ it('flags an out-of-horizon departure and offers an explicit dated action withou
     globalThis.document = prevDoc;
     void win.happyDOM.close();
   }
+});
+
+it('renders instability advisory cue and never unqualified good for zero-rain CAPE 900 J/kg storms-limited segment (#557)', () => {
+  const model = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
+  const wStar = thermalVelocityForNetClimb(2.6);
+  const rating = finishStarRating(rateStarColumn({
+    daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2800, thermalVelocityMps: wStar,
+    effectiveCloudLimitM: 2800, surfaceLclM: 1800, mixedLayerLclM: 1800, saturatedLayerM: 0, thermalTopRhPercent: 60,
+    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 900, lowCloudPercent: 20
+  }, model), 0, 0);
+  expect(rating).toMatchObject({ status: 'valid', factor: 'storms' });
+
+  const cell = (value: number) => ({ value, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const sampleVal = routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2600), 'usable-lift-agl': cell(2100), 'thermal-velocity': cell(wStar),
+    'precip-rate': cell(0), 'star-rating': cell(rating.stars!), 'star-rating-reason': cell(starReasonCode(rating)!)
+  } });
+  expect(sampleVal).toMatchObject({ covered: true, hazard: null, precipMmHr: 0, advisories: ['unstable', 'storm-risk'] });
+  expect(condition(sampleVal, 500)).toBe('unstable');
+
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const samples = [
+    { atM: 0, lat: 0, lon: 0, leg: 0, etaMs: Date.parse('2026-12-08T13:00:00Z'), frame: 'f13' },
+    { atM: 10_000, lat: 0, lon: 0.1, leg: 0, etaMs: Date.parse('2026-12-08T13:16:00Z'), frame: 'f13' }
+  ];
+  const values = [sampleVal, sampleVal];
+  const profile: RouteProfile = {
+    points, cumulative: [0, 10_000], startMs: Date.parse('2026-12-08T13:00:00Z'), speedMps: 10, buildId: 'b',
+    legSpeedMps: [10], legs: [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }], samples, values,
+    groundAt: [0, 10_000], ground: new Float32Array([500, 500]), groundLow: new Float32Array([500, 500]), groundMid: new Float32Array([500, 500]), turnpointGround: [500, 500]
+  };
+  const v = routeVerdict(samples, values, [500, 500], profile.legs, 10_000, 10, crux(profile, samples, values));
+  expect(v).toEqual({ kind: 'unstable', advisory: 'storm-risk' });
+  const computed = hourConditions([[0, 1]], values, [500, 500]);
+  expect(computed).toEqual([{ condition: 'unstable', hazard: false }]);
+  const own = ownHour(computed[0]!, v, false);
+  expect(own).toEqual({ condition: 'unstable', hazard: false });
+
+  const html = renderToString(<RouteStrip
+    points={points} profile={profile} verdict={v} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"
+    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
+    hourConditions={[own]} hoursStale={false} actions={{} as RouteActions}
+  />);
+  expect(html).toContain('class="route-verdict" data-tone="warn" title="Storm risk"');
+  expect(html).not.toContain('data-tone="good"');
+  expect(html).not.toContain('data-tone="hazard"');
+  expect(html).toContain('data-condition="unstable"');
+  expect(html).not.toContain('data-condition="good"');
+  expect(html).not.toContain('data-hazard=""');
+  expect(html).toContain('Start 13:00, unstable air');
+
+  // Unstable-only advisory and direct storm hazard remain distinct in the verdict badge.
+  const unstableHtml = renderToString(<RouteStrip
+    points={points} profile={profile} verdict={{ kind: 'unstable', advisory: 'unstable' }} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
+    hourConditions={[{ condition: 'unstable', hazard: false }]} hoursStale={false} actions={{} as RouteActions}
+  />);
+  expect(unstableHtml).toContain('class="route-verdict" data-tone="warn" title="Unstable air"');
+
+  const hazardHtml = renderToString(<RouteStrip
+    points={points} profile={profile} verdict={{ kind: 'hazard', factor: 'storm' }} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
+    theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="peek"
+    selectedFrame="f13" hours={{ day: '2026-12-08', days: [], hours: [{ frame: 'f13', hour: 13, minute: 0 }] }}
+    hourConditions={[{ condition: 'hazard', hazard: true }]} hoursStale={false} actions={{} as RouteActions}
+  />);
+  expect(hazardHtml).toContain('class="route-verdict" data-tone="hazard" title="Storm"');
 });

@@ -53,7 +53,7 @@ describe('route start hours', () => {
     const still = hourSamples(points, ['f10', 'f11'], frames, 10), wind = (windFromDeg: number) => ({ covered: true, windMps: 5, windFromDeg }) as never;
     expect(hourLegSpeeds(points, still, still.samples.map((_, i) => wind(still.byStart[0]!.includes(i) ? 270 : 90)), 10).map(legs => legs.map(speed => Math.round(speed!)))).toEqual([[15], [5]]);
     expect(hourSamples(points, ['f10', 'f11'], frames, 10, [[10], [5]]).samples.map(sample => sample.frame)).toEqual(['f10', 'f11', 'f11', 'f11', 'f12', 'f13']);
-    const value = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
+    const value = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
     const values = samples.map((_, i) => i === 5 ? { ...value, hazard: 'storm' as const } : value);
     expect(hourConditions(byStart, values, [0, 0, null])).toEqual([{ condition: 'good', hazard: false }, { condition: 'hazard', hazard: true }]);
     // Any missing arrival keeps a favourable departure unknown.
@@ -65,7 +65,7 @@ describe('route start hours', () => {
   });
 
   it('rates a start by the share of route at a condition or worse, each point weighted by its stretch', () => {
-    const good = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
+    const good = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
     const values = [{ ...good, noLift: true, liftMslM: null }, { ...good, liftMslM: 400 }, { ...good, climbMps: 0.5 }, good, good];
     // No lift, low, weak, good, good: no class alone reaches a quarter, but low or worse is two fifths.
     expect(hourConditions([[0, 1, 2, 3, 4]], values, [0, 0, 0, 0, 0])).toEqual([{ condition: 'low', hazard: false }]);
@@ -151,7 +151,7 @@ describe('route start hours', () => {
     const { samples, byStart } = hourSamples(points, ['f10'], frames, 10, [[null]]);
     expect(byStart).toEqual([[0, -1, -1]]);
     expect(samples).toHaveLength(1);
-    const value = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
+    const value = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
     expect(hourConditions(byStart, [value], [0, 0, null], [true])).toEqual([{ condition: 'low', hazard: false }]);
     // Stalling late, with most points known and good, is still no green start.
     expect(hourConditions([[0, 0, -1]], [value], [0, 0, null], [true])).toEqual([{ condition: 'low', hazard: false }]);
@@ -169,7 +169,7 @@ describe('route start hours', () => {
     const cumulative = cumulativeM(points), length = cumulative.at(-1)!, speedMps = 20 / 3.6;
     const routeFrames: RouteFrame[] = Array.from({ length: 12 }, (_, i) => ({ id: `f${10 + i}`, validMs: (10 + i) * HOUR }));
     const flatLine: GroundLine = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500, 500, 500] };
-    const base = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: 90, windMps: 0, hazard: null as 'rain' | 'storm' | null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
+    const base = { covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: 90, windMps: 0, hazard: null as 'rain' | 'storm' | null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null };
 
     const sampleValue = (atM: number, frame: string | null) => {
       if (!frame) return null;
@@ -469,5 +469,25 @@ describe('route start hours', () => {
       const resolved = departure(list, Date.parse(parsed.routeAt!));
       expect(resolved?.covered ? resolved.ms : null).toBe(ms);
     }
+  });
+
+  it('surfaces instability advisories on hour chips without conflating them with hazards (#557)', () => {
+    const base = {
+      covered: true, noLift: false, liftMslM: 2600, liftAglM: 2100, climbMps: 2.6, cloudBaseM: null, overdeveloped: false, lowCloud: false,
+      thermalTopM: null, lclM: null, wStarMps: 3.1, windFromDeg: null, windMps: null, hazard: null as 'storm' | null,
+      advisories: [] as ('unstable' | 'storm-risk' | 'wet')[], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: 0
+    };
+    const stormRisk = { ...base, advisories: ['unstable', 'storm-risk'] as ('unstable' | 'storm-risk')[] };
+    const wetStorm = { ...stormRisk, hazard: 'storm' as const, precipMmHr: 0.5 };
+
+    // Zero-rain storm-risk cells rate 'unstable' with hazard: false (never unqualified 'good').
+    expect(hourConditions([[0, 1]], [stormRisk, stormRisk], [500, 500])).toEqual([{ condition: 'unstable', hazard: false }]);
+    // Partial coverage still surfaces an unstable start rather than hiding it as 'none'.
+    expect(hourConditions([[0, -1]], [stormRisk], [500, 500])).toEqual([{ condition: 'unstable', hazard: false }]);
+    // A precipitation-supported storm hazard stays 'hazard' with hazard: true.
+    expect(hourConditions([[0, 1]], [stormRisk, wetStorm], [500, 500])).toEqual([{ condition: 'hazard', hazard: true }]);
+    // ownHour carries an unstable head verdict onto the profile's start chip without setting hazard: true.
+    expect(ownHour({ condition: 'good', hazard: false }, { kind: 'unstable', advisory: 'storm-risk' }, false)).toEqual({ condition: 'unstable', hazard: false });
+    expect(ownHour({ condition: 'unstable', hazard: false }, { kind: 'hazard', factor: 'storm' }, false)).toEqual({ condition: 'hazard', hazard: true });
   });
 });

@@ -6,7 +6,7 @@ import { planSample, publishedReduction, sampleCells, type Cell } from '@av/cont
 import { renderedFrames } from '@av/contracts/publication';
 import { routePackDays, routePackSurface, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_NULL, ROUTE_PACK_SIDE, type RoutePack } from '@av/contracts/route-pack';
 import type { FrameSample, FrameSampleLayer, PinnedBuild } from './client-types.ts';
-import { assessHour } from './client-assessment.ts';
+import { assessHour, type Advisory } from './client-assessment.ts';
 
 // Kept apart from client-view.ts so the route planner's reader loads with the planner, not at startup.
 
@@ -38,6 +38,8 @@ export interface RouteSampleValues {
    * when its reason is unreadable), `hazard-data-missing` without a complete rating, or null.
    */
   readonly hazard: StarFactor | 'unknown' | null;
+  /** Non-hazard advisories from `assessHour` (`unstable`, `storm-risk`, `wet`). */
+  readonly advisories: readonly Advisory[];
   /** Surface temperature and dew point, °C; total and low cloud cover, %; rain, mm/h. */
   readonly surfaceTempC: number | null;
   readonly dewPointC: number | null;
@@ -67,7 +69,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
     overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0,
     lowCloud: hour.factor === 'low-cloud',
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
-    windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard,
+    windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard, advisories: hour.advisories,
     surfaceTempC: read('sfc-temp-c'), dewPointC: read('sfc-dewpoint-c'), cloudCoverPercent: read('cloud-cover-total'),
     lowCloudPercent: read('cloud-cover-low'), precipMmHr: read('precip-rate')
   };

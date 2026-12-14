@@ -10,7 +10,7 @@ import { arrivalLegs, clearedGround, retimed, condition, conditionRuns, crux, gr
 import { cumulativeM, flightMs, planSamples, type RouteFrame, type RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
-  covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
+  covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
 });
 const sample = (atM: number, leg = 0): RouteSample => ({ atM, lat: 0, lon: atM / 111_000, leg, etaMs: 0, frame: 'f' });
 /** The verdict over `line`, or over one ground height per sample. */
@@ -855,5 +855,36 @@ describe('route reading', () => {
     expect(condition(lowLcl, 100)).toBe('low');
     expect(condition(value({ ...lowLcl, lowCloud: true }), 100)).toBe('low');
     expect(condition(value({ liftMslM: 2600, climbMps: 2.6, overdeveloped: true, lowCloud: false }), 350)).toBe('weak');
+  });
+
+  it('surfaces storm-risk and unstable advisories as unstable while keeping hazards distinct (#557)', () => {
+    const calm = [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }];
+    const two = [sample(0), sample(10_000)];
+
+    // Zero-rain high-CAPE storms-limited cell never rates unqualified 'good'.
+    const stormRisk = value({ liftMslM: 2600, liftAglM: 2100, climbMps: 2.6, precipMmHr: 0, advisories: ['unstable', 'storm-risk'] });
+    expect(condition(stormRisk, 500)).toBe('unstable');
+    expect(verdict(two, [stormRisk, stormRisk], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'unstable', advisory: 'storm-risk' });
+    expect(verdict(two, [value(), stormRisk], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'unstable', advisory: 'storm-risk' });
+
+    // Unstable-only advisory surfaces 'unstable' without claiming 'storm-risk'; storm-risk takes precedence over unstable.
+    const unstableOnly = value({ liftMslM: 2600, liftAglM: 2100, climbMps: 2.6, precipMmHr: 0, advisories: ['unstable'] });
+    expect(condition(unstableOnly, 500)).toBe('unstable');
+    expect(verdict(two, [unstableOnly, unstableOnly], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'unstable', advisory: 'unstable' });
+    expect(verdict(two, [unstableOnly, stormRisk], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'unstable', advisory: 'storm-risk' });
+
+    // Guardrail: precipitation-supported storm hazards stay 'hazard' and are never downgraded.
+    const wetStorm = value({ ...stormRisk, hazard: 'storm', precipMmHr: 0.5 });
+    expect(condition(wetStorm, 500)).toBe('hazard');
+    expect(verdict(two, [stormRisk, wetStorm], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'hazard', factor: 'storm' });
+
+    // Precedence: none / nolift / low outrank unstable; unstable outranks overdeveloped/lowCloud/weak; wet-only stays good.
+    expect(condition(value({ ...stormRisk, covered: false }), 500)).toBe('none');
+    expect(condition(value({ ...stormRisk, hazard: 'hazard-data-missing' }), 500)).toBe('none');
+    expect(condition(stormRisk, Number.NaN)).toBe('none');
+    expect(condition(value({ ...stormRisk, noLift: true, liftMslM: null }), 500)).toBe('nolift');
+    expect(condition(stormRisk, 2200)).toBe('low');
+    expect(condition(value({ ...stormRisk, overdeveloped: true, lowCloud: true, climbMps: 0.3 }), 500)).toBe('unstable');
+    expect(condition(value({ advisories: ['wet'] }), 500)).toBe('good');
   });
 });

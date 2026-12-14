@@ -133,7 +133,7 @@ export function hourConditions(byStart: readonly number[][], values: readonly (R
     met.forEach((kind, k) => { if (kind !== 'none') { known += weight(k); at.set(kind, (at.get(kind) ?? 0) + weight(k)); } });
     let worse = 0;
     const rated = known > 0 ? CONDITIONS.find(kind => (worse += at.get(kind) ?? 0) >= HOUR_SHARE * known) ?? 'good' : 'none';
-    const found = known > 0 && met.every(item => item !== 'none') || rated === 'hazard' || rated === 'nolift' || rated === 'low' ? rated : 'none';
+    const found = known > 0 && met.every(item => item !== 'none') || rated === 'hazard' || rated === 'nolift' || rated === 'low' || rated === 'unstable' ? rated : 'none';
     return { condition: stalled[s] ? worseOf(found, 'low') : found, hazard: met.includes('hazard') };
   });
 }
@@ -145,7 +145,7 @@ export function hourConditions(byStart: readonly number[][], values: readonly (R
  * hazard mark is the only one.
  */
 export function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, stalled: boolean): { condition: Condition; hazard: boolean } {
-  const named: Condition | null = shown.kind === 'hazard' || shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind
+  const named: Condition | null = shown.kind === 'hazard' || shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'unstable' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind
     : (shown.kind === 'headwind' || shown.kind === 'crosswind') && stalled ? 'low' : null;
   return { condition: named ?? (computed.condition === 'none' ? 'none' : better(computed.condition, 'weak')), hazard: shown.kind === 'hazard' };
 }
