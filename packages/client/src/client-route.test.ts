@@ -37,6 +37,27 @@ it('reads a route sample: lift, net climb, cloud base only under cumulus, BL win
   expect(sample({ 'usable-lift-msl': cell(2100), 'star-rating': cell(1), 'star-rating-reason': cell(12 + (STAR_FLAG_STORM << 5)) })).toMatchObject({ hazard: 'storm-nearby' });
   // A hazard holds where the lift top is missing: the profile shows it red, not as no data.
   expect(sample({ 'star-rating': cell(0, 0, 'hazard') })).toMatchObject({ covered: false, hazard: 'unknown' });
+  // Post-sunset night hour (factor 'night', flags 0) still surfaces storm-level = 3 lightning.
+  expect(sample({ 'usable-lift-msl': cell(null, 0, 'no-usable-lift'), 'star-rating': cell(0), 'star-rating-reason': cell(0), 'storm-level': cell(3) })).toMatchObject({ covered: true, noLift: true, hazard: 'storm' });
+});
+
+it('reads storm-level from v2 packs and stays compatible with retained v2 packs that omit it', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason', 'storm-level'] });
+  const point = prepareGridGeometry(routePackSurface(build.manifest.surfaces)!.grid).gridToGeographic(0, 0)!, frame = build.manifest.frames[0]!.id;
+  const { reads, packs } = routePackReads(build, [{ ...point, frame }]);
+  const withStorm = decodeRoutePack(encodeRoutePack({
+    version: 2, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: [frame],
+    layers: ['usable-lift-msl'], scales: [1], values: new Int16Array([2000]), flags: new Uint8Array(1),
+    native: { cells: [reads[0]!.nativeCell!], layers: ['star-rating', 'star-rating-reason', 'storm-level'], scales: [100, 100, 100], values: new Int16Array([0, 0, 300]), flags: new Uint8Array(3) }
+  }));
+  expect(routePackValues(build, reads[0]!, new Map([[packs[0]!.key, withStorm]]))).toMatchObject({ covered: true, hazard: 'storm' });
+  // Retained v2 pack without storm-level continues to read cleanly without marking hazard-data-missing.
+  const withoutStorm = decodeRoutePack(encodeRoutePack({
+    version: 2, buildId: build.manifest.buildId, block: [0, 0], columns: 1, rows: 1, frames: [frame],
+    layers: ['usable-lift-msl'], scales: [1], values: new Int16Array([2000]), flags: new Uint8Array(1),
+    native: { cells: [reads[0]!.nativeCell!], layers: ['star-rating', 'star-rating-reason'], scales: [100, 100], values: new Int16Array([400, 300]), flags: new Uint8Array(2) }
+  }));
+  expect(routePackValues(build, reads[0]!, new Map([[packs[0]!.key, withoutStorm]]))).toMatchObject({ covered: true, liftMslM: 2000, hazard: null });
 });
 
 it('negotiates native categories and only falls back for an unsupported version query', async () => {

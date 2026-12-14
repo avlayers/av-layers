@@ -116,5 +116,17 @@ describe('route start hours', () => {
     expect(hourConditions([[0, 0, -1]], [value], [0, 0, null], [true])).toEqual([{ condition: 'low', hazard: false }]);
     expect(hourConditions([[0, 0, -1]], [{ ...value, hazard: 'storm' as const }], [0, 0, null], [true])).toEqual([{ condition: 'hazard', hazard: true }]);
     expect(hourConditions([[0, 0, -1]], [{ ...value, noLift: true, liftMslM: null }], [0, 0, null], [true])).toEqual([{ condition: 'nolift', hazard: false }]);
+    // Leg 1 stall + Leg 2 storm in unreached still surfaces the downstream storm on the hour chip.
+    const storm = { ...value, hazard: 'storm' as const };
+    expect(hourConditions([[0, -1, -1]], [value], [0, 0, null], [true], undefined, { byStart: [[0, 1, 2]], values: [value, value, storm] }))
+      .toEqual([{ condition: 'hazard', hazard: true }]);
+    // When the stalled downstream storm is a small share of the route, the chip still carries the hazard mark alongside the stall warning.
+    expect(hourConditions([[0, 0, 0, 0, -1]], [value], [0, 0, 0, 0, null], [true], undefined, { byStart: [[0, 0, 0, 0, 1]], values: [value, storm] }))
+      .toEqual([{ condition: 'low', hazard: true }]);
+    // Unreached non-hazards (like noLift) do not override the stall chip; non-stalled missing points ignore unreached.
+    expect(hourConditions([[0, -1, -1]], [value], [0, 0, null], [true], undefined, { byStart: [[0, 1, 2]], values: [value, { ...value, noLift: true, liftMslM: null }, { ...value, noLift: true, liftMslM: null }] }))
+      .toEqual([{ condition: 'low', hazard: false }]);
+    expect(hourConditions([[0, -1, -1]], [value], [0, 0, null], [false], undefined, { byStart: [[0, 1, 2]], values: [value, storm, storm] }))
+      .toEqual([{ condition: 'none', hazard: false }]);
   });
 });

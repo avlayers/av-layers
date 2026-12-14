@@ -14,7 +14,7 @@ import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from 
 import { ROUTE_KEY } from './route-key';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, unwrapped, type RouteSample, type Turnpoint } from './route-model';
 import { hourConditions, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
-import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, arrivalLegs, legSpeed, legWinds, retimed, verdict as routeVerdict, type Condition } from './route-reading';
+import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, hazardRuns, arrivalLegs, legSpeed, legWinds, retimed, verdict as routeVerdict, type Condition } from './route-reading';
 import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
 import { loadSection, type RouteProfile } from './route-profile';
@@ -107,7 +107,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const startKey = computed(() => hours.value.hours.map(item => item.frame).join());
   const verdict = computed(() => {
     const p = profile.value;
-    return p && !p.pending ? routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values)) : null;
+    return p && !p.pending ? routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values), p.unreached) : null;
   });
   // The profile answers the route, start, speed and build on screen; until a new read lands the head clears.
   const current = computed(() => {
@@ -228,11 +228,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const met = p.values.map((value, i) => condition(value, ground[i]!));
     const climb = conditionRuns(p.samples, met.map((kind, i) => kind === 'none' && !p.values[i]?.covered ? 'none' : kind === 'nolift' ? CONDITION_COLOUR.nolift
       : updraftClimbBand(p.values[i]?.wStarMps ?? null)?.color ?? CLIMB_BANDS[0].color), length);
-    const hazard = conditionRuns(p.samples, met.map(kind => kind === 'hazard' ? 'hazard' : 'none'), length);
+    const hazard = hazardRuns(p.samples, p.values, length, p.unreached);
     const line = (start: number, end: number) => ({ type: 'LineString' as const, coordinates: pathBetween(p.points, p.cumulative, start, end) });
     const features: GeoJSON.Feature[] = [
       ...climb.flatMap(([start, end, colour]) => colour === 'none' ? [] : [{ type: 'Feature' as const, properties: { colour, dash: colour === CONDITION_COLOUR.nolift }, geometry: line(start, end) }]),
-      ...hazard.flatMap(([start, end, kind]) => kind === 'none' ? [] : [{ type: 'Feature' as const, properties: { dash: true, over: true }, geometry: line(start, end) }])
+      ...hazard.map(([start, end]) => ({ type: 'Feature' as const, properties: { dash: true, over: true }, geometry: line(start, end) }))
     ];
     p.legs.forEach((leg, i) => {
       // Calm legs stay bare; the arrow shows where the wind blows, the figure its speed.
@@ -303,9 +303,9 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     read(still.samples).then(async stillValues => {
       const own = profileStart(frames, starts, p.startMs), speeds = hourLegSpeeds(p.points, still, stillValues, p.speedMps).map((legs, s) => s === own ? p.legSpeedMps : legs);
       const { samples, byStart } = hourSamples(p.points, starts, frames, p.speedMps, speeds), values = await read(samples);
-      const conditions = hourConditions(byStart, values, ground, speeds.map(legs => legs.includes(null)), still.along);
+      const conditions = hourConditions(byStart, values, ground, speeds.map(legs => legs.includes(null)), still.along, { byStart: still.byStart, values: stillValues });
       // The profile's own start says what the head says.
-      if (own >= 0) conditions[own] = ownHour(conditions[own]!, routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values)), p.legSpeedMps.includes(null));
+      if (own >= 0) conditions[own] = ownHour(conditions[own]!, routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values), p.unreached), p.legSpeedMps.includes(null));
       hourScores.value = { frames: key, run, conditions };
       mark('av:route-hours');
     }).catch(() => { if (hourController === controller) hourRun = ''; /* this run failed: the next one reads again */ });

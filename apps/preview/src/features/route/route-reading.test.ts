@@ -1,6 +1,6 @@
 import { usableCeilingM, type RouteSampleValues } from '@av/client';
 import { describe, expect, it } from 'vitest';
-import { arrivalLegs, clearedGround, retimed, condition, conditionRuns, crux, groundOver, groundSpeedMps, legSpeeds, legWinds, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
+import { arrivalLegs, clearedGround, retimed, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, legSpeeds, legWinds, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
 import { cumulativeM, flightMs, planSamples, type RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
@@ -342,5 +342,35 @@ describe('route reading', () => {
     expect(verdict(many, values, many.map(() => 0), legs, 40_000, 20 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -6.1 });
     // At 5 km/h cruise a 1 m/s headwind stalls, under the usual headwind threshold.
     expect(verdict(many, many.map(() => value()), many.map(() => 0), [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }, { along: -0.5, cross: 0, towardDeg: 270, speedMps: 0.5 }], 40_000, 5 / 3.6)).toEqual({ kind: 'headwind', leg: 1, mps: -0.5 });
+  });
+
+  it('surfaces a stalled downstream storm on verdict and map hazardRuns (REPRO-09)', () => {
+    const many = Array.from({ length: 41 }, (_, i) => sample(i * 1000, i < 20 ? 0 : 1));
+    // Leg 1 stalls against headwind, so Leg 2 values are nulled while unreached holds still-air samples with a Leg 2 storm.
+    const values = many.map((_, i) => i <= 20 ? value() : null);
+    const unreached = many.map((_, i) => i > 20 ? value(i >= 30 ? { hazard: 'storm' } : {}) : null);
+    const legs = [{ along: -6.1, cross: 0, towardDeg: 270, speedMps: 6.1 }, { along: 0, cross: 0, towardDeg: 0, speedMps: 0 }];
+    expect(routeVerdict(many, values, many.map(() => 0), legs, 40_000, 20 / 3.6, null, unreached)).toEqual({ kind: 'hazard', factor: 'storm' });
+    expect(hazardRuns(many, values, 40_000, unreached)).toEqual([[29_500, 40_000]]);
+    // Without a downstream hazard, the stall verdict still wins.
+    const calmUnreached = many.map((_, i) => i > 20 ? value({ noLift: true, liftMslM: null }) : null);
+    expect(routeVerdict(many, values, many.map(() => 0), legs, 40_000, 20 / 3.6, null, calmUnreached)).toEqual({ kind: 'headwind', leg: 0, mps: -6.1 });
+    expect(hazardRuns(many, values, 40_000, calmUnreached)).toEqual([]);
+  });
+
+  it('flags trailing dead air to goal while keeping NAMED_SHARE tolerance for interior valley crossings', () => {
+    const calm = [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }];
+    // 150 km route sampled every 1 km.
+    const many = Array.from({ length: 151 }, (_, i) => sample(i * 1000));
+    const ground = many.map(() => 0);
+    // 13.5 km trailing noLift (samples 137..150 own [136.5 km, 150 km] = 13.5 km < 10% of 150 km): must not return a ceiling verdict.
+    const trailingDead = many.map((_, i) => i >= 137 ? value({ noLift: true, liftMslM: null }) : value());
+    expect(verdict(many, trailingDead, ground, calm, 150_000, 25 / 3.6)).toEqual({ kind: 'nolift' });
+    // 10 km interior valley crossing (samples 71..80 own [70.5 km, 80.5 km] = 10 km < 10% of 150 km): still passes.
+    const interiorValley = many.map((_, i) => i >= 71 && i <= 80 ? value({ noLift: true, liftMslM: null }) : value());
+    expect(verdict(many, interiorValley, ground, calm, 150_000, 25 / 3.6).kind).toBe('ceiling');
+    // A tiny < 2 km landing-field gap at the very end stays tolerated.
+    const tinyLanding = many.map((_, i) => i === 150 ? value({ noLift: true, liftMslM: null }) : value());
+    expect(verdict(many, tinyLanding, ground, calm, 150_000, 25 / 3.6).kind).toBe('ceiling');
   });
 });

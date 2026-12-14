@@ -116,4 +116,13 @@ describe('groundEnvelope', () => {
     const crossed = await groundEnvelope(dateline, along, [0, along[1]! / 2, along[1]!], new AbortController().signal);
     expect(Array.from(crossed.high)).toEqual([100, 100, 100]);
   });
+
+  it('preserves below-sea-level land basins while reading deep ocean bathymetry as 0 m', async () => {
+    const basin = pixel(route[0]!.lat, route[0]!.lon, DEM_PACK_ZOOM), abyss = pixel(route[1]!.lat, route[1]!.lon, DEM_PACK_ZOOM);
+    serve({ [`${basin.key} ${basin.px} ${basin.py}`]: -86, [`${abyss.key} ${abyss.px} ${abyss.py}`]: -2000 });
+    const { low, turnpoints } = await run();
+    expect(turnpoints[0]).toBe(-86);
+    expect(low[0]).toBe(-86);
+    expect(turnpoints[1]).toBe(0);
+  });
 });

@@ -190,6 +190,9 @@ it('draws the folded handle from the route\'s ground, broken where it is unknown
   // A long ground keeps its last point.
   const long = 1000, many = { ...profile, groundAt: Array.from({ length: long }, (_, i) => i), ground: new Float32Array(long).fill(1000).map((v, i) => v + i) };
   expect(peekShape(many)!.ground.endsWith('L180 18Z')).toBe(true);
+  // Stalled Leg 1 + Leg 2 storm in unreached still surfaces the hazard bar on the folded peek handle.
+  const stalled = peekShape({ ...profile, values: [covered, null, null], unreached: [null, null, { ...covered, hazard: 'storm' } as never] })!;
+  expect(stalled.hazards).toEqual([[135, 180]]);
 });
 
 it('marks an arrival timed over a long stretch without forecast, and offers a retry after a failed read', () => {
