@@ -199,3 +199,66 @@ it('includes route turnpoints in pack.points, deduplicated against saved/recent 
   expect(capped.points).toEqual(longRoute.slice(0, 12));
   packs.dispose();
 });
+
+it('surfaces storage.persist() and storage.persisted() state and guards Safari < 17 missing storage.estimate', async () => {
+  const caches = { open: async () => ({ keys: async () => [], match: async () => undefined }), keys: async () => [], delete: async () => true } as unknown as CacheStorage;
+  const persist = vi.fn(async () => true);
+  const persisted = vi.fn(async () => false);
+  const estimate = vi.fn(async () => ({ usage: 5_000_000, quota: 100_000_000 }));
+  const packs = createPacks({
+    api: 'https://api.test', origin: 'https://app.test', caches,
+    storage: { estimate, persist, persisted },
+    fetch: async () => { throw new TypeError('Failed to fetch'); }
+  });
+  await vi.waitFor(() => expect(packs.state.value.persisted).toBe(false));
+  expect(packs.state.value).toMatchObject({ usage: 5_000_000, quota: 100_000_000, persisted: false });
+
+  persisted.mockResolvedValue(true);
+  await packs.add({ id: 'alps', name: 'Alps', bounds: [6.8, 45.8, 7.6, 46.5] });
+  expect(persist).toHaveBeenCalledTimes(1);
+  expect(packs.state.value.persisted).toBe(true);
+  packs.dispose();
+
+  // Denied persist() without persisted() still surfaces persisted: false.
+  const denied = createPacks({
+    api: 'https://api.test', origin: 'https://app.test', caches,
+    storage: { persist: vi.fn(async () => false) },
+    fetch: async () => { throw new TypeError('Failed to fetch'); }
+  });
+  await denied.add({ id: 'denied', name: 'Denied', bounds: [6.8, 45.8, 7.6, 46.5] });
+  expect(denied.state.value).toMatchObject({ usage: null, quota: null, persisted: false });
+  denied.dispose();
+});
+
+it('dedupes cached map assets and returns incremental delta with headroom from packs.estimate', async () => {
+  const assetUrls = new Map<string, Response>();
+  const caches = {
+    open: async (name: string) => ({
+      keys: async () => name === 'av-assets-v1' ? [...assetUrls.keys()].map(url => ({ url })) : [],
+      match: async (url: string) => name === 'av-assets-v1' ? assetUrls.get(url)?.clone() : undefined
+    }),
+    keys: async () => assetUrls.size ? ['av-assets-v1'] : [],
+    delete: async () => true
+  } as unknown as CacheStorage;
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).endsWith('/v1/catalog')) return Response.json({ models: [] });
+    return new Response(null, { status: 404 });
+  });
+  const packs = createPacks({ api: 'https://api.test', origin: 'https://app.test', caches, fetch: fetchImpl });
+  const bounds: [number, number, number, number] = [6.8, 45.8, 7.6, 46.5];
+  const controller = new AbortController();
+
+  const first = await packs.estimate(bounds, controller.signal);
+  expect(first.map).toBeGreaterThan(0);
+  expect(first.weather).toBe(0);
+  expect(first.headroom).toBe(0);
+
+  // Caching the shared site index reduces the incremental map estimate without any extra network calls.
+  const callsBefore = fetchImpl.mock.calls.length;
+  const { SITE_TILES } = await import('../sites/site-tiles');
+  assetUrls.set(`https://app.test/sites/${SITE_TILES.version}/index.json`, new Response('{}'));
+  const second = await packs.estimate(bounds, controller.signal);
+  expect(second.map).toBeLessThan(first.map);
+  expect(fetchImpl.mock.calls.length).toBe(callsBefore);
+  packs.dispose();
+});

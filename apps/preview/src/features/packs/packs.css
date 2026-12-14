@@ -88,6 +88,14 @@
   .packs-storage { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: var(--av-text-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
   .packs-storage > progress { flex: 1 1 auto; height: 4px; }
   .packs-storage[data-tone="warn"] { color: var(--av-text-warn); }
+  .packs-persist {
+    flex: none; padding: 1px 4px; border-radius: 4px;
+    background: var(--av-surface-subtle); font-size: 0.625rem; font-weight: 700; letter-spacing: 0.02em; line-height: 1.2;
+  }
+  .packs-persist[data-tone="warn"] {
+    background: color-mix(in srgb, var(--av-text-warn) 14%, transparent);
+    color: var(--av-text-warn);
+  }
   /* Over the sheet while the device holds packs in a tab Safari may clear; the open list takes its place. */
   .packs-keep { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); }
   .packs-sheet:has(.packs-menu[open]) > .packs-keep { display: none; }

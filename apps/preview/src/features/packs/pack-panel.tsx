@@ -12,7 +12,7 @@ import { keptUntil, packAge, packCoverage, packMap, packRetained, packWhole, sel
 import { coverage, covers, uncovered } from './pack-cover';
 import { hasPacks, installedApp } from './pack-flag';
 import { ensureWorker, removeWorker, switchedOff } from './worker-control';
-import { createPacks, followsSaved, type Packs, type SavedPlaces } from './packs';
+import { createPacks, followsSaved, type PackEstimate, type Packs, type SavedPlaces } from './packs';
 import { decodeRoute } from '../route/route-model';
 import { constrainedNetwork, meteredNetwork, online } from '../../platform/network';
 import './packs.css';
@@ -28,7 +28,7 @@ const ARMED_MS = 3_000;
 /** The least an area may measure on screen, in pixels, and still carry its mark. */
 const MARK_ROOM = 44;
 
-const megabytes = (bytes: number): string => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+const megabytes = (bytes: number): string => bytes <= 0 ? '0 MB' : bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 
 /** The frame's geographic box, or null when it is wider than a pack may be. */
 function frameBounds(map: maplibregl.Map, frame: HTMLElement): GeographicBounds | null {
@@ -201,6 +201,30 @@ function Mark({ pack, state, pending, onRetry }: { pack: Pack; state: Packs['sta
   );
 }
 
+/** Whether the device has room for `size`, including overlapping-run headroom; true when quota is unknown. */
+export const hasRoom = (size: PackEstimate | null, usage: number | null, quota: number | null): boolean =>
+  size === null || usage === null || quota === null || size.map + size.weather + size.headroom < quota - usage;
+
+/** Storage bar and persistence status inside the downloads popover. */
+export function StorageStatus({ usage, quota, persisted, failed }: Pick<Packs['state']['value'], 'usage' | 'quota' | 'persisted' | 'failed'>) {
+  if (usage === null && persisted === null) return null;
+  return (
+    <div class="packs-storage" data-tone={failed === 'full' ? 'warn' : undefined}>
+      {usage !== null ? (
+        <>
+          <progress aria-label="Storage used" max={quota ?? usage} value={usage} />
+          <span>{megabytes(usage)}</span>
+        </>
+      ) : null}
+      {persisted !== null ? (
+        <span class="packs-persist" data-persisted={persisted ? '' : undefined} data-tone={persisted ? undefined : 'warn'}>
+          {persisted ? 'Persistent' : 'Temporary'}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 /** What a download of the frame takes: the map, and the forecasts over it. */
 type Size = Awaited<ReturnType<Packs['estimate']>>;
 /** The frame the last press of Download took, and the pack it made. */
@@ -210,8 +234,8 @@ function Panel({ packs, tab, bounds, bytes, stale, kept, listOpen, picked, onFra
   packs: Packs; tab: boolean; bounds: Signal<GeographicBounds | null>; bytes: Signal<Size | null>; stale: Signal<boolean>; kept: Signal<Kept | null>; listOpen: Signal<boolean>; picked: Signal<string | null>;
   onFrame(): void; onDownload(): void; onClose(): void; onFly(pack: Pack): void; onRetry(): void; onDelete(pack: Pack): void;
 }) {
-  const state = packs.state.value, { packs: held, active, failed, usage, quota, busy } = state;
-  const room = bytes.value === null || usage === null || quota === null || bytes.value.map + bytes.value.weather < quota - usage;
+  const state = packs.state.value, { packs: held, active, failed, usage, quota, persisted, busy } = state;
+  const room = hasRoom(bytes.value, usage, quota);
   // The pack this frame was downloaded as: the button shows its state in place of its label.
   // Or an area that covers it and is downloading, or stopped before it held a run: a second press, after a reload too, makes no second area.
   const mine = (kept.value && bounds.value && kept.value.frame === bounds.value.join() ? held.find(pack => pack.id === kept.value!.id) : undefined)
@@ -253,11 +277,7 @@ function Panel({ packs, tab, bounds, bytes, stale, kept, listOpen, picked, onFra
                 </li>
               ))}
             </ul>
-            {usage !== null ? (
-              <div class="packs-storage" data-tone={failed === 'full' ? 'warn' : undefined}>
-                <progress aria-label="Storage used" max={quota ?? usage} value={usage} /><span>{megabytes(usage)}</span>
-              </div>
-            ) : null}
+            <StorageStatus usage={usage} quota={quota} persisted={persisted} failed={failed} />
           </div>
         </details>
         <span class="packs-size" role={bounds.value ? undefined : 'status'} aria-label={bounds.value && bytes.value && !status ? `Map ${megabytes(bytes.value.map)}, weather ${megabytes(bytes.value.weather)}` : undefined} data-stale={stale.value ? '' : undefined} data-tone={room ? undefined : 'warn'}>{bounds.value && bytes.value !== null && !status ? (
@@ -417,7 +437,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     // The last size stays, dimmed, until the new one is in.
     stale.value = true;
     const controller = estimating = new AbortController();
-    timer = setTimeout(() => { packs.estimate(next, controller.signal).then(value => { if (!controller.signal.aborted) { bytes.value = value; stale.value = false; } }, () => {}); }, ESTIMATE_DELAY_MS);
+    timer = setTimeout(() => { packs.estimate(next, controller.signal, saved()).then(value => { if (!controller.signal.aborted) { bytes.value = value; stale.value = false; } }, () => {}); }, ESTIMATE_DELAY_MS);
   };
   // Only a change of the list, network, or worker redraws the map.
   const stopDrawing = effect(() => { void stored.value; void pending.value; void picked.value; void online.value; void shell.value; draw(); });

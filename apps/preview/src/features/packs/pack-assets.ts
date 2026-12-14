@@ -4,6 +4,7 @@ import { DEM_PACK_ZOOM, DEM_TILES } from '../map/dem';
 import { SITE_TILES } from '../sites/site-tiles';
 import { AIRSPACE_TAG } from '../airspace/airspace-release';
 import { tileKey as airspaceTileKey, TILE_ZOOM as AIRSPACE_ZOOM } from '../airspace/airspace-format';
+import { assetKey } from './pack-store';
 
 /** Basemap vector tiles stop here in a pack; the map overzooms them. Zoom 14 would triple the tile count. */
 const PACK_VECTOR_MAX_ZOOM = 13;
@@ -12,8 +13,12 @@ const PACK_MAX_VECTOR_TILES = 2_500;
 const FONT_STACKS = ['Noto Sans Regular', 'Noto Sans Italic', 'Noto Sans Bold'];
 /** Latin, Latin Extended, Greek and Cyrillic, and general punctuation: the labels of the regions with launches. */
 const GLYPH_RANGES = ['0-255', '256-511', '512-767', '768-1023', '1024-1279', '8192-8447'];
-/** Mean stored bytes of a vector and a terrain tile, measured on a 60 km square (docs/preview-performance.md). */
+/** Mean stored bytes of static pack assets (docs/preview-performance.md). */
 const VECTOR_TILE_BYTES = 3_700, TERRAIN_TILE_BYTES = 165_000;
+const SITE_TILE_BYTES = 4_000, SITE_INDEX_BYTES = 685_000;
+const AIRSPACE_TILE_BYTES = 12_000, AIRSPACE_INDEX_BYTES = 8_000;
+const GLYPH_BYTES = 45_000, SPRITE_BYTES = 40_000;
+const SPRITE_SUFFIXES = ['.json', '.png', '@2x.json', '@2x.png'] as const;
 
 const column = (lon: number, zoom: number): number => Math.min(2 ** zoom - 1, Math.max(0, Math.floor((lon + 180) / 360 * 2 ** zoom)));
 const row = (lat: number, zoom: number): number => {
@@ -49,8 +54,54 @@ export function vectorMaxZoom(bounds: GeographicBounds): number {
 const TERRAIN_MARGIN_ZOOM = 9;
 const terrainTiles = (bounds: GeographicBounds) => pyramid(bounds, DEM_PACK_ZOOM, 1, TERRAIN_MARGIN_ZOOM);
 
-/** Bytes the basemap and terrain of a pack take, before download. */
-export const estimateAssetBytes = (bounds: GeographicBounds): number => vectorTiles(bounds).length * VECTOR_TILE_BYTES + terrainTiles(bounds).length * TERRAIN_TILE_BYTES;
+const siteKeys = (bounds: GeographicBounds): number[] =>
+  tilesIn(bounds, 6).map(([, x, y]) => x * 64 + y).filter(key => (SITE_TILES.keys as readonly number[]).includes(key));
+const airspaceTileList = (bounds: GeographicBounds, airspaceTiles?: ReadonlySet<number>): Array<[number, number, number]> =>
+  AIRSPACE_TAG ? tilesIn(bounds, AIRSPACE_ZOOM).filter(([, x, y]) => !airspaceTiles || airspaceTiles.has(airspaceTileKey(x, y))) : [];
+const glyphUrls = (): string[] =>
+  FONT_STACKS.flatMap(stack => GLYPH_RANGES.map(range => GLYPHS_URL.replace('{fontstack}', encodeURIComponent(stack)).replace('{range}', range)));
+const spriteUrls = (): string[] => SPRITE_SUFFIXES.map(suffix => `${SPRITE_URL}${suffix}`);
+
+/** Local cache context used to dedupe already-stored static assets without network calls. */
+export interface AssetEstimateOptions {
+  /** Normalized keys (`assetKey(url)`) already present in `ASSET_CACHE`. */
+  readonly cached?: ReadonlySet<string>;
+  /** Vector tile URL template from cached TileJSON, used to match cached vector tiles. */
+  readonly vectorTemplate?: string;
+  /** App origin for site and airspace URLs. */
+  readonly origin?: string;
+  /** Known airspace tile keys from cached `tiles.json`. */
+  readonly airspaceTiles?: ReadonlySet<number>;
+}
+
+/**
+ * Incremental bytes the static assets of a pack take (vector tiles, terrain, sites, airspace,
+ * fonts, and sprites), subtracting any asset already present in `options.cached`.
+ */
+export function estimateAssetBytes(bounds: GeographicBounds, options: AssetEstimateOptions = {}): number {
+  const { cached, vectorTemplate, origin, airspaceTiles } = options;
+  const uncached = (url: string | null): boolean => !cached || !url || !cached.has(assetKey(url));
+  let bytes = 0;
+  for (const tile of vectorTiles(bounds)) {
+    if (uncached(vectorTemplate ? fill(vectorTemplate, tile) : null)) bytes += VECTOR_TILE_BYTES;
+  }
+  for (const tile of terrainTiles(bounds)) {
+    if (uncached(fill(DEM_TILES[0]!, tile))) bytes += TERRAIN_TILE_BYTES;
+  }
+  for (const key of siteKeys(bounds)) {
+    if (uncached(origin ? `${origin}/sites/${SITE_TILES.version}/${key}.json` : null)) bytes += SITE_TILE_BYTES;
+  }
+  if (uncached(origin ? `${origin}/sites/${SITE_TILES.version}/index.json` : null)) bytes += SITE_INDEX_BYTES;
+  if (AIRSPACE_TAG) {
+    for (const [z, x, y] of airspaceTileList(bounds, airspaceTiles)) {
+      if (uncached(origin ? `${origin}/airspace/${AIRSPACE_TAG}/${z}/${x}/${y}.pbf` : null)) bytes += AIRSPACE_TILE_BYTES;
+    }
+    if (uncached(origin ? `${origin}/airspace/${AIRSPACE_TAG}/tiles.json` : null)) bytes += AIRSPACE_INDEX_BYTES;
+  }
+  for (const url of glyphUrls()) if (uncached(url)) bytes += GLYPH_BYTES;
+  for (const url of spriteUrls()) if (uncached(url)) bytes += SPRITE_BYTES;
+  return bytes;
+}
 
 /** One static asset a pack needs; `required` assets must return 200 rather than 404/204 for the pack to complete. */
 export interface PackAsset {
@@ -67,11 +118,10 @@ export const airspaceIndexUrl = (origin: string): string | null => AIRSPACE_TAG 
  * When `airspaceTiles` is given, only airspace tiles listed in `tiles.json` are included.
  */
 export function packAssets(bounds: GeographicBounds, vectorTemplate: string, origin: string, airspaceTiles?: ReadonlySet<number>): PackAsset[] {
-  const sites = tilesIn(bounds, 6).map(([, x, y]) => x * 64 + y).filter(key => (SITE_TILES.keys as readonly number[]).includes(key));
+  const sites = siteKeys(bounds);
   const airspace: PackAsset[] = AIRSPACE_TAG
     ? [
-        ...tilesIn(bounds, AIRSPACE_ZOOM)
-          .filter(([, x, y]) => !airspaceTiles || airspaceTiles.has(airspaceTileKey(x, y)))
+        ...airspaceTileList(bounds, airspaceTiles)
           .map(([z, x, y]) => ({ url: `${origin}/airspace/${AIRSPACE_TAG}/${z}/${x}/${y}.pbf`, required: true })),
         { url: `${origin}/airspace/${AIRSPACE_TAG}/tiles.json`, required: true }
       ]
@@ -82,8 +132,8 @@ export function packAssets(bounds: GeographicBounds, vectorTemplate: string, ori
     ...sites.map(key => ({ url: `${origin}/sites/${SITE_TILES.version}/${key}.json`, required: true })),
     { url: `${origin}/sites/${SITE_TILES.version}/index.json`, required: true },
     ...airspace,
-    ...FONT_STACKS.flatMap(stack => GLYPH_RANGES.map(range => ({ url: GLYPHS_URL.replace('{fontstack}', encodeURIComponent(stack)).replace('{range}', range), required: false }))),
-    ...['.json', '.png', '@2x.json', '@2x.png'].map(suffix => ({ url: `${SPRITE_URL}${suffix}`, required: true }))
+    ...glyphUrls().map(url => ({ url, required: false })),
+    ...spriteUrls().map(url => ({ url, required: true }))
   ];
 }
 
