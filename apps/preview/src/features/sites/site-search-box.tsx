@@ -21,7 +21,7 @@ interface SiteSearchProps {
 }
 
 /** Each mark's style name and words: read after the name by screen readers, and the hover title. */
-const MARKS: Record<number, { name: string; words: string }> = { [FIT_ON]: { name: 'on', words: 'Wind on' }, [FIT_CROSS]: { name: 'cross', words: 'Crosswind' }, [FIT_OFF]: { name: 'off', words: 'Wind off' } };
+const MARKS: Record<number, { name: string; words: string }> = { [FIT_ON]: { name: 'on', words: 'Wind on' }, [FIT_CROSS]: { name: 'cross', words: 'Check' }, [FIT_OFF]: { name: 'off', words: 'Wind off' } };
 
 const coords = (hit: SiteHit) => `${hit.lat.toFixed(4)}°, ${hit.lon.toFixed(4)}°`;
 
