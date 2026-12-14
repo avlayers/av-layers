@@ -77,9 +77,9 @@
   .point-summary:not([data-side]) .point-summary-tail { display: none; }
   .point-summary-head { position: relative; display: flex; align-items: center; gap: 6px; height: 26px; min-width: 0; }
   .point-launch { flex: none; }
-  .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 14px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+  .point-summary-place { flex: 0 1 auto; min-width: 0; overflow: hidden; color: inherit; font-size: 14px; font-weight: 750; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
   .point-place-edit { display: inline-flex; flex: 0 1 auto; align-items: center; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: text; }
-  .point-place-edit:hover .point-summary-place { text-decoration: underline; text-underline-offset: 2px; }
+  .point-place-edit:hover .point-summary-place, a.point-summary-place:hover { text-decoration: underline; text-underline-offset: 2px; }
   .point-place-input { flex: 1 1 80px; min-width: 60px; height: 24px; padding: 0 6px; border: 1px solid var(--av-focus); border-radius: 6px; background: var(--av-surface-subtle); color: inherit; font: inherit; font-size: 14px; font-weight: 700; }
   .point-summary-elev { flex: none; color: var(--av-text-muted); font-size: 12px; white-space: nowrap; }
   .point-summary-elev[data-lead] { color: inherit; font-size: 13px; font-weight: 700; }
