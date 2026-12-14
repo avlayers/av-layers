@@ -75,7 +75,7 @@ function renderKeyMore(icon: KeyIcon, usesDsm: boolean): string {
   const dsmGround = icon(
     `${plot}<path d="M2 20V15H7V12.6A3.4 3.4 0 1 1 9 12.6V15H16V10H22V12.5H26V15H30V20Z" fill="#64748b" stroke="#e2e8f0" stroke-width="1" stroke-linejoin="round"/>`,
   );
-  return item(sky, 'Sky cover') + guide('surfaceLclM') + guide('thermalTopM') + guide('modelTerrainM') + item(launch, 'Launch') +
+  return item(sky, 'Sky cover') + guide('surfaceLclM') + guide('dryLiftTopM') + guide('thermalTopM') + guide('modelTerrainM') + item(launch, 'Launch') +
     (usesDsm ? item(dsmGround, 'Ground', 'Includes trees and buildings') : '');
 }
 

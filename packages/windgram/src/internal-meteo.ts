@@ -58,6 +58,8 @@ export interface PublishedForecastHour {
   readonly buoyancyShearRatio?: number | null;
   readonly overdeveloped?: boolean | null;
   readonly cloudCapped?: boolean | null;
+  /** Native thermal-velocity `CLOUD_SUPPORT_MASK` bits from the point frame, when present. */
+  readonly cloudSupport?: number;
   readonly layerWind: WindgramReading['publishedLayerWind'];
   /** A point-only frame past the build's map (GFS 7-day outlook): the hover tile rounds, and lift chips hide. */
   readonly outlook?: boolean;

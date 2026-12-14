@@ -6,6 +6,7 @@ import type { WindgramReading } from './scene-types.ts';
 import type { paintSkyCell, paintWindCell, TileConditions, TileElements } from './windgram-callout-tile-cells.ts';
 import { HIGH_INSTABILITY_CAPE_JKG } from './windgram-clouds.ts';
 import { convertQuantity, formatQuantity, METRES_PER_THOUSAND_FEET, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { isAtCuBase } from './windgram-readout.ts';
 import { setAttr, setText } from './windgram-svg-dom.ts';
 
 export function paintWeatherCell(
@@ -46,7 +47,7 @@ export function paintWeatherCell(
     reading.heightM > cuLayer.baseM + 20 &&
     reading.heightM <= cuLayer.topM + 10;
   const cloudSuckRisk =
-    (inConvectiveTower || inCuColumn || (useTol && Boolean(reading.cloudCapped))) &&
+    (inConvectiveTower || inCuColumn || (useTol && isAtCuBase(reading))) &&
     cuDepthM >= 1000 &&
     (reading.peakClimbMps ?? 0) >= 1.8;
   const capeEff = (reading.capeJkg ?? 0) * (reading.capeFactor ?? 1);

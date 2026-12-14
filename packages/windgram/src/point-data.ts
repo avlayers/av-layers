@@ -10,6 +10,7 @@ import type { SiteForecast } from './internal-meteo.ts';
 import type { OutlookChange } from './windgram-view.ts';
 import { groupFrames, type Calendar } from './point-calendar.ts';
 import { findBestSoaringDayKey } from './point-view-mode.ts';
+import { hourPilotCeiling } from './windgram-clouds.ts';
 
 export type PointWindgramInput = Pick<PointSeries, 'frames' | 'siteTerrain'>;
 /** The previous run's stars at the point, by its frame ids: outlook days that changed get the banner's change. */
@@ -89,7 +90,7 @@ export function createPointDataSource(
           return [
             h.validAt,
             {
-              usableLiftTopM: h.mapLift.mslM,
+              usableLiftTopM: hourPilotCeiling(h)?.m ?? null,
               terrainM: h.fineTerrainM ?? h.modelTerrainM,
               thermalVelocityMps: h.thermalVelocityMps,
               surfaceWindMps: h.surface.windSpeedMps,

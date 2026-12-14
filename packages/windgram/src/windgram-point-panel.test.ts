@@ -215,7 +215,7 @@ describe('Point windgram panel', () => {
     const site = forecastOf(fix.build, armPoint, frames);
     const view = dayView(site, { heightRange: 'soaring' });
     const baseR = readWindgram(view, 1, 2000);
-    const below = { ...baseR, cloudCapped: true, nativeThermalTopM: 2600, heightM: 2000, estimatedClimbMps: 0.07999, peakClimbMps: 1.7 };
+    const below = { ...baseR, cloudCapped: true, cloudBaseM: 2000, nativeThermalTopM: 2600, heightM: 2000, estimatedClimbMps: 0.07999, peakClimbMps: 1.7 };
     t.paint(below, '500 m AGL', '2,000 m MSL', { tol: true });
     expect(t.texts('tile-climb-val', 'tile-climb-sub')).toEqual(['+1.7 m/s', '▲ Peak lift']);
     const above = { ...below, estimatedClimbMps: 0.08 };

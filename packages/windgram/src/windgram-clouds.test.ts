@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { pointCardValues, type PointFrame } from '@av/client';
+import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts/layers';
+import { cappedPeakNetClimbMps, pilotCeiling } from '@av/contracts/units';
 import { loadRealDay, REAL_DAYS } from './fixtures/real.ts';
 import { SCENARIOS } from './fixtures/scenarios.ts';
 import { scenarioForecast } from './fixtures/sounding.ts';
 import type { PublishedForecastHour, SiteForecast } from './internal-meteo.ts';
 import { renderSounding } from './sounding.ts';
 import { renderWindgramSvg } from './windgram-chart.ts';
-import { classifyConvectiveCloudRegime, convectiveCloudBaseM } from './windgram-clouds.ts';
+import { classifyConvectiveCloudRegime, convectiveCloudBaseM, hourPilotCeiling } from './windgram-clouds.ts';
+import { readWindgram } from './windgram-inspector.ts';
+import { formatSnappedMapLiftAgl, isAtCuBase, resolveSnappedTolClimb } from './windgram-readout.ts';
 import { buildWindgramView } from './windgram-view.ts';
 
 const baseSite = scenarioForecast(SCENARIOS[0]!);
@@ -180,5 +185,230 @@ describe('convective cloud regime and base alignment', () => {
     });
     expect(renderWindgramSvg(odView)).toContain('data-cumulus="od"');
     expect(drawSounding(odSite.hours, 14)).toContain('wg-cloud-od');
+  });
+});
+
+function pointFrameForHour(hour: PublishedForecastHour): PointFrame {
+  const wStar = hour.thermalVelocityMps;
+  const cumulus =
+    wStar !== null && Number.isFinite(wStar) && wStar > 0 &&
+    (hour.cuPotentialM != null && Number.isFinite(hour.cuPotentialM)
+      ? hour.cuPotentialM >= 0
+      : hour.thermalTopM !== null && hour.surfaceLclM !== null && hour.thermalTopM >= hour.surfaceLclM);
+  const support =
+    (cumulus ? SUPPORT_CUMULUS : 0) |
+    (hour.overdeveloped ? SUPPORT_OVERDEVELOPED : 0) |
+    (hour.cloudCapped ? SUPPORT_CLOUD_CAPPED : 0);
+  const cell = (value: number | null, s = 0) =>
+    value === null
+      ? { status: 'no-usable-lift' as const, value: null, support: 0, interpolated: false, surfaceId: 'gfs-fine' }
+      : { status: 'valid' as const, value, support: s, interpolated: false, surfaceId: 'gfs-fine' };
+  return {
+    id: hour.validAt,
+    validTime: hour.validAt,
+    intervalStart: hour.validAt,
+    intervalEnd: hour.validAt,
+    layers: {
+      'usable-lift-msl': cell(hour.mapLift.mslM),
+      'usable-lift-agl': cell(hour.mapLift.aglM),
+      'surface-lcl-msl': cell(hour.surfaceLclM),
+      'thermal-velocity': cell(hour.thermalVelocityMps, support),
+    },
+    profile: { status: 'valid', modelTerrainM: hour.modelTerrainM ?? 0, surfacePressureHpa: hour.surfacePressureHpa ?? 1013, levels: [...hour.levels] },
+  };
+}
+
+describe('cloud-capped pilot ceiling and Cu base alignment (#553)', () => {
+  it('caps snapped top of lift and Cu base caption to surfaceLclM on Wanaka 2026-12-10T01:00Z, matching PointCard', async () => {
+    const wanakaDay = REAL_DAYS.find(d => d.id === 'wanaka')!;
+    const forecast = await loadRealDay(wanakaDay);
+    const timeZone = forecast.site.timeZone;
+    const view = buildWindgramView(forecast, {
+      unitSystem: 'metric',
+      timeZone,
+      heightRange: 'soaring',
+      hours: { timeZone, dateKey: wanakaDay.date },
+    });
+
+    const idx = view.sourceHours.findIndex(h => h.validAt === '2026-12-10T01:00:00.000Z');
+    expect(idx).toBeGreaterThan(-1);
+    const source = view.sourceHours[idx]!;
+    expect(source.mapLift.mslM).toBe(2437);
+    expect(source.surfaceLclM).toBe(1727);
+    expect(source.cloudCapped).toBe(true);
+
+    // PointCard and Windgram share pilotCeiling -> 1,727 m MSL (not dry 2,437 m MSL).
+    const card = pointCardValues(pointFrameForHour(source));
+    expect(card.cloudBase).toBe(true);
+    expect(card.liftMslM).toBe(1727);
+    expect(card.dryTopMslM).toBe(2437);
+    expect(view.hours[idx]!.usableLiftTopM).toBe(card.liftMslM);
+
+    // Dry lift top remains plotted as a separately labelled trace in the SVG.
+    const drySeries = view.series.find(s => s.key === 'dryLiftTopM');
+    expect(drySeries?.label).toBe('Dry lift top');
+    expect(drySeries?.path).toBeTruthy();
+    const svg = renderWindgramSvg(view);
+    expect(svg).toContain('data-height-series="dryLiftTopM"');
+    expect(svg).toContain('<title>Dry lift top</title>');
+
+    // Snapped reading at the pilot ceiling (1,727 m) captions ▲ Cu base and agrees with PointCard's AGL and peak net climb.
+    const snapped = readWindgram(view, idx, view.hours[idx]!.usableLiftTopM!);
+    expect(snapped.heightM).toBe(1727);
+    expect(isAtCuBase(snapped)).toBe(true);
+    expect(formatSnappedMapLiftAgl(source.mapLift, snapped, 'metric')).toBe(`${Math.round(card.liftAglM!).toLocaleString('en-US')} m AGL`);
+    expect(snapped.peakClimbMps).toBeCloseTo(card.climbMps!, 2);
+    const snappedClimb = resolveSnappedTolClimb(snapped);
+    expect(snappedClimb?.tileCaption).toBe('▲ Cu base');
+    expect(snappedClimb?.climbMps).toBeGreaterThan(0);
+
+    // Inspecting at the dry lift top (2,437 m, 710 m above LCL) never claims ▲ Cu base.
+    const atDryTop = readWindgram(view, idx, source.mapLift.mslM!);
+    expect(isAtCuBase(atDryTop)).toBe(false);
+    expect(resolveSnappedTolClimb(atDryTop)?.tileCaption).not.toBe('▲ Cu base');
+  });
+
+  it('agrees with PointCard on snapped ceiling, Cu base altitude, and net climb across all cloud-capped fixture hours', async () => {
+    let checkedCloudCapped = 0;
+    let checkedBelowLcl = 0;
+
+    for (const day of REAL_DAYS) {
+      const forecast = await loadRealDay(day);
+      const timeZone = forecast.site.timeZone;
+      const view = buildWindgramView(forecast, {
+        unitSystem: 'metric',
+        timeZone,
+        heightRange: 'soaring',
+        hours: { timeZone, dateKey: day.date },
+      });
+
+      for (let i = 0; i < view.sourceHours.length; i++) {
+        const hour = view.sourceHours[i]!;
+        if (hour.mapLift.mslM === null) continue;
+        const card = pointCardValues(pointFrameForHour(hour));
+        const ceiling = hourPilotCeiling(hour);
+
+        // Snapped usableLiftTopM agrees with PointCard's pilotCeiling on every lift hour.
+        expect(view.hours[i]!.usableLiftTopM).toBe(card.liftMslM);
+        expect(ceiling?.m ?? null).toBe(card.liftMslM);
+
+        if (card.cloudBase) {
+          checkedCloudCapped++;
+          expect(view.hours[i]!.usableLiftTopM).toBe(hour.surfaceLclM);
+          const snapped = readWindgram(view, i, view.hours[i]!.usableLiftTopM!);
+          expect(snapped.heightM).toBe(hour.surfaceLclM);
+          expect(isAtCuBase(snapped)).toBe(true);
+          const choice = resolveSnappedTolClimb(snapped);
+          expect(choice?.tileCaption).toBe('▲ Cu base');
+          expect(snapped.peakClimbMps).toBeCloseTo(card.climbMps!, 2);
+        } else if (hour.cloudCapped === true && hour.surfaceLclM !== null && hour.mapLift.mslM < hour.surfaceLclM - 2) {
+          // Column-wide cloudCapped diagnostic where fine map lift ends below surfaceLclM: never caption ▲ Cu base.
+          checkedBelowLcl++;
+          const snapped = readWindgram(view, i, view.hours[i]!.usableLiftTopM!);
+          expect(snapped.heightM).toBe(hour.mapLift.mslM);
+          expect(isAtCuBase(snapped)).toBe(false);
+          expect(resolveSnappedTolClimb(snapped)?.tileCaption).not.toBe('▲ Cu base');
+        }
+      }
+    }
+
+    expect(checkedCloudCapped).toBeGreaterThanOrEqual(20);
+    expect(checkedBelowLcl).toBeGreaterThanOrEqual(2);
+  });
+
+  it('matches cappedPeakNetClimbMps on a shallow cloud-capped column where LCL sits below 0.422 z_i', () => {
+    const shallowHour = withHourOverrides({
+      fineTerrainM: 500,
+      modelTerrainM: 500,
+      thermalVelocityMps: 2.5,
+      thermalTopM: 2800,
+      mapLift: { ...baseHour.mapLift, mslM: 2500, aglM: 2000, terrainM: 500 },
+      surfaceLclM: 1000,
+      effectiveCloudLimitM: 1000,
+      cloudCapped: true,
+      overdeveloped: false,
+    });
+    const site = forecastWithAfternoon(shallowHour);
+    const view = buildWindgramView(site, {
+      unitSystem: 'metric',
+      timeZone: site.site.timeZone,
+      heightRange: 'soaring',
+      hours: { timeZone: site.site.timeZone, dateKey: shallowHour.validAt.slice(0, 10) },
+    });
+    const idx = view.sourceHours.findIndex(h => h.validAt === shallowHour.validAt);
+    expect(view.hours[idx]!.usableLiftTopM).toBe(1000);
+    const expectedCeiling = pilotCeiling(2500, 1000);
+    expect(expectedCeiling).toEqual({ m: 1000, cloudBase: true });
+    const expectedPeak = cappedPeakNetClimbMps(2.5, 2500, 2000, 1000);
+    const snapped = readWindgram(view, idx, view.hours[idx]!.usableLiftTopM!);
+    expect(snapped.peakClimbMps).toBeCloseTo(expectedPeak!, 4);
+    expect(resolveSnappedTolClimb(snapped)?.tileCaption).toBe('▲ Cu base');
+  });
+
+  it('keeps snapped cloudBaseM aligned with surfaceLclM on OD hours where mixedLayerLclM < surfaceLclM', () => {
+    const odHour = withHourOverrides({
+      fineTerrainM: 1000,
+      modelTerrainM: 1000,
+      thermalVelocityMps: 2.4,
+      thermalTopM: 3800,
+      mapLift: { ...baseHour.mapLift, mslM: 3000, aglM: 2000, terrainM: 1000 },
+      surfaceLclM: 2600,
+      effectiveCloudLimitM: 2600,
+      mixedLayerLclM: 2300,
+      cuPotentialM: 1200,
+      cloudCapped: true,
+      overdeveloped: true,
+    });
+    const site = forecastWithAfternoon(odHour);
+    const view = buildWindgramView(site, {
+      unitSystem: 'metric',
+      timeZone: site.site.timeZone,
+      heightRange: 'soaring',
+      hours: { timeZone: site.site.timeZone, dateKey: odHour.validAt.slice(0, 10) },
+    });
+    const idx = view.sourceHours.findIndex(h => h.validAt === odHour.validAt);
+    const card = pointCardValues(pointFrameForHour(odHour));
+    expect(card.cloudBase).toBe(true);
+    expect(card.liftMslM).toBe(2600);
+    expect(view.hours[idx]!.usableLiftTopM).toBe(2600);
+
+    const snapped = readWindgram(view, idx, view.hours[idx]!.usableLiftTopM!);
+    expect(snapped.heightM).toBe(2600);
+    expect(snapped.cloudBaseM).toBe(2600);
+    expect(isAtCuBase(snapped)).toBe(true);
+    expect(resolveSnappedTolClimb(snapped)?.tileCaption).toBe('▲ Cu base');
+  });
+
+  it('does not cap a blue native column when fine-DEM terrain elevates mapLift.mslM above surfaceLclM', () => {
+    const blueElevated = withHourOverrides({
+      fineTerrainM: 1200,
+      modelTerrainM: 800,
+      thermalVelocityMps: 2.0,
+      thermalTopM: 2100,
+      mapLift: { ...baseHour.mapLift, mslM: 2450, aglM: 1250, terrainM: 1200 },
+      surfaceLclM: 2300,
+      effectiveCloudLimitM: 2300,
+      mixedLayerLclM: 2400,
+      cuPotentialM: -200,
+      cloudCapped: false,
+      overdeveloped: false,
+    });
+    const site = forecastWithAfternoon(blueElevated);
+    const view = buildWindgramView(site, {
+      unitSystem: 'metric',
+      timeZone: site.site.timeZone,
+      heightRange: 'soaring',
+      hours: { timeZone: site.site.timeZone, dateKey: blueElevated.validAt.slice(0, 10) },
+    });
+    const idx = view.sourceHours.findIndex(h => h.validAt === blueElevated.validAt);
+    const card = pointCardValues(pointFrameForHour(blueElevated));
+    expect(card.cloudBase).toBe(false);
+    expect(card.liftMslM).toBe(2450);
+
+    expect(view.hours[idx]!.usableLiftTopM).toBe(2450);
+    expect(view.series.find(s => s.key === 'dryLiftTopM')?.path).toBe('');
+    const snapped = readWindgram(view, idx, view.hours[idx]!.usableLiftTopM!);
+    expect(isAtCuBase(snapped)).toBe(false);
+    expect(resolveSnappedTolClimb(snapped)?.tileCaption).not.toBe('▲ Cu base');
   });
 });

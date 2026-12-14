@@ -18,6 +18,7 @@ import {
   buildSkyCoverSpans,
   classifyConvectiveCloudRegime,
   convectiveCloudBaseM,
+  hourPilotCeiling,
   type ConvectiveCloudRegime,
   type HourCloudAnalysis,
   type SkyCoverSpan,
@@ -188,7 +189,7 @@ export function toWindgramHour(
     label: formatWindgramHourLabel(hour.validAt, labelTime),
     x,
     temperatureF: temp === null ? null : celsiusToFahrenheit(temp),
-    usableLiftTopM: hour.mapLift.mslM,
+    usableLiftTopM: hourPilotCeiling(hour)?.m ?? null,
     thermalVelocityMps: hour.thermalVelocityMps,
     gustKt: gust === null ? null : mpsToKnots(gust),
   };
@@ -356,7 +357,11 @@ export function windgramSeriesDefinitions(): readonly WindgramSeriesSpec[] {
   const convectiveOnly = (hour: ProfileHour) => (hour.thermalVelocityMps ?? 0) > 0;
   return [
     ['thermalTopM', 'Parcel top', '#fcd34d', '6 5', (hour: ProfileHour) => (convectiveOnly(hour) ? hour.thermalTopM : null)],
-    ['usableLiftTopM', 'Top of lift', '#134ac4', null, (hour: ProfileHour) => hour.mapLift.mslM],
+    ['dryLiftTopM', 'Dry lift top', '#60a5fa', '4 3', (hour: ProfileHour) => {
+      const ceiling = hourPilotCeiling(hour);
+      return ceiling?.cloudBase ? ceiling.dryTopM : null;
+    }],
+    ['usableLiftTopM', 'Top of lift', '#134ac4', null, (hour: ProfileHour) => hourPilotCeiling(hour)?.m ?? null],
     ['nativeUsableLiftTopM', 'Model lift top', '#7dd3fc', '5 3', (hour: ProfileHour) =>
       hour.mapLift.mslM === null ? (hour.nativeUsableLiftTopM ?? null) : null],
     ['modelTerrainM', 'Model ground', '#94a3b8', '4 4', (hour: ProfileHour, floorM: number) =>
