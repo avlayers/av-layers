@@ -223,7 +223,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     `<clipPath id="route-section-plot"><rect x="${left}" y="${scale.top}" width="${fmt(plotW)}" height="${fmt(plotH)}"/></clipPath>`,
     missingDataPattern('route-section-missing'),
     '<pattern id="route-section-hazard" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ef4444"/><rect width="2.4" height="6" fill="#7f1d1d"/></pattern>',
-    '<pattern id="route-section-airspace-unknown" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="1.1" fill="var(--wg-as)"/></pattern>',
+    '<pattern id="route-section-airspace-unknown" class="wg-as" width="5" height="6" patternUnits="userSpaceOnUse"><rect width="5" height="6" fill="var(--wg-plot)"/><circle cx="2.5" cy="3" r="1.2" fill="var(--wg-as)"/></pattern>',
     '<pattern id="route-section-rain" width="5" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(12)"><path d="M2.5 0v3.6" stroke="#7dd3fc" stroke-width="1.1" stroke-linecap="round"/></pattern>',
     '</defs>',
     `<rect class="wg-frame" width="${fmt(width)}" height="${fmt(height)}" rx="6" fill="var(--wg-frame)"/>`,
@@ -255,7 +255,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   };
   const airspace = input.airspace?.length ? routeAirspaceMarkup(scale, x, input.airspace, lowestGround) : null;
   if (airspace) parts.push(airspace.shade);
-  // Airspace that failed to load: a dotted strip in the airspace colour along the foot of the plot, over the ground.
+  // Airspace that failed to load: a strip of airspace-coloured dots on the chart's paper along the foot of the plot, over the ground.
   const unknownAirspace = (input.airspaceUnknown ?? []).map(([fromM, toM]) => `<rect x="${fmt(x(fromM))}" y="${fmt(scale.bottom - UNKNOWN_BAND)}" width="${fmt(Math.max(2, x(toM) - x(fromM)))}" height="${UNKNOWN_BAND}" class="wg-as route-section-airspace-unknown" fill="url(#route-section-airspace-unknown)"/>`).join('');
 
   // The climb dome, in the Windgram's bands.

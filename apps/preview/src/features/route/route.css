@@ -33,7 +33,7 @@
 .route-times { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 650; color: var(--av-text-muted); font-variant-numeric: tabular-nums; }
 /* A verdict and times for the start, speed or build before the last change fade, as the hour row does, until the read lands. */
 .route-verdict[data-stale], .route-times[data-stale] { opacity: 0.55; transition: opacity 0.2s 0.15s; }
-.route-retry { flex: none; color: var(--av-text-warn); }
+.route-tool.route-retry { flex: none; color: var(--av-text-warn); }
 .route-tools { display: flex; align-items: center; gap: 2px; flex: none; }
 .route-tool {
   position: relative; display: grid; place-items: center; min-width: 40px; height: 36px; padding: 0 6px; list-style: none;
