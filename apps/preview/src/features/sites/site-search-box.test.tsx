@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { Window } from 'happy-dom';
+import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, type LaunchFit } from './launch-fit';
+import type { SiteHit } from './site-search';
 import { SiteSearch } from './site-search-box';
 
 it('clarifies the search placeholder as "Launch, city, or lat, lon"', async () => {
@@ -25,6 +27,60 @@ it('clarifies the search placeholder as "Launch, city, or lat, lon"', async () =
     await vi.waitFor(() => {
       const input = host.querySelector<HTMLInputElement>('input[type="search"]');
       expect(input?.placeholder).toBe('Launch, city, or lat, lon');
+    });
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});
+
+it('shared FIT_CROSS ring uses neutral Check accessible text', async () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const sw = (2 << 10) | (1 << 8) | (1 << 12); // SW good (225°), S and W possible (45° cross)
+  const at = (kmh: number, fromDeg: number) => ({ mps: kmh / 3.6, fromDeg });
+  const calm = at(10, 225);
+  const cases: readonly { name: string; fit: LaunchFit; mark: string | null; words: string | null }[] = [
+    { name: 'Missing gust', fit: launchFit({ wind: sw }, at(15, 225), calm, null), mark: 'cross', words: 'Check' },
+    { name: 'Gust 32', fit: launchFit({ wind: sw }, at(15, 225), calm, 32), mark: 'cross', words: 'Check' },
+    { name: 'Estimated', fit: launchFit({ wind: sw, windEstimated: true }, at(15, 225), calm, 15), mark: 'cross', words: 'Check' },
+    { name: 'Cross 45', fit: launchFit({ wind: sw }, at(15, 270), calm, 15), mark: 'cross', words: 'Check' },
+    { name: 'On sector', fit: launchFit({ wind: sw }, at(15, 225), calm, 15), mark: 'on', words: 'Wind on' },
+    { name: 'Off sector', fit: launchFit({ wind: sw }, at(15, 45), calm, 15), mark: 'off', words: 'Wind off' },
+    { name: 'No aloft', fit: launchFit({ wind: sw }, at(15, 225), null, 15), mark: null, words: null },
+  ];
+  expect(cases.map(c => c.fit)).toEqual([FIT_CROSS, FIT_CROSS, FIT_CROSS, FIT_CROSS, FIT_ON, FIT_OFF, FIT_PLAIN]);
+  const hits: SiteHit[] = cases.map((c, index) => ({
+    name: c.name, lat: 45 + index * 0.01, lon: 6, distanceM: 1000, bearing: 0,
+  }));
+  const fitByLat = new Map(cases.map((c, index) => [hits[index]!.lat, c.fit]));
+  try {
+    render(
+      <SiteSearch
+        units="metric"
+        disabled={false}
+        onPrepare={vi.fn(async () => true)}
+        onFind={() => [{ title: 'Nearby', hits }]}
+        onMarks={() => ({ hour: '13:00', mark: site => fitByLat.get(site.lat) ?? FIT_PLAIN })}
+        onLocate={vi.fn()}
+        onOpen={vi.fn()}
+      />,
+      host
+    );
+    host.querySelector<HTMLButtonElement>('#site-search-open')!.click();
+    await vi.waitFor(() => {
+      expect(host.querySelectorAll('#site-search-results .site-result-mark')).toHaveLength(cases.length);
+    });
+    cases.forEach((c, index) => {
+      const option = host.querySelector<HTMLButtonElement>(`#site-result-${index}`)!;
+      const ring = option.querySelector<HTMLSpanElement>('.site-result-mark')!;
+      const sr = option.querySelector<HTMLSpanElement>('.sr-only');
+      expect(ring.getAttribute('data-mark')).toBe(c.mark);
+      expect(ring.getAttribute('title')).toBe(c.words ? `${c.words} · 13:00` : null);
+      expect(sr?.textContent ?? null).toBe(c.words ? `, ${c.words},` : null);
     });
   } finally {
     render(null, host);
