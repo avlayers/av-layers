@@ -80,7 +80,11 @@ export const profileResponseSchema = z.strictObject({
   lat: z.number().check(z.gte(-90), z.lte(90)), lon: z.number().check(z.gte(-180), z.lte(180)),
   cell: z.nullable(z.strictObject({ index: z.number().check(z.int(), z.nonnegative()), lat: z.number().check(z.gte(-90), z.lte(90)), lon: z.number().check(z.gte(-180), z.lte(180)), surfaceId: modelIdSchema })),
   method: sampleResponseV5Schema.shape.method, source: sampleResponseV5Schema.shape.source,
-  frames: z.array(z.extend(frameSchema, { layers: sampleResponseV5Schema.shape.frames.def.element.shape.layers, profile: nativeProfileSchema, derived: z.extend(soaringViewsSchema, { mixedLayerLclM: scalar, effectiveCloudLimitM: scalar }) })).check(z.minLength(1), z.maxLength(MAX_SAMPLE_VALUES))
+  frames: z.array(z.extend(frameSchema, {
+    layers: sampleResponseV5Schema.shape.frames.def.element.shape.layers,
+    profile: nativeProfileSchema,
+    derived: z.extend(soaringViewsSchema, { mixedLayerLclM: scalar, effectiveCloudLimitM: scalar, belowGroundBridgeExceeded: z.optional(z.boolean()) })
+  })).check(z.minLength(1), z.maxLength(MAX_SAMPLE_VALUES))
 });
 
 export type MultiPointSampleResponse = z.infer<typeof multiPointSampleResponseSchema>;

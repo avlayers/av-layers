@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as contracts from '@av/contracts';
 import {
   CELL_BYTES, MAX_PROFILE_LEVELS, LAYER_IDS, layerSurface, profileResponseSchema, sampleResponseV5Schema,
-  STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type LayerId
+  STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type LayerId
 } from '@av/contracts';
+import {
+  FINE_CELL, FINE_CELL_OUTPUT, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE,
+  WIND_FINE_CELL_BYTES, WIND_FINE_TILE_SIZE, toBytePlanes, windLayout
+} from '@av/contracts/wind-data';
 import { dewpointFromGfsV16RhC } from '@av/thermodynamics';
 import { nativeColumnCloudDiagnostics, nativeColumnHumidityAtHeight } from '@av/soaring';
 import { prepareShardedSamplePackLayout, profileRecordBytes } from '@av/forecast';
@@ -506,7 +510,7 @@ describe('native profile API', () => {
       .map(([req]) => new URL((req as Request).url))
       .filter(url => url.pathname.endsWith('/profile'));
     expect(profilePuts).toHaveLength(1);
-    expect(profilePuts[0]!.searchParams.get('__representation')).toBe('profile-v6');
+    expect(profilePuts[0]!.searchParams.get('__representation')).toBe('profile-v7');
     const packedRh = nativeColumnHumidityAtHeight({
       terrainM: boundaryFrame.profile.modelTerrainM!,
       surfaceTemperatureC: 20, surfaceDewPointC: 14,
@@ -543,5 +547,142 @@ describe('native profile API', () => {
     expect(legacyFrame.profile.levels[1]!.dewPointC).toBe(1.2);
     expect(legacyFrame.derived.overdeveloped).toBe(true);
     assertReleased(legacy);
+  });
+
+  it('computes per-point belowGroundBridgeExceeded from fine companion DEM tiles without reading fine coverage, omits it on retained builds and outside fine DEM, and bypasses profile-v6 cache', async () => {
+    // 1. Retained builds without mapData omit belowGroundBridgeExceeded.
+    const retainedFixture = fixture();
+    const retained = await read(await retainedFixture.request(path(retainedFixture, 'lat=8.8&lon=-115.3125&frame=all')));
+    for (const frame of retained.frames) expect(frame.derived.belowGroundBridgeExceeded).toBeUndefined();
+    assertReleased(retainedFixture);
+
+    // 2. Build with mapData fine companion tiles: donor modelTerrainM = 2000 m at every native cell,
+    //    while fine DEM varies per point across the same build & frame:
+    //    - valley (fine cell 6,8): 999 m -> 2000 - 999 = 1001 > 1000 -> true
+    //    - boundary (fine cell 8,8): 1000 m -> 2000 - 1000 = 1000 <= 1000 -> false
+    //    - summit (fine cell 10,8): 2600 m -> 2000 - 2600 = -600 <= 1000 -> false
+    //    - ocean / outside fine DEM (fine cell 12,8): packed=STATUS_OUTSIDE (no output bit) -> omitted (undefined)
+    const f = attachNativeProfiles(createV5Fixture({ nativeLayers: layers, nativeValue }), {
+      levels: 2,
+      profile: () => ({
+        modelTerrainM: 2000, surfacePressureHpa: 800, status: 'valid',
+        levels: [
+          { pressureHpa: 750, heightM: 2500, temperatureC: 10, dewPointC: 4, uWindMps: 3, vWindMps: 4, omegaPaS: null },
+          { pressureHpa: 650, heightM: 3600, temperatureC: 2, dewPointC: -4, uWindMps: 5, vWindMps: 6, omegaPaS: null }
+        ]
+      })
+    });
+    const native = f.manifest.surfaces.find(s => s.kind === 'native')!;
+    const fine = f.manifest.surfaces.find(s => s.kind === 'fine')!;
+    const prefix = `builds/gfs/${f.buildId}/map-data`;
+    const putObj = (key: string, bytes: Uint8Array) => {
+      const digest = sha256Hex(bytes);
+      f.objects.set(key, bytes);
+      f.shardSha.set(key, digest);
+      return { bytes: bytes.byteLength, sha256: digest };
+    };
+    const fineLayout = windLayout(fine.grid.width, fine.grid.height, WIND_FINE_TILE_SIZE);
+    const fineTilesAcross = Math.ceil(fine.grid.width / WIND_FINE_TILE_SIZE);
+    const fineChunks = Array.from({ length: fineLayout.count }, () => new Uint8Array(fineLayout.chunkBytes));
+    const setFineCell = (col: number, row: number, elevationM: number, output = true) => {
+      const tile = Math.floor(row / WIND_FINE_TILE_SIZE) * fineTilesAcross + Math.floor(col / WIND_FINE_TILE_SIZE);
+      const pos = ((row % WIND_FINE_TILE_SIZE) * WIND_FINE_TILE_SIZE + (col % WIND_FINE_TILE_SIZE)) * WIND_FINE_CELL_BYTES;
+      const view = new DataView(fineChunks[tile]!.buffer);
+      view.setInt16(pos + FINE_CELL.terrain, elevationM, true);
+      view.setUint8(pos + FINE_CELL.mslFlags, output ? STATUS_VALID : STATUS_OUTSIDE);
+      view.setUint8(pos + FINE_CELL.aglFlags, output ? STATUS_VALID : STATUS_OUTSIDE);
+      view.setUint8(pos + FINE_CELL.packed, output ? (STATUS_VALID | FINE_CELL_OUTPUT) : STATUS_OUTSIDE);
+    };
+    // Fill every fine cell with flat 2000 m terrain by default, then carve distinct point scenarios.
+    for (let r = 0; r < fine.grid.height; r++) for (let c = 0; c < fine.grid.width; c++) setFineCell(c, r, 2000, true);
+    const fineGeom = contracts.prepareGridGeometry(fine.grid);
+    const valleyCell = { c: 12, r: 16 }, boundaryCell = { c: 16, r: 16 }, summitCell = { c: 20, r: 16 }, oceanCell = { c: 24, r: 16 };
+    setFineCell(valleyCell.c, valleyCell.r, 999, true);
+    setFineCell(boundaryCell.c, boundaryCell.r, 1000, true);
+    setFineCell(summitCell.c, summitCell.r, 2600, true);
+    setFineCell(oceanCell.c, oceanCell.r, 0, false);
+
+    const finePlanes = fineChunks.map(chunk => toBytePlanes(chunk, WIND_FINE_CELL_BYTES));
+    const fineBin = new Uint8Array(finePlanes.reduce((sum, c) => sum + c.byteLength, 0));
+    const fineIdx = new Uint8Array(finePlanes.length * 32);
+    for (let i = 0, off = 0; i < finePlanes.length; i++) {
+      fineBin.set(finePlanes[i]!, off);
+      off += finePlanes[i]!.byteLength;
+      fineIdx.set(Buffer.from(sha256Hex(finePlanes[i]!), 'hex'), i * 32);
+    }
+    const windTileSize = 16;
+    const windLayoutInfo = windLayout(native.grid.width, native.grid.height, windTileSize, 2);
+    const dummyWind = new Uint8Array(windLayoutInfo.count * windLayoutInfo.chunkBytes);
+    const dummyWindIdx = new Uint8Array(windLayoutInfo.count * 32);
+    const liftStride = 2;
+    const liftTiles = Math.ceil(Math.ceil(fine.grid.width / liftStride) / LIFT_OVERVIEW_TILE_SIZE) * Math.ceil(Math.ceil(fine.grid.height / liftStride) / LIFT_OVERVIEW_TILE_SIZE);
+    const liftChunkBytes = LIFT_OVERVIEW_TILE_SIZE ** 2 * LIFT_OVERVIEW_CELL_BYTES;
+    const dummyLift = new Uint8Array(liftTiles * liftChunkBytes);
+    const dummyLiftIdx = new Uint8Array(liftTiles * 32);
+
+    const frameRefs = f.manifest.frames.map(frame => {
+      const fineBinRef = putObj(`${prefix}/${frame.id}/fine-0.bin`, fineBin);
+      const fineIdxRef = putObj(`${prefix}/${frame.id}/fine-0.idx`, fineIdx);
+      const windBinRef = putObj(`${prefix}/${frame.id}/wind-0.bin`, dummyWind);
+      const windIdxRef = putObj(`${prefix}/${frame.id}/wind-0.idx`, dummyWindIdx);
+      const liftBinRef = putObj(`${prefix}/${frame.id}/lift-0.bin`, dummyLift);
+      const liftIdxRef = putObj(`${prefix}/${frame.id}/lift-0.idx`, dummyLiftIdx);
+      const descBytes = new TextEncoder().encode(JSON.stringify({
+        version: 5, frame: frame.id, levels: 2, tileSize: windTileSize, fineTileSize: WIND_FINE_TILE_SIZE,
+        wind: [{ ...windBinRef, indexSha256: windIdxRef.sha256, count: windLayoutInfo.count }],
+        fine: [{ ...fineBinRef, indexSha256: fineIdxRef.sha256, count: fineLayout.count }],
+        lift: [{ stride: liftStride, shards: [{ ...liftBinRef, indexSha256: liftIdxRef.sha256, count: liftTiles }] }]
+      }));
+      const descRef = putObj(`${prefix}/${frame.id}.json`, descBytes);
+      return { id: frame.id, ...descRef };
+    });
+    const rootBytes = new TextEncoder().encode(JSON.stringify({ version: 1, model: 'gfs', buildId: f.buildId, frames: frameRefs }));
+    f.manifest.mapData = putObj(`${prefix}.json`, rootBytes);
+    storeManifest(f);
+
+    const atCell = (cell: { c: number; r: number }) => {
+      const pt = fineGeom.gridToGeographic(cell.c, cell.r)!;
+      return `lat=${pt.lat}&lon=${pt.lon}&frame=h001,h002`;
+    };
+
+    // Seed a stale profile-v6 cache entry for the valley point to verify bump to profile-v7 bypasses it.
+    const valleyQuery = atCell(valleyCell);
+    const staleKey = new URL(`https://api.test${path(f, valleyQuery)}`);
+    staleKey.searchParams.set('__representation', 'profile-v6');
+    const cachePut = vi.fn(async (_req: Request, res: Response) => { await res.arrayBuffer(); });
+    vi.stubGlobal('caches', { default: {
+      match: vi.fn(async (req: Request) => req.url === staleKey.href
+        ? new Response(JSON.stringify({ frames: [{ id: 'h001', derived: {} }] })) : undefined),
+      put: cachePut
+    } });
+    const valleyRes = await read(await f.request(path(f, valleyQuery)));
+    vi.unstubAllGlobals();
+    const profilePuts = cachePut.mock.calls
+      .map(([req]) => new URL((req as Request).url))
+      .filter(url => url.pathname.endsWith('/profile'));
+    expect(profilePuts).toHaveLength(1);
+    expect(profilePuts[0]!.searchParams.get('__representation')).toBe('profile-v7');
+
+    // Deep valley (>1,000 m below donor terrain): true
+    expect(valleyRes.frames.map(fr => fr.derived.belowGroundBridgeExceeded)).toEqual([true, true]);
+
+    // Same build & frames at exact 1,000 m boundary and mountain summit: false (never domain-wide!)
+    const boundaryRes = await read(await f.request(path(f, atCell(boundaryCell))));
+    expect(boundaryRes.frames.map(fr => fr.derived.belowGroundBridgeExceeded)).toEqual([false, false]);
+    const summitRes = await read(await f.request(path(f, atCell(summitCell))));
+    expect(summitRes.frames.map(fr => fr.derived.belowGroundBridgeExceeded)).toEqual([false, false]);
+
+    // Same build & frames at ocean / outside fine DEM coverage (still inside native coverage): omitted (undefined)
+    const oceanRes = await read(await f.request(path(f, atCell(oceanCell))));
+    expect(oceanRes.cell).not.toBeNull();
+    expect(oceanRes.frames.map(fr => fr.derived.belowGroundBridgeExceeded)).toEqual([undefined, undefined]);
+
+    // Outside native domain: omitted (undefined)
+    const outsideRes = await read(await f.request(path(f, 'lat=-50&lon=0&frame=h001')));
+    expect(outsideRes.frames[0]!.derived.belowGroundBridgeExceeded).toBeUndefined();
+
+    // Fine coverage mask is never opened by /profile.
+    expect(f.get.mock.calls.some(([key]) => key.startsWith('coverage/') && key.includes(f.fine.surface.coverage.hash))).toBe(false);
+    assertReleased(f);
   });
 });

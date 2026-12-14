@@ -160,6 +160,7 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
     reading.warmLayerAloft ? 'Warm layer aloft (>0.5 °C above sub-freezing layer)' : null,
     `${view.capeLabel} ${reading.capeJkg === null ? 'unavailable' : `${formatNumber(reading.capeJkg)} J/kg`}`,
     fineTerrainDetail,
+    reading.belowGroundBridgeExceeded ? 'Valley ceiling (>1,000 m below model ground)' : null,
     ...([['Model ground', reading.modelTerrainM], ['LCL', reading.cloudBaseM],
       ['Parcel top', reading.nativeThermalTopM],
       ['Model boundary-layer top', reading.modelPblTopM]] as const)

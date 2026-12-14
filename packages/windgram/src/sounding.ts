@@ -78,8 +78,9 @@ export function renderSounding(input: SoundingInput): Sounding {
   const selected = columns[input.index]?.column ?? null;
   // The map's bolt at the point (`storm-level` 2 or 3), as the Windgram draws it.
   const storm = (input.hours[input.index]?.stormLevel ?? 0) >= PRECIP_STORM;
+  const valleyCeiling = selected?.belowGroundBridgeExceeded ?? false;
   const frame = (body: string) =>
-    `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-sounding" data-wg-theme="${input.theme}" role="img" aria-label="${escape(`Sounding, ${input.label}${storm ? ', storm' : ''}`)}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect class="wg-sounding-frame" width="${width}" height="${height}" rx="6"/>${body}</svg>`;
+    `<svg xmlns="http://www.w3.org/2000/svg" class="windgram wg-sounding" data-wg-theme="${input.theme}" role="img" aria-label="${escape(`Sounding, ${input.label}${storm ? ', storm' : ''}${valleyCeiling ? ', valley ceiling' : ''}`)}" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><rect class="wg-sounding-frame" width="${width}" height="${height}" rx="6"/>${body}</svg>`;
   const empty = { svg: frame(`<rect class="wg-sounding-plot" x="${MARGIN.left}" y="${MARGIN.top}" width="${Math.max(0, width - MARGIN.left - MARGIN.right)}" height="${Math.max(0, height - MARGIN.top - MARGIN.bottom)}"/>`), readAt: () => null, restY: null };
   if (!drawable.length || !selected) return empty;
 
@@ -222,6 +223,9 @@ export function renderSounding(input: SoundingInput): Sounding {
     parts.push(`<g class="wg-cloud-symbol" transform="translate(${fmt(cx)} ${fmt(y(shown.baseM))}) scale(0.5)"><title>${escape(`Cloud base ${roundedElevationLabel(shown.baseM, system)} ${unitLabel('elevation', system)}`)}</title><path d="${CLOUD_PATH}" class="${classifyConvectiveCloudRegime(shown.hour) === 'od' ? 'wg-cloud-od' : 'wg-cloud-cu'}"/></g>`);
   }
   if (storm) parts.push(`<path d="${boltPath(left + 8, top + 3, 12)}" class="wg-storm-bolt"><title>Storm</title></path>`);
+  if (col.belowGroundBridgeExceeded) {
+    parts.push(`<text x="${left + 6}" y="${fmt(bottom - 6)}" class="wg-sounding-label wg-sounding-note"><title>Ground &gt;1,000 m below model ground</title>Valley ceiling</text>`);
+  }
   if (shown?.triggerC != null) {
     const tx = x(shown.triggerC, col.floorM), ty = y(col.floorM);
     parts.push(`<g class="wg-sounding-trigger"><title>Trigger temperature</title><path d="M${fmt(tx)} ${fmt(ty)}v-7"/><g transform="translate(${fmt(tx)} ${fmt(ty - 12)}) scale(0.32)"><path d="${CLOUD_PATH}" class="wg-cloud-cu"/></g>${text(tx - 4, ty - 9, `${formatNumber(Math.round(convertQuantity(shown.triggerC, 'temperature', system)!))}°`, 'text-anchor="end" class="wg-sounding-label"')}</g>`);

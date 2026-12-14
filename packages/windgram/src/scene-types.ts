@@ -122,6 +122,7 @@ export interface WindgramReading {
   modelTerrainM: number | null;
   fineTerrainM?: number | null;
   terrainDeltaM?: number | null;
+  belowGroundBridgeExceeded?: boolean;
   nativeThermalTopM: number | null;
   modelPblTopM: number | null;
   /** Published V2 layer diagnostics, independent of inspected height.

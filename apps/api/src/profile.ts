@@ -2,7 +2,7 @@
 import {
   CELL_BYTES, MAX_SAMPLE_RANGE_BYTES, sampleStatusName, MAX_POINT_RESPONSE_BYTES, estimateProfileResponseBytes,
   prepareGridGeometry, sha256Hex, sparseCoverageLookup, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
-  type LayerId, type ManifestV5
+  TERRAIN_COLUMN_PARAMETERS, type LayerId, type ManifestV5
 } from '@av/contracts';
 import {
   packedCellsFromRange, packedRecordsFromRange, planSample, planShardedPackedSample,
@@ -20,6 +20,7 @@ import { fail } from './problem';
 import { readPackedRanges, type PackedRange } from './packed-ranges';
 import { servedSource } from './publication';
 import { readPointCoordinates, sampleChannelGroups, selectSampleFields } from './point-query';
+import { readPointFineTerrainM } from './wind-data';
 
 interface ReadJob extends PackedRange { apply(bytes: Uint8Array): void }
 const DERIVED_LAYERS: readonly LayerId[] = [
@@ -101,7 +102,10 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
         }
         jobs.push(...profileJobs);
       }
-      await readPackedRanges(bucket, ctx, request.signal, m.expiresAt, 'profile', jobs, (job, bytes) => job.apply(bytes));
+      const [, fineTerrainM] = await Promise.all([
+        readPackedRanges(bucket, ctx, request.signal, m.expiresAt, 'profile', jobs, (job, bytes) => job.apply(bytes)),
+        plan ? readPointFineTerrainM(bucket, m, lat, lon, ctx, request.signal) : Promise.resolve(null)
+      ]);
       const result = { version: 1, model: m.model, buildId: m.buildId, cycle: m.cycle, createdAt: m.createdAt, expiresAt: m.expiresAt,
         lat, lon, cell, method: m.method, source: servedSource(m, url.origin), frames: frames.map(frame => {
           const column = columns.get(frame.id)!, fields = values.get(frame.id)!, fullFields = allValues.get(frame.id)!;
@@ -139,12 +143,16 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
                 cloudCapped: flag(derived.cloudCapped, SUPPORT_CLOUD_CAPPED)
               }
             : {};
+          const belowGroundBridgeExceeded = fineTerrainM !== null && terrainM !== null
+            ? terrainM - fineTerrainM > TERRAIN_COLUMN_PARAMETERS.maximumBelowGroundExtrapolationM
+            : undefined;
           return { ...frame, layers: fields, profile: column,
-            derived: { ...derived, ...cloudFlags, mixedLayerLclM: cloud.mixedLayerLclM, effectiveCloudLimitM: cloud.effectiveCloudLimitM } };
+            derived: { ...derived, ...cloudFlags, mixedLayerLclM: cloud.mixedLayerLclM, effectiveCloudLimitM: cloud.effectiveCloudLimitM,
+              ...(belowGroundBridgeExceeded !== undefined ? { belowGroundBridgeExceeded } : {}) } };
         }) };
       const body = JSON.stringify(result), encoded = new TextEncoder().encode(body);
       if (encoded.byteLength > MAX_POINT_RESPONSE_BYTES) fail(429, 'sample-limit', 'Profile response exceeds the byte budget');
       return response(encoded, 'application/json; charset=utf-8', m.expiresAt, await waitFor(sha256Hex(encoded), request.signal));
     } finally { for (const release of releases) release(); }
-  }, 'profile-v6');
+  }, 'profile-v7');
 }

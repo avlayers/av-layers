@@ -17,6 +17,7 @@ import { convectiveCloudBaseM } from './windgram-clouds.ts';
 import { sampleHeight } from './windgram-sampling.ts';
 import type { WindgramCloud, WindgramView } from './windgram-view.ts';
 
+import { isBelowGroundBridgeExceeded } from './sounding-physics.ts';
 import type { WindgramReading } from './scene-types.ts';
 
 /** Shortest layer a wind shear rate is measured over, m. */
@@ -263,6 +264,7 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
     modelTerrainM,
     fineTerrainM,
     terrainDeltaM,
+    ...(source && isBelowGroundBridgeExceeded(source) ? { belowGroundBridgeExceeded: true } : {}),
     nativeThermalTopM: source?.thermalTopM ?? null,
     modelPblTopM: pblDepthM === null || modelTerrainM === null ? null : modelTerrainM + pblDepthM,
     publishedLayerWind: source?.layerWind ?? null,
