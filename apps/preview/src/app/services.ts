@@ -35,8 +35,8 @@ export function createServices() {
     pointSeries: new PointSeriesController(api),
     /** Empties the wind, map and launch gust chunk caches. */
     clearCaches: () => { windCache.clear(); mapCache.clear(); gustCache.clear(); },
-    /** Lifts the chunk caches' failure cooldowns, so a retry once online reads again at once. */
-    clearFailures: () => { windCache.clearFailures(); mapCache.clearFailures(); gustCache.clearFailures(); }
+    /** Lifts the map chunk cache's failure cooldowns, so the map's retry once online reads again at once. */
+    clearMapFailures: () => mapCache.clearFailures()
   };
 }
 export type Services = ReturnType<typeof createServices>;

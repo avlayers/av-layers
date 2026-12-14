@@ -132,7 +132,7 @@ warm reload is no slower with a pack held, and the `/sw-off.json` kill switch
 deletes everything stored. `pnpm smoke:phone` opens the same fixture at a phone's
 size, touch and time zone: the readout states the linked time, an hour whose reads
 fail on the network holds the hour before as unavailable and loads once the
-network is back, and the route planner's download menu fits the screen.
+browser is back online, and the route planner's download menu fits the screen.
 `pnpm pack:size --bbox west,south,east,north`
 measures what a pack of that box takes per model against the production API.
 

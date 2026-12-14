@@ -1,8 +1,9 @@
 // Phone smoke check: the preview on the synthetic fixture at a phone's size, touch and time zone.
 // Usage: node --import tsx scripts/phone-smoke.ts [--chrome /path/to/chrome]
 // Checks: the time shown is the time in the link; an hour whose reads fail on the network shows the hour before, marked
-// unavailable; once the network is back that hour loads without another tap; the route planner opens on the phone and
-// its download menu fits the screen. Other hosts (basemap, fonts, terrain) answer empty, so a run asks nothing of them.
+// unavailable; once the browser is back online that hour loads without another tap; the route planner opens on the phone
+// and its download menu fits the screen. Offline packs are pack-smoke's. Other hosts (basemap, fonts, terrain) answer
+// empty, so a run asks nothing of them.
 import { parseArgs } from 'node:util';
 import { chromium, type Page } from 'playwright';
 import { prepareFixtureData, startFixtureStack } from './fixture-stack.js';
@@ -28,9 +29,13 @@ const browser = values.chrome ? await chromium.launch({ executablePath: values.c
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, locale: 'en-US', timezoneId: 'America/Denver' });
   await context.route(url => !url.href.startsWith(stack.baseUrl) && !url.href.startsWith(stack.apiUrl), route => route.fulfill({ status: 200, contentType: 'application/x-protobuf', body: '' }));
-  // The second hour's map reads fail as a lost connection until `offline` is cleared.
+  // The fixture's run is the current hour; its second hour's map reads, and the shared data layout, fail as a lost
+  // connection until `offline` is cleared. Failing the layout too keeps the retry on the reads that failed.
+  const second = new Date((Math.floor(data.now / 3_600_000) + 2) * 3_600_000), secondUtc = second.toISOString().slice(11, 16);
+  // The map clock follows the open place's zone: Central time at the fixture's centre.
+  const secondLabel = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'America/Chicago' }).format(second);
   let offline = true;
-  await context.route(url => url.href.startsWith(`${stack.apiUrl}/`) && /\/data\/f002\b/.test(url.pathname), route => offline ? route.abort('internetdisconnected') : route.fallback());
+  await context.route(url => url.href.startsWith(`${stack.apiUrl}/`) && /\/data\/f002\b|\/data-layout$/.test(url.pathname), route => offline ? route.abort('internetdisconnected') : route.fallback());
   const page = await context.newPage(), errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`${stack.baseUrl}/?lat=40&lon=-100&z=7`);
@@ -38,20 +43,22 @@ try {
 
   const first = await readout(page);
   check('the readout shows the linked time', !!first.utc && first.utc === linkUtc(page), `${first.text} | t=${linkUtc(page)}`);
-  await page.locator('#compact-timeline').getByText('02', { exact: true }).tap();
+  await page.locator('#compact-timeline').getByText(secondLabel, { exact: true }).tap();
   const failed = await eventually(async () => (await page.locator('#tile-error').innerText()).includes('Couldn\'t load this time'));
   const held = await readout(page);
-  check('a failed hour keeps the hour before on screen, marked unavailable', failed && held.text.includes('unavailable') && linkUtc(page) === '08:00', held.text);
+  check('a failed hour keeps the hour before on screen, marked unavailable', failed && held.text.includes('unavailable') && linkUtc(page) === secondUtc, held.text);
   offline = false;
   await context.setOffline(true); await context.setOffline(false); // The browser's `online` event.
-  const resumed = await eventually(async () => (await readout(page)).utc === '08:00' && !(await page.locator('#tile-error').innerText()));
+  const resumed = await eventually(async () => (await readout(page)).utc === secondUtc && !(await page.locator('#tile-error').innerText()));
   check('the failed hour loads once the network is back, without another tap', resumed, (await readout(page)).text);
 
   await page.locator('#route-button').tap();
   const route = await page.waitForSelector('[data-route]', { timeout: 15_000 }).then(() => true, () => false);
-  const download = route ? await page.locator('summary[aria-label="Download or share"]').boundingBox() : null;
-  check('the route planner opens with its download menu on screen', !!download && download.x >= 0 && download.y >= 0 && download.x + download.width <= 390 && download.y + download.height <= 844,
-    JSON.stringify(download));
+  const onScreen = (box: { x: number; y: number; width: number; height: number } | null) => !!box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844;
+  const menu = page.locator('.route-menu').filter({ has: page.locator('summary[aria-label="Download or share"]') });
+  if (route) await menu.locator('summary').tap();
+  const [button, panel] = route ? await Promise.all([menu.locator('summary').boundingBox(), menu.locator('.route-pop').boundingBox()]) : [null, null];
+  check('the route planner opens with its download menu on screen', onScreen(button) && onScreen(panel), JSON.stringify({ button, panel }));
   check('no page errors', errors.length === 0, errors.join(' | '));
 } finally {
   await browser.close().catch(() => {});
