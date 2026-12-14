@@ -138,7 +138,8 @@ surface-stable contributors yield no lift; a mixture with convective contributor
 is unavailable. Missing DEM or native support remains unavailable. Contributor
 support flags are ORed.
 
-Daylight follows the same interval as the parent frame. A dark cell with valid
+Daylight follows the same interval as the parent frame (stars also need the sun up
+at valid time; see [Star rating](#star-rating)). A dark cell with valid
 terrain and complete native geometric support emits no lift without evaluating
 the atmospheric values. Missing terrain or geometric support stays unavailable.
 The method returns MSL as DEM elevation plus usable clearance and AGL as that

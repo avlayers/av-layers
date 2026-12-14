@@ -327,7 +327,7 @@ export function finishStarRating(column: StarColumn, rainMmPerHour: number | nul
   const hazardFactor = hazard ?? (near === 2 ? 'storm-nearby' : windHazard);
   const { checks } = column;
   if (hazardFactor) return { status: 'hazard', stars: 0, factor: hazardFactor, flags, checks };
-  // After sunset inside a daylight interval: hazards above, otherwise night with its weather flags (storm ring, wet).
+  // After sunset inside a daylight interval: hazards above, otherwise night with its weather flags (storm ring, unstable, wet).
   if (kind === KIND_NIGHT) return { status: 'valid', stars: 0, factor: 'night', flags, checks: 0 };
   if (kind === KIND_UNAVAILABLE) return { status: 'unavailable', stars: null, factor: null, flags: 0, checks: 0 };
   if (kind === KIND_NONE) return { status: 'valid', stars: 0, factor: STAR_FACTORS[column.factor]!, flags, checks };
