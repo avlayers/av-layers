@@ -72,6 +72,8 @@ jobs:
           wait $SMOKE_PID
       - name: Smoke the service worker on a built preview
         run: pnpm smoke:packs
+      - name: Smoke scrub bench at full wind quality
+        run: pnpm bench:scrub --fixture --profile full --steps 2 --fast 2
   integration:
     # Fork and Dependabot pull requests run untrusted code; keep them off the AWS runners.
     runs-on: >-

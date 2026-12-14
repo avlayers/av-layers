@@ -13,10 +13,10 @@ vi.mock('@luma.gl/engine', () => {
   };
 });
 
-afterEach(() => { runs.count = 0; runs.vertexArrays = 0; vi.useRealTimers(); vi.resetModules(); });
+afterEach(() => { runs.count = 0; runs.vertexArrays = 0; delete (globalThis as { __avWindProfile?: unknown }).__avWindProfile; vi.useRealTimers(); vi.resetModules(); });
 
-async function renderer(search: string) {
-  vi.stubGlobal('navigator', { webdriver: true });
+async function renderer(search: string, webdriver = true) {
+  vi.stubGlobal('navigator', { webdriver });
   vi.stubGlobal('location', { search });
   return (await import('./wind-particle-layer')).isSoftwareOrAutomatedRenderer();
 }
@@ -27,6 +27,8 @@ it('reduces quality under automation unless the page loaded with the full render
   expect(await renderer('?model=gfs&renderQuality=full')).toBe(false);
   vi.resetModules();
   expect(await renderer('?renderQuality=reduced')).toBe(true);
+  vi.resetModules();
+  expect(await renderer('?renderQuality=reduced', false)).toBe(true);
 });
 
 function device() {
@@ -86,6 +88,7 @@ it('prewarms the full profile once and regrows trails in the draw loop after a n
   const { update } = await layerWith(false);
   update(grid(1, 4, 10));
   expect(runs.count).toBe(54);
+  expect((globalThis as { __avWindProfile?: unknown }).__avWindProfile).toEqual({ reduced: false, numParticles: 8, trailSteps: 68, prewarmSteps: 54 });
   update(grid(2, 4, 20));
   expect(runs.count).toBe(54);
 });
@@ -95,6 +98,7 @@ it('prewarms the reduced profile again after each new field, since it never step
   const { update } = await layerWith(false);
   update(grid(1, 4, 10));
   expect(runs.count).toBe(2);
+  expect((globalThis as { __avWindProfile?: unknown }).__avWindProfile).toEqual({ reduced: true, numParticles: 8, trailSteps: 8, prewarmSteps: 2 });
   update(grid(2, 4, 20));
   expect(runs.count).toBe(4);
 });
