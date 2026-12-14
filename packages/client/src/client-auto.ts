@@ -1,7 +1,7 @@
 import { boundsOverlap, boundsOverlapFraction, locateSampleCell, withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import type { LayerId } from '@av/contracts/layers';
 import { DEFAULT_MODEL, MODEL_OPTIONS } from '@av/contracts/model-options';
-import { computeFreshness, renderedFrames, type CatalogModelEntry } from '@av/contracts/publication';
+import { renderedFrames, type CatalogModelEntry } from '@av/contracts/publication';
 import type { ApiClient } from './client-api.js';
 import { lateRun, selectHostFrame, type FrameLike } from './client-time.js';
 import type { GeoPoint, PinnedBuild } from './client-types.js';
@@ -47,6 +47,29 @@ interface RankedCandidate {
   readonly late: boolean;
 }
 
+interface ProbedCandidate {
+  readonly selection: AutoForecastSelection;
+  readonly tier: number;
+  readonly late: boolean;
+  readonly spacing: number;
+  readonly hasField: boolean;
+  readonly cycle: number;
+  readonly buildId: string;
+  readonly model: string;
+}
+
+function isBetterProbed(a: ProbedCandidate, b: ProbedCandidate, globe: boolean, hasLocation: boolean): boolean {
+  if (((globe && a.tier < 2 && b.tier < 2) || !hasLocation) && (a.model === DEFAULT_MODEL) !== (b.model === DEFAULT_MODEL)) {
+    return a.model === DEFAULT_MODEL;
+  }
+  const cmp = a.tier - b.tier || Number(a.late) - Number(b.late)
+    || (a.hasField !== b.hasField ? (a.hasField ? (a.spacing <= 2 * b.spacing ? -1 : 1) : (b.spacing > 2 * a.spacing ? -1 : 1)) : 0)
+    || a.spacing - b.spacing || b.cycle - a.cycle
+    || (a.model < b.model ? -1 : Number(a.model > b.model))
+    || (a.buildId === b.buildId ? 0 : b.buildId > a.buildId ? 1 : -1);
+  return cmp < 0;
+}
+
 function finitePoint(lat: number | undefined, lon: number | undefined): GeoPoint | null {
   if (lat === undefined || lon === undefined || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   return { lat, lon };
@@ -78,75 +101,58 @@ function boundsMatch(model: string, bounds: GeographicBounds, point: GeoPoint | 
   return center || viewport || fallback || (point === null && !view) ? [center, viewport, fallback] : null;
 }
 
-function heldCatalogEntry(build: PinnedBuild, catalogEntry: CatalogModelEntry | undefined, nowMs: number): CatalogModelEntry {
-  const { manifest } = build;
-  const published = MODEL_OPTIONS.find(option => option.modelId === manifest.model);
-  const nominalDxMeters = catalogEntry?.nominalDxMeters ?? published?.nominalDxMeters;
-  return {
-    model: manifest.model,
-    available: true,
-    ...(nominalDxMeters !== undefined ? { nominalDxMeters } : {}),
-    bounds: manifest.descriptors.bounds,
-    latestBuildId: manifest.buildId,
-    cycle: manifest.cycle,
-    expiresAt: new Date(build.expiresAtMs).toISOString(),
-    freshness: computeFreshness(manifest, nowMs),
-  };
-}
-
 function isSeparateCatalogBuild(entry: CatalogModelEntry, held: PinnedBuild): boolean {
   if (entry.latestBuildId !== undefined) return entry.latestBuildId !== held.manifest.buildId;
-  if (entry.cycle !== undefined) {
-    const entryCycle = Date.parse(entry.cycle), heldCycle = Date.parse(held.manifest.cycle);
-    return Number.isFinite(entryCycle) && Number.isFinite(heldCycle)
-      ? entryCycle !== heldCycle
-      : entry.cycle !== held.manifest.cycle;
-  }
-  return false;
-}
-
-function candidateInputs(models: readonly CatalogModelEntry[], held: PinnedBuild | null, nowMs: number): CandidateInput[] {
-  if (!held) return models.map(model => ({ model }));
-  const inputs: CandidateInput[] = [];
-  let heldAdded = false;
-  for (const entry of models) {
-    if (entry.model === held.manifest.model) {
-      if (entry.available && isSeparateCatalogBuild(entry, held)) inputs.push({ model: entry });
-      if (!heldAdded) {
-        inputs.push({ model: heldCatalogEntry(held, entry, nowMs), heldBuild: held });
-        heldAdded = true;
-      }
-      continue;
-    }
-    inputs.push({ model: entry });
-  }
-  if (!heldAdded) inputs.push({ model: heldCatalogEntry(held, undefined, nowMs), heldBuild: held });
-  return inputs;
+  return entry.cycle !== undefined && entry.cycle !== held.manifest.cycle && Date.parse(entry.cycle) !== Date.parse(held.manifest.cycle);
 }
 
 function rankCatalogModels({ models, lat, lon, bounds: viewBounds = null, validTimeMs, nowMs = Date.now(), globe = false, clampTime = false, currentBuild = null }: CatalogSelection & { currentBuild?: PinnedBuild | null }): RankedCandidate[] {
   const point = finitePoint(lat, lon);
   const hasViewport = viewBounds !== null && viewBounds !== undefined;
   const heldActive = currentBuild && currentBuild.expiresAtMs > nowMs ? currentBuild : null;
-  const candidates = candidateInputs(models, heldActive, nowMs).flatMap(({ model, heldBuild }): RankedCandidate[] => {
-    if (!point && !hasViewport && model.model !== DEFAULT_MODEL) return [];
-    const published = MODEL_OPTIONS.find(option => option.modelId === model.model);
-    const bounds = model.bounds ?? published?.bounds, spacing = model.nominalDxMeters ?? published?.nominalDxMeters;
+  const inputs: CandidateInput[] = [];
+  let heldAdded = false;
+  for (const entry of models) {
+    if (heldActive && entry.model === heldActive.manifest.model) {
+      if (entry.available && isSeparateCatalogBuild(entry, heldActive)) inputs.push({ model: entry });
+      if (!heldAdded) { inputs.push({ model: entry, heldBuild: heldActive }); heldAdded = true; }
+      continue;
+    }
+    inputs.push({ model: entry });
+  }
+  if (heldActive && !heldAdded) inputs.push({ model: { model: heldActive.manifest.model, available: true }, heldBuild: heldActive });
+  const candidates = inputs.flatMap(({ model, heldBuild }): RankedCandidate[] => {
+    const id = model.model;
+    if (!point && !hasViewport && id !== DEFAULT_MODEL) return [];
+    const published = MODEL_OPTIONS.find(option => option.modelId === id);
+    const bounds = heldBuild ? heldBuild.manifest.descriptors.bounds : (model.bounds ?? published?.bounds);
+    const spacing = model.nominalDxMeters ?? published?.nominalDxMeters;
     const expiresAt = model.expiresAt ?? model.freshness?.expiresAt;
-    if (!model.available || model.model === AUTO_MODEL_ID || !bounds || spacing === undefined || !(spacing > 0) ||
-      !Number.isFinite(spacing) || (expiresAt !== undefined && !(Date.parse(expiresAt) > nowMs))) return [];
-    const match = boundsMatch(model.model, bounds, point, viewBounds, globe);
+    if ((!heldBuild && !model.available) || id === AUTO_MODEL_ID || !bounds || spacing === undefined || !(spacing > 0) ||
+      !Number.isFinite(spacing) || (!heldBuild && expiresAt !== undefined && !(Date.parse(expiresAt) > nowMs))) return [];
+    const match = boundsMatch(id, bounds, point, viewBounds, globe);
     if (!match) return [];
-    const earliest = model.freshness?.earliestValidTime, latest = model.freshness?.latestValidTime;
-    const earliestMs = earliest !== undefined ? Date.parse(earliest) : Number.NaN;
-    if (!clampTime && validTimeMs !== undefined && ((earliest !== undefined && !(validTimeMs >= earliestMs)) ||
-      (latest !== undefined && !(validTimeMs <= Date.parse(latest))))) return [];
-    if (validTimeMs === undefined && model.freshness?.horizonExhausted) return [];
+    const cycleStr = heldBuild ? heldBuild.manifest.cycle : model.cycle;
+    let earliestMs: number, latestMs: number, exhausted: boolean;
+    if (heldBuild) {
+      const times = renderedFrames(heldBuild.manifest).map(frame => Date.parse(frame.validTime)).filter(Number.isFinite);
+      const fallbackMs = Date.parse(cycleStr ?? '');
+      earliestMs = times.length ? Math.min(...times) : fallbackMs;
+      latestMs = times.length ? Math.max(...times) : fallbackMs;
+      exhausted = latestMs <= nowMs;
+    } else {
+      earliestMs = model.freshness?.earliestValidTime !== undefined ? Date.parse(model.freshness.earliestValidTime) : Number.NaN;
+      latestMs = model.freshness?.latestValidTime !== undefined ? Date.parse(model.freshness.latestValidTime) : Number.NaN;
+      exhausted = Boolean(model.freshness?.horizonExhausted);
+    }
+    if (!clampTime && validTimeMs !== undefined && ((Number.isFinite(earliestMs) && !(validTimeMs >= earliestMs)) ||
+      (Number.isFinite(latestMs) && !(validTimeMs <= latestMs)))) return [];
+    if (validTimeMs === undefined && exhausted) return [];
     const tier = match[0] ? 0 : match[1] ? 1 : 2;
     const futureOnly = validTimeMs === undefined && Number.isFinite(earliestMs) && nowMs < earliestMs;
     const buildId = heldBuild?.manifest.buildId ?? model.latestBuildId ?? '';
-    const key = heldBuild ? `held:${model.model}:${buildId}` : `catalog:${model.model}`;
-    return [{ key, model, ...(heldBuild ? { heldBuild } : {}), spacing, cycle: Date.parse(model.cycle ?? '') || 0, buildId, tier, futureOnly, late: lateRun(model.model, model.cycle, nowMs) }];
+    const key = heldBuild ? `h:${id}:${buildId}` : `c:${id}`;
+    return [{ key, model, ...(heldBuild ? { heldBuild } : {}), spacing, cycle: Date.parse(cycleStr ?? '') || 0, buildId, tier, futureOnly, late: lateRun(id, cycleStr, nowMs) }];
   });
   candidates.sort((a, b) => {
     const preferGfs = ((globe && a.tier < 2 && b.tier < 2) || (point === null && !hasViewport)) && (a.model.model === DEFAULT_MODEL) !== (b.model.model === DEFAULT_MODEL);
@@ -219,9 +225,10 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
     const tried = new Set<string>();
     let fallbackSelection: AutoForecastSelection | null = null;
     let fallbackTier = 0, fallbackLate = false, fallbackSpacing = 0;
-    let held: AutoForecastSelection | null = null, heldTier = 0, heldLate = false, heldSpacing = 0;
-    // Offline, a grid that lacks the Field ranks as if twice as coarse, the same rule as `held`. A held build (its probe
-    // answered) still stands ahead of every fallback, one that keeps the Field included.
+    let best: ProbedCandidate | null = null;
+    const hasLocation = point !== null || hasViewport;
+    // Offline, a grid that lacks the Field ranks as if twice as coarse, the same rule as `best`. Any probed-valid build
+    // still stands ahead of every fallback, one that keeps the Field included.
     const recordFallback = (build: PinnedBuild, frame: FrameLike, fbTier: number, fbLate: boolean, spacing: number): void => {
       if (field && !build.manifest.layers.includes(field)) spacing *= 2;
       if (!fallbackSelection || fbTier < fallbackTier || (fbTier === fallbackTier && (Number(fbLate) < Number(fallbackLate) || (fbLate === fallbackLate && spacing < fallbackSpacing)))) {
@@ -240,7 +247,14 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
         deferredFutureOnly.add(key);
         continue;
       }
-      if (held && (tier > heldTier || Number(late) > Number(heldLate) || spacing > 2 * heldSpacing)) break;
+      if (best) {
+        if (globe && best.model === DEFAULT_MODEL && best.tier < 2 && best.hasField && model !== DEFAULT_MODEL) break;
+        if (!best.late) {
+          if (tier > best.tier || late || spacing > 2 * best.spacing) break;
+        } else if (late && (tier > best.tier || spacing > (best.hasField ? best.spacing : 2 * best.spacing))) {
+          break;
+        }
+      }
       if (tried.has(key)) continue;
       tried.add(key);
       try {
@@ -302,18 +316,22 @@ export async function resolveAutoBuild(api: Pick<ApiClient, 'catalog' | 'latest'
             continue;
           }
         }
-        if (!late && actualLate && candidates.slice(index + 1).some(candidate => (!onlyKeys || onlyKeys.has(candidate.key)) && !candidate.late && candidate.tier <= tier)) {
-          recordFallback(build, frame, tier, actualLate, spacing);
-          continue;
-        }
-        if (!field || probed === field) return { build, frame };
-        // The grid lacks the chosen Field (or it has no answer here): it stands behind a later model of its tier that keeps
-        // the Field on a grid at most twice as coarse.
-        if (!held) { held = { build, frame }; heldTier = tier; heldLate = actualLate; heldSpacing = spacing; }
+        const probedCandidate: ProbedCandidate = {
+          selection: { build, frame },
+          tier,
+          late: actualLate,
+          spacing,
+          hasField: !field || probed === field,
+          cycle: Date.parse(build.manifest.cycle) || 0,
+          buildId: build.manifest.buildId,
+          model,
+        };
+        if (!best || isBetterProbed(probedCandidate, best, globe, hasLocation)) best = probedCandidate;
+        if (!best.late && best.hasField) return best.selection;
       } catch { signal.throwIfAborted(); }
     }
     signal.throwIfAborted();
-    return held ?? fallbackSelection;
+    return best?.selection ?? fallbackSelection;
   };
 
   const primary = await runPass(false);

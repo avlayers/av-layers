@@ -622,3 +622,67 @@ it('ranks held Auto build by its own manifest freshness, rolls over to a newer c
   expect(offlineLatestFail?.build.manifest.model).toBe('icon-eu');
   expect(offlineLatestFail?.build.manifest.buildId).toBe(heldIcon00z.manifest.buildId);
 });
+
+it('keeps finer probed-valid late builds over coarser late builds, unprobed/offshore fallbacks, and never lets a late Field beat a fresh held Lift build', async () => {
+  const iconBounds = [-23.5, 29.5, 62.5, 70.5] as const;
+  const gfsBounds = [-180, -55, 180, 65] as const;
+  const nowMs = Date.parse(autoTime(19));
+  vi.spyOn(Date, 'now').mockReturnValue(nowMs);
+  const validTimeMs = Date.parse(autoTime(24));
+  const runBuild = (model: string, bounds: readonly [number, number, number, number], hours: number[], cycleHour: number, buildId: string, layers: readonly ('usable-lift-msl' | 'usable-lift-agl' | 'bl-convergence')[] = ['usable-lift-msl', 'usable-lift-agl']) => {
+    const frames = hours.map(hour => ({ id: `f${String(hour).padStart(3, '0')}`, validTime: autoTime(hour), intervalStart: autoTime(hour - 1), intervalEnd: autoTime(hour) }));
+    const build = fixtureBuild({ model, buildId, frames, mapFrameCount: frames.length, createdAt: autoTime(cycleHour), cycle: autoTime(cycleHour), expiresAt: autoTime(96), layers: [...layers] });
+    build.manifest.descriptors.bounds = [...bounds];
+    return build;
+  };
+
+  const lateIcon00z = runBuild('icon-eu', iconBounds, [1, 18, 24, 36], 0, '20261031T000000Z-00000000-0000-4000-8000-000000000011');
+  const lateGfs00z = runBuild('gfs', gfsBounds, [1, 18, 24, 36], 0, '20261031T000000Z-00000000-0000-4000-8000-000000000012');
+  const freshWrf12z = runBuild('av-wrf', REGION_A_BOUNDS, [18, 24, 36], 12, '20261031T120000Z-00000000-0000-4000-8000-000000000013');
+
+  // 1. When catalog omits cycle (or fails) and both ICON-EU and GFS return late 00Z runs, finer ICON-EU beats coarser GFS.
+  const noCycleRows = [{ model: 'icon-eu', available: true }, { model: 'gfs', available: true }];
+  const bothLateBuilds = new Map([['icon-eu', lateIcon00z], ['gfs', lateGfs00z]]);
+  const bothLate = autoFetch(noCycleRows, model => bothLateBuilds.get(model)!);
+  const finerLate = await resolveAutoBuild(bothLate.api, {
+    ...REGION_A_POINT, layers: ['usable-lift-agl'], validTimeMs, now: () => nowMs, signal: new AbortController().signal,
+  });
+  expect(finerLate?.build.manifest.model).toBe('icon-eu');
+
+  // 2. Probed-valid late ICON-EU still beats a fresh regional model whose probe returned outside-domain (or failed).
+  const mixedCatalog = [
+    { ...autoCatalogRow(freshWrf12z.manifest, 3001), latestBuildId: freshWrf12z.manifest.buildId },
+    { model: 'icon-eu', available: true },
+    { model: 'gfs', available: true },
+  ];
+  const mixedBuilds = new Map([['av-wrf', freshWrf12z], ['icon-eu', lateIcon00z]]);
+  const offshoreBase = autoFetch(mixedCatalog, model => mixedBuilds.get(model)!, (payload, model) => {
+    if (model === 'av-wrf') blank('outside-domain')(payload);
+  });
+  const offshoreApi = new ApiClient({
+    baseUrl: 'https://api.test', retryDelayMs: 0,
+    fetchImpl: async (input, init) => pathOf(input) === '/v1/models/gfs/latest'
+      ? new Response(null, { status: 404 })
+      : offshoreBase.fetchImpl(input, init),
+  });
+  const validOverOffshore = await resolveAutoBuild(offshoreApi, {
+    ...REGION_A_POINT, bounds: REGION_A_BOUNDS, layers: ['usable-lift-agl'], validTimeMs, now: () => nowMs, signal: new AbortController().signal,
+  });
+  expect(validOverOffshore?.build.manifest.model).toBe('icon-eu');
+
+  // 3. When a fresh held Lift build (HRDPS) is waiting for a Field, a lagging RRFS /latest that returns a late 00Z run
+  // does not beat the fresh HRDPS build even when no fresh candidates remain.
+  const freshHrdps12z = runBuild('hrdps', [-151, 27, -52, 65], [18, 24, 36], 12, '20261031T120000Z-00000000-0000-4000-8000-000000000014');
+  const lateRrfs00z = runBuild('rrfs', [-134.121428, 21.122192, -60.891244, 52.628704], [1, 18, 24, 36], 0, '20261031T000000Z-00000000-0000-4000-8000-000000000015', withLines);
+  const fieldCatalog = [
+    { ...autoCatalogRow(freshHrdps12z.manifest, 2502), latestBuildId: freshHrdps12z.manifest.buildId },
+    // Catalog advertises RRFS as fresh 12Z, but /latest serves late 00Z.
+    { ...autoCatalogRow(lateRrfs00z.manifest, 2999), cycle: autoTime(12), latestBuildId: '20261031T120000Z-00000000-0000-4000-8000-000000000016' },
+  ];
+  const fieldBuilds = new Map([['hrdps', freshHrdps12z], ['rrfs', lateRrfs00z]]);
+  const fieldFetch = autoFetch(fieldCatalog, model => fieldBuilds.get(model)!);
+  const keptFreshLift = await resolveAutoBuild(fieldFetch.api, {
+    ...washington, layers: ['usable-lift-agl'], field: 'bl-convergence', validTimeMs, now: () => nowMs, signal: new AbortController().signal,
+  });
+  expect(keptFreshLift?.build.manifest.model).toBe('hrdps');
+});
