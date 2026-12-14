@@ -17,13 +17,6 @@ const RADIUS_M = 400;
 interface WaypointOptions {
   /** Catalog launch elevations (m MSL) used per turnpoint when DEM ground height is absent. */
   readonly fallbackAltM?: readonly (number | null | undefined)[];
-  /** Fall back to 0 m when neither DEM nor catalog elevation is available (offline task export). */
-  readonly zeroFallback?: boolean;
-}
-
-interface RouteExportOptions {
-  /** Route departure time (ISO string or epoch ms) emitted as XCTrack `sss.timeGates`. */
-  readonly routeAt?: string | number | null;
 }
 
 /** Each turnpoint named after its launch (12 characters, unique ignoring case) or an unused `TP01`…, with its ground height rounded. @internal */
@@ -50,7 +43,7 @@ export function waypoints(points: readonly Turnpoint[], groundM: readonly number
     const alt = groundM[i], catalog = options?.fallbackAltM?.[i];
     const altM = alt !== undefined && Number.isFinite(alt) ? Math.round(alt)
       : catalog !== undefined && catalog !== null && Number.isFinite(catalog) ? Math.round(catalog)
-      : options?.zeroFallback ? 0 : null;
+      : null;
     out.push({ name, lat: point.lat, lon: point.lon, altM });
   }
   return out;
@@ -74,45 +67,19 @@ export function xctrackLink(points: readonly Waypoint[]): string {
   return `https://xctrack.org/xcplanner?${params}`;
 }
 
-/** Turnpoint role in an XCTrack CLASSIC task: TAKEOFF -> SSS -> ... -> ESS (or SSS -> ESS for 2 points). */
-function xctskTurnpointType(index: number, count: number): 'TAKEOFF' | 'SSS' | 'ESS' | undefined {
-  if (count < 2) return undefined;
-  if (index === count - 1) return 'ESS';
-  if (count === 2) return index === 0 ? 'SSS' : undefined;
-  if (index === 0) return 'TAKEOFF';
-  if (index === 1) return 'SSS';
-  return undefined;
-}
-
-/** UTC `HH:MM:SSZ` gate string from `routeAt`, or null when absent/invalid. */
-function xctskTimeGate(routeAt: string | number | null | undefined): string | null {
-  if (routeAt == null) return null;
-  const ms = typeof routeAt === 'number' ? routeAt : Date.parse(routeAt);
-  if (!Number.isFinite(ms)) return null;
-  return `${new Date(ms).toISOString().slice(11, 19)}Z`;
-}
-
 /** The route as a file in `format`; an unknown height is left out. */
-export function routeFile(format: RouteFormat, points: readonly Waypoint[], options?: RouteExportOptions): { name: string; type: string; text: string } {
+export function routeFile(format: RouteFormat, points: readonly Waypoint[]): { name: string; type: string; text: string } {
   switch (format) {
-    case 'xctsk': {
-      const gate = xctskTimeGate(options?.routeAt);
-      return {
-        name: 'route.xctsk', type: 'application/xctsk',
-        text: JSON.stringify({
-          taskType: 'CLASSIC', version: 1,
-          turnpoints: points.map((p, i) => {
-            const type = xctskTurnpointType(i, points.length);
-            return {
-              radius: RADIUS_M,
-              waypoint: { name: p.name, lat: round6(p.lat), lon: round6(p.lon), ...p.altM === null ? {} : { altSmoothed: p.altM } },
-              ...(type ? { type } : {})
-            };
-          }),
-          ...(gate ? { sss: { type: 'RACE', direction: 'EXIT', timeGates: [gate] } } : {})
-        })
-      };
-    }
+    case 'xctsk': return {
+      name: 'route.xctsk', type: 'application/xctsk',
+      text: JSON.stringify({
+        taskType: 'CLASSIC', version: 1,
+        turnpoints: points.map(p => ({
+          radius: RADIUS_M,
+          waypoint: { name: p.name, lat: round6(p.lat), lon: round6(p.lon), ...p.altM === null ? {} : { altSmoothed: p.altM } }
+        }))
+      })
+    };
     case 'cup': return { name: 'route.cup', type: 'application/x-cup', text: cup(points) };
     case 'gpx': return { name: 'route.gpx', type: 'application/gpx+xml', text: gpx(points) };
     case 'kml': return { name: 'route.kml', type: 'application/vnd.google-earth.kml+xml', text: kml(points) };
@@ -138,7 +105,14 @@ function cup(points: readonly Waypoint[]): string {
     return `${String(degrees).padStart(width, '0')}${minutes.toFixed(3).padStart(6, '0')}${value < 0 ? hemispheres[1] : hemispheres[0]}`;
   };
   const name = (p: Waypoint) => `"${p.name.replace(/"/g, '')}"`;
-  const rows = points.map(p => `${name(p)},${name(p)},,${angle(p.lat, 2, 'NS')},${angle(p.lon, 3, 'EW')},${p.altM === null ? '' : `${p.altM}m`},1,,,,""`);
+  const seen = new Set<string>();
+  const rows: string[] = [];
+  for (const p of points) {
+    const label = name(p), key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push(`${label},${label},,${angle(p.lat, 2, 'NS')},${angle(p.lon, 3, 'EW')},${p.altM === null ? '' : `${p.altM}m`},1,,,,""`);
+  }
   return `name,code,country,lat,lon,elev,style,rwdir,rwlen,freq,desc\r\n${rows.join('\r\n')}\r\n-----Related Tasks-----\r\n"Route","???",${points.map(name).join(',')},"???"\r\n`;
 }
 

@@ -64,8 +64,6 @@ interface StripProps {
   readonly timeZone: string;
   /** True when the route's timezone lookup failed and fell back to UTC. */
   readonly timeZoneFallback?: boolean;
-  /** Route departure time (ISO string), used for XCTrack `.xctsk` `sss.timeGates`. */
-  readonly routeAt?: string | null;
   readonly drawing: boolean;
   /** Add mode: the aim is over the map. */
   readonly adding: boolean;
@@ -101,10 +99,10 @@ const TASK_FORMATS: ReadonlySet<RouteFormat> = new Set(['xctsk', 'cup']);
 const NO_HEIGHTS = 'No ground heights';
 
 /** Downloads the route as `format`, loading the export chunk on first use. */
-async function saveAs(format: RouteFormat, actions: RouteActions, routeAt?: string | null): Promise<void> {
+async function saveAs(format: RouteFormat, actions: RouteActions): Promise<void> {
   const points = actions.waypoints(TASK_FORMATS.has(format)), { download, routeFile } = await import('./route-export');
   const ready = await points;
-  if (ready) download(routeFile(format, ready, { routeAt })); else actions.hint(NO_HEIGHTS);
+  if (ready) download(routeFile(format, ready)); else actions.hint(NO_HEIGHTS);
 }
 const MPH = 1.609344;
 const speedText = (kmh: number, units: UnitSystem) => units === 'imperial' ? `${Math.round(kmh / MPH)} mph` : `${kmh} km/h`;
@@ -203,7 +201,7 @@ export function RouteStrip(props: StripProps) {
           <button type="button" class="route-tool route-touch" aria-label="Add turnpoints" title="Add turnpoints" aria-pressed={props.adding} onClick={actions.add}><Glyph id="add-point" width={20} height={20} /></button>
           <button type="button" class="route-tool route-wide" aria-label="Draw" title="Draw the route" aria-pressed={props.drawing} onClick={actions.draw}><Glyph id="draw" width={18} height={18} /></button>
           {clear}
-          <Download actions={actions} routeAt={props.routeAt} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
+          <Download actions={actions} taskBlocked={props.taskBlocked} offlineSupported={props.offlineSupported ?? false} offline={props.offline ?? false} packable={props.packable ?? true} offlinePack={props.offlinePack ?? null} />
           <SizeButton sheet={sheet} onSheet={actions.sheet} />
           <details id="route-more" class="pop route-menu" onToggle={event => setMenuOpen((event.currentTarget as HTMLDetailsElement).open)}>
             <summary class="route-tool" aria-label="More route tools" title="More"><Glyph id="ellipsis" width={18} height={18} /></summary>
@@ -332,15 +330,15 @@ function HourRow({ hours, selected, conditions, stale, onStart }: { hours: Hours
 const CONDITION_WORD: Readonly<Record<Exclude<Condition, 'none'>, string>> = { hazard: 'hazard', nolift: 'no lift', low: 'low ceiling', weak: 'weak lift', good: 'workable lift' };
 
 /** One download button: the route's Offline switch, each file format, the page link, its QR code to hand the route over at launch, and XCTrack. */
-function Download({ actions, routeAt, taskBlocked, offlineSupported, offline, packable, offlinePack }: {
-  actions: RouteActions; routeAt?: string | null; taskBlocked: boolean; offlineSupported: boolean; offline: boolean; packable: boolean; offlinePack: PackState | null;
+function Download({ actions, taskBlocked, offlineSupported, offline, packable, offlinePack }: {
+  actions: RouteActions; taskBlocked: boolean; offlineSupported: boolean; offline: boolean; packable: boolean; offlinePack: PackState | null;
 }) {
   const [qr, setQr] = useState<string | null>(null);
   // A task waits for the turnpoint heights after the pop closes: the button runs the progress bar meanwhile.
   const [waiting, setWaiting] = useState(false);
   const save = (format: RouteFormat) => {
     if (TASK_FORMATS.has(format)) setWaiting(true);
-    void saveAs(format, actions, routeAt).finally(() => setWaiting(false));
+    void saveAs(format, actions).finally(() => setWaiting(false));
   };
   const opened = (event: Event) => {
     if (!(event.currentTarget as HTMLDetailsElement).open) return;
@@ -393,7 +391,7 @@ function Download({ actions, routeAt, taskBlocked, offlineSupported, offline, pa
           void navigator.clipboard?.writeText(location.href).then(() => actions.hint('Link copied'), () => actions.hint('Couldn\'t copy the link'));
         }}><Glyph id="copy" width={16} height={16} />Copy link</button>
         <hr />
-        <XcTrack actions={actions} routeAt={routeAt} blocked={taskBlocked} />
+        <XcTrack actions={actions} blocked={taskBlocked} />
       </div>
     </details>
   );
@@ -417,7 +415,7 @@ function SizeButton({ sheet, onSheet }: { sheet: Sheet; onSheet(next: Sheet): vo
  * Send to XCTrack, at the top of ⋯: a QR to scan on a desktop or an iPhone (XCTrack runs on Android); the app
  * link, the file to share and the QR on request on Android.
  */
-function XcTrack({ actions, routeAt, blocked }: { actions: RouteActions; routeAt?: string | null; blocked: boolean }) {
+function XcTrack({ actions, blocked }: { actions: RouteActions; blocked: boolean }) {
   const [open, setOpen] = useState(false), [qr, setQr] = useState<string | null>(null), [link, setLink] = useState<string | null>(null);
   // The task waits for the turnpoint heights, under the existing progress bar.
   const [waiting, setWaiting] = useState(false);
@@ -437,12 +435,12 @@ function XcTrack({ actions, routeAt, blocked }: { actions: RouteActions; routeAt
   const share = async () => {
     const [{ routeFile }, points] = await Promise.all([import('./route-export'), actions.waypoints(true)]);
     if (!points) { setOpen(false); actions.hint(NO_HEIGHTS); return; }
-    const file = routeFile('xctsk', points, { routeAt }), shared = new File([file.text], file.name, { type: file.type });
+    const file = routeFile('xctsk', points), shared = new File([file.text], file.name, { type: file.type });
     // A wait for the heights can outlast the tap's activation, which share needs: download instead.
     if (navigator.canShare?.({ files: [shared] })) await navigator.share({ files: [shared] }).catch((error: unknown) => {
-      if ((error as Error | null)?.name === 'NotAllowedError') void saveAs('xctsk', actions, routeAt);
+      if ((error as Error | null)?.name === 'NotAllowedError') void saveAs('xctsk', actions);
     });
-    else void saveAs('xctsk', actions, routeAt);
+    else void saveAs('xctsk', actions);
   };
   return (
     <>
