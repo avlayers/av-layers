@@ -13,6 +13,7 @@ import { zoneClock } from './overlay-status';
 import { nearestSites, prepareSearch, searchSites, siteHit } from '../features/sites/site-search';
 import { defaultName, sameSavedSpot, type SavedPlace } from '../features/sites/saved-places';
 import { lonNear } from '../features/map/mercator';
+import { prefersReducedMotion } from '../platform/layout';
 // Eager: a lazy link builder saved 690 B gzip but left the ⋯ rows dead until its chunk loaded.
 import { googleMapsUrl, meteoblueUrl, windyUrl, type ElsewhereView } from '../features/point/elsewhere';
 
@@ -292,6 +293,8 @@ export function createCommands(ctx: PreviewContext, ops: PreviewOps): PreviewCom
       await live.point.open(at, 'windgram', opened).then(() => { if (feature.current) focusPointOr(); }, () => {});
     },
     locate() { live.locationController?.locate(); },
+    zoomIn() { live.map?.zoomIn(prefersReducedMotion() ? { duration: 0 } : undefined); },
+    zoomOut() { live.map?.zoomOut(prefersReducedMotion() ? { duration: 0 } : undefined); },
     prepareSiteSearch: async () => {
       await live.sites?.loadWorld();
       if (!live.sites?.worldLoaded) return false;

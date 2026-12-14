@@ -104,6 +104,8 @@ const GLYPHS = {
   search: glyph('0 0 24 24', stroke('1.9', false), circle('11', '11', '6.5'), path('m20 20-4.2-4.2')),
   peek: glyph('0 0 24 24', { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8' }, path('M2.2 12s3.6-6.3 9.8-6.3 9.8 6.3 9.8 6.3-3.6 6.3-9.8 6.3S2.2 12 2.2 12Z'), circle('12', '12', '2.8')),
   'route-planner': glyph('0 0 24 24', stroke('1.8'), circle('5', '18', '2.2'), circle('19', '6', '2.2'), path('M7 16.5 11 12l3 2.5 3.6-6.6')),
+  plus: glyph('0 0 24 24', stroke('2', false), path('M12 5v14M5 12h14')),
+  minus: glyph('0 0 24 24', stroke('2', false), path('M5 12h14')),
   // An arrow down into a tray: keep this area on the device.
   offline: glyph('0 0 24 24', stroke('1.8'), path('M12 4v10.5M7.5 10.5 12 15l4.5-4.5M5 19.5h14')),
   // Crossed signal arcs: the browser reports no network connection.

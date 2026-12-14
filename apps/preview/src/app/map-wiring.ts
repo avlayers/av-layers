@@ -54,6 +54,14 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     ops.updateTimeUi(); ops.paintMapHorizon(); live.point?.feature.syncSelection();
   }
 
+  const syncZoomBounds = (): void => {
+    const min = map.getMinZoom?.(), max = map.getMaxZoom?.();
+    if (min === undefined || max === undefined) return;
+    const z = map.getZoom();
+    writer.forecast({ atMinZoom: z <= min, atMaxZoom: z >= max });
+  };
+  syncZoomBounds();
+  map.on('zoomend', syncZoomBounds);
   let settledAt = -Infinity, moving = false;
   map.on('click', event => {
     // A tap that stopped a moving map (a pan, a fling or the card's own ease) does nothing else; the popover stack swallows one that closed a popover.
@@ -131,6 +139,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     if (ctx.aborted() || ctx.mapFailed()) return;
     if (!ctx.startup.camera) ops.focusRegion(ctx.intent().model);
     writer.forecast({ mapReady: true });
+    syncZoomBounds();
     ops.updateOverlay(); ops.refreshSeam(); ops.writeUrl('replace');
   });
 }

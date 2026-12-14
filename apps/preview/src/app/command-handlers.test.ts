@@ -65,10 +65,11 @@ function setupFieldSwitch() {
     if (commit === true) ops.writeUrl('replace');
   });
 
+  const mapZoomIn = vi.fn(), mapZoomOut = vi.fn();
   const ctx = {
     store, startup, history,
     live: {
-      map: { getCenter: () => ({ lat: 46, lng: 7 }), getZoom: () => 10 },
+      map: { getCenter: () => ({ lat: 46, lng: 7 }), getZoom: () => 10, zoomIn: mapZoomIn, zoomOut: mapZoomOut },
       channels: [{ update: (view: ChannelView) => { skyUpdates.push(view); }, clear() {}, destroy() {} }],
       sky: { select: vi.fn(), prepare: vi.fn() },
       wind: { set: windSet, syncHostVisibility: vi.fn(), session: { update: vi.fn() } },
@@ -91,7 +92,7 @@ function setupFieldSwitch() {
   });
 
   return {
-    store, startup, writes, location, skyUpdates, windSet, windControlStates, syncChannels, cancelRestore,
+    store, startup, writes, location, skyUpdates, windSet, windControlStates, syncChannels, cancelRestore, mapZoomIn, mapZoomOut,
     commands: createCommands(ctx, ops)
   };
 }
@@ -188,4 +189,24 @@ it('syncs wind and sky overlays atomically without a spurious replaceState when 
   expect(test.windControlStates.at(-1)).toMatchObject({ visible: false });
   expect(test.syncChannels).toHaveBeenCalledTimes(1);
   expect(test.writes.map(w => w.mode)).toEqual(['push']);
+});
+
+it('zooms the map in and out, skipping animation when reduced motion is preferred', () => {
+  const test = setupFieldSwitch();
+  let reduced = false;
+  vi.stubGlobal('window', {
+    location: test.location,
+    matchMedia: (query: string) => ({ matches: reduced && query === '(prefers-reduced-motion: reduce)' })
+  });
+
+  test.commands.zoomIn();
+  test.commands.zoomOut();
+  expect(test.mapZoomIn).toHaveBeenLastCalledWith(undefined);
+  expect(test.mapZoomOut).toHaveBeenLastCalledWith(undefined);
+
+  reduced = true;
+  test.commands.zoomIn();
+  test.commands.zoomOut();
+  expect(test.mapZoomIn).toHaveBeenLastCalledWith({ duration: 0 });
+  expect(test.mapZoomOut).toHaveBeenLastCalledWith({ duration: 0 });
 });

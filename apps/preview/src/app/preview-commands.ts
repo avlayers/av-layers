@@ -59,6 +59,8 @@ export interface PreviewCommands {
   /** Selects the map's frame `id`; a frame off the map's timeline does nothing. */
   selectFrameId(id: string, history: 'push' | 'replace'): void;
   locate(): void;
+  zoomIn(): void;
+  zoomOut(): void;
   /** Starts loading the world's launches for search; resolves when `findSites` may find more than before, false when they failed to load. */
   prepareSiteSearch(): Promise<boolean>;
   /** Results for `query` measured from the map centre; for an empty one the saved, recent and nearby launches, or with `from` those nearest it. */
