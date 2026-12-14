@@ -130,7 +130,8 @@ function optionalFlagValue(args: readonly string[], name: string): string | unde
   return index >= 0 ? args[index + 1] : undefined;
 }
 
-async function main(args: readonly string[]): Promise<void> {
+async function main(rawArgs: readonly string[]): Promise<void> {
+  const args = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
   const command = args[0] ?? 'help';
   if (command === 'help' || command === '--help') {
     console.log('Usage: pnpm --filter @av/archive run archive -- <drain|extract|resolve|compile-roster|load-launches|matchup|archive-grid|restore-grid|extract-profiles|benchmark-profiles|compact|run-cycle|eligibility-matrix|generate-splits|inspect-profiles|inspect-compacted|inspect> ...');
