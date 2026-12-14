@@ -24,11 +24,14 @@
   .mini-scale-block { margin: 6px 0 8px; padding-top: 6px; border-top: 1px solid var(--av-border-subtle); }
   .mini-scale-block .mini-scale-label { margin: 0 0 4px; font-size: 10.5px; font-weight: 650; color: var(--av-text-muted); }
   .mini-scale-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mini-scale-row + .mini-scale-label { margin-top: 7px; }
   .mini-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-variant-numeric: tabular-nums; }
   .mini-bolt, .mini-diamond { width: 12px; height: 12px; }
   .mini-bolt { fill: var(--swatch-bg); stroke: var(--swatch-ink); stroke-width: 0.09; stroke-linejoin: round; paint-order: stroke; }
   .mini-chip[data-lightning] svg { width: 14px; height: 14px; }
   .mini-chip i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; border: 1px solid var(--av-swatch-edge); background: var(--swatch-bg); }
+  .mini-chip i.mini-line { width: 16px; height: 0; border: 0; border-radius: 0; border-top: 1.5px dashed var(--swatch-bg); background: none; }
+  .mini-chip i.mini-line[data-overcast] { border-top-width: 2.5px; }
   .key-action {
     padding: 3px 6px;
     border: 1px solid var(--av-border);

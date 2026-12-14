@@ -1,4 +1,4 @@
-import type { LayerId } from '@av/contracts/layers';
+import { SKY_COVER_TIERS, type LayerId } from '@av/contracts/layers';
 import type { PinnedBuild, UnitSystem } from '@av/client';
 import type { PointViewMode } from '@av/windgram';
 import { themeOption, type MapTheme } from '../../themes/registry';
@@ -109,7 +109,9 @@ function ScaleStops(props: { model: LegendModel }) {
 }
 
 function LayerKeyBody(props: ResolvedDockProps) {
-  const cloudStops = themeOption(props.theme).cloudLegend;
+  const cloudStops = themeOption(props.theme).cloudLegend, contours = themeOption(props.theme).cloudContours;
+  // Satellite IR shades high decks nearly as much as low ones; the other styles weight the shading to low cloud.
+  const lowWeighted = themeOption(props.theme).cloudStyle !== 'satellite-ir';
   const rainStops = themeOption(props.theme).rainLegend;
   // Products that can mark model lightning key both storm symbols, larger.
   const lightning = props.build !== null && LIGHTNING_MODELS.includes(props.build.manifest.model);
@@ -172,7 +174,10 @@ function LayerKeyBody(props: ResolvedDockProps) {
       ) : null}
       {props.cloudsVisible ? (
         <div class="mini-scale-block">
-          <p class="mini-scale-label">Cloud cover (%)</p>
+          {/* The shading and the lines answer different questions: say which is which. */}
+          <p class="mini-scale-label" title={lowWeighted ? 'Shading weighted to low cloud' : 'Shading: low and high cloud'}>
+            {lowWeighted ? 'Low cloud' : 'Cloud'}
+          </p>
           <div class="mini-scale-row">
             {cloudStops.map(stop => (
               <span key={stop.label} class="mini-chip">
@@ -180,6 +185,11 @@ function LayerKeyBody(props: ResolvedDockProps) {
                 {stop.label}
               </span>
             ))}
+          </div>
+          <p class="mini-scale-label" title="Lines: total cloud cover, all levels">Total cover</p>
+          <div class="mini-scale-row">
+            <span class="mini-chip"><i class="mini-line" style={{ '--swatch-bg': contours.brokenColor }} />{SKY_COVER_TIERS.broken}% BKN</span>
+            <span class="mini-chip"><i class="mini-line" data-overcast="" style={{ '--swatch-bg': contours.overcastColor }} />{SKY_COVER_TIERS.overcast}% OVC</span>
           </div>
         </div>
       ) : null}
