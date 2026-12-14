@@ -1,10 +1,12 @@
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { activationConfirmationSchema, parseBoundedJson, type ActivationConfirmation, type ModelId } from '@av/contracts';
+import { activationConfirmationSchema, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson, type ActivationConfirmation, type ModelId } from '@av/contracts';
 import type { Environment } from '@av/contracts/models';
-import { decodeLayerState, decodePointsZst, extractBuildPoints } from './extract.js';
+import { archiveGenerationManifestSchema, decodeLayerState, decodePointsZst, extractBuildPoints } from './extract.js';
 import { drainLedger, ledgerSegmentSchema, resolveAsOf, type LedgerSegment } from './ledger.js';
+import { joinAsIssuedStationForecast, type ForecastDescriptorsSnapshot, type ObservationRecord } from './matchup.js';
+import { compileRightsClearedRoster, type StationEpochInput, type StationEpochMapping } from './roster.js';
 import { sha256Hex, type ArchiveWriteStore } from './storage.js';
 
 function createLocalDirStore(rootDir: string): ArchiveWriteStore {
@@ -121,6 +123,36 @@ async function main(args: readonly string[]): Promise<void> {
       if (obj) confirmations.push(activationConfirmationSchema.parse(parseBoundedJson(obj.bytes)));
     }
     console.log(JSON.stringify(resolveAsOf(segments, confirmations, epoch, asOfUtc), null, 2));
+  } else if (command === 'compile-roster') {
+    const raw = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8')) as StationEpochInput[];
+    const compiled = compileRightsClearedRoster(raw);
+    console.log(JSON.stringify(compiled, null, 2));
+  } else if (command === 'matchup') {
+    const input = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8')) as {
+      decisionUtc: string; validUtc: string; truthCutoffUtc: string; epoch: number;
+      stationEpoch: StationEpochMapping; observations: ObservationRecord[];
+      segments: LedgerSegment[]; confirmations: ActivationConfirmation[];
+      buildManifestKeys?: readonly string[];
+    };
+    const builds = new Map<string, { descriptors: ForecastDescriptorsSnapshot; rows: ReturnType<typeof decodePointsZst> }>();
+    for (const key of input.buildManifestKeys ?? []) {
+      const manObj = await archiveStore.get(key);
+      if (!manObj) throw new Error(`Missing build archive manifest: ${key}`);
+      const genMan = archiveGenerationManifestSchema.parse(parseBoundedJson(manObj.bytes));
+      const [descObj, ptsObj] = await Promise.all([archiveStore.get(genMan.files.descriptors.key), archiveStore.get(genMan.files.points.key)]);
+      if (!descObj || descObj.bytes.byteLength !== genMan.files.descriptors.bytes || sha256Hex(descObj.bytes) !== genMan.files.descriptors.sha256) {
+        throw new Error(`Descriptors missing or corrupt: ${genMan.files.descriptors.key}`);
+      }
+      if (!ptsObj || ptsObj.bytes.byteLength !== genMan.files.points.bytes || sha256Hex(ptsObj.bytes) !== genMan.files.points.sha256) {
+        throw new Error(`Points missing or corrupt: ${genMan.files.points.key}`);
+      }
+      builds.set(genMan.buildId, {
+        descriptors: parseBoundedJson(descObj.bytes, MAX_MANIFEST_JSON_TOKENS) as ForecastDescriptorsSnapshot,
+        rows: decodePointsZst(ptsObj.bytes)
+      });
+    }
+    const result = joinAsIssuedStationForecast({ ...input, builds });
+    console.log(JSON.stringify(result, null, 2));
   } else if (command === 'inspect') {
     const obj = await archiveStore.get(flagValue(args, 'points'));
     if (!obj) throw new Error('Points object not found');
