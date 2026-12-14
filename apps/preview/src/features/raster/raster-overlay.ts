@@ -3,7 +3,7 @@ import { createSourceRasterTileProtocol, layerRasterMaxZoom, type ForecastReques
 import type { LayerId } from '@av/contracts/layers';
 import { renderedFrames } from '@av/contracts/publication';
 import { removeProtocol } from 'maplibre-gl';
-import { canRetainRasterOverview, MAX_RASTER_SOURCES } from './raster-budget';
+import { canRetainRasterOverview, MAP_TEXTURE_POOL_RESERVE_BYTES, MAX_RASTER_SOURCES, rasterSourceBytes } from './raster-budget';
 import { FOCUS_DWELL_MS, RasterOverview } from './raster-overview';
 import type { ChannelView } from '../../channels/channel';
 import type { LiftSurface } from '../../channels/lift-surface';
@@ -284,7 +284,9 @@ export class RasterOverlay implements LiftSurface {
         this.addSlot(sel, true);
       } catch (error) {
         if (error instanceof RasterBudgetError) {
-          this.overview?.relievePressure?.();
+          const needed = rasterSourceBytes(this.map, layerRasterMaxZoom(sel.build.manifest, sel.layer))
+            + (this.slots.length ? 0 : MAP_TEXTURE_POOL_RESERVE_BYTES);
+          this.relieveForActive(needed);
           try {
             this.addSlot(sel, true);
           } catch (retryError) {
@@ -545,18 +547,22 @@ export class RasterOverlay implements LiftSurface {
     this.pool.trim(Math.max(limit, this.active ? 1 + staging : 0));
     return limit;
   }
+  private relieveForActive(requiredBytes: number): void {
+    const before = this.options.budget?.used ?? 0;
+    const relieved = Boolean(this.options.relieveExternal?.(requiredBytes));
+    const freed = this.options.budget ? before - this.options.budget.used : 0;
+    if (!relieved || freed < requiredBytes) {
+      this.overview?.relievePressure?.(Math.max(1, requiredBytes - freed));
+    }
+  }
+
   private enforceBudget(): void {
     const sel = this.requested ?? this.active;
     if (!sel) return;
     if (this.options.budget) {
       this.pool.fitStandby(() => { this.limited = true; });
       const active = this.active;
-      if (active?.lease && !this.pool.fitActive(active, bytes => {
-        const before = this.options.budget?.used ?? 0;
-        const relieved = Boolean(this.options.relieveExternal?.(bytes));
-        const freed = this.options.budget ? before - this.options.budget.used : 0;
-        if (!relieved || freed < bytes) this.overview?.relievePressure?.(Math.max(1, bytes - freed));
-      })) {
+      if (active?.lease && !this.pool.fitActive(active, bytes => this.relieveForActive(bytes))) {
         this.limited = true;
         if (this.overview?.ready(active.build, active.layer, active.frame) && this.overview.show(active.build, active.layer, active.frame, this.effectiveOpacity(active.layer))) {
           this.paint.coarse = { build: active.build, layer: active.layer, frame: active.frame };
