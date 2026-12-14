@@ -4,7 +4,7 @@ import type { CardAirspace } from '@av/windgram/airspace';
 import { Glyph } from '../../ui/glyphs';
 import { themeOption, type MapTheme } from '../../themes/registry';
 import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
-import { GUST_OFF_KMH, LAUNCH_GREEN, leeSide, sectorLevel, STRONG_MPS } from '../sites/launch-fit';
+import { GUST_OFF_KMH, LAUNCH_GREEN, leeSide, sectorLevel, STRONG_MPS, tailWind } from '../sites/launch-fit';
 import { formatWind } from '../sites/site-search';
 import { dayStrip, STRIP_FIRST_HOUR, STRIP_HOURS } from './day-strip';
 import { hazardItems } from './hazard-items';
@@ -138,8 +138,10 @@ export function roseLabel(values: PointCardValues | null, units: UnitSystem, sec
 export function WindRose({ values, units, sectors, sectorsEstimated, hazard }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
   const label = roseLabel(values, units, sectors, sectorsEstimated);
-  const lee = leeSide({ wind: sectors, windEstimated: sectorsEstimated }, values?.aloft);
-  const off = mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH || lee;
+  const site = { wind: sectors, windEstimated: sectorsEstimated };
+  const lee = leeSide(site, values?.aloft);
+  const tail = from !== null && mps !== null && tailWind(site, { mps, fromDeg: from });
+  const off = mps !== null && mps >= STRONG_MPS || values?.launchGustKmh != null && values.launchGustKmh >= GUST_OFF_KMH || lee || tail;
   const face = off ? HAZARD_SWATCH : windSwatch(mps === null || gust === null ? mps : Math.max(mps, gust));
   return (
     <svg class="point-rose" data-lee={lee ? '' : undefined} viewBox="0 0 64 64" width="64" height="64" role="img" aria-label={label} style={face ? { '--swatch-ink': face.ink } : undefined}>

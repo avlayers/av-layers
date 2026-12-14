@@ -412,3 +412,34 @@ it('shows a lee warning in WindRose when 750 m wind blows from behind the launch
     void win.happyDOM.close();
   }
 });
+
+it('renders WindRose off on sourced-sector tailwinds >= 10 km/h and stays normal below 10 km/h or on estimated sectors', () => {
+  const win = new Window(), prevDoc = globalThis.document;
+  globalThis.document = win.document as unknown as Document;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const store = createPreviewStore(createStartup('', null).initial);
+  const south = 2 << 8;
+  const show = (kmh: number, fromDeg: number, site: { wind?: number; windEstimated?: true } = { wind: south }) => {
+    store.writer.point({ open: true, location: 'South Launch', site: { lat: 40.457, lon: -111.902, ...site },
+      card: { windFromDeg: fromDeg, windMps: kmh / 3.6, gustMps: null, launchGustKmh: null, aloft: { mps: 10 / 3.6, fromDeg: 180 }, liftMslM: 1500, liftAglM: 600, cloudBase: false, noLift: false, climbMps: 1, stars: null } });
+    render(<PointCard store={store} commands={{ hint: vi.fn(), pointElsewhere: () => null } as never} />, host);
+    return host.querySelector<SVGElement>('.point-rose')!;
+  };
+  try {
+    // 14 km/h northerly tailwind on south launch -> off (hazard face).
+    expect(show(14, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
+    // Exact 10 km/h threshold -> off (hazard face).
+    expect(show(10, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe('var(--av-hazard)');
+    // 9 km/h light valley breeze from behind -> normal wind swatch.
+    expect(show(9, 0).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(9 / 3.6)!.bg);
+    // Terrain-estimated sectors -> normal wind swatch (no direction verdict against estimated sectors).
+    expect(show(14, 0, { wind: south, windEstimated: true }).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(14 / 3.6)!.bg);
+    // On-sector southerly 14 km/h -> normal wind swatch.
+    expect(show(14, 180).querySelector<SVGElement>('.rose-face')!.style.getPropertyValue('--swatch-bg')).toBe(windSwatch(14 / 3.6)!.bg);
+  } finally {
+    render(null, host);
+    globalThis.document = prevDoc;
+    void win.happyDOM.close();
+  }
+});

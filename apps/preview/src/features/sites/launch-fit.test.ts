@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, leeSide } from './launch-fit';
+import { FIT_CROSS, FIT_OFF, FIT_ON, FIT_PLAIN, launchFit, leeSide, tailWind } from './launch-fit';
 
 /** Good from the south-west (index 5), possible either side. */
 const sw = { wind: 2 << 10 | 1 << 8 | 1 << 12 };
@@ -69,5 +69,17 @@ describe('launchFit', () => {
     expect([30, 35.9, 36].map(gust => launchFit(all, at(15, 90), calm, gust))).toEqual([FIT_PLAIN, FIT_PLAIN, FIT_OFF]);
     expect([30, 35.9, 36].map(gust => launchFit(guessed, at(15, 5), calm, gust))).toEqual([FIT_CROSS, FIT_CROSS, FIT_OFF]);
     expect([30, 35.9, 36].map(gust => launchFit(guessed, at(15, 180), calm, gust))).toEqual([FIT_PLAIN, FIT_PLAIN, FIT_OFF]);
+  });
+
+  it('flags sourced-sector tailwinds at or above 10 km/h in tailWind, matching launchFit', () => {
+    const south = { wind: 2 << 8 };
+    expect(tailWind(south, at(10, 0))).toBe(true);
+    expect(tailWind(south, at(14, 0))).toBe(true);
+    expect(tailWind(south, at(9.9, 0))).toBe(false);
+    expect(tailWind(south, at(14, 180))).toBe(false);
+    expect(tailWind({ ...south, windEstimated: true }, at(14, 0))).toBe(false);
+    expect(tailWind({ wind: 0xaaaa }, at(14, 0))).toBe(false);
+    expect(tailWind({}, at(14, 0))).toBe(false);
+    expect(tailWind(south, null)).toBe(false);
   });
 });

@@ -46,6 +46,12 @@ export function leeSide(site: { readonly wind?: number; readonly windEstimated?:
   return Boolean(sectors && aloft && !site.windEstimated && sectors !== ALL_GOOD && aloft.mps >= LEE_MPS && levelFrom(sectors, aloft.fromDeg) === 0);
 }
 
+/** Whether ground wind blows from behind a sourced-sector launch at or above `TAIL_MPS`. */
+export function tailWind(site: { readonly wind?: number; readonly windEstimated?: boolean }, ground: { mps: number; fromDeg: number } | null | undefined): boolean {
+  const sectors = site.wind;
+  return Boolean(sectors && ground && !site.windEstimated && sectors !== ALL_GOOD && ground.mps >= TAIL_MPS && levelFrom(sectors, ground.fromDeg) === 0);
+}
+
 /**
  * The launch's fit for its ground wind and the wind `ALOFT_M` above the ground, either null where unknown, and its gust
  * (`gustKmh`, km/h less an interval maximum's excess; null while it is unread, left out where there is none to read).

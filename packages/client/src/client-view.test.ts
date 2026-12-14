@@ -420,6 +420,63 @@ it('interpolates the 750 m AGL wind from the hour profile for PointCard lee chec
   expect(pointCardValues(base, build).aloft).toBeNull();
 });
 
+it('prefers 4-donor bilinear 10 m wind, gust, and aloft override over single-donor profile diagnostics in pointCardValues', () => {
+  const build = fixtureBuild();
+  const valid = (value: number, interpolated = true) => ({ value, status: 'valid' as const, support: 0, interpolated, surfaceId: 'gfs-native' });
+  const leeProfile = {
+    modelTerrainM: 1000, surfacePressureHpa: 900, status: 'valid' as const,
+    levels: [
+      { pressureHpa: 850, heightM: 1500, temperatureC: 10, dewPointC: 2, uWindMps: 0, vWindMps: -8, omegaPaS: null },
+      { pressureHpa: 800, heightM: 2000, temperatureC: 6, dewPointC: -2, uWindMps: 0, vWindMps: -8, omegaPaS: null }
+    ]
+  };
+  // Northerly single-donor (v = -4 m/s -> 0°, 14.4 km/h) vs bilinear southerly blend (v = +2.36 m/s -> 180°, 8.5 km/h)
+  // and 38 km/h donor gust vs 29.79 km/h bilinear blend.
+  const opposedFrame = {
+    ...build.manifest.frames[0]!,
+    intervalStart: '2026-10-30T00:00:00Z', intervalEnd: '2026-10-30T01:00:00Z',
+    layers: {
+      'wind-10m-u': valid(0),
+      'wind-10m-v': valid(8.5 / 3.6),
+      'wind-gust-10m': valid(29.79 / 3.6),
+    },
+    profile: leeProfile,
+    derived: { wind10mSpeedMps: 4, wind10mDirDeg: 0 } as never,
+  };
+  const validTimeBuild = { ...build, manifest: { ...build.manifest, descriptors: { ...build.manifest.descriptors, layers: { ...build.manifest.descriptors.layers, 'wind-gust-10m': { ...build.manifest.descriptors.layers['wind-gust-10m'], timeSupport: 'valid-time' } } } } } as typeof build;
+  const opposed = pointCardValues(opposedFrame, validTimeBuild, { aloft: { mps: 15 / 3.6, fromDeg: 180 } });
+  expect(opposed.windFromDeg).toBeCloseTo(180, 6);
+  expect(opposed.windMps).toBeCloseTo(8.5 / 3.6, 6);
+  expect(opposed.launchGustKmh).toBeCloseTo(29.79, 6);
+  // Map 750 m bilinear override agrees with on-sector southerly aloft rather than single-donor northerly lee profile.
+  expect(opposed.aloft).toEqual({ mps: 15 / 3.6, fromDeg: 180 });
+  // Matches Point Details (pointFrameView).
+  expect(pointFrameView(opposedFrame, validTimeBuild, 'metric').summary).toContain('10 m 8.5 km/h 180°');
+
+  // Absent map aloft (#451): explicit null suppresses single-donor profile lee fallback.
+  expect(pointCardValues(opposedFrame, validTimeBuild, { aloft: null }).aloft).toBeNull();
+  // Without map aloft override, falls back to profile 750 m wind.
+  expect(pointCardValues(opposedFrame, validTimeBuild).aloft).toMatchObject({ mps: expect.closeTo(8, 6), fromDeg: expect.closeTo(0, 6) });
+
+  // Uniform southerly control: donor and bilinear agree.
+  const uniformFrame = {
+    ...opposedFrame,
+    layers: { 'wind-10m-u': valid(0, false), 'wind-10m-v': valid(6, false), 'wind-gust-10m': valid(20 / 3.6, false) },
+    derived: { wind10mSpeedMps: 6, wind10mDirDeg: 180 } as never,
+  };
+  const uniform = pointCardValues(uniformFrame, validTimeBuild);
+  expect(uniform.windFromDeg).toBeCloseTo(180, 6);
+  expect(uniform.windMps).toBeCloseTo(6, 6);
+  expect(uniform.launchGustKmh).toBeCloseTo(20, 6);
+
+  // Missing gust & fallback to derived 10 m wind when sampled components are absent.
+  const derivedOnly = pointCardValues({ ...opposedFrame, layers: {} }, validTimeBuild);
+  expect(derivedOnly.windMps).toBe(4);
+  expect(derivedOnly.windFromDeg).toBe(0);
+  expect(derivedOnly.gustMps).toBeNull();
+  expect(derivedOnly.launchGustKmh).toBeNull();
+});
+
 it('groups thousands with a comma where the decimal mark is a point, else a narrow space, keeping the point', () => {
   try {
     expect(formatNumber(12500)).toBe('12,500');
