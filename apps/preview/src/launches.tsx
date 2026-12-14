@@ -145,11 +145,15 @@ function LaunchesApp({ root }: { readonly root: HTMLElement }) {
     <LaunchDirectory
       catalog={catalog}
       savedPlaces={savedPlaces.list.value}
+      saved={isSaved}
       initialCountry={route.country}
       initialQuery={route.query}
       theme={theme}
       wgTheme={wgTheme}
       units={units}
+      onThemeChange={setTheme}
+      onWgThemeChange={setWgTheme}
+      onUnitsChange={setUnits}
       onNavigate={navigate}
     />
   );

@@ -580,7 +580,7 @@ export function LaunchPage({
               </div>
             </details>
             <a class="launch-btn launch-map-btn" href={mapHref} title="Open on map">
-              <Glyph id="field" width={15} height={15} />
+              <Glyph id="map" width={15} height={15} />
               <span>Map</span>
             </a>
           </div>
