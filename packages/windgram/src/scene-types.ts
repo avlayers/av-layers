@@ -88,6 +88,8 @@ export interface WindgramReading {
   surfaceWindDirectionDeg: number | null;
   precipitationMmHr: number | null;
   capeJkg: number | null;
+  /** Multiplies source CAPE before comparing against instability thresholds (1.5 for mixed-layer CAPE, 1 otherwise). */
+  capeFactor?: number;
   cloudCoverTotalPercent: number | null;
   cloudCoverLowPercent: number | null;
   estimatedClimbMps: number | null;

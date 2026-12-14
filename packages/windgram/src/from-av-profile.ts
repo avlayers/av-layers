@@ -13,6 +13,7 @@ import { resolveSiteTimeZone } from '@av/client/timezone';
 import { renderedFrames } from '@av/contracts/publication';
 import {
   SINK_RATE_MPS,
+  STAR_RATING_PARAMETERS,
   usableLiftTopM,
   windFromComponents,
 } from '@av/soaring';
@@ -192,6 +193,8 @@ interface CreatePointForecastOptions {
 /** Keep chart hours and resolved fine-surface elevation for the lifetime of one pinned point. */
 export function createPointForecast(build: PinnedBuild, point: GeoPoint, options?: CreatePointForecastOptions) {
   const layers = build.manifest.descriptors.layers;
+  const cape = layers['cape-jkg']?.definition;
+  const capeFactor = cape?.kind === 'cape' && cape.parcel === 'mixed-layer' ? STAR_RATING_PARAMETERS.mixedLayerCapeFactor : 1;
   const gust = layers['wind-gust-10m'], precipitation = layers['precip-rate'];
   const { lat, lon } = point;
   const siteTz = options?.timeZone
@@ -210,6 +213,7 @@ export function createPointForecast(build: PinnedBuild, point: GeoPoint, options
     },
     semantics: {
       capeLabel: layers['cape-jkg']?.label,
+      capeFactor,
       gust: gust ? gust.timeSupport === 'interval-maximum' ? 'hourMax' : 'instant' : null,
       precipitation: precipitation ? precipitation.timeSupport === 'valid-time' ? 'instantRate' : 'windowMeanRate' : null,
     },

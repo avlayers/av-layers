@@ -11,7 +11,7 @@ import { formatQuantity, mpsToKnots } from './windgram-format.ts';
 import { TOL_SNAP_PX } from './windgram-hit-test.ts';
 import type { RouteSectionColumn, RouteSectionInput, RouteSectionLayout, RouteSectionWind } from './route-section.ts';
 import { isNoGo, UNKNOWN_TAG, zoneName } from './airspace-limit.ts';
-import { airspaceRows, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
+import { airspaceRows, FL_FLOOR_NOTE, routeBoxAt, routeBoxRect, routeZonesAt } from './windgram-airspace.ts';
 
 /** A level the cursor snaps to. */
 type RouteSnap = 'ground' | 'tol' | 'base' | 'lcl' | 'top';
@@ -220,7 +220,9 @@ export function createRouteCursor(svg: SVGSVGElement | null, input: RouteSection
     const column = columns[p.index]!, reading = routeReading(column, p.heightM, input.winds, p.index);
     const climb = reading.estimatedClimbMps;
     const hot = routeBoxAt(scale, input.airspace ?? [], column.atM, p.heightM)?.tag;
-    const airspace = zonesAt(p.index).filter(zone => !zone.above).map(zone => zoneName(zone.tag)).sort((a, b) => Number(b === hot) - Number(a === hot));
+    const airspace = zonesAt(p.index).filter(zone => !zone.above)
+      .sort((a, b) => Number(b.tag === hot) - Number(a.tag === hot))
+      .map(zone => zone.flFloor ? `${zoneName(zone.tag)}, ${FL_FLOOR_NOTE}` : zoneName(zone.tag));
     const unreached = input.unreachedAtM != null && column.atM > input.unreachedAtM;
     // AGL counts from the highest ground in the column's stretch: said in full, as the tile has no room for it.
     const said = header(p).replace(/ AGL$/, ' above the highest ground');

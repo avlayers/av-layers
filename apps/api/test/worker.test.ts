@@ -245,18 +245,17 @@ describe('read-only worker', () => {
     }
   }, 60_000);
 
-  it('reads GFS builds published under soaring-land-v1 coverage and refuses other coverage ids', async () => {
-    // The coverage prose every soaring-land-v1 GFS build carries, in its manifest and its coverage descriptors.
+  it('refuses GFS builds published under retired soaring-land-v1 or other non-current coverage ids', async () => {
     const V1_DESCRIPTION = 'Land and coastal buffer between 55°S and 65°N; Russia, China, Greenland, Antarctica and Africa excluded.';
     const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!;
     expect(gfs.coverageId).toBe('soaring-land-v2');
     expect(gfs.coverageDescription).not.toBe(V1_DESCRIPTION);
-    for (const [i, [id, status]] of ([['soaring-land-v1', 200], ['soaring-land-v0', 503]] as const).entries()) {
+    for (const [i, id] of (['soaring-land-v1', 'soaring-land-v0'] as const).entries()) {
       const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000002${i}`, now);
       restore(publication, { ...publication.manifest, descriptors: { ...publication.manifest.descriptors, coverageDescription: V1_DESCRIPTION },
         surfaces: publication.manifest.surfaces.map(surface => relabelCoverage(publication, surface, id, V1_DESCRIPTION)) });
       const response = await callSparse(new SparseMemoryBucket(publication.objects, publication.shards), realSample(publication));
-      expect(response.status, await response.clone().text()).toBe(status);
+      expect(response.status, await response.clone().text()).toBe(503);
       await response.arrayBuffer();
     }
   }, 60_000);

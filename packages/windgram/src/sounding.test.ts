@@ -121,6 +121,9 @@ describe('Sounding scene', () => {
     const withCape = (cape: number) => hours.map(hour => ({ ...hour, surface: { ...hour.surface, capeJkg: cape } }));
     expect(draw(withCape(0), cu).svg).not.toContain('wg-sounding-storm');
     expect(draw(withCape(0).map(hour => ({ ...hour, stormLevel: 3 })), cu).svg).not.toContain('wg-sounding-storm');
+    // Mixed-layer CAPE (ICON, capeFactor = 1.5): 700 * 1.5 = 1050 >= 1000 triggers storm CAPE shading; unscaled 700 does not.
+    expect(renderSounding({ hours: withCape(700), index: cu, width: 360, height: 300, system: 'metric', southern: false, theme: 'paper', daylight: null, label: 'Sat 14:00' }).svg).not.toContain('wg-sounding-storm');
+    expect(renderSounding({ hours: withCape(700), index: cu, width: 360, height: 300, system: 'metric', southern: false, theme: 'paper', daylight: null, label: 'Sat 14:00', capeFactor: 1.5 }).svg).toContain('wg-sounding-storm');
     const south = renderSounding({ hours, index: 14, width: 360, height: 300, system: 'metric', southern: true, theme: 'navy', daylight: null, label: '' });
     const barbs = (svg: string) => svg.match(/class="wg-barb-(?:ok|mod|caution|danger|pennant)">.*?<\/g>/g) ?? [];
     expect(barbs(south.svg).length).toBeGreaterThan(0);

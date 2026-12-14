@@ -32,6 +32,8 @@ interface SoundingInput {
   readonly daylight: { readonly sunrise: number; readonly sunset: number } | null;
   /** The hour, e.g. `Sat 14:00`. */
   readonly label: string;
+  /** Multiplies source CAPE before comparing against `HIGH_INSTABILITY_CAPE_JKG` (1.5 for mixed-layer CAPE, 1 otherwise). */
+  readonly capeFactor?: number;
 }
 
 /** Values at one height: the height and wind as text, air and dew point as text for their own colours. */
@@ -88,6 +90,7 @@ export function renderSounding(input: SoundingInput): Sounding {
   if (!(topM - floorM >= MIN_WINDOW_M)) return empty;
   // The trigger temperature reads the morning: hours up to the day's warmest.
   const warmestMs = Date.parse(drawable.reduce((a, b) => (b.hour.surface.temperatureC ?? -Infinity) > (a.hour.surface.temperatureC ?? -Infinity) ? b : a).hour.validAt);
+  const capeFactor = input.capeFactor ?? 1;
   const hours: Hour[] = drawable.map(({ hour, column }) => {
     const tolM = effectiveHourUsableLiftTopM(hour), fallback = isHourNativeLiftFallback(hour);
     const regime = classifyConvectiveCloudRegime(hour), baseM = convectiveCloudBaseM(hour, regime);
@@ -96,7 +99,7 @@ export function renderSounding(input: SoundingInput): Sounding {
     const day = input.daylight !== null && ms >= input.daylight.sunrise && ms <= Math.min(input.daylight.sunset, warmestMs);
     const triggerC = regime === 'none' && day ? triggerTemperatureC(column, topM) : null;
     return {
-      hour, column, tolM, fallback, baseM, stormy: regime !== 'none' && (hour.surface.capeJkg ?? 0) >= HIGH_INSTABILITY_CAPE_JKG,
+      hour, column, tolM, fallback, baseM, stormy: regime !== 'none' && (hour.surface.capeJkg ?? 0) * capeFactor >= HIGH_INSTABILITY_CAPE_JKG,
       // Saturated from the drawn cloud base, so the bend meets the cloud mark; a blue hour's parcel saturates at its own LCL.
       trace: lift ? parcelTrace(column, baseM ?? parcelLclM(column), topM) : [],
       triggerC: triggerC !== null && column.parcel && triggerC > column.parcel.t ? triggerC : null,

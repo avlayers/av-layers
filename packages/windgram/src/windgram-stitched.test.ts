@@ -111,6 +111,20 @@ describe('Stitched windgram', () => {
     const shear = { lowerM: 800, upperM: 1200, vectorChangeMps: 4, perKmMps: 10 };
     t.paint({ ...base, precipitationMmHr: 1.0, capeJkg: 1200, windShear: shear }, '600 m AGL', '1,000 m MSL');
     expect(t.text('tile-hazard')).toBe('1.0 mm/h · CAPE 1,200 · Shr');
+    // ICON mixed-layer CAPE (capeFactor = 1.5): 700 * 1.5 = 1050 >= 1000 triggers instability warning; unscaled 700 does not.
+    const iconBuild = structuredClone(build);
+    iconBuild.manifest.descriptors.layers['cape-jkg'] = {
+      ...iconBuild.manifest.descriptors.layers['cape-jkg']!,
+      definition: { version: 1, id: 'dwd-icon-cape-ml-v1', kind: 'cape', parcel: 'mixed-layer', sourceParameter: 'CAPE_ML', sourceLevel: 'mixed-layer', instantaneous: true },
+    };
+    const iconFrame = structuredClone(gapFrame);
+    add(iconFrame, { 'precip-rate': 0, 'cape-jkg': 700 });
+    const iconReading = readWindgram(dayView(forecastOf(iconBuild, point, [iconFrame])), 0, 1000);
+    expect(iconReading.capeFactor).toBe(1.5);
+    t.paint({ ...iconReading, windShear: null, cloud: null, activeCloudLayer: null, cloudLayers: [] }, '600 m AGL', '1,000 m MSL');
+    expect(t.text('tile-hazard')).toBe('CAPE 700');
+    t.paint({ ...iconReading, capeFactor: 1, windShear: null, cloud: null, activeCloudLayer: null, cloudLayers: [] }, '600 m AGL', '1,000 m MSL');
+    expect(t.text('tile-hazard')).not.toContain('CAPE');
     t.paint({
       ...base, cloud: null, cloudLayers: [], activeCloudLayer: null, relativeHumidityPercent: null, cloudHumidityPercent: null,
       cloudCoverTotalPercent: 100, precipitationMmHr: null, capeJkg: 0, windShear: null,

@@ -21,6 +21,8 @@ export interface RouteAirspace {
   readonly ceilingM: number | null;
   /** The stretches read inside it, where the joined `fromM`–`toM` bridges short gaps: the cursor tests these. */
   readonly spans?: readonly (readonly [number, number])[];
+  /** True when the floor is a flight level drawn at its conservative 960 hPa, ISA −20 °C height. */
+  readonly flFloor?: boolean;
 }
 
 /** Tag type size and capital width, px. */
@@ -39,7 +41,9 @@ export function airspaceLinesMarkup(scale: WindgramScale, airspace: readonly Cha
   }).join('');
 }
 
-interface Zone { readonly tag: string; readonly nogo: boolean; readonly floor: number | null; readonly ceiling: number | null }
+/** Note attached to route flight-level airspace floors (drawn at 960 hPa, ISA −20 °C). */
+export const FL_FLOOR_NOTE = 'conservative floor (960 hPa)';
+interface Zone { readonly tag: string; readonly nogo: boolean; readonly floor: number | null; readonly ceiling: number | null; readonly flFloor?: boolean }
 
 /** The zones a chart names: none under its floor, and of the floors above its top only the lowest (`above`). */
 function named<T extends { readonly floor: number | null; readonly ceiling: number | null }>(scale: WindgramScale, zones: readonly T[]): (T & { above: boolean })[] {
@@ -52,9 +56,9 @@ function named<T extends { readonly floor: number | null; readonly ceiling: numb
 }
 
 /** A tag as SVG on a chip so it reads over the chart: its lines from x 3, the first baseline at `y`, `ROW` apart. */
-function chip(lines: readonly string[], nogo: boolean, hot: boolean, unknown: boolean, y: number): string {
+function chip(lines: readonly string[], nogo: boolean, hot: boolean, unknown: boolean, y: number, fl?: boolean): string {
   const width = Math.max(...lines.map(tagWidth)), height = TAG_SIZE + 3 + (lines.length - 1) * ROW;
-  return `<g class="wg-as-tag"${nogo ? ' data-nogo=""' : ''}${hot ? ' data-hot=""' : ''}${unknown ? ' data-unknown=""' : ''}><rect x="0" y="${fmt(y - TAG_SIZE)}" width="${fmt(width)}" height="${fmt(height)}" rx="2"/>`
+  return `<g class="wg-as-tag"${nogo ? ' data-nogo=""' : ''}${hot ? ' data-hot=""' : ''}${unknown ? ' data-unknown=""' : ''}>${fl ? `<title>${FL_FLOOR_NOTE}</title>` : ''}<rect x="0" y="${fmt(y - TAG_SIZE)}" width="${fmt(width)}" height="${fmt(height)}" rx="2"/>`
     + `${lines.map((line, i) => text(3, y + i * ROW, line, 'text-anchor="start"')).join('')}</g>`;
 }
 
@@ -156,7 +160,9 @@ export function routeZonesAt(scale: WindgramScale, airspace: readonly RouteAirsp
     const seen = lowest.get(zone.tag);
     if (zone.fromM < toM && fromM < zone.toM && (!seen || (zone.floorM ?? -Infinity) < (seen.floorM ?? -Infinity))) lowest.set(zone.tag, zone);
   }
-  return ordered(scale, [...lowest.values()].map(zone => ({ tag: zone.tag, nogo: isNoGo(zone), floor: zone.floorM, ceiling: zone.ceilingM })));
+  return ordered(scale, [...lowest.values()].map(zone => ({
+    tag: zone.tag, nogo: isNoGo(zone), floor: zone.floorM, ceiling: zone.ceilingM, flFloor: zone.flFloor ?? /(?:^| )FL\d+$/.test(zone.tag)
+  })));
 }
 
 /** The airspace over the point in `hour` (flight levels at its pressure), in readout order. */
@@ -174,7 +180,7 @@ export function pointZonesAt(scale: WindgramScale, airspace: readonly ChartAirsp
 export function airspaceRows(zones: ReturnType<typeof ordered>, top: number, width: number, room: number, hot?: string): { markup: string; height: number } {
   const fits = Math.max(4, Math.floor((width - 6) / TAG_CHAR)), most = Math.max(1, Math.floor((room - 2) / ROW));
   const layout = (list: typeof zones, lines: number) => {
-    const chips: { lines: string[]; nogo: boolean; hot: boolean; unknown: boolean }[] = [];
+    const chips: { lines: string[]; nogo: boolean; hot: boolean; unknown: boolean; fl?: boolean }[] = [];
     let used = 0;
     for (const zone of list) {
       const wrapped = wrap(`${zone.above ? '▲ ' : ''}${zone.tag}`, fits);
@@ -182,7 +188,7 @@ export function airspaceRows(zones: ReturnType<typeof ordered>, top: number, wid
       const kept = wrapped.slice(0, lines - used);
       // Out of room inside the first name: its last line kept ends in an ellipsis.
       if (kept.length < wrapped.length) kept[kept.length - 1] = `${kept.at(-1)!.slice(0, fits - 1)}…`;
-      chips.push({ lines: kept, nogo: zone.nogo, hot: zone.tag === hot, unknown: zone.tag === UNKNOWN_TAG });
+      chips.push({ lines: kept, nogo: zone.nogo, hot: zone.tag === hot, unknown: zone.tag === UNKNOWN_TAG, fl: zone.flFloor });
       used += Math.min(wrapped.length, lines - used);
     }
     const last = chips.at(-1), more = list.length - chips.length;
@@ -198,6 +204,6 @@ export function airspaceRows(zones: ReturnType<typeof ordered>, top: number, wid
   const own = layout(zones, most);
   const { chips } = first > 0 ? layout([zones[first]!, ...zones.slice(0, first), ...zones.slice(first + 1)], own.rows) : own, height = own.rows;
   let row = 0;
-  const markup = chips.map(item => { const at = row; row += item.lines.length; return chip(item.lines, item.nogo, item.hot, item.unknown, top + 2 + at * ROW + TAG_SIZE); }).join('');
+  const markup = chips.map(item => { const at = row; row += item.lines.length; return chip(item.lines, item.nogo, item.hot, item.unknown, top + 2 + at * ROW + TAG_SIZE, item.fl); }).join('');
   return { markup, height: height ? height * ROW + 2 : 0 };
 }

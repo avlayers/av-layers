@@ -56,12 +56,14 @@ describe('airspace query', () => {
   it('reads a route every ~100 m into stretches, AGL limits over the ground in reach of each, open over unknown ground', async () => {
     // 6.05 → 6.45 along 45.9: CTR (with its hole), TMA, then the R area; a 1,500 m peak stands between two ground samples in it.
     const ground = Array.from({ length: 41 }, (_, i) => i === 36 ? 1500 : 500);
-    expect(rounded(await along([{ lat: 45.9, lon: 6.05 }, { lat: 45.9, lon: 6.45 }], ground))).toEqual([
+    const zones = await along([{ lat: 45.9, lon: 6.05 }, { lat: 45.9, lon: 6.45 }], ground);
+    expect(rounded(zones)).toEqual([
       ['CTR ANNECY D SFC–4000ft', 0, 2.8, null, 1219],
       ['TMA ANNECY C FL65', 0, 18.8, 1400, 4110],
       ['CTR ANNECY D SFC–4000ft', 4.8, 13.8, null, 1219],
       ['R 99 500ft AGL', 24.1, 30.1, 652, 1805]
     ]);
+    expect(zones.map(zone => zone.flFloor ?? false)).toEqual([false, true, false, false]);
     const [r99] = await along([{ lat: 45.9, lon: 6.38 }, { lat: 45.9, lon: 6.42 }], [NaN, NaN]);
     expect(r99).toMatchObject({ floorM: 152.4, ceilingM: null, boxed: false });
   });
