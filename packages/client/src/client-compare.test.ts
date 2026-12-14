@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CatalogModelEntry } from '@av/contracts/publication';
 import { SUPPORT_CUMULUS } from '@av/contracts/layers';
 import { peakNetClimbMps } from '@av/contracts/units';
-import { compareModelDays, strongestClimb, type ModelDaysRow } from './client-compare.ts';
+import { compareModelDays, isPeakHazard, strongestClimb, type ModelDaysRow } from './client-compare.ts';
 import type { PinnedBuild } from './client-types.ts';
 
 // The Alps: inside GFS and ICON-EU, outside every North American model. Local time is UTC+1.
@@ -158,4 +158,41 @@ it('chooses a supported lift hour over stronger no-lift or missing-lift hours', 
   const rows = await compareModelDays(client as never, { point, days, timeZone, signal: new AbortController().signal });
   const row = rows.find(row => row.model === 'icon-eu')!;
   expect(row.state === 'ready' && row.days[days[0]!]).toMatchObject({ climbMps: peakNetClimbMps(2), climbAt: frames[1]!.validTime, liftTopMslM: 1800, windSpeedMps: 1 });
+});
+
+it('assesses star-rating and storm-level layers and excludes hazard peaks from strongestClimb', async () => {
+  const hazardLayers = [...all, 'star-rating', 'star-rating-reason', 'storm-level'];
+  const frames = hourly('2026-12-01T12:00:00Z', 2);
+  const client = api({ builds: { gfs: build('gfs', hazardLayers, frames), 'icon-eu': build('icon-eu', hazardLayers, frames) } });
+  // GFS: thunderstorm peak (w* producing ~3.5 m/s net climb, storm-level = 3).
+  // ICON-EU: clean 4★ peak (w* producing ~2.2 m/s net climb, storm-level = 0).
+  client.sample.mockImplementation(async (pinned: PinnedBuild, request: { frames?: readonly string[] | 'all'; layers?: readonly string[] }) => ({
+    frames: (request.frames as string[]).map(id => {
+      const storm = pinned.manifest.model === 'gfs';
+      const read: Record<string, ReturnType<typeof value>> = {
+        'usable-lift-msl': value(2500),
+        'thermal-velocity': value(storm ? 4.5 : 3.2),
+        'bl-mean-wind-u': value(-3),
+        'bl-mean-wind-v': value(0),
+        'star-rating': storm ? value(null, 'hazard') : value(4),
+        'star-rating-reason': value(storm ? 14 : 3),
+        'storm-level': value(storm ? 3 : 0)
+      };
+      return { id, layers: Object.fromEntries((request.layers ?? []).map(layer => [layer, read[layer]!])) };
+    })
+  }));
+  const rows = await compareModelDays(client as never, { point, days: [days[0]!], timeZone, signal: new AbortController().signal });
+  expect(client.sample.mock.calls[0]![1].layers).toEqual(expect.arrayContaining(['star-rating', 'star-rating-reason', 'storm-level']));
+  const gfs = rows.find(row => row.model === 'gfs')!, icon = rows.find(row => row.model === 'icon-eu')!;
+  if (gfs.state !== 'ready' || icon.state !== 'ready') throw new Error('not ready');
+  const gfsPeak = gfs.days[days[0]!]!, iconPeak = icon.days[days[0]!]!;
+  expect(gfsPeak.climbMps!).toBeGreaterThan(iconPeak.climbMps!);
+  expect(isPeakHazard(gfsPeak)).toBe(true);
+  expect(gfsPeak.assessment?.hazards).toContainEqual({ id: 'storm', level: 3 });
+  expect(isPeakHazard(iconPeak)).toBe(false);
+  expect(iconPeak.assessment?.stars).toBe(4);
+  // Clean 4★ model wins strongestClimb over the stronger thunderstorm peak.
+  expect(strongestClimb(rows, days[0]!)).toBe(iconPeak.climbMps);
+  // If every model is a hazard, strongestClimb returns null.
+  expect(strongestClimb([gfs], days[0]!)).toBeNull();
 });

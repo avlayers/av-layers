@@ -82,8 +82,8 @@ function buildFacts(build: PinnedBuild | null): BuildFacts {
   if (!build) return NO_BUILD;
   let known = facts.get(build);
   if (!known) {
-    const layers = build.manifest.descriptors.layers;
-    known = { windChecks: starMethodVersion(layers['star-rating']?.methodId) >= WIND_CHECKS_STAR_METHOD_VERSION };
+    const layers = build.manifest.descriptors?.layers;
+    known = { windChecks: starMethodVersion(layers?.['star-rating']?.methodId) >= WIND_CHECKS_STAR_METHOD_VERSION };
     facts.set(build, known);
   }
   return known;
