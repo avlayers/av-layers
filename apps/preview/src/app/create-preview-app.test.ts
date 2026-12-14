@@ -1120,15 +1120,19 @@ it('tracks zoom boundaries on zoomend and routes +/- shortcuts through reduced-m
   const test = await harness();
   expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
 
-  map.zoom = 22;
+  map.zoom = 21.99995;
   map.fire('zoomend');
   expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: true });
 
-  map.zoom = 0;
+  map.zoom = 0.00005;
   map.fire('zoomend');
   expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: true, atMaxZoom: false });
 
-  map.zoom = 6;
+  map.zoom = 21.9;
+  map.fire('zoomend');
+  expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
+
+  map.zoom = 0.1;
   map.fire('zoomend');
   expect(test.app.store.view.forecast.value).toMatchObject({ atMinZoom: false, atMaxZoom: false });
 

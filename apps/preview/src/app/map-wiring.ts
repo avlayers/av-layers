@@ -54,11 +54,12 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     ops.updateTimeUi(); ops.paintMapHorizon(); live.point?.feature.syncSelection();
   }
 
+  const ZOOM_EPS = 1e-4;
   const syncZoomBounds = (): void => {
     const min = map.getMinZoom?.(), max = map.getMaxZoom?.();
     if (min === undefined || max === undefined) return;
     const z = map.getZoom();
-    writer.forecast({ atMinZoom: z <= min, atMaxZoom: z >= max });
+    writer.forecast({ atMinZoom: z <= min + ZOOM_EPS, atMaxZoom: z >= max - ZOOM_EPS });
   };
   syncZoomBounds();
   map.on('zoomend', syncZoomBounds);
