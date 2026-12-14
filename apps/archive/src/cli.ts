@@ -2,14 +2,17 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { activationConfirmationSchema, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson, type ActivationConfirmation, type ModelId } from '@av/contracts';
-import type { Environment } from '@av/contracts/models';
+import { MODEL_IDS, type Environment } from '@av/contracts/models';
+import { compactPointGenerations, decodeCompactedPartZst, resolveLatestCompactionCatalog } from './compact.js';
 import { archiveGenerationManifestSchema, decodeLayerState, decodePointsZst, extractBuildPoints } from './extract.js';
 import { archiveBuildGrid, restoreGridSample } from './grids.js';
+import { loadLaunchCoordinates } from './launches.js';
 import { drainLedger, ledgerSegmentSchema, resolveAsOf, type LedgerSegment } from './ledger.js';
 import { joinAsIssuedStationForecast, type ForecastDescriptorsSnapshot, type ObservationRecord } from './matchup.js';
 import { benchmarkProfileReads, decodeProfilesZst, extractBuildProfiles } from './profiles.js';
+import { createR2ArchiveStore, createR2ReadOnlyStore } from './r2-store.js';
 import { compileRightsClearedRoster, type StationEpochInput, type StationEpochMapping } from './roster.js';
-import { sha256Hex, type ArchiveWriteStore } from './storage.js';
+import { sha256Hex, type ArchiveReadStore, type ArchiveWriteStore } from './storage.js';
 
 function createLocalDirStore(rootDir: string): ArchiveWriteStore {
   const root = resolve(rootDir);
@@ -95,14 +98,51 @@ function flagValue(args: readonly string[], name: string): string {
   return value;
 }
 
+function openReadStore(spec: string): ArchiveReadStore {
+  if (spec.startsWith('r2://')) {
+    const bucket = spec.slice('r2://'.length);
+    return createR2ReadOnlyStore({
+      accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? '',
+      bucket,
+      accessKeyId: process.env.R2_ARCHIVE_ACCESS_KEY_ID ?? '',
+      secretAccessKey: process.env.R2_ARCHIVE_SECRET_ACCESS_KEY ?? ''
+    });
+  }
+  return createLocalDirStore(spec);
+}
+
+function openWriteStore(spec: string): ArchiveWriteStore {
+  if (spec.startsWith('r2://')) {
+    const bucket = spec.slice('r2://'.length);
+    return createR2ArchiveStore({
+      accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? '',
+      bucket,
+      accessKeyId: process.env.R2_ARCHIVE_ACCESS_KEY_ID ?? '',
+      secretAccessKey: process.env.R2_ARCHIVE_SECRET_ACCESS_KEY ?? ''
+    });
+  }
+  return createLocalDirStore(spec);
+}
+
+function optionalFlagValue(args: readonly string[], name: string): string | undefined {
+  const index = args.indexOf(`--${name}`);
+  return index >= 0 ? args[index + 1] : undefined;
+}
+
 async function main(args: readonly string[]): Promise<void> {
   const command = args[0] ?? 'help';
   if (command === 'help' || command === '--help') {
-    console.log('Usage: pnpm --filter @av/archive run archive -- <drain|extract|resolve|compile-roster|matchup|archive-grid|restore-grid|extract-profiles|benchmark-profiles|inspect-profiles|inspect> ...');
+    console.log('Usage: pnpm --filter @av/archive run archive -- <drain|extract|resolve|compile-roster|load-launches|matchup|archive-grid|restore-grid|extract-profiles|benchmark-profiles|compact|run-cycle|inspect-profiles|inspect-compacted|inspect> ...');
+    return;
+  }
+  if (command === 'load-launches') {
+    const raw = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8'));
+    const compiled = loadLaunchCoordinates(raw);
+    console.log(JSON.stringify({ totalPins: compiled.totalPins, uniqueCoordinates: compiled.uniqueCoordinates.length, pge: compiled.bySource.pge.length, osm: compiled.bySource.osm.length }, null, 2));
     return;
   }
   if (command === 'benchmark-profiles') {
-    const liveStore = createLocalDirStore(flagValue(args, 'live'));
+    const liveStore = openReadStore(flagValue(args, 'live'));
     const rosterBytes = await readFile(flagValue(args, 'roster'));
     const roster = JSON.parse(rosterBytes.toString('utf8'));
     const report = await benchmarkProfileReads({
@@ -116,18 +156,67 @@ async function main(args: readonly string[]): Promise<void> {
     console.log(JSON.stringify(report, null, 2));
     return;
   }
-  const archiveDir = flagValue(args, 'archive');
-  const archiveStore = createLocalDirStore(archiveDir);
+  const archiveStore = openWriteStore(flagValue(args, 'archive'));
   if (command === 'drain') {
-    const liveStore = createLocalDirStore(flagValue(args, 'live'));
+    const liveStore = openReadStore(flagValue(args, 'live'));
     const result = await drainLedger({
       liveStore, archiveStore,
       environment: flagValue(args, 'env') as Environment,
       model: flagValue(args, 'model') as ModelId
     });
     console.log(JSON.stringify(result, null, 2));
+  } else if (command === 'run-cycle') {
+    const liveStore = openReadStore(flagValue(args, 'live'));
+    const env = flagValue(args, 'env') as Environment;
+    const modelsRaw = optionalFlagValue(args, 'models');
+    const models = (modelsRaw !== undefined ? modelsRaw.split(',').map(m => m.trim()).filter(Boolean) : [...MODEL_IDS]) as ModelId[];
+    if (models.length === 0) {
+      throw new Error('run-cycle requires at least one model ID');
+    }
+    const results: Record<string, unknown> = {};
+    const failures: string[] = [];
+    for (const model of models) {
+      try {
+        results[model] = await drainLedger({ liveStore, archiveStore, environment: env, model });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        results[model] = { error: message };
+        failures.push(`${model}: ${message}`);
+      }
+    }
+    console.log(JSON.stringify({ environment: env, models: results, failures }, null, 2));
+    if (failures.length > 0) {
+      process.exitCode = 1;
+    }
+  } else if (command === 'compact') {
+    const input = JSON.parse((await readFile(flagValue(args, 'input'))).toString('utf8')) as {
+      partitionKey: string;
+      sourceManifestKeys: readonly string[];
+      spatialCellByCoordId: Readonly<Record<string, string>>;
+      maxPartBytes?: number;
+      maxPartRows?: number;
+    };
+    const env = flagValue(args, 'env') as Environment;
+    const model = flagValue(args, 'model') as ModelId;
+    const out = await compactPointGenerations({
+      archiveStore,
+      environment: env,
+      model,
+      partitionKey: input.partitionKey,
+      sourceManifestKeys: input.sourceManifestKeys,
+      spatialCellByCoordId: new Map(Object.entries(input.spatialCellByCoordId)),
+      maxPartBytes: input.maxPartBytes,
+      maxPartRows: input.maxPartRows
+    });
+    const latest = await resolveLatestCompactionCatalog(archiveStore, env, model, input.partitionKey);
+    console.log(JSON.stringify({ catalog: latest, compactionId: out.manifest.compactionId, totalRows: out.manifest.totalRows, parts: out.manifest.parts.length }, null, 2));
+  } else if (command === 'inspect-compacted') {
+    const obj = await archiveStore.get(flagValue(args, 'part'));
+    if (!obj) throw new Error('Compacted part not found');
+    const rows = decodeCompactedPartZst(obj.bytes);
+    console.log(JSON.stringify({ rows: rows.length, firstSpatialCellId: rows[0]?.spatialCellId ?? null, lastSpatialCellId: rows[rows.length - 1]?.spatialCellId ?? null }, null, 2));
   } else if (command === 'extract') {
-    const liveStore = createLocalDirStore(flagValue(args, 'live'));
+    const liveStore = openReadStore(flagValue(args, 'live'));
     const rosterBytes = await readFile(flagValue(args, 'roster'));
     const roster = JSON.parse(rosterBytes.toString('utf8'));
     const manifest = await extractBuildPoints({
@@ -183,7 +272,7 @@ async function main(args: readonly string[]): Promise<void> {
     const result = joinAsIssuedStationForecast({ ...input, builds });
     console.log(JSON.stringify(result, null, 2));
   } else if (command === 'archive-grid') {
-    const liveStore = createLocalDirStore(flagValue(args, 'live'));
+    const liveStore = openReadStore(flagValue(args, 'live'));
     const manifest = await archiveBuildGrid({
       liveStore, archiveStore,
       environment: flagValue(args, 'env') as Environment,
@@ -202,7 +291,7 @@ async function main(args: readonly string[]): Promise<void> {
     });
     console.log(JSON.stringify(sample, null, 2));
   } else if (command === 'extract-profiles') {
-    const liveStore = createLocalDirStore(flagValue(args, 'live'));
+    const liveStore = openReadStore(flagValue(args, 'live'));
     const rosterBytes = await readFile(flagValue(args, 'roster'));
     const roster = JSON.parse(rosterBytes.toString('utf8'));
     const modeIdx = args.indexOf('--read-mode');
