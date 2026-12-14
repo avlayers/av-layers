@@ -86,6 +86,29 @@ export function PlaceName({ name, open, onRename }: { readonly name: string; rea
   );
 }
 
+/** Builds the launch page URL for the open point, preserving its UTC valid time, resolved model, and optional pinned run. */
+export function pointLaunchHref(
+  point: PreviewStore['view']['point']['value'],
+  forecast: PreviewStore['view']['forecast']['value'],
+  intent: PreviewStore['view']['intent']['value']
+): string | null {
+  if (!point.site) return null;
+  const validTime = point.validMs != null && Number.isFinite(point.validMs)
+    ? new Date(point.validMs).toISOString()
+    : forecast.build?.manifest.frames.find(frame => frame.id === forecast.selectedFrame)?.validTime ?? intent.requestedTime ?? null;
+  const model = forecast.build?.manifest.model ?? intent.model;
+  const run = intent.requestedRun ? forecast.build?.manifest.buildId ?? intent.requestedRun : null;
+  return launchSpotUrl(point.site, {
+    model,
+    run,
+    reference: intent.reference,
+    validTime,
+    theme: intent.theme,
+    wgTheme: intent.windgramTheme,
+    units: intent.units
+  });
+}
+
 /** The card for the store's point while its Windgram is closed: place, height and hour; the ground-wind dial, lift, climb and the hour's verdict; the Windgram, Sounding and Meteogram actions; the day strip. */
 export function PointCard({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
@@ -109,13 +132,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const overLaunch = agl || clearance === null ? null : over(clearance);
   const elevation = launchM ?? point.elevationM ?? null;
   const stars = values?.stars, ringHazard = !!stars && (stars.status === 'hazard' || stars.hazards.length > 0);
-  const launchHref = point.site ? launchSpotUrl(point.site, {
-    model: intent.model,
-    reference,
-    theme,
-    wgTheme: intent.windgramTheme,
-    units
-  }) : null;
+  const launchHref = pointLaunchHref(point, forecast, intent);
   // Rebuilt with each render, so the links follow the hour, model and wind height.
   const links = open ? commands.pointElsewhere() : null;
   // A long press on an icon action names it; the click after it is dropped.

@@ -3,20 +3,14 @@ import type { PreviewCommands } from '../../app/preview-commands';
 import type { PreviewStore } from '../../stores/app-store';
 import { Glyph } from '../../ui/glyphs';
 import { formatWind } from '../sites/site-search';
-import { launchSpotUrl } from '../launches/launch-link';
-import { SaveStar } from './point-card';
+import { pointLaunchHref, SaveStar } from './point-card';
 
 /** The open point's Windgram host (`#point-body`), its status and its details popover. */
 export function PointPanel({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value;
+  const forecast = store.view.forecast.value;
   const intent = store.view.intent.value;
-  const launchHref = point.site ? launchSpotUrl(point.site, {
-    model: intent.model,
-    reference: intent.reference,
-    theme: intent.theme,
-    wgTheme: intent.windgramTheme,
-    units: intent.units
-  }) : null;
+  const launchHref = pointLaunchHref(point, forecast, intent);
   return (
     <section
       id="point-card"

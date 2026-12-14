@@ -1,13 +1,13 @@
-import { AUTO_MODEL_ID, type UnitSystem } from '@av/client';
+import { AUTO_MODEL_ID, type GeoPoint, type UnitSystem } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import type { PointViewMode, WindgramTheme } from '@av/windgram';
-import { DEFAULT_THEME, parseMapTheme, type MapTheme } from '../../themes/registry';
-import { DEFAULT_CHART_THEME, parseChartTheme } from '../../themes/windgram';
+import { parseMapTheme, type MapTheme } from '../../themes/registry';
+import { parseChartTheme } from '../../themes/windgram';
 import type { AltitudeReference } from '../../layers/registry';
 import { previewUrl } from '../navigation/url-state';
-import { queryModel } from '../navigation/query-model';
+import { queryModel, queryRun } from '../navigation/query-model';
 import { formatSpotSlug, parseSpotSlug } from '../sites/site-slug';
-import type { GeoPoint } from '@av/client';
+import { appendLaunchParams, normalizeRunId, normalizeValidTime, type LaunchLinkOptions } from './launch-link';
 
 export interface LaunchRoute {
   readonly kind: 'directory' | 'launch';
@@ -18,6 +18,8 @@ export interface LaunchRoute {
   readonly country: string | null;
   readonly query: string;
   readonly model: ModelId | null;
+  /** Immutable run id from `?run=` when `model` is a concrete model, else null. */
+  readonly run: string | null;
   readonly reference: AltitudeReference;
   readonly validTime: string | null;
   readonly span: PointViewMode | null;
@@ -40,15 +42,18 @@ export function parseLaunchRoute(pathname: string, search: string, offline = fal
   const country = /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : null;
   const rawSpan = params.get('span');
   const rawUnits = params.get('units');
+  const model = queryModel(params, offline);
+  const run = model && model !== AUTO_MODEL_ID ? queryRun(params) : null;
   return {
     kind: slug ? 'launch' : 'directory',
     slug,
     spot,
     country,
     query: params.get('q')?.trim() ?? '',
-    model: queryModel(params, offline),
+    model,
+    run,
     reference: params.get('ref') === 'msl' ? 'msl' : 'agl',
-    validTime: params.get('t'),
+    validTime: normalizeValidTime(params.get('t')),
     span: rawSpan === '1d' || rawSpan === '3d' ? rawSpan : null,
     theme: parseMapTheme(params.get('theme')),
     wgTheme: parseChartTheme(params.get('wg')),
@@ -56,31 +61,11 @@ export function parseLaunchRoute(pathname: string, search: string, offline = fal
   };
 }
 
-interface LaunchLinkOptions {
-  readonly model?: ModelId | null;
-  readonly reference?: AltitudeReference;
-  readonly validTime?: string | null;
-  readonly span?: PointViewMode | null;
-  readonly theme?: MapTheme | null;
-  readonly wgTheme?: WindgramTheme | null;
-  readonly units?: UnitSystem | null;
-}
-
-function appendCommonParams(params: URLSearchParams, options: LaunchLinkOptions): void {
-  if (options.model && options.model !== AUTO_MODEL_ID) params.set('model', options.model);
-  if (options.reference === 'msl') params.set('ref', 'msl');
-  if (options.validTime) params.set('t', options.validTime);
-  if (options.span && options.span !== '3d') params.set('span', options.span);
-  if (options.theme && options.theme !== DEFAULT_THEME) params.set('theme', options.theme);
-  if (options.wgTheme && options.wgTheme !== DEFAULT_CHART_THEME) params.set('wg', options.wgTheme);
-  if (options.units && options.units !== 'metric') params.set('units', options.units);
-}
-
 /** Builds `/launches/<slug>` (or `/launches/@lat,lon`) with optional forecast/display parameters. */
 export function launchPageUrl(slugOrPoint: string | GeoPoint, options: LaunchLinkOptions = {}): string {
   const slug = typeof slugOrPoint === 'string' ? slugOrPoint : formatSpotSlug(slugOrPoint);
   const params = new URLSearchParams();
-  appendCommonParams(params, options);
+  appendLaunchParams(params, options);
   const query = params.toString();
   const safeSlug = /^[a-z0-9@.,-]+$/i.test(slug) ? slug : encodeURIComponent(slug);
   return `/launches/${safeSlug}${query ? `?${query}` : ''}`;
@@ -97,7 +82,7 @@ export function launchDirectoryUrl(options: {
   const params = new URLSearchParams();
   if (options.country) params.set('country', options.country.toUpperCase());
   if (options.query?.trim()) params.set('q', options.query.trim());
-  appendCommonParams(params, options);
+  appendLaunchParams(params, options);
   const query = params.toString();
   return `/launches${query ? `?${query}` : ''}`;
 }
@@ -105,18 +90,22 @@ export function launchDirectoryUrl(options: {
 /** Builds the canonical full-map URL on `/` centered on `point` with its point card open. */
 export function mapUrlForLaunch(point: GeoPoint, options: {
   readonly model: ModelId;
+  readonly run?: string | null;
   readonly reference: AltitudeReference;
-  readonly validTime?: string;
+  readonly validTime?: string | null;
   readonly theme: MapTheme;
   readonly units: UnitSystem;
 }): string {
+  const run = options.model !== AUTO_MODEL_ID ? normalizeRunId(options.run) : null;
+  const validTime = normalizeValidTime(options.validTime) ?? undefined;
   return previewUrl('/', {
     model: options.model,
+    run,
     reference: options.reference,
     lat: point.lat,
     lon: point.lon,
     zoom: 12,
-    validTime: options.validTime,
+    validTime,
     theme: options.theme,
     units: options.units,
     site: { lat: point.lat, lon: point.lon }
