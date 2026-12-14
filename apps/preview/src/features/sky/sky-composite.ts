@@ -187,6 +187,7 @@ export class SkyComposite implements MapChannel {
   setVisibility(state: { cloudsVisible?: boolean; rainVisible?: boolean; isobarsVisible?: boolean; peeking?: boolean }): void {
     if (this.disposed) return;
     const prevClouds = this.cloudsVisible, prevRain = this.rainVisible, prevIso = this.isobarsVisible, prevPeek = this.peeking;
+    const prevLoadClouds = this.loadable('clouds'), prevLoadIso = this.loadable('isobars'), prevLoadRain = this.loadable('rain');
     if (state.cloudsVisible !== undefined) this.cloudsVisible = state.cloudsVisible;
     if (state.rainVisible !== undefined) this.rainVisible = state.rainVisible;
     if (state.isobarsVisible !== undefined) this.isobarsVisible = state.isobarsVisible;
@@ -195,16 +196,32 @@ export class SkyComposite implements MapChannel {
     if (prevClouds === this.cloudsVisible && prevRain === this.rainVisible && prevIso === this.isobarsVisible && prevPeek === this.peeking) {
       return;
     }
+
+    const loadClouds = this.loadable('clouds'), loadIso = this.loadable('isobars'), loadRain = this.loadable('rain');
+    const enteredPeek = !prevPeek && this.peeking;
+    const hidSynoptic = (prevLoadClouds && !loadClouds) || (prevLoadIso && !loadIso);
+    const hidRain = prevLoadRain && !loadRain;
+    const hadWarmTimer = this.warmTimer !== null;
+
+    if (enteredPeek || hidSynoptic || hidRain) this.cancelWarmTimer();
+    if (enteredPeek || hidSynoptic) this.sampler.pauseWarming();
+    if (enteredPeek || hidRain) { this.rain.pauseWarming(); this.ahead = false; }
+
     this.syncShown();
 
     const revealedLoadable =
       (this.supported && ((!prevClouds && this.cloudsVisible) || (!prevRain && this.rainVisible))) ||
       (!prevIso && this.isobarsVisible) ||
-      (prevPeek && !this.peeking && (this.loadable('clouds') || this.loadable('isobars') || this.loadable('rain')));
+      (prevPeek && !this.peeking && (loadClouds || loadIso || loadRain));
     if (revealedLoadable && this.build && this.frame && !this.peeking) {
       this.syncActiveFrame();
     } else {
       this.emitStatus();
+      if (hadWarmTimer && (loadClouds || loadIso || loadRain)) {
+        this.scheduleHorizonWarm();
+      } else if (hidSynoptic && (loadClouds || loadIso)) {
+        this.scheduleHorizonWarm({ synoptic: true, rain: false });
+      }
     }
   }
 
@@ -330,26 +347,30 @@ export class SkyComposite implements MapChannel {
     }
   }
 
-  private scheduleHorizonWarm(): void {
+  private scheduleHorizonWarm(target: { synoptic?: boolean; rain?: boolean } = {}): void {
     this.cancelWarmTimer();
     // A constrained network loads the hour shown and no other, as the wind and lift do.
     if (this.disposed || this.peeking || !this.build || !this.frame || constrainedNetwork()) return;
-    if (!this.loadable('clouds') && !this.loadable('isobars') && !this.loadable('rain')) return;
+    const wantSynoptic = (target.synoptic ?? true) && (this.loadable('clouds') || this.loadable('isobars'));
+    const wantRain = (target.rain ?? true) && this.loadable('rain');
+    if (!wantSynoptic && !wantRain) return;
     const build = this.build, frame = this.frame;
     this.warmTimer = setTimeout(() => {
       this.warmTimer = null;
       if (this.disposed || this.peeking || this.build !== build || this.frame !== frame) return;
       if (this.map.isMoving()) return;
       const raw = rawMapViewBounds(this.map);
-      const warmClouds = this.loadable('clouds'), warmIso = this.loadable('isobars');
-      if (warmClouds || warmIso) {
-        this.sampler.warmHorizon(build, frame, raw, {
-          needClouds: warmClouds,
-          needMslp: warmIso
-        });
+      if (wantSynoptic) {
+        const warmClouds = this.loadable('clouds'), warmIso = this.loadable('isobars');
+        if (warmClouds || warmIso) {
+          this.sampler.warmHorizon(build, frame, raw, {
+            needClouds: warmClouds,
+            needMslp: warmIso
+          });
+        }
       }
       // Rain restarts its walk, aborting what is in flight, so it waits until the selected hour has drawn and no other hour is warming ahead of it.
-      if (this.loadable('rain') && !this.ahead && this.painted.rain === this.selection() && this.covered.rain) {
+      if (wantRain && this.loadable('rain') && !this.ahead && this.painted.rain === this.selection() && this.covered.rain) {
         this.rain.warmHorizon(build, frame, raw);
       }
     }, WARM_IDLE_MS);
