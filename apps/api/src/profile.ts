@@ -1,7 +1,8 @@
 /** Serve bounded profiles and scalar diagnostics from one covered native cell. */
 import {
   CELL_BYTES, MAX_SAMPLE_RANGE_BYTES, sampleStatusName, MAX_POINT_RESPONSE_BYTES, estimateProfileResponseBytes,
-  prepareGridGeometry, sha256Hex, sparseCoverageLookup, type LayerId, type ManifestV5
+  prepareGridGeometry, sha256Hex, sparseCoverageLookup, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
+  type LayerId, type ManifestV5
 } from '@av/contracts';
 import {
   packedCellsFromRange, packedRecordsFromRange, planSample, planShardedPackedSample,
@@ -25,6 +26,12 @@ const DERIVED_LAYERS: readonly LayerId[] = [
   'sfc-temp-c', 'sfc-dewpoint-c', 'pbl-height-agl', 'wind-10m-u', 'wind-10m-v',
   'thermal-top-msl', 'thermal-velocity', 'surface-lcl-msl', 'bl-mean-wind-u', 'bl-mean-wind-v'
 ];
+const NATIVE_SOARING_METHOD_VERSION = /^native-soaring(?:-[a-z0-9-]+)?-v(\d+)$/;
+function usesStoredCloudFlags(m: ManifestV5): boolean {
+  const layer = m.descriptors.layers['thermal-velocity'];
+  const match = NATIVE_SOARING_METHOD_VERSION.exec(layer?.methodId ?? '');
+  return !!layer?.supportsLiftFlags && match !== null && Number(match[1]) >= 3;
+}
 
 export async function serveProfile(request: Request, bucket: R2Bucket, ctx: WaitContext, m: ManifestV5, url: URL): Promise<Response> {
   const surface = m.surfaces.find(item => item.kind === 'native');
@@ -46,8 +53,9 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
       const point = donor ? geometry.gridToGeographic(donor.column, donor.row) : null;
       const cell = donor && point ? { index: donor.index, lat: point.lat, lon: point.lon, surfaceId: surface.id } : null;
       const plan: SamplePlan | null = donor && cell ? { contributors: [{ ...donor, weight: 1 }], byteRange: { offset: 0, length: 0 } } : null;
+      const storedCloudFlags = plan !== null && plan.contributors.length === 1 && usesStoredCloudFlags(m);
       const readLayers = surface.layers.filter(layer => layers.includes(layer) || DERIVED_LAYERS.includes(layer));
-      const values = new Map<string, Record<string, unknown>>(), allValues = new Map<string, Record<string, { value: number | null; status: string }>>(), columns = new Map<string, NativeProfile>(), jobs: ReadJob[] = [];
+      const values = new Map<string, Record<string, unknown>>(), allValues = new Map<string, Record<string, { value: number | null; status: string; support: number }>>(), columns = new Map<string, NativeProfile>(), jobs: ReadJob[] = [];
       for (const frame of frames) {
         values.set(frame.id, Object.fromEntries(layers.map(layer => [layer, { value: null, status: 'outside-domain', support: 0, interpolated: false, surfaceId: surface.id }])));
         allValues.set(frame.id, {});
@@ -121,8 +129,18 @@ export async function serveProfile(request: Request, bucket: R2Bucket, ctx: Wait
             thermalTopRhPercent, surfaceLclM: value('surface-lcl-msl'), mixedLayerLclM: cloud.mixedLayerLclM,
             effectiveCloudLimitM: cloud.effectiveCloudLimitM, wind10mU: native.wind10mU, wind10mV: native.wind10mV,
             blMeanWindU: value('bl-mean-wind-u'), blMeanWindV: value('bl-mean-wind-v'), blTopWindU: wind.blTopWindU, blTopWindV: wind.blTopWindV });
+          const thermalVelocity = fullFields['thermal-velocity'];
+          const flag = (recomputed: boolean | null, bit: number): boolean | null =>
+            recomputed !== null || (thermalVelocity!.support & bit) !== 0 ? (thermalVelocity!.support & bit) !== 0 : null;
+          const cloudFlags = storedCloudFlags && thermalVelocity?.status === 'valid'
+            ? {
+                cumulus: flag(derived.cumulus, SUPPORT_CUMULUS),
+                overdeveloped: flag(derived.overdeveloped, SUPPORT_OVERDEVELOPED),
+                cloudCapped: flag(derived.cloudCapped, SUPPORT_CLOUD_CAPPED)
+              }
+            : {};
           return { ...frame, layers: fields, profile: column,
-            derived: { ...derived, mixedLayerLclM: cloud.mixedLayerLclM, effectiveCloudLimitM: cloud.effectiveCloudLimitM } };
+            derived: { ...derived, ...cloudFlags, mixedLayerLclM: cloud.mixedLayerLclM, effectiveCloudLimitM: cloud.effectiveCloudLimitM } };
         }) };
       const body = JSON.stringify(result), encoded = new TextEncoder().encode(body);
       if (encoded.byteLength > MAX_POINT_RESPONSE_BYTES) fail(429, 'sample-limit', 'Profile response exceeds the byte budget');

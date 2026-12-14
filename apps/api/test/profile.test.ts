@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as contracts from '@av/contracts';
-import { CELL_BYTES, MAX_PROFILE_LEVELS, LAYER_IDS, layerSurface, profileResponseSchema, sampleResponseV5Schema, type LayerId } from '@av/contracts';
+import {
+  CELL_BYTES, MAX_PROFILE_LEVELS, LAYER_IDS, layerSurface, profileResponseSchema, sampleResponseV5Schema,
+  STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED, type LayerId
+} from '@av/contracts';
 import { dewpointFromGfsV16RhC } from '@av/thermodynamics';
-import { nativeColumnCloudDiagnostics } from '@av/soaring';
+import { nativeColumnCloudDiagnostics, nativeColumnHumidityAtHeight } from '@av/soaring';
 import { prepareShardedSamplePackLayout, profileRecordBytes } from '@av/forecast';
 import { coverageMemory } from '../src/coverage';
 import { inFlightAllocationBytes, MAX_SAMPLE_CONCURRENT_READS_PER_REQUEST } from '../src/resources';
@@ -439,5 +442,91 @@ describe('native profile API', () => {
     expect(derived.usableLiftTopV2M!).toBeGreaterThan(1800);
     expect(derived.mixedLayerLclM!).toBeGreaterThan(0);
     assertReleased(normalized);
+  });
+
+  it('preserves single-donor stored cloud flags across 0.01 C dewpoint packing on v3+ and falls back on legacy v2', async () => {
+    const scalars: Partial<Record<LayerId, number>> = {
+      'sfc-temp-c': 20, 'sfc-dewpoint-c': 14, 'surface-lcl-msl': 850, 'thermal-top-msl': 2000, 'thermal-velocity': 2.4
+    };
+    const buildCase = (topDewPointC: number, support: number, legacyV2 = false) => {
+      const f = attachNativeProfiles(createV5Fixture({
+        nativeLayers: layers,
+        nativeValue: (layer, frame, x) => scalars[layer] ?? nativeValue(layer, frame, x),
+        nativeFlags: (layer, frame, x) => {
+          const v = scalars[layer] ?? nativeValue(layer, frame, x);
+          if (v === null) return STATUS_UNAVAILABLE;
+          return layer === 'thermal-velocity' || layer === 'thermal-top-msl' ? STATUS_VALID | support : STATUS_VALID;
+        }
+      }), {
+        levels: 2,
+        profile: () => ({
+          modelTerrainM: 100, surfacePressureHpa: 1000, status: 'valid',
+          levels: [
+            { pressureHpa: 900, heightM: 1000, temperatureC: 11, dewPointC: 8, uWindMps: 3, vWindMps: 4, omegaPaS: null },
+            { pressureHpa: 800, heightM: 2000, temperatureC: 3.48, dewPointC: topDewPointC, uWindMps: 4, vWindMps: 5, omegaPaS: null }
+          ]
+        })
+      });
+      if (legacyV2) {
+        const earlier = (d: typeof f.manifest.descriptors, from: string, to: string) => ({
+          ...d,
+          layers: Object.fromEntries(Object.entries(d.layers).map(([id, layer]) => [id, layer.methodId === from ? { ...layer, methodId: to } : layer])),
+          methods: Object.fromEntries(Object.entries(d.methods).map(([id, method]) => id === from ? [to, { ...method, id: to }] : [id, method]))
+        });
+        f.manifest.descriptors = ['soaring', 'cloud', 'wind'].reduce(
+          (d, group) => earlier(d, `native-${group}-v3`, `native-${group}-v2`),
+          f.manifest.descriptors
+        );
+        f.manifest.method = {
+          ...f.manifest.method,
+          id: [...new Set(f.manifest.layers.map(layer => f.manifest.descriptors.layers[layer]!.methodId))].join('+')
+        };
+        storeManifest(f);
+      }
+      return f;
+    };
+
+    const query = 'lat=8.8&lon=-115.3125&frame=h001';
+    const cuCapped = SUPPORT_CUMULUS | SUPPORT_CLOUD_CAPPED;
+
+    // Td = 1.196 C (unquantized RH = 84.992% < 85%, stored SUPPORT_OVERDEVELOPED = 0) packs to 1.20 C (packed RH = 85.017% >= 85%).
+    const boundary = buildCase(1.196, cuCapped);
+    const boundaryFrame = (await read(await boundary.request(path(boundary, query)))).frames[0]!;
+    const packedRh = nativeColumnHumidityAtHeight({
+      terrainM: boundaryFrame.profile.modelTerrainM!,
+      surfaceTemperatureC: 20, surfaceDewPointC: 14,
+      levels: boundaryFrame.profile.levels.map(l => ({ ...l, heightM: l.heightM!, temperatureC: l.temperatureC!, uMps: l.uWindMps, vMps: l.vWindMps }))
+    }, 2000);
+    expect(boundaryFrame.profile.levels[1]!.dewPointC).toBe(1.2);
+    expect(packedRh).toBeGreaterThanOrEqual(85);
+    expect(boundaryFrame.layers['thermal-velocity']!.support).toBe(cuCapped);
+    expect(boundaryFrame.derived.cumulus).toBe(true);
+    expect(boundaryFrame.derived.overdeveloped).toBe(false);
+    expect(boundaryFrame.derived.cloudCapped).toBe(true);
+    assertReleased(boundary);
+
+    // Control: Td = 1.194 C packs to 1.19 C (packed RH < 85%) and agrees with stored SUPPORT_OVERDEVELOPED = 0.
+    const control = buildCase(1.194, cuCapped);
+    const controlFrame = (await read(await control.request(path(control, query)))).frames[0]!;
+    expect(controlFrame.profile.levels[1]!.dewPointC).toBe(1.19);
+    expect(controlFrame.derived.cumulus).toBe(true);
+    expect(controlFrame.derived.overdeveloped).toBe(false);
+    expect(controlFrame.derived.cloudCapped).toBe(true);
+    assertReleased(control);
+
+    // Stored SUPPORT_OVERDEVELOPED = 1 is preserved even when packed Td = 1.19 C would recompute false.
+    const storedOd = buildCase(1.194, cuCapped | SUPPORT_OVERDEVELOPED);
+    const storedOdFrame = (await read(await storedOd.request(path(storedOd, `${query}&layers=sfc-temp-c`)))).frames[0]!;
+    expect(storedOdFrame.derived.cumulus).toBe(true);
+    expect(storedOdFrame.derived.overdeveloped).toBe(true);
+    expect(storedOdFrame.derived.cloudCapped).toBe(true);
+    assertReleased(storedOd);
+
+    // Legacy v2 build falls back to recomputed cloud flags from packed profile levels.
+    const legacy = buildCase(1.196, cuCapped, true);
+    const legacyFrame = (await read(await legacy.request(path(legacy, query)))).frames[0]!;
+    expect(legacyFrame.profile.levels[1]!.dewPointC).toBe(1.2);
+    expect(legacyFrame.derived.overdeveloped).toBe(true);
+    assertReleased(legacy);
   });
 });
