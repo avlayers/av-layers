@@ -3,6 +3,7 @@ import { STATUS_MASK, STATUS_OUTSIDE, STATUS_VALID } from '@av/contracts/layers'
 import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, decodeTileMask, fieldKind, fieldLayout, fieldLevelOffsets, interleaveBytePlanesInPlace, type FrameLayout } from '@av/contracts/wind-data';
 import type { PinnedBuild } from './client-types.ts';
 import { NumericMosaicSource, type MosaicBox, type NumericMosaicOptions, type MosaicLevel, type MosaicPlan, type MosaicViewRequest } from './client-numeric-mosaic.ts';
+import { overviewCoordinate } from './client-wind-sampling.ts';
 
 /** One scalar-field mosaic: stored values and flag bytes for a box of level nodes, with the field's encoding. */
 export interface FieldMosaic extends MosaicBox {
@@ -40,6 +41,41 @@ export function mosaicTexelAt(mosaic: MosaicBox, grid: Grid, geometry: GridGeome
     x = ((x % levelWidth) + levelWidth) % levelWidth;
   }
   return x < 0 || y < 0 || x >= mosaic.width || y >= mosaic.height ? -1 : y * mosaic.width + x;
+}
+
+/**
+ * Bilinearly samples a scalar-field mosaic at (`lat`, `lon`) using the same overview coordinate
+ * mapping and valid-donor fallback as `WindDataSource.sampleOverview`. Returns null outside the
+ * mosaic or when the owning cell is not valid.
+ */
+export function sampleFieldMosaic(mosaic: FieldMosaic, grid: Grid, geometry: GridGeometry, lat: number, lon: number): number | null {
+  const point = geometry.geographicToGrid(lat, lon);
+  if (!point || point.x < 0 || point.y < 0 || (!grid.wrapLongitude && point.x > grid.width - 1) || point.y > grid.height - 1) return null;
+  const { stride, originX, originY, width, height } = mosaic;
+  const levelWidth = Math.ceil(grid.width / stride), levelHeight = Math.ceil(grid.height / stride);
+  const at = (row: number, column: number): number | null => {
+    let x = column - originX;
+    const y = row - originY;
+    if (grid.wrapLongitude && (x < 0 || x >= width)) x = ((x % levelWidth) + levelWidth) % levelWidth;
+    return x < 0 || y < 0 || x >= width || y >= height ? null : fieldValue(mosaic, y * width + x);
+  };
+  const ox = grid.wrapLongitude ? Math.floor((point.x + 0.5) / stride) % levelWidth : Math.min(levelWidth - 1, Math.floor((point.x + 0.5) / stride));
+  const oy = Math.min(levelHeight - 1, Math.floor((point.y + 0.5) / stride));
+  const owner = at(oy, ox);
+  if (owner === null) return null;
+  const x = overviewCoordinate(point.x, grid.width, stride, grid.wrapLongitude), y = overviewCoordinate(point.y, grid.height, stride);
+  const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+  let value = 0;
+  for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) {
+    const weight = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy);
+    if (!weight) continue;
+    const column = grid.wrapLongitude ? ((x0 + dx) % levelWidth + levelWidth) % levelWidth : Math.max(0, Math.min(levelWidth - 1, x0 + dx));
+    const row = Math.max(0, Math.min(levelHeight - 1, y0 + dy));
+    const donor = at(row, column);
+    if (donor === null) return owner;
+    value += donor * weight;
+  }
+  return value;
 }
 
 /** A field chunk: 64×64 three-byte cells whose flags carry a status and support bits. */

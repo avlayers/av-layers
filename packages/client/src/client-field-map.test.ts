@@ -122,3 +122,20 @@ it('charges what the caller derives per texel to the mosaic lease, at the same l
   expect(derived.bytes).toBe(plain.bytes + 8 * plain.width * plain.height);
   plain.release(); derived.release();
 });
+
+it('bilinearly samples a field mosaic at overview coordinates with owner fallback', async () => {
+  const { prepareGridGeometry } = await import('@av/contracts/geometry');
+  const { sampleFieldMosaic } = await import('./client-field-map.ts');
+  const geometry = prepareGridGeometry(native), release = () => {};
+  const values = new Uint16Array(4 * 4), flags = new Uint8Array(4 * 4).fill(STATUS_VALID);
+  // Stride 2 cell centers lie at native x = 0.5, 2.5, 4.5, 6.5 (lon = 0.5, 2.5, 4.5, 6.5).
+  values[0] = 1000; values[1] = 2000; values[4] = 3000; values[5] = 4000;
+  flags[2] = STATUS_OUTSIDE;
+  const mosaic = { buildId: 'b', frame: 'f', layer: 'overview-terrain-m', stride: 2, originX: 0, originY: 0, width: 4, height: 4, scale: 1, offset: 1000, values, flags, bytes: 0, release };
+  // Midpoint between (0, 0)=0, (1, 0)=1000, (0, 1)=2000, (1, 1)=3000 -> 1500.
+  expect(sampleFieldMosaic(mosaic, native, geometry, 1.5, 1.5)).toBeCloseTo(1500, 6);
+  // When a contributing donor is outside (cell (2, 0)), falls back to the valid owner cell (1, 0)=1000.
+  expect(sampleFieldMosaic(mosaic, native, geometry, 0.5, 3.0)).toBe(1000);
+  // Outside the mosaic returns null.
+  expect(sampleFieldMosaic(mosaic, native, geometry, 50, 50)).toBeNull();
+});

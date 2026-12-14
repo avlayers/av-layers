@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { getProduct, PRODUCTS } from '@av/contracts/models';
 import { planWholeDomainGrid, sparseCoverageFromDense, sparseCoverageLookup, type ManifestV5, type RegularLatLonGrid, type SparseCoverage } from '@av/contracts';
-import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, liftOverviewLayout, liftOverviewStrides,
+import { decodeLift, decodeTileMask, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FINE_CELL, fromBytePlanes, LIFT_OVERVIEW_CELL_BYTES, LIFT_VALUE_OFFSET, liftOverviewLayout, liftOverviewStrides, OVERVIEW_TERRAIN_FIELD,
   WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, overviewChunkId, overviewStatus, overviewU, PRECIP_LIGHTNING, PRECIP_STORM, windOverviewLayout, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_SHIFT } from '@av/contracts/wind-data';
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_CUMULUS } from '@av/contracts/layers';
 import type { NormalizedFrame } from '@av/forecast/inputs';
@@ -69,8 +69,8 @@ it('admits the complete encoded, index and descriptor estimate before creating a
   const chunkBytes = 12 + 16 * 16 * (9 + 13 * (levels + 1)), fineBytes = 64 * 64 * WIND_FINE_CELL_BYTES;
   // The overview publishes one chunk per mode, all in one shard.
   const overview = windOverviewLayout(grid, 2), overviewBytes = overview.count * overview.chunkBytes, liftBytes = liftOverviewLayout(grid, 2).chunkBytes;
-  // Every scalar field is one chunk on one page.
-  const fields = Object.keys(FIELD_ENCODINGS).length, fieldBytes = fields * (FIELD_CHUNK_BYTES + 32);
+  // Every scalar field plus the overview terrain datum is one chunk on one page.
+  const fields = Object.keys(FIELD_ENCODINGS).length + 1, fieldBytes = fields * (FIELD_CHUNK_BYTES + 32);
   const estimate = frames * (chunkBytes + fineBytes + overviewBytes + liftBytes + fieldBytes + (3 + overview.count) * 32 + 1024 + (4 + fields) * 256) + 1024 + frames * 256;
   const capacity = { mapFrames: frames, numericBytes: BUILD_BUDGETS.numericBytes - estimate, estimatedPeakBytes: 0 };
   const create = (change: Partial<typeof capacity>) => () => createWindDataWriter(root, 'gfs', 'build', levels, plan, { ...capacity, ...change });
@@ -338,8 +338,8 @@ describe('lift pyramid', () => {
     await writer.writeFrame(frameOf(activeIndices), 'f1', { msl, agl: msl }, prepare(plan, coverage, nativeCoverage), terrainOf(fine.width * fine.height), undefined,
       { 'precip-rate': rain, 'thermal-velocity': climb, 'cape-jkg': { values: rain.values.map(v => v * 100), flags: rain.flags }, 'bl-mean-wind-u': rain });
     const descriptor = await descriptorAt(root);
-    // Only the layers map-data publishes; stride 1 stores native tile 0 of 2 × 1, stride 2 is one tile.
-    expect(descriptor.fields.map((field: { layer: string }) => field.layer)).toEqual(['precip-rate', 'thermal-velocity', 'cape-jkg']);
+    // Only the layers map-data publishes plus the overview terrain datum; stride 1 stores native tile 0 of 2 × 1, stride 2 is one tile.
+    expect(descriptor.fields.map((field: { layer: string }) => field.layer)).toEqual(['precip-rate', 'thermal-velocity', 'cape-jkg', OVERVIEW_TERRAIN_FIELD]);
     expect(descriptor.fields[0]).toMatchObject({ scale: 100, offset: 0, levels: [{ stride: 1, mask: expect.any(String) }, { stride: 2 }] });
     expect(descriptor.fields[0].shards[0].count).toBe(2);
     const precip = fieldAt(await fieldShard(root, 'precip-rate')), thermal = fieldAt(await fieldShard(root, 'thermal-velocity'));
@@ -386,7 +386,7 @@ describe('lift pyramid', () => {
       climb.values[sparseCoverageLookup(coverage, 4, 3)!.offset] = -9;
     });
     // The descriptor names no reducer.
-    expect(descriptor.fields).toMatchObject([{ layer: 'thermal-velocity', scale: 100, offset: 1000, levels: [{ stride: 1 }, { stride: 2 }, { stride: 4 }] }]);
+    expect(descriptor.fields[0]).toMatchObject({ layer: 'thermal-velocity', scale: 100, offset: 1000, levels: [{ stride: 1 }, { stride: 2 }, { stride: 4 }] });
     expect(Object.keys(descriptor.fields[0])).not.toContain('aggregate');
     const at = (chunk: number, x: number, y: number) => fieldAt(view)(chunk, x, y).stored;
     // Chunks 0–3 are stride 1, 4–5 stride 2 and 6 stride 4.
@@ -406,6 +406,43 @@ describe('lift pyramid', () => {
     expect([at(0, 5, 3), at(4, 2, 1), at(6, 1, 0)].map(cell => cell.stored)).toEqual([2124, 2124, 2124]);
     expect([at(0, 9, 3).status, at(0, 13, 3).status]).toEqual([STATUS_UNAVAILABLE, STATUS_UNAVAILABLE]);
     expect(at(4, 4, 1)).toEqual({ stored: 500, status: STATUS_VALID });
+  });
+
+  it('publishes overview-terrain-m matching the terrain datum used by wind overviews', async () => {
+    const root = await tempRoot('overview-terrain'), plan = pyramidPlan(8, 8, 32), { native, fine } = plan;
+    const coverage = dense(fine.width, fine.height, (x, y) => x < 16 && y < 16);
+    const activeIndices = indices(native.width * native.height);
+    const terrain = terrainOf(stored(coverage));
+    const setTerrain = (nx: number, ny: number, value: number, valid = 1) => {
+      const target = sparseCoverageLookup(coverage, nx * 4, ny * 4)!;
+      terrain.elevationM[target.offset] = value;
+      terrain.valid[target.offset] = valid;
+    };
+    setTerrain(0, 0, 1000); setTerrain(1, 0, 1400); setTerrain(0, 1, 1600); setTerrain(1, 1, 2000);
+    setTerrain(2, 0, 900); setTerrain(3, 0, 900, 0);
+    const writer = writerAt(root, plan, { activeIndices, fineCoverage: coverage }), msl = lift(stored(coverage), 2500);
+    await writer.writeFrame(frameOf(activeIndices), 'f1', { msl, agl: msl }, prepare(plan, coverage), terrain);
+    const descriptor = await descriptorAt(root);
+    const entry = descriptor.fields.find((item: { layer: string }) => item.layer === OVERVIEW_TERRAIN_FIELD);
+    expect(entry).toMatchObject({ layer: OVERVIEW_TERRAIN_FIELD, scale: 1, offset: LIFT_VALUE_OFFSET, levels: [{ stride: 1 }] });
+    const at = fieldAt(await fieldShard(root, OVERVIEW_TERRAIN_FIELD));
+    expect(at(0, 0, 0)).toEqual({ stored: 1000 + LIFT_VALUE_OFFSET, status: STATUS_VALID });
+    expect(at(0, 1, 1)).toEqual({ stored: 2000 + LIFT_VALUE_OFFSET, status: STATUS_VALID });
+    expect(at(0, 3, 0)).toEqual({ stored: 0, status: STATUS_UNAVAILABLE });
+    expect(at(0, 5, 0)).toEqual({ stored: 0, status: STATUS_OUTSIDE });
+    // Also verify stride-2 mean aggregation on a larger grid where stride 2 is published.
+    const wideRoot = await tempRoot('overview-terrain-wide'), widePlan = pyramidPlan(), wideCov = dense(widePlan.fine.width, widePlan.fine.height, (x, y) => x < 32 && y < 32);
+    const wideActive = indices(widePlan.native.width * widePlan.native.height), wideTerrain = terrainOf(stored(wideCov));
+    for (const [nx, ny, elevation] of [[0, 0, 1000], [1, 0, 1400], [0, 1, 1600], [1, 1, 2000]] as const) {
+      wideTerrain.elevationM[sparseCoverageLookup(wideCov, nx * 4, ny * 4)!.offset] = elevation;
+    }
+    const wideWriter = writerAt(wideRoot, widePlan, { activeIndices: wideActive, fineCoverage: wideCov }), wideLift = lift(stored(wideCov), 2500);
+    await wideWriter.writeFrame(frameOf(wideActive), 'f1', { msl: wideLift, agl: wideLift }, prepare(widePlan, wideCov), wideTerrain);
+    const wideAt = fieldAt(await fieldShard(wideRoot, OVERVIEW_TERRAIN_FIELD));
+    // Stride 1 has 2 chunks (0, 1), so chunk 2 is stride 2 where cell (0, 0) averages (1000+1400+1600+2000)/4 = 1500.
+    expect(wideAt(2, 0, 0)).toEqual({ stored: 1500 + LIFT_VALUE_OFFSET, status: STATUS_VALID });
+    await expectReadBack(root, writer, plan);
+    await expectReadBack(wideRoot, wideWriter, widePlan);
   });
 
   it('keeps a lone star rating hazard at regional levels and the second-best stars', async () => {

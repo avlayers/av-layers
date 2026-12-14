@@ -3,7 +3,7 @@ import { mkdir, open, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { sparseCoverageLookup, type SparseCoverage } from '@av/contracts/sparse-coverage';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID, SUPPORT_MASK } from '@av/contracts/layers';
-import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
+import { FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_ENCODINGS, FIELD_TILE_SIZE, FINE_CELL, LIFT_VALUE_OFFSET, OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, fieldKind, fieldLayout, fieldLevelOffsets, fieldStrides, fromBytePlanes, toBytePlanes, CLOUD_CUMULUS, CLOUD_HILLS, CLOUD_LAND, CLOUD_MAYBE, CLOUD_SPREADS, CLOUD_TIER_MASK, CLOUD_TIER_SHIFT, PRECIP_STORM_MASK, PRECIP_STORM_SHIFT, STAR_HAZARD_SHIFT, WIND_FRAME_VERSION, decodeLift, encodeLift, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides, WIND_CHUNK_LIMIT, WIND_FINE_CELL_BYTES, WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewStrides, windOverviewLayout, windFrameLayout, windFrameParts, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_INDEX_ENTRIES, WIND_ROOT_LIMIT, assertWindFrameLayout, encodeTileMask, windFrameSchema, parseWindFrame, parseFrameLayout, windDataSchema, windLayout, type FieldEncoding, type FrameLayout, type WindFrame } from '@av/contracts/wind-data';
 import { SAMPLE_BLOCK_SIZE, encodeBoundedJson, parseBoundedJson, renderedFrames, sameGrid, sameJsonValue, type ManifestV5, type WholeDomainGrid } from '@av/contracts';
 import { encodeWindColumns, normalizedWindColumn } from '@av/forecast/wind';
 import type { NormalizedFrame } from '@av/forecast/inputs';
@@ -66,8 +66,8 @@ export function estimateWindData(maxLevels: number, plan: WindGrids, capacity: W
     return { ...liftOverviewLayout(plan.fine, stride, sel.count), mask: stride === 2 ? 0 : sel.mask?.length ?? 0 };
   });
   const liftBytes = lifts.reduce((sum, item) => sum + item.count * (item.chunkBytes + 32), 0);
-  // Every published scalar field is counted, whether or not the product carries the layer.
-  const fieldLevels = selectFieldLevels(plan.native, sparsity), fieldCount = Object.keys(FIELD_ENCODINGS).length;
+  // Every published scalar field is counted, plus the overview terrain datum, whether or not the product carries each layer.
+  const fieldLevels = selectFieldLevels(plan.native, sparsity), fieldCount = Object.keys(FIELD_ENCODINGS).length + 1;
   const fieldChunks = fieldLevels.reduce((sum, sel) => sum + sel.count, 0);
   const fieldBytes = fieldCount * fieldChunks * (FIELD_CHUNK_BYTES + 32), fieldPages = fieldCount * Math.ceil(fieldChunks / WIND_INDEX_ENTRIES);
   const fieldMasks = fieldCount * fieldLevels.reduce((sum, sel) => sum + (sel.mask?.length ?? 0), 0);
@@ -391,6 +391,27 @@ function aggregateField(inputs: readonly LiftCell[], encoding: FieldEncoding, co
   return cell;
 }
 
+/**
+ * One native overview-terrain tile: the terrain elevation (m MSL) that `encodeOverview` adds
+ * `WIND_HEIGHTS` to at each native cell, outside wherever `encodeOverview` marks a cell outside.
+ */
+function encodeOverviewTerrainBase(plan: WindGrids, fineCoverage: SparseCoverage, terrain: WindTerrain, slotFor: (index: number) => number, tx: number, ty: number): Uint8Array {
+  const { native, fine } = plan, size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
+  const factor = native.kind === 'lambert-conformal' && fine.kind === 'lambert-conformal' ? native.dxM / fine.dxM
+    : native.kind !== 'lambert-conformal' && fine.kind !== 'lambert-conformal' ? native.dx / fine.dx : 1;
+  for (let i = 0; i < size * size; i++) {
+    const x = tx * size + i % size, y = ty * size + Math.floor(i / size), pos = i * FIELD_CELL_BYTES;
+    const slot = x < native.width && y < native.height ? slotFor(y * native.width + x) : -1;
+    const target = slot < 0 ? null : sparseCoverageLookup(fineCoverage, Math.round(x * factor), Math.round(y * factor));
+    if (!target?.output) { writeFieldCell(view, pos, 0, STATUS_OUTSIDE); continue; }
+    const valid = terrain.valid[target.offset] === 1 && Number.isFinite(terrain.elevationM[target.offset]);
+    const stored = valid ? Math.round(terrain.elevationM[target.offset]! * OVERVIEW_TERRAIN_ENCODING.scale) + OVERVIEW_TERRAIN_ENCODING.offset : -1;
+    if (!valid || stored < 0 || stored > 0xffff) writeFieldCell(view, pos, 0, STATUS_UNAVAILABLE);
+    else writeFieldCell(view, pos, stored, STATUS_VALID);
+  }
+  return bytes;
+}
+
 /** One field level tile: each cell aggregates 2×2 stored cells of the level below (`aggregateField`). */
 async function encodeFieldLevel(native: WholeDomainGrid['native'], encoding: FieldEncoding, stride: number, tx: number, ty: number, read: (tile: number) => Promise<DataView | null>, signal?: AbortSignal): Promise<Uint8Array> {
   const size = FIELD_TILE_SIZE, bytes = new Uint8Array(FIELD_CHUNK_BYTES), view = new DataView(bytes.buffer);
@@ -669,13 +690,19 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
      * level from the one below. Chunk ids run level after level, so each level reads its children
      * back from the chunks already written.
      */
-    const writeField = async (layer: string, field: GridField, encoding: FieldEncoding) => {
+    const writeField = async (layer: string, field: GridField | undefined, encoding: FieldEncoding) => {
       const kind = fieldKind(layer), shards = await writeShards(kind, fieldOffsets.at(-1)!, async chunk => {
         let index = 0;
         while (chunk >= fieldOffsets[index + 1]!) index++;
         const stride = fieldStrideList[index]!, sel = fieldSels[index]!, slot = chunk - fieldOffsets[index]!;
         const columns = fieldLayout(plan.native, stride).columns, tile = sel.tiles ? sel.tiles[slot]! : slot, tx = tile % columns, ty = Math.floor(tile / columns);
-        const cells = encoding.aggregate === 'stars' ? encodeStarTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
+        const cells = !field
+          ? (stride === 1 ? encodeOverviewTerrainBase(plan, prepared.fine.mask.coverage, terrain, slotFor, tx, ty)
+            : await encodeFieldLevel(plan.native, encoding, stride, tx, ty, async child => {
+              const childSlot = slotOf(fieldSels[index - 1]!, child);
+              return childSlot < 0 ? null : readChunk(kind, fieldOffsets[index - 1]! + childSlot, FIELD_CHUNK_BYTES, FIELD_CELL_BYTES);
+            }, signal))
+          : encoding.aggregate === 'stars' ? encodeStarTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
           : encoding.aggregate === 'cloud-base' ? encodeCloudTile(plan.native, prepared.native.mask.coverage, field, encoding, stride, tx, ty)
           : stride === 1 ? encodeFieldBase(plan.native, prepared.native.mask.coverage, field, encoding, tx, ty)
           : await encodeFieldLevel(plan.native, encoding, stride, tx, ty, async child => {
@@ -697,6 +724,12 @@ export function createWindDataWriter(root: string, model: string, buildId: strin
       for (const [layer, encoding] of Object.entries(FIELD_ENCODINGS)) {
         const field = native?.[layer];
         if (field) fields.push({ layer, scale: encoding.scale, offset: encoding.offset, ...await writeField(layer, field, encoding) });
+      }
+      if (strides.length) {
+        fields.push({
+          layer: OVERVIEW_TERRAIN_FIELD, scale: OVERVIEW_TERRAIN_ENCODING.scale, offset: OVERVIEW_TERRAIN_ENCODING.offset,
+          ...await writeField(OVERVIEW_TERRAIN_FIELD, undefined, OVERVIEW_TERRAIN_ENCODING)
+        });
       }
     } finally {
       await Promise.all([...readers.values()].map(handle => handle.then(file => file.close(), () => undefined)));
