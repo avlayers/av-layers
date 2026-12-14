@@ -13,7 +13,8 @@ const WRITERS: Record<string, { star: string; stormLevel: boolean }> = {
   bb33d934: { star: 'v5', stormLevel: false },
   ff58380d: { star: 'v6', stormLevel: true },
   '8454aff4': { star: 'v7', stormLevel: true },
-  '5772d945': { star: 'v8', stormLevel: true }
+  '5772d945': { star: 'v8', stormLevel: true },
+  '0dd512a2': { star: 'v9', stormLevel: true }
 };
 
 it.each(index)('classifies the retained writer $file', entry => {

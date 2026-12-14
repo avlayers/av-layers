@@ -103,7 +103,9 @@ export const nativeMethodId = (group: NativeMethodGroup, coordinate: 'isobaric' 
  */
 const NATIVE_PARCEL_METHOD_VERSION = 3;
 /**
- * Bump with any change to the star rating's inputs, constants or outputs. Version 9 rates stars only with the sun up
+ * Bump with any change to the star rating's inputs, constants or outputs. Version 10 preserves observed in-column
+ * wind maxima across incomplete bands for wind caps and hazards while keeping the wind-profile-missing check and
+ * missing-data cap. Version 9 rates stars only with the sun up
  * at valid time (hazards kept after sunset inside a daylight interval). Version 8 adds every wind hazard as a
  * check bit in the reason code, reads an unknown wind band as missing data, and gives a column without lift the
  * wind-aloft hazard of its neighbours (wind holes). Version 7 makes a daytime bolt the storm and tapers the
@@ -115,7 +117,7 @@ const NATIVE_PARCEL_METHOD_VERSION = 3;
  * Version 2 caps a missing gust at 3 stars and counts the strongest level wind inside the climb; version 1 did
  * neither.
  */
-const STAR_RATING_METHOD_VERSION = 9;
+const STAR_RATING_METHOD_VERSION = 10;
 /**
  * Version 4 leaves a cell unknown where rain or heat flux in a convective 3×3 is unknown, filters across rows
  * without a column, and takes the exact mass-weighted layer mean. Version 3 removes terrain-forced motion and wave

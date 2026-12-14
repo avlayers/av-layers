@@ -197,6 +197,31 @@ describe('star rating states', () => {
     expect(finishStarRating(rateStarColumn({ ...input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15, relief: 2000 }), crestWindMps: null }, PARAMETERISED), 0, 0).checks)
       .toBe(STAR_CHECK_WIND_PROFILE_MISSING);
   });
+  it('incomplete wind band preserves proven in-column gale hazard', () => {
+    const base = input({ w: 3.4, h: 2400, cuPot: 400, wair: 10, g10: 15 });
+    // Proven 16 m/s (57.6 km/h) gale inside an incomplete band stays a wind-aloft hazard even with a sub-3★ low-cloud cap.
+    const gale = finishStarRating(rateStarColumn({
+      ...base, clearWindMps: 16, clearHazardWindMps: 16, lowCloudPercent: 100, saturatedLayerM: GROUND + 75, windProfileMissing: true
+    }, PARAMETERISED), 0, 0);
+    expect(gale).toMatchObject({ status: 'hazard', stars: 0, factor: 'wind-aloft', checks: STAR_CHECK_WIND_ALOFT | STAR_CHECK_WIND_PROFILE_MISSING });
+    // Observed moderate wind below the gale threshold still applies its wind cap alongside the missing-profile check.
+    const breezy = finishStarRating(rateStarColumn({
+      ...input({ w: 1.5, h: 2400, cuPot: 400, g10: 15 }), clearWindMps: 9, clearHazardWindMps: 9, windProfileMissing: true
+    }, PARAMETERISED), 0, 0);
+    expect(breezy.status).toBe('valid');
+    expect(breezy.stars).toBeLessThan(3);
+    expect(breezy).toMatchObject({ factor: 'wind-aloft', checks: STAR_CHECK_WIND_PROFILE_MISSING });
+    // Control: incomplete band with light 4 m/s winds stays valid, <= 3★, and emits wind-profile-missing.
+    const control = finishStarRating(rateStarColumn({
+      ...base, lowWindMps: 4, nearWindMps: 4, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: true
+    }, PARAMETERISED), 0, 0);
+    expect(control).toMatchObject({ status: 'valid', stars: 3, factor: 'hazard-data-missing', checks: STAR_CHECK_WIND_PROFILE_MISSING });
+    // True 0 m/s calm with complete bands stays complete.
+    const calm = finishStarRating(rateStarColumn({
+      ...base, lowWindMps: 0, nearWindMps: 0, clearWindMps: 0, clearHazardWindMps: 0, windProfileMissing: false
+    }, PARAMETERISED), 0, 0);
+    expect(calm).toMatchObject({ status: 'valid', stars: 5, checks: 0 });
+  });
   it('fills a wind hole: a daylight cell without lift whose wind is a gale below a wind-aloft neighbour\'s top', () => {
     const reach = (r: number | null) => rateStarColumn({ ...input({ w: 0, h: 0, cuPot: -400, wair: 10 }), clearWindReachM: () => r }, PARAMETERISED);
     const hole = reach(GROUND + 1200);
