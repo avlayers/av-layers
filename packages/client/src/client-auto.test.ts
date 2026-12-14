@@ -364,3 +364,159 @@ it('ranks offline fallbacks by the Field within the spacing rule', async () => {
   expect((await runField([hrdps, gfsLines], { offline: true })).model).toBe('hrdps');
   expect((await runField([hrdps, rrfs, gfsLines], { offline: true, field: null })).model).toBe('hrdps');
 });
+
+it('prefers a covering run over future-only WRF on Auto open without an explicit validTimeMs', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(10)));
+  const virginia = { lat: 38.7, lon: -78.5 };
+  const vaBounds = [-79.405534, 38.183827, -77.594466, 39.212755] as const;
+  const wrfVa = autoBuild('wrf-va-1km', vaBounds, [13, 14, 15, 16]);
+  wrfVa.manifest.cycle = autoTime(12);
+  const rrfsVa = autoBuild('rrfs', [-134.121428, 21.122192, -60.891244, 52.628704], [10, 11, 12, 13, 14, 15]);
+  rrfsVa.manifest.cycle = autoTime(10);
+  const gfsVa = autoBuild('gfs', [-180, -55, 180, 65], [6, 12, 18, 24]);
+  gfsVa.manifest.cycle = autoTime(6);
+  const rows = [
+    autoCatalogRow(wrfVa.manifest, 1000),
+    autoCatalogRow(rrfsVa.manifest, 2999),
+    autoCatalogRow(gfsVa.manifest, 27_800),
+  ];
+  const byModel = new Map([wrfVa, rrfsVa, gfsVa].map(build => [build.manifest.model, build]));
+  const oneMinBeforeMs = Date.parse(autoTime(13)) - 60_000;
+  const exactFirstMs = Date.parse(autoTime(13));
+  const openAt10zMs = Date.parse(autoTime(10));
+  const explicitFutureMs = Date.parse(autoTime(14));
+
+  // 1 min before first WRF valid hour (12:59Z): RRFS covers now and beats future-only WRF-VA.
+  expect(selectBestCatalogModel({ ...virginia, models: rows, nowMs: oneMinBeforeMs })).toBe('rrfs');
+  const beforeFetch = autoFetch(rows, model => byModel.get(model)!);
+  const before = await resolveAutoBuild(beforeFetch.api, {
+    ...virginia, layers: ['usable-lift-agl'], now: () => oneMinBeforeMs, signal: new AbortController().signal,
+  });
+  expect(before?.build.manifest.model).toBe('rrfs');
+  expect(before?.frame.id).toBe('f012');
+  expect(beforeFetch.paths()).not.toContain('/v1/models/wrf-va-1km/latest');
+
+  // Exact first WRF valid hour (13:00Z): WRF-VA covers now and wins on finer spacing.
+  expect(selectBestCatalogModel({ ...virginia, models: rows, nowMs: exactFirstMs })).toBe('wrf-va-1km');
+  const exact = await resolveAutoBuild(autoFetch(rows, model => byModel.get(model)!).api, {
+    ...virginia, layers: ['usable-lift-agl'], now: () => exactFirstMs, signal: new AbortController().signal,
+  });
+  expect(exact?.build.manifest.model).toBe('wrf-va-1km');
+  expect(exact?.frame.id).toBe('f013');
+
+  // Reopened stored view (regional bounds, no validTimeMs, previously-held future-only WRF-VA): picks RRFS covering now.
+  const reopened = await resolveAutoBuild(autoFetch(rows, model => byModel.get(model)!).api, {
+    ...virginia, bounds: vaBounds, globe: false, currentBuild: wrfVa,
+    layers: ['usable-lift-agl'], now: () => oneMinBeforeMs, signal: new AbortController().signal,
+  });
+  expect(reopened?.build.manifest.model).toBe('rrfs');
+  expect(reopened?.frame.id).toBe('f012');
+
+  // Explicit future time (?t=14:00Z while now is 10:00Z): untouched, WRF-VA wins on finer spacing.
+  expect(selectBestCatalogModel({ ...virginia, models: rows, nowMs: openAt10zMs, validTimeMs: explicitFutureMs })).toBe('wrf-va-1km');
+  const future = await resolveAutoBuild(autoFetch(rows, model => byModel.get(model)!).api, {
+    ...virginia, layers: ['usable-lift-agl'], validTimeMs: explicitFutureMs, now: () => openAt10zMs, signal: new AbortController().signal,
+  });
+  expect(future?.build.manifest.model).toBe('wrf-va-1km');
+  expect(future?.frame.id).toBe('f014');
+
+  // Globe view preserves GFS preference without sampling.
+  const globeFetch = autoFetch(rows, model => byModel.get(model)!);
+  const globeSel = await resolveAutoBuild(globeFetch.api, {
+    ...virginia, bounds: [-180, -60, 180, 75], globe: true,
+    layers: ['usable-lift-agl'], now: () => oneMinBeforeMs, signal: new AbortController().signal,
+  });
+  expect(globeSel?.build.manifest.model).toBe('gfs');
+  expect(globeFetch.paths().some(path => path.endsWith('/sample'))).toBe(false);
+
+  // Offline (catalog rows omit freshness and /sample fails): still prefers covering RRFS over future-only WRF-VA,
+  // and falls back to future-only WRF-VA when no covering model is held.
+  const offlineRows = rows.map(({ freshness: _freshness, ...row }) => row);
+  const offlineApi = (catalogRows: typeof offlineRows) => {
+    const base = autoFetch(catalogRows, model => byModel.get(model)!);
+    return new ApiClient({
+      baseUrl: 'https://api.test', retryDelayMs: 0,
+      fetchImpl: async (input, init) => pathOf(input).endsWith('/sample') ? new Response(null, { status: 404 }) : base.fetchImpl(input, init),
+    });
+  };
+  const offlineCovering = await resolveAutoBuild(offlineApi(offlineRows), {
+    ...virginia, bounds: vaBounds, layers: ['usable-lift-agl'], now: () => oneMinBeforeMs, signal: new AbortController().signal,
+  });
+  expect(offlineCovering?.build.manifest.model).toBe('rrfs');
+  expect(offlineCovering?.frame.id).toBe('f012');
+
+  const offlineFutureOnly = await resolveAutoBuild(offlineApi(offlineRows.slice(0, 1)), {
+    ...virginia, bounds: vaBounds, layers: ['usable-lift-agl'], now: () => oneMinBeforeMs, signal: new AbortController().signal,
+  });
+  expect(offlineFutureOnly?.build.manifest.model).toBe('wrf-va-1km');
+  expect(offlineFutureOnly?.frame.id).toBe('f013');
+});
+
+it('does not re-attempt failed covering models on Auto open when Pass 1 fails or falls back to deferred future-only runs', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse(autoTime(10)));
+  const virginia = { lat: 38.7, lon: -78.5 };
+  const vaBounds = [-79.405534, 38.183827, -77.594466, 39.212755] as const;
+  const wrfVa = autoBuild('wrf-va-1km', vaBounds, [13, 14, 15, 16]);
+  wrfVa.manifest.cycle = autoTime(12);
+  const rrfsVa = autoBuild('rrfs', [-134.121428, 21.122192, -60.891244, 52.628704], [10, 11, 12, 13, 14, 15]);
+  rrfsVa.manifest.cycle = autoTime(10);
+  const gfsVa = autoBuild('gfs', [-180, -55, 180, 65], [6, 12, 18, 24]);
+  gfsVa.manifest.cycle = autoTime(6);
+  const oneMinBeforeMs = Date.parse(autoTime(13)) - 60_000;
+
+  // 1. No future-only models deferred + covering models fail /latest: Pass 2 does not run, each /latest is attempted once.
+  const coveringRows = [autoCatalogRow(rrfsVa.manifest, 2999), autoCatalogRow(gfsVa.manifest, 27_800)];
+  const failingLatest = vi.fn<typeof fetch>(async input => {
+    if (pathOf(input).endsWith('/catalog')) return Response.json({ models: coveringRows });
+    return new Response(null, { status: 404 });
+  });
+  const empty = await resolveAutoBuild(new ApiClient({ baseUrl: 'https://api.test', fetchImpl: failingLatest, retryDelayMs: 0 }), {
+    ...virginia, layers: ['usable-lift-agl'], now: () => oneMinBeforeMs, signal: new AbortController().signal,
+  });
+  expect(empty).toBeNull();
+  expect(failingLatest.mock.calls.map(([input]) => pathOf(input))).toEqual([
+    '/v1/catalog', '/v1/models/rrfs/latest', '/v1/models/gfs/latest',
+  ]);
+
+  // 2. Covering RRFS fails /sample with unavailable + future-only WRF-VA deferred via catalog freshness:
+  // Pass 2 tries only WRF-VA and does not re-probe RRFS.
+  const mixedRows = [autoCatalogRow(wrfVa.manifest, 1000), autoCatalogRow(rrfsVa.manifest, 2999)];
+  const byModel = new Map([wrfVa, rrfsVa].map(build => [build.manifest.model, build]));
+  const mixed = autoFetch(mixedRows, model => byModel.get(model)!, (payload, model) => {
+    if (model === 'rrfs') blank('unavailable')(payload);
+  });
+  const fallback = await resolveAutoBuild(mixed.api, {
+    ...virginia, layers: ['usable-lift-agl'], now: () => oneMinBeforeMs, signal: new AbortController().signal,
+  });
+  expect(fallback?.build.manifest.model).toBe('wrf-va-1km');
+  expect(fallback?.frame.id).toBe('f013');
+  expect(mixed.paths()).toEqual([
+    '/v1/catalog',
+    '/v1/models/rrfs/latest',
+    `/v1/models/rrfs/runs/${rrfsVa.manifest.buildId}/sample`,
+    '/v1/models/wrf-va-1km/latest',
+    `/v1/models/wrf-va-1km/runs/${wrfVa.manifest.buildId}/sample`,
+  ]);
+
+  // 3. Same when catalog omits freshness (WRF-VA deferred after fetching manifest) and RRFS fails /latest:
+  // Pass 2 reuses cached WRF-VA build and does not re-fetch RRFS /latest.
+  const noFreshnessRows = mixedRows.map(({ freshness: _freshness, ...row }) => row);
+  const noFreshnessFetch = vi.fn<typeof fetch>(async input => {
+    const path = pathOf(input), model = path.split('/')[3]!;
+    if (path.endsWith('/catalog')) return Response.json({ models: noFreshnessRows });
+    if (model === 'rrfs') return new Response(null, { status: 404 });
+    if (path.endsWith('/latest')) return Response.json(fixtureLatest(wrfVa.manifest));
+    return Response.json(fixturePointSample(wrfVa, String(input)));
+  });
+  const noFreshnessSel = await resolveAutoBuild(new ApiClient({ baseUrl: 'https://api.test', fetchImpl: noFreshnessFetch, retryDelayMs: 0 }), {
+    ...virginia, layers: ['usable-lift-agl'], now: () => oneMinBeforeMs, signal: new AbortController().signal,
+  });
+  expect(noFreshnessSel?.build.manifest.model).toBe('wrf-va-1km');
+  expect(noFreshnessSel?.frame.id).toBe('f013');
+  expect(noFreshnessFetch.mock.calls.map(([input]) => pathOf(input))).toEqual([
+    '/v1/catalog',
+    '/v1/models/wrf-va-1km/latest',
+    '/v1/models/rrfs/latest',
+    `/v1/models/wrf-va-1km/runs/${wrfVa.manifest.buildId}/sample`,
+  ]);
+});
