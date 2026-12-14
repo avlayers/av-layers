@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeoPoint, PinnedBuild } from '@av/client';
 import type { LiftView } from '../lift-map/lift-map-overlay';
 import { spotKey } from './saved-places';
+import { FIT_CROSS, FIT_OFF, FIT_ON, launchFit } from './launch-fit';
 import { SiteHazards } from './site-hazards';
 import { gustReader, type GustLoad } from './launch-gust';
 
@@ -113,29 +114,57 @@ it('accumulates evaluated launches across pans and retries transient failures af
   hazards.cancel();
 });
 
-it('reads the launch gust in km/h, less the frame interval\'s excess for an interval maximum', async () => {
+it('enforces raw launch gust limits across instantaneous, 1h-max, and 3h-max products around 30, 36, and 44 km/h (#554)', async () => {
   vi.useFakeTimers();
+  const sw = { wind: 2 << 10 | 1 << 8 | 1 << 12 };
+  const ground = { mps: 15 / 3.6, fromDeg: 225 }, aloft = { mps: 5 / 3.6, fromDeg: 225 };
   const hour = (id: string, gust: { status: string; value: number | null }, hours = 1) => ({ ...frame(id, { 'wind-gust-10m': gust }),
     intervalStart: '2026-12-10T12:00:00Z', intervalEnd: new Date(Date.parse('2026-12-10T12:00:00Z') + hours * 3_600_000).toISOString() });
-  const samples = vi.fn().mockResolvedValueOnce(result(hour('f1', { status: 'valid', value: 10 })))
-    .mockResolvedValueOnce(result(hour('f1', { status: 'valid', value: 10 })))
-    .mockResolvedValueOnce(result(hour('f3', { status: 'valid', value: 10 }, 3)))
-    .mockResolvedValueOnce(result(hour('f2', { status: 'unavailable', value: null })));
-  const hazards = new SiteHazards({ samples } as never, vi.fn());
-  const maximum = { manifest: { ...build.manifest, buildId: 'b2', descriptors: { maxSampleValues: 256, layers: { 'wind-gust-10m': { timeSupport: 'interval-maximum' } } } } } as unknown as PinnedBuild;
+  const buildFor = (id: string, timeSupport: string) => ({
+    manifest: { ...build.manifest, buildId: id, descriptors: { maxSampleValues: 256, layers: { 'wind-gust-10m': { timeSupport } } } }
+  }) as unknown as PinnedBuild;
+
   // Undefined with nothing to read (no build, or one without the five layers), null while unread.
+  const samples = vi.fn();
+  const hazards = new SiteHazards({ samples } as never, vi.fn());
   expect(hazards.gust(site)).toBeUndefined();
   hazards.update({ manifest: { ...build.manifest, layers: ['star-rating'] } } as unknown as PinnedBuild, 'f1', [site]);
   expect(hazards.gust(site)).toBeUndefined();
   hazards.update(build, 'f1', [site]);
   expect(hazards.gust(site)).toBeNull();
+
+  const products = [
+    { name: 'instant', build: buildFor('inst', 'valid-time'), hours: 1 },
+    { name: '1h-max', build: buildFor('max1h', 'interval-maximum'), hours: 1 },
+    { name: '3h-max', build: buildFor('max3h', 'interval-maximum'), hours: 3 },
+  ] as const;
+  const cases = [
+    [29.9, FIT_ON, 'clear'],
+    [30.0, FIT_CROSS, 'clear'],
+    [32.0, FIT_CROSS, 'clear'],
+    [35.9, FIT_CROSS, 'clear'],
+    [36.0, FIT_OFF, 'clear'],
+    [43.9, FIT_OFF, 'clear'],
+    [44.0, FIT_OFF, 'hazard'],
+  ] as const;
+
+  let seq = 0;
+  for (const product of products) {
+    for (const [gustKmh, expectedFit, expectedHazard] of cases) {
+      const frameId = `f-${seq++}`;
+      samples.mockResolvedValueOnce(result(hour(frameId, { status: 'valid', value: gustKmh / 3.6 }, product.hours)));
+      hazards.update(product.build, frameId, [site]);
+      await vi.advanceTimersByTimeAsync(600);
+      const readGust = hazards.gust(site);
+      expect(readGust, `${product.name} ${gustKmh}`).toBeCloseTo(gustKmh, 9);
+      expect(launchFit(sw, ground, aloft, readGust), `${product.name} ${gustKmh} fit`).toBe(expectedFit);
+      expect(hazards.mark(site), `${product.name} ${gustKmh} hazard`).toBe(expectedHazard);
+    }
+  }
+
+  samples.mockResolvedValueOnce(result(hour('f-unavail', { status: 'unavailable', value: null }, 1)));
+  hazards.update(products[1].build, 'f-unavail', [site]);
   await vi.advanceTimersByTimeAsync(600);
-  expect(hazards.gust(site)).toBeCloseTo(36, 9);
-  hazards.update(maximum, 'f1', [site]); await vi.advanceTimersByTimeAsync(600);
-  expect(hazards.gust(site)).toBeCloseTo(33, 9);
-  hazards.update(maximum, 'f3', [site]); await vi.advanceTimersByTimeAsync(600);
-  expect(hazards.gust(site)).toBeCloseTo(30, 9);
-  hazards.update(maximum, 'f2', [site]); await vi.advanceTimersByTimeAsync(600);
   expect([hazards.gust(site), hazards.mark(site)]).toEqual([null, 'unknown']);
   hazards.cancel();
 });

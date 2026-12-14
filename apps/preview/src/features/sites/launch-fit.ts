@@ -31,7 +31,7 @@ export const STRONG_MPS = 28 / 3.6;
 export const ALOFT_M = 750;
 const LEE_MPS = 20 / 3.6;
 const ALL_GOOD = 0xaaaa;
-/** A launch gust (km/h, less an interval maximum's excess) from the star rating's second `gust` anchor is at best cross, from its third off. */
+/** A raw published launch gust (km/h) from the star rating's second `gust` anchor is at best cross, from its third off. */
 const [, [GUST_CROSS_KMH], [GUST_OFF]] = STAR_GUST_ANCHORS;
 /** The launch gust (km/h) that puts a launch off; the point card's dial turns hazard from it too. */
 export const GUST_OFF_KMH = GUST_OFF;
@@ -53,8 +53,8 @@ export function tailWind(site: { readonly wind?: number; readonly windEstimated?
 }
 
 /**
- * The launch's fit for its ground wind and the wind `ALOFT_M` above the ground, either null where unknown, and its gust
- * (`gustKmh`, km/h less an interval maximum's excess; null while it is unread, left out where there is none to read).
+ * The launch's fit for its ground wind and the wind `ALOFT_M` above the ground, either null where unknown, and its raw
+ * published gust (`gustKmh` in km/h; null while it is unread, left out where there is none to read).
  * Without the wind aloft a launch gets no green verdict (ground-wind, gust and tailwind off checks still apply); with an
  * unread gust it is at best cross. Terrain-estimated and all-round sectors give no direction verdict against them.
  */

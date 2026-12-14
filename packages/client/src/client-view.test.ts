@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { gustWindowExcessKmh, LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS } from '@av/soaring';
+import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS } from '@av/soaring';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
 import { PALETTES, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED,
   SUPPORT_CLOUD_CAPPED, SUPPORT_PARCEL_CROSSING, paletteSchema, type LayerId } from '@av/contracts';
@@ -389,16 +389,21 @@ it('keeps point dry top and paired no-lift status separate from the pilot ceilin
   expect(pointCardValues({ ...build.manifest.frames[0]!, layers: { ...layers, 'surface-lcl-msl': cell(1100) } }).climbMps).toBeGreaterThan(0);
 });
 
-it('gives the point card the launch gust the stars and launch marks judge, less an interval maximum\'s excess', () => {
-  const build = fixtureBuild(), frame = { ...build.manifest.frames[0]!, intervalStart: '2026-10-30T00:00:00Z', intervalEnd: '2026-10-30T03:00:00Z', layers: {
-    'wind-gust-10m': { value: 10, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' }
-  } };
+it('gives the point card the raw published launch gust in km/h and records the interval-maximum window (#554)', () => {
+  const build = fixtureBuild();
+  const makeFrame = (hours: number) => ({
+    ...build.manifest.frames[0]!,
+    intervalStart: '2026-10-30T00:00:00Z',
+    intervalEnd: new Date(Date.parse('2026-10-30T00:00:00Z') + hours * 3_600_000).toISOString(),
+    layers: { 'wind-gust-10m': { value: 10, status: 'valid' as const, support: 0, interpolated: false, surfaceId: 'gfs-native' } }
+  });
   const withSupport = (timeSupport: string) => ({ ...build, manifest: { ...build.manifest, descriptors: { ...build.manifest.descriptors, layers: { ...build.manifest.descriptors.layers, 'wind-gust-10m': { ...build.manifest.descriptors.layers['wind-gust-10m'], timeSupport } } } } }) as typeof build;
-  expect(pointCardValues(frame).launchGustKmh).toBeNull();
-  expect(pointCardValues(frame, withSupport('valid-time')).launchGustKmh).toBeCloseTo(36, 9);
-  expect(pointCardValues(frame, withSupport('interval-maximum')).launchGustKmh).toBeCloseTo(36 - gustWindowExcessKmh(3), 9);
-  expect(gustWindowExcessKmh(3)).toBeGreaterThan(0);
-  expect(pointCardValues({ ...frame, layers: {} }, build).launchGustKmh).toBeNull();
+  const frame1h = makeFrame(1), frame3h = makeFrame(3);
+  expect(pointCardValues(frame3h)).toMatchObject({ launchGustKmh: expect.closeTo(36, 9), gustWindowH: null });
+  expect(pointCardValues(frame3h, withSupport('valid-time'))).toMatchObject({ launchGustKmh: expect.closeTo(36, 9), gustWindowH: null });
+  expect(pointCardValues(frame1h, withSupport('interval-maximum'))).toMatchObject({ launchGustKmh: expect.closeTo(36, 9), gustWindowH: 1 });
+  expect(pointCardValues(frame3h, withSupport('interval-maximum'))).toMatchObject({ launchGustKmh: expect.closeTo(36, 9), gustWindowH: 3 });
+  expect(pointCardValues({ ...frame3h, layers: {} }, withSupport('interval-maximum'))).toMatchObject({ launchGustKmh: null, gustWindowH: null });
 });
 
 it('interpolates the 750 m AGL wind from the hour profile for PointCard lee checks', () => {

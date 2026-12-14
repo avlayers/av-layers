@@ -27,6 +27,12 @@ const speed = (mps: number | null, units: UnitSystem): string => mps === null ? 
 /** The dial's face once the launch gust puts launches off. */
 const HAZARD_SWATCH: Swatch = { bg: 'var(--av-hazard)', ink: '#ffffff' };
 const gustSpeed = (mps: number, units: UnitSystem): string => String(displayedGustSpeed(mps, units) ?? '–');
+/** Short label for an interval-maximum gust window (`1h max`, `3h max`), or null for instantaneous gusts. */
+export function gustWindowLabel(hours: number | null | undefined): string | null {
+  if (hours == null || !Number.isFinite(hours) || hours <= 0) return null;
+  const rounded = Math.round(hours * 10) / 10;
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}h max`;
+}
 /** A height that may sit below its reference, with a true minus. */
 export const signedAltitude = (metres: number | null, units: UnitSystem): string => formatAltitude(metres, units).replace('—', '–').replace('-', '−');
 
@@ -126,9 +132,10 @@ function sectorPath(index: number): string {
 /** The rose in words: the ground wind and gust, any lee wind aloft, then the launch's sectors. */
 export function roseLabel(values: PointCardValues | null, units: UnitSystem, sectors?: number, sectorsEstimated = false): string {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
+  const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const point = from === null ? null : compassPoint(from);
   const wind = mps === null ? 'Ground wind unavailable'
-    : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${gustSpeed(gust, units)}`}`;
+    : `Wind ${point ? `from the ${COMPASS_WORDS[point]}, ` : ''}${speed(mps, units)} ${windSpeedUnitLabel(units)}${gust === null ? '' : `, gusts ${gustSpeed(gust, units)}${gustWindow ? ` (${gustWindow})` : ''}`}`;
   const aloft = values?.aloft, lee = leeSide({ wind: sectors, windEstimated: sectorsEstimated }, aloft);
   const leeText = lee ? `. Lee aloft ${speed(aloft!.mps, units)} ${windSpeedUnitLabel(units)} ${compassPoint(aloft!.fromDeg) ?? ''}` : '';
   return `${wind}${leeText}${sectors ? `. ${formatWind(sectors, sectorsEstimated)}` : ''}`;
@@ -137,6 +144,7 @@ export function roseLabel(values: PointCardValues | null, units: UnitSystem, sec
 /** The ground-wind dial with launch good/possible sectors around the rim. */
 export function WindRose({ values, units, sectors, sectorsEstimated, hazard }: { values: PointCardValues | null; units: UnitSystem; sectors?: number; sectorsEstimated?: boolean; hazard: boolean }) {
   const from = values?.windFromDeg ?? null, mps = values?.windMps ?? null, gust = values?.gustMps ?? null;
+  const gustWindow = gust === null ? null : gustWindowLabel(values?.gustWindowH);
   const label = roseLabel(values, units, sectors, sectorsEstimated);
   const site = { wind: sectors, windEstimated: sectorsEstimated };
   const lee = leeSide(site, values?.aloft);
@@ -159,7 +167,8 @@ export function WindRose({ values, units, sectors, sectorsEstimated, hazard }: {
       <text x="32" y={gust === null ? 34 : 30.5} class="rose-num" font-size="14">{speed(mps, units)}</text>
       {mps === null ? null : <text x="32" y={gust === null ? 42 : 37.5} class="rose-num" font-size="7" opacity="0.75">{windSpeedUnitLabel(units)}</text>}
       {gust === null ? null : <text x="32" y="48" class="rose-num" font-size="11">G{gustSpeed(gust, units)}</text>}
-      {lee ? <text x="32" y="62" class="rose-num rose-lee" font-size="8" style={{ '--swatch-ink': HAZARD_SWATCH.bg }}>LEE</text> : null}
+      {lee ? <text x="32" y="62" class="rose-num rose-lee" font-size="8" style={{ '--swatch-ink': HAZARD_SWATCH.bg }}>LEE</text>
+        : gustWindow ? <text x="32" y="62" class="rose-num rose-gust-window" font-size="7.5">{gustWindow}</text> : null}
     </svg>
   );
 }
