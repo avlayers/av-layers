@@ -1,4 +1,4 @@
-import { createWholeDomainDescriptors, sameJsonValue, type LayerId, type LegacyConvergence, type LegacyStar, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { createWholeDomainDescriptors, LEGACY_CONVERGENCES, LEGACY_STARS, sameJsonValue, type LayerId, type LegacyConvergence, type LegacyStar, type ManifestV5, type ProductDefinition } from '@av/contracts';
 
 /**
  * Copies the prose a build was published with (layer labels, attribution, coverage description) and its earlier method
@@ -47,8 +47,8 @@ export const readsCoverage = (product: ProductDefinition, id: string) => id === 
  */
 export function publishedVariant(m: ManifestV5, product: ProductDefinition): { convergence?: LegacyConvergence; star?: LegacyStar; earlierMethods: string[] } | undefined {
   const admitted = { ...product, layers: m.layers };
-  for (const convergence of [undefined, 'v2', 'v1', 'pre-upfit'] as const) {
-    for (const star of [undefined, 'v8', 'v7', 'v6', 'v5', 'v3'] as const) {
+  for (const convergence of [undefined, ...LEGACY_CONVERGENCES]) {
+    for (const star of [undefined, ...LEGACY_STARS]) {
       const expected = createWholeDomainDescriptors(admitted, { legacyConvergence: convergence, legacyStar: star });
       if (sameJsonValue(m.descriptors, withPublishedPresentation(expected, m))) {
         return { convergence, star, earlierMethods: [...earlierMethodIds(expected, m.descriptors).values()] };

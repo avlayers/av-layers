@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { getProduct } from '@av/contracts/models';
-import { manifestV5Schema, RETENTION_DAYS, type ManifestV5, type ProductDefinition } from '@av/contracts';
+import { LEGACY_CONVERGENCES, LEGACY_STARS, manifestV5Schema, RETENTION_DAYS, type ManifestV5, type ProductDefinition } from '@av/contracts';
 import { EARLIER_COVERAGE_IDS, publishedVariant } from '../apps/api/src/published-variant.js';
 
 /**
@@ -10,10 +10,11 @@ import { EARLIER_COVERAGE_IDS, publishedVariant } from '../apps/api/src/publishe
  */
 const STORM_FALLBACKS = 'CAPE-with-rain storm fallbacks: @av/windgram meteogram and point-windgram, preview site-hazards and star-hazards';
 const CAPABILITIES: readonly { id: string; code: string; device: boolean; uses: (build: Classified) => boolean }[] = [
-  ...(['v2', 'v1', 'pre-upfit'] as const).map(variant => ({ id: `convergence ${variant} descriptors`, device: variant === 'v1',
-    code: `published-variant.ts, contracts LegacyConvergence${variant === 'v1' ? '; isWholeMotionConvergence in @av/client and preview registry' : ''}`,
+  // Convergence before v2 publishes method version 1, which the client reads as whole motion (`isWholeMotionConvergence`).
+  ...LEGACY_CONVERGENCES.map(variant => ({ id: `convergence ${variant} descriptors`, device: variant !== 'v2',
+    code: `published-variant.ts, contracts LegacyConvergence${variant !== 'v2' ? '; isWholeMotionConvergence in @av/client and preview registry' : ''}`,
     uses: (b: Classified) => b.convergence === variant })),
-  ...(['v7', 'v6', 'v5', 'v3'] as const).map(variant => ({ id: `star ${variant} descriptors`, device: false,
+  ...LEGACY_STARS.map(variant => ({ id: `star ${variant} descriptors`, device: false,
     code: 'published-variant.ts, contracts LegacyStar', uses: (b: Classified) => b.star === variant })),
   { id: 'earlier method ids', code: 'published-variant.ts earlierMethodIds', device: false, uses: b => b.earlierMethods.length > 0 },
   { id: 'earlier coverage ids', code: 'published-variant.ts EARLIER_COVERAGE_IDS', device: false, uses: b => b.earlierCoverage },
@@ -71,9 +72,9 @@ export function matrix(builds: readonly Classified[], packDays: number) {
   });
 }
 
-async function json(url: string): Promise<unknown> {
+async function json(url: string, missing?: 'skip'): Promise<unknown> {
   const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-  if (response.status === 404) return undefined;
+  if (missing && response.status === 404) return undefined;
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return response.json();
 }
@@ -90,7 +91,7 @@ async function main(args: string[]) {
   for (const { model: id } of catalog.models) {
     const runs = await json(`${base}/v1/models/${id}/runs`) as { retained: { buildId: string }[] };
     for (const { buildId } of runs.retained) {
-      const manifest = await json(`${base}/v1/models/${id}/runs/${buildId}`);
+      const manifest = await json(`${base}/v1/models/${id}/runs/${buildId}`, 'skip');
       if (manifest !== undefined) builds.push(classify(manifestV5Schema.parse(manifest))); // undefined: expired since listed
     }
   }

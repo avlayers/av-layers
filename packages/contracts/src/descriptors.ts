@@ -29,8 +29,11 @@ function snapshotFluxInputs(raw: unknown): unknown {
   if (!FLUX_INPUTS.some(input => method.inputs[input])) return raw;
   return { ...method, inputs: Object.fromEntries(Object.entries(method.inputs).map(([key, input]) => [key, FLUX_INPUTS.includes(key) ? { ...input, timeSupport: 'valid-time' } : input])) };
 }
-export type LegacyConvergence = 'pre-upfit' | 'v1' | 'v2';
-export type LegacyStar = 'v8' | 'v7' | 'v6' | 'v5' | 'v3';
+/** Earlier convergence and star descriptors retained builds may carry, newest first. */
+export const LEGACY_CONVERGENCES = ['v2', 'v1', 'pre-upfit'] as const;
+export const LEGACY_STARS = ['v8', 'v7', 'v6', 'v5', 'v3'] as const;
+export type LegacyConvergence = typeof LEGACY_CONVERGENCES[number];
+export type LegacyStar = typeof LEGACY_STARS[number];
 interface DescriptorOptions {
   /**
    * An earlier convergence method as retained builds describe it: `v2` filtered every field at 6 km before removing
