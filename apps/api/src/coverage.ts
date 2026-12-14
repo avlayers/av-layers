@@ -1,6 +1,7 @@
 import { CELL_BYTES, MAX_COVERAGE_DESCRIPTOR_BYTES, MAX_SPARSE_COVERAGE_BYTES, PAGED_SPARSE_BLOCK_BYTES, PAGED_SPARSE_PAGE_BLOCKS, PAGED_SPARSE_ROOT_LIMIT, SAMPLE_BLOCK_SIZE, assertProfileLayoutBindingV5, assertSampleLayoutBindingV5, assertSparseCoverageHalo, canonicalGridJson, createSparseCoverage, decodePagedSparsePage, lookupPagedSparseBlock, pagedBlockExtent, pagedSparsePageIndex, parsePagedSparseRoot, sha256Hex, sparseCoverageDescriptorSchema, coveragePrefix, decodeSparseCoverage, sameGrid, type ForecastSurfaceV5, type PagedSparseRoot, type SparseCoverageDescriptor, type SparseCoverageMask } from '@av/contracts';
 import { SAMPLE_SHARD_TARGET_BYTES, planSample, prepareShardedSamplePackLayout, type ShardedSamplePackLayout } from '@av/forecast';
-import { countCacheHit, ByteCache, MaterializedReads, ObjectSizeError, ResourceLimitError, perBucket, readVerifiedObject, readBoundedStream, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
+import { countCacheHit, ByteCache, ISOLATE_CACHE_BUDGETS, MaterializedReads, ObjectSizeError, ResourceLimitError, perBucket, readVerifiedObject, parseBoundedJson, reserveAllocation, estimateJsonBytes, type WaitContext } from './resources';
+import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 
 export class CoverageError extends Error {}
 interface FrameGroupShard {
@@ -24,9 +25,10 @@ const scalarBindings = new WeakMap<ResolvedSparseCoverage, WeakSet<ForecastSurfa
 const profileBindings = new WeakMap<ResolvedSparseCoverage, WeakSet<ForecastSurfaceV5>>();
 const surfaceGroups = new WeakMap<ForecastSurfaceV5, readonly FrameGroup[]>();
 const tileFlights = new WeakMap<R2Bucket, MaterializedReads<SparseTiles>>();
-const COVERAGE_CACHE_BYTES = 24 * 1024 * 1024;
+const COVERAGE_CACHE_BYTES = ISOLATE_CACHE_BUDGETS.coverage;
 // Each configured native/fine surface retains a mask and tile entry; the byte cap stays fixed.
 const COVERAGE_CACHE_ENTRIES = 32;
+const COVERAGE_BLOB_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_API_SPARSE_BYTES = MAX_SPARSE_COVERAGE_BYTES;
 interface SparseLease { refs: number; loading: boolean; bytes: number; release?: () => void; value?: ResolvedSparseCoverage }
 const sparseLeases = new WeakMap<R2Bucket, Map<string, SparseLease>>();
@@ -45,69 +47,26 @@ export function coverageMemory(bucket: R2Bucket): { cachedBytes: number; leasedB
   return { cachedBytes: caches.get(bucket)?.bytes ?? 0, leasedBytes: leases.reduce((sum, lease) => sum + lease.bytes, 0), leaseRefs: leases.reduce((sum, lease) => sum + lease.refs, 0) };
 }
 
-function coverageCache(): Cache | undefined {
-  return (globalThis as { caches?: CacheStorage & { default?: Cache } }).caches?.default;
-}
-
-function coverageBlobUrl(digest: string): string {
-  return `https://coverage.av/blob/${digest}`;
-}
-
-async function matchVerifiedBlob(digest: string, limit: number, signal: AbortSignal, reserved: boolean): Promise<Uint8Array | undefined> {
-  const cache = coverageCache();
-  if (!cache || !/^[a-f0-9]{64}$/.test(digest)) return undefined;
-  let hit: Response | undefined;
-  try { hit = await cache.match(new Request(coverageBlobUrl(digest))); }
-  catch { return undefined; }
-  if (!hit?.body) return undefined;
-  try {
-    signal.throwIfAborted();
-    const length = hit.headers.get('content-length');
-    if (length !== null && (!Number.isSafeInteger(Number(length)) || Number(length) <= 0 || Number(length) > limit)) {
-      await hit.body.cancel();
-      return undefined;
-    }
-    const bytes = await readBoundedStream(hit.body, limit, undefined, { signal, reserved });
-    return bytes.byteLength ? bytes : undefined;
-  } catch {
-    void hit.body.cancel().catch(() => {});
-    signal.throwIfAborted();
-    return undefined;
-  }
-}
-
-async function rememberVerifiedBlob(digest: string, bytes: Uint8Array): Promise<void> {
-  const cache = coverageCache();
-  if (!cache) return;
-  let release: () => void;
-  try { release = reserveAllocation(bytes.byteLength * 2); }
-  catch { return; }
-  try {
-    await cache.put(new Request(coverageBlobUrl(digest)), new Response(bytes, {
-      headers: { 'content-type': 'application/octet-stream', 'content-length': String(bytes.byteLength) }
-    }));
-  } catch { /* Cache population is optional. */ }
-  finally { release(); }
-}
-
 /** Verified bytes stay in the Cache API under their SHA-256. The in-memory cache remains the hot path. */
 async function readVerifiedBlob(bucket: R2Bucket, key: string, digest: string, limit: number, ctx: WaitContext | undefined, signal: AbortSignal, label: string, reserved = false): Promise<Uint8Array> {
   signal.throwIfAborted();
-  const cached = await matchVerifiedBlob(digest, limit, signal, reserved);
+  const storageKey = /^[a-f0-9]{64}$/.test(digest) ? `coverage:${digest}` : undefined;
+  const cached = storageKey ? await matchStorageBytes(storageKey, limit, ctx, signal, { reserved }) : undefined;
   signal.throwIfAborted();
-  if (cached && await sha256Hex(cached) === digest) {
-    signal.throwIfAborted();
+  if (cached && cached.sha256 === digest) {
     countCacheHit(ctx);
-    return cached;
+    return cached.bytes;
   }
   const bytes = await readVerifiedObject(bucket, key, { sha256: digest }, limit, ctx, signal, {
     missing: () => { throw new CoverageError(`${label} missing`); },
     invalid: () => { throw new CoverageError(`${label} hash mismatch`); },
     reserved
   });
-  const stored = rememberVerifiedBlob(digest, bytes);
-  if (ctx) ctx.waitUntil(stored);
-  else await stored;
+  if (storageKey) {
+    const stored = storeStorageBytes(storageKey, { bytes, until: Date.now() + COVERAGE_BLOB_CACHE_TTL_MS }, ctx);
+    if (ctx) ctx.waitUntil(stored);
+    else await stored;
+  }
   signal.throwIfAborted();
   return bytes;
 }

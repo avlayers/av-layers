@@ -4,7 +4,7 @@ import { WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES } from '@av/contracts/wind-data
 import { SERIES_INDEX_LIMIT, seriesPlaneBytes, seriesPrefix, transposeSeriesWindow, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
 import { ensureLive } from './http';
 import { fail, Problem } from './problem';
-import { binaryRead, ByteCache, countCacheHit, getR2Object, mapBounded, parseBoundedJson, perBucket, readObjectBytes, readVerifiedRange, type WaitContext } from './resources';
+import { binaryRead, ByteCache, ISOLATE_CACHE_BUDGETS, countCacheHit, getR2Object, mapBounded, parseBoundedJson, perBucket, readObjectBytes, readVerifiedRange, type WaitContext } from './resources';
 import { hexSlice, verified } from './wind-data';
 
 type Entry = StoredModelPointer['retained'][number];
@@ -29,7 +29,7 @@ export async function seriesIndex(bucket: R2Bucket, m: ManifestV5, entry: Entry,
   const mapData = entry.mapData;
   if (!mapData) return gone();
   ensureLive(entry.expiresAt);
-  const cache = perBucket(copies, bucket, () => new ByteCache(16, 4 * 1024 * 1024)), key = `${m.model}/${m.buildId}/${mapData.sha256}`;
+  const cache = perBucket(copies, bucket, () => new ByteCache(16, ISOLATE_CACHE_BUDGETS.windSeries)), key = `${m.model}/${m.buildId}/${mapData.sha256}`;
   let copy = cache.get(key);
   if (copy) countCacheHit(ctx);
   else {

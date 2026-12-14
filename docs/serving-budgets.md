@@ -14,7 +14,7 @@ combined work across all grids selected by a request.
   Cloudflare still consults its cache tiers for those uncached routes because
   the cache is configured per Worker entrypoint. Compare point and discovery
   latency during rollout; the tile path uses the public entrypoint directly.
-- **Pointer cache:** 32 entries, 1 MiB max; 15 s positive TTL, 5 s unavailable
+- **Pointer cache:** 32 entries, 512 KiB max; 15 s positive TTL, 5 s unavailable
   TTL. Validated pointer bytes also use the Cache API with the original absolute
   deadline. A build-ID miss bypasses that shared entry and coalesces a pointer
   refresh throttled to 1 req/s.
@@ -109,8 +109,10 @@ combined work across all grids selected by a request.
   (`MAP_CACHE_CAPACITY_BYTES`) beside the numeric wind cache, leased from the
   same preparation budget.
 - **Numeric wind metadata & rate limits:** verified root/frame descriptors and digest indexes
-  share a 128-entry, 4 MiB cache in
-  [wind-data.ts](../apps/api/src/wind-data.ts). Cold metadata and chunk reads use
+  share a 128-entry, 2 MiB raw cache alongside 32-entry / 256 KiB parsed-root and
+  128-entry / 512 KiB parsed-frame caches in
+  [wind-data.ts](../apps/api/src/wind-data.ts). Series copy indexes use a
+  16-entry, 2 MiB cache in [wind-series.ts](../apps/api/src/wind-series.ts). Cold metadata and chunk reads use
   the existing binary-read queue and allocation pools, bounded per IP by
   `NUMERIC_RATE_LIMITER` at 200,000 requests / 10 s (`SAMPLE_RATE_LIMITER` bounds
   point, profile and route-pack queries and the lift-fallback report at 100,000
@@ -128,27 +130,29 @@ combined work across all grids selected by a request.
   fields, and HRDPS, the largest, 26,696 B; a dense GFS frame would need about
   36 KiB.
   The build layout reads the shared layout pinned by the map-data root. Older
-  roots read every map frame descriptor, 8 at a time. A 32-entry, 512 KiB cache
+  roots read every map frame descriptor, 8 at a time. A 32-entry, 256 KiB cache
   holds the result or records that frames differ.
-- **Manifest cache:** 64 entries, 8 MiB max, bounded by `expiresAt`; 4
+- **Manifest cache:** 64 entries, 4 MiB max, bounded by `expiresAt`; 4
   concurrent cold loads. Validated manifest bytes also use the Cache API through
   build expiry. Shared storage entries are scoped to the API origin; each read
   verifies its body digest and each manifest rechecks retained/product binding.
   Successful static product validation follows manifest
   and product identity; retained-entry binding and expiry run on every request.
-- **Coverage cache:** 32 entries, 24 MiB max; 2 concurrent cold loads. Verifies
+- **Coverage cache:** 32 entries, 20 MiB max; 2 concurrent cold loads. Verifies
   descriptor and mask SHA-256 digests. Sparse entries include decoded block masks
   and compact sample layouts. Tile requests load only descriptors and tile masks.
   Each caller joining a cold load occupies a `MaterializedReads` waiter slot.
   Point reads use up to four pages when the manifest pins a paged coverage root;
   retained builds and wider queries use the full sparse directory.
-  Verified descriptor, sparse and tile mask bytes also stay in the Cache
-  API under their SHA-256. A new isolate reads those blobs before R2. The
-  in-memory cache remains the hot path. Blob reads and background writes use the
-  shared allocation pool; write permits last until Cache API settlement.
+  Verified descriptor, sparse and tile mask bytes also stay in the shared storage
+  Cache API (`/__av-storage/v1/`) under their SHA-256 with explicit `Cache-Control`
+  and a 1 s lookup timeout. A new isolate reads those blobs before R2. The
+  in-memory cache remains the hot path. Blob reads and optional background writes
+  use the shared allocation pool (optional fills cap at one quarter of the pool
+  and hold their permit until Cache API settlement).
   Request-held sparse objects reserve shared allocation bytes until their last
   lease ends, including after cache eviction.
-- **PMTiles directory cache:** 256 entries, 4 MiB max (96 B/entry, max 16,384
+- **PMTiles directory cache:** 256 entries, 2 MiB max (96 B/entry, max 16,384
   entries/directory); 8 concurrent tile reads. Header/root and leaf range bytes
   also use the Cache API, keyed by archive SHA-256, range and ETag through build
   expiry. Tile payloads use the response cache. Identical archive ranges share
@@ -171,7 +175,7 @@ combined work across all grids selected by a request.
 Per-object byte caps: pointer 128 KiB, manifest 512 KiB, coverage descriptor
 128 KiB, coverage tile bitset 512 KiB, provenance 4 MiB, PMTiles range 1 MiB,
 combined sample ranges 256 KiB. Sparse coverage is admitted only when decoded
-masks, indexes, tiles and metadata fit the 24 MiB cache entry bound and the
+masks, indexes, tiles and metadata fit the 20 MiB cache entry bound and the
 shared in-flight pool. Version-5
 scalar/profile objects are at most 64 MiB; point requests read bounded ranges
 from them. Build admission and assembly enforce aggregate numeric bytes through
@@ -232,10 +236,10 @@ name, 1,614 regions, 2,100 towns), immutable like the tiles.
 ## Memory envelope
 
 For 20 concurrent requests, the conservative modeled Worker footprint is
-**115 MiB**. The previous 96 MiB local test gate predates the larger coverage
+**109.5 MiB**. The previous 96 MiB local test gate predates the larger coverage
 cache; full Worker memory measurements for this configuration remain pending.
 
-- 37 MiB caches (pointer, manifest, coverage, PMTiles directories, wind metadata)
+- 31.5 MiB isolate caches (bounded under a 32 MiB combined ceiling: 512 KiB pointer, 4 MiB manifest, 20 MiB coverage, 2 MiB PMTiles directories, 3 MiB wind metadata [2 MiB verified objects, 256 KiB parsed roots, 512 KiB parsed frames, 256 KiB layouts], 2 MiB wind series indexes)
 - 32 MiB active stream and verification buffers
 - 16 MiB outgoing response reservations
 - 8 MiB transient parsed metadata and directory structures
@@ -261,8 +265,9 @@ counters on reused tiles. Deployment verifies a front-cache hit for each model.
 (`r2`). Overlapping waits count once. The health probe records these spans.
 Measure decode CPU locally because the deployed Worker clock advances on I/O.
 Set `AV_REQUEST_METRICS=true` for structured route logs.
-`AV_RESPONSE_CACHE=off` disables response, pointer, manifest and archive-range
-Cache API reuse; isolate-local and digest-addressed coverage caches remain enabled.
+`AV_RESPONSE_CACHE=off` disables response and shared storage (`/__av-storage/v1/`)
+Cache API reuse (pointers, manifests, coverage blobs, wind metadata and archive
+ranges); isolate-local caches remain enabled.
 
 Sustained load tests run for 5 minutes per cache mode (`AV_RESPONSE_CACHE=on` vs
 `off`) at 10 req/s (90% tiles, 4% samples, 6% metadata, max 20 concurrent,

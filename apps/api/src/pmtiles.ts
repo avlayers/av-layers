@@ -1,4 +1,4 @@
-import { getR2Object, countCacheHit, MaterializedReads, perBucket, type WaitContext, readBoundedStream, readObjectBytes, ResourceLimitError, StorageUnavailableError } from './resources';
+import { getR2Object, countCacheHit, ISOLATE_CACHE_BUDGETS, MaterializedReads, perBucket, type WaitContext, readBoundedStream, readObjectBytes, ResourceLimitError, StorageUnavailableError } from './resources';
 import { fail, Problem } from './problem';
 import { matchStorageBytes, storeStorageBytes } from './storage-cache';
 import { Compression, EtagMismatch, PMTiles, ResolvedValueCache, TileType, type Header, type Entry, type RangeResponse, type Source } from 'pmtiles';
@@ -26,7 +26,7 @@ async function decompressDirectory(buffer: ArrayBuffer, compression: Compression
   return fail(503, 'publication-invalid', 'Invalid PMTiles directory count');
 }
 export class DirectoryCache extends ResolvedValueCache {
-  constructor(private readonly byteBudget = 4 * 1024 * 1024, maxEntries = 256) { super(maxEntries, undefined, decompressDirectory); }
+  constructor(private readonly byteBudget = ISOLATE_CACHE_BUDGETS.pmtilesDirectory, maxEntries = 256) { super(maxEntries, undefined, decompressDirectory); }
   override getHeader(source: Source): Promise<Header> { return super.getHeader(metadataSource(source)); }
   override getDirectory(source: Source, offset: number, length: number, header: Header, signal?: AbortSignal): Promise<Entry[]> {
     return super.getDirectory(metadataSource(source), offset, length, header, signal);
