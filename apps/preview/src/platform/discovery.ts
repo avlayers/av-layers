@@ -15,6 +15,12 @@ const MISS_MS = 30_000;
 
 /** Whether the device, not the API, gave the last discovery answer the page read: the model chip shows no signal then. */
 export let deviceAnswered = false;
+let deviceListeners: Set<(answered: boolean) => void> | undefined;
+/** Subscribes to changes in `deviceAnswered`; returns an unsubscribe function. */
+export const onDeviceAnswered = (listener: (answered: boolean) => void): (() => void) => {
+  (deviceListeners ??= new Set()).add(listener);
+  return () => { deviceListeners?.delete(listener); };
+};
 
 /** URLs the device lacked while the network failed, and until when: offline, each pan asks again for the same chunks at a pack's edge. */
 let misses: Map<string, number> | undefined;
@@ -39,9 +45,13 @@ export const discoveryFetch: typeof fetch = (input, init) => {
   }
   return fetch(input, init).then(response => {
     if (DISCOVERY.test(url)) {
-      deviceAnswered = response.headers.has(DEVICE_HEADER) || response.headers.has(MISS_HEADER);
+      const answered = response.headers.has(DEVICE_HEADER) || response.headers.has(MISS_HEADER);
+      if (answered !== deviceAnswered) {
+        deviceAnswered = answered;
+        deviceListeners?.forEach(listener => listener(answered));
+      }
       // The API answered: the network is back, and the worker can fetch what the device lacks.
-      if (!deviceAnswered) misses?.clear();
+      if (!answered) misses?.clear();
     } else if (response.status === 404 && response.headers.has(MISS_HEADER)) {
       if (!misses) {
         const memo = misses = new Map(), clear = () => { memo.clear(); };

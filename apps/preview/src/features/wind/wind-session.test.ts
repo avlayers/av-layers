@@ -38,7 +38,7 @@ vi.mock('@av/client/wind', () => ({
   }
 }));
 
-vi.mock('../../platform/discovery', () => ({ windDetailMissed: (buildId: string) => { wind.detailChecked.push(buildId); return wind.detailMissing; } }));
+vi.mock('../../platform/discovery', async importOriginal => ({ ...await importOriginal<typeof import('../../platform/discovery')>(), windDetailMissed: (buildId: string) => { wind.detailChecked.push(buildId); return wind.detailMissing; } }));
 
 import { createWindSession, warmOrder } from './wind-session';
 

@@ -11,7 +11,7 @@ import { fixtureBuild, fixtureLatest, fixtureManifestV5 } from '../../../../../t
 import { createHeldResponder } from '../../sw/held';
 import { VECTOR_TILEJSON_URL } from '../map/basemap';
 import { isTerrain } from '../map/dem';
-import { packAssetUrls } from './pack-assets';
+import { packAssetUrls, vectorMaxZoom } from './pack-assets';
 import { createPack, deletePack, syncPack, type PackDownloadDeps } from './pack-download';
 import { ASSET_CACHE, buildCache, hasPoint, heldBuilds, openPackStore, packMap, PackQuotaError, packWhole, readTiles, type PackStore } from './pack-store';
 
@@ -799,4 +799,25 @@ it('falls back to legacy route-pack URLs when an older API rejects version=2 and
   const keys = [...(env.caches.stores.get(buildCache(A))?.keys() ?? [])].filter(key => key.includes('/route-pack'));
   expect(keys.length).toBeGreaterThan(0);
   expect(keys.every(key => !key.includes('version=2'))).toBe(true);
+});
+
+it('restores stored basemap maxzoom in ASSET_CACHE when a wide pack is deleted', async () => {
+  const env = deps(network({ buildId: A }).fetchImpl);
+  const tileJson = async () => env.caches.stores.get(ASSET_CACHE)!.get(VECTOR_TILEJSON_URL)!.clone().json() as Promise<{ maxzoom: number }>;
+  const launch = await createPack(db, { id: 'site:launch', name: 'Launch', bounds: BOUNDS }, NOW);
+  await syncPack(env, launch.id, live);
+  expect(vectorMaxZoom(BOUNDS)).toBe(13);
+  expect((await tileJson()).maxzoom).toBe(13);
+
+  // A wide area caps basemap tiles at z10 and lowers the stored TileJSON maxzoom globally.
+  const wideBounds = [2, 42, 12, 50] as const;
+  expect(vectorMaxZoom(wideBounds)).toBe(10);
+  const wide = await createPack(db, { id: 'wide', name: 'Wide', bounds: wideBounds }, NOW);
+  await syncPack(env, wide.id, live);
+  expect((await tileJson()).maxzoom).toBe(10);
+
+  // Deleting the wide pack restores z13 maxzoom for the surviving launch pack.
+  await deletePack(env, wide.id);
+  expect((await tileJson()).maxzoom).toBe(13);
+  expect(env.caches.stores.get(ASSET_CACHE)!.get(VECTOR_TILEJSON_URL)!.headers.get('x-av-revalidate')).toBe('1');
 });

@@ -7,7 +7,7 @@ import { apiBaseUrl } from '../../app/services';
 import { Glyph } from '../../ui/glyphs';
 import type { maplibregl } from '../map/map-controller';
 import { homeScreenBrowser } from '../install/install-offer';
-import { packAge, packCoverage, packMap, packWhole, servedBuilds, type Pack } from './pack-store';
+import { keptUntil, packAge, packCoverage, packMap, packWhole, servedBuilds, type Pack } from './pack-store';
 import { coverage, covers, uncovered } from './pack-cover';
 import { hasPacks, installedApp } from './pack-flag';
 import { ensureWorker, removeWorker, switchedOff } from './worker-control';
@@ -124,9 +124,20 @@ function DeleteButton({ name, onDelete }: { name: string; onDelete(): void }) {
   );
 }
 
+/** The pack's own cycle label (e.g. `12Z`) when it holds a live run that differs from the globally served one. */
+export const fallbackCycle = (pack: Pack, packs: readonly Pack[], now: number): string | null => {
+  const served = servedBuilds(packs, now), live = pack.builds.filter(build => build.held && keptUntil(build) > now);
+  const satisfied = new Set(live.filter(build => served.get(build.model) === build.buildId).map(build => build.model));
+  const fallback = live.filter(build => !satisfied.has(build.model));
+  if (!fallback.length) return null;
+  const newest = fallback.reduce((best, build) => (build.cycle > best.cycle || (build.cycle === best.cycle && (build.heldAt ?? 0) > (best.heldAt ?? 0)) ? build : best));
+  const hour = new Date(newest.cycle).getUTCHours();
+  return Number.isFinite(hour) ? `${String(hour).padStart(2, '0')}Z` : null;
+};
+
 /** A row's state, in the slot beside its name: the percent over a bar, a waiting mark, the age of what it holds, or retry. */
 function RowState({ pack, state, onRetry }: { pack: Pack; state: Packs['state']['value']; onRetry(): void }) {
-  const status = statusOf(pack, state), last = age(pack, Date.now());
+  const now = Date.now(), status = statusOf(pack, state, now), last = age(pack, now);
   if (status === 'active') return (
     <span class="packs-state" data-status="active">
       <span>{percent(state.active!)}</span>
@@ -134,13 +145,16 @@ function RowState({ pack, state, onRetry }: { pack: Pack; state: Packs['state'][
     </span>
   );
   if (status === 'waiting') return <span class="packs-state" data-status="waiting" role="img" aria-label="Waiting"><Glyph id="busy" width={16} height={16} /></span>;
-  // Stopped short: the forecasts it holds still say how old they are, beside the retry.
-  if (status === 'stopped') return (
-    <>
-      {last ? <span class="packs-state" data-tone={last.past ? 'warn' : undefined}>{last.text}</span> : null}
-      <button type="button" class="packs-tool packs-state" data-tone="warn" aria-label={`Retry ${pack.name}`} onClick={event => { event.stopPropagation(); onRetry(); }}><Glyph id="retry" width={18} height={18} /></button>
-    </>
-  );
+  // Stopped short: the forecasts it holds still say how old they are (and their own cycle when using per-pack fallback), beside the retry.
+  if (status === 'stopped') {
+    const cycle = fallbackCycle(pack, state.packs, now);
+    return (
+      <>
+        {last ? <span class="packs-state" data-tone={last.past ? 'warn' : undefined}>{cycle ? `${cycle} · ${last.text}` : last.text}</span> : null}
+        <button type="button" class="packs-tool packs-state" data-tone="warn" aria-label={`Retry ${pack.name}`} onClick={event => { event.stopPropagation(); onRetry(); }}><Glyph id="retry" width={18} height={18} /></button>
+      </>
+    );
+  }
   return <span class="packs-state" data-status="whole" data-tone={last?.past ? 'warn' : undefined}>{last?.text}</span>;
 }
 

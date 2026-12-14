@@ -1,7 +1,7 @@
 import { boundsOverlap, prepareGridGeometry, type GeographicBounds, type Grid } from '@av/contracts/geometry';
 import { projectClientManifest } from '@av/contracts/manifest-client';
 import { renderedFrames } from '@av/contracts/publication';
-import { decodeRoutePack, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
+import { decodeRoutePack, ROUTE_LAYERS, ROUTE_NATIVE_LAYERS, ROUTE_PACK_SIDE, ROUTE_PACKS_MAX, ROUTE_PACKS_MAX_BYTES, routePackCells, routePackDataBytes, routePackDay, routePackDays, routePackNativeCells, routePackSurface, splitRoutePacks } from '@av/contracts/route-pack';
 import { parseFrameLayout, WIND_INDEX_ENTRIES, WIND_PACK_MAX_BYTES, type FrameLayout } from '@av/contracts/wind-data';
 import { packSpans, packTiles, type PackSpan } from '@av/client/pack-plan';
 import { retryDelayMs, waitForRetry } from '@av/client/retry';
@@ -187,11 +187,12 @@ function planRun(run: Run, pack: Pick<Pack, 'bounds' | 'detail' | 'line'>, now: 
   const native = manifest.surfaces.find(surface => surface.kind === 'native')?.grid, fine = manifest.surfaces.find(surface => surface.kind === 'fine')?.grid;
   if (!native || !fine || !layout) return null;
   const tiles = packTiles(layout, { native, fine }, pack.bounds, { detail: pack.detail });
-  const shown = renderedFrames(manifest).filter(frame => Date.parse(frame.validTime) >= now - PAST_FRAME_MS);
+  const allFrames = renderedFrames(manifest), shown = allFrames.filter(frame => Date.parse(frame.validTime) >= now - PAST_FRAME_MS);
   if (!tiles.length || !shown.length) return null;
-  const frames = shown.map(frame => frame.id);
+  const frames = shown.map(frame => frame.id), routeGrid = routePackSurface(manifest.surfaces)?.grid;
+  const day0 = routeGrid && allFrames[0] ? routePackDay(allFrames[0].validTime, routeGrid) : undefined;
   return {
-    build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false },
+    build: { model: run.entry.model, buildId: manifest.buildId, cycle: manifest.cycle, throughMs: Date.parse(shown.at(-1)!.validTime), held: false, ...(day0 === undefined ? {} : { day0 }) },
     root, frames, spans: packSpans(tiles), latest: run.latest, latestUrl: run.latestUrl,
     documents: [`${root}/data-layout`, ...frames.map(frame => `${root}/data/${encodeURIComponent(frame)}`)],
     extras: routePackUrls(root, manifest, pack, now),
@@ -496,7 +497,7 @@ let tileJsonDown = 0;
  */
 async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pack[], signal: AbortSignal): Promise<{ count: number; basemap(step: () => void, signal: AbortSignal): Promise<void>; terrain(step: () => void): Promise<void> }> {
   const cache = await deps.caches.open(ASSET_CACHE);
-  let tileJson: { tiles: string[] }, fresh = false;
+  let tileJson: { tiles: string[]; maxzoom?: number }, fresh = false;
   try {
     if ((deps.now ?? Date.now)() < tileJsonDown && await cache.match(VECTOR_TILEJSON_URL)) throw new Error('basemap down');
     const response = await deps.fetch(VECTOR_TILEJSON_URL, { ...FRESH, signal: AbortSignal.any([signal, AbortSignal.timeout(TILEJSON_MS)]) });
@@ -537,7 +538,8 @@ async function planAssets(deps: PackDownloadDeps, pack: Pack, packs: readonly Pa
       await download(missing.filter(([, url]) => !isTerrain(url)), step, signal);
       // Written after the tiles, so the stored document never names tiles that are not stored. The worker answers
       // with it only without a network; the map then overzooms from the deepest zoom every pack holds.
-      if (fresh) await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom: Math.min(...packs.map(pack => vectorMaxZoom(pack.bounds))) }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(quota);
+      const maxzoom = Math.min(...packs.map(pack => vectorMaxZoom(pack.bounds)));
+      if (fresh || tileJson.maxzoom !== maxzoom) await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(quota);
     },
     async terrain(step) {
       await download(missing.filter(([, url]) => isTerrain(url)), step, signal);
@@ -660,8 +662,15 @@ export async function deletePack(deps: Pick<PackDownloadDeps, 'store' | 'caches'
     // The map files only this pack needed go now, so its space is free at once; those other packs share stay.
     // A moved pack still draws from its old area's files until a sync fills the new one, so nothing goes while one waits.
     // Without the stored basemap document the tiles cannot be named. Either way, and if the browser refuses, the next sync drops them.
-    const packs = await deps.store.getAll('packs'), cache = packs.length && !packs.some(pack => pack.moved) ? await deps.caches.open(ASSET_CACHE) : undefined;
-    const tiles = (await (await cache?.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[] } | undefined)?.tiles?.[0];
-    if (cache && tiles) await dropAssets(cache, new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, deps.origin)).map(assetKey))).catch(() => {});
+    const packs = await deps.store.getAll('packs'), cache = packs.length ? await deps.caches.open(ASSET_CACHE) : undefined;
+    const tileJson = await (await cache?.match(VECTOR_TILEJSON_URL))?.json().catch(() => undefined) as { tiles?: string[]; maxzoom?: number } | undefined;
+    if (cache && tileJson) {
+      const maxzoom = Math.min(...packs.map(pack => vectorMaxZoom(pack.moved && pack.covered ? pack.covered : pack.bounds)));
+      if (tileJson.maxzoom !== maxzoom) {
+        await cache.put(VECTOR_TILEJSON_URL, new Response(JSON.stringify({ ...tileJson, maxzoom }), { headers: { 'content-type': 'application/json', [REVALIDATE_HEADER]: '1' } })).catch(() => {});
+      }
+      const tiles = tileJson.tiles?.[0];
+      if (tiles && !packs.some(pack => pack.moved)) await dropAssets(cache, new Set(packs.flatMap(pack => packAssetUrls(pack.bounds, tiles, deps.origin)).map(assetKey))).catch(() => {});
+    }
   } finally { announce(); }
 }

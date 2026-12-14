@@ -312,7 +312,7 @@ logs). Any other change states its measured delta in its pull request.
 | First-forecast CSS | #444, 14 Dec 2026 | Desktop-only +/- map zoom buttons in right rail; the old cap left 2 B |
 | Lazy CSS | #418, 14 Dec 2026 | Route and airspace follow-ups; the old cap left under 10 B |
 | Worker | #291, 8 Dec 2026 | The MapLibre GL worker, 146,670 B then |
-| Service worker | #399, 13 Dec 2026 | Its precache list names every chunk; the offline fixes added chunks |
+| Service worker | #456, 14 Dec 2026 | Cross-build offline tile and route-pack fallback for mixed-cycle packs |
 
 Earlier steps are in the history of [vite.config.ts](../apps/preview/vite.config.ts)
 and this file.

@@ -11,5 +11,5 @@ export const isTerrain = (url: string): boolean => url.startsWith(ROOT);
 export function packTileUnder(url: string): string | undefined {
   const [, z, x, y] = (isTerrain(url) && /^(\d+)\/(\d+)\/(\d+)\.webp$/.exec(url.slice(ROOT.length))) || [];
   const shift = Number(z) - DEM_PACK_ZOOM;
-  return shift > 0 ? DEM_TILES[0]!.replace('{z}', String(DEM_PACK_ZOOM)).replace('{x}', String(Number(x) >> shift)).replace('{y}', String(Number(y) >> shift)) : undefined;
+  return shift > 0 ? `${ROOT}${DEM_PACK_ZOOM}/${+x! >> shift}/${+y! >> shift}.webp` : undefined;
 }
