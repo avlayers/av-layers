@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'preact-render-to-string';
-import { fallbackCycle, KEEP_TEXT, KeepNote, keepNoted, keepToasted } from './pack-panel';
+import { fallbackCycle, KEEP_TEXT, KeepNote, keepNoted, keepToasted, RowState } from './pack-panel';
 import type { Pack, PackBuild } from './pack-store';
+import type { Packs } from './packs';
 
 describe('Safari keep line', () => {
   it('is one short line that says what to do', () => {
@@ -71,5 +72,85 @@ describe('fallbackCycle', () => {
     // Both models differ from served: picks the newest fallback cycle.
     const bothFallback = pack('route-both', [icon06, gfs12]);
     expect(fallbackCycle(bothFallback, [launchA, launchB, bothFallback], now)).toBe('12Z');
+  });
+});
+
+describe('RowState', () => {
+  const initial = Date.parse('2026-12-03T12:00:00.000Z');
+  const sixHoursLater = initial + 6 * 3_600_000;
+  const makeState = (packs: readonly Pack[]): Packs['state']['value'] => ({
+    packs,
+    active: null,
+    pass: null,
+    busy: false,
+    failed: null,
+    usage: null,
+    quota: null
+  });
+
+  it('shows actual run age and retained badge after a 6 h clock advance with an unavailable model', () => {
+    const retainedPack: Pack = {
+      id: 'alps',
+      name: 'Alps',
+      bounds: [6, 45, 7, 46],
+      detail: [],
+      createdAt: initial,
+      whole: true,
+      map: true,
+      syncedAt: initial,
+      checkedAt: sixHoursLater,
+      builds: [{
+        model: 'gfs',
+        buildId: 'gfs-12z',
+        cycle: '2026-12-03T12:00:00.000Z',
+        throughMs: sixHoursLater + 72 * 3_600_000,
+        held: true,
+        heldAt: initial,
+        retained: true
+      }]
+    };
+    const html = renderToString(<RowState pack={retainedPack} state={makeState([retainedPack])} status="whole" now={sixHoursLater} onRetry={() => {}} />);
+    expect(html).toContain('Retained');
+    expect(html).toContain('packs-retained');
+    expect(html).toContain('data-retained');
+    expect(html).toContain('12Z · 6 h ago');
+    expect(html).not.toContain('just now');
+  });
+
+  it('omits the retained badge for a current synced pack and shows retained state on stopped rows', () => {
+    const freshPack: Pack = {
+      id: 'alps',
+      name: 'Alps',
+      bounds: [6, 45, 7, 46],
+      detail: [],
+      createdAt: initial,
+      whole: true,
+      map: true,
+      syncedAt: sixHoursLater,
+      checkedAt: sixHoursLater,
+      builds: [{
+        model: 'gfs',
+        buildId: 'gfs-18z',
+        cycle: '2026-12-03T18:00:00.000Z',
+        throughMs: sixHoursLater + 72 * 3_600_000,
+        held: true,
+        heldAt: sixHoursLater
+      }]
+    };
+    const freshHtml = renderToString(<RowState pack={freshPack} state={makeState([freshPack])} status="whole" now={sixHoursLater} onRetry={() => {}} />);
+    expect(freshHtml).toContain('just now');
+    expect(freshHtml).not.toContain('Retained');
+    expect(freshHtml).not.toContain('data-retained');
+
+    const stoppedRetained: Pack = {
+      ...freshPack,
+      whole: false,
+      syncedAt: initial,
+      builds: [{ ...freshPack.builds[0]!, cycle: '2026-12-03T12:00:00.000Z', heldAt: initial, retained: true }]
+    };
+    const stoppedHtml = renderToString(<RowState pack={stoppedRetained} state={makeState([stoppedRetained])} status="stopped" now={sixHoursLater} onRetry={() => {}} />);
+    expect(stoppedHtml).toContain('Retained');
+    expect(stoppedHtml).toContain('12Z · 6 h ago');
+    expect(stoppedHtml).toContain('Retry Alps');
   });
 });
