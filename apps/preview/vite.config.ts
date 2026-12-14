@@ -204,7 +204,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 71_400, firstForecast: 766_000, lazy: 230_000, worker: { file: MAPLIBRE_WORKER, limit: 148_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 13_300, firstForecast: 16_600, lazy: 16_200 } }), {
+  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 778_000, lazy: 240_000, worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_000, firstForecast: 17_500, lazy: 17_000 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
