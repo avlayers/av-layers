@@ -37,8 +37,8 @@ export function condition(value: RouteSampleValues | null | undefined, groundM: 
   if (groundM !== null && !Number.isFinite(groundM)) return 'none';
   const ceiling = usableCeilingM(value);
   if (ceiling !== null && groundM !== null && ceiling - groundM < LOW_CLEARANCE_M) return 'low';
-  // A spreading-out sky shades the ground and kills the thermals, as the Windgram's spread-out cloud shows.
-  if (value.overdeveloped) return 'weak';
+  // A spreading-out sky or corroborated low cloud deck shades the ground and weakens thermals.
+  if (value.overdeveloped || value.lowCloud) return 'weak';
   return value.climbMps === null || value.climbMps < WEAK_CLIMB_MPS ? 'weak' : 'good';
 }
 

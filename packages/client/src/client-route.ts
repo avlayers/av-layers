@@ -25,6 +25,8 @@ export interface RouteSampleValues {
   readonly cloudBaseM: number | null;
   /** The sky spreads out (stratocumulus under the inversion), shading the ground and weakening thermals. */
   readonly overdeveloped: boolean;
+  /** Corroborated low cloud deck caps the hour's star rating (`factor === 'low-cloud'`). */
+  readonly lowCloud: boolean;
   /** Parcel thermal top and surface condensation level, m MSL: the dome's depth and cap, as the Windgram reads them. */
   readonly thermalTopM: number | null;
   readonly lclM: number | null;
@@ -63,6 +65,7 @@ export function routeSampleValues(frame: Pick<FrameSample, 'layers'>, build: Pin
     climbMps: noLift ? null : cappedPeakNetClimbMps(wStar, liftMslM, liftAglM, baseM),
     cloudBaseM: baseM,
     overdeveloped: (support & SUPPORT_OVERDEVELOPED) !== 0,
+    lowCloud: hour.factor === 'low-cloud',
     thermalTopM: noLift ? null : read('thermal-top-msl'), lclM: read('surface-lcl-msl'),
     windFromDeg: wind.directionDeg, windMps: wind.speedMps, hazard,
     surfaceTempC: read('sfc-temp-c'), dewPointC: read('sfc-dewpoint-c'), cloudCoverPercent: read('cloud-cover-total'),
