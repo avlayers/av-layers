@@ -1,8 +1,13 @@
-import { formatAltitude, usableCeilingM, type RouteSampleValues } from '@av/client';
+import { formatAltitude, routePackReads, usableCeilingM, type RouteSampleValues } from '@av/client';
+import { STATUS_NO_LIFT } from '@av/contracts';
+import { decodeRoutePack, encodeRoutePack, routePackCells, routePackDays, routePackNativeCells, routePackSurface, ROUTE_PACK_NULL } from '@av/contracts/route-pack';
 import { shownClearanceM } from '@av/contracts/units';
+import { starReasonCode } from '@av/soaring';
 import { describe, expect, it } from 'vitest';
-import { arrivalLegs, clearedGround, retimed, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, legSpeeds, legWinds, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
-import { cumulativeM, flightMs, planSamples, type RouteSample } from './route-model';
+import { fixtureBuild } from '../../../../../tests/forecast-fixture';
+import { PER_FRAME, RouteForecast } from './route-forecast';
+import { arrivalLegs, clearedGround, retimed, condition, conditionRuns, crux, groundOver, groundSpeedMps, hazardRuns, legSpeed, legSpeeds, legWinds, verdict as routeVerdict, type GroundLine, type LegWind } from './route-reading';
+import { cumulativeM, flightMs, planSamples, type RouteFrame, type RouteSample } from './route-model';
 
 const value = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
   covered: true, noLift: false, liftMslM: 2000, liftAglM: 1500, climbMps: 2, cloudBaseM: null, overdeveloped: false, thermalTopM: null, lclM: null, wStarMps: 2.5, windFromDeg: null, windMps: null, hazard: null, surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
@@ -111,13 +116,16 @@ describe('route reading', () => {
   it('flies a straight leg in the same time when a turnpoint splits it', () => {
     // A meridian, so the split keeps the course exactly.
     const whole = [{ lat: 0, lon: 0 }, { lat: 1, lon: 0 }], split = [{ lat: 0, lon: 0 }, { lat: 0.37, lon: 0 }, { lat: 1, lon: 0 }], speedMps = 20 / 3.6;
-    const time = (points: typeof whole) => {
-      const samples = planSamples(points, { startMs: 0, speedMps, minSpacingM: 30_000, perFrame: 32, frames: [{ id: 'f', validMs: 0 }] }).map(item => ({ ...item, frame: 'f' }));
+    const plan = { startMs: 0, speedMps, minSpacingM: 30_000, perFrame: 32, frames: [{ id: 'f', validMs: 0 }] };
+    const sharedSamples = planSamples(whole, plan).map(item => ({ ...item, frame: 'f' }));
+    const time = (points: typeof whole, samples = planSamples(points, plan).map(item => ({ ...item, frame: 'f' }))) => {
       const along = cumulativeM(points);
       // A northerly that strengthens northward, so each stretch's weight on each leg counts.
       return flightMs(along, along.at(-1)!, speedMps, legSpeeds(points, samples, samples.map(item => value({ windFromDeg: 0, windMps: 1 + 3 * item.lat })), speedMps));
     };
-    expect(time(split)).toBeCloseTo(time(whole), 0);
+    // Exact split-invariance on the same sample set; with the added interior turnpoint sample, the time stays within 0.2%.
+    expect(time(split, sharedSamples)).toBeCloseTo(time(whole, sharedSamples), 0);
+    expect(Math.abs(time(split) - time(whole)) / time(whole)).toBeLessThan(0.002);
   });
 
   it('flies a leg whose crosswind changes sides at each stretch\'s own ground speed', () => {
@@ -228,7 +236,7 @@ describe('route reading', () => {
     const still = planSamples(points, plan), read = still.map((_, i) => marked(i)), again = async (moved: readonly unknown[]) => moved.map(() => marked(-1));
     expect((await retimed(points, plan, { legSpeedMps: [5, 10] }, still, read, again)).samples.at(-1)!.etaMs).toBe(flightMs(cumulative, cumulative[2]!, 10, [5, 10]));
     const cut = await retimed(points, plan, crossed, still, read, again);
-    expect(cut.values.map(item => condition(item, 0))).toEqual(cut.samples.map(item => item.atM < cumulative[1]! ? 'good' : 'none'));
+    expect(cut.values.map(item => condition(item, 0))).toEqual(cut.samples.map(item => item.atM <= cumulative[1]! ? 'good' : 'none'));
     expect(cut.samples.map(item => item.etaMs)).toContain(Infinity);
     expect(cut.unreached.map(item => item?.climbMps ?? null)).toEqual(cut.samples.map((item, i) => item.etaMs === Infinity ? 10 + i : null));
     // A stall the still-air read finds stops the second read too: the chart's columns past it come from the still-air read.
@@ -439,5 +447,139 @@ describe('route reading', () => {
     };
     const noLiftValues = [value({ liftMslM: 4200 }), value({ liftMslM: 2200 }), value({ noLift: true, liftMslM: null })];
     expect(verdict(three, noLiftValues, clearedGround(noLiftLine, [0, 10_000, 20_000]), calm, 20_000, 25 / 3.6, noLiftLine)).toEqual({ kind: 'nolift' });
+  });
+
+  it('peek mode evaluates interior turnpoint hazard', async () => {
+    // Fresh routes open in peek mode without stopHours/hourSamples: planSamples() alone must catch interior turnpoints.
+    const HOUR = 3_600_000;
+    const route = [{ lat: 40.3, lon: 44.7 }, { lat: 40.8395, lon: 44.7 }, { lat: 40.3, lon: 44.7 }];
+    const cumulative = cumulativeM(route), length = cumulative.at(-1)!, speedMps = 20 / 3.6;
+    const cycleMs = Date.parse('2026-10-30T00:00:00.000Z');
+    const wrfFrames = Array.from({ length: 12 }, (_, i) => {
+      const h = i + 5;
+      const validTime = new Date(cycleMs + h * HOUR).toISOString();
+      return { id: `f${String(h).padStart(3, '0')}`, validTime, intervalStart: new Date(cycleMs + (h - 1) * HOUR).toISOString(), intervalEnd: validTime };
+    });
+    const build = fixtureBuild({
+      model: 'av-wrf',
+      frames: wrfFrames,
+      layers: ['usable-lift-msl', 'usable-lift-agl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v', 'star-rating', 'star-rating-reason']
+    });
+    const routeFrames: RouteFrame[] = wrfFrames.map(f => ({ id: f.id, validMs: Date.parse(f.validTime) }));
+    const fine = routePackSurface(build.manifest.surfaces)!.grid;
+    const native = build.manifest.surfaces.find(s => s.kind === 'native')!.grid;
+    const days = routePackDays(build.manifest.frames, fine);
+    const gustReason = starReasonCode({ status: 'hazard', stars: 0, factor: 'gusts', checks: 0, flags: 0 })!;
+    const climbReason = starReasonCode({ status: 'valid', stars: 4, factor: 'climb', checks: 0, flags: 0 })!;
+    const TURNPOINT_CELL = 22547;
+
+    const makePack = (
+      block: readonly [number, number],
+      day: number,
+      opts: { gustCells?: ReadonlySet<number>; gustFrame?: string; windVMps?: number; missingCells?: ReadonlySet<number> } = {}
+    ) => {
+      const [first, count] = days[day]!;
+      const frameIds = build.manifest.frames.slice(first, first + count).map(f => f.id);
+      const [columns, rows] = routePackCells(fine, block), size = columns * rows;
+      const layers = ['usable-lift-msl', 'thermal-velocity', 'bl-mean-wind-u', 'bl-mean-wind-v'] as const;
+      const scales = [1, 100, 100, 100];
+      const values = new Int16Array(layers.length * frameIds.length * size);
+      const flags = new Uint8Array(values.length);
+      const windV = Math.round((opts.windVMps ?? 0) * 100);
+      for (let f = 0; f < frameIds.length; f++) {
+        for (let idx = 0; idx < size; idx++) {
+          values[(0 * frameIds.length + f) * size + idx] = 2400;
+          values[(1 * frameIds.length + f) * size + idx] = 250;
+          values[(2 * frameIds.length + f) * size + idx] = 0;
+          values[(3 * frameIds.length + f) * size + idx] = windV;
+        }
+      }
+      const cells = routePackNativeCells(fine, native, block);
+      const nLayers = ['star-rating', 'star-rating-reason'] as const;
+      const nValues = new Int16Array(nLayers.length * frameIds.length * cells.length);
+      const nFlags = new Uint8Array(nValues.length);
+      for (let f = 0; f < frameIds.length; f++) {
+        const frameId = frameIds[f]!;
+        for (let c = 0; c < cells.length; c++) {
+          const cellId = cells[c]!;
+          const starIdx = (0 * frameIds.length + f) * cells.length + c;
+          const reasonIdx = (1 * frameIds.length + f) * cells.length + c;
+          if (opts.missingCells?.has(cellId) && frameId === (opts.gustFrame ?? 'f009')) {
+            nValues[starIdx] = ROUTE_PACK_NULL;
+            nValues[reasonIdx] = 0;
+          } else if (opts.gustCells?.has(cellId) && frameId === (opts.gustFrame ?? 'f009')) {
+            nValues[starIdx] = 0;
+            nFlags[starIdx] = STATUS_NO_LIFT;
+            nValues[reasonIdx] = gustReason * 100;
+          } else {
+            nValues[starIdx] = 400;
+            nValues[reasonIdx] = climbReason * 100;
+          }
+        }
+      }
+      return decodeRoutePack(encodeRoutePack({
+        version: 2, buildId: build.manifest.buildId, block: [block[0], block[1]], columns, rows, frames: frameIds,
+        layers: [...layers], scales, values, flags,
+        native: { cells, layers: [...nLayers], scales: [100, 100], values: nValues, flags: nFlags }
+      }));
+    };
+
+    const flatLine: GroundLine = { groundAt: [0, length], ground: [500, 500], cumulative, turnpointGround: [500, 500, 500] };
+    const startMs = Date.parse(wrfFrames.find(f => f.id === 'f006')!.validTime);
+    const plan = { startMs, speedMps, minSpacingM: RouteForecast.minSpacingM(build), perFrame: PER_FRAME, frames: routeFrames };
+
+    const readPeek = async (opts: Parameters<typeof makePack>[2]) => {
+      let fetches = 0;
+      const forecast = new RouteForecast({ routePack: async (_b, block, day) => { fetches++; return makePack(block, day, opts); } });
+      const signal = new AbortController().signal;
+      const still = planSamples(route, plan);
+      const stillValues = await forecast.read(build, still, signal, 'foreground');
+      const stillLegs = legWinds(route, still, stillValues);
+      const pass2 = planSamples(route, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)) });
+      const pass2Values = await forecast.read(build, pass2, signal, 'foreground');
+      const final = await retimed(
+        route, plan, arrivalLegs(stillLegs, legWinds(route, pass2, pass2Values), speedMps),
+        pass2, pass2Values, moved => forecast.read(build, moved, signal, 'foreground'),
+        { samples: still, values: stillValues }
+      );
+      const ground = clearedGround(flatLine, final.samples.map(s => s.atM));
+      const shown = routeVerdict(final.samples, final.values, ground, final.legs, length, speedMps, crux(flatLine, final.samples, final.values), final.unreached);
+      const runs = hazardRuns(final.samples, final.values, length, final.unreached);
+      return { final, shown, runs, fetches };
+    };
+
+    // 1. Single localized native cell 22547 gust at f009 surfaces in peek mode with a non-zero Voronoi hazard run across the turnpoint.
+    const localized = await readPeek({ gustCells: new Set([TURNPOINT_CELL]), gustFrame: 'f009' });
+    const tpIdx = localized.final.samples.findIndex(s => s.atM === cumulative[1]!);
+    expect(tpIdx).toBeGreaterThan(0);
+    expect(localized.final.values[tpIdx]!.hazard).toBe('gusts');
+    expect(localized.shown).toEqual({ kind: 'hazard', factor: 'gusts' });
+    expect(localized.runs).toHaveLength(1);
+    expect(localized.runs[0]![0]).toBeLessThan(cumulative[1]!);
+    expect(localized.runs[0]![1]).toBeGreaterThan(cumulative[1]!);
+
+    // 2. Wider control patch around cell 22547 also surfaces as hazard with at least as wide a Voronoi span.
+    const wider = await readPeek({ gustCells: new Set([TURNPOINT_CELL - 1, TURNPOINT_CELL, TURNPOINT_CELL + 1, TURNPOINT_CELL - native.width, TURNPOINT_CELL + native.width]), gustFrame: 'f009' });
+    expect(wider.shown).toEqual({ kind: 'hazard', factor: 'gusts' });
+    expect(wider.runs[0]![1] - wider.runs[0]![0]).toBeGreaterThanOrEqual(localized.runs[0]![1] - localized.runs[0]![0]);
+
+    // 3. Missing turnpoint hazard data stays unknown (partial / hazard-data-missing), never favorable.
+    const missing = await readPeek({ missingCells: new Set([TURNPOINT_CELL]), gustFrame: 'f009' });
+    expect(missing.final.values[tpIdx]!.hazard).toBe('hazard-data-missing');
+    expect(missing.shown.kind).toBe('partial');
+
+    // 4. Retimed-ETA shift counterexample: northerly headwind on leg 0 moves turnpoint off f009 to f010 where cell 22547 is clean.
+    const shifted = await readPeek({ gustCells: new Set([TURNPOINT_CELL]), gustFrame: 'f009', windVMps: -1.4 });
+    expect(shifted.final.samples[tpIdx]!.frame).toBe('f010');
+    expect(shifted.final.values[tpIdx]!.hazard).toBeNull();
+    expect(shifted.shown.kind).not.toBe('hazard');
+    expect(shifted.runs).toEqual([]);
+
+    // 5. Intervening f011 non-turnpoint hazard is caught in peek mode too.
+    const f011Sample = localized.final.samples.find(s => s.frame === 'f011' && !cumulative.includes(s.atM))!;
+    const f011Cell = routePackReads(build, [f011Sample]).reads[0]!.nativeCell!;
+    const intervening = await readPeek({ gustCells: new Set([f011Cell]), gustFrame: 'f011' });
+    expect(intervening.shown).toEqual({ kind: 'hazard', factor: 'gusts' });
+    expect(intervening.runs.some(([start, end]) => start <= f011Sample.atM && end >= f011Sample.atM)).toBe(true);
   });
 });

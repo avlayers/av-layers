@@ -316,6 +316,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     read(still.samples).then(async stillValues => {
       const own = profileStart(frames, starts, p.startMs), speeds = hourLegSpeeds(p.points, still, stillValues, p.speedMps).map((legs, s) => s === own ? p.legSpeedMps : legs);
       const { samples, byStart } = hourSamples(p.points, starts, frames, p.speedMps, speeds), values = await read(samples);
+      if (controller.signal.aborted) return;
       const conditions = hourConditions(byStart, values, ground, speeds.map(legs => legs.includes(null)), still.along, { byStart: still.byStart, values: stillValues });
       // The profile's own start says what the head says.
       if (own >= 0) conditions[own] = ownHour(conditions[own]!, routeVerdict(p.samples, p.values, clearedGround(p, p.samples.map(sample => sample.atM)), p.legs, p.cumulative.at(-1) ?? 0, p.speedMps, crux(p, p.samples, p.values), p.unreached), p.legSpeedMps.includes(null));
