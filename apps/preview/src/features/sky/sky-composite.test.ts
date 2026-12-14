@@ -12,13 +12,15 @@ const deferred = <T,>(): Deferred<T> => {
 const sampler = {
   cache: new Map<string, SynopticField>(),
   loads: new Map<string, Deferred<SynopticField | null | undefined>>(),
+  loadNeeds: [] as Array<{ needClouds: boolean; needMslp: boolean }>,
   findCached(build: PinnedBuild, frame: string, _raw: unknown, need: { needClouds: boolean; needMslp: boolean }) {
     // As the sampler: a channel the build doesn't publish isn't needed, and a field serves the channels it evaluated.
     const hit = sampler.cache.get(`${build.manifest.buildId}:${frame}`), layers = build.manifest.layers;
     const clouds = need.needClouds && layers.includes('cloud-cover-total'), mslp = need.needMslp && layers.includes('mslp-hpa');
     return hit && (clouds || mslp) && (!clouds || hit.hasClouds || hit.cloudsEvaluated) && (!mslp || hit.hasMslp || hit.mslpEvaluated) ? hit : null;
   },
-  load(build: PinnedBuild, frame: string) {
+  load(build: PinnedBuild, frame: string, _raw?: unknown, need?: { needClouds: boolean; needMslp: boolean }) {
+    if (need) sampler.loadNeeds.push(need);
     const d = deferred<SynopticField | null | undefined>();
     sampler.loads.set(`${build.manifest.buildId}:${frame}`, d);
     return d.promise;
@@ -35,7 +37,8 @@ const rain = {
   repaintCurrent() {}, pauseWarming() {}, warmHorizon() {}, clear() {}, dispose() {}
 };
 
-vi.mock('./remap-support', () => ({ canRemapTiles: () => true }));
+let remapSupported = true;
+vi.mock('./remap-support', () => ({ canRemapTiles: () => remapSupported }));
 vi.mock('./synoptic-sampler', async importActual => ({ ...await importActual<object>(), SynopticSampler: class { constructor() { return sampler; } } }));
 vi.mock('./cloud-layer', () => ({ CloudLayerController: class { constructor() { return clouds; } } }));
 vi.mock('./isobar-layer', () => ({ IsobarLayerController: class { constructor() { return isobars; } } }));
@@ -65,7 +68,8 @@ function create(options: { clouds?: boolean; rain?: boolean; isobars?: boolean }
 }
 
 beforeEach(() => {
-  sampler.cache.clear(); sampler.loads.clear(); rain.cached.clear(); rain.refreshes.length = 0;
+  remapSupported = true;
+  sampler.cache.clear(); sampler.loads.clear(); sampler.loadNeeds.length = 0; rain.cached.clear(); rain.refreshes.length = 0;
   clouds.painted.length = 0; clouds.ids.length = 0; isobars.painted.length = 0;
 });
 
@@ -496,5 +500,61 @@ describe('SkyComposite rain warming', () => {
     expect(pause).not.toHaveBeenCalled();
     sky.select(b1, 'f3');
     expect(pause).toHaveBeenCalledOnce();
+  });
+});
+
+describe('SkyComposite without 2D canvas support', () => {
+  const b1 = build('b1');
+
+  it('reports clouds and rain unavailable while keeping vector isobars functional', async () => {
+    remapSupported = false;
+    const { sky, statuses } = create({ clouds: true, rain: true, isobars: true });
+    sky.select(b1, 'f0');
+
+    expect(statuses.at(-1)).toEqual({ clouds: 'unavailable', isobars: 'loading', rain: 'unavailable' });
+    expect(sampler.loadNeeds).toEqual([{ needClouds: false, needMslp: true }]);
+    expect(rain.refreshes).toHaveLength(0);
+
+    sampler.loads.get('b1:f0')!.resolve(field('b1', 'f0', { hasClouds: false, cloudsEvaluated: false }));
+    await flush();
+    expect(statuses.at(-1)).toEqual({ clouds: 'unavailable', isobars: 'ready', rain: 'unavailable' });
+    expect(isobars.visible).toBe(true);
+    expect(clouds.visible).toBe(false);
+    expect(rain.visible).toBe(false);
+    expect(isobars.painted).toEqual(['f0']);
+    expect(clouds.painted).toEqual([]);
+
+    // Restyling still redraws vector isobars.
+    sampler.current = field('b1', 'f0', { hasClouds: false, cloudsEvaluated: false }) as never;
+    sky.setTheme('slate' as never);
+    expect(isobars.painted).toEqual(['f0', 'f0']);
+    sampler.current = null;
+
+    // Retrying does not re-fetch unsupported raster channels.
+    const loadsBefore = sampler.loadNeeds.length;
+    sky.retry();
+    expect(sampler.loadNeeds).toHaveLength(loadsBefore);
+
+    // Hiding and re-showing unsupported channels updates status without fetching.
+    sky.setVisibility({ cloudsVisible: false, rainVisible: false });
+    expect(statuses.at(-1)).toEqual({ isobars: 'ready' });
+    sky.setVisibility({ cloudsVisible: true, rainVisible: true });
+    expect(statuses.at(-1)).toEqual({ clouds: 'unavailable', isobars: 'ready', rain: 'unavailable' });
+    expect(sampler.loadNeeds).toHaveLength(loadsBefore);
+    expect(rain.refreshes).toHaveLength(0);
+
+    sky.destroy();
+    expect(statuses.at(-1)).toEqual({});
+  });
+
+  it('does not fetch synoptic or rain data when only unsupported channels are requested', () => {
+    remapSupported = false;
+    const { sky, statuses } = create({ clouds: true, rain: true, isobars: false });
+    sky.select(b1, 'f0');
+    sky.prepare(b1, 'f1', 'clouds');
+    sky.prepare(b1, 'f1', 'rain');
+    expect(statuses.at(-1)).toEqual({ clouds: 'unavailable', rain: 'unavailable' });
+    expect(sampler.loadNeeds).toEqual([]);
+    expect(rain.refreshes).toHaveLength(0);
   });
 });

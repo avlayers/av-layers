@@ -127,3 +127,17 @@ describe('a tap on the Field row', () => {
     expect(card()?.querySelector('.hover-card-blocked')?.textContent).toMatch(/^Not in GFS; showing \w/);
   });
 });
+
+it('marks unavailable clouds and rain toggles as elsewhere while preserving NO_WIND blocking', () => {
+  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl'] });
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  store.writer.forecast({ build, layers: layerOptions(build), selectedFrame: build.manifest.frames[0]!.id! });
+  store.writer.intent({ cloudsVisible: true, rainVisible: true, windVisible: true });
+  store.writer.wind({ supported: false });
+  store.writer.notices({ skyStatus: { clouds: 'unavailable', rain: 'unavailable' } });
+  const html = renderToString(<FieldRow store={store} commands={{} as PreviewCommands} />);
+  expect(/id="toggle-clouds"[^>]*data-elsewhere(?:\s|=|>)/.test(html)).toBe(true);
+  expect(/id="toggle-rain"[^>]*data-elsewhere(?:\s|=|>)/.test(html)).toBe(true);
+  expect(/id="toggle-wind"[^>]*aria-disabled="true"/.test(html)).toBe(true);
+  expect(/id="toggle-wind"[^>]*No wind in this model/.test(html)).toBe(true);
+});
