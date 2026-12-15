@@ -19,6 +19,16 @@ it('gives each hazard its glyph and adds a storm or rain only the hazard does no
   expect(glyphs('no-thermals', 0, false)).toEqual([]);
 });
 
+it('keeps sampled local rain visible beside a nearby storm', () => {
+  const glyphs = (factor: StarFactor, level = 0) => hazardGlyphs(assessHour(starHour('hazard', factor, STAR_FLAG_STORM, {
+    'precip-rate': 1.35, 'storm-level': level
+  }), null));
+  expect(glyphs('storm-nearby')).toEqual(['storm', 'rain']);
+  expect(glyphs('gusts')).toEqual(['gust', 'storm', 'rain']);
+  expect(glyphs('storm')).toEqual(['storm']);
+  expect(glyphs('gusts', 3)).toEqual(['gust', 'storm']);
+});
+
 it('asks once the pointer rests on a cell, then answers from the cache', async () => {
   vi.useFakeTimers();
   // Reason code: factor 6 (wind-aloft) with the storm flag above bit 5.
