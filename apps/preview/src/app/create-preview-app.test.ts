@@ -2,13 +2,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { h, render } from 'preact';
 import { Window } from 'happy-dom';
 import { fixtureBuild, rasterFreeBuild } from '../../../../tests/forecast-fixture';
-import type { PreparationBudget } from '@av/client';
+import { ApiClient, type PreparationBudget } from '@av/client';
 import type { CompactTimelineOptions } from '../features/timeline/timeline-controller';
 import type { PointSessionOptions } from '../features/point/point-session';
 import type { WindControlsOptions } from '../features/wind/wind-controls';
 import type { RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
+import { pointLaunchHref } from '../features/point/point-card';
 import { Toasts } from '../features/controls/toasts';
 import { resetNumericDevice } from '../features/forecast/forecast-model';
 
@@ -205,6 +206,42 @@ afterEach(() => { started?.dispose(); started = null; });
 const until = (check: () => void) => vi.waitFor(check, { interval: 1 });
 const liveBuild = (overrides: Parameters<typeof fixtureBuild>[0]) => fixtureBuild({
   mapFrameCount: 2, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86_400_000).toISOString(), ...overrides
+});
+
+it('resumes one freshness timer after a cached navigation and keeps pinned links through failed updates', async () => {
+  const build = liveBuild({}), run = build.manifest.buildId;
+  const catalog = vi.spyOn(ApiClient.prototype, 'catalog').mockResolvedValue([]);
+  const latest = vi.spyOn(ApiClient.prototype, 'latest').mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(build);
+  try {
+    const { app, location } = await harness(false, `?model=gfs&run=${run}&wind=0`, false, {
+      handoff: { model: 'gfs', run, result: Promise.resolve(build), controller: new AbortController() }
+    });
+    const { view } = app.store;
+    await until(() => expect(view.forecast.value.build).toBe(build));
+    const fire = (name: string) => window.dispatchEvent(Object.assign(new Event(name), { persisted: true }));
+    const stop = vi.spyOn(window, 'clearInterval');
+    fire('pagehide');
+    expect(stop).toHaveBeenCalledOnce();
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const start = vi.spyOn(window, 'setInterval').mockImplementation((fn, ms) => setInterval(fn as () => void, ms));
+    fire('pageshow');
+    fire('pageshow');
+    expect(start).toHaveBeenCalledOnce();
+    catalog.mockResolvedValue([{ model: 'gfs', available: true, latestBuildId: 'restored', rolledBackFrom: [run] }]);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(view.notices.value.newRun).toBe('Linked GFS run superseded');
+    for (let i = 0; i < 2; i++) {
+      app.commands.updateRun();
+      await until(() => expect(view.notices.value.newRunState).toBe('retry'));
+      expect(view.intent.value.requestedRun).toBe(run);
+      expect(new URLSearchParams(location.search).get('run')).toBe(run);
+      const link = pointLaunchHref({ ...view.point.value, site: { lat: 40, lon: -100 } }, view.forecast.value, view.intent.value);
+      expect(link).toContain(`run=${run}`);
+    }
+    app.dispose();
+  } finally {
+    vi.useRealTimers(); latest.mockRestore(); catalog.mockRestore();
+  }
 });
 
 it('shows the GPU alert, disables the map controls and stops loading when the map cannot start', async () => {

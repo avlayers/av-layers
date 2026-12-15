@@ -20,6 +20,8 @@ import type { LaunchRoute } from './launch-route';
 
 const mocks = vi.hoisted(() => ({
   catalog: vi.fn(),
+  hasPacks: vi.fn(() => false),
+  openPackStore: vi.fn(),
   latest: vi.fn(),
   run: vi.fn(),
   sample: vi.fn(),
@@ -37,6 +39,12 @@ const mocks = vi.hoisted(() => ({
   resetAirspacePresence: vi.fn(),
   useRealSlugIndex: false,
   airspaceTag: ''
+}));
+
+vi.mock('../packs/pack-flag', () => ({ hasPacks: mocks.hasPacks, packsSupported: () => true }));
+vi.mock('../packs/launch-offline', async () => ({
+  openPackStore: mocks.openPackStore,
+  withdrawn: (await import('../packs/pack-store')).withdrawn
 }));
 
 vi.mock('@av/client', async importOriginal => {
@@ -354,6 +362,160 @@ describe('LaunchPage build expiry', () => {
       expect(top).toBe(850);
       expect(disconnect).toHaveBeenCalled();
     } finally { vi.unstubAllGlobals(); }
+  });
+
+  const run00 = '20261030T000000Z-00000000-0000-4000-8000-000000000001';
+  const run06 = '20261030T060000Z-00000000-0000-4000-8000-000000000002';
+
+  it('drops a pending catalog on pagehide before checking the restored page', async () => {
+    const stale = deferred<never[]>();
+    mocks.catalog.mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce([{ model: 'gfs', available: true, latestBuildId: run00, rolledBackFrom: [run06] }]);
+    mocks.run.mockResolvedValueOnce(makeBuild(run06, BASE_TIME_MS + 3_600_000));
+    mountPage({ route: makeRoute({ run: run06 }) });
+    await flushEffects();
+    win.dispatchEvent(new win.Event('pagehide'));
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(mocks.catalog.mock.calls[0]![0].signal.aborted).toBe(true);
+    stale.resolve([]);
+    await flushEffects();
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="Forecast withdrawn"]')?.disabled).toBe(true);
+  });
+
+  it('blocks a withdrawn pin while its first request is pending or unreachable', async () => {
+    const pending = deferred<PinnedBuild>();
+    mocks.run.mockReturnValueOnce(pending.promise);
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, latestBuildId: run00, rolledBackFrom: [run06] }]);
+    mountPage({ route: makeRoute({ run: run06 }) });
+    await flushEffects();
+    const alert = () => host.querySelector('[role="alert"]')!;
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="Forecast withdrawn"]')?.disabled).toBe(true);
+    expect(mapLink().hasAttribute('href')).toBe(false);
+    expect(alert().querySelector('button')?.disabled).toBe(false);
+    pending.reject(new TypeError('offline'));
+    await flushEffects();
+    expect(alert().textContent).toContain('Forecast withdrawn');
+    mocks.latest.mockResolvedValueOnce(makeBuild(run06, BASE_TIME_MS + 3_600_000))
+      .mockResolvedValueOnce(makeBuild(run00, BASE_TIME_MS + 3_600_000));
+    alert().querySelector('button')!.click();
+    await flushEffects();
+    expect(alert().textContent).toContain('Run not ready');
+    alert().querySelector('button')!.click();
+    await flushEffects();
+    expect(alert()).toBeNull();
+    expect(copyButton().disabled).toBe(false);
+  });
+
+  it.each([true, false])('finds another tab’s withdrawal offline, with a stored restoration: %s', async complete => {
+    const displaced = makeBuild(run06, BASE_TIME_MS + 3_600_000);
+    mocks.latest.mockResolvedValueOnce(displaced);
+    mountPage();
+    await flushEffects();
+    expect(copyButton().disabled).toBe(false);
+    Object.defineProperty(win.document, 'hidden', { configurable: true, value: true });
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    const close = vi.fn();
+    const catalog = JSON.stringify({ models: [{ model: 'gfs', latestBuildId: run00, rolledBackFrom: [run06] }] });
+    mocks.hasPacks.mockReturnValueOnce(true);
+    mocks.openPackStore.mockResolvedValueOnce({
+      close,
+      get: async (_table: string, key: string) => key === 'withdrawn' ? JSON.stringify([[run06, displaced.expiresAtMs]]) : complete ? catalog : undefined
+    });
+    if (complete) mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, latestBuildId: run00 }]);
+    else mocks.catalog.mockRejectedValueOnce(new TypeError('offline'));
+    Object.defineProperty(win.document, 'hidden', { configurable: true, value: false });
+    win.dispatchEvent(new win.Event('pageshow'));
+    await vi.dynamicImportSettled();
+    await flushEffects();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('section.launch-summary')).toBeNull();
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="Forecast withdrawn"]')?.disabled).toBe(true);
+    mocks.latest.mockResolvedValueOnce(makeBuild(run00, displaced.expiresAtMs));
+    host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    await flushEffects();
+    if (complete) expect(copyButton().disabled).toBe(false);
+    else expect(host.querySelector('[role="alert"]')?.textContent).toContain('Run not ready');
+  });
+
+  it('withdraws an unexpired linked run on resume, even after stale catalog and latest responses', async () => {
+    const displaced = makeBuild(run06, BASE_TIME_MS + 3_600_000);
+    // The device's cached latest omits rollback provenance.
+    const restored = makeBuild(run00, displaced.expiresAtMs);
+    win.history.replaceState(null, '', `?model=gfs&run=${run06}`);
+    mocks.run.mockResolvedValueOnce(displaced);
+    mocks.latest.mockResolvedValueOnce(displaced).mockResolvedValueOnce(restored);
+    mountPage({ route: makeRoute({ run: run06 }) });
+    await flushEffects();
+    expect(copyButton().disabled).toBe(false);
+
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, latestBuildId: run00, rolledBackFrom: [run06] }]);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    const alert = () => host.querySelector('[role="alert"]');
+    expect(alert()?.textContent).toContain('Forecast withdrawn');
+    expect(host.querySelector('section.launch-summary')).toBeNull();
+    expect(mapLink().hasAttribute('href')).toBe(false);
+    const copy = host.querySelector<HTMLButtonElement>('button[aria-label="Forecast withdrawn"]')!;
+    expect(copy.disabled).toBe(true);
+    copy.click();
+    expect(clipboardWrite).not.toHaveBeenCalled();
+
+    alert()!.querySelector('button')!.click();
+    await flushEffects();
+    expect(alert()?.textContent).toContain('Run not ready');
+    expect(win.location.search).toContain(`run=${run06}`);
+    alert()!.querySelector('button')!.click();
+    await flushEffects();
+    expect(alert()).toBeNull();
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+    expect(copyButton().disabled).toBe(false);
+    expect(mapLink().getAttribute('href')).not.toContain('run=');
+
+    // A lagging catalog cannot offer the displaced build again.
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, cycle: displaced.manifest.cycle, latestBuildId: run06 }]);
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    expect(host.querySelector('.launches-notice-row')).toBeNull();
+    expect(copyButton().disabled).toBe(false);
+
+    // An update to a new publication must also reject the displaced intermediate pointer.
+    const run12 = '20261030T120000Z-00000000-0000-4000-8000-000000000003';
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, cycle: displaced.manifest.cycle, latestBuildId: run12 }]);
+    mocks.latest.mockResolvedValueOnce(displaced);
+    win.dispatchEvent(new win.Event('online'));
+    await flushEffects();
+    host.querySelector<HTMLButtonElement>('.launches-notice-row button')!.click();
+    await flushEffects();
+    expect(alert()?.textContent).toContain('Run not ready');
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+    expect(mapLink().getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('notices an Auto replacement on the five-minute poll and stops polling after unmount', async () => {
+    const shown = makeBuild(run00, BASE_TIME_MS + 3_600_000), next = makeBuild(run06, shown.expiresAtMs);
+    mocks.resolveAutoBuild.mockResolvedValueOnce({ build: shown, frame: shown.manifest.frames[0] })
+      .mockResolvedValueOnce({ build: next, frame: next.manifest.frames[0] });
+    mountPage({ route: makeRoute({ model: 'auto' }) });
+    await flushEffects();
+    mocks.catalog.mockResolvedValue([{ model: 'gfs', available: true, cycle: next.manifest.cycle, latestBuildId: run06 }]);
+    await vi.advanceTimersByTimeAsync(300_000);
+    await flushEffects();
+    expect(host.querySelector('.launches-notice-row')?.textContent).toContain('Updated GFS run');
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, cycle: shown.manifest.cycle, latestBuildId: run00 }]);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await flushEffects();
+    expect(host.querySelector<HTMLButtonElement>('button[aria-label="Run superseded"]')?.disabled).toBe(true);
+    host.querySelector<HTMLButtonElement>('.launches-notice-row button')!.click();
+    await flushEffects();
+    expect(host.querySelector('.launches-notice-row')).toBeNull();
+    expect(copyButton().disabled).toBe(false);
+    render(null, host);
+    win.dispatchEvent(new win.Event('pageshow'));
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(mocks.catalog).toHaveBeenCalledTimes(3);
   });
 
   it('expires a live build when its timer fires, suppresses summary/sharing while refreshing, and restores on fresh build', async () => {
