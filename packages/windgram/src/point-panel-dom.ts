@@ -68,9 +68,10 @@ export function buildPointPanel(owner: Document, container: HTMLElement, idPrefi
   const soundingBtn = viewButton('sounding', 'Sounding', 'M4 3v18h17M9 18 19 6M8 15l4-1 1-3 1-6', 1.8);
   const meteogramBtn = viewButton('meteogram', 'Meteogram', 'M6 20v-4M10 20v-7M14 20v-3M18 20v-6M4 9c3-4 6 1 9-2s5-3 7-2');
 
-  const snapTolBtn = node('button', 'wg-chip is-alt', '↺ TOL');
+  const snapTolBtn = node('button', 'wg-chip is-alt', '↺');
+  snapTolBtn.append(node('span', '', '\u00a0TOL'));
   snapTolBtn.type = 'button';
-  snapTolBtn.title = 'Return cursor to Top of Lift';
+  snapTolBtn.title = snapTolBtn.ariaLabel = 'Return cursor to Top of Lift';
   snapTolBtn.hidden = true;
 
   const keyPop = node('details', 'av-windgram-key-pop');

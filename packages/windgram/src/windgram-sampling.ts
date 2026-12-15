@@ -1,5 +1,4 @@
-// Physical column sampling, interval lapse-rate reconstruction, and moist-layer
-// detection for Windgram charts.
+// Physical column sampling and interval lapse-rate reconstruction.
 
 import {
   lapseRateCPer1000Ft,
@@ -244,24 +243,6 @@ export function crossings(nodes: readonly FieldNode[], target: number): number[]
     if (!heights.some((h) => Math.abs(h - z) < 0.01)) heights.push(z);
   }
   return heights;
-}
-
-/** Contiguous portions of a profile at or above the cloud-evidence threshold. */
-export function moistLayers(nodes: readonly FieldNode[]) {
-  const threshold = CLOUD_RH_THRESHOLD_PERCENT;
-  const layers: { baseM: number; topM: number }[] = [];
-  for (let i = 1; i < nodes.length; i++) {
-    const a = nodes[i - 1], b = nodes[i];
-    if (!Number.isFinite(a.value) || !Number.isFinite(b.value) || Math.max(a.value, b.value) < threshold) continue;
-    let baseM = a.altitudeM, topM = b.altitudeM;
-    if (a.value < threshold) baseM = crossingHeight(a, b, threshold);
-    if (b.value < threshold) topM = crossingHeight(a, b, threshold);
-    if (topM - baseM < 1) continue;
-    const last = layers[layers.length - 1];
-    if (last && Math.abs(last.topM - baseM) < 1) last.topM = topM;
-    else layers.push({ baseM, topM });
-  }
-  return layers;
 }
 
 export function linearPath(points: readonly (Point | null)[]): string {

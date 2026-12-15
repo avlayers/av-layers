@@ -6,6 +6,7 @@ import { setSvgNumbers } from './windgram-svg-dom.ts';
 export type CalloutHorizontalSide = 'left' | 'right';
 
 interface CalloutPlacementInput {
+  readonly measure?: { top: number; bottom: number } | null;
   readonly cursorX: number;
   readonly cursorY: number;
   readonly width: number;
@@ -92,6 +93,11 @@ export function placeWindgramCallout(input: CalloutPlacementInput): CalloutPlace
       cost += 2_400;
     }
 
+    // A narrow screen may force both choices across the cursor. Leave the opposite bracket visible.
+    const span = input.measure;
+    if (span && cand.y < span.bottom && cand.y + height > span.top &&
+      (cand.side === 'left' ? cand.x + width > cursorX + 8 : cand.x < cursorX - 8)) cost += 1800;
+
     // 3) Convective dome clobber penalty: keep the red/orange thermal core & TOL curve uncovered
     if (ceilingSamples && ceilingSamples.length > 0) {
       let domeIntrusion = 0;
@@ -143,7 +149,7 @@ export function cursorParts(svg: ParentNode | null) {
   };
 }
 
-interface CursorPaint extends Pick<CalloutPlacementInput, 'bounds' | 'ceilingSamples' | 'preferredSide' | 'touchMode'> {
+interface CursorPaint extends Pick<CalloutPlacementInput, 'bounds' | 'measure' | 'ceilingSamples' | 'preferredSide' | 'touchMode'> {
   readonly x: number;
   readonly y: number;
   /** The crosshair's reach: `top` to `bottom` and `left` to `right`. */

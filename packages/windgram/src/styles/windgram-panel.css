@@ -88,6 +88,7 @@
   }
 
   .av-windgram-bar[hidden],
+  .wg-height[hidden],
   .wg-models-btn[hidden],
   .wg-chip[hidden] {
     display: none !important;
@@ -177,6 +178,20 @@
 
   button.wg-chip.is-alt:hover {
     background: var(--av-wg-alt-hover-bg);
+  }
+
+  button.wg-view-btn.wg-height { width: 44px; height: 24px; cursor: pointer; font: 700 18px/1 var(--av-wg-font); }
+  .av-windgram-bar:has(.wg-height:not([hidden])) {
+    gap: 3px;
+    .wg-models-btn { width: 28px; }
+    .wg-chip { padding-inline: 6px; }
+    .wg-chip span { display: none; }
+    .av-windgram-key-btn { padding-inline: 5px; }
+    /* Split each gap between adjacent touch targets, including the pill rim. */
+    .wg-chip::before, .wg-models-btn::before { right: -2px; }
+    .wg-view-btn:first-child::before { left: -4px; }
+    .wg-view-btn:last-child::before { right: -3px; }
+    .wg-models-btn::before, .av-windgram-key-btn::before { left: -3px; }
   }
 
   .av-windgram-key-pop {

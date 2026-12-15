@@ -3,7 +3,7 @@
 import type { PublishedForecastHour } from './internal-meteo.ts';
 import { WAVE_ASCENT_MIN_MPS, waveVelocityMps } from './windgram-atmosphere.ts';
 import { effectiveHourGroundM, effectiveHourUsableLiftTopM } from './windgram-climb.ts';
-import { classifyConvectiveCloudRegime, CU_TOP_REACH_M } from './windgram-clouds.ts';
+import { classifyConvectiveCloudRegime, convectiveCloudBaseM, CU_TOP_REACH_M } from './windgram-clouds.ts';
 import { finiteScalar } from './windgram-format.ts';
 import { hourSampling } from './windgram-sampling.ts';
 
@@ -31,8 +31,16 @@ export function buildWindgramVerticalScale(
       : referenceHeights.length
         ? Math.min(...referenceHeights, ...liftTops.map(height => height - 50))
         : 0;
-  const highest = Math.max(floorM + 800, ...referenceHeights);
+  // A diagnosed parcel can extend past the last published pressure level.
+  let highest = Math.max(floorM + 800, ...referenceHeights);
+  if (heightRange === 'full') {
+    for (const hour of hours) {
+      const base = convectiveCloudBaseM(hour);
+      if (base !== null) highest = Math.max(highest, finiteScalar(hour.thermalTopM) ?? base, base + (finiteScalar(hour.cuPotentialM) ?? 0));
+    }
+  }
   const fullTopM = highest + (highest - floorM) * 0.04;
+  if (heightRange === 'full') return { floorM, topM: fullTopM };
 
   // Reachable ascent the chart draws as wave lift (same gate as the drawn field).
   const waveTops = hours.flatMap(hour => {
@@ -59,7 +67,7 @@ export function buildWindgramVerticalScale(
   );
   const peakM = Math.max(floorM, ...grounds, ...fineTerrain, ...soaringTops, ...activeCuTops, ...waveTops);
   const focusedTopM = Math.ceil(Math.max(floorM + 1000, peakM + Math.max(500, (peakM - floorM) * 0.25)) / 250) * 250;
-  const topM = heightRange === 'full' ? fullTopM : Math.min(fullTopM, focusedTopM);
+  const topM = Math.min(fullTopM, focusedTopM);
 
   return { floorM, topM };
 }

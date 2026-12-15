@@ -39,6 +39,43 @@ describe('Point windgram panel', () => {
     disposePointWindgram(container);
   });
 
+  it('reveals clipped tops on a panned day without changing the hour, days or units', () => {
+    const other = new Window();
+    vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '620px', maxWidth: 'none' }) as never);
+    const container = other.document.createElement('div') as unknown as HTMLElement;
+    container.setAttribute('data-wg-fit', '');
+    const { build, sample, profile } = fixture([14, 15, 38, 39]);
+    const frames = merged({ sample, profile });
+    set(frames[1], { 'thermal-top-msl': 7300 });
+    frames[1].profile.levels.push(level(300, 9000, -36, -45, 8, 5));
+    const onFrame = vi.fn(), onRequestFullHorizon = vi.fn(), onVisibleDaysChange = vi.fn();
+    const update = renderPointWindgram(container, { frames }, build, {
+      point, frameId: 'f015', unitSystem: 'imperial', viewMode: '1d', onFrame, onRequestFullHorizon, onVisibleDaysChange,
+    });
+    const host = container.querySelector<HTMLElement>('.av-windgram-host')!;
+    const toggle = container.querySelector<HTMLButtonElement>('.wg-height')!;
+    expect(toggle.ariaLabel).toBe('Full height');
+    const head = () => host.querySelector('[data-selected-head]')!.getAttribute('cx');
+    const x = head();
+    expect(x).not.toBeNull();
+    expect(toggle.hidden).toBe(false);
+    expect(host.querySelector('[data-cloud-overflow]')).not.toBeNull();
+    host.scrollLeft = 97;
+    toggle.click();
+    expect([toggle.ariaPressed, toggle.hidden, head(), host.scrollLeft]).toEqual(['true', false, x, 97]);
+    expect(host.querySelector('[data-cloud-overflow]')).toBeNull();
+    expect(host.textContent).toContain('ft MSL');
+    toggle.click();
+    expect(host.querySelector('[data-cloud-overflow]')).not.toBeNull();
+    expect([toggle.ariaPressed, head(), host.scrollLeft]).toEqual(['false', x, 97]);
+    expect(onFrame).not.toHaveBeenCalled();
+    expect(onRequestFullHorizon).not.toHaveBeenCalled();
+    expect(onVisibleDaysChange).toHaveBeenCalledTimes(1);
+    update('f038');
+    expect(toggle.hidden).toBe(true);
+    disposePointWindgram(container);
+  });
+
   it('draws a launch elevation that arrives after the first draw on a full-screen chart', () => {
     const other = new Window();
     vi.spyOn(other, 'getComputedStyle').mockImplementation(() => ({ maxHeight: '400px', maxWidth: '900px' }) as never);

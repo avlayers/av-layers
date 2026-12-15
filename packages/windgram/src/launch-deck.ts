@@ -12,7 +12,7 @@ import type { ChartAirspace } from './airspace-limit.ts';
 import { createPointForecast } from './from-av-profile.ts';
 import { localDateKey, type PublishedForecastHour } from './internal-meteo.ts';
 import { meteogramKeyMarkup, renderMeteogram, type Meteogram } from './meteogram.ts';
-import { elementFactory } from './panel-dom.ts';
+import { elementFactory, heightSwitch } from './panel-dom.ts';
 import {
   daylightDayKeys,
   groupFrames,
@@ -41,6 +41,7 @@ import { buildWindgramView, type WindgramView } from './windgram-view.ts';
 
 interface LaunchDeckHosts {
   readonly windgram: HTMLElement;
+  readonly windgramTools?: HTMLElement | null;
   readonly windgramKey?: HTMLElement | null;
   readonly meteogram: HTMLElement;
   readonly meteogramKey?: HTMLElement | null;
@@ -260,7 +261,9 @@ export function mountLaunchDeck(
 
   const hostWidth = (el: HTMLElement, fallback: number) => Math.max(280, Math.floor(el.clientWidth || fallback));
 
-  const render = () => {
+  const height = heightSwitch(hosts.windgram, () => render(true));
+  if (nativeProfiles) hosts.windgramTools?.prepend(height.button);
+  const render = (heightOnly = false) => {
     if (disposed) return;
     const timeZone = data.forecast.site.timeZone;
     const units = opts.unitSystem;
@@ -268,13 +271,15 @@ export function mountLaunchDeck(
     const southern = opts.point.lat < 0;
     const selectedValidAt = currentPointValidTime();
     const selectedDay = selectedValidAt ? localDateKey(selectedValidAt, timeZone) : undefined;
-    if (!opts.loading && selectedDay && !data.days.has(selectedDay) && manifestCalendar.days.has(selectedDay)) {
+    if (!heightOnly && !opts.loading && selectedDay && !data.days.has(selectedDay) && manifestCalendar.days.has(selectedDay)) {
       queueMicrotask(() => { if (!disposed) opts.onRequestFullHorizon?.(); });
     }
     const targetDayKey = selectedDay && data.days.has(selectedDay) ? selectedDay : data.days.keys().next().value;
     const dayHours = targetDayKey === undefined ? undefined : data.days.get(targetDayKey);
     const showChart = dayHours !== undefined && (data.hasSounding || (!opts.loading && data.hasValues));
     if (!showChart || targetDayKey === undefined) {
+      height.button.hidden = true;
+      mountedView = null;
       publishVisibleDays(null);
       return;
     }
@@ -318,12 +323,12 @@ export function mountLaunchDeck(
       let view: WindgramView;
       if (effectiveMode === '3d') {
         const frames = windowDays.flatMap(d => (data.days.get(d) ?? []).map(h => data.loaded.get(h.id)));
-        const key = `${windowDays.join(',')}|${data.bestDayKey ?? ''}|${units}|${widthPx}|${frames.length}|${data.siteTerrainKey}|${opts.launchM}|${airspaceKey}`;
+        const key = `${windowDays.join(',')}|${data.bestDayKey ?? ''}|${units}|${widthPx}|${frames.length}|${data.siteTerrainKey}|${opts.launchM}|${airspaceKey}|${height.range}`;
         if (stitchedCache?.key !== key || stitchedCache.frames.some((frame, i) => frame !== frames[i])) {
           stitchedCache = {
             key, frames,
             view: buildStitchedWindgramView(data.forecast, {
-              unitSystem: units, timeZone, widthPx, heightRange: 'soaring',
+              unitSystem: units, timeZone, widthPx, heightRange: height.range,
               launchM: opts.launchM, airspace: opts.airspace,
               dateKeys: windowDays, selectedDateKey: targetDayKey, bestDateKey: data.bestDayKey,
               outlookDays: data.outlookDays, outlookChanges: data.outlookChanges,
@@ -333,9 +338,9 @@ export function mountLaunchDeck(
         view = stitchedCache.view;
       } else {
         const frames = dayHours.map(h => data.loaded.get(h.id));
-        const key = `${targetDayKey}|${units}|${widthPx}|${dayHours.length}|${data.siteTerrainKey}|${opts.launchM}|${airspaceKey}`;
+        const key = `${targetDayKey}|${units}|${widthPx}|${dayHours.length}|${data.siteTerrainKey}|${opts.launchM}|${airspaceKey}|${height.range}`;
         if (singleDayCache?.key !== key || singleDayCache.frames.some((frame, i) => frame !== frames[i])) {
-          const baseOpts = { unitSystem: units, timeZone, widthPx, heightRange: 'soaring', launchM: opts.launchM, airspace: opts.airspace } as const;
+          const baseOpts = { unitSystem: units, timeZone, widthPx, heightRange: height.range, launchM: opts.launchM, airspace: opts.airspace } as const;
           const daylight = buildWindgramView(data.forecast, { ...baseOpts, hours: { timeZone, dateKey: targetDayKey } });
           let full: WindgramView | undefined;
           singleDayCache = { key, frames, daylight, full: () => full ??= buildWindgramView(data.forecast, { ...baseOpts, hours: dayHours }) };
@@ -370,6 +375,7 @@ export function mountLaunchDeck(
         if (mountedView !== view || mountedTheme !== theme) mounted.update(view, theme);
         mounted.select(selectedValidAt, offChartReadout);
       }
+      if (mountedView !== view) height.sync();
       mountedView = view;
       mountedTheme = theme;
 
@@ -379,6 +385,8 @@ export function mountLaunchDeck(
         wgKeySig = nextWgKey;
       }
     }
+
+    if (heightOnly) return;
 
     // 2. Meteogram
     {
@@ -510,6 +518,7 @@ export function mountLaunchDeck(
       hosts.meteogram.removeEventListener('keydown', onMeteogramKeyDown);
       mounted?.dispose();
       mounted = null;
+      height.button.remove();
       hosts.windgram.replaceChildren();
       hosts.windgramKey?.replaceChildren();
       hosts.meteogram.replaceChildren();

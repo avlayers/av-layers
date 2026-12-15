@@ -11,6 +11,8 @@ import { renderWindgramSvg } from './windgram-chart.ts';
 import { classifyConvectiveCloudRegime, convectiveCloudBaseM, hourPilotCeiling } from './windgram-clouds.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { formatSnappedMapLiftAgl, isAtCuBase, resolveSnappedTolClimb } from './windgram-readout.ts';
+import { svgNumber as fmt } from './windgram-format.ts';
+import { heightToY } from './windgram-vertical.ts';
 import { buildWindgramView } from './windgram-view.ts';
 
 const baseSite = scenarioForecast(SCENARIOS[0]!);
@@ -43,6 +45,97 @@ function drawSounding(hours: readonly PublishedForecastHour[], index: number): s
     label: 'Sat 14:00',
   }).svg;
 }
+
+describe('Stacked cloud profiles', () => {
+  const day = (id: string, heightRange: 'full' | 'soaring' = 'soaring') => {
+    const s = SCENARIOS.find(s => s.id === id)!;
+    return buildWindgramView(scenarioForecast(s), { widthPx: 800, unitSystem: 'metric', timeZone: baseSite.site.timeZone, heightRange });
+  };
+
+  it('draws the unthinned base and top at each hour below lift and wind marks', () => {
+    const view = day('cumulus-streets');
+    const svg = renderWindgramSvg(view, { idPrefix: 'streets' });
+    const bodies = [...svg.matchAll(/class="wg-stack"[^>]*><title>[^<]+<\/title><path d="([^"]+)"/g)];
+    // The 12 h and 19 h caps sit below their taller neighbours' bases.
+    expect(bodies).toHaveLength(3);
+    const point = (x: number, m: number) => `${fmt(x)} ${fmt(heightToY(view, m))}`;
+    for (const { x, cumulus } of view.clouds) {
+      expect(bodies.some(([, d]) => d.includes(point(x, cumulus.baseM)) && d.includes(point(x, cumulus.topM)))).toBe(true);
+    }
+    expect(svg).toContain('url(#streets-cu)');
+    expect(svg).not.toContain('wg-cloud-symbol');
+    expect(svg.indexOf('wg-stack')).toBeLessThan(svg.indexOf('wg-tol-core'));
+    expect(svg.indexOf('wg-stack')).toBeLessThan(svg.indexOf('data-wind-source'));
+    expect(renderWindgramSvg(day('spring-thermic'))).toMatch(/wg-cloud-symbol[^>]*><title>Cu ·/);
+    expect(renderWindgramSvg(day('blue-day'))).not.toContain('data-cumulus');
+  });
+
+  it('breaks at missing samples, clear hours, changes in regime and disjoint heights', () => {
+    const scene = day('cumulus-streets');
+    const middle = scene.clouds.filter(c => c.cumulus.depthM > 600);
+    const count = (view: typeof scene) => renderWindgramSvg(view).match(/class="wg-stack/g)?.length;
+    expect(count({ ...scene, clouds: middle })).toBe(1);
+    const split = middle[2]!;
+    expect(count({ ...scene, clouds: middle.filter(c => c !== split) })).toBe(2);
+    expect(count({ ...scene, clouds: middle, sourceHours: scene.sourceHours.map((h, i) =>
+      i === split.hourIndex ? { ...h, levels: [] } : h) })).toBe(2);
+    expect(count({ ...scene, clouds: middle.map(c => c === split ? { ...c, cumulus: { ...c.cumulus, kind: 'overdeveloped' } } : c) })).toBe(3);
+  });
+
+  it('keeps a transition to three-hour steps and breaks at an isolated missing hour', () => {
+    const h = day('cumulus-streets').sourceHours.find(h => (h.thermalTopM ?? 0) > 3200)!;
+    const count = (times: number[]) => {
+      const hours = times.map(t => ({ ...h, validAt: new Date(Date.parse(h.validAt) + 3_600_000 * t).toISOString() }));
+      const view = buildWindgramView({ ...baseSite, hours }, { hours, widthPx: 800, unitSystem: 'metric', timeZone: 'UTC' });
+      return renderWindgramSvg(view).match(/class="wg-stack/g)?.length;
+    };
+    expect(count([0, 1, 3])).toBe(2);
+    expect(count([0, 1, 2, 3, 4, 5, 8, 11])).toBe(1);
+    expect(count([0, 5])).toBe(2);
+  });
+
+  it('reveals the whole layer above a launch inside cloud, even with a short profile', () => {
+    const storm = day('overdevelopment');
+    const h = storm.sourceHours[storm.hours.findIndex(h => h.label === '15')]!;
+    const hour = { ...h, thermalTopM: 8000, cuPotentialM: 5500, fineTerrainM: 2400, nativeUsableLiftTopM: 2600,
+      mapLift: { ...h.mapLift, mslM: null }, levels: h.levels.filter(l => (l.heightM ?? Infinity) < 3000) };
+    const site = { ...baseSite, hours: [hour] };
+    const plot = (heightRange: 'soaring' | 'full') =>
+      buildWindgramView(site, { heightRange, widthPx: 800, unitSystem: 'metric', timeZone: 'UTC' });
+    const view = plot('soaring'), full = plot('full');
+    expect(view.clouds[0]!.y).toBeGreaterThan(view.bottom);
+    expect(renderWindgramSvg(view)).toContain('data-cloud-overflow');
+    expect(full.topM).toBeGreaterThan(view.clouds[0]!.cumulus.topM);
+    expect(renderWindgramSvg(full)).not.toContain('data-cloud-overflow');
+  });
+
+  it('limits the cold rim to cold samples without doubling the clipped-top mark', () => {
+    const view = day('overdevelopment');
+    const od = view.clouds.filter(c => c.cumulus.topM > view.topM).slice(0, 2);
+    const clouds = od.map((c, i) => ({ ...c, cumulus: { ...c.cumulus, glaciated: i === 1 } }));
+    const svg = renderWindgramSvg({ ...view, clouds });
+    expect(svg).toContain('class="wg-stack" data-cumulus="od"');
+    expect(svg).toContain('class="wg-stack wg-cloud-od-glaciated"');
+    expect(svg.match(/data-cloud-overflow/g)).toHaveLength(1);
+  });
+
+  it('keeps an isolated clipped sample inside a narrow day panel', () => {
+    const view = day('overdevelopment');
+    const c = view.clouds.find(c => c.cumulus.topM > view.topM)!;
+    const cloud = { ...c, x: 109, left: 107, right: 111, panelLeft: 52, panelRight: 112 };
+    const svg = renderWindgramSvg({ ...view, clouds: [cloud] });
+    expect(svg).toContain('data-cloud-overflow="" d="M101 ');
+  });
+
+  it('marks each off-scale stretch once and retains the full depth in the SVG', () => {
+    const view = day('overdevelopment');
+    const svg = renderWindgramSvg(view);
+    expect(svg.match(/data-cloud-overflow/g)).toHaveLength(1);
+    expect(svg.indexOf('data-cloud-overflow')).toBeGreaterThan(svg.lastIndexOf('data-wind-source'));
+    expect(svg).toContain('8,066 m');
+    expect(renderWindgramSvg(day('overdevelopment', 'full'))).not.toContain('data-cloud-overflow');
+  });
+});
 
 describe('convective cloud regime and base alignment', () => {
   it('keeps a dry high-desert column blue when only mixedLayerLclM is below thermalTopM', () => {

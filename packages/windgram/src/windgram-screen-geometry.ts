@@ -11,10 +11,12 @@ export function readScreenGeometry(host: HTMLElement, svg: SVGSVGElement | null,
   const matrix = svg?.getScreenCTM() ?? null;
   if (!matrix) return null;
   const { left, top, right, bottom } = host.getBoundingClientRect();
+  const axis = svg?.nextElementSibling;
+  const plotLeft = axis?.classList.contains('wg-axis-pin') ? axis.getBoundingClientRect().right : left;
   const viewport = ownerDocument.defaultView;
   return {
     inverse: matrix.inverse(),
-    bounds: { left, top, right, bottom },
+    bounds: { left: plotLeft, top, right, bottom },
     vw: viewport?.innerWidth ?? Infinity,
     vh: viewport?.innerHeight ?? Infinity,
   };

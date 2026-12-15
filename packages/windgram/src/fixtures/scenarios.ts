@@ -10,6 +10,13 @@ const LIGHT_WEST: Winds = [[0, 6, 280], [1500, 10, 290], [3000, 16, 290], [6000,
 const ramp = (h: number, from: number, to: number) => Math.min(1, Math.max(0, (h - from) / (to - from)));
 const within = (x: number, lo: number, hi: number) => x >= lo && x <= hi;
 
+const HUMID_POPCORN: Scenario = {
+  id: 'humid-popcorn', title: 'Humid summer cumulus',
+  note: 'Dewpoint 22 °C, 6 °C/km, light wind. Isolated showers 17–18 h.',
+  date: '2027-08-02', terrainM: 600, tMin: 21, tMax: 32, residualC: 26, dewC: 22, heatWm2: 300, lapse: [[10000, 6]],
+  dry: [[10000, 8]], wind: [[0, 4, 200], [3000, 8, 230], [8000, 15, 250]], precip: h => within(h, 17, 18) ? 1 : 0,
+};
+
 export const SCENARIOS: readonly Scenario[] = [
   {
     id: 'spring-thermic', title: 'Spring thermal day',
@@ -123,11 +130,11 @@ export const SCENARIOS: readonly Scenario[] = [
     date: '2027-06-20', terrainM: 1500, tMin: 12, tMax: 34, residualC: 26, dewC: -10, heatWm2: 450, lapse: [[10000, 8]],
     dry: [[10000, 25]], wind: [[0, 8, 220], [2000, 14, 230], [5000, 25, 240]],
   },
+  HUMID_POPCORN,
   {
-    id: 'humid-popcorn', title: 'Humid summer cumulus',
-    note: 'Dewpoint 22 °C, 6 °C/km, light wind. Isolated showers 17–18 h.',
-    date: '2027-08-02', terrainM: 600, tMin: 21, tMax: 32, residualC: 26, dewC: 22, heatWm2: 300, lapse: [[10000, 6]],
-    dry: [[10000, 8]], wind: [[0, 4, 200], [3000, 8, 230], [8000, 15, 250]], precip: h => within(h, 17, 18) ? 1 : 0,
+    ...HUMID_POPCORN, id: 'cu-under-deck', title: 'Cu under a deck',
+    note: '16 h · Gap above Cu',
+    moist: (h, z) => within(h, 11, 18) && within(z, 1750, 2050) ? 0.5 : undefined,
   },
   {
     id: 'spread-out', title: 'Cumulus spreading out',

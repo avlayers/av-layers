@@ -2,7 +2,7 @@
 import { formatMapLiftCell, formatNumber, formatPlaceTime, formatPointMapLift } from '@av/client';
 import { MPH_PER_MPS } from '@av/contracts/units';
 import { shortTimeZoneNameAt, timeZoneOffsetMinutesAt } from '@av/client/timezone';
-import { clamp, compassDegrees, fahrenheitToCelsius, formatClimbRate, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, precipIntervalDetail, type UnitSystem } from './windgram-format.ts';
+import { clamp, compassDegrees, fahrenheitToCelsius, formatClimbRate, formatQuantity, knotsToMps, METRES_PER_THOUSAND_FEET, outlookHeightM, outlookStepM, precipIntervalDetail, type UnitSystem } from './windgram-format.ts';
 import { visibleTolM } from './windgram-hit-test.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { CLOUD_RH_THRESHOLD_PERCENT } from './windgram-sampling.ts';
@@ -111,10 +111,7 @@ export function formatSnappedMapLiftAgl(
   const base = cappedDropM > 0 && lift.agl?.status === 'valid' && lift.agl.value !== null
     ? formatQuantity(Math.max(0, lift.agl.value - cappedDropM), 'elevation', undefined, system)
     : formatMapLiftCell(lift.agl, system);
-  if (!isMapLiftDonorReference(lift, reading)) {
-    return `${base} AGL`;
-  }
-  if (includeSiteClearance && reading.heightAglM !== null) {
+  if (includeSiteClearance && reading.heightAglM !== null && isMapLiftDonorReference(lift, reading)) {
     const refLabel = reading.heightAglReference === 'model' ? 'model AGL' : 'site AGL';
     return `${base} AGL (${formatQuantity(reading.heightAglM, 'elevation', undefined, system)} ${refLabel})`;
   }
@@ -199,9 +196,27 @@ function surfaceDetails(view: WindgramView, reading: WindgramReading): string[] 
   ].filter((text): text is string => text !== null);
 }
 
+export function outlookSpan(metres: number, system: UnitSystem, clearance: boolean, sign = '') {
+  const m = outlookHeightM(metres, system, clearance);
+  return (m ? sign : '<') + formatQuantity(m || outlookStepM(system), 'elevation', 0, system);
+}
+
+/** The tile and live readout use the full interval even when its top is off scale. */
+export function cloudDepthText(reading: WindgramReading, system: UnitSystem): string | null {
+  const span = reading.activeCloudLayer ?? reading.cloudGap;
+  if (!span || !(span.topM > span.baseM)) return null;
+  const depth = span.topM - span.baseM;
+  if (reading.outlook) return outlookSpan(depth, system, !!reading.cloudGap);
+  return formatQuantity(depth, 'elevation', 0, system).replace(/^0 /, '<1 ');
+}
+
 export function formatWindgramReading(view: WindgramView, reading: WindgramReading, scope: 'surface' | 'height'): string[] {
   if (scope === 'surface') return surfaceDetails(view, reading);
   const system = view.unitSystem;
+  const layer = reading.activeCloudLayer, span = layer ?? reading.cloudGap;
+  const depth = cloudDepthText(reading, system);
+  const name = !layer ? 'Cloud gap' : layer.kind === 'stratiform' ? 'Deck depth' : layer.kind === 'cumulus' ? 'Cumulus depth' : 'Overdevelopment depth';
+  const height = (m: number) => formatQuantity(m, 'elevation', 0, system);
   return [
     reading.temperatureF == null ? 'Temperature unavailable' : `${formatQuantity(fahrenheitToCelsius(reading.temperatureF), 'temperature', 1, system)}`,
     reading.speedKt == null
@@ -222,7 +237,9 @@ export function formatWindgramReading(view: WindgramView, reading: WindgramReadi
     reading.verticalVelocityPaS === null
       ? reading.verticalVelocityUnavailableReason
       : `Vertical motion ${reading.verticalVelocityPaS.toFixed(2)} Pa/s (${reading.verticalVelocityPaS < 0 ? 'ascent' : reading.verticalVelocityPaS > 0 ? 'descent' : 'neutral'}${reading.waveVelocityMps != null && Number.isFinite(reading.waveVelocityMps) ? `, ~${formatClimbRate(Math.abs(reading.waveVelocityMps), system).replace(/^\+/, '')}` : ''}; ${reading.verticalVelocitySource === 'model-level' ? 'model level' : 'interpolated'})`,
-    reading.cloud === null ? null : cloudLabels[reading.cloud],
+    reading.cloudSpanCount && reading.cloudSpanCount > 1 ? `${reading.cloudSpanCount} cloud layers` : null,
+    depth && span ? `${name} ${depth} · ${height(span.baseM)}–${height(span.topM)} MSL` : reading.cloud === null ? null : cloudLabels[reading.cloud],
+    layer?.topTempC != null ? `Cloud top ${formatQuantity(layer.topTempC, 'temperature', 0, system)}` : null,
     ...surfaceDetails(view, reading),
   ].filter((value): value is string => value !== null);
 }

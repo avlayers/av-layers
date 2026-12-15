@@ -18,7 +18,7 @@ export interface WindgramTimeTick {
   hourIndex: number | null;
 }
 
-export function median(values: readonly number[]): number {
+function median(values: readonly number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
@@ -102,21 +102,38 @@ export function formatWindgramHourLabel(validAtOrMs: string | number, labelTime:
 export const formatWindgramClock = (validAtOrMs: string | number, labelTime: Intl.DateTimeFormat): string =>
   labelTime.format(new Date(validAtOrMs)).replace(/\s/g, '').padStart(5, '0');
 
+// Preserve cadence changes. A step over three hours or 1.5× both neighbours breaks the series.
+export function hourSteps(axisMs: readonly number[]) {
+  const step = (i: number) => i > 0 && i < axisMs.length ? axisMs[i]! - axisMs[i - 1]! : null;
+  const gapBefore = axisMs.map((_, i) => {
+    const d = step(i);
+    if (d === null) return false;
+    const around = Math.max(step(i - 1) ?? 0, step(i + 1) ?? 0);
+    return d > 3 * 3_600_000 || (around > 0 && d > 1.5 * around);
+  });
+  return { step, gapBefore };
+}
+
+export function windgramCadence(profile: SiteForecast, { hours, daySource }: ReturnType<typeof selectWindgramHours>) {
+  const stepSource = hours.length > 1 ? hours : daySource && daySource.length > 1 ? daySource : profile.hours;
+  const steps = stepSource
+    .slice(1)
+    .map((hour, i) => Date.parse(hour.validAt) - Date.parse(stepSource[i].validAt))
+    .filter(step => step > 0);
+  return steps.length ? median(steps) : 3_600_000;
+}
+
 /**
  * Computes daylight-aware horizontal layout and `timeAxis` ticks (including empty pre/post
  * daylight columns outside the run's coverage at every screen width).
  */
 export function buildWindgramTimeLayout(
   profile: SiteForecast,
-  { hours, daySource, daylight }: ReturnType<typeof selectWindgramHours>,
+  selection: ReturnType<typeof selectWindgramHours>,
   presentation: WindgramPresentation,
+  cadence = windgramCadence(profile, selection),
 ) {
-  const stepSource = hours.length > 1 ? hours : daySource && daySource.length > 1 ? daySource : profile.hours;
-  const steps = stepSource
-    .slice(1)
-    .map((hour, i) => Date.parse(hour.validAt) - Date.parse(stepSource[i].validAt))
-    .filter(step => step > 0);
-  const cadence = steps.length ? median(steps) : 3_600_000;
+  const { hours, daySource, daylight } = selection;
   const firstTime = Date.parse(hours[0]?.validAt ?? '');
   const lastTime = Date.parse(hours.at(-1)?.validAt ?? '');
   const overlapsDaylight = Boolean(daylight && firstTime <= daylight.sunset && lastTime >= daylight.sunrise);

@@ -1,64 +1,122 @@
-// Cloud base glyphs, their thinning, and the top-of-plot sky-cover strip.
+// Joined convective profiles, compact base marks and the sky-cover strip.
 
-import { formatNumber } from '@av/client';
 import type { SkyCoverSpan } from './windgram-clouds.ts';
-import { convertQuantity, formatQuantity, svgNumber as fmt, unitLabel, type UnitSystem } from './windgram-format.ts';
+import { clamp, formatQuantity, svgNumber as fmt } from './windgram-format.ts';
 import { CLOUD_PATH } from './windgram-glyphs.ts';
 import { escapeMarkup as escape, svgText as text } from './windgram-markup.ts';
-import { panelShowsX } from './windgram-panels.ts';
-import type { WindgramCloud, WindgramDayPanel, WindgramView } from './windgram-view.ts';
+import { heightToY } from './windgram-vertical.ts';
+import type { WindgramCloud, WindgramView } from './windgram-view.ts';
 
-const altitude = (m: number, system: UnitSystem) => formatNumber(convertQuantity(m, 'elevation', system)!);
-
-/** Cumulus or overdevelopment glyph on its base. */
-export function cloudGlyph(cloud: WindgramCloud, scale: number, system: UnitSystem) {
-  const regime = cloud.regime ?? 'cu';
-  const isOd = regime === 'od';
-  const glaciatedOd = Boolean(isOd && cloud.glaciated && (cloud.depthM ?? (cloud.topM - cloud.baseM)) >= 1500);
-  const elevUnit = unitLabel('elevation', system);
-  const covTag = cloud.coverageCode ? ` (${cloud.coverageCode}${cloud.coverPercent != null ? ` ${cloud.coverPercent}%` : ''})` : '';
-  const depthTag = cloud.depthM && cloud.depthM >= 60 ? ` · ${altitude(cloud.depthM, system)} ${elevUnit} deep` : '';
-  const topTempTag = cloud.topTempC != null ? ` · top ${formatQuantity(cloud.topTempC, 'temperature', 0, system)}` : '';
-  const capeText = cloud.capeJkg != null && cloud.capeJkg >= 450 ? ` · CAPE ${formatNumber(cloud.capeJkg)} J/kg` : '';
-  const titlePrefix = glaciatedOd ? 'Overdeveloped cloud · cold top' : isOd ? 'Overdevelopment / spreadout risk' : 'Cumulus cloud base';
-  return (
-    `<g class="wg-cloud-symbol wg-cloud-active-cu${isOd ? ' wg-cloud-active-od' : ''}${glaciatedOd ? ' wg-cloud-od-glaciated' : ''}" data-cumulus="${regime}" transform="translate(${fmt(cloud.x)} ${fmt(cloud.y)}) scale(${fmt(scale)})">` +
-    `<title>${escape(`${titlePrefix}${covTag} · ${altitude(cloud.baseM, system)} ${elevUnit} MSL${depthTag}${topTempTag}${capeText}`)}</title>` +
-    `<path d="${CLOUD_PATH}" class="${isOd ? 'wg-cloud-od' : 'wg-cloud-cu'}"/>` +
-    `<line x1="${isOd ? -22 : -19}" x2="${isOd ? 23 : 21}" y1="-0.8" y2="-0.8" class="${isOd ? 'wg-cloud-od-base' : 'wg-cloud-cu-base'}"/>` +
-    `</g>`
-  );
+export function cloudGlyph(x: number, y: number, scale: number, od: boolean, title: string) {
+  const kind = od ? 'od' : 'cu';
+  return `<g class="wg-cloud-symbol" data-cumulus="${kind}" transform="translate(${fmt(x)} ${fmt(y)}) scale(${fmt(scale)})"><title>${od ? 'OD' : 'Cu'} · ${escape(title)}</title>` +
+    `<path d="${CLOUD_PATH}" class="wg-cloud-${kind}"/><path d="M-19 0H21" class="wg-cloud-${kind}-base"/></g>`;
 }
 
-/** Keeps the strongest cumulus per panel at glyph spacing, dropping glyphs clipped by a narrow panel. */
-export function thinDisplayedClouds(
-  candidates: readonly WindgramCloud[],
-  scale: number,
-  dayPanels: readonly WindgramDayPanel[] | undefined,
-  hours: WindgramView['hours'],
-): WindgramCloud[] {
-  if (candidates.length <= 1) return [...candidates];
-  const minSpacing = Math.max(20, 38 * scale);
-  const panelOf = (x: number) => dayPanels?.findIndex(p => panelShowsX(p, x)) ?? 0;
-  const regimeRank = (c: WindgramCloud) => (c.regime === 'od' ? 1 : 0);
-  const prioritized = [...candidates].sort(
-    (a, b) =>
-      regimeRank(b) - regimeRank(a) ||
-      (hours[b.hourIndex]?.thermalVelocityMps ?? 0) - (hours[a.hourIndex]?.thermalVelocityMps ?? 0),
-  );
-  const kept: WindgramCloud[] = [];
-  for (const c of prioritized) {
-    const pIdx = panelOf(c.x);
-    const panel = dayPanels?.[pIdx];
-    const halfW = 24 * scale;
-    if (panel && (c.x - halfW < panel.left + 1 || c.x + halfW > panel.left + panel.width - 1)) {
-      if (panel.width < halfW * 2.1) continue;
+const xy = (x: number, y: number) => `${fmt(x)} ${fmt(y)}`;
+
+// At each sample the outer crest is the true top. Between samples both lobes
+// turn inward, leaving the air above a growing or shrinking layer clear.
+function crest(run: WindgramCloud[], fraction: number, pxPerM: number) {
+  const first = run[0]!, last = run.at(-1)!;
+  const level = (c: WindgramCloud) => c.y - c.cumulus.depthM * pxPerM * fraction;
+  let d = `M${xy(first.left, first.y)}Q${xy(first.left, level(first))} ${xy(first.x, level(first))}`;
+  for (let i = 1; i < run.length; i++) {
+    const a = run[i - 1]!, b = run[i]!, dx = b.x - a.x;
+    const h = Math.min(a.cumulus.depthM, b.cumulus.depthM) * pxPerM * fraction;
+    const start = level(a), end = level(b);
+    if (dx < 13 || h < 7) {
+      d += 'L' + xy(b.x, end);
+      continue;
     }
-    if (kept.every(other => panelOf(other.x) !== pIdx || Math.abs(other.x - c.x) >= minSpacing)) {
-      kept.push(c);
+    const at = (t: number, inset = 0) => xy(a.x + dx * t, start + (end - start) * t + inset);
+    const dip = Math.min(14, dx * 0.37, h * 0.35);
+    const mid = (i % 2 ? 0.39 : 0.61) + (1 - fraction) * 0.22;
+    if (dx > 36 && Math.abs(start - end) < dx) {
+      const u = mid * 0.58, v = u + 0.41;
+      d += `C${at(u * 0.5)} ${at(u)} ${at(u, dip * 0.76)}C${at(u + 0.02)} ${at(v - 0.05)} ${at(v, dip)}C${at(v + 0.04)} ${at(0.91)} ${at(1)}`;
+    } else {
+      d += `C${at(mid * 0.6)} ${at(mid)} ${at(mid, dip)}C${at(mid + 0.07)} ${at(0.87)} ${at(1)}`;
     }
   }
-  return kept.sort((a, b) => a.x - b.x);
+  return d + `Q${xy(last.right, level(last))} ${xy(last.right, last.y)}`;
+}
+
+function cloudTitle(view: WindgramView, c: WindgramCloud) {
+  const { baseM, depthM, topTempC } = c.cumulus;
+  const m = (z: number) => formatQuantity(z, 'elevation', 0, view.unitSystem);
+  return `${view.hours[c.hourIndex]!.label} · ${m(baseM)} MSL` + (depthM ? ` · ↕ ${m(depthM)}` : '') +
+    (topTempC == null ? '' : ` · ${formatQuantity(topTempC, 'temperature', 0, view.unitSystem)}`);
+}
+
+function coldTop({ cumulus: layer }: WindgramCloud) {
+  return layer.kind === 'overdeveloped' && layer.glaciated && layer.depthM >= 1500;
+}
+
+function cloudBody(run: WindgramCloud[], view: WindgramView, id: string) {
+  const first = run[0]!, last = run.at(-1)!;
+  const od = first.cumulus.kind === 'overdeveloped';
+  const pxPerM = view.plotHeight / (view.topM - view.floorM);
+  const floor = run.slice().reverse().map(c => 'L' + xy(c.x, c.y)).join('') + 'L' + xy(first.left, first.y);
+  const base = 'M' + xy(last.right, last.y) + floor;
+  const cold = coldTop(first);
+  const title = run.map(c => cloudTitle(view, c)).join('\n');
+  const outline = crest(run, 1, pxPerM);
+  let body = `<g class="wg-stack${cold ? ' wg-cloud-od-glaciated' : ''}" data-cumulus="${od ? 'od' : 'cu'}"><title>${od ? 'OD' : 'Cu'} · ${escape(title)}</title>` +
+    `<path d="${outline}${floor}Z" fill="${od ? '#657d9a' : `url(#${id}-cu)`}" stroke-width="1.25"/>`;
+  const depth = Math.max(...run.map(c => c.cumulus.depthM)) * pxPerM;
+  if (first.columnWidth > 16 && depth >= 28 && !run.some(c => c.cumulus.topM > view.topM)) {
+    const rows = Math.max(1, Math.min(3, Math.floor(depth / 45)));
+    for (let k = 1; k <= rows; k++) {
+      body += `<path d="${crest(run, k / (rows + 1), pxPerM)}" fill="none" opacity=".62"/>`;
+    }
+  }
+  body += `<path d="${base}" fill="none" stroke-width="${od ? 2.8 : 1.7}"/>`;
+  if (od) body += `<path d="${base}" fill="none" stroke="var(--wg-plot)" stroke-width=".9"/>`;
+  return body + '</g>';
+}
+
+// One marker per off-scale stretch, above the winds and below the storm strip.
+function overflow(run: WindgramCloud[], view: WindgramView) {
+  let marks = '';
+  for (let i = 0; i < run.length; i++) {
+    if (run[i]!.cumulus.topM <= view.topM) continue;
+    const left = run[i]!.x;
+    while (i + 1 < run.length && run[i + 1]!.cumulus.topM > view.topM) i++;
+    const center = clamp((left + run[i]!.x) / 2, run[0]!.panelLeft + 6, run[0]!.panelRight - 6);
+    marks += `<path data-cloud-overflow="" d="M${xy(center - 5, view.top + 16)}l5 -4 5 4v2l-5 -4 -5 4Zm0 5 5 -4 5 4v2l-5 -4 -5 4Z"/>`;
+  }
+  return marks;
+}
+
+export function cloudDrawing(view: WindgramView, scale: number, id: string) {
+  const glyphs: WindgramCloud[] = [];
+  const runs: WindgramCloud[][] = [];
+  const stretches: WindgramCloud[][] = [];
+  for (const c of view.clouds) {
+    const layer = c.cumulus;
+    if (!(layer.depthM > 0) || (layer.topM <= view.topM && c.y - heightToY(view, layer.topM) < 2.5) || !view.sourceHours[c.hourIndex]!.levels.some(l => l.heightM != null)) {
+      // Thin only the unresolved base marks. A resolved sample always shapes the outline.
+      if (c.y > view.bottom || (view.dayPanels && (c.x - c.panelLeft < 29 * scale || c.panelRight - c.x < 33 * scale))) continue;
+      const last = glyphs.at(-1);
+      if (!last || last.panelLeft !== c.panelLeft || c.x - last.x >= Math.max(20, 38 * scale)) glyphs.push(c);
+      else if (layer.kind === 'overdeveloped') glyphs[glyphs.length - 1] = c;
+      continue;
+    }
+    const run = runs.at(-1), prev = run?.at(-1);
+    const joined = prev && prev.panelLeft === c.panelLeft && prev.hourIndex + 1 === c.hourIndex &&
+      !c.gapBefore && prev.cumulus.kind === layer.kind &&
+      prev.cumulus.topM > layer.baseM && layer.topM > prev.cumulus.baseM;
+    if (joined) stretches.at(-1)!.push(c);
+    else stretches.push([c]);
+    if (joined && coldTop(prev) === coldTop(c)) run!.push(c);
+    else runs.push([c]);
+  }
+  const bodies = runs.length ? `<defs><linearGradient id="${id}-cu" x2="0" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#8faecb"/></linearGradient></defs>` +
+    runs.map(run => cloudBody(run, view, id)).join('') : '';
+  const marks = glyphs.map(c => cloudGlyph(c.x, c.y, scale, c.cumulus.kind === 'overdeveloped', cloudTitle(view, c))).join('') +
+    stretches.map(run => overflow(run, view)).join('');
+  return { bodies, glyphs, marks };
 }
 
 /**

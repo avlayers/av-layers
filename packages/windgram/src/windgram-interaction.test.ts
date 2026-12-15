@@ -4,14 +4,25 @@ import { mountWindgram } from './windgram-dom.ts';
 import { readWindgram } from './windgram-inspector.ts';
 import { placeWindgramCallout } from './windgram-callout-placement.ts';
 import { fixture, point } from './windgram-test-fixture.ts';
-import { add, dayView, forecastOf, merged, siteTerrain, svgHost } from '../../../tests/windgram-harness.ts';
+import { add, dateView, dayView, forecastOf, merged, siteTerrain, svgHost } from '../../../tests/windgram-harness.ts';
 import { heightToY } from './windgram-vertical.ts';
 import { hourSpans } from './windgram-hit-test.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
+import { SCENARIOS } from './fixtures/scenarios.ts';
+import { scenarioForecast } from './fixtures/sounding.ts';
 import { loadRealDay, REAL_DAYS } from './fixtures/real.ts';
 
 
 describe('Windgram interaction', () => {
+  it('keeps the depth bracket clear on a narrow touch screen', () => {
+    const tile = placeWindgramCallout({
+      bounds: { left: 52, right: 328, top: 46, bottom: 294 }, width: 198, height: 68,
+      cursorX: 247, cursorY: 139, touchMode: true, measure: { top: 92, bottom: 180 },
+    });
+    expect(tile.side).toBe('left');
+    expect(tile.x + 198).toBeLessThan(247 + 10);
+  });
+
   it('snaps magnetically within 16px of Top of Lift, glides freely beyond 16px, and re-snaps via snapToTol', () => {
     const fix = fixture([20, 21]);
     const frames = merged(fix);
@@ -67,6 +78,103 @@ describe('Windgram interaction', () => {
     expect(n.text('cursor-badge')).toBe('ALT');
     expect(n.text('cursor-agl')).toBe('10 m AGL');
     unpinned.dispose();
+    chart.dispose();
+  });
+
+  it.each([
+    ['cumulus-streets', '16', 3000, 'Cu ↕ 1,269 m', 'Cumulus depth 1,269 m'],
+    ['cu-under-deck', '16', 2240, 'Gap ↕ 129 m', 'Cloud gap 129 m'],
+    ['overdevelopment', '15', 3000, 'OD ↕ 8,066 m', '10,050 m MSL'],
+  ] as const)('brackets %s, retaining the full reading beyond the plot', (id, h, z, label, spoken) => {
+    const s = SCENARIOS.find(s => s.id === id)!;
+    const scene = dateView(scenarioForecast(s), s.date, { widthPx: 640 });
+    const { x, validAt } = scene.hours.find(hour => hour.label === h)!;
+    const { host, pointer, text, attr } = svgHost(scene);
+    const readout = document.createElement('p');
+    const chart = mountWindgram(host, { view: scene, idPrefix: id, readout, selectedValidAt: validAt });
+    pointer('pointermove', x, heightToY(scene, z));
+    const path = attr('cursor-span', 'd')!;
+    expect(path).toMatch(/^M/);
+    expect(path.endsWith(`V${scene.top}`)).toBe(id === 'overdevelopment');
+    expect(text('tile-cloud-text')).toBe(label);
+    expect(readout.textContent).toContain(spoken);
+    pointer('pointermove', x, scene.bottom);
+    expect(attr('cursor-span', 'd')).toBe('');
+    chart.dispose();
+  });
+
+  it('keeps the bracket inside a panned plot beside the pinned axis', () => {
+    const s = SCENARIOS.find(s => s.id === 'cu-under-deck')!;
+    const view = dateView(scenarioForecast(s), s.date, { widthPx: 640 });
+    const { host, attr, pointer } = svgHost(view);
+    const chart = mountWindgram(host, { view, idPrefix: 'panned' });
+    const x = view.hours.find(h => h.label === '12')!.x;
+    const axis = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    axis.classList.add('wg-axis-pin');
+    host.querySelector('svg.windgram')!.after(axis);
+    vi.spyOn(axis, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, x - 8, view.height));
+    pointer('pointermove', x, heightToY(view, 1900));
+    const path = attr('cursor-span', 'd')!;
+    expect(Number(path.slice(1).split(' ')[0])).toBeGreaterThan(x);
+    chart.dispose();
+  });
+
+  it('allows a gap inside the lift snap radius to be inspected on touch', () => {
+    const s = SCENARIOS.find(s => s.id === 'cu-under-deck')!;
+    const view = dateView(scenarioForecast(s), s.date, { widthPx: 360, heightRange: 'soaring' });
+    const { host, pointer, text } = svgHost(view);
+    const chart = mountWindgram(host, { view, idPrefix: 'short-gap' });
+    const hour = view.hours.find(h => h.label === '13')!;
+    const touch = { pointerType: 'touch', pointerId: 3, isPrimary: true };
+    const y = heightToY(view, 1575);
+    expect(Math.abs(heightToY(view, hour.usableLiftTopM!) - y)).toBeLessThan(16);
+    pointer('pointerdown', hour.x, y, touch);
+    pointer('pointerup', hour.x, y, touch);
+    expect(text('tile-cloud-text')).toBe('Gap ↕ 110 m');
+    chart.dispose();
+  });
+
+  it('distinguishes a gap from lift just inside the Cu base tolerance', () => {
+    const s = SCENARIOS.find(s => s.id === 'spring-thermic')!;
+    const view = dateView(scenarioForecast(s), s.date, { widthPx: 320, heightRange: 'full' });
+    const { host, pointer, text } = svgHost(view);
+    const chart = mountWindgram(host, { view, idPrefix: 'near-base' });
+    const hour = view.hours.find(h => h.label === '14')!;
+    pointer('pointermove', hour.x, heightToY(view, 2300));
+    expect(text('tile-cloud-text')).toBe('Gap ↕ 327 m');
+    pointer('pointermove', hour.x, heightToY(view, hour.usableLiftTopM!));
+    expect(text('cursor-badge')).toBe('▲ TOL');
+    chart.dispose();
+  });
+
+  it('steps through a full-height gap and stops at lift once in either direction', () => {
+    const s = SCENARIOS.find(s => s.id === 'cu-under-deck')!;
+    const view = dateView(scenarioForecast(s), s.date, { widthPx: 320, heightRange: 'full' });
+    const selectedValidAt = view.hours.find(h => h.label === '16')!.validAt;
+    const { host, text, attr, pointer } = svgHost(view);
+    const readout = document.createElement('p');
+    const chart = mountWindgram(host, { view, idPrefix: 'full-gap', readout, selectedValidAt });
+    const press = (key: string) => host.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    for (let i = 0; i < 4; i++) press('ArrowUp');
+    expect(text('tile-cloud-text')).toBe('Gap ↕ 129 m');
+    expect(readout.textContent).toContain('Cloud gap 129 m');
+    expect(attr('cursor-span', 'd')).toMatch(/^M/);
+    for (let i = 0; i < 4; i++) press('ArrowDown');
+    expect(text('cursor-badge')).toBe('▲ TOL');
+    press('ArrowDown');
+    expect(text('cursor-msl')).toBe('1,761 m MSL');
+    press('ArrowUp');
+    expect(text('cursor-badge')).toBe('▲ TOL');
+    press('Escape');
+    expect(attr('cursor-span', 'd')).toBe('');
+    const x = view.hours.find(h => h.label === '16')!.x;
+    pointer('pointermove', x, heightToY(view, 2240));
+    expect(text('tile-cloud-text')).toBe('Gap ↕ 129 m');
+    pointer('pointermove', x, heightToY(view, 2070));
+    expect(text('tile-cloud-text')).toBe('Cu ↕ 318 m');
+    pointer('pointermove', x, heightToY(view, 1861));
+    expect(text('tile-cloud-text')).toBe('Deck ↕ 489 m');
+    expect(text('cursor-badge')).toBe('▲ TOL');
     chart.dispose();
   });
 

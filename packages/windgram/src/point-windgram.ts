@@ -45,7 +45,7 @@ import { naturalWidthForHeight } from './windgram-presentation.ts';
 import { buildWindgramView, type WindgramView } from './windgram-view.ts';
 import { daylightForDate, formatWindgramClock } from './windgram-time-axis.ts';
 import type { PublishedForecastHour } from './internal-meteo.ts';
-import { elementFactory } from './panel-dom.ts';
+import { elementFactory, heightSwitch } from './panel-dom.ts';
 import type { Meteogram } from './meteogram.ts';
 import type { SoundingReading } from './sounding.ts';
 import type { ChartAirspace } from './airspace-limit.ts';
@@ -221,6 +221,8 @@ function createPointWindgram(
   let renderEpoch = 0;
   let disposed = false;
 
+  const height = heightSwitch(chartHost, () => draw(true, selectedFrameId));
+  soundingDom.button.before(height.button);
   snapTolBtn.addEventListener('click', () => mounted?.snapToTol());
   // The pinned axis fades over the chart only once something has scrolled under it.
   chartHost.addEventListener('scroll', () => { chartHost.toggleAttribute('data-wg-panned', chartHost.scrollLeft > 0); }, { passive: true });
@@ -334,10 +336,10 @@ function createPointWindgram(
 
   const dayViews = (dayKey: string, hours: readonly DayHour[], widthPx: number, heightPx: number | undefined) => {
     const frames = hours.map(hour => data.loaded.get(hour.id));
-    const key = `${dayKey}|${units}|${widthPx}|${heightPx}|${hours.length}|${data.siteTerrainKey}|${launchM}|${airspaceKey}`;
+    const key = `${dayKey}|${units}|${widthPx}|${heightPx}|${hours.length}|${data.siteTerrainKey}|${launchM}|${airspaceKey}|${height.range}`;
     if (singleDayCache?.key !== key || singleDayCache.frames.some((frame, i) => frame !== frames[i])) {
       const timeZone = data.forecast.site.timeZone;
-      const options = { unitSystem: units, timeZone, widthPx, heightPx, heightRange: 'soaring', launchM, airspace } as const;
+      const options = { unitSystem: units, timeZone, widthPx, heightPx, heightRange: height.range, launchM, airspace } as const;
       const daylight = buildWindgramView(data.forecast, { ...options, hours: { timeZone, dateKey: dayKey } });
       let full: WindgramView | undefined;
       singleDayCache = { key, frames, daylight, full: () => full ??= buildWindgramView(data.forecast, { ...options, hours }) };
@@ -353,14 +355,14 @@ function createPointWindgram(
     heightPx: number | undefined,
   ): WindgramView => {
     const frames = windowDays.flatMap(d => (data.days.get(d) ?? []).map(h => data.loaded.get(h.id)));
-    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${windowDays.map(day => `${data.outlookDays.get(day) ?? '-'}${data.outlookChanges.get(day)?.was ?? ''}`).join(',')}|${units}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}|${launchM}|${airspaceKey}`;
+    const key = `${windowDays.join(',')}|${bestDayKey ?? ''}|${windowDays.map(day => `${data.outlookDays.get(day) ?? '-'}${data.outlookChanges.get(day)?.was ?? ''}`).join(',')}|${units}|${widthPx}|${heightPx}|${frames.length}|${data.siteTerrainKey}|${launchM}|${airspaceKey}|${height.range}`;
     if (stitchedCache?.key !== key || stitchedCache.frames.some((frame, i) => frame !== frames[i])) {
       const view = buildStitchedWindgramView(data.forecast, {
         unitSystem: units,
         timeZone: data.forecast.site.timeZone,
         widthPx,
         heightPx,
-        heightRange: 'soaring',
+        heightRange: height.range,
         launchM,
         airspace,
         dateKeys: windowDays,
@@ -392,7 +394,8 @@ function createPointWindgram(
     if (target && target.id !== selectedFrameId) onFrame(target.id);
   };
 
-  const update: Update = (frameId, nextUnits = units, nextMapFrameId = mapFrameId, nextLoading = loading, nextMapOffset = explicitMapOffset, nextTheme = theme) => {
+  const update: Update = (...args) => draw(false, ...args);
+  const draw = (heightOnly: boolean, frameId: string | null, nextUnits = units, nextMapFrameId = mapFrameId, nextLoading = loading, nextMapOffset = explicitMapOffset, nextTheme = theme) => {
     if (disposed) return;
     renderEpoch += 1;
     const timeZone = data.forecast.site.timeZone;
@@ -431,7 +434,7 @@ function createPointWindgram(
     const selectedValidAt = pointFrame?.validTime ?? null;
     const selectedDay = selectedValidAt ? localDateKey(selectedValidAt, timeZone) : undefined;
     // A day picked on the map that the loaded series lacks: load the rest, and show the nearest loaded day meanwhile.
-    if (!loading && selectedDay && !data.days.has(selectedDay) && manifestCalendar.days.has(selectedDay)) {
+    if (!heightOnly && !loading && selectedDay && !data.days.has(selectedDay) && manifestCalendar.days.has(selectedDay)) {
       // After this update returns, so the host's own end-of-load status doesn't overwrite the new load's.
       queueMicrotask(() => { if (!disposed) onRequestFullHorizon?.(); });
     }
@@ -447,7 +450,9 @@ function createPointWindgram(
     if (!chartHost.hidden && !fit && !wasFit && chartHost.offsetHeight > 0) chartHeightPx = chartHost.offsetHeight;
     bar.hidden = !showChart;
     chartHost.hidden = !showChart || ((showCompare || showSounding || showMeteogram) && !fit);
+    const wasInert = chartHost.inert;
     chartHost.inert = showCompare || showSounding || showMeteogram;
+    if (chartHost.inert) height.button.hidden = true;
     compareHost.hidden = !showCompare;
     soundingDom.host.hidden = !showSounding;
     meteogramDom.host.hidden = !showMeteogram;
@@ -575,6 +580,7 @@ function createPointWindgram(
       if (mountedView !== view || mountedTheme !== theme) mounted.update(view, theme);
       mounted.select(selectedValidAt, offChartReadout);
     }
+    if (mountedView !== view || wasInert) height.sync();
     mountedView = view;
     mountedTheme = theme;
     // Fitted: as large as the host's box allows at the chart's shape, past its widest layout too.

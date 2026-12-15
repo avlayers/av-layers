@@ -13,6 +13,30 @@ import { add, dateView, dayView, forecastOf, level, merged, set, siteTerrain, st
 import { heightToY } from './windgram-vertical.ts';
 
 describe('Stitched windgram', () => {
+  it('ends cloud bodies within the visible edges of each folded day', () => {
+    const { forecast, sample, profile } = fixture([14, 15, 16, 38, 39, 40, 62, 63, 64]);
+    const frames = merged({ sample, profile });
+    for (const f of frames) {
+      add(f, { 'surface-lcl-msl': 2000, 'thermal-top-msl': 2900, 'thermal-velocity': 2 });
+    }
+    const site = forecast(frames);
+    const dateKeys = [...new Set(site.hours.map(h => localDateKey(h.validAt, site.site.timeZone)))];
+    const view = stitchedView(site, { dateKeys, widthPx: 320 });
+    const host = document.createElement('div');
+    host.innerHTML = renderWindgramSvg(view);
+    const stacks = host.querySelectorAll('.wg-stack');
+    expect(stacks).toHaveLength(3);
+    stacks.forEach((body, i) => {
+      const p = view.dayPanels![i]!;
+      const outline = body.querySelector('path')!.getAttribute('d')!;
+      expect(outline).not.toContain('C');
+      for (const [, x] of outline.matchAll(/(?:[MLQ]| )(-?[\d.]+) -?[\d.]+/g)) {
+        expect(Number(x)).toBeGreaterThanOrEqual(p.left - 0.01);
+        expect(Number(x)).toBeLessThanOrEqual(p.left + p.width + 0.01);
+      }
+    });
+  });
+
   it('stitches 3 daylight panels with zero plotHeight/plotWidth shrinkage, midnight isolation, interact-only hover, and chip-free bar controls', () => {
     // 4 days of daylight hours in New York (14..21 UTC).
     const { build, sample, profile, forecast } = fixture([14, 16, 18, 20, 38, 40, 42, 44, 62, 64, 66, 68, 86, 88, 90], 15);

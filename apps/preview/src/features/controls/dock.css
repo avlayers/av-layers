@@ -35,6 +35,8 @@
       grid-template-columns: 228px minmax(0, 1fr);
       grid-template-areas: "readout rail" "key rail";
       column-gap: 14px;
+      /* Separate the two 44px touch rows within the 74px rail. */
+      &:has(> .windgram-bar:not([hidden]) > .av-windgram-bar:not([hidden])) { row-gap: 14px; }
     }
   }
   .distance-scale {
@@ -144,6 +146,13 @@
   /* Under Models either half returns to the days. */
   .map-dock:has([data-point-view="models"][aria-pressed="true"]) .day-view[aria-pressed="true"] { background: none; color: var(--av-accent); cursor: pointer; }
   .day-view:hover:not([aria-pressed="true"]) { background: var(--av-surface-hover); color: var(--av-text-strong); }
+  @media (max-width: 520px) {
+    .windgram-bar:has(.wg-height:not([hidden])) ~ .day-views .day-view {
+      padding: 0 4px;
+      & > * { display: none; }
+      &::after { content: attr(data-short); }
+    }
+  }
   /* Room for the view switch beside it on the narrowest phones. */
   @media (max-width: 400px) { .day-view { padding: 0 8px; } .day-view > .glyph { display: none; } .windgram-bar .wg-view-btn { width: 28px; } }
   @media (min-width: 761px) {

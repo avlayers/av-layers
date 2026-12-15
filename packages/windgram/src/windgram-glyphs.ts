@@ -57,26 +57,8 @@ export const BOLT_POINTS = [[0.58, 0.02], [0.18, 0.56], [0.46, 0.56], [0.34, 0.9
 export const boltPath = (x: number, y: number, size: number) =>
   `M${BOLT_POINTS.map(([px, py]) => `${+(x + (px - 0.5) * size).toFixed(2)} ${+(y + py * size).toFixed(2)}`).join('L')}Z`;
 
-/** Sample each cubic's endpoints and interior extrema. */
-function cubicExtrema(curve: readonly [Point, Point, Point, Point]): Point[] {
-  const times = new Set([0, 1]);
-  for (const axis of [0, 1]) {
-    const [p0, p1, p2, p3] = curve.map(p => p[axis]);
-    const a = -p0 + 3 * p1 - 3 * p2 + p3, b = 2 * (p0 - 2 * p1 + p2), c = p1 - p0;
-    if (Math.abs(a) < 1e-12) {
-      if (Math.abs(b) > 1e-12) { const t = -c / b; if (t > 0 && t < 1) times.add(t); }
-    } else {
-      const d = b * b - 4 * a * c;
-      if (d >= 0) for (const t of [(-b - Math.sqrt(d)) / (2 * a), (-b + Math.sqrt(d)) / (2 * a)]) if (t > 0 && t < 1) times.add(t);
-    }
-  }
-  return [...times].map(t => {
-    const at = (axis: number) => (1 - t) ** 3 * curve[0][axis] + 3 * (1 - t) ** 2 * t * curve[1][axis] +
-      3 * (1 - t) * t ** 2 * curve[2][axis] + t ** 3 * curve[3][axis];
-    return [at(0), at(1)] as const;
-  });
-}
-const cloudBounds = bounds(cloudCurves.flatMap(cubicExtrema), WINDGRAM_PRESENTATION.strokes.cloud);
+// The control hull also covers the stroke when a compact cloud replaces a shallow layer.
+const cloudBounds = bounds(cloudCurves.flat(), WINDGRAM_PRESENTATION.strokes.cloud);
 const freezingBounds = bounds([[-4, -3.46], [4, 3.46]], WINDGRAM_PRESENTATION.strokes.freezingMark);
 export const cloudGlyphBounds = (x: number, y: number, scale: number) => positioned(cloudBounds, x, y, scale);
 export const freezingGlyphBounds = (x: number, y: number) => positioned(freezingBounds, x, y);

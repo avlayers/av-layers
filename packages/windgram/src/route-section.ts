@@ -317,14 +317,12 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
 
   // Cumulus and overdevelopment on their base, thinned to glyph spacing.
   let lastCloud = -Infinity;
-  columns.forEach((column, i) => {
+  columns.forEach(column => {
     const at = Math.min(right - 12, Math.max(left + 12, x(column.atM)));
     if (column.cloudBaseM === null || column.pending || at - lastCloud < CLOUD_SPACING) return;
     lastCloud = at;
-    parts.push(cloudGlyph({
-      hourIndex: i, x: at, y: y(column.cloudBaseM), baseM: column.cloudBaseM, topM: Math.max(column.cloudBaseM, column.thermalTopM ?? column.cloudBaseM),
-      kind: 'potential', cumulus: true, regime: column.overdeveloped ? 'od' : 'cu'
-    }, CLOUD_SCALE, system));
+    parts.push(cloudGlyph(at, y(column.cloudBaseM), CLOUD_SCALE, column.overdeveloped,
+      `Cloud base ${formatQuantity(column.cloudBaseM, 'elevation', undefined, system)} MSL`));
   });
 
   if (input.winds?.length) parts.push(...windRows(input.winds, layout, input.southern));

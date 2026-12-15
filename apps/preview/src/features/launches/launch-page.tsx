@@ -283,6 +283,7 @@ export function LaunchPage({
     navigate(url);
   }
   const windgramHost = useRef<HTMLDivElement>(null);
+  const windgramTools = useRef<HTMLDivElement>(null);
   const windgramKeyHost = useRef<HTMLDivElement>(null);
   const meteogramHost = useRef<HTMLDivElement>(null);
   const meteogramKeyHost = useRef<HTMLDivElement>(null);
@@ -787,6 +788,7 @@ export function LaunchPage({
     if (!deckRef.current) {
       deckRef.current = mountLaunchDeck({
         windgram: windgramHost.current,
+        windgramTools: windgramTools.current,
         windgramKey: windgramKeyHost.current,
         meteogram: meteogramHost.current,
         meteogramKey: meteogramKeyHost.current,
@@ -1207,7 +1209,7 @@ export function LaunchPage({
         <section class="launch-card-panel launch-wg-panel" aria-labelledby="launch-wg-heading">
           <div class="launch-panel-head">
             <h2 id="launch-wg-heading" class="launch-panel-title">Windgram</h2>
-            <div class="launch-panel-tools">
+            <div class="launch-panel-tools" ref={windgramTools}>
               {canSnapTol ? (
                 <button type="button" class="launch-chip" onClick={() => deckRef.current?.snapToTol()}>↺ TOL</button>
               ) : null}
