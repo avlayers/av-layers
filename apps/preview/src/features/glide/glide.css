@@ -148,11 +148,13 @@
     .glide-key { gap: 8px; }
     .glide-ramp span:nth-last-child(5) { display: none; }
   }
+  @media (max-height: 620px) {
+    .glide-head { height: 38px; }
+    .glide-reading { min-height: 0; padding-block: 1px; }
+    .glide-key, .glide-changes { padding-block: 4px; }
+  }
   @media (max-height: 560px) and (orientation: landscape) {
     .glide-panel { width: 285px; }
-    .glide-head { height: 38px; }
-    .glide-reading { min-height: 0; padding-top: 1px; }
-    .glide-key, .glide-changes { padding-block: 4px; }
     .glide-panel:has([aria-expanded="true"]) { max-height: calc(100dvh - var(--topbar-clearance, 52px) - 18px); }
   }
 }

@@ -111,7 +111,10 @@ export function installGlide(options: GlideHost, initial: Launch) {
     const source = needsWind.value && hours.value, loaded = surface.value;
     const at = pinned.value && !dragging.value && target.value;
     if (!source || !loaded || !at) return;
-    return markHours(root, source, { surface: loaded, at, settings: settings.value }, frame, minArrival, units, () => pending.value ? null : inspection.value);
+    return markHours(root, source, { surface: loaded, at, settings: settings.value }, frame, minArrival, units, () => {
+      const hour = frame.value, flow = wind.value;
+      return hour && flow && flow.field === source.winds.get(hour) && !pending.value ? inspection.value : null;
+    });
   });
 
   const solve = (flow: Wind | null | undefined) => {
@@ -157,7 +160,7 @@ export function installGlide(options: GlideHost, initial: Launch) {
   });
   const stopPath = effect(() => {
     const hit = inspection.value;
-    overlay.pending(pending.value);
+    overlay.status(pending.value, pinned.value);
     if (pending.value && (hit || preview.value)) {
       const arrival = hit ? hours.value?.arrivals.get(frame.value ?? '') : null;
       overlay.inspect(target.value, null, units.value, '…', minArrival.value, arrival);

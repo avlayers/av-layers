@@ -1,4 +1,4 @@
-import { signal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 import { expect, it, vi } from 'vitest';
 import { createReach } from './glide-reach';
 import { solveGlide } from './glide-model';
@@ -37,5 +37,21 @@ it('solves the selected frame locally when workers cannot start', () => {
   const job = createReach(request, signal(true), () => { throw new Error('Unavailable'); });
   expect(job.reach.value).toEqual(solveGlide(request.value));
   expect(job.pending.value).toBe(false);
+  job.stop();
+});
+
+it('never settles a new or missing wind request with the preceding hour’s reach', () => {
+  const request = signal<ReturnType<typeof input> | null>(input());
+  const worker = { postMessage: vi.fn(), terminate: vi.fn() } as unknown as Worker;
+  const job = createReach(request, signal(true), () => worker);
+  const data = solveGlide(request.value!);
+  worker.onmessage!(new MessageEvent('message', { data }));
+  expect(job.pending.value).toBe(false);
+  batch(() => {
+    request.value = { ...request.value!, eastMs: 3 };
+    expect(job.pending.value).toBe(true);
+    request.value = null;
+    expect(job.reach.value).toBeNull();
+  });
   job.stop();
 });

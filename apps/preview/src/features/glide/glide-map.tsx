@@ -69,10 +69,7 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       drag = undefined;
       if (element === launch) {
         if (moved && origin) moveLaunch(origin, true);
-      } else if (arrival) {
-        if (!moved) moveArrival(arrival);
-        reveal();
-      }
+      } else if (arrival && moved) reveal();
     };
     element.onlostpointercapture = event => { if (drag?.id === event.pointerId) interrupt(); };
     element.onclick = event => event.stopPropagation();
@@ -104,8 +101,10 @@ export function glideMap(map: Map, moveLaunch: (at: GeoPoint, done: boolean) => 
       probe = at;
       place(cursor, at);
     },
-    pending(value: boolean) {
-      const opacity = value ? 0.3 : 1;
+    status(pending: boolean, pinned: boolean) {
+      // Touch browsers can send a synthetic hover between pointerup and click.
+      tip.style.pointerEvents = pinned ? '' : 'none';
+      const opacity = pending ? 0.3 : 1;
       if (map.getLayer(fill) && map.getPaintProperty(fill, 'raster-opacity') !== opacity) map.setPaintProperty(fill, 'raster-opacity', opacity);
     },
     ground(m: number | null, units: UnitSystem) {

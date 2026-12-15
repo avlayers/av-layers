@@ -6,7 +6,7 @@ import { glideMap } from './glide-map';
 
 vi.mock('./glide-map', () => ({
   glideMap: vi.fn(() => ({
-    launch: vi.fn(), clear: vi.fn(), inspect: vi.fn(), pending: vi.fn(), ground: vi.fn()
+    launch: vi.fn(), clear: vi.fn(), inspect: vi.fn(), status: vi.fn(), ground: vi.fn()
   }))
 }));
 
@@ -17,7 +17,8 @@ it('restores launch after interrupted drags and consumes map clicks without edit
   vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => run(0));
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
   try {
-    const root = document.createElement('div'), map = { on: vi.fn(), off: vi.fn() };
+    const root = document.createElement('div');
+    const map = { on: vi.fn(), off: vi.fn(), getCanvas: () => root, project: () => ({ x: 0, y: 0 }) };
     root.innerHTML = '<div id="map-controls"></div>';
     const at = { name: 'Ridge', lat: 46, lon: 6 }, moved = { lat: 46.01, lon: 6 };
     const enabled = signal(true), peeking = signal(false), close = vi.fn();
@@ -35,6 +36,12 @@ it('restores launch after interrupted drags and consumes map clicks without edit
       else win.dispatchEvent(new win.Event(event));
       expect(root.textContent).toContain(at.name);
     }
+    const overlay = vi.mocked(glideMap).mock.results[0]!.value;
+    expect(overlay.status).toHaveBeenLastCalledWith(false, false);
+    glide.pick(moved);
+    expect(overlay.status).toHaveBeenLastCalledWith(false, true);
+    glide.escape();
+    expect(overlay.status).toHaveBeenLastCalledWith(false, false);
     peeking.value = true;
     expect(glide.pick(moved)).toBe(true);
     map.on.mock.calls.find(([event]) => event === 'contextmenu')![1]({ lngLat: { lat: 46.01, lng: 6 }, preventDefault: vi.fn() });

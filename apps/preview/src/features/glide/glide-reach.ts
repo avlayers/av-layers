@@ -1,4 +1,4 @@
-import { batch, computed, effect, signal, type ReadonlySignal } from '@preact/signals';
+import { computed, effect, signal, type ReadonlySignal } from '@preact/signals';
 import { solveGlide } from './glide-model';
 import type { ReachJob } from './glide-reach.worker';
 
@@ -6,9 +6,10 @@ const start = () => new Worker(new URL('./glide-reach.worker.ts', import.meta.ur
 
 /** Keep one solve in flight. Only the latest request can replace the visible reach. */
 export function createReach(request: ReadonlySignal<Parameters<typeof solveGlide>[0] | null>, active: ReadonlySignal<boolean>, spawn = start) {
-  const result = signal<ReturnType<typeof solveGlide> | null>(null);
+  const result = signal<{ job: NonNullable<typeof request.value>; data: ReturnType<typeof solveGlide> } | null>(null);
   const failed = signal(false);
-  const pending = signal(false);
+  // Readiness follows the request synchronously, even before the worker effect runs.
+  const pending = computed(() => active.value && !failed.value && !!request.value && result.value?.job !== request.value);
   const stop = effect(() => {
     if (!active.value || failed.value) return;
     let worker: Worker;
@@ -24,14 +25,13 @@ export function createReach(request: ReadonlySignal<Parameters<typeof solveGlide
         if (disposed) return;
         busy = false;
         if (request.peek() !== job) { send(); return; }
-        batch(() => { result.value = data; pending.value = false; });
+        result.value = { job, data };
       };
       worker.postMessage((terrainSent === job.ground ? { ...job, ground: undefined } : job) satisfies ReachJob);
       terrainSent = job.ground;
     }
     const observe = effect(() => {
       const job = request.value;
-      pending.value = !!job;
       if (!job || job.ground !== terrainSent) result.value = null;
       if (job) send();
     });
@@ -40,13 +40,14 @@ export function createReach(request: ReadonlySignal<Parameters<typeof solveGlide
       observe();
       worker.terminate();
       result.value = null;
-      pending.value = false;
     };
   });
   const reach = computed(() => {
-    if (!active.value) return null;
-    if (!failed.value) return result.value;
-    return request.value && solveGlide(request.value);
+    const job = active.value && request.value;
+    if (!job) return null;
+    if (failed.value) return solveGlide(job);
+    const last = result.value;
+    return last?.job.ground === job.ground ? last.data : null;
   });
   return { reach, pending, stop };
 }
