@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { h, render } from 'preact';
+import { Window } from 'happy-dom';
 import { fixtureBuild, rasterFreeBuild } from '../../../../tests/forecast-fixture';
 import type { PreparationBudget } from '@av/client';
 import type { CompactTimelineOptions } from '../features/timeline/timeline-controller';
@@ -7,6 +9,7 @@ import type { WindControlsOptions } from '../features/wind/wind-controls';
 import type { RasterOverlayOptions } from '../features/raster/raster-overlay';
 import { emptyOverlay } from '../stores/app-store';
 import { overlayStatus } from '../features/controls/notices-model';
+import { Toasts } from '../features/controls/toasts';
 import { resetNumericDevice } from '../features/forecast/forecast-model';
 
 const mocks = vi.hoisted(() => ({ resolveAutoBuild: vi.fn(), reconcileWind: vi.fn(), updateWind: vi.fn(), windPrefer: vi.fn(), windShow: vi.fn(), windReady: true, windPublish: null as { displayed(displayed: boolean): void; pointWind(): void } | null, budget: null as PreparationBudget | null, pointOptions: null as PointSessionOptions | null, point: null as { frameId: string | null; current: unknown } | null, overlayState: null as ((state: OverlayState) => void) | null, rasterOptions: null as RasterOverlayOptions | null, windInstalled: null as unknown, windStaged: null as unknown, windMemory: vi.fn(() => ({ horizonNumericRemaining: 4096 })), windHorizonRemaining: vi.fn(() => 4096), windDestroy: vi.fn(), rasterDestroy: vi.fn(), overlayDestroy: vi.fn(), schedulerDispose: vi.fn(), windControls: null as WindControlsOptions | null, windClear: vi.fn(), rasterClear: vi.fn(), locationReset: vi.fn(), rasterSelect: null as unknown, skySelect: vi.fn(), skyPrepare: vi.fn(), liftSelect: vi.fn(), liftUpdate: vi.fn(), rasterUpdate: vi.fn(), liftUnavailable: false, siteWanted: null as unknown, launchHidden: false, unnamedLaunch: false, estimateFacing: (() => Promise.resolve(1 << 6 | 2 << 8 | 1 << 10)) as () => Promise<number | null>, liftState: null as ((state: OverlayState) => void) | null, liftKinds: [] as { source: unknown }[], worldLoads: 0, worldLoad: null as (() => Promise<void>) | null, worldLands: false, windgramRedraws: 0, reticleAim: null as { lat: number; lon: number } | null, beforePointSession: null as (() => void) | null, publishPointOpen: false, liftOptions: null as { cpuHost?: () => Promise<{ show: unknown }> } | null, liftDevice: false, mapError: null as Error | null, startInstallOffer: vi.fn(), packsSupported: false, packSync: vi.fn(async () => {}), packSessionCreated: vi.fn() }));
@@ -217,6 +220,68 @@ it('shows the GPU alert, disables the map controls and stops loading when the ma
   expect(() => other.start({ dataset: {}, querySelector: () => ({}) } as unknown as HTMLElement)).toThrow('other');
   mocks.mapError = null;
   other.dispose();
+});
+
+it('links the WebGL2 failure toast to /launches on bare opens and /launches/@lat,lon on deep links', async () => {
+  const { maplibregl } = await import('../features/map/map-controller');
+  const renderErrorLink = async (search: string, stored?: Record<string, string>) => {
+    mocks.mapError = new maplibregl.GPUInitializationError({} as never, {} as never);
+    const { app } = await harness(false, search, false, undefined, stored ? { stored } : undefined);
+    const win = new Window();
+    const prevDoc = globalThis.document;
+    globalThis.document = win.document as unknown as Document;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      render(h(Toasts, { store: app.store, commands: app.commands }), host);
+      const toast = host.querySelector<HTMLElement>('#error');
+      const link = toast?.querySelector<HTMLAnchorElement>('a') ?? null;
+      link?.focus();
+      return {
+        role: toast?.getAttribute('role'),
+        hidden: toast?.hidden,
+        text: toast?.textContent?.trim(),
+        href: link?.getAttribute('href'),
+        label: link?.textContent,
+        tabIndex: link?.tabIndex,
+        focused: link !== null && document.activeElement === link
+      };
+    } finally {
+      render(null, host);
+      globalThis.document = prevDoc;
+      void win.happyDOM.close();
+      app.dispose();
+    }
+  };
+
+  // Bare homepage open: links to /launches and preserves non-default theme, wg, and units.
+  const bare = await renderErrorLink('');
+  expect(bare).toMatchObject({ role: 'alert', hidden: false, href: '/launches', label: 'Launches', tabIndex: 0, focused: true });
+  expect(bare.text).toContain('Map needs WebGL2');
+
+  const bareThemed = await renderErrorLink('?theme=slate&units=imperial', { 'preview-windgram-theme': 'navy' });
+  expect(bareThemed).toMatchObject({ role: 'alert', hidden: false, href: '/launches?theme=slate&wg=navy&units=imperial', label: 'Launches', tabIndex: 0, focused: true });
+
+  // Deep link with ?site=... preserves model, run, ref, t, theme, wg, and units.
+  const site = await renderErrorLink(
+    '?site=40.1,44.5&model=gfs&run=20261215T060000Z-abc&ref=msl&t=2026-12-15T12:00:00Z&theme=slate&units=imperial',
+    { 'preview-windgram-theme': 'navy' }
+  );
+  expect(site).toMatchObject({
+    role: 'alert',
+    hidden: false,
+    href: '/launches/@40.10000,44.50000?model=gfs&run=20261215T060000Z-abc&ref=msl&t=2026-12-15T12%3A00%3A00.000Z&theme=slate&wg=navy&units=imperial',
+    label: 'Open forecast',
+    tabIndex: 0,
+    focused: true
+  });
+
+  // Camera deep link within |lat| <= 85 opens the coordinate forecast; |lat| > 85 falls back to /launches.
+  const camera = await renderErrorLink('?lat=40.1&lon=44.5&z=7');
+  expect(camera).toMatchObject({ role: 'alert', hidden: false, href: '/launches/@40.10000,44.50000', label: 'Open forecast', tabIndex: 0, focused: true });
+
+  const polar = await renderErrorLink('?lat=88&lon=44.5&z=7&theme=chart');
+  expect(polar).toMatchObject({ role: 'alert', hidden: false, href: '/launches?theme=chart', label: 'Launches', tabIndex: 0, focused: true });
 });
 
 it('reloads after a lost GPU context returns, once online and no pack download runs, at most once a minute', async () => {

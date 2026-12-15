@@ -12,7 +12,11 @@ export function Toasts({ store, commands }: { store: PreviewStore; commands: Pre
       {toastList(store.view.notices.value, overlayStatus(store.view).tileError, store.view.location.value, fixture !== null, online.value).map(toast => (
         <p key={toast.id ?? 'fixture'} id={toast.id} class="toast glass" data-tone={toast.tone} role={toast.tone === 'error' ? 'alert' : 'status'} hidden={!toast.text} title={toast.title || undefined}>
           <Glyph id={toast.tone} class="toast-glyph" width={16} height={16} />
-          <span class="toast-text">{toast.update ? <>{toast.text} <button type="button" onClick={() => commands.updateRun()}>Update</button></> : toast.text}</span>
+          <span class="toast-text">
+            {toast.text}
+            {toast.update && <> <button type="button" onClick={() => commands.updateRun()}>Update</button></>}
+            {toast.link && <> <a href={toast.link.href}>{toast.link.label}</a></>}
+          </span>
         </p>
       ))}
       {/* The app offer renders itself here, after the first forecast (features/install). */}

@@ -118,6 +118,8 @@ interface LocationView {
 
 interface NoticeView {
   readonly error: string;
+  /** Optional action link shown in the error toast (e.g. standalone launches on WebGL2 failure). */
+  readonly errorLink?: { readonly href: string; readonly label: string } | null;
   readonly horizon: string;
   /** A short note on why a shortcut did nothing; clears itself. */
   readonly hint: string;
@@ -244,7 +246,14 @@ export function createPreviewStore(initial: PreviewInitialState): PreviewStore {
     wind(update) { applyPatch(wind, update); },
     point(update) { applyPatch(point, update); },
     location(update) { applyPatch(location, update); },
-    notices(update) { applyPatch(notices, update); }
+    notices(update) {
+      applyPatch(
+        notices,
+        'error' in update && !('errorLink' in update) && notices.value.errorLink != null
+          ? { ...update, errorLink: null }
+          : update
+      );
+    }
   };
 
   return {

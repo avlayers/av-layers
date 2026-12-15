@@ -12,6 +12,8 @@ interface ToastItem {
   readonly title?: string;
   /** The toast offers Update, which adopts the newer run. */
   readonly update?: true;
+  /** Optional navigation link rendered alongside the toast text. */
+  readonly link?: { readonly href: string; readonly label: string };
 }
 
 interface StatusContext {
@@ -56,6 +58,6 @@ export function toastList(notices: View['notices']['value'], tileError: string, 
     { id: 'tile-error', tone: 'error', text: tileError },
     // A forecast-tile failure, or the model chip's offline glyph, already says why the map is short.
     { id: 'basemap-down', tone: 'warn', text: notices.basemapDown && !tileError && networkOnline ? 'Map tiles unavailable' : '' },
-    { id: 'error', tone: 'error', text: notices.error }
+    { id: 'error', tone: 'error', text: notices.error, ...(notices.error && notices.errorLink ? { link: notices.errorLink } : {}) }
   ];
 }
