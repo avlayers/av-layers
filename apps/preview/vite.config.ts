@@ -40,11 +40,11 @@ function pagesPolicy(base: string | undefined): string {
   ].join('; ');
 }
 
-function pagesOutput(base: string | undefined): Plugin {
+function contentSecurityPolicy(base: string | undefined): Plugin {
   const policy = pagesPolicy(base);
   let config: ResolvedConfig, outDir: string;
   return {
-    name: 'pages-output',
+    name: 'content-security-policy',
     configResolved(resolved) { config = resolved; outDir = resolve(config.root, config.build.outDir); },
     // The policy the served build was written with, so a preview without `AV_API_BASE` still matches its API.
     configurePreviewServer: server => {
@@ -234,7 +234,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), pagesOutput(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 778_000, lazy: 240_000, worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_000, firstForecast: 17_500, lazy: 17_000 } }), {
+  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 778_000, lazy: 240_000, worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_000, firstForecast: 17_500, lazy: 17_000 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
