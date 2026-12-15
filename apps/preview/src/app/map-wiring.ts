@@ -71,7 +71,7 @@ export function installMapWiring(ctx: PreviewContext, ops: PreviewOps, map: mapl
     history.cancelRestore();
     state.pendingSite = null; state.arriving = false;
     if (ctx.store.view.point.value.expanded) { point.collapse(); return; }
-    if (import.meta.env.DEV && live.glide?.pick(normalizePoint(event.lngLat.lat, event.lngLat.lng))) return;
+    if (live.glide?.pick(normalizePoint(event.lngLat.lat, event.lngLat.lng))) return;
     // A tap on the touch reticle's chip opens the point the chip reads, not the spot under the finger.
     const aimed = reticlePick(event.point), clicked = aimed ? normalizePoint(aimed.lat, aimed.lon) : normalizePoint(event.lngLat.lat, event.lngLat.lng);
     // Shift-click belongs to box zoom, so Alt keeps the clicked point.

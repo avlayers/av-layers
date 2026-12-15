@@ -24,7 +24,7 @@
     max-height: calc(100dvh - var(--topbar-clearance, 52px) - var(--dock-clearance, 120px) - 26px);
     overflow: auto; scrollbar-width: thin;
   }
-  .glide-panel button, .glide-panel select {
+  .glide-panel button {
     display: inline-flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer;
     min-height: 34px; min-width: 34px; padding: 0 7px; border-radius: 7px;
     border: 0; background: transparent; color: inherit; font: inherit; font-weight: 670;
@@ -32,8 +32,8 @@
   .glide-panel button::before { inset-inline: 0; }
   .glide-row { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
   .glide-head { margin-inline: -7px; height: 48px; gap: 2px; }
-  .glide-head select { flex: 1; min-width: 0; font-size: 0.9rem; text-overflow: ellipsis; }
-  .glide-head select:hover, .glide-status button { background: var(--av-surface-subtle); }
+  .glide-head strong { flex: 1; min-width: 0; font-size: 0.9rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .glide-status button { background: var(--av-surface-subtle); }
   .glide-modes {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;
     background: var(--av-surface-hover); border-radius: 9px; padding: 3px;

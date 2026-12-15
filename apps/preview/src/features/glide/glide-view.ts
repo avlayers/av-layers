@@ -3,7 +3,6 @@ import { glidePath, sinkMs, type Settings, type solveGlide } from './glide-model
 import { arrivalPixel, lowM } from './glide-scale';
 import { distanceM, lonNear, METRES_PER_DEGREE, mercY, EARTH_RADIUS_M } from '../map/mercator';
 import { sampleWind, type WindField } from './glide-wind';
-import { MAX_TURNPOINTS, simplify } from '../route/route-model';
 import type { GlideTerrain } from './glide-terrain';
 
 export type Mode = 'Still air' | 'Forecast' | 'Compare';
@@ -11,13 +10,6 @@ type Reach = ReturnType<typeof solveGlide>;
 export interface Wind { eastMs: number; northMs: number; field?: WindField; windX?: number; windY?: number }
 export type { Settings };
 export type Launch = GeoPoint & { name?: string };
-
-export const examples = [
-  { name: 'Col de la Forclaz', lat: 45.8142, lon: 6.247, target: { lat: 45.782, lon: 6.22 } },
-  { name: 'Brévent Sud', lat: 45.93659, lon: 6.85106, target: { lat: 45.929, lon: 6.868 } },
-  { name: 'Woodstock', lat: 38.8706, lon: -78.45, target: { lat: 38.884, lon: -78.478 } },
-  { name: 'Coronet Peak', lat: -44.9289, lon: 168.735, target: { lat: -44.969, lon: 168.727 } }
-];
 
 export const changes = [
   { label: 'Lost', colour: '#ee9a25' },
@@ -103,16 +95,6 @@ export function profilePoint(flight: NonNullable<ReturnType<typeof trace>>, frac
   const wind = flow?.field ? windAt(flow.field, origin, at, agl, flow) : null;
   const groundSpeed = (b.distance - a.distance) * sinkMs(settings) / (a.altitude - b.altitude);
   return { ...sample, at, agl, wind, groundSpeed };
-}
-
-/** Keep major bends and leave room to grab adjacent turnpoints on the planner map. */
-export function glideRoute({ path }: NonNullable<ReturnType<typeof trace>>) {
-  const scale = Math.cos(path[0]!.xy[1]! * Math.PI / 180);
-  const points = path.map(({ xy }) => [xy[0]! * scale, xy[1]!] as const);
-  let tolerance = 60 / METRES_PER_DEGREE;
-  let route = simplify(points, tolerance);
-  while (route.length > MAX_TURNPOINTS) route = simplify(points, tolerance *= 2);
-  return route.map(([x, lat]) => ({ lon: lonNear(x / scale, 0), lat }));
 }
 
 function crossing(start: Sample, end: Sample, fraction: number): Sample {

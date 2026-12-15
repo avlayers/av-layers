@@ -33,6 +33,7 @@ function mockMap(container: HTMLElement) {
     getContainer: () => container,
     getCanvasContainer: () => container,
     getCanvas: () => ({ style: { cursor: '' } }),
+    dragPan: toggle(),
     dragRotate: toggle(),
     touchZoomRotate: toggle(),
     touchPitch: toggle(),
@@ -50,6 +51,78 @@ function mockMap(container: HTMLElement) {
     unproject: ([x, y]: [number, number]) => ({ lat: y / 10, lng: x / 10, wrap: () => ({ lat: y / 10, lng: x / 10 }) })
   };
 }
+
+it('inspects the incoming leg at a repeated goal and restores editing only to the suspended route', () => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('navigator', win.navigator);
+  vi.stubGlobal('Node', win.Node);
+  vi.stubGlobal('requestAnimationFrame', win.requestAnimationFrame.bind(win));
+  vi.stubGlobal('cancelAnimationFrame', win.cancelAnimationFrame.bind(win));
+  const root = document.createElement('div');
+  root.innerHTML = '<div id="route-host"></div>';
+  document.body.appendChild(root);
+  const store = createPreviewStore(createStartup('', null, false).initial);
+  const ctx = {
+    store, aborted: () => false, intent: () => store.view.intent.peek(), state: { routeRun: false },
+    services: { api: {}, windCache: {}, forecastScheduler: {} },
+    live: { map: mockMap(root), channels: [] }
+  } as unknown as PreviewContext;
+  const writeUrl = vi.fn(), openGlide = vi.fn();
+  const session = createRouteSession(ctx, { writeUrl }, {
+    root, hint: vi.fn(), snap: () => null, launch: () => null, openGlide,
+    selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+  });
+  try {
+    const a = { lat: 45, lon: 8 }, b = { lat: 45.5, lon: 8.5 };
+    const start = encodeRoute([a, b]), loop = encodeRoute([a, b, a]);
+    const briefing = { routeAt: '2026-03-30T09:30:00.000Z', routeSpeed: 33 };
+    session.restore(start, false, briefing);
+    session.fromPoint({ ...a, name: 'Ridge', altitude: 1400 });
+    const inspect = () => {
+      for (const type of ['pointerdown', 'pointerup']) {
+        root.dispatchEvent(new win.PointerEvent(type, { pointerType: 'touch', bubbles: true, clientX: 80, clientY: 450 }) as unknown as Event);
+      }
+      root.querySelector<HTMLButtonElement>('[data-act="glide"]')!.click();
+      expect(openGlide).toHaveBeenCalledWith(b, { ...a, name: 'Ridge', launchAltM: 1400 });
+      openGlide.mockClear();
+    };
+    inspect();
+    const back = session.suspend()!;
+    expect(writeUrl).toHaveBeenLastCalledWith('push');
+    expect(ctx.live.channels).toHaveLength(0);
+    expect(session.encoded()).toBeNull();
+    back();
+    expect(session.encoded()).toBe(loop);
+    expect(session.briefing()).toEqual(briefing);
+    inspect();
+    const undo = () => root.querySelector<HTMLButtonElement>('[aria-label="Undo"]')!;
+    undo().click();
+    expect(session.encoded()).toBe(start);
+    back();
+    expect(session.encoded()).toBe(start);
+    session.fromPoint(a);
+    const stale = session.suspend()!;
+    session.restore(loop, false, { routeSpeed: 24 });
+    expect(session.briefing().routeSpeed).toBe(24);
+    undo().click();
+    expect(session.encoded()).toBe(start);
+    stale();
+    expect(session.encoded()).toBe(start);
+    session.fromPoint(a);
+    writeUrl.mockClear();
+    session.suspend(false);
+    expect(writeUrl).not.toHaveBeenCalled();
+    session.restore(start, false);
+    session.restore(loop, false);
+    expect(undo().disabled).toBe(true);
+  } finally {
+    session.restore(null, false);
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
+});
 
 describe('route planner model switch and date shift', () => {
   it('keeps out-of-horizon departure unshifted across model switch, restores on switch-back, and binds strip and URL on explicit shift', async () => {

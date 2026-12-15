@@ -1,10 +1,10 @@
 import type { GeoPoint } from '@av/client';
 import { DEM_PACK_ZOOM, DEM_TILE_SIZE as TILE } from '../map/dem';
 import { lonNear, MAX_LAT, metresPerPixel, tileLat, worldY } from '../map/mercator';
-import { groundTile } from '../route/route-ground';
 
 export const radiusM = 12000;
 type Sample = (x: number, y: number) => number;
+type GroundTile = (key: string, signal: AbortSignal) => Promise<Int16Array | null>;
 
 export interface GlideTerrain {
   /** Metres MSL, north to south, NaN where missing. */
@@ -19,12 +19,15 @@ export interface GlideTerrain {
 }
 
 /** The full reach and the central half at double resolution each span at most two tiles per axis. */
-export async function loadTerrain(origin: GeoPoint, signal: AbortSignal) {
+export async function loadTerrain(origin: GeoPoint, signal: AbortSignal, groundTile: GroundTile) {
   signal.throwIfAborted();
   if (!Number.isFinite(origin.lon) || !(Math.abs(origin.lat) <= MAX_LAT)) throw new Error('Terrain unavailable');
   const radius = radiusM / (512 * metresPerPixel(origin.lat, 0));
   const zoom = Math.min(DEM_PACK_ZOOM, Math.floor(Math.log2((1 - 2 / TILE) / (2 * radius))));
-  const [base, fine] = await Promise.all([patch(origin, zoom, radius, signal), patch(origin, zoom + 1, radius / 2, signal)]);
+  const [base, fine] = await Promise.all([
+    patch(origin, zoom, radius, signal, groundTile),
+    patch(origin, zoom + 1, radius / 2, signal, groundTile)
+  ]);
   signal.throwIfAborted();
   const sample: Sample = (x, y) => {
     const high = fine(x, y);
@@ -66,7 +69,7 @@ function grid(origin: GeoPoint, stepM: number, sample: Sample): GlideTerrain {
 }
 
 /** Bilinear heights in normalized Mercator coordinates, including across tile seams. */
-async function patch(origin: GeoPoint, zoom: number, radius: number, signal: AbortSignal): Promise<Sample> {
+async function patch(origin: GeoPoint, zoom: number, radius: number, signal: AbortSignal, groundTile: GroundTile): Promise<Sample> {
   const n = 2 ** zoom, pixels = TILE * n;
   const x = (origin.lon + 180) / 360, y = worldY(origin.lat, 1);
   const first = (v: number) => Math.floor((v - radius) * n - 0.5 / TILE);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { solveGlide } from './glide-model';
+import { glidePath, sinkMs, solveGlide } from './glide-model';
 
 const size = 9, start = 40;
 const settings = { size, stepM: 100, extraM: 100, ratio: 10, speedKmh: 36, eastMs: 0, northMs: 0 };
@@ -29,6 +29,17 @@ describe('glide reach', () => {
     expect(arrival[start + 1]).toBeCloseTo(100 - 1.5 * 100 / 16);
     expect(arrival[start - 1]).toBeCloseTo(100 - 1.5 * 100 / 4);
     expect(solveGlide(input).arrival[start + 1]).toBeCloseTo(85);
+  });
+
+  it('matches a lower ratio only at the airspeed used to convert extra sink', () => {
+    const input = { ...settings, ground: flat(), field: winds(3, 3) };
+    const withSink = { ...input, ratio: 8, extraSinkMs: 0.5 };
+    const withRatio = { ...input, ratio: 10 / 1.75 };
+    expect(sinkMs(withSink)).toBe(1.75);
+    expect(solveGlide(withSink).arrival).toEqual(solveGlide(withRatio).arrival);
+    const fast = (wing: typeof withRatio) => solveGlide({ ...wing, speedKmh: 54 }).arrival[start + 1];
+    expect(fast(withSink)).toBeCloseTo(100 - (15 / 8 + 0.5) * 100 / 18);
+    expect(fast(withRatio)).toBeCloseTo(100 - (15 / withRatio.ratio) * 100 / 18);
   });
 
   it('spends airspeed on crosswind and adds the along-track wind', () => {
@@ -66,6 +77,31 @@ describe('glide reach', () => {
     expect(blocked.parent[target]).toBe(-1);
   });
 
+  it('blocks a steep step across an entire missing wind layer', () => {
+    const ground = flat().fill(750), levels = [10, 20, 100, 250];
+    ground[start] = 1000;
+    const n = ground.length, east = new Float32Array(n * levels.length);
+    const input = { ...settings, ground, extraM: 10, field: { ...winds(0, 0), levels, east, north: east.slice() } };
+    expect(solveGlide(input).arrival[start + 1]).toBe(250);
+    east.fill(NaN, 2 * n, 3 * n);
+    const gap = solveGlide(input);
+    expect(gap.missingWind).toBe(true);
+    expect(gap.arrival.filter(Number.isFinite)).toHaveLength(1);
+  });
+
+  it('returns the same path for the hour and the whole map in changing wind', () => {
+    const field = winds(-4, 6);
+    for (let i = 0; i < field.north.length; i++) field.north[i] = (i % size - 4) * 0.75;
+    field.maxWindMs = Math.hypot(6, 3);
+    const terrain = flat();
+    terrain[start + 1] = 95;
+    const input = { ...settings, ground: terrain, field };
+    const full = solveGlide(input);
+    for (let to = 0; to < terrain.length; to++) {
+      expect(glidePath(solveGlide(input, to), to)).toEqual(glidePath(full, to));
+    }
+  });
+
   it('cannot make progress across or against strong northward drift', () => {
     const { arrival } = solveGlide({ ...settings, ground: flat(), northMs: 12 });
     expect(arrival[start - size]).toBeCloseTo(100 - 100 / 22);
@@ -86,6 +122,8 @@ describe('glide reach', () => {
     }
     const blocked = solveGlide({ ...slope, eastMs: 12 });
     expect(blocked.arrival.filter(Number.isFinite)).toHaveLength(1);
+    const field = { ...winds(12, 12), levels: [10, 1000] };
+    expect(solveGlide({ ...slope, field }).arrival.filter(Number.isFinite)).toHaveLength(1);
   });
 
   it('allows both faces of a ridge and ignores metre-scale noise on flat ground', () => {

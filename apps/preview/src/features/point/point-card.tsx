@@ -142,7 +142,7 @@ function Nearest({ at, model, build, frame, units, open, list }: {
 export function PointCard({ store, commands }: { store: PreviewStore; commands: PreviewCommands }) {
   const point = store.view.point.value, forecast = store.view.forecast.value, intent = store.view.intent.value;
   const open = point.open && !point.expanded, place = point.site ? point.location : '', saved = point.saved ?? false;
-  const glide = import.meta.env.DEV && commands.glideFromHere;
+  const glide = commands.glideFromHere;
   const canRename = Boolean(point.site?.own), launchM = point.site?.altitude, launchPending = point.site?.altitudePending;
   const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false;
   const [phone, setPhone] = useState(() => isPhoneLayout());

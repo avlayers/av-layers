@@ -2,10 +2,10 @@ import { formatAltitude, formatClimbRate, windFromComponents, type UnitSystem } 
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { Glyph } from '../../ui/glyphs';
-import { distanceText } from '../route/route-model';
+import { distanceText } from '../../ui/distance';
 import { sinkMs } from './glide-model';
 import { arrivalColour, arrivalPosition, formatClearance, gradient, heightTicks } from './glide-scale';
-import { changes, examples, lowPoint, profilePoint, type footprint, type inspectGlide, type Launch, type Mode, type Settings, type trace, type Wind } from './glide-view';
+import { changes, lowPoint, profilePoint, type footprint, type inspectGlide, type Launch, type Mode, type Settings, type trace, type Wind } from './glide-view';
 
 interface PanelProps {
   at: Launch;
@@ -31,7 +31,6 @@ interface PanelProps {
   onProbe(at: Launch | null, label?: string): void;
   returning: boolean;
   pending: boolean;
-  onExample(index: number): void;
 }
 
 const speed = (ms: number, units: UnitSystem) => displayedWindSpeed(ms, units) + ' ' + windSpeedUnitLabel(units);
@@ -139,7 +138,6 @@ function Inspection({ hit, mode, pinned, onRelease, onRoute, onForecast, units, 
 export function GlidePanel(props: PanelProps) {
   const { settings, mode, at, wind, status, ground, units, area } = props;
   const [adjust, setAdjust] = useState(false);
-  const preset = examples.findIndex(example => example.lat === at.lat && example.lon === at.lon);
   const start = ground === null ? null : ground + settings.extraM;
   const range = (label: string, key: keyof Settings | 'minimum', min: number, max: number, step: number, value: string) =>
     <label class="glide-range"><span>{label}</span>
@@ -152,10 +150,7 @@ export function GlidePanel(props: PanelProps) {
   return <section class="glide-panel glass" aria-label="Glide planner" tabIndex={-1} aria-busy={props.pending}>
     <div class="glide-row glide-head">
       <button type="button" aria-label="Launch forecast" title="Launch forecast" onClick={() => props.onForecast(at)}><Glyph id="launch" width={24} height={24} /></button>
-      <select aria-label="Launch" value={preset} onChange={event => props.onExample(Number(event.currentTarget.value))}>
-        {preset < 0 && <option value={-1} disabled>{at.name || at.lat.toFixed(3) + '°, ' + at.lon.toFixed(3) + '°'}</option>}
-        {examples.map((example, i) => <option key={example.name} value={i}>{example.name}</option>)}
-      </select>
+      <strong>{at.name || at.lat.toFixed(4) + '°, ' + at.lon.toFixed(4) + '°'}</strong>
       <button type="button" aria-label="Fit glide" title="Fit glide" onClick={props.onFit}><Glyph id="fit" width={18} height={18} /></button>
       <button type="button" aria-label={props.returning ? 'Back to route' : 'Close glide'} title={props.returning ? 'Back to route' : 'Close glide'} onClick={props.onClose}>
         {props.returning ? <Glyph id="undo" width={19} height={19} /> : <Glyph id="close" width={12} height={12} />}

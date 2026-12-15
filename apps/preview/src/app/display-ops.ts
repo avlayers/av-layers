@@ -57,7 +57,11 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
   return {
     /** Forwards theme, opacity, visibility and units to every map channel. */
     syncChannels() {
-      for (const channel of live.channels) channel.update(ctx.intent());
+      // Glide owns the colour field while it is visible. Leave airspace, sites and the pilot's preferences intact.
+      const intent = ctx.intent();
+      const display = live.glide?.active.peek() ? { ...intent, liftVisible: false, cloudsVisible: false,
+        rainVisible: false, isobarsVisible: false, convergenceLinesVisible: false } : intent;
+      for (const channel of live.channels) channel.update(display);
       live.wind?.syncHostVisibility();
       // The Field shown or hidden decides which hour leads.
       if (!state.selectingOverlay) { ops.syncSky(); live.clock?.sync(); }
@@ -181,7 +185,7 @@ export function createDisplayOps(ctx: PreviewContext, ops: PreviewOps): Omit<Pre
       const current = ctx.build();
       if (!current) return;
       const selected = ctx.layer();
-      if (!channel && selected && drawable(current, selected) && ctx.intent().liftVisible) live.overlay?.prepare(selected, frameId);
+      if (!channel && selected && drawable(current, selected) && ctx.intent().liftVisible && !live.glide?.active.peek()) live.overlay?.prepare(selected, frameId);
       live.sky?.prepare(current, frameId, channel);
     },
 

@@ -35,7 +35,8 @@ export interface RouteHost {
   selectFrame(id: string): void;
   /** Opens the point card at `at`. */
   openPoint(at: { lat: number; lon: number }): void;
-  openGlide?(at: Turnpoint): void;
+  /** Inspect the selected leg, keeping the original endpoint coordinates. */
+  openGlide?(from: Turnpoint, to: Turnpoint): void;
   /** Closes the point card, if one is open. */
   closePoint(): void;
   /** Routes closed lately, newest first, without the one open. */
@@ -84,6 +85,8 @@ export interface RouteWiring {
   /** The open route's `route=` value, or null. */
   encoded(): string | null;
   briefing(): RouteBriefing;
+  /** Retain edits while releasing the map and strip. A pushed view gets a single-use return action. */
+  suspend(push?: boolean): (() => void) | undefined;
   /** Opens a route or closes on null. In-app navigation can push an entry once the planner has loaded. */
   restore(encoded: string | null, fit: boolean, briefing?: RouteBriefing, push?: boolean): void;
 }

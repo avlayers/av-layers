@@ -814,6 +814,7 @@ export class WindDataSource {
 
   /** Hold several published AGL heights together, packing their missing overview tiles into one request when they fit. */
   async loadHeights(heights: readonly number[], signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
     const current = this.current, overview = current?.overview, controller = this.controller;
     if (!current || !overview || !controller) return;
     const modes = new Map<number, string>();
@@ -823,19 +824,26 @@ export class WindDataSource {
     }
     if (!modes.size) return;
     const tasks = [...modes.keys()].flatMap(mode => this.overviewTasks(current.native, overview, mode, current.version));
-    const chunks = await this.transport.fetchChunks(overview.root, current.build.expiresAtMs, tasks,
-      AbortSignal.any([controller.signal, signal]), (kind, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true), true, true);
-    if (this.current !== current) return;
-    for (const { tile, decoded } of chunks) {
-      const mode = Math.floor(tile / overview.tileCount);
-      let tiles = overview.modes.get(mode);
-      if (!tiles) {
-        overview.modes.set(mode, tiles = new Map());
-        const key = modes.get(mode)!;
-        this.fields.get(key)?.dispose(); this.fields.delete(key);
+    // A cancelled stack may overlap a single-height read. Each owns its claims until the stack completes.
+    const reader = new WindTransport(this.cache, this.budget, this.options, this.priority);
+    const stop = this.transport.onPromote(() => reader.setPriority('foreground'));
+    try {
+      const chunks = await reader.fetchChunks(overview.root, current.build.expiresAtMs, tasks,
+        AbortSignal.any([controller.signal, signal]), (kind, bytes) => validateChunk(kind, bytes, current.tileSize, 0, true), true, !current.build.fromDevice);
+      signal.throwIfAborted();
+      if (this.current !== current) return;
+      reader.transferTo(this.transport);
+      for (const { tile, decoded } of chunks) {
+        const mode = Math.floor(tile / overview.tileCount);
+        let tiles = overview.modes.get(mode);
+        if (!tiles) {
+          overview.modes.set(mode, tiles = new Map());
+          const key = modes.get(mode)!;
+          this.fields.get(key)?.dispose(); this.fields.delete(key);
+        }
+        tiles.set(tile % overview.tileCount, decoded as DataView);
       }
-      tiles.set(tile % overview.tileCount, decoded as DataView);
-    }
+    } finally { stop(); reader.releaseAll(); }
   }
 
   /** Warms coarse overview terrain at background priority so `groundAt` resolves on zoomed-out overview views. */

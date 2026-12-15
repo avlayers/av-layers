@@ -1,34 +1,44 @@
-import { batch, computed, effect, signal, untracked } from '@preact/signals';
+import { batch, computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 import { render } from 'preact';
 import type { Map, MapMouseEvent } from 'maplibre-gl';
-import { samePoint, type GeoPoint } from '@av/client';
-import type { PreviewContext } from '../../app/context';
+import { samePoint, type GeoPoint, type PinnedBuild, type UnitSystem } from '@av/client';
 import { launchHours, markHours } from './glide-hours';
-import { routeOpen } from '../../app/route-wiring';
-import { packsOpen } from '../../app/pack-wiring';
-import { closeCredits } from '../map/map-controller';
-import { distanceM, lonNear } from '../map/mercator';
-import { decodeRoute, encodeRoute } from '../route/route-model';
-import type { RouteBriefing } from '../route/route-types';
-import { releaseGround } from '../route/route-ground';
+import { lonNear } from '../map/mercator';
 import { glideMap } from './glide-map';
 import { solveGlide } from './glide-model';
 import { GlidePanel } from './glide-panel';
-import type { ReachJob } from './glide-reach.worker';
+import { createReach } from './glide-reach';
 import { loadTerrain } from './glide-terrain';
-import { examples, footprint, glideRoute, inspectGlide, windAt, type Launch, type Mode, type Settings, type Wind } from './glide-view';
+import { type trace, footprint, inspectGlide, windAt, type Launch, type Mode, type Settings, type Wind } from './glide-view';
 import type { WindField } from './glide-wind';
 import './glide.css';
 
-/** The dev-only /glide view borrows the map, forecast clock and launch picker. */
-export function installGlide(ctx: PreviewContext, root: HTMLElement, map: Map) {
-  const { view } = ctx.store;
+interface GlideHost {
+  root: HTMLElement;
+  map: Map;
+  signal: AbortSignal;
+  enabled: ReadonlySignal<boolean>;
+  peeking: ReadonlySignal<boolean>;
+  units: ReadonlySignal<UnitSystem>;
+  build: ReadonlySignal<PinnedBuild | null>;
+  resolving: ReadonlySignal<boolean>;
+  frame: ReadonlySignal<string | null>;
+  groundTile: Parameters<typeof loadTerrain>[2];
+  source: Parameters<typeof launchHours>[0];
+  forecast(at: GeoPoint): void;
+  close(at: GeoPoint): void;
+  plan?(flight: NonNullable<ReturnType<typeof trace>>, speedKmh: number): void;
+}
+
+/** Own the pins, map layers and panel. The host owns navigation, sources and the clock. */
+export function installGlide(options: GlideHost, initial: Launch) {
+  const { root, map, units, peeking, build } = options;
   const host = document.createElement('div');
   root.append(host);
   const overlay = glideMap(map, moveLaunch, moveArrival, reveal);
-  let returnRoute: { encoded: string; briefing: RouteBriefing } | null = null;
+  let returnRoute: (() => void) | undefined;
   const open = signal(false), pinned = signal(false);
-  const launch = signal<Launch>(examples[0]!), target = signal<GeoPoint | null>(null);
+  const launch = signal<Launch>(initial), target = signal<GeoPoint | null>(null);
   const mode = signal<Mode>('Forecast');
   const settings = signal<Settings>({ ratio: 8, speedKmh: 36, extraM: 10, extraSinkMs: 0 });
   const minArrival = signal(0);
@@ -43,13 +53,9 @@ export function installGlide(ctx: PreviewContext, root: HTMLElement, map: Map) {
     const loaded = surface.value, at = dragging.value;
     return !loaded ? loaded : at ? loaded.preview(at) : loaded.grid;
   });
-  const ready = computed(() => view.forecast.value.mapReady && !view.forecast.value.mapFailed);
-  const active = computed(() => open.value && ready.value && !routeOpen.value && !packsOpen.value && !view.point.value.open);
-  const peeking = computed(() => view.intent.value.peeking);
-  const units = computed(() => view.intent.value.units);
-  const build = computed(() => view.forecast.value.expired ? null : view.forecast.value.build);
+  const active = computed(() => open.value && options.enabled.value);
   const scrub = signal<string | null>(null);
-  const frame = computed(() => scrub.value ?? view.forecast.value.selectedFrame);
+  const frame = computed(() => scrub.value ?? options.frame.value);
   const needsWind = computed(() => mode.value !== 'Still air');
 
   const stopTerrain = effect(() => {
@@ -57,17 +63,16 @@ export function installGlide(ctx: PreviewContext, root: HTMLElement, map: Map) {
     root.toggleAttribute('data-glide', !!at);
     surface.value = undefined;
     overlay.launch(at);
-    if (!at) { releaseGround(); return; }
-    closeCredits(map);
+    if (!at) return;
     const controller = new AbortController();
-    void loadTerrain(at, controller.signal).then(grid => {
+    void loadTerrain(at, controller.signal, options.groundTile).then(grid => {
       if (!controller.signal.aborted) surface.value = grid;
     }, () => { if (!controller.signal.aborted) surface.value = null; });
     return () => controller.abort();
   });
   const hours = computed(() => {
     const run = active.value && build.value;
-    return run && run.manifest.mapData ? launchHours(ctx.services, run, launch.value) : null;
+    return run && run.manifest.mapData ? launchHours(options.source, run, launch.value) : null;
   });
   const fetching = signal(false);
   let previous: ReturnType<typeof launchHours> | null = null;
@@ -104,43 +109,10 @@ export function installGlide(ctx: PreviewContext, root: HTMLElement, map: Map) {
     const { ground, size, stepM } = grid;
     return { ground, size, stepM, ...settings.value, ...flow };
   });
-  const computedReach = signal<ReturnType<typeof solveGlide> | null>(null);
-  const useWorker = signal(typeof Worker !== 'undefined');
-  const solving = signal(false);
+  const background = createReach(request, active);
   const preview = signal<ReturnType<typeof footprint> | null>(null);
-  const pending = computed(() => fetching.value || solving.value || !!preview.value);
-  // One solve in flight. A scrub replaces the queued hour, even when it jumps to another day.
-  const stopSolve = effect(() => {
-    if (!active.value || !useWorker.value) return;
-    const worker = new Worker(new URL('./glide-reach.worker.ts', import.meta.url), { type: 'module' });
-    worker.onerror = () => { useWorker.value = false; };
-    let terrainSent: Float32Array | undefined, busy = false;
-    function send() {
-      const job = request.peek();
-      if (!job || busy) return;
-      busy = true;
-      worker.onmessage = ({ data }: MessageEvent<ReturnType<typeof solveGlide>>) => {
-        busy = false;
-        if (request.peek() !== job) { send(); return; }
-        batch(() => { computedReach.value = data; solving.value = false; });
-      };
-      worker.postMessage((terrainSent === job.ground ? { ...job, ground: undefined } : job) satisfies ReachJob);
-      terrainSent = job.ground;
-    }
-    const stop = effect(() => {
-      const job = request.value;
-      solving.value = !!job;
-      if (!job || job.ground !== terrainSent) computedReach.value = null;
-      if (job) send();
-    });
-    return () => {
-      stop();
-      worker.terminate();
-      computedReach.value = null;
-      solving.value = false;
-    };
-  });
-  const forecast = computed(() => dragging.value || !useWorker.value ? solve(wind.value) : computedReach.value);
+  const pending = computed(() => fetching.value || background.pending.value || !!preview.value);
+  const forecast = computed(() => dragging.value ? solve(wind.value) : background.reach.value);
   const scene = computed(() => {
     const grid = terrain.value;
     if (!grid) return null;
@@ -213,7 +185,6 @@ export function installGlide(ctx: PreviewContext, root: HTMLElement, map: Map) {
   function choose(at: Launch, destination: GeoPoint | null = null) {
     fitLaunch = at;
     batch(() => {
-      ctx.live.point?.close();
       pinned.value = !!destination;
       dragging.value = null;
       target.value = destination;
@@ -224,22 +195,18 @@ export function installGlide(ctx: PreviewContext, root: HTMLElement, map: Map) {
   }
   function close() {
     open.value = false;
-    if (returnRoute) {
-      ctx.live.route?.restore(returnRoute.encoded, true, returnRoute.briefing, true);
-      returnRoute = null;
-      return;
-    }
-    void ctx.live.point?.open(launch.peek(), 'card', () => {
-      requestAnimationFrame(() => root.querySelector<HTMLElement>('[data-point-action="glide"]')?.focus({ preventScroll: true }));
-    });
+    const back = returnRoute;
+    returnRoute = undefined;
+    if (back) back();
+    else options.close(launch.peek());
   }
   function plan() {
-    if (!active.peek() || !ctx.live.route) return false;
+    if (!active.peek() || !options.plan) return false;
     if (returnRoute) { close(); return true; }
     if (pending.peek()) return false;
     const flight = pinned.peek() && inspection.peek()?.flight;
     if (!flight) return false;
-    ctx.live.route.restore(encodeRoute(glideRoute(flight)), true, { routeSpeed: settings.peek().speedKmh }, true);
+    options.plan(flight, settings.peek().speedKmh);
     return true;
   }
   let dragFrame = 0;
@@ -298,7 +265,7 @@ export function installGlide(ctx: PreviewContext, root: HTMLElement, map: Map) {
     }
     const grid = terrain.value, flow = wind.value;
     const status = preview.value ? null : !grid ? (grid === null ? 'No terrain' : 'Loading terrain')
-      : needsWind.value && !flow ? (flow === null && !view.forecast.value.resolving ? 'No wind data' : 'Loading wind') : null;
+      : needsWind.value && !flow ? (flow === null && !options.resolving.value ? 'No wind data' : 'Loading wind') : null;
     const props = {
       mode: mode.value, units: units.value, settings: settings.value, minArrival: minArrival.value, at: dragging.value ?? launch.value,
       ground: grid?.ground[grid.ground.length >> 1] ?? null, wind: flow, status, pending: pending.value,
@@ -307,12 +274,11 @@ export function installGlide(ctx: PreviewContext, root: HTMLElement, map: Map) {
     overlay.ground(dragging.value ? props.ground : null, props.units);
     untracked(() => render(<GlidePanel {...props} onMode={value => { mode.value = value; }}
       onChange={next => { settings.value = next; }} onFit={fit} onClose={close}
-      onRoute={returnRoute ? undefined : plan} returning={!!returnRoute}
+      onRoute={returnRoute || !options.plan ? undefined : plan} returning={!!returnRoute}
       onProbe={overlay.probe}
-      onForecast={at => { void ctx.live.point?.open(at); }}
+      onForecast={options.forecast}
       onMinimum={value => { minArrival.value = value; }}
       onRelease={() => { pinned.value = false; target.value = null; }}
-      onExample={index => { const example = examples[index]!; choose(example, example.target); }}
       onRetry={() => { launch.value = { ...launch.peek() }; }} />, host));
     if (props.area && props.at === fitLaunch) {
       fitLaunch = null;
@@ -324,14 +290,14 @@ export function installGlide(ctx: PreviewContext, root: HTMLElement, map: Map) {
     }
   });
 
-  ctx.lifecycle.signal.addEventListener('abort', () => {
+  options.signal.addEventListener('abort', () => {
     cancelAnimationFrame(dragFrame);
     map.off('mousemove', hover);
     map.off('move', overlay.separateLabels);
     map.off('resize', reveal);
     map.off('contextmenu', relocate);
-    for (const stop of [stopPanel, stopPath, stopDrawing, stopHours, stopSolve, stopTerrain, stopWind]) stop();
-    releaseGround();
+    for (const stop of [stopPanel, stopPath, stopDrawing, stopHours, background.stop, stopTerrain, stopWind]) stop();
+    root.removeAttribute('data-glide');
     overlay.clear();
     overlay.launch(null);
     render(null, host);
@@ -345,22 +311,11 @@ export function installGlide(ctx: PreviewContext, root: HTMLElement, map: Map) {
       scrub.value = id;
       queueMicrotask(() => requestAnimationFrame(() => { if (scrub.peek() === id) scrub.value = null; }));
     },
-    open(at: Launch) {
-      const example = examples.find(item => samePoint(item, at));
-      const route = ctx.live.route, encoded = route?.encoded();
-      if (route && encoded) {
-        const points = decodeRoute(encoded) ?? [];
-        const i = points.findIndex(p => distanceM(p, at) < 2);
-        const leg = Math.min(i, points.length - 2);
-        const from = leg >= 0 && leg !== i ? points[leg]! : example ?? at;
-        returnRoute = { encoded, briefing: route.briefing() };
-        batch(() => {
-          route.restore(null, false, undefined, true);
-          choose(from, leg >= 0 ? points[leg + 1] : null);
-        });
-      } else if (samePoint(launch.peek(), at) && (pinned.peek() || open.peek())) {
-        choose(launch.peek(), pinned.peek() ? target.peek() : null);
-      } else choose(example ?? at, example?.target);
+    active,
+    open(at: Launch, destination?: GeoPoint, back?: () => void) {
+      returnRoute = back;
+      const reuse = !destination && !back && samePoint(launch.peek(), at) && pinned.peek();
+      choose(at, destination ?? (reuse ? target.peek() : null));
       host.querySelector<HTMLElement>('.glide-panel')?.focus({ preventScroll: true });
     },
     plan,

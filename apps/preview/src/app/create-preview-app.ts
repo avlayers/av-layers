@@ -221,7 +221,7 @@ export function createPreviewApp(options: {
     } satisfies MapChannel & { follow(): void };
     const clock: PresentationClock = live.clock = new PresentationClock({
       selected: () => { const build = ctx.build(), frame = ctx.selectedFrame(); return build && frame ? { build, frame } : null; },
-      fieldLeads: () => ctx.intent().liftVisible
+      fieldLeads: () => ctx.intent().liftVisible && !live.glide?.active.peek()
     }, [
       { ready: hour => wind.session.canShow(hour), show: hour => wind.session.showHour(hour) },
       { ready: () => true, show: () => ops.syncSky() },
@@ -347,7 +347,7 @@ export function createPreviewApp(options: {
       },
       onIntent: index => {
         if (ctx.intent().model === AUTO_MODEL_ID) ctx.forecastSession.cancelAuto();
-        if (import.meta.env.DEV) live.glide?.previewHour(index);
+        live.glide?.previewHour(index);
         ops.prepareFrameIndex(index);
       },
       // A marked chip opens where the rail read its mark, so its Windgram shows the same change.
@@ -481,7 +481,7 @@ export function createPreviewApp(options: {
       stepDay: step => stepWith((frames, index, by) => stepDayIndex(frames, index, by, ctx.forecast().timeZone), step),
       hint: commands.hint,
       singleKeys: singleKeysEnabled,
-      route: { escape: () => (import.meta.env.DEV && live.glide?.escape()) || (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false },
+      route: { escape: () => live.glide?.escape() || (live.packs?.escape() ?? false) || (live.route?.escape() ?? false), key: event => live.route?.key(event) ?? false },
       downloading: () => packsOpen.peek()
     });
 
@@ -503,23 +503,23 @@ export function createPreviewApp(options: {
       signal.addEventListener('abort', () => dockWatch.disconnect(), { once: true });
     }
     const snap = (at: GeoPoint, zoom: number) => sites?.snap(at, zoom) ?? null;
-    let openGlide: ((at: GeoPoint) => void) | undefined;
-    if (import.meta.env.DEV && window.location.pathname === '/glide') {
-      openGlide = async at => {
-        const session = point.openSession(), route = live.route?.encoded();
-        if (!live.glide) {
-          const module = await import('../features/glide/glide-demo').catch(() => null);
-          if (signal.aborted || session !== point.openSession() || route !== live.route?.encoded()) return;
-          if (!module) { commands.hint('Glide unavailable'); return; }
-          live.glide ??= module.installGlide(ctx, root, map);
-        }
-        live.glide.open(at);
-      };
-      commands.glideFromHere = () => {
-        const at = point.at();
-        if (at && point.shownAs() === 'card') openGlide?.(at);
-      };
-    }
+    let glideRequest = 0;
+    const openGlide = async (at: GeoPoint, destination?: GeoPoint) => {
+      const id = ++glideRequest;
+      if (!live.glide) {
+        const session = point.openSession(), shown = point.shownAs(), route = live.route?.encoded();
+        const module = await import('./glide-wiring').catch(() => null);
+        if (signal.aborted || id !== glideRequest || session !== point.openSession() || shown !== point.shownAs()
+          || route !== live.route?.encoded() || packsOpen.peek()) return;
+        if (!module) { commands.hint('Glide unavailable'); return; }
+        live.glide = module.createGlideWiring(ctx, root, map, at, ops.syncChannels);
+      }
+      live.glide.open(at, destination);
+    };
+    commands.glideFromHere = () => {
+      const at = point.at();
+      if (at && point.shownAs() === 'card') void openGlide(at);
+    };
     installMapWiring(ctx, ops, map, point, page.showMapFailure, snap, at => reticle?.pick(at) ?? null);
     if (options.routePlanner) {
       const route = live.route = createRouteWiring(ctx, ops, {

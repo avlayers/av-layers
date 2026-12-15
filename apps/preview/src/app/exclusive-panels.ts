@@ -9,9 +9,13 @@ import { routeOpen } from './route-wiring';
  * wins. A forecast or the download view opened while planning sets the route aside, and closing it brings the route
  * back as it was. The download view is for downloading only: it closes the forecast.
  */
-export function installExclusivePanels(store: { readonly view: { readonly point: ReadonlySignal<{ readonly open: boolean }> } }, point: { close(): void }, route: Pick<RouteWiring, 'encoded' | 'restore'> | null, packs: { close(): void } | null, writeUrl: () => void, signal: AbortSignal): void {
+export function installExclusivePanels(store: { readonly view: { readonly point: ReadonlySignal<{ readonly open: boolean }> } }, point: { close(): void }, route: (Pick<RouteWiring, 'encoded' | 'restore'> & Partial<Pick<RouteWiring, 'suspend'>>) | null, packs: { close(): void } | null, writeUrl: () => void, signal: AbortSignal): void {
   let pointWas = false, routeWas = false, packsWas = false, aside: string | null = null;
-  const setAside = () => { aside = route?.encoded() ?? null; route?.restore(null, false); };
+  const setAside = () => {
+    aside = route?.encoded() ?? null;
+    if (route?.suspend) route.suspend(false);
+    else route?.restore(null, false);
+  };
   const stop = effect(() => {
     const pointOpen = store.view.point.value.open, planning = routeOpen.value, downloading = packsOpen.value;
     const pointNew = pointOpen && !pointWas, routeNew = planning && !routeWas, packsNew = downloading && !packsWas;

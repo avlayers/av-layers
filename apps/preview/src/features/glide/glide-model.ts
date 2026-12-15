@@ -1,4 +1,3 @@
-import { FACING_SHARE } from '../sites/site-facing';
 import { sampleWind, type WindField } from './glide-wind';
 
 const departureM = 80;
@@ -38,6 +37,7 @@ export function solveGlide(input: GlideInput, stopAt?: number) {
   if (!Number.isFinite(startM)) return result;
 
   const speed = input.speedKmh / 3.6, wind = { eastMs: 0, northMs: 0 };
+  const crossesGap = gapCheck(field, stepM);
   const sink = sinkMs(input);
   const { moves, departures } = headings(input, speed, sink);
   if (!departures.length) {
@@ -56,8 +56,9 @@ export function solveGlide(input: GlideInput, stopAt?: number) {
       const current = loss[from], altitude = startM - current, x = from % size;
       const edge = x < 2 || x >= size - 2 || from < size * 2 || from >= ground.length - size * 2;
       const agl = altitude - ground[from];
-      if (field && !sampleWind(field, windX + (x - (size >> 1)) * stepM,
-        windY + (Math.floor(from / size) - (size >> 1)) * stepM, agl, wind)) {
+      const east = windX + (x - (size >> 1)) * stepM;
+      const south = windY + (Math.floor(from / size) - (size >> 1)) * stepM;
+      if (field && !sampleWind(field, east, south, agl, wind)) {
         result.missingWind = true;
         parent[from] = -1;
         if (from === start) arrival[start] = extraM;
@@ -72,12 +73,16 @@ export function solveGlide(input: GlideInput, stopAt?: number) {
         const to = from + move.offset;
         if (edge && (x + move.dx < 0 || x + move.dx >= size || to < 0 || to >= ground.length)) continue;
         if (field && current + bandM >= loss[to]) continue;
-        const drop = field ? moveLoss(move, speed, wind) : move.drop;
+        const drop = field ? moveLoss(move, speed, sink, wind) : move.drop;
         const next = current + drop;
         // Keep the first path when identical tracks in a different order differ only by rounding.
         if (next >= loss[to] - 1e-8 || !(startM - next > ground[to])) continue;
         if (move.a && (!(altitude - drop / 2 > ground[from + move.a]) ||
           !(altitude - drop * move.exit > ground[from + move.b]))) continue;
+        if (crossesGap && crossesGap(east, south, agl, startM - next - ground[to], move)) {
+          result.missingWind = true;
+          continue;
+        }
         loss[to] = next;
         parent[to] = from;
         (bands[Math.floor(next / bandM)] ??= []).push(to);
@@ -106,11 +111,11 @@ function glideStep(size: number, dx: number, dy: number) {
   return { distance, offset, a, b: offset - a, exit: distance > 2 ? 0.75 : 0.5 };
 }
 
-function moveLoss(move: { east: number; north: number; still: number }, speed: number, wind: { eastMs: number; northMs: number }) {
+function moveLoss(move: { east: number; north: number; distanceM: number }, speed: number, sink: number, wind: { eastMs: number; northMs: number }) {
   const along = wind.eastMs * move.east + wind.northMs * move.north;
   const cross = wind.eastMs * move.north - wind.northMs * move.east;
   const progress = along + Math.sqrt(speed * speed - cross * cross);
-  return progress >= 0.1 ? move.still * speed / progress : Infinity;
+  return progress >= 0.1 ? move.distanceM * sink / progress : Infinity;
 }
 
 function headings(input: GlideInput, speed: number, sink: number) {
@@ -131,12 +136,30 @@ function headings(input: GlideInput, speed: number, sink: number) {
       const grade = lower ? (z - (far < first ? far : first)) / (stride * distance * stepM) : 0;
       steepest = Math.max(steepest, grade);
       allDownhill &&= lower;
-      const move = { dx, offset, a, b, exit, grade, east: dx / distance, north: -dy / distance, still: distance * stepM * sink / speed, drop: 0 };
-      if (!input.field) move.drop = moveLoss(move, speed, input);
+      const move = { dx, offset, a, b, exit, grade, east: dx / distance, north: -dy / distance, distanceM: distance * stepM, drop: 0 };
+      if (!input.field) move.drop = moveLoss(move, speed, sink, input);
       if (Number.isFinite(move.drop)) moves.push(move);
     }
   }
   // Ignore relief below 2 m over 80 m. A summit can descend in every direction.
-  const departures = allDownhill || steepest < 2 / departureM ? moves : moves.filter(m => m.grade >= steepest * FACING_SHARE);
+  const departures = allDownhill || steepest < 2 / departureM ? moves : moves.filter(m => m.grade >= steepest * 0.8);
   return { moves, departures };
+}
+
+/** On a cliff two valid endpoints can straddle an entire absent wind layer. */
+function gapCheck(field: WindField | undefined, stepM: number) {
+  if (!field) return;
+  const n = field.size ** 2;
+  const levels = field.levels.filter((_, i) =>
+    field.east.subarray(i * n, (i + 1) * n).includes(NaN) || field.north.subarray(i * n, (i + 1) * n).includes(NaN));
+  if (!levels.length) return;
+  const out = { eastMs: 0, northMs: 0 };
+  return (east: number, south: number, a: number, b: number, move: { dx: number; dy: number }) => {
+    for (const level of levels) {
+      if (level <= Math.min(a, b) || level >= Math.max(a, b)) continue;
+      const travel = stepM * (level - a) / (b - a);
+      if (!sampleWind(field, east + move.dx * travel, south + move.dy * travel, level, out)) return true;
+    }
+    return false;
+  };
 }

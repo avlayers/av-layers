@@ -1,14 +1,16 @@
 # Glide reach
 
-The [local demo](http://127.0.0.1:5187/glide) adds AV forecast wind and a time slider to the terrain reach idea from [Hike & Fly](https://www.hikeandfly.org/).
+Glide computes terrain reach from a launch, wing settings and the selected forecast hour.
 
 ```sh
-AV_API_BASE=https://windy-av-api-production.jdorrance.workers.dev pnpm --filter @av/preview dev --host 127.0.0.1 --port 5187 --strictPort
+pnpm exec vitest run --project unit apps/preview/src/features/glide
 ```
+
+[App wiring](../../app/glide-wiring.ts) loads [Glide](glide.tsx) on first use. It supplies the forecast clock, terrain and wind readers, and navigation callbacks. [Reach](glide-model.ts) and [vector sampling](glide-wind.ts) accept plain inputs and run without the app, DOM or network.
 
 ## Pilot workflow
 
-Tap the wing beside the save star on the [point card](../point/point-card.tsx). The dev-only /glide page starts at Col de la Forclaz with an example destination near Doussard. Drag either pin. Tap the map to pin a landing. Clear it to inspect by hover. Right-click moves launch.
+Tap the wing beside the save star on the [point card](../point/point-card.tsx). Drag either pin. Tap the map to pin a landing. Clear it to inspect by hover. Right-click moves launch.
 
 | View | Question | Display |
 | --- | --- | --- |
@@ -20,13 +22,13 @@ Open **Wing**. Set **Min arrival** to 200 m, scrub the existing hour and day con
 
 Hover, drag or use arrow keys on the profile to read local clearance, ground elevation, flight altitude, wind and ground speed. **Low point** jumps to the tightest interior dip below the orange tick. Tap the wing or arrival value to open the corresponding forecast. Closing it resumes Glide.
 
-**Route** copies the selected track's endpoints and major bends into the planner at the selected hour and wing speed. Closing the planner resumes Glide. A turnpoint's **Glide leg** opens the next leg, or the incoming leg at the goal. **Back to route** restores geometry, hour and speed. The demo resets planner undo history.
+**Route** copies the selected track's endpoints and major bends into the planner at the selected hour and wing speed. Closing the planner resumes Glide. A turnpoint's **Glide leg** opens the next leg, or the incoming leg at the goal. **Back to route** restores geometry, hour and speed. The route session retains the undo stack while the leg is open.
 
 ## Calculation
 
 - [Terrain](glide-terrain.ts) shares the route DEM cache. The 24 km square uses up to four base tiles plus four finer tiles around launch. The 40 m grid sets the computational spacing. Source detail varies with latitude and tile availability.
 - [Reach](glide-model.ts) starts 10 m above ground at 8:1 and 36 km/h. The first 80 m favour the steepest downhill headings on a slope. Sixteen tracks account for headwind, tailwind and the airspeed needed to hold course in crosswind. Each step loses height at airspeed divided by glide ratio plus any extra sink. Turns are instantaneous. Retaining one altitude per cell can miss alternatives in strong shear.
-- [Wind](glide-wind.ts) samples the production overview at 11 levels from 10 to 4,000 m AGL on a 17 × 17 lattice. The 1.5 km spacing resamples the source forecast. Each departure reads both vector components at its position and height over terrain. Below 10 m the surface wind holds. Missing 20 m vectors use the 10 and 100 m pair when available. Other gaps block the affected steps.
+- [Wind](glide-forecast.ts) samples the production overview at 11 levels from 10 to 4,000 m AGL on a 17 × 17 lattice. The 1.5 km spacing resamples the source forecast. Each departure reads both vector components at its position and height over terrain. Below 10 m the surface wind holds. Missing 20 m vectors use the 10 and 100 m pair when available. Other gaps block the affected steps.
 - [Inspection](glide-view.ts) follows the chosen track to the exact pin, adjusting the last step at its solved ground speed. It checks the cached DEM every 20 m or closer. A ridge or missing sample can reject the track inside a coloured cell. The hour bars use the same check. A low pass can coexist with a large arrival margin.
 - One forecast instant covers the descent. Vertical air motion, gusts, rotor, obstacles and landing suitability are outside the calculation. Extra sink is a uniform sensitivity input. Arrival by hour measures glide reach alone.
 
@@ -44,10 +46,10 @@ Measurements used Chromium on an M4 Max and the 15 Dec 2026 12 UTC ICON-EU run.
 - A warmed touch scrub at 390 × 844 issued zero forecast requests. The p95 frame interval was 16.7 ms. Each sampled pin matched the selected hour.
 - At 17 UTC the example landing gave 221 m AGL. Adding 0.5 m/s of sink reduced arrival to 9 m. This measures sensitivity on one run.
 
-## Production plan
+## Further validation
 
 1. Compare wind vectors against native columns along alpine and coastal tracks. Quantify arrival changes from forecast cadence, shear, model terrain and the near-surface gap rule. Test time interpolation for long glides.
 2. Validate clearance against independent high-resolution transects and measured still-air glides. Include narrow ridges, missing data, below-launch crossings, turn losses and speed-dependent sink. Track false reach and missed reach separately.
-3. Preserve planner edits and undo across leg inspection. Check simplified legs against terrain. Define shared state for launch, pin, wing, model run and time, with restore and offline coverage tests.
+3. Check simplified legs against terrain. Define shared state for launch, pin, wing, model run and time, with restore and offline coverage tests.
 4. Measure cold and warm input-to-paint, transferred bytes, battery and peak memory on physical low-end phones. Exercise rapid frame changes, drag cancellation, rotation and offline recovery. Keep the [serving budgets](../../../../../docs/serving-budgets.md).
-5. Gate the point-card and route actions together. Verify map, hour and inspector agreement on recorded fixtures before enabling pilot trials.
+5. Verify map, hour and inspector agreement on recorded fixtures.

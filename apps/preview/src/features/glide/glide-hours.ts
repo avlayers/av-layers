@@ -1,26 +1,24 @@
 import { effect, type ReadonlySignal } from '@preact/signals';
 import type { GeoPoint, PinnedBuild, UnitSystem } from '@av/client';
-import { WindDataSource } from '@av/client/wind';
+import type { WindDataSource } from '@av/client/wind';
 import { renderedFrames } from '@av/contracts/publication';
-import { apiBaseUrl, type Services } from '../../app/services';
 import { constrainedNetwork } from '../../platform/network';
 import { lruSet } from '../../platform/lru';
-import { windField, type WindField } from './glide-wind';
+import type { WindField } from './glide-wind';
+import { windField } from './glide-forecast';
 import { arrivalColour, formatClearance } from './glide-scale';
 import type { loadTerrain } from './glide-terrain';
 import { trace, type Settings } from './glide-view';
 import type { HourTerrain } from './glide-hours.worker';
 
 /** Keep the visible day's wind fields. The shared cache owns tile bytes. */
-export function launchHours(services: Services, build: PinnedBuild, at: GeoPoint) {
+export function launchHours(sourceFor: (priority: 'foreground' | 'background') => WindDataSource, build: PinnedBuild, at: GeoPoint) {
   const frames = renderedFrames(build.manifest);
   const winds = new Map<string, WindField>();
   async function read(frame: string, signal: AbortSignal, priority: 'foreground' | 'background') {
     const cached = winds.get(frame);
     if (cached) return cached;
-    const source = new WindDataSource(apiBaseUrl, {
-      cache: services.windCache, request: services.forecastScheduler.request, budget: services.preparationBudget, priority
-    });
+    const source = sourceFor(priority);
     try {
       const field = await windField(source, build, frame, at, signal);
       if (!field || signal.aborted) return null;

@@ -280,7 +280,7 @@ it('waits with – for a launch altitude still being read, then shows the height
   expect(figure()).toBe('983 m <span class="point-ref">MSL');
 });
 
-it('opens Glide directly from the point card when the demo is enabled', () => {
+it('opens Glide directly from the point card when the action is available', () => {
   const win = new Window(), glideFromHere = vi.fn();
   vi.stubGlobal('document', win.document);
   const host = document.createElement('div'), store = createPreviewStore(createStartup('', null).initial);

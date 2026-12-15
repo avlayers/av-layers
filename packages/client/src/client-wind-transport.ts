@@ -84,6 +84,15 @@ export class WindTransport implements WindOwner {
     for (const entry of [...this.held]) this.release(entry);
   }
 
+  /** Move a completed read's references to the view, dropping any duplicate claims. */
+  transferTo(view: WindTransport): void {
+    for (const entry of this.held) {
+      entry.owners.delete(this);
+      view.hold(entry);
+    }
+    this.held.clear();
+  }
+
   /** Await a shared fill; an aborted caller drains the fill when no other owner references it. */
   async wait(pending: PendingBytes, signal: AbortSignal): Promise<WindReadResult> {
     // A foreground owner joining a background fill promotes its requests and wakes one parked on the background budget.
@@ -162,7 +171,7 @@ export class WindTransport implements WindOwner {
       if (used !== expected) throw new Error('Numeric chunk length mismatch');
     };
     // A vertical stack shares one read across its uncached spans. Each chunk keeps its own cache key.
-    const packed = pack && batches.length > 1 && batches.length <= WIND_PACK_MAX_SPANS
+    const packed = pack && coalesce && batches.length > 1 && batches.length <= WIND_PACK_MAX_SPANS
       && batches.reduce((sum, batch) => sum + batch[0]!.bytes * batch.length, 0) <= WIND_PACK_MAX_BYTES;
     const lanes: Promise<unknown>[] = Array.from({ length: pack ? 3 : this.foreground ? FOREGROUND_LANES : BACKGROUND_LANES }, () => Promise.resolve());
     let failure: unknown;

@@ -1,4 +1,4 @@
-import type { UnitSystem } from '@av/client';
+export { distanceText } from '../../ui/distance';
 import { distanceM, lonNear } from '../map/mercator';
 
 /** A turnpoint; `name` and `launchAltM` (m MSL) are carried when the point is an explicitly selected launch. */
@@ -306,12 +306,6 @@ export function simplify(points: readonly (readonly [number, number])[], toleran
     if (worst > tolerance) { keep[worstAt] = 1; stack.push([first, worstAt], [worstAt, last]); }
   }
   return points.filter((_, i) => keep[i]);
-}
-
-/** A distance as the planner shows it: one decimal under 100, whole above. */
-export function distanceText(m: number, units: UnitSystem): string {
-  const value = units === 'imperial' ? m / 1609.344 : m / 1000;
-  return `${value < 100 ? value.toFixed(1) : Math.round(value)} ${units === 'imperial' ? 'mi' : 'km'}`;
 }
 
 /** The newest route first, without repeats, at most `max`. */
