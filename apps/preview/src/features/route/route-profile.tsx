@@ -1,7 +1,7 @@
 import { routeSampleValues, type RouteSampleValues, type UnitSystem } from '@av/client';
 import type { WindgramTheme } from '@av/windgram';
 import type { RouteAirspace } from '@av/windgram/route-section';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { online } from '../../platform/network';
 import type { ParentReading } from '../point/parent-forecast';
 import { hazardItems } from '../point/hazard-items';
@@ -95,14 +95,15 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
     return () => { live = false; observer.disconnect(); };
   }, []);
 
-  // Airspace along the route, read once per route while the switch is on, and again once terrain that failed comes in.
   // A read with tiles that failed shows them as unknown and tries again after 30 s, or when the network is back.
-  const [zones, setZones] = useState<{ points: RouteProfile['points']; list: readonly RouteAirspace[]; unknown: readonly (readonly [number, number])[] } | null>(null);
-  const [retry, setRetry] = useState(0), groundKnown = profile.ground.every(Number.isFinite);
+  const { points, cumulative, groundAt, ground, groundLow } = profile;
+  const terrain = useMemo(() => ({ points, cumulative, groundAt, ground, groundLow }), [points, cumulative, groundAt, ground, groundLow]);
+  const [zones, setZones] = useState<{ terrain: typeof terrain; list: readonly RouteAirspace[]; unknown: readonly (readonly [number, number])[] } | null>(null);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!airspace) { setZones(null); return; }
     let live = true, timer = 0, stopOnline = () => {};
-    const { points } = profile, again = () => { if (live) setRetry(n => n + 1); };
+    const again = () => { if (live) setRetry(n => n + 1); };
     const shown = () => { if (document.visibilityState === 'visible' && online.peek()) again(); };
     const later = () => {
       if (!live) return;
@@ -111,21 +112,20 @@ export function RouteProfileChart({ profile, units, timeZone, theme, airspace, l
       stopOnline = online.subscribe(on => { if (on && !was) again(); was = on; });
       document.addEventListener('visibilitychange', shown);
     };
-    void import('../airspace/airspace-query').then(module => module.airspaceAlong(profile, profile))
+    void import('../airspace/airspace-query').then(module => module.airspaceAlong(terrain, terrain))
       .then(({ zones: list, unknown }) => {
         if (!live) return;
-        setZones({ points, list, unknown });
+        setZones({ terrain, list, unknown });
         if (unknown.length) later();
       }, later);
     return () => { live = false; clearTimeout(timer); stopOnline(); document.removeEventListener('visibilitychange', shown); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per route: a new hour or speed keeps its points and ground
-  }, [airspace, profile.points, groundKnown, retry]);
-  const shownZones = zones?.points === profile.points ? zones : null;
+  }, [airspace, terrain, retry]);
+  const shownZones = zones?.terrain === terrain ? zones : null;
 
   // The latest callback, read by effects that must not re-run when the parent passes a new closure.
   const scrub = useRef(onScrub);
   scrub.current = onScrub;
-  const { samples, cumulative } = profile, length = cumulative.at(-1) ?? 0, { width, height } = size;
+  const { samples } = profile, length = cumulative.at(-1) ?? 0, { width, height } = size;
   useEffect(() => {
     if (!chart.current || !section) return;
     const { samples, values, cumulative } = profile, length = cumulative.at(-1) ?? 0, onScrub = scrub.current;

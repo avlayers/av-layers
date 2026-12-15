@@ -14,7 +14,36 @@ import { cumulativeM, planSamples, type RouteFrame } from './route-model';
 import { ownHour, hourConditions } from './route-hours';
 import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
-import { chartGround, clockText, stallAlong, stallInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
+import * as airspace from '../airspace/airspace-query';
+import { RouteProfileChart, chartGround, clockText, stallAlong, stallInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
+
+it('reprojects airspace when one terrain gap fills and another remains', async () => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  const host = document.createElement('div');
+  const read = vi.spyOn(airspace, 'airspaceAlong').mockResolvedValue({ zones: [], unknown: [] });
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const draw = (ground: Float32Array) => {
+    const profile: RouteProfile = {
+      points, cumulative: [0, 9000], startMs: 0, speedMps: 10, buildId: 'b', legSpeedMps: [10],
+      legs: [], samples: [], values: [], groundAt: [0, 3000, 6000, 9000], ground, groundLow: ground, groundMid: ground, turnpointGround: []
+    };
+    render(<RouteProfileChart profile={profile} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!}
+      timeZone="UTC" airspace loading={false} onScrub={() => {}} />, host);
+  };
+  try {
+    draw(Float32Array.of(900, NaN, NaN, 900));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    draw(Float32Array.of(900, 2100, NaN, 900));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(read.mock.calls[1]![1].ground[1]).toBe(2100);
+  } finally {
+    render(null, host);
+    read.mockRestore();
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
+});
 
 it('removes stale times, verdict and hour scores from visible and accessible summaries', () => {
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
