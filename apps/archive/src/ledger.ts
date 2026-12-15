@@ -33,9 +33,10 @@ interface BuildArchiveStatus {
   readonly status: 'archived' | 'recoverable' | 'permanently_lost';
   readonly expiresAt?: string;
   readonly expiringSoon: boolean;
+  readonly newlyPermanentlyLost?: boolean;
 }
 
-interface DrainLedgerResult {
+export interface DrainLedgerResult {
   readonly model: ModelId;
   readonly epoch: number | null;
   readonly highestContiguousSeq: number;
@@ -48,6 +49,13 @@ interface DrainLedgerResult {
 const segmentPrefix = (environment: Environment, model: ModelId) => `ledger/v1/${environment}/${model}/segments/`;
 const segmentKey = (environment: Environment, model: ModelId, epoch: number, firstSeq: number, lastSeq: number) =>
   `${segmentPrefix(environment, model)}${epoch}-${String(firstSeq).padStart(10, '0')}-${String(lastSeq).padStart(10, '0')}.json`;
+const lostPrefix = (environment: Environment, model: ModelId) => `ledger/v1/${environment}/${model}/lost/`;
+const lostKey = (environment: Environment, model: ModelId, buildId: string): string => {
+  if (!buildId || buildId.includes('/') || buildId.includes('\\') || buildId === '.' || buildId === '..') {
+    throw new RangeError(`Invalid buildId for lost marker: ${buildId}`);
+  }
+  return `${lostPrefix(environment, model)}${buildId}.json`;
+};
 
 async function readLivePointer(store: ArchiveReadStore, model: ModelId, signal?: AbortSignal): Promise<StoredModelPointer | null> {
   const object = await store.get(`catalog/${model}/latest.json`, undefined, MAX_POINTER_BYTES, signal);
@@ -177,12 +185,35 @@ export async function drainLedger(options: {
     const liveManifest = await liveStore.head(`builds/${model}/${buildId}/manifest.json`, signal);
     const expiresMs = retained ? Date.parse(retained.expiresAt) : NaN;
     const live = liveManifest !== null;
-    builds.push({
-      buildId,
-      status: live ? 'recoverable' : 'permanently_lost',
-      ...(retained ? { expiresAt: retained.expiresAt } : {}),
-      expiringSoon: live && Number.isFinite(expiresMs) && expiresMs - now < EXPIRY_WARN_MS
-    });
+    if (live) {
+      builds.push({
+        buildId,
+        status: 'recoverable',
+        ...(retained ? { expiresAt: retained.expiresAt } : {}),
+        expiringSoon: Number.isFinite(expiresMs) && expiresMs - now < EXPIRY_WARN_MS
+      });
+    } else {
+      const markerKey = lostKey(environment, model, buildId);
+      let newlyPermanentlyLost = false;
+      if (!(await archiveStore.head(markerKey, signal))) {
+        const res = await putImmutableVerified(
+          archiveStore,
+          markerKey,
+          encodeBoundedJson({ version: 1, environment, model, buildId, status: 'permanently_lost' }, CONFIRMATION_LIMIT),
+          'application/json',
+          signal,
+          { observedAt: new Date(now).toISOString() }
+        );
+        newlyPermanentlyLost = res.written;
+      }
+      builds.push({
+        buildId,
+        status: 'permanently_lost',
+        ...(retained ? { expiresAt: retained.expiresAt } : {}),
+        expiringSoon: false,
+        newlyPermanentlyLost
+      });
+    }
   }
 
   return { model, epoch, highestContiguousSeq, segmentsWritten, confirmationsCopied, gaps, builds };

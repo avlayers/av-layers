@@ -1,10 +1,10 @@
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { activationConfirmationSchema, MAX_MANIFEST_BYTES, MAX_MANIFEST_JSON_TOKENS, parseBoundedJson, type ActivationConfirmation, type ModelId } from '@av/contracts';
 import { MODEL_IDS, type Environment } from '@av/contracts/models';
 import { compactPointGenerations, decodeCompactedPartZst, resolveLatestCompactionCatalog } from './compact.js';
-import { readArchivedRosterCoordinates, runArchiveCycle } from './cycle.js';
+import { readArchivedRosterCoordinates, runArchiveCycle, type RunArchiveCycleSummary } from './cycle.js';
 import { decodeLayerState, decodePointsZst, extractBuildPoints, parseArchiveGenerationManifest, readGenerationPoints } from './extract.js';
 import { archiveBuildGrid, restoreGridSample } from './grids.js';
 import { loadLaunchCoordinates } from './launches.js';
@@ -167,7 +167,39 @@ function assertAllowedFlags(args: readonly string[], allowed: ReadonlySet<string
   }
 }
 
-async function main(rawArgs: readonly string[]): Promise<void> {
+function formatArchiveStepSummary(summary: RunArchiveCycleSummary): string {
+  const lines: string[] = [
+    `## Forecast archive (\`${summary.environment}\`)`,
+    '',
+    `- Recoverable: ${summary.recoverableBuilds} (expiring soon: ${summary.expiringSoonBuilds})`,
+    `- Deferred: ${summary.deferredBuilds}`,
+    `- Permanently lost: ${summary.permanentlyLostBuilds} (newly lost: ${summary.newlyPermanentlyLostBuilds})`,
+    `- Extracted: ${summary.pointsExtracted.length} points, ${summary.gridsArchived.length} grids, ${summary.profilesExtracted.length} profiles, ${summary.compactions.length} compactions`,
+    '',
+    '| Model | Segments | Confirmations | Grids | Points | Profiles | Compactions | Recoverable | Expiring soon | Deferred | Permanently lost |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |'
+  ];
+  for (const [model, stats] of Object.entries(summary.models)) {
+    const lostCell = stats.newlyPermanentlyLostBuilds > 0
+      ? `${stats.permanentlyLostBuilds} (+${stats.newlyPermanentlyLostBuilds} new)`
+      : String(stats.permanentlyLostBuilds);
+    lines.push(
+      `| ${model} | ${stats.segmentsWritten} | ${stats.confirmationsCopied} | ${stats.gridsArchived} | ${stats.pointsExtracted} | ${stats.profilesExtracted} | ${stats.compactions} | ${stats.recoverableBuilds} | ${stats.expiringSoonBuilds} | ${stats.deferredBuilds} | ${lostCell} |`
+    );
+  }
+  if (summary.failures.length > 0) {
+    lines.push('', '### Failures', '');
+    for (const failure of summary.failures.slice(0, 20)) {
+      lines.push(`- ${failure}`);
+    }
+    if (summary.failures.length > 20) {
+      lines.push(`- ...and ${summary.failures.length - 20} more`);
+    }
+  }
+  return lines.join('\n');
+}
+
+export async function main(rawArgs: readonly string[]): Promise<void> {
   const args = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
   const command = args[0] ?? 'help';
   if (command === 'help' || command === '--help') {
@@ -228,7 +260,8 @@ async function main(rawArgs: readonly string[]): Promise<void> {
       'archive-grids',
       'compact-date',
       'auto-compact-yesterday',
-      'max-duration-seconds'
+      'max-duration-seconds',
+      'summary-path'
     ]));
     const liveStore = openReadStore(flagValue(args, 'live'));
     const env = flagValue(args, 'env') as Environment;
@@ -254,6 +287,10 @@ async function main(rawArgs: readonly string[]): Promise<void> {
       }
       maxDurationMs = sec * 1000;
     }
+    const summaryPathFlag = optionalFlagValue(args, 'summary-path');
+    const summaryPath = summaryPathFlag !== undefined
+      ? resolve(summaryPathFlag)
+      : resolve(import.meta.dirname, '../../../output/archive/summary.json');
     const summary = await runArchiveCycle({
       liveStore,
       archiveStore,
@@ -268,8 +305,13 @@ async function main(rawArgs: readonly string[]): Promise<void> {
       ...(compactDate ? { compactDate } : {}),
       ...(maxDurationMs !== undefined ? { maxDurationMs } : {})
     });
+    await mkdir(dirname(summaryPath), { recursive: true });
+    await writeFile(summaryPath, `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      await appendFile(process.env.GITHUB_STEP_SUMMARY, `${formatArchiveStepSummary(summary)}\n`, 'utf8');
+    }
     console.log(JSON.stringify(summary, null, 2));
-    if (summary.failures.length > 0) {
+    if (summary.failures.length > 0 || summary.newlyPermanentlyLostBuilds > 0) {
       process.exitCode = 1;
     }
   } else if (command === 'compact') {

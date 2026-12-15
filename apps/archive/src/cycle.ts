@@ -23,7 +23,7 @@ import {
 } from './extract.js';
 import { archiveBuildGrid, gridArchiveKey } from './grids.js';
 import { loadLaunchCoordinates } from './launches.js';
-import { drainLedger } from './ledger.js';
+import { drainLedger, type DrainLedgerResult } from './ledger.js';
 import { extractBuildProfiles } from './profiles.js';
 import {
   canonicalCoordE5,
@@ -479,7 +479,23 @@ interface RunArchiveCycleOptions {
   readonly signal?: AbortSignal;
 }
 
-interface RunArchiveCycleSummary {
+interface ModelCycleSummary {
+  readonly segmentsWritten: number;
+  readonly confirmationsCopied: number;
+  readonly gridsArchived: number;
+  readonly pointsExtracted: number;
+  readonly profilesExtracted: number;
+  readonly compactions: number;
+  readonly archivedBuilds: number;
+  readonly recoverableBuilds: number;
+  readonly expiringSoonBuilds: number;
+  readonly deferredBuilds: number;
+  readonly permanentlyLostBuilds: number;
+  readonly newlyPermanentlyLostBuilds: number;
+  readonly ledgerError?: string;
+}
+
+export interface RunArchiveCycleSummary {
   readonly environment: Environment;
   readonly rosterHash: string | null;
   readonly rosterCoordinateCount: number;
@@ -488,7 +504,12 @@ interface RunArchiveCycleSummary {
   readonly pointsExtracted: readonly { readonly model: ModelId; readonly buildId: string; readonly rowCount: number; readonly readMode: string }[];
   readonly profilesExtracted: readonly { readonly model: ModelId; readonly buildId: string; readonly donorCount: number; readonly readMode: string }[];
   readonly compactions: readonly { readonly model: ModelId; readonly partitionKey: string; readonly seq: number; readonly totalRows: number }[];
+  readonly recoverableBuilds: number;
   readonly deferredBuilds: number;
+  readonly expiringSoonBuilds: number;
+  readonly permanentlyLostBuilds: number;
+  readonly newlyPermanentlyLostBuilds: number;
+  readonly models: Readonly<Record<string, ModelCycleSummary>>;
   readonly failures: readonly string[];
 }
 
@@ -539,6 +560,8 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
 
   const failures: string[] = [];
   const ledgers: Record<string, unknown> = {};
+  const drainedByModel = new Map<ModelId, DrainLedgerResult>();
+  const ledgerErrors = new Map<ModelId, string>();
   const candidateMap = new Map<string, { model: ModelId; buildId: string; status: 'recoverable' | 'archived'; expiresAt?: string }>();
 
   // Phase 1: Drain publication ledgers across all models first so fast pointer history is never starved.
@@ -546,7 +569,14 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     try {
       const drained = await drainLedger({ liveStore, archiveStore, environment, model, now: now(), signal });
       ledgers[model] = drained;
+      drainedByModel.set(model, drained);
       for (const b of drained.builds) {
+        if (b.status === 'permanently_lost') {
+          if (b.newlyPermanentlyLost) {
+            failures.push(`permanently_lost(${model}/${b.buildId})`);
+          }
+          continue;
+        }
         if (
           b.status === 'recoverable'
           || (b.status === 'archived' && (b.expiresAt !== undefined || isBuildIdRecent(b.buildId, startedAt, RECENT_LIVE_BUILD_WINDOW_MS)))
@@ -562,6 +592,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       ledgers[model] = { error: msg };
+      ledgerErrors.set(model, msg);
       failures.push(`ledger(${model}): ${msg}`);
     }
   }
@@ -605,11 +636,16 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
   const pointsExtracted: { model: ModelId; buildId: string; rowCount: number; readMode: string }[] = [];
   const profilesExtracted: { model: ModelId; buildId: string; donorCount: number; readMode: string }[] = [];
   let deferredBuilds = 0;
+  const deferredByModel = new Map<ModelId, number>();
+  const markDeferred = (model: ModelId): void => {
+    deferredBuilds++;
+    deferredByModel.set(model, (deferredByModel.get(model) ?? 0) + 1);
+  };
 
   for (const cand of candidateRefs) {
     signal?.throwIfAborted();
     if (now() - startedAt >= maxDurationMs) {
-      deferredBuilds++;
+      markDeferred(cand.model);
       continue;
     }
 
@@ -658,7 +694,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     // 3b. Point forecast extraction (`omitUncoveredPoints: true`), isolated from grid/profile errors.
     if (needPoints && rosterSnapshot) {
       if (now() - startedAt >= maxDurationMs) {
-        deferredBuilds++;
+        markDeferred(model);
         continue;
       }
       try {
@@ -697,7 +733,7 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     // 3c. Optional native donor profile extraction, isolated from grid/point errors.
     if (needProfiles && rosterSnapshot && manifest.surfaces.some(s => s.kind === 'native' && s.profiles)) {
       if (now() - startedAt >= maxDurationMs) {
-        deferredBuilds++;
+        markDeferred(model);
         continue;
       }
       try {
@@ -864,6 +900,67 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     }
   }
 
+  const extractedPointKeys = new Set(pointsExtracted.map(p => `${p.model}/${p.buildId}`));
+  const gridsByModel = new Map<ModelId, number>();
+  for (const g of gridsArchived) gridsByModel.set(g.model, (gridsByModel.get(g.model) ?? 0) + 1);
+  const pointsByModel = new Map<ModelId, number>();
+  for (const p of pointsExtracted) pointsByModel.set(p.model, (pointsByModel.get(p.model) ?? 0) + 1);
+  const profilesByModel = new Map<ModelId, number>();
+  for (const p of profilesExtracted) profilesByModel.set(p.model, (profilesByModel.get(p.model) ?? 0) + 1);
+  const compactionsByModel = new Map<ModelId, number>();
+  for (const c of compactions) compactionsByModel.set(c.model, (compactionsByModel.get(c.model) ?? 0) + 1);
+
+  let recoverableBuilds = 0;
+  let expiringSoonBuilds = 0;
+  let permanentlyLostBuilds = 0;
+  let newlyPermanentlyLostBuilds = 0;
+  const modelSummaries: Record<string, ModelCycleSummary> = {};
+
+  for (const model of models) {
+    const drained = drainedByModel.get(model);
+    const ledgerError = ledgerErrors.get(model);
+    let archivedCount = 0;
+    let recoverableCount = 0;
+    let expiringSoonCount = 0;
+    let permanentlyLostCount = 0;
+    let newlyPermanentlyLostCount = 0;
+
+    if (drained) {
+      for (const b of drained.builds) {
+        if (b.status === 'archived' || extractedPointKeys.has(`${model}/${b.buildId}`)) {
+          archivedCount++;
+        } else if (b.status === 'recoverable') {
+          recoverableCount++;
+          if (b.expiringSoon) expiringSoonCount++;
+        } else {
+          permanentlyLostCount++;
+          if (b.newlyPermanentlyLost) newlyPermanentlyLostCount++;
+        }
+      }
+    }
+
+    recoverableBuilds += recoverableCount;
+    expiringSoonBuilds += expiringSoonCount;
+    permanentlyLostBuilds += permanentlyLostCount;
+    newlyPermanentlyLostBuilds += newlyPermanentlyLostCount;
+
+    modelSummaries[model] = {
+      segmentsWritten: drained?.segmentsWritten ?? 0,
+      confirmationsCopied: drained?.confirmationsCopied ?? 0,
+      gridsArchived: gridsByModel.get(model) ?? 0,
+      pointsExtracted: pointsByModel.get(model) ?? 0,
+      profilesExtracted: profilesByModel.get(model) ?? 0,
+      compactions: compactionsByModel.get(model) ?? 0,
+      archivedBuilds: archivedCount,
+      recoverableBuilds: recoverableCount,
+      expiringSoonBuilds: expiringSoonCount,
+      deferredBuilds: deferredByModel.get(model) ?? 0,
+      permanentlyLostBuilds: permanentlyLostCount,
+      newlyPermanentlyLostBuilds: newlyPermanentlyLostCount,
+      ...(ledgerError !== undefined ? { ledgerError } : {})
+    };
+  }
+
   return {
     environment,
     rosterHash: rosterSnapshot?.rosterHash ?? null,
@@ -873,7 +970,12 @@ export async function runArchiveCycle(options: RunArchiveCycleOptions): Promise<
     pointsExtracted,
     profilesExtracted,
     compactions,
+    recoverableBuilds,
     deferredBuilds,
+    expiringSoonBuilds,
+    permanentlyLostBuilds,
+    newlyPermanentlyLostBuilds,
+    models: modelSummaries,
     failures
   };
 }

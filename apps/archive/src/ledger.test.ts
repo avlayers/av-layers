@@ -128,12 +128,19 @@ describe('activation ledger & rollback confirmation', () => {
     expect(drained.highestContiguousSeq).toBe(3);
     expect(drained.gaps).toEqual([]);
     expect(drained.builds.find(b => b.buildId === BUILD_A)?.status).toBe('recoverable');
-    expect(drained.builds.find(b => b.buildId === BUILD_B)?.status).toBe('permanently_lost');
+    expect(drained.builds.find(b => b.buildId === BUILD_B)).toMatchObject({
+      status: 'permanently_lost',
+      newlyPermanentlyLost: true
+    });
 
-    // Second drain at a later timestamp is idempotent (no conflict on deterministic segment bytes)
+    // Second drain at a later timestamp is idempotent (no conflict on deterministic segment bytes or lost markers)
     const drainedAgain = await drainLedger({ liveStore: live, archiveStore: archive, environment: 'production', model: 'gfs', now: Date.parse('2026-12-14T10:15:00.000Z') });
     expect(drainedAgain.segmentsWritten).toBe(0);
     expect(drainedAgain.confirmationsCopied).toBe(0);
+    expect(drainedAgain.builds.find(b => b.buildId === BUILD_B)).toMatchObject({
+      status: 'permanently_lost',
+      newlyPermanentlyLost: false
+    });
 
     const segments: LedgerSegment[] = [];
     const confirmations: ActivationConfirmation[] = [];
