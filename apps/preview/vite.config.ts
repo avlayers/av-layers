@@ -1,3 +1,6 @@
+import { SiteCatalog } from './src/features/sites/site-catalog';
+import { catalogSlugIndex } from './src/features/sites/site-slug';
+import { SITE_TILES } from './src/features/sites/site-tiles';
 import preact from '@preact/preset-vite';
 import { browserBundleBudget, reportBundle } from '../../scripts/browser-bundle.js';
 import { build, defineConfig, loadEnv, type Plugin, type ResolvedConfig } from 'vite';
@@ -29,12 +32,16 @@ function apiPreconnect(base: string | undefined) {
  * localhost fallback) and the basemap hosts in features/map (basemap.ts, dem.ts; OpenFreeMap's tile index names its tile
  * host at runtime). A new host, or a Cloudflare script injection such as Web Analytics, goes here too.
  */
-function contentSecurityPolicy(base: string | undefined): Plugin {
+function pagesPolicy(base: string | undefined): string {
   const api = new URL(base ?? 'http://localhost:8787').origin, hosts = `${api} https://tiles.openfreemap.org https://tiles.mapterhorn.com`;
-  const policy = [
+  return [
     "default-src 'self'", "style-src 'self' 'unsafe-inline'", `connect-src 'self' ${hosts}`, `img-src 'self' data: blob: ${hosts}`,
     "font-src 'self' data:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"
   ].join('; ');
+}
+
+function contentSecurityPolicy(base: string | undefined): Plugin {
+  const policy = pagesPolicy(base);
   let outDir = 'dist', building = false;
   return {
     name: 'content-security-policy',
@@ -177,11 +184,32 @@ function launchesBundle(base: string | undefined): Plugin {
           rollupOptions: { input: fileURLToPath(new URL('launches.html', import.meta.url)) }
         }
       });
+      await launchPreviews(config.root, dist, pagesPolicy(base));
     }
   };
 }
 
-/** Mirrors Cloudflare Pages `public/_redirects` for `/launches` during Vite dev and preview. */
+/** Build the launch-only Pages Function once from the same slug index and HTML as the client. */
+async function launchPreviews(root: string, dist: string, policy: string): Promise<void> {
+  const catalog = new SiteCatalog(async path => JSON.parse(await readFile(join(dist, path), 'utf8')));
+  await catalog.loadWorld();
+  const index = catalogSlugIndex(catalog);
+  if (!index?.bySlug.size) throw new Error('Missing launch catalog');
+  const names = Object.fromEntries([...index.bySlug].map(([slug, site]) =>
+    [slug, [site.name, [site.region, site.country].filter(Boolean).join(', ')]]));
+  const shell = await readFile(join(dist, 'launches.html'), 'utf8');
+  const revision = SITE_TILES.version + '-' + createHash('sha256').update(shell).digest('hex').slice(0, 16);
+  await build({
+    configFile: false, root, publicDir: false, logLevel: 'warn',
+    define: { LAUNCH_HEAD: JSON.stringify({ names, revision, shell, policy }) },
+    build: {
+      outDir: dist, emptyOutDir: false, target: 'es2022',
+      lib: { entry: resolve(root, 'launch-worker.ts'), formats: ['es'], fileName: () => '_worker.js' }
+    }
+  });
+}
+
+/** Serve the generic launch shell for local development. */
 function launchesRewrite(): Plugin {
   const rewrite = (req: { url?: string }, _res: unknown, next: () => void) => {
     if (req.url && /^\/launches(?:\/[^?]*)?(?:\?.*)?$/.test(req.url)) {
