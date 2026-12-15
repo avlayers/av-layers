@@ -769,6 +769,35 @@ it('fetches one overview height at a time, by chunk id, and returns trimmed heig
   } finally { source.dispose(); cache.clear(); }
 });
 
+it.each([200, 400, 404])('packs only uncached height spans and reuses each chunk after a %i response', async status => {
+  const pinned = build(), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame));
+  const grid = pinned.manifest.surfaces[0].grid, tile = scratchTile(mode => [mode, -mode]);
+  metadata.overview = overviewLevels(grid, [2]);
+  const fetcher = fakeFetch(url => {
+    if (url.endsWith(`/data/${frame}`)) return jsonResponse(metadata);
+    if (!url.includes('/pack?')) return overviewReply(url, grid, () => tile);
+    if (status !== 200) return new Response(null, { status });
+    const response = new Uint8Array(3 * WIND_OVERVIEW_CHUNK_BYTES);
+    [1, 2, 4].forEach((mode, i) => response.set(modeChunk(tile, mode), i * WIND_OVERVIEW_CHUNK_BYTES));
+    return reply(response);
+  });
+  const cache = new WindDataCache(), source = src({ fetchImpl: fetcher, coalesceSpans: true, cache });
+  await source.load({ build: pinned, frame, bounds, overview: true });
+  await source.loadHeight(250);
+  expect(source.field(500).sample(0.5, 0).status).toBe(STATUS_UNAVAILABLE);
+  fetcher.mockClear();
+  await source.loadHeights([500, 20, 250, 100, 100], new AbortController().signal);
+  expect(fetcher.mock.calls[0]![0]).toContain('/pack?spans=overview-2:1-2,overview-2:4');
+  expect(fetcher).toHaveBeenCalledTimes(status === 200 ? 1 : 4);
+  expect(source.field(500).sample(0.5, 0)).toMatchObject({ status: STATUS_VALID, u: 4 });
+  expect(source.sample(0.5, 0, 20)).toEqual({ status: 'valid', u: 1, v: -1 });
+  source.trimHeights('surface');
+  await source.loadHeight(100);
+  expect(source.sample(0.5, 0, 100)).toEqual({ status: 'valid', u: 2, v: -2 });
+  expect(fetcher).toHaveBeenCalledTimes(status === 200 ? 1 : 4);
+  expect(cache.spansUnsupported).toBe(false);
+});
+
 it('warms another overview height into the cache without holding it or moving the height in use', async () => {
   const pinned = globalBuild(true), frame = pinned.manifest.frames[0].id, metadata = JSON.parse(descriptor(frame)), cache = new WindDataCache();
   const grid = pinned.manifest.surfaces[0].grid, layout = windOverviewLayout(grid, 2);
