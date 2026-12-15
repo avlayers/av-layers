@@ -1,6 +1,6 @@
 import '../point/point-card.css';
 import {
-  ApiClient,
+  ForecastClient,
   AUTO_MODEL_ID,
   formatAltitude,
   formatClimbRate,
@@ -85,7 +85,7 @@ const USABLE_PROBE_STATUSES = new Set(['valid', 'no-usable-lift', 'not-evaluated
  * (`star-rating`) point coverage.
  */
 async function resolvePointHorizonBuild(
-  api: Pick<ApiClient, 'catalog' | 'latest' | 'sample'>,
+  api: Pick<ForecastClient, 'catalog' | 'latest' | 'sample'>,
   options: {
     readonly lat: number;
     readonly lon: number;
@@ -251,7 +251,7 @@ export function LaunchPage({
   onNavigate: navigate,
   now = Date.now
 }: LaunchPageProps) {
-  const api = useMemo(() => new ApiClient({ baseUrl: apiBaseUrl, now }), [apiBaseUrl, now]);
+  const api = useMemo(() => new ForecastClient({ baseUrl: apiBaseUrl, now }), [apiBaseUrl, now]);
   const [site, setSite] = useState<Site | null>(null);
   const [siteState, setSiteState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
   const [siteAttempt, setSiteAttempt] = useState(0);
