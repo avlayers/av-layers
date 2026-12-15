@@ -1,5 +1,5 @@
 import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues } from '@av/client';
-import { CLIMB_BANDS, pilotCeiling } from '@av/contracts/units';
+import { CLIMB_BANDS, climbBandForNet, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
 import { alongTrackMps, bearingDeg, cumulativeM, flightMs, nearestFrame, planSamples, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
 
@@ -58,6 +58,17 @@ export function condition(value: RouteSampleValues | null | undefined, groundM: 
   // A spreading-out sky or corroborated low cloud deck shades the ground and weakens thermals.
   if (value.overdeveloped || value.lowCloud) return 'weak';
   return value.climbMps === null || value.climbMps < WEAK_CLIMB_MPS ? 'weak' : 'good';
+}
+
+/**
+ * Map line colour for one route sample from its accessible subcloud net climb: `'none'` where forecast or hazard data
+ * is missing, `CONDITION_COLOUR.nolift` (dashed) when there is no lift or no positive subcloud climb, else the Windgram
+ * band of `value.climbMps`. Covered, hazard-checked stretches keep their climb colour when ground is unknown (`NaN`).
+ */
+export function segmentColour(value: RouteSampleValues | null | undefined, kind: Condition): string {
+  if (!value?.covered || value.hazard === 'hazard-data-missing') return 'none';
+  if (kind === 'nolift' || value.noLift || value.night || value.climbMps === null) return CONDITION_COLOUR.nolift;
+  return climbBandForNet(value.climbMps)?.color ?? CONDITION_COLOUR.nolift;
 }
 
 /** Ground (m MSL, NaN unknown) nearest `atM` on a profile's ground line. */

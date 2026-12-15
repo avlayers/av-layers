@@ -14,8 +14,8 @@ import { groundAlong, groundEnvelope, releaseGround, type GroundEnvelope } from 
 import { ROUTE_KEY } from './route-key';
 import { answers, cumulativeM, decodeRoute, distanceAt, etaAt, nearestFrame, DEFAULT_SPEED_KMH, encodeRoute, withRecent, MAX_ROUTE_M, MAX_TURNPOINTS, pathBetween, planSamples, pointAlong, unwrapped, type RouteSample, type Turnpoint } from './route-model';
 import { hourConditions, hourHazardSamples, hourLegSpeeds, hourSamples, ownHour, profileStart, departure, startHours } from './route-hours';
-import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, hazardRuns, arrivalLegs, legSpeed, legSpeedSpans, legWinds, retimed, verdict as routeVerdict, type Condition } from './route-reading';
-import { CLIMB_BANDS, displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, updraftClimbBand, windSpeedUnitLabel } from '@av/contracts/units';
+import { condition, CONDITION_COLOUR, clearedGround, conditionRuns, crux, groundNear, hazardRuns, arrivalLegs, legSpeed, legSpeedSpans, legWinds, retimed, segmentColour, verdict as routeVerdict, type Condition } from './route-reading';
+import { displayedWindSpeed, KNOTS_PER_MPS, quantizedBarbSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { RouteStrip, type RouteActions, type Sheet } from './route-strip';
 import { loadSection, type RouteProfile } from './route-profile';
 import type { RouteBriefing, RouteHost, RoutePlanner, RoutePlannerModule } from './route-types';
@@ -243,9 +243,7 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const length = p.cumulative.at(-1) ?? 0, ground = clearedGround(p, p.samples.map(sample => sample.atM));
     // The line in the Windgram's climb colours; no lift a grey dash, a hazard red dashes over the climb. Climb needs no
     // ground: a covered stretch keeps its colour where the ground is unknown.
-    const met = p.values.map((value, i) => condition(value, ground[i]!));
-    const climb = conditionRuns(p.samples, met.map((kind, i) => kind === 'none' && !p.values[i]?.covered ? 'none' : kind === 'nolift' ? CONDITION_COLOUR.nolift
-      : updraftClimbBand(p.values[i]?.wStarMps ?? null)?.color ?? CLIMB_BANDS[0].color), length);
+    const climb = conditionRuns(p.samples, p.values.map((value, i) => segmentColour(value, condition(value, ground[i]!))), length);
     const hazard = hazardRuns(p.samples, p.values, length);
     const line = (start: number, end: number) => ({ type: 'LineString' as const, coordinates: pathBetween(p.points, p.cumulative, start, end) });
     const features: GeoJSON.Feature[] = [

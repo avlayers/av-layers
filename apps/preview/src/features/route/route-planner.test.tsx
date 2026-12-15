@@ -1,3 +1,7 @@
+import { routeSampleValues, type RouteSampleValues } from '@av/client';
+import { SUPPORT_CUMULUS } from '@av/contracts/layers';
+import { CLIMB_BANDS, climbBandForNet, thermalVelocityForNetClimb } from '@av/contracts/units';
+import { starReasonCode } from '@av/soaring';
 import { describe, expect, it, vi } from 'vitest';
 import { Window } from 'happy-dom';
 import { fixtureBuild } from '../../../../../tests/forecast-fixture';
@@ -5,6 +9,8 @@ import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
 import type { PreviewContext } from '../../app/context';
 import { encodeRoute } from './route-model';
+import { RouteForecast } from './route-forecast';
+import { CONDITION_COLOUR } from './route-reading';
 import * as routeExport from './route-export';
 import * as routeGround from './route-ground';
 import { createRouteSession } from './route-planner';
@@ -261,6 +267,127 @@ describe('route planner export elevation provenance', () => {
     } finally {
       groundSpy.mockRestore();
       downloadSpy.mockRestore();
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
+      globalThis.requestAnimationFrame = prevRaf;
+      globalThis.cancelAnimationFrame = prevCancelRaf;
+      void win.happyDOM.close();
+    }
+  });
+});
+
+describe('route planner map line subcloud climb colouring (#695)', () => {
+  it('colours route map segments from accessible subcloud climb, preserves missing-DEM climb colour, and keeps hazard overlays', async () => {
+    const flush = () => new Promise<void>(resolve => setTimeout(resolve, 25));
+    const win = new Window();
+    const prevDoc = globalThis.document, prevWin = globalThis.window, prevNav = globalThis.navigator;
+    const prevRaf = globalThis.requestAnimationFrame, prevCancelRaf = globalThis.cancelAnimationFrame;
+    globalThis.document = win.document as unknown as Document;
+    globalThis.window = win as unknown as typeof globalThis.window;
+    Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true });
+    globalThis.requestAnimationFrame = cb => setTimeout(() => cb(Date.now()), 0) as unknown as number;
+    globalThis.cancelAnimationFrame = id => clearTimeout(id);
+
+    const baseValue = (over: Partial<RouteSampleValues> = {}): RouteSampleValues => ({
+      covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 2000, climbMps: 2.0, cloudBaseM: null,
+      overdeveloped: false, lowCloud: false, thermalTopM: null, lclM: null, wStarMps: 2.25, windFromDeg: null, windMps: null,
+      hazard: null, advisories: [], surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null, ...over
+    });
+    const cell = (v: number, support = 0) => ({ value: v, status: 'valid' as const, support, interpolated: false, surfaceId: 'gfs-native' });
+    const zeroStarCloudLow = starReasonCode({ status: 'valid', stars: 0, factor: 'cloud-too-low', checks: 0, flags: 0 })!;
+    const cloudOnGround = routeSampleValues({ layers: {
+      'usable-lift-msl': cell(2400), 'usable-lift-agl': cell(2000),
+      'thermal-velocity': cell(2.25, SUPPORT_CUMULUS),
+      'surface-lcl-msl': cell(400),
+      'star-rating': cell(0), 'star-rating-reason': cell(zeroStarCloudLow)
+    } } as never);
+    const shallowCap = baseValue({ wStarMps: thermalVelocityForNetClimb(2.94), climbMps: 0.40, cloudBaseM: 700 });
+    const missingHazard = baseValue({ covered: true, hazard: 'hazard-data-missing', climbMps: 2.5 });
+    const uncoveredHazard = baseValue({ covered: false, hazard: 'unknown', climbMps: null });
+    const goodClimb = baseValue({ climbMps: 2.0 });
+
+    let currentSamples: (RouteSampleValues | null)[] = [];
+    let currentGround = 400;
+    const readSpy = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_build, samples) =>
+      samples.map((_, i) => currentSamples[Math.min(i, currentSamples.length - 1)] ?? null));
+    const groundSpy = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _cumulative, groundAt) => ({
+      high: new Float32Array(groundAt.length).fill(currentGround),
+      low: new Float32Array(groundAt.length).fill(currentGround),
+      mid: new Float32Array(groundAt.length).fill(currentGround),
+      turnpoints: new Float32Array(points.length).fill(currentGround),
+      failed: false
+    }));
+
+    try {
+      const root = document.createElement('div');
+      const host = document.createElement('div');
+      host.id = 'route-host';
+      root.appendChild(host);
+      document.body.appendChild(root);
+
+      const build = makeBuild('gfs', '2026-03-30T00:00:00Z', 24, '20260330T000000Z-00000000-0000-4000-8000-000000000004');
+      const startup = createStartup('', null, false);
+      const store = createPreviewStore(startup.initial);
+      store.writer.forecast({ build, selectedFrame: 'h12', timeZone: 'Europe/Paris' });
+
+      let latestReading: GeoJSON.Feature[] = [];
+      const readingSource = { setData: vi.fn((fc: GeoJSON.FeatureCollection) => { latestReading = fc.features; }) };
+      const map = {
+        ...mockMap(root),
+        getSource: (id: string) => id === 'av-route-reading' ? readingSource : undefined
+      };
+      const ctx = {
+        store,
+        aborted: () => false,
+        intent: () => store.view.intent.peek(),
+        state: { routeRun: false },
+        services: {
+          api: { routePack: () => new Promise(() => {}) },
+          windCache: {},
+          forecastScheduler: { fetch: () => new Promise(() => {}) }
+        },
+        live: { map, channels: [], camera: { zoneAt: () => ({ timeZone: 'Europe/Paris', fallback: false }) } }
+      } as unknown as PreviewContext;
+
+      const session = createRouteSession(ctx, { writeUrl: vi.fn() }, {
+        root, hint: vi.fn(), snap: () => null, launch: () => null,
+        selectFrame: vi.fn(), openPoint: vi.fn(), closePoint: vi.fn(), opened: vi.fn()
+      });
+
+      const lineFeatures = () => latestReading.filter(f => f.geometry.type === 'LineString').map(f => f.properties);
+
+      // Case 1: Cloud base meets terrain -> dashed grey nolift (never Good #f58220 or Zero-sink #3b82c4).
+      currentSamples = [cloudOnGround];
+      currentGround = 400;
+      session.restore(encodeRoute([{ lat: 46.0, lon: 8.0 }, { lat: 46.0, lon: 8.05 }]), false);
+      await flush();
+      expect(lineFeatures()).toEqual([{ colour: CONDITION_COLOUR.nolift, dash: true }]);
+
+      // Case 2: Shallow subcloud cap (climbMps = 0.40 under 2.94 m/s dry peak) -> solid Zero-sink (#3b82c4).
+      currentSamples = [shallowCap];
+      session.restore(encodeRoute([{ lat: 46.0, lon: 8.0 }, { lat: 46.0, lon: 8.06 }]), false);
+      await flush();
+      expect(lineFeatures()).toEqual([{ colour: CLIMB_BANDS[0].color, dash: false }]);
+
+      // Case 3: hazard-data-missing emits no climb segment; uncovered hazard emits only red overlay dashes.
+      currentSamples = [missingHazard, uncoveredHazard];
+      session.restore(encodeRoute([{ lat: 46.0, lon: 8.0 }, { lat: 46.0, lon: 8.07 }]), false);
+      await flush();
+      expect(lineFeatures()).toEqual([{ dash: true, over: true }]);
+
+      // Case 4: Unknown DEM (NaN) on a valid covered stretch retains climbBandForNet(value.climbMps).
+      currentSamples = [goodClimb];
+      currentGround = Number.NaN;
+      session.restore(encodeRoute([{ lat: 46.0, lon: 8.0 }, { lat: 46.0, lon: 8.08 }]), false);
+      await flush();
+      expect(lineFeatures()).toEqual([{ colour: climbBandForNet(2.0)!.color, dash: false }]);
+
+      session.restore(null, false);
+      await flush();
+    } finally {
+      readSpy.mockRestore();
+      groundSpy.mockRestore();
       globalThis.document = prevDoc;
       globalThis.window = prevWin;
       Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
