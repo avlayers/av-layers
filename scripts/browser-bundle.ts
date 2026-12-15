@@ -6,7 +6,7 @@ import type { Plugin } from 'vite';
 const serverModules = [
   /\/apps\/(?:api|batch)\//,
   /\/packages\/contracts\/config\/models\.json/,
-  /\/packages\/contracts\/src\/(?:products|regional-publication|refinement)\.ts/,
+  /\/packages\/contracts\/src\/(?:products|publication-storage|regional-publication|refinement)\.ts/,
   /\/packages\/forecast\/src\/(?:frame|refinement|terrain-column|science)\.ts/
 ];
 

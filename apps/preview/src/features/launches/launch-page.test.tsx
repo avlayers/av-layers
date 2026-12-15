@@ -9,7 +9,7 @@ import { fixtureBuild } from '../../../../../tests/forecast-fixture';
 import { starHour } from '../../../../../tests/hour-fixture';
 import { createStartup } from '../../app/startup';
 import { createPreviewStore } from '../../stores/app-store';
-import { bandSwatches, starSwatch } from '../controls/legend-model';
+import { bandSwatches, starSwatch } from '../../layers/bands';
 import { PointCard } from '../point/point-card';
 import { assessedHourPresentation } from '../point/point-widgets';
 import { SiteCatalog, type Site } from '../sites/site-catalog';
@@ -2233,7 +2233,7 @@ describe('LaunchPage Peak shortcut', () => {
     expect(activeDayBtn).not.toBeNull();
     const dot = activeDayBtn?.querySelector<HTMLElement>('.launch-day-dot');
     expect(dot).not.toBeNull();
-    expect(dot?.style.getPropertyValue('--swatch-bg')).toBe(starSwatch('hazard', bandSwatches('star-rating', 'stone')));
+    expect(dot?.style.getPropertyValue('--swatch-bg')).toBe(starSwatch('hazard', bandSwatches('stone')));
     expect(activeDayBtn?.querySelector('.launch-day-stars')).toBeNull();
     expect(host.querySelector('button.launch-peak-btn')).toBeNull();
   });

@@ -253,6 +253,7 @@ export default defineConfig(({ mode }) => ({
     }
   }, serviceWorker(apiBase(mode))],
   build: {
+    modulePreload: { polyfill: false },
     minify: 'terser',
     terserOptions: { compress: { passes: 2 } },
     // The browser floor in README.md; CSS is lowered to it too.
@@ -260,6 +261,15 @@ export default defineConfig(({ mode }) => ({
     cssTarget: BROWSER_FLOOR,
     sourcemap: true,
     outDir: 'dist',
-    rollupOptions: { output: { chunkFileNames: 'assets/m-[hash].js' }, input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))) }
+    rollupOptions: {
+      input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))),
+      output: {
+        chunkFileNames: 'assets/m-[hash].js',
+        experimentalMinChunkSize: 2048,
+        onlyExplicitManualChunks: true,
+        // Both modules load together on every first forecast.
+        manualChunks: id => FIRST_FORECAST_MODULES.test(id.replaceAll('\\', '/')) ? 'forecast' : undefined
+      }
+    }
   }
 }));
