@@ -40,24 +40,45 @@ function pagesPolicy(base: string | undefined): string {
   ].join('; ');
 }
 
-function contentSecurityPolicy(base: string | undefined): Plugin {
+function pagesOutput(base: string | undefined): Plugin {
   const policy = pagesPolicy(base);
-  let outDir = 'dist', building = false;
+  let config: ResolvedConfig, outDir: string;
   return {
-    name: 'content-security-policy',
-    configResolved: config => { outDir = resolve(config.root, config.build.outDir); building = config.command === 'build'; },
+    name: 'pages-output',
+    configResolved(resolved) { config = resolved; outDir = resolve(config.root, config.build.outDir); },
     // The policy the served build was written with, so a preview without `AV_API_BASE` still matches its API.
     configurePreviewServer: server => {
       const headers = join(outDir, '_headers'), served = existsSync(headers) ? /^ {2}Content-Security-Policy: (.+)$/m.exec(readFileSync(headers, 'utf8'))?.[1] : undefined;
       server.middlewares.use((_request, response, next) => { response.setHeader('Content-Security-Policy', served ?? policy); next(); });
     },
     async closeBundle() {
-      if (!building) return;
+      if (config.command !== 'build') return;
       const path = join(outDir, '_headers'), headers = await readFile(path, 'utf8');
       if (!/^\/\*\r?\n/.test(headers)) throw new Error('_headers must open with the /* rule');
       await writeFile(path, headers.replace(/^\/\*\r?\n/, `/*\n  Content-Security-Policy: ${policy}\n`));
+      await launchPreviews(config.root, outDir, policy);
     }
   };
+}
+
+/** Build the launch-only Pages Function once from the same slug index and HTML as the client. */
+async function launchPreviews(root: string, dist: string, policy: string): Promise<void> {
+  const catalog = new SiteCatalog(async path => JSON.parse(await readFile(join(dist, path), 'utf8')));
+  await catalog.loadWorld();
+  const index = catalogSlugIndex(catalog);
+  if (!index?.bySlug.size) throw new Error('Missing launch catalog');
+  const names = Object.fromEntries([...index.bySlug].map(([slug, site]) =>
+    [slug, [site.name, [site.region, site.country].filter(Boolean).join(', ')]]));
+  const shell = await readFile(join(dist, 'launches.html'), 'utf8');
+  const revision = SITE_TILES.version + '-' + createHash('sha256').update(shell).digest('hex').slice(0, 16);
+  await build({
+    configFile: false, root, publicDir: false, logLevel: 'warn',
+    define: { LAUNCH_HEAD: JSON.stringify({ names, revision, shell, policy }) },
+    build: {
+      outDir: dist, emptyOutDir: false, target: 'es2022',
+      lib: { entry: resolve(root, 'launch-worker.ts'), formats: ['es'], fileName: () => '_worker.js' }
+    }
+  });
 }
 
 /** The modules the first forecast needs beyond the entry: the preload list and the bundle budget both use them. */
@@ -184,29 +205,8 @@ function launchesBundle(base: string | undefined): Plugin {
           rollupOptions: { input: fileURLToPath(new URL('launches.html', import.meta.url)) }
         }
       });
-      await launchPreviews(config.root, dist, pagesPolicy(base));
     }
   };
-}
-
-/** Build the launch-only Pages Function once from the same slug index and HTML as the client. */
-async function launchPreviews(root: string, dist: string, policy: string): Promise<void> {
-  const catalog = new SiteCatalog(async path => JSON.parse(await readFile(join(dist, path), 'utf8')));
-  await catalog.loadWorld();
-  const index = catalogSlugIndex(catalog);
-  if (!index?.bySlug.size) throw new Error('Missing launch catalog');
-  const names = Object.fromEntries([...index.bySlug].map(([slug, site]) =>
-    [slug, [site.name, [site.region, site.country].filter(Boolean).join(', ')]]));
-  const shell = await readFile(join(dist, 'launches.html'), 'utf8');
-  const revision = SITE_TILES.version + '-' + createHash('sha256').update(shell).digest('hex').slice(0, 16);
-  await build({
-    configFile: false, root, publicDir: false, logLevel: 'warn',
-    define: { LAUNCH_HEAD: JSON.stringify({ names, revision, shell, policy }) },
-    build: {
-      outDir: dist, emptyOutDir: false, target: 'es2022',
-      lib: { entry: resolve(root, 'launch-worker.ts'), formats: ['es'], fileName: () => '_worker.js' }
-    }
-  });
 }
 
 /** Serve the generic launch shell for local development. */
@@ -232,7 +232,7 @@ export default defineConfig(({ mode }) => ({
   // Budgets: gzip as CI builds (ci.yml's env). How a cap moves: docs/preview-performance.md#bundle-caps.
   // The first forecast counts MapLibre GL and the pinned @deck.gl/* and @luma.gl/* wind renderer; the MapLibre worker is
   // prefetched beside it.
-  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), contentSecurityPolicy(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 778_000, lazy: 240_000, worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_000, firstForecast: 17_500, lazy: 17_000 } }), {
+  plugins: [preact(), launchesRewrite(), preloadFirstForecast(), apiPreconnect(apiBase(mode)), pagesOutput(apiBase(mode)), browserBundleBudget({ entry: 74_000, firstForecast: 778_000, lazy: 240_000, worker: { file: MAPLIBRE_WORKER, limit: 152_000 }, firstForecastModules: FIRST_FORECAST_MODULES, auxiliaryEntries: /\/windgram-fixtures\.html$/, css: { entry: 14_000, firstForecast: 17_500, lazy: 17_000 } }), {
     name: 'emit-notices',
     apply: 'build',
     async generateBundle() {
