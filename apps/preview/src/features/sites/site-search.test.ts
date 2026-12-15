@@ -139,6 +139,8 @@ describe('searchSites', () => {
     expect(parsePoint('https://www.google.com/maps/@40.457,-111.902,14z')).toEqual({ lat: 40.457, lon: -111.902 });
     expect(parsePoint('https://www.google.com/maps/place/Montmin/@45.8,6.2,14z/data=!3m1!4b1!4m6!3m5!1s0x0!8m2!3d45.8142!4d6.247')).toEqual({ lat: 45.8142, lon: 6.247 });
     expect(parsePoint('https://www.google.com/maps/search/?api=1&query=45.81420%2C6.24700')).toEqual({ lat: 45.8142, lon: 6.247 });
+    expect(parsePoint('https://www.google.com/maps/search/?api=1&query=40.457%2C%20-111.902')).toEqual({ lat: 40.457, lon: -111.902 });
+    expect(parsePoint('https://maps.google.com/?q=40.457,+-111.902')).toEqual({ lat: 40.457, lon: -111.902 });
     expect(parsePoint('https://maps.google.com/?q=45.8142,6.247')).toEqual({ lat: 45.8142, lon: 6.247 });
     // Apple Maps (ll=, coordinate=)
     expect(parsePoint('https://maps.apple.com/?ll=45.8142,6.2470')).toEqual({ lat: 45.8142, lon: 6.247 });
@@ -156,8 +158,10 @@ describe('searchSites', () => {
     expect(parsePoint('?lat=40.3&lon=44.7')).toEqual({ lat: 40.3, lon: 44.7 });
     expect(parsePoint('https://windmark.app/?lat=40.3&lng=44.7&z=11')).toEqual({ lat: 40.3, lon: 44.7 });
     expect(parsePoint('https://windmark.app/?lat=45.8&lon=6.2&z=11&site=45.85700,6.22200')).toEqual({ lat: 45.857, lon: 6.222 });
-    // Geo URI
+    // Geo URI (RFC 5870, with optional altitude and parameters)
     expect(parsePoint('geo:45.8142,6.2470?z=14')).toEqual({ lat: 45.8142, lon: 6.247 });
+    expect(parsePoint('geo:45.8142,6.2470,1240;u=35')).toEqual({ lat: 45.8142, lon: 6.247 });
+    expect(parsePoint('geo:45.8142,6.2470,1240?z=14')).toEqual({ lat: 45.8142, lon: 6.247 });
     // Invalid / out-of-range
     expect(parsePoint('91, 7')).toBeNull();
     expect(parsePoint('-91, 7')).toBeNull();

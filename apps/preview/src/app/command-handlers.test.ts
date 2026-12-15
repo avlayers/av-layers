@@ -294,6 +294,14 @@ it('openSite frames broad places without opening PointCard, while coordinates ju
   expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.247, 45.8142], zoom: 11 });
   expect(openPending).toHaveBeenCalledTimes(1);
 
+  // When zoomed in past SITE_ZOOM (14), broad places zoom out to SITE_ZOOM (11) while coordinates preserve zoom 14.
+  const getZoomSpy = vi.spyOn(test.ctx.live.map!, 'getZoom').mockReturnValue(14);
+  test.commands.openSite({ name: 'Annecy', lat: 45.9, lon: 6.117, country: 'FR', place: true });
+  expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.117, 45.9], zoom: 11 });
+  test.commands.openSite({ name: '', lat: 45.8142, lon: 6.247 });
+  expect(test.mapJumpTo).toHaveBeenLastCalledWith({ center: [6.247, 45.8142], zoom: 14 });
+  getZoomSpy.mockRestore();
+
   // Offline download view (packsOpen): frames the point without opening PointCard.
   openPending.mockClear();
   test.pointClose.mockClear();

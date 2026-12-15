@@ -49,7 +49,7 @@ const validPoint = (lat: number, lon: number): GeoPoint | null =>
 export function parsePoint(query: string): GeoPoint | null {
   const s = query.trim();
   if (!s) return null;
-  const pair = /(?:^|[?&#])(?:site|ll|coordinate|q|query)=([+-]?\d{1,2}(?:\.\d+)?)(?:,|%2C)\s*([+-]?\d{1,3}(?:\.\d+)?)(?=[&#\s]|$)/i.exec(s)
+  const pair = /(?:^|[?&#])(?:site|ll|coordinate|q|query)=([+-]?\d{1,2}(?:\.\d+)?)(?:,|%2C)(?:\s|%20|\+)*([+-]?\d{1,3}(?:\.\d+)?)(?=[&#\s]|$)/i.exec(s)
     ?? /!3d([+-]?\d{1,2}(?:\.\d+)?)!4d([+-]?\d{1,3}(?:\.\d+)?)(?=[!/?&#\s]|$)/.exec(s)
     ?? /(?:^|[^@\w])@([+-]?\d{1,2}(?:\.\d+)?),([+-]?\d{1,3}(?:\.\d+)?)(?:[,/?&#\s]|$)/.exec(s);
   if (pair) return validPoint(Number(pair[1]), Number(pair[2]));
@@ -58,8 +58,8 @@ export function parsePoint(query: string): GeoPoint | null {
   if (qLat && qLon) return validPoint(Number(qLat[1]), Number(qLon[1]));
   const mapUrl = /#map=\d{1,2}(?:\.\d+)?\/([+-]?\d{1,2}(?:\.\d+)?)\/([+-]?\d{1,3}(?:\.\d+)?)(?:[/?&#\s]|$)/i.exec(s)
     ?? /windy\.com\/([+-]?\d{1,2}(?:\.\d+)?)\/([+-]?\d{1,3}(?:\.\d+)?)(?:[/?&#\s]|$)/i.exec(s)
-    ?? /windy\.com\/[^?#]*[?,](?:[^&#]*,)?([+-]?\d{1,2}(?:\.\d+)?),([+-]?\d{1,3}(?:\.\d+)?),\d{1,2}(?:[,&#\s]|$)/i.exec(s)
-    ?? /^geo:([+-]?\d{1,2}(?:\.\d+)?),([+-]?\d{1,3}(?:\.\d+)?)(?:[;?\s]|$)/i.exec(s);
+    ?? /windy\.com\/[^?#]*\?(?:[^&#]*,)?([+-]?\d{1,2}(?:\.\d+)?),([+-]?\d{1,3}(?:\.\d+)?),\d{1,2}(?:[,&#\s]|$)/i.exec(s)
+    ?? /^geo:([+-]?\d{1,2}(?:\.\d+)?),([+-]?\d{1,3}(?:\.\d+)?)(?:,[+-]?\d+(?:\.\d+)?)?(?:[;?\s]|$)/i.exec(s);
   if (mapUrl) return validPoint(Number(mapUrl[1]), Number(mapUrl[2]));
   const inner = s.startsWith('(') && s.endsWith(')') ? s.slice(1, -1).trim() : s;
   const dec = /^([NS])?\s*([+-]?\d{1,2}(?:\.\d+)?)\s*[°º]?\s*([NS])?\s*[,;\s]\s*([EW])?\s*([+-]?\d{1,3}(?:\.\d+)?)\s*[°º]?\s*([EW])?$/i.exec(inner);
