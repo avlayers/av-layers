@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AUTO_MODEL_ID, PointSeriesController, zoneClock, type GeoPoint, type PinnedBuild, type PointSeries, type PointSeriesLoader } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { outlookPointBuild } from '../../../../tests/client-point-fixture';
@@ -115,6 +115,7 @@ function setup({ from = AUTO_MODEL_ID, site = false, outside = false, zoom = 10,
     pointMoved: () => {},
     onWindgramExit: () => state.outlook?.exit?.()
   });
+  onTestFinished(() => wiring.feature.dispose());
   /** Settles every point load asked for so far, and those they start, until none is pending. */
   const settleAll = async () => { for (let i = 0; i < 30; i++) { await new Promise(resolve => setTimeout(resolve, 0)); const pending = loads.splice(0); if (!pending.length && i > 3) return; pending.forEach(load => load()); } };
   const model = () => store.view.intent.value.model, shown = () => store.view.forecast.value.build?.manifest.model;
