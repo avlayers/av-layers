@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { createWholeDomainDescriptors, type LegacyConvergence, type LegacyStar } from './descriptors.js';
+import { createWholeDomainDescriptors, LEGACY_STARS, type LegacyConvergence, type LegacyStar } from './descriptors.js';
 import { cloudBandTops, CONVERGENCE_LAYER_IDS, lowCloudBandTop, renderedLayers } from './layers.js';
 import { weatherFieldDefinition } from './field-definitions.js';
 import { methodDescriptorSchema } from './method-schemas.js';
@@ -22,14 +22,14 @@ it.each(['gfs', 'icon-eu'].flatMap(modelId => (['v2', 'v1', 'pre-upfit'] as cons
 // The star layers and method as earlier builds published them, from the code that published them.
 const publishedStar = (generation: LegacyStar): Record<string, unknown> =>
   JSON.parse(readFileSync(new URL(`./fixtures/star-${generation}-descriptors.json`, import.meta.url), 'utf8'));
-it.each(['gfs', 'icon', 'hrdps'].flatMap(modelId => (['v12', 'v11', 'v10', 'v9', 'v8', 'v7', 'v6', 'v5', 'v3'] as const).map(generation => [modelId, generation] as const)))(
+it.each(['gfs', 'icon', 'hrdps'].flatMap(modelId => LEGACY_STARS.map(generation => [modelId, generation] as const)))(
   'regenerates the %s star descriptors that %s builds published', (modelId, generation) => {
     const descriptors = createWholeDomainDescriptors(PRODUCTS.find(item => item.modelId === modelId)!, { legacyStar: generation });
     const methodId = descriptors.layers['star-rating']!.methodId;
     expect({ layers: { 'star-rating': descriptors.layers['star-rating'], 'star-rating-reason': descriptors.layers['star-rating-reason'] }, method: descriptors.methods[methodId] })
       .toEqual(publishedStar(generation)[modelId]);
     expect(createWholeDomainDescriptors(PRODUCTS.find(item => item.modelId === modelId)!).layers['star-rating']!.methodId)
-      .toBe(`native-star-rating${modelId === 'icon' ? '-model-levels' : ''}-v13`);
+      .toBe(`native-star-rating${modelId === 'icon' ? '-model-levels' : ''}-v14`);
   });
 
 it('describes today\'s method apart from every earlier generation', () => {
