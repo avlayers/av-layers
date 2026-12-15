@@ -214,7 +214,7 @@ it('gives the point card the peak net climb its swatch shows, none at or below z
 
 it('words the whole BL motion at the native grid\'s scale, with the part terrain flow leaves unexplained', () => {
   // The fixture is GFS (0.25°): its swatch tops out at 0.2 m/s, so its clear band ends near 0.014 m/s.
-  const build = fixtureBuild(), cell = (value: number | null, status: 'valid' | 'not-evaluated' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
+  const build = fixtureBuild(), cell = (value: number | null, status: 'valid' | 'no-usable-lift' | 'not-evaluated' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
   const summary = (layers: Record<string, ReturnType<typeof cell>>, from = build) => pointFrameView({ ...from.manifest.frames[0], layers }, from, 'metric').summary;
   expect(summary({ 'bl-convergence': cell(0.06), 'bl-terrain-w': cell(0.01) })).toMatch(/BL air rising 0\.07 m\/s$/);
   expect(summary({ 'bl-convergence': cell(0.04), 'bl-terrain-w': cell(0.03) })).toMatch(/BL air rising 0\.07 m\/s, 0\.04 m\/s beyond terrain flow$/);
@@ -228,29 +228,13 @@ it('words the whole BL motion at the native grid\'s scale, with the part terrain
   expect(summary({ 'bl-convergence': cell(0.05) })).toMatch(/BL air rising 0\.05 m\/s beyond terrain flow$/);
   expect(summary({ 'bl-convergence': cell(0.01) })).toMatch(/BL air steady beyond terrain flow$/);
   expect(summary({ 'bl-convergence': cell(null, 'not-evaluated') })).toContain('BL convergence not evaluated');
+  expect(summary({ 'bl-convergence': cell(null, 'no-usable-lift') })).toContain('BL convergence not evaluated');
+  expect(summary({})).not.toContain('convergence');
   // A grid fine enough for the removal of motion aloft names wave too.
   const descriptors = build.manifest.descriptors, methodId = descriptors.layers['bl-convergence']!.methodId, method = descriptors.methods[methodId]!;
   const fine = { ...build, manifest: { ...build.manifest, descriptors: { ...descriptors, methods: { ...descriptors.methods, [methodId]: { ...method, parameters: { ...method.parameters, maximumAloftRemovalSpacingM: 1e6 } } } } } };
   expect(summary({ 'bl-convergence': cell(0.04), 'bl-terrain-w': cell(0.03) }, fine)).toMatch(/0\.04 m\/s beyond terrain flow and wave$/);
   expect(summary({ 'bl-convergence': cell(0), 'bl-terrain-w': cell(-0.3) }, fine)).toContain('BL air sinking 0.30 m/s (terrain flow or wave)');
-});
-
-it('words a version 1 build\'s convergence as the whole motion, with a likely terrain or 10 m wind part', () => {
-  // The fixture is GFS (0.25°): its swatch tops out at 0.2 m/s, so its clear band ends near 0.014 m/s.
-  const current = fixtureBuild(), descriptors = current.manifest.descriptors, layer = descriptors.layers['bl-convergence']!;
-  const build = { ...current, manifest: { ...current.manifest, descriptors: { ...descriptors, layers: { ...descriptors.layers, 'bl-convergence': { ...layer, methodId: 'native-convergence-v1' } } } } };
-  const cell = (value: number | null, status: 'valid' | 'no-usable-lift' | 'not-evaluated' = 'valid') => ({ value, status, support: 0, interpolated: false, surfaceId: 'gfs-native' });
-  const summary = (layers: Record<string, ReturnType<typeof cell>>) => pointFrameView({ ...build.manifest.frames[0], layers }, build, 'metric').summary;
-  expect(summary({ 'bl-convergence': cell(0.06), 'bl-terrain-w': cell(0.01) })).toMatch(/BL air rising 0\.06 m\/s$/);
-  expect(summary({ 'bl-convergence': cell(0.04), 'bl-terrain-w': cell(0.03) })).toContain('BL air rising 0.04 m/s (terrain contribution likely)');
-  expect(summary({ 'bl-convergence': cell(0.05), 'bl-wind-convergence': cell(1e-4) })).toContain('BL air rising 0.05 m/s (10 m winds converging)');
-  expect(summary({ 'bl-convergence': cell(-0.03), 'bl-wind-convergence': cell(-1e-4) })).toContain('BL air sinking 0.03 m/s (10 m winds spreading)');
-  expect(summary({ 'bl-convergence': cell(0.05), 'bl-wind-convergence': cell(1e-5) })).toMatch(/BL air rising 0\.05 m\/s$/);
-  expect(summary({ 'bl-convergence': cell(0.01) })).toMatch(/BL air steady$/);
-  expect(summary({ 'bl-convergence': cell(null, 'not-evaluated') })).toContain('BL convergence not evaluated');
-  // An API from before not-evaluated still reads as not evaluated.
-  expect(summary({ 'bl-convergence': cell(null, 'no-usable-lift') })).toContain('BL convergence not evaluated');
-  expect(summary({})).not.toContain('convergence');
 });
 
 it.each([

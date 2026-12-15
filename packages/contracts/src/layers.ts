@@ -138,12 +138,9 @@ const STAR_RATING_METHOD_VERSION = 14;
 /**
  * Version 4 leaves a cell unknown where rain or heat flux in a convective 3×3 is unknown, filters across rows
  * without a column, and takes the exact mass-weighted layer mean. Version 3 removes terrain-forced motion and wave
- * from each column and filters the rest at about one cell; version 2 filtered at 6 km before removing them, which flattened lines; version 1 published the whole
- * layer mean and a 10 m terrain estimate.
+ * from each column and filters the rest at about one cell.
  */
 const CONVERGENCE_METHOD_VERSION = 4;
-/** Whether a published convergence layer's `methodId` is version 1 (see `CONVERGENCE_METHOD_VERSION`). */
-export const isWholeMotionConvergence = (methodId: string): boolean => methodId.endsWith('-v1');
 
 type NativeSpecInput = Pick<LayerProperties, 'label' | 'quantity' | 'units' | 'verticalReference'> & Partial<Pick<LayerProperties, 'timeSupport' | 'supportsLiftFlags' | 'supportsNoLift'>>;
 function nativeLayer<const P extends PaletteId>(methodGroup: NativeMethodGroup, spec: NativeSpecInput & { palette: P }): { surface: 'native'; methodGroup: NativeMethodGroup; spec: LayerProperties & { palette: P } };

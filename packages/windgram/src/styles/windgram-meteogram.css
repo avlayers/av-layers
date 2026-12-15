@@ -17,6 +17,7 @@
     --mg-moon: #cbd5e1;
     --mg-flake: #e0f2fe;
     color: var(--mg-ink);
+    touch-action: pan-y;
   }
   .windgram.wg-meteogram[data-wg-theme="paper"] {
     --mg-ink: #0f2a4a;
@@ -43,7 +44,6 @@
   .av-windgram-meteogram[hidden] { display: none; }
   .av-windgram-meteogram:focus-visible { outline: 2px solid var(--av-accent, #2563eb); outline-offset: -2px; border-radius: 6px; }
   [data-wg-fit] .av-windgram-meteogram { position: absolute; inset: 0; z-index: 1; background: var(--av-wg-surface, Canvas); }
-  .windgram.wg-meteogram { touch-action: pan-y; }
   .windgram .wg-mg-frame { fill: var(--wg-frame); }
   .windgram .wg-mg-plot { fill: var(--wg-plot); }
   .windgram .wg-mg-night { fill: var(--mg-night); fill-opacity: var(--mg-night-opacity); }

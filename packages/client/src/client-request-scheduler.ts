@@ -113,7 +113,7 @@ export function createForecastRequestScheduler(options: SchedulerOptions = {}) {
     }
   }
 
-  function schedule(input: RequestInfo | URL, init: RequestInit | undefined, spec?: { foreground: boolean; maxResponseBytes: number; exactResponseBytes?: number; initialReserveBytes?: number; responseLease?: PreparationLease }): ForecastRequestHandle {
+  function schedule(input: Parameters<typeof fetch>[0], init: RequestInit | undefined, spec?: { foreground: boolean; maxResponseBytes: number; exactResponseBytes?: number; initialReserveBytes?: number; responseLease?: PreparationLease }): ForecastRequestHandle {
     const signal = init?.signal === undefined && input instanceof Request ? input.signal : init?.signal;
     let settleResponse!: () => void, resolveResponse!: (value: Response) => void, rejectResponse!: (reason: unknown) => void;
     const settled = new Promise<void>(resolve => { settleResponse = resolve; });

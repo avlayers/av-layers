@@ -149,51 +149,16 @@ it('reads route packs over the map frames and nothing at an outlook frame', () =
   expect(routePackReads(build, build.manifest.frames.slice(40).map(frame => ({ ...point, frame: frame.id })))).toEqual({ reads: Array(32).fill(null), packs: [] });
 });
 
-it('aligns fallback route packs from another cycle by valid time without misaligning (REPRO-07)', async () => {
-  const build = fixtureBuild({ layers: ['usable-lift-msl', 'usable-lift-agl', 'star-rating', 'star-rating-reason', 'storm-level'] });
-  const baseMs = Date.parse('2026-12-03T00:00:00.000Z');
-  const frames = Array.from({ length: 16 }, (_, h) => ({
-    ...build.manifest.frames[0]!,
-    id: `f${String(h).padStart(3, '0')}`,
-    validTime: new Date(baseMs + h * 3_600_000).toISOString()
-  }));
-  const pinned = { ...build, manifest: { ...build.manifest, buildId: 'build-00z', cycle: '2026-12-03T00:00:00.000Z', frames } };
-  const point = prepareGridGeometry(routePackSurface(pinned.manifest.surfaces)!.grid).gridToGeographic(0, 0)!;
-  const { reads, packs } = routePackReads(pinned, [
-    { ...point, frame: 'f003' }, // 03:00Z — before 12Z started
-    { ...point, frame: 'f012' }, // 12:00Z — aligns with 12Z f000
-    { ...point, frame: 'f015' }  // 15:00Z — aligns with 12Z f003
-  ]);
-  const packKey = packs[0]!;
-  const bytes12z = encodeRoutePack({
-    version: 2, buildId: 'build-12z', block: packKey.block, columns: 1, rows: 1, frames: ['f000', 'f001', 'f002', 'f003'],
-    layers: ['usable-lift-msl'], scales: [1], values: new Int16Array([1800, 1900, 2000, 2400]), flags: new Uint8Array(4),
-    native: {
-      cells: [reads[1]!.nativeCell!], layers: ['star-rating', 'star-rating-reason', 'storm-level'], scales: [100, 100, 100],
-      values: new Int16Array([400, 400, 400, 0, 300, 300, 300, 0, 0, 0, 0, 300]), flags: new Uint8Array(12)
-    }
+it('rejects a different build even with the former offline cycle header', async () => {
+  const build = fixtureBuild(), bytes = encodeRoutePack({
+    version: 2, buildId: 'other-build', block: [0, 0], columns: 1, rows: 1, frames: [build.manifest.frames[0]!.id],
+    layers: ['usable-lift-msl'], scales: [1], values: new Int16Array([1800]), flags: new Uint8Array(1)
   });
-  // ApiClient accepts a different-build route pack only when served by the device with a valid fallback cycle header.
   const api = new ApiClient({
-    baseUrl: 'https://api.test',
-    now: () => Date.parse(pinned.manifest.createdAt),
-    fetchImpl: async () => new Response(bytes12z as Uint8Array<ArrayBuffer>, { headers: { 'x-av-device': '1', 'x-av-cycle': '2026-12-03T12:00:00.000Z' } })
+    baseUrl: 'https://api.test', now: () => Date.parse(build.manifest.createdAt),
+    fetchImpl: async () => new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'x-av-device': '1', 'x-av-cycle': build.manifest.cycle } })
   });
-  const fallbackPack = await api.routePack(pinned, packKey.block, packKey.day);
-  expect(fallbackPack.cycle).toBe('2026-12-03T12:00:00.000Z');
-  const map = new Map(packs.map(p => [p.key, fallbackPack] as const));
-  expect(routePackValues(pinned, reads[0]!, map)).toMatchObject({ covered: false, liftMslM: null });
-  expect(routePackValues(pinned, reads[1]!, map)).toMatchObject({ covered: true, liftMslM: 1800, hazard: null });
-  expect(routePackValues(pinned, reads[2]!, map)).toMatchObject({ covered: true, liftMslM: 2400, hazard: 'storm' });
-  // Without fallback cycle metadata, a different-build pack never aligns and ApiClient rejects it online.
-  const withoutCycle = decodeRoutePack(bytes12z);
-  expect(routePackValues(pinned, reads[1]!, new Map(packs.map(p => [p.key, withoutCycle] as const)))).toMatchObject({ covered: false, liftMslM: null });
-  const onlineApi = new ApiClient({
-    baseUrl: 'https://api.test',
-    now: () => Date.parse(pinned.manifest.createdAt),
-    fetchImpl: async () => new Response(bytes12z as Uint8Array<ArrayBuffer>)
-  });
-  await expect(onlineApi.routePack(pinned, packKey.block, packKey.day)).rejects.toThrow('route pack does not match pinned build or block');
+  await expect(api.routePack(build, [0, 0], 0)).rejects.toThrow('route pack does not match pinned build or block');
 });
 
 it('clips route sample climb to the subcloud LCL envelope with terrain-datum safety (#486)', () => {
@@ -350,29 +315,20 @@ it('refuses to interpolate route-pack neighbours from mismatched builds (#542)',
   const point = prepareGridGeometry(grid).gridToGeographic(15.25, 8)!;
   const { reads, packs } = routePackReads(pinned, [{ ...point, frame: 'f012' }]);
   expect(packs).toHaveLength(2);
-  const makePack = (buildId: string, block: readonly [number, number], packFrames: string[], value: number, cycle?: string): RoutePack => {
-    const decoded = decodeRoutePack(encodeRoutePack({
-      version: 2, buildId, block, columns: 16, rows: 16, frames: packFrames,
-      layers: ['usable-lift-msl'], scales: [1],
-      values: new Int16Array(packFrames.length * 256).fill(value), flags: new Uint8Array(packFrames.length * 256)
-    }));
-    return cycle ? { ...decoded, cycle } : decoded;
-  };
   const days = routePackDays(frames, grid), [dayStart, dayCount] = days[packs[0]!.day]!;
   const dayFrames = frames.slice(dayStart, dayStart + dayCount).map(f => f.id);
-  const left00 = makePack('build-00z', packs[0]!.block, dayFrames, 1800);
-  const right00 = makePack('build-00z', packs[1]!.block, dayFrames, 2200);
-  // Matching buildId interpolates normally across the block seam.
-  const matched = routePackValues(pinned, reads[0]!, new Map([[packs[0]!.key, left00], [packs[1]!.key, right00]]));
-  expect(matched?.covered).toBe(true);
-  expect(matched?.liftMslM).toBeCloseTo(1900, 4);
-  // Mismatched buildId across cycles (even with valid cycle alignment) returns null.
-  const right12 = makePack('build-12z', packs[1]!.block, ['f000'], 2200, '2026-12-03T12:00:00.000Z');
-  expect(routePackValues(pinned, reads[0]!, new Map([[packs[0]!.key, left00], [packs[1]!.key, right12]]))).toBeNull();
-  // Two different builds of the same cycle also return null.
-  const left12a = makePack('build-12z-a', packs[0]!.block, ['f000'], 1800, '2026-12-03T12:00:00.000Z');
-  const right12b = makePack('build-12z-b', packs[1]!.block, ['f000'], 2200, '2026-12-03T12:00:00.000Z');
-  expect(routePackValues(pinned, reads[0]!, new Map([[packs[0]!.key, left12a], [packs[1]!.key, right12b]]))).toBeNull();
+  const makePack = (block: readonly [number, number], value: number): RoutePack => ({
+    version: 2, buildId: pinned.manifest.buildId, block, columns: 16, rows: 16, frames: dayFrames,
+    layers: ['usable-lift-msl'], scales: [1],
+    values: new Int16Array(dayCount * 256).fill(value), flags: new Uint8Array(dayCount * 256)
+  });
+  const left00 = makePack(packs[0]!.block, 1800), right00 = makePack(packs[1]!.block, 2200);
+  const values = (left: RoutePack, right: RoutePack) => routePackValues(pinned, reads[0]!, new Map([[packs[0]!.key, left], [packs[1]!.key, right]]));
+  expect(values(left00, right00)?.liftMslM).toBeCloseTo(1900, 4);
+  const other = { ...right00, buildId: 'rerun' };
+  expect(values(left00, other)).toBeNull();
+  expect(values({ ...left00, buildId: 'rerun' }, other)).toBeNull();
+  expect(values(left00, { ...right00, frames: ['f000'] })).toBeNull();
 });
 
 it('propagates storm-risk and unstable advisories on RouteSampleValues while keeping storm hazards distinct (#557)', () => {

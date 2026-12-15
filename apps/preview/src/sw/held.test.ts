@@ -431,9 +431,9 @@ it('opens the exact retained run from an older held latest response and verifies
 
 it('never substitutes tiles or route packs across builds on offline, 503, or timeout misses (#542)', async () => {
   const now = Date.now();
-  const b00 = build({ buildId: 'build-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000, day0: 20789 });
-  const b12 = build({ buildId: 'build-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000, day0: 20790 });
-  const b12b = build({ buildId: 'build-12z-b', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000, day0: 20790 });
+  const b00 = build({ buildId: 'build-00z', cycle: '2026-12-03T00:00:00.000Z', throughMs: now + 86_400_000 });
+  const b12 = build({ buildId: 'build-12z', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000 });
+  const b12b = build({ buildId: 'build-12z-b', cycle: '2026-12-03T12:00:00.000Z', throughMs: now + 86_400_000 });
   const launchA = { ...pack([b00], 'site:a'), bounds: [6, 45, 6.5, 45.5] as Pack['bounds'], whole: true };
   const launchB = { ...pack([b00], 'site:b'), bounds: [7, 45, 7.5, 45.5] as Pack['bounds'], whole: true };
   const route = { ...pack([b12], 'route'), bounds: [8, 46, 9, 47] as Pack['bounds'], whole: true };

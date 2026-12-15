@@ -10,8 +10,6 @@ import { planSample, planShardedPackedSample, prepareShardedSamplePackLayout } f
 import worker, { createApp } from '../src/index';
 import { createV5Fixture } from './v5-fixture';
 import { coverageMemory, resolveSparseCoverage } from '../src/coverage';
-import starV3Fixture from '../../../packages/contracts/src/fixtures/star-v3-descriptors.json' with { type: 'json' };
-import starV5Fixture from '../../../packages/contracts/src/fixtures/star-v5-descriptors.json' with { type: 'json' };
 import starV13Fixture from '../../../packages/contracts/src/fixtures/star-v13-descriptors.json' with { type: 'json' };
 import { inFlightAllocationBytes, ISOLATE_CACHE_BUDGETS, ResourceLimitError } from '../src/resources';
 
@@ -218,34 +216,6 @@ describe('read-only worker', () => {
     expect(sparse.maxInFlight).toBeLessThanOrEqual(32 * 1024 * 1024);
   }, 120_000);
 
-  it('reads builds published with every earlier convergence method and refuses other method drift', async () => {
-    const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!;
-    const [legacy, v1, v2] = (['pre-upfit', 'v1', 'v2'] as const).map(legacyConvergence => createWholeDomainDescriptors(gfs, { legacyConvergence }));
-    const methodId = legacy!.layers['bl-convergence']!.methodId, v2Id = v2!.layers['bl-convergence']!.methodId;
-    expect([methodId, v2Id]).toEqual(['native-convergence-v1', 'native-convergence-v2']);
-    expect(legacy!.methods[methodId]!.parameters).toMatchObject({ minimumFilterSigmaM: 2000, minimumFilterWeight: 0.7, terrainDecayMeanFactor: 0.375 });
-    expect(v1!.methods[methodId]!.parameters).toMatchObject({ minimumFilterSigmaM: 6000, terrainDecayMeanFactor: 0.375 });
-    expect(v1!.methods[methodId]!.requiredInputs).not.toContain('uWindMps');
-    expect(v2!.methods[v2Id]!.parameters).toMatchObject({ minimumFilterSigmaM: 6000, aloftWaveReliefM: 500 });
-    expect(v2!.methods[v2Id]!.parameters).not.toHaveProperty('aloftReachCells');
-    const drift = (descriptors: typeof legacy, id: string) => ({ ...descriptors, methods: { ...descriptors!.methods,
-      [id]: { ...descriptors!.methods[id]!, parameters: { ...descriptors!.methods[id]!.parameters, minimumFilterWeight: 0.6 } } } });
-    const cases = [[legacy, methodId, 200], [v1, methodId, 200], [v2, v2Id, 200], [drift(legacy, methodId), methodId, 503], [drift(v2, v2Id), v2Id, 503]] as const;
-    const publications = await Promise.all(cases.map(async ([descriptors, id], i) => {
-      const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-00000000000${i}`, now);
-      // An earlier build names its own method ids in the manifest's method identity.
-      expect(publication.manifest.method.id).toContain('native-convergence-v4');
-      const method = { ...publication.manifest.method, id: publication.manifest.method.id.replace('native-convergence-v4', id) };
-      restore(publication, { ...publication.manifest, method, descriptors });
-      return publication;
-    }));
-    for (const [i, publication] of publications.entries()) {
-      const response = await callSparse(new SparseMemoryBucket(publication.objects, publication.shards), realSample(publication));
-      expect(response.status, await response.clone().text()).toBe(cases[i]![2]);
-      await response.arrayBuffer();
-    }
-  }, 60_000);
-
   it('refuses GFS builds published under retired soaring-land-v1 or other non-current coverage ids', async () => {
     const V1_DESCRIPTION = 'Land and coastal buffer between 55°S and 65°N; Russia, China, Greenland, Antarctica and Africa excluded.';
     const gfs = PRODUCTS.find(product => product.modelId === 'gfs')!;
@@ -274,16 +244,15 @@ describe('read-only worker', () => {
     // The parcel methods as production published them before the parcel bump: v2 with today's content.
     const v2 = ['soaring', 'cloud', 'wind'].reduce((descriptors, group) => earlier(descriptors, `native-${group}-v3`, `native-${group}-v2`), current);
     expect(Object.keys(v2.methods)).toEqual(expect.arrayContaining(['native-soaring-v2', 'native-cloud-v2', 'native-wind-v2']));
-    // The star rating as version 3 builds published it, before the wind bands, and as version 2 with the same content.
     const published = (fixture: unknown) => {
       const { layers, method } = fixture as { layers: typeof current.layers; method: (typeof current.methods)[string] };
       return { ...current, layers: { ...current.layers, ...layers },
         methods: { ...Object.fromEntries(Object.entries(current.methods).filter(([id]) => id !== star)), [method.id]: method } };
     };
-    const starV5 = published(starV5Fixture.gfs), starV4 = earlier(starV5, 'native-star-rating-v5', 'native-star-rating-v4');
-    const starV3 = published(starV3Fixture.gfs), starV2 = earlier(starV3, 'native-star-rating-v3', 'native-star-rating-v2');
+    const liftId = current.layers['usable-lift-msl']!.methodId, lift = current.methods[liftId]!;
+    const driftedCloud = { ...current, methods: { ...current.methods, [liftId]: { ...lift, caveats: [...lift.caveats.slice(0, -1), 'changed'] } } };
     const cases = [[both, 200], [sameContentV12V2, 200], [v2, 200], [published(starV13Fixture.gfs), 200],
-      [starV5, 200], [starV4, 200], [starV3, 200], [starV2, 200], [later, 503], [renamed, 503], [drift, 503]] as const;
+      [driftedCloud, 503], [later, 503], [renamed, 503], [drift, 503]] as const;
     for (const [i, [descriptors, status]] of cases.entries()) {
       const publication = await realPublication(gfs, `20261030T000000Z-12345678-1234-4234-8234-0000000000${String(10 + i)}`, now);
       const key = [...publication.objects.keys()].find(item => item.endsWith(`${publication.manifest.buildId}/manifest.json`))!;
