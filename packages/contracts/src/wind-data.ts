@@ -4,9 +4,14 @@ import type { Grid } from './geometry.ts';
 import type { LayerId } from './layers.ts';
 
 export const WIND_HEIGHTS = [20, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 4000] as const;
+export const WIND_MSL_HEIGHTS = [500, 1000, 1500, 2000, 2500, 3000, 4000, 5500] as const;
 export const WIND_OVERVIEW_TILE_SIZE = 32;
-/** Wind heights an overview carries: 0 = surface, 1–10 = `WIND_HEIGHTS`, 11 = top of lift. */
-export const WIND_OVERVIEW_MODES = WIND_HEIGHTS.length + 2;
+/** Overview mode index for top of usable lift (`0` = surface, `1..10` = `WIND_HEIGHTS` AGL, `11` = top of lift). */
+export const WIND_LIFT_MODE = WIND_HEIGHTS.length + 1;
+const WIND_LEGACY_OVERVIEW_MODES = WIND_LIFT_MODE + 1;
+/** Wind heights a version 6 overview carries: `0..11` as in versions 4–5, plus `12..19` = `WIND_MSL_HEIGHTS` MSL. */
+export const WIND_OVERVIEW_MODES = WIND_LEGACY_OVERVIEW_MODES + WIND_MSL_HEIGHTS.length;
+const overviewModesFor = (version = WIND_FRAME_VERSION): number => version >= 6 ? WIND_OVERVIEW_MODES : WIND_LEGACY_OVERVIEW_MODES;
 export const WIND_OVERVIEW_CELLS = WIND_OVERVIEW_TILE_SIZE ** 2;
 /** One mode of one overview tile: int16 u plane, int16 v plane, uint8 status plane. */
 export const WIND_OVERVIEW_CHUNK_BYTES = WIND_OVERVIEW_CELLS * 5;
@@ -28,10 +33,11 @@ export const WIND_FINE_CELL_BYTES = 10;
 /**
  * Map-data frame descriptor version the batch writes. Version 4 carries both lift layers, the lift
  * pyramid and one wind height per overview chunk; version 5 stores fine and lift chunks as byte
- * planes. Readers accept `WIND_FRAME_VERSIONS`, so a client deploy can precede the batch one.
+ * planes and adds scalar field pyramids; version 6 appends `WIND_MSL_HEIGHTS` overview modes.
+ * Readers accept `WIND_FRAME_VERSIONS`, so a client deploy can precede the batch one.
  */
-export const WIND_FRAME_VERSION = 5;
-const WIND_FRAME_VERSIONS = [4, 5] as const;
+export const WIND_FRAME_VERSION = 6;
+const WIND_FRAME_VERSIONS = [4, 5, 6] as const;
 /** Stored lift = round(metres) + LIFT_VALUE_OFFSET, as uint16. Covers −1000 … 64535 m. */
 export const LIFT_VALUE_OFFSET = 1000;
 export const LIFT_OVERVIEW_TILE_SIZE = 32;
@@ -297,7 +303,7 @@ export function assertWindFrameLayout(frame: FrameLayout, grids: { native: Pick<
   for (const level of frame.overview ?? []) {
     if (level.stride !== previous * 2) throw new Error('Wind overview stride mismatch');
     previous = level.stride;
-    const layout = windOverviewLayout(grids.native, level.stride);
+    const layout = windOverviewLayout(grids.native, level.stride, frame.version);
     if (level.shards.length !== layout.pages || layout.chunkBytes > WIND_CHUNK_LIMIT) throw new Error('Wind overview layout mismatch');
     for (const [page, shard] of level.shards.entries()) {
       const expected = layout.pageCount(page);
@@ -381,10 +387,15 @@ export function liftOverviewStrides(fine: Pick<Grid, 'width' | 'height'>): numbe
 // Status codes as in `layers.ts` (`STATUS_VALID`, `STATUS_UNAVAILABLE`), which this module does not import.
 const OVERVIEW_VALID = 0, OVERVIEW_UNAVAILABLE = 2;
 
-/** Mode index for a wind height, or -1 for a height the overview does not carry. */
-export function overviewMode(height: 'surface' | 'lift' | number): number {
+/** Mode index for a wind height and altitude reference in `version`, or -1 when the overview does not carry it. */
+export function overviewMode(height: 'surface' | 'lift' | number, reference: 'agl' | 'msl' = 'agl', version = WIND_FRAME_VERSION): number {
   if (height === 'surface') return 0;
-  if (height === 'lift') return WIND_OVERVIEW_MODES - 1;
+  if (height === 'lift') return WIND_LIFT_MODE;
+  if (reference === 'msl') {
+    if (version < 6) return -1;
+    const index = (WIND_MSL_HEIGHTS as readonly number[]).indexOf(height);
+    return index < 0 ? -1 : WIND_LEGACY_OVERVIEW_MODES + index;
+  }
   const index = (WIND_HEIGHTS as readonly number[]).indexOf(height);
   return index < 0 ? -1 : index + 1;
 }
@@ -426,11 +437,11 @@ export const overviewU = (view: DataView, cell: number): number => view.getInt16
 export const overviewV = (view: DataView, cell: number): number => view.getInt16(WIND_OVERVIEW_CELLS * 2 + cell * 2, true) / WIND_SPEED_SCALE;
 export const overviewStatus = (view: DataView, cell: number): number => view.getUint8(WIND_OVERVIEW_CELLS * 4 + cell);
 
-/** Overview level `stride`: `tiles` tiles of 32×32 cells, published as `count` = tiles × modes chunks. */
-export function windOverviewLayout(grid: Pick<Grid, 'width' | 'height'>, stride: number) {
-  const width = Math.ceil(grid.width / stride), height = Math.ceil(grid.height / stride);
-  const tiles = Math.ceil(width / WIND_OVERVIEW_TILE_SIZE) * Math.ceil(height / WIND_OVERVIEW_TILE_SIZE), count = tiles * WIND_OVERVIEW_MODES;
-  return { width, height, tiles, count, chunkBytes: WIND_OVERVIEW_CHUNK_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
+/** Overview level `stride`: `tiles` tiles of 32×32 cells, published as `count` = tiles × modes chunks for `version`. */
+export function windOverviewLayout(grid: Pick<Grid, 'width' | 'height'>, stride: number, version = WIND_FRAME_VERSION) {
+  const width = Math.ceil(grid.width / stride), height = Math.ceil(grid.height / stride), modes = overviewModesFor(version);
+  const tiles = Math.ceil(width / WIND_OVERVIEW_TILE_SIZE) * Math.ceil(height / WIND_OVERVIEW_TILE_SIZE), count = tiles * modes;
+  return { width, height, tiles, modes, count, chunkBytes: WIND_OVERVIEW_CHUNK_BYTES, pages: Math.ceil(count / WIND_INDEX_ENTRIES), pageCount: (page: number) => Math.min(WIND_INDEX_ENTRIES, count - page * WIND_INDEX_ENTRIES) };
 }
 
 /** Doubling overview strides. The last level fits in one chunk. */

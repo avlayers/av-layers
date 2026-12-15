@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { gridToGeographic, manifestV5Schema, profileResponseSchema, sampleResponseV5Schema } from '@av/contracts';
+import { WIND_FRAME_VERSION } from '@av/contracts/wind-data';
 import { buildForecast } from '../apps/batch/src/build.js';
 import { createWrfZarrProvider } from '../apps/batch/src/wrf-zarr/provider.js';
 import { WRF_ZARR_CYCLE, WRF_ZARR_FIXTURE } from './fixtures/wrf-zarr-product.js';
@@ -44,7 +45,7 @@ it('builds producer-encoded Zarr into v5 and serves its map-data, samples and mo
       expect(column.levels[0]).toMatchObject({ uWindMps: 11.75, vWindMps: -4.12, omegaPaS: -0.3 });
       expect((await fetch(`http://${worker.address}:${worker.port}/tiles/${product.modelId}/${manifest.buildId}/usable-lift-agl/f001/0/0/0.webp`, { signal: AbortSignal.timeout(5000) })).status).toBe(404);
       const mapFrame = await read(`${pinned}/data/f001`);
-      expect(await mapFrame.json()).toMatchObject({ version: 5 });
+      expect(await mapFrame.json()).toMatchObject({ version: WIND_FRAME_VERSION });
     } finally { await worker.stop(); }
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 60_000);

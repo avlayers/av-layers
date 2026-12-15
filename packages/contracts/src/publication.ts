@@ -185,9 +185,9 @@ export const ARTIFACT_MAX_ZOOM_CAPABILITY = 'artifact-max-zoom';
  * (`manifest-format-3`) when a stored-format change would make an older API misread a build; publication-format.test.ts says when.
  * Deployed APIs keep advertising prior names so a rolling publish can finish against either revision.
  */
-export const MANIFEST_FORMAT_CAPABILITY = 'manifest-format-2';
+export const MANIFEST_FORMAT_CAPABILITY = 'manifest-format-3';
 /** Prior `/healthz` capability names a deployed API still lists while older publishers and clients catch up. */
-export const MANIFEST_FORMAT_CAPABILITIES = ['manifest-format-1', MANIFEST_FORMAT_CAPABILITY] as const;
+export const MANIFEST_FORMAT_CAPABILITIES = ['manifest-format-1', 'manifest-format-2', MANIFEST_FORMAT_CAPABILITY] as const;
 /** `/healthz`. Publishers parse it loosely: builds on either side of a deploy read the other revision's API. */
 export const healthSchema = z.object({
   ok: z.boolean(), deploymentId: z.optional(z.string()), capabilities: z.optional(z.array(z.string())),

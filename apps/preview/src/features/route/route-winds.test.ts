@@ -6,7 +6,7 @@ import {
   encodeOverviewMode, FIELD_CELL_BYTES, FIELD_CHUNK_BYTES, FIELD_TILE_SIZE, fieldStrides,
   LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, liftOverviewLayout, liftOverviewStrides,
   OVERVIEW_TERRAIN_ENCODING, OVERVIEW_TERRAIN_FIELD, overviewStrides, toBytePlanes, WIND_FINE_CELL_BYTES,
-  WIND_HEIGHTS, WIND_OVERVIEW_CELLS, WIND_OVERVIEW_MODES, windLayout, windOverviewLayout, type WindFrame
+  WIND_HEIGHTS, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CELLS, windLayout, windOverviewLayout, type WindFrame
 } from '@av/contracts/wind-data';
 import { describe, expect, it, vi } from 'vitest';
 import type { RouteSample } from './route-model';
@@ -15,10 +15,10 @@ import { bracket, RouteWinds } from './route-winds';
 const DIGEST = 'a'.repeat(64);
 const GRID: RegularLatLonGrid = { kind: 'regular-latlon', width: 16, height: 16, lon0: 5, lat0: 45, dx: 0.25, dy: 0.25, earthRadiusM: 6371000, wrapLongitude: false };
 
-function makeBuild(withOverviewTerrain: boolean) {
+function makeBuild(withOverviewTerrain: boolean, version: 5 | 6 = 5) {
   const wind = windLayout(GRID.width, GRID.height, 16, 2), fine = windLayout(GRID.width, GRID.height, 64);
   const overview = overviewStrides(GRID).map(stride => {
-    const layout = windOverviewLayout(GRID, stride);
+    const layout = windOverviewLayout(GRID, stride, version);
     return { stride, shards: [{ sha256: DIGEST, indexSha256: DIGEST, count: layout.count, bytes: layout.count * layout.chunkBytes }] };
   });
   const lift = liftOverviewStrides(GRID).map(stride => {
@@ -35,7 +35,7 @@ function makeBuild(withOverviewTerrain: boolean) {
       }]
     : undefined;
   const descriptor: WindFrame = {
-    version: 5, frame: 'f001', levels: 2, tileSize: 16, fineTileSize: 64,
+    version, frame: 'f001', levels: 2, tileSize: 16, fineTileSize: 64,
     wind: [{ sha256: DIGEST, indexSha256: DIGEST, count: wind.count, bytes: wind.count * wind.chunkBytes }],
     fine: [{ sha256: DIGEST, indexSha256: DIGEST, count: fine.count, bytes: fine.count * 64 * 64 * WIND_FINE_CELL_BYTES }],
     overview, lift, ...(fields ? { fields } : {})
@@ -68,7 +68,7 @@ function makeOverviewTerrainChunk(elevationM: number): Uint8Array {
 /** Overview wind where each `WIND_HEIGHTS` layer `h` has eastward wind `u = h / 100` m/s, `v = 0`. */
 function makeOverviewWindChunk(mode: number): Uint8Array {
   const u = new Float32Array(WIND_OVERVIEW_CELLS), v = new Float32Array(WIND_OVERVIEW_CELLS), status = new Uint8Array(WIND_OVERVIEW_CELLS).fill(STATUS_VALID);
-  const height = mode === 0 ? 0 : mode === WIND_OVERVIEW_MODES - 1 ? 0 : WIND_HEIGHTS[mode - 1]!;
+  const height = mode === 0 || mode === WIND_LIFT_MODE ? 0 : mode > WIND_LIFT_MODE ? WIND_MSL_HEIGHTS[mode - WIND_LIFT_MODE - 1]! : WIND_HEIGHTS[mode - 1]!;
   u.fill(height / 100);
   return encodeOverviewMode(u, v, status);
 }
@@ -155,5 +155,13 @@ describe('route winds', () => {
     expect(winds[0]!.heightM).toBe(2050);
     expect(winds[0]!.mps).toBeCloseTo(12.5, 2);
     expect(requested.some(url => url.includes(`/field-${OVERVIEW_TERRAIN_FIELD}/`))).toBe(false);
+  });
+
+  it('reads route winds cleanly on v6 20-mode overview frames', async () => {
+    const { build, descriptor } = makeBuild(true, 6);
+    const { fetchImpl } = makeFetch(descriptor, 1800);
+    const reader = new RouteWinds('https://api.test', new WindDataCache(), fetchImpl);
+    const winds = await reader.read(build, [{ atM: 0, lat: 46.5, lon: 6.5, frame: 'f001', leg: 0, etaMs: 0 }], () => 800, [2050], new AbortController().signal);
+    expect(winds).toEqual([{ atM: 0, heightM: 2050, fromDeg: 270, mps: 2.5 }]);
   });
 });

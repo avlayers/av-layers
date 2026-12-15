@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { modelPointerSchema, storedModelPointerSchema, type ManifestV5 } from '@av/contracts';
-import { windFrameLayout, frameLayoutSchema, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES } from '@av/contracts/wind-data';
+import { sha256Hex, modelPointerSchema, storedModelPointerSchema, type ManifestV5 } from '@av/contracts';
+import { windFrameLayout, frameLayoutSchema, LIFT_OVERVIEW_CELL_BYTES, LIFT_OVERVIEW_TILE_SIZE, WIND_FINE_CELL_BYTES, WIND_FRAME_VERSION, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES } from '@av/contracts/wind-data';
 import { OFFLINE_PRODUCT } from '@av/contracts/fixture-product';
 import { createApp } from '../src/index';
 import * as windData from '../src/wind-data';
@@ -80,7 +80,7 @@ it('serves authenticated bounded chunks and rejects absent references and bad di
   const frame = local.manifest.frames[0].id, store = bucket();
   const result = await frameOf(store.bucket);
   expect(result.descriptor.frame).toBe(frame);
-  expect(result.descriptor.version).toBe(5);
+  expect(result.descriptor.version).toBe(WIND_FRAME_VERSION);
   expect((await chunkOf(store.bucket, 'fine', 0)).length).toBe(64 * 64 * WIND_FINE_CELL_BYTES);
   expect((await chunkOf(store.bucket, 'wind', 0)).length).toBeLessThanOrEqual(256 * 1024);
   expect(rangeReads(store).every(read => read.length! <= 256 * 1024)).toBe(true);
@@ -189,6 +189,45 @@ it('serves verified overview ranges and rejects unknown levels without reading p
   for (const suffix of ['overview-2-0.bin', 'overview-2-0.idx']) {
     await expect(chunkOf(bucket(suffix).bucket, 'overview-2', 0)).rejects.toMatchObject({ status: 503, code: 'publication-invalid' });
   }
+});
+
+it('dual-reads retained v5 12-mode overview descriptors and rejects v6 mode indices on v5 frames', async () => {
+  const frame = firstFrame(), prefix = `builds/${local.manifest.model}/${local.manifest.buildId}`;
+  const rawFrame = JSON.parse(await readFile(join(local.root, `${prefix}/map-data/${frame}.json`), 'utf8')) as Record<string, unknown>;
+  const v6Overview = rawFrame.overview as Array<{ stride: number; shards: Array<{ sha256: string; bytes: number; indexSha256: string; count: number }> }>;
+  const v5Modes = 12;
+  const objects = new Map<string, Uint8Array>();
+  for (const ref of numeric.objects) objects.set(ref.key, Uint8Array.from(await readFile(join(local.root, ref.key))));
+  const v5Overview = await Promise.all(v6Overview.map(async level => {
+    const binKey = `${prefix}/map-data/${frame}/overview-${level.stride}-0.bin`, idxKey = `${prefix}/map-data/${frame}/overview-${level.stride}-0.idx`;
+    const tiles = level.shards.reduce((sum, s) => sum + s.count, 0) / WIND_OVERVIEW_MODES, v5Count = tiles * v5Modes;
+    const bin = objects.get(binKey)!.subarray(0, v5Count * WIND_OVERVIEW_CHUNK_BYTES), idx = objects.get(idxKey)!.subarray(0, v5Count * 32);
+    objects.set(binKey, bin); objects.set(idxKey, idx);
+    return { stride: level.stride, shards: [{ sha256: await sha256Hex(bin), bytes: bin.byteLength, indexSha256: await sha256Hex(idx), count: v5Count }] };
+  }));
+  const v5FrameBytes = encodeJson({ ...rawFrame, version: 5, overview: v5Overview });
+  const frameKey = `${prefix}/map-data/${frame}.json`, rootKey = `${prefix}/map-data.json`;
+  objects.set(frameKey, v5FrameBytes);
+  const rawRoot = JSON.parse(new TextDecoder().decode(objects.get(rootKey)!)) as { frames: Array<{ id: string; bytes: number; sha256: string }>; layout?: unknown };
+  const frameSha = await sha256Hex(v5FrameBytes);
+  const v5RootBytes = encodeJson({ ...rawRoot, layout: 'heterogeneous', frames: [{ id: frame, bytes: v5FrameBytes.byteLength, sha256: frameSha }] });
+  objects.set(rootKey, v5RootBytes);
+  const v5Ref = { bytes: v5RootBytes.byteLength, sha256: await sha256Hex(v5RootBytes) };
+  const v5Bucket = {
+    get: async (key: string, options?: { range?: { offset: number; length: number } }) => {
+      const file = objects.get(key);
+      if (!file) return null;
+      const range = options?.range, slice = Uint8Array.from(range ? file.subarray(range.offset, range.offset + range.length) : file);
+      return { size: file.byteLength, ...(range ? { range } : {}), customMetadata: { sha256: await sha256Hex(file) }, body: bodyOf(slice) };
+    }
+  } as unknown as R2Bucket;
+  const v5Manifest = { ...local.manifest, frames: [local.manifest.frames[0]!], mapFrameCount: 1, mapData: v5Ref };
+  const v5Entry = { ...entry(), mapData: v5Ref };
+  const served = await windFrame(v5Bucket, v5Manifest, v5Entry, frame, ctx, signal);
+  expect(served.descriptor.version).toBe(5);
+  const tiles = v5Overview[0]!.shards[0]!.count / v5Modes;
+  expect((await windChunk(v5Bucket, v5Manifest, v5Entry, frame, 'overview-2', tiles * v5Modes - 1, ctx, signal)).length).toBe(WIND_OVERVIEW_CHUNK_BYTES);
+  await expect(windChunk(v5Bucket, v5Manifest, v5Entry, frame, 'overview-2', tiles * v5Modes, ctx, signal)).rejects.toMatchObject({ status: 404 });
 });
 
 it('serves verified lift levels and rejects strides the frame does not list', async () => {

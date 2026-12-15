@@ -1,6 +1,6 @@
 import { nearerContributor, normalizeLon, prepareGridGeometry, withinGeographicBounds, type GeographicBounds, type Grid, type GridGeometry } from '@av/contracts/geometry';
 import { STATUS_MASK, STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
-import { FINE_CELL, decodeLift, planarChunks, encodeWindByte, WIND_CHUNK_LIMIT, WIND_HEIGHTS, WIND_OVERVIEW_MODES, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
+import { FINE_CELL, decodeLift, planarChunks, encodeWindByte, WIND_CHUNK_LIMIT, WIND_HEIGHTS, WIND_LIFT_MODE, WIND_FINE_CELL_BYTES, WIND_FRAME_LIMIT, WIND_OVERVIEW_TILE_SIZE, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, windOverviewLayout, type TileMask } from '@av/contracts/wind-data';
 import { decodePackedWindChunk, encodeWindColumns, samplePackedWindColumns, type PackedWindChunk } from '@av/forecast/wind';
 import type { PinnedBuild } from './client-types.ts';
 import type { PreparationBudget } from './client-preparation-budget.ts';
@@ -262,7 +262,7 @@ export class WindDataSource {
         if (tile >= first && tile < first + overview.tileCount) this.transport.release(entry);
       }
     }
-    const kept = keep === 0 ? 'surface' : keep === WIND_OVERVIEW_MODES - 1 ? 'lift' : WIND_HEIGHTS[keep - 1];
+    const kept = keep === 0 ? 'surface' : keep === WIND_LIFT_MODE ? 'lift' : WIND_HEIGHTS[keep - 1];
     this.prepared.trim(kept as WindHeight);
     for (const [key, item] of this.fields) if (key !== kept) { item.dispose(); this.fields.delete(key); }
   }

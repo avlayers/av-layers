@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { encodeBoundedJson, parseBoundedJson, type ModelId, type StoredModelPointer } from '@av/contracts';
 import { parseWindFrame, windDataSchema, windFrameLayout, windFrameParts } from '@av/contracts/wind-data';
-import { SERIES_INDEX_LIMIT, seriesPartSlots, seriesPrefix, seriesWindow, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
+import { SERIES_INDEX_JSON_TOKENS, SERIES_INDEX_LIMIT, seriesPartSlots, seriesPrefix, seriesWindow, windSeriesSchema, type WindSeries } from '@av/contracts/wind-series';
 import { runConcurrent } from './concurrent.js';
 import { writeImmutable } from './immutable-upload.js';
 import { sha256 } from './local-file.js';
@@ -77,7 +77,7 @@ async function copy(store: ObjectStorage, model: ModelId, entry: Entry & { mapDa
     objects++; bytes += digests.length;
     pages[page]!.windows[window] = { indexSha256: index.sha256, parts };
   });
-  const index = encodeBoundedJson(windSeriesSchema.parse({ version: 1, model, buildId, mapData: entry.mapData, frames: root.frames.map(frame => frame.id), kinds } satisfies WindSeries), SERIES_INDEX_LIMIT);
+  const index = encodeBoundedJson(windSeriesSchema.parse({ version: 1, model, buildId, mapData: entry.mapData, frames: root.frames.map(frame => frame.id), kinds } satisfies WindSeries), SERIES_INDEX_LIMIT, SERIES_INDEX_JSON_TOKENS);
   await writeImmutable(store, `${prefix}/index.json`, index, { contentType: 'application/json', signal });
   return { objects: objects + 1, bytes: bytes + index.length };
 }

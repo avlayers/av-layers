@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import configuration from '../config/models.json' with { type: 'json' };
-import { assertWindFrameLayout, decodeLift, encodeLift, encodeWindByte, encodeTileMask, liftOverviewLayout, liftOverviewStrides, overviewStrides, parseWindFrame, windFrameParts, windLayout, windOverviewLayout, LIFT_OVERVIEW_TILE_SIZE, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, validateOverviewMode, type WindFrame } from './wind-data.ts';
+import { assertWindFrameLayout, decodeLift, encodeLift, encodeWindByte, encodeTileMask, liftOverviewLayout, liftOverviewStrides, overviewStrides, parseWindFrame, windFrameParts, windLayout, windOverviewLayout, LIFT_OVERVIEW_TILE_SIZE, WIND_FRAME_LIMIT, WIND_FRAME_MAX_PAGES, WIND_LIFT_MODE, WIND_MSL_HEIGHTS, WIND_OVERVIEW_CHUNK_BYTES, WIND_OVERVIEW_MODES, WIND_OVERVIEW_TILE_SIZE, encodeOverviewMode, overviewChunkId, overviewMode, overviewStatus, overviewU, overviewV, validateOverviewMode, type WindFrame } from './wind-data.ts';
 import { planWholeDomainGrid } from './whole-domain-grid.ts';
 import type { Grid } from './geometry.ts';
 
@@ -32,8 +32,8 @@ it('admits the largest current model frame inventory within the shared byte and 
 });
 
 it('rejects old target codecs and inventory excess before accepting a frame', () => {
-  for (const version of [2, 3, 6]) expect(() => parseWindFrame(bytes({ ...frame, version }))).toThrow();
-  expect(parseWindFrame(bytes({ ...frame, version: 5 })).version).toBe(5);
+  for (const version of [2, 3, 7]) expect(() => parseWindFrame(bytes({ ...frame, version }))).toThrow();
+  for (const version of [5, 6]) expect(parseWindFrame(bytes({ ...frame, version })).version).toBe(version);
   const fields = [{ layer: 'precip-rate', scale: 100, offset: 0, levels: [{ stride: 1 }], shards: [shard] }];
   expect(parseWindFrame(bytes({ ...frame, version: 5, fields })).fields).toEqual(fields);
   expect(() => parseWindFrame(bytes({ ...frame, version: 4, fields }))).toThrow('version 5');
@@ -60,12 +60,17 @@ it('admits frames without overview levels and validates every overview page agai
     wind: shards(windLayout(grids.native.width, grids.native.height, 16, 1)), fine: shards(windLayout(65, 65, 64)), lift: lift(grids.fine) };
   expect(() => assertWindFrameLayout(parseWindFrame(bytes(descriptor)), grids)).not.toThrow();
   expect(windFrameParts(descriptor).map(part => part.kind)).toEqual(['wind', 'fine', 'lift-2', 'lift-4']);
-  const overview = [2, 4].map(stride => ({ stride, shards: shards(windOverviewLayout(grids.native, stride)) }));
-  // 513 tiles, published once per mode.
-  expect(overview[0].shards.map(part => part.count)).toEqual([...Array<number>(12).fill(512), 513 * WIND_OVERVIEW_MODES - 12 * 512]);
+  const overview = [2, 4].map(stride => ({ stride, shards: shards(windOverviewLayout(grids.native, stride, 4)) }));
+  // 513 tiles, published once per mode (12 modes in versions 4–5, 20 modes in version 6).
+  expect(overview[0].shards.map(part => part.count)).toEqual([...Array<number>(12).fill(512), 513 * 12 - 12 * 512]);
   expect(overview[0].shards[12].bytes).toBe(12 * WIND_OVERVIEW_CHUNK_BYTES);
   descriptor.overview = overview;
   expect(() => assertWindFrameLayout(parseWindFrame(bytes(descriptor)), grids)).not.toThrow();
+  expect(() => assertWindFrameLayout({ ...descriptor, version: 6 }, grids)).toThrow('layout mismatch');
+  const overviewV6 = [2, 4].map(stride => ({ stride, shards: shards(windOverviewLayout(grids.native, stride, 6)) }));
+  expect(overviewV6[0].shards.map(part => part.count)).toEqual([...Array<number>(20).fill(512), 513 * WIND_OVERVIEW_MODES - 20 * 512]);
+  expect(() => assertWindFrameLayout(parseWindFrame(bytes({ ...descriptor, version: 6, overview: overviewV6 })), grids)).not.toThrow();
+  expect(() => assertWindFrameLayout({ ...descriptor, version: 5, overview: overviewV6 }, grids)).toThrow('layout mismatch');
   expect(windFrameParts(descriptor).map(part => part.kind)).toEqual(['wind', 'fine', 'overview-2', 'overview-4', 'lift-2', 'lift-4']);
   expect(() => assertWindFrameLayout({ ...descriptor, overview: [overview[1]] }, grids)).toThrow('stride mismatch');
   expect(() => assertWindFrameLayout({ ...descriptor, overview: [overview[0], overview[0]] }, grids)).toThrow('stride mismatch');
@@ -161,11 +166,14 @@ it('rejects malformed overview chunks', () => {
 });
 
 it('maps wind heights to modes and gives each mode a consecutive run of chunk ids', () => {
-  expect((['surface', 20, 4000, 'lift', 123] as const).map(height => overviewMode(height))).toEqual([0, 1, 10, WIND_OVERVIEW_MODES - 1, -1]);
+  expect((['surface', 20, 4000, 'lift', 123] as const).map(height => overviewMode(height))).toEqual([0, 1, 10, WIND_LIFT_MODE, -1]);
+  expect(WIND_MSL_HEIGHTS.map(height => overviewMode(height, 'msl'))).toEqual([12, 13, 14, 15, 16, 17, 18, 19]);
+  expect([overviewMode('surface', 'msl', 5), overviewMode('lift', 'msl', 5), overviewMode(1500, 'msl', 5), overviewMode(1500, 'msl', 6), overviewMode(20, 'msl', 6)]).toEqual([0, WIND_LIFT_MODE, -1, 14, -1]);
   const ids = new Set<number>();
   for (let mode = 0; mode < WIND_OVERVIEW_MODES; mode++) for (let tile = 0; tile < 3; tile++) ids.add(overviewChunkId(mode, tile, 3));
   expect([...ids]).toEqual(Array.from({ length: 3 * WIND_OVERVIEW_MODES }, (_, id) => id));
-  expect(windOverviewLayout({ width: 259, height: 2 }, 4)).toMatchObject({ tiles: 3, count: 36, chunkBytes: 5120, pages: 1 });
+  expect(windOverviewLayout({ width: 259, height: 2 }, 4, 5)).toMatchObject({ tiles: 3, modes: 12, count: 36, chunkBytes: 5120, pages: 1 });
+  expect(windOverviewLayout({ width: 259, height: 2 }, 4)).toMatchObject({ tiles: 3, modes: 20, count: 60, chunkBytes: 5120, pages: 1 });
 });
 
 it('stores cells as byte planes and reads them back unchanged', async () => {

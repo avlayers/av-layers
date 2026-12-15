@@ -32,8 +32,11 @@ it('holds every chunk a view inside the pack requests', () => {
 });
 
 it('holds every height of the finest wind overview and native wind only for detail areas', () => {
-  const finest = layout.overview![0]!.stride, shape = windOverviewLayout(native, finest), covered = tilesForBounds(native, pack, 32 * finest, 2 * finest)!;
-  expect(ids(`overview-${finest}`)).toEqual(Array.from({ length: WIND_OVERVIEW_MODES }, (_, mode) => covered.map(tile => mode * shape.tiles + tile)).flat());
+  const finest = layout.overview![0]!.stride, shape = windOverviewLayout(native, finest, layout.version), covered = tilesForBounds(native, pack, 32 * finest, 2 * finest)!;
+  expect(shape.modes).toBe(12);
+  expect(ids(`overview-${finest}`)).toEqual(Array.from({ length: shape.modes }, (_, mode) => covered.map(tile => mode * shape.tiles + tile)).flat());
+  const v6OverviewIds = packTiles({ ...layout, version: 6 }, { native, fine }, pack).filter(tile => tile.kind === `overview-${finest}`).map(tile => tile.tile);
+  expect(v6OverviewIds).toEqual(Array.from({ length: WIND_OVERVIEW_MODES }, (_, mode) => covered.map(tile => mode * shape.tiles + tile)).flat());
   expect(tiles.some(tile => tile.kind.startsWith('overview-') && tile.kind !== `overview-${finest}`)).toBe(false);
   // A pack too wide for 64 tiles of a level also holds the next one, which a view of the whole pack loads.
   const big: Grid = { ...native, width: 8192, height: 4096, dx: 0.01, dy: 0.01 }, box: GeographicBounds = [1, 1, 60, 39];

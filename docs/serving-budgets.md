@@ -137,9 +137,9 @@ combined work across all grids selected by a request.
   [wind contract](../packages/contracts/src/wind-data.ts) bounds descriptors,
   pages and chunks; serving hashes the selected range against its verified index.
   Batch admission counts the lift pyramid in the 32 KiB frame descriptor: the
-  admission reserves 21,972 B for the configured GFS coverage with eight scalar
-  fields, and HRDPS, the largest, 26,696 B; a dense GFS frame would need about
-  36 KiB.
+  admission reserves 21,968 B for the configured GFS coverage with nine scalar
+  fields (including `overview-terrain-m`), and HRDPS, the largest, 27,528 B; a
+  dense GFS frame would need about 34 KiB.
   The build layout reads the shared layout pinned by the map-data root. Older
   roots read every map frame descriptor, 8 at a time. A 32-entry, 256 KiB cache
   holds the result or records that frames differ.
@@ -191,7 +191,7 @@ shared in-flight pool. Version-5
 scalar/profile objects are at most 64 MiB; point requests read bounded ranges
 from them. Build admission and assembly enforce aggregate numeric bytes through
 [`BUILD_BUDGETS`](../apps/batch/src/capacity.ts).
-JSON structural token caps: 32,768 for manifests, 8,192 for other metadata,
+JSON structural token caps: 32,768 for manifests and series copy indexes, 8,192 for other metadata,
 262,144 for provenance, max depth 32, max 256 keys/elements per container. Request URLs cap
 at 16 KiB.
 
