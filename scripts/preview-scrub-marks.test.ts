@@ -27,6 +27,13 @@ it('fences late paints and repeated frame visits by input, build and generation'
   expect(scrubPaints(marks, 30, 50)).toEqual({ frame: 'f001', painted: { wind: 10 } });
 });
 
+it.each([{ generation: 2 }, { buildId: 'new' }])('keeps every layer on the first selection within a press, even after %j', change => {
+  const wind = { ...change, layer: 'wind' };
+  const marks = [mark('requested', 10), mark('painted', 12), mark('requested', 14, change),
+    mark('wind', 19, { ...wind, wind: { install: 15, uploadMs: 1, prewarmMs: 1 } }), mark('painted', 20, wind)];
+  expect(scrubPaints(marks, 9, 30)).toEqual({ frame: 'f001', painted: { lift: 3 } });
+});
+
 it('charges the active wind draw for work left at the press, excluding a stale visit', () => {
   const layer = 'wind', load = { start: 3, ready: 8, chunks: [{ start: 5, ready: 7 }] }, grid = { start: 9, ready: 15 };
   const wind = { load, grid, install: 18, uploadMs: 0.2, prewarmMs: 1.5 };

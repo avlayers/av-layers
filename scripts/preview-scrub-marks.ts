@@ -147,14 +147,12 @@ function windStages(marks: readonly ScrubMark[], from: number, request: ScrubMar
 
 /** Paints for requests begun within one input interval; all layers share the requested generation. */
 export function scrubPaints(marks: readonly ScrubMark[], from: number, until: number) {
-  const requests = marks.filter(mark => mark.name === 'av:requested' && mark.at >= from && mark.at < until);
-  const frame = requests[0]?.frame ?? null, painted: Record<string, number> = {};
+  const request = marks.find(mark => mark.name === 'av:requested' && mark.at >= from && mark.at < until && mark.frame !== null);
+  const frame = request?.frame ?? null, painted: Record<string, number> = {};
   let wind: ReturnType<typeof windStages>;
   for (const mark of marks) {
     if (mark.name !== 'av:painted' || mark.frame !== frame || mark.at < from || mark.at >= until || mark.layer === null || mark.layer in painted) continue;
-    const request = requests.find(row => row.at <= mark.at && row.frame === mark.frame
-      && row.buildId === mark.buildId && row.generation === mark.generation);
-    if (!request) continue;
+    if (!request || mark.at < request.at || mark.buildId !== request.buildId || mark.generation !== request.generation) continue;
     painted[mark.layer] = Math.round(mark.at - from);
     if (mark.layer === 'wind') wind = windStages(marks, from, request, mark);
   }
