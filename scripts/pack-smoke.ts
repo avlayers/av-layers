@@ -102,6 +102,24 @@ try {
   await cold.goto(savedUrl);
   await cold.locator('.launch-page .av-windgram-host:not([hidden])').waitFor({ timeout: 30_000 });
   check('a standalone saved launch reopens its Windgram offline', await cold.locator('h1').textContent() === 'Fixture Hill');
+  await cold.getByText('Offline ✓').waitFor();
+  const unknown = await launches.newPage();
+  await unknown.goto(`${stack.baseUrl}/launches/missing-hill`);
+  await unknown.locator('.launch-missing').waitFor();
+  check('an unknown offline launch offers saved places', await unknown.getByRole('link', { name: 'Fixture Hill' }).isVisible());
+  await unknown.close();
+  const removed = await cold.evaluate(async () => {
+    const css = document.querySelector<HTMLMetaElement>('meta[name="launch-assets"]')!.content.split(' ').find(path => path.endsWith('.css'))!;
+    for (const name of await caches.keys()) {
+      if (await (await caches.open(name)).delete(css)) {
+        window.dispatchEvent(new Event('focus'));
+        return true;
+      }
+    }
+    return false;
+  });
+  await cold.getByRole('button', { name: 'Download', exact: true }).waitFor();
+  check('evicting a launch stylesheet clears Offline', removed);
   await launches.close();
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });

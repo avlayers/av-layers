@@ -917,7 +917,7 @@ export function LaunchPage({
     return () => window.clearTimeout(timer);
   }, [canonicalPath, expired]);
 
-  const isSaved = site !== null && savedList.length >= 0 && saved(site);
+  const isSaved = site !== null && saved(site);
   useEffect(() => {
     if (isSaved && !Download && packsSupported()) void import('../packs/launch-offline').then(module => setDownload(() => module.LaunchDownload), () => {});
   }, [isSaved, Download]);

@@ -166,10 +166,18 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
         css: { entry: 5_500, firstForecast: 5_500, lazy: 12_500 } }),
       {
         name: 'launch-precache',
-        generateBundle(_options, bundle) {
-          for (const item of Object.values(bundle)) {
-            if (item.type === 'chunk' && item.moduleIds.some(id => /node_modules\/(?:maplibre-gl|@deck\.gl)\//.test(id))) this.error('Map library in launch page');
-            if (/\.(js|css)$/.test(item.fileName)) files.add(item.fileName);
+        transformIndexHtml: {
+          order: 'post',
+          handler(_html, { bundle }) {
+            if (!bundle) throw new Error('Missing launch graph');
+            const assets: string[] = [];
+            for (const item of Object.values(bundle)) {
+              if (item.type === 'chunk' && item.moduleIds.some(id => /node_modules\/(?:maplibre-gl|@deck\.gl)\//.test(id))) throw new Error('Map library in launch page');
+              if (!/\.(js|css)$/.test(item.fileName)) continue;
+              files.add(item.fileName);
+              assets.push('/' + item.fileName);
+            }
+            return [{ tag: 'meta', attrs: { name: 'launch-assets', content: assets.join(' ') } }];
           }
         }
       }
