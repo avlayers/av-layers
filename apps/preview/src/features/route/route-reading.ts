@@ -2,6 +2,7 @@ import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues, t
 import { CLIMB_BANDS, climbBandForNet, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
 import { alongTrackMps, bearingDeg, cumulativeM, frameIntervals, nearestFrame, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
+import type { GroundEnvelope } from './route-ground';
 import type { RouteHazardSpan } from './route-hazards';
 
 /** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, unstable air, a rain/wind advisory, weak lift, workable lift, or no data. */
@@ -105,7 +106,7 @@ export function groundNear(groundAt: readonly number[], ground: ArrayLike<number
 }
 
 /** The ground along a route: the evenly spaced line and the turnpoints (m MSL, NaN unknown). */
-export interface GroundLine {
+export interface GroundLine extends Pick<GroundEnvelope, 'approach'> {
   readonly groundAt: readonly number[];
   readonly ground: ArrayLike<number>;
   readonly cumulative: readonly number[];
@@ -124,6 +125,8 @@ export function groundOver(line: GroundLine, startM: number, endM: number, landi
     if (m === undefined || !Number.isFinite(m)) complete = false; else high = Math.max(high, m);
   };
   if (last >= 0) for (let i = Math.max(0, Math.floor(startM / (step || 1))); i <= Math.min(last, Math.ceil(endM / (step || 1))); i++) take(ground[i], groundAt[i]!);
+  const crest = line.approach;
+  if (crest && crest.atM >= startM && crest.atM <= endM) take(crest.m, crest.atM);
   line.cumulative.forEach((atM, i) => { if (atM >= startM && atM <= endM) take(line.turnpointGround[i], atM); });
   return !complete || high === -Infinity ? NaN : high;
 }
@@ -164,6 +167,7 @@ export function crux(line: GroundLine, samples: readonly RouteSample[], values: 
     if (top != null && (!least || top - groundM < least.clearanceM)) least = { atM, groundM, clearanceM: top - groundM, drawn };
   };
   line.groundAt.forEach((atM, i) => take(atM, line.ground[i]));
+  if (line.approach) take(line.approach.atM, line.approach.m);
   b = 0;
   line.cumulative.forEach((atM, i) => take(atM, line.turnpointGround[i]));
   return least;

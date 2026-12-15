@@ -10,12 +10,11 @@ import { etaAt, flightMs, pointAlong, type RouteSample, type Turnpoint } from '.
 import { solarPosition } from '@av/solar';
 import type { RouteWind } from './route-winds';
 import { applyHazardSpans, type RouteHazardSpan } from './route-hazards';
-import { crux, groundNear, type LegWind } from './route-reading';
+import { crux, groundNear, type GroundLine, type LegWind } from './route-reading';
 
 /** The forecast and ground along one route, as the strip draws them. */
-export interface RouteProfile {
+export interface RouteProfile extends GroundLine {
   readonly points: readonly Turnpoint[];
-  readonly cumulative: readonly number[];
   readonly startMs: number;
   readonly speedMps: number;
   /** The build read. */
@@ -33,16 +32,12 @@ export interface RouteProfile {
   readonly stallAtM?: number | null;
   /** Reached native-cell hazard and missing-data spans traversed independently of chart column spacing. */
   readonly hazardSpans?: readonly RouteHazardSpan[];
-  /** Ground (m MSL, NaN unknown) at `groundAt` metres along the route. */
-  readonly groundAt: readonly number[];
   /** The highest ground the line crosses within half a spacing of each entry: the chart's ground, what ceilings must clear. */
   readonly ground: Float32Array;
   /** The lowest ground there: airspace floors AGL count from it. */
   readonly groundLow: Float32Array;
   /** Ground under each entry's own point: winds pick their level from it. */
   readonly groundMid: Float32Array;
-  /** Ground at each turnpoint, for export. */
-  readonly turnpointGround: readonly number[];
   /** Samples still loading: the chart shows them filling in. */
   readonly pending?: ReadonlySet<number>;
   /** Wind at several heights along the route, once read. */
