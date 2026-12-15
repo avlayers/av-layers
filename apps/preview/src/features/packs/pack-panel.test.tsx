@@ -462,6 +462,30 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     };
   }
 
+  it('recalculates the selected area when a manual download reconnects', async () => {
+    const now = Date.now();
+    const env = await mountSession({ now, packs: [makePack('alps', 'Alps', [6, 45, 7, 46], [], now)] });
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement, map: env.fakeMap as never, launch: () => null,
+      launches: () => ({ saved: [], recent: [] }), opened: () => {}, progress: env.progress, hint: () => {}
+    });
+    session.toggle();
+    const select = env.host.querySelector('select')!;
+    const list = env.host.querySelector('details')!;
+    list.open = true;
+    list.dispatchEvent(new env.dom.Event('toggle'));
+    select.value = 'manual';
+    select.dispatchEvent(new env.dom.Event('change', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(200);
+    const transfer = env.host.querySelector('.packs-transfer')!;
+    expect(transfer.textContent).toContain('—');
+    env.dom.dispatchEvent(new env.dom.Event('online'));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(transfer.textContent).toContain('0 MB');
+    expect(env.sync).not.toHaveBeenCalled();
+    env.fakeMap.emit('remove');
+  });
+
   it('waits for a tap on an unknown connection and stores the download preference', async () => {
     const env = await mountSession({ now: Date.now(), packs: [], online: true });
     const session = env.panelMod.createPackSession({
