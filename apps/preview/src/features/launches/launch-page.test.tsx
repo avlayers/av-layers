@@ -394,6 +394,25 @@ describe('LaunchPage build expiry', () => {
     expect(host.querySelector('section.launch-summary')).not.toBeNull();
     expect(copyButton().disabled).toBe(false);
     expect(mapLink().getAttribute('href')).not.toContain('run=');
+
+    // A lagging catalog cannot offer the displaced build again.
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, cycle: displaced.manifest.cycle, latestBuildId: run06 }]);
+    win.document.dispatchEvent(new win.Event('visibilitychange'));
+    await flushEffects();
+    expect(host.querySelector('.launches-notice-row')).toBeNull();
+    expect(copyButton().disabled).toBe(false);
+
+    // An update to a new publication must also reject the displaced intermediate pointer.
+    const run12 = '20261030T120000Z-00000000-0000-4000-8000-000000000003';
+    mocks.catalog.mockResolvedValueOnce([{ model: 'gfs', available: true, cycle: displaced.manifest.cycle, latestBuildId: run12 }]);
+    mocks.latest.mockResolvedValueOnce(displaced);
+    win.dispatchEvent(new win.Event('online'));
+    await flushEffects();
+    host.querySelector<HTMLButtonElement>('.launches-notice-row button')!.click();
+    await flushEffects();
+    expect(alert()?.textContent).toContain('Run not ready');
+    expect(host.querySelector('section.launch-summary')).not.toBeNull();
+    expect(mapLink().getAttribute('aria-disabled')).toBeNull();
   });
 
   it('notices an Auto replacement on the five-minute poll and stops polling after unmount', async () => {

@@ -314,7 +314,8 @@ export function LaunchPage({
   const revoked = build && withdrawn.has(build.manifest.buildId);
   const expired = elapsed || !!revoked;
   const unavailable = revoked ? 'Forecast withdrawn' : 'Forecast expired';
-  const update = build && !expired && catalogUpdate(catalogModels.find(entry => entry.model === build.manifest.model), build.manifest);
+  const update = build && !expired && catalogUpdate(catalogModels.find(entry =>
+    entry.model === build.manifest.model && (!entry.latestBuildId || !withdrawn.has(entry.latestBuildId))), build.manifest);
   const copyBlock = expired ? unavailable : update ? 'Run superseded' : '';
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [requestedTime, setRequestedTime] = useState(route.validTime);
@@ -710,8 +711,8 @@ export function LaunchPage({
         }
         // Offline latest has no rollback history. Accept the exact restoration already seen in the catalog.
         if (request.replacing && previous?.build.manifest.buildId === request.replacing
-          && previous.build.manifest.model === nextBuild.manifest.model
-          && withdrawn.get(request.replacing) !== nextBuild.manifest.buildId && !laterBuild(nextBuild, previous.build)) {
+          && (withdrawn.has(nextBuild.manifest.buildId) || (previous.build.manifest.model === nextBuild.manifest.model
+            && withdrawn.get(request.replacing) !== nextBuild.manifest.buildId && !laterBuild(nextBuild, previous.build)))) {
           fail('Run not ready');
           return;
         }
