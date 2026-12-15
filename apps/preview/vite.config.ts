@@ -13,7 +13,6 @@ import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const BROWSER_FLOOR = ['safari17.4', 'chrome116', 'firefox124'];
-const modulePreload = { polyfill: false };
 
 const require = createRequire(import.meta.url);
 
@@ -214,7 +213,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
       }
     ],
     build: {
-      modulePreload,
+      modulePreload: { polyfill: false },
       outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: true,
       terserOptions: { compress: { passes: 3 } },
       rollupOptions: { output: { chunkFileNames: 'assets/l-[hash].js' }, input: fileURLToPath(new URL('launches.html', import.meta.url)) }
@@ -254,7 +253,6 @@ export default defineConfig(({ mode }) => ({
     }
   }, serviceWorker(apiBase(mode))],
   build: {
-    modulePreload,
     minify: 'terser',
     terserOptions: { compress: { passes: 2 } },
     // The browser floor in README.md; CSS is lowered to it too.
