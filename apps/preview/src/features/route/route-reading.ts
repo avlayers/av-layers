@@ -451,11 +451,6 @@ export async function integrateRoute(
   return { legs, legSpeedMps, speedSpans, stallAtM, samples, values, unreached, unforecastM };
 }
 
-/** Each leg's ground speed at airspeed `speedMps` in the samples' wind; null where it makes no progress. */
-export function legSpeeds(points: readonly Turnpoint[], samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], speedMps: number): (number | null)[] {
-  return legWinds(points, samples, values).map(leg => legSpeed(leg, speedMps));
-}
-
 /** The one thing the head says about a route, worst first. */
 export type Verdict =
   | { readonly kind: 'hazard'; readonly factor: StarFactor | 'unknown' }

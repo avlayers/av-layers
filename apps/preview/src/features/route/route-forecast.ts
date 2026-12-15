@@ -70,14 +70,6 @@ export class RouteForecast {
     this.evict();
   }
 
-  /** Values for `samples` from packs already in memory (null where a pack is not loaded or the sample lies past the run); makes no network requests. */
-  readLoaded(build: PinnedBuild, samples: readonly RouteSample[]): (RouteSampleValues | null)[] {
-    if (!samples.length) return [];
-    const { reads, packs } = routePackReads(build, samples);
-    const byKey = this.inMemory(build, packs);
-    return reads.map(read => routePackValues(build, read, byKey));
-  }
-
   /**
    * Reads `sample` synchronously if all its packs are already in memory (or known failed in `lost`),
    * returning `{ hit: true, value }`; otherwise `{ hit: false }` so the caller fetches via `read`.
@@ -106,7 +98,10 @@ export class RouteForecast {
     const cached = this.packs.get(key);
     if (cached) { this.packs.delete(key); this.packs.set(key, cached); return cached; }
     const load = this.api.routePack(build, block, day, this.controller.signal, priority).then(pack => {
-      if (this.packs.get(key) === load) this.loaded.set(key, pack);
+      if (this.packs.get(key) === load) {
+        this.loaded.set(key, pack);
+        if (!this.needed.has(key)) this.evict();
+      }
       return pack;
     }, () => { this.packs.delete(key); return null; });
     this.packs.set(key, load);

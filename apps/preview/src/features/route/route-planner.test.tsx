@@ -399,7 +399,11 @@ describe('route planner map line subcloud climb colouring (#695)', () => {
   });
 });
 
-it('waits for the causal scan at km 7 and keeps its storm when selected', async () => {
+it.each([
+  ['waits for the causal scan at km 7 and keeps its storm when selected', 'scan'],
+  ['recovers background packs when shown without reloading the selected flight', 'pack'],
+  ['recomputes the row after terrain recovers on another departure', 'terrain']
+])('%s', async (_, scenario) => {
   const win = new Window();
   vi.stubGlobal('document', win.document);
   vi.stubGlobal('window', win);
@@ -422,9 +426,13 @@ it('waits for the causal scan at km 7 and keeps its storm when selected', async 
   });
   let resume!: () => void;
   const gate = new Promise<void>(resolve => { resume = resolve; });
-  let waiting = false;
-  const read = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples, signal, priority) => {
-    if (priority === 'background' && samples.length > 1 && samples[0]!.atM > 0) {
+  let waiting = false, missing = scenario !== 'scan';
+  const read = vi.spyOn(RouteForecast.prototype, 'read').mockImplementation(async (_, samples, signal, priority, _part, lost) => {
+    if (scenario === 'pack' && missing && priority === 'background') {
+      lost!.add('lost');
+      return samples.map(() => null);
+    }
+    if (scenario === 'scan' && priority === 'background' && samples.length > 1 && samples[0]!.atM > 0) {
       waiting = true;
       await gate;
       signal.throwIfAborted();
@@ -432,12 +440,23 @@ it('waits for the causal scan at km 7 and keeps its storm when selected', async 
     return samples.map(delayedStorm);
   });
   const terrain = vi.spyOn(routeGround, 'groundEnvelope').mockImplementation(async (points, _, groundAt) => {
-    const high = new Float32Array(groundAt.length).fill(500);
-    return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(500), failed: false };
+    const failed = scenario === 'terrain' && missing;
+    const high = new Float32Array(groundAt.length).fill(failed ? NaN : 500);
+    return { high, low: high, mid: high, turnpoints: new Float32Array(points.length).fill(500), failed };
   });
   const first = () => root.querySelector<HTMLButtonElement>('.route-hour-chip')!;
   try {
     session.restore(encodeRoute(northbound), false);
+    if (missing) {
+      const other = () => root.querySelectorAll<HTMLButtonElement>('.route-hour-chip')[3]!;
+      await vi.waitFor(() => expect(other().dataset.condition).toBe('none'));
+      missing = false;
+      if (scenario === 'terrain') first().click();
+      else document.dispatchEvent(new win.Event('visibilitychange') as unknown as Event);
+      await vi.waitFor(() => expect(other().dataset.condition).toBe('good'));
+      expect(terrain).toHaveBeenCalledTimes(scenario === 'terrain' ? 2 : 1);
+      return;
+    }
     await vi.waitFor(() => expect(waiting).toBe(true));
     expect(first().getAttribute('aria-busy')).toBe('true');
     expect(first().hasAttribute('data-condition')).toBe(false);

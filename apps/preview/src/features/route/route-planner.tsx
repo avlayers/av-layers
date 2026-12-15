@@ -119,7 +119,8 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const startKey = computed(() => hours.value.hours.map(item => item.frame).join());
   // A different selection on the same row can reuse finished flights.
   const hourRun = computed(() => ({ key: startKey.value, points: points.value, speed: speedKmh.value, build: build.value, retry: retries.value }));
-  const hourScores = signal<{ run: ReturnType<typeof hourRun.peek>; conditions: ReturnType<typeof flightScore>['chip'][] } | null>(null);
+  const retryHours = signal(0);
+  const hourScores = signal<{ failed: boolean; run: ReturnType<typeof hourRun.peek>; conditions: ReturnType<typeof flightScore>['chip'][] } | null>(null);
   const score = computed(() => {
     const p = profile.value;
     return p && !p.pending ? flightScore(p, p, p.speedMps) : null;
@@ -211,7 +212,11 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     setOffline(on: boolean) { host.setOffline?.(on); },
     retryOffline() { host.retryOffline?.(); },
     // The new start's own frame: the cursor stays off until the pilot scrubs.
-    startAt(id: string) { startMs.value = msOf(id); host.selectFrame(id); host.changed(); },
+    startAt(id: string) {
+      const ms = msOf(id);
+      if (ms === startMs.peek()) retryMissing(); else startMs.value = ms;
+      host.selectFrame(id); host.changed();
+    },
     // Explicit pilot confirmation of a date shift when the asked start is outside the selected model's horizon.
     shiftDeparture(ms: number, id: string) { startMs.value = ms; followedMs = msOf(id); host.selectFrame(id); host.changed(); },
     async waypoints(task) {
@@ -306,14 +311,16 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
     const run = hourRun.value, { build: pinned, key } = run;
     if (!pinned || !key || sheet.value === 'peek' || !complete.value) return;
     const p = profile.peek()!, starts = key.split(','), frames = runFrames.peek();
-    const previous = hourScores.peek(), conditions = previous?.run === run ? previous.conditions.slice() : [];
+    void retryHours.value;
+    let incomplete = !!failed.peek();
+    const previous = hourScores.peek(), conditions = previous?.run === run && !previous.failed && !incomplete ? previous.conditions.slice() : [];
     const own = profileStart(frames, starts, p.startMs);
     if (own >= 0) conditions[own] = score.peek()!.chip;
-    const publish = () => { hourScores.value = { run, conditions: conditions.slice() }; };
+    const held = new Set<string>(), lost = new Set<string>();
+    const publish = () => { hourScores.value = { run, conditions: conditions.slice(), failed: incomplete || lost.size > 0 }; };
     publish();
     const hourController = new AbortController(), { signal } = hourController;
     // One background flight at a time, sharing loaded packs across the day.
-    const held = new Set<string>(), lost = new Set<string>();
     const remaining = async () => {
       for (const [i, id] of starts.entries()) {
         if (conditions[i]) continue;
@@ -326,14 +333,17 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
           conditions[i] = flightScore(p, flight, p.speedMps).chip;
         } catch {
           if (signal.aborted) return;
+          incomplete = true;
           conditions[i] = { condition: 'none', hazard: false };
         }
         publish();
       }
       mark('av:route-hours');
     };
-    void remaining().finally(() => forecast.release(held));
-    return () => hourController.abort();
+    // Animation frames can stay suspended after the row closes.
+    const release = () => { forecast.release(held); held.clear(); };
+    void remaining().finally(release);
+    return () => { hourController.abort(); release(); };
   });
 
   async function load(p: readonly Turnpoint[], speed: number, build: PinnedBuild, departure: number, signal: AbortSignal): Promise<void> {
@@ -422,8 +432,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
   const stopHintPlace = placeHint(host.root);
   // A read that lost tiles reads again once the network is back or the page is shown again.
   let wasOnline = online.peek();
-  const stopNetwork = effect(() => { const on = online.value; if (on && !wasOnline && failed.peek()) actions.retry(); wasOnline = on; });
-  const shown = () => { if (document.visibilityState === 'visible' && navigator.onLine !== false && failed.peek()) actions.retry(); };
+  function retryMissing() {
+    if (failed.peek()) actions.retry();
+    else if (hourScores.peek()?.failed) retryHours.value++;
+  }
+  const stopNetwork = effect(() => { const on = online.value; if (on && !wasOnline) retryMissing(); wasOnline = on; });
+  const shown = () => { if (document.visibilityState === 'visible' && navigator.onLine !== false) retryMissing(); };
   document.addEventListener('visibilitychange', shown);
 
   return {
