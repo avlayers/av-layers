@@ -7,6 +7,8 @@ import { createServices, initialModel, offlineFixture } from './app/services';
 import { queryModel, queryRun } from './features/navigation/query-model';
 import { bareOpen, readStoredView, safeStorage } from './features/navigation/stored-view';
 import './styles/index.css';
+import './ui/toast.css';
+import './ui/switch.css';
 import './app-layout.css';
 import './features/controls/model-picker.css';
 import './features/controls/field-row.css';
@@ -15,7 +17,6 @@ import './features/sites/site-search.css';
 import './features/location/location.css';
 import './features/controls/dock.css';
 import './features/controls/key.css';
-import './features/point/point-widgets.css';
 import './features/point/point-card.css';
 import './features/lift-map/reticle.css';
 

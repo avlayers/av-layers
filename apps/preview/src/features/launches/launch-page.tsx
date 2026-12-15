@@ -1,5 +1,4 @@
-import '../point/point-widgets.css';
-import './launch-page.css';
+import '../point/point-card.css';
 import {
   ApiClient,
   AUTO_MODEL_ID,
