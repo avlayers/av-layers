@@ -1207,11 +1207,11 @@ export function LaunchPage({
                     </div>
                     <div class="launch-kpi">
                       <span class="launch-kpi-label">{cardValues?.cloudBase ? 'Cloud base' : 'Top of lift'}</span>
-                      <span class="launch-kpi-val">
+                      <div class="launch-kpi-val">
                         <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
                         <Ceiling id="launch-terrain" values={cardValues} launch={site.altitude}
                           ground={series?.siteTerrain?.elevationM} units={units} reference={reference} select={setReference} />
-                      </span>
+                      </div>
                     </div>
                     <div class="launch-kpi">
                       <span class="launch-kpi-label">Peak net</span>
