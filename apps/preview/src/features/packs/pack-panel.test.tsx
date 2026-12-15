@@ -633,4 +633,54 @@ describe('createPackSession expiry and resume refresh (#706)', () => {
     expect(vi.getTimerCount()).toBe(0);
     expect(env.dispose).toHaveBeenCalledTimes(1);
   });
+
+  it('advances clock immediately in session.sync() so HELD/SCRIM and status update before a slow sync resolves', async () => {
+    const t0 = Date.parse('2026-12-03T12:00:00.000Z');
+    const alps = makePack('alps', 'Alps', [6, 45, 7, 46], [{
+      model: 'gfs',
+      buildId: 'gfs-12z',
+      cycle: '2026-12-03T12:00:00.000Z',
+      throughMs: t0 + 10 * 60_000,
+      held: true,
+      heldAt: t0
+    }], t0);
+
+    const env = await mountSession({ now: t0, packs: [alps], online: true, model: 'gfs' });
+    let finishSync!: () => void;
+    env.sync.mockImplementation(() => new Promise<void>(resolve => { finishSync = resolve; }));
+
+    const session = env.panelMod.createPackSession({
+      root: env.root as unknown as HTMLElement,
+      map: env.fakeMap as never,
+      launch: () => null,
+      launches: () => ({ saved: [], recent: [] }),
+      model: env.activeModel,
+      opened: () => {},
+      progress: env.progress,
+      hint: () => {}
+    });
+
+    expect(env.lastProgress.held).toBe(true);
+    expect(contains(env.sources.get('av-packs-held')!.data, 6.5, 45.5)).toBe(true);
+    expect(contains(env.sources.get('av-packs-scrim')!.data, 6.5, 45.5)).toBe(false);
+
+    // Simulate OS suspension past keptUntil, then start a slow online sync (e.g. visibilitychange > REFRESH_MS).
+    vi.setSystemTime(t0 + 75 * 60_000);
+    const pendingSync = session.sync();
+
+    // Even while packs.sync() is still pending, HELD/SCRIM and progress already reflect expiry.
+    expect(env.sync).toHaveBeenCalledTimes(1);
+    expect(env.lastProgress.held).toBe(false);
+    expect(env.lastProgress.stopped).toBe(true);
+    expect(env.lastProgress.models.size).toBe(0);
+    expect(env.lastProgress.states.get('alps')?.status).toBe('stopped');
+    expect(env.sources.get('av-packs-held')!.data.features).toEqual([]);
+    expect(env.sources.get('av-packs-scrim')!.data.features).toEqual([]);
+    expect(env.sources.get('av-packs-held')!.setData).toHaveBeenCalled();
+    expect(env.sources.get('av-packs-scrim')!.setData).toHaveBeenCalled();
+
+    finishSync();
+    await pendingSync;
+    env.fakeMap.emit('remove');
+  });
 });
