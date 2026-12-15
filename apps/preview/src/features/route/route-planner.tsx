@@ -348,11 +348,12 @@ function createRoutePlanner(host: RouteHost, initial: readonly Turnpoint[], fres
       const stillValues = await forecast.read(build, still, signal, 'foreground', part, lost);
       const stillLegs = legWinds(p, still, stillValues);
       const samples = planSamples(p, { ...plan, legSpeedMps: stillLegs.map(leg => legSpeed(leg, speedMps)), speedSpans: legSpeedSpans(cumulative, stillLegs, speedMps) }), values = await forecast.read(build, samples, signal, 'foreground', undefined, lost);
-      const done = await retimed(p, plan, arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps), samples, values, moved => forecast.read(build, moved, signal, 'foreground', undefined, lost), { samples: still, values: stillValues });
+      const arrived = arrivalLegs(stillLegs, legWinds(p, samples, values), speedMps);
+      const done = await retimed(p, plan, arrived, samples, values, moved => forecast.read(build, moved, signal, 'foreground', undefined, lost), { samples: still, values: stillValues });
       const traversal = traverseRouteHazardCells(build, p, {
         startMs: departure, speedMps, frames,
         legSpeedMps: done.legSpeedMps,
-        speedSpans: legSpeedSpans(cumulative, done.legs, speedMps, done.legSpeedMps),
+        speedSpans: legSpeedSpans(cumulative, arrived.legs, speedMps, done.legSpeedMps),
         stallAtM: done.stallAtM
       });
       const hazardValues = traversal.samples.length ? await forecast.read(build, traversal.samples, signal, 'foreground', undefined, lost) : [];

@@ -11,7 +11,7 @@ import { RouteForecast, PER_FRAME } from './route-forecast';
 import { applyHazardSpans, collectHazardSpans, MAX_HAZARD_CELLS, traverseRouteHazardCells } from './route-hazards';
 import { departure, frameHalfStepMs, hourConditions, hourHazardSamples, hourLegSpeeds, hourSamples, ownHour, profileStart, startFrame, startHours } from './route-hours';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
-import { arrivalLegs, clearedGround, crux, hazardRuns, legSpeed, legWinds, retimed, verdict as routeVerdict, type GroundLine } from './route-reading';
+import { arrivalLegs, clearedGround, crux, hazardRuns, legSpeed, legSpeedSpans, legWinds, retimed, verdict as routeVerdict, type GroundLine } from './route-reading';
 import { peekShape } from './route-strip';
 
 const HOUR = 3_600_000;
@@ -899,6 +899,64 @@ describe('route start hours', () => {
     const cappedDenseVals = await cleanForecast.read(build, cappedDense.samples, signal, 'background');
     const cappedChips = hourConditions(cleanStill.byStart, cleanStillVals, clearedGround(flatLine, cleanStill.along), [false], cleanStill.along, { byStart: cappedDense.byStart, values: cappedDenseVals, truncated: cappedDense.truncated });
     expect(cappedChips[0]).toEqual({ condition: 'none', hazard: false });
+
+    // 9. Mid-leg Pass-3 stallAtM: traversal uses pre-recheck arrived.legs speeds so reached cells right up to
+    // stallAtM are preserved (not dropped by a rechecked null speed span starting half a sample spacing earlier),
+    // while post-stall hazards stay excluded, and null speedSpans cap reachedEndM cleanly.
+    const pass3Plan = { startMs, speedMps, minSpacingM, perFrame: PER_FRAME, frames: routeFrames };
+    const pass3Still = planSamples(route, pass3Plan);
+    // Pass 1 sees a light headwind (-1 m/s -> 4.55 m/s ground speed); Pass 2 sees a slower headwind (-2.5 m/s -> 3.05 m/s)
+    // so Pass 3 retiming shifts late samples into f010 where a stalling -5 m/s northerly headwind hits.
+    const cleanVal = (windMps: number, hazard: 'gusts' | null = null) => ({
+      covered: true, noLift: false, night: false, liftMslM: 2400, liftAglM: 1900, climbMps: 2,
+      cloudBaseM: null, overdeveloped: false, lowCloud: false, thermalTopM: 2400, lclM: null,
+      wStarMps: 2.5, windFromDeg: 0, windMps, hazard, advisories: [],
+      surfaceTempC: null, dewPointC: null, cloudCoverPercent: null, lowCloudPercent: null, precipMmHr: null
+    });
+    const p3StillVals = pass3Still.map(() => cleanVal(1));
+    const p3StillLegs = legWinds(route, pass3Still, p3StillVals);
+    const p3Pass2Samples = planSamples(route, { ...pass3Plan, legSpeedMps: p3StillLegs.map(l => legSpeed(l, speedMps)), speedSpans: legSpeedSpans(cumulative, p3StillLegs, speedMps) });
+    const p3Pass2Vals = p3Pass2Samples.map(() => cleanVal(2.5));
+    const p3Arrived = arrivalLegs(p3StillLegs, legWinds(route, p3Pass2Samples, p3Pass2Vals), speedMps);
+    const p3Done = await retimed(route, pass3Plan, p3Arrived, p3Pass2Samples, p3Pass2Vals, async moved =>
+      moved.map(s => cleanVal(s.frame === 'f010' ? 5 : 2.5)), { samples: pass3Still, values: p3StillVals });
+    expect(p3Done.stallAtM).not.toBeNull();
+    expect(p3Done.stallAtM!).toBeGreaterThan(20_000);
+    expect(p3Done.stallAtM!).toBeLessThan(length);
+    // Using arrived.legs (as route-planner.tsx does) reaches all the way to stallAtM without premature abort.
+    const p3Trav = traverseRouteHazardCells(build, route, {
+      startMs, speedMps, frames: routeFrames,
+      legSpeedMps: p3Done.legSpeedMps,
+      speedSpans: legSpeedSpans(cumulative, p3Arrived.legs, speedMps, p3Done.legSpeedMps),
+      stallAtM: p3Done.stallAtM
+    });
+    expect(p3Trav.reachedEndM).toBeCloseTo(p3Done.stallAtM!, 6);
+    expect(p3Trav.spans.at(-1)?.endM).toBeCloseTo(p3Done.stallAtM!, 3);
+    // A hazard in the cell just before stallAtM (inside the half-spacing window) is caught; one past stallAtM is excluded.
+    const preStallM = p3Done.stallAtM! - 1500;
+    const preStallCell = routePackReads(build, [{ lat: route[0]!.lat + (route[1]!.lat - route[0]!.lat) * (preStallM / length), lon: 44.7, frame: 'f006' }]).reads[0]!.nativeCell!;
+    const postStallM = Math.min(length - 500, p3Done.stallAtM! + 6000);
+    const postStallCell = routePackReads(build, [{ lat: route[0]!.lat + (route[1]!.lat - route[0]!.lat) * (postStallM / length), lon: 44.7, frame: 'f006' }]).reads[0]!.nativeCell!;
+    const p3TravCells = new Set(routePackReads(build, p3Trav.samples).reads.map(r => r?.nativeCell));
+    expect(p3TravCells.has(preStallCell)).toBe(true);
+    expect(p3TravCells.has(postStallCell)).toBe(false);
+    // Direct null span in speedSpans also caps reachedEndM cleanly at span.startM.
+    const nullSpanTrav = traverseRouteHazardCells(build, route, {
+      startMs, speedMps, frames: routeFrames,
+      speedSpans: [{ startM: 0, endM: 18_000, speedMps }, { startM: 18_000, endM: length, speedMps: null }]
+    });
+    expect(nullSpanTrav.reachedEndM).toBe(18_000);
+    expect(nullSpanTrav.spans.at(-1)?.endM).toBeCloseTo(18_000, 3);
+
+    // 10. Grid-boundary grazing segment (c0 === c1 < 1 - EPS) still emits the trailing off-grid span as missing.
+    const cornerIn = nativeGeo.gridToGeographic(0, 10)!;
+    const outsideWest = nativeGeo.gridToGeographic(-2, 10)!;
+    const grazeRoute = [cornerIn, outsideWest];
+    const grazeLen = cumulativeM(grazeRoute).at(-1)!;
+    const grazeTrav = traverseRouteHazardCells(build, grazeRoute, { startMs, speedMps, frames: routeFrames });
+    expect(grazeTrav.spans.some(s => s.sampleIndex === -1 && s.endM >= grazeLen - 1)).toBe(true);
+    const grazeSpans = collectHazardSpans(grazeTrav, grazeTrav.samples.map(() => cleanVal(0)));
+    expect(grazeSpans.some(s => s.hazard === 'hazard-data-missing' && s.endM >= grazeLen - 1)).toBe(true);
   });
 
   it('downgrades departure chips when final daylight interval rates night with positive w* (#562)', () => {

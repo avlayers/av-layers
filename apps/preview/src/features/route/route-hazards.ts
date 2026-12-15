@@ -155,7 +155,9 @@ function ddaSegment(
   let cx = startCell(sx0, stepX), cy = startCell(sy0, stepY);
 
   if (subM <= EPS) {
-    return emit(clampCol(cx, width, wrap), clampRow(cy, height), m0, m1);
+    if (!emit(clampCol(cx, width, wrap), clampRow(cy, height), m0, m1)) return false;
+    if (c1 < 1 - EPS && !emit(-1, -1, segStartM + spanM * c1, segEndM)) return false;
+    return true;
   }
 
   let tMaxX = stepX > 0 ? (cx + 0.5 - sx0) / dx : stepX < 0 ? (cx - 0.5 - sx0) / dx : Infinity;
@@ -265,7 +267,8 @@ export function traverseRouteHazardCells(
   }
   const nullLeg = options.legSpeedMps?.indexOf(null) ?? -1;
   const nullLegAtM = nullLeg >= 0 ? cumulative[nullLeg]! : Infinity;
-  const reachedEndM = Math.max(0, Math.min(length, nullLegAtM, options.stallAtM ?? Infinity));
+  const nullSpanAtM = options.speedSpans?.find(span => span.speedMps === null)?.startM ?? Infinity;
+  const reachedEndM = Math.max(0, Math.min(length, nullLegAtM, nullSpanAtM, options.stallAtM ?? Infinity));
   const grid = nativeGridOf(build), geometry = grid ? gridGeometry(grid) : null;
   if (!grid || !geometry) {
     return { samples, spans: [{ startM: 0, endM: reachedEndM, sampleIndex: -1 }], truncated: false, truncatedFromM: null, reachedEndM };
