@@ -6,7 +6,7 @@ import { solarPosition } from '@av/solar';
 import type { ModelId } from '@av/contracts/publication';
 import { compassPoint, displayedWindSpeed, windSpeedUnitLabel } from '@av/contracts/units';
 import { formatShortDayLabel } from '@av/windgram';
-import { CLIMB_DRAWN_MPS } from '../../layers/registry';
+import { CLIMB_DRAWN_MPS } from '../../layers/lift';
 import { glyphElement } from '../../ui/glyphs';
 import { hazardItems } from './hazard-items';
 

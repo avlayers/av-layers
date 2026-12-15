@@ -43,7 +43,8 @@ import { Glyph } from '../../ui/glyphs';
 import { ParentCheck } from '../point/parent-check';
 import { airspaceAt, UNKNOWN_AIRSPACE } from '../airspace/airspace-query';
 import { resetAirspacePresence } from '../airspace/airspace-tiles';
-import { bandSwatches, starFigure, starSwatch } from '../controls/legend-model';
+import { online } from '../../platform/network';
+import { bandSwatches, starFigure, starSwatch } from '../../layers/bands';
 import { createModelComparison, type ModelComparison } from '../point/model-compare';
 import type { PointHour } from '../point/point-session';
 import { AirspaceBox, assessedHourPresentation, cardHour, cardWeekday, DayStrip, gustWindowLabel, Ceiling, TierPill, Verdict, WindRose } from '../point/point-widgets';
@@ -484,7 +485,7 @@ export function LaunchPage({
 
   // Update document title
   useEffect(() => {
-    document.title = site ? `${site.english || site.name} · Windmark` : 'Launches · Windmark';
+    document.title = `${site?.english || site?.name || 'Launches'} · AV Layers`;
   }, [site]);
 
   const siteLat = site?.lat ?? null;
@@ -984,7 +985,7 @@ export function LaunchPage({
   useEffect(() => {
     if (isSaved && !Download && packsSupported()) void import('../packs/launch-offline').then(module => setDownload(() => module.LaunchDownload), () => {});
   }, [isSaved, Download]);
-  const savedFallback = navigator.onLine === false ? savedList.map(item =>
+  const savedFallback = !online.value ? savedList.map(item =>
     <a key={launchPageUrl(item)} class="launch-btn" href={launchPageUrl(item)}>{item.name}</a>) : null;
 
   if (siteState === 'loading') {
@@ -1073,7 +1074,7 @@ export function LaunchPage({
   };
   const offset = offer && requestedTime ? Math.round((Date.parse(offer) - Date.parse(requestedTime)) / 60_000) : 0;
   const hourStamp = validMs !== null ? `${cardWeekday(validMs, timeZone)} ${cardHour(validMs, timeZone)}` : '–';
-  const starSwatches = bandSwatches('star-rating', theme);
+  const starSwatches = bandSwatches(theme);
   const hasForecastError = requestStatus === 'error' || Boolean(requestError);
   const showSeries = !expired && Boolean(series);
   const showLoadingSkeleton = !showSeries && !hasForecastError && (!expired || requestStatus === 'loading');
@@ -1207,11 +1208,11 @@ export function LaunchPage({
                     </div>
                     <div class="launch-kpi">
                       <span class="launch-kpi-label">{cardValues?.cloudBase ? 'Cloud base' : 'Top of lift'}</span>
-                      <span class="launch-kpi-val">
+                      <div class="launch-kpi-val">
                         <Glyph id={cardValues?.cloudBase ? 'cloud-base' : 'tol'} width={12} height={12} />
                         <Ceiling id="launch-terrain" values={cardValues} launch={site.altitude}
                           ground={series?.siteTerrain?.elevationM} units={units} reference={reference} select={setReference} />
-                      </span>
+                      </div>
                     </div>
                     <div class="launch-kpi">
                       <span class="launch-kpi-label">Peak net</span>

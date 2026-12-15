@@ -6,7 +6,7 @@ import { themeOption, type MapTheme } from '../../themes/registry';
 import type { UnitSystem } from '@av/client';
 import { barbGeometry } from '@av/windgram/wind-barb';
 import { windBarbSpeedColor } from '@av/contracts/units';
-import { lonNear } from '../map/mercator';
+import { invMercY, lonNear, mercY } from '../map/mercator';
 import { cumulativeM, distanceText, MAX_TURNPOINTS, simplify, unwrapped, type Turnpoint } from './route-model';
 
 const SOURCE = 'av-route', CURSOR_SOURCE = 'av-route-cursor', READING_SOURCE = 'av-route-reading', READING = 'av-route-reading-line', READING_DASH = 'av-route-reading-dash', BARBS = 'av-route-barbs', WIND = 'av-route-wind', CASING = 'av-route-casing', LINE = 'av-route-line', ARROWS = 'av-route-arrows', MID = 'av-route-mid';
@@ -37,7 +37,7 @@ interface EditorOptions {
   onMapTap(): void;
 }
 
-type Hit = { kind: 'tp' | 'mid'; index: number };
+type Hit = { kind: 'tp'; index: number } | { kind: 'mid'; index: number; lat: number; lon: number };
 type Gesture =
   | { kind: 'drag'; pointerId: number; index: number; startX: number; startY: number; moved: boolean; inserted: boolean; before: Turnpoint[] }
   | { kind: 'press'; pointerId: number; startX: number; startY: number; timer: ReturnType<typeof setTimeout> };
@@ -428,19 +428,23 @@ export class RouteEditor implements MapChannel {
     });
     if (best) return best;
     for (const mid of this.mids()) {
-      const d = Math.hypot(mid.x - x, mid.y - y);
-      if (d <= bestD) { best = { kind: 'mid', index: mid.index }; bestD = d; }
+      const at = map.project([mid.lon, mid.lat]), d = Math.hypot(at.x - x, at.y - y);
+      if (d <= bestD) { best = { kind: 'mid', ...mid }; bestD = d; }
     }
     return best;
   }
 
-  /** Each leg's insert handle: on screen at `x`, `y`; none on a leg too short to tell from its ends, or on a full route. */
-  private mids(): { index: number; x: number; y: number; lat: number; lon: number }[] {
+  /** Insert handles bisect the drawn Mercator line, in the camera's copy of the world. */
+  private mids() {
     const map = this.options.map, pts = this.points, minLeg = this.lastPointer === 'mouse' ? MID_MIN_MOUSE : MID_MIN_TOUCH;
     if (pts.length >= MAX_TURNPOINTS) return [];
+    const center = map.getCenter().lng;
     return pts.slice(1).flatMap((to, i) => {
-      const from = pts[i]!, lon = lonNear(to.lon, from.lon), a = map.project([from.lon, from.lat]), b = map.project([lon, to.lat]);
-      return Math.hypot(a.x - b.x, a.y - b.y) < minLeg ? [] : [{ index: i, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, lat: (from.lat + to.lat) / 2, lon: lonNear((from.lon + lon) / 2, 0) }];
+      const from = pts[i]!, start = lonNear(from.lon, center), end = lonNear(to.lon, start);
+      const a = map.project([start, from.lat]), b = map.project([end, to.lat]);
+      return Math.hypot(a.x - b.x, a.y - b.y) < minLeg ? [] : [
+        { index: i, lat: invMercY((mercY(from.lat) + mercY(to.lat)) / 2), lon: (start + end) / 2 }
+      ];
     });
   }
 
@@ -468,8 +472,7 @@ export class RouteEditor implements MapChannel {
     const before = [...this.points];
     let index = hit.index;
     if (hit.kind === 'mid') {
-      const a = this.points[index]!, b = this.points[index + 1]!;
-      this.points.splice(index + 1, 0, { lat: (a.lat + b.lat) / 2, lon: lonNear((a.lon + lonNear(b.lon, a.lon)) / 2, 0) });
+      this.points.splice(index + 1, 0, { lat: hit.lat, lon: lonNear(hit.lon, 0) });
       index += 1;
     }
     this.lockMap(true);

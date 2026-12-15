@@ -37,8 +37,9 @@ it('clamps desktop card left clear of #right-rail when zoomed viewport leaves no
     Object.defineProperty(container, 'clientWidth', { value: 765 });
     Object.defineProperty(container, 'clientHeight', { value: 480 });
     container.getBoundingClientRect = () => ({ left: 0, right: 765, top: 0, bottom: 480, width: 765, height: 480 } as DOMRect);
+    const projected = { x: 375, y: 200 };
     const map = {
-      project: () => ({ x: 375, y: 200 }),
+      project: () => projected,
       getCenter: () => ({ lng: 0 }),
       getContainer: () => container
     };
@@ -49,6 +50,12 @@ it('clamps desktop card left clear of #right-rail when zoomed viewport leaves no
     const left = Number(match![1]);
     // Card right edge (left + 350) must stay clear of #right-rail (705 - 4 = 701).
     expect(left + 350).toBeLessThanOrEqual(701);
+    expect(card.hasAttribute('data-room-above')).toBe(false);
+    projected.y = 460;
+    anchor.sync();
+    expect(card.hasAttribute('data-room-above')).toBe(true);
+    anchor.clear();
+    expect(card.hasAttribute('data-room-above')).toBe(false);
   } finally {
     void win.happyDOM.close();
   }

@@ -175,7 +175,7 @@
   }
   button.point-hazard { cursor: pointer; }
   .point-hazard[data-hazard] { background: var(--av-hazard); box-shadow: none; color: var(--av-text-inverse); }
-  .point-summary:has(.point-cue) { z-index: var(--av-z-open); }
+  .point-summary:has(.point-cue), :is(.point-card, .point-summary):has(.ceiling-terrain[open]) { z-index: var(--av-z-open); }
   .point-cue { left: 0; align-items: start; padding: 8px; font-size: 0.75rem; }
   /* The box stands taller than the line it ends. */
   .point-verdict { overflow: clip visible; }
@@ -366,6 +366,7 @@
     }
     .point-summary .point-summary-tail { display: none; }
     .point-cue { top: auto; bottom: calc(100% + 4px); }
+    .point-summary .ceiling-levels { top: auto; bottom: calc(100% + 6px); }
     /*
      * The card and its ✕ stay clear of the right column: under it while that leaves 300 px, else beside it at full height.
      * `--card-beside` (on `.app` above, for the toasts too) is 0 under the column and large beside it.
@@ -393,7 +394,8 @@
       justify-content: center;
       gap: 0;
     }
-    .point-chart-ceiling { font-size: .66rem; padding: 0 3px; gap: 0; }
+    /* Leave the four tools on the chart's right edge their hit areas. */
+    .point-chart-ceiling:has(.ceiling-terrain) { max-width: calc(100% - 150px); font-size: .66rem; padding: 0 3px; gap: 0; }
     .point-info-trigger .point-info-coords {
       display: none;
     }
@@ -419,8 +421,21 @@
   .app:has(.point-card:not([hidden]):not([data-collapsed])) .maplibregl-ctrl-bottom-right { visibility: hidden; }
   @media (max-width: 760px) { .app:has(.point-summary:not([hidden])) .maplibregl-ctrl-bottom-right { visibility: hidden; } }
   .ceiling-button { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
-  .point-line .ceiling-button > span { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .25em; }
-  .ceiling-levels { white-space: pre-line; padding: 12px; border-radius: 8px; line-height: 1.6; }
+  .point-line .ceiling-button > span, .ceiling-button:has(+ .ceiling-terrain) > span { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .25em; white-space: nowrap; }
+  .point-line:first-child { overflow: visible; }
+  .ceiling-terrain summary { width: 24px; height: 20px; border-radius: 6px; }
+  .ceiling-button + .ceiling-terrain summary::before { left: -2px; }
+  .ceiling-terrain[open] summary { color: var(--av-accent-on); background: var(--av-accent); }
+  .ceiling-levels { top: calc(100% + 6px); left: 0; width: max-content; max-width: calc(100vw - 24px); }
+  .point-summary .ceiling-levels { right: 0; margin-inline: auto; }
+  [data-room-above] .ceiling-levels { top: auto; bottom: calc(100% + 6px); }
+  .ceiling-levels table { border-collapse: collapse; font-size: var(--av-text-lg); font-variant-numeric: tabular-nums; font-weight: 700; }
+  .ceiling-levels :is(th, td) { text-align: right; white-space: nowrap; padding: min(6px, 1dvh) 10px; border: 0; }
+  .ceiling-levels th:first-child { text-align: left; }
+  .ceiling-levels thead { background: var(--av-surface-subtle); font-size: .69rem; }
+  .ceiling-levels th, .ceiling-levels td:last-child { color: var(--av-text-muted); font-weight: 600; }
+  .ceiling-levels .glyph { margin-right: 6px; vertical-align: middle; }
+  .ceiling-levels tbody tr + tr { border-top: 1px solid var(--av-border-subtle); }
   .point-chart-ceiling {
     position: absolute;
     z-index: 5;

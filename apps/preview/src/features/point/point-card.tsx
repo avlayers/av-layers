@@ -289,7 +289,7 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
               {values?.cloudBase
                 ? <span class="point-line-lead" title={base}><Glyph id="clouds" width={15} height={15} /><span class="sr-only">{base}</span></span>
                 : <span class="tol-badge" title="Top of usable lift">▲ TOL</span>}
-              <Ceiling id="card-terrain" values={values} launch={launchM} pending={launchPending} ground={point.elevationM}
+              <Ceiling id="card-terrain" values={values} launch={launchM} pending={launchPending} ground={open ? point.elevationM : null}
                 units={units} reference={reference} select={commands.selectReference} />
             </div>
             <div class="point-line">
