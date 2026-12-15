@@ -87,13 +87,59 @@ describe('route section cursor', () => {
     expect(tile('[data-tile-wind-speed]')).not.toBe('—');
     show(0, 2900);
     expect(tile('[data-tile-wind-speed]')).toBe('—');
-    // Winds by height read up to one step above the highest, and not beyond.
-    const winds: RouteSectionWind[] = [0, 20_000, 40_000].flatMap(atM => [1000, 1500].map(heightM => ({ atM, heightM, fromDeg: 270, mps: 8 })));
-    const aloft = mountRouteSection(host, { ...input(columns), winds });
-    aloft.paint(aloft.near({ atM: 0, heightM: 1700, snap: null })!, false);
-    expect(tile('[data-tile-wind-speed]')).not.toBe('—');
-    aloft.paint(aloft.near({ atM: 0, heightM: 2000, snap: null })!, false);
-    expect(tile('[data-tile-wind-speed]')).toBe('—');
+  });
+
+  it('reads only the reached column and interpolates inside its own profile', () => {
+    const host = document.createElement('div');
+    const winds: RouteSectionWind[] = [
+      { atM: 0, heightM: 1500, fromDeg: 45, mps: 10 },
+      { atM: 0, heightM: 1000, fromDeg: 315, mps: 10 }
+    ];
+    const columns = [
+      column(0), column(20_000), column(30_000, { pending: true }),
+      column(40_000, { windMps: null }), column(60_000, { covered: false }), column(70_000)
+    ];
+    const cursor = mountRouteSection(host, { ...input(columns), lengthM: 70_000, winds, unreachedAtM: 61_000 });
+    const speed = (atM: number, heightM = 1250) => {
+      cursor.paint(cursor.near({ atM, heightM, snap: null })!, true);
+      return host.querySelector('[data-tile-wind-speed]')!.textContent;
+    };
+    expect(speed(0, 998)).toBe('—');
+    expect(speed(0, 1000)).toBe('36 km/h');
+    expect(speed(0)).toBe('25 km/h');
+    expect(host.querySelector('[data-tile-wind-dir]')!.textContent).toBe('N');
+    expect(speed(0, 1500)).toBe('36 km/h');
+    expect(speed(0, 1502)).toBe('—');
+    expect(speed(20_000)).toBe('22 km/h');
+    for (const atM of [30_000, 40_000, 60_000, 70_000]) expect(speed(atM)).toBe('—');
+  });
+
+  it.each([NaN, Infinity])('keeps only MSL over unknown ground (%s), including a keyboard step down', groundM => {
+    const host = document.createElement('div');
+    const cursor = mountRouteSection(host, input([column(0), column(40_000, { groundM })]));
+    const pick = cursor.step(cursor.near({ atM: 0, heightM: 1500, snap: null })!, 'right');
+    for (const at of [pick, cursor.step(pick, 'down')]) {
+      expect(at.snap).toBeNull();
+      cursor.paint(at, false);
+      expect(host.querySelector('[data-cursor-agl]')!.textContent).toBe('');
+      expect(host.querySelector('[data-cursor-msl]')!.textContent).toContain('MSL');
+      expect(cursor.describe(at)).toContain('MSL');
+      expect(cursor.describe(at)).not.toMatch(/AGL|ground|NaN/i);
+    }
+  });
+
+  it('withholds a nearby crest over a terrain gap and keeps the known touchdown', () => {
+    const host = document.createElement('div');
+    const columns = [column(0, { groundM: 900 }), column(400, { groundM: 900 }), column(40_000)];
+    const cursor = mountRouteSection(host, {
+      ...input(columns), ground: [{ atM: 0, m: 900 }, { atM: 1000, m: NaN }, { atM: 40_000, m: 600 }]
+    });
+    const gap = cursor.near({ atM: 400, heightM: 1500, snap: null })!;
+    cursor.paint(gap, true);
+    expect(host.querySelector('[data-cursor-agl]')!.textContent).toBe('');
+    expect(cursor.describe(gap)).not.toContain('ground');
+    expect(cursor.step(gap, 'down').snap).toBeNull();
+    expect(cursor.step(cursor.step(gap, 'right'), 'down')).toMatchObject({ snap: 'ground', heightM: 600 });
   });
 
   it('keeps the scale near the lift when a cloud towers far above its base', () => {

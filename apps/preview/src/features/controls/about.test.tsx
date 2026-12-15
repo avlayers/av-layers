@@ -2,7 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { renderToString } from 'preact-render-to-string';
-import { About } from './about';
+import { createStartup } from '../../app/startup';
+import type { PreviewCommands } from '../../app/preview-commands';
+import { createPreviewStore } from '../../stores/app-store';
+import { About, type ReportView } from './about';
+import { FieldRow } from './field-row';
 
 describe('About', () => {
   let host: HTMLElement;
@@ -25,7 +29,7 @@ describe('About', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  function reportParams(label: 'Report bug' | 'Report forecast', view: { model: string | null; run: string | null; time: string | null }) {
+  function reportParams(label: 'Report bug' | 'Report forecast', view: ReportView) {
     render(<About view={() => view} />, host);
     const anchor = Array.from(host.querySelectorAll<HTMLAnchorElement>('.about-links a')).find(a => a.textContent === label);
     expect(anchor).toBeDefined();
@@ -70,7 +74,34 @@ describe('About', () => {
     });
   });
 
-  it('retains coordinates and forecast state on Report forecast while omitting site, route, and non-allowlisted params', () => {
+  it('uses the open point at map precision only in forecast reports', () => {
+    window.history.replaceState(null, '', '/?lat=45.8140&lon=6.2470&z=10.5&site=Home+Launch&route=abcd&place=Home#track');
+    const view = { model: null, run: null, time: null, point: { lat: 0, lon: -122.019876 } };
+    expect(reportParams('Report forecast', view).query).toEqual({ lat: '0.0000', lon: '-122.0199', z: '10.5' });
+    expect(reportParams('Report bug', view).query).toEqual({});
+  });
+
+  it('reads the active forecast at the press, including after the point closes', async () => {
+    window.history.replaceState(null, '', '/?lat=45.8140&lon=6.2470&site=Home&route=abcd');
+    const store = createPreviewStore(createStartup('', null, false).initial);
+    render(<FieldRow store={store} commands={{} as PreviewCommands} />, host);
+    host.querySelector<HTMLDetailsElement>('.more-about')!.open = true;
+    const report = await vi.waitFor(() => {
+      const anchor = host.querySelector<HTMLAnchorElement>('.about-links a');
+      if (!anchor) throw new Error('Waiting for About');
+      return anchor;
+    }, { interval: 1 });
+    const read = () => {
+      report.dispatchEvent(new Event('focus'));
+      return Object.fromEntries(new URL(new URL(report.href).searchParams.get('link')!).searchParams);
+    };
+    store.writer.point({ open: true, at: { lat: 45.84789, lon: 6.24563 }, location: 'Home' });
+    expect(read()).toEqual({ lat: '45.8479', lon: '6.2456' });
+    store.writer.point({ open: false });
+    expect(read()).toEqual({ lat: '45.8140', lon: '6.2470' });
+  });
+
+  it('keeps the map centre without an open point and omits site, route, and non-allowlisted params', () => {
     window.history.replaceState(
       null,
       '',

@@ -1,4 +1,4 @@
-import { ApiClient } from '@av/client';
+import { ForecastClient } from '@av/client';
 import type { ModelId } from '@av/contracts/publication';
 import { buildCache, fromApi, PackQuotaError, hasPoint, markPoint, writePoint, writeTiles, type PackBuild, type PackPoint, type PackStore, type PointRoute } from './pack-store';
 
@@ -16,7 +16,7 @@ export async function downloadPoints(deps: { api: string; store: PackStore; cach
   if (!latest) return false;
   let whole = true;
   let writes: Promise<unknown>[] = [];
-  const api = new ApiClient({
+  const api = new ForecastClient({
     baseUrl: deps.api, ...(deps.now ? { now: deps.now } : {}),
     fetchImpl: async (input, init) => {
       const url = input instanceof Request ? input.url : String(input);

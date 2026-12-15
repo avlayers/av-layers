@@ -8,9 +8,9 @@ milliseconds until each traced layer (the map layer, `wind`, `clouds`,
 `isobars`, `rain`, `conv-lines`) was painted for the hour selected. The JSON
 report records the effective wind particle count, trail and prewarm steps,
 device profile, GL renderer, in-flight request quiet status, and final selected
-hour paint verification. Every `av:uploaded` mark is followed by `av:painted`
-two animation frames later, about when it reaches the screen (later in a
-background tab).
+hour paint verification. Wind marks `av:painted` on the first successful
+deck.gl draw of the installed field. Other layers mark `av:painted` two
+animation frames after `av:uploaded`.
 
 With `--gestures` it then drags the map away, zooms in, zooms out and drags
 back, and reports per gesture the forecast requests by chunk kind, the hours

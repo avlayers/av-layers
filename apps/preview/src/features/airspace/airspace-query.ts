@@ -174,8 +174,8 @@ interface RouteAirspaceRead {
  * the span between them, and stretches of one airspace under 500 m apart join for drawing (never across a stretch whose
  * tile failed); `spans` keeps the stretches as read, for the cursor.
  * Limits are m MSL drawn at least as thick as the airspace: flight-level floors low and ceilings high, AGL floors
- * over the lowest ground in reach of the stretch (`groundLow`) and ceilings over the highest (`ground`; open where none
- * is known). A tile that fails leaves its reads unknown rather than empty.
+ * over the lowest ground in reach of the stretch (`groundLow`) and ceilings over the highest (`ground`). A gap withholds
+ * the affected AGL boundary. A failed tile leaves its reads unknown.
  */
 export async function airspaceAlong(
   route: { readonly points: readonly Turnpoint[]; readonly cumulative: readonly number[] },
@@ -219,21 +219,28 @@ export async function airspaceAlong(
     for (const props of between[i] ?? []) add(props, reads[i]!, reads[i + 1]!);
   });
   const groundIn = (fromM: number, toM: number) => {
-    const inReach = (heights: ArrayLike<number>) => Array.from(heights).filter((m, i) => Number.isFinite(m) && groundAt[i]! >= fromM - groundStep && groundAt[i]! <= toM + groundStep);
-    const lows = inReach(groundLow), highs = inReach(ground);
-    return { low: lows.length ? Math.min(...lows) : null, high: highs.length ? Math.max(...highs) : null };
+    let low = Infinity, high = -Infinity;
+    for (const [i, at] of groundAt.entries()) {
+      if (at < fromM - groundStep) continue;
+      if (at > toM + groundStep) break;
+      low = Math.min(low, groundLow[i]!);
+      high = Math.max(high, ground[i]!);
+    }
+    return { low: Number.isFinite(low) ? low : null, high: Number.isFinite(high) ? high : null };
   };
   const zones = [...runs.values()].flat().map(({ props, fromM, toM, spans }) => {
     const { floor, ceiling } = limits(props), { low, high } = groundIn(fromM, toM), kind = props.k as ChartAirspace['kind'];
     const agl = (limit: AirspaceLimit) => limit.u !== 'UNL' && limit.u !== 'FL' && limit.d === 'GND', unknownTop = agl(ceiling) && high === null;
-    const unknownFloor = props.e && agl(floor) && !isSurface(floor) && low === null;
+    const unknownFloor = agl(floor) && !isSurface(floor) && low === null;
+    const missing = unknownFloor || unknownTop, area = identity(props, floor, ceiling);
+    const tag = missing && !area.equipment && !isSurface(floor) ? `${area.tag}–${limitText(ceiling)}` : area.tag;
     return {
-      ...identity(props, floor, ceiling), fromM, toM, ...spans.length > 1 ? { spans } : {},
+      ...area, tag, fromM, toM, ...spans.length > 1 ? { spans } : {},
       floorM: isSurface(floor) || unknownFloor ? null : agl(floor) ? limitMetres(floor) + (low ?? 0) : floorLowM(floor),
       ceilingM: unknownTop || ceiling.u === 'UNL' ? null : ceilingHighM(ceiling, high ?? 0),
-      ...props.e && (unknownTop || unknownFloor) ? { terrainMissing: true } : {},
+      ...missing ? { terrainMissing: true } : {},
       ...floor.u === 'FL' ? { flFloor: true } : {},
-      boxed: limitsFlight(kind, props.c, ceiling.u === 'UNL') && !unknownTop
+      boxed: limitsFlight(kind, props.c, ceiling.u === 'UNL') && !missing
     };
   }).sort((a, b) => a.fromM - b.fromM);
   return { zones, unknown };

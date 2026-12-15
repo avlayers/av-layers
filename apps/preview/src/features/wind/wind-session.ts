@@ -5,7 +5,7 @@ import { type WindDataCache, type WindPreparedGrid, type WindReference, WindCapa
 import { STATUS_NO_LIFT, STATUS_OUTSIDE, STATUS_UNAVAILABLE, STATUS_VALID } from '@av/contracts/layers';
 import type { MapBoundsPort, Bounds } from '../map/viewport-policy';
 import { cameraBounds, coversBounds, windBounds } from '../map/viewport-policy';
-import type { WindField } from './wind-overlay';
+import type { WindField, WindOverlay } from './wind-overlay';
 import { windStopsFor, type WindHeight, type WindStatus } from './wind-model';
 import { SelectionTrace, traceMark } from '../../platform/trace';
 import { constrainedNetwork, onNetworkChange } from '../../platform/network';
@@ -34,7 +34,12 @@ interface WindSessionOptions {
   readonly selectedPending?: (pending: boolean) => void;
   readonly relieveDisplay?: () => boolean;
   readonly overlay: { setWindActive(active: boolean, resident: boolean): void };
-  readonly field: { install?(field: WindField, prepared: WindPreparedGrid | null, mode: 'replace' | 'swap', frame?: string | null): void; setField(field: WindField, mode: 'replace' | 'swap', frame?: string | null): void; setPrepared(prepared: WindPreparedGrid | null, frame?: string | null): void; clear(): void };
+  readonly field: Partial<Pick<WindOverlay, 'renderState' | 'onDraw'>> & {
+    install?(field: WindField, prepared: WindPreparedGrid | null, mode: 'replace' | 'swap', frame?: string | null): void;
+    setField(field: WindField, mode: 'replace' | 'swap', frame?: string | null): void;
+    setPrepared(prepared: WindPreparedGrid | null, frame?: string | null): void;
+    clear(): void;
+  };
   readonly publish: {
     status(status: WindStatus): void;
     quality(overview: boolean): void;
@@ -273,7 +278,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   }
   function clearField(): void {
     const cleared = installed;
-    installed = null;
+    installed = null; trace.clear();
     // A field replaced in the same task never left the screen.
     if (cleared) queueMicrotask(() => { if (!installed) traceMark('av:cleared', { frame: cleared.frame, layer: 'wind', buildId: cleared.build.manifest.buildId }); });
     try { field.clear(); }
@@ -428,6 +433,17 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     });
     return false;
   }
+  function drawStatus(draw = field.renderState): WindStatus {
+    if (!draw) return 'ready';
+    if (draw.failed || draw.empty) return 'unavailable';
+    return draw.frame === installed?.frame && draw.generation > 0 && draw.generation === draw.installedGeneration ? 'ready' : 'loading';
+  }
+  function publishDraw(): void {
+    if (!installed || destroyed) return;
+    const displayed = drawStatus() === 'ready';
+    if (field.onDraw && (!displayed || active() && selected() === installed && options.shownHour()?.frame === installed.frame)) trace.painted(displayed);
+    publish.displayed(displayed); publish.quality(displayed && installed.source.isOverview === true); publish.pointWind();
+  }
   function install(job: WindJob, height: WindHeight, ref = refOf()): boolean {
     const key = slotKey(height, ref);
     const current = () => !destroyed && build === job.build && selected() === job && slotKey(state().height, refOf()) === key;
@@ -452,7 +468,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       installed = job; installedHeight = height; installedReference = ref;
       displayFailure = null;
       trace.mark('av:uploaded', { build: job.build, layer: 'wind', frame: job.frame }, job.bounds.join());
-      publish.displayed(true); publish.quality(job.source.isOverview === true); publish.pointWind();
+      publishDraw();
       ensureAloft();
       return true;
     } catch (error) {
@@ -477,10 +493,11 @@ export function createWindSession(options: WindSessionOptions): WindSession {
     if (destroyed || build !== s.build) return;
     const available = usableAt(job, s.height, ref);
     const failure = s.selectedFrame ? failures.get(s.selectedFrame) : undefined;
-    const displayFailed = displayFailure?.job === job && displayFailure?.key === key;
+    const draw = field.renderState;
+    const displayFailed = draw?.failed || displayFailure?.job === job && displayFailure?.key === key;
     setPending(active() && !available && !blocked() && (!failure || job?.status === 'loading'));
     publish.status(options.replacementFailed() || failure || displayFailed ? 'unavailable'
-      : available ? (cameraBelowTerrain(job, s.height, ref) ? 'below-terrain' : 'ready')
+      : available ? (cameraBelowTerrain(job, s.height, ref) ? 'below-terrain' : drawStatus(draw))
       : active() ? 'loading' : 'unavailable');
     options.overlay.setWindActive(active(), jobs.size > 0);
     publish.reservation();
@@ -717,6 +734,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
   };
   if ('onRelease' in options.cache) options.cache.onRelease = released;
   const unsubscribe = options.budget?.onRelease(released);
+  const unsubscribeDraw = field.onDraw?.(() => { if (installed) { publishDraw(); reconcile(); } });
   const unsubscribeNetwork = onNetworkChange(() => {
     if (destroyed) return;
     if (constrainedNetwork()) {
@@ -808,7 +826,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
         horizonNumericRemaining: selected()?.source.memoryUsage?.().horizonNumericRemaining ?? null,
         budgetUsed: options.budget?.used ?? options.cache.allocatedBytes, budgetLimit: options.budget?.limit ?? null };
     },
-    get displayed() { return !!installed; },
+    get displayed() { return !!installed && drawStatus() === 'ready'; },
     get resident() { return jobs.size + parked.size > 0; },
     get preparation() {
       const promised = horizonWindow().length, s = state(), ref = refOf(s);
@@ -820,7 +838,7 @@ export function createWindSession(options: WindSessionOptions): WindSession {
       if (destroyed) return;
       try { reset(); }
       finally {
-        destroyed = true; unsubscribe?.(); unsubscribeNetwork();
+        destroyed = true; unsubscribe?.(); unsubscribeDraw?.(); unsubscribeNetwork();
         if ('onRelease' in options.cache) options.cache.onRelease = null;
       }
     }

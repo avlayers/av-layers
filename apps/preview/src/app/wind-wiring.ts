@@ -126,12 +126,7 @@ export function createWindWiring(options: WindWiringOptions): WindWiring {
     selectedPending: options.selectedPending,
     relieveDisplay: () => relieve(Math.max(1, protectedBytes())) || overlay.relievePressure(),
     overlay: { setWindActive: (active, resident) => options.raster()?.setWindActive(active, resident) },
-    field: {
-      install: (field, prepared, mode, frame) => overlay.install(field, prepared, mode, frame),
-      setField: (field, mode, frame) => overlay.setField(field, mode, frame),
-      setPrepared: (prepared, frame) => overlay.setPrepared(prepared, frame),
-      clear: () => overlay.clear()
-    },
+    field: overlay,
     publish: {
       status: status => { writer.wind({ status }); controls?.setStatus(status); },
       quality: overview => { writer.wind({ overview }); controls?.setQuality?.(overview); },

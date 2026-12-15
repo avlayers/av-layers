@@ -119,7 +119,7 @@ export function planSamples(points: readonly Turnpoint[], options: {
 }
 
 /** The sample `atM` along the route, read at `frame`: four decimals (about 11 m) keep request URLs identical between edits that leave a point in place. */
-export function sampleAt(points: readonly Turnpoint[], cumulative: readonly number[], atM: number, etaMs: number, frame: string | null): RouteSample {
+function sampleAt(points: readonly Turnpoint[], cumulative: readonly number[], atM: number, etaMs: number, frame: string | null): RouteSample {
   const at = pointAlong(points, cumulative, atM);
   return { atM, lat: Math.round(at.lat * 1e4) / 1e4, lon: Math.round(at.lon * 1e4) / 1e4, leg: at.leg, etaMs, frame };
 }

@@ -10,6 +10,7 @@ vi.mock('./wind-deck', () => ({
     constructor(public map: unknown, public budget: unknown) { deck.instances.push(this as never); }
     setData(field: unknown, prepared: unknown, frame: unknown, options: unknown) { this.data.push({ field, prepared, frame, options }); }
     setOptions(options: unknown) { this.options.push(options); }
+    fail() {}
     clear() { this.cleared++; }
     destroy() { this.destroyed++; }
     relievePressure() { this.pressure++; return true; }

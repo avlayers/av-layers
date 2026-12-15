@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { render } from 'preact';
+import { act } from 'preact/test-utils';
 import { Window } from 'happy-dom';
 import { renderToString } from 'preact-render-to-string';
 import { createStartup } from '../../app/startup';
@@ -11,10 +12,40 @@ import { routeSampleValues } from '@av/client';
 import { mountRouteSection, routeSectionLayout, routeSectionSvg } from '@av/windgram/route-section';
 import { clearedGround, condition, conditionRuns, crux, integrateRoute, verdict as routeVerdict, type Verdict } from './route-reading';
 import { cumulativeM, planSamples, type RouteFrame } from './route-model';
-import { ownHour, hourConditions } from './route-hours';
+import { ownHour, hourCondition } from './route-hours';
 import { finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
-import { chartGround, clockText, stallAlong, stallInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
+import * as airspace from '../airspace/airspace-query';
+import { RouteProfileChart, chartGround, clockText, stallAlong, stallInclusive, turnpointEtaMs, type RouteProfile } from './route-profile';
+
+it('reprojects airspace when one terrain gap fills and another remains', async () => {
+  const win = new Window();
+  vi.stubGlobal('document', win.document);
+  const host = document.createElement('div');
+  const read = vi.spyOn(airspace, 'airspaceAlong').mockResolvedValue({ zones: [], unknown: [] });
+  const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
+  const draw = (ground: Float32Array) => {
+    const profile: RouteProfile = {
+      points, cumulative: [0, 9000], startMs: 0, speedMps: 10, buildId: 'b', legSpeedMps: [10],
+      legs: [], samples: [], values: [], groundAt: [0, 3000, 6000, 9000], ground, groundLow: ground, groundMid: ground, turnpointGround: []
+    };
+    render(<RouteProfileChart profile={profile} units="metric" theme={createStartup('', null, false).initial.intent.windgramTheme!}
+      timeZone="UTC" airspace loading={false} onScrub={() => {}} />, host);
+  };
+  try {
+    draw(Float32Array.of(900, NaN, NaN, 900));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    act(() => draw(Float32Array.of(900, NaN, NaN, 900)));
+    draw(Float32Array.of(900, 2100, NaN, 900));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(read.mock.calls[1]![1].ground[1]).toBe(2100);
+  } finally {
+    render(null, host);
+    read.mockRestore();
+    vi.unstubAllGlobals();
+    void win.happyDOM.close();
+  }
+});
 
 it('removes stale times, verdict and hour scores from visible and accessible summaries', () => {
   const points = [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.1 }];
@@ -553,9 +584,9 @@ it('renders instability advisory cue and never unqualified good for zero-rain CA
   };
   const v = routeVerdict(samples, values, [500, 500], profile.legs, 10_000, 10, crux(profile, samples, values));
   expect(v).toEqual({ kind: 'unstable', advisory: 'storm-risk' });
-  const computed = hourConditions([[0, 1]], values, [500, 500]);
-  expect(computed).toEqual([{ condition: 'unstable', hazard: false }]);
-  const own = ownHour(computed[0]!, v, false);
+  const computed = hourCondition(values, [500, 500]);
+  expect(computed).toEqual({ condition: 'unstable', hazard: false });
+  const own = ownHour(computed, v, false);
   expect(own).toEqual({ condition: 'unstable', hazard: false });
 
   const html = renderToString(<RouteStrip
@@ -666,8 +697,8 @@ it('renders warn-tier rain and wind/gust star-cap advisories with cockpit badges
       groundAt: [0, 10_000], ground: new Float32Array([350, 350]), groundLow: new Float32Array([350, 350]), groundMid: new Float32Array([350, 350]), turnpointGround: [350, 350]
     };
     const v = routeVerdict(samples, values, [350, 350], profile.legs, 10_000, 10, crux(profile, samples, values));
-    const computed = hourConditions([[0, 1]], values, [350, 350]);
-    const own = ownHour(computed[0]!, v, false);
+    const computed = hourCondition(values, [350, 350]);
+    const own = ownHour(computed, v, false);
     const html = renderToString(<RouteStrip
       points={points} profile={profile} verdict={v} current taskBlocked={false} loading={false} speedKmh={36} units="metric"
       theme={createStartup('', null, false).initial.intent.windgramTheme!} airspace={false} timeZone="UTC" drawing={false} adding={false} canUndo={false} sheet="half"

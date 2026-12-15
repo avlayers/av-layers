@@ -17,7 +17,7 @@ import { barbGeometry } from './wind-barb.ts';
 import { tile2x2Renderer } from './windgram-callout-tile.ts';
 import './styles/windgram-chart.css';
 import './styles/windgram-callout-tile.css';
-import { createRouteCursor, type RouteCursor } from './route-section-cursor.ts';
+import { createRouteCursor, reached, type RouteCursor } from './route-section-cursor.ts';
 import { routeAirspaceMarkup, type RouteAirspace } from './windgram-airspace.ts';
 
 export type { RouteAirspace } from './windgram-airspace.ts';
@@ -124,14 +124,13 @@ function routeSectionScale(input: Pick<RouteSectionInput, 'height' | 'columns' |
 export function routeSectionLayout(input: RouteSectionInput): RouteSectionLayout {
   const { width, lengthM, columns } = input, { left } = ROUTE_SECTION_MARGIN, right = width - ROUTE_SECTION_MARGIN.right;
   const scale = routeSectionScale(input), plotW = Math.max(1, right - left);
-  const ground = input.ground.filter(point => Number.isFinite(point.m));
   const groundAt = (atM: number) => {
-    if (!ground.length) return NaN;
-    const hi = ground.findIndex(point => point.atM >= atM);
-    if (hi < 0) return ground.at(-1)!.m;
-    if (hi === 0) return ground[0]!.m;
-    const a = ground[hi - 1]!, b = ground[hi]!;
-    return b.atM === a.atM ? b.m : a.m + (b.m - a.m) * (atM - a.atM) / (b.atM - a.atM);
+    const hi = input.ground.findIndex(point => point.atM >= atM);
+    const b = input.ground[hi] ?? input.ground.at(-1);
+    if (!b || !Number.isFinite(b.m)) return NaN;
+    if (hi <= 0 || b.atM === atM) return b.m;
+    const a = input.ground[hi - 1]!;
+    return Number.isFinite(a.m) ? a.m + (b.m - a.m) * (atM - a.atM) / (b.atM - a.atM) : NaN;
   };
   return {
     scale, left, right, groundAt,
@@ -173,16 +172,14 @@ function windRows(winds: readonly RouteSectionWind[], layout: RouteSectionLayout
 
 /** Positions for the time, Lift and ground rows: every turnpoint, then columns between them at label spacing. */
 function labelSlots(input: RouteSectionInput, layout: RouteSectionLayout): { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] {
-  // A turnpoint past a stall is never reached: its rows read `—`.
-  const reached = (atM: number) => input.unreachedAtM == null || (input.unreachedInclusive ? atM < input.unreachedAtM : atM <= input.unreachedAtM);
   const { x, left, right } = layout, kept: { x: number; atM: number; time: string; column: RouteSectionColumn | null }[] = [];
   // A reached turnpoint reads only reached columns.
-  const nearest = (atM: number) => input.columns.reduce<RouteSectionColumn | null>((best, column) => reached(column.atM) && (!best || Math.abs(column.atM - atM) < Math.abs(best.atM - atM)) ? column : best, null);
+  const nearest = (atM: number) => input.columns.reduce<RouteSectionColumn | null>((best, column) => reached(input, column.atM) && (!best || Math.abs(column.atM - atM) < Math.abs(best.atM - atM)) ? column : best, null);
   const fits = (at: number) => kept.every(slot => Math.abs(slot.x - at) >= LABEL_SPACING);
   const clampX = (at: number) => Math.min(right - 14, Math.max(left + 14, at));
   for (const turnpoint of input.turnpoints) {
     const at = clampX(x(turnpoint.atM));
-    if (fits(at)) kept.push({ x: at, atM: turnpoint.atM, time: turnpoint.time, column: reached(turnpoint.atM) ? nearest(turnpoint.atM) : null });
+    if (fits(at)) kept.push({ x: at, atM: turnpoint.atM, time: turnpoint.time, column: reached(input, turnpoint.atM) ? nearest(turnpoint.atM) : null });
   }
   for (const column of input.columns) {
     const at = clampX(x(column.atM));
@@ -307,10 +304,17 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
   // Airspace volumes and their boundary strokes sit over the climb dome and under the ground, so terrain masks below-ground geometry.
   if (airspace) parts.push(airspace.shade, '<g class="wg-as" data-cursor-box="" visibility="hidden" aria-hidden="true"><rect class="wg-as-box"/></g>', airspace.line);
   // The ground, solid, over everything that belongs to the sky: nothing reads below it.
-  const ground = input.ground.filter(point => Number.isFinite(point.m));
-  if (ground.length) {
-    parts.push(`<path d="M${fmt(x(ground[0]!.atM))} ${scale.bottom}${ground.map(point => `L${fmt(x(point.atM))} ${fmt(y(point.m))}`).join('')}L${fmt(x(ground.at(-1)!.atM))} ${scale.bottom}Z" class="route-section-ground"/>`);
-  }
+  let terrain = '';
+  input.ground.forEach(({ atM, m }, i) => {
+    if (!Number.isFinite(m)) return;
+    const at = fmt(x(atM));
+    terrain ||= `M${at} ${scale.bottom}`;
+    terrain += `L${at} ${fmt(y(m))}`;
+    if (!Number.isFinite(input.ground[i + 1]?.m)) {
+      parts.push(`<path d="${terrain}L${at} ${scale.bottom}Z" class="route-section-ground"/>`);
+      terrain = '';
+    }
+  });
   if (unknownAirspace) parts.push(unknownAirspace);
 
   for (const span of skyCover(input, layout)) parts.push(skyCoverSpanSvg(span, scale));
@@ -331,7 +335,7 @@ export function routeSectionSvg(input: RouteSectionInput, layout = routeSectionL
     let lastBarb = -Infinity;
     columns.forEach(column => {
       const at = Math.min(right - BARB_INSET, Math.max(left + BARB_INSET, x(column.atM)));
-      if (column.windMps === null || column.windFromDeg === null || column.pending || at - lastBarb < BARB_SPACING || (input.unreachedAtM != null && (input.unreachedInclusive ? column.atM >= input.unreachedAtM : column.atM > input.unreachedAtM))) return;
+      if (column.windMps === null || column.windFromDeg === null || column.pending || at - lastBarb < BARB_SPACING || !column.covered || !reached(input, column.atM)) return;
       lastBarb = at;
       const floor = Number.isFinite(column.groundM) ? column.groundM : scale.floorM, top = column.liftMslM ?? floor + 600;
       const speedKt = mpsToKnots(column.windMps), geometry = barbGeometry(speedKt, column.windFromDeg, BARB_STAFF, input.southern);
