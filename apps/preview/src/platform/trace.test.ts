@@ -42,17 +42,21 @@ it('presents a second upload of the same selection', async () => {
   expect(marks.filter(name => name === 'av:presented')).toHaveLength(2);
 });
 
-it('keeps a delayed paint tied to its requested generation across a repeated frame', async () => {
+it.each(['lift', 'wind'])('keeps a delayed %s paint tied to its requested generation across a repeated frame', async layer => {
   const marks: Array<{ name: string; detail: { generation?: number; view?: string } }> = [], callbacks: FrameRequestCallback[] = [];
   vi.stubGlobal('performance', { mark: (name: string, { detail }: { detail: { generation?: number; view?: string } }) => marks.push({ name, detail }) });
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callbacks.push(callback); return callbacks.length; });
   const { SelectionTrace, traceMark } = await import('./trace');
-  const trace = new SelectionTrace(), selection = { build: { manifest: { buildId: 'b' } }, layer: 'wind', frame: 'f' };
+  const trace = new SelectionTrace(), selection = { build: { manifest: { buildId: 'b' } }, layer, frame: 'f' };
   traceMark('av:requested', { buildId: 'b', layer: 'lift', frame: 'f' });
   trace.mark('av:uploaded', selection, 'box');
   traceMark('av:requested', { buildId: 'b', layer: 'lift', frame: 'next' });
   traceMark('av:requested', { buildId: 'b', layer: 'lift', frame: 'f' });
   for (let callback = callbacks.shift(); callback; callback = callbacks.shift()) callback(0);
+  if (layer === 'wind') {
+    expect(marks.some(mark => mark.name === 'av:painted')).toBe(false);
+    trace.painted(true);
+  }
   const requested = marks.filter(mark => mark.name === 'av:requested'), paint = marks.find(mark => mark.name === 'av:painted')!;
   expect(paint.detail.generation).toBe(requested[0]!.detail.generation);
   expect(paint.detail.generation).not.toBe(requested[2]!.detail.generation);
