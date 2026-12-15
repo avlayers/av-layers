@@ -101,7 +101,7 @@ it('reads every wind hazard and the wind-profile check from reason bits 8-11 on 
 
 it('decodes lowCloud from bit 12 on star method v13+ and falls back to factor on retained v7-v12 builds (#689)', () => {
   // v13+ reads STAR_CHECK_LOW_CLOUD even when another cap or hazard wins the factor.
-  for (const id of ['native-star-rating-v13', 'native-star-rating-model-levels-v13']) {
+  for (const id of ['native-star-rating-v13', 'native-star-rating-model-levels-v13', 'native-star-rating-v14', 'native-star-rating-model-levels-v14']) {
     const b = withStarMethod(id);
     expect(assessHour(starHour(1.5, 'climb', 0, {}, STAR_CHECK_LOW_CLOUD), b)).toMatchObject({ factor: 'climb', lowCloud: true });
     expect(assessHour(starHour(1.5, 'height', 0, {}, STAR_CHECK_LOW_CLOUD), b)).toMatchObject({ factor: 'height', lowCloud: true });

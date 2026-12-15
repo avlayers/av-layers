@@ -98,43 +98,45 @@ function bracketWindSpeed(input: NativeDiagnosticInput, height: number, count: n
 function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInput, count: number, diagnostic: NativeColumnDiagnostics, terrain: StarTerrain, daylight: boolean): StarRatingInput {
   const aux = (layer: LayerId, id: AuxSurfaceId) => acceptDirectScalar(layer, at(frame.auxSurface?.[id], i)).value;
   const top = diagnostic.thermalTopM, limit = diagnostic.effectiveCloudLimitM;
-  const windAt = (height: number | null) => { const w = nativeColumnWindAtHeight(input, height, count); return speed(w.blTopWindU, w.blTopWindV); };
+  const boundary = (height: number) => {
+    const w = nativeColumnWindAtHeight(input, height, count), wind = speed(w.blTopWindU, w.blTopWindV);
+    return { height, speed: wind ?? bracketWindSpeed(input, height, count), complete: wind !== null };
+  };
   const ground = input.terrainM;
   // A profile that does not reach 500 m above the ground or has a gap marks the low band incomplete while keeping observed speeds.
-  const lowTop = windAt(ground + LOW_WIND_DEPTH_M), lowComplete = lowTop !== null;
-  let low = maxSpeed(speed(input.wind10mU, input.wind10mV), lowComplete ? lowTop : bracketWindSpeed(input, ground + LOW_WIND_DEPTH_M, count));
+  const lowTop = boundary(ground + LOW_WIND_DEPTH_M);
+  let low = maxSpeed(speed(input.wind10mU, input.wind10mV), lowTop.speed);
   if (Number.isFinite(ground)) {
     for (let j = 0; j < count; j++) {
       const level = input.levels[j]!;
       if (!Number.isFinite(level.heightM)) continue;
-      if (level.heightM > ground + LOW_WIND_DEPTH_M) break;
+      if (level.heightM > lowTop.height) break;
       low = maxSpeed(low, speed(level.uMps, level.vMps));
     }
   }
   // Above 500 m: wind near the terrain up to the ridge clearance, whatever the climb top (it drives rotor), and wind
   // clear of the terrain up to where the pilot climbs (usable top) for the cap, or the thermal or cloud top for the hazard.
   const ridgeM = Number.isFinite(terrain.ridgeM) ? terrain.ridgeM : ground;
-  const clearance = Math.max(ground + LOW_WIND_DEPTH_M, ridgeM + STAR.ridgeClearanceM);
+  const clearance = Math.max(lowTop.height, ridgeM + STAR.ridgeClearanceM);
   const hazardTop = top === null ? null : limit === null ? top : Math.min(top, limit);
   const view = { terrainM: ground, thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit };
   const usable = starLiftTopM(view);
-  // A band with no depth is empty (0, complete); an incomplete band keeps the strongest observed wind in (from, to]
-  // (plus a valid bracket endpoint at `to`) and sets `windProfileMissing` so hazards and caps survive profile gaps.
-  const strongest = (from: number, to: number | null): { speed: number | null; complete: boolean } => {
-    if (to === null || !(to > from)) return { speed: 0, complete: true };
-    const topWind = windAt(to), complete = topWind !== null;
-    let best = complete ? topWind : bracketWindSpeed(input, to, count);
+  // Speed along a linear wind vector peaks at a segment end. Share the boundary between adjacent bands.
+  const strongest = (from: ReturnType<typeof boundary>, to: number | null) => {
+    if (to === null || !(to > from.height)) return { speed: 0, complete: true, end: from };
+    const end = boundary(to);
+    let best = maxSpeed(from.speed, end.speed);
     for (let j = 0; j < count; j++) {
       const level = input.levels[j]!;
-      if (!Number.isFinite(level.heightM) || level.heightM <= from) continue;
+      if (!Number.isFinite(level.heightM) || level.heightM < from.height) continue;
       if (level.heightM > to) break;
       best = maxSpeed(best, speed(level.uMps, level.vMps));
     }
-    return { speed: best, complete };
+    return { speed: best, complete: from.complete && end.complete, end };
   };
-  const near = strongest(ground + LOW_WIND_DEPTH_M, clearance);
-  const clear = strongest(clearance, usable);
-  const clearHazard = strongest(clearance, hazardTop);
+  const near = strongest(lowTop, clearance);
+  const clear = strongest(near.end, usable);
+  const clearHazard = hazardTop === usable ? clear : strongest(near.end, hazardTop);
   return {
     daylight, terrainM: number(ground), reliefM: terrain.reliefM, ridgeM,
     thermalTopM: top, thermalVelocityMps: diagnostic.thermalVelocityMps, effectiveCloudLimitM: limit,
@@ -146,7 +148,7 @@ function starInput(frame: NormalizedFrame, i: number, input: NativeDiagnosticInp
     nearWindMps: near.speed,
     // No usable or hazard top (no thermals, or an unknown parcel depth): the band is empty.
     clearWindMps: clear.speed, clearHazardWindMps: clearHazard.speed,
-    windProfileMissing: !lowComplete || !near.complete || !clear.complete || !clearHazard.complete,
+    windProfileMissing: !lowTop.complete || !near.complete || !clear.complete || !clearHazard.complete,
     clearWindReachM: thresholdMps => nativeColumnWindReach(input, clearance, thresholdMps, count),
     capeJkg: aux('cape-jkg', 'capeJkg'), lowCloudPercent: aux('cloud-cover-low', 'cloudLowPct')
   };
