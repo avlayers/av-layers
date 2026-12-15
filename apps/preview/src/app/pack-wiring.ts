@@ -142,7 +142,11 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
   const runSync = (awake = false) => { begin(packs => packs.sync(awake)); };
   // A download the panel started does not raise `passes`. Its progress does, and either one means a new check would abort it.
   const quiet = () => passes === 0 && packsProgress.peek() === null;
-  const autoSync = () => { if (quiet() && follows() && online.peek()) runSync(); };
+  const autoSync = (): boolean => {
+    if (!quiet() || !follows() || !online.peek()) return false;
+    runSync();
+    return true;
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   if (tracked()) void (deps.whenReady ? deps.whenReady(deps.signal) : whenPresented(deps.signal, PRESENTED_WAIT_MS)).then(() => {
     if (deps.signal.aborted) return;
@@ -151,9 +155,11 @@ export function createPackWiring(deps: Omit<PackSessionDeps, 'opened' | 'progres
     if (follows() && online.peek()) timer = setTimeout(autoSync, SYNC_DELAY_MS);
   });
   // Back at the front: a download the phone's lock or another app cut short goes on at once; new runs are checked for after `REFRESH_MS`.
+  // When `autoSync()` does not start a network pass (offline, metered, or busy), `session.resume()` still refreshes local expiry state.
   const resumed = () => {
     if (document.visibilityState !== 'visible') return;
-    if (Date.now() - checked > REFRESH_MS) autoSync(); else session?.resume();
+    if (Date.now() - checked > REFRESH_MS && autoSync()) return;
+    session?.resume();
   };
   document.addEventListener('visibilitychange', resumed, { signal: deps.signal });
   // A start while offline never armed the delayed check, and the session that would resume it was never loaded.
