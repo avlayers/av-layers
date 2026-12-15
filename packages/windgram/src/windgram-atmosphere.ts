@@ -1,7 +1,7 @@
 // Atmospheric field layers of the chart:
 // 1. Environmental temperature inversion layers (dT/dz > 0) rendered as dark stratified lids.
 // 2. Hydrostatic vertical velocity w = -ω R_d T / (p g) for resolved model ascent aloft.
-// 3. Contoured 3-tier RH cloud decks.
+// 3. Contoured model cloud decks.
 // The climb dome lives in `windgram-climb.ts`; cloud layers and sky cover in `windgram-clouds.ts`.
 
 import { windFromComponents } from '@av/soaring';
@@ -10,12 +10,11 @@ import {
 } from '@av/thermodynamics';
 import type { FieldNode, HourSampling, PublishedForecastHour } from './internal-meteo.ts';
 import { effectiveHourGroundM, effectiveHourUsableLiftTopM } from './windgram-climb.ts';
-import { CLOUD_BKN_RH_PERCENT, CLOUD_SCT_RH_PERCENT } from './windgram-clouds.ts';
+import type { HourCloudAnalysis } from './windgram-clouds.ts';
 import { clamp, finiteScalar, mpsToKnots } from './windgram-format.ts';
 import { buildStabilityFieldPaths } from './windgram-geometry.ts';
 import { contourGridIsobands } from './windgram-isobands.ts';
 import {
-  CLOUD_RH_THRESHOLD_PERCENT,
   profileHeightGaps,
   sampleHeight,
   stabilityDisplayNodes,
@@ -98,10 +97,11 @@ export function stabilityPixelNodesForHour(
 /**
  * Builds dark stratified inversion-lid paths (dT/dz > 0), statically stable model
  * ascent paths aloft (w_ω >= 0.6 m/s above thermal ceiling in dry, >= 12 kt flow),
- * and contoured 3-tier mixed-phase RH cloud-deck paths.
+ * and contoured cloud-deck paths at model fractions.
  */
 export function buildInversionAndCloudDeckPaths(args: {
   sourceHours?: readonly PublishedForecastHour[];
+  cloudAnalyses: readonly HourCloudAnalysis[];
   sampling: readonly HourSampling[];
   hours: readonly { x: number; usableLiftTopM?: number | null }[];
   scale: WindgramScale;
@@ -219,24 +219,40 @@ export function buildInversionAndCloudDeckPaths(args: {
     });
   })();
 
-  const rhPixelNodes = sampling.map(s => {
-    const rh = s.cloudHumidityPercent ?? s.relativeHumidityPercent;
-    return rh.some(n => Number.isFinite(n.value)) ? clipFieldNodesToScale(rh, scale) : [];
+  const dots: string[] = [];
+  const decks = args.cloudAnalyses.map(({ layers, moisture }, i) => {
+    for (const m of moisture) {
+      const l = Math.max(leftBound ?? -Infinity, hourX(hours, i - 0.5, columnWidth));
+      const r = Math.min(rightBound ?? Infinity, hourX(hours, i + 0.5, columnWidth));
+      const top = Math.max(plotTop, heightToY(scale, m.topM));
+      const bottom = Math.min(plotBottom, heightToY(scale, m.baseM));
+      if (bottom > top && r > l) dots.push(`M${l.toFixed(1)} ${top.toFixed(1)}H${r.toFixed(1)}V${bottom.toFixed(1)}H${l.toFixed(1)}Z`);
+    }
+    const nodes: FieldNode[] = [];
+    for (const layer of layers) {
+      if (layer.kind !== 'stratiform') continue;
+      const value = layer.coverageCode === 'OVC' ? 3 : layer.coverageCode === 'BKN' ? 2 : 1;
+      nodes.push(
+        { altitudeM: layer.baseM - 1, value: 0 }, { altitudeM: layer.baseM, value },
+        { altitudeM: layer.topM, value }, { altitudeM: layer.topM + 1, value: 0 },
+      );
+    }
+    return clipFieldNodesToScale(nodes, scale);
   });
-
-  const cloudDeckMap = rhPixelNodes.some(n => n.length)
+  const cloudDeckMap = decks.some(n => n.length)
     ? buildStabilityFieldPaths({
-        nodesByHour: rhPixelNodes,
+        nodesByHour: decks,
         hours,
         columnWidth,
         plotTop,
         plotBottom,
         leftBound,
         rightBound,
-        thresholds: [CLOUD_SCT_RH_PERCENT, CLOUD_BKN_RH_PERCENT, CLOUD_RH_THRESHOLD_PERCENT],
+        thresholds: [0.5, 1.5, 2.5],
         classNames: ['wg-cloud-deck-sct', 'wg-cloud-deck-bkn', 'wg-cloud-deck-ovc'],
       })
     : {};
+  if (dots.length) cloudDeckMap['wg-cloud-moist'] = dots.join('');
 
   return {
     inversionFields: Object.entries(inversionMap).map(([className, path]) => ({ className, path })),

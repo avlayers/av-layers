@@ -6,7 +6,6 @@ import { windFromComponents } from '@av/soaring';
 import type { HourSampling, PublishedForecastHour as ProfileHour, SiteForecast } from './internal-meteo.ts';
 import type {
   SkyCoverageCode,
-  WindgramCloudLayerSummary,
   WindgramLayout,
   WindgramHour as PublicHour,
   WindgramOptions,
@@ -135,8 +134,7 @@ export interface WindgramView extends WindgramLayout {
   freezing: { x: number; y: number; hourIndex: number }[];
   series: WindgramSeries[];
   sampling: readonly HourSampling[];
-  cloudLayersByHour?: readonly (readonly WindgramCloudLayerSummary[])[];
-  highCloudOnlyByHour?: readonly boolean[];
+  cloudAnalyses?: readonly HourCloudAnalysis[];
 }
 
 type WindgramSeriesSpec = readonly [
@@ -413,8 +411,7 @@ export function buildWindgramView(profile: SiteForecast, options: WindgramOption
     timeZone: options.timeZone,
     ...(isUtcFallback ? { isUtcFallback: true } : {}),
     sampling,
-    cloudLayersByHour: cloudAnalyses.map(a => a.layers),
-    highCloudOnlyByHour: cloudAnalyses.map(a => a.highCloudOnly),
+    cloudAnalyses,
     timeAxis: [],
     hours: hours.map(h => toWindgramHour(h, xAt(Date.parse(h.validAt)), labelTime)),
     fields: [],
@@ -452,6 +449,7 @@ export function buildWindgramView(profile: SiteForecast, options: WindgramOption
   const { inversionFields, waveFields, cloudDeckFields } = buildInversionAndCloudDeckPaths({
     sourceHours: hours,
     sampling,
+    cloudAnalyses,
     hours: view.hours,
     scale: view,
     columnWidth,
@@ -470,7 +468,6 @@ export function buildWindgramView(profile: SiteForecast, options: WindgramOption
   view.cloudDeckFields = cloudDeckFields;
   view.skyCoverSpans = buildSkyCoverSpans({
     sourceHours: hours,
-    sampling,
     viewHours: view.hours,
     columnWidth,
     leftBound: left,

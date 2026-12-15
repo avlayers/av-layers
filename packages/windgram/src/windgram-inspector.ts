@@ -197,8 +197,9 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
 
   const precipMmHr = finiteScalar(surface?.precipitationMmHr);
 
-  const cloudLayers = view.cloudLayersByHour?.[index] ?? [];
-  const highCloudOnly = view.highCloudOnlyByHour?.[index] ?? false;
+  const analysis = view.cloudAnalyses?.[index];
+  const cloudLayers = analysis?.layers ?? [];
+  const highCloudOnly = analysis?.highCloudOnly ?? false;
   const activeCloudLayer =
     cloudLayers.find(l => l.kind === 'stratiform' && l.saturated && z >= l.baseM - 5 && z <= l.topM + 5) ??
     cloudLayers.find(l => l.kind === 'stratiform' && z >= l.baseM - 5 && z <= l.topM + 5) ??
@@ -257,6 +258,7 @@ export function readWindgram(view: WindgramView, hourIndex: number, heightM: num
     buoyancyShearRatio: finiteScalar(source?.buoyancyShearRatio),
     cloudLayers,
     activeCloudLayer,
+    moisture: analysis?.moisture.find(m => m.baseM <= z && z <= m.topM),
     nearestCloudBaseAboveM,
     nearestCloudTopBelowM,
     highCloudOnly,

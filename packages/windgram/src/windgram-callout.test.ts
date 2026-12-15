@@ -71,6 +71,41 @@ describe('Windgram callout', () => {
     expect(t.el('tile-rain-icon').getAttribute('visibility')).toBe('visible');
   });
 
+  it.each([null, 5, 90])('separates a humid layer from low cover of %s', low => {
+    const fix = fixture([15], 1);
+    const frames = merged(fix), frame = frames[0]!;
+    noLift(frame);
+    set(frame, { 'cloud-cover-low': low, 'cloud-cover-total': 90 });
+    add(frame, { 'cloud-cover-high': 90 });
+    frame.profile.levels = [level(880, 1700, 10, 9.3, 3, 2), level(850, 2000, 8, 7.3, 4, 2)];
+    const scene = dayView(forecastOf(fix.build, point, frames), { heightRange: 'soaring' });
+    const svg = renderWindgramSvg(scene), reading = readWindgram(scene, 0, 1800);
+    const t = tile();
+    t.paint(reading, '300 m AGL', '1,800 m MSL');
+    expect(reading.cloudCoverLowPercent).toBe(low);
+    if (low === 90) {
+      expect(t.text('tile-sky-code')).toBe('OVC 90%');
+      expect(svg).toContain('wg-cloud-deck-ovc');
+      expect(svg).not.toContain('wg-cloud-moist');
+    } else {
+      expect(reading.cloudLayers).toEqual([]);
+      expect(readWindgram(scene, 0, 1600).nearestCloudBaseAboveM).toBeNull();
+      expect(svg).toContain('wg-cloud-moist');
+      expect(svg).not.toContain('wg-cloud-deck-ovc');
+      expect(t.text('tile-sky-code')).toMatch(/^RH 9[45]%$/);
+      expect(t.text('tile-cloud-text')).toMatch(/–2000 m MSL$/);
+      expect(t.cls('tile-cloud-bg')).not.toContain('is-cloud');
+    }
+    const hour = scene.sourceHours[0]!;
+    for (const rh of [93, 94]) {
+      for (const total of [69, 70]) {
+        const sample = { ...hourSampling(hour), cloudHumidityPercent: [1700, 2000].map(altitudeM => ({ altitudeM, value: rh })) };
+        const result = analyzeHourCloudLayers({ ...hour, surface: { ...hour.surface, cloudCoverTotalPercent: total } }, sample);
+        expect(result.layers.map(l => l.coverPercent)).toEqual(low === 90 ? [90] : []);
+      }
+    }
+  });
+
   it('models cloud depth, FEW/SCT/BKN/OVC scatteredness, multi-layer cloud decks, high cirrus vs low OVC, and Clear vs Whiteout/Cu-tower hover states', () => {
     const fix = fixture([15, 17, 19], 3);
     const frames = merged(fix);
@@ -109,7 +144,7 @@ describe('Windgram callout', () => {
     const t = tile();
     // a) Inside the lower saturated OVC stratus.
     t.paint(readWindgram(scene, 0, 1820), '320 m AGL', '1,820 m MSL');
-    expect(t.text('tile-sky-code')).toBe('OVC 100%');
+    expect(t.text('tile-sky-code')).toBe('OVC 90%');
     expect(t.text('tile-cloud-text')).toMatch(/^☁ In cloud · \d+ m$/);
     expect(t.cls('tile-cloud-bg')).toContain('is-cloud');
     // b) Clear slot between decks.
@@ -119,7 +154,7 @@ describe('Windgram callout', () => {
     expect(t.cls('tile-cloud-bg')).not.toContain('is-cloud');
     // c) Inside the upper non-saturated altocumulus band.
     t.paint(readWindgram(scene, 0, 2850), '1,350 m AGL', '2,850 m MSL');
-    expect(t.text('tile-cloud-text')).toMatch(/^☁ (SCT|BKN) deck · \d+ m$/);
+    expect(t.text('tile-cloud-text')).toMatch(/^☁ OVC deck · \d+ m$/);
     expect(t.cls('tile-cloud-bg')).toContain('is-cloud');
     // d) Below Cu base, at the TOL Cu base, and inside the Cu tower.
     t.paint(readWindgram(scene, 1, 1850), '350 m AGL', '1,850 m MSL');
@@ -140,6 +175,7 @@ describe('Windgram callout', () => {
     const { build, profile } = fixture([18, 21], 2);
     const [f018, f021] = profile.frames;
     // f018 at 600 hPa: dewpoint from 99.58% GFS RH (~85.41% liquid RH); f021: -19.82 °C with 95.12% GFS RH (~78.29% liquid RH).
+    for (const f of [f018, f021]) add(f, { 'cloud-cover-low': 95, 'cloud-cover-mid': 95, 'cloud-cover-total': 95 });
     f018.profile.modelTerrainM = 1200;
     f018.layers['sfc-temp-c']!.value = 2;
     add(f018, { 'sfc-dewpoint-c': -2 });
@@ -167,9 +203,7 @@ describe('Windgram callout', () => {
 
 describe('sky cover strip', () => {
   const view = { viewHours: [{ x: 10 }], columnWidth: 20, leftBound: 0, rightBound: 20, highCloudOnly: [false] };
-  const sampling = [{ cloudHumidityPercent: [{ altitudeM: 3800, value: 99 }, { altitudeM: 4000, value: 99 }] }] as unknown as
-    Parameters<typeof buildSkyCoverSpans>[0]['sampling'];
-  const spans = (total: number | null) => buildSkyCoverSpans({ ...view, sampling, sourceHours: [{
+  const spans = (total: number | null) => buildSkyCoverSpans({ ...view, sourceHours: [{
     modelTerrainM: 0, fineTerrainM: null, thermalTopM: null, thermalVelocityMps: null, nativeUsableLiftTopM: null,
     effectiveCloudLimitM: null, surfaceLclM: null, mixedLayerLclM: null, cloudCapped: null, overdeveloped: null,
     mapLift: { mslM: null, msl: { status: 'unavailable' } }, surface: { cloudCoverTotalPercent: total, cloudCoverLowPercent: null },
@@ -180,7 +214,7 @@ describe('sky cover strip', () => {
     expect(spans(70)[0]).toMatchObject({ tier: 'bkn', coverPercent: 70 });
   });
 
-  it('infers cover from humidity only when total cloud is missing', () => {
-    expect(spans(null)[0]).toMatchObject({ tier: 'ovc', coverPercent: 95 });
+  it('leaves the strip blank without total cloud', () => {
+    expect(spans(null)).toEqual([]);
   });
 });

@@ -5,8 +5,8 @@
 
 import type { HourSampling, PublishedForecastHour as ProfileHour, SiteForecast } from './internal-meteo.ts';
 import { formatShortDayLabel } from './point-view-mode.ts';
-import type { WindgramCloudLayerSummary, WindgramOptions } from './scene-types.ts';
-import type { SkyCoverSpan } from './windgram-clouds.ts';
+import type { WindgramOptions } from './scene-types.ts';
+import type { HourCloudAnalysis, SkyCoverSpan } from './windgram-clouds.ts';
 import { gustNoun, type UnitSystem } from './windgram-format.ts';
 import { visiblePanelHourIndices } from './windgram-panels.ts';
 import { resolveWindgramPresentation } from './windgram-presentation.ts';
@@ -80,8 +80,7 @@ export function buildStitchedWindgramView(
   const viewHours: WindgramHour[] = [];
   const sourceHours: ProfileHour[] = [];
   const sampling: HourSampling[] = [];
-  const cloudLayersByHour: (readonly WindgramCloudLayerSummary[])[] = [];
-  const highCloudOnlyByHour: boolean[] = [];
+  const cloudAnalyses: HourCloudAnalysis[] = [];
   const timeAxis: WindgramTimeTick[] = [];
   const dayPanels: WindgramDayPanel[] = [];
   const orderedFieldOrder: string[] = [];
@@ -149,10 +148,7 @@ export function buildStitchedWindgramView(
     const startHourIndex = viewHours.length;
     for (const h of panelHours) sourceHours.push(h);
     for (const s of built.sampling) sampling.push(s);
-    for (const ca of built.cloudAnalyses) {
-      cloudLayersByHour.push(ca.layers);
-      highCloudOnlyByHour.push(ca.highCloudOnly);
-    }
+    cloudAnalyses.push(...built.cloudAnalyses);
     for (const vh of built.localViewHours) viewHours.push(vh);
     const endHourIndex = viewHours.length - 1;
 
@@ -248,8 +244,7 @@ export function buildStitchedWindgramView(
     timeZone,
     ...(isUtcFallback ? { isUtcFallback: true } : {}),
     sampling,
-    cloudLayersByHour,
-    highCloudOnlyByHour,
+    cloudAnalyses,
     timeAxis,
     hours: viewHours,
     dayPanels,

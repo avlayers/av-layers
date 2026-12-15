@@ -318,12 +318,9 @@ export function renderMeteogram(input: MeteogramInput): Meteogram {
     // Layers that overlap in height draw as one (the larger cover, and that layer's kind), so their shades don't stack. The
     // model's low cover shades the lowest layer under 2 km, or, with none there, its band's usual height.
     const lows = h.layers.filter(l => l.baseM < g + 2000 && l.topM > g + 100), low = lows.find(l => lows.every(o => o.baseM >= l.baseM));
-    const bandCap = modelBandCap(h);
     const merged: { base: number; top: number; cover: number; cumulus: boolean }[] = [];
     for (const l of [...h.layers].sort((p, q) => p.baseM - q.baseM)) {
-      // The model's middle and high bands cap a stratiform layer they hold; the model's low cover then still raises the lowest layer.
-      const capped = l.kind === 'stratiform' ? Math.min(l.coverPercent, bandCap((l.baseM + l.topM) / 2)) : l.coverPercent;
-      const cover = l === low ? Math.max(capped, h.clouds[2] ?? 0) : capped, last = merged.at(-1);
+      const cover = l === low ? Math.max(l.coverPercent, h.clouds[2] ?? 0) : l.coverPercent, last = merged.at(-1);
       if (cover < CLEAR_SKY_MAX_PERCENT) continue;
       if (last && l.baseM < last.top) Object.assign(last, { top: Math.max(last.top, l.topM), cover: Math.max(last.cover, cover), cumulus: cover > last.cover ? l.kind !== 'stratiform' : last.cumulus });
       else merged.push({ base: l.baseM, top: l.topM, cover, cumulus: l.kind !== 'stratiform' });
@@ -614,31 +611,6 @@ function cloudRows(hour: PublishedForecastHour): { clouds: Hour['clouds']; layer
   const lowLayers = layers.reduce<number | null>((m, l) => l.altitudeBand === 'low' ? Math.max(m ?? 0, l.coverPercent) : m, null);
   const model = (cover: number | null | undefined) => cover == null ? null : total === null ? cover : Math.min(cover, total);
   return { clouds: [model(s.cloudCoverHighPercent), model(s.cloudCoverMidPercent), model(s.cloudCoverLowPercent ?? lowLayers)], layers };
-}
-
-/**
- * The cap the model's middle and high bands put on a stratiform layer at height `m` (MSL): each band's cover above its
- * pressure base (fractions of surface pressure where the model defines them so); no cap below, without the band, or
- * without a profile to place it.
- */
-function modelBandCap(h: Ready): (m: number) => number {
-  const [high, mid] = h.clouds, tops = h.hour.cloudBandTops, ps = h.hour.surfacePressureHpa;
-  if ((mid === null && high === null) || !tops || (tops.ofSurface && !(ps && ps > 0))) return () => 100;
-  const scale = tops.ofSurface ? ps! : 1;
-  const lowTopM = heightAtPressureM(h.hour.levels, tops.lowTop * scale), midTopM = heightAtPressureM(h.hour.levels, tops.midTop * scale);
-  if (lowTopM === null || midTopM === null) return () => 100;
-  return m => m >= midTopM ? (high ?? 100) : m >= lowTopM ? (mid ?? 100) : 100;
-}
-
-/** Height (m MSL) of `hPa` by log-pressure through the hour's levels, extrapolated past the end levels; null under two levels. */
-function heightAtPressureM(levels: PublishedForecastHour['levels'], hPa: number): number | null {
-  const known = levels.filter(l => l.pressureHpa != null && l.heightM != null && l.pressureHpa > 0)
-    .map(l => ({ p: l.pressureHpa!, z: l.heightM! })).sort((a, b) => b.p - a.p).filter((l, i, all) => i === 0 || l.p < all[i - 1]!.p);
-  if (known.length < 2) return null;
-  let i = 1;
-  while (i < known.length - 1 && known[i]!.p > hPa) i++;
-  const below = known[i - 1]!, above = known[i]!;
-  return below.z + (above.z - below.z) * Math.log(below.p / hPa) / Math.log(below.p / above.p);
 }
 
 /** The weather of a stretch of hours: its mean total cloud, rain (or snow) once a third of them are wet, a storm if any; null without cloud data. */

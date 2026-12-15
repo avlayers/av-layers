@@ -111,6 +111,7 @@ export interface WindgramReading {
   /** Discrete vertical cloud layers resolved in this column (ordered lowest to highest). */
   cloudLayers?: readonly WindgramCloudLayerSummary[];
   /** Cloud layer physically containing `heightM` (if cursor sits inside a stratiform deck or Cu tower). */
+  moisture?: { readonly baseM: number; readonly topM: number } | undefined;
   activeCloudLayer?: WindgramCloudLayerSummary | null;
   /** Lowest cloud base strictly above `heightM` (metres MSL), if any. */
   nearestCloudBaseAboveM?: number | null;

@@ -238,6 +238,7 @@ function buildStitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
     const { inversionFields, waveFields, cloudDeckFields } = buildInversionAndCloudDeckPaths({
       sourceHours: panelHours,
       sampling: panelSampling,
+      cloudAnalyses: panelCloudAnalyses,
       hours: localViewHours,
       scale,
       columnWidth: colW,
@@ -258,7 +259,6 @@ function buildStitchedPanel(input: StitchedPanelInput): CachedStitchedPanel {
     );
     panelSkySpans = buildSkyCoverSpans({
       sourceHours: panelHours,
-      sampling: panelSampling,
       viewHours: localViewHours,
       columnWidth: colW,
       leftBound: panelLeft,

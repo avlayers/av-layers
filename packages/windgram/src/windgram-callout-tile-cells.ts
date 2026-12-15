@@ -89,7 +89,8 @@ export function tileConditions(reading: WindgramReading, useTol: boolean) {
     : null;
   const cloudRhVal = clampedCloudRh !== null ? Math.round(clampedCloudRh) : null;
   const inLiquidSaturatedCloud = rawLiquidRh !== null && rawLiquidRh >= CLOUD_RH_THRESHOLD_PERCENT;
-  const inSaturatedCloud = reading.cloud === 'humidity' || (clampedCloudRh !== null && clampedCloudRh >= CLOUD_RH_THRESHOLD_PERCENT);
+  const inSaturatedCloud = (reading.cloud === 'humidity' && !reading.moisture) ||
+    (reading.activeCloudLayer != null && clampedCloudRh !== null && clampedCloudRh >= CLOUD_RH_THRESHOLD_PERCENT);
   const activeLayer = reading.activeCloudLayer ?? null;
   const inStratiformDeck = activeLayer?.kind === 'stratiform';
   const inConvectiveTower =
@@ -326,11 +327,8 @@ export function paintSkyCell(
   const localRhKnown = liquidRhVal !== null || cloudRhVal !== null;
   const localCloudKnown = localRhKnown || layers.length > 0;
   const highOnly = Boolean(reading.highCloudOnly) && !inAnyCloudAtHeight && localRhKnown;
-  const litCount = inSaturatedCloud && !suppliedDisagreesWithLayer
-    ? Math.max(4, cloudOktasSegments(effectiveCoverPct))
-    : inAnyCloudAtHeight && !suppliedDisagreesWithLayer
-      ? Math.max(2, cloudOktasSegments(activeLayer?.coverPercent ?? effectiveCoverPct))
-      : cloudOktasSegments(effectiveCoverPct);
+  const moist = !activeLayer && reading.moisture;
+  const litCount = moist ? 0 : cloudOktasSegments(activeLayer?.coverPercent ?? effectiveCoverPct);
 
   setAttr(cloudBg, 'class', inAnyCloudAtHeight ? 'wg-tile-cell-tint is-cloud' : 'wg-tile-cell-tint');
   for (let i = 0; i < oktas.length; i++) {
@@ -348,15 +346,17 @@ export function paintSkyCell(
   // Unknown cover leaves the cell empty, as the temperature cell does.
   let skyCode = '';
   let skyCodeClass = 'wg-tile-sky-code';
-  if (suppliedDisagreesWithLayer) {
+  if (moist) {
+    skyCode = cloudRhVal === null ? 'RH —' : `RH ${cloudRhVal}%`;
+  } else if (inStratiformDeck && activeLayer) {
+    skyCode = `${activeLayer.coverageCode} ${Math.round(activeLayer.coverPercent)}%`;
+    skyCodeClass = 'wg-tile-sky-code is-cloud';
+  } else if (suppliedDisagreesWithLayer) {
     skyCode = `SKY ${cloudPct}%`;
     if (inAnyCloudAtHeight) skyCodeClass = 'wg-tile-sky-code is-cloud';
     else if (cloudPct <= CLEAR_SKY_MAX_PERCENT) skyCodeClass = 'wg-tile-sky-code is-muted';
   } else if (inSaturatedCloud) {
     skyCode = activeLayer ? `${activeLayer.coverageCode} ${activeLayer.coverPercent}%` : 'OVC';
-    skyCodeClass = 'wg-tile-sky-code is-cloud';
-  } else if (inStratiformDeck && activeLayer) {
-    skyCode = `${activeLayer.coverageCode} ${activeLayer.coverPercent}%`;
     skyCodeClass = 'wg-tile-sky-code is-cloud';
   } else if (inConvectiveTower && activeLayer) {
     skyCode = `${activeLayer.coverageCode} ${activeLayer.kind === 'overdeveloped' ? 'OD' : 'Cu'}`;
@@ -379,7 +379,11 @@ export function paintSkyCell(
 
   const cuLayer = layers.find(l => l.kind !== 'stratiform') ?? (activeLayer?.kind !== 'stratiform' ? activeLayer : null);
   const outsidePrefix = suppliedDisagreesWithLayer ? 'Moist RH' : 'Clear';
-  if (inSaturatedCloud) {
+  if (moist) {
+    const height = (m: number) => Math.round(convertQuantity(m, 'elevation', unitSystem)!);
+    setText(cloudText, `${height(moist.baseM)}–${height(moist.topM)} ${unitLabel('elevation', unitSystem)} MSL`);
+    setAttr(cloudText, 'class', 'wg-tile-sub');
+  } else if (inSaturatedCloud) {
     const satDepth = activeLayer?.depthM ?? null;
     const cloudPrefix = !inLiquidSaturatedCloud && tempC !== null && tempC < 0
       ? '☁ Cold cloud'
