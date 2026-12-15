@@ -3,6 +3,7 @@ import { Window } from 'happy-dom';
 import type { Map } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
 import { pointCardValues, type PinnedBuild, type PointFrame } from '@av/client';
+import { nativeMethodId } from '@av/contracts/layers';
 import { metresPerPixel } from '../map/mercator';
 import type { ChannelView } from '../../channels/channel';
 import { WindRose } from '../point/point-widgets';
@@ -346,8 +347,9 @@ it('replaces an on-wind mark with a rain warning and drops it on scrub', async (
   } finally { channel.destroy(); vi.useRealTimers(); }
 });
 
+const starLayer = { 'star-rating': { methodId: nativeMethodId('star-rating') } };
 const gustBuild = (layers = ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg']) =>
-  ({ manifest: { buildId: 'b1', layers, descriptors: { maxSampleValues: 256, layers: {} }, frames: [{ id: 'f1', validTime: '2026-12-08T12:00:00Z' }] } }) as unknown as import('@av/client').PinnedBuild;
+  ({ manifest: { buildId: 'b1', layers, descriptors: { maxSampleValues: 256, layers: starLayer }, frames: [{ id: 'f1', validTime: '2026-12-08T12:00:00Z' }] } }) as unknown as import('@av/client').PinnedBuild;
 
 const clearLayers = Object.fromEntries(['star-rating', 'star-rating-reason', 'cape-jkg', 'precip-rate'].map(layer =>
   [layer, { status: 'valid', value: layer === 'star-rating' ? 5 : 0 }]));
@@ -430,7 +432,7 @@ describe('Option A launch-fit, SiteSearch, and PointCard WindRose agreement (#46
     manifest: {
       buildId: 'b1',
       layers: ['star-rating', 'star-rating-reason', 'wind-gust-10m', 'precip-rate', 'cape-jkg'],
-      descriptors: { maxSampleValues: 256, layers: { ...clearLayers, 'wind-gust-10m': { timeSupport: 'valid-time' } } },
+      descriptors: { maxSampleValues: 256, layers: { ...starLayer, 'wind-gust-10m': { timeSupport: 'valid-time' } } },
       frames: [
         { id: 'f1', validTime: '2026-12-08T12:00:00Z', intervalStart: '2026-12-08T12:00:00Z', intervalEnd: '2026-12-08T13:00:00Z' },
         { id: 'f2', validTime: '2026-12-08T13:00:00Z', intervalStart: '2026-12-08T13:00:00Z', intervalEnd: '2026-12-08T14:00:00Z' }

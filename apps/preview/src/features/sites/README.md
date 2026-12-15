@@ -12,7 +12,9 @@ ground wind of the hour on screen ([launch-fit.ts](launch-fit.ts) holds the
 rules): a green disc for a good direction, a green ring for a possible or
 terrain-estimated one or a launch gust from 30 km/h, faded for a tailwind,
 strong wind, a launch gust from 36 km/h, rough air aloft or lee 750 m up. The
-launch gust is the raw published `wind-gust-10m` speed. Both green marks require a finite gust, wind aloft and clear weather for this build and hour. Where the build stores the gust as a map field, every launch
+launch gust is the raw published `wind-gust-10m` speed. Both green marks require
+a finite gust, wind aloft and complete, clear weather and wind checks for this
+build and hour. Where the build stores the gust as a map field, every launch
 in view also reads it from the field's native cells ([launch-gust.ts](launch-gust.ts),
 loaded on first use): the batch's cells and weights, each cell at the top of its
 storage step, so the map never marks a launch greener than the batch would. A

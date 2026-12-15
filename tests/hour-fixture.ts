@@ -97,8 +97,8 @@ export const HAZARD_CASES: readonly HazardCase[] = [
   { name: '5 stars under high CAPE and rain', stars: 5, factor: 'climb', flags: 0, raw: { ...calm, 'precip-rate': 2, 'cape-jkg': 1500 },
     views: { card: '', strip: 5, launch: 'hazard', route: null, readout: null, windgram: null, meteogram: false },
     cape: { launch: 'hazard', meteogram: false } },
-  // Code 20: factor index 20, past the 17 this client knows (a later writer's). The route reads it as missing data.
+  // Factor 20 is unknown to this client. Route and launch mark missing data.
   { name: 'unknown factor index', stars: 3, factor: 20, flags: 0, raw: calm,
-    views: { card: '', strip: 3, launch: 'clear', route: 'hazard-data-missing', readout: null, windgram: null, meteogram: false },
-    cape: { launch: 'clear', meteogram: false } }
+    views: { card: '', strip: 3, launch: 'unknown', route: 'hazard-data-missing', readout: null, windgram: null, meteogram: false },
+    cape: { launch: 'unknown', meteogram: false } }
 ];
