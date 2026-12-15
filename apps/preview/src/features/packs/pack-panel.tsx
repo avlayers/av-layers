@@ -261,7 +261,7 @@ function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: 
   const [rows, setRows] = useState<Awaited<ReturnType<typeof inventory>>>([]);
   const [size, setSize] = useState<number | null>(null);
   const [replace, setReplace] = useState('');
-  const held = packs.state.value.packs;
+  const held = packs.state.value.packs, valid = deps.instant?.() ?? null;
   const launch = deps.launch(pin, 50);
   const point = launch && 'lat' in launch && 'lon' in launch ? launch as PackPoint : pin;
   const key = pointKey(point);
@@ -271,11 +271,12 @@ function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: 
   const name = (at: PackPoint) => deps.launch(at, 1)?.name ?? pointKey(at);
   useEffect(() => {
     let current = true;
-    void inventory(pack, held, deps.instant?.() ?? null, Date.now(), apiBaseUrl.replace(/\/+$/, '')).then(list => {
+    setRows([]);
+    void inventory(pack, held, valid, Date.now(), apiBaseUrl.replace(/\/+$/, '')).then(list => {
       if (current) setRows(list);
     }, () => {});
     return () => { current = false; };
-  }, [pack, held, deps]);
+  }, [pack, held, valid]);
   useEffect(() => {
     let current = true;
     setSize(null);
@@ -314,15 +315,16 @@ function Windgrams({ packs, pack, pin, deps }: { packs: Packs; pack: Pack; pin: 
 }
 
 function Transfer({ packs, pack, download }: { packs: Packs; pack: Pack; download(id: string): void }) {
+  const connected = online.value;
   const [size, setSize] = useState<PackEstimate | null>(null);
   useEffect(() => {
     const stop = new AbortController();
     setSize(null);
-    if (online.peek()) void packs.estimate(pack, stop.signal).then(value => { if (!stop.signal.aborted) setSize(value); }, () => {});
+    if (connected) void packs.estimate(pack, stop.signal).then(value => { if (!stop.signal.aborted) setSize(value); }, () => {});
     return () => stop.abort();
-  }, [pack, packs]);
+  }, [pack, packs, connected]);
   return (
-    <button type="button" class="packs-name packs-transfer" disabled={!online.value || packs.state.value.busy}
+    <button type="button" class="packs-name packs-transfer" disabled={!connected || packs.state.value.busy}
       onClick={() => download(pack.id)} aria-label={`Download ${pack.name}`}>
       <span>Download<small>{pack.name}</small></span>
       <Glyph id="terrain" width={14} height={14} />{size ? megabytes(size.map) : '—'}
@@ -391,7 +393,7 @@ function Panel({ packs, tab, pin, deps, onPolicy, bounds, bytes, stale, kept, li
                   {followsSaved(pack)
                     ? <span class="packs-tool packs-saved"><Glyph id={pack.id === 'route' ? 'route-planner' : 'star'} width={18} height={18} /></span>
                     : <DeleteButton name={pack.name} onDelete={() => onDelete(pack)} />}
-                  {expanded === pack.id && listOpen.value && pin.value ? <Windgrams packs={packs} pack={pack} pin={pin.value} deps={deps} /> : null}
+                  {expanded === pack.id && listOpen.value && pin.value ? <Windgrams key={clock.value} packs={packs} pack={pack} pin={pin.value} deps={deps} /> : null}
                 </li>
               ))}
             </ul>

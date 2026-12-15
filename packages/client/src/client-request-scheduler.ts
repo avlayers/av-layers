@@ -366,6 +366,7 @@ export function createForecastRequestScheduler(options: SchedulerOptions = {}) {
       foregroundEpoch = epoch; foregroundPending = pending;
       if (!pending) pump();
     },
+    foregroundBusy: () => foregroundPending || active.size > backgroundActive || queued.some(task => task.isForeground()),
     stats: () => ({ active: active.size, queued: queued.length }),
     detail: () => ({ active: active.size, queued: queued.length, live: live.size, bodyBytes, backgroundBytes, backgroundActive }),
     dispose() {

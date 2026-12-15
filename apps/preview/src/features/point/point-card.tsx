@@ -142,6 +142,9 @@ export function PointCard({ store, commands }: { store: PreviewStore; commands: 
   const validMs = point.validMs ?? null, values = point.card ?? null, failed = point.failed ?? false;
   const { units, reference, theme } = intent, { timeZone } = forecast;
   const [back, setBack] = useState<{ from: GeoPoint; to: GeoPoint } | null>(null);
+  useLayoutEffect(() => {
+    if (!point.open || point.at?.lat !== back?.to.lat || point.at?.lon !== back?.to.lon) setBack(null);
+  }, [point.open, point.at, back]);
   const miss = open && failed && !online.value && hasPacks();
   const at = point.at, model = forecast.build?.manifest.model, build = forecast.build?.manifest.buildId, frame = forecast.selectedFrame;
   const actionsOff = forecast.expired ? 'This run has expired' : forecast.pendingModel !== null ? 'Loading the model' : null;
