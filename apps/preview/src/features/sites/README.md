@@ -7,6 +7,8 @@ click at z8 and above opens the point at the nearest launch within 24 px
 (36 px on touch screens), at most 2 km away, and the card names it. Alt-click
 keeps the clicked point.
 
+The [tile build](../../../../../scripts/sites.ts) omits wind sectors for launches marked closed or disused or tagged with denied access. Their pins and forecasts remain available.
+
 While the wind layer is on, launches with known wind directions read the
 ground wind of the hour on screen ([launch-fit.ts](launch-fit.ts) holds the
 rules): a green disc for a good direction, a green ring for a possible or
