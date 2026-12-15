@@ -13,6 +13,13 @@ const { createModelComparison } = await import('./model-compare');
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); calls.length = 0; });
 
 const MIN = 60_000, DAY = '2026-12-13';
+const buildWithStarMethod = (methodId: string): PinnedBuild => ({
+  manifest: { descriptors: { layers: { 'star-rating': { methodId } } } }
+} as unknown as PinnedBuild);
+const v9Build = buildWithStarMethod('native-star-rating-v9');
+const v7Build = buildWithStarMethod('native-star-rating-v7');
+const cleanLayers = { 'wind-gust-10m': 5, 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 };
+const cleanAssessment = () => assessHour(starHour(4, 'climb', 0, cleanLayers), v9Build);
 const peak = (climbMps: number, assessment?: HourAssessment) =>
   ({ climbMps, climbAt: '2026-12-13T13:00:00Z', liftTopMslM: 2000, cloudBase: false, noLift: false, windSpeedMps: 3, windDirectionDeg: 270, ...(assessment ? { assessment } : {}) });
 const hourSample = (validTime: string, climbMps: number, windSpeedMps = 4, assessment?: HourAssessment): ModelHourSample =>
@@ -47,7 +54,7 @@ it('stops comparing a run once it expires, and refetches without blanking the li
   });
   comparison.show(host, [DAY], 'UTC');
   // ICON-EU has the stronger climb but its run expires in 10 minutes.
-  const clean = assessHour(starHour(4, 'climb', 0, { 'storm-level': 0 }), null);
+  const clean = cleanAssessment();
   calls[0]!.onRows!([ready('icon-eu', 3, 10 * MIN, clean), ready('gfs', 2, 600 * MIN, clean)]);
   const row = (model: string) => host.querySelector(`tr[data-model="${model}"]`)!;
   expect(row('icon-eu').querySelector('[data-best]')).not.toBeNull();
@@ -74,8 +81,8 @@ it('never assigns data-best to a thunderstorm peak and renders a hazard indicato
     api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
   });
   comparison.show(host, [DAY], 'UTC');
-  const storm = assessHour(starHour('hazard', 'storm', 0, { 'storm-level': 3 }), null);
-  const clean = assessHour(starHour(4, 'climb', 0, { 'storm-level': 0 }), null);
+  const storm = assessHour(starHour('hazard', 'storm', 0, { ...cleanLayers, 'storm-level': 3 }), v9Build);
+  const clean = cleanAssessment();
   calls[0]!.onRows!([ready('icon-eu', 3.5, 600 * MIN, storm), ready('gfs', 2.2, 600 * MIN, clean)]);
   const row = (model: string) => host.querySelector(`tr[data-model="${model}"]`)!;
 
@@ -113,7 +120,7 @@ it('defaults to Selected Hour on 09–18 local, toggles to Daily Peak with 0 ext
   comparison.show(host, [DAY], 'Europe/Zurich');
   expect(calls).toHaveLength(1);
   // GFS is hourly (has 12Z and 13Z); ICON-EU is 3-hourly tail (has 12Z and 15Z, no 13Z).
-  const clean = assessHour(starHour(4, 'climb', 0, { 'storm-level': 0 }), null);
+  const clean = cleanAssessment();
   calls[0]!.onRows!([
     ready('icon-eu', 3.0, 600 * MIN, clean, {
       hours: {
@@ -218,7 +225,7 @@ it('displays raw climbs on unassessed and incomplete rows but only highlights a 
     api: {} as never, point: () => ({ lat: 46, lon: 7 }), builds: () => [], units: () => 'metric', currentModel: () => 'gfs', selectModel: () => {}
   });
   comparison.show(host, [DAY], 'UTC');
-  const clean = assessHour(starHour(4, 'climb', 0, { 'storm-level': 0 }), null);
+  const clean = cleanAssessment();
   const incomplete: HourAssessment = { ...clean, missing: ['storm'] };
   calls[0]!.onRows!([
     ready('icon-eu', 3.0, 600 * MIN),
@@ -241,6 +248,67 @@ it('displays raw climbs on unassessed and incomplete rows but only highlights a 
   calls[0]!.onRows!([ready('icon-eu', 3.0, 600 * MIN), ready('icon', 2.8, 600 * MIN, incomplete)]);
   expect(cell('icon-eu').hasAttribute('data-best')).toBe(false);
   expect(cell('icon').hasAttribute('data-best')).toBe(false);
+
+  comparison.close();
+});
+
+it('rejects unread/missing hazard inputs, v7 windChecks, hazard-data-missing, night, and 0★ rows from data-best while keeping raw values visible (#690)', () => {
+  vi.useFakeTimers({ now: 0 });
+  const window = new Window();
+  vi.stubGlobal('HTMLButtonElement', window.HTMLButtonElement);
+  const host = window.document.createElement('div') as unknown as HTMLElement;
+  const comparison = createModelComparison({
+    api: {} as never, point: () => ({ lat: -44.7, lon: 169.15 }), builds: () => [], units: () => 'metric', currentModel: () => 'icon', selectModel: () => {}
+  });
+  comparison.show(host, [DAY], 'UTC');
+  const cell = (model: string) => host.querySelector<HTMLElement>(`tr[data-model="${model}"] td.model-compare-day`)!;
+
+  const cleanV9 = cleanAssessment();
+  // Wanaka replay: retained v7 ICON (1.190 m/s, windChecks: unknown) vs checked v9 WRF-NZ (0.996 m/s, windChecks: read).
+  const iconV7 = assessHour(starHour(4, 'climb', 0, cleanLayers), v7Build);
+  calls[0]!.onRows!([
+    ready('icon', 1.19, 600 * MIN, iconV7),
+    ready('wrf-nz-alps-1p5km', 0.996, 600 * MIN, cleanV9)
+  ]);
+  expect(cell('icon').textContent).toContain('1.2');
+  expect(cell('icon').textContent).toContain('top 2,000 m');
+  expect(cell('icon').hasAttribute('data-best')).toBe(false);
+  expect(cell('wrf-nz-alps-1p5km').hasAttribute('data-best')).toBe(true);
+
+  // Missing or unread gust, precip, cape, storm-level, hazard-data-missing (3★), night (sunsetAlps 1.37 m/s), and 0★ rows all lose to a checked v9 daytime row.
+  const contenders: readonly HourAssessment[] = [
+    assessHour(starHour(4, 'climb', 0, { ...cleanLayers, 'wind-gust-10m': null }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { 'precip-rate': 0, 'cape-jkg': 100, 'storm-level': 0 }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { ...cleanLayers, 'precip-rate': null }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { 'wind-gust-10m': 5, 'cape-jkg': 100, 'storm-level': 0 }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { ...cleanLayers, 'cape-jkg': null }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { 'wind-gust-10m': 5, 'precip-rate': 0, 'storm-level': 0 }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { ...cleanLayers, 'storm-level': null }), v9Build),
+    assessHour(starHour(4, 'climb', 0, { 'wind-gust-10m': 5, 'precip-rate': 0, 'cape-jkg': 100 }), v9Build),
+    assessHour(starHour(3, 'hazard-data-missing', 0, cleanLayers), v9Build),
+    assessHour(starHour(0, 'night', 0, cleanLayers), v9Build),
+    assessHour(starHour(0, 'climb', 0, cleanLayers), v9Build)
+  ];
+  for (const contender of contenders) {
+    calls[0]!.onRows!([
+      ready('icon-eu', 1.37, 600 * MIN, contender),
+      ready('gfs', 1.0, 600 * MIN, cleanV9)
+    ]);
+    expect(cell('icon-eu').textContent).toContain('1.4');
+    expect(cell('icon-eu').hasAttribute('data-best')).toBe(false);
+    expect(cell('gfs').hasAttribute('data-best')).toBe(true);
+  }
+
+  // When no row qualifies for data-best, raw climbs, ceilings, and wind still render.
+  const night = assessHour(starHour(0, 'night', 0, cleanLayers), v9Build);
+  calls[0]!.onRows!([
+    ready('icon-eu', 1.37, 600 * MIN, night),
+    ready('gfs', 1.19, 600 * MIN, iconV7)
+  ]);
+  expect(cell('icon-eu').textContent).toContain('1.4');
+  expect(cell('gfs').textContent).toContain('1.2');
+  expect(cell('icon-eu').hasAttribute('data-best')).toBe(false);
+  expect(cell('gfs').hasAttribute('data-best')).toBe(false);
 
   comparison.close();
 });

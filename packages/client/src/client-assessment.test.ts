@@ -15,7 +15,7 @@ const ids = (hour: ReturnType<typeof assessHour>) => hour.hazards.map(hazard => 
 it('reads the star cell, its limit and the hazards, storm first', () => {
   const rated = assessHour(starHour(3.55, 'climb', STAR_FLAG_UNSTABLE | STAR_FLAG_WET), v7);
   expect(rated).toMatchObject({ status: 'valid', stars: 3.5, factor: 'climb', limit: 'climb', hazards: [], advisories: ['unstable', 'wet'], missing: [], windChecks: 'unknown',
-    gust: { state: 'unread' }, rain: { state: 'unread' }, stormLevel: { kind: 'absent' } });
+    gust: { state: 'unread' }, rain: { state: 'unread' }, cape: { state: 'unread' }, stormLevel: { kind: 'absent' } });
   // Nothing limits 5 stars, but the factor stays for the views that decide on it.
   expect(assessHour(starHour(5, 'climb'), v7)).toMatchObject({ factor: 'climb', limit: null, missing: [] });
   expect(assessHour(starHour(5, 'hazard-data-missing'), v7)).toMatchObject({ stars: 5, factor: 'hazard-data-missing', limit: null, hazards: [] });
@@ -41,8 +41,10 @@ it('names the raw reads and the checks it could not make', () => {
   const hour = assessHour(starHour(3, 'climb', 0, { 'wind-gust-10m': 10, 'precip-rate': 0.8, 'cape-jkg': null, 'storm-level': null }), v7);
   expect(hour.gust).toEqual({ state: 'value', kmh: 36 });
   expect(hour.rain).toEqual({ state: 'value', mmPerHour: 0.8 });
+  expect(hour.cape).toEqual({ state: 'missing' });
   expect(hour.stormLevel).toEqual({ kind: 'unknown' });
   expect(hour.missing).toEqual(['cape', 'storm']);
+  expect(assessHour(starHour(3, 'climb', 0, { 'cape-jkg': 450 }), v7).cape).toEqual({ state: 'value', jkg: 450 });
   expect(assessHour(starHour(3, 'climb', 0, { 'wind-gust-10m': null, 'precip-rate': null }), v7).missing).toEqual(['gust', 'rain']);
   expect(assessHour(starHour(3, null), v7).missing).toEqual(['reason']);
   expect(assessHour(starHour('hazard', null), v7)).toMatchObject({ limit: null, hazards: [], missing: ['reason'] });
