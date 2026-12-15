@@ -1,6 +1,7 @@
 import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues, type RouteWeatherCap } from '@av/client';
 import { CLIMB_BANDS, climbBandForNet, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
+import { StrongestHazard } from './route-hazards';
 import { alongTrackMps, bearingDeg, cumulativeM, frameIntervals, nearestFrame, type FrameInterval, type RouteFrame, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
 import type { RouteHazardSpan } from './route-hazards';
 
@@ -31,19 +32,6 @@ export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, strin
 const hasInstabilityAdvisory = (value: RouteSampleValues | null | undefined): boolean =>
   !!value?.advisories?.some(advisory => advisory === 'storm-risk' || advisory === 'unstable');
 
-/** Highest-severity instability advisory across samples rated `'unstable'` (`storm-risk` before `unstable`), or null. */
-function instabilityAdvisory(values: readonly (RouteSampleValues | null | undefined)[], sampleConditions: readonly Condition[]): 'storm-risk' | 'unstable' | null {
-  let found: 'storm-risk' | 'unstable' | null = null;
-  for (let i = 0; i < values.length; i++) {
-    if (sampleConditions[i] !== 'unstable') continue;
-    const advisories = values[i]?.advisories;
-    if (!advisories?.length) continue;
-    if (advisories.includes('storm-risk')) return 'storm-risk';
-    if (advisories.includes('unstable')) found = 'unstable';
-  }
-  return found;
-}
-
 /** Sub-hazard rain or wind/gust advisory on a sample (`rain` / `wet` before wind caps), or null. */
 const weatherAdvisory = (value: RouteSampleValues | null | undefined): RouteWeatherCap | null => {
   if (!value) return null;
@@ -52,20 +40,6 @@ const weatherAdvisory = (value: RouteSampleValues | null | undefined): RouteWeat
 };
 
 const WEATHER_ADVISORY_ORDER: readonly RouteWeatherCap[] = ['rain', 'gusts', 'wind-low', 'wind-aloft'];
-
-/** Highest-severity rain or wind/gust advisory across samples rated `'advisory'`, or null. */
-function routeWeatherAdvisory(values: readonly (RouteSampleValues | null | undefined)[], sampleConditions: readonly Condition[]): RouteWeatherCap | null {
-  let best = WEATHER_ADVISORY_ORDER.length;
-  for (let i = 0; i < values.length; i++) {
-    if (sampleConditions[i] !== 'advisory') continue;
-    const factor = weatherAdvisory(values[i]);
-    if (!factor) continue;
-    const rank = WEATHER_ADVISORY_ORDER.indexOf(factor);
-    if (rank >= 0 && rank < best) best = rank;
-    if (best === 0) return WEATHER_ADVISORY_ORDER[0]!;
-  }
-  return best < WEATHER_ADVISORY_ORDER.length ? WEATHER_ADVISORY_ORDER[best]! : null;
-}
 
 /**
  * The condition at one sample whose ceiling must clear `groundM` (m MSL): NaN is ground unknown there, which leaves
@@ -528,8 +502,12 @@ export function verdict(
   least: Crux | null,
   hazardSpans?: readonly RouteHazardSpan[]
 ): Verdict {
-  const hazard = values.find(isHazard)?.hazard ?? hazardSpans?.find(span => span.hazard !== 'hazard-data-missing')?.hazard;
-  if (hazard) return { kind: 'hazard', factor: hazard };
+  const best = new StrongestHazard();
+  samples.forEach((sample, i) => {
+    if (Number.isFinite(sample.etaMs)) best.add(values[i]?.hazard, sample.atM);
+  });
+  for (const item of hazardSpans ?? []) best.add(item.hazard, item.startM);
+  if (best.hazard && best.hazard !== 'hazard-data-missing') return { kind: 'hazard', factor: best.hazard };
   const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, unstable: 0, advisory: 0, weak: 0, good: 0, none: 0 };
   const sampleConditions = values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!));
   const runs = conditionRuns(samples, sampleConditions, lengthM);
@@ -551,18 +529,24 @@ export function verdict(
     const [along, cross] = partsOf(legs[worst]!).reduce((a, b) => lost(b) > lost(a) ? b : a);
     return -along >= speedMps - (Math.sqrt(speedMps * speedMps - cross * cross) || 0) ? { kind: 'headwind', leg: worst, mps: along } : { kind: 'crosswind', leg: worst, mps: Math.hypot(along, cross) };
   }
-  const missingSpans = hazardSpans?.filter(item => item.hazard === 'hazard-data-missing') ?? [];
-  const missingM = missingSpans.length
-    ? mergeIntervals([
-        ...runs.filter(([, , kind]) => kind === 'none').map(([start, end]): [number, number] => [start, end]),
-        ...missingSpans.map((item): [number, number] => [item.startM, item.endM])
-      ]).reduce((sum, [start, end]) => sum + Math.max(0, end - start), 0)
+  // Any evaluated native hazard already won the verdict.
+  const missingM = hazardSpans?.length
+    ? mergeIntervals(runs, hazardSpans, 'none').reduce((sum, [start, end]) => sum + Math.max(0, end - start), 0)
     : span.none;
   const known = Math.max(0, lengthM - missingM);
   if (known <= 0) return { kind: 'none' };
-  if (span.unstable > 0) return { kind: 'unstable', advisory: instabilityAdvisory(values, sampleConditions) ?? 'unstable' };
-  if (span.advisory > 0) return { kind: 'advisory', factor: routeWeatherAdvisory(values, sampleConditions) ?? 'rain' };
-  if (missingM > 0 || missingSpans.length > 0) return { kind: 'partial', coveredM: known };
+  if (span.unstable > 0) {
+    const risk = sampleConditions.some((kind, i) => kind === 'unstable' && values[i]?.advisories.includes('storm-risk'));
+    return { kind: 'unstable', advisory: risk ? 'storm-risk' : 'unstable' };
+  }
+  if (span.advisory > 0) {
+    let rank = WEATHER_ADVISORY_ORDER.length;
+    for (let i = 0; i < sampleConditions.length && rank; i++) {
+      if (sampleConditions[i] === 'advisory') rank = Math.min(rank, WEATHER_ADVISORY_ORDER.indexOf(weatherAdvisory(values[i])!));
+    }
+    return { kind: 'advisory', factor: WEATHER_ADVISORY_ORDER[rank] ?? 'rain' };
+  }
+  if (missingM > 0 || hazardSpans?.length) return { kind: 'partial', coveredM: known };
   if (span.weak * 2 > known) return { kind: 'weak' };
   let lowest: { m: number; cloudBase: boolean } | null = null;
   for (const [i, value] of values.entries()) {
@@ -572,25 +556,29 @@ export function verdict(
   return lowest ? { kind: 'ceiling', ...lowest } : { kind: 'weak' };
 }
 
-/** Sorts and coalesces overlapping or adjacent `[startM, endM]` intervals. */
-function mergeIntervals(intervals: readonly (readonly [number, number])[]): [number, number][] {
-  if (!intervals.length) return [];
-  const sorted = intervals.map(([start, end]): [number, number] => [start, end]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const out: [number, number][] = [sorted[0]!];
-  for (let i = 1; i < sorted.length; i++) {
-    const [start, end] = sorted[i]!, last = out.at(-1)!;
-    if (start <= last[1] + 1e-6) last[1] = Math.max(last[1], end);
-    else out.push([start, end]);
+/** Coalesce profile runs and native spans in a fresh interval list. */
+function mergeIntervals(runs: readonly [number, number, Condition][], spans: readonly RouteHazardSpan[] | undefined, kind: 'hazard' | 'none'): [number, number][] {
+  const intervals: [number, number][] = [];
+  for (const span of spans ?? []) {
+    if ((span.hazard === 'hazard-data-missing') === (kind === 'none')) intervals.push([span.startM, span.endM]);
   }
-  return out;
+  const nativeCount = intervals.length;
+  for (const [start, end, condition] of runs) if (condition === kind) intervals.push([start, end]);
+  if (!nativeCount) return intervals;
+
+  const merged: [number, number][] = [];
+  for (const interval of intervals.sort((a, b) => a[0] - b[0])) {
+    const last = merged.at(-1);
+    if (last && interval[0] <= last[1] + 1e-6) last[1] = Math.max(last[1], interval[1]);
+    else merged.push(interval);
+  }
+  return merged;
 }
 
 /** Stretches of the route with a reached hazard. */
 export function hazardRuns(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], lengthM: number, hazardSpans?: readonly RouteHazardSpan[], parent?: readonly { state: string }[]): [number, number][] {
-  const fromSamples = conditionRuns(samples, values.map((value, i) => isHazard(value) || parent?.[i]?.state === 'warning' ? 'hazard' : 'none'), lengthM)
-    .filter(([, , kind]) => kind === 'hazard').map(([start, end]): [number, number] => [start, end]);
-  const fromNative = hazardSpans?.filter(span => span.hazard !== 'hazard-data-missing').map((span): [number, number] => [span.startM, span.endM]) ?? [];
-  return fromNative.length ? mergeIntervals([...fromSamples, ...fromNative]) : fromSamples;
+  const runs = conditionRuns(samples, values.map((value, i) => isHazard(value) || parent?.[i]?.state === 'warning' ? 'hazard' : 'none'), lengthM);
+  return mergeIntervals(runs, hazardSpans, 'hazard');
 }
 
 /** The route split into runs of one condition, as `[startM, endM, condition]`: each sample owns the span halfway to its neighbours. */

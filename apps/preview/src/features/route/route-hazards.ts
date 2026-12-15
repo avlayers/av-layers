@@ -349,10 +349,26 @@ export function collectHazardSpans(
   return out;
 }
 
-/**
- * Propagates crossed `hazardSpans` into profile column values for `RouteProfileChart` without increasing column count:
- * any reached column whose span overlaps a crossed hazard (or missing hazard span) inherits it.
- */
+/** The strongest hazard, breaking ties at the first encounter on the route. */
+export class StrongestHazard {
+  hazard: RouteSampleValues['hazard'] = null;
+  private severity = 0;
+  private firstM = Infinity;
+
+  add(hazard: RouteSampleValues['hazard'] | undefined, atM: number) {
+    if (!hazard) return;
+    const rank = hazard === 'storm' ? 6 : hazard === 'storm-nearby' ? 5
+      : hazard === 'wind-aloft' || hazard === 'gusts' || hazard === 'wind-low' ? 4
+      : hazard === 'unknown' ? 2 : hazard === 'hazard-data-missing' ? 1 : 3;
+    if (rank > this.severity || (rank === this.severity && atM < this.firstM)) {
+      this.hazard = hazard;
+      this.severity = rank;
+      this.firstM = atM;
+    }
+  }
+}
+
+/** Fold crossed native hazards into each reached profile column. */
 export function applyHazardSpans(
   samples: readonly RouteSample[],
   values: readonly (RouteSampleValues | null)[],
@@ -362,18 +378,17 @@ export function applyHazardSpans(
   if (!hazardSpans?.length) return [...values];
   return values.map((value, i) => {
     const sample = samples[i];
-    if (!sample || !Number.isFinite(sample.etaMs) || !value || isHazard(value)) return value;
+    if (!sample || !Number.isFinite(sample.etaMs) || !value) return value;
     const colStart = i === 0 ? 0 : (samples[i - 1]!.atM + sample.atM) / 2;
     const colEnd = i === samples.length - 1 ? lengthM : (sample.atM + samples[i + 1]!.atM) / 2;
-    let found: StarFactor | 'unknown' | null = null;
+    const best = new StrongestHazard();
+    best.add(value.hazard, sample.atM);
     for (const span of hazardSpans) {
       const overlaps = span.endM > span.startM
         ? span.endM > colStart + 1e-6 && span.startM < colEnd - 1e-6
         : span.startM >= colStart - 1e-6 && span.startM <= colEnd + 1e-6;
-      if (!overlaps) continue;
-      if (span.hazard !== 'hazard-data-missing') return { ...value, hazard: span.hazard };
-      found = 'hazard-data-missing';
+      if (overlaps) best.add(span.hazard, span.startM);
     }
-    return found && value.hazard === null ? { ...value, hazard: found } : value;
+    return best.hazard === value.hazard ? value : { ...value, hazard: best.hazard };
   });
 }
