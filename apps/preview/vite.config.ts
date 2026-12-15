@@ -185,7 +185,7 @@ async function launchesBundle(base: string | undefined, config: ResolvedConfig, 
     build: {
       outDir: dist, emptyOutDir: false, minify: 'terser', target: BROWSER_FLOOR, cssTarget: BROWSER_FLOOR, sourcemap: true,
       terserOptions: { compress: { passes: 3 } },
-      rollupOptions: { output: { chunkFileNames: 'assets/c-[hash].js' }, input: fileURLToPath(new URL('launches.html', import.meta.url)) }
+      rollupOptions: { output: { chunkFileNames: 'assets/l-[hash].js' }, input: fileURLToPath(new URL('launches.html', import.meta.url)) }
     }
   });
 }
@@ -228,6 +228,6 @@ export default defineConfig(({ mode }) => ({
     cssTarget: BROWSER_FLOOR,
     sourcemap: true,
     outDir: 'dist',
-    rollupOptions: { output: { chunkFileNames: 'assets/c-[hash].js' }, input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))) }
+    rollupOptions: { output: { chunkFileNames: 'assets/m-[hash].js' }, input: ['index.html', 'windgram-fixtures.html'].map(page => fileURLToPath(new URL(page, import.meta.url))) }
   }
 }));
