@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { PACK_POLICY, syncPolicy } from '../../app/pack-wiring';
 import { autoDownload, online, onNetworkChange } from '../../platform/network';
-import { browserPacks } from './browser-packs';
+import { launchPacks } from './browser-packs';
 import { SHELL_CACHE } from './pack-flag';
 import { launchPack } from './pack-ids';
 import { hasPoint, keptUntil, openPackStore, pointKey, servedBuilds, type Pack } from './pack-store';
@@ -22,7 +22,7 @@ export async function savedLaunch(slug: string): Promise<Site | null> {
 }
 
 export async function forgetLaunch(api: string, site: Site): Promise<void> {
-  const packs = browserPacks(api, () => {});
+  const packs = launchPacks(api);
   try { await packs.remove(launchPack(site)); } finally { packs.dispose(); }
 }
 
@@ -45,7 +45,7 @@ async function ready(pack: Pack, all: readonly Pack[], site: Site, buildId?: str
 export function LaunchDownload({ site, slug, api, starred, buildId }: { site: Site; slug: string; api: string; starred: boolean; buildId?: string }) {
   const [held, setHeld] = useState<string>();
   const started = useRef(false);
-  const packs = useMemo(() => browserPacks(api, () => {}), [api]);
+  const packs = useMemo(() => launchPacks(api), [api]);
   const { packs: areas, busy, active, failed } = packs.state.value;
   const id = launchPack(site);
   const start = useCallback((explicit: boolean) => {
