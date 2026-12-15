@@ -60,6 +60,11 @@ it('tracks star < v8 wind checks as device code separate from API descriptors', 
   // v8 and current builds do not use the pre-v8 client gate, but unused device code still waits packDays.
   const v8Only = matrix([build('gfs', '2', { star: 'v8' }), build('gfs', '3', {})], 6).find(row => row.id === 'star < v8 wind checks');
   expect(v8Only).toMatchObject({ builds: 0, device: true, until: null, packDays: 6 });
+  // v8 still uses the pre-v13 low-cloud check fallback, while current (v13+) builds do not.
+  expect(rows['star < v13 low-cloud check']).toMatchObject({
+    builds: 2, device: true, models: ['gfs'], lastWriter: 'w2', until: '2026-12-22T00:00:00.000Z',
+    code: 'packages/client/src/client-assessment.ts LOW_CLOUD_CHECK_STAR_METHOD_VERSION'
+  });
 });
 
 it('dates device code by the later of expiry and offline packs', () => {

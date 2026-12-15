@@ -139,4 +139,42 @@ describe('immutable generation-based compactor', () => {
       spatialCellByCoordId: spatialMap
     })).rejects.toThrow('Duplicate buildId');
   });
+
+  it('tolerates wall-clock updatedAt differences on 412 catalog CAS conflicts when compactionId matches, and rejects conflicting compactionIds', async () => {
+    const store = createMemoryArchiveStore();
+    const pt = {
+      latE5: 4700000,
+      lonE5: 1000000,
+      value: 4.1,
+      coordId: compileCoordinateId(4700000, 1000000),
+      spatialCellId: compileSpatialCellId(4700000, 1000000)
+    };
+    const spatialMap = new Map([[pt.coordId, pt.spatialCellId]]);
+    const m1 = seedPointGeneration(store, '20261214T060000Z-11111111-1111-4111-8111-111111111111', 'a'.repeat(64), [pt]);
+
+    const origPut = store.put.bind(store);
+    const racingStore = {
+      ...store,
+      async put(key: string, bytes: Uint8Array, condition: { ifNoneMatch: '*'; signal?: AbortSignal }, contentType?: string, metadata?: Record<string, string>) {
+        if (key.endsWith('/seq-00000001.json') && !store.raw.has(key)) {
+          const parsed = JSON.parse(Buffer.from(bytes).toString('utf8')) as Record<string, unknown>;
+          const earlierBytes = encodeBoundedJson({ ...parsed, updatedAt: '2026-12-14T07:59:59.000Z' }, MAX_MANIFEST_BYTES);
+          await origPut(key, earlierBytes, condition, contentType, metadata);
+        }
+        return origPut(key, bytes, condition, contentType, metadata);
+      }
+    };
+
+    const res = await compactPointGenerations({
+      archiveStore: racingStore,
+      environment: 'production',
+      model: 'gfs',
+      partitionKey: '2026-12-14',
+      sourceManifestKeys: [m1],
+      spatialCellByCoordId: spatialMap,
+      now: () => new Date('2026-12-14T08:00:05.000Z')
+    });
+    expect(res.catalog.seq).toBe(1);
+    expect(res.catalog.updatedAt).toBe('2026-12-14T07:59:59.000Z');
+  });
 });

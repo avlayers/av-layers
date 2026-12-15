@@ -55,3 +55,11 @@ request scheduler with wind. Rain stays on palette rasters through
 `RasterOverlay`, which also draws lift for builds without readable map-data.
 Builds keep publishing the lift raster tiles, v4 included: the preview offers a
 lift layer only when the build has its raster template.
+
+## Revisited, 2026-12-15
+
+Lift layers (`usable-lift-msl`, `usable-lift-agl`) are now `delivery: 'samples-only'`
+and no model emits lift `.pmtiles` archives; rain renders from numeric
+`precip-rate` `map-data` fields (`rain-field-source.ts`). `RasterOverlay` stays
+only as the compatibility reader until every retained pre-retirement raster
+build and offline pack expires (`pnpm release:matrix`, #478).

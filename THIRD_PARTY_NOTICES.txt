@@ -94,9 +94,14 @@ published packages at those versions.
   @math.gl/*                               MIT
   @loaders.gl/*                            MIT
   vite 7.3.7                               MIT
+  preact 10.29.8                           MIT
+  @preact/signals 2.11.4                   MIT
+  @preact/signals-core 1.14.5              MIT
+  idb 8.0.4                                ISC
+  workbox-core 7.4.1                       MIT
+  workbox-precaching 7.4.1                 MIT
   zod 4.6.7                                MIT
   hono 4.13.19                             MIT
-  @hono/zod-openapi 1.6.3                  MIT
   pmtiles 4.5.0                            BSD-3-Clause
   lru-cache 11.5.3                         BlueOak-1.0.0 (https://blueoakcouncil.org/license/1.0.0)
   fresh 2.0.0                              MIT
@@ -104,6 +109,7 @@ published packages at those versions.
   @aws-sdk/client-s3 3.1160.0              Apache-2.0
   @aws-sdk/checksums 3.1002.0              Apache-2.0
   zarrita 0.7.5                            MIT
+  p-map 7.1.2                              MIT
   p-retry 9.0.0                            MIT
   geotiff 3.0.5                            MIT
   uqr 0.1.3                                MIT

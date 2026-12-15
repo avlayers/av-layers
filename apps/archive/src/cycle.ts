@@ -1,5 +1,5 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import * as z from 'zod';
 import {
@@ -222,6 +222,17 @@ async function putZstdJsonVerifiedByContentHash(
   }
 }
 
+async function readPinnedSiteTilesVersion(sitesRootDir: string): Promise<string | null> {
+  const siteTilesPath = resolve(sitesRootDir, '../../src/features/sites/site-tiles.ts');
+  try {
+    const text = await readFile(siteTilesPath, 'utf8');
+    return /version:\s*'([a-f0-9]+)'/.exec(text)?.[1] ?? null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 async function loadOptionalSitesIndexFromDir(sitesRootDir: string): Promise<unknown | null> {
   let entries;
   try {
@@ -232,7 +243,18 @@ async function loadOptionalSitesIndexFromDir(sitesRootDir: string): Promise<unkn
   }
   const dirs = entries.filter(e => e.isDirectory()).map(e => e.name).sort();
   if (dirs.length === 0) return null;
-  const indexPath = join(sitesRootDir, dirs[0]!, 'index.json');
+  const pinnedVersion = await readPinnedSiteTilesVersion(sitesRootDir);
+  let chosenDir: string;
+  if (pinnedVersion && dirs.includes(pinnedVersion)) {
+    chosenDir = pinnedVersion;
+  } else if (dirs.length === 1) {
+    chosenDir = dirs[0]!;
+  } else {
+    throw new Error(
+      `Ambiguous site tile directories in ${sitesRootDir} (${dirs.join(', ')}) without matching SITE_TILES.version`
+    );
+  }
+  const indexPath = join(sitesRootDir, chosenDir, 'index.json');
   let fileInfo;
   try {
     fileInfo = await stat(indexPath);

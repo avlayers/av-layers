@@ -154,16 +154,23 @@ function unavailableCatalogModel(model: string, error: string): CatalogModelEntr
 
 function rolledBackBuildIds(ptr: StoredModelPointer): string[] | undefined {
   const activations = ptr.activations;
-  if (!activations?.length || activations[0]!.buildId !== ptr.latestBuildId) return undefined;
+  if (!activations?.length || activations[0]!.buildId !== ptr.latestBuildId || activations[0]!.kind !== 'rollback') return undefined;
   const displaced: string[] = [];
   const seen = new Set<string>([ptr.latestBuildId]);
+  const push = (id: string | undefined) => {
+    if (id && !seen.has(id) && displaced.length < MAX_RETAINED_BUILDS) {
+      seen.add(id);
+      displaced.push(id);
+    }
+  };
   for (const entry of activations) {
     if (entry.kind !== 'rollback') break;
-    if (entry.previousBuildId && !seen.has(entry.previousBuildId)) {
-      seen.add(entry.previousBuildId);
-      displaced.push(entry.previousBuildId);
-      if (displaced.length >= MAX_RETAINED_BUILDS) break;
-    }
+    push(entry.previousBuildId);
+    if (displaced.length >= MAX_RETAINED_BUILDS) break;
+  }
+  const priorPublishIdx = activations.findIndex((entry, idx) => idx > 0 && entry.kind === 'publish' && entry.buildId === ptr.latestBuildId);
+  for (let i = 1; i < priorPublishIdx && displaced.length < MAX_RETAINED_BUILDS; i++) {
+    push(activations[i]!.buildId);
   }
   return displaced.length ? displaced : undefined;
 }

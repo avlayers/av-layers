@@ -704,9 +704,9 @@
         "cycleHoursUtc": [12],
         "statisticsResetHours": null,
         "expectedRunsPerDay": 1,
-        "window": {"hourlyThrough": 36, "endHour": 36, "tailStepHours": 1, "minHorizonHours": 30, "framesPerShard": 2}
+        "window": {"hourlyThrough": 36, "endHour": 36, "tailStepHours": 1, "minHorizonHours": 24, "framesPerShard": 2}
       },
-      "freshness": {"maxCycleAgeHours": 6, "maxEarlyHours": 3},
+      "freshness": {"maxCycleAgeHours": 12, "maxEarlyHours": 3},
       "monitoring": {"environments": ["production"], "maxCycleAgeHours": 30, "minHorizonHours": 6},
       "coverage": {
         "id": "wrf-va-1km-land",
@@ -730,7 +730,7 @@
       },
       "upstream": {"protocol": "wrf-zarr-v3", "provider": "av-wrf", "modelId": "wrf-va-1km"},
       "terrainSubdivisionFactor": 1,
-      "execution": {"zoom": 10, "parallelism": 12}
+      "execution": {"zoom": 10, "parallelism": 18}
     },
     {
       "modelId": "wrf-nz-alps-1p5km",

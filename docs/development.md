@@ -39,7 +39,7 @@ Build the configured GFS forecast with a pinned catalog and complete
 [local terrain store](../apps/batch/src/terrain/README.md#import-a-dataset):
 
 ```sh
-pnpm forecast --model gfs --out output --cache-dir .cache/gfs \
+AV_NUMERIC_WIND=true pnpm forecast --model gfs --out output --cache-dir .cache/gfs \
   --terrain-catalog-ref output/terrain-catalog-ref.json --terrain-store-dir .cache/terrain
 ```
 
@@ -48,7 +48,7 @@ For ICON-EU:
 ```sh
 pnpm capacity --model icon-eu
 pnpm input:proof --model icon-eu --cache-dir .cache/icon-eu
-pnpm forecast --model icon-eu --out output --cache-dir .cache/icon-eu \
+AV_NUMERIC_WIND=true pnpm forecast --model icon-eu --out output --cache-dir .cache/icon-eu \
   --terrain-catalog-ref output/terrain-catalog-ref.json --terrain-store-dir .cache/terrain
 ```
 
@@ -76,15 +76,15 @@ Read a committed `av-wrf` store with an explicit UTC cycle. The source directory
 contains `upstream/`; terrain uses the same pinned catalog as other forecasts.
 The public `av-wrf` product uses the current pilot configuration. Its upstream
 model ID, grid, coverage and forecast window live in [models.json](../packages/contracts/config/models.json).
-`wrf-va-1km` is the northern Virginia 1 km product and publishes on a 12Z cycle,
-for example `2026-11-17T12:00:00Z`.
+`wrf-va-1km` is the northern Virginia 1 km product, forced by NOAA RRFS, with
+36 hourly leads from a 12Z cycle (for example `2026-11-17T12:00:00Z`).
 `wrf-nz-alps-1p5km` is the central Southern Alps 1.5 km product, forced by ICON
 global, with 48 hourly leads from a 12Z cycle.
 
 ```sh
 pnpm input:proof --model av-wrf --cycle 2026-11-13T00:00:00Z \
   --source-store-dir ../av-wrf/output/forecast-20261113/store
-pnpm forecast --model av-wrf --cycle 2026-11-13T00:00:00Z \
+AV_NUMERIC_WIND=true pnpm forecast --model av-wrf --cycle 2026-11-13T00:00:00Z \
   --source-store-dir ../av-wrf/output/forecast-20261113/store --out output/wrf-preview \
   --terrain-catalog-ref output/terrain-catalog-ref.json --terrain-store-dir .cache/terrain
 pnpm sample-preview --manifest output/wrf-preview/builds/av-wrf/BUILD_ID/manifest.json

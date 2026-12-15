@@ -282,5 +282,43 @@ describe('zero-dependency Cloudflare R2 S3 adapter', () => {
       fetchImpl: async () => new Response('<Error><Code>AccessDenied</Code></Error>', { status: 200 })
     });
     await expect(badXmlStore.list('runs/')).rejects.toThrow('AccessDenied');
+
+    // 6. ListObjectsV2 decodes numeric/hex XML entities without double-unescaping, rejects repeated NextContinuationToken,
+    // and retries short 206 range payloads.
+    let shortRangeAttempts = 0;
+    const guardStore = createR2ReadOnlyStore({
+      accountId: '94e9045de9d34b28b16b64a6eed1fb2f',
+      bucket: 'windy-av-archive',
+      accessKeyId: 'AKIA_TEST',
+      secretAccessKey: 'SECRET_TEST',
+      retryBaseDelayMs: 1,
+      maxAttempts: 2,
+      fetchImpl: async input => {
+        const u = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+        if (u.searchParams.get('list-type') === '2') {
+          if (u.searchParams.get('prefix') === 'loop/') {
+            return new Response(
+              '<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>same-tok</NextContinuationToken></ListBucketResult>',
+              { status: 200 }
+            );
+          }
+          return new Response(
+            '<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>a&#43;b&#x2F;c&#38;lt;.bin</Key><Size>4</Size></Contents></ListBucketResult>',
+            { status: 200 }
+          );
+        }
+        shortRangeAttempts++;
+        if (shortRangeAttempts === 1) {
+          return new Response(Buffer.from([1, 2]), { status: 206, headers: { etag: '"e"', 'content-length': '2', 'content-range': 'bytes 0-1/10' } });
+        }
+        return new Response(Buffer.from([1, 2, 3, 4]), { status: 206, headers: { etag: '"e"', 'content-length': '4', 'content-range': 'bytes 0-3/10' } });
+      }
+    });
+    const decoded = await guardStore.list('entities/');
+    expect(decoded.map(item => item.key)).toEqual(['a+b/c&lt;.bin']);
+    await expect(guardStore.list('loop/')).rejects.toThrow(/repeated NextContinuationToken/);
+    const ranged = await guardStore.get('slice.bin', { offset: 0, length: 4 }, 4);
+    expect([...ranged!.bytes]).toEqual([1, 2, 3, 4]);
+    expect(shortRangeAttempts).toBe(2);
   });
 });

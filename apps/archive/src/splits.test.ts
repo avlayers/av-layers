@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assertNoSplitLeakage,
   buildVerificationEligibilityMatrix,
-  coarseGfsFootprintId,
+  coarseGfsDonorIds,
   generateHoldoutSplits
 } from './splits.js';
 
@@ -36,7 +36,7 @@ describe('manifest-driven verification eligibility matrix & holdout splits', () 
       { stationId: 's4-no-eval', epochId: 's4-e1', coordId: '5', latE5: 4700000, lonE5: 1100000, allowRetention: true, allowEvaluation: false }
     ];
 
-    expect(coarseGfsFootprintId(3830000, -7810000)).toBe(coarseGfsFootprintId(3831000, -7811000));
+    expect(coarseGfsDonorIds(3830000, -7810000)).toEqual(coarseGfsDonorIds(3831000, -7811000));
 
     const split = generateHoldoutSplits({
       splitVersion: 'v2026-12-14',
@@ -106,5 +106,23 @@ describe('manifest-driven verification eligibility matrix & holdout splits', () 
       testEndUtc: '2026-12-01T00:00:00.000Z',
       spatialValFraction: Number.NaN
     })).toThrow('finite');
+
+    // Adjacent stations straddling an integer 0.25° GFS grid center (38.249° vs 38.251°) share the 38.25° bilinear donor node and never split across folds.
+    const southDonors = coarseGfsDonorIds(3824900, -7810000);
+    const northDonors = coarseGfsDonorIds(3825100, -7810000);
+    expect(southDonors.filter(id => northDonors.includes(id)).length).toBeGreaterThan(0);
+    const boundarySplit = generateHoldoutSplits({
+      splitVersion: 'v2026-12-14',
+      seed: 'windmark-boundary-seed',
+      taskTrack: 'observation-calibration',
+      stations: [
+        { stationId: 'south', epochId: 'south-e1', coordId: '10', latE5: 3824900, lonE5: -7810000, allowRetention: true, allowEvaluation: true },
+        { stationId: 'north', epochId: 'north-e1', coordId: '11', latE5: 3825100, lonE5: -7810000, allowRetention: true, allowEvaluation: true }
+      ],
+      trainEndUtc: '2026-09-01T00:00:00.000Z',
+      valEndUtc: '2026-10-15T00:00:00.000Z',
+      testEndUtc: '2026-12-01T00:00:00.000Z'
+    });
+    expect(boundarySplit.stationEpochFold['south-e1']).toBe(boundarySplit.stationEpochFold['north-e1']);
   });
 });

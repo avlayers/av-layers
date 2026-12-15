@@ -297,17 +297,17 @@ describe('immutable publication', () => {
     expect(peak).toBeLessThanOrEqual(reservation);
     expect(active).toBe(0);
   });
-  /** A 24-hour hourly wrf-va-1km frame list from `cycle`. */
-  const virginia = (cycle: string) => ({ model: 'wrf-va-1km', cycle, frames: Array.from({ length: 24 }, (_, index) => {
+  /** A 36-hour hourly wrf-va-1km frame list from `cycle`. */
+  const virginia = (cycle: string) => ({ model: 'wrf-va-1km', cycle, frames: Array.from({ length: 36 }, (_, index) => {
     const valid = Date.parse(cycle) + (index + 1) * 3_600_000;
     const end = new Date(valid).toISOString();
     return { id: `f${index + 1}`, validTime: end, intervalStart: new Date(valid - 3_600_000).toISOString(), intervalEnd: end };
   }) });
-  it('admits a Virginia publication through 18:00 UTC and rejects the next millisecond', () => {
-  const manifest = virginia('2026-11-17T12:00:00.000Z');
-  expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-17T18:00:00.000Z'))).not.toThrow();
-  expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-17T18:00:00.001Z'))).toThrow('useful forecast horizon');
-});
+  it('admits a 36-hour Virginia publication through +12h (00:00 UTC) and rejects the next millisecond', () => {
+    const manifest = virginia('2026-11-17T12:00:00.000Z');
+    expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-18T00:00:00.000Z'))).not.toThrow();
+    expect(() => assertUsefulHorizon(manifest, Date.parse('2026-11-18T00:00:00.001Z'))).toThrow('useful forecast horizon');
+  });
 
 it('admits a Virginia publication up to 3 hours before its cycle origin', () => {
   const manifest = virginia('2026-11-30T12:00:00.000Z'), origin = Date.parse(manifest.cycle);

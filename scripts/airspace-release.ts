@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import pRetry from 'p-retry';
 import * as z from 'zod';
 import { TILE_FORMAT } from '../apps/preview/src/features/airspace/airspace-format.js';
 
@@ -19,7 +20,7 @@ const execFile = promisify(execFileCallback);
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const REVISION_RE = /^[0-9a-f]{40}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TAG_DATE_RE = /^airspace-(\d{4}-\d{2}-\d{2})-/;
+const PRODUCTION_TAG_RE = /^airspace-(\d{4}-\d{2}-\d{2})-\d+$/;
 const ARCHIVE_FORMAT_RE = /^tiles-v(\d+)\.tgz$/;
 const MAX_STALE_DAYS = 21;
 const RETAINED_RELEASES = 2;
@@ -42,6 +43,7 @@ const manifestSchema = z.object({
 const releaseSchema = z.object({
   tag_name: z.string().min(1),
   draft: z.boolean(),
+  prerelease: z.boolean().optional(),
   published_at: z.string().nullable().optional(),
   assets: z.array(z.object({ name: z.string().min(1) }))
 });
@@ -160,7 +162,9 @@ export function selectAirspaceReleases(
 ): { readonly selected: readonly GitHubRelease[]; readonly skippedLegacy: readonly string[] } {
   const archiveName = archiveAssetName(format);
   const manifestName = manifestAssetName(format);
-  const publishedAirspace = releases.filter(release => !release.draft && release.tag_name.startsWith('airspace-'));
+  const publishedAirspace = releases.filter(
+    release => !release.draft && !release.prerelease && PRODUCTION_TAG_RE.test(release.tag_name)
+  );
   const matching = publishedAirspace
     .filter(release => release.assets.some(asset => asset.name === archiveName))
     .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? '') || b.tag_name.localeCompare(a.tag_name));
@@ -196,11 +200,20 @@ export function selectAirspaceReleases(
 
 const ghReleaseClient: ReleaseClient = {
   async listReleases(repo: string): Promise<readonly GitHubRelease[]> {
-    const { stdout } = await execFile('gh', ['api', `repos/${repo}/releases?per_page=100`], { maxBuffer: 10 * 1024 * 1024 });
-    return z.array(releaseSchema).parse(JSON.parse(stdout));
+    return pRetry(async () => {
+      const { stdout } = await execFile(
+        'gh',
+        ['api', '--paginate', '--slurp', `repos/${repo}/releases?per_page=100`],
+        { maxBuffer: 20 * 1024 * 1024 }
+      );
+      const pages = z.array(z.array(releaseSchema)).parse(JSON.parse(stdout));
+      return pages.flat();
+    }, { retries: 3 });
   },
   async downloadAsset(repo: string, tag: string, assetName: string, outPath: string): Promise<void> {
-    await execFile('gh', ['release', 'download', tag, '--repo', repo, '--pattern', assetName, '--output', outPath]);
+    await pRetry(async () => {
+      await execFile('gh', ['release', 'download', tag, '--repo', repo, '--pattern', assetName, '--clobber', '--output', outPath]);
+    }, { retries: 3 });
   },
   async extractArchive(archivePath: string, destDir: string): Promise<void> {
     await execFile('tar', ['-xzf', archivePath, '-C', destDir, '--strip-components=1']);
@@ -247,6 +260,10 @@ export async function fetchAirspaceReleases(options: FetchAirspaceOptions): Prom
 
   for (const release of selected) {
     const tag = release.tag_name;
+    const tagMatch = PRODUCTION_TAG_RE.exec(tag);
+    if (!tagMatch) {
+      throw new Error(`Invalid airspace release tag: ${tag}`);
+    }
     const workDir = await mkdtemp(join(tmpdir(), 'airspace-release-'));
     try {
       const manifestPath = join(workDir, manifestName);
@@ -257,8 +274,8 @@ export async function fetchAirspaceReleases(options: FetchAirspaceOptions): Prom
       await client.downloadAsset(options.repo, tag, manifestName, manifestPath);
       const manifest = parseAirspaceManifest(await readFile(manifestPath, 'utf8'), format);
 
-      const tagDate = TAG_DATE_RE.exec(tag)?.[1];
-      if (tagDate && tagDate !== manifest.date) {
+      const tagDate = tagMatch[1];
+      if (tagDate !== manifest.date) {
         throw new Error(`Airspace release ${tag} date ${tagDate} does not match manifest date ${manifest.date}`);
       }
 

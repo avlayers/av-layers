@@ -36,6 +36,21 @@ function earlierMethodIds(expected: ManifestV5['descriptors'], published: Manife
 export const EARLIER_COVERAGE_IDS: Readonly<Record<string, readonly string[]>> = {};
 export const readsCoverage = (product: ProductDefinition, id: string) => id === product.coverageId || !!EARLIER_COVERAGE_IDS[product.coverageId]?.includes(id);
 
+const legacyVersion = (variant: string): number => variant === 'pre-upfit' ? 1 : Number(variant.slice(1));
+
+function candidatesFor<T extends string>(methodId: string | undefined, legacy: readonly T[]): readonly (T | undefined)[] {
+  if (!methodId) return [undefined];
+  const ver = Number(methodVersion.exec(methodId)?.[2]);
+  if (!Number.isFinite(ver)) return [undefined, ...legacy];
+  let targetVer: number | undefined;
+  for (const variant of legacy) {
+    const v = legacyVersion(variant);
+    if (v >= ver) targetVer = v;
+  }
+  if (targetVer === undefined) return [undefined];
+  return [...legacy.filter(variant => legacyVersion(variant) === targetVer), undefined];
+}
+
 /**
  * The descriptors a build was published under: today's (no legacy variant) or a legacy convergence or star rating the
  * API still reads; undefined when none matches. Delete each legacy branch once
@@ -44,8 +59,8 @@ export const readsCoverage = (product: ProductDefinition, id: string) => id === 
 export function publishedVariant(m: ManifestV5, product: ProductDefinition): { convergence?: LegacyConvergence; star?: LegacyStar; legacyLiftDelivery?: true } | undefined {
   const admitted = { ...product, layers: m.layers };
   const legacyLiftDelivery = m.descriptors.layers['usable-lift-msl']?.delivery !== 'samples-only';
-  for (const convergence of [undefined, ...LEGACY_CONVERGENCES]) {
-    for (const star of [undefined, ...LEGACY_STARS]) {
+  for (const convergence of candidatesFor(m.descriptors.layers['bl-convergence']?.methodId, LEGACY_CONVERGENCES)) {
+    for (const star of candidatesFor(m.descriptors.layers['star-rating']?.methodId, LEGACY_STARS)) {
       const expected = createWholeDomainDescriptors(admitted, {
         legacyConvergence: convergence, legacyStar: star,
         ...(legacyLiftDelivery ? { legacyLiftDelivery: true } : {})

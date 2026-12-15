@@ -1,9 +1,9 @@
 # Forecast builder
 
-Builds v5 forecast manifests, map tiles, point samples, and atmospheric profiles.
+Builds v5 forecast manifests, numeric `map-data` chunks, point samples, and atmospheric profiles.
 
 ```sh
-pnpm forecast --model gfs --out output --cache-dir .cache/gfs \
+AV_NUMERIC_WIND=true pnpm forecast --model gfs --out output --cache-dir .cache/gfs \
   --terrain-catalog-ref output/terrain-catalog-ref.json --terrain-store-dir .cache/terrain
 ```
 

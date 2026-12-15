@@ -26,26 +26,35 @@ function isPreconditionConflict(error: unknown): boolean {
   return value.$metadata?.httpStatusCode === 412 || value.name === 'PreconditionFailed' || value.Code === 'PreconditionFailed';
 }
 
-/** Write once under `If-None-Match: "*"`; returns `false` when an identical object already exists. */
+/** Write once under `If-None-Match: "*"`; returns `false` when an identical (or semantically equivalent) object already exists. */
 export async function putImmutableVerified(
   store: ArchiveWriteStore,
   key: string,
   bytes: Uint8Array,
   contentType: string,
   signal?: AbortSignal,
-  extraMetadata?: Record<string, string>
-): Promise<{ written: boolean; sha256: string; bytes: number }> {
+  extraMetadata?: Record<string, string>,
+  equivalentExisting?: (existingBytes: Uint8Array) => boolean
+): Promise<{ written: boolean; sha256: string; bytes: number; existingBytes?: Uint8Array }> {
   const digest = sha256Hex(bytes);
   try {
     await store.put(key, bytes, { ifNoneMatch: '*', signal }, contentType, { ...extraMetadata, sha256: digest });
     return { written: true, sha256: digest, bytes: bytes.byteLength };
   } catch (error) {
     if (!isPreconditionConflict(error)) throw error;
-    const existing = await store.get(key, undefined, bytes.byteLength + 1, signal);
-    if (!existing || existing.bytes.byteLength !== bytes.byteLength || sha256Hex(existing.bytes) !== digest) {
-      throw new Error(`Immutable archive conflict with different payload: ${key}`, { cause: error });
+    const maxRead = equivalentExisting ? Math.max(bytes.byteLength + 1024, 65_536) : bytes.byteLength + 1;
+    const existing = await store.get(key, undefined, maxRead, signal);
+    if (!existing) {
+      throw new Error(`Immutable archive conflict with missing payload: ${key}`, { cause: error });
     }
-    return { written: false, sha256: digest, bytes: bytes.byteLength };
+    const existingDigest = sha256Hex(existing.bytes);
+    if (existing.bytes.byteLength === bytes.byteLength && existingDigest === digest) {
+      return { written: false, sha256: digest, bytes: bytes.byteLength, existingBytes: existing.bytes };
+    }
+    if (equivalentExisting && equivalentExisting(existing.bytes)) {
+      return { written: false, sha256: existingDigest, bytes: existing.bytes.byteLength, existingBytes: existing.bytes };
+    }
+    throw new Error(`Immutable archive conflict with different payload: ${key}`, { cause: error });
   }
 }
 

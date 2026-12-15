@@ -1,5 +1,5 @@
 name: Forecast archive
-run-name: Archive ${{ inputs.environment || 'production' }} ${{ inputs.models || 'all' }}
+run-name: Archive ${{ github.event_name == 'workflow_dispatch' && format('{0} {1}', inputs.environment, inputs.models || 'all') || github.event_name == 'schedule' && 'scheduled production' || 'after publication' }}
 on:
   workflow_run:
     workflows: [Forecast, Forecast maintenance]
@@ -31,25 +31,76 @@ on:
         default: ''
 permissions:
   contents: read
-concurrency:
-  group: forecast-archive-${{ inputs.environment || 'production' }}
-  cancel-in-progress: false
+  actions: read
 jobs:
-  archive:
+  discover:
     if: >-
       github.ref == 'refs/heads/main' && (
         github.event_name != 'workflow_run' || (
-          github.event.workflow_run.conclusion == 'success' &&
           github.event.workflow_run.head_branch == 'main' &&
           github.event.workflow_run.head_repository.full_name == github.repository
         )
       )
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      count: ${{ steps.matrix.outputs.count }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: List publication artifacts
+        id: list
+        if: github.event_name == 'workflow_run'
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
+        run: node --import tsx scripts/archive-dispatch.ts list
+      - name: Download published builds
+        if: ${{ github.event_name == 'workflow_run' && steps.list.outputs.found_published == 'true' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: forecast-published-*
+          path: published
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Download rollback receipts
+        if: ${{ github.event_name == 'workflow_run' && steps.list.outputs.found_rollback == 'true' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: maintenance-rollback-*
+          path: published
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Select archive targets
+        id: matrix
+        env:
+          ARCHIVE_EVENT: ${{ github.event_name }}
+          TARGET_ENV: ${{ inputs.environment || 'production' }}
+          ARCHIVE_MODELS: ${{ inputs.models || '' }}
+          PUBLISHED_DIR: published
+        run: node --import tsx scripts/archive-dispatch.ts
+  archive:
+    name: Archive ${{ matrix.environment }}
+    needs: discover
+    if: ${{ needs.discover.result == 'success' && needs.discover.outputs.count != '0' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    concurrency:
+      group: forecast-archive-${{ matrix.environment }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
-    environment: ${{ inputs.environment || 'production' }}
+    permissions:
+      contents: read
+    environment: ${{ matrix.environment }}
     env:
-      TARGET_ENV: ${{ inputs.environment || 'production' }}
-      ARCHIVE_MODELS: ${{ inputs.models || '' }}
+      TARGET_ENV: ${{ matrix.environment }}
+      ARCHIVE_MODELS: ${{ matrix.models }}
       EXTRACT_PROFILES: ${{ inputs['extract-profiles'] || false }}
       COMPACT_DATE_INPUT: ${{ inputs['compact-date'] || '' }}
       EVENT_NAME: ${{ github.event_name }}
@@ -78,7 +129,9 @@ jobs:
           COMPACT_DATE="${COMPACT_DATE_INPUT}"
           AUTO_COMPACT="false"
           if [ -z "${COMPACT_DATE}" ] && [ "${EVENT_NAME}" = "schedule" ]; then
-            AUTO_COMPACT="true"
+            case "$(date -u +%H)" in
+              06|18) AUTO_COMPACT="true" ;;
+            esac
           fi
           pnpm --filter @av/archive run archive -- run-cycle \
             --live "r2://${LIVE_BUCKET}" \
@@ -94,7 +147,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: archive-${{ inputs.environment || 'production' }}-${{ github.run_id }}
+          name: archive-${{ matrix.environment }}-${{ github.run_id }}
           overwrite: true
           path: output/archive/summary.json
           if-no-files-found: warn
