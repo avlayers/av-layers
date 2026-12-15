@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { SUPPORT_CLOUD_CAPPED, SUPPORT_CUMULUS, SUPPORT_OVERDEVELOPED } from '@av/contracts';
 import { thermalVelocityForNetClimb } from '@av/contracts/units';
-import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, finishStarRating, rateStarColumn, starReasonCode } from '@av/soaring';
+import { LENSCHOW_F_MAX, lenschowNormalizedUpdraft, SINK_RATE_MPS, STAR_CHECK_LOW_CLOUD, STAR_CHECK_WIND_ALOFT, STAR_CHECK_WIND_PROFILE_MISSING, STAR_FLAG_STORM, STAR_FLAG_WET, finishStarRating, rateStarColumn, shownStars, starReasonCode } from '@av/soaring';
 import { fixtureBuild } from '../../../tests/forecast-fixture';
 import { outlookPointBuild } from '../../../tests/client-point-fixture';
 import { renderedFrames } from '@av/contracts/publication';
@@ -540,4 +540,75 @@ it('keeps local overdeveloped false at 0.1% OD weight across interior, domain-ed
   const wrapMap = new Map([[wrapPacks[0]!.key, wrapPack]]);
   expect(routePackValues(wrapBuild, wrapReads[0]!, wrapMap)).toMatchObject({ covered: true, overdeveloped: false, cloudBaseM: null });
   expect(routePackValues(wrapBuild, wrapReads[1]!, wrapMap)).toMatchObject({ covered: true, overdeveloped: true, cloudBaseM: 2200 });
+});
+
+it('exposes non-hazard rain, wind/gust star caps (<= 2★), and spreading-out overdevelopment on RouteSampleValues (#697)', () => {
+  const build = fixtureBuild();
+  const cell = (value: number | null, support = 0, status: 'valid' | 'no-usable-lift' | 'hazard' = 'valid') => ({ value, status, support, interpolated: false, surfaceId: 'gfs-native' });
+  const instantModel = { convectionResolving: true, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
+  const paramModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 0, lowCloudTopHpa: 642 };
+  const hourlyModel = { convectionResolving: false, climbScale: 1, capeFactor: 1, gustWindowH: 1, lowCloudTopHpa: 642 };
+  const wStar = thermalVelocityForNetClimb(2.6);
+  const baseInput = {
+    daylight: true, terrainM: 500, reliefM: 0, ridgeM: 500, thermalTopM: 2800, thermalVelocityMps: wStar,
+    effectiveCloudLimitM: 2800, surfaceLclM: 2600, mixedLayerLclM: 3100, saturatedLayerM: 0, thermalTopRhPercent: 55,
+    surfacePressureHpa: 950, wind10mMps: 2, gust10mMps: 4, blMeanWindMps: 3, crestWindMps: 4, lowWindMps: 3,
+    nearWindMps: 2, clearWindMps: 4, clearHazardWindMps: 4, windProfileMissing: false, capeJkg: 50, lowCloudPercent: 10
+  };
+  const fromRating = (rating: ReturnType<typeof finishStarRating>, precipMmHr = 0) => routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2600), 'usable-lift-agl': cell(2100), 'thermal-velocity': cell(wStar),
+    'precip-rate': cell(precipMmHr),
+    'star-rating': cell(rating.status === 'hazard' ? null : rating.stars, 0, rating.status === 'hazard' ? 'hazard' : 'valid'),
+    'star-rating-reason': cell(starReasonCode(rating)!)
+  } } as never, build);
+
+  // 1. 0.8 mm/h sub-hazard rain (1★, factor: 'rain', STAR_FLAG_WET) surfaces weatherCap: 'rain' and advisories: ['wet'].
+  const rain08 = finishStarRating(rateStarColumn(baseInput, instantModel), 0.8, 0);
+  expect(rain08).toMatchObject({ status: 'valid', stars: 1, factor: 'rain' });
+  expect(fromRating(rain08, 0.8)).toMatchObject({ hazard: null, advisories: ['wet'], weatherCap: 'rain' });
+
+  // 0.8 mm/h rain beneath a 95% low-cloud deck still surfaces weatherCap: 'rain' and advisories: ['wet'].
+  const lowCloudRain = finishStarRating(rateStarColumn({ ...baseInput, saturatedLayerM: 975, lowCloudPercent: 95 }, instantModel), 0.8, 0);
+  expect(lowCloudRain).toMatchObject({ status: 'valid', stars: 1, factor: 'rain' });
+  expect(fromRating(lowCloudRain, 0.8)).toMatchObject({ hazard: null, lowCloud: true, advisories: ['wet'], weatherCap: 'rain' });
+
+  // 0.6 mm/h parameterised rain (factor: 'rain' without STAR_FLAG_WET) still exposes weatherCap: 'rain'.
+  const rain06 = finishStarRating(rateStarColumn(baseInput, paramModel), 0.6, 0);
+  expect(rain06).toMatchObject({ status: 'valid', factor: 'rain' });
+  expect(fromRating(rain06, 0.6)).toMatchObject({ hazard: null, advisories: [], weatherCap: 'rain' });
+
+  // 2. 43 km/h instant gust (½★) and 37 km/h 1-hour gust (2★) surface weatherCap: 'gusts'; 45 km/h gust and 1.1 mm/h rain stay direct hazards.
+  const gust43 = finishStarRating(rateStarColumn({ ...baseInput, gust10mMps: 43 / 3.6 }, instantModel), 0, 0);
+  expect(gust43).toMatchObject({ status: 'valid', stars: 0.5, factor: 'gusts' });
+  expect(fromRating(gust43)).toMatchObject({ hazard: null, weatherCap: 'gusts' });
+
+  const gust37Hourly = finishStarRating(rateStarColumn({ ...baseInput, gust10mMps: 37 / 3.6 }, hourlyModel), 0, 0);
+  expect(gust37Hourly).toMatchObject({ status: 'valid', factor: 'gusts' });
+  expect(shownStars(gust37Hourly.stars!)).toBe(2);
+  expect(fromRating(gust37Hourly)).toMatchObject({ hazard: null, weatherCap: 'gusts' });
+
+  const gust45 = finishStarRating(rateStarColumn({ ...baseInput, gust10mMps: 45 / 3.6 }, instantModel), 0, 0);
+  expect(gust45).toMatchObject({ status: 'hazard', factor: 'gusts' });
+  expect(fromRating(gust45)).toMatchObject({ hazard: 'gusts', weatherCap: null });
+
+  const rain11 = finishStarRating(rateStarColumn(baseInput, instantModel), 1.1, 0);
+  expect(rain11).toMatchObject({ status: 'hazard', factor: 'rain' });
+  expect(fromRating(rain11, 1.1)).toMatchObject({ hazard: 'rain', weatherCap: null });
+
+  // 3. Sub-hazard wind-low and wind-aloft caps (<= 2★) expose weatherCap; > 2★ leaves weatherCap null.
+  for (const factor of ['gusts', 'wind-low', 'wind-aloft'] as const) {
+    const capped = starReasonCode({ status: 'valid', stars: 2, factor, flags: 0, checks: 0 })!;
+    expect(routeSampleValues({ layers: { 'usable-lift-msl': cell(2600), 'star-rating': cell(2), 'star-rating-reason': cell(capped) } } as never, build))
+      .toMatchObject({ hazard: null, weatherCap: factor });
+    const mild = starReasonCode({ status: 'valid', stars: 2.5, factor, flags: 0, checks: 0 })!;
+    expect(routeSampleValues({ layers: { 'usable-lift-msl': cell(2600), 'star-rating': cell(2.5), 'star-rating-reason': cell(mild) } } as never, build))
+      .toMatchObject({ hazard: null, weatherCap: null });
+  }
+
+  // 4. factor === 'spreading-out' marks overdeveloped: true even without SUPPORT_OVERDEVELOPED bit (odPot < 0).
+  const spreadingOut = starReasonCode({ status: 'valid', stars: 2, factor: 'spreading-out', flags: 0, checks: 0 })!;
+  expect(routeSampleValues({ layers: {
+    'usable-lift-msl': cell(2600), 'thermal-velocity': cell(wStar, 0),
+    'star-rating': cell(2), 'star-rating-reason': cell(spreadingOut)
+  } } as never, build)).toMatchObject({ hazard: null, overdeveloped: true, weatherCap: null });
 });

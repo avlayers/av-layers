@@ -878,14 +878,14 @@ describe('route reading', () => {
     expect(condition(wetStorm, 500)).toBe('hazard');
     expect(verdict(two, [stormRisk, wetStorm], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'hazard', factor: 'storm' });
 
-    // Precedence: none / nolift / low outrank unstable; unstable outranks overdeveloped/lowCloud/weak; wet-only stays good.
+    // Precedence: none / nolift / low outrank unstable; unstable outranks advisory/overdeveloped/lowCloud/weak; wet surfaces warn-tier advisory.
     expect(condition(value({ ...stormRisk, covered: false }), 500)).toBe('none');
     expect(condition(value({ ...stormRisk, hazard: 'hazard-data-missing' }), 500)).toBe('none');
     expect(condition(stormRisk, Number.NaN)).toBe('none');
     expect(condition(value({ ...stormRisk, noLift: true, liftMslM: null }), 500)).toBe('nolift');
     expect(condition(stormRisk, 2200)).toBe('low');
     expect(condition(value({ ...stormRisk, overdeveloped: true, lowCloud: true, climbMps: 0.3 }), 500)).toBe('unstable');
-    expect(condition(value({ advisories: ['wet'] }), 500)).toBe('good');
+    expect(condition(value({ advisories: ['wet'] }), 500)).toBe('advisory');
 
     // Excluded ('none') and short 'nolift' samples carrying 'storm-risk' must not elevate an 'unstable'-only verdict.
     expect(verdict(two, [unstableOnly, value({ ...stormRisk, covered: false })], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'unstable', advisory: 'unstable' });
@@ -1056,5 +1056,59 @@ describe('route reading', () => {
     const uncoveredHazard = value({ covered: false, hazard: 'unknown', climbMps: null });
     expect(segmentColour(uncoveredHazard, condition(uncoveredHazard, 400))).toBe('none');
     expect(hazardRuns([sample(0), sample(10_000)], [goodClimb, uncoveredHazard], 10_000)).toEqual([[5000, 10_000]]);
+  });
+
+  it('surfaces sub-hazard rain and wind/gust star-cap advisories in warn tier and preserves monotonicity and precedence (#697)', () => {
+    const calm = [{ along: 0, cross: 0, towardDeg: 0, speedMps: 0 }];
+    const two = [sample(0), sample(10_000)];
+    expect(CONDITION_COLOUR.advisory).toBe('var(--av-warn)');
+
+    // 1. Rain + low-cloud monotonicity: low-cloud alone rates 'weak'; adding sub-hazard rain (wet / rain cap) transitions monotonically to 'advisory' (never 'good' / ceiling).
+    const lowCloudOnly = value({ liftMslM: 1254, liftAglM: 904, climbMps: 2.0, lowCloud: true });
+    expect(condition(lowCloudOnly, 350)).toBe('weak');
+    expect(verdict(two, [lowCloudOnly, lowCloudOnly], [350, 350], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'weak' });
+
+    const rainAlone = value({ liftMslM: 1254, liftAglM: 904, climbMps: 2.0, advisories: ['wet'], weatherCap: 'rain', precipMmHr: 0.8 });
+    expect(condition(rainAlone, 350)).toBe('advisory');
+    expect(verdict(two, [rainAlone, rainAlone], [350, 350], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'advisory', factor: 'rain' });
+
+    const rainOverLowCloud = value({ ...lowCloudOnly, advisories: ['wet'], weatherCap: 'rain', precipMmHr: 0.8 });
+    expect(condition(rainOverLowCloud, 350)).toBe('advisory');
+    expect(verdict(two, [rainOverLowCloud, rainOverLowCloud], [350, 350], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'advisory', factor: 'rain' });
+
+    // Retained v12-style sample where rain overwrote factor === 'low-cloud' (lowCloud: false) still rates 'advisory', never 'good'.
+    const v12RainOverwrite = value({ liftMslM: 1254, liftAglM: 904, climbMps: 2.0, lowCloud: false, advisories: ['wet'], weatherCap: 'rain', precipMmHr: 0.8 });
+    expect(condition(v12RainOverwrite, 350)).toBe('advisory');
+    expect(verdict(two, [v12RainOverwrite, v12RainOverwrite], [350, 350], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'advisory', factor: 'rain' });
+
+    // 2. Sub-hazard wind/gust star caps (<= 2★) surface 'advisory' with matching factor.
+    for (const factor of ['gusts', 'wind-low', 'wind-aloft'] as const) {
+      const capped = value({ liftMslM: 2200, liftAglM: 1700, climbMps: 2.2, weatherCap: factor });
+      expect(condition(capped, 500)).toBe('advisory');
+      expect(verdict(two, [value(), capped], [500, 500], calm, 10_000, 20 / 3.6)).toEqual({ kind: 'advisory', factor });
+    }
+
+    // 3. Precedence: direct hazards > none / nolift / low > unstable (storm-risk / unstable) > advisory (rain > gusts > wind-low > wind-aloft) > weak > good.
+    expect(condition(value({ ...rainAlone, hazard: 'rain' }), 350)).toBe('hazard');
+    expect(condition(value({ ...rainAlone, hazard: 'gusts' }), 350)).toBe('hazard');
+    expect(condition(value({ ...rainAlone, covered: false }), 350)).toBe('none');
+    expect(condition(value({ ...rainAlone, hazard: 'hazard-data-missing' }), 350)).toBe('none');
+    expect(condition(rainAlone, Number.NaN)).toBe('none');
+    expect(condition(value({ ...rainAlone, noLift: true, liftMslM: null }), 350)).toBe('nolift');
+    expect(condition(rainAlone, 900)).toBe('low');
+    expect(condition(value({ ...rainAlone, advisories: ['unstable', 'storm-risk', 'wet'] }), 350)).toBe('unstable');
+    expect(verdict(two, [rainAlone, value({ advisories: ['unstable', 'storm-risk'] })], [350, 350], calm, 10_000, 20 / 3.6))
+      .toEqual({ kind: 'unstable', advisory: 'storm-risk' });
+    expect(verdict(two, [value({ weatherCap: 'wind-aloft' }), value({ weatherCap: 'gusts' })], [350, 350], calm, 10_000, 20 / 3.6))
+      .toEqual({ kind: 'advisory', factor: 'gusts' });
+    expect(verdict(two, [value({ weatherCap: 'gusts' }), rainAlone], [350, 350], calm, 10_000, 20 / 3.6))
+      .toEqual({ kind: 'advisory', factor: 'rain' });
+
+    // Excluded ('none') sample carrying rain must not elevate a gusts-only advisory verdict.
+    expect(verdict(two, [value({ weatherCap: 'gusts' }), value({ ...rainAlone, covered: false })], [350, 350], calm, 10_000, 20 / 3.6))
+      .toEqual({ kind: 'advisory', factor: 'gusts' });
+
+    // 4. Spreading-out (overdeveloped: true) surfaces 'weak'.
+    expect(condition(value({ liftMslM: 2200, climbMps: 2.2, overdeveloped: true }), 500)).toBe('weak');
   });
 });

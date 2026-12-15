@@ -167,7 +167,7 @@ export function hourConditions(
     met.forEach((kind, k) => { if (kind !== 'none') { known += weight(k); at.set(kind, (at.get(kind) ?? 0) + weight(k)); } });
     let worse = 0;
     const rated = known > 0 ? CONDITIONS.find(kind => (worse += at.get(kind) ?? 0) >= HOUR_SHARE * known) ?? 'good' : 'none';
-    const found = known > 0 && met.every(item => item !== 'none') || rated === 'hazard' || rated === 'nolift' || rated === 'low' || rated === 'unstable' ? rated : 'none';
+    const found = known > 0 && met.every(item => item !== 'none') || rated === 'hazard' || rated === 'nolift' || rated === 'low' || rated === 'unstable' || rated === 'advisory' ? rated : 'none';
     // A post-sunset sample (`night`) never leaves a departure rated favourable, while hazards stay above it.
     const withNight = indices.some((i, k) => i >= 0 && met[k] === 'nolift' && !!values[i]?.night) ? worseOf(found, 'nolift') : found;
     const denseHazard = hazardScan?.byStart[s]?.some(i => i >= 0 && isHazard(hazardScan.values[i])) ?? false;
@@ -182,7 +182,7 @@ export function hourConditions(
  * hazard mark is the only one.
  */
 export function ownHour(computed: { condition: Condition; hazard: boolean }, shown: Verdict, stalled: boolean): { condition: Condition; hazard: boolean } {
-  const named: Condition | null = shown.kind === 'hazard' || shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'unstable' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind
+  const named: Condition | null = shown.kind === 'hazard' || shown.kind === 'nolift' || shown.kind === 'low' || shown.kind === 'unstable' || shown.kind === 'advisory' || shown.kind === 'weak' || shown.kind === 'none' ? shown.kind
     : (shown.kind === 'headwind' || shown.kind === 'crosswind') && stalled ? 'low' : null;
   return { condition: named ?? (computed.condition === 'none' ? 'none' : better(computed.condition, 'weak')), hazard: shown.kind === 'hazard' };
 }

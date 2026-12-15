@@ -1,10 +1,10 @@
-import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues } from '@av/client';
+import { isHazard, usableCeilingM, windFromComponents, type RouteSampleValues, type RouteWeatherCap } from '@av/client';
 import { CLIMB_BANDS, climbBandForNet, pilotCeiling } from '@av/contracts/units';
 import type { StarFactor } from '@av/soaring';
 import { alongTrackMps, bearingDeg, cumulativeM, flightMs, nearestFrame, planSamples, type RouteSample, type SpeedSpan, type Turnpoint } from './route-model';
 
-/** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, unstable air, weak lift, workable lift, or no data. */
-export type Condition = 'hazard' | 'nolift' | 'low' | 'unstable' | 'weak' | 'good' | 'none';
+/** What a pilot meets at one sample: a hazard, no lift, a ceiling close to the ground, unstable air, a rain/wind advisory, weak lift, workable lift, or no data. */
+export type Condition = 'hazard' | 'nolift' | 'low' | 'unstable' | 'advisory' | 'weak' | 'good' | 'none';
 
 /** A ceiling closer to the ground than this leaves little room to work a thermal. */
 const LOW_CLEARANCE_M = 500;
@@ -16,14 +16,14 @@ const SLOW_SHARE = 0.5, SLOW_MIN_MPS = 8 / 3.6;
 const RAD = Math.PI / 180;
 
 /** The conditions, worst first. */
-export const CONDITIONS: readonly Condition[] = ['hazard', 'nolift', 'low', 'unstable', 'weak', 'good', 'none'];
+export const CONDITIONS: readonly Condition[] = ['hazard', 'nolift', 'low', 'unstable', 'advisory', 'weak', 'good', 'none'];
 
 /**
  * Chip colours per condition, as the line and the verdict show them: the app's hazard red and warning yellow, the
  * line's no-lift grey, and the Windgram's climb bands under (weak) and from (good) its light band.
  */
 export const CONDITION_COLOUR: Readonly<Record<Exclude<Condition, 'none'>, string>> = {
-  hazard: 'var(--av-hazard)', nolift: '#8a94a3', low: 'var(--av-warn)', unstable: 'var(--av-warn)', weak: CLIMB_BANDS[0].color, good: CLIMB_BANDS[1].color
+  hazard: 'var(--av-hazard)', nolift: '#8a94a3', low: 'var(--av-warn)', unstable: 'var(--av-warn)', advisory: 'var(--av-warn)', weak: CLIMB_BANDS[0].color, good: CLIMB_BANDS[1].color
 };
 
 /** Whether a sample carries an instability advisory (`storm-risk` or `unstable`, distinct from a direct hazard). */
@@ -43,6 +43,29 @@ function instabilityAdvisory(values: readonly (RouteSampleValues | null | undefi
   return found;
 }
 
+/** Sub-hazard rain or wind/gust advisory on a sample (`rain` / `wet` before wind caps), or null. */
+const weatherAdvisory = (value: RouteSampleValues | null | undefined): RouteWeatherCap | null => {
+  if (!value) return null;
+  if (value.weatherCap === 'rain' || value.advisories?.includes('wet')) return 'rain';
+  return value.weatherCap ?? null;
+};
+
+const WEATHER_ADVISORY_ORDER: readonly RouteWeatherCap[] = ['rain', 'gusts', 'wind-low', 'wind-aloft'];
+
+/** Highest-severity rain or wind/gust advisory across samples rated `'advisory'`, or null. */
+function routeWeatherAdvisory(values: readonly (RouteSampleValues | null | undefined)[], sampleConditions: readonly Condition[]): RouteWeatherCap | null {
+  let best = WEATHER_ADVISORY_ORDER.length;
+  for (let i = 0; i < values.length; i++) {
+    if (sampleConditions[i] !== 'advisory') continue;
+    const factor = weatherAdvisory(values[i]);
+    if (!factor) continue;
+    const rank = WEATHER_ADVISORY_ORDER.indexOf(factor);
+    if (rank >= 0 && rank < best) best = rank;
+    if (best === 0) return WEATHER_ADVISORY_ORDER[0]!;
+  }
+  return best < WEATHER_ADVISORY_ORDER.length ? WEATHER_ADVISORY_ORDER[best]! : null;
+}
+
 /**
  * The condition at one sample whose ceiling must clear `groundM` (m MSL): NaN is ground unknown there, which leaves
  * the clearance unknown; null clears nothing (the goal).
@@ -55,6 +78,7 @@ export function condition(value: RouteSampleValues | null | undefined, groundM: 
   const ceiling = usableCeilingM(value);
   if (ceiling !== null && groundM !== null && ceiling - groundM < LOW_CLEARANCE_M) return 'low';
   if (hasInstabilityAdvisory(value)) return 'unstable';
+  if (weatherAdvisory(value) !== null) return 'advisory';
   // A spreading-out sky or corroborated low cloud deck shades the ground and weakens thermals.
   if (value.overdeveloped || value.lowCloud) return 'weak';
   return value.climbMps === null || value.climbMps < WEAK_CLIMB_MPS ? 'weak' : 'good';
@@ -368,6 +392,8 @@ export type Verdict =
   | { readonly kind: 'crosswind'; readonly leg: number; readonly mps: number }
   /** Zero-rain convective instability (`storm-risk` or `unstable` advisory), distinct from a direct storm hazard. */
   | { readonly kind: 'unstable'; readonly advisory: 'storm-risk' | 'unstable' }
+  /** Sub-hazard rain or wind/gust star cap (`<= 2★`), distinct from a direct hazard. */
+  | { readonly kind: 'advisory'; readonly factor: RouteWeatherCap }
   | { readonly kind: 'nolift' | 'weak' | 'none' }
   /**
    * The least room between ceiling and ground, m (negative where the ground stands above the ceiling), as the chart's
@@ -392,7 +418,7 @@ const NAMED_SHARE = 0.1, NAMED_MIN_M = 2000;
 export function verdict(samples: readonly RouteSample[], values: readonly (RouteSampleValues | null)[], groundM: readonly (number | null)[], legs: readonly LegWind[], lengthM: number, speedMps: number, least: Crux | null): Verdict {
   const hazard = values.find(isHazard)?.hazard;
   if (hazard) return { kind: 'hazard', factor: hazard };
-  const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, unstable: 0, weak: 0, good: 0, none: 0 };
+  const span: Record<Condition, number> = { hazard: 0, nolift: 0, low: 0, unstable: 0, advisory: 0, weak: 0, good: 0, none: 0 };
   const sampleConditions = values.map((value, i) => condition(value, groundM[i] === undefined ? NaN : groundM[i]!));
   const runs = conditionRuns(samples, sampleConditions, lengthM);
   for (const [start, end, kind] of runs) span[kind] += end - start;
@@ -416,6 +442,7 @@ export function verdict(samples: readonly RouteSample[], values: readonly (Route
   const known = lengthM - span.none;
   if (known <= 0) return { kind: 'none' };
   if (span.unstable > 0) return { kind: 'unstable', advisory: instabilityAdvisory(values, sampleConditions) ?? 'unstable' };
+  if (span.advisory > 0) return { kind: 'advisory', factor: routeWeatherAdvisory(values, sampleConditions) ?? 'rain' };
   if (span.none > 0) return { kind: 'partial', coveredM: known };
   if (span.weak * 2 > known) return { kind: 'weak' };
   let lowest: { m: number; cloudBase: boolean } | null = null;
