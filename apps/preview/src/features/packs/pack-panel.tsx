@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { render } from 'preact';
 import { withinGeographicBounds, type GeographicBounds } from '@av/contracts/geometry';
 import type { ModelId } from '@av/contracts/publication';
-import { PACK_POLICY, offlineRoute, setSyncPolicy, syncPolicy, ROUTE_PACK, type PackPanelModule, type PackSessionDeps, type PackState, type PackStatus } from '../../app/pack-wiring';
+import { onPolicyChange, setSyncPolicy, syncPolicy } from './pack-policy';
+import { offlineRoute, ROUTE_PACK, type PackPanelModule, type PackSessionDeps, type PackState, type PackStatus } from '../../app/pack-wiring';
 import { apiBaseUrl } from '../../app/services';
 import { browserPacks } from './browser-packs';
 import { Glyph } from '../../ui/glyphs';
@@ -17,7 +18,7 @@ import { coverage, covers, uncovered } from './pack-cover';
 import { hasPacks } from './pack-flag';
 import { followsSaved, type PackEstimate, type Packs, type SavedPlaces } from './packs';
 import { decodeRoute } from '../route/route-model';
-import { autoDownload, onNetworkChange, online, type SyncPolicy } from '../../platform/network';
+import { autoDownload, online, type SyncPolicy } from '../../platform/network';
 import './packs.css';
 import { lonNear, METRES_PER_DEGREE } from '../map/mercator';
 
@@ -499,11 +500,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     if (!autoDownload(syncPolicy())) packs.cancel(true);
     else resume(true);
   };
-  const stopNetwork = onNetworkChange(catchUp);
-  window.addEventListener('online', catchUp);
-  window.addEventListener('offline', catchUp);
-  window.addEventListener('storage', settings);
-  function settings(event: StorageEvent): void { if (event.key === PACK_POLICY) catchUp(); }
+  const stopNetwork = onPolicyChange(catchUp);
 
   const retry = async (id?: string): Promise<void> => {
     if (!online.peek()) return;
@@ -627,7 +624,7 @@ export const createPackSession: PackPanelModule['createPackSession'] = deps => {
     }
   }
   map.on('style.load', draw);
-  map.once('remove', () => { stopExpiry(); stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); stopNetwork(); window.removeEventListener('online', catchUp); window.removeEventListener('offline', catchUp); window.removeEventListener('storage', settings); packs.dispose(); });
+  map.once('remove', () => { stopExpiry(); stopDrawing(); stopPending(); stopMarks(); stopProgress(); stopFull(); render(null, marks); marks.remove(); stopNetwork(); packs.dispose(); });
   return {
     toggle: () => show(!open),
     // The open list is a popover: the dismiss stack closes it first.
