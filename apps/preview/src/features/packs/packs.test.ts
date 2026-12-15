@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createPacks, followsSaved } from './packs';
+import { createLaunchPacks, createPacks, followsSaved } from './packs';
 import { ASSET_CACHE, buildCache, hasPoint, markPoint, openPackStore, packAge, pointKey, readPoint, readTiles, writePoint, writeTiles, type PackBuild, type PackPoint } from './pack-store';
 import { launchPack, ROUTE_PACK } from './pack-ids';
 import { PACK_CHANNEL } from '../../platform/discovery';
@@ -303,6 +303,22 @@ it('includes route turnpoints in pack.points, deduplicated against saved/recent 
   expect(launchLoopPack.points!.slice(0, 2)).toEqual([{ lat: launch.lat, lon: launch.lon }, recentPoint]);
   expect(launchLoopPack.points!.at(-1)).toEqual(farTurnaround);
   packs.dispose();
+});
+
+it('saves a standalone launch without polling the map storage gauge', async () => {
+  const estimate = vi.fn(), persist = vi.fn(async () => true);
+  const packs = createLaunchPacks({
+    api: 'https://api.test', origin: 'https://app.test', storage: { estimate, persist },
+    caches: { keys: async () => [] } as unknown as CacheStorage,
+    fetch: async () => { throw new TypeError('offline'); }
+  });
+  try {
+    const detail = { site: launch, slug: 'verbier', version: 'test' };
+    await packs.launch(detail, true);
+    expect(packs.state.peek().packs).toMatchObject([{ id: launchPack(launch), launch: detail }]);
+    expect(persist).toHaveBeenCalledOnce();
+    expect(estimate).not.toHaveBeenCalled();
+  } finally { packs.dispose(); }
 });
 
 it('surfaces storage.persist() and storage.persisted() state and guards Safari < 17 missing storage.estimate', async () => {

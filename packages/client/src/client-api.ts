@@ -202,7 +202,7 @@ export class ForecastClient {
   }
 
   /** GET `path` within a per-attempt deadline, retrying network, rate-limit and gateway failures once across `Retry-After`. */
-  private async get<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, accept: string, read: (response: Response, signal: AbortSignal) => Promise<T>, priority: RequestPriority): Promise<T> {
+  protected async get<T>(route: ApiClientMetric['route'], path: string, signal: AbortSignal | undefined, accept: string, read: (response: Response, signal: AbortSignal) => Promise<T>, priority: RequestPriority): Promise<T> {
     if (signal?.aborted) throw signal.reason;
     const started = this.onMetric ? performance.now() : 0;
     let attempts = 0, outcome: ApiClientMetric['outcome'] = 'failure';
@@ -354,26 +354,6 @@ export class ForecastClient {
     return payload;
   }
 
-  /** Route pack for block `block` of `build`'s route grid over `routePackDays`' day `day`. */
-  async routePack(build: PinnedBuild, block: readonly [number, number], day: number, signal?: AbortSignal, priority: RequestPriority = 'foreground'): Promise<RoutePack> {
-    assertNotExpired(build.manifest.expiresAt, this.now());
-    const url = `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`;
-    const read = (url: string) => this.get('route-pack', url, signal, 'application/octet-stream', async (response, aborted) => {
-      const { bytes } = await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted);
-      const decoded = admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
-      const cycle = response.headers.get(DEVICE_HEADER) === '1' ? response.headers.get('x-av-cycle') : null;
-      return cycle && Number.isFinite(Date.parse(cycle)) ? { ...decoded, cycle } : decoded;
-    }, priority);
-    let pack;
-    try { pack = await read(`${url}&version=2`); }
-    catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 400 || error.code !== 'invalid-query' || !error.message.includes('version')) throw error;
-      pack = await read(url);
-    }
-    if ((pack.buildId !== build.manifest.buildId && !pack.cycle) || pack.block[0] !== block[0] || pack.block[1] !== block[1]) throw new InvalidApiResponseError('route pack does not match pinned build or block');
-    return pack;
-  }
-
   async profile(build: PinnedBuild, request: SampleRequest): Promise<ProfileResponse> {
     assertNotExpired(build.manifest.expiresAt, request.now ?? this.now());
     validatePoint(request);
@@ -460,7 +440,7 @@ function validateSample(build: PinnedBuild, request: GeoPoint, expectedFrames: r
   }
 }
 
-/** The map also requests long field series and groups of points. */
+/** The map also requests route packs, long field series and groups of points. */
 export class ApiClient extends ForecastClient {
   async fieldSeries(build: PinnedBuild, request: SampleRequest & { layers: readonly LayerId[] }): Promise<SamplePayload> {
     const frames = sampleSelection(build, { ...request, frames: request.frames ?? 'all' }, build.manifest.layers, 1, false).expectedFrames;
@@ -478,6 +458,26 @@ export class ApiClient extends ForecastClient {
     collected.sort((left, right) => (order.get(left.id) ?? 0) - (order.get(right.id) ?? 0));
     if (!payload) throw new RangeError('Field series requires a frame');
     return { ...payload, frames: collected };
+  }
+
+  /** Route pack for block `block` of `build`'s route grid over `routePackDays`' day `day`. */
+  async routePack(build: PinnedBuild, block: readonly [number, number], day: number, signal?: AbortSignal, priority: RequestPriority = 'foreground'): Promise<RoutePack> {
+    assertNotExpired(build.manifest.expiresAt, this.now());
+    const url = `${pointPath(build, 'route-pack')}?block=${block[0]},${block[1]}&day=${day}`;
+    const read = (url: string) => this.get('route-pack', url, signal, 'application/octet-stream', async (response, aborted) => {
+      const { bytes } = await readBoundedBody(response, MAX_ROUTE_PACK_BYTES, aborted);
+      const decoded = admit(() => decodeRoutePack(bytes), 'route pack does not match its layout');
+      const cycle = response.headers.get(DEVICE_HEADER) === '1' ? response.headers.get('x-av-cycle') : null;
+      return cycle && Number.isFinite(Date.parse(cycle)) ? { ...decoded, cycle } : decoded;
+    }, priority);
+    let pack;
+    try { pack = await read(`${url}&version=2`); }
+    catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 400 || error.code !== 'invalid-query' || !error.message.includes('version')) throw error;
+      pack = await read(url);
+    }
+    if ((pack.buildId !== build.manifest.buildId && !pack.cycle) || pack.block[0] !== block[0] || pack.block[1] !== block[1]) throw new InvalidApiResponseError('route pack does not match pinned build or block');
+    return pack;
   }
 
   async samples(build: PinnedBuild, request: MultiPointSampleRequest): Promise<MultiPointSampleResponse> {
